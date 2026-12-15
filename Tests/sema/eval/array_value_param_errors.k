@@ -35,5 +35,4 @@ fn apart(a: Table<[1, 2, 3]>) {
 // CHECK-DAG: :11:{{[0-9]+}}: error [SC028E]: {{.*}}a tuple, not a '[i32; 3]'
 // CHECK-DAG: :12:{{[0-9]+}}: error [SC193E]: {{.*}}a list whose element 2 is 99999999999, which a 'i32' cannot hold
 // CHECK-DAG: :13:{{[0-9]+}}: error [SC028E]: {{.*}}a list of 4, and a '[i32; 3]' has 3
-// CHECK-DAG: :18:{{[0-9]+}}: error [SC116E]: {{.*}}the array B.data, whose elements are not written out
 // CHECK-DAG: :23:{{[0-9]+}}: error [SC028E]: cannot convert 'Table<[1, 2, 3]>' to 'Table<[1, 2, 4]>'

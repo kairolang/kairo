@@ -91,7 +91,7 @@ fn main() -> i32 {
 // A builtin's `==` and a pointer's hash are the native operations.
 // RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: template<> struct Hash_witness<signed int> {
-// CXX-NEXT: static bool __kairo_op_eq(const signed int & self, const signed int & o) noexcept {
+// CXX-NEXT: static constexpr bool __kairo_op_eq(const signed int & self, const signed int & o) noexcept {
 // CXX-NEXT: return(self == static_cast<decltype(o) &&>(o));
 // CXX: static void hash(const signed int * self, ::builtin::base::hash::Hasher & h) noexcept {
 // CXX-NEXT: return{{ ?}}::builtin::base::prim::__kairo_ext_i32::hash(self, static_cast<decltype(h) &&>(h));

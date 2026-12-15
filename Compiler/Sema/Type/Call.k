@@ -2367,7 +2367,7 @@ pub class <T: type> CallTyping {
     /// its bounds: the interface itself (at any arguments: a dependent
     /// mismatch is the instance's), or one deriving it. A `derives` bound is
     /// taken on trust: whether the base conforms is not read here.
-    priv fn _param_meets(self, x: *Type?, iface: *Type?) -> bool {
+    fn _param_meets(self, x: *Type?, iface: *Type?) -> bool {
         var bbs: [*Type] = self.dyn()->tu.bound_bases(unwrap!(x))
         if bbs.size() > 0 {
             return true

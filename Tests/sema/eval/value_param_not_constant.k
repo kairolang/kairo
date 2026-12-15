@@ -32,4 +32,3 @@ class <eval P: On> In { }
 // CHECK-DAG: :11:{{[0-9]+}}: error [SC192E]: {{.*}}field 'y' is a 'bool', not a 'i32'
 // CHECK-DAG: :12:{{[0-9]+}}: error [SC192E]: {{.*}}field 'y' is 99999999999, which a 'i32' cannot hold
 // CHECK-DAG: :13:{{[0-9]+}}: error [SC192E]: {{.*}}a field is not one of 'Point', or is written twice
-// CHECK-DAG: :19:{{[0-9]+}}: error [SC192E]: {{.*}}field 'data' is the array A, whose elements are not written out

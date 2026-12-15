@@ -53,10 +53,15 @@
 ///     constant ConstEval folds to 0 or `sizeof` of a zero-sized type, in
 ///     code no type fact around it rules out. The walk keeps the conditions
 ///     it is under (`if`, a value `if`, and the statements after an `if`);
-///     ConformanceChecking::conjunct_vp decides each, so `if sizeof T == 0
+///     ConformanceChecking::guard_rules_out decides each, so `if sizeof T == 0
 ///     { return 0 }` leaves out what follows where T is zero-sized. `sizeof`
 ///     of a type only an instance knows is recorded with the conditions
 ///     only an instance decides, and ExtentInstanceCheck judges it at each.
+///
+///     An instance has only the `eval if` branches it takes, so each site
+///     it alone can judge is filed with the branches around it (SiteGuard):
+///     those above, the transfers and binder writes MoveCheck left to the
+///     instance, and each `try`, whose arms PanicEffectChecking compares.
 ///
 ///   Phase: CHECK (after ExprTyper and CtorInitCheck); ExtentInstanceCheck
 ///   in the late checks.
@@ -71,13 +76,15 @@
 /// ------------------------------------------------------------------------ ///
 
 ffi "c++" import "llvm/ADT/DenseMap.h"
+ffi "c++" import "llvm/ADT/DenseSet.h"
 ffi "c++" import "vector"
 
 import AST::Context::InstantiationRegistry::{
-    DivGuard,
     ExtentLiteral,
+    GuardKind,
     InstanceEntry,
     InstanceLatch,
+    SiteGuard,
 }
 import AST::DeclFacts::{
     decl_is_generic,
@@ -129,6 +136,7 @@ import AST::Node::Expressions::{
     RangeExpr,
     SizeOfExpr,
     SubscriptExpr,
+    TryCatchExpr,
     UnaryOperatorExpr,
 }
 import AST::Node::PrimaryExpressions::{
@@ -141,6 +149,7 @@ import AST::Node::Statements::{
     ConditionalStmt,
     IterKind,
     RangedForStmt,
+    TryCatchStmt,
 }
 import AST::Node::Types::{
     FixedArrayType,
@@ -164,7 +173,6 @@ import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
 import Sema::Check::Conformance::ConformanceChecking
 import Sema::Check::ConstEval::ConstEval
-import Sema::Check::ControlFlowAnalysis::FallThrough
 import Sema::Check::Move::Scans::BinderWriteScan
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::NameLookup
@@ -213,13 +221,13 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
     /// The functions and records being walked, innermost last: the
     /// generic a list literal belongs to (_generic_owner).
     priv var _owners: [*Decl]
-    /// The conditions the walk is under, innermost last, parallel:
-    /// `_guard_kind` says how each one guards (DivGuard), `_guard_stmt` is
-    /// the `if` of an After guard. A zero divisor is reported only where no
-    /// type fact among them rules its code out (_zero_divisor).
-    priv var _guard:      [*Expr]
-    priv var _guard_kind: [DivGuard]
-    priv var _guard_stmt: [*Stmt?]
+    /// The conditions the walk is under, innermost last. A zero divisor is
+    /// reported only where no type fact among them rules its code out
+    /// (_zero_divisor).
+    priv var _guard: [SiteGuard]
+    /// The transfers and binder writes left to the instance in the functions
+    /// seen so far (FunctionDecl::move_reuse_site, binder_write_site).
+    priv var _moves: llvm::DenseSet<u64>
 
     fn ArrayIndexCheck(self, sc: *SemaContext) {
         self.sc  = sc
@@ -452,7 +460,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
         x.type_    = unwrap!(n->lhs->type_)->canonical
         x.at       = n->range
         x.zst_diff = true
-        self.sc->instances->add_extent_literal(x)
+        self._record(&x, n as usize as u64)
     }
 
     priv fn _pointer_type(self, e: *Expr) -> *PointerType? {
@@ -707,14 +715,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
         var cc = ConformanceChecking(self.sc)
         var d  = Deduction(self.sc, &null)
         for var i: usize = 0; i < self._guard.size(); ++i {
-            if guard_rules_out(
-                self.sc,
-                &cc,
-                &d,
-                self._guard_kind[i],
-                self._guard[i],
-                self._guard_stmt[i],
-            ) == 1 {
+            if cc.guard_rules_out(&self._guard[i], &d) == 1 {
                 return
             }
         }
@@ -759,62 +760,91 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
         }
 
         var site = ExtentLiteral()
-        site.owner    = o
-        site.type_    = x
-        site.at       = rhs->range
-        site.div_kind = DivGuard::Site
-        site.div      = n
-        var cc            = ConformanceChecking(self.sc)
-        var d             = Deduction(self.sc, &null)
-        var open: [usize]
+        site.owner = o
+        site.type_ = x
+        site.at    = rhs->range
+        site.div   = n
+        site.site  = n as usize as u64
+        var cc                = ConformanceChecking(self.sc)
+        var d                 = Deduction(self.sc, &null)
+        var open: [SiteGuard]
         for var i: usize = 0; i < self._guard.size(); ++i {
-            var r = guard_rules_out(
-                self.sc,
-                &cc,
-                &d,
-                self._guard_kind[i],
-                self._guard[i],
-                self._guard_stmt[i],
-            )
-
+            var r = cc.guard_rules_out(&self._guard[i], &d)
             if r == 1 {
                 return
             }
 
             if r < 0 {
-                open.push(i)
+                open.push(self._guard[i])
             }
         }
 
         self.sc->instances->add_extent_literal(site)
         for var j: usize = 0; j < open.size(); ++j {
-            var g = ExtentLiteral()
-            g.owner      = o
-            g.type_      = x
-            g.at         = rhs->range
-            g.div_kind   = self._guard_kind[open[j]]
-            g.div        = n
-            g.guard      = self._guard[open[j]]
-            g.guard_stmt = self._guard_stmt[open[j]]
-            self.sc->instances->add_extent_literal(g)
+            open[j].owner = o
+            self.sc->instances->add_site_guard(site.site, open[j])
         }
     }
 
-    priv fn _push_guard(self, c: *Expr?, k: DivGuard, at: *Stmt?) {
+    /// Files `x`, judged at each instance of its owner, under `node` with
+    /// the `eval if` branches around it.
+    priv fn _record(self, x: *ExtentLiteral, node: u64) {
+        x->site = node
+        self._file_branches(node, x->owner)
+        self.sc->instances->add_extent_literal(*x)
+    }
+
+    /// The `eval if` branches the walk is in, filed under `node`, a site in
+    /// generic `o` that only an instance can judge.
+    priv fn _file_branches(self, node: u64, o: *Decl?) {
+        if o == &null || is_null_addr(self.sc->instances) {
+            return
+        }
+
+        for var i: usize = 0; i < self._guard.size(); ++i {
+            if self._guard[i].eval_if {
+                var g = self._guard[i]
+                g.owner = o
+                self.sc->instances->add_site_guard(node, g)
+            }
+        }
+    }
+
+    fn visit_expr(self, n: *Expr) -> bool {
+        var node = n as usize as u64
+        if self._guard.size() > 0 && self._moves.contains(node) {
+            self._file_branches(node, self._generic_owner())
+        }
+
+        return true
+    }
+
+    fn visit_try_catch_stmt(self, n: *TryCatchStmt) -> bool {
+        self._file_branches(n as usize as u64, self._generic_owner())
+        return true
+    }
+
+    fn visit_try_catch_expr(self, n: *TryCatchExpr) -> bool {
+        self._file_branches(n as usize as u64, self._generic_owner())
+        return true
+    }
+
+    priv fn _push_guard(self, c: *Expr?, k: GuardKind, at: *Stmt?, eval_if: bool = false) {
         if c == &null || is_null_addr(c) {
             return
         }
 
-        self._guard.push(c)
-        self._guard_kind.push(k)
-        self._guard_stmt.push(at)
+        var g = SiteGuard()
+        g.kind    = k
+        g.cond    = c
+        g.stmt    = at
+        g.eval_if = eval_if
+        self._guard.push(g)
     }
 
     priv fn _pop_guards(self, to: usize) {
         while self._guard.size() > to {
             self._guard.pop()
-            self._guard_kind.pop()
-            self._guard_stmt.pop()
         }
     }
 
@@ -829,11 +859,11 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
             self.dispatch_expr(n->cond)
         }
 
-        self._push_guard(n->cond, DivGuard::WhenTrue, &null)
+        self._push_guard(n->cond, GuardKind::WhenTrue, &null, n->is_eval)
         self.traverse_block(n->then_)
         self._pop_guards(depth)
         if n->else_ != &null {
-            self._push_guard(n->cond, DivGuard::WhenFalse, &null)
+            self._push_guard(n->cond, GuardKind::WhenFalse, &null, n->is_eval)
             self.dispatch_stmt(n->else_)
             self._pop_guards(depth)
         }
@@ -867,7 +897,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
             self.dispatch_stmt(st)
             var *c? = dyn_cast<ConditionalStmt>(st)
             if c != &null {
-                self._push_guard(c->cond, DivGuard::After, st)
+                self._push_guard(c->cond, GuardKind::After, st)
             }
         }
 
@@ -878,13 +908,13 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
     /// `body` under `cond`; then, for the arms after it, `cond` is false.
     priv fn _arm(self, cond: *Expr?, body: *Expr?) {
         var at = self._guard.size()
-        self._push_guard(cond, DivGuard::WhenTrue, &null)
+        self._push_guard(cond, GuardKind::WhenTrue, &null)
         if body != &null && !is_null_addr(body) {
             self.dispatch_expr(body)
         }
 
         if self._guard.size() > at {
-            self._guard_kind[at] = DivGuard::WhenFalse
+            self._guard[at].kind = GuardKind::WhenFalse
         }
     }
 
@@ -922,6 +952,18 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
 
     fn traverse_function_decl(self, n: *FunctionDecl) -> *FunctionDecl {
         self._owners.push(n)
+        for var i: usize = 0; i < n->move_reuse_site.size(); ++i {
+            self._moves.insert(n->move_reuse_site[i] as usize as u64)
+        }
+
+        for var i: usize = 0; i < n->move_reuse_read.size(); ++i {
+            self._moves.insert(n->move_reuse_read[i] as usize as u64)
+        }
+
+        for var i: usize = 0; i < n->binder_write_site.size(); ++i {
+            self._moves.insert(n->binder_write_site[i] as usize as u64)
+        }
+
         var *r = RecursiveASTVisitor<ArrayIndexCheck>::traverse_function_decl(
             self,
             n,
@@ -1018,7 +1060,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
             x.type_ = h->dep
             x.at    = n->parts[i]->range
             x.hole  = true
-            self.sc->instances->add_extent_literal(x)
+            self._record(&x, n->parts[i] as usize as u64)
         }
 
         return true
@@ -1076,7 +1118,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
         x.at        = n->range
         x.lane_form = (k as u8) + 1
         x.lane_call = n
-        self.sc->instances->add_extent_literal(x)
+        self._record(&x, n as usize as u64)
         return true
     }
 
@@ -1087,20 +1129,24 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
         for var i: usize = 0; i < n->params.size(); ++i {
             var *p = *n->params.get(i)
             if !is_null_addr(p) {
-                self._lane_query_type(p->type_, p->name.range)
+                self._lane_query_type(
+                    p->type_,
+                    p->name.range,
+                    p as usize as u64,
+                )
             }
         }
 
-        self._lane_query_type(n->return_type, n->name.range)
+        self._lane_query_type(n->return_type, n->name.range, n as usize as u64)
         return true
     }
 
     fn visit_variable_decl(self, n: *VariableDecl) -> bool {
-        self._lane_query_type(n->type_, n->name.range)
+        self._lane_query_type(n->type_, n->name.range, n as usize as u64)
         return true
     }
 
-    priv fn _lane_query_type(self, t: *Type?, at: SourceRange) {
+    priv fn _lane_query_type(self, t: *Type?, at: SourceRange, node: u64) {
         if t == &null || is_null_addr(self.sc->instances) {
             return
         }
@@ -1111,14 +1157,15 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
             return
         }
 
-        self._lane_queries_in(canon_unqual(c), at, unwrap!(o))
+        self._lane_queries_in(canon_unqual(c), at, unwrap!(o), node)
     }
 
     /// Records each lane query over a type parameter in `t`: at the top, or nested
     /// in a pointer target, a nullable, an array or container element, a tuple, a
     /// function value's signature or a generic argument. A nested one reaches the
-    /// backend at a non-lane instance exactly as a top-level one does.
-    priv fn _lane_queries_in(self, t: *Type?, at: SourceRange, o: *Decl) {
+    /// backend at a non-lane instance exactly as a top-level one does. `node`:
+    /// the declaration of that type.
+    priv fn _lane_queries_in(self, t: *Type?, at: SourceRange, o: *Decl, node: u64) {
         if t == &null || !lane_dependent(t) {
             return
         }
@@ -1136,7 +1183,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
             x.at    = at
             x.lane_form = (if (q->is_mask) => (LaneFormKind::Mask)
                            else => LaneFormKind::Lane) as u8 + 1
-            self.sc->instances->add_extent_literal(x)
+            self._record(&x, node)
             return
         }
 
@@ -1174,7 +1221,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
         }
 
         for var i: usize = 0; i < kids.size(); ++i {
-            self._lane_queries_in(kids[i], at, o)
+            self._lane_queries_in(kids[i], at, o, node)
         }
     }
 
@@ -1216,7 +1263,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
             x.lane_form  = (LaneFormKind::Shuffle as u8) + 1
             x.lane_call  = n
             x.lane_index = true
-            self.sc->instances->add_extent_literal(x)
+            self._record(&x, el as usize as u64)
         }
     }
 
@@ -1247,7 +1294,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
         x.type_ = a
         x.count = n->length()
         x.at    = n->range
-        self.sc->instances->add_extent_literal(x)
+        self._record(&x, n as usize as u64)
         return true
     }
 }
@@ -1270,48 +1317,6 @@ fn zero_division_word(n: *Expr?) -> string {
     }
 
     return "division"
-}
-
-/// Whether code under one guard cannot run where `d` binds the generics:
-/// 1 it cannot, 0 it may, -1 only an instance can tell. `kind` says how
-/// `cond` guards it; `stmt` is the `if` of an After guard. Only a fact
-/// ConformanceChecking::conjunct_vp knows decides (a type fact such as
-/// `sizeof T == 0`, a literal); a run-time condition never rules code out.
-fn guard_rules_out(sc:   *SemaContext,
-                   cc:   *ConformanceChecking,
-                   d:    *Deduction,
-                   kind: DivGuard,
-                   cond: *Expr?,
-                   stmt: *Stmt?) -> i32 {
-    if cond == &null {
-        return 0
-    }
-
-    var v = cc->conjunct_vp(cond, d)
-    if !v.known {
-        return -1
-    }
-
-    var holds = v.v != 0
-    if kind == DivGuard::WhenTrue {
-        return if (holds) => (0) else => 1
-    }
-
-    if kind == DivGuard::WhenFalse {
-        return if (holds) => (1) else => 0
-    }
-
-    var *c? = dyn_cast_if_present<ConditionalStmt>(stmt)
-    if kind != DivGuard::After || c == &null {
-        return 0
-    }
-
-    var ft = FallThrough(sc, false)
-    if holds {
-        return if (ft.block_falls_through(c->then_)) => (0) else => 1
-    }
-
-    return if (c->else_ != &null && !ft.falls_through(c->else_)) => (1) else => 0
 }
 
 /// A deferred hole with no formatter at one instance: its value's type
@@ -1432,12 +1437,17 @@ pub class ExtentInstanceCheck {
             var holes:  [HoleFault]
             for var k: usize = 0; k < lits.size(); ++k {
                 var *lit = &all_lits[lits[k]]
-                var *x?  = d.substitute(lit->type_)
-                if lit->div_kind != DivGuard::None {
-                    if lit->div_kind == DivGuard::Site
-                        && x != &null
-                        && self._tu.is_zero_sized(x)
-                        && !self._div_ruled_out(&cc, &d, lit, &all_lits, &lits) {
+                // No code of this instance. Where Kairo cannot tell, C++,
+                // which has only the branch taken, refuses a hole or a lane
+                // form itself, so it is left to it.
+                var out = cc.site_ruled_out(lit->site, &d)
+                if out == 1 || out < 0 && (lit->hole || lit->lane_form != 0) {
+                    continue
+                }
+
+                var *x? = d.substitute(lit->type_)
+                if lit->div != &null {
+                    if x != &null && self._tu.is_zero_sized(x) {
                         self._report_zero_div(&cc, e, lit, unwrap!(x))
                     }
 
@@ -1489,37 +1499,6 @@ pub class ExtentInstanceCheck {
                 self._report_holes(&cc, e, &holes)
             }
         }
-    }
-
-    /// Whether a guard of the division `site` records (one of `lits`, by
-    /// index into `all`) rules it out at the instance `d` binds.
-    priv fn _div_ruled_out(self,
-                           cc:   *ConformanceChecking,
-                           d:    *Deduction,
-                           site: *ExtentLiteral,
-                           all:  *[ExtentLiteral],
-                           lits: *[usize]) -> bool {
-        for var i: usize = 0; i < lits->size(); ++i {
-            var *g = &(*all)[(*lits)[i]]
-            if g->div_kind == DivGuard::None
-                || g->div_kind == DivGuard::Site
-                || g->div != site->div {
-                continue
-            }
-
-            if guard_rules_out(
-                self.sc,
-                cc,
-                d,
-                g->div_kind,
-                g->guard,
-                g->guard_stmt,
-            ) == 1 {
-                return true
-            }
-        }
-
-        return false
     }
 
     /// SC470E at the divisor `lit` records: `sizeof` of a type that is `x`,

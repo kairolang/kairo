@@ -399,7 +399,7 @@ pub class NamingPending {
 
 /// A type node T left for the late fold (Type::TypeFlags::WaitsForFold),
 /// with what T's walk knew where it met it: the scope names are looked up
-/// in, and whether the node is a generic argument's own chain (`W` of
+/// in, and whether the node is a generic argument or a part of one (`W` of
 /// `Buf<W>`, which reads as a value only there).
 pub struct FoldWaitingType {
     pub var t:       *Type?        = null

@@ -51,6 +51,8 @@ import AST::Node::Types::{
     NullableType,
     PointerType,
     TupleType,
+    TypeExpr,
+    ValueOp,
 }
 import Codegen::Plan::EmitPlan::{
     EmitPlan,
@@ -154,7 +156,7 @@ extend EmitPlan {
     /// is the pack itself), in the variant's `__kairo_pu` union, which the
     /// field walk does not see through: a header declaring a function that
     /// returns `Panic<T, E...>` needs every E complete (Compiler/Spec/Panic.md#the-c-view).
-    fn _arg_by_value(self, prim: *Decl?, i: usize) -> bool {
+    fn _arg_by_value(self, prim: *Decl?, i: usize, held: bool = false) -> bool {
         var *en? = dyn_cast_if_present<Declarations::EnumDecl>(prim)
         if en != &null && en->is_adt {
             var p = DeclFacts::adt_pack_param(en)
@@ -163,7 +165,7 @@ extend EmitPlan {
             }
         }
 
-        return self.param_by_value(prim, i as u32)
+        return self.param_by_value(prim, i as u32, held)
     }
 
     /// With `held`, an argument of an imported template counts too
@@ -575,6 +577,7 @@ extend EmitPlan {
                 self._vp_collect(cast<NullableType>(c)->lowered, d1, row)
             } case TypeKind::FixedArrayType {
                 self._vp_collect(cast<FixedArrayType>(c)->element, d1, row)
+                self._vp_collect(cast<FixedArrayType>(c)->extent_param, d1, row)
             } case TypeKind::TupleType {
                 var *tp = cast<TupleType>(c)
                 for var i: usize = 0; i < tp->elements.size(); ++i {
@@ -605,6 +608,22 @@ extend EmitPlan {
 
                 for var i: usize = 0; i < r->args.size(); ++i {
                     self._vp_collect(*r->args.get(i), d1, row)
+                }
+            } case TypeKind::TypeExpr {
+                // `sizeof P` in a value is read where the type is spelled.
+                var *v = cast<TypeExpr>(c)
+                if v->is_value && (v->vop == ValueOp::SizeOf || v->vop == ValueOp::AlignOf) {
+                    var recs: [*Decl]
+                    self._value_records(v->vops[0], &recs)
+                    for var i: usize = 0; i < recs.size(); ++i {
+                        row->vp.insert(recs[i] as usize as u64)
+                    }
+                }
+
+                for var i: usize = 0; i < v->vops.size(); ++i {
+                    if isa<TypeExpr>(v->vops[i]) {
+                        self._vp_collect(v->vops[i], d1, row)
+                    }
                 }
             } default { }
         }

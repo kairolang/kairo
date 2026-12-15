@@ -346,6 +346,8 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
             self.rec_type(v->vty)
         } else if v->vop == ValueOp::List {
             self.rec_type(v->vty)
+        } else if v->vop == ValueOp::SizeOf || v->vop == ValueOp::AlignOf {
+            self.rec_type(v->vops[0])
         }
 
         for var i: usize = 0; i < v->vops.size(); ++i {

@@ -501,6 +501,8 @@ fn io_function_decl(ar: *ASTArchive, n: *Declarations::FunctionDecl) {
             "FunctionDecl::panic_arm_at",
         )
 
+        ar->sema_zero(n->panic_try.size() as u64, "FunctionDecl::panic_try")
+
         ar->sema_zero(
             n->move_reuse_site.size() as u64,
             "FunctionDecl::move_reuse_site",

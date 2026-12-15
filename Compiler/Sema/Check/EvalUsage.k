@@ -70,8 +70,11 @@ import AST::Context::DeclContext::{
     DeclContextKind,
 }
 import AST::DeclFacts::{
+    decl_extension_of,
+    decl_generic_params,
     decl_is_imported,
     decl_is_instance,
+    decl_is_requirement,
     decl_requires_clause,
     is_global_storage,
 }
@@ -134,6 +137,7 @@ import AST::Node::Types::{
     TypeOfType,
     ValueOp,
 }
+import AST::OperatorFacts::OperatorFacts
 import AST::VisibilityFacts::{
     decl_in_library,
     default_visibility_of,
@@ -146,6 +150,7 @@ import Diagnostic::NoteText::{
 }
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
+import Sema::Check::Conformance::ConformanceChecking
 import Sema::Check::ConstEval::{
     ArrayExtentCall,
     ConstEval,
@@ -344,6 +349,10 @@ pub class EvalNeeds derives RecursiveASTVisitor<EvalNeeds> {
 
         if v->vop == ValueOp::List {
             self.rec_type(v->vty, r)
+        }
+
+        if v->vop == ValueOp::SizeOf || v->vop == ValueOp::AlignOf {
+            self.rec_type(v->vops[0], r)
         }
 
         if v->vdecl != &null {
@@ -1225,69 +1234,60 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
             return true
         }
 
-        if self.tu.is_tuple_requirement(n->resolved_op)
-            && n->lhs != &null
-            && self._tuple_eq_eval(self.tu.object_of(n->lhs->type_), 0) {
+        var *f? = dyn_cast_if_present<Declarations::FunctionDecl>(
+            n->resolved_op,
+        )
+
+        if f == &null || f->is_eval() {
             return true
         }
 
-        if n->resolved_op != &null
-            && isa_and_present<Declarations::FunctionDecl>(n->resolved_op)
-            && !cast<Declarations::FunctionDecl>(unwrap!(n->resolved_op))->is_eval() {
-            self._op_not_eval(
-                n->range,
-                cast<Declarations::FunctionDecl>(unwrap!(n->resolved_op)),
-            )
+        if n->lhs != &null
+            && self.tu.is_tuple_requirement(f)
+            && self.tu.compares_in_eval(n->lhs->type_) {
+            return true
+        }
+
+        if !self._left_to_instances(n, f) {
+            self._op_not_eval(n->range, f)
         }
 
         return true
     }
 
-    /// A tuple's `==` is eval where every element compares by its builtin
-    /// `==` (a primitive or a pointer, whose operator no extension can
-    /// declare) or is such a tuple: the backend's `==` for a tuple is
-    /// constexpr and compares those elements in place (EmitWitness::
-    /// _tuple_member). A record element's `==` goes through its witness,
-    /// which is not.
-    priv fn _tuple_eq_eval(self, t: *Type?, depth: u32) -> bool {
-        if t == &null || !self.tu.is_tuple(t) || depth > 64 {
+    /// `a == b` on a `T` of the eval fn being walked, through T's bound
+    /// (`f`, the bound's requirement): which operator runs is the instance's
+    /// to say, `i32`'s own or a record's `eval fn op ==`, so each instance
+    /// is checked where it is used (ConformanceChecking::_check_eval_op). Not
+    /// in a member of a generic record: the record's instance says nothing of
+    /// which members are called.
+    priv fn _left_to_instances(self,
+                               n: *Expressions::BinaryOperatorExpr,
+                               f: *Declarations::FunctionDecl) -> bool {
+        if self._ctx_fn == 0 || self._fns.size() == 0 || n->lhs == &null {
             return false
         }
 
-        var elems = self.tu.tuple_elems(t)
-        for var i: usize = 0; i < elems.size(); ++i {
-            var *e? = self.tu.object_of(elems[i])
-            if self.tu.kind_of(e) != BuiltinKind::COUNT || self.tu.pointee(e) != &null {
-                continue
-            }
-
-            if !self._tuple_eq_eval(e, depth + 1) {
-                return false
-            }
+        if !decl_is_requirement(f) || !OperatorFacts::compares(OperatorFacts::op_kind(f)) {
+            return false
         }
 
-        return true
+        var *x? = self.tu.object_of(n->lhs->type_)
+        if x == &null || !x->is_dependent() {
+            return false
+        }
+
+        var *fn_  = self._fns[self._fns.size() - 1]
+        var *ext? = decl_extension_of(fn_)
+        if ext != &null {
+            return decl_generic_params(fn_).size() + decl_generic_params(ext).size() > 0
+        }
+
+        return !fn_->is_method() && decl_generic_params(fn_).size() > 0
     }
 
     priv fn _op_not_eval(self, at: SourceRange, f: *Declarations::FunctionDecl) {
-        var b = self.sc->diag->report(
-            DiagID::SC189E,
-            at.start,
-            "an eval context can use only 'eval' operators; this one is not 'eval'",
-        )
-
-        b.first(at)
-        b.note(
-            DiagCode(DiagID::SC189N),
-            f->range.start,
-            "the operator is declared here",
-        )->child_first(f->range)
-
-        if !self._foreign(f) {
-            b.insert(f->range.start, "eval ", "make it 'eval'")
-        }
-
-        b.emit()
+        ConformanceChecking(self.sc).op_not_eval(at, f)
     }
 
     fn visit_chain_expr(self, n: *ChainExpr) -> bool {

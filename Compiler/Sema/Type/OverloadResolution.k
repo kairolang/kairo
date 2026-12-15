@@ -162,6 +162,7 @@ import Sema::Check::Conformance::{
 import Sema::Check::ValueSlot::ValueSlot
 import Sema::Foreign::ForeignInstantiate::ForeignInstantiate
 import Sema::Lower::LowerSynth::LowerSynth
+import Sema::Resolve::GenericArgs::GenericArgs
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
 import Sema::Type::ArgumentDeduction::Deduction
@@ -3406,18 +3407,7 @@ pub class OverloadResolution {
                 return true
             }
 
-            var *ca?     = canon_unqual(a)
-            var is_value = isa_and_present<TypeExpr>(ca) && cast<TypeExpr>(unwrap!(ca))->is_value
-            if isa_and_present<GenericParamType>(ca) {
-                var *g = cast<GenericParamType>(unwrap!(ca))
-                var ps = decl_generic_params(g->owner)
-                var ix = (g->param_index as usize)
-                if g->owner != &null && ix < ps.size() && !is_null_addr(ps[ix]) {
-                    is_value = ps[ix]->is_const_param
-                }
-            }
-
-            if is_value != gp->is_const_param {
+            if GenericArgs::is_value(a) != gp->is_const_param {
                 c->reject()
                 var nm = self.sc->ctx->get_spelling(gp->name)
                 c->reason = if (gp->is_const_param) => (f"'{nm}' is a generic value parameter, and argument {i + 1} is a type")
@@ -4293,15 +4283,8 @@ pub class OverloadResolution {
                     } else {
                         c->reason += "; a 'fn' value may hold a capturing closure, which has no function pointer: only a named function or a closure that captures nothing is a raw 'unsafe fn'"
                     }
-                } else if self._read_range_of_mutable(a, pt) {
-                    // An argument is a read, so `v[a..b]` took `op []`; only a
-                    // `var` binding takes the place form (ExprTyping.md#the-split-subscript).
-                    var src = string("v[a..b]")
-                    if !is_null_addr(self.tu.sc->ctx) && !is_null_addr(self.tu.sc->ctx->sm) {
-                        src = self.tu.sc->ctx->sm->get_text(unwrap!(a->expr)->range)
-                    }
-
-                    c->reason += f"; a range subscript passed as an argument is read through 'op []'; bind a writable view first: 'var s: {self.tu.str(shown)} = {src}'"
+                } else if self.read_range_of_mutable(a->expr, a->ty, pt) {
+                    c->reason += "; " + self.range_view_hint(unwrap!(a->expr), shown)
                 } else if unwrap!(f)->is_imported()
                     && a->ty != &null
                     && self.tu.is_string(a->ty)
@@ -5858,9 +5841,9 @@ pub class OverloadResolution {
     /// was read as `[const T;]` where the slice `to` wants `[T;]` of the same T: its
     /// place form would have given the `[T;]`. A const container, or one
     /// whose elements are const, has no writable view to suggest.
-    priv fn _read_range_of_mutable(self, a: *ArgInfo, to: *Type?) -> bool {
-        var *s? = if (a->expr != &null) => (dyn_cast_if_present<SubscriptExpr>(
-                      self.tu.strip_parens(unwrap!(a->expr)),
+    pub fn read_range_of_mutable(self, e: *Expr?, ty: *Type?, to: *Type?) -> bool {
+        var *s? = if (e != &null) => (dyn_cast_if_present<SubscriptExpr>(
+                      self.tu.strip_parens(unwrap!(e)),
                   ))
                   else => null
         if s == &null
@@ -5883,7 +5866,20 @@ pub class OverloadResolution {
         return be != &null
             && !canon_has_const(be)
             && self.conv != &null
-            && unwrap!(self.conv)->views_as_const_slice(to, a->ty)
+            && unwrap!(self.conv)->views_as_const_slice(to, ty)
+    }
+
+    /// What to say for a range subscript read as `[const T;]` where a
+    /// `[T;]` is wanted (read_range_of_mutable): an argument is a read, so
+    /// `v[a..b]` took `op []`; only a `var` binding takes the place form
+    /// (ExprTyping.md#the-split-subscript). `shown` is the type to bind.
+    pub fn range_view_hint(self, e: *Expr, shown: *Type?) -> string {
+        var src = string("v[a..b]")
+        if !is_null_addr(self.tu.sc->ctx) && !is_null_addr(self.tu.sc->ctx->sm) {
+            src = self.tu.sc->ctx->sm->get_text(e->range)
+        }
+
+        return f"a range subscript passed as an argument is read through 'op []'; bind a writable view first: 'var s: {self.tu.str(shown)} = {src}'"
     }
 
     /// The borrowing binder (BinderBorrow) a failed call changes: the

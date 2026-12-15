@@ -485,13 +485,16 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     /// the first pair of arms naming one type at `d`'s bindings.
     priv fn _instance_arms(self, e: *InstanceEntry, h: *Declarations::FunctionDecl, d: *Deduction) {
         var start: usize = 0
+        var group: usize = 0
         var n            = h->panic_arms.size()
+        var cc           = ConformanceChecking(self.sc)
         for var i: usize = 0; i <= n; ++i {
             if i < n && h->panic_arms[i] != &null {
                 continue
             }
 
-            var done = false
+            var done = group < h->panic_try.size() && cc.site_ruled_out(h->panic_try[group], d) == 1
+            group += 1
             for var a: usize = start; a < i && !done; ++a {
                 var *ta? = self._arm_at(h->panic_arms[a], d)
                 if ta == &null {
@@ -2097,6 +2100,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     priv fn _record_arms(self, w: *PanicWalk, f: *Declarations::FunctionDecl) {
         var ts: [*Type?]
         var rs: [SourceRange]
+        var at: [u64]
         for var i: usize = 0; i < w->tries.size(); ++i {
             var *t = &w->tries[i]
             var n = if (t->stmt != &null) => (unwrap!(t->stmt)->arms.size())
@@ -2138,6 +2142,9 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
 
             ts.push(&null)
             rs.push(SourceRange::invalid())
+            at.push(
+                if (t->stmt != &null) => (unwrap!(t->stmt) as usize as u64) else => unwrap!(t->expr) as usize as u64,
+            )
         }
 
         if ts.size() == 0 {
@@ -2147,6 +2154,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         var *home? = panic_home(f)
         unwrap!(home)->panic_arms.from_vec(const &ts, self.sc->ctx)
         unwrap!(home)->panic_arm_at.from_vec(const &rs, self.sc->ctx)
+        unwrap!(home)->panic_try.from_vec(const &at, self.sc->ctx)
     }
 
     /// A C++ exception arm (§3.5): marked for PanicLowering, which keeps it

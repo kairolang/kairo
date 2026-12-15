@@ -40,7 +40,11 @@ import AST::LangItems::{
     LangMembers,
 }
 import AST::Node::Base::Type
-import AST::Node::CanonicalNodes::canon_unqual
+import AST::Node::CanonicalNodes::{
+    BuiltinType,
+    builtin_info,
+    canon_unqual,
+}
 import AST::Node::Casting::{
     cast,
     dyn_cast,
@@ -1105,6 +1109,27 @@ pub class OperatorFacts {
     pub static fn is_comparison(k: TokenKind) -> bool {
         var *r? = operator_row(k)
         return r != &null && r->comparison
+    }
+
+    /// is_comparison, or `<=>`, which the others may be derived from.
+    pub static fn compares(k: TokenKind) -> bool {
+        return k == TokenKind::OpLessEqualGreater || OperatorFacts::is_comparison(k)
+    }
+
+    /// Canonical `t` compares by an operator of its own that the backend has
+    /// built in: a primitive or a pointer, and no extension can declare one
+    /// on either. Such a comparison is a constant expression, so the witness
+    /// spelled with it is constexpr and an eval context takes it. Not a
+    /// float the library implements as a class, its operator is a function.
+    pub static fn compares_builtin(t: *Type?) -> bool {
+        var *c? = canon_unqual(t)
+        var *b? = dyn_cast_if_present<BuiltinType>(c)
+        if b != &null {
+            var *i = builtin_info(b->builtin)
+            return !i->is_float() || i->is_backend_float()
+        }
+
+        return dyn_cast_if_present<PointerType>(c) != &null
     }
 
     /// `%`, `<<` and `>>`: built in on integers only, never on a float (a

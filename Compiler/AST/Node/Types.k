@@ -1037,6 +1037,9 @@ pub enum ValueOp derives u8 {
     /// `[1.0, 2.0]`: vops its elements, each at its lane's type once vty,
     /// the lane vector or mask it fills, is known (ValueSlot).
     List,
+    Element, ///< vops[0]: an array; vops[1]: the index (ValueSlot::element).
+    SizeOf,  ///< vops[0]: the type measured, as AlignOf's is.
+    AlignOf,
 }
 
 pub class TypeExpr derives Type {

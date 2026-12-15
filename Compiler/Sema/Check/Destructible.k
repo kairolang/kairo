@@ -117,7 +117,10 @@ import AST::Node::Expressions::{
     ParenExpr,
     TupleLiteralExpr,
 }
-import AST::Node::Statements::ReturnStmt
+import AST::Node::Statements::{
+    ConditionalStmt,
+    ReturnStmt,
+}
 import AST::ParamMode::ParamMode
 import AST::Visitor::RecursiveASTVisitor::{
     RecursiveASTVisitor,
@@ -163,6 +166,8 @@ pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
     priv var _generic: *Decl? = null
     /// The function whose body the walk is in (ctor_own_field_write).
     priv var _fn: *FunctionDecl? = null
+    /// The `eval if` branches the instance does not take: no code of it.
+    priv var _skip: *llvm::DenseSet<u64>? = null
     /// Values whose object a declaration takes over (file header): never
     /// temporaries. Keyed by address.
     priv var _taken: llvm::DenseSet<u64>
@@ -188,13 +193,16 @@ pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
     /// methods) at the instance `sub` binds, named `iname`: a local,
     /// parameter, return or temporary whose type is dependent and whose
     /// instance type cannot be destroyed. A concrete one was reported with
-    /// the pattern.
+    /// the pattern. `skip`: the `eval if` branches the instance leaves out.
     fn instance_failures(self,
                          body:        *Decl?,
                          sub:         *Substitution,
                          const iname: string,
-                         out:         *[LifecycleFailure]) {
+                         out:         *[LifecycleFailure],
+                         skip:        *llvm::DenseSet<u64>) {
+        self._skip = skip
         self._instance(body, sub, iname, out, false)
+        self._skip = null
     }
 
     /// The first place `body` moves a value whose type is a parameter that
@@ -206,10 +214,13 @@ pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
                           body:        *Decl?,
                           sub:         *Substitution,
                           const iname: string,
-                          out:         *[LifecycleFailure]) {
+                          out:         *[LifecycleFailure],
+                          skip:        *llvm::DenseSet<u64>) {
         self._moves    = true
         self._reported = false
+        self._skip     = skip
         self._instance(body, sub, iname, out, true)
+        self._skip  = null
         self._moves = false
     }
 
@@ -278,6 +289,30 @@ pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
 
         self._fn = saved
         return r
+    }
+
+    fn traverse_conditional_stmt(self, n: *ConditionalStmt) -> *ConditionalStmt {
+        var *skip? = self._skip
+        if skip == &null || !n->is_eval {
+            return RecursiveASTVisitor<DestructibleCheck>::traverse_conditional_stmt(
+                self,
+                n,
+            )
+        }
+
+        if !is_null_addr(n->cond) {
+            self.dispatch_expr(n->cond)
+        }
+
+        if !unwrap!(skip)->contains(n->then_ as usize as u64) {
+            self.traverse_block(n->then_)
+        }
+
+        if n->else_ != &null && !unwrap!(skip)->contains(unwrap!(n->else_) as usize as u64) {
+            self.dispatch_stmt(n->else_)
+        }
+
+        return n
     }
 
     /// # declarations

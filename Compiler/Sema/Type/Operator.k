@@ -146,6 +146,7 @@ import AST::Node::Declarations::{
     ExtensionDecl,
     FieldDecl,
     FunctionDecl,
+    GenericParamDecl,
     ParamDecl,
     StorageClass,
     StructDecl,
@@ -557,6 +558,38 @@ pub class <T: type> OperatorTyping {
             bounded,
             f"'{sym}' on '{pname}' needs a bound that declares {self._granting(k, sym)}",
         )
+
+        return true
+    }
+
+    /// Each element `ps` (TypeUtil::tuple_params) of tuple `t` is Eq by its
+    /// parameter's bounds, as a generic callee's argument is held to the
+    /// caller's (CallTyping::_param_meets). False after the bound error at
+    /// `n` for the first that is not. Any other dependent element is the
+    /// instance's to answer (ConformanceChecking::_dependent_tuple).
+    priv fn _tuple_elems_eq(self, n: *BinaryOperatorExpr, t: *Type, const ps: [*Type]) -> bool {
+        var iface: *Type? = self.dyn()->tu.eq_iface()
+        for var i: usize = 0; i < ps.size(); ++i {
+            var x: *Type = ps[i]
+            if self.dyn()->_param_meets(x, iface) {
+                continue
+            }
+
+            var gp: *GenericParamDecl? = self.dyn()->tu.op_checked_param(x)
+            if gp == &null {
+                continue
+            }
+
+            var sym = self.dyn()->sc->ctx->get_spelling(n->op_token)
+            self.dyn()->needs_bound(
+                n,
+                unwrap!(gp),
+                self._bounded(x),
+                f"'{sym}' on '{self.dyn()->tu.str(t)}' compares its elements, and '{self.dyn()->tu.str(x)}' needs a bound that grants 'Eq'",
+            )
+
+            return false
+        }
 
         return true
     }
@@ -1932,7 +1965,16 @@ pub class <T: type> OperatorTyping {
         // the backend has no conversion between two Slice instances.
         var view_recv = (own_op && self._slice_operand(lt))
             || (k == TokenKind::KwIn && self.dyn()->tu.viewable_array(rt) != &null)
-        if (self._is_dependent(lt) || self._is_dependent(rt)) && !bounded && !view_recv {
+        // Two values of one tuple type compare through Eq's `op ==`, met
+        // element-wise; ConformanceChecking checks the elements and gives the
+        // call its row, or each instance of a generic body its own. Deferred,
+        // the backend has no `==` on a tuple.
+        var ps: [*Type]
+        var tuple_eq = self._is_equality(k) && lt == rt && self.dyn()->tu.tuple_params(lt, &ps)
+        if (self._is_dependent(lt) || self._is_dependent(rt))
+            && !bounded
+            && !view_recv
+            && !tuple_eq {
             // Two values of one generic ADT instance whose enum declares no
             // `==`: the tag compare below needs nothing from the arguments
             // (EnumLayoutQuery reads a dependent layout's variant through
@@ -2225,12 +2267,13 @@ pub class <T: type> OperatorTyping {
             // plain enums; a record compares only through its own `op ==`, and
             // an ADT enum that declares none by its tags.
             if self._is_equality(k) {
-                // Two values of one concrete tuple type compare through Eq's
-                // `op ==`, met element-wise; ConformanceChecking checks the
-                // elements and gives the call its row.
-                if lt == rt && !self._is_dependent(lt) && self.dyn()->tu.is_tuple(lt) {
+                if tuple_eq {
                     var *eq? = self.dyn()->tu.eq_requirement()
                     if eq != &null {
+                        if !self._tuple_elems_eq(n, lt, ps) {
+                            return &null
+                        }
+
                         n->resolved_op = eq
                         n->op_via_free = false
                         n->op_instance = &null

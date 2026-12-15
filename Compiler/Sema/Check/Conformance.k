@@ -62,11 +62,13 @@ import AST::ASTSupport::{
 import AST::Context::DeclContext::DeclContext
 import AST::Context::InstantiationRegistry::{
     ConformanceRow,
+    GuardKind,
     InstanceEntry,
     InstanceLatch,
     PartialOracle,
     PartialPredValue,
     PartialQuestions,
+    SiteGuard,
 }
 import AST::Context::SymbolTable::DeclName
 import AST::Context::TranslationUnit::TranslationUnit
@@ -80,6 +82,7 @@ import AST::DeclFacts::{
     decl_is_ctor_requirement,
     decl_is_imported,
     decl_is_instance,
+    decl_is_requirement,
     decl_methods,
     decl_name_tok,
     decl_pattern,
@@ -185,6 +188,7 @@ import Sema::Check::ClassLifecycle::{
     copy_only_record,
     lifecycle_of,
 }
+import Sema::Check::ControlFlowAnalysis::FallThrough
 import Sema::Check::Destructible::DestructibleCheck
 import Sema::Check::EffectPropagation::panic_base_at
 import Sema::Check::ValueSlot::ValueSlot
@@ -203,6 +207,7 @@ import Sema::Type::Conversion::{
     Conversion,
     ImplicitRank,
 }
+import Sema::Type::LaneRules::lane_index_node
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::{
     TypeUtil,
@@ -224,7 +229,9 @@ import Token::TokenKind::TokenKind
 pub class _NestedUses derives RecursiveASTVisitor<_NestedUses> {
     pub var calls: [*CallExpr]
     pub var ops:   [*BinaryOperatorExpr]
-    pub var types: [*Type]
+    /// Comparisons made through a bound, whose operator is the instance's.
+    pub var bound_cmps: [*BinaryOperatorExpr]
+    pub var types:      [*Type]
     /// Parallel to `types`: where each was found, the hop note's place.
     pub var type_at: [SourceRange]
     /// Every `T impl I` of an `eval if` condition, met or not.
@@ -259,6 +266,14 @@ pub class _NestedUses derives RecursiveASTVisitor<_NestedUses> {
             var *b = cast<BinaryOperatorExpr>(e)
             if b->op_dep_args.size() > 0 || b->op_instance != &null {
                 self.ops.push(b)
+            }
+
+            var *f? = dyn_cast_if_present<Declarations::FunctionDecl>(
+                b->resolved_op,
+            )
+
+            if decl_is_requirement(f) && OperatorFacts::compares(OperatorFacts::op_kind(f)) {
+                self.bound_cmps.push(b)
             }
 
             return true
@@ -333,6 +348,21 @@ pub class _NestedUses derives RecursiveASTVisitor<_NestedUses> {
         }
 
         return n
+    }
+}
+
+/// The `eval if`s of a body, each `else if` link its own.
+class _EvalIfScan derives RecursiveASTVisitor<_EvalIfScan> {
+    pub var ifs: [*Statements::ConditionalStmt]
+
+    fn _EvalIfScan(self) { }
+
+    fn visit_conditional_stmt(self, n: *Statements::ConditionalStmt) -> bool {
+        if n->is_eval {
+            self.ifs.push(n)
+        }
+
+        return true
     }
 }
 
@@ -1335,17 +1365,22 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// `sizeof` of a zero-sized type, `typeof A == B` and `!=`,
     /// the trivially-copyable / -destructible facts (`is_..!(T)` and the
     /// `__builtin_is_...<T>()` lang items), from ClassLifecycle, and a
-    /// conformance or `derives` test (_constraint_vp). Anything
-    /// else is unknown (InstantiationRegistry::requires_holds is the same
-    /// shape for a partial's clause).
-    priv fn _vp(self, e: *Expr?, d: *Deduction, depth: u32) -> PartialPredValue {
+    /// conformance or `derives` test (_constraint_vp); with `values`, an
+    /// integer value parameter or constant too, which a clause leaves to the
+    /// backend. Anything else is unknown (InstantiationRegistry::
+    /// requires_holds is the same shape for a partial's clause).
+    priv fn _vp(self,
+                e:      *Expr?,
+                d:      *Deduction,
+                depth:  u32,
+                values: bool = false) -> PartialPredValue {
         var out = PartialPredValue{}
         if e == &null || depth > 64 {
             return out
         }
 
         if isa<ParenExpr>(e) {
-            return self._vp(cast<ParenExpr>(e)->inner, d, depth + 1)
+            return self._vp(cast<ParenExpr>(e)->inner, d, depth + 1, values)
         }
 
         if isa<BooleanLiteralExpr>(e) {
@@ -1477,7 +1512,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         if isa<UnaryOperatorExpr>(e) {
             var *u = cast<UnaryOperatorExpr>(e)
-            var x  = self._vp(u->operand, d, depth + 1)
+            var x  = self._vp(u->operand, d, depth + 1, values)
             if !x.known {
                 return out
             }
@@ -1509,7 +1544,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 return self._typeof_vp(bn, d)
             }
 
-            var l = self._vp(bn->lhs, d, depth + 1)
+            var l = self._vp(bn->lhs, d, depth + 1, values)
             if k == TokenKind::OpAmpAmp || k == TokenKind::KwAnd {
                 if l.known && l.v == 0 {
                     out.known = true
@@ -1517,7 +1552,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                     return out
                 }
 
-                var r = self._vp(bn->rhs, d, depth + 1)
+                var r = self._vp(bn->rhs, d, depth + 1, values)
                 if r.known && r.v == 0 {
                     out.known = true
                     out.v     = 0
@@ -1539,7 +1574,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                     return out
                 }
 
-                var r = self._vp(bn->rhs, d, depth + 1)
+                var r = self._vp(bn->rhs, d, depth + 1, values)
                 if r.known && r.v != 0 {
                     out.known = true
                     out.v     = 1
@@ -1554,7 +1589,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 return out
             }
 
-            var r = self._vp(bn->rhs, d, depth + 1)
+            var r = self._vp(bn->rhs, d, depth + 1, values)
             if !l.known || !r.known {
                 return out
             }
@@ -1607,6 +1642,18 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
             out.known = false
             return out
+        }
+
+        if values && (isa<NamedIdentExpr>(e) || isa<ChainExpr>(e)) {
+            var *n? = lane_index_node(self.sc, e, 0)
+            var *te? = dyn_cast_if_present<TypeExpr>(
+                if (n != &null) => (d->substitute(n)) else => &null,
+            )
+
+            if te != &null && te->is_exact() && te->vmag <= (i64::MAX as u64) {
+                out.known = true
+                out.v = if (te->vneg) => ((0 as i64) - (te->vmag as i64)) else => (te->vmag as i64)
+            }
         }
 
         return out
@@ -3702,6 +3749,13 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 continue
             }
 
+            // Not both in this instance, or, where Kairo cannot tell, left
+            // to C++, which refuses the copy.
+            if self.site_ruled_out(site as usize as u64, d) != 0
+                || self.site_ruled_out(read as usize as u64, d) != 0 {
+                continue
+            }
+
             var bad: *Type? = null
             var elem        = self._is_pack_element(site, prim)
             if isa<PackExpansionExpr>(site) {
@@ -3817,6 +3871,10 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             )
 
             if is_null_addr(site) || vd == &null || vd->type_ == &null {
+                continue
+            }
+
+            if self.site_ruled_out(site as usize as u64, d) != 0 {
                 continue
             }
 
@@ -5488,15 +5546,99 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         return false
     }
 
-    /// Conjunct `c` under `d`. Also how a zero divisor's guard is decided
-    /// (ArrayIndexCheck, ExtentInstanceCheck).
-    pub fn conjunct_vp(self, c: *Expr, d: *Deduction) -> PartialPredValue {
+    /// Whether code under `g` cannot run where `d` binds the generics: 1 it
+    /// cannot, 0 it may, -1 only an instance can tell. Only a fact
+    /// conjunct_vp knows decides (a type fact such as `sizeof T == 0`, a
+    /// literal, and with `values` a value parameter); a run-time condition
+    /// never rules code out.
+    pub fn guard_rules_out(self, g: *SiteGuard, d: *Deduction, values: bool = false) -> i32 {
+        if g->cond == &null {
+            return 0
+        }
+
+        var v = self.conjunct_vp(unwrap!(g->cond), d, values)
+        if !v.known {
+            return -1
+        }
+
+        var holds = v.v != 0
+        if g->kind == GuardKind::WhenTrue {
+            return if (holds) => (0) else => 1
+        }
+
+        if g->kind == GuardKind::WhenFalse {
+            return if (holds) => (1) else => 0
+        }
+
+        var *c? = dyn_cast_if_present<Statements::ConditionalStmt>(g->stmt)
+        if c == &null {
+            return 0
+        }
+
+        var ft = FallThrough(self.sc, false)
+        if holds {
+            return if (ft.block_falls_through(c->then_)) => (0) else => 1
+        }
+
+        return if (c->else_ != &null && !ft.falls_through(c->else_)) => (1) else => 0
+    }
+
+    /// Whether the instance `d` binds leaves out `site`, a node of its
+    /// generic's body, by the conditions filed for it
+    /// (InstantiationRegistry::site_guards), answered as guard_rules_out. An
+    /// instance has only the `eval if` branches it takes (eval.mdx), so
+    /// every check that judges a site per instance asks here first.
+    pub fn site_ruled_out(self, site: u64, d: *Deduction) -> i32 {
+        var guards: [SiteGuard]
+        self.sc->instances->site_guards(site, &guards)
+        var out = 0
+        for var i: usize = 0; i < guards.size(); ++i {
+            var r = self.guard_rules_out(&guards[i], d, true)
+            if r == 1 {
+                return 1
+            }
+
+            if r < 0 {
+                out = -1
+            }
+        }
+
+        return out
+    }
+
+    /// The branches of `body`'s `eval if`s the instance `d` binds does not
+    /// take, by address, for a check that walks the body. Both branches
+    /// where this cannot tell: C++ refuses the one taken.
+    priv fn _untaken_branches(self, body: *Decl?, d: *Deduction, out: *llvm::DenseSet<u64>) {
+        if body == &null {
+            return
+        }
+
+        var scan = _EvalIfScan()
+        scan.dispatch_decl(unwrap!(body))
+        for var i: usize = 0; i < scan.ifs.size(); ++i {
+            var *n = scan.ifs[i]
+            var g  = SiteGuard()
+            g.cond = n->cond
+            if self.guard_rules_out(&g, d, true) != 0 {
+                out->insert(n->then_ as usize as u64)
+            }
+
+            g.kind = GuardKind::WhenFalse
+            if n->else_ != &null && self.guard_rules_out(&g, d, true) != 0 {
+                out->insert(unwrap!(n->else_) as usize as u64)
+            }
+        }
+    }
+
+    /// Conjunct `c` under `d`. Also how a SiteGuard is decided.
+    pub fn conjunct_vp(self, c: *Expr, d: *Deduction, values: bool = false) -> PartialPredValue {
         var *e? = self.tu.strip_parens(c)
         if isa_and_present<ConstraintExpr>(e) {
             return self._constraint_vp(cast<ConstraintExpr>(unwrap!(e)), d)
         }
 
-        return self._vp(e, d, 0)
+        return self._vp(e, d, 0, values)
     }
 
     /// `e` tests an open parameter: a conformance or `derives` of one,
@@ -6182,11 +6324,14 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var *body?                 = self.instance_body(e, &pattern_args)
         var d                      = Deduction(self.sc, &null)
         self.bind_body(&d, e, body, pattern_args, false)
+        var skip = llvm::DenseSet<u64>()
+        self._untaken_branches(body, &d, &skip)
         DestructibleCheck(self.sc).instance_failures(
             body,
             &d,
             self.inst_name(e),
             out,
+            &skip,
         )
     }
 
@@ -6224,11 +6369,14 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var *body?                 = self.instance_body(e, &pattern_args)
         var d                      = Deduction(self.sc, &null)
         self.bind_body(&d, e, body, pattern_args, false)
+        var skip = llvm::DenseSet<u64>()
+        self._untaken_branches(body, &d, &skip)
         DestructibleCheck(self.sc).instance_unmovable(
             body,
             &d,
             self.inst_name(e),
             out,
+            &skip,
         )
     }
 
@@ -6421,6 +6569,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         self._collect_uses(e, unwrap!(prim), body, &uses)
         if uses.calls.size() == 0
             && uses.ops.size() == 0
+            && uses.bound_cmps.size() == 0
             && uses.types.size() == 0
             && uses.ifs.size() == 0 {
             return
@@ -6447,7 +6596,9 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         self._ask_tests(e, &uses, &d)
-        self._reach_uses(from, &uses, &d)
+        if self._reach_cmps(e, unwrap!(prim), &uses, &d) {
+            self._reach_uses(from, &uses, &d)
+        }
     }
 
     /// What instance `e`'s `body` (instance_body) uses: a function's, or a
@@ -6611,6 +6762,47 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
     }
 
+    /// The comparisons in `uses` at instance `e` of `prim`, `d` binding its
+    /// parameters. A dependent tuple's `==` needs the Eq row of the tuple this
+    /// instance makes of it, as a bound's operator needs the bound's; an eval
+    /// fn takes only an operator that runs at compile time. False after a
+    /// tuple with no Eq was reported.
+    priv fn _reach_cmps(self,
+                        e:    *InstanceEntry,
+                        prim: *Decl,
+                        uses: *_NestedUses,
+                        d:    *Deduction) -> bool {
+        var rows: [*ConformanceRow]
+        for var i: usize = 0; i < uses->bound_cmps.size(); ++i {
+            var *x? = self._dependent_tuple(uses->bound_cmps[i], d)
+            if x == &null {
+                continue
+            }
+
+            var *iface? = self.tu.eq_iface()
+            var *row?   = self.conforms(x, iface)
+            if row == &null || !row->ok {
+                self._report(e->use_at, &null, unwrap!(x), iface, row, e)
+                return false
+            }
+
+            rows.push(unwrap!(row))
+        }
+
+        if rows.size() > 0 {
+            self.sc->instances->add_rows(e, &rows)
+        }
+
+        var *pf? = dyn_cast<Declarations::FunctionDecl>(prim)
+        if pf != &null && pf->is_eval() && !e->is_explicit {
+            for var i: usize = 0; i < uses->bound_cmps.size(); ++i {
+                self._check_eval_op(e, d, uses->bound_cmps[i])
+            }
+        }
+
+        return true
+    }
+
     /// The instances `uses` name at `d`, reached from `from` and made live
     /// one hop below it; only queued while `_asking`.
     priv fn _reach_uses(self, from: *InstanceEntry, uses: *_NestedUses, d: *Deduction) {
@@ -6693,6 +6885,117 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 }
             }
         }
+    }
+
+    /// Comparison `b` of eval fn instance `e`, through a bound: the operator
+    /// that runs is the one the operand's type meets the bound with at `e`'s
+    /// arguments (`d`), and an eval context takes it only when it is eval, a
+    /// C++ constexpr one or a builtin's (TypeUtil::compares_in_eval). SC189E
+    /// at the instance's use; EvalUsageChecking reports every other operator
+    /// where it is written. A generic extension's eval operator compares
+    /// through its own bounds (`Wrap<T>`'s through T's), read at the row's
+    /// arguments: no call names an instance of it.
+    priv fn _check_eval_op(self,
+                           e:     *InstanceEntry,
+                           d:     *Deduction,
+                           b:     *BinaryOperatorExpr,
+                           depth: u32 = 0) {
+        if b->lhs == &null || depth > 32 {
+            return
+        }
+
+        var *x? = canon_unqual(d->substitute(self._object(b->lhs->type_)))
+        if x == &null || x->is_dependent() || x->is_instantiation_dependent() {
+            return
+        }
+
+        var rows: [*ConformanceRow]
+        self.sc->instances->rows_of(x, &rows)
+        for var i: usize = 0; i < rows.size(); ++i {
+            var *row = rows[i]
+            for var k: usize = 0; row->ok && k < row->reqs.size() && k < row->witnesses.size(); ++k {
+                if self._entity(row->reqs[k]) != self._entity(b->resolved_op) {
+                    continue
+                }
+
+                var *w? = dyn_cast_if_present<Declarations::FunctionDecl>(
+                    row->witnesses[k],
+                )
+
+                if w == &null {
+                    return
+                }
+
+                var ok = if (decl_is_requirement(w)) => (self.tu.compares_in_eval(
+                             x,
+                         ))
+                         else => w->is_eval() || w->ffi_constexpr
+                if !ok {
+                    self.op_not_eval(b->range, w, e)
+                    return
+                }
+
+                var ea: [*Type]
+                row->ext_args_of(k, &ea)
+                if ea.size() > 0 {
+                    var uses = _NestedUses()
+                    uses.dispatch_decl(w)
+                    var dw = Deduction(self.sc, &null)
+                    dw.bind_instance_args(w, ea, false)
+                    for var j: usize = 0; j < uses.bound_cmps.size(); ++j {
+                        self._check_eval_op(
+                            e,
+                            &dw,
+                            uses.bound_cmps[j],
+                            depth + 1,
+                        )
+                    }
+                }
+
+                return
+            }
+        }
+    }
+
+    /// SC189E: operator `f`, used at `at` in an eval context, is not eval.
+    /// With `e`, the use is in the body of that instance, whose arguments
+    /// chose `f`: reported where the instance is used, with its chain.
+    pub fn op_not_eval(self,
+                       at: SourceRange,
+                       f:  *Declarations::FunctionDecl,
+                       e:  *InstanceEntry? = null) {
+        var use = if (e != &null) => (unwrap!(e)->use_at) else => at
+        var b = self.sc->diag->report(
+            DiagID::SC189E,
+            use.start,
+            "an eval context can use only 'eval' operators; this one is not 'eval'",
+        )
+
+        if e != &null {
+            var in_ = self.inst_name(unwrap!(e))
+            b.first(use, f"'{in_}' is instantiated here")
+            b.note(at.start, f"'{in_}' uses the operator here")->child_first(at)
+        } else {
+            b.first(use)
+        }
+
+        b.note(
+            DiagCode(DiagID::SC189N),
+            f->range.start,
+            "the operator is declared here",
+        )->child_first(f->range)
+
+        // A requirement stands for a C++ record's own operator in an
+        // instance: no `eval` to add there.
+        if !self.tu.is_foreign(f) && (e == &null || !decl_is_requirement(f)) {
+            b.insert(f->range.start, "eval ", "make it 'eval'")
+        }
+
+        if e != &null {
+            self.chain_notes(&b, unwrap!(e))
+        }
+
+        b.emit()
     }
 
     /// One dependent use in `e`'s body: the instance of `callee` its
@@ -7299,7 +7602,73 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         row.bound_rows = self._view(&brows)
         row.seen_by.push(self.sc->ctx->fid)
-        return self.sc->instances->row_add(&row)
+        var *out? = self.sc->instances->row_add(&row)
+        self._witness_body_rows(out)
+        return out
+    }
+
+    /// The tuples concrete `row`'s witnesses compare in their bodies: a
+    /// generic extension's member is reached through the row and no instance
+    /// of it is made, so the Eq rows its body needs come with `row`.
+    priv fn _witness_body_rows(self, row: *ConformanceRow?) {
+        if row == &null || row->witnesses.size() == 0 {
+            return
+        }
+
+        var *x? = row->conformer
+        if x == &null || x->is_dependent() {
+            return
+        }
+
+        var rows: [*ConformanceRow]
+        for var k: usize = 0; k < row->witnesses.size(); ++k {
+            var ea: [*Type]
+            row->ext_args_of(k, &ea)
+            if ea.size() == 0 || row->witnesses[k] == &null {
+                continue
+            }
+
+            var uses = _NestedUses()
+            uses.dispatch_decl(unwrap!(row->witnesses[k]))
+            if uses.bound_cmps.size() == 0 {
+                continue
+            }
+
+            var d = Deduction(self.sc, &null)
+            d.bind_instance_args(row->witnesses[k], ea, false)
+            for var i: usize = 0; i < uses.bound_cmps.size(); ++i {
+                var *t? = self._dependent_tuple(uses.bound_cmps[i], &d)
+                if t == &null {
+                    continue
+                }
+
+                var *r? = self.conforms(t, self.tu.eq_iface())
+                if r != &null && r->ok && r != row {
+                    rows.push(unwrap!(r))
+                }
+            }
+        }
+
+        if rows.size() > 0 {
+            self.sc->instances->row_add_bounds(unwrap!(row), &rows)
+        }
+    }
+
+    /// The concrete tuple that comparison `b` of a generic body is on once
+    /// `d` binds the body's parameters, or null: `b` compares no tuple they
+    /// type, or one that stays dependent.
+    priv fn _dependent_tuple(self, b: *BinaryOperatorExpr, d: *Deduction) -> *Type? {
+        if b->lhs == &null {
+            return &null
+        }
+
+        var *t? = self._object(b->lhs->type_)
+        if t == &null || !t->is_dependent() || !self.tu.is_tuple(t) {
+            return &null
+        }
+
+        var *x? = canon_unqual(d->substitute(t))
+        return if (self._is_tuple_slot(x, b->resolved_op)) => (x) else => &null
     }
 
     /// A view of `v`'s elements, valid while `v` lives and does not grow.

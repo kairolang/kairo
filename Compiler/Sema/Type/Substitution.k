@@ -1025,6 +1025,10 @@ pub class Substitution {
                     }
                 }
 
+                if v->vop == ValueOp::Member || v->vop == ValueOp::Element {
+                    return ValueSlot(self.sc).part(v, unsafe &ops)
+                }
+
                 // `N * 2` under N := 200 of a u8 is 144, also where the node
                 // was built without its type (lane_index_node)
                 if vt == &null && (v->vop == ValueOp::Unary || v->vop == ValueOp::Binary) {

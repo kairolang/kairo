@@ -771,9 +771,11 @@ pub class FunctionDecl
     /// types, then a null, flat; `panic_arm_at` the arms' ranges, parallel
     /// (an invalid range at each null). PanicEffectChecking records them at
     /// the definition; the instance check (§3.1's duplicate arm) reads
-    /// them once the body is lowered.
+    /// them once the body is lowered. `panic_try`: per such `try`, the
+    /// address of its node, which its SiteGuards are filed under.
     pub var panic_arms:   FrozenList<*Type?>
     pub var panic_arm_at: FrozenList<SourceRange>
+    pub var panic_try:    FrozenList<u64>
     /// A generic body's transfers whose binding is read again after them
     /// (MoveCheck, a demoted pending move): `move_reuse_site[i]` (a
     /// transfer of a dependent value, or a `xs...` expansion) is followed

@@ -1202,6 +1202,24 @@ extend Speller {
                 return "(" + self._type(v->vops[0], subst, scope) + ")." + self.leaf(
                     v->vdecl,
                 )
+            } case ValueOp::SizeOf {
+                return "(::" + LowerTargets::kairo_sizeof() + "<" + self._type(
+                    v->vops[0],
+                    subst,
+                    scope,
+                ) + ">)"
+            } case ValueOp::AlignOf {
+                return "(::" + LowerTargets::kairo_alignof() + "<" + self._type(
+                    v->vops[0],
+                    subst,
+                    scope,
+                ) + ">)"
+            } case ValueOp::Element {
+                return "(" + self._operand(v->vops[0], subst, scope) + "[" + self._type(
+                    v->vops[1],
+                    subst,
+                    scope,
+                ) + "])"
             } case ValueOp::Float {
                 // A literal nothing typed is C++'s double, as it is an f64.
                 var *bt? = dyn_cast_if_present<BuiltinType>(

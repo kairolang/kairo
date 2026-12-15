@@ -3022,6 +3022,60 @@ pub class TypeUtil {
             || (h != &null && NameLookup::representative(h) == r)
     }
 
+    /// `t` is a tuple of a known size: each element that is a bounds-checked
+    /// parameter (op_checked_param), nested tuples' included, is appended to
+    /// `out`. False for any other type and for a tuple with an element a pack
+    /// expands to, whose size is the instance's.
+    pub fn tuple_params(self, t: *Type?, out: *[*Type], depth: u32 = 0) -> bool {
+        if depth > 64 || !self.is_tuple(t) {
+            return false
+        }
+
+        var elems = self.tuple_elems(t)
+        for var i: usize = 0; i < elems.size(); ++i {
+            var *x? = canon_unqual(elems[i])
+            if x == &null || isa<Types::PackExpansionType>(x) || isa<Types::VariadicPackType>(x) {
+                return false
+            }
+
+            if self.is_tuple(x) {
+                if !self.tuple_params(x, out, depth + 1) {
+                    return false
+                }
+            } else if self.op_checked_param(x) != &null {
+                out->push(unwrap!(x))
+            }
+        }
+
+        return true
+    }
+
+    /// Two values of `t` compare in an eval context with no eval operator of
+    /// their own: `t` compares by a builtin operator (OperatorFacts::
+    /// compares_builtin), or is a tuple of such types, whose `==` the
+    /// backend writes constexpr and compares element by element in place
+    /// (EmitWitness::_tuple_member). A record element's `==` goes through its
+    /// witness there, which is not constexpr.
+    pub fn compares_in_eval(self, t: *Type?, depth: u32 = 0) -> bool {
+        var *x? = self.object_of(t)
+        if OperatorFacts::compares_builtin(x) {
+            return true
+        }
+
+        if depth > 64 || !self.is_tuple(x) {
+            return false
+        }
+
+        var elems = self.tuple_elems(x)
+        for var i: usize = 0; i < elems.size(); ++i {
+            if !self.compares_in_eval(elems[i], depth + 1) {
+                return false
+            }
+        }
+
+        return true
+    }
+
     /// Hash's composed requirement `op ==` (`eq`) or `hash`, the latter only
     /// in the form that takes a Hasher: a tuple feeds each element to it.
     priv fn _tuple_slot(self, eq: bool) -> *Declarations::FunctionDecl? {
@@ -4436,6 +4490,12 @@ pub class TypeUtil {
                                else => f"[{s}]"
                     } case Types::ValueOp::Member {
                         return f"{self.str(v->vops[0])}.{self.decl_name(v->vdecl)}"
+                    } case Types::ValueOp::SizeOf {
+                        return f"sizeof {self.str(v->vops[0])}"
+                    } case Types::ValueOp::AlignOf {
+                        return f"alignof {self.str(v->vops[0])}"
+                    } case Types::ValueOp::Element {
+                        return f"{self.str(v->vops[0])}[{self.str(v->vops[1])}]"
                     } case Types::ValueOp::Float {
                         return float_shown(self.kind_of(v->vty), v->text())
                     } case Types::ValueOp::Cast {

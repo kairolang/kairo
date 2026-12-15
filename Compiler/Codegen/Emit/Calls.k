@@ -190,7 +190,10 @@ extend EmitIR {
 
         // A deferred f-string hole (CallExpr::fmt_dyn): the preamble's
         // template picks the put at each instance. Its callee is a
-        // placeholder bound to nothing; the arguments go as written.
+        // placeholder bound to nothing; the arguments go as written, never
+        // through _arg: the template borrows its value, and a copy of an
+        // element made for the call (_value_arg) is one a move-only type
+        // does not have.
         if n->fmt_dyn {
             self._cg->out()->spell(
                 n->callee->range,
@@ -198,7 +201,17 @@ extend EmitIR {
             )
 
             self._cg->out()->synth_at_end(n->callee->range, clang::tok::l_paren)
-            self._args(n, &null, true, &null)
+            for var i: usize = 0; i < n->args.size(); ++i {
+                if i > 0 {
+                    self._cg->out()->synth_at_end(
+                        n->args[i - 1]->range,
+                        clang::tok::comma,
+                    )
+                }
+
+                self.emit(n->args[i])
+            }
+
             self._cg->out()->synth_at_end(n->range, clang::tok::r_paren)
             return
         }

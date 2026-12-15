@@ -22,6 +22,7 @@ ffi "c++" import "llvm/ADT/SmallVector.h"
 import AST::Context::DeclContext::DeclContext
 import AST::DeclFacts
 import AST::Kind::TypeKind::TypeKind
+import AST::LangItems::LowerTargets
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -467,16 +468,35 @@ extend EmitPlan {
         return s->target == &null && s->target_ty == c
     }
 
-    /// A by-value record `t` is a Complete dependency of scope `k`, recorded
-    /// as the tier-1 entry that defines it (an outermost type, a primary).
+    /// What a by-value `t` needs defined (_value_decls) is a Complete
+    /// dependency of scope `k`.
     priv fn _scope_dep(self, k: usize, t: *Type?) {
+        var held: [*Decl]
+        self._value_decls(t, &held)
+        for var i: usize = 0; i < held.size(); ++i {
+            self._scope_add_dep(k, held[i])
+        }
+    }
+
+    /// The tier-1 entries (an outermost type, a primary) that must be defined
+    /// before C++ can build or copy a value of `t`, each admitted Complete and
+    /// added to `out`: its record, and every record its arguments hold in it,
+    /// so `P?` and `(P, i32)` give P too. Null's or Tuple2's own layout never
+    /// says so, the template names only its parameter. An imported template
+    /// may store any argument unless it is known to point at it.
+    fn _value_decls(self, t: *Type?, @inout out: [*Decl]) {
         if t == &null || t->canonical == &null {
             return
         }
 
         var *c? = canon_unqual(t->canonical)
         if isa_and_present<NullableType>(c) {
-            self._scope_dep(k, self._nullable_record(unwrap!(c)))
+            self._value_decls(self._nullable_record(unwrap!(c)), &out)
+            return
+        }
+
+        if isa_and_present<FixedArrayType>(c) {
+            self._value_decls(cast<FixedArrayType>(unwrap!(c))->element, &out)
             return
         }
 
@@ -484,13 +504,42 @@ extend EmitPlan {
             return
         }
 
-        var *d? = self.layout_decl(cast<RecordType>(unwrap!(c))->decl)
-        if d == &null || DeclFacts::decl_is_imported(d) || isa<Declarations::InterfaceDecl>(d) {
+        var *r  = cast<RecordType>(unwrap!(c))
+        var *d? = self.layout_decl(r->decl)
+        if d == &null || isa<Declarations::InterfaceDecl>(d) {
             return
         }
 
-        self._admit_type(t, PlanNeed::Complete)
-        self._scope_add_dep(k, self._outermost_type(d))
+        var imp = DeclFacts::decl_is_imported(d)
+        if imp && LowerTargets::cxx_std_points_at(DeclFacts::decl_cxx_spelling(d)) {
+            return
+        }
+
+        if !imp {
+            self._admit_type(t, PlanNeed::Complete)
+            out.push(self._outermost_type(d))
+        }
+
+        // Laid out by a partial specialization: its own parameters' bindings
+        // are what it holds, as _admit_instance has it.
+        var *rd? = Speller::rep(r->decl)
+        var *e?  = unwrap!(self._cg->instances)->entry_of(rd)
+        if e != &null && e->pattern != &null {
+            for var i: usize = 0; i < e->pattern_args.size(); ++i {
+                if self.param_by_value(Speller::rep(e->pattern), i as u32, true) {
+                    self._value_decls(e->pattern_args[i], &out)
+                }
+            }
+
+            return
+        }
+
+        var *prim? = Speller::rep(DeclFacts::decl_pattern(rd))
+        for var i: usize = 0; i < r->args.size(); ++i {
+            if imp || self._arg_by_value(prim, i, true) {
+                self._value_decls(*r->args.get(i), &out)
+            }
+        }
     }
 
     /// The record a canonical `T?` is to C++ (NullableType::lowered). None means

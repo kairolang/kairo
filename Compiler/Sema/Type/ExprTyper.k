@@ -3306,6 +3306,7 @@ pub class ExprTyper
         )
 
         b.first(e->range)
+        self._deduced_const_note(&b, e, from, to)
         if into != &null {
             if Substitution(self.sc).bound_scopes(unwrap!(to)).size() > 0 {
                 var pname = self.tu.decl_name(unwrap!(into))
@@ -3321,6 +3322,112 @@ pub class ExprTyper
         b.emit()
         e->poison()
         return false
+    }
+
+    /// `e` is a call of a generic function whose result `[E]` differs from
+    /// `to` only in the const of one type parameter's deduced type, and an
+    /// argument gave the parameter that const (`E := const i32` from a
+    /// `[const i32;]`): the note says where it came from and what spells the
+    /// parameter for const and mutable callers alike.
+    priv fn _deduced_const_note(self, b: *DiagBuilder, e: *Expr, from: *Type, to: *Type) {
+        var *c? = dyn_cast_if_present<Expressions::CallExpr>(
+            self.tu.strip_parens(e),
+        )
+
+        if c == &null || unwrap!(c)->instance == &null {
+            return
+        }
+
+        var *inst = unwrap!(unwrap!(c)->instance)
+        var *f?   = dyn_cast_if_present<FunctionDecl>(inst->primary)
+        if f == &null || unwrap!(f)->return_type == &null || unwrap!(unwrap!(f)->return_type)->canonical == &null {
+            return
+        }
+
+        var *rep?        = NameLookup::representative(f)
+        var gps          = self.tu.generic_params_of(f)
+        var first: usize = 0
+        var *ext?        = decl_extension_of(f)
+        if ext != &null {
+            first = self.tu.generic_params_of(ext).size()
+        }
+
+        var rt = unwrap!(unwrap!(f)->return_type)->canonical
+        for var i: usize = 0; i < gps.size(); ++i {
+            var *gp = gps[i]
+            if is_null_addr(gp) || gp->is_pack || first + i >= inst->args.size() {
+                continue
+            }
+
+            var *got? = inst->args[first + i]
+            if got == &null || !canon_has_const(got) {
+                continue
+            }
+
+            // The result with this one argument unqualified is what the target wants.
+            var args = inst->args.copy()
+            args[first + i] = unwrap!(canon_unqual(got))
+            var d = Substitution(self.sc)
+            d.bind_instance_args(f, args, false)
+            if canon_unqual(d.substitute(rt)) != canon_unqual(to) {
+                continue
+            }
+
+            // The argument that gave it: deduce each one against its parameter alone.
+            var a:  *Expr? = &null
+            var pt: *Type? = &null
+            for var j: usize = 0; j < unwrap!(f)->params.size() && j < unwrap!(c)->arg_map.size(); ++j {
+                var m   = unwrap!(c)->arg_map[j]
+                var *p? = unwrap!(f)->params[j]
+                if m < 0 || m as usize >= unwrap!(c)->args.size() || p == &null || unwrap!(p)->type_ == &null {
+                    continue
+                }
+
+                var *ptc? = unwrap!(unwrap!(p)->type_)->canonical
+                var *at?  = unwrap!(c)->args[m as usize]->type_
+                if ptc == &null || at == &null || !unwrap!(ptc)->is_dependent() {
+                    continue
+                }
+
+                var dd = Deduction(self.sc, &self.conv)
+                if dd.unify(canon_unqual(ptc), canon_unqual(at), true) == ImplicitRank::None
+                    && dd.unify_view(ptc, at) == ImplicitRank::None {
+                    continue
+                }
+
+                var *bound? = dd.lookup(rep, gp->index)
+                if bound != &null && canon_has_const(bound) {
+                    a  = unwrap!(c)->args[m as usize]
+                    pt = ptc
+                    break
+                }
+            }
+
+            if a == &null {
+                continue
+            }
+
+            var pn  = self.tu.decl_name(gp)
+            var fix = Substitution(self.sc)
+            fix.bind(
+                rep,
+                gp->index,
+                self.sc->types->qualified(
+                    self.sc->types->generic_param(rep, gp->index, false),
+                    QUAL_CONST,
+                ),
+            )
+
+            var spelled = self.tu.str(fix.substitute(pt))
+            var text = f"'{pn}' was deduced as '{self.tu.str(got)}' from this argument; declare the parameter '{spelled}'"
+            var *view? = d.substitute(pt)
+            if self.ovl.read_range_of_mutable(a, unwrap!(a)->type_, view) {
+                text += "; " + self.ovl.range_view_hint(unwrap!(a), view)
+            }
+
+            b->note(unwrap!(a)->range.start, text)->child_first(unwrap!(a)->range)
+            return
+        }
     }
 
     /// How C++ would initialise the C++ class `to` from `e` (of type

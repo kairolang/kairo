@@ -67,6 +67,7 @@ import AST::Node::Base::{
 }
 import AST::Node::CanonicalNodes::{
     BuiltinKind,
+    BuiltinType,
     LaneVectorType,
     RecordType,
     builtin_for_token,
@@ -91,8 +92,10 @@ import AST::Node::Declarations::{
     VariableDecl,
 }
 import AST::Node::Expressions::{
+    AlignOfExpr,
     BinaryOperatorExpr,
     CallExpr,
+    SizeOfExpr,
     SubscriptExpr,
     TypeCastExpr,
     UnaryOperatorExpr,
@@ -104,10 +107,13 @@ import AST::Node::PrimaryExpressions::{
 }
 import AST::Node::Types::{
     ChainType,
+    FixedArrayType,
     GenericParamType,
+    PointerType,
     TypeExpr,
     ValueOp,
 }
+import Optimize::EnumLayout::EnumLayoutQuery
 import Sema::Check::FloatFold::{
     float_at,
     fold_float,
@@ -474,6 +480,17 @@ pub class ConstEval {
             }
         }
 
+        if vk == ValueOp::SizeOf || vk == ValueOp::AlignOf {
+            var size:  u64 = 0
+            var align: u64 = 0
+            if self._measure((*ops)[0], &size, &align) {
+                return self.sc->types->value_arg(
+                    false,
+                    if (vk == ValueOp::SizeOf) => (size) else => align,
+                )
+            }
+        }
+
         if vk == ValueOp::Cast && tok != TokenKind::OpLBrace && self.tu.is_float(ty) {
             var *f? = self.float_of((*ops)[0], ty)
             if f != &null {
@@ -546,6 +563,27 @@ pub class ConstEval {
         return self.sc->types->value_expr(vk, tok, decl, ops, kept, nexp)
     }
 
+    /// The size and alignment of a builtin, a pointer, a lane vector or an array
+    /// of those, as EnumLayoutQuery answers it. Never a record's, which it
+    /// answers only once the record is resolved: `Buf<sizeof P>` would be one
+    /// type above P and another below it.
+    /// shortcut: so `Buf<sizeof P>` is not `Buf<8>`; needs record layout before
+    /// types have identity
+    priv fn _measure(self, t: *Type, size: *u64, align: *u64) -> bool {
+        var *c? = canon_unqual(t)
+        while isa_and_present<FixedArrayType>(c) {
+            c = canon_unqual(cast<FixedArrayType>(unwrap!(c))->element)
+        }
+
+        if !isa_and_present<BuiltinType>(c)
+            && !isa_and_present<PointerType>(c)
+            && !isa_and_present<LaneVectorType>(c) {
+            return false
+        }
+
+        return EnumLayoutQuery(self.sc).size_of(t, size, align)
+    }
+
     /// The integer type expression `e0` computes at, read off the names and
     /// casts in it: a value argument, an extent and an `eval if` condition
     /// fold before anything types them. Null over literals only, which take
@@ -570,6 +608,10 @@ pub class ConstEval {
             }
 
             return self.int_type(b->rhs, depth)
+        }
+
+        if isa<SizeOfExpr>(e) || isa<AlignOfExpr>(e) {
+            return self.tu.builtin(BuiltinKind::USize)
         }
 
         if isa<TypeCastExpr>(e) {

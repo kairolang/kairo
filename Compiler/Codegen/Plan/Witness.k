@@ -506,10 +506,10 @@ extend EmitPlan {
         }
     }
 
-    /// A by-value record `t` is a Complete dependency of witness `k`. An
-    /// interface (the requirement's own `Self`) is spelled as Self, never laid
-    /// out; an imported record is the header's. `T?` is its record to C++
-    /// (NullableTypeLowering), held by value.
+    /// What a by-value `t` needs defined (_value_decls) is a Complete
+    /// dependency of witness `k`. An interface (the requirement's own `Self`)
+    /// is spelled as Self, never laid out; an imported record is the header's.
+    /// `T?` is its record to C++ (NullableTypeLowering), held by value.
     priv fn _witness_dep(self, k: usize, t: *Type?) {
         if t == &null || t->canonical == &null {
             return
@@ -522,17 +522,17 @@ extend EmitPlan {
             return
         }
 
-        if !isa_and_present<RecordType>(c) {
+        var d: *Decl? = null
+        if isa_and_present<RecordType>(c) {
+            d = self.layout_decl(cast<RecordType>(unwrap!(c))->decl)
+            if d == &null || isa<Declarations::InterfaceDecl>(d) {
+                return
+            }
+        } else {
             self._admit_type(t, PlanNeed::Complete)
-            return
         }
 
-        var *d? = self.layout_decl(cast<RecordType>(unwrap!(c))->decl)
-        if d == &null || DeclFacts::decl_is_imported(d) || isa<Declarations::InterfaceDecl>(d) {
-            return
-        }
-
-        if unwrap!(c)->is_dependent() {
+        if d != &null && !DeclFacts::decl_is_imported(d) && unwrap!(c)->is_dependent() {
             // A requirement's signature names a generic record at its own
             // parameters: `Self::Item?` is `Null<Self::Item>`, and a generic
             // interface's panic result names its parameters (Compiler/Spec/Panic.md).
@@ -562,8 +562,11 @@ extend EmitPlan {
             return
         }
 
-        self._admit_type(t, PlanNeed::Complete)
-        self._witness_add_dep(k, self._outermost_type(d))
+        var held: [*Decl]
+        self._value_decls(t, &held)
+        for var i: usize = 0; i < held.size(); ++i {
+            self._witness_add_dep(k, held[i])
+        }
     }
 
     /// Witness `k` follows tier-1 entry `d`; each dep listed once.

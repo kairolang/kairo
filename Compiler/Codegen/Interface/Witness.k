@@ -84,6 +84,7 @@ import AST::DeclFacts::{
     decl_is_requirement,
     decl_name,
     decl_pattern,
+    fn_body_is_template,
     param_is_plain_value,
 }
 import AST::LangItems::{
@@ -324,6 +325,12 @@ pub class EmitWitness {
             }
 
             if decl_is_imported(w) {
+                return true
+            }
+
+            // The primary's member is an ordinary function, which cannot
+            // call an eval one (_forwarder_eval).
+            if w->is_eval() {
                 return true
             }
 
@@ -938,23 +945,14 @@ pub class EmitWitness {
                 m,
                 if (subs[i] != &null) => (subs[i]) else => subst,
                 x,
+                self._forwarder_eval(unwrap!(row), unwrap!(m), unwrap!(w)),
+                self._waits_for_body(unwrap!(row), unwrap!(m), unwrap!(w)),
             )
 
             // A tuple's `==` / `hash`, met element-wise
             // (ConformanceChecking::_tuple_element_miss).
             if decl_is_requirement(w) && self._tuple_slot(unwrap!(row), unwrap!(m)) {
-                // `==` over builtin elements is constexpr, so an eval compare
-                // evaluates (EvalUsageChecking::_tuple_eq_eval). Not over any
-                // other: a constexpr function that can never be constant is
-                // an error under --cxx-std=c++20.
-                var cdecl = self._member_decl(
-                    m,
-                    if (subs[i] != &null) => (subs[i]) else => subst,
-                    x,
-                    m->is_operator && self._tuple_constexpr(unwrap!(row), unwrap!(m), 0),
-                )
-
-                self._tuple_member(unwrap!(row), unwrap!(m), cdecl)
+                self._tuple_member(unwrap!(row), unwrap!(m), decl)
                 continue
             }
 
@@ -1242,6 +1240,55 @@ pub class EmitWitness {
         return self._is_lang_slot(m, WellKnownType::Hash)
     }
 
+    /// What `row`'s forwarder for `m` is declared, so that a comparison
+    /// through a bound evaluates in an eval fn exactly where
+    /// ConformanceChecking::_check_eval_op takes it: `consteval` over an eval
+    /// witness `w` (an ordinary function cannot call one), `constexpr` over
+    /// a C++ constexpr member, a builtin's own comparison and a tuple's of
+    /// those. Nothing over any other: a constexpr function that can never be
+    /// constant is an error under --cxx-std=c++20.
+    priv fn _forwarder_eval(self,
+                            row: *ConformanceRow,
+                            m:   *FunctionDecl,
+                            w:   *FunctionDecl) -> string {
+        if !decl_is_requirement(w) && w->is_eval() {
+            return "consteval "
+        }
+
+        if !m->is_operator || !OperatorFacts::compares(OperatorFacts::op_kind(m)) {
+            return ""
+        }
+
+        var ce = w->ffi_constexpr
+        if decl_is_requirement(w) {
+            ce = if (self._tuple_slot(row, m)) => (self._tuple_constexpr(
+                     row,
+                     m,
+                     0,
+                 ))
+                 else => OperatorFacts::compares_builtin(row->conformer)
+        }
+
+        return if (ce) => ("constexpr ") else => ""
+    }
+
+    /// `row`'s consteval forwarder is written ahead of the body it calls, a
+    /// template's, which C++ instantiates only where it has seen the
+    /// definition: named in a full specialization it would stay undefined,
+    /// so the forwarder is made a template, instantiated by the constant
+    /// expression that calls it. A generic row's partial specialization and
+    /// a generic requirement's member are templates already.
+    priv fn _waits_for_body(self,
+                            row: *ConformanceRow,
+                            m:   *FunctionDecl,
+                            w:   *FunctionDecl) -> bool {
+        return w->is_eval()
+            && !decl_is_requirement(w)
+            && fn_body_is_template(w)
+            && !EmitWitness::is_generic_row(row)
+            && m->generic_params.size() == 0
+    }
+
     /// Element `t` of tuple `row` meets requirement `m` with the requirement
     /// itself, a builtin's own operator, per its row in `row`'s bound_rows.
     /// Not a nested tuple: its `==` is no C++ operator.
@@ -1371,8 +1418,7 @@ pub class EmitWitness {
 
         var k = m->op_token[0].kind
         if !OperatorFacts::is_compound(k)
-            && k != TokenKind::OpLessEqualGreater
-            && !OperatorFacts::is_comparison(k)
+            && !OperatorFacts::compares(k)
             && !self._self_typed(m, m->return_type) {
             return ""
         }
@@ -1470,12 +1516,14 @@ pub class EmitWitness {
     /// # pieces
 
     /// `static R name(RECV self, P p, ...)` for requirement `m` with Self
-    /// spelled `self_s`.
+    /// spelled `self_s`. `eval_` goes ahead of the result (_forwarder_eval),
+    /// and `late` makes the member a template (_waits_for_body).
     priv fn _member_decl(self,
                          m:            *FunctionDecl,
                          subst:        *InstanceEntry?,
                          const self_s: string,
-                         cexpr:        bool           = false) -> string {
+                         const eval_:  string = "",
+                         late:         bool   = false) -> string {
         var *saved_i? = self._spell->self_iface
         var saved_s   = self._spell->self_spelling.copy()
         self._self_as(m, self_s)
@@ -1509,8 +1557,11 @@ pub class EmitWitness {
         self._spell->pred_subst = subst
         var head = self._spell->template_head(m)
         self._spell->pred_subst = saved_p
-        var ce = if (cexpr) => ("constexpr ") else => ""
-        var s = head + "static " + ce + Speller::call_conv_attr(m->call_conv) + self._ret(
+        if late {
+            head = "template <class " + LowerTargets::wrap_tmp("T", 0) + " = void> "
+        }
+
+        var s = head + "static " + eval_ + Speller::call_conv_attr(m->call_conv) + self._ret(
             m,
             subst,
         ) + " " + self._spell->witness_member_name(m) + "(" + ps

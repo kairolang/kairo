@@ -40,6 +40,7 @@ import AST::ASTSupport::FrozenList
 import AST::DeclFacts::{
     decl_fields,
     decl_generic_params,
+    decl_is_imported,
 }
 import AST::Mixin::Annotation::VisibilityKind
 import AST::Node::Base::{
@@ -209,9 +210,9 @@ pub class ValueSlot {
         match e->vop {
             case ValueOp::Float, ValueOp::Cast {
                 t = e->vty
-            } case ValueOp::LaneCount {
+            } case ValueOp::LaneCount, ValueOp::SizeOf, ValueOp::AlignOf {
                 t = self.tu.builtin(BuiltinKind::USize)
-            } case ValueOp::Decl, ValueOp::Call, ValueOp::Member {
+            } case ValueOp::Decl, ValueOp::Call, ValueOp::Member, ValueOp::Element {
                 t = self._named_type(unwrap!(e))
             } case ValueOp::Unary {
                 if e->vtok == TokenKind::OpExclaim {
@@ -263,6 +264,10 @@ pub class ValueSlot {
             && e->is_value
             && (e->vop == ValueOp::Cast || e->vop == ValueOp::Unary || e->vop == ValueOp::Binary) {
             t = e->vty
+        } else if e != &null
+            && e->is_value
+            && (e->vop == ValueOp::Member || e->vop == ValueOp::Element) {
+            t = self._named_type(unwrap!(e))
         }
 
         var *c? = canon_unqual(t)
@@ -294,12 +299,44 @@ pub class ValueSlot {
             return v
         }
 
+        // A field, or a constant, that is an array: the parameter's argument is
+        // the array's record, which takes the elements.
+        var *raw? = self._raw_array(v)
+        var *a?   = dyn_cast<FixedArrayType>(w)
+        if raw != &null
+            && (w->is_dependent() || a != &null && ValueSlot::holds_array(unwrap!(a))) {
+            var *l? = self._written_out(
+                v,
+                if (a != &null) => (unwrap!(a)) else => unwrap!(raw),
+            )
+
+            return if (l != &null && w->is_dependent()) => (self._later(
+                       unwrap!(l),
+                       unwrap!(w),
+                   ))
+                   else => l
+        }
+
         if w->is_dependent() {
             return self._later(v, unwrap!(w))
         }
 
         if !self.scalar_type(w) {
             return self._object(v, unwrap!(w), read)
+        }
+
+        // an array, a list, an object or a variant is no scalar; an imported
+        // enum may convert, as C++ says
+        var *o? = if (self.type_of(v) == &null) => (self._value_type(v)) else => &null
+        var str = isa<TypeExpr>(v) && cast<TypeExpr>(v)->vop == ValueOp::Str
+        if ValueSlot::untyped_list(v)
+            || str
+            || o != &null && !o->is_dependent() && !decl_is_imported(self.tu.record_decl(o)) {
+            return self._miss(
+                SlotMiss::Kind,
+                if (o != &null) => (f"a '{self.tu.str(o)}', not a '{self.tu.str(w)}'")
+                else => f"{self.tu.str(v)}, not a '{self.tu.str(w)}'",
+            )
         }
 
         var *t? = self.typed(v, unwrap!(w))
@@ -342,18 +379,70 @@ pub class ValueSlot {
             )
         }
 
-        // An array is written by its elements there, which a parameter's or a
-        // constant's name does not give.
+        // C++ takes an array there by its elements, at a type the instance
+        // gives too.
+        var *a? = dyn_cast_if_present<FixedArrayType>(canon_unqual(w))
+        if a != &null {
+            var *e? = dyn_cast<TypeExpr>(v)
+            if e == &null || e->vop != ValueOp::List {
+                return self._written_out(v, unwrap!(a))
+            }
+
+            if e->vty == &null && a->is_dependent() && a->has_number() {
+                return self._list(unwrap!(e), unwrap!(a))
+            }
+        }
+
+        return self.fit(v, w)
+    }
+
+    /// The type of `v`, a constant, a field or an element that is an array; null
+    /// for any other value. A parameter's is its record already.
+    priv fn _raw_array(self, v: *Type) -> *FixedArrayType? {
         var *e? = dyn_cast<TypeExpr>(v)
-        if isa_and_present<FixedArrayType>(canon_unqual(w))
-            && (e == &null || e->vop != ValueOp::List) {
+        if e == &null
+            || !e->is_value
+            || e->vop != ValueOp::Decl && e->vop != ValueOp::Member && e->vop != ValueOp::Element {
+            return &null
+        }
+
+        return dyn_cast_if_present<FixedArrayType>(self._value_type(v))
+    }
+
+    /// Array value `v`, no list, as the list of its elements at array type
+    /// `w`: `[A[0], A[1]]`, an element of a written out one the value itself.
+    priv fn _written_out(self, v: *Type, w: *FixedArrayType) -> *Type? {
+        var *t? = self._value_type(v)
+        var *a? = dyn_cast_if_present<FixedArrayType>(t)
+        if t != &null && !t->is_dependent() && !w->is_dependent() && t != canon_unqual(w)
+            || a != &null && a->has_number() && w->has_number() && a->size_bits != w->size_bits {
+            return self._miss(
+                SlotMiss::Kind,
+                f"a '{self.tu.str(t)}', not a '{self.tu.str(w)}'",
+            )
+        }
+
+        // shortcut: an array whose length the instance gives has no elements
+        // to name yet; needs a node for the whole copy
+        if a == &null || !a->has_number() || !w->has_number() || a->size_bits > LIST_MAX {
             return self._miss(
                 SlotMiss::Gap,
                 f"the array {self.tu.str(v)}, whose elements are not written out; that is not yet supported here",
             )
         }
 
-        return self.fit(v, w)
+        var ops: [*Type]
+        for var i: u64 = 0; i < a->size_bits as u64; ++i {
+            var *x? = self.element(v, self.sc->types->value_arg(false, i))
+            var *o? = if (x != &null) => (self.fit_part(unwrap!(x), w->element)) else => &null
+            if o == &null {
+                return &null
+            }
+
+            ops.push(o)
+        }
+
+        return self.list_of(unsafe &ops, w)
     }
 
     /// `v` for a slot whose type `w` names a generic parameter. A literal is
@@ -395,6 +484,10 @@ pub class ValueSlot {
             return true
         }
 
+        if !self._in_range(v) {
+            return false
+        }
+
         var *e? = dyn_cast<TypeExpr>(v)
         if e != &null && e->is_value && e->vop == ValueOp::Cast && e->vtok == TokenKind::OpLBrace {
             return self.fit(e->vops[0], e->vty, true) != &null
@@ -430,6 +523,23 @@ pub class ValueSlot {
         return self.fit(v, w, read) != &null
     }
 
+    /// Every element `v` reads is one its array has: the `A[N]` of a generic
+    /// body is checked at the instance.
+    priv fn _in_range(self, v: *Type) -> bool {
+        var *e? = dyn_cast<TypeExpr>(v)
+        if e == &null || !e->is_value {
+            return true
+        }
+
+        for var i: usize = 0; i < e->vops.size(); ++i {
+            if !self._in_range(e->vops[i]) {
+                return false
+            }
+        }
+
+        return e->vop != ValueOp::Element || self.element(e->vops[0], e->vops[1]) != &null
+    }
+
     /// `v` for a slot of concrete type `w`, no scalar: a plain enum's
     /// variant, or an object of an eval class.
     priv fn _object(self, v: *Type, w: *Type, read: bool) -> *Type? {
@@ -449,10 +559,7 @@ pub class ValueSlot {
                 )
             }
 
-            // The template argument is the array's record, which only a list
-            // or another array parameter gives.
-            // shortcut: no field or run of an eval fn that is an array; needs
-            // a way to copy one into its record at compile time.
+            // a constant whose type is not known yet (_raw_array)
             var *ve? = dyn_cast<TypeExpr>(v)
             if ve != &null && (ve->vop == ValueOp::Decl || ve->vop == ValueOp::Member) {
                 return self._miss(
@@ -747,9 +854,17 @@ pub class ValueSlot {
         return unwrap!(gps[ix]->value_type)->canonical
     }
 
-    /// The declared type of the constant `e` names or of the eval fn it
-    /// calls.
+    /// The declared type of the constant `e` names, of the eval fn it calls, or
+    /// of the field or element it reads.
     priv fn _named_type(self, e: *TypeExpr) -> *Type? {
+        if e->vop == ValueOp::Element {
+            var *a? = dyn_cast_if_present<FixedArrayType>(
+                self._value_type(e->vops[0]),
+            )
+
+            return if (a != &null) => (a->element) else => &null
+        }
+
         var t: *Type? = null
         if e->vop == ValueOp::Decl && isa_and_present<VariableDecl>(e->vdecl) {
             t = cast<VariableDecl>(unwrap!(e->vdecl))->type_
@@ -787,10 +902,7 @@ pub class ValueSlot {
 
         for var i: usize = 0; i < fields.size(); ++i {
             var *f = fields[i]
-            if is_null_addr(f)
-                || f->is_static()
-                || f->is_eval()
-                || self.sc->ctx->get_spelling(f->name) != name {
+            if is_null_addr(f) || f->is_static() || f->is_eval() || self.tu.decl_name(f) != name {
                 continue
             }
 
@@ -817,6 +929,86 @@ pub class ValueSlot {
         }
 
         return &null
+    }
+
+    /// Element `at` of array value `v` (`A[0]`) as a node: the value itself where
+    /// `v` is written out, else a read of it. Null (`miss`, `why`) when `v` is
+    /// no array, or has no such element. `named` as in member().
+    pub fn element(self, v: *Type, at: *Type, named: bool = false) -> *Type? {
+        self.miss = SlotMiss::None
+        self.why  = ""
+        var *l? = dyn_cast<TypeExpr>(v)
+        if l != &null && (!l->is_value || l->vop != ValueOp::List) {
+            l = &null
+        }
+
+        var *t? = self._value_type(v)
+        var *a? = dyn_cast_if_present<FixedArrayType>(t)
+        if a == &null && (l == &null || t != &null || l->vtok == TokenKind::OpLParen) {
+            return self._miss(
+                SlotMiss::Kind,
+                f"an element of {self.tu.str(v)}, which is no array here",
+            )
+        }
+
+        var *it? = self.type_of(at)
+        if ValueSlot::untyped_float(at)
+            || it != &null && !self.tu.is_integer(it)
+            || self._object_type(at) != &null {
+            return self._miss(
+                SlotMiss::Kind,
+                f"an element at {self.tu.str(at)}, which is no integer",
+            )
+        }
+
+        var n = u64::MAX
+        if l != &null {
+            n = l->vops.size() as u64
+        } else if a != &null && a->has_number() {
+            n = a->size_bits as u64
+        }
+
+        var *i? = dyn_cast<TypeExpr>(at)
+        if i != &null && i->is_exact() {
+            if i->vneg || i->vmag >= n {
+                var of = if (t != &null) => (self.tu.str(t)) else => self.tu.str(v)
+                return self._miss(
+                    SlotMiss::Range,
+                    f"element {self.tu.str(at)} of a '{of}', which has {n}",
+                )
+            }
+
+            if l != &null && !named {
+                return l->vops[i->vmag as usize]
+            }
+        }
+
+        var ops: [*Type]
+        ops.push(v)
+        ops.push(at)
+        return self.sc->types->value_expr(
+            ValueOp::Element,
+            TokenKind::TkUnknown,
+            &null,
+            unsafe &ops,
+            &null,
+        )
+    }
+
+    /// Member or Element node `v` over `ops`, its operands under a
+    /// substitution: the part itself once the object is written out. An
+    /// element that is not there stays a node, which holds() refuses.
+    pub fn part(self, v: *TypeExpr, ops: unsafe *[*Type]) -> *Type {
+        var *x? = if (v->vop == ValueOp::Element) => (self.element(
+                      (*ops)[0],
+                      (*ops)[1],
+                  ))
+                  else => self.member((*ops)[0], self.tu.decl_name(v->vdecl))
+        if x != &null {
+            return unwrap!(x)
+        }
+
+        return self.sc->types->value_expr(v->vop, v->vtok, v->vdecl, ops, &null)
     }
 
     /// `v` with the literals in it typed at scalar type `w`, folded where

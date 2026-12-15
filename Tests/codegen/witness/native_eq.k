@@ -33,11 +33,11 @@ fn main() -> i32 {
 // RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-LABEL: CODEGEN C++: {{.*}}witness/native_eq.k
 // CXX: template<> struct Same_witness<signed int> {
-// CXX-NEXT: static bool __kairo_op_eq(const signed int & self, const signed int & other) noexcept {
+// CXX-NEXT: static constexpr bool __kairo_op_eq(const signed int & self, const signed int & other) noexcept {
 // CXX-NEXT: return(self == static_cast<decltype(other) &&>(other));
 // CXX: template<> struct Same_witness<typename::__kairo_ma<signed int>::t *> {
 // CXX-NEXT: using __kairo_Self = typename::__kairo_ma<signed int>::t *;
-// CXX-NEXT: static bool __kairo_op_eq(const __kairo_Self & self, const __kairo_Self & other) noexcept {
+// CXX-NEXT: static constexpr bool __kairo_op_eq(const __kairo_Self & self, const __kairo_Self & other) noexcept {
 
 // REQUIRES: clang
 // RUN: rm -rf %t.d

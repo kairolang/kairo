@@ -68,8 +68,11 @@ import AST::Node::Declarations::{
 }
 import AST::Node::Types::{
     ChainType,
+    FixedArrayType,
     GenericParamType,
+    TupleType,
     TypeExpr,
+    VectorType,
 }
 import Diagnostic::Code::DiagCode
 import Diagnostic::NoteText::{
@@ -191,38 +194,107 @@ pub class GenericArgs {
         return true
     }
 
-    /// Whether `cty` is the kind of argument `gp` takes: a value (a
-    /// canonical value_arg, or a value parameter standing in) for an `eval`
-    /// parameter, a type for a type parameter. Reported at `at` when not.
+    /// Whether canonical argument `cty` is a value: a value node, or a value
+    /// parameter standing in.
+    pub static fn is_value(cty: *Type) -> bool {
+        var *c? = canon_unqual(cty)
+        if isa_and_present<TypeExpr>(c) {
+            return cast<TypeExpr>(unwrap!(c))->is_value
+        }
+
+        if !isa_and_present<GenericParamType>(c) {
+            return false
+        }
+
+        var *g = cast<GenericParamType>(unwrap!(c))
+        var ps = decl_generic_params(g->owner)
+        var ix = (g->param_index as usize)
+        return g->owner != &null
+            && ix < ps.size()
+            && !is_null_addr(ps[ix])
+            && ps[ix]->is_const_param
+    }
+
+    /// Reports `d`, named `nm` at `at`, a value where a type goes.
+    pub fn not_a_type(self, const nm: string, at: SourceRange, d: *Decl) {
+        var param = isa<GenericParamDecl>(d)
+        var b = self.sc->diag->report(
+            DiagID::R023E,
+            at.start,
+            if (param) => (f"'{nm}' is a value parameter and cannot be used as a type")
+            else => f"'{nm}' does not name a type",
+        )
+
+        b.first(at)
+        b.note(
+            DiagCode(DiagID::R023N),
+            d->range.start,
+            if (!param) => (f"'{nm}' is declared here, but as a value, not a type")
+            else => "declared as a generic value parameter here",
+        )->child_first(d->range)
+
+        b.emit()
+    }
+
+    /// Reports the first value named in `t`, a tuple or an array written
+    /// where a type goes (`[M]`). False when `t` is no such type.
+    pub fn value_in_type(self, t: *Type?) -> bool {
+        var *tt? = dyn_cast_if_present<TupleType>(t)
+        if tt != &null {
+            for var i: usize = 0; i < tt->elements.size(); ++i {
+                if self._value_name(tt->elements[i]) {
+                    return true
+                }
+            }
+
+            return false
+        }
+
+        var *v? = dyn_cast_if_present<VectorType>(t)
+        var *a? = dyn_cast_if_present<FixedArrayType>(t)
+        return v != &null && self._value_name(v->element)
+            || a != &null && self._value_name(a->element)
+    }
+
+    priv fn _value_name(self, t: *Type?) -> bool {
+        var *ct? = dyn_cast_if_present<ChainType>(t)
+        if ct == &null {
+            return self.value_in_type(t)
+        }
+
+        if ct->canonical == &null || ct->segments.size() == 0 || !GenericArgs::is_value(unwrap!(ct->canonical)) {
+            return false
+        }
+
+        var *seg = ct->segments.get(ct->segments.size() - 1)
+        if seg->resolved_decl == &null {
+            return false
+        }
+
+        self.not_a_type(
+            self.sc->ctx->get_spelling(seg->name->name),
+            seg->range,
+            unwrap!(seg->resolved_decl),
+        )
+
+        return true
+    }
+
+    /// Whether `cty` is the kind of argument `gp` takes: a value for an `eval`
+    /// parameter, a type for a type parameter. Reported at `written` when not.
     /// A use's argument and a specialization's pattern argument both go
     /// through here.
     pub fn kind_fits(self,
                      primary: *Decl?,
                      gp:      *GenericParamDecl?,
                      cty:     *Type,
-                     at:      SourceRange) -> bool {
-        if gp == &null {
+                     written: *Type) -> bool {
+        if gp == &null || GenericArgs::is_value(cty) == gp->is_const_param {
             return true
         }
 
-        var *c?      = canon_unqual(cty)
-        var is_value = false
-        if isa_and_present<TypeExpr>(c) {
-            is_value = cast<TypeExpr>(unwrap!(c))->is_value
-        } else if isa_and_present<GenericParamType>(c) {
-            var *g = cast<GenericParamType>(unwrap!(c))
-            var ps = decl_generic_params(g->owner)
-            var ix = (g->param_index as usize)
-            if g->owner != &null && ix < ps.size() && !is_null_addr(ps[ix]) {
-                is_value = ps[ix]->is_const_param
-            }
-        }
-
-        if is_value == gp->is_const_param {
-            return true
-        }
-
-        if self.report {
+        if self.report && (gp->is_const_param || !self.value_in_type(written)) {
+            var at = written->range
             var nm = self.sc->ctx->get_spelling(gp->name)
             var msg = if (gp->is_const_param) => (f"'{nm}' is a generic value parameter; it takes a compile-time value, not a type")
                       else => f"'{nm}' is a type parameter; it takes a type, not a value"
@@ -476,8 +548,7 @@ pub class GenericArgs {
             // A value parameter takes a value (`Buf<4>`, `Buf<N>`), a type
             // parameter a type (Compiler/Spec/Eval.md#generic-value-parameters).
             if cty != &null {
-                var at = if (!is_null_addr(a->ty)) => (a->ty->range) else => a->name_range
-                if !self.kind_fits(primary, gps[target], cty, at) {
+                if !self.kind_fits(primary, gps[target], cty, a->ty) {
                     return false
                 }
             }

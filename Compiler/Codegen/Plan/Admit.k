@@ -636,6 +636,13 @@ extend EmitPlan {
                     self.needs_eval_float = true
                 }
 
+                // `sizeof T` in an extent: the preamble's answer, 0 for a
+                // zero-sized T.
+                var measures = v->vop == ValueOp::SizeOf || v->vop == ValueOp::AlignOf
+                if measures {
+                    self.needs_zst = true
+                }
+
                 // A string (Compiler/Spec/Eval.md#eval-classes): the string record is constructed right
                 // in the argument, over `__kairo_estr<...>` or a named array.
                 if v->vop == ValueOp::Str {
@@ -683,7 +690,7 @@ extend EmitPlan {
                 for var i: usize = 0; i < v->vops.size(); ++i {
                     self._admit_type(
                         v->vops[i],
-                        if (i < nexp) => (PlanNeed::Complete) else => PlanNeed::Fwd,
+                        if (measures || i < nexp) => (PlanNeed::Complete) else => PlanNeed::Fwd,
                     )
                 }
             } case TypeKind::FunctionPointerType {

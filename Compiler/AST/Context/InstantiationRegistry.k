@@ -419,14 +419,26 @@ pub enum AdtShape derives u8 {
     NicheFilled,
 }
 
-/// What an ExtentLiteral of a divisor only an instance knows is: the
-/// division, or a condition it sits under that the instance may decide.
-pub enum DivGuard derives u8 {
-    None = 0, ///< no division: a literal, a hole or a lane form.
-    Site, ///< the division itself.
-    WhenTrue, ///< the division runs only where `guard` holds.
-    WhenFalse, ///< the division runs only where `guard` does not hold.
-    After, ///< it follows `guard_stmt`, an `if` on `guard`: it runs only on a path that falls out of it.
+/// How a SiteGuard's condition guards its site.
+pub enum GuardKind derives u8 {
+    WhenTrue = 0, ///< the site runs only where `cond` holds.
+    WhenFalse, ///< the site runs only where `cond` does not hold.
+    After, ///< it follows `stmt`, an `if` on `cond`: it runs only on a path that falls out of it.
+}
+
+/// A condition around a site in a generic body that an instance may decide
+/// (ConformanceChecking::site_ruled_out). A site only an instance can judge
+/// is filed with each `eval if` branch it sits in, since an instance has
+/// only the branches it takes; a division with every condition that keeps it
+/// from running.
+pub class SiteGuard {
+    pub var owner:   *Decl?    = null                ///< as ExtentLiteral::owner.
+    pub var kind:    GuardKind = GuardKind::WhenTrue
+    pub var cond:    *Expr?    = null
+    pub var stmt:    *Stmt?    = null                ///< the `if` of an After guard.
+    pub var eval_if: bool      = false               ///< a branch of an `eval if`.
+
+    pub fn SiteGuard(self) { }
 }
 
 /// A site in a generic body judged only at an instance: a list literal
@@ -437,14 +449,16 @@ pub enum DivGuard derives u8 {
 /// typed, read at each instance (ExtentInstanceCheck), which may be in a
 /// later TU, after the body was lowered. A lane form over a type parameter
 /// (`lane_form`) is the third kind: its lane rules wait for the instance.
-/// A division by `sizeof` of a type parameter (`div_kind`) is the fourth:
+/// A division by `sizeof` of a type parameter (`div`) is the fourth:
 /// it divides by zero at an instance where that type is zero-sized.
 pub class ExtentLiteral {
     pub var owner: *Decl?      = null ///< representative of the generic whose instances bind the extent.
     pub var type_: *Type?      = null ///< the literal's canonical type at the pattern; a hole's value type, qualifiers kept.
     pub var count: usize       = 0 ///< the literal's elements; 0 for a hole.
     pub var at:    SourceRange
-    pub var hole:  bool        = false
+    /// The node its SiteGuards are filed under.
+    pub var site: u64  = 0
+    pub var hole: bool = false
     /// A lane form whose type argument only an instance knows: its
     /// LaneFormKind + 1, 0 for any other site; `type_` is that argument.
     pub var lane_form: u8 = 0
@@ -454,19 +468,13 @@ pub class ExtentLiteral {
     /// `p - q` on pointers to `type_`, a pointee only an instance decides:
     /// SC404E at an instance where it is zero-sized.
     pub var zst_diff: bool = false
-    /// How a zero-divisor record guards its division (`div`, below).
-    pub var div_kind: DivGuard = DivGuard::None
     /// The lane form's call, whose operand rules the instance reruns on the
     /// substituted argument types.
     pub var lane_call: *Expr? = null
     /// An integer `/` or `%` (or its compound form) whose divisor is
     /// `sizeof` of a type only an instance knows, `type_` (`64 / sizeof T`):
-    /// a division by zero where that type is zero-sized. `div` is the
-    /// division, shared by its Site record and one record per condition
-    /// around it that only an instance decides.
-    pub var div:        *Expr? = null
-    pub var guard:      *Expr? = null
-    pub var guard_stmt: *Stmt? = null
+    /// a division by zero where that type is zero-sized.
+    pub var div: *Expr? = null
 
     pub fn ExtentLiteral(self) { }
 }
@@ -797,6 +805,8 @@ pub class InstantiationRegistry {
     /// Every ExtentLiteral, in record order. Few: only literals over a
     /// value-parameter extent.
     priv var _extent_lits: [ExtentLiteral]
+    /// The SiteGuards of each site, by its node's address, outermost first.
+    priv var _site_guards: llvm::DenseMap<u64, [SiteGuard]>
     /// Per InstanceLatch (indexed by its value), the entries its sweep may
     /// still act on, by their primary's address: what pending() hands out.
     /// The three live-entry sweeps' are queued by mark_live, LayoutSwept's
@@ -1144,6 +1154,28 @@ pub class InstantiationRegistry {
         var rlock = RegistryRead(self._read_mutex())
         for var i: usize = 0; i < self._extent_lits.size(); ++i {
             out->push(self._extent_lits[i])
+        }
+    }
+
+    pub fn add_site_guard(self, site: u64, g: SiteGuard) {
+        if self._frozen_now() {
+            self._frozen_write("add_site_guard")
+        }
+
+        var lock = kairo::std::LockGuard(self._mu)
+        self._site_guards[site].push(g)
+    }
+
+    /// Every SiteGuard of `site`, outermost first, appended to `out`.
+    pub fn site_guards(self, site: u64, out: *[SiteGuard]) {
+        var rlock = RegistryRead(self._read_mutex())
+        var it    = self._site_guards.find(site)
+        if it == self._site_guards.end() {
+            return
+        }
+
+        for var i: usize = 0; i < it->second.size(); ++i {
+            out->push(it->second[i])
         }
     }
 
@@ -2192,6 +2224,29 @@ pub class InstantiationRegistry {
         return row
     }
 
+    /// `more` joins `row`'s bound_rows, each once: the rows its witnesses'
+    /// bodies need are found after `row` is in the table, since a body may
+    /// need `row` itself. Every reader of the list runs after the freeze.
+    pub fn row_add_bounds(self, row: *ConformanceRow, more: *[*ConformanceRow]) {
+        if self._frozen_now() {
+            self._frozen_write("row_add_bounds")
+        }
+
+        var lock                   = kairo::std::LockGuard(self._mu)
+        var all: [*ConformanceRow]
+        for var i: usize = 0; i < row->bound_rows.size(); ++i {
+            all.push(row->bound_rows[i])
+        }
+
+        for var i: usize = 0; i < more->size(); ++i {
+            if !((*more)[i] in all) {
+                all.push((*more)[i])
+            }
+        }
+
+        row->bound_rows = self._freeze_vec(&all)
+    }
+
     /// Every table row whose conformer is `conformer` (canonically, either
     /// side unqualified), in the order they were added, appended to `out`.
     pub fn rows_of(self, conformer: *Type?, out: *[*ConformanceRow]) {
@@ -2884,6 +2939,13 @@ pub class InstantiationRegistry {
         self._extent_lits.clear()
         for var i: usize = 0; i < lits.size(); ++i {
             self._extent_lits.push(lits[i])
+        }
+
+        for var it = self._site_guards.begin(); it != self._site_guards.end(); ++it {
+            if it->second.size() > 0
+                && dead->has(unsafe (unwrap!(it->second[0].owner) as unsafe *const void)) {
+                it->second.clear()
+            }
         }
 
         var shells = llvm::DenseSet<u64>()
