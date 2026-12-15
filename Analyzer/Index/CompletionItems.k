@@ -597,6 +597,22 @@ extend IndexWalker {
         }
     }
 
+    /// What module `m` re-exports to this file (`pub import`, `pub ffi
+    /// import`): the names `m::` reaches that `m` does not declare
+    /// (MemberLookup::reexport_decls, the rule a `m::name` use is checked by).
+    fn items_of_reexports_(self, m: *Declarations::ModuleDecl, depth: u32) {
+        if self.ml_ == null {
+            return
+        }
+
+        var ml:    *MemberLookup = self.ml_
+        var found: [*Decl]
+        ml->reexport_decls(self.context_of_decl_(m), unwrap!(self.sc)->tu, &found)
+        for var i: usize = 0; i < found.size(); ++i {
+            self.item_(found[i], depth)
+        }
+    }
+
     fn items_of_record_(self, d: *Decl?, inst: *Type?, depth: u32) {
         if (d == &null) || (depth > 8) {
             return
@@ -612,6 +628,8 @@ extend IndexWalker {
                 && (unwrap!(mctx->tu)->module_self == md) {
                 self.items_of_tu_(mctx->tu, depth)
             }
+
+            self.items_of_reexports_(cast<Declarations::ModuleDecl>(d), depth)
         }
 
         var own: [*Decl]

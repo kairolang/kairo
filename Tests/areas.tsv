@@ -584,6 +584,7 @@ cli/driver/emit_headers_outside_search_dirs_quiet.k	cxx.view	mod.paths
 cli/driver/emit_headers_plain_cxx17.k	cxx.view	drv.pipeline
 cli/driver/emit_headers_ternary_qualified_arm.k	cxx.view	expr.control,cxx.templates
 cli/driver/emit_headers_unwritable.k	cxx.view	drv.pipeline
+cli/driver/emit_kinds_coroutine_lto.k	drv.pipeline	drv.link,cg.backend
 cli/driver/emit_set_link_rule.k	drv.pipeline	drv.cli,drv.link
 cli/driver/emit_values.k	drv.cli	drv.pipeline
 cli/driver/emit_with_link.k	drv.pipeline	drv.link,cg.backend
@@ -737,6 +738,7 @@ cli/kals/module_root_made.k	kals.server	mod.paths
 cli/kals/multibyte_text.k	kals.features	kals.server,lex.utf8
 cli/kals/nonascii_k_name.k	kals.server	lex.utf8,interop.include-k
 cli/kals/progress_create.k	kals.server	-
+cli/kals/reexport_completion.k	kals.features	resolve.visibility,mod.import-forms
 cli/kals/sweep_leftover_temps.k	kals.server	-
 cli/kals/unsaved_module_pin.k	kals.server	mod.paths,incr.sema
 cli/katar/messages_text.k	tools.katar	fmt.fstrings,cxx.std-containers
@@ -979,6 +981,7 @@ cli/preprocessor/prelude_visible.k	mod.prelude	mod.import-forms
 cli/preprocessor/preserve_comments_text.k	pp.options	parse.comments,lex.tokens
 cli/preprocessor/print_tokens.k	lex.tokens	pp.options
 cli/preprocessor/std_dir.k	mod.paths	mod.prelude
+cli/preprocessor/token_count_library_once.k	lang.gates	pp.options,diag.rendering
 cli/preprocessor/token_count_names_file.k	lang.gates	pp.options,diag.rendering
 cli/stage_tree/debug_links.k	build.infra	link.core
 cli/sysroot/armv6_hard_float_builtins_flag.k	ksys.providers	cg.target-cpu,ksys.core
@@ -1229,6 +1232,7 @@ codegen/closures/nested.k	closures	-
 codegen/closures/passed.k	closures	generics.instantiation,cxx.calls
 codegen/closures/ptr_capture_declared_type.k	closures	extend,resolve.members
 codegen/closures/raw_fn.k	closures	ptr.kinds
+codegen/closures/raw_fn_alias.k	closures	cxx.types,cxx.args
 codegen/closures/raw_fn_call_regs.k	closures	cg.options,ptr.kinds
 codegen/closures/raw_fn_noexcept.k	closures	cxx.exceptions,panic.sets
 codegen/closures/raw_fn_null.k	closures	ptr.kinds
@@ -1684,6 +1688,7 @@ codegen/fp_semantics/contract_fma_target.k	cg.options	cg.target-cpu,ops.semantic
 codegen/fp_semantics/contract_fold_baseline.k	cg.options	ops.semantics
 codegen/fp_semantics/contract_header.k	cg.options	cxx.headers,cxx.calls
 codegen/fp_semantics/pch_set.k	cg.pch	cg.options,cxx.headers
+codegen/fp_semantics/scalar_f32_loop_neon.k	cg.options	ops.semantics,cg.target-cpu
 codegen/fp_semantics/textual_set.k	cg.options	cxx.headers,cg.pch
 codegen/fp_semantics/user_flags.k	cg.options	cxx.headers,drv.cli
 codegen/functions/expr_body.k	class.out-of-line	cg.core,stmt.bindings
@@ -4870,6 +4875,7 @@ sema/imports/cxx_overlay_import_run.k	mod.import-forms	cxx.headers,cxx.view,cxx.
 sema/imports/cxx_overlay_no_ffi.k	resolve.types	cxx.headers
 sema/imports/cycle_base_member/stmts.k	mod.import-forms	resolve.members,types.cycles
 sema/imports/cycle_refold_once.k	mod.import-forms	drv.info
+sema/imports/depth_limit_no_cycle_report.k	mod.import-forms	drv.pipeline
 sema/imports/emit_plan/bar.k	cg.plan	mod.import-forms,layout.records
 sema/imports/emit_plan/foo.k	cg.plan	mod.import-forms,layout.records
 sema/imports/emit_plan/main.k	cg.plan	mod.import-forms,layout.records
@@ -5363,6 +5369,7 @@ sema/panic/jump_arms.k	panic.try-catch	expr.control,flow.control,conv.primitive
 sema/panic/operator_gates.k	sema.unsupported	conv.user,ops.subscript
 sema/panic/payload_types.k	panic.sets	panic.try-catch,life.special-members
 sema/panic/pub_lint.k	panic.sets	-
+sema/panic/raw_fn_effect_exact.k	panic.sets	ptr.kinds,conv.casts
 sema/panic/required_sets.k	panic.sets	iface.conformance,class.virtual
 sema/panic/requirement_self.k	sema.unsupported	iface.conformance
 sema/panic/requirement_self_set_gated.k	sema.unsupported	iface.conformance

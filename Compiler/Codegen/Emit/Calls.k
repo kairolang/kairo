@@ -1868,10 +1868,14 @@ extend EmitIR {
 
             var alias = self._alias_ptr_spelling(f, p, a, &null, i)
             if alias.size() > 0 {
-                self._cg->out()->spell(
-                    a->range,
-                    "reinterpret_cast<" + alias + ">(",
+                self._alias_value(
+                    a,
+                    alias,
+                    if (p != &null) => (unwrap!(p)->type_) else => &null,
+                    fn () { self._arg(a, p, inst, f) },
                 )
+
+                continue
             }
 
             var c_alias = self._c_alias_spelling(f, p, a)
@@ -1884,10 +1888,6 @@ extend EmitIR {
 
             self._arg(a, p, inst, f)
             if c_alias.size() > 0 {
-                self._cg->out()->spell(a->range, ")")
-            }
-
-            if alias.size() > 0 {
                 self._cg->out()->spell(a->range, ")")
             }
         }
@@ -2518,7 +2518,7 @@ extend EmitIR {
         // Through an imported function-pointer field, a pointer to a C
         // integer alias goes as the field's parameter spells it
         // (FieldDecl::cxx_alias_param).
-        var *cf? = self._field_of(n->callee)
+        var *cf? = dyn_cast_if_present<FieldDecl>(self._field_of(n->callee))
         for var i: usize = 0; i < n->args.size(); ++i {
             var *a = n->args[i]
             if i > 0 {
@@ -2559,21 +2559,23 @@ extend EmitIR {
 
             var alias = self._alias_ptr_spelling(&null, &null, a, cf, i)
             if alias.size() > 0 {
-                self._cg->out()->spell(
-                    a->range,
-                    "reinterpret_cast<" + alias + ">(",
+                self._alias_value(
+                    a,
+                    alias,
+                    pt,
+                    fn () { self._fn_value_arg(a, pt) },
                 )
+            } else {
+                self._fn_value_arg(a, pt)
             }
+        }
+    }
 
-            // The value behind a `fn` value is not known to end what it is
-            // passed: a moved argument is an object of the call's own.
-            if !self._value_arg(a, &null, &null, pt, &null) {
-                self._value(a, pt)
-            }
-
-            if alias.size() > 0 {
-                self._cg->out()->spell(a->range, ")")
-            }
+    /// The value behind a `fn` value is not known to end what it is passed:
+    /// a moved argument is an object of the call's own.
+    priv fn _fn_value_arg(self, a: *Expr, pt: *Type) {
+        if !self._value_arg(a, &null, &null, pt, &null) {
+            self._value(a, pt)
         }
     }
 

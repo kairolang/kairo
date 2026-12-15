@@ -39,6 +39,7 @@ import AST::Node::Declarations::MacroDecl
 import Config::Invocation::CompilerInvocation
 import Config::LibraryRoots::BUILTIN_ROOT
 import Config::Preprocessor::PreprocessorOptions
+import Config::ResourceLayout::ResourceLayout
 import Diagnostic::Engine::DiagEngine
 import Diagnostic::Registry::DiagID
 import Interop::Clang::ClangBackend::ClangBackend
@@ -155,6 +156,13 @@ pub class PreProcessor {
     /// driver thread; only read while the waves run.
     priv var _records:   {u32: ScanRecord}
     priv var _walked_mu: kairo::std::SharedMutex // wave tasks are parallel
+    /// Toolchain library files a per-file cap cut or refused (--cmax-token-count,
+    /// --cmax-file-size-mb), by fid: _report_library_caps says so once per
+    /// cap, so a small cap does not spend the user's --cmax-errors on the
+    /// library's files before their own file is reported.
+    priv var _lib_token_caps: [u32]
+    priv var _lib_size_caps:  [u32]
+    priv var _lib_caps_mu:    kairo::std::SharedMutex // wave tasks are parallel
     /// The builtin module's scope and fid, and every fid in its own import
     /// closure (the builtin files): the macro prelude. Set by preprocess()
     /// when the real builtin root is folded in; read by _walk_one.
@@ -461,6 +469,42 @@ pub class PreProcessor {
         return graph.all_fids.copy()
     }
 
+    /// One diagnostic per cap for the library files it hit (_lib_token_caps,
+    /// _lib_size_caps), naming the first by fid. Driver thread, after the walks.
+    priv fn _report_library_caps(self) {
+        var wlock = kairo::std::UniqueLock(self._lib_caps_mu)
+        if self._lib_token_caps.size() > 0 {
+            var first = self._lib_token_caps[0]
+            for fid in self._lib_token_caps {
+                if fid < first {
+                    first = fid
+                }
+            }
+
+            self._diag->report(
+                DiagID::S065E,
+                f"preprocessor token budget exceeded in {self._lib_token_caps.size()} toolchain library file(s), first '{self._sm->get_filename(first)}' (limit {self._opts.max_token_count}); "
+                "raise it with --cmax-token-count=N",
+            ).emit()
+            self._lib_token_caps.clear()
+        }
+
+        if self._lib_size_caps.size() > 0 {
+            var first = self._lib_size_caps[0]
+            for fid in self._lib_size_caps {
+                if fid < first {
+                    first = fid
+                }
+            }
+
+            self._diag->report(
+                DiagID::S066E,
+                f"{self._lib_size_caps.size()} toolchain library file(s) are over the {self._opts.max_file_size_mb}MB cap, first '{self._sm->get_filename(first)}'; raise it with --cmax-file-size-mb=N",
+            ).emit()
+            self._lib_size_caps.clear()
+        }
+    }
+
     /// true if `fid` has already been walked in this batch.
     fn has_walked(self, fid: u32) -> bool {
         var rlock = kairo::std::SharedLock(self._walked_mu)
@@ -494,6 +538,15 @@ pub class PreProcessor {
             var size_bytes = self._sm->get_file_size(fid)
             var max_bytes  = (self._opts.max_file_size_mb as usize) * 1024 * 1024
             if size_bytes > max_bytes {
+                if ResourceLayout::is_library_file(
+                    self._inv,
+                    self._sm->get_filename(fid),
+                ) {
+                    var llock = kairo::std::UniqueLock(self._lib_caps_mu)
+                    self._lib_size_caps.push(fid)
+                    return false
+                }
+
                 var size_mb = size_bytes / (1024 * 1024) // display only
                 self._diag->report(
                     DiagID::S066E,
@@ -589,6 +642,13 @@ pub class PreProcessor {
         walker->set_invocation(self._inv)
         walker->set_left_out(&self._left_out)
         self._known_ffi(walker, fid)
+        var library = self._opts.max_token_count > 0
+            && ResourceLayout::is_library_file(
+                self._inv,
+                self._sm->get_filename(fid),
+            )
+
+        walker->set_library_file(library)
 
         if self._prelude_fid != u32::MAX && !self._prelude_files.contains(fid as u64) {
             walker->set_prelude_scope(self._prelude_scope)
@@ -600,6 +660,11 @@ pub class PreProcessor {
         }
 
         walker->run()
+        if library && walker->token_budget_tripped() {
+            var llock = kairo::std::UniqueLock(self._lib_caps_mu)
+            self._lib_token_caps.push(fid)
+        }
+
         var wit = self._wide_imports.get(fid)
         if wit != null {
             for var i: usize = 0; i < wit->size(); ++i {
@@ -795,7 +860,9 @@ pub class PreProcessor {
         // the files may have changed since the graph was resolved (a language
         // server's live check): this walk resolves its imports afresh
         self._resolver->forget_answers()
-        return self._walk_one(fid, mod_path.copy())
+        var walked = self._walk_one(fid, mod_path.copy())
+        self._report_library_caps()
+        return walked
     }
 
     /// The `import` in `from` that names `to`, as the walk recorded it,
@@ -1214,13 +1281,16 @@ pub class PreProcessor {
         }
 
         self._prelexed.clear()
+        self._report_library_caps()
 
         // A file the waves never reached was never walked, so it is never
         // parsed or compiled. The scan drops (and reports) every edge that
         // would close a cycle, so this is a scanner bug if it fires, but it
         // is reported, not ignored: dropping a file and exiting 0 would lose
-        // both files of an import cycle without a word.
-        if dispatched < graph.all_fids.size() {
+        // both files of an import cycle without a word. A walk cut at the
+        // depth limit strands its last files on imports the cut dropped; the
+        // limit's R019E already says so.
+        if dispatched < graph.all_fids.size() && graph.depth_exceeded_path.is_empty() {
             var lost = ""
             for fid in sorted_fids(graph.all_fids) {
                 if !executor.stranded(fid) {

@@ -1506,7 +1506,8 @@ pub class TypeImport {
     }
 
     /// Whether `qt` is a pointer, or a non-const lvalue reference, to a C
-    /// integer alias (is_int_alias). Kairo's integer is the target's natural
+    /// integer alias (is_int_alias), or a function pointer over one
+    /// (_is_alias_fn). Kairo's integer is the target's natural
     /// one, so the argument's C++ type is `unsigned int*` where the
     /// parameter wants `unsigned long*` (i686 `pthread_t*`, any LLP64
     /// `unsigned long*`): equal widths, but C++ converts no pointer between
@@ -1523,6 +1524,7 @@ pub class TypeImport {
             return self.is_int_alias(pt->getPointeeType())
                 || TypeImport::_is_vector(pt->getPointeeType())
                 || pt->getPointeeType()->isConstantArrayType()
+                || self._is_alias_fn(pt->getPointeeType())
         }
 
         var unsafe *lr = qt->getAs<clang::LValueReferenceType>()
@@ -1532,6 +1534,33 @@ pub class TypeImport {
         }
 
         return false
+    }
+
+    /// `qt` is a function type Kairo spells otherwise: a parameter or the
+    /// result is an alias (`DWORD (*)(LPVOID)`). C++ then converts no Kairo
+    /// function pointer to it.
+    priv fn _is_alias_fn(self, qt: clang::QualType) -> bool {
+        var unsafe *f = qt->getAs<clang::FunctionProtoType>()
+        if f == &null || qt->isDependentType() {
+            return false
+        }
+
+        if self.spelled_otherwise(f->getReturnType()) {
+            return true
+        }
+
+        for var i: u32 = 0; i < f->getNumParams(); ++i {
+            if self.spelled_otherwise(f->getParamType(i)) {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// The C++ spelling of `qt`'s Kairo type names another C type than `qt`.
+    fn spelled_otherwise(self, qt: clang::QualType) -> bool {
+        return self.is_int_alias(qt) || self.is_float_alias(qt) || self.is_alias_indirect(qt)
     }
 
     priv static fn _is_vector(qt: clang::QualType) -> bool {

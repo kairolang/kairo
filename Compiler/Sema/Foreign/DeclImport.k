@@ -3017,7 +3017,7 @@ pub class DeclImport {
 
         var rt = fd->getReturnType()
         kf->cxx_return_spelling = ti->spelling(rt)
-        kf->cxx_alias_return    = ti->is_alias_indirect(rt)
+        kf->cxx_alias_return    = ti->spelled_otherwise(rt)
         if rt->isVoidType() || is_ctor || is_dtor {
             kf->return_type = &null
         } else {

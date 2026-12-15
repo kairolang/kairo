@@ -1287,7 +1287,8 @@ pub class Conversion {
                 return ImplicitRank::None
             }
 
-            return if (self._fn_effect_widens(ff, tf)) => (ImplicitRank::Converted)
+            return if (self._fn_effect_widens(ff, tf)
+                       && !self.raw_effect_differs(ff, tf)) => (ImplicitRank::Converted)
                    else => ImplicitRank::None
         }
 
@@ -1316,6 +1317,16 @@ pub class Conversion {
         }
 
         return ImplicitRank::None
+    }
+
+    /// Both are raw `unsafe fn` types of one signature and one's panic effect
+    /// is within the other's, but they are not equal. A raw pointer holds no
+    /// wrapper, and a panicking function returns a different C++ type than a
+    /// plain one, so a raw conversion keeps the effect exactly.
+    fn raw_effect_differs(self, a: *FunctionPointerType, b: *FunctionPointerType) -> bool {
+        return a->is_raw
+            && b->is_raw
+            && self._fn_effect_widens(a, b) != self._fn_effect_widens(b, a)
     }
 
     /// `a` and `b` are one signature (parameters, modes, result) and `a`'s

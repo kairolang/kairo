@@ -3145,6 +3145,26 @@ pub class ExprTyper
             return false
         }
 
+        if ffp != &null && tfp != &null && self.conv.raw_effect_differs(ffp, tfp) {
+            var fs = self.tu.str(from)
+            var ts = self.tu.str(to)
+            var b = self.sc->diag->report(
+                DiagID::SC028E,
+                e->range.start,
+                f"cannot convert '{fs}' to '{ts}': a raw 'unsafe fn' keeps its panic set exactly",
+            )
+
+            b.first(e->range)
+            b.note(
+                e->range.start,
+                "a raw function pointer holds no wrapper that widens the set; convert to a 'fn' value, or declare the same set",
+            )
+
+            b.emit()
+            e->poison()
+            return false
+        }
+
         if ffp != &null && tfp != &null && tfp->is_raw && !ffp->is_raw {
             var what = "a 'fn' value may hold a capturing closure, which has no function pointer"
             if isa_and_present<Expressions::ClosureExpr>(

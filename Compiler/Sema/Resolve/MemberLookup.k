@@ -60,13 +60,18 @@ import AST::Context::DeclContext::{
     DeclContext,
     DeclContextKind,
 }
-import AST::Context::ImportOverlay::OverlayTargetKind
+import AST::Context::ImportOverlay::{
+    ImportOverlay,
+    OverlayEntry,
+    OverlayTargetKind,
+}
 import AST::Context::SymbolTable::{
     DeclName,
     DeclNameKind,
     OverloadCell,
     SymbolTable,
 }
+import AST::Context::TranslationUnit::TranslationUnit
 import AST::DeclFacts::{
     decl_extension_pattern,
     decl_instantiated,
@@ -876,6 +881,80 @@ pub class MemberLookup {
     /// written in it, or `foo::Util::f` finds the f that foo re-exports.
     /// The file's own scope (the TU or its module_self) answers for all.
     fn reexport_lookup(self, scope: *DeclContext?, const spelling: string) -> *OverloadCell? {
+        var block: *Decl? = null
+        var *tu?          = self._reexport_source(scope, &block)
+        if tu == &null {
+            return &null
+        }
+
+        var *imms? = self.sc->ctx->tcm->get_imm_table_for_fid(tu->fid)
+        if imms == &null {
+            return &null
+        }
+
+        var key = imms->find_ident(spelling) // probe only; never intern.
+        if key == u32::MAX {
+            return &null
+        }
+
+        var *entry? = unwrap!(tu->import_overlay)->entry(key)
+        if entry == &null || !self._entry_reexports(entry, tu, block, self.sc->tu) {
+            return &null
+        }
+
+        return unwrap!(tu->import_overlay)->lookup_ident(key)
+    }
+
+    /// Every decl a module re-exports to `importer` (null: to a file of no
+    /// module, so only a `pub import`'s names), appended to `out`: what
+    /// reexport_lookup answers for each name, for a list of them.
+    /// Overlay order; a decl a `pub import` brings twice is listed once.
+    pub fn reexport_decls(self,
+                          scope:      *DeclContext?,
+                          importer:   *TranslationUnit?,
+                          @inout out: [*Decl]) {
+        var block: *Decl? = null
+        var *tu?          = self._reexport_source(scope, &block)
+        if tu == &null {
+            return
+        }
+
+        // A set seeded with what `out` holds, not a scan of it: a pub ffi import
+        // of a large header re-exports thousands of names.
+        var seen = llvm::DenseSet<u64>()
+        for var i: usize = 0; i < out.size(); ++i {
+            seen.insert(out[i] as usize as u64)
+        }
+
+        var rows: [ImportOverlay::Row]
+        unwrap!(tu->import_overlay)->collect_rows(&rows)
+        for var r: usize = 0; r < rows.size(); ++r {
+            var *entry = rows[r].entry
+            if !self._entry_reexports(entry, tu, block, importer) {
+                continue
+            }
+
+            for var i: usize = 0; i < entry->merged.size(); ++i {
+                var *d? = entry->merged.get(i)
+                if d == &null {
+                    continue
+                }
+
+                if seen.insert(d as usize as u64).second {
+                    out.push(d)
+                }
+            }
+        }
+    }
+
+    /// The file whose overlay answers a re-export query on `scope`, null
+    /// when none can: `scope` is its TU, its module_self, or a module block
+    /// of it, and the TU has run phase I. `block` is that module block, null
+    /// for the file's own scope.
+    priv fn _reexport_source(self,
+                             scope:        *DeclContext?,
+                             @inout block: *Decl?) -> *TranslationUnit? {
+        block = null
         if scope == &null {
             return &null
         }
@@ -886,7 +965,6 @@ pub class MemberLookup {
         }
 
         var tu_dc: *DeclContext? = tu
-        var block: *Decl?        = null
         if scope != tu_dc
             && (tu->module_self == &null || scope != NameLookup::context_of(tu->module_self)) {
             block = dyn_cast_if_present<Declarations::ModuleDecl>(
@@ -902,22 +980,17 @@ pub class MemberLookup {
             return &null
         }
 
-        var *imms? = self.sc->ctx->tcm->get_imm_table_for_fid(tu->fid)
-        if imms == &null {
-            return &null
-        }
+        return tu
+    }
 
-        var key = imms->find_ident(spelling) // probe only; never intern.
-        if key == u32::MAX {
-            return &null
-        }
-
-        var *entry? = unwrap!(tu->import_overlay)->entry(key)
-        if entry == &null {
-            return &null
-        }
-
-        var surface = false
+    /// Some target of `entry` (an entry of `tu`'s overlay) came in through an
+    /// import, written in `block` when there is one, that re-exports to
+    /// `importer`.
+    priv fn _entry_reexports(self,
+                             entry:    *OverlayEntry,
+                             tu:       *TranslationUnit,
+                             block:    *Decl?,
+                             importer: *TranslationUnit?) -> bool {
         for var i: usize = 0; i < entry->targets.size(); ++i {
             var *o? = dyn_cast_if_present<Declarations::ImportDecl>(
                 entry->targets[i].origin,
@@ -931,17 +1004,12 @@ pub class MemberLookup {
                 continue
             }
 
-            if target_reexports_to(&entry->targets[i], tu, self.sc->tu) {
-                surface = true
-                break
+            if target_reexports_to(&entry->targets[i], tu, importer) {
+                return true
             }
         }
 
-        if !surface {
-            return &null
-        }
-
-        return unwrap!(tu->import_overlay)->lookup_ident(key)
+        return false
     }
 
     /// true when import `id` is written in module block `block` itself:

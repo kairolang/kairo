@@ -487,6 +487,24 @@ extend IndexWalker {
         return row
     }
 
+    /// The row of a decl this file re-exports: t_decl_'s DF_ALIAS row, which
+    /// holds the name, kind and the declaring file's key (no offset of its
+    /// own, no members), and nothing for a decl declared in this file (its
+    /// own row is written by the walk of the file's declarations) or an
+    /// `extend` block (it has no name to bind).
+    fn t_reexport_(self, w: *JsonWriter, d: *Decl?) {
+        if (d == &null) || isa<Declarations::ExtensionDecl>(d) {
+            return
+        }
+
+        var tok = decl_name_tok(d).range
+        if tok.start.is_valid() && ((self.sm->resolve(tok.start).fid as u32) == self.fid) {
+            return
+        }
+
+        self.t_decl_(w, d, -1, 0)
+    }
+
     /// `macro name!(a, b = d, ...rest)`: its row, the invocation as its detail.
     fn t_macro_(self, w: *JsonWriter, d: *Decl?) {
         if (d == &null) || (!isa<Declarations::MacroDecl>(d)) || (!self.t_once_(d)) {
@@ -599,6 +617,16 @@ extend IndexWalker {
         self.tu_decls_(unwrap!(tu), &all)
         for var i: usize = 0; i < all.size(); ++i {
             self.t_decl_(&w, all[i], -1, 0)
+        }
+
+        // What the file re-exports to any file (a `pub import`), as rows bound
+        // here and declared elsewhere: `file::` names them like its own.
+        var ml               = MemberLookup(unwrap!(self.sc))
+        var dc: *DeclContext = unwrap!(tu)
+        var re: [*Decl]
+        ml.reexport_decls(dc, null, &re)
+        for var i: usize = 0; i < re.size(); ++i {
+            self.t_reexport_(&w, re[i])
         }
 
         w.end_array()

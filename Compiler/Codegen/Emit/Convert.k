@@ -22,7 +22,10 @@ ffi "c++" import "vector"
 
 import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::DeclFacts
-import AST::DeclFacts::decl_pattern
+import AST::DeclFacts::{
+    decl_is_imported,
+    decl_pattern,
+}
 import AST::ExprFacts::expr_instance_typed
 import AST::ExprFacts::is_temporary
 import AST::ExprFacts::strip_parens
@@ -59,6 +62,7 @@ import AST::Node::Declarations::{
     FunctionDecl,
     ModuleDecl,
     ParamDecl,
+    VariableDecl,
 }
 import AST::Node::Expressions::{
     BinaryOperatorExpr,
@@ -138,6 +142,25 @@ extend EmitIR {
             return
         }
 
+        // an imported function pointer in the header's spelling: the read
+        // itself becomes Kairo's, whatever it then converts to (`?`, `fn`)
+        if e != &null && self._is_raw_fn(e->type_) && self._c_alias_read(e) {
+            var conv = self._needs_cast(e, want, subst)
+            if conv {
+                self._cg->out()->spell(
+                    e->range,
+                    "static_cast<" + self._spell._type(unwrap!(want), subst) + ">(",
+                )
+            }
+
+            self._cast_to(unwrap!(e->type_), unwrap!(e), "reinterpret_cast", subst)
+            if conv {
+                self._cg->out()->spell(e->range, ")")
+            }
+
+            return
+        }
+
         if self._needs_cast(e, want, subst) {
             if self._nullable_convert(e, want, subst) {
                 return
@@ -167,37 +190,74 @@ extend EmitIR {
         self.emit(unwrap!(e))
     }
 
-    /// `e` stored into `fd` (an assignment, a field of a literal): where the
+    /// `e` stored into `place` (an assignment, a field of a literal): where the
     /// field is an imported pointer to a C integer alias, the value is cast
     /// to the header's spelling (FieldDecl::cxx_alias_spelling()), which
     /// Kairo's spelling of the same type does not name (`unsigned long *`
     /// for `UINTN *` on riscv64). Same object, same width: Sema accepted it.
-    prot fn _field_value(self, e: *Expr?, want: *Type?, fd: *FieldDecl?) {
+    prot fn _field_value(self, e: *Expr?, want: *Type?, place: *Decl?) {
         var *x? = strip_parens(e)
-        if fd == &null
-            || x == &null
-            || fd->cxx_alias_spelling().size() == 0
-            || isa<NullLiteralExpr>(x)
-            || !self._is_pointer(fd->type_) {
+        var hdr = self._header_type(place)
+        if x == &null || hdr.size() == 0 || isa<NullLiteralExpr>(x) {
             self._value(e, want)
             return
         }
 
-        self._cg->out()->spell(
-            unwrap!(e)->range,
-            "reinterpret_cast<" + fd->cxx_alias_spelling() + ">(",
-        )
-
-        self._value(e, want)
-        self._cg->out()->spell(unwrap!(e)->range, ")")
+        self._alias_value(unwrap!(e), hdr, want, fn () { self._value(e, want) })
     }
 
-    /// The field place `e` names (`b.p`, `cell.v`, `self.f`), or null.
-    prot fn _field_of(self, e: *Expr?) -> *FieldDecl? {
+    /// The header's own type of the imported pointer `place`, "" where a
+    /// Kairo value needs no cast to it. A function-pointer variable records
+    /// no spelling, so C++ is asked for its type.
+    priv fn _header_type(self, place: *Decl?) -> string {
+        var *vd? = dyn_cast_if_present<VariableDecl>(place)
+        if vd != &null && decl_is_imported(vd) && self._is_raw_fn(vd->type_) {
+            return "__remove_cvref(decltype(" + self._spell.qual_name(vd) + "))"
+        }
+
+        var *fd? = dyn_cast_if_present<FieldDecl>(place)
+        if fd != &null && (self._is_pointer(fd->type_) || self._is_raw_fn(fd->type_)) {
+            return fd->cxx_alias_spelling()
+        }
+
+        return ""
+    }
+
+    /// What `emit` writes, `e` as a `want`, cast to `hdr`, the header's
+    /// spelling of that pointer type. A function pointer is first given
+    /// Kairo's own type: a function's name, a closure and a `fn` value all
+    /// convert to it, and reinterpret_cast takes none but a pointer. An
+    /// imported function's name has a header's type already and goes as it
+    /// is, so C keeps the address it would see from C.
+    prot fn _alias_value(self, e: *Expr, const hdr: string, want: *Type?, emit: fn()) {
+        var raw = self._is_raw_fn(want)
+        if raw {
+            var *d? = self._fn_ref_decl(e)
+            if d != &null && decl_is_imported(d) {
+                self.emit(e)
+                return
+            }
+        }
+
+        self._cg->out()->spell(
+            e->range,
+            "reinterpret_cast<" + hdr + ">(" + (if (raw) => ("static_cast<" + self._spell._type(
+                                                    unwrap!(want),
+                                                ) + ">(")
+                                                else => ""),
+        )
+
+        emit()
+        self._cg->out()->spell(e->range, if (raw) => ("))") else => ")")
+    }
+
+    /// The declaration the name or chain `e` ends in, the field or variable
+    /// of a place (`b.p`, `self.f`, `ns::g`), or null.
+    prot fn _field_of(self, e: *Expr?) -> *Decl? {
         var *x?  = self._strip_unsafe(e)
         var *ni? = dyn_cast_if_present<NamedIdentExpr>(x)
         if ni != &null {
-            return dyn_cast_if_present<FieldDecl>(ni->resolved_decl)
+            return ni->resolved_decl
         }
 
         var *ch? = dyn_cast_if_present<ChainExpr>(x)
@@ -205,9 +265,7 @@ extend EmitIR {
             return &null
         }
 
-        return dyn_cast_if_present<FieldDecl>(
-            ch->steps.get(ch->steps.size() - 1)->resolved_decl,
-        )
+        return ch->steps.get(ch->steps.size() - 1)->resolved_decl
     }
 
     priv fn _strip_unsafe(self, e: *Expr?) -> *Expr? {
@@ -223,6 +281,19 @@ extend EmitIR {
         return t != &null
             && t->canonical != &null
             && isa_and_present<PointerType>(canon_unqual(t->canonical))
+    }
+
+    /// `t` is a raw `unsafe fn`, an imported function pointer included.
+    prot fn _is_raw_fn(self, t: *Type?) -> bool {
+        if t == &null || t->canonical == &null {
+            return false
+        }
+
+        var *f? = dyn_cast_if_present<FunctionPointerType>(
+            canon_unqual(t->canonical),
+        )
+
+        return f != &null && f->is_raw && !f->is_unprototyped
     }
 
     /// `e` has the header's spelling of a pointer to a C integer alias where
@@ -245,7 +316,9 @@ extend EmitIR {
 
     /// `e` reads a value in the header's spelling where Kairo's differs: a
     /// call of an imported function with such a result, an imported field of
-    /// such a pointer type, or the address of an imported alias field.
+    /// such a pointer type (a function pointer's included), the address of an
+    /// imported alias field, or an imported function-pointer variable, which
+    /// records no spelling and so always counts as one.
     priv fn _c_alias_read(self, e: *Expr?) -> bool {
         var *x?    = self._strip_unsafe(e)
         var *call? = dyn_cast_if_present<CallExpr>(x)
@@ -267,7 +340,10 @@ extend EmitIR {
                 return false
             }
 
-            var *af? = self._field_of(u->operand)
+            var *af? = dyn_cast_if_present<FieldDecl>(
+                self._field_of(u->operand),
+            )
+
             return af != &null
                 && af->cxx_alias_spelling().size() > 0
                 && !self._is_pointer(af->type_)
@@ -283,8 +359,7 @@ extend EmitIR {
             return self._spell.ffi_array_param(self._cur_fn, pd).size() > 0
         }
 
-        var *fd? = self._field_of(x)
-        return fd != &null && fd->cxx_alias_spelling().size() > 0 && self._is_pointer(fd->type_)
+        return self._header_type(self._field_of(x)).size() > 0
     }
 
     /// `e` is a C pointer to an array (`int (*)[2]`) read from an imported
@@ -739,15 +814,19 @@ extend EmitIR {
         }
 
         var ffi_ret = !w->is_raw && self._spell.ffi_array_ptr(d, d->return_type).size() > 0
-        if !any && !ffi_ret {
-            return false
-        }
-
         // The target is the parameter's type as the callee writes it when
         // that names the callee's own type parameters: the value's own
         // type is then the one this scope can spell.
         var *wc? = canon_unqual(want->canonical)
-        if wc != &null && (wc->is_dependent() || wc->is_instantiation_dependent()) {
+        var dep = wc != &null && (wc->is_dependent() || wc->is_instantiation_dependent())
+        // A C or C++ function over an integer type Kairo spells otherwise
+        // (`DWORD`). Where C++ deduces the parameter it takes any pointer,
+        // and the function goes as it is.
+        if !any && !ffi_ret && (dep || !self._fn_alias_sig(d)) {
+            return false
+        }
+
+        if dep {
             w    = h
             want = e->type_
         }
@@ -767,8 +846,11 @@ extend EmitIR {
             // an FFI pointer to an array is C's `int (*)[2]`, the fn type's
             // is the record pointer: same address
             var ca = self._spell.ffi_array_param(d, d->params[i])
+            var pa = self._alias_kind(d->params[i])
             if ca.size() > 0 {
                 fa += "reinterpret_cast<" + ca + ">(" + an + ")"
+            } else if pa.size() > 0 {
+                fa += pa + "<" + Speller::cxx_param_spelling(d, d->params[i]) + ">(" + an + ")"
             } else {
                 fa += "static_cast<decltype(" + an + ")&&>(" + an + ")"
             }
@@ -777,6 +859,8 @@ extend EmitIR {
         var call = self._spell.qual_name(d) + targs + "(" + fa + ")"
         if ffi_ret {
             call = "::" + LowerTargets::array_record_ptr() + "(" + call + ")"
+        } else if d->cxx_alias_return && !self._type_is_builtin_int(d->return_type) {
+            call = "reinterpret_cast<" + self._spell.decl(ret_t, "") + ">(" + call + ")"
         }
 
         var adapt = "+[](" + ps + ")" + nx + " -> " + self._spell.decl(
@@ -817,6 +901,32 @@ extend EmitIR {
         )
 
         return true
+    }
+
+    /// A parameter or the result of `d` is a C type Kairo spells with another
+    /// of its width, so `d`'s address has no Kairo function type.
+    priv fn _fn_alias_sig(self, d: *FunctionDecl) -> bool {
+        if d->cxx_alias_return {
+            return true
+        }
+
+        for var i: usize = 0; i < d->params.size(); ++i {
+            if self._alias_kind(d->params[i]).size() > 0 {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// The cast that takes a Kairo value to `p`'s C spelling, "" when the
+    /// two are one type.
+    priv fn _alias_kind(self, p: *ParamDecl) -> string {
+        if p->cxx_alias_ptr {
+            return "reinterpret_cast"
+        }
+
+        return if (p->cxx_int_alias || p->cxx_float_alias) => ("static_cast") else => ""
     }
 
     /// A speculatable function (FunctionDecl::speculatable) NAMED as a `fn`

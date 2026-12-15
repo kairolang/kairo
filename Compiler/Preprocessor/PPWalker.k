@@ -545,6 +545,16 @@ pub class PPWalker {
         self._inv = inv
     }
 
+    /// This walk is of a toolchain library file (TokenSource::set_library_file).
+    fn set_library_file(self, on: bool) {
+        self._src->set_library_file(on)
+    }
+
+    /// The token budget cut this file short (TokenSource::budget_tripped).
+    fn token_budget_tripped(self) -> bool {
+        return self._src->budget_tripped()
+    }
+
     /// The modules the scan left out (PreProcessor::_left_out). Set before
     /// the read.
     fn set_left_out(self, left_out: *{u32}?) {

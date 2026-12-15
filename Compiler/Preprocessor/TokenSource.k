@@ -67,11 +67,16 @@ pub class TokenSource {
     priv var _next_serial: u64                 = 0
     priv var _eof_seen:    bool                = false ///< lexer has emitted its TkEof
 
-    priv var _diag:            *DiagEngine? = null ///< null = no budget enforced (DAG scan pass)
-    priv var _max_token_count: i32          = 0 ///< 0 = unlimited; --cmax-token-count
-    priv var _pulled_count:    usize        = 0 ///< frame-0 tokens pulled from the lexer
+    priv var _diag:            *DiagEngine? = null  ///< null = no budget enforced (DAG scan pass)
+    priv var _max_token_count: i32          = 0     ///< 0 = unlimited; --cmax-token-count
+    priv var _pulled_count:    usize        = 0     ///< frame-0 tokens pulled from the lexer
     priv var _budget_reported: bool         = false
-    priv var _file_name:       string       = "" ///< named in S065E; the diagnostic has no location of its own
+    /// A toolchain library file: the budget trip is recorded, not reported, and
+    /// the owner of the walk reports it once for every library file
+    /// (PreProcessor::_report_library_caps).
+    priv var _library:        bool   = false
+    priv var _budget_tripped: bool   = false
+    priv var _file_name:      string = "" ///< named in S065E; the diagnostic has no location of its own
 
     /// Drop AtComment on the way out of the lexer, so nothing downstream ever
     /// sees one. Comments reach the AST as annotations (ASTParse::_stash_comment
@@ -113,6 +118,16 @@ pub class TokenSource {
     /// cannot tell WHICH file (often a builtin/std one) blew a per-file limit.
     fn set_file_name(self, const name: string) {
         self._file_name = name.copy()
+    }
+
+    /// This source lexes a toolchain library file; see _library.
+    fn set_library_file(self, on: bool) {
+        self._library = on
+    }
+
+    /// The budget cut this file's stream short.
+    fn budget_tripped(self) -> bool {
+        return self._budget_tripped
     }
 
     /// Keep AtComment in the stream (--preserve-comments). Call before the
@@ -325,11 +340,14 @@ pub class TokenSource {
         if self._max_token_count > 0 && self._pulled_count >= (self._max_token_count as usize) {
             if !self._budget_reported && self._diag != &null {
                 self._budget_reported = true
-                self._diag->report(
-                    DiagID::S065E,
-                    f"preprocessor token budget exceeded in '{self._file_name}' (limit {self._max_token_count}); "
-                    "raise it with --cmax-token-count=N",
-                ).emit()
+                self._budget_tripped  = true
+                if !self._library {
+                    self._diag->report(
+                        DiagID::S065E,
+                        f"preprocessor token budget exceeded in '{self._file_name}' (limit {self._max_token_count}); "
+                        "raise it with --cmax-token-count=N",
+                    ).emit()
+                }
             }
 
             self._eof_seen = true

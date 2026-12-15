@@ -691,6 +691,13 @@ pub class CodegenBackend derives TokenFiller {
             cgo->DiscardValueNames = (true as u32)
         }
 
+        // An asm file is no input of the LTO link: the pre-link pipeline stops
+        // before coroutine cleanup, so selection would meet llvm.coro.* intrinsics.
+        if kind == EmitKind::Asm && lto_bitcode(inv.get()) {
+            cgo->PrepareForLTO     = (false as u32)
+            cgo->PrepareForThinLTO = (false as u32)
+        }
+
         // Kairo's own LLVM passes (Optimize/PassRegistry.k), each at its
         // point in the pipeline, the ones that run at this TU's level. The
         // level is the invocation's, the one clang builds the pipeline for.
