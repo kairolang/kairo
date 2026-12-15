@@ -652,6 +652,9 @@ extend EmitIR {
                     "EmitIR: no_wrap on an operator that has no wrap form",
                 )
             }
+        } else if self._chain_step(n) != &null {
+            self._chain_form(n)
+            return
         } else if ints && self._has_wrap_form(k, n->type_) {
             self._op_form(
                 n->range,
@@ -782,6 +785,68 @@ extend EmitIR {
         self._cg->out()->create(n->op_token)
         self._operand(n->rhs, n->lhs, n->cmp_type)
         self._cg->out()->spell(n->range, ")")
+    }
+
+    /// The left operand of `n` when the two are steps of one chain: both
+    /// wrap-form `+` / `-`, or both `*`, on one integer type. The inner
+    /// step's cast back to T and out to the carrier again changes no bit of
+    /// T, since the three are exact modulo 2^W. Null otherwise.
+    priv fn _chain_step(self, n: *BinaryOperatorExpr) -> *BinaryOperatorExpr? {
+        var *l? = dyn_cast_if_present<BinaryOperatorExpr>(self._strip(n->lhs))
+        if l == &null || l->type_cmp_lhs != &null || l->no_wrap || n->no_wrap {
+            return &null
+        }
+
+        var k  = n->op_token.kind
+        var lk = l->op_token.kind
+        var sums = (k == TokenKind::OpPlus || k == TokenKind::OpMinus)
+            && (lk == TokenKind::OpPlus || lk == TokenKind::OpMinus)
+        if !sums && !(k == TokenKind::OpStar && lk == TokenKind::OpStar) {
+            return &null
+        }
+
+        if Speller::strip_ref(l->type_) != Speller::strip_ref(n->type_) {
+            return &null
+        }
+
+        var ints = self._wraps(n->type_)
+            && self._wraps(n->rhs->type_)
+            && self._wraps(l->lhs->type_)
+            && self._wraps(l->rhs->type_)
+        return if (ints) => (l) else => &null
+    }
+
+    /// The chain `n` ends (_chain_step) as one flat C++ expression,
+    /// `static_cast<T>(static_cast<U>(a) + static_cast<U>(b) - ...)`: nested
+    /// forms open two brackets a step, and clang stops at
+    /// -fbracket-depth=2048.
+    priv fn _chain_form(self, n: *BinaryOperatorExpr) {
+        var steps: [*BinaryOperatorExpr]
+        var *cur?                        = n
+        while cur != &null {
+            steps.push(unwrap!(cur))
+            cur = self._chain_step(unwrap!(cur))
+        }
+
+        var u  = self._spell.wrap_carrier(n->type_)
+        var *s = self._cg->out()
+        self._sc(n->range, self._spell._type(Speller::strip_ref(n->type_)))
+        self._sc(n->range, u)
+        self.emit(steps[steps.size() - 1]->lhs)
+        s->spell(n->range, ")")
+        for var i = steps.size(); i > 0; --i {
+            var *st = steps[i - 1]
+            s->spell(
+                st->range,
+                " " + OperatorFacts::cxx_symbol(st->op_token.kind) + " ",
+            )
+
+            self._sc(st->range, u)
+            self.emit(st->rhs)
+            s->spell(st->range, ")")
+        }
+
+        s->spell(n->range, ")")
     }
 
     /// Operand `e` of a builtin binary operator whose other operand is

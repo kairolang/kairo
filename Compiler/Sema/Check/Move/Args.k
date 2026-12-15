@@ -60,6 +60,7 @@ import AST::Node::PrimaryExpressions::{
 import AST::Node::Types::{
     CXXLValueRefType,
     CXXRValueRefType,
+    FixedArrayType,
 }
 import AST::ParamMode::ParamMode
 import AST::Visitor::RecursiveASTVisitor::named_call_arg_value
@@ -177,6 +178,15 @@ extend MoveCheck {
             else => MoveKind::Transfer,
             if (p != &null) => (self._pass_dest(p)) else => &null,
         )
+
+        // a call that answers an xvalue may hand `x` itself back, and
+        // `x = f(move(x))` would build it from what it is replacing
+        var *pc? = self._pass_call
+        if rref
+            && self._moves_local(e)
+            && (pc == &null || unwrap!(pc)->value_category != Expr::ValueCategory::XValue) {
+            self._note_forward(e)
+        }
     }
 
     /// The type of `p` as the call being bound instantiates it
@@ -255,11 +265,43 @@ extend MoveCheck {
         return self._same_type(built, e->type_)
     }
 
-    /// `e`, the value `__builtin_construct_at` builds from, is a call of the
-    /// builtin `move`: its argument reaches the constructor as it is
-    /// (SemaContext::forward_sites). The call's result is a prvalue the pack
-    /// would bind and move again, a second move and a destroy of a
-    /// temporary the one transfer _constructs_from counts does not have.
+    /// `e` is `f(x)` with `x` a whole local or parameter of the function's
+    /// own, so a C++ `T&&` parameter may bind `x` in place of a temporary
+    /// `f` moved it into. Nothing the callee reaches otherwise can be `x`,
+    /// where an element (`v.insert(it, move(v[0]))`), a pointee or an
+    /// `@inout` parameter may be storage the callee shifts as it runs. A
+    /// fixed array is spelled as its record only as a value.
+    priv fn _moves_local(self, e: *Expr) -> bool {
+        var *c? = dyn_cast_if_present<Expressions::CallExpr>(
+            self._tu.strip_parens(e),
+        )
+
+        if c == &null
+            || c->args.size() != 1
+            || is_null_addr(c->args[0])
+            || isa_and_present<FixedArrayType>(canon_unqual(e->type_)) {
+            return false
+        }
+
+        var *x? = dyn_cast_if_present<NamedIdentExpr>(
+            self._tu.strip_parens(c->args[0]),
+        )
+
+        if x == &null || self._place(x).d == &null {
+            return false
+        }
+
+        var *p? = dyn_cast_if_present<ParamDecl>(x->resolved_decl)
+        return p == &null || p->mode != ParamMode::Inout
+    }
+
+    /// `e` is a call of the builtin `move` given to what builds or takes its
+    /// object through a reference, `__builtin_construct_at` or a C++ `T&&`
+    /// parameter: its argument gets there as it is (SemaContext::
+    /// forward_sites). The call's result is a prvalue the reference would
+    /// bind and the callee move again, a second move and a destroy of a
+    /// temporary. The argument stays moved-from and keeps its destructor
+    /// (MoveKind::MoveParam), which frees what a callee did not take.
     priv fn _note_forward(self, e: *Expr) {
         var *x? = self._tu.strip_parens(e)
         var *c? = dyn_cast_if_present<Expressions::CallExpr>(x)

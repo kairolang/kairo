@@ -760,11 +760,12 @@ pub class SemaContext {
     /// move's cast with it (TypeCastExpr::kept).
     pub var kept_move_sites: llvm::DenseSet<u64>
     /// The `move(x)` calls `__builtin_construct_at<T>(ptr, move(x))` builds
-    /// its object from (`*Expr` as u64), which MoveCheck counts as one
-    /// transfer into the object: CopyMoveLowering replaces each with `x` as
-    /// the xvalue its `@move` parameter binds, so no temporary sits between
-    /// `x` and the constructor. Written by MoveCheck, which clears it at
-    /// the start of each run.
+    /// its object from, and those of a local passed to a C++ `T&&`
+    /// parameter (`*Expr` as u64), which MoveCheck counts as one transfer:
+    /// CopyMoveLowering replaces each with `x` as the xvalue its `@move`
+    /// parameter binds, so no temporary sits between `x` and the
+    /// constructor. Written by MoveCheck, which clears it at the start of
+    /// each run.
     pub var forward_sites: llvm::DenseSet<u64>
     /// The `x ?? y` (`*Expr` as u64) whose result is only read in place and
     /// so borrows its operands: neither moves, and the value is whichever

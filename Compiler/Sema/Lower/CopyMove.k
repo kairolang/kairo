@@ -34,7 +34,9 @@
 ///
 ///     `__builtin_construct_at<T>(ptr, move(x))` is one transfer into the
 ///     object (SemaContext::forward_sites): the `move` call goes, and `x`
-///     reaches the constructor as `x as T&&`.
+///     reaches the constructor as `x as T&&`. So is `move(x)` of a local
+///     given to a C++ `T&&` parameter: the callee takes `x`, or leaves it
+///     to the destructor the local keeps.
 ///
 ///   Phase: LOWER, after FieldInitLowering and before every pass that
 ///   rebuilds an expression, so each recorded node is still the one
@@ -170,11 +172,12 @@ pub class CopyMoveLowering derives ASTWriter<CopyMoveLowering> {
         return c
     }
 
-    /// A `move(x)` `__builtin_construct_at` builds its object from
-    /// (SemaContext::forward_sites): `x` as the xvalue the `@move`
-    /// parameter binds, so the constructor moves from `x` itself; the
-    /// call's result would be a temporary moved again and destroyed. An `x`
-    /// that is no lvalue (a move's cast, a prvalue) goes as it is.
+    /// A `move(x)` `__builtin_construct_at` builds its object from, or a
+    /// C++ `T&&` parameter binds (SemaContext::forward_sites): `x` as the
+    /// xvalue the `@move` parameter binds, so the constructor moves from
+    /// `x` itself; the call's result would be a temporary moved again and
+    /// destroyed. An `x` that is no lvalue (a move's cast, a prvalue) goes
+    /// as it is.
     priv fn _forwarded(self, out: *Expr) -> *Expr {
         var *c? = dyn_cast<CallExpr>(out)
         if c == &null || out->type_ == &null || unwrap!(c)->args.size() != 1 || is_null_addr(unwrap!(c)->args[0]) {

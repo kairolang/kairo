@@ -2326,6 +2326,7 @@ codegen/operator_semantics/shift_count_error.k	ops.semantics	ops.builtin
 codegen/operator_semantics/shift_forms.k	ops.semantics	cg.options
 codegen/operator_semantics/shift_run.k	ops.semantics	target.freestanding
 codegen/operator_semantics/shift_unproven_warn.k	ops.semantics	target.freestanding
+codegen/operator_semantics/wrap_chain.k	ops.semantics	cg.options
 codegen/operator_semantics/wrap_forms.k	ops.semantics	cg.options
 codegen/operator_semantics/wrap_run.k	ops.semantics	-
 codegen/operator_semantics/zero_divisor_eval.k	ops.semantics	eval.constants
@@ -2520,6 +2521,7 @@ codegen/sanitizers/tsan_race_run.k	cg.options	storage.globals,alloc.heap
 codegen/scalar_ptr_through_constptr_cast.k	conv.casts	cxx.types,generics.unbounded
 codegen/scaling/eval_chain.k	eval.constants	-
 codegen/scaling/string_concat.k	cg.core	strings.literals
+codegen/scaling/sum_chain.k	cg.core	ops.semantics
 codegen/script/array_global_constant.k	script	arrays,storage.globals
 codegen/script/deferred_const.k	script	sema.const,storage.globals
 codegen/script/deferred_const_write.k	sema.const	script
@@ -3015,6 +3017,7 @@ interop/cross_c_fn_defined_in_cpp.k	ffi.declarations	cxx.headers,cxx.view
 interop/cross_calc/cross_cxx_fn_defined_in_namespace.k	ffi.declarations	cxx.headers,cxx.view
 interop/cross_header_declared_class.k	ffi.declarations	cxx.headers,cxx.view
 interop/cross_method/cross_nonvirtual_method_defined_in_cpp.k	ffi.declarations	cxx.headers,cxx.view
+interop/cxx_rvalue_param_moves_once_run.k	cxx.args	move.check,life.destruction,cxx.std-containers
 interop/zst_enum_header.k	layout.zst	cxx.view,enum.plain
 interop/zst_header.k	layout.zst	cxx.view
 interop/zst_member_lifecycle_header.k	layout.zst	cxx.view,life.special-members
@@ -5533,8 +5536,10 @@ sema/redecl_merge/parity/signature/generic-pack-decl-def.k	resolve.redecl	packs,
 sema/redecl_merge/parity/signature/member-no-redecl.k	resolve.redecl	class.out-of-line
 sema/redecl_merge/parity/signature/member-same-sig.k	resolve.redecl	class.out-of-line
 sema/redecl_merge/parity/signature/top-level-const.k	resolve.redecl	sema.const
+sema/scaling/early_returns.k	move.check	null.narrowing
 sema/scaling/eval_chain.k	eval.constants	-
 sema/scaling/extend_blocks.k	resolve.redecl	extend
+sema/scaling/finally_blocks.k	null.narrowing	flow.control
 sema/scaling/match_char_arms.k	match.lowering	match.patterns
 sema/scaling/match_payload_arms.k	match.patterns	enum.adt,match.lowering
 sema/scaling/match_range_arms.k	match.patterns	match.lowering

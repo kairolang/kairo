@@ -1530,12 +1530,19 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
     /// reaches with the candidate lost; invalid when none does.
     pub var exits:   bool          = false
     pub var exit_at: [SourceRange]
+    /// exits: the candidates lost on some path and noted at no exit yet.
+    priv var _unnoted: [usize]
+    /// The candidates of one root: the last one by root, and before each the
+    /// one it follows (usize::MAX: none).
+    priv var _last: llvm::DenseMap<u64, u64>
+    priv var _prev: [usize]
     /// The locals the scanned part declares with no type yet or a nullable
     /// one, each followed as one more candidate (`local_cand`) from its
     /// declaration on. `local_depth` is loops.size() there: only a read in
     /// that same loop sees its value, since one pass over a nested loop's
-    /// body cannot tell which of its iterations wrote the local.
-    pub var local_decls: [*Decl]
+    /// body cannot tell which of its iterations wrote the local. `local_at`
+    /// is each one's index in the two lists.
+    pub var local_at:    llvm::DenseMap<u64, u64>
     pub var local_cand:  [usize]
     pub var local_depth: [usize]
 
@@ -1552,9 +1559,51 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
             self.sticky.push(0)
             self.sticky_at.push(SourceRange())
             self.exit_at.push(SourceRange())
+            self._index(i)
         }
 
         self.all = self.st.copy()
+    }
+
+    /// Files candidate `i`, the newest, under its root.
+    priv fn _index(self, i: usize) {
+        var before = usize::MAX
+        if self.cands[i].size() > 0 {
+            var key = self.cands[i][0] as usize as u64
+            var it  = self._last.find(key)
+            if it != self._last.end() {
+                before = it->second as usize
+            }
+
+            self._last[key] = i as u64
+        }
+
+        self._prev.push(before)
+    }
+
+    /// The candidates at or under the place `q`; every one for an empty `q`.
+    priv fn _under(self, q: *[*Decl]) -> [usize] {
+        var out: [usize]
+        if q->size() == 0 {
+            for var i: usize = 0; i < self.cands.size(); ++i {
+                out.push(i)
+            }
+
+            return out
+        }
+
+        var it = self._last.find((*q)[0] as usize as u64)
+        if it == self._last.end() {
+            return out
+        }
+
+        for var i = it->second as usize; i != usize::MAX; i = self._prev[i] {
+            if null_place_under(self.cands[i], *q) {
+                out.push(i)
+            }
+        }
+
+        return out
     }
 
     /// What may run after `body` (or `value`) ran any part of the way (a
@@ -1652,6 +1701,13 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         }
 
         null_scan_pad(&self.st, i + 1)
+        if self.exits
+            && v == NULL_SCAN_LOST
+            && (self.st.flags[i] & NULL_SCAN_LOST) == 0
+            && self.exit_at[i].is_invalid() {
+            self._unnoted.push(i)
+        }
+
         if self.taint > 0 {
             self.st.flags[i] = self.st.flags[i] | v
         } else {
@@ -1665,13 +1721,10 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
 
     /// `q = rhs`: `q` itself takes the value, every path under it is lost.
     priv fn _write(self, q: *[*Decl], value: bool, at: SourceRange) {
-        for var i: usize = 0; i < self.cands.size(); ++i {
-            var *p = &self.cands[i]
-            if !null_place_under(*p, *q) {
-                continue
-            }
-
-            if p->size() == q->size() {
+        var hit = self._under(q)
+        for var k: usize = 0; k < hit.size(); ++k {
+            var i = hit[k]
+            if self.cands[i].size() == q->size() {
                 self._set(
                     i,
                     if (value) => (NULL_SCAN_VALUE) else => NULL_SCAN_LOST,
@@ -1690,26 +1743,24 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
             return
         }
 
-        for var i: usize = 0; i < self.cands.size(); ++i {
-            var *p = &self.cands[i]
-            if !null_place_under(*p, *q) {
+        var hit = self._under(q)
+        for var k: usize = 0; k < hit.size(); ++k {
+            if strict && self.cands[hit[k]].size() == q->size() {
                 continue
             }
 
-            if strict && p->size() == q->size() {
-                continue
-            }
-
-            self._set(i, NULL_SCAN_LOST, at)
+            self._set(hit[k], NULL_SCAN_LOST, at)
         }
     }
 
     /// Every place of `set` may hold anything, and stays so at the head.
     priv fn _lose_sticky(self, @inout set: [[*Decl]], at: SourceRange) {
         for var j: usize = 0; j < set.size(); ++j {
-            var *q = &(set)[j]
-            for var i: usize = 0; i < self.cands.size(); ++i {
-                if null_place_under(self.cands[i], *q) && self.sticky[i] == 0 {
+            var *q  = &(set)[j]
+            var hit = self._under(q)
+            for var k: usize = 0; k < hit.size(); ++k {
+                var i = hit[k]
+                if self.sticky[i] == 0 {
                     self.sticky[i]    = 1
                     self.sticky_at[i] = at
                 }
@@ -1830,11 +1881,12 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
             place.push(d)
             var i = self.cands.size()
             self.cands.push(place)
+            self._index(i)
             self.sticky.push(0)
             self.sticky_at.push(SourceRange())
             self.exit_at.push(SourceRange())
             null_scan_pad(&self.all, self.cands.size())
-            self.local_decls.push(d)
+            self.local_at[d as usize as u64] = self.local_cand.size() as u64
             self.local_cand.push(i)
             self.local_depth.push(self.loops.size())
         } else {
@@ -1847,13 +1899,12 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
     }
 
     priv fn _local_slot(self, d: *Decl?) -> i64 {
-        for var k: usize = 0; k < self.local_decls.size(); ++k {
-            if self.local_decls[k] == d {
-                return k as i64
-            }
+        if d == &null {
+            return -1
         }
 
-        return -1
+        var it = self.local_at.find(unwrap!(d) as usize as u64)
+        return if (it != self.local_at.end()) => (it->second as i64) else => -1
     }
 
     /// The local `d` of the scanned part holds a value known non-null on
@@ -2284,11 +2335,17 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
             return
         }
 
-        for var i: usize = 0; i < self.st.flags.size(); ++i {
-            if (self.st.flags[i] & NULL_SCAN_LOST) != 0 && self.exit_at[i].is_invalid() {
+        var keep: [usize]
+        for var k: usize = 0; k < self._unnoted.size(); ++k {
+            var i = self._unnoted[k]
+            if i >= self.st.flags.size() || (self.st.flags[i] & NULL_SCAN_LOST) == 0 {
+                keep.push(i)
+            } else if self.exit_at[i].is_invalid() {
                 self.exit_at[i] = at
             }
         }
+
+        self._unnoted = keep
     }
 
     priv fn _take_label(self) -> string {
@@ -2417,6 +2474,12 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
                 var s0 = self.st.copy()
                 if !is_null_addr(c->then_) {
                     self.scan_stmt(c->then_)
+                }
+
+                // an early exit: only the other path goes on
+                if self.st.dead && c->else_ == &null {
+                    self.st = s0
+                    return
                 }
 
                 var s1 = self.st.copy()
@@ -3616,14 +3679,16 @@ pub class NullnessFlow {
         if !self.env.dead {
             var scan = NullLoopScan()
             self._scan_for(&scan, &self.env)
-            var back = scan.run(body, update, l.label)
-            if !back.dead {
-                self._scan_weaken(
-                    &self.env,
-                    &back,
-                    NullWhy::Looped,
-                    body->range,
-                )
+            if scan.cands.size() > 0 { // else there is nothing to lose
+                var back = scan.run(body, update, l.label)
+                if !back.dead {
+                    self._scan_weaken(
+                        &self.env,
+                        &back,
+                        NullWhy::Looped,
+                        body->range,
+                    )
+                }
             }
 
             self._drop_shared(&self.env)
@@ -3689,14 +3754,22 @@ pub class NullnessFlow {
     /// every place a pointer escaped to (noted at its `&`). What a loop's
     /// head and a `catch` arm start from, where a call may come first.
     priv fn _drop_shared(self, env: *NullEnv) {
-        var keep: [NullFact]
-        for var i: usize = 0; i < env->facts.size(); ++i {
-            if !env->facts[i].global {
-                keep.push(env->facts[i].copy())
-            }
+        var any = false
+        for var i: usize = 0; i < env->facts.size() && !any; ++i {
+            any = env->facts[i].global
         }
 
-        env->facts = keep
+        if any {
+            var keep: [NullFact]
+            for var i: usize = 0; i < env->facts.size(); ++i {
+                if !env->facts[i].global {
+                    keep.push(env->facts[i].copy())
+                }
+            }
+
+            env->facts = keep
+        }
+
         for var i: usize = 0; i < self._escapes.size(); ++i {
             null_env_weaken_under(
                 env,
@@ -3790,6 +3863,11 @@ pub class NullnessFlow {
 
         var scan = NullLoopScan()
         self._scan_for(&scan, &out)
+        if scan.cands.size() == 0 {
+            self._drop_shared(&out)
+            return out
+        }
+
         scan.exits = end.is_valid()
         var all  = scan.run_unordered(body, value, skip)
         var lost = self._scan_weaken(&out, &all, why, SourceRange())

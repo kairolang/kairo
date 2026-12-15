@@ -57,6 +57,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+ffi "c++" import "llvm/ADT/DenseMap.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
@@ -558,6 +559,8 @@ pub class LocalEnds {
     /// a row moved since a point of the walk has a later stamp than the
     /// clock read there (unplaced_since).
     pub var clock: usize = 0
+    /// The index in `rows` of each row, by its key.
+    priv var _at: llvm::DenseMap<u64, u64>
     pub fn LocalEnds(self) { }
 
     /// `d` is a local this body declares (a DeclStmt of one of its blocks);
@@ -574,6 +577,8 @@ pub class LocalEnds {
         r.refusal = refusal.copy()
         r.cand    = cand && refusal.size() == 0
         r.pcand   = pcand && refusal.size() == 0
+
+        self._at[d as usize as u64] = self.rows.size() as u64
         self.rows.push(r)
     }
 
@@ -592,6 +597,8 @@ pub class LocalEnds {
         r.cand     = true
         r.dep      = dep
         r.guard_ok = guard_ok && !dep
+
+        self._at[p as usize as u64] = self.rows.size() as u64
         self.rows.push(r)
     }
 
@@ -722,13 +729,12 @@ pub class LocalEnds {
     }
 
     fn index_of(self, d: *Decl?) -> usize {
-        for var i: usize = 0; i < self.rows.size(); ++i {
-            if self.rows[i].key == d {
-                return i
-            }
+        if d == &null {
+            return usize::MAX
         }
 
-        return usize::MAX
+        var it = self._at.find(unwrap!(d) as usize as u64)
+        return if (it != self._at.end()) => (it->second as usize) else => usize::MAX
     }
 
     pub fn has(self, d: *Decl?) -> bool {

@@ -42,6 +42,14 @@ SHAPES = {
     "narrow": lambda n: "fn g() -> i32? { return 1 }\nfn f() -> i32 {\n    var s = 0\n"
     + lines(n, lambda i: f"    var a{i}? = g()\n    if a{i} != null {{ s += a{i} }}")
     + "\n    return s\n}",
+    # an exit of the function after each of its nullables is proven
+    "returns": lambda n: "fn g() -> i32? { return 1 }\nfn f() -> i32 {\n    var s = 0\n"
+    + lines(n, lambda i: f"    var a{i}? = g()\n    if a{i} == null {{ return 0 }}\n    s += a{i}")
+    + "\n    return s\n}",
+    # the same, with a `finally` after each
+    "finallys": lambda n: "fn g() -> i32? { return 1 }\nfn h() {}\nfn f() -> i32 {\n    var s = 0\n"
+    + lines(n, lambda i: f"    var a{i}? = g()\n    if a{i} == null {{ return 0 }}\n    finally {{ h() }}")
+    + "\n    return s\n}",
     # eval bindings, each read by the next
     "evals": lambda n: "eval g0: i32 = 0\n"
     + lines(n, lambda i: f"eval g{i + 1}: i32 = g{i} + 1"),
@@ -62,6 +70,9 @@ SHAPES = {
     + f"fn f() -> i32 {{\n    var c = C {{\n{lines(n, lambda i: f'        x{i}: {i},')}\n    }}\n    return c.x0\n}}",
     "concat": lambda n: "fn f() -> string {\n    return (string(\"a\")\n"
     + lines(n, lambda i: f'        + "line {i}"')
+    + ")\n}",
+    "sum": lambda n: "fn f(a: i32) -> i32 {\n    return (a\n"
+    + lines(n, lambda i: f"        {'-' if i % 3 == 0 else '+'} a")
     + ")\n}",
     "extends": lambda n: lines(
         n, lambda i: f"struct T{i} {{ var x: i32 }}\nextend T{i} {{ fn m(const self) -> i32 {{ return self.x }} }}"),
