@@ -179,6 +179,20 @@ pub class LowerSynth {
         return t
     }
 
+    /// `ident` for a name minted beside `d`, at a `range` in `d`'s file. A
+    /// token's spelling is read through ITS file's table: minted from
+    /// another TU of an import cycle, the name must be interned there, or it
+    /// spells nothing in C++.
+    pub fn ident_for(self, d: *Decl, range: SourceRange, const spelling: string) -> Token {
+        var t      = self.ident(range, spelling)
+        var *cctx? = NameLookup::ctx_of(d)
+        if cctx != &null && cctx != self.sc->ctx && cctx->get_imm_table() != &null {
+            t.imm = unwrap!(cctx->get_imm_table())->intern_ident_copy(spelling)
+        }
+
+        return t
+    }
+
     /// `@overlap` on `f` when the layout overlaps it (zst_field_form not
     /// Plain) and nobody wrote it: the one fact the record printer reads.
     /// No range, since nobody spelled it: AttributeCheck never reads it.

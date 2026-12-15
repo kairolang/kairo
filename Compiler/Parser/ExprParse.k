@@ -35,6 +35,7 @@ import AST::Context::DisambigTable::{
 }
 import AST::Context::GlobalDisambigTable::GlobalDisambigTable
 import AST::Context::TranslationUnit::TranslationUnit
+import AST::ExprFacts::construction_of
 import AST::LangItems::{
     LangAttrs,
     LangIntrinsics,
@@ -1689,9 +1690,11 @@ pub class <T: type> ExprParse {
             )
         }
 
-        // `@cxx::new T(args)`: the construction as Kairo types it.
+        // `@cxx::new T(args)`: the construction as Kairo types it, with the
+        // `unsafe` prefix that selects T's unsafe constructor when written
+        // on it (`@cxx::new unsafe T(args)`, construction_of).
         var init: *Expr? = self._parse_unary_expr(stop)
-        if init == &null || !isa<Expressions::CallExpr>(init) {
+        if init == &null || !isa_and_present<Expressions::CallExpr>(construction_of(init)) {
             self.dyn()->diag->report(
                 DiagID::S052E,
                 head.start,

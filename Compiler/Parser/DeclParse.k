@@ -3463,6 +3463,7 @@ pub class <T: type> DeclParse {
                 self.dyn()->advance()
             } else if self.dyn()->check(TokenKind::KwUnsafe) {
                 fd->modifiers |= Declarations::FnModifier::IsUnsafe
+                fd->unsafe_at = self._cur_range()
                 self.dyn()->advance()
             } else if self.dyn()->check(TokenKind::KwEval) {
                 fd->modifiers |= Declarations::FnModifier::IsEval

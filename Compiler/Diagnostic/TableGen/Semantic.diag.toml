@@ -7522,7 +7522,8 @@ group = "allocation"
     # an allocation attribute written with an operand it cannot take
 
     `@create` and `@try_create` allocate one object and construct it; their operand is the
-    construction, a call of the type or an initializer. `@alloc` allocates storage and constructs
+    construction, a call of the type or an initializer, with at most one `unsafe` prefix written
+    directly on it to select the type's unsafe constructor. `@alloc` allocates storage and constructs
     nothing; its operand is the type. `@destroy` takes one pointer. Each applies to the one unary
     expression after it, member accesses included, so a member of the new object is reached through
     parentheses. no allocation attribute takes generic arguments (`@create<T>(args)`,
@@ -7533,9 +7534,11 @@ group = "allocation"
     var *c = @create Config(8080)           // fine
     var *p = @create Point { x: 1, y: 2 }   // fine
     var *g = @create Box<i32>(1)             // fine
+    var *u = @create unsafe Raw(1)           // fine: Raw's unsafe constructor
     var s? = @alloc Config                   // fine: storage for one Config
     var port = @create Config(8080).port    // error: allocates 'Config(8080).port'
     var *n = @create 3                      // error: not a construction
+    var *v = @create unsafe (Raw(1))         // error: the prefix is on the parentheses
     var t? = @alloc Config(8080)             // error: '@alloc' constructs nothing
     @destroy(a) b                           // error: one pointer
     var *h = @create<Box>(1)                 // error: write '@create Box(1)'
@@ -10021,7 +10024,8 @@ group = "unsafe"
 
     ## how to fix
 
-    prefix the call with `unsafe`.
+    prefix the call with `unsafe`. a construction an allocation builds is prefixed where it is
+    written: `@create unsafe T(x)`, `@cxx::new unsafe T(x)`.
     """
 
     [SC467.N]
@@ -10059,8 +10063,9 @@ group = "unsafe"
 
     ## how to fix
 
-    prefix the call with `unsafe` to select the unsafe overload. a call that means the safe
-    one can move out of the unsafe scope.
+    prefix the call with `unsafe` to select the unsafe overload; a construction an allocation
+    builds is prefixed where it is written, `@create unsafe T(x)`. a call that means the safe one
+    can move out of the unsafe scope.
     """
 
     [SC469.N]

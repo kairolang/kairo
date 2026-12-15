@@ -2191,9 +2191,11 @@ pub fn decl_is_ctor_of(f:        *Declarations::FunctionDecl?,
 /// agree whatever their classes hold; and every unsafe operator, which
 /// operator syntax never calls (only `unsafe x.op+(y)` does, and `unsafe
 /// v[i]` for a subscript), so the backend's own operator lookup must never
-/// find it. A ctor keeps the one name C++ gives it, an `ffi` export the
-/// name it exports (a safe namesake beside one is RedeclMerge's error),
-/// and so do the operators C++ calls implicitly: `op as` and `op finally`.
+/// find it. A ctor keeps the one name C++ gives it (one with a safe twin
+/// takes the unsafe tag instead, FunctionDecl::unsafe_ctor_tag), an `ffi`
+/// export the name it exports (a safe namesake beside one is RedeclMerge's
+/// error), and so does `op as`, which C++ calls implicitly. An unsafe `op
+/// finally` is refused (decl_unsafe_dtor).
 pub fn decl_unsafe_named_apart(f: *Declarations::FunctionDecl?) -> bool {
     if f == &null || f->has_ffi_linkage() || !_may_name_apart(f) {
         return false
@@ -2211,6 +2213,28 @@ pub fn decl_unsafe_named_apart(f: *Declarations::FunctionDecl?) -> bool {
     }
 
     return decl_safe_namesake_of(f) != &null
+}
+
+/// `f` is an `op finally` declared `unsafe`. A destructor runs wherever a
+/// value ends, where no call is written and so none can say `unsafe`:
+/// OperatorSignatureCheck refuses it, and RedeclMerge leaves a safe and an
+/// unsafe one to that error.
+pub fn decl_unsafe_dtor(f: *Declarations::FunctionDecl?) -> bool {
+    return f != &null
+        && f->is_operator
+        && f->is_unsafe()
+        && OperatorFacts::single_kind(f) == TokenKind::KwFinally
+}
+
+/// The function Sema bound calls to for `f`: for the backend form of a
+/// tagged unsafe constructor (FunctionDecl::unsafe_pair), the constructor as
+/// declared, which lookup holds; `f` itself otherwise.
+pub fn decl_as_declared(f: *Declarations::FunctionDecl) -> *Declarations::FunctionDecl {
+    if !f->unsafe_ctor_tag && f->unsafe_pair != &null {
+        return unwrap!(f->unsafe_pair)
+    }
+
+    return f
 }
 
 /// An unsafe Kairo function that is not a ctor.

@@ -23,6 +23,7 @@ ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
 import AST::ASTSupport::FrozenList
+import AST::ExprFacts::construction_of
 import AST::Node::Base::{
     Expr,
     Type,
@@ -247,10 +248,12 @@ extend MoveCheck {
             return n
         }
 
-        var *x? = self._tu.strip_parens(n->init)
+        // `@create unsafe T(v)` with v a T builds v itself, under the prefix
+        var *built? = construction_of(n->init)
+        var *x?     = self._tu.strip_parens(built)
         if x != &null && x->value_category == Expr::ValueCategory::LValue {
             self._transfer(
-                n->init,
+                built,
                 "into the created object",
                 self._tu.pointee(n->type_),
             )

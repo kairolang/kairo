@@ -1669,7 +1669,8 @@ pub class OverloadResolution {
     /// The edit that prefixes the call or subscript at `at` with `unsafe`:
     /// in front of it, or around it when it is a chain's receiver
     /// (chain_receiver). None for any other operator or an implicit call,
-    /// which have no call to prefix.
+    /// which have no call to prefix. A construction under `@create` or
+    /// `@cxx::new` is prefixed where it is written: `@create unsafe T(x)`.
     priv fn _prefix_fixit(self, b: *DiagBuilder, at: SourceRange, const msg: string) {
         if self.call_expr == &null {
             return

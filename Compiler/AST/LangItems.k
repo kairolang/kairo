@@ -198,6 +198,11 @@ pub enum WellKnownType derives u8 {
     /// that may panic returns and a variable of it holds; the pack is its
     /// panic set (Compiler/Spec/Panic.md#generators).
     PanicYield,
+    /// `struct __builtin_unsafe_t` (module.k): the type of the parameter
+    /// the backend form of an unsafe constructor with a safe twin takes
+    /// last (FunctionDecl::unsafe_ctor_tag), and of the value every call
+    /// of it passes there.
+    UnsafeTag,
 
     COUNT, ///< keep last.
 }
@@ -330,6 +335,8 @@ pub fn to_string(k: WellKnownType) -> string {
             return "longdouble"
         } case WellKnownType::PanicYield {
             return "PanicYield"
+        } case WellKnownType::UnsafeTag {
+            return "__builtin_unsafe_t"
         } case WellKnownType::COUNT {
             return "<count>"
         }
@@ -4251,6 +4258,13 @@ pub class LowerTargets {
     /// other, never a collision.
     pub static fn where_candidate(const fn_name: string, k: usize) -> string {
         return "__kairo_where_" + fn_name + f"_{k}"
+    }
+
+    /// `__kairo_unsafe`: the name of the trailing unsafe-tag parameter of
+    /// a tagged constructor's backend form (FnForward::tag_twin). The other
+    /// parameters keep their names, none of which can be this one (SC017E).
+    pub static fn unsafe_tag_param() -> string {
+        return "__kairo_unsafe"
     }
 
     /// # Erased `void` parameters (writer: ZstParamLowering)

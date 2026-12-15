@@ -24,6 +24,7 @@ ffi "c++" import "vector"
 import AST::DeclFacts::decl_pattern
 import AST::ExprFacts::{
     checked_array_index,
+    construction_of,
     generic_closure_of,
     if_of_lvalues,
     runtime_array_of,
@@ -1101,10 +1102,13 @@ extend EmitIR {
         }
 
         var ty = self._spell._type(cast<PointerType>(unwrap!(c))->pointee)
+        // the `unsafe` prefix on the construction only selected its
+        // constructor; the backend builds what is under it
+        var *init = unwrap!(construction_of(n->init))
         if n->storage != &null {
             // a braced array: every element built where it stays, the raw
             // array's address handed on as its record's
-            var *il? = dyn_cast<InitListExpr>(unwrap!(n->init))
+            var *il? = dyn_cast<InitListExpr>(init)
             if il != &null && Speller::is_array_record(cast<PointerType>(unwrap!(c))->pointee) {
                 s->spell(
                     n->range,
@@ -1124,16 +1128,16 @@ extend EmitIR {
 
             s->spell(n->range, "(::new (")
             self.emit(unwrap!(n->storage))
-            if self._in_place(unwrap!(n->init), ty) {
+            if self._in_place(init, ty) {
                 s->spell(n->range, ") ")
-                self.emit(unwrap!(n->init))
+                self.emit(init)
                 s->spell(n->range, ")")
                 return
             }
 
             var *el? = cast<PointerType>(unwrap!(c))->pointee
             s->spell(n->range, ") " + self._spell.type_specifier(el) + "(")
-            self._value(n->init, el)
+            self._value(init, el)
             s->spell(n->range, "))")
             return
         }
@@ -1142,7 +1146,7 @@ extend EmitIR {
         var head = self._cxx_new_head(heap, ty)
         if heap == CxxHeap::Cxx {
             s->spell(n->range, head + "(")
-            self.emit(unwrap!(n->init))
+            self.emit(init)
             s->spell(n->range, "))")
             return
         }
@@ -1151,7 +1155,7 @@ extend EmitIR {
         // pick another constructor
         var cell = heap == CxxHeap::Kairo
         s->spell(n->range, head + (if (cell) => ("{") else => "(") + ty + "(")
-        self.emit(unwrap!(n->init))
+        self.emit(init)
         s->spell(n->range, (if (cell) => (")}))") else => "))))"))
     }
 

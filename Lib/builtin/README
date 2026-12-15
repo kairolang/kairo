@@ -161,6 +161,7 @@ namespace (and CanonicalNodes.k spells Byte's: "::builtin::base::byte_t::Byte").
     Ordering        Ordering                 base/ordering.k
     Null            Null                     module.k
     NullT           null_t                   module.k
+    UnsafeTag       __builtin_unsafe_t       module.k
     Panic           Panic                    errors/panic_result.k
     String          string                   string.k
     Vector          Vector                   containers/vector.k

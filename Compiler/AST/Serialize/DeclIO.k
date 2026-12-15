@@ -482,6 +482,7 @@ fn io_function_decl(ar: *ASTArchive, n: *Declarations::FunctionDecl) {
     ar->range(&n->abi_at)
     ar->num8(&n->call_conv)
     ar->range(&n->purity_at)
+    ar->range(&n->unsafe_at)
 
     eval if !defined!(NDEBUG) {
         ar->sema_zero(n->panic_eff.size() as u64, "FunctionDecl::panic_eff")
@@ -558,6 +559,12 @@ fn io_function_decl(ar: *ASTArchive, n: *Declarations::FunctionDecl) {
         ar->sema_none<Declarations::FunctionDecl>(
             n->erased_pair,
             "FunctionDecl::erased_pair",
+        )
+
+        ar->sema_false(n->unsafe_ctor_tag, "FunctionDecl::unsafe_ctor_tag")
+        ar->sema_none<Declarations::FunctionDecl>(
+            n->unsafe_pair,
+            "FunctionDecl::unsafe_pair",
         )
 
         ar->sema_none<Declarations::FunctionDecl>(

@@ -107,6 +107,7 @@ import AST::DeclFacts::{
 }
 import AST::ExprFacts::{
     called_generic_closure,
+    construction_of,
     expr_instance_typed,
     generic_closure_of,
     runtime_array_of,
@@ -1663,8 +1664,11 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
             return
         }
 
-        var ch: *ChainExpr? = if (opd != &null && isa<ChainExpr>(opd)) => (cast<ChainExpr>(
-                                  opd,
+        // the operand past an `unsafe` prefix on it: `@create unsafe T(args).m`
+        // has the same parenthesized fix as `@create T(args).m`
+        var *built? = construction_of(opd)
+        var ch: *ChainExpr? = if (built != &null && isa<ChainExpr>(built)) => (cast<ChainExpr>(
+                                  built,
                               ))
                               else => &null
         if ch != &null
@@ -1707,10 +1711,10 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
             }
         }
 
-        var headless = opd != &null
-            && (isa<AnonInitializerExpr>(opd)
-                || (isa<NamedInitializerExpr>(opd)
-                    && cast<NamedInitializerExpr>(opd)->type_expr == &null))
+        var headless = built != &null
+            && (isa<AnonInitializerExpr>(built)
+                || (isa<NamedInitializerExpr>(built)
+                    && cast<NamedInitializerExpr>(built)->type_expr == &null))
         var msg = q.copy() + " allocates and constructs one object: its operand is a construction, 'T(args)' or 'T { field: value }'"
         if headless {
             msg = q.copy() + " needs the type it allocates: write '@" + nm + " T { field: value }'"

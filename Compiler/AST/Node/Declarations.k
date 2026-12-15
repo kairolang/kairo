@@ -740,6 +740,21 @@ pub class FunctionDecl
     /// user's. Null everywhere else. Written in the function's own TU, read
     /// in the same run, so not serialized.
     pub var erased_pair: *FunctionDecl? = null
+    /// An unsafe constructor whose parameters a safe constructor of the
+    /// record also takes: the backend ranks a call by parameters alone, and
+    /// a constructor has no name of its own to set it apart, so its backend
+    /// form takes one more parameter, of the unsafe tag type
+    /// (WellKnownType::UnsafeTag). One writer, RedeclMerge, in the
+    /// record's own TU before any TU lowers; a lone unsafe constructor
+    /// keeps its own parameters.
+    pub var unsafe_ctor_tag: bool = false
+    /// A tagged constructor (unsafe_ctor_tag) and its backend form, each
+    /// pointing at the other: the form is FnForward::tag_twin's, the
+    /// constructor as declared plus the tag parameter, and it takes the
+    /// constructor's place in the tree. The constructor stays in lookup as
+    /// typed, here and in every importer; ZstParamLowering retargets every
+    /// call bound to it. Written in lowering, so not serialized.
+    pub var unsafe_pair: *FunctionDecl? = null
     /// A generator that may panic: the handle it returns, `PanicYield<T,
     /// E...>` over `panic_eff` (Compiler/Spec/Panic.md#generators). Formed
     /// by PanicLowering beside `panic_result`, which stays null: a
@@ -959,6 +974,9 @@ pub class FunctionDecl
     /// misspelling) or the `@pure` annotation: FnPurityCheck's fix-it
     /// removes it where the promise cannot stand. Writer: the parser.
     pub var purity_at: SourceRange = SourceRange::invalid()
+    /// The written `unsafe` modifier, which a fix-it removes where it
+    /// cannot stand (an `op finally`). Writer: the parser.
+    pub var unsafe_at: SourceRange = SourceRange::invalid()
     /// -finfer-purity's verdict for a function that made no promise, a
     /// PurityLevel as u8: 0
     /// none, 1 const (`[[gnu::const]]`), 2 pure (`[[gnu::pure]]`). Writer:
@@ -1072,6 +1090,7 @@ pub class FunctionDecl
         node->call_conv               = 0
         node->is_const_fn             = false
         node->purity_at               = SourceRange::invalid()
+        node->unsafe_at               = SourceRange::invalid()
         node->inferred_purity         = PurityLevel::None as u8
         node->purity_proof            = PurityProof::Unproven as u8
         node->speculatable            = false
@@ -1124,6 +1143,7 @@ pub class FunctionDecl
         node->call_conv               = 0
         node->is_const_fn             = false
         node->purity_at               = SourceRange::invalid()
+        node->unsafe_at               = SourceRange::invalid()
         node->inferred_purity         = PurityLevel::None as u8
         node->purity_proof            = PurityProof::Unproven as u8
         node->speculatable            = false

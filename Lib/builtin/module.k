@@ -64,6 +64,8 @@ pub import interop::cxx_string::*
 // so the root's own declarations are the only ones in `::builtin`.
 //   null_t, Null      a C++ host spells them `::builtin::null_t`,
 //                     `::builtin::null` and `::builtin::Null`.
+//   __builtin_unsafe_t  a C++ host spells it `::builtin::__builtin_unsafe_t`
+//                     to call an unsafe constructor that has a safe twin.
 //   __builtin_*       each is an expression-bodied fn, and one that ends
 //                     its file ICEs in codegen (TokenSink: "span runs past
 //                     the end of its buffer"), so a file of
@@ -81,6 +83,13 @@ pub eval __builtin_library_edition: u32 = 2
 /// Every `null` converts to a `T?`, and a C++ host spells the constant
 /// `::builtin::null`. It carries nothing, so the struct is empty.
 pub struct null_t { }
+
+/// The last parameter of an unsafe constructor that a safe constructor with the same
+/// parameters sits beside. C++ ranks a call by its arguments alone, so it sees the pair as
+/// `Box(int)` and `Box(int, ::builtin::__builtin_unsafe_t)`: a C++ caller passes
+/// `::builtin::__builtin_unsafe_t{}` to reach the unsafe one. Kairo code never names it;
+/// `unsafe Box(1)` passes it. It carries nothing, so the struct is empty.
+pub struct __builtin_unsafe_t { }
 
 /// The type behind `T?`. Kairo code spells it only as the `?` suffix; C++ hosts name it.
 ///

@@ -65,6 +65,15 @@
 ///     explicit `m as void` (Cast.k, rung 1d) becomes the same; as a whole
 ///     statement it is the block `{ var t = m; }`, or `{ }`.
 ///
+///   \par An unsafe constructor beside a safe one
+///     A constructor RedeclMerge tagged (FunctionDecl::unsafe_ctor_tag)
+///     leaves the tree for its backend form, which holds its body and takes
+///     the unsafe tag last (FnForward::tag_twin), and every call bound to
+///     it, in this TU or an importer, is bound to the form with the tag
+///     passed (FnForward::tag_call). Here, before FieldInitLowering and
+///     CtorInitLowering, so the form gets every constructor lowering, and
+///     before PanicLowering and CallLowering, which read a call's callee.
+///
 ///   Phase: LOWER, right after WhereDispatchLowering (every body is a
 ///   block, every `where` group folded) and before CopyMoveLowering, which
 ///   casts the forwarder's by-value MOVE arguments recorded here
@@ -187,6 +196,17 @@ pub class ZstParamLowering derives ASTWriter<ZstParamLowering> {
     fn transform_function_decl(self, n: *FunctionDecl) -> [*Decl] {
         // Children first: the body's calls get their arguments below.
         var out = ASTWriter<ZstParamLowering>::transform_function_decl(self, n)
+        if n->unsafe_ctor_tag {
+            var me: *Decl = n
+            var *c        = self.fwd.fill_tag_twin(n)
+            for var i: usize = 0; i < out.size(); ++i {
+                if out[i] == me {
+                    out[i] = c
+                }
+            }
+
+            return out
+        }
 
         var keep:   [bool]
         var erased: [usize]
@@ -203,6 +223,8 @@ pub class ZstParamLowering derives ASTWriter<ZstParamLowering> {
         if n->is_poisoned() {
             return out
         }
+
+        self.fwd.tag_call(n)
 
         var *f? = dyn_cast_if_present<FunctionDecl>(
             callee_decl(
@@ -597,11 +619,8 @@ pub class ZstParamLowering derives ASTWriter<ZstParamLowering> {
                 self._with_locals(n, erased, old, from, cut, &head)
                 from = cut
 
-                c->ci_split = n->ci_split + (erased.size() as u32)
-                c->ci_index = n->ci_index
-                c->ci_slots = n->ci_slots
-                c->ci_dense = n->ci_dense
-                n->ci_split = 0
+                self.fwd.move_ctor_facts(c, n)
+                c->ci_split += erased.size() as u32
             }
         }
 
@@ -625,16 +644,7 @@ pub class ZstParamLowering derives ASTWriter<ZstParamLowering> {
         // Inlined at every call, in every TU: its body is interface text.
         n->modifiers     = n->modifiers | FnModifier::IsInline
         n->always_inline = true
-        // The hints are about the body, which the twin holds; `@no_inline`
-        // on the forwarder would also contradict `always_inline`.
-        c->no_inline   = n->no_inline
-        c->hot_path    = n->hot_path
-        c->cold_path   = n->cold_path
-        c->is_pure     = n->is_pure
-        c->is_const_fn = n->is_const_fn
-        n->no_inline   = false
-        n->hot_path    = false
-        n->cold_path   = false
+        self.fwd.move_hints(c, n) // the hints are about the body, which the twin holds.
 
         n->erased_pair = c
         c->erased_pair = n

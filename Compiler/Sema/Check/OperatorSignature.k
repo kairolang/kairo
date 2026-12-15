@@ -65,6 +65,7 @@ import AST::DeclFacts::{
     decl_name_tok,
     decl_pattern,
     decl_safe_namesake_of,
+    decl_unsafe_dtor,
     derives_comparisons,
 }
 import AST::LangItems::{
@@ -173,6 +174,40 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
         b.emit()
     }
 
+    /// An unsafe `op finally` (decl_unsafe_dtor). A destructor runs wherever
+    /// a value of its type ends (a scope's end, a reassignment, `@destroy`),
+    /// where no call is written for `unsafe` to prefix, so it has no unsafe
+    /// form, beside a safe one or alone.
+    priv fn _refuse_unsafe_dtor(self, f: *FunctionDecl) {
+        var at = if (f->unsafe_at.is_valid()) => (f->unsafe_at) else => f->range
+        var b = self.sc->diag->report(
+            DiagID::SC001E,
+            at.start,
+            "a destructor cannot be 'unsafe': it runs wherever a value is destroyed, where no call is written that 'unsafe' could prefix",
+        )
+
+        b.first(at, "declared 'unsafe' here")
+        var owner: *Decl? = null
+        if f->semantic_dc != &null {
+            owner = unwrap!(f->semantic_dc)->dc_owner
+        }
+
+        if owner != &null {
+            var nt = decl_name_tok(owner)
+            b.note(
+                DiagCode(DiagID::SC001N),
+                nt.range.start,
+                f"every '{self._tu.decl_name(owner)}' value runs it when it is destroyed",
+            )->child_first(nt.range)
+        }
+
+        if f->unsafe_at.is_valid() {
+            b.remove(f->unsafe_at, "remove 'unsafe'")
+        }
+
+        b.emit()
+    }
+
     /// # one declaration
 
     fn visit_function_decl(self, f: *FunctionDecl) -> bool {
@@ -209,8 +244,10 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
         var sym = OperatorFacts::symbol(f)      // for the messages; identity is by kind.
         var k   = OperatorFacts::single_kind(f)
         var subs = OperatorFacts::is_subscript(f) || OperatorFacts::is_subscript_set(f)
-        // a subscript takes the prefix as a call does: `unsafe v[i]` calls it
-        if f->is_unsafe() && !subs {
+        if decl_unsafe_dtor(f) {
+            self._refuse_unsafe_dtor(f)
+        } else if f->is_unsafe() && !subs {
+            // a subscript takes the prefix as a call does: `unsafe v[i]` calls it
             self._warn_unsafe_operator(f)
         }
 

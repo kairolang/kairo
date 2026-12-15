@@ -108,6 +108,7 @@ import AST::ExprFacts::{
     CalleeOpt,
     callee_decl,
     callee_generic_args,
+    construction_of,
     explicit_canon_args,
     lane_query_of,
     runtime_array_of,
@@ -594,8 +595,11 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// The storage call's first generic argument when `n` is `@create` of an
     /// initializer (`T { f: v }`, written with its head); null otherwise.
     priv fn _created_init_type(self, n: *CxxNewExpr) -> *ChainType? {
-        var *ini? = dyn_cast_if_present<NamedInitializerExpr>(n->init)
-        var *st?  = dyn_cast_if_present<CallExpr>(n->storage)
+        var *ini? = dyn_cast_if_present<NamedInitializerExpr>(
+            construction_of(n->init),
+        )
+
+        var *st? = dyn_cast_if_present<CallExpr>(n->storage)
         if ini == &null || ini->is_dotted || st == &null {
             return &null
         }

@@ -110,6 +110,7 @@ import AST::Context::InstantiationRegistry::{
 }
 import AST::DeclFacts::is_global_storage
 import AST::ExprFacts::{
+    construction_of,
     setter_store_target,
     stmt_expr_value,
 }
@@ -1120,7 +1121,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     fn transform_cxx_new_expr(self, n: *Expressions::CxxNewExpr) -> *Expr {
         var last: usize = 0
         if n->storage != &null {
-            last = self._created_leaving(n->init)
+            last = self._created_leaving(construction_of(n->init))
         }
 
         var *out = ASTWriter<PanicLowering>::transform_cxx_new_expr(self, n)
@@ -1128,11 +1129,12 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             return out
         }
 
-        var stmts: [*Stmt]
-        var moves          = SeqMoves()
-        var *c?            = dyn_cast_if_present<Expressions::CallExpr>(n->init)
+        var stmts:  [*Stmt]
+        var moves           = SeqMoves()
+        var *built?         = construction_of(n->init)
+        var *c?             = dyn_cast_if_present<Expressions::CallExpr>(built)
         var *ini? = dyn_cast_if_present<Expressions::NamedInitializerExpr>(
-            n->init,
+            built,
         )
 
         if c != &null {

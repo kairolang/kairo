@@ -216,6 +216,7 @@ import AST::DeclFacts::{
     decl_generic_params,
     decl_in_cxx_template,
     decl_instantiated_from,
+    decl_is_ctor,
     decl_is_instance,
     decl_methods,
     decl_name_tok,
@@ -223,11 +224,15 @@ import AST::DeclFacts::{
     decl_safe_namesake_of,
     decl_set_instantiated_from,
     decl_unbounded,
+    decl_unsafe_dtor,
     decl_unsafe_named_apart,
     for_each_unwrapped_decl,
 }
 import AST::Kind::DeclKind::DeclKind
-import AST::LangItems::LangAttrs
+import AST::LangItems::{
+    LangAttrs,
+    WellKnownType,
+}
 import AST::Mixin::Annotation::VisibilityKind
 import AST::Node::Base::{
     Decl,
@@ -2977,10 +2982,17 @@ pub class RedeclMerge {
         }
 
         // the two sides of the unsafe axis: two C++ names when the unsafe
-        // one is named apart; a ctor, an `op as` or an ffi export is not,
-        // and its pair collides like any other
+        // one is named apart; an `op as` or an ffi export is not, and its
+        // pair collides like any other, and a ctor's is told apart by the
+        // unsafe tag (_tag_unsafe_ctor, below)
         if a->is_unsafe() != b->is_unsafe()
             && (decl_unsafe_named_apart(a) || decl_unsafe_named_apart(b)) {
+            return
+        }
+
+        // OperatorSignatureCheck refuses the unsafe one; a collision on top
+        // would only repeat it
+        if decl_unsafe_dtor(a) || decl_unsafe_dtor(b) {
             return
         }
 
@@ -3043,6 +3055,10 @@ pub class RedeclMerge {
             }
         }
 
+        if self._tag_unsafe_ctor(a, b) {
+            return
+        }
+
         var ka = own_a.copy()
         var kb = own_b.copy()
         var cx = own_a.copy()
@@ -3055,6 +3071,36 @@ pub class RedeclMerge {
             f"'{ka}' and '{kb}' have the same C++ signature '{cx}' on this target",
             f"'{ka}' declared here",
         )
+    }
+
+    /// A safe and an unsafe ctor C++ would see as one: the unsafe one's
+    /// backend form takes the unsafe tag last (FunctionDecl::unsafe_ctor_tag),
+    /// so the pair stands. Only a ctor whose one declaration is its in-class
+    /// definition: its backend form replaces it in the class. A transfer
+    /// ctor keeps the shape C++ gives that kind, and a pack stays the last
+    /// parameter. False, leaving the collision, for anything else.
+    priv fn _tag_unsafe_ctor(self,
+                             a: *Declarations::FunctionDecl,
+                             b: *Declarations::FunctionDecl) -> bool {
+        if a->is_unsafe() == b->is_unsafe() {
+            return false
+        }
+
+        var *u = if a->is_unsafe() => a else => b
+        if !decl_is_ctor(u)
+            || u->transfer != Declarations::TransferKind::NotTransfer
+            || u->is_variadic
+            || u->has_ffi_linkage()
+            || u->is_out_of_line()
+            || !u->is_this_definition
+            || (u->first_decl() as usize) != (u as usize)
+            || (u->next_in_chain() as usize) != (u as usize)
+            || self.sc->well_known->get(WellKnownType::UnsafeTag) == &null {
+            return false
+        }
+
+        u->unsafe_ctor_tag = true
+        return true
     }
 
     priv fn _param_canonical(self, p: *Declarations::ParamDecl?) -> *Type? {

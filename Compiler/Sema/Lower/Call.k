@@ -106,6 +106,7 @@ import AST::Context::DeclContext::{
 }
 import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::{
+    decl_as_declared,
     decl_extension_of,
     decl_generic_params,
     decl_is_ctor,
@@ -447,14 +448,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
                 p->index as usize,
             ),
         ) + self._ordinal(f)
-        var nt = self.synth.ident(at, name)
-        // A token's spelling is read through ITS file's table, and `at` is
-        // in the carrier's file: minted from another TU of an import cycle,
-        // the name must be interned there, or it spells nothing in C++.
-        var *cctx? = NameLookup::ctx_of(carrier)
-        if cctx != &null && cctx != self.sc->ctx && cctx->get_imm_table() != &null {
-            nt.imm = unwrap!(cctx->get_imm_table())->intern_ident_copy(name)
-        }
+        var nt = self.synth.ident_for(carrier, at, name) // `at` is in the carrier's file.
 
         var *th = FunctionDecl::create_synth(self.ctx, at, nt, sem)
         th->semantic_dc    = sem
@@ -540,7 +534,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
             return ""
         }
 
-        var *me?          = NameLookup::representative(f)
+        var *me?          = NameLookup::representative(decl_as_declared(f)) // lookup holds a tagged ctor, not its form
         var reps: [*Decl]
         var at            = (0 as usize)
         for var i: usize = 0; i < unwrap!(cell.cell)->size(); ++i {

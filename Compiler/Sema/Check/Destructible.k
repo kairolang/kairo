@@ -82,6 +82,7 @@ import AST::DeclFacts::{
 import AST::ExprFacts::{
     CalleeOpt,
     callee_decl,
+    construction_of,
 }
 import AST::LangItems::LangAttrs
 import AST::Node::Base::{
@@ -116,6 +117,7 @@ import AST::Node::Expressions::{
     NamedInitializerExpr,
     ParenExpr,
     TupleLiteralExpr,
+    UnsafeExpr,
 }
 import AST::Node::Statements::{
     ConditionalStmt,
@@ -525,7 +527,10 @@ pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
 
     fn visit_cxx_new_expr(self, n: *CxxNewExpr) -> bool {
         if n->init != &null {
-            self._heap.insert(unwrap!(n->init) as usize as u64)
+            self._heap.insert(
+                unwrap!(construction_of(n->init)) as usize as u64,
+            )
+
             self._take(n->init)
         }
 
@@ -692,6 +697,8 @@ pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
             self._take(cast<ParenExpr>(unwrap!(e))->inner)
         } else if isa<ImplicitBoundaryCastExpr>(e) {
             self._take(cast<ImplicitBoundaryCastExpr>(unwrap!(e))->original)
+        } else if isa<UnsafeExpr>(e) {
+            self._take(cast<UnsafeExpr>(unwrap!(e))->operand)
         } else if isa<IfExpr>(e) {
             var *ie = cast<IfExpr>(unwrap!(e))
             self._take(ie->then_expr)

@@ -4,7 +4,9 @@
 /// parameters handed to a minted function it then calls.
 ///
 ///   \detail
-///     Two lowerings split a function this way. WhereDispatchLowering
+///     Two lowerings split a function this way, and a third moves a
+///     function into another of its own (an unsafe constructor's backend
+///     form, below). WhereDispatchLowering
 ///     gives each member of a `where` group its candidate and makes the
 ///     group's lead the dispatcher; ZstParamLowering gives a function with
 ///     an erased `void` parameter its twin, which takes every other
@@ -21,6 +23,22 @@
 ///     shape, in the same positions: OverloadResolution bound every call to
 ///     it, here and in every importer, by index (`CallExpr::arg_map`), so
 ///     no call site changes.
+///
+///   \par An unsafe constructor beside a safe one
+///     A safe and an unsafe constructor with the same parameters are one
+///     constructor to the backend, which ranks a call by parameters alone
+///     and gives a constructor no name of its own. The unsafe one
+///     (FunctionDecl::unsafe_ctor_tag) gets a backend form taking one more
+///     parameter, the unsafe tag, and holding its body:
+///
+///       fn Box(self, x: i32) unsafe { ... }
+///     ->
+///       fn Box(self, x: i32, __kairo_unsafe: __builtin_unsafe_t) unsafe { ... }
+///
+///     The form takes the constructor's place in its class; the constructor
+///     stays in lookup with its parameters, so every TU types `unsafe
+///     Box(1)` as written, and the call is then bound to the form with the
+///     tag passed: `Box(1, __builtin_unsafe_t{})` (tag_call).
 ///
 ///   \par Forwarding
 ///     Each parameter is passed on as the lvalue it is, and what the
@@ -45,23 +63,38 @@ ffi "c++" import "vector"
 
 import AST::Context::ASTContext::ASTContext
 import AST::DeclFacts::decl_is_ctor
+import AST::ExprFacts::{
+    CalleeOpt,
+    callee_decl,
+    strip_parens,
+}
+import AST::LangItems::{
+    LowerTargets,
+    WellKnownType,
+}
 import AST::Mixin::Annotation::VisibilityKind
 import AST::Node::Base::{
     Decl,
     Expr,
     Stmt,
+    Type,
 }
 import AST::Node::CanonicalNodes::QUAL_CONST
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     FnBodyKind,
     FunctionDecl,
     ParamDecl,
 }
-import AST::Node::Expressions::CallExpr
+import AST::Node::Expressions::{
+    CallExpr,
+    NamedInitializerExpr,
+}
 import AST::Node::PrimaryExpressions::{
     ChainExpr,
     NamedIdentExpr,
@@ -82,6 +115,7 @@ import Sema::Lower::LowerSynth::LowerSynth
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
 import Sema::Type::TypeUtil::TypeUtil
+import Support::FlagSet::FlagSet
 import Token::Token::Token
 
 /// References to the i-th of `from` moved to the i-th of `to`. In place;
@@ -138,6 +172,22 @@ pub class FnForward {
             name:       Token,
             vis:        VisibilityKind,
             const keep: [bool]) -> *FunctionDecl {
+        var *c = self.shell(m, name, vis)
+        var ps = ListBuilder<*ParamDecl>(self.ctx)
+        for var i: usize = 0; i < m->params.size(); ++i {
+            if keep.size() == 0 || keep[i] {
+                ps.push(m->params[i]) // moved: the body names these.
+            }
+        }
+
+        ps.freeze_into(&c->params)
+        self.take_body(c, m)
+        return c
+    }
+
+    /// A function under `name`, with `vis`, where `m` was declared, with
+    /// `m`'s contract and no parameters or body yet.
+    fn shell(self, m: *FunctionDecl, name: Token, vis: VisibilityKind) -> *FunctionDecl {
         var *c = FunctionDecl::create_synth(
             self.ctx,
             m->range,
@@ -174,15 +224,11 @@ pub class FnForward {
         c->panic_range = m->panic_range
         c->panic_eff   = m->panic_eff
         c->panic_state = m->panic_state
+        return c
+    }
 
-        var ps = ListBuilder<*ParamDecl>(self.ctx)
-        for var i: usize = 0; i < m->params.size(); ++i {
-            if keep.size() == 0 || keep[i] {
-                ps.push(m->params[i]) // moved: the body names these.
-            }
-        }
-
-        ps.freeze_into(&c->params)
+    /// `m`'s body moved to `c`, which becomes the definition.
+    fn take_body(self, c: *FunctionDecl, m: *FunctionDecl) {
         c->body_kind          = m->body_kind
         c->body_block         = m->body_block
         c->body_expr          = m->body_expr
@@ -191,7 +237,169 @@ pub class FnForward {
         m->body_kind  = FnBodyKind::None
         m->body_block = &null
         m->body_expr  = &null
+    }
+
+    /// What CtorInitCheck wrote on constructor `m` about its body (the
+    /// const-field cut, FunctionDecl::ci_split), moved to `c`, which takes
+    /// the body. ZstParamLowering grows the cut by the locals it puts there.
+    fn move_ctor_facts(self, c: *FunctionDecl, m: *FunctionDecl) {
+        c->ci_split = m->ci_split
+        c->ci_index = m->ci_index
+        c->ci_slots = m->ci_slots
+        c->ci_dense = m->ci_dense
+        m->ci_split = 0
+    }
+
+    /// The hints about `m`'s body, on `c`, which takes it. `m` keeps no
+    /// inlining or temperature hint: `@no_inline` would also contradict a
+    /// forwarder's `always_inline`, which a forwarder sets itself.
+    fn move_hints(self, c: *FunctionDecl, m: *FunctionDecl) {
+        c->no_inline     = m->no_inline
+        c->always_inline = m->always_inline
+        c->hot_path      = m->hot_path
+        c->cold_path     = m->cold_path
+        c->is_pure       = m->is_pure
+        c->is_const_fn   = m->is_const_fn
+        m->no_inline     = false
+        m->hot_path      = false
+        m->cold_path     = false
+    }
+
+    /// # unsafe constructors (FunctionDecl::unsafe_ctor_tag)
+
+    /// The backend form of tagged constructor `m`: `m` as declared, taking
+    /// `m`'s own parameters and then the unsafe tag. Minted on first need
+    /// with no body: a call in a TU lowered before `m`'s own (an import
+    /// cycle) is bound to it there, and `m`'s own TU gives it the body
+    /// (fill_tag_twin).
+    fn tag_twin(self, m: *FunctionDecl) -> *FunctionDecl {
+        if m->unsafe_pair != &null {
+            return unwrap!(m->unsafe_pair)
+        }
+
+        var *c = self.shell(m, m->name, m->visibility)
+        c->is_implicit = m->is_implicit // written by the user: its access as written.
+        var ps = ListBuilder<*ParamDecl>(self.ctx)
+        for var i: usize = 0; i < m->params.size(); ++i {
+            ps.push(m->params[i]) // shared: the body names these, and lookup reads them on `m`.
+        }
+
+        var at = m->range
+        var *tag = ParamDecl::create(
+            self.ctx,
+            at,
+            self.synth.ident_for(m, at, LowerTargets::unsafe_tag_param()),
+            self._tag_type(),
+            m->params.size() as u32,
+        )
+
+        if m->params.size() > 0 {
+            tag->semantic_dc = m->params[0]->semantic_dc
+            tag->lexical_dc  = m->params[0]->lexical_dc
+        }
+
+        ps.push(tag)
+        ps.freeze_into(&c->params)
+        c->unsafe_pair = m
+        m->unsafe_pair = c
         return c
+    }
+
+    /// Tagged constructor `m`'s body and what its checks wrote about it, on
+    /// its backend form, which the caller puts in `m`'s place in the tree.
+    /// `m` stays in lookup, as typed.
+    fn fill_tag_twin(self, m: *FunctionDecl) -> *FunctionDecl {
+        var *c = self.tag_twin(m)
+        self.take_body(c, m)
+        self.move_ctor_facts(c, m)
+        self.move_hints(c, m)
+        return c
+    }
+
+    /// `n`, when it calls a tagged constructor, bound to that constructor's
+    /// backend form instead, the tag passed last: every pass after this one
+    /// and the backend see an ordinary call of an ordinary constructor. A
+    /// dependent call is left to the instance, which C++ binds to the safe
+    /// one.
+    fn tag_call(self, n: *CallExpr) {
+        var *f? = dyn_cast_if_present<FunctionDecl>(
+            callee_decl(n, FlagSet<CalleeOpt, u8>(CalleeOpt::CtorDecl)),
+        )
+
+        if f == &null || !unwrap!(f)->unsafe_ctor_tag || n->is_instantiation_dependent() {
+            return
+        }
+
+        var fd: *Decl = unwrap!(f)
+        var *c        = self.tag_twin(unwrap!(f))
+        if n->ctor_decl == fd {
+            n->ctor_decl = c
+        } else {
+            self._retarget_callee(n->callee, fd, c)
+        }
+
+        var used = n->args.size()
+        var args = ListBuilder<*Expr>(self.ctx)
+        for var i: usize = 0; i < used; ++i {
+            args.push(n->args[i])
+        }
+
+        var *tag = NamedInitializerExpr::create(self.ctx, n->range, &null)
+        tag->type_          = self._tag_type()
+        tag->value_category = Expr::ValueCategory::RValue
+        args.push(tag)
+        args.freeze_into(&n->args)
+
+        // parallel to the parameters: the tag's slot is the argument just added
+        if n->arg_map.size() > 0 {
+            var am = ListBuilder<i32>(self.ctx)
+            for var i: usize = 0; i < n->arg_map.size(); ++i {
+                am.push(n->arg_map[i])
+            }
+
+            am.push(used as i32)
+            am.freeze_into(&n->arg_map)
+        }
+    }
+
+    /// The name or the last `::` step a call names `from` by (a base
+    /// initializer, `B::B(self, x)`), naming `to` instead.
+    priv fn _retarget_callee(self, callee: *Expr?, from: *Decl, to: *FunctionDecl) {
+        var *e? = strip_parens(callee)
+        if isa_and_present<NamedIdentExpr>(e) {
+            var *ni = cast<NamedIdentExpr>(unwrap!(e))
+            if ni->resolved_decl == from {
+                ni->resolved_decl = to
+            }
+
+            return
+        }
+
+        var *ch? = dyn_cast_if_present<ChainExpr>(e)
+        if ch == &null || unwrap!(ch)->steps.size() == 0 {
+            return
+        }
+
+        var *st = unwrap!(ch)->steps.get(unwrap!(ch)->steps.size() - 1)
+        if st->resolved_decl == from {
+            st->resolved_decl = to
+        }
+
+        if st->name != &null && unwrap!(st->name)->resolved_decl == from {
+            unwrap!(st->name)->resolved_decl = to
+        }
+    }
+
+    /// The unsafe tag's type. RedeclMerge tags no constructor without it.
+    priv fn _tag_type(self) -> *Type? {
+        var *d? = self.sc->well_known->get(WellKnownType::UnsafeTag)
+        if d == &null {
+            kairo::std::ice_fail(
+                "FnForward: a tagged unsafe constructor, and no UnsafeTag lang item; RedeclMerge tags none without it",
+            )
+        }
+
+        return self.sc->types->record(NameLookup::representative(d), &null)
     }
 
     /// `m`'s parameter list rebuilt: a fresh parameter shaped like each one

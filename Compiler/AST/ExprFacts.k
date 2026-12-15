@@ -222,6 +222,22 @@ pub fn subscript_prefix(e: *Expr?) -> *UnsafeExpr? {
     return u
 }
 
+/// What an allocation constructs when its operand is `e`: `e`, or the
+/// operand of the `unsafe` prefix written directly on it (`@create unsafe
+/// T(x)`, `@cxx::new unsafe T(x)`; UnsafeExpr::grouped is false). The
+/// prefix stays in the tree, so the construction is typed as a direct
+/// `unsafe T(x)` and selects the same constructor. One prefix only:
+/// `unsafe unsafe T(x)` and `unsafe (T(x))` are returned as they are, no
+/// construction.
+pub fn construction_of(e: *Expr?) -> *Expr? {
+    var *u? = dyn_cast_if_present<UnsafeExpr>(e)
+    if u == &null || u->grouped {
+        return e
+    }
+
+    return u->operand
+}
+
 /// The subscript `e` is, parentheses aside, with or without an `unsafe`
 /// prefix written directly on it (subscript_prefix): a write through the
 /// prefix marks, types and lowers the subscript under it. Null for

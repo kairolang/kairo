@@ -4520,6 +4520,7 @@ sema/check/tuple_eq_generic_bound.k	tuples	iface.conformance,generics.instantiat
 sema/check/tuple_no_default.k	life.init	tuples,generics.instantiation,life.special-members,stmt.bindings
 sema/check/tuple_nullable_element_conversion.k	tuples	conv.primitive,null.operators
 sema/check/undestroyable_unnamed_param.k	life.special-members	life.destruction
+sema/check/undestroyable_unsafe_prefix.k	life.special-members	alloc.create,expr.overloads
 sema/check/undestroyable_values.k	life.special-members	life.destruction,cxx.types,generics.instantiation
 sema/check/undestroyable_values_ok.k	life.special-members	life.destruction,cxx.types
 sema/check/union_impl_unmet.k	iface.conformance	class.unions
@@ -4534,6 +4535,16 @@ sema/check/unsafe_call_chain_receiver.k	expr.overloads	ptr.kinds,expr.calls
 sema/check/unsafe_call_needs_prefix.k	expr.overloads	ptr.kinds,expr.calls
 sema/check/unsafe_call_prefixed.k	expr.overloads	ptr.kinds,expr.calls
 sema/check/unsafe_cast.k	conv.casts	ptr.kinds,conv.primitive
+sema/check/unsafe_ctor_create.k	expr.overloads	alloc.create,resolve.redecl
+sema/check/unsafe_ctor_create_errors.k	alloc.create	expr.overloads
+sema/check/unsafe_ctor_create_parse.k	alloc.heap	parse.expr
+sema/check/unsafe_ctor_create_run.k	expr.overloads	alloc.create,alloc.heap,move.check
+sema/check/unsafe_ctor_pair.k	expr.overloads	resolve.redecl,life.init,alloc.create,lib.vector,generics.instantiation
+sema/check/unsafe_ctor_pair_attrs.k	expr.overloads	attrs,resolve.redecl
+sema/check/unsafe_ctor_pair_cycle.k	mod.import-forms	expr.overloads,resolve.redecl
+sema/check/unsafe_ctor_pair_dup.k	resolve.redecl	expr.overloads
+sema/check/unsafe_ctor_pair_header.k	cxx.view	cxx.headers,expr.overloads
+sema/check/unsafe_finally.k	ops.overloading	life.destruction,resolve.redecl
 sema/check/unsafe_operator_calls.k	ops.overloading	expr.overloads,ptr.kinds
 sema/check/unsafe_operator_pair_run.k	ops.overloading	expr.overloads,ptr.kinds
 sema/check/unsafe_overload_extend_blocks.k	expr.overloads	extend,resolve.redecl

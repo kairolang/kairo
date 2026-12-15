@@ -48,6 +48,7 @@ import AST::ASTSupport::{
 import AST::Context::DeclContext::DeclContextKind
 import AST::Context::SymbolTable::DeclName
 import AST::ExprFacts::{
+    construction_of,
     expr_instance_typed,
     generic_closure_of,
     subscript_of,
@@ -2778,18 +2779,28 @@ pub class <T: type> ControlTyping {
                     return &null
                 }
 
+                // under a prefix the value takes the construction's place
+                // and the prefix stays around it (construction_of)
                 var lone: *Expr? = self._lone_created_value(n)
-                if lone != &null {
+                var pre: *Expressions::UnsafeExpr? = dyn_cast_if_present<Expressions::UnsafeExpr>(
+                    n->init,
+                )
+
+                if lone != &null && pre != &null && construction_of(n->init) != n->init {
+                    unwrap!(pre)->operand = unwrap!(lone)
+                } else if lone != &null {
                     n->init = lone
                 }
             }
 
+            // `unsafe T(x)` as the operand is typed as written, so the prefix
+            // selects T's constructor as a direct `unsafe T(x)` does
             var t: *Type? = self.dyn()->type_of(n->init, &null)
             // `T(args)` no bound of T grants is the instance's call and has
             // no type (CallTyping::_param_ctor_call), but what it builds is a
             // T. Asked before propagate, which makes `n` unknown for it.
             var call: *Expressions::CallExpr? = dyn_cast_if_present<Expressions::CallExpr>(
-                n->init,
+                construction_of(n->init),
             )
 
             if t == &null && call != &null && !call->is_poisoned() {
@@ -2828,7 +2839,7 @@ pub class <T: type> ControlTyping {
     /// Null for any other construction.
     priv fn _lone_created_value(self, n: *Expressions::CxxNewExpr) -> *Expr? {
         var call_or: *Expressions::CallExpr? = dyn_cast_if_present<Expressions::CallExpr>(
-            n->init,
+            construction_of(n->init),
         )
 
         var st_or: *Expressions::CallExpr? = dyn_cast_if_present<Expressions::CallExpr>(

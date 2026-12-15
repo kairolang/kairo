@@ -80,6 +80,7 @@
 /// ------------------------------------------------------------------------ ///
 
 import AST::Context::ASTContext::ASTContext
+import AST::ExprFacts::construction_of
 import AST::LangItems::{
     AllocFn,
     LangAttrs,
@@ -592,7 +593,13 @@ pub class AllocAttrTable {
                     u.why = AllocMismatch::Node
                 }
             } case AllocNode::Construction {
-                u.ty = AllocAttrTable::constructed_type(ctx, n->operand)
+                // `@create unsafe T(args)`: the prefix selects T's
+                // constructor, the construction is T(args)
+                u.ty = AllocAttrTable::constructed_type(
+                    ctx,
+                    construction_of(n->operand),
+                )
+
                 if u.ty == &null {
                     u.why = AllocMismatch::Node
                 }
