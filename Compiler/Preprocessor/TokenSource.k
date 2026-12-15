@@ -73,7 +73,8 @@ pub class TokenSource {
     priv var _budget_reported: bool         = false
     /// A toolchain library file: the budget trip is recorded, not reported, and
     /// the owner of the walk reports it once for every library file
-    /// (PreProcessor::_report_library_caps).
+    /// (PreProcessor::_report_library_caps). The file is read to its end: cut
+    /// inside an import it would add errors of its own.
     priv var _library:        bool   = false
     priv var _budget_tripped: bool   = false
     priv var _file_name:      string = "" ///< named in S065E; the diagnostic has no location of its own
@@ -125,7 +126,7 @@ pub class TokenSource {
         self._library = on
     }
 
-    /// The budget cut this file's stream short.
+    /// This file has more tokens than the budget.
     fn budget_tripped(self) -> bool {
         return self._budget_tripped
     }
@@ -350,8 +351,10 @@ pub class TokenSource {
                 }
             }
 
-            self._eof_seen = true
-            return false
+            if !self._library {
+                self._eof_seen = true
+                return false
+            }
         }
 
         // A dropped comment is not a pull failure: the caller asked for ONE more

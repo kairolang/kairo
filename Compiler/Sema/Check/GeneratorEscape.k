@@ -71,6 +71,10 @@ import AST::Node::Base::{
     Expr,
     Type,
 }
+import AST::Node::CanonicalNodes::{
+    RecordType,
+    canon_unqual,
+}
 import AST::Node::Casting::{
     cast,
     dyn_cast_if_present,
@@ -566,7 +570,8 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
     }
 
     /// The type of parameter `i` of `f` as call `c` reaches it: `T` of a
-    /// method of `[T]` is the receiver's element type.
+    /// method of `[T]`, or of an `extend <T> Vector<T>`, is the receiver's
+    /// element type.
     priv fn _param_type(self, c: *CallExpr, f: *FunctionDecl, i: usize) -> *Type? {
         var to: *Type? = f->params[i]->type_
         if to != &null && unwrap!(to)->canonical != &null {
@@ -586,7 +591,9 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
 
         var s = Substitution(self.sc)
         s.keep_unbound = true
-        s.bind_from_record(unwrap!(obj)->canonical)
+        var *on_t? = canon_unqual(unwrap!(obj)->canonical)
+        s.bind_from_record(on_t)
+        s.bind_extension_of(f, dyn_cast_if_present<RecordType>(on_t))
         var *got? = s.substitute(to)
         return if (got != &null) => (got) else => to
     }

@@ -990,6 +990,7 @@ cli/preprocessor/prelude_visible.k	mod.prelude	mod.import-forms
 cli/preprocessor/preserve_comments_text.k	pp.options	parse.comments,lex.tokens
 cli/preprocessor/print_tokens.k	lex.tokens	pp.options
 cli/preprocessor/std_dir.k	mod.paths	mod.prelude
+cli/preprocessor/token_count_library_once.k	lang.gates	pp.options,diag.rendering
 cli/preprocessor/token_count_names_file.k	lang.gates	pp.options,diag.rendering
 cli/stage_tree/debug_links.k	build.infra	link.core
 cli/stage_tree/reproducible_rebuild.k	build.infra	drv.caches
@@ -4100,6 +4101,7 @@ sema/check/kind_bound_check.k	iface.conformance	generics.instantiation
 sema/check/label_gate.k	sema.unsupported	flow.control
 sema/check/label_in_macro.k	flow.control	pp.macros
 sema/check/layout_bitfield_address.k	attrs	layout.records
+sema/check/layout_bitfield_enum_width.k	attrs	enum.plain,layout.records
 sema/check/layout_bitfield_maybe_zero_sized.k	attrs	enum.plain,layout.records
 sema/check/layout_bitfield_receiver.k	attrs	layout.records
 sema/check/layout_bitfield_zst.k	attrs	layout.records
@@ -4313,6 +4315,7 @@ sema/check/unsafe_subscript_receiver.k	ops.subscript	expr.overloads,ptr.kinds
 sema/check/unsafe_subscript_selection.k	ops.subscript	expr.overloads,ptr.kinds
 sema/check/variadic_enum_errors.k	packs	enum.adt,match.patterns
 sema/check/view_of_temp_receiver.k	lib.slice	generators,lib.vector,arrays
+sema/check/view_stored_by_container.k	lib.slice	generators,lib.vector,lib.map-set
 sema/check/virtual_dtor.k	class.virtual	life.destruction,life.special-members
 sema/check/virtual_interface_call_forms.k	sema.unsupported	iface.witnesses,class.virtual
 sema/check/virtual_interface_call_gate.k	sema.unsupported	iface.witnesses

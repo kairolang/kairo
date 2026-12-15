@@ -550,7 +550,7 @@ pub class PPWalker {
         self._src->set_library_file(on)
     }
 
-    /// The token budget cut this file short (TokenSource::budget_tripped).
+    /// This file has more tokens than the budget (TokenSource::budget_tripped).
     fn token_budget_tripped(self) -> bool {
         return self._src->budget_tripped()
     }

@@ -957,8 +957,13 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     /// writes the values and the word a `derives`-less enum is stored in. An
     /// imported enum's values are clang's, never written here.
     priv fn _check_bitfield_enum(self, f: *FieldDecl) {
+        var *t? = f->type_
+        if t == &null {
+            return
+        }
+
         var *en? = dyn_cast_if_present<EnumDecl>(
-            decl_pattern(self._tu.record_decl(f->type_)),
+            decl_pattern(self._tu.record_decl(t->canonical)),
         )
 
         if en == &null || decl_is_imported(en) {
