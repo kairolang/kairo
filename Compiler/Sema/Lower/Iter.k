@@ -840,7 +840,9 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         // The array, read once per iteration through `base`.
         // a runtime array that is no bare name (a row) is held by its view
         var base: *Expr? = null
-        if unwrap!(n->iterable)->is_lvalue() && LowerSynth::pure(n->iterable) {
+        // (a value parameter is a constant, so no lvalue, but read in place too)
+        if unwrap!(n->iterable)->is_lvalue() && LowerSynth::pure(n->iterable)
+            || LowerSynth::rereadable_place(n->iterable) {
             base = n->iterable
         } else if unwrap!(n->iterable)->is_lvalue() && !fa->runtime_extent {
             var *pa = self._local(

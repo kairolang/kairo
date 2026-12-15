@@ -570,42 +570,46 @@ pub class PrimitiveLimits {
         }
     }
 
-    /// The C++ expression for a float-valued limit (is_float_valued). Every
-    /// finite one is an exact hex-float literal at `b`'s own precision;
-    /// bf16, which has no literal suffix, rounds nothing through float.
-    pub static fn float_cxx(b: BuiltinKind, k: PrimLimit) -> string {
-        if b == BuiltinKind::F256 || b == BuiltinKind::F512 {
-            return PrimitiveLimits::_class_limit(b, k)
-        }
-
-        var sfx = PrimitiveLimits::_suffix(b)
-        var v   = ""
+    /// Float-valued limit `k` of `b` (is_float_valued) as the number text
+    /// read_float_text takes: an exact hex float at `b`'s own precision,
+    /// `inf`, `-inf` or `nan`. "" for any other limit.
+    pub static fn float_number(b: BuiltinKind, k: PrimLimit) -> string {
         match k {
             case PrimLimit::Max {
-                v = "0x1." + PrimitiveLimits::_max_fraction(
-                    b,
-                ) + f"p+{PrimitiveLimits::emax(b)}" + sfx
+                return "0x1." + PrimitiveLimits::_max_fraction(b) + f"p+{PrimitiveLimits::emax(b)}"
             } case PrimLimit::Min {
-                v = "-0x1." + PrimitiveLimits::_max_fraction(
-                    b,
-                ) + f"p+{PrimitiveLimits::emax(b)}" + sfx
+                return "-0x1." + PrimitiveLimits::_max_fraction(b) + f"p+{PrimitiveLimits::emax(b)}"
             } case PrimLimit::MinPositive {
-                v = f"0x1p{PrimitiveLimits::emin(b)}" + sfx
+                return f"0x1p{PrimitiveLimits::emin(b)}"
             } case PrimLimit::MinSubnormal {
-                v = f"0x1p{PrimitiveLimits::emin(b) - (PrimitiveLimits::precision(b) - 1)}" + sfx
+                return f"0x1p{PrimitiveLimits::emin(b) - (PrimitiveLimits::precision(b) - 1)}"
             } case PrimLimit::Epsilon {
-                v = f"0x1p-{PrimitiveLimits::precision(b) - 1}" + sfx
+                return f"0x1p-{PrimitiveLimits::precision(b) - 1}"
             } case PrimLimit::Infinity {
-                v = LowerTargets::float_inf(PrimitiveLimits::_builtin_tag(b)) + "()"
+                return "inf"
             } case PrimLimit::NegInfinity {
-                v = "-" + LowerTargets::float_inf(
-                    PrimitiveLimits::_builtin_tag(b),
-                ) + "()"
+                return "-inf"
             } case PrimLimit::Nan {
-                v = LowerTargets::float_nan(PrimitiveLimits::_builtin_tag(b)) + "(\"\")"
+                return "nan"
             } default {
                 return ""
             }
+        }
+    }
+
+    /// Number text `num` (float_number's form) as a C++ expression of the
+    /// float `b`, which is not f256 or f512. bf16, which has no literal
+    /// suffix, rounds nothing through float: its values are exact there.
+    pub static fn number_cxx(b: BuiltinKind, const num: string) -> string {
+        var v = ""
+        if num == "inf" {
+            v = LowerTargets::float_inf(PrimitiveLimits::_builtin_tag(b)) + "()"
+        } else if num == "-inf" {
+            v = "-" + LowerTargets::float_inf(PrimitiveLimits::_builtin_tag(b)) + "()"
+        } else if num == "nan" {
+            v = LowerTargets::float_nan(PrimitiveLimits::_builtin_tag(b)) + "(\"\")"
+        } else {
+            v = f"{num}{PrimitiveLimits::_suffix(b)}"
         }
 
         // bf16 has no literal; f8e4m3 / f8e5m2 are classes built from
@@ -616,5 +620,15 @@ pub class PrimitiveLimits {
         }
 
         return "(" + v + ")"
+    }
+
+    /// The C++ expression for a float-valued limit (is_float_valued).
+    pub static fn float_cxx(b: BuiltinKind, k: PrimLimit) -> string {
+        if b == BuiltinKind::F256 || b == BuiltinKind::F512 {
+            return PrimitiveLimits::_class_limit(b, k)
+        }
+
+        var num = PrimitiveLimits::float_number(b, k)
+        return if (num.size() == 0) => ("") else => PrimitiveLimits::number_cxx(b, num)
     }
 }

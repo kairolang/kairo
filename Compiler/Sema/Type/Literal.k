@@ -122,9 +122,12 @@ import Sema::SemaContext::LiteralCalls
 import Sema::Type::Conversion::{
     ImplicitRank,
     LiteralRound,
+    float_of_width,
+    float_suffix_kind,
     literal_fits_float,
     literal_fits_int,
     round_literal_at,
+    suffix_width,
     untyped_float_kind,
     untyped_int_kind,
 }
@@ -672,12 +675,12 @@ pub class <T: type> LiteralTyping {
             var k   = BuiltinKind::COUNT
             if n->is_pointer_sized() {
                 k = if (n->is_unsigned()) => (BuiltinKind::USize) else => BuiltinKind::ISize
-            } else if self._suffix_width(sfx, 'i' as u8, ('I' as u8)) != 0
-                || self._suffix_width(sfx, 'u' as u8, ('U' as u8)) != 0 {
+            } else if suffix_width(sfx, 'i' as u8, ('I' as u8)) != 0
+                || suffix_width(sfx, 'u' as u8, ('U' as u8)) != 0 {
                 k = self._int_kind(n->get_bits(), n->is_unsigned())
             } else {
                 // A float suffix on an integer body: `5f32` is the f32 5.
-                var fk = self._float_suffix_kind(sfx)
+                var fk = float_suffix_kind(sfx)
                 if fk != BuiltinKind::COUNT {
                     if !self._float_fits(
                         n,
@@ -925,7 +928,7 @@ pub class <T: type> LiteralTyping {
         if n->has_suffix() {
             // From the text, not the lexer's width: an unknown suffix left
             // that at its f64 default, so `1.5bf16` and `1.5xyz` were f64.
-            var k = self._float_suffix_kind(n->get_suffix_text())
+            var k = float_suffix_kind(n->get_suffix_text())
             if k == BuiltinKind::COUNT {
                 self.dyn()->fail(
                     n,
@@ -1048,70 +1051,6 @@ pub class <T: type> LiteralTyping {
         b.first(n->range)
         b.fix(n->range, zero, "write the value it rounds to")
         b.emit()
-    }
-
-    /// The N of a suffix spelled `<lead>N` (`lead` or `up`, then N, all
-    /// decimal digits), or 0 when `sfx` is not one.
-    priv fn _suffix_width(self, const sfx: string, lead: u8, up: u8) -> u32 {
-        if sfx.size() < 2 {
-            return 0
-        }
-
-        var c0 = sfx.data()[0]
-        if c0 != lead && c0 != up {
-            return 0
-        }
-
-        var w: u32 = 0
-        for var i: usize = 1; i < sfx.size(); ++i {
-            var c = sfx.data()[i]
-            if c < ('0' as u8) || c > ('9' as u8) {
-                return 0
-            }
-
-            w = w * 10 + ((c - ('0' as u8)) as u32)
-            if w > 65535 {
-                return 0
-            }
-        }
-
-        return w
-    }
-
-    /// `fN` for a float width Kairo has, or `bf16`; COUNT for anything else.
-    priv fn _float_suffix_kind(self, const sfx: string) -> BuiltinKind {
-        if sfx == "bf16" || sfx == "BF16" {
-            return BuiltinKind::BF16
-        }
-
-        var w = self._suffix_width(sfx, 'f' as u8, ('F' as u8))
-        if w == 0 {
-            return BuiltinKind::COUNT
-        }
-
-        return self._float_kind(w)
-    }
-
-    priv fn _float_kind(self, bits: u32) -> BuiltinKind {
-        match bits {
-            case 16 {
-                return BuiltinKind::F16
-            } case 32 {
-                return BuiltinKind::F32
-            } case 64 {
-                return BuiltinKind::F64
-            } case 80 {
-                return BuiltinKind::F80
-            } case 128 {
-                return BuiltinKind::F128
-            } case 256 {
-                return BuiltinKind::F256
-            } case 512 {
-                return BuiltinKind::F512
-            } default {
-                return BuiltinKind::COUNT
-            }
-        }
     }
 
     /// # the rest

@@ -952,17 +952,71 @@ pub class <T: type> ExprParse {
             return true
         }
 
-        return self.dyn()->_angle_guess
-            && !self._binds_tight(self.dyn()->_angle_from, at)
-            && !self._binds_tight(at + 1, end)
+        if !self.dyn()->_angle_guess {
+            return false
+        }
+
+        // a shift is an operand of a comparison, so only the whole list
+        // being one operand rules the pair out
+        var from = self.dyn()->_angle_from
+        if self.dyn()->resolve_kind_deep(self.dyn()->span.get(at)) == TokenKind::OpGreaterGreater {
+            return !self._binds_tight(from, end)
+        }
+
+        return !self._binds_tight(from, at) && !self._binds_tight(at + 1, end)
+    }
+
+    /// whether the `<` at the cursor, after the bare name `tok` in a generic
+    /// argument, opens a list. It compares after the name of a value
+    /// (`Flag<LIMIT < 8>`), and after one nothing is known of when no `>`
+    /// closes it (`Flag<(N < 8)>`).
+    pub fn opens_list(self, tok: Token) -> bool {
+        var v = self._generic_verdict(tok)
+        return v == Self::GenericVerdict::Generic
+            || v == Self::GenericVerdict::Unknown
+                && self._angle_end(self.dyn()->c_idx + 1, true) != 0
+    }
+
+    /// at a `{` that opens a struct literal's fields, `{ name:`, or `{ }`.
+    priv fn _at_init_fields(self) -> bool {
+        var n    = self.dyn()->span.size()
+        var want = TokenKind::LitIdentifier
+        for var i: usize = self.dyn()->c_idx + 1; i < n; ++i {
+            var k = self.dyn()->resolve_kind_deep(self.dyn()->span.get(i))
+            if k == TokenKind::TkNewLine {
+                continue
+            }
+
+            if k == TokenKind::OpRBrace && want == TokenKind::LitIdentifier {
+                return true
+            }
+
+            if k != want {
+                return false
+            }
+
+            if want == TokenKind::OpColon {
+                return true
+            }
+
+            want = TokenKind::OpColon
+        }
+
+        return false
     }
 
     /// index of the `>` or `>>` that closes the list the token `from` is
     /// in, or 0 when the statement ends first. Tokens only: a parse here
     /// would make a row of `>` exponential.
-    priv fn _angle_end(self, from: usize) -> usize {
+    ///
+    /// after a parameter's default the `>` may close the list and the rest
+    /// of the declaration follow (`<eval N: i32 = K> f(x: i32) -> bool = x > N`,
+    /// `<eval N: i32 = 4> A = Flag<N > 3>`). Only a later parameter, after a
+    /// `,`, has a bound or a `=` of its own.
+    priv fn _angle_end(self, from: usize, past: bool = false) -> usize {
         var nest: u32 = 0                       // ( [ {
         var open: u32 = 0                       // nested lists
+        var later     = past                    // past a `,` of this list
         var n         = self.dyn()->span.size()
         for var i: usize = from; i < n; ++i {
             var k = self.dyn()->resolve_kind_deep(self.dyn()->span.get(i))
@@ -988,13 +1042,29 @@ pub class <T: type> ExprParse {
                 continue
             }
 
+            if k == TokenKind::OpComma && open == 0 {
+                later = true
+            }
+
+            if !later
+                && (k == TokenKind::OpArrow
+                    || k == TokenKind::OpEqual
+                    || k == TokenKind::KwRequires
+                    || k == TokenKind::KwImpl
+                    || k == TokenKind::KwDerives) {
+                return 0
+            }
+
+            // `=` writes a later parameter's default
             if k == TokenKind::OpSemicolon
-                || self._infix_precedence(k) == Self::Precedence::Assign {
+                || k != TokenKind::OpEqual
+                    && self._infix_precedence(k) == Self::Precedence::Assign {
                 return 0
             }
 
             if k == TokenKind::TkNewLine {
-                // a list goes on over a line after a `,` or before its closer
+                // a list goes on over a line after its `<` or a `,`, and before
+                // its closer
                 var p = self.dyn()->resolve_kind_deep(
                     self.dyn()->span.get(i - 1),
                 )
@@ -1004,6 +1074,7 @@ pub class <T: type> ExprParse {
                 )
 
                 if p != TokenKind::OpComma
+                    && p != TokenKind::OpLess
                     && p != TokenKind::TkNewLine
                     && x != TokenKind::OpGreater
                     && x != TokenKind::OpGreaterGreater {
@@ -1079,6 +1150,19 @@ pub class <T: type> ExprParse {
         // presence in the infix precedence table.
         if k == TokenKind::KwImpl || k == TokenKind::KwDerives {
             return false
+        }
+
+        // `Foo<Point { x: 1 }>`; `a < b {` may open a block
+        if k == TokenKind::OpLBrace {
+            return self._at_init_fields()
+                && (!self.dyn()->_angle_guess || self.dyn()->literal_arg())
+        }
+
+        // a list read on speculation may be two comparisons,
+        // `a.f < n as i32 && c > (3)`: a cast in it is the whole argument
+        if k == TokenKind::KwAs && self.dyn()->_angle_guess {
+            var end = self._angle_end(self.dyn()->c_idx)
+            return end != 0 && self._binds_tight(self.dyn()->_angle_from, end)
         }
 
         // a cast, and the postfix openers: call, subscript, member access
@@ -4022,7 +4106,10 @@ pub class <T: type> ExprParse {
                 nte->range = id_range | self.dyn()->prev().range
             } else if verdict == Self::GenericVerdict::Unknown { // no evidence tentative parse
                 var generic_args: llvm::SmallVector<ChainType::GenericArg, 4>
-                if self.try_generic_args(&generic_args, false) {
+                // in an argument only a list that closes is tried: each of the
+                // unclosed `A<A<A<` would be read twice by the one before it
+                if (self.dyn()->_angle_from == 0 || self.opens_list(*id_ptr))
+                    && self.try_generic_args(&generic_args, false) {
                     nte->generic_args.from_buf(
                         generic_args.data(),
                         generic_args.size(),

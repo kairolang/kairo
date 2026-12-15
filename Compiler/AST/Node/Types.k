@@ -1017,9 +1017,11 @@ pub enum ValueOp derives u8 {
     Literal = 0,
     Decl,   ///< vdecl: an eval constant whose initializer does not fold, or an `eval for` binding.
     Call,   ///< vdecl: the eval fn; vops: explicit generic args (vmag), then the args.
-    Unary,  ///< vtok: `-` or `~`; vops[0].
+    Unary,  ///< vtok: `-`, `~` or `!`; vops[0].
     Binary, ///< vtok: the operator; vops[0], vops[1].
-    Cast,   ///< vty: the integer target; vops[0].
+    /// vty: the target; vops[0]. vtok `{`: an implicit one, of a literal to
+    /// the type parameter its slot is declared with (ValueSlot::_later).
+    Cast,
     /// A string literal (Compiler/Spec/Eval.md#eval-classes, §11): vbytes / vmag its decoded bytes
     /// and their count, vty the string lang record. Identity is the bytes.
     /// Only an argument of a Call: a string is no length or integer.
@@ -1027,6 +1029,14 @@ pub enum ValueOp derives u8 {
     /// `__builtin_simd_lane_count<V>` of a type parameter:
     /// vops[0] is V; an instance with a lane type folds it to N.
     LaneCount,
+    /// A float: vbytes / vmag its text. With vty, the value in that type,
+    /// in FloatFold's one text per value; without, a literal as written,
+    /// which takes the type of the parameter it ends up in (ValueSlot).
+    Float,
+    Member, ///< vdecl: a field; vops[0]: the object it is read from.
+    /// `[1.0, 2.0]`: vops its elements, each at its lane's type once vty,
+    /// the lane vector or mask it fills, is known (ValueSlot).
+    List,
 }
 
 pub class TypeExpr derives Type {
@@ -1045,13 +1055,73 @@ pub class TypeExpr derives Type {
     pub var vdecl:    *Decl?            = null
     pub var vty:      *Type?            = null
     pub var vops:     FrozenList<*Type>
-    /// ValueOp::Str only: the bytes (vmag of them), owned by the store.
+    /// ValueOp::Str and Float only: the bytes (vmag of them), owned by the store.
     pub var vbytes: kairo::std::ConstPtr<u8> = &null
 
     /// A canonical exact integer (value_arg), the only value Sema itself
     /// reads.
     pub fn is_exact(self) -> bool {
         return self.is_value && self.vop == ValueOp::Literal
+    }
+
+    /// A float value or literal (ValueOp::Float).
+    pub fn is_float(self) -> bool {
+        return self.is_value && self.vop == ValueOp::Float
+    }
+
+    /// The exact integer a `bool`, `char` or `byte` value is a cast of
+    /// (ConstEval::scalar_node); null for any other node. A cast of an
+    /// exact integer to another integer type is folded, never a node, and
+    /// one to a type parameter is no value until that is known.
+    pub fn scalar(self) -> *TypeExpr? {
+        if !self.is_value
+            || self.vop != ValueOp::Cast
+            || self.vops.size() != 1
+            || self.is_dependent() {
+            return &null
+        }
+
+        var *t = self.vops[0]
+        if t->kind != TypeKind::TypeExpr {
+            return &null
+        }
+
+        var *v = cast<TypeExpr>(t)
+        if !v->is_exact() {
+            return &null
+        }
+
+        return v
+    }
+
+    /// A value the backend computes: no exact integer, scalar (`true`) or
+    /// float of a type, so two spellings may name one value of it.
+    pub fn is_computed(self) -> bool {
+        if self.is_value && self.vop == ValueOp::List {
+            for var i: usize = 0; i < self.vops.size(); ++i {
+                var *o = self.vops[i]
+                if o->kind != TypeKind::TypeExpr || cast<TypeExpr>(o)->is_computed() {
+                    return true
+                }
+            }
+
+            return self.vty == &null
+        }
+
+        return self.is_value
+            && !self.is_exact()
+            && self.scalar() == &null
+            && (!self.is_float() || self.vty == &null)
+    }
+
+    /// ValueOp::Float's text.
+    pub fn text(self) -> string {
+        var s = ""
+        for var i: usize = 0; i < (self.vmag as usize); ++i {
+            s.push(self.vbytes[i])
+        }
+
+        return s
     }
 
     pub static fn create(ctx: *ASTContext, range: SourceRange, expr: *Expr) -> *TypeExpr {

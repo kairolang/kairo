@@ -117,6 +117,7 @@ import AST::Node::Types::{
 }
 import AST::ParamMode::ParamMode
 import Sema::Check::ConstEval::ConstEval
+import Sema::Check::ValueSlot::ValueSlot
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
@@ -985,7 +986,7 @@ pub class Substitution {
                 // then folded when they all became values (`N + 1` under
                 // N := 3 is 4), so an instance's extent is the number.
                 var *v = cast<TypeExpr>(t)
-                if !v->is_value || v->is_exact() || v->vop == ValueOp::Str { // a string is a leaf.
+                if !v->is_value || v->is_exact() || v->vbytes != &null { // a string and a float are leaves.
                     return t
                 }
 
@@ -1006,6 +1007,24 @@ pub class Substitution {
                     if vt == &null {
                         return &null
                     }
+                }
+
+                // `1.5` of a `<T, eval V: T>` slot, now that T is known
+                // (ValueSlot::_later). One T cannot hold stays a cast, which
+                // the backend refuses.
+                // (Conformance::_value_args_ok reports it where the argument
+                // is an instance's own).
+                if v->vop == ValueOp::Cast && v->vtok == TokenKind::OpLBrace {
+                    var *f? = ValueSlot(self.sc).fit(ops[0], vt, true)
+                    if f != &null {
+                        return f
+                    }
+                }
+
+                // `N * 2` under N := 200 of a u8 is 144, also where the node
+                // was built without its type (lane_index_node)
+                if vt == &null && (v->vop == ValueOp::Unary || v->vop == ValueOp::Binary) {
+                    vt = ValueSlot(self.sc).type_of(v, &self)
                 }
 
                 var ce = ConstEval(self.sc)

@@ -168,6 +168,10 @@ extend EmitIR {
 
         if self._is_local(unwrap!(d)) || self._captures_global(self._closure, d) {
             self._local_ref(d, n->name)
+            if Speller::is_array_param(d) {
+                self._cg->out()->spell(n->range, ".v")
+            }
+
             return
         }
 

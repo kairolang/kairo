@@ -144,6 +144,7 @@ import AST::Node::Base::{
     Type,
 }
 import AST::Node::CanonicalNodes::{
+    BuiltinKind,
     RecordType,
     canon_unqual,
 }
@@ -248,6 +249,9 @@ pub struct FoldVal {
     var kind: FoldKind               = FoldKind::Failed
     var b:    bool                   = false
     var i:    Declarations::IntConst
+    /// The integer type of `i`, at which an operator on it wraps
+    /// (ConstEval::fold_binary); null for a literal.
+    var ty: *Type? = null
 }
 
 fn fold_ok(const v: FoldVal) -> bool {
@@ -1943,8 +1947,9 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         return v
     }
 
-    priv fn _int(self, c: Declarations::IntConst) -> FoldVal {
+    priv fn _int(self, c: Declarations::IntConst, ty: *Type? = null) -> FoldVal {
         var v = FoldVal{}
+        v.ty   = ty
         v.kind = if (c.ok && !c.overflow) => (FoldKind::Int) else => FoldKind::Failed
         v.i    = c
         return v
@@ -1992,7 +1997,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             }
 
             if k == TokenKind::OpMinus && fold_is_int(x) {
-                return self._int(self._ce.negate(x.i))
+                return self._int(self._ce.fold_unary(k, x.i, x.ty), x.ty)
             }
 
             if k == TokenKind::OpPlus && fold_is_int(x) {
@@ -2195,7 +2200,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         if k == TokenKind::OpEqualEqual || k == TokenKind::OpExclaimEqual {
             var eq = false
             if fold_is_int(l) && fold_is_int(r) {
-                eq = self._cmp(l.i, r.i) == 0
+                eq = ConstEval::order(l.i, r.i) == 0
             } else if !fold_is_int(l) && !fold_is_int(r) {
                 eq = l.b == r.b
             } else {
@@ -2215,75 +2220,40 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         }
 
         if k == TokenKind::OpLess {
-            return self._bool(self._cmp(l.i, r.i) < 0)
+            return self._bool(ConstEval::order(l.i, r.i) < 0)
         }
 
         if k == TokenKind::OpLessEqual {
-            return self._bool(self._cmp(l.i, r.i) <= 0)
+            return self._bool(ConstEval::order(l.i, r.i) <= 0)
         }
 
         if k == TokenKind::OpGreater {
-            return self._bool(self._cmp(l.i, r.i) > 0)
+            return self._bool(ConstEval::order(l.i, r.i) > 0)
         }
 
         if k == TokenKind::OpGreaterEqual {
-            return self._bool(self._cmp(l.i, r.i) >= 0)
+            return self._bool(ConstEval::order(l.i, r.i) >= 0)
         }
 
-        if k == TokenKind::OpPlus {
-            return self._int(self._ce.add(l.i, r.i))
-        }
-
-        if k == TokenKind::OpMinus {
-            return self._int(self._ce.sub(l.i, r.i))
-        }
-
-        if k == TokenKind::OpStar {
-            return self._int(self._ce.mul(l.i, r.i))
-        }
-
-        if k == TokenKind::OpPipe || k == TokenKind::KwBitor {
-            return self._int(self._ce.bitop(l.i, r.i, 0))
-        }
-
-        if k == TokenKind::OpAmp || k == TokenKind::KwBitand {
-            return self._int(self._ce.bitop(l.i, r.i, 1))
-        }
-
-        if k == TokenKind::OpCaret || k == TokenKind::KwXor {
-            return self._int(self._ce.bitop(l.i, r.i, 2))
-        }
-
-        if k == TokenKind::OpLessLess {
-            return self._int(self._ce.shl(l.i, r.i))
-        }
-
-        if k == TokenKind::OpGreaterGreater {
-            return self._int(self._ce.shr(l.i, r.i))
+        var shift = k == TokenKind::OpLessLess || k == TokenKind::OpGreaterGreater
+        if shift
+            || k == TokenKind::OpPlus
+            || k == TokenKind::OpMinus
+            || k == TokenKind::OpStar
+            || k == TokenKind::OpPipe
+            || k == TokenKind::KwBitor
+            || k == TokenKind::OpAmp
+            || k == TokenKind::KwBitand
+            || k == TokenKind::OpCaret
+            || k == TokenKind::KwXor {
+            var *t? = if (l.ty == &null && !shift) => (r.ty) else => l.ty
+            return self._int(self._ce.fold_binary(k, l.i, r.i, t), t)
         }
 
         return self._no(
             e,
             f"'{self.ctx->get_spelling(b->op_token)}' does not fold here",
         )
-    }
-
-    /// -1, 0, 1 as `a` is below, equal to, above `b`.
-    priv fn _cmp(self, a: Declarations::IntConst, b: Declarations::IntConst) -> i32 {
-        if a.neg != b.neg {
-            return if (a.neg) => (-1) else => (1)
-        }
-
-        if a.mag == b.mag {
-            return 0
-        }
-
-        var below = a.mag < b.mag
-        if a.neg {
-            below = !below
-        }
-
-        return if (below) => (-1) else => (1)
     }
 
     /// # type facts (late)
@@ -2324,7 +2294,10 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         }
 
         self._leaves += 1
-        return self._int(self._ce.make(false, if (is_size) => (sz) else => al))
+        return self._int(
+            self._ce.make(false, if (is_size) => (sz) else => al),
+            self._tu.builtin(BuiltinKind::USize),
+        )
     }
 
     /// `offsetof S.f.g` of a plain record: each field's offset in the layout
@@ -2407,7 +2380,10 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         }
 
         self._leaves += 1
-        return self._int(self._ce.make(false, off))
+        return self._int(
+            self._ce.make(false, off),
+            self._tu.builtin(BuiltinKind::USize),
+        )
     }
 
     /// A lane query of a concrete type: a type fact, answered from
@@ -2436,7 +2412,10 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
         self._leaves += 1
         if q.word == "lane_count" {
-            return self._int(self._ce.make(false, v))
+            return self._int(
+                self._ce.make(false, v),
+                self._tu.builtin(BuiltinKind::USize),
+            )
         }
 
         return self._bool(v == 1)
@@ -2771,6 +2750,15 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         if !fold_ok(v) && !fold_deferred(v) {
             self._why_at = at
             self._why    = f"the initializer of '{nm}' does not fold: {self._why}"
+        }
+
+        if fold_is_int(v) {
+            var *wt? = if (vd != &null) => (vd->type_) else => unwrap!(fd)->type_
+            if wt != &null {
+                v.ty = self._ce.written_int(wt)
+            } else if v.ty == &null {
+                v.ty = self._ce.literal_int(v.i)
+            }
         }
 
         // A type fact went into this value: codegen pins it (_pin).

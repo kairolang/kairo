@@ -123,6 +123,7 @@ import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::Registry::DiagID
 import Location::SourceLocation::SourceLocation
 import Location::SourceManager::SourceManager
+import Sema::Check::FloatFold::float_shown
 import Sema::Resolve::NameLookup::{
     NameLookup,
     SemaLookupResult,
@@ -4014,52 +4015,6 @@ pub class TypeUtil {
 
     /// # rendering
 
-    /// A computed value's binary operator, as written (TypeResolve keeps the
-    /// symbol form).
-    priv fn _value_op(self, k: TokenKind) -> string {
-        if k == TokenKind::OpPlus {
-            return "+"
-        }
-
-        if k == TokenKind::OpMinus {
-            return "-"
-        }
-
-        if k == TokenKind::OpStar {
-            return "*"
-        }
-
-        if k == TokenKind::OpSlash {
-            return "/"
-        }
-
-        if k == TokenKind::OpPercent {
-            return "%"
-        }
-
-        if k == TokenKind::OpPipe {
-            return "|"
-        }
-
-        if k == TokenKind::OpAmp {
-            return "&"
-        }
-
-        if k == TokenKind::OpCaret {
-            return "^"
-        }
-
-        if k == TokenKind::OpLessLess {
-            return "<<"
-        }
-
-        if k == TokenKind::OpGreaterGreater {
-            return ">>"
-        }
-
-        return "?"
-    }
-
     /// `t` as a Kairo RETURN type: a C++ reference is spelled the way a
     /// Kairo definition writes it (`T&` is `ffi::ref<T>`, `const T&` is
     /// `ffi::ref<const T>`, `T&&` is `ffi::mref<T>`); anything else as
@@ -4439,14 +4394,60 @@ pub class TypeUtil {
 
                         return s + ")"
                     } case Types::ValueOp::Unary {
-                        return (if (v->vtok == TokenKind::OpTilde) => ("~") else => "-") + self.str(
+                        return OperatorFacts::cxx_symbol(v->vtok) + self.str(
                             v->vops[0],
                         )
                     } case Types::ValueOp::Binary {
-                        return "(" + self.str(v->vops[0]) + " " + self._value_op(
+                        return "(" + self.str(v->vops[0]) + " " + OperatorFacts::cxx_symbol(
                             v->vtok,
                         ) + " " + self.str(v->vops[1]) + ")"
+                    } case Types::ValueOp::List {
+                        var *rd? = self.record_decl(v->vty)
+                        var tuple = self.is_tuple(v->vty) || v->vtok == TokenKind::OpLParen
+                        var fields = if (rd != &null && !tuple) => (decl_fields(
+                                         rd,
+                                     ))
+                                     else => create_empty_frozen_list<*Declarations::FieldDecl>()
+                        var s         = ""
+                        var at: usize = 0
+                        for var i: usize = 0; i < v->vops.size(); ++i {
+                            if i > 0 {
+                                s += ", "
+                            }
+
+                            while at < fields.size()
+                                && (fields[at]->is_static() || fields[at]->is_eval()) {
+                                at += 1
+                            }
+
+                            if at < fields.size() {
+                                s += self.decl_name(fields[at]) + ": "
+                                at += 1
+                            }
+
+                            s += self.str(v->vops[i])
+                        }
+
+                        if tuple {
+                            return f"({s})"
+                        }
+
+                        return if (rd != &null) => (self.str(v->vty) + " { " + s + " }")
+                               else => f"[{s}]"
+                    } case Types::ValueOp::Member {
+                        return f"{self.str(v->vops[0])}.{self.decl_name(v->vdecl)}"
+                    } case Types::ValueOp::Float {
+                        return float_shown(self.kind_of(v->vty), v->text())
                     } case Types::ValueOp::Cast {
+                        var *s? = v->scalar()
+                        if s != &null && self.is_bool(v->vty) {
+                            return if (s->vmag != 0) => ("true") else => "false"
+                        }
+
+                        if v->vtok == TokenKind::OpLBrace { // implicit.
+                            return self.str(v->vops[0])
+                        }
+
                         return "(" + self.str(v->vops[0]) + " as " + self.str(
                             v->vty,
                         ) + ")"

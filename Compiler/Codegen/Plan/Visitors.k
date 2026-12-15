@@ -344,6 +344,8 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
 
             // The instance it constructs or a static member is named through.
             self.rec_type(v->vty)
+        } else if v->vop == ValueOp::List {
+            self.rec_type(v->vty)
         }
 
         for var i: usize = 0; i < v->vops.size(); ++i {

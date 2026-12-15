@@ -34,12 +34,21 @@ pub import cchars::{
 pub import env
 /// The `std::io` module: `print`, `println`, `eprint`, `eprintln` and `flush`.
 pub import io
-/// The iterator adapters and consumers from `std::iter` (`iter`, `Iter`, `Map`, ...), re-exported
-/// at the std root.
-pub import iter::*
-/// The allocation API from `std::mem` (`destroy`, `Global`, ...),
-/// re-exported at the std root.
-pub import mem::*
-/// Explicit value transfer from `std::utility` (`move`, `copy`), re-exported at the std root,
-/// so they are spelled `std::move` and `std::copy`.
-pub import utility::*
+/// The console writers, re-exported at the std root as `std::println` and so on. `flush`
+/// stays `std::io::flush`.
+pub import io::{
+    eprint,
+    eprintln,
+    print,
+    println,
+}
+/// `iter`, the entry to the adapters, re-exported at the std root. The adapter types
+/// (`Iter`, `Map`, ...) are `std::iter`'s.
+pub import iter::iter
+/// Explicit value transfer, re-exported at the std root as `std::move` and `std::copy`.
+/// The allocation API is `std::mem`'s (`import std::mem`, then `mem::destroy`), never the
+/// root's.
+pub import utility::{
+    copy,
+    move,
+}

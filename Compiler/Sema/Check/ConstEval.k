@@ -66,8 +66,10 @@ import AST::Node::Base::{
     Type,
 }
 import AST::Node::CanonicalNodes::{
+    BuiltinKind,
     LaneVectorType,
     RecordType,
+    builtin_for_token,
     canon_unqual,
 }
 import AST::Node::Casting::{
@@ -81,6 +83,7 @@ import AST::Node::Declarations::{
     EnumDecl,
     EnumVariantDecl,
     FieldDecl,
+    GenericParamDecl,
     IntConst,
     ModuleDecl,
     ParamDecl,
@@ -100,13 +103,21 @@ import AST::Node::PrimaryExpressions::{
     NamedIdentExpr,
 }
 import AST::Node::Types::{
+    ChainType,
+    GenericParamType,
     TypeExpr,
     ValueOp,
+}
+import Sema::Check::FloatFold::{
+    float_at,
+    fold_float,
+    order_floats,
 }
 import Sema::Foreign::MacroConst::Report::report_foreign_use
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
+import Sema::Type::Conversion::untyped_int_kind
 import Sema::Type::TypeUtil::TypeUtil
 import Support::NullAddr::is_null_addr
 import Support::NullAddr::unset_ptr
@@ -440,7 +451,12 @@ pub class ConstEval {
     /// folded to an exact value_arg when every operand is one and the
     /// operator is one this class evaluates (`[T; N + 1]` under N := 3 is
     /// `[T; 4]`), else the interned expression for C++ to compute. A call,
-    /// an eval name and `~` (which needs a width) never fold here.
+    /// an eval name and `~` (which needs a width) never fold here. A bool
+    /// operator, a comparison and float arithmetic fold too, once their
+    /// operands are values (_fold_scalar).
+    ///
+    /// `ty` of arithmetic is the type it computes at (ValueSlot::arith),
+    /// null over literals only.
     fn value_node(self,
                   vk:   ValueOp,
                   tok:  TokenKind,
@@ -458,10 +474,25 @@ pub class ConstEval {
             }
         }
 
-        var exact            = vk == ValueOp::Unary || vk == ValueOp::Binary || vk == ValueOp::Cast
+        if vk == ValueOp::Cast && tok != TokenKind::OpLBrace && self.tu.is_float(ty) {
+            var *f? = self.float_of((*ops)[0], ty)
+            if f != &null {
+                return unwrap!(f)
+            }
+        }
+
+        // An implicit cast whose value does not fit stays one: ValueSlot::fit
+        // folds it where it does.
+        var arith            = vk == ValueOp::Unary || vk == ValueOp::Binary
+        var exact            = arith || vk == ValueOp::Cast && tok != TokenKind::OpLBrace
         var vals: [IntConst]
         for var i: usize = 0; i < ops->size(); ++i {
             var *v? = dyn_cast<TypeExpr>((*ops)[i])
+            // `true as i32`, `'a' as u32`: the number the scalar is.
+            if v != &null && vk == ValueOp::Cast && v->scalar() != &null {
+                v = v->scalar()
+            }
+
             if v == &null || !v->is_exact() {
                 exact = false
                 break
@@ -473,11 +504,7 @@ pub class ConstEval {
         if exact {
             var r = IntConst{}
             if vk == ValueOp::Unary {
-                if tok == TokenKind::OpMinus {
-                    r = self.negate(vals[0])
-                } else if tok == TokenKind::OpPlus {
-                    r = vals[0]
-                }
+                r = self.fold_unary(tok, vals[0], ty)
             } else if vk == ValueOp::Cast {
                 var *u? = self.tu.as_value(ty)
                 if u != &null && self.tu.is_integer(u) {
@@ -486,9 +513,14 @@ pub class ConstEval {
                         self.tu.int_bits(u),
                         self.tu.is_signed_int(u),
                     )
+                } else if self.tu.is_builtin(u, BuiltinKind::Byte) {
+                    return self.scalar_node(
+                        BuiltinKind::Byte,
+                        self.wrap(vals[0], 8, false).mag,
+                    )
                 }
             } else {
-                r = self._fold_binary(tok, vals[0], vals[1])
+                r = self.fold_binary(tok, vals[0], vals[1], ty)
             }
 
             if r.ok && !r.overflow {
@@ -496,13 +528,379 @@ pub class ConstEval {
             }
         }
 
-        return self.sc->types->value_expr(vk, tok, decl, ops, ty, nexp)
+        if arith {
+            var *s? = self._fold_scalar(vk, tok, ops)
+            if s != &null {
+                return unwrap!(s)
+            }
+        }
+
+        var *kept? = ty
+        if arith
+            && !self.tu.is_integer(ty)
+            && !self.tu.is_float(ty)
+            && !isa_and_present<GenericParamType>(ty) {
+            kept = &null
+        }
+
+        return self.sc->types->value_expr(vk, tok, decl, ops, kept, nexp)
+    }
+
+    /// The integer type expression `e0` computes at, read off the names and
+    /// casts in it: a value argument, an extent and an `eval if` condition
+    /// fold before anything types them. Null over literals only, which take
+    /// the type of where they stand.
+    pub fn int_type(self, e0: *Expr?, depth: u32 = 0) -> *Type? {
+        var *e? = self.tu.strip_parens(e0)
+        if e == &null || depth > 8 {
+            return &null
+        }
+
+        if isa<UnaryOperatorExpr>(e) {
+            return self.int_type(cast<UnaryOperatorExpr>(e)->operand, depth)
+        }
+
+        if isa<BinaryOperatorExpr>(e) {
+            var *b  = cast<BinaryOperatorExpr>(e)
+            var k   = b->op_token.kind
+            var *l? = self.int_type(b->lhs, depth)
+            // a shift is of its left side's type
+            if l != &null || k == TokenKind::OpLessLess || k == TokenKind::OpGreaterGreater {
+                return l
+            }
+
+            return self.int_type(b->rhs, depth)
+        }
+
+        if isa<TypeCastExpr>(e) {
+            var *to = cast<TypeCastExpr>(e)->target
+            return if (is_null_addr(to)) => &null else => self.written_int(to)
+        }
+
+        var d: *Decl? = null
+        if isa<NamedIdentExpr>(e) {
+            d = cast<NamedIdentExpr>(e)->resolved_decl
+        } else if isa<ChainExpr>(e) {
+            var *ch = cast<ChainExpr>(e)
+            if ch->steps.size() > 0 {
+                d = ch->steps.get(ch->steps.size() - 1)->resolved_decl
+            }
+
+            if d == &null {
+                d = self.scope_path(ch)
+            }
+        }
+
+        var *gp? = dyn_cast_if_present<GenericParamDecl>(d)
+        if gp != &null {
+            return self.written_int(gp->value_type)
+        }
+
+        var *fd? = dyn_cast_if_present<FieldDecl>(d)
+        if fd != &null {
+            return self.written_int(fd->type_)
+        }
+
+        var *vd? = dyn_cast_if_present<VariableDecl>(d)
+        if vd == &null || vd->type_ != &null {
+            return if (vd != &null) => (self.written_int(vd->type_)) else => &null
+        }
+
+        // `eval K = 5` is an i32, as any variable a literal initializes
+        var *t? = self.int_type(vd->init, depth + 1)
+        if t != &null || vd->init == &null || vd->ffi_value.ok {
+            return t
+        }
+
+        return self.literal_int(ConstEval(self.sc).eval_int(vd->init))
+    }
+
+    /// The type a variable takes from an integer literal of value `c`.
+    pub fn literal_int(self, c: IntConst) -> *Type? {
+        if !c.ok || c.overflow {
+            return &null
+        }
+
+        var k = untyped_int_kind(c.mag, 0, false, c.neg, 64, 0)
+        return if (k == BuiltinKind::COUNT) => &null else => self.tu.builtin(k)
+    }
+
+    /// Written type `t` as an integer type, null for another: its canonical,
+    /// or the primitive it names where nothing resolved it yet.
+    pub fn written_int(self, t: *Type?) -> *Type? {
+        if t == &null {
+            return &null
+        }
+
+        var *c?  = t->canonical
+        var *ct? = dyn_cast<ChainType>(t)
+        if c == &null && ct != &null && ct->segments.size() == 1 {
+            var *nm? = ct->segments.get(0)->name
+            var k = if (nm != &null) => (builtin_for_token(nm->name.kind))
+                    else => BuiltinKind::COUNT
+            c = if (k == BuiltinKind::COUNT) => &null else => self.tu.builtin(k)
+        }
+
+        var *u? = self.tu.as_value(c)
+        return if (u != &null && self.tu.is_integer(u)) => (u) else => &null
+    }
+
+    /// The width of integer type `t` where arithmetic at it wraps here; 0 for
+    /// none and for one past 64 bits, at which an IntConst is exact.
+    priv fn _width(self, t: *Type?) -> usize {
+        var *u? = self.tu.as_value(t)
+        if u == &null || !self.tu.is_integer(u) || self.tu.int_bits(u) > 64 {
+            return 0
+        }
+
+        return self.tu.int_bits(u)
+    }
+
+    /// # typed scalar nodes
+
+    /// `mag` of builtin `k` (`bool`, `char`, `byte`) as a value node: the
+    /// integer cast to `k`, which keeps `true` apart from `1`.
+    pub fn scalar_node(self, k: BuiltinKind, mag: u64) -> *Type {
+        var ops: [*Type]
+        ops.push(self.sc->types->value_arg(false, mag))
+        return self.sc->types->value_expr(
+            ValueOp::Cast,
+            TokenKind::TkUnknown,
+            &null,
+            unsafe &ops,
+            self.tu.builtin(k),
+        )
+    }
+
+    /// Float text `text` as a value node: FloatFold's form with float type
+    /// `ty`, a literal's own text with none.
+    pub fn float_node(self, const text: string, ty: *Type?) -> *Type {
+        var bytes: [u8]
+        for var i: usize = 0; i < text.size(); ++i {
+            bytes.push(text.data()[i])
+        }
+
+        return self.sc->types->value_bytes(ValueOp::Float, bytes, ty)
+    }
+
+    /// Value node `t`, an exact integer or a float, as float type `ty`,
+    /// rounded once. Null for any other node, and when it does not fit.
+    pub fn float_of(self, t: *Type, ty: *Type?) -> *Type? {
+        var *v? = dyn_cast<TypeExpr>(t)
+        if v == &null {
+            return &null
+        }
+
+        var text = ""
+        if v->is_exact() {
+            text = if (v->vneg) => (f"-{v->vmag}.0") else => f"{v->vmag}.0"
+        } else if v->is_float() {
+            text = v->text()
+        } else {
+            return &null
+        }
+
+        var at = float_at(self.tu.kind_of(ty), text)
+        if at.size() == 0 {
+            return &null
+        }
+
+        return self.float_node(at, canon_unqual(ty))
+    }
+
+    /// `tok` over scalar operands that all have values: a bool operator, a
+    /// comparison, or float arithmetic at the operands' one type. Null when
+    /// an operand has none yet (a value parameter, a literal float with no
+    /// type, a value the backend computes) or `tok` is none of these.
+    priv fn _fold_scalar(self, vk: ValueOp, tok: TokenKind, ops: unsafe *[*Type]) -> *Type? {
+        var *a? = dyn_cast<TypeExpr>((*ops)[0])
+        if a == &null {
+            return &null
+        }
+
+        var *x? = a->scalar()
+        if vk == ValueOp::Unary {
+            if tok == TokenKind::OpExclaim && x != &null && self.tu.is_bool(a->vty) {
+                return self._bool_node(x->vmag == 0)
+            }
+
+            if tok == TokenKind::OpMinus && a->is_float() && a->vty != &null {
+                return self.float_node(
+                    fold_float(self.tu.kind_of(a->vty), tok, a->text(), ""),
+                    a->vty,
+                )
+            }
+
+            return &null
+        }
+
+        var *b? = dyn_cast<TypeExpr>((*ops)[1])
+        if b == &null {
+            return &null
+        }
+
+        if a->is_exact() && b->is_exact() {
+            return self._fold_order(
+                tok,
+                ConstEval::order(
+                    self.make(a->vneg, a->vmag),
+                    self.make(b->vneg, b->vmag),
+                ),
+            )
+        }
+
+        if a->vty != b->vty {
+            return &null
+        }
+
+        var *y? = b->scalar()
+        if x != &null && y != &null {
+            if self.tu.is_bool(a->vty) && tok == TokenKind::OpAmpAmp {
+                return self._bool_node(x->vmag != 0 && y->vmag != 0)
+            }
+
+            if self.tu.is_bool(a->vty) && tok == TokenKind::OpPipePipe {
+                return self._bool_node(x->vmag != 0 || y->vmag != 0)
+            }
+
+            return self._fold_order(
+                tok,
+                ConstEval::order(
+                    self.make(false, x->vmag),
+                    self.make(false, y->vmag),
+                ),
+            )
+        }
+
+        if a->is_float() && b->is_float() && a->vty != &null {
+            var k    = self.tu.kind_of(a->vty)
+            var text = fold_float(k, tok, a->text(), b->text())
+            if text.size() > 0 {
+                return self.float_node(text, a->vty)
+            }
+
+            return self._fold_order(tok, order_floats(k, a->text(), b->text()))
+        }
+
+        return &null
+    }
+
+    priv fn _bool_node(self, b: bool) -> *Type {
+        return self.scalar_node(
+            BuiltinKind::Bool,
+            if (b) => (1 as u64) else => (0 as u64),
+        )
+    }
+
+    /// What comparison `tok` says of two values that compare as `o` (order,
+    /// or 2 for a NaN's); null when `tok` is no comparison.
+    priv fn _fold_order(self, tok: TokenKind, o: i32) -> *Type? {
+        if tok == TokenKind::OpEqualEqual {
+            return self._bool_node(o == 0)
+        }
+
+        if tok == TokenKind::OpExclaimEqual {
+            return self._bool_node(o != 0)
+        }
+
+        if tok == TokenKind::OpLess {
+            return self._bool_node(o == -1)
+        }
+
+        if tok == TokenKind::OpLessEqual {
+            return self._bool_node(o == -1 || o == 0)
+        }
+
+        if tok == TokenKind::OpGreater {
+            return self._bool_node(o == 1)
+        }
+
+        if tok == TokenKind::OpGreaterEqual {
+            return self._bool_node(o == 1 || o == 0)
+        }
+
+        return &null
+    }
+
+    /// How `a` and `b` compare: -1, 0 or 1.
+    pub static fn order(a: IntConst, b: IntConst) -> i32 {
+        if a.neg != b.neg {
+            return if (a.neg) => (-1) else => (1)
+        }
+
+        if a.mag == b.mag {
+            return 0
+        }
+
+        var below = a.mag < b.mag
+        if a.neg {
+            below = !below
+        }
+
+        return if (below) => (-1) else => (1)
+    }
+
+    /// `-`, `+` and `~` of `v` at integer type `t` (fold_binary); `~` needs one.
+    pub fn fold_unary(self, k: TokenKind, v: IntConst, t: *Type?) -> IntConst {
+        var bits    = self._width(t)
+        var signed_ = bits > 0 && self.tu.is_signed_int(self.tu.as_value(t))
+        if k == TokenKind::OpPlus {
+            return v
+        }
+
+        if k == TokenKind::OpMinus {
+            return if (bits > 0) => (self.wrap(self.negate(v), bits, signed_))
+                   else => self.negate(v)
+        }
+
+        if k == TokenKind::OpTilde && bits > 0 {
+            return self.complement_in(
+                self.wrap(v, bits, signed_),
+                bits,
+                signed_,
+            )
+        }
+
+        return IntConst{}
+    }
+
+    /// Binary operator `k` at integer type `t`, as the run time computes it:
+    /// modulo 2^N, a shift's count modulo its register (shift_in). With no
+    /// `t` it is exact. Not ok for any other operator, a zero divisor and a
+    /// negative count of an exact shift.
+    pub fn fold_binary(self, k: TokenKind, l: IntConst, r: IntConst, t: *Type?) -> IntConst {
+        var bits = self._width(t)
+        if bits == 0 || l.overflow || r.overflow {
+            return self._fold_exact(k, l, r)
+        }
+
+        var signed_ = self.tu.is_signed_int(self.tu.as_value(t))
+        if k == TokenKind::OpLessLess || k == TokenKind::OpGreaterGreater {
+            return self.shift_in(
+                k == TokenKind::OpLessLess,
+                l,
+                r,
+                bits,
+                signed_,
+            )
+        }
+
+        // past 64 bits the exact result is lost and its low bits are not
+        if k == TokenKind::OpPlus || k == TokenKind::OpMinus || k == TokenKind::OpStar {
+            var a = if (l.neg) => ((0 as u64) - l.mag) else => l.mag
+            var b = if (r.neg) => ((0 as u64) - r.mag) else => r.mag
+            var lo = if (k == TokenKind::OpPlus) => (a + b)
+                     else => if (k == TokenKind::OpMinus) => (a - b) else => a * b
+            return self.wrap(self.make(false, lo), bits, signed_)
+        }
+
+        return self.wrap(self._fold_exact(k, l, r), bits, signed_)
     }
 
     /// The builtin binary operators on exact values, C++'s truncating `/`
     /// and `%` among them; not ok for anything else (and for a zero divisor
     /// or a negative shift, which C++ rejects in a constant expression).
-    priv fn _fold_binary(self, k: TokenKind, l: IntConst, r: IntConst) -> IntConst {
+    priv fn _fold_exact(self, k: TokenKind, l: IntConst, r: IntConst) -> IntConst {
         if k == TokenKind::OpPlus {
             return self.add(l, r)
         }
@@ -956,7 +1354,7 @@ pub class ConstEval {
             }
 
             if isneg {
-                return self.negate(inner)
+                return self.fold_unary(k, inner, self.int_type(u->operand))
             }
 
             if isnot {
@@ -1157,57 +1555,20 @@ pub class ConstEval {
             return r
         }
 
-        if k == TokenKind::OpPlus {
-            return self.add(l, r)
-        }
-
-        if k == TokenKind::OpMinus {
-            return self.sub(l, r)
-        }
-
-        if k == TokenKind::OpStar {
-            return self.mul(l, r)
-        }
-
-        if k == TokenKind::OpPipe || k == TokenKind::KwBitor {
-            return self.bitop(l, r, 0)
-        }
-
-        if k == TokenKind::OpAmp || k == TokenKind::KwBitand {
-            return self.bitop(l, r, 1)
-        }
-
-        if k == TokenKind::OpCaret || k == TokenKind::KwXor {
-            return self.bitop(l, r, 2)
-        }
-
-        // A typed shift is the run-time one (SHIFT spec §1, §6): the count
-        // modulo the register width, computed in it, truncated to T. Exact
+        // A shift over literals only is of the type it was given: exact
         // shifting would call `0xFFu8 << 4` a 4080 that does not fit, where
         // the program computes 0xF0.
-        var *st? = self.tu.as_value(b->type_)
-        if st != &null
-            && self.tu.is_integer(st)
-            && self.tu.int_bits(st) > 0
-            && self.tu.int_bits(st) <= 64 {
-            return self.shift_in(
-                k == TokenKind::OpLessLess,
-                l,
-                r,
-                self.tu.int_bits(st),
-                self.tu.is_signed_int(st),
-            )
+        var shift = k == TokenKind::OpLessLess || k == TokenKind::OpGreaterGreater
+        var *t?   = self.int_type(b)
+        if t == &null && shift {
+            t = b->type_
         }
 
-        if r.neg {
+        if shift && r.neg && self._width(t) == 0 {
             return self._fail(b->rhs, "a shift count cannot be negative")
         }
 
-        if k == TokenKind::OpLessLess {
-            return self.shl(l, r)
-        }
-
-        return self.shr(l, r)
+        return self.fold_binary(k, l, r, t)
     }
 
     /// `a << n` / `a >> n` in an integer type of `bits` (at most 64), as

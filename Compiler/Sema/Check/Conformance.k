@@ -156,6 +156,7 @@ import AST::Node::Types::{
     GenericParamType,
     NullableType,
     PointerType,
+    TypeExpr,
 }
 import AST::OperatorFacts::{
     OperatorFacts,
@@ -186,6 +187,7 @@ import Sema::Check::ClassLifecycle::{
 }
 import Sema::Check::Destructible::DestructibleCheck
 import Sema::Check::EffectPropagation::panic_base_at
+import Sema::Check::ValueSlot::ValueSlot
 import Sema::Resolve::GenericArgs::GenericArgs
 import Sema::Resolve::MemberLookup::{
     MemberLookup,
@@ -454,6 +456,58 @@ priv class _OwnerUse {
     pub var site: SourceRange     = SourceRange::invalid()
 
     pub fn _OwnerUse(self) { }
+}
+
+/// The most operations a generic value argument has. Only a chain of instances
+/// comes near it: `-> B<N + N>` on a member, once the sum does not fold, doubles
+/// the argument with each instance, and the depth limit is far behind.
+eval VALUE_PARTS_MAX: u32 = 65536
+
+/// Takes the nodes of the values `t` names from `left`; false once it is 0.
+fn _count_value_parts(t: *Type?, left: unsafe *u32) -> bool {
+    var *v? = dyn_cast_if_present<TypeExpr>(t)
+    if v != &null {
+        if *left == 0 {
+            return false
+        }
+
+        *left -= 1
+        for var i: usize = 0; i < v->vops.size(); ++i {
+            if !_count_value_parts(v->vops[i], left) {
+                return false
+            }
+        }
+    }
+
+    var *r? = dyn_cast_if_present<RecordType>(t)
+    if r != &null {
+        for var i: usize = 0; i < r->args.size(); ++i {
+            if !_count_value_parts(r->args[i], left) {
+                return false
+            }
+        }
+    }
+
+    return true
+}
+
+fn _value_too_big(t: *Type?) -> bool {
+    var left = VALUE_PARTS_MAX
+    return !_count_value_parts(t, unsafe &left)
+}
+
+/// `s`, cut where a value in it would fill pages of a diagnostic.
+fn _shortened(const s: string) -> string {
+    if s.size() <= 1000 {
+        return s.copy()
+    }
+
+    var out = ""
+    for var i: usize = 0; i < 1000; ++i {
+        out.push(s.data()[i])
+    }
+
+    return out + "..."
 }
 
 pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
@@ -4095,6 +4149,10 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 ok = false
             }
 
+            if !self._value_args_ok(e, prim, at, chain) {
+                ok = false
+            }
+
             if ok && !self._value_preds_ok(e, prim, at, chain) {
                 ok = false
             }
@@ -4276,6 +4334,67 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         return ok
+    }
+
+    /// The value arguments of instance `e` in the range of `prim`'s
+    /// parameters. What is written is checked where it stands (GenericArgs);
+    /// `Small<N>` in a generic body has its value here only.
+    priv fn _value_args_ok(self,
+                           e:     *InstanceEntry,
+                           prim:  *Decl,
+                           at:    SourceRange,
+                           chain: *InstanceEntry?) -> bool {
+        if decl_is_imported(prim) {
+            return true
+        }
+
+        var gps = decl_generic_params(prim)
+        for var i: usize = 0; i < gps.size() && i < e->args.size(); ++i {
+            var *gp = gps[i]
+            if is_null_addr(gp) || gp->is_pack {
+                return true
+            }
+
+            if !gp->is_const_param || gp->value_type == &null {
+                continue
+            }
+
+            var *want? = canon_unqual(unwrap!(gp->value_type)->canonical)
+            var read   = want != &null && want->is_dependent()
+            if read {
+                var d = Deduction(self.sc, &null)
+                d.bind_instance_args(prim, e->args, false)
+                want = d.substitute(want)
+            }
+
+            var slot = ValueSlot(self.sc)
+            if slot.holds(e->args[i], want, read) {
+                continue
+            }
+
+            var nm = self.sc->ctx->get_spelling(gp->name)
+            var b = self.sc->diag->report(
+                slot.diag(),
+                at.start,
+                GenericArgs::misfit(nm, self.tu.str(want), slot.why),
+            )
+
+            b.first(at)
+            b.note(
+                DiagCode(DiagID::R060N),
+                gp->range.start,
+                f"'{nm}' is declared here",
+            )->child_first(gp->range)
+
+            if chain != &null {
+                self.chain_notes(&b, chain)
+            }
+
+            b.emit()
+            return false
+        }
+
+        return true
     }
 
     /// The value predicates of `prim`'s `requires` (every conjunct that is
@@ -6606,6 +6725,16 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         var *rep? = NameLookup::representative(callee)
+        for var k: usize = 0; k < args.size(); ++k {
+            if _value_too_big(args[k]) {
+                if !self._asking {
+                    self._too_deep_at(e, self._spell(rep, &args), at, true)
+                }
+
+                return false
+            }
+        }
+
         if !self._asking && e->depth >= self._depth_limit() {
             var *have? = self.sc->instances->find(rep, unsafe &args)
             if have == &null || have->depth == 0 {
@@ -6717,8 +6846,9 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                     return true
                 }
 
-                if unwrap!(outer)->depth >= self._depth_limit() {
-                    self._too_deep_at(unwrap!(outer), self.tu.str(c), at)
+                var big = _value_too_big(c)
+                if big || unwrap!(outer)->depth >= self._depth_limit() {
+                    self._too_deep_at(unwrap!(outer), self.tu.str(c), at, big)
                     return false
                 }
 
@@ -6749,8 +6879,13 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
     /// Live `e`, at the depth limit, needs `next` at `at` in its body: the
     /// chain is too long (D4). One error per root, at the root's use, naming
-    /// the chain's first three and last three instances.
-    priv fn _too_deep_at(self, e: *InstanceEntry, const next: string, at: SourceRange) {
+    /// the chain's first three and last three instances. `big`: a value
+    /// argument of the next one is too big instead.
+    priv fn _too_deep_at(self,
+                         e:          *InstanceEntry,
+                         const next: string,
+                         at:         SourceRange,
+                         big:        bool = false) {
         var chain: [*InstanceEntry]
         var r:     *InstanceEntry?  = e
         while r != &null {
@@ -6768,10 +6903,10 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         self._too_deep.push(root)
         var names: [string]
         for var i: usize = chain.size(); i > 0; --i {
-            names.push(self.inst_name(chain[i - 1]))
+            names.push(_shortened(self.inst_name(chain[i - 1])))
         }
 
-        names.push(next.copy())
+        names.push(_shortened(next))
         var n     = names.size()
         var shown = ""
         for var i: usize = 0; i < n; ++i {
@@ -6794,18 +6929,22 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var b = self.sc->diag->report(
             DiagID::SC160E,
             e->use_at.start,
-            f"instantiation depth exceeds {lim}: {shown}",
+            if (big) => (f"a generic value argument grows past {VALUE_PARTS_MAX} operations: {shown}")
+            else => f"instantiation depth exceeds {lim}: {shown}",
         )
 
         b.first(e->use_at, "the chain starts here")
         if at.start.is_valid() {
             b.note(
                 at.start,
-                f"'{next}' is required here, instantiation {lim + 1} of the chain",
+                f"'{names[n - 1]}' is required here, instantiation {if (big) => (n as u32) else => lim + 1} of the chain",
             )->child_first(at)
         }
 
-        b.note("the limit is set by --cmax-generic-depth")
+        if !big {
+            b.note("the limit is set by --cmax-generic-depth")
+        }
+
         b.emit()
     }
 

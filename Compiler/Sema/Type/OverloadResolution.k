@@ -159,6 +159,7 @@ import Sema::Check::Conformance::{
     ClauseFalse,
     ConformanceChecking,
 }
+import Sema::Check::ValueSlot::ValueSlot
 import Sema::Foreign::ForeignInstantiate::ForeignInstantiate
 import Sema::Lower::LowerSynth::LowerSynth
 import Sema::Resolve::NameLookup::NameLookup
@@ -3424,7 +3425,28 @@ pub class OverloadResolution {
                 return false
             }
 
-            c->ded.bind(gp->owner, gp->index, a)
+            // The value at the parameter's type, which may name a parameter
+            // before it (`<T, eval V: T>`).
+            var *av? = a
+            if gp->is_const_param && !decl_is_imported(unwrap!(c->f)) {
+                var *vt? = gp->value_type
+                var *want? = if (vt != &null) => (canon_unqual(vt->canonical)) else => &null
+                var read = want != &null && want->is_dependent()
+                if read {
+                    want = c->ded.substitute(want)
+                }
+
+                var slot = ValueSlot(self.sc)
+                av = slot.fit(a, want, read)
+                if av == &null {
+                    c->reject()
+                    var vn = self.sc->ctx->get_spelling(gp->name)
+                    c->reason = f"'{vn}' is a value parameter of type '{self.tu.str(want)}', and argument {i + 1} is {slot.why}"
+                    return false
+                }
+            }
+
+            c->ded.bind(gp->owner, gp->index, av)
             // As a receiver's args do: a parameter they decide ranks as the
             // type it is, so `gen<i64>(4)` takes the literal as an i64.
             c->ded.seeded = true
@@ -4461,6 +4483,47 @@ pub class OverloadResolution {
             c->reason = "could not deduce the extension's generic parameters"
             return
         }
+
+        if c->generic && !decl_is_imported(unwrap!(f)) && !self._values_held(c, unwrap!(f)) {
+            return
+        }
+
+        if ext != &null && !decl_is_imported(unwrap!(ext)) {
+            self._values_held(c, unwrap!(ext))
+        }
+    }
+
+    /// Each value deduced for a parameter of `owner` is one its type holds:
+    /// `f(x: Buf<N>)` with an `N: u8` takes no Buf<300>.
+    priv fn _values_held(self, c: *Candidate, owner: *Decl) -> bool {
+        var gps = decl_generic_params(owner)
+        for var i: usize = 0; i < gps.size(); ++i {
+            var *gp = gps[i]
+            if is_null_addr(gp) || gp->is_pack || !gp->is_const_param || gp->value_type == &null {
+                continue
+            }
+
+            var *v? = c->ded.lookup(gp->owner, gp->index)
+            if v == &null {
+                continue
+            }
+
+            var *want? = canon_unqual(unwrap!(gp->value_type)->canonical)
+            var read   = want != &null && want->is_dependent()
+            if read {
+                want = c->ded.substitute(want)
+            }
+
+            var slot = ValueSlot(self.sc)
+            if !slot.holds(unwrap!(v), want, read) {
+                c->reject()
+                var nm = self.sc->ctx->get_spelling(gp->name)
+                c->reason = f"'{nm}' is a value parameter of type '{self.tu.str(want)}', and the deduced value is {slot.why}"
+                return false
+            }
+        }
+
+        return true
     }
 
     /// The keyword-only parameter `a` was probably meant for, or usize(-1).

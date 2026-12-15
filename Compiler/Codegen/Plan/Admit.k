@@ -488,6 +488,17 @@ extend EmitPlan {
         }
     }
 
+    /// The array records the value parameters of `d` have as types, which its
+    /// head spells (Speller::template_head).
+    fn _note_value_arrays(self, d: *Decl?) {
+        var gps = DeclFacts::decl_generic_params(d)
+        for var i: usize = 0; i < gps.size(); ++i {
+            if !is_null_addr(gps[i]) && gps[i]->is_const_param {
+                self._note_array_record(gps[i]->value_type)
+            }
+        }
+    }
+
     /// Follow a type to the records it needs at the strength the SHAPE
     /// dictates: an indirection weakens to Fwd, the by-value spine keeps
     /// `need`.
@@ -619,6 +630,12 @@ extend EmitPlan {
                     self.needs_lane_helpers = true
                 }
 
+                // float arithmetic is spelled through fop (Speller::_operator_value)
+                if (v->vop == ValueOp::Unary || v->vop == ValueOp::Binary)
+                    && Speller::ieee_float(v->vty) {
+                    self.needs_eval_float = true
+                }
+
                 // A string (Compiler/Spec/Eval.md#eval-classes): the string record is constructed right
                 // in the argument, over `__kairo_estr<...>` or a named array.
                 if v->vop == ValueOp::Str {
@@ -636,19 +653,28 @@ extend EmitPlan {
                 }
 
                 // Not an `eval for` binding: a local, declared where it stands.
-                if v->vdecl != &null && !Speller::is_body_local(v->vdecl) {
+                // Nor a field, which comes with its object's record.
+                if v->vdecl != &null
+                    && v->vop != ValueOp::Member
+                    && !Speller::is_body_local(v->vdecl) {
                     self._admit_use(v->vdecl)
                 }
 
-                // A Call's or Decl's record (the instance it constructs, or
-                // the one a static member is named through) is needed
-                // complete.
+                // A Call's, Decl's or List's record (the instance it
+                // constructs, or the one a static member is named through)
+                // is needed complete.
                 if v->vty != &null {
-                    var named = v->vop == ValueOp::Call || v->vop == ValueOp::Decl
+                    var named = v->vop == ValueOp::Call
+                        || v->vop == ValueOp::Decl
+                        || v->vop == ValueOp::List
                     self._admit_type(
                         v->vty,
                         if (named) => (PlanNeed::Complete) else => PlanNeed::Fwd,
                     )
+                }
+
+                if v->vop == ValueOp::List {
+                    self._note_array_record(v->vty)
                 }
 
                 // A Call's explicit generic arguments lead vops (vmag of
@@ -747,6 +773,7 @@ extend EmitPlan {
         // A bounded record's head carries its concepts, and even its tier-0
         // forward declaration is a head: at any strength.
         self._witness_bounds(d)
+        self._note_value_arrays(d)
         // So is a value parameter's class (Compiler/Spec/Eval.md#eval-classes): C++ needs it complete
         // at the forward declaration too (InterfaceEmitter::_vp_fwd_decls).
         var vgps = DeclFacts::decl_generic_params(d)
@@ -794,6 +821,7 @@ extend EmitPlan {
 
     fn _expand_fn(self, n: *Declarations::FunctionDecl) {
         self._witness_bounds(n)
+        self._note_value_arrays(n)
         self._admit_default_returns(n)
         for var i: usize = 0; i < n->params.size(); ++i {
             var *p = *n->params.get(i)
@@ -972,6 +1000,7 @@ extend EmitPlan {
     /// either order, not a tier-1 cycle.
     priv fn _expand_member_sig(self, n: *Declarations::FunctionDecl) {
         self._witness_bounds(n) // a bounded member template's head.
+        self._note_value_arrays(n)
         self._admit_default_returns(n)
         for var i: usize = 0; i < n->params.size(); ++i {
             var *p = *n->params.get(i)

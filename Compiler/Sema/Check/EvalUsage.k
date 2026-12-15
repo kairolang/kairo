@@ -150,6 +150,7 @@ import Sema::Check::ConstEval::{
     ArrayExtentCall,
     ConstEval,
 }
+import Sema::Check::ValueSlot::ValueSlot
 import Sema::SemaContext::SemaContext
 import Sema::Type::LaneRules::as_lane
 import Sema::Type::Substitution::Substitution
@@ -341,6 +342,10 @@ pub class EvalNeeds derives RecursiveASTVisitor<EvalNeeds> {
             return
         }
 
+        if v->vop == ValueOp::List {
+            self.rec_type(v->vty, r)
+        }
+
         if v->vdecl != &null {
             if v->vop == ValueOp::Call
                 && (isa_and_present<Declarations::ClassDecl>(v->vdecl)
@@ -460,9 +465,16 @@ pub class EvalNeeds derives RecursiveASTVisitor<EvalNeeds> {
 /// FieldInitLowering makes the default's thunk `constexpr` by the same
 /// answer.
 pub fn field_in_eval_class(sc: *SemaContext, f: *Declarations::FieldDecl) -> bool {
-    var tu      = TypeUtil(sc)
-    var *dc?    = f->semantic_dc
-    var *owner? = if (dc != &null) => (dc->owner_decl()) else => &null
+    var *dc? = f->semantic_dc
+    return has_eval_ctor(
+        sc,
+        if (dc != &null) => (dc->owner_decl()) else => &null,
+    )
+}
+
+/// Class or struct `owner` declares an `eval` constructor.
+pub fn has_eval_ctor(sc: *SemaContext, owner: *Decl?) -> bool {
+    var tu = TypeUtil(sc)
     if owner == &null {
         return false
     }
@@ -569,17 +581,32 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         return r
     }
 
-    /// A generic value parameter's type: an integer (a value argument folds
-    /// to one, or is an expression C++ computes, Compiler/Spec/Eval.md#value-nodes), or an eval
-    /// class, a C++20 class-type parameter, when it is structural (7e), or a
-    /// plain enum. Anything else (`bool`, a float) is not built.
+    /// A generic value parameter's type: a scalar (ValueSlot::scalar_type: an
+    /// integer, `bool`, `char`, `byte`, f16 to f128), an eval class, a C++20
+    /// class-type parameter, when it is structural (7e), or a plain enum.
+    /// Or a lane vector or mask, a struct or tuple of such, a fixed array of
+    /// such, or a type parameter before it. Anything else (a pointer, a
+    /// nullable, an enum with payloads) is not built.
     fn visit_generic_param_decl(self, n: *Declarations::GenericParamDecl) -> bool {
         if !n->is_const_param || n->value_type == &null || unwrap!(n->value_type)->canonical == &null {
             return true
         }
 
+        // an array is judged by its elements
         var *c? = canon_unqual(unwrap!(n->value_type)->canonical)
-        if self.tu.is_integer(c) {
+        while isa_and_present<FixedArrayType>(c)
+            && ValueSlot::holds_array(cast<FixedArrayType>(unwrap!(c))) {
+            c = canon_unqual(cast<FixedArrayType>(unwrap!(c))->element)
+        }
+
+        if ValueSlot(self.sc).scalar_type(c) || as_lane(c) != &null {
+            return true
+        }
+
+        // `<T, eval V: T>`: each argument is checked against its own `T`
+        // (ValueSlot::fit).
+        var *tp? = dyn_cast_if_present<GenericParamType>(c)
+        if tp != &null && !tp->is_pack {
             return true
         }
 
@@ -606,7 +633,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         var b = self.sc->diag->report(
             DiagID::SC116E,
             unwrap!(n->value_type)->range.start,
-            f"a generic value parameter of type '{self.tu.str(c)}' is not yet supported; only an integer type or an eval class is",
+            f"a generic value parameter of type '{self.tu.str(c)}' is not yet supported; only a scalar, an enum, a lane vector or mask, an eval class, and an array or tuple of those is",
         )
 
         b.first(unwrap!(n->value_type)->range)
@@ -623,7 +650,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
     priv fn _check_structural(self, n: *Declarations::GenericParamDecl, t: *Type) {
         var why        = ""
         var at: *Decl? = null
-        self._structural(t, &why, &at, 0)
+        ValueSlot(self.sc).structural(t, &why, &at, 0)
         if why.size() == 0 {
             return
         }
@@ -645,124 +672,11 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         b.emit()
     }
 
-    /// The first reason record type `t` is not structural, into `why` /
-    /// `at`. Its fields come from the decl it takes them from
-    /// (SemaContext::record_body: an instance's pattern, or the partial
-    /// or explicit spec selected for it), and each field's type is read
-    /// through `t`'s arguments: `Cfg<*i32>`'s `x: T` is a `*i32`.
-    priv fn _structural(self, t: *Type, why: *string, at: *(*Decl?), depth: u32) {
-        if depth > (8 as u32) {
-            return
-        }
-
-        var *own? = self.tu.record_decl(t)
-        if own == &null {
-            return
-        }
-
-        var *body? = self.sc->record_body(t)
-        var *rd    = if (body != &null) => (body) else => own
-        var sub    = Substitution(self.sc)
-        sub.bind_from_record(t)
-
-        var tn = self.tu.decl_name(rd)
-        var fields:  unsafe *FrozenList<*Declarations::FieldDecl>    = &null
-        var methods: unsafe *FrozenList<*Declarations::FunctionDecl> = &null
-        if isa<Declarations::ClassDecl>(rd) {
-            fields  = unsafe &cast<Declarations::ClassDecl>(rd)->fields
-            methods = unsafe &cast<Declarations::ClassDecl>(rd)->methods
-        } else if isa<Declarations::StructDecl>(rd) {
-            fields  = unsafe &cast<Declarations::StructDecl>(rd)->fields
-            methods = unsafe &cast<Declarations::StructDecl>(rd)->methods
-        } else {
-            return
-        }
-
-        var *dt? = self._user_dtor(rd)
-        if dt != &null {
-            *why = f"'{tn}' has a destructor"
-            *at  = dt
-            return
-        }
-
-        // The parameter's own class is built at compile time, so its
-        // constructors are `eval`; a field's class needs only to be
-        // structural (the builtin string's are constexpr).
-        var on = tn.copy()
-        for var i: usize = 0; depth == (0 as u32) && i < methods->size(); ++i {
-            var *m = (*methods)[i]
-            if is_null_addr(m) || m->is_operator || m->is_implicit {
-                continue
-            }
-
-            if self.tu.decl_name(m) != on {
-                continue
-            }
-
-            if !m->is_eval() {
-                *why = f"a constructor of '{tn}' is not 'eval'"
-                *at  = m
-                return
-            }
-        }
-
-        for var i: usize = 0; i < fields->size(); ++i {
-            var *f = (*fields)[i]
-            if is_null_addr(f) || f->is_static() || f->is_eval() {
-                continue
-            }
-
-            var fnm = self.sc->ctx->get_spelling(f->name)
-            var vis = f->visibility
-            if vis == VisibilityKind::None {
-                vis = default_visibility_of(f)
-            }
-
-            if vis != VisibilityKind::Public {
-                *why = f"its field '{fnm}' is not 'pub'"
-                *at  = f
-                return
-            }
-
-            if f->is_mutable {
-                *why = f"its field '{fnm}' is 'mutable'"
-                *at  = f
-                return
-            }
-
-            if f->type_ == &null || unwrap!(f->type_)->canonical == &null {
-                continue
-            }
-
-            // Unread (null) when a parameter stays unbound, as in a
-            // dependent `<eval C: Cfg<T>>`: the written type is checked.
-            var *raw? = unwrap!(f->type_)->canonical
-            var *st?  = sub.substitute(raw)
-            var *ft?  = canon_unqual(if (st != &null) => (st) else => raw)
-            var *pt?  = dyn_cast_if_present<PointerType>(ft)
-            if pt != &null && (canon_quals(pt->pointee) & QUAL_CONST) == 0 {
-                *why = f"its field '{fnm}' points to mutable memory"
-                *at  = f
-                return
-            }
-
-            var *frd? = self.tu.record_decl(ft)
-            if frd != &null && pt == &null {
-                self._structural(unwrap!(ft), why, at, depth + (1 as u32))
-                if why->size() > 0 {
-                    var inner = why->copy()
-                    *why = f"its field '{fnm}' is a '{self.tu.decl_name(frd)}', and " + inner
-                    return
-                }
-            }
-        }
-    }
-
     /// An `eval` binding's initializer is an eval context, and its value is
     /// a constant object: its type has no user-written destructor.
     fn traverse_variable_decl(self, n: *Declarations::VariableDecl) -> *Declarations::VariableDecl {
         if n->is_eval() && n->type_ != &null && unwrap!(n->type_)->canonical != &null {
-            var *dt? = self._user_dtor(
+            var *dt? = ValueSlot::user_dtor(
                 self.tu.record_decl(canon_unqual(unwrap!(n->type_)->canonical)),
             )
 
@@ -1108,7 +1022,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         }
 
         var *d?    = self.tu.record_decl(c)
-        var *dtor? = self._user_dtor(d)
+        var *dtor? = ValueSlot::user_dtor(d)
         if dtor != &null {
             var b = self.sc->diag->report(
                 DiagID::SC184E,
@@ -1124,50 +1038,6 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
             )->child_first(dtor->range)
             b.emit()
         }
-    }
-
-    /// `d`'s user-written `op delete`, or null.
-    priv fn _user_dtor(self, d: *Decl?) -> *Declarations::FunctionDecl? {
-        if d == &null {
-            return &null
-        }
-
-        var ms: unsafe *FrozenList<*Declarations::FunctionDecl> = &null
-        if isa<Declarations::ClassDecl>(d) {
-            ms = unsafe &cast<Declarations::ClassDecl>(d)->methods
-        } else if isa<Declarations::StructDecl>(d) {
-            ms = unsafe &cast<Declarations::StructDecl>(d)->methods
-        }
-
-        if ms == &null {
-            return &null
-        }
-
-        for var i: usize = 0; i < ms->size(); ++i {
-            var *m = (*ms)[i]
-            if is_null_addr(m) || !m->is_operator || m->op_token.size() == 0 {
-                continue
-            }
-
-            if m->op_token[0].kind != TokenKind::KwFinally {
-                continue
-            }
-
-            if m->body_kind == Declarations::FnBodyKind::Default {
-                continue
-            }
-
-            // A constexpr destructor (the string lang item's; NameResolution::
-            // _literal_ctor_constexpr) runs in a constant expression, so a
-            // compile-time object of the type is constant-destructible.
-            if m->is_constexpr() {
-                continue
-            }
-
-            return m
-        }
-
-        return &null
     }
 
     /// A call in an eval context: of an eval fn, an eval constructor, or a

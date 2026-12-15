@@ -62,7 +62,10 @@ ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 ffi "c++" import "llvm/ADT/SmallVector.h"
 
-import AST::ASTSupport::FrozenList
+import AST::ASTSupport::{
+    FrozenList,
+    create_empty_frozen_list,
+}
 import AST::Context::ASTContext::ASTContext
 import AST::Context::DeclContext::{
     DeclContext,
@@ -161,15 +164,20 @@ import AST::Node::Expressions::{
     ClosureExpr,
     ConstraintExpr,
     CxxNewExpr,
+    InitListExpr,
+    ListLiteralExpr,
     NamedInitializerExpr,
     ParenExpr,
     SizeOfExpr,
+    TupleLiteralExpr,
     TypeCastExpr,
     UnaryOperatorExpr,
 }
 import AST::Node::PrimaryExpressions::{
     BooleanLiteralExpr,
     ChainExpr,
+    CharacterLiteralExpr,
+    FloatingLiteralExpr,
     IntegerLiteralExpr,
     NamedIdentExpr,
     StringLiteralExpr,
@@ -178,6 +186,7 @@ import AST::Node::Statements::{
     CompoundStmt,
     DeclStmt,
     RangedForStmt,
+    ReturnStmt,
 }
 import AST::Node::Types::{
     CXXLValueRefType,
@@ -202,6 +211,10 @@ import AST::Node::Types::{
 }
 import AST::OperatorFacts::OperatorFacts
 import AST::ParamMode::ParamMode
+import AST::PrimitiveLimits::{
+    PrimLimit,
+    PrimitiveLimits,
+}
 import AST::RuntimeShape::{
     ExtentRefs,
     is_instance_field,
@@ -217,12 +230,22 @@ import Diagnostic::NoteText::{
     previously_declared_here,
 }
 import Diagnostic::Registry::DiagID
-import Lexer::Immediate::string_chain_bytes
+import Lexer::Immediate::{
+    Immediate,
+    string_chain_bytes,
+}
 import Location::SourceLocation::SourceLocation
 import Location::SourceRange::SourceRange
+import Native::UTF8Decode::decode_utf8_lut
 import Sema::Check::ConstEval::ConstEval
 import Sema::Check::EffectPropagation::canonical_set
+import Sema::Check::EvalUsage::has_eval_ctor
 import Sema::Check::Pack::PackChecking
+import Sema::Check::ValueSlot::{
+    LIST_MAX,
+    SlotMiss,
+    ValueSlot,
+}
 import Sema::Foreign::MacroConst::CTypes::{
     c_spelling_is_alias,
     c_spelling_of,
@@ -254,6 +277,7 @@ import Sema::SemaContext::{
     SemaPhase,
 }
 import Sema::Type::ArgumentDeduction::Deduction
+import Sema::Type::Conversion::float_suffix_kind
 import Sema::Type::LaneRules::{
     LaneFormKind,
     as_lane,
@@ -432,6 +456,21 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
     priv fn _leave_arg(self, saved: *ChainType?) {
         self._arg_top = saved
+    }
+
+    /// A value parameter's default is an argument (`<eval N: usize = CAP>`).
+    fn traverse_generic_param_decl(self,
+                                   n: *Declarations::GenericParamDecl) -> *Declarations::GenericParamDecl {
+        if n->is_const_param && n->default_type != &null {
+            var *saved? = self._enter_arg(n->default_type)
+            self.dispatch_type(n->default_type)
+            self._leave_arg(saved)
+        }
+
+        return RecursiveASTVisitor<TypeResolution>::traverse_generic_param_decl(
+            self,
+            n,
+        )
     }
 
     fn traverse_generic_arg(self, a: *ChainType::GenericArg) {
@@ -1008,6 +1047,10 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             // call. Its canonical is the interned expression; C++ computes
             // it.
             var *vx? = self._value_expr(n->size_expr)
+            if vx != &null && !self._vx_counts(unwrap!(vx)) {
+                vx = self._vx_fail(n->size_expr, "a length is an integer")
+            }
+
             if vx == &null
                 && !self._vx_unresolved
                 && !self._bad_const_init(&ce)
@@ -1395,22 +1438,6 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return
         }
 
-        // `Flag<true>`: a bool argument is the integer C++ converts it to.
-        // Only as a whole argument, not inside arithmetic or as an array
-        // length, where ConstEval keeps refusing it; the instance's identity
-        // is the number, as for any other value argument.
-        var *lit? = strip_parens(n->expr)
-
-        if lit != &null && isa<BooleanLiteralExpr>(lit) && !lit->is_poisoned() {
-            var one = cast<BooleanLiteralExpr>(lit)->value
-            n->canonical = self.sc->types->value_arg(
-                false,
-                if (one) => (1 as u64) else => (0),
-            )
-
-            return
-        }
-
         var ce = ConstEval(self.sc)
         var c  = ce.eval_int(n->expr)
         if c.ok && !c.overflow && ce.const_decl == &null {
@@ -1512,6 +1539,26 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return self.sc->types->value_arg(c.neg, c.mag)
         }
 
+        if isa<BooleanLiteralExpr>(e) {
+            return ce.scalar_node(
+                BuiltinKind::Bool,
+                if (cast<BooleanLiteralExpr>(e)->value) => (1 as u64) else => (0 as u64),
+            )
+        }
+
+        if isa<CharacterLiteralExpr>(e) {
+            var cp: u64 = 0
+            if !self._vx_char(cast<CharacterLiteralExpr>(e), &cp) {
+                return self._vx_fail(e, "this literal does not decode")
+            }
+
+            return ce.scalar_node(BuiltinKind::Char, cp)
+        }
+
+        if isa<FloatingLiteralExpr>(e) {
+            return self._vx_float(cast<FloatingLiteralExpr>(e))
+        }
+
         // A string literal (Compiler/Spec/Eval.md#eval-classes, §11, USER): `Widget<Config(4,
         // "small")>`. Its node is its decoded bytes, so equal literals are
         // one value; C++ gets the string built over `__kairo_estr<...>`
@@ -1549,7 +1596,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 return self._vx_fail(e, "this literal does not decode")
             }
 
-            return self.sc->types->value_str(bytes, st)
+            return self.sc->types->value_bytes(ValueOp::Str, bytes, st)
         }
 
         if isa<NamedIdentExpr>(e) {
@@ -1557,8 +1604,13 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         if isa<ChainExpr>(e) {
-            var *ch        = cast<ChainExpr>(e)
-            var d:  *Decl? = null
+            var *ch   = cast<ChainExpr>(e)
+            var *obj? = self._vx_member(ch)
+            if obj != &null {
+                return obj
+            }
+
+            var d: *Decl? = null
             if ch->steps.size() > 0 {
                 d = ch->steps.get(ch->steps.size() - 1)->resolved_decl
             }
@@ -1582,6 +1634,61 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return self._vx_name(e, d, qual)
         }
 
+        // `[1.0, 2.0]`, `[0; 4]` and `(1, true)`, as written and as another
+        // module's lowered constant. Nothing types them here: the parameter
+        // or constant they fill does (ValueSlot).
+        var items      = create_empty_frozen_list<*Expr>()
+        var times: u64 = 1
+        var list       = true
+        var open       = TokenKind::OpLSquare
+        if isa<ListLiteralExpr>(e) {
+            var *l = cast<ListLiteralExpr>(e)
+            items = l->elements
+            if l->repeat_count != &null {
+                var n = ce.eval_int(l->repeat_count)
+                if !n.ok || n.overflow || n.neg || n.mag > LIST_MAX {
+                    return self._vx_fail(
+                        e,
+                        f"a repeated value here has a constant count, at most {LIST_MAX}",
+                    )
+                }
+
+                times = n.mag
+            }
+        } else if isa<InitListExpr>(e) {
+            var *l = cast<InitListExpr>(e)
+            items = l->elements
+            if l->repeat {
+                times = l->repeat_n
+                list  = times <= LIST_MAX
+            }
+        } else if isa<TupleLiteralExpr>(e) {
+            items = cast<TupleLiteralExpr>(e)->elements
+            open  = TokenKind::OpLParen
+        } else {
+            list = false
+        }
+
+        if list {
+            var ops: [*Type]
+            for var i: usize = 0; i < items.size(); ++i {
+                var *x? = self._vx(items[i])
+                if x == &null {
+                    return &null
+                }
+
+                for var k: u64 = 0; k < times; ++k {
+                    ops.push(x)
+                }
+            }
+
+            return ce.value_node(ValueOp::List, open, &null, unsafe &ops, &null)
+        }
+
+        if isa<NamedInitializerExpr>(e) {
+            return self._vx_struct(cast<NamedInitializerExpr>(e))
+        }
+
         if isa<UnaryOperatorExpr>(e) {
             var *u = cast<UnaryOperatorExpr>(e)
             var k  = u->op_token.kind
@@ -1589,9 +1696,16 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 k = TokenKind::OpTilde
             }
 
+            if k == TokenKind::KwNot {
+                k = TokenKind::OpExclaim
+            }
+
             if !u->is_prefix()
                 || u->resolved_op != &null
-                || k != TokenKind::OpMinus && k != TokenKind::OpPlus && k != TokenKind::OpTilde {
+                || k != TokenKind::OpMinus
+                    && k != TokenKind::OpPlus
+                    && k != TokenKind::OpTilde
+                    && k != TokenKind::OpExclaim {
                 return self._vx_fail(
                     e,
                     f"'{self.sc->ctx->get_spelling(u->op_token)}' is not computed at compile time here",
@@ -1607,9 +1721,17 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 return x
             }
 
+            if k == TokenKind::OpExclaim {
+                var slot = ValueSlot(self.sc)
+                x = slot.typed(unwrap!(x), unwrap!(ce.tu.builtin(BuiltinKind::Bool)))
+                if x == &null {
+                    return self._vx_fail(e, f"the operand is {slot.why}")
+                }
+            }
+
             var ops: [*Type]
             ops.push(x)
-            return ce.value_node(ValueOp::Unary, k, &null, unsafe &ops, &null)
+            return self._vx_arith(e, ValueOp::Unary, k, unsafe &ops)
         }
 
         if isa<BinaryOperatorExpr>(e) {
@@ -1627,7 +1749,17 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 k = TokenKind::OpCaret
             }
 
-            var known = k == TokenKind::OpPlus
+            if k == TokenKind::KwAnd {
+                k = TokenKind::OpAmpAmp
+            }
+
+            if k == TokenKind::KwOr {
+                k = TokenKind::OpPipePipe
+            }
+
+            var truth = ValueSlot::gives_bool(k)
+            var known = truth
+                || k == TokenKind::OpPlus
                 || k == TokenKind::OpMinus
                 || k == TokenKind::OpStar
                 || k == TokenKind::OpSlash
@@ -1657,7 +1789,22 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             var ops: [*Type]
             ops.push(l)
             ops.push(r)
-            return ce.value_node(ValueOp::Binary, k, &null, unsafe &ops, &null)
+            if truth {
+                var slot = ValueSlot(self.sc)
+                var ok   = true
+                if k == TokenKind::OpAmpAmp || k == TokenKind::OpPipePipe {
+                    var *bt = unwrap!(ce.tu.builtin(BuiltinKind::Bool))
+                    ok = slot.typed(ops[0], bt) != &null && slot.typed(ops[1], bt) != &null
+                } else {
+                    ok = slot.pair(&ops[0], &ops[1])
+                }
+
+                if !ok {
+                    return self._vx_fail(e, f"an operand is {slot.why}")
+                }
+            }
+
+            return self._vx_arith(e, ValueOp::Binary, k, unsafe &ops)
         }
 
         if isa<TypeCastExpr>(e) {
@@ -1668,10 +1815,11 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             }
 
             var *ut? = if (t != &null) => (canon_unqual(t)) else => &null
-            if c->resolved_op != &null || ut == &null || !ce.tu.is_integer(ut) {
+            var slot = ValueSlot(self.sc)
+            if c->resolved_op != &null || !slot.scalar_type(ut) || ce.tu.is_bool(ut) {
                 return self._vx_fail(
                     e,
-                    "only a cast to an integer type is computed at compile time here",
+                    "only a cast to an integer, `byte` or a float type is computed at compile time here",
                     self._bad_cast(e),
                 )
             }
@@ -1682,7 +1830,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             }
 
             var ops: [*Type]
-            ops.push(x)
+            ops.push(slot.operand(unwrap!(x), if (ce.tu.is_float(ut)) => (ut) else => &null))
             return ce.value_node(
                 ValueOp::Cast,
                 TokenKind::TkUnknown,
@@ -1725,19 +1873,6 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             // the node names the class, as C++ spells the call.
             var *rec? = self._vx_record_callee(call)
             if rec != &null {
-                var cargs: [*Type]
-                self._vx_in_call += 1
-                for var i: usize = 0; i < call->args.size(); ++i {
-                    var *a? = self._vx(call->args[i])
-                    if a == &null {
-                        self._vx_in_call -= 1
-                        return &null
-                    }
-
-                    cargs.push(a)
-                }
-
-                self._vx_in_call -= 1
                 // On a path, the class is read through the instances written
                 // before it: `Outer<i32>::Gin<i64>(4)` builds the Gin<i64> of
                 // Outer<i32>, which the pattern's Gin alone does not name.
@@ -1762,6 +1897,16 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                         "a generic argument of this class does not resolve",
                         true,
                     )
+                }
+
+                var cargs: [*Type]
+                if !self._vx_args(
+                    call,
+                    self._vx_ctor(rec, call->args.size()),
+                    inst,
+                    &cargs,
+                ) {
+                    return &null
                 }
 
                 return ce.value_node(
@@ -1793,19 +1938,6 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
             var *own? = self._vx_ctor_owner(f)
             if own != &null {
-                var oargs: [*Type]
-                self._vx_in_call += 1
-                for var i: usize = 0; i < call->args.size(); ++i {
-                    var *a? = self._vx(call->args[i])
-                    if a == &null {
-                        self._vx_in_call -= 1
-                        return &null
-                    }
-
-                    oargs.push(a)
-                }
-
-                self._vx_in_call -= 1
                 // The instance it constructs, as the written form carries it.
                 var *orec? = dyn_cast_if_present<RecordType>(canon_unqual(
                     if (call->type_ != &null) => (unwrap!(call->type_)->canonical) else => &null,
@@ -1814,6 +1946,16 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 var oinst: *Type? = null
                 if orec != &null && orec->args.size() > 0 {
                     oinst = orec
+                }
+
+                var oargs: [*Type]
+                if !self._vx_args(
+                    call,
+                    self._vx_ctor(own, call->args.size()),
+                    oinst,
+                    &oargs,
+                ) {
+                    return &null
                 }
 
                 return ce.value_node(
@@ -1858,18 +2000,10 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             }
 
             var nexp = args.size() as u64
-            self._vx_in_call += 1
-            for var i: usize = 0; i < call->args.size(); ++i {
-                var *a? = self._vx(call->args[i])
-                if a == &null {
-                    self._vx_in_call -= 1
-                    return &null
-                }
-
-                args.push(a)
+            if !self._vx_args(call, f, qual, &args) {
+                return &null
             }
 
-            self._vx_in_call -= 1
             return ce.value_node(
                 ValueOp::Call,
                 TokenKind::TkUnknown,
@@ -1881,6 +2015,324 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         return self._vx_fail(e, "this is not computed at compile time")
+    }
+
+    /// Operator `k` of `e` over `ops`, computed at the integer type `e` has, as
+    /// the run time does.
+    priv fn _vx_arith(self, e: *Expr, vk: ValueOp, k: TokenKind, ops: unsafe *[*Type]) -> *Type {
+        var t: *Type? = null
+        if !ValueSlot::gives_bool(k) && k != TokenKind::OpExclaim {
+            t = self._vx_int_type(e)
+        }
+
+        return ValueSlot(self.sc).arith(vk, k, ops, t)
+    }
+
+    /// ConstEval::int_type of `e0`, and the type of a field of an object in it
+    /// (`C.size * 2`), which only the value walk reads.
+    priv fn _vx_int_type(self, e0: *Expr?) -> *Type? {
+        var ce  = ConstEval(self.sc)
+        var *t? = ce.int_type(e0)
+        var *e? = strip_parens(e0)
+        if t != &null || e == &null {
+            return t
+        }
+
+        if isa<UnaryOperatorExpr>(e) {
+            return self._vx_int_type(cast<UnaryOperatorExpr>(e)->operand)
+        }
+
+        if isa<BinaryOperatorExpr>(e) {
+            var *b = cast<BinaryOperatorExpr>(e)
+            var k  = b->op_token.kind
+            t = self._vx_int_type(b->lhs)
+            if t != &null || k == TokenKind::OpLessLess || k == TokenKind::OpGreaterGreater {
+                return t
+            }
+
+            return self._vx_int_type(b->rhs)
+        }
+
+        var *f? = if (isa<ChainExpr>(e)) => (self._vx_member(
+                      cast<ChainExpr>(e),
+                      true,
+                  ))
+                  else => &null
+        t = if (f != &null) => (ValueSlot(self.sc).type_of(f)) else => &null
+        return if (ce.tu.is_integer(t)) => (t) else => &null
+    }
+
+    /// Field `f`'s default as a value, at its type `t`: its initializer,
+    /// which a lowered module keeps folded or in a thunk (FieldInit), or else
+    /// the default of `t`. Null when it has none (_vx_bad unset), or one that
+    /// is not computed at compile time.
+    priv fn _vx_default(self, f: *Declarations::FieldDecl, t: *Type?) -> *Type? {
+        if f->init != &null {
+            return self._vx(f->init)
+        }
+
+        match f->init_fold {
+            case Declarations::FieldFold::Int {
+                return self.sc->types->value_arg(f->init_neg, f->init_mag)
+            } case Declarations::FieldFold::True, Declarations::FieldFold::False {
+                return ConstEval(self.sc).scalar_node(
+                    BuiltinKind::Bool,
+                    if (f->init_fold == Declarations::FieldFold::True) => (1 as u64)
+                    else => (0 as u64),
+                )
+            } case Declarations::FieldFold::Thunk {
+                return self._vx_thunk(f->init_thunk)
+            } case Declarations::FieldFold::Elems {
+                var ops: [*Type]
+                for var i: usize = 0; i < f->init_elems.size(); ++i {
+                    var *x? = self._vx_thunk(f->init_elems[i])
+                    if x == &null {
+                        return &null
+                    }
+
+                    ops.push(x)
+                }
+
+                return ConstEval(self.sc).value_node(
+                    ValueOp::List,
+                    TokenKind::OpLSquare,
+                    &null,
+                    unsafe &ops,
+                    &null,
+                )
+            } default {
+                return self._vx_zero(t, 0)
+            }
+        }
+    }
+
+    /// The expression default thunk `d` returns (FieldInit::_thunk) as a value.
+    priv fn _vx_thunk(self, d: *Decl?) -> *Type? {
+        var *f? = dyn_cast_if_present<Declarations::FunctionDecl>(d)
+        var *b? = if (f != &null) => (f->body_block) else => &null
+        if b == &null || b->body.size() != 1 || !isa<ReturnStmt>(b->body[0]) {
+            return &null
+        }
+
+        return self._vx(cast<ReturnStmt>(b->body[0])->value)
+    }
+
+    /// The value a field of type `t` with no initializer has: 0, and for an
+    /// array, a tuple or a struct that of each part. Null for a type with no
+    /// default (`bool`, an enum, a class).
+    priv fn _vx_zero(self, t: *Type?, depth: u32) -> *Type? {
+        var *c?  = canon_unqual(t)
+        var slot = ValueSlot(self.sc)
+        var ce   = ConstEval(self.sc)
+        if c == &null || depth > 8 || ce.tu.is_bool(c) {
+            return &null
+        }
+
+        if slot.scalar_type(c) {
+            return self.sc->types->value_arg(false, 0)
+        }
+
+        var ops: [*Type]
+        var *fa?         = dyn_cast<FixedArrayType>(c)
+        if fa != &null {
+            var *x? = self._vx_zero(fa->element, depth + 1)
+            if x == &null || !fa->has_number() || fa->size_bits > LIST_MAX {
+                return &null
+            }
+
+            for var i: u64 = 0; i < fa->size_bits; ++i {
+                ops.push(x)
+            }
+
+            return ce.value_node(
+                ValueOp::List,
+                TokenKind::OpLSquare,
+                &null,
+                unsafe &ops,
+                &null,
+            )
+        }
+
+        var fields = slot.fields_of(unwrap!(c))
+        var sub    = Substitution(self.sc)
+        sub.bind_from_record(c)
+        for var i: usize = 0; i < fields.size(); ++i {
+            var *ft? = if (fields[i]->type_ != &null) => (unwrap!(fields[i]->type_)->canonical) else => &null
+            ft = if (ft != &null) => (sub.substitute(ft)) else => &null
+            var *x? = self._vx_default(fields[i], ft)
+            x = if (x != &null) => (sub.substitute(x)) else => &null
+            var *o? = if (x != &null) => (slot.fit_part(unwrap!(x), ft)) else => &null
+            if o == &null {
+                return &null
+            }
+
+            ops.push(o)
+        }
+
+        return if (ops.size() > 0) => (slot.list_of(unsafe &ops, unwrap!(c))) else => &null
+    }
+
+    /// `Point { x: 1, y: 2 }`, and a tuple another module lowered: a value for
+    /// each field in declaration order, so the order they are written in and
+    /// a default written out name the same instance.
+    priv fn _vx_struct(self, n: *NamedInitializerExpr) -> *Type? {
+        var *t? = self._vx_struct_type(n)
+        if t == &null {
+            return &null
+        }
+
+        // `P { x: 1, y: 2 }` and `P(1, 2)` are one value, and the node of the
+        // call is the call.
+        // shortcut: the brace form is refused where both exist, until the
+        // constructor is evaluated to its fields here
+        var tu = TypeUtil(self.sc)
+        if has_eval_ctor(self.sc, tu.record_decl(t)) {
+            return self._vx_fail(
+                n,
+                f"'{tu.str(t)}' has an 'eval' constructor, and braces beside one are not yet supported here; write '{tu.str(t)}(...)'",
+            )
+        }
+
+        var slot   = ValueSlot(self.sc)
+        var fields = slot.fields_of(unwrap!(t))
+        var sub    = Substitution(self.sc)
+        sub.bind_from_record(t)
+
+        var used: usize   = 0
+        var ops:  [*Type]
+        for var i: usize = 0; i < fields.size(); ++i {
+            var *f         = fields[i]
+            var nm         = self.sc->ctx->get_spelling(f->name)
+            var x:  *Type? = null
+            var set        = false
+            for var k: usize = 0; k < n->fields.size(); ++k {
+                if self.sc->ctx->get_spelling(n->fields[k].name) == nm {
+                    x   = self._vx(n->fields[k].value)
+                    set = true
+                    used += 1
+                }
+            }
+
+            var *ft? = if (f->type_ != &null) => (unwrap!(f->type_)->canonical) else => &null
+            ft = if (ft != &null) => (sub.substitute(ft)) else => &null
+            if !set {
+                // the default is written over the struct's own parameters
+                x = self._vx_default(f, ft)
+                x = if (x != &null) => (sub.substitute(x)) else => &null
+                if x == &null {
+                    return self._vx_fail(
+                        n,
+                        f"field '{nm}' has no value here and no default",
+                    )
+                }
+            }
+
+            if x == &null {
+                return &null
+            }
+
+            var *o? = slot.fit_part(unwrap!(x), ft)
+
+            if o == &null {
+                return self._vx_fail(n, f"field '{nm}' is {slot.why}")
+            }
+
+            ops.push(o)
+        }
+
+        if used != n->fields.size() {
+            return self._vx_fail(
+                n,
+                f"a field is not one of '{ConstEval(self.sc).tu.str(t)}', or is written twice",
+            )
+        }
+
+        return slot.list_of(unsafe &ops, unwrap!(t))
+    }
+
+    /// The struct type initializer `n` builds; null when it is none, or when
+    /// it is a generic struct with no arguments written.
+    priv fn _vx_struct_type(self, n: *NamedInitializerExpr) -> *Type? {
+        var t:  *Type? = if (n->type_ != &null) => (unwrap!(n->type_)->canonical) else => &null
+        var *h?        = strip_parens(n->type_expr)
+        if t == &null && h != &null && !n->is_dotted {
+            var bad        = false
+            var d:  *Decl? = null
+            if isa<NamedIdentExpr>(h) {
+                d = cast<NamedIdentExpr>(h)->resolved_decl
+                t = self._vx_written_record(
+                    d,
+                    &cast<NamedIdentExpr>(h)->generic_args,
+                    unwrap!(h)->range,
+                    &bad,
+                )
+            } else if isa<ChainExpr>(h) {
+                var *ch = cast<ChainExpr>(h)
+                d = ConstEval(self.sc).scope_path(ch, usize::MAX, true)
+                t = self._vx_path_type(ch, ch->steps.size() + 1, false, &bad)
+            }
+
+            if bad || d == &null {
+                return self._vx_fail(
+                    n,
+                    "the struct this names does not resolve",
+                    true,
+                )
+            }
+
+            if t == &null {
+                t = ValueSlot(self.sc).record_of(d)
+            }
+        }
+
+        t = canon_unqual(t)
+        if t == &null
+            || !isa_and_present<Declarations::StructDecl>(
+                ConstEval(self.sc).tu.record_decl(t),
+            ) {
+            return self._vx_fail(
+                n,
+                "only a struct whose generic arguments are written is built at compile time here",
+            )
+        }
+
+        return t
+    }
+
+    /// `P.first.x`: the fields of a value parameter or an eval constant of a
+    /// class or struct type. Null when `ch` is no such path. `named` as in
+    /// ValueSlot::member, for the last one.
+    priv fn _vx_member(self, ch: *ChainExpr, named: bool = false) -> *Type? {
+        var *b? = strip_parens(ch->base)
+        if !isa_and_present<NamedIdentExpr>(b) {
+            return &null
+        }
+
+        var *d? = cast<NamedIdentExpr>(unwrap!(b))->resolved_decl
+        if !isa_and_present<Declarations::GenericParamDecl>(d)
+            && !isa_and_present<Declarations::VariableDecl>(d) {
+            return &null
+        }
+
+        for var i: usize = 0; i < ch->steps.size(); ++i {
+            var *st = ch->steps.get(i)
+            if st->access_kind != ChainExpr::AccessKind::Dot
+                || st->name == &null
+                || st->generic_args.size() > 0 {
+                return &null
+            }
+        }
+
+        var *o? = self._vx_name(unwrap!(b), d)
+        for var i: usize = 0; i < ch->steps.size() && o != &null; ++i {
+            o = ValueSlot(self.sc).member(
+                unwrap!(o),
+                self.sc->ctx->get_spelling(unwrap!(ch->steps.get(i)->name)->name),
+                named && i + 1 == ch->steps.size(),
+            )
+        }
+
+        return o
     }
 
     /// A name in a computed value.
@@ -1955,7 +2407,14 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return self.sc->types->value_arg(c.neg, c.mag)
         }
 
-        var *seen? = self._vx_through(vd)
+        var *init? = if (vd != &null) => (vd->init) else => &null
+        var *ty?   = if (vd != &null) => (vd->type_) else => &null
+        if fd != &null {
+            init = fd->init
+            ty   = fd->type_
+        }
+
+        var *seen? = self._vx_through(init, ty)
         if seen != &null {
             return seen
         }
@@ -2001,43 +2460,193 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         self._vx_unresolved = saved->unres
     }
 
-    /// An eval binding of an eval class whose initializer is a constructor
-    /// call over literals (`eval SMALL = Config(4, "small")`) IS that
-    /// call's value (Compiler/Spec/Eval.md#eval-classes, §11, USER): `Widget<SMALL>` and
+    /// An eval constant (initializer `init`, declared type `ty`) whose
+    /// initializer is a constructor call over literals (`eval SMALL =
+    /// Config(4, "small")`) IS that call's value
+    /// (Compiler/Spec/Eval.md#eval-classes): `Widget<SMALL>` and
     /// `Widget<Config(4, "small")>` are one type, as they are one C++
-    /// specialization (a class-type template argument is its value). Only
-    /// a closed node (literals, strings, constructor calls over those)
-    /// is seen through: a binding computed by an eval fn keeps its Decl
-    /// node, whose identity is its name (Compiler/Spec/Eval.md#value-nodes). Null otherwise.
-    priv fn _vx_through(self, vd: *Declarations::VariableDecl?) -> *Type? {
-        if vd == &null || vd->init == &null || self._vx_through_depth >= 8 {
+    /// specialization (a class-type template argument is its value). So is
+    /// one that folds to a bool, a char, a byte or a float, or names an enum
+    /// variant. Only a closed node (literals, strings, constructor calls
+    /// over those) is seen through: a constant computed by an eval fn keeps
+    /// its Decl node, whose identity is its name
+    /// (Compiler/Spec/Eval.md#value-nodes). Null otherwise.
+    priv fn _vx_through(self, init: *Expr?, ty: *Type?) -> *Type? {
+        if init == &null || self._vx_through_depth >= 8 {
             return &null
         }
 
         var saved = self._vx_enter()
         self._vx_through_depth += 1
-        var *iv? = self._vx(vd->init)
+        var *iv? = self._vx(init)
         self._vx_through_depth -= 1
         self._vx_leave(&saved)
         if iv == &null {
             return &null
         }
 
+        iv = ValueSlot(self.sc).operand(
+            unwrap!(iv),
+            if (ty != &null) => (ty->canonical) else => &null,
+        )
+
+        // an integer is ConstEval's: one it does not fold keeps its name
         var *v? = dyn_cast<TypeExpr>(iv)
-        if v == &null || !v->is_value || v->vop != ValueOp::Call {
+        if v == &null || v->is_exact() || v->vop == ValueOp::Str {
             return &null
         }
 
-        if (!isa_and_present<Declarations::ClassDecl>(v->vdecl))
-            && !isa_and_present<Declarations::StructDecl>(v->vdecl) {
-            return &null
-        }
-
-        if !self._vx_closed(iv) {
+        // An array is its elements even where an eval fn computes one: the
+        // constant's own name is no array record (ValueSlot::fit).
+        var elems = v->vop == ValueOp::List && isa_and_present<FixedArrayType>(canon_unqual(v->vty))
+        if !elems && !self._vx_closed(iv) {
             return &null
         }
 
         return iv
+    }
+
+    /// `v` may be an array length: it is not a bool, a float or a byte.
+    priv fn _vx_counts(self, v: *Type) -> bool {
+        var *t? = ValueSlot(self.sc).type_of(v)
+        return !ValueSlot::untyped_float(v) && (t == &null || ConstEval(self.sc).tu.is_integer(t))
+    }
+
+    /// The code point of character literal `n`, into `cp`; false when it
+    /// does not decode.
+    priv fn _vx_char(self, n: *CharacterLiteralExpr, cp: *u64) -> bool {
+        var unsafe *d = unwrap!(n->ctx->get_payload_table(n->token))->get<Immediate::CharData>(
+            n->ctx->unwrap_token(n->token).imm,
+        )
+
+        if d == &null || !d->body.is_valid() {
+            return false
+        }
+
+        var view        = self.sc->ctx->sm->get_view(d->body)
+        var bytes: [u8]
+        if !Immediate::decode_escapes(
+            view.data(),
+            view.size(),
+            false,
+            false,
+            &bytes,
+        )
+            || bytes.size() == 0 {
+            return false
+        }
+
+        var r = decode_utf8_lut(
+            unsafe (&bytes[0] as unsafe *const u8),
+            bytes.size(),
+        )
+
+        *cp = (r.chr as u32) as u64
+        return r.ok && (r.len as usize) == bytes.size()
+    }
+
+    /// Float literal `n`: at its type when a suffix or a limit (`f32::MAX`)
+    /// gives it one, else its text.
+    priv fn _vx_float(self, n: *FloatingLiteralExpr) -> *Type? {
+        var ce          = ConstEval(self.sc)
+        var ty:  *Type? = null
+        var text        = ""
+        if n->limit != 0 {
+            ty = ce.tu.builtin(n->pinned_kind as BuiltinKind)
+            text = PrimitiveLimits::float_number(
+                n->pinned_kind as BuiltinKind,
+                n->limit as PrimLimit,
+            )
+        } else {
+            if n->imm == &null || !n->imm->body.is_valid() {
+                return self._vx_fail(n, "this literal has no digits to read")
+            }
+
+            var sep = false
+            text = n->imm->number_text(self.sc->ctx->sm, &sep)
+            if n->has_suffix() {
+                ty = ce.tu.builtin(float_suffix_kind(n->get_suffix_text()))
+            }
+        }
+
+        var *v = ce.float_node(text, &null)
+        if ty == &null {
+            return v
+        }
+
+        var *t? = ce.float_of(v, ty)
+        return if (t != &null) => (t)
+               else => self._vx_fail(n, "its type does not hold this literal")
+    }
+
+    /// The `eval` constructor of record `d` that takes `n` arguments, when
+    /// it is the only one; null when there are more or none.
+    priv fn _vx_ctor(self, d: *Decl?, n: usize) -> *Declarations::FunctionDecl? {
+        var all: [*Declarations::FunctionDecl]
+        self._vx_ctors(d, n, &all)
+        if all.size() != 1 {
+            return &null
+        }
+
+        return all[0]
+    }
+
+    /// The arguments of `call` as value nodes, pushed to `out`: each at the
+    /// type `f`'s parameter has (read through `inst`, the record `f` is
+    /// named through or constructs), so `Cfg(1.5)` and `Cfg(1.50)` are one
+    /// value. With `f` null (an overloaded constructor) a float literal is
+    /// an f64. False when one is not computed at compile time.
+    priv fn _vx_args(self,
+                     call: *CallExpr,
+                     f:    *Declarations::FunctionDecl?,
+                     inst: *Type?,
+                     out:  *[*Type]) -> bool {
+        var slot = ValueSlot(self.sc)
+        var sub  = Substitution(self.sc)
+        if inst != &null {
+            sub.bind_from_record(inst)
+        }
+
+        self._vx_in_call += 1
+        var p: usize = 0
+        for var i: usize = 0; i < call->args.size(); ++i {
+            var *a? = self._vx(call->args[i])
+            if a == &null {
+                self._vx_in_call -= 1
+                return false
+            }
+
+            var want: *Type? = null
+            if f != &null {
+                while p < f->params.size()
+                    && (is_null_addr(f->params[p]) || f->params[p]->is_self) {
+                    p += 1
+                }
+
+                if p < f->params.size() && !f->params[p]->is_pack && f->params[p]->type_ != &null {
+                    want = unwrap!(f->params[p]->type_)->canonical
+                    p += 1
+                }
+
+                if want != &null && want->is_dependent() {
+                    want = sub.substitute(want)
+                }
+            }
+
+            // a value of another type is the call's own check's to report; one
+            // out of range it would convert
+            var *o = slot.operand(unwrap!(a), want)
+            if !slot.holds(o, want) && slot.miss == SlotMiss::Range {
+                self._vx_in_call -= 1
+                self._vx_fail(call->args[i], f"this argument is {slot.why}")
+                return false
+            }
+
+            out->push(o)
+        }
+
+        self._vx_in_call -= 1
+        return true
     }
 
     /// `t` holds nothing but literals, strings and eval constructor calls.
@@ -2047,15 +2656,20 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return false
         }
 
-        if v->is_exact() || v->vop == ValueOp::Str {
+        if v->is_exact()
+            || v->vop == ValueOp::Str
+            || v->scalar() != &null
+            || v->is_float() && v->vty != &null
+            || v->vop == ValueOp::Decl && isa_and_present<Declarations::EnumVariantDecl>(v->vdecl) {
             return true
         }
 
-        if v->vop != ValueOp::Call {
+        if v->vop != ValueOp::Call && v->vop != ValueOp::List {
             return false
         }
 
-        if (!isa_and_present<Declarations::ClassDecl>(v->vdecl))
+        if v->vop == ValueOp::Call
+            && !isa_and_present<Declarations::ClassDecl>(v->vdecl)
             && !isa_and_present<Declarations::StructDecl>(v->vdecl) {
             return false
         }
@@ -2125,7 +2739,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             bytes.push(sl->imm->owned_ptr[i])
         }
 
-        return self.sc->types->value_str(bytes, st)
+        return self.sc->types->value_bytes(ValueOp::Str, bytes, st)
     }
 
     /// The record `f` constructs, when it is an `eval` constructor (a
@@ -2420,15 +3034,21 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             d = ConstEval(self.sc).scope_path(cast<ChainExpr>(unwrap!(e)), usize::MAX, true)
         }
 
-        if d == &null || (!isa<Declarations::ClassDecl>(d)) && !isa<Declarations::StructDecl>(d) {
-            return &null
-        }
+        var all: [*Declarations::FunctionDecl]
+        self._vx_ctors(d, c->args.size(), &all)
+        return if (all.size() > 0) => (d) else => &null
+    }
 
+    /// The `eval` constructors of class or struct `d` that take `args`
+    /// arguments, pushed to `out`.
+    priv fn _vx_ctors(self, d: *Decl?, args: usize, out: *[*Declarations::FunctionDecl]) {
         var ms: unsafe *FrozenList<*Declarations::FunctionDecl> = &null
-        if isa<Declarations::ClassDecl>(d) {
-            ms = unsafe &cast<Declarations::ClassDecl>(d)->methods
+        if isa_and_present<Declarations::ClassDecl>(d) {
+            ms = unsafe &cast<Declarations::ClassDecl>(unwrap!(d))->methods
+        } else if isa_and_present<Declarations::StructDecl>(d) {
+            ms = unsafe &cast<Declarations::StructDecl>(unwrap!(d))->methods
         } else {
-            ms = unsafe &cast<Declarations::StructDecl>(d)->methods
+            return
         }
 
         var ce = ConstEval(self.sc)
@@ -2450,12 +3070,10 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 }
             }
 
-            if n == c->args.size() {
-                return d
+            if n == args {
+                out->push(m)
             }
         }
-
-        return &null
     }
 
     /// Why a computed value has no node: a non-eval callee (with a fix-it),
@@ -2492,7 +3110,12 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return
         }
 
-        if ce->bad != &null && !isa_and_present<CallExpr>(ce->bad) {
+        // a struct, a list and a tuple are _vx's alone, and so is the reason
+        if ce->bad != &null
+            && !isa_and_present<CallExpr>(ce->bad)
+            && !isa_and_present<NamedInitializerExpr>(ce->bad)
+            && !isa_and_present<ListLiteralExpr>(ce->bad)
+            && !isa_and_present<TupleLiteralExpr>(ce->bad) {
             self._bad_value(e, ce, c, what)
             return
         }
@@ -6058,7 +6681,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// GenericArgs::collect over `seg`, poisoning `ct` on a miss. The
     /// defaults are demanded HERE first: GenericArgs only reads them, and a
     /// Kairo primary's default resolves in the PRIMARY's scope, which only T
-    /// can set up (_demand_default).
+    /// can set up (_demand).
     priv fn _collect_args(self,
                           seg:     *ChainType::ChainSegment,
                           ct:      *ChainType,
@@ -6069,11 +6692,12 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return false
         }
 
+        self._demand_value_types(gps, primary)
         if seg->generic_args.size() < gps.size() {
             for var i: usize = 0; i < gps.size(); ++i {
                 var *gp = gps[i]
-                if !is_null_addr(gp) && gp->default_type != &null {
-                    self._demand_default(gp, primary)
+                if !is_null_addr(gp) {
+                    self._demand(gp->default_type, gp->is_const_param, primary)
                 }
             }
         }
@@ -6091,12 +6715,26 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         return true
     }
 
-    /// A default on `primary`'s parameter list, canonical or null. Resolved
+    /// The types of `primary`'s value parameters `gps`, which an argument is
+    /// fitted to (GenericArgs::slot_value): a use or a specialization above
+    /// the class reads them before the walk gets to its list.
+    priv fn _demand_value_types(self,
+                                gps:     FrozenList<*Declarations::GenericParamDecl>,
+                                primary: *Decl?) {
+        for var i: usize = 0; i < gps.size(); ++i {
+            var *gp = gps[i]
+            if !is_null_addr(gp) && gp->is_const_param {
+                self._demand(gp->value_type, false, primary)
+            }
+        }
+    }
+
+    /// `t` of `primary`'s parameter list, a default (a `value` or a type) or
+    /// a value parameter's type, canonical or null. Resolved
     /// in the PRIMARY's scope with the primary's own params in frame (`<T,
-    /// U = T>`), never in the use site's. A foreign primary's defaults were
+    /// U = T>`), never in the use site's. A foreign primary's were
     /// resolved by its own TU: read the slot.
-    priv fn _demand_default(self, gp: *Declarations::GenericParamDecl, primary: *Decl?) -> *Type? {
-        var *t? = gp->default_type
+    priv fn _demand(self, t: *Type?, value: bool, primary: *Decl?) -> *Type? {
         if t == &null {
             return &null
         }
@@ -6109,8 +6747,15 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return t->canonical
         }
 
-        var saved = self._enter_decl_scope(unwrap!(primary))
+        var saved        = self._enter_decl_scope(unwrap!(primary))
+        var arg:  *Type? = null
+        if value {
+            arg = t
+        }
+
+        var *argt? = self._enter_arg(arg)
         self.dispatch_type(t)
+        self._leave_arg(argt)
         self._leave_decl_scope(&saved)
         return t->canonical
     }
@@ -8148,6 +8793,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         decl_set_instantiated_from(d, primary)
         var *prim = unwrap!(primary)
+        self._demand_value_types(decl_generic_params(prim), prim)
 
         var saved = self._enter_decl_scope(d)
 
@@ -8193,6 +8839,14 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                     ok = false
                     continue
                 }
+
+                var *v? = ga.slot_value(prim, gp, unwrap!(a->canonical), &args, a->range)
+                if v == &null {
+                    ok = false
+                    continue
+                }
+
+                a->canonical = v
             }
 
             packs.dispatch_type(a)

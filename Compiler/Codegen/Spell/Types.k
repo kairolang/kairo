@@ -71,6 +71,7 @@ import AST::Node::Types::{
 }
 import AST::OperatorFacts::OperatorFacts
 import AST::ParamMode::ParamMode
+import AST::PrimitiveLimits::PrimitiveLimits
 import AST::ZeroSized::{
     ZstVerdict,
     zst_array_form,
@@ -358,6 +359,13 @@ extend Speller {
         )
 
         return a != &null && !a->is_incomplete && !a->runtime_extent
+    }
+
+    /// `d` is a generic value parameter of a fixed array type: its template
+    /// parameter is the array's record, whose member `v` is the array.
+    pub static fn is_array_param(d: *Decl?) -> bool {
+        var *gp? = dyn_cast_if_present<Declarations::GenericParamDecl>(d)
+        return gp != &null && gp->is_const_param && Speller::is_array_record(gp->value_type)
     }
 
     /// `c` as the array record with its qualifiers, at any depth of the
@@ -877,6 +885,197 @@ extend Speller {
         }
     }
 
+    /// The elements of a list (ValueOp::List) in the braces of its type. A lane
+    /// vector or mask is spelled as LaneEmit spells a list literal of one: a
+    /// mask stores -1 and 0. An array is its record (type_specifier), and plain
+    /// braces `inside` another list: the field or element it fills is one.
+    priv fn _list_value(self,
+                        v:      *TypeExpr,
+                        subst:  *InstanceEntry?,
+                        scope:  *Decl?,
+                        inside: bool = false) -> string {
+        var *t? = canon_unqual(v->vty)
+        if isa_and_present<RecordType>(t) {
+            return self._record_value(v, cast<RecordType>(unwrap!(t)), subst, scope)
+        }
+
+        var *lv? = dyn_cast_if_present<LaneVectorType>(t)
+        var mask = lv != &null && lv->is_mask
+        var s    = ""
+        for var i: usize = 0; i < v->vops.size(); ++i {
+            if i > 0 {
+                s += ", "
+            }
+
+            var e = self._list_part(v->vops[i], subst, scope)
+            if lv == &null {
+                s += e
+                continue
+            }
+
+            var lane = builtin_info(lv->lane)->cxx.copy()
+            s += if mask => f"static_cast<{lane}>(({e}) ? -1 : 0)"
+                 else => f"static_cast<{lane}>({e})"
+        }
+
+        s = "{" + s + "}"
+        if lv != &null {
+            if mask {
+                s = "{" + Speller::lane_spelling(unwrap!(lv), true) + s + "}"
+            }
+
+            return Speller::lane_spelling(unwrap!(lv), false) + s
+        }
+
+        if !inside && Speller::is_array_record(t) {
+            return self.type_specifier(t, subst, scope) + "{" + s + "}"
+        }
+
+        return s
+    }
+
+    /// Value `o` in the braces of a list.
+    priv fn _list_part(self, o: *Type, subst: *InstanceEntry?, scope: *Decl?) -> string {
+        var *l? = dyn_cast<TypeExpr>(o)
+        if l != &null && l->is_value && l->vop == ValueOp::List {
+            return self._list_value(unwrap!(l), subst, scope, true)
+        }
+
+        return self._operand(o, subst, scope)
+    }
+
+    /// `v`, a value of struct or tuple `t` with a value per field in
+    /// declaration order, in the order the class stores its fields. Through
+    /// the memberwise constructor where the class declares one, as EmitIR::
+    /// _init: it takes an array leaf by leaf.
+    priv fn _record_value(self,
+                          v:     *TypeExpr,
+                          t:     *RecordType,
+                          subst: *InstanceEntry?,
+                          scope: *Decl?) -> string {
+        var *layout? = Speller::layout_of(t->decl, self._cg->instances)
+        var fields   = DeclFacts::decl_fields(layout)
+        var stored   = DeclFacts::decl_stored_fields(layout)
+        var ty       = self._type(t, subst, scope)
+        var built = self.declares_ctor(layout) || DeclFacts::record_keeps_unset(layout)
+        var s = if (built) => ("typename " + ty + "::" + LowerTargets::memberwise_tag() + "{}")
+                else => ""
+        for var i: usize = 0; i < stored.size(); ++i {
+            var at: usize = 0
+            var f:  usize = 0
+            while f < fields.size() && fields[f] != stored[i] {
+                if !is_null_addr(fields[f]) && !fields[f]->is_static() && !fields[f]->is_eval() {
+                    at += 1
+                }
+
+                f += 1
+            }
+
+            if is_null_addr(stored[i])
+                || stored[i]->is_static()
+                || stored[i]->is_eval()
+                || f == fields.size()
+                || at >= v->vops.size() {
+                continue
+            }
+
+            if s.size() > 0 {
+                s += ", "
+            }
+
+            s += if (built) => (self._leaves(v->vops[at], subst, scope))
+                 else => self._list_part(v->vops[at], subst, scope)
+        }
+
+        return ty + "{" + s + "}"
+    }
+
+    /// The elements of array value `o`, row by row, after commas; any other
+    /// value as it is.
+    priv fn _leaves(self, o: *Type, subst: *InstanceEntry?, scope: *Decl?) -> string {
+        var *l? = dyn_cast<TypeExpr>(o)
+        if l == &null
+            || !l->is_value
+            || l->vop != ValueOp::List
+            || !isa_and_present<FixedArrayType>(canon_unqual(l->vty)) {
+            return self._list_part(o, subst, scope)
+        }
+
+        var s = ""
+        for var i: usize = 0; i < l->vops.size(); ++i {
+            s += (if (i > 0) => (", ") else => "") + self._leaves(
+                l->vops[i],
+                subst,
+                scope,
+            )
+        }
+
+        return s
+    }
+
+    /// Value `o` read by the expression around it, where an array's record
+    /// stands for the array in it.
+    priv fn _operand(self, o: *Type, subst: *InstanceEntry?, scope: *Decl?) -> string {
+        var s   = self._type(o, subst, scope)
+        var *g? = dyn_cast<GenericParamType>(o)
+        var *l? = dyn_cast<TypeExpr>(o)
+        var arr = l != &null
+            && l->is_value
+            && l->vop == ValueOp::List
+            && Speller::is_array_record(l->vty)
+        if g != &null {
+            var gps = DeclFacts::decl_generic_params(g->owner)
+            arr = (g->param_index as usize) < gps.size()
+                && Speller::is_array_param(gps[g->param_index as usize])
+        }
+
+        return if (arr) => (s + ".v") else => s
+    }
+
+    /// An operator node as C++. Integer arithmetic wraps at the node's type, but
+    /// a C++ constant expression refuses a signed overflow, and `int` is what a
+    /// narrower type computes in: it goes through the unsigned carrier, as in a
+    /// body (wrap_carrier), and back. Float arithmetic goes through fop, which
+    /// gives a zero divisor and a NaN as run time does; `-x` is `-0.0 - x`
+    /// there, so a NaN is the one quiet NaN Sema folds and names the same
+    /// instance.
+    /// shortcut: at a type parameter's type only the way back is written, a
+    /// signed overflow, a zero divisor or a NaN is the backend's error; use
+    /// __make_unsigned and fop when it matters
+    priv fn _operator_value(self, v: *TypeExpr, subst: *InstanceEntry?, scope: *Decl?) -> string {
+        var k = v->vtok
+        var l = self._type(v->vops[0], subst, scope)
+        var r = if (v->vop == ValueOp::Unary) => "" else => self._type(v->vops[1], subst, scope)
+        if Speller::ieee_float(v->vty) {
+            var to = "static_cast<" + self._type(v->vty, subst, scope) + ">("
+            var fop = "::" + LowerTargets::lane_helper("fop") + f"<{Speller::eval_op(k)}>(" + to
+            return if (v->vop == ValueOp::Unary) => (fop + "-0.0), " + to + l + "))")
+                   else => fop + l + "), " + to + r + "))"
+        }
+
+        var *bt? = dyn_cast_if_present<BuiltinType>(canon_unqual(v->vty))
+        var back = v->vty != &null && (bt == &null || Speller::int_width(bt) < 32)
+        if bt != &null
+            && (bt->info()->is_signed() || back)
+            && (k == TokenKind::OpPlus
+                || k == TokenKind::OpMinus
+                || k == TokenKind::OpStar
+                || k == TokenKind::OpLessLess) {
+            var to = self.wrap_carrier(bt)
+            l = f"static_cast<{to}>({l})"
+            if !r.empty() && k != TokenKind::OpLessLess {
+                r = f"static_cast<{to}>({r})"
+            }
+
+            back = true
+        }
+
+        var sym = OperatorFacts::cxx_symbol(k)
+        var s = if (v->vop == ValueOp::Unary) => ("(" + sym + l + ")")
+                else => "(" + l + " " + sym + " " + r + ")"
+        return if (back) => ("static_cast<" + self._type(v->vty, subst, scope) + ">" + s) else => s
+    }
+
     /// A canonical value (Compiler/Spec/Eval.md#value-nodes, 3) as the C++ expression that
     /// computes it: the integer, or the expression Sema kept (`(N + 1)`,
     /// `::m::f(3)`, `::m::K`), each operand spelled as a type argument is
@@ -886,6 +1085,12 @@ extend Speller {
     /// close the list.
     fn value(self, v: *TypeExpr, subst: *InstanceEntry? = null, scope: *Decl? = null) -> string {
         if v->is_exact() {
+            // C++ reads the digits of i64's minimum as a positive number,
+            // which no signed type of 64 bits holds
+            if v->vneg && v->vmag == (1 as u64) << 63 {
+                return f"(-{v->vmag - 1} - 1)"
+            }
+
             return if (v->vneg) => (f"-{v->vmag}") else => f"{v->vmag}"
         }
 
@@ -960,18 +1165,26 @@ extend Speller {
                         s += ", "
                     }
 
-                    s += self._type(v->vops[i], subst, scope)
+                    s += self._operand(v->vops[i], subst, scope)
                 }
 
                 return s + ")"
-            } case ValueOp::Unary {
-                var sym = if (v->vtok == TokenKind::OpTilde) => ("~") else => "-"
-                return "(" + sym + self._type(v->vops[0], subst, scope) + ")"
-            } case ValueOp::Binary {
-                return "(" + self._type(v->vops[0], subst, scope) + " " + Speller::value_op(
-                    v->vtok,
-                ) + " " + self._type(v->vops[1], subst, scope) + ")"
+            } case ValueOp::Unary, ValueOp::Binary {
+                return self._operator_value(v, subst, scope)
             } case ValueOp::Cast {
+                // An implicit one (ValueSlot::_later) refuses a narrowing. A
+                // list nothing typed yet brings its own braces.
+                if v->vtok == TokenKind::OpLBrace {
+                    var to   = self.type_specifier(v->vty, subst, scope)
+                    var *l?  = dyn_cast<TypeExpr>(v->vops[0])
+                    var from = self._type(v->vops[0], subst, scope)
+                    var list = l != &null
+                        && l->is_value
+                        && l->vop == ValueOp::List
+                        && l->vty == &null
+                    return if (list) => (to + from) else => to + "{" + from + "}"
+                }
+
                 return "static_cast<" + self._type(v->vty, subst, scope) + ">(" + self._type(
                     v->vops[0],
                     subst,
@@ -983,6 +1196,22 @@ extend Speller {
                     subst,
                     scope,
                 ) + ")>::n"
+            } case ValueOp::List {
+                return self._list_value(v, subst, scope)
+            } case ValueOp::Member {
+                return "(" + self._type(v->vops[0], subst, scope) + ")." + self.leaf(
+                    v->vdecl,
+                )
+            } case ValueOp::Float {
+                // A literal nothing typed is C++'s double, as it is an f64.
+                var *bt? = dyn_cast_if_present<BuiltinType>(
+                    canon_unqual(v->vty),
+                )
+
+                return PrimitiveLimits::number_cxx(
+                    if (bt != &null) => (bt->builtin) else => BuiltinKind::F64,
+                    v->text(),
+                )
             } case ValueOp::Str {
                 // The literal constructor over the bytes, as a compile-time
                 // literal is built in a body (Compiler/Spec/Eval.md#strings-at-compile-time): `__kairo_estr<...>`
@@ -1036,8 +1265,6 @@ extend Speller {
         }
     }
 
-    /// The C++ operator for a computed value's binary operator; Kairo's
-    /// keyword forms were normalized to these by TypeResolve.
     /// `::__kairo_lv<float, 16>`, `::__kairo_lm<signed int, 16>`; `inner`:
     /// a mask's stored integer vector instead of the mask.
     pub static fn lane_spelling(v: *LaneVectorType, inner: bool) -> string {
@@ -1047,19 +1274,6 @@ extend Speller {
         }
 
         return "::" + LowerTargets::lane_vec() + args
-    }
-
-    static fn value_op(k: TokenKind) -> string {
-        match k {
-            case TokenKind::OpPlus,           TokenKind::OpMinus,   TokenKind::OpStar,
-                 TokenKind::OpSlash,          TokenKind::OpPercent, TokenKind::OpPipe,
-                 TokenKind::OpAmp,            TokenKind::OpCaret,   TokenKind::OpLessLess,
-                 TokenKind::OpGreaterGreater {
-                return OperatorFacts::cxx_symbol(k)
-            } default {
-                return "?"
-            }
-        }
     }
 
     /// `R(A...)`, the function type a `fn(A) -> R` value wraps: each

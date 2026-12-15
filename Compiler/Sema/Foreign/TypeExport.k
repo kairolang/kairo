@@ -570,6 +570,12 @@ pub class TypeExport {
         }
 
         var *te = cast<TypeExpr>(t)
+        // `true`, `'a'`: the integer, at the parameter's own type below.
+        var *lit? = te->scalar()
+        if lit != &null {
+            te = unwrap!(lit)
+        }
+
         // A computed value (`N + 1` over a parameter) is dependent: there is
         // no concrete clang argument for it, as for a dependent type.
         if !te->is_exact() {

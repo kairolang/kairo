@@ -29,6 +29,7 @@ import AST::Node::Base::{
     Type,
 }
 import AST::Node::CanonicalNodes::{
+    BuiltinType,
     QualifiedType,
     RecordType,
     canon_unqual,
@@ -416,18 +417,41 @@ extend EmitPlan {
                     continue
                 }
 
-                var *c? = canon_unqual(unwrap!(gp->value_type)->canonical)
-                if !isa_and_present<RecordType>(c) {
-                    continue
-                }
-
-                // `<eval C: Cfg<i32>>`: Cfg's definition (or the partial
-                // Cfg<i32> takes) comes first.
-                var *r? = self.defining_decl(cast<RecordType>(unwrap!(c))->decl)
-                if r != &null {
-                    out->push(unwrap!(r))
-                }
+                self._value_records(unwrap!(gp->value_type)->canonical, out)
             }
+        }
+    }
+
+    /// The records a value of type `t` is made of: an array's element, a
+    /// tuple's elements with the tuple, and `byte`'s class.
+    priv fn _value_records(self, t: *Type?, out: *[*Decl]) {
+        var *c? = canon_unqual(t)
+        if isa_and_present<FixedArrayType>(c) {
+            self._value_records(cast<FixedArrayType>(unwrap!(c))->element, out)
+            return
+        }
+
+        // `byte` is a class of the library
+        var *bt? = dyn_cast_if_present<BuiltinType>(c)
+        if bt != &null && bt->lang_decl != &null {
+            out->push(unwrap!(Speller::rep(bt->lang_decl)))
+            return
+        }
+
+        if !isa_and_present<RecordType>(c) {
+            return
+        }
+
+        var *rt = cast<RecordType>(unwrap!(c))
+        for var i: usize = 0; i < rt->args.size(); ++i {
+            self._value_records(*rt->args.get(i), out)
+        }
+
+        // `<eval C: Cfg<i32>>`: Cfg's definition (or the partial
+        // Cfg<i32> takes) comes first.
+        var *r? = self.defining_decl(rt->decl)
+        if r != &null {
+            out->push(unwrap!(r))
         }
     }
 
@@ -450,7 +474,7 @@ extend EmitPlan {
     /// `who`'s VpNames, walked once and memoized: each class `dep` for
     /// which `who`'s definition names a template over a value parameter of
     /// class `dep` (value_param_record), in any position: bases, fields,
-    /// method returns and non-self parameters, through pointers and
+    /// method returns, non-self and generic value parameters, through pointers and
     /// arguments to a fixed depth (vp), and each record it names as the
     /// owner of a nested type (nest). Such a template is declared only once
     /// `dep` is complete (InterfaceEmitter::_vp_fwd_decls), so `who`'s
@@ -501,6 +525,7 @@ extend EmitPlan {
                     continue
                 }
 
+                self._vp_params(m, &row)
                 self._vp_collect(m->return_type, 0, &row)
                 for var j: usize = 0; j < m->params.size(); ++j {
                     var *p = *m->params.get(j)
@@ -515,6 +540,15 @@ extend EmitPlan {
         self._vp_rows.push(row)
         self._vp_memo.try_emplace(key, at as u64)
         return at
+    }
+
+    /// The records the value parameters of template `d` have as types.
+    priv fn _vp_params(self, d: *Decl?, row: *VpNames) {
+        var vrecs: [*Decl]
+        self.value_param_records(d, &vrecs)
+        for var i: usize = 0; i < vrecs.size(); ++i {
+            row->vp.insert(vrecs[i] as usize as u64)
+        }
     }
 
     priv fn _vp_collect(self, t: *Type?, depth: u32, row: *VpNames) {
@@ -557,14 +591,9 @@ extend EmitPlan {
                 var *r  = cast<RecordType>(c)
                 var *d? = Speller::rep(r->decl)
                 if d != &null {
-                    // The record-typed value parameters of the template (or
-                    // partial) that defines the named record, for any dep.
-                    var vrecs: [*Decl]
-                    self.value_param_records(self.defining_decl(d), &vrecs)
-
-                    for var i: usize = 0; i < vrecs.size(); ++i {
-                        row->vp.insert(vrecs[i] as usize as u64)
-                    }
+                    // The template (or partial) that defines the named
+                    // record, for any dep.
+                    self._vp_params(self.defining_decl(d), row)
 
                     // A nested type's outermost owner (d != dep there, so only
                     // an owner that is not d itself).

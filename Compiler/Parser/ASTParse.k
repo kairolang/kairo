@@ -4624,10 +4624,9 @@ pub class ASTParse
         return self.scope.push(kind, dc)
     }
 
-    /// pushes the scope of a generic decl's body and binds its type params
-    /// there, so `T<...>` / `T<>` in the body is a generic list whatever
-    /// follows it (disambiguation rule 1). value params stay unbound: `N < 3`
-    /// is a comparison.
+    /// pushes the scope of a generic decl's body and binds its params there:
+    /// `T<...>` / `T<>` in the body is a generic list whatever follows it
+    /// (disambiguation rule 1), and after a value param `<` compares.
     fn enter_generic_scope(self,
                            kind:         ScopeKind,
                            dc:           *DeclContext?,
@@ -4635,7 +4634,7 @@ pub class ASTParse
         var *s = self.scope.push(kind, dc)
         for var i: usize = 0; i < params.size(); ++i {
             var *gp = params[i]
-            if is_null_addr(gp) || gp->is_const_param {
+            if is_null_addr(gp) {
                 continue
             }
 
@@ -4644,7 +4643,7 @@ pub class ASTParse
 
             var *b? = s->lookup_local(name)
             if b != &null {
-                b->is_tparam = true
+                b->is_tparam = !gp->is_const_param
             }
         }
 

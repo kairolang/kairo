@@ -15,7 +15,7 @@
 ///     Defaults are READ here, never resolved. A Kairo primary's default is
 ///     resolved in the PRIMARY's scope with its own params in frame, which
 ///     only TypeResolve can set up, so it demands them before calling
-///     (TypeResolve::_demand_default). ExprTyper and ChainBinding run after T
+///     (TypeResolve::_demand). ExprTyper and ChainBinding run after T
 ///     has resolved every one, and a foreign primary's defaults were settled
 ///     by its own TU. A default still without a canonical is dependent: its
 ///     slot is the parameter itself, and `inst_dependent` says so.
@@ -41,6 +41,7 @@ import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::DeclFacts::{
     decl_generic_params,
     decl_is_generic,
+    decl_is_imported,
     decl_pattern,
 }
 import AST::Node::Base::{
@@ -77,9 +78,12 @@ import Diagnostic::NoteText::{
 }
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
+import Sema::Check::ValueSlot::ValueSlot
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
 import Sema::Type::ArgumentDeduction::Deduction
+import Sema::Type::Substitution::Substitution
+import Sema::Type::TypeUtil::TypeUtil
 import Support::NullAddr::is_null_addr
 import Support::NullAddr::unset_ptr
 
@@ -236,6 +240,74 @@ pub class GenericArgs {
         return false
     }
 
+    /// Argument `cty` as parameter `gp` of `primary` holds it: a value at
+    /// the parameter's declared type (ValueSlot::fit), which is read through
+    /// the arguments in `placed`, the ones before it (`<T, eval V: T>`). A
+    /// type argument is `cty`. A C++ template's value argument is the
+    /// integer clang keys its instance on. Null, reported at `at`, for a
+    /// value the parameter cannot hold.
+    pub fn slot_value(self,
+                      primary: *Decl?,
+                      gp:      *GenericParamDecl?,
+                      cty:     *Type,
+                      placed:  *[*Type],
+                      at:      SourceRange) -> *Type? {
+        if gp == &null || !gp->is_const_param {
+            return cty
+        }
+
+        if decl_is_imported(primary) {
+            var *e? = dyn_cast_if_present<TypeExpr>(canon_unqual(cty))
+            var *s? = if (e != &null) => (e->scalar()) else => &null
+            if s == &null {
+                return cty
+            }
+
+            return s
+        }
+
+        var *vt? = gp->value_type
+        var *want? = if (vt != &null) => (canon_unqual(vt->canonical)) else => &null
+        var read = want != &null && want->is_dependent()
+        if read {
+            var sub   = Substitution(self.sc)
+            var *rep? = NameLookup::representative(primary)
+            for var j: usize = 0; j < placed->size(); ++j {
+                sub.bind(rep, j as u32, (*placed)[j])
+            }
+
+            want = sub.substitute(want)
+        }
+
+        var slot = ValueSlot(self.sc)
+        var *v?  = slot.fit(cty, want, read)
+        if v == &null && self.report {
+            var tu = TypeUtil(self.sc)
+            var nm = self.sc->ctx->get_spelling(gp->name)
+            var b = self.sc->diag->report(
+                slot.diag(),
+                at.start,
+                GenericArgs::misfit(nm, tu.str(want), slot.why),
+            )
+
+            b.first(at)
+            b.note(
+                DiagCode(DiagID::R060N),
+                gp->range.start,
+                named_declared_here(nm),
+            )->child_first(gp->range)
+
+            b.emit()
+        }
+
+        return v
+    }
+
+    /// The message for an argument that is no value of parameter `nm`'s type.
+    pub static fn misfit(const nm: string, const want: string, const why: string) -> string {
+        return f"'{nm}' is a value parameter of type '{want}', and this argument is {why}"
+    }
+
     /// Index of the first pack parameter in `gps`, usize::MAX when none.
     static fn first_pack(gps: FrozenList<*GenericParamDecl>) -> usize {
         for var i: usize = 0; i < gps.size(); ++i {
@@ -322,12 +394,14 @@ pub class GenericArgs {
                gargs:    FrozenList<ChainType::GenericArg>,
                stand_in: bool,
                out:      *[*Type]) -> bool {
-        var total                = gps.size()
+        var total                                 = gps.size()
         var slots:      [*Type?]
+        var written:    [*ChainType::GenericArg?]
         var filled:     [u8]
-        var pack_index: usize    = GenericArgs::first_pack(gps)
+        var pack_index: usize                     = GenericArgs::first_pack(gps)
         for var i: usize = 0; i < total; ++i {
             slots.push(&null)
+            written.push(&null)
             filled.push(0)
         }
 
@@ -409,8 +483,9 @@ pub class GenericArgs {
             }
 
             if a->name != &null {
-                slots[target]  = cty
-                filled[target] = 1
+                slots[target]   = cty
+                written[target] = a
+                filled[target]  = 1
                 continue
             }
 
@@ -419,8 +494,9 @@ pub class GenericArgs {
                 continue
             }
 
-            slots[target]  = cty
-            filled[target] = 1
+            slots[target]   = cty
+            written[target] = a
+            filled[target]  = 1
             pos += 1
         }
 
@@ -494,7 +570,19 @@ pub class GenericArgs {
                     continue
                 }
 
-                out->push(dc)
+                dc = self.slot_value(
+                    primary,
+                    gp,
+                    unwrap!(dc),
+                    out,
+                    unwrap!(gp->default_type)->range,
+                )
+
+                if dc == &null {
+                    return false
+                }
+
+                out->push(unwrap!(dc))
                 continue
             }
 
@@ -502,7 +590,26 @@ pub class GenericArgs {
                 return false
             }
 
-            out->push(unwrap!(slots[i]))
+            var *w = unwrap!(written[i])
+            var *v? = self.slot_value(
+                primary,
+                gp,
+                unwrap!(slots[i]),
+                out,
+                if (!is_null_addr(w->ty)) => (w->ty->range) else => w->name_range,
+            )
+
+            if v == &null {
+                return false
+            }
+
+            // what the argument is from here on: `1.5` of an f32 parameter
+            // is an f32 to every reader of the written list
+            if v != slots[i] && !is_null_addr(w->ty) {
+                w->ty->canonical = v
+            }
+
+            out->push(unwrap!(v))
         }
 
         return true

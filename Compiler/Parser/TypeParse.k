@@ -2188,7 +2188,11 @@ pub class <T: type> TypeParse {
         result.name  = nte
         result.range = id_range
 
-        if !prim && self.dyn()->check(TokenKind::OpLess) {
+        if !prim
+            && self.dyn()->check(TokenKind::OpLess)
+            && (self._angle_from == 0
+                || sep != Types::ChainType::SegmentSeparator::None
+                || self.dyn()->opens_list(*id_ptr)) {
             var generic_args: llvm::SmallVector<Types::ChainType::GenericArg, 4>
             var closed = self._parse_generic_args(&generic_args)
 
@@ -2428,6 +2432,25 @@ pub class <T: type> TypeParse {
         return false // EOF inside the list
     }
 
+    /// a generic argument outside an argument list: the default of a generic
+    /// value parameter (`<eval N: usize = CAP * 2>`) and an argument of a
+    /// specialization (`class <> S<Point { x: 1 }>`). The `,` or `>` of the
+    /// list it is in ends it.
+    fn parse_lone_generic_arg(self) -> *Type? {
+        var saved        = self.dyn()->tentative_begin()
+        var ty:   *Type? = self.parse_generic_arg(false)
+        if ty == &null
+            || is_recovery(ty)
+            || self.owes_close()
+            || !self.dyn()->at_value_expr_continuation() {
+            return ty
+        }
+
+        // a type only as far as the operator: `N + 1`, `foo()`
+        self.dyn()->tentative_rollback(saved)
+        return self._parse_generic_value_arg()
+    }
+
     /// one generic argument, a type or a value (`Array<i32, 12>`). Every
     /// generic argument list (type and expression position, a
     /// specialization's pattern) reads its arguments here.
@@ -2438,33 +2461,85 @@ pub class <T: type> TypeParse {
     /// A list parsed on speculation (a member's `<`, a name with no
     /// verdict) passes false: there `x.f < (1) || y > (2)` must fail as
     /// generic arguments and stay a comparison, and a `(`-led value would
-    /// let `(1) || y` stand as the argument.
+    /// let `(1) || y` stand as the argument. A tuple or a list is a value
+    /// there too (literal_arg).
     fn parse_generic_arg(self, skip_newline: bool, paren_value: bool = true) -> *Type? {
-        if paren_value
-            && self.dyn()->check(TokenKind::OpLParen)
-            && !self._paren_arg_is_type(skip_newline) {
+        // `[1.0, 2.0]`, a lane vector's value; `[i32, 4]` is a type's slip
+        var open = self.dyn()->check(TokenKind::OpLParen)
+            || self.dyn()->check(TokenKind::OpLSquare)
+                && !is_primitive_type_word(self.dyn()->ig_peek_kind())
+        if open && (paren_value || self.literal_arg()) && !self._bracket_arg_is_type(skip_newline) {
             return self._parse_generic_value_arg()
         }
 
         return self.parse_type(false, skip_newline, true)
     }
 
-    /// probes whether the `(`-led argument at the cursor parses as a type,
-    /// up to its `)`: `(N + 1)` parses as far as `N`.
-    /// silent and never committed: the guard rewinds to the `(` on return,
-    /// and the caller reparses a type for real so its own diagnostics (a
-    /// missing `)`) are still reported.
-    priv fn _paren_arg_is_type(self, skip_newline: bool) -> bool {
+    /// probes whether the argument at the cursor, led by a `(` or `[`,
+    /// parses as a type up to its closer: `(N + 1)` parses as far as `N`.
+    /// One with no closer is a type. Silent and never committed: the guard
+    /// rewinds to the opener on return, and the caller reparses a type for
+    /// real so its own diagnostics (a missing `)`) are still reported.
+    priv fn _bracket_arg_is_type(self, skip_newline: bool) -> bool {
         type ASTTentativeGuard = T::TentativeGuard
 
-        var close         = self._paren_end()
+        var square = self.dyn()->check(TokenKind::OpLSquare)
+        var close  = self._bracket_end()
+        if square && close == 0 {
+            return true
+        }
+
         var t             = ASTTentativeGuard(self.dyn())
         var probe: *Type? = self.parse_type(false, skip_newline, true)
         return probe != &null && !is_recovery(probe) && self.dyn()->c_idx > close
     }
 
-    /// index of the `)` that closes the `(` at the cursor, 0 when it has none.
-    priv fn _paren_end(self) -> usize {
+    /// whether the bracket at the cursor is a tuple's, a list's or a struct
+    /// literal's and ends an argument of the list, so the `,` or the closer
+    /// follows it (`q.pick<i32, (3, 1.5)>()`). Read as comparisons that is
+    /// `(3, 1.5) > ()`, so a list on speculation takes the value. `(1)` is no
+    /// tuple: `g(x.f < (1), y > (2))` holds two comparisons.
+    fn literal_arg(self) -> bool {
+        var at  = self.dyn()->c_idx
+        var end = self._bracket_end()
+        if end == 0 || end + 1 >= self.dyn()->span.size() {
+            return false
+        }
+
+        var after = self.dyn()->resolve_kind_deep(self.dyn()->span.get(end + 1))
+        if after != TokenKind::OpGreater
+            && after != TokenKind::OpGreaterGreater
+            && after != TokenKind::OpComma {
+            return false
+        }
+
+        if !self.dyn()->check(TokenKind::OpLParen) {
+            return true
+        }
+
+        var nest: u32 = 0
+        for var i: usize = at; i < end; ++i {
+            var k = self.dyn()->resolve_kind_deep(self.dyn()->span.get(i))
+            if k == TokenKind::OpLParen || k == TokenKind::OpLSquare || k == TokenKind::OpLBrace {
+                nest += 1
+            } else if k == TokenKind::OpRParen
+                || k == TokenKind::OpRSquare
+                || k == TokenKind::OpRBrace {
+                nest -= 1
+            } else if k == TokenKind::OpComma && nest == 1 {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// index of the closer of the `(`, `[` or `{` at the cursor, 0 when it has
+    /// none.
+    priv fn _bracket_end(self) -> usize {
+        var want = if (self.dyn()->check(TokenKind::OpLSquare)) => (TokenKind::OpRSquare)
+                   else => if (self.dyn()->check(TokenKind::OpLBrace)) => (TokenKind::OpRBrace)
+                           else => TokenKind::OpRParen
         var nest: u32 = 0
         var n         = self.dyn()->span.size()
         for var i: usize = self.dyn()->c_idx; i < n; ++i {
@@ -2476,7 +2551,7 @@ pub class <T: type> TypeParse {
                 || k == TokenKind::OpRBrace {
                 nest -= 1
                 if nest == 0 {
-                    return if k == TokenKind::OpRParen => i else => 0
+                    return if k == want => i else => 0
                 }
             }
         }

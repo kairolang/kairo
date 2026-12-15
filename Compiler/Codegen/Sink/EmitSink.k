@@ -188,9 +188,8 @@ pub class EmitSink {
         return self.synth(t.range, k)
     }
 
-    /// `<<` (`left`) or `>>` as one shift token. A shift is never passed
-    /// to spell(), which reads the two characters as two angle brackets
-    /// anywhere but directly after the word `operator`.
+    /// `<<` (`left`) or `>>` as one shift token. spell() reads `>>` as two
+    /// angle brackets unless spaces are around it.
     fn shift(self, at: SourceRange, left: bool) -> bool {
         return self.punct(
             at,
@@ -470,9 +469,10 @@ pub class EmitSink {
             // split in two (`operator + =`) is a declarator clang cannot
             // recover from: it eats the rest of the file hunting for `}`.
             //
-            // The shift family only directly after `operator`: in a type,
-            // `Box<Box<int>>` is two `>`, and a type is most of what this
-            // tokenizes.
+            // In a type `Box<Box<int>>` ends in two `>`, and a type is most
+            // of what this tokenizes: `>>` shifts directly after `operator`,
+            // and between spaces, as Speller::value writes an operator. No
+            // type has a `<<`.
             if c == ('<' as u8) && c1 == ('<' as u8) && c2 == ('=' as u8) && after_operator {
                 k   = clang::tok::lesslessequal
                 len = 3
@@ -488,10 +488,13 @@ pub class EmitSink {
             } else if c == ('<' as u8) && c1 == ('=' as u8) && c2 == ('>' as u8) {
                 k   = clang::tok::spaceship
                 len = 3
-            } else if c == ('<' as u8) && c1 == ('<' as u8) && after_operator {
+            } else if c == ('<' as u8) && c1 == ('<' as u8) {
                 k   = clang::tok::lessless
                 len = 2
-            } else if c == ('>' as u8) && c1 == ('>' as u8) && after_operator {
+            } else if c == ('>' as u8)
+                && c1 == ('>' as u8)
+                && (after_operator
+                    || (i > 0 && text.data()[i - 1] == (' ' as u8) && c2 == (' ' as u8))) {
                 k   = clang::tok::greatergreater
                 len = 2
             } else if c == (':' as u8) && c1 == (':' as u8) {

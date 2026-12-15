@@ -828,7 +828,7 @@ extend InterfaceEmitter {
         // visible, as every template's are).
         for var i: usize = 0; i < unwrap!(ie)->args.size(); ++i {
             var *v? = dyn_cast<TypeExpr>(unwrap!(ie)->args[i])
-            if v != &null && v->is_value && !v->is_exact() {
+            if v != &null && v->is_computed() {
                 self._dm_instance_assert(d, ie)
                 return
             }

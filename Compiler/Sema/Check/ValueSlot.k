@@ -1,0 +1,1172 @@
+/// --- The Kairo Project ----------------------- Sema/Check/ValueSlot.k --- ///
+///
+/// A compile-time value in the type of the generic value parameter it fills.
+///
+///   \detail
+///     A value node (TypeExpr, is_value) is built before anything is typed, so a
+///     literal in it has no type: `1.5` is a float of no width, `3` an integer.
+///     The parameter gives it one, as a variable's declared type does: `1.5`
+///     fills an `f32` parameter as the f32 nearest to it, and `3` fills an f64
+///     one as 3.0. Once typed, float arithmetic, comparisons and the bool
+///     operators fold (ConstEval::value_node), so two spellings of one value are
+///     one node and one instance.
+///
+///     What a slot holds, per parameter type:
+///
+///       integer, `char`   the exact integer (value_arg).
+///       `bool`, `byte`    the integer cast to the type (ConstEval::scalar_node).
+///       f16 to f128      the value's text (ValueOp::Float).
+///       a lane vector,   a list (ValueOp::List) with one value per lane,
+///       mask, array,     element or field, each in the form its own type
+///       tuple, struct    gives it here.
+///       anything else    the node as built: an enum variant, an eval class's
+///                        constructor call.
+///
+///     A value the backend computes (an eval fn's call, an operator over a value
+///     parameter) keeps its expression, with the literals in it typed.
+///
+///   Part of the Kairo Project, under the Apache License v2.0 with the
+///   Kairo Runtime Library Exception.
+///
+///   See: https://www.kairolang.org/LICENSE
+///   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
+///   Copyright (c) 2026 Dhruvan Kartik
+///
+/// ------------------------------------------------------------------------ ///
+
+ffi "c++" import "vector"
+
+import AST::ASTSupport::FrozenList
+import AST::DeclFacts::{
+    decl_fields,
+    decl_generic_params,
+}
+import AST::Mixin::Annotation::VisibilityKind
+import AST::Node::Base::{
+    Decl,
+    Type,
+}
+import AST::Node::CanonicalNodes::{
+    BuiltinKind,
+    BuiltinType,
+    LaneVectorType,
+    QUAL_CONST,
+    RecordType,
+    builtin_info,
+    canon_quals,
+    canon_unqual,
+}
+import AST::Node::Casting::{
+    cast,
+    dyn_cast,
+    dyn_cast_if_present,
+    isa,
+    isa_and_present,
+}
+import AST::Node::Declarations
+import AST::Node::Declarations::{
+    ClassDecl,
+    EnumDecl,
+    EnumVariantDecl,
+    FieldDecl,
+    FunctionDecl,
+    StructDecl,
+    VariableDecl,
+}
+import AST::Node::Types::{
+    FixedArrayType,
+    GenericParamType,
+    PointerType,
+    TypeExpr,
+    ValueOp,
+}
+import AST::VisibilityFacts::default_visibility_of
+import AST::ZeroSized::{
+    ZstVerdict,
+    zst_verdict,
+}
+import Diagnostic::Registry::DiagID
+import Sema::Check::ConstEval::ConstEval
+import Sema::Resolve::NameLookup::NameLookup
+import Sema::SemaContext::SemaContext
+import Sema::Type::Conversion::literal_fits_int
+import Sema::Type::LaneRules::as_lane
+import Sema::Type::Substitution::Substitution
+import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
+import Token::TokenKind::TokenKind
+
+/// shortcut: a written list in a value has at most this many elements, each is
+/// spelled in every name of the instance; raise it once names are hashed.
+pub
+const LIST_MAX: u64 = 1024
+
+/// Why a value does not fill a slot: which diagnostic it is.
+pub enum SlotMiss derives u8 {
+    None = 0,
+    Kind,  ///< the value is of another type.
+    Range, ///< the type cannot hold it.
+    Shape, ///< the type is a class that is no structural value (structural()).
+    Gap,   ///< no rule says which instance it names yet.
+}
+
+pub class ValueSlot {
+    pub var  sc: *SemaContext = unset_ptr<SemaContext>()
+    priv var tu: TypeUtil
+    priv var ce: ConstEval
+
+    /// The last failure of fit() or pair(), `why` completing "this
+    /// argument is ...".
+    pub var miss: SlotMiss = SlotMiss::None
+    pub var why:  string
+
+    fn ValueSlot(self) { }
+
+    pub fn ValueSlot(self, sc: *SemaContext) {
+        self.sc = sc
+        self.tu = TypeUtil(sc)
+        self.ce = ConstEval(sc)
+    }
+
+    /// The diagnostic for `miss`.
+    pub fn diag(self) -> DiagID {
+        if self.miss == SlotMiss::Range {
+            return DiagID::SC193E
+        }
+
+        if self.miss == SlotMiss::Shape {
+            return DiagID::SC183E
+        }
+
+        return if (self.miss == SlotMiss::Gap) => (DiagID::SC116E) else => DiagID::SC028E
+    }
+
+    /// `t` is a builtin type a generic value parameter may have.
+    pub fn scalar_type(self, t: *Type?) -> bool {
+        var k = self.tu.kind_of(t)
+        if k == BuiltinKind::COUNT {
+            return false
+        }
+
+        return k == BuiltinKind::Bool
+            || k == BuiltinKind::Byte
+            || k == BuiltinKind::Char
+            || builtin_info(k)->is_integer()
+            || builtin_info(k)->is_backend_float()
+    }
+
+    /// A value of array type `a` names an instance by its elements: it has
+    /// some, and their size is not zero.
+    static fn holds_array(a: *FixedArrayType) -> bool {
+        return !a->is_incomplete
+            && !a->runtime_extent
+            && (a->extent_param != &null || a->size_bits > 0)
+            && zst_verdict(a->element) != ZstVerdict::Yes
+    }
+
+    /// `tok` gives a `bool` whatever its operands are.
+    static fn gives_bool(tok: TokenKind) -> bool {
+        return tok == TokenKind::OpEqualEqual
+            || tok == TokenKind::OpExclaimEqual
+            || tok == TokenKind::OpLess
+            || tok == TokenKind::OpLessEqual
+            || tok == TokenKind::OpGreater
+            || tok == TokenKind::OpGreaterEqual
+            || tok == TokenKind::OpAmpAmp
+            || tok == TokenKind::OpPipePipe
+            || tok == TokenKind::OpExclaim
+    }
+
+    /// `v` is a float literal no type was given to.
+    static fn untyped_float(v: *Type) -> bool {
+        var *t? = dyn_cast<TypeExpr>(v)
+        return t != &null && t->is_float() && t->vty == &null
+    }
+
+    /// The scalar type of value node `v`. Null when it has none of its own
+    /// (a literal) and when it is not a scalar or not known yet (an enum
+    /// variant, an object, a name whose type is inferred later). `sub`: read
+    /// through it, for the type of a parameter that names another
+    /// (`<T, eval V: T>`).
+    pub fn type_of(self, v: *Type, sub: *Substitution? = null) -> *Type? {
+        var t:  *Type? = null
+        var *g?        = dyn_cast<GenericParamType>(v)
+        if g != &null {
+            t = ValueSlot::_param_type(unwrap!(g))
+            if t != &null && sub != &null && t->is_dependent() {
+                t = sub->substitute(t)
+            }
+
+            return self._scalar(t)
+        }
+
+        var *e? = dyn_cast<TypeExpr>(v)
+        if e == &null || !e->is_value {
+            return &null
+        }
+
+        match e->vop {
+            case ValueOp::Float, ValueOp::Cast {
+                t = e->vty
+            } case ValueOp::LaneCount {
+                t = self.tu.builtin(BuiltinKind::USize)
+            } case ValueOp::Decl, ValueOp::Call, ValueOp::Member {
+                t = self._named_type(unwrap!(e))
+            } case ValueOp::Unary {
+                if e->vtok == TokenKind::OpExclaim {
+                    t = self.tu.builtin(BuiltinKind::Bool)
+                } else {
+                    t = if (e->vty != &null) => (e->vty) else => self.type_of(e->vops[0], sub)
+                }
+            } case ValueOp::Binary {
+                if ValueSlot::gives_bool(e->vtok) {
+                    t = self.tu.builtin(BuiltinKind::Bool)
+                } else if e->vty != &null {
+                    t = e->vty
+                } else {
+                    t = self.type_of(e->vops[0], sub)
+                    if t == &null {
+                        t = self.type_of(e->vops[1], sub)
+                    }
+                }
+            } default { }
+        }
+
+        return self._scalar(t)
+    }
+
+    /// The node of operator `k` over `ops`. Arithmetic keeps the type it
+    /// computes at, `ty` or else its operands': an integer fold wraps at it,
+    /// and the backend's form is chosen by it. It is `T` for an `N: T`.
+    pub fn arith(self, vk: ValueOp, k: TokenKind, ops: unsafe *[*Type], ty: *Type?) -> *Type {
+        var *t? = ty
+        if !ValueSlot::gives_bool(k) && k != TokenKind::OpExclaim {
+            // a shift is of its left side's type
+            var shift = k == TokenKind::OpLessLess || k == TokenKind::OpGreaterGreater
+            for var i: usize = 0; i < ops->size() && t == &null && !(shift && i > 0); ++i {
+                t = self._operand_type((*ops)[i])
+            }
+        }
+
+        return self.ce.value_node(vk, k, &null, ops, t)
+    }
+
+    /// The number type of value node `v`, or the type parameter it is of.
+    priv fn _operand_type(self, v: *Type) -> *Type? {
+        var t:  *Type? = null
+        var *g?        = dyn_cast<GenericParamType>(v)
+        var *e?        = dyn_cast<TypeExpr>(v)
+        if g != &null {
+            t = ValueSlot::_param_type(unwrap!(g))
+        } else if e != &null
+            && e->is_value
+            && (e->vop == ValueOp::Cast || e->vop == ValueOp::Unary || e->vop == ValueOp::Binary) {
+            t = e->vty
+        }
+
+        var *c? = canon_unqual(t)
+        if isa_and_present<GenericParamType>(c) {
+            return c
+        }
+
+        t = self.type_of(v)
+        return if (self.tu.is_integer(t) || self.tu.is_float(t)) => (t) else => &null
+    }
+
+    priv fn _scalar(self, t: *Type?) -> *Type? {
+        var *u? = canon_unqual(t)
+        return if (self.scalar_type(u)) => (u) else => &null
+    }
+
+    /// Argument `v` as a value parameter of type `want` holds it (the file
+    /// header). Null, with `miss` and `why` set, when it cannot. While
+    /// `want` is dependent the check waits for the instance (_later).
+    ///
+    /// `read`: `want` was read through arguments (`<T, eval V: T>`), so the
+    /// parameter's own declaration could not be checked for it
+    /// (EvalUsageChecking).
+    pub fn fit(self, v: *Type, want: *Type?, read: bool = false) -> *Type? {
+        self.miss = SlotMiss::None
+        self.why  = ""
+        var *w? = canon_unqual(want)
+        if w == &null {
+            return v
+        }
+
+        if w->is_dependent() {
+            return self._later(v, unwrap!(w))
+        }
+
+        if !self.scalar_type(w) {
+            return self._object(v, unwrap!(w), read)
+        }
+
+        var *t? = self.typed(v, unwrap!(w))
+        if t == &null {
+            return &null
+        }
+
+        var *te? = dyn_cast<TypeExpr>(t)
+        if te == &null {
+            return t
+        }
+
+        var *e = unwrap!(te)
+        if self.tu.is_integer(w) {
+            var *s? = e->scalar()
+            if s != &null {
+                e = unwrap!(s)
+            }
+
+            if e->is_exact() && !self.ce.fits(self.ce.make(e->vneg, e->vmag), w) {
+                return self._miss(
+                    SlotMiss::Range,
+                    f"{self.tu.str(e)}, which a '{self.tu.str(w)}' cannot hold",
+                )
+            }
+
+            return e
+        }
+
+        return e
+    }
+
+    /// `v` as an element or a field of type `w`. There `true` is no integer,
+    /// as in any list or struct literal; a whole argument may be one (typed).
+    pub fn fit_part(self, v: *Type, w: *Type?) -> *Type? {
+        if w != &null && self.tu.is_integer(w) && self.tu.is_bool(self.type_of(v)) {
+            return self._miss(
+                SlotMiss::Kind,
+                f"a 'bool', not a '{self.tu.str(w)}'",
+            )
+        }
+
+        // An array is written by its elements there, which a parameter's or a
+        // constant's name does not give.
+        var *e? = dyn_cast<TypeExpr>(v)
+        if isa_and_present<FixedArrayType>(canon_unqual(w))
+            && (e == &null || e->vop != ValueOp::List) {
+            return self._miss(
+                SlotMiss::Gap,
+                f"the array {self.tu.str(v)}, whose elements are not written out; that is not yet supported here",
+            )
+        }
+
+        return self.fit(v, w)
+    }
+
+    /// `v` for a slot whose type `w` names a generic parameter. A literal is
+    /// converted to `w` implicitly, a Cast under `{`: substitution fits it
+    /// once `w` is known, and the backend's `T{1.5}` refuses a value that a
+    /// `T` cannot hold.
+    priv fn _later(self, v: *Type, w: *Type) -> *Type {
+        var list = ValueSlot::untyped_list(v)
+        if !list && (!isa<GenericParamType>(w) || v->is_dependent()) {
+            return v
+        }
+
+        if self.type_of(v) == &null && self._object_type(v) != &null {
+            return v
+        }
+
+        return self._implicit(v, w)
+    }
+
+    /// `v` converted to `w` where an instance gives its value: the Cast under
+    /// `{` that substitution folds when it fits.
+    priv fn _implicit(self, v: *Type, w: *Type) -> *Type {
+        var ops: [*Type]
+        ops.push(v)
+        return self.sc->types->value_expr(
+            ValueOp::Cast,
+            TokenKind::OpLBrace,
+            &null,
+            unsafe &ops,
+            w,
+        )
+    }
+
+    /// Whether `v`, which substitution or deduction put in a slot of type
+    /// `want`, is a value of it, the parts of a list and the arguments of a
+    /// call in it included; `miss` and `why` when not. `read` as in fit().
+    pub fn holds(self, v: *Type, want: *Type?, read: bool = false) -> bool {
+        if v->is_dependent() {
+            return true
+        }
+
+        var *e? = dyn_cast<TypeExpr>(v)
+        if e != &null && e->is_value && e->vop == ValueOp::Cast && e->vtok == TokenKind::OpLBrace {
+            return self.fit(e->vops[0], e->vty, true) != &null
+        }
+
+        if e != &null && e->is_value && (e->vop == ValueOp::Call || e->vop == ValueOp::List) {
+            var parts: [*Type]
+            var typed = e->vop == ValueOp::List
+                && e->vty != &null
+                && self._parts(unwrap!(canon_unqual(e->vty)), &parts)
+                && parts.size() == e->vops.size()
+            // a call's explicit generic arguments lead its operands
+            var at = if (e->vop == ValueOp::Call) => (e->vmag as usize) else => 0
+            for var i: usize = at; i < e->vops.size(); ++i {
+                var part: *Type? = null
+                if typed {
+                    part = parts[i]
+                }
+
+                if !self.holds(e->vops[i], part) {
+                    return false
+                }
+            }
+
+            return true
+        }
+
+        var *w? = canon_unqual(want)
+        if w == &null || w->is_dependent() || !read && !self.scalar_type(w) {
+            return true
+        }
+
+        return self.fit(v, w, read) != &null
+    }
+
+    /// `v` for a slot of concrete type `w`, no scalar: a plain enum's
+    /// variant, or an object of an eval class.
+    priv fn _object(self, v: *Type, w: *Type, read: bool) -> *Type? {
+        if ValueSlot::untyped_list(v) {
+            return self._list(cast<TypeExpr>(v), w)
+        }
+
+        if as_lane(w) != &null {
+            return self._same(v, w)
+        }
+
+        if isa<FixedArrayType>(w) {
+            if !ValueSlot::holds_array(cast<FixedArrayType>(w)) {
+                return self._miss(
+                    SlotMiss::Gap,
+                    f"a value of type '{self.tu.str(w)}', which has no element to name it by",
+                )
+            }
+
+            // The template argument is the array's record, which only a list
+            // or another array parameter gives.
+            // shortcut: no field or run of an eval fn that is an array; needs
+            // a way to copy one into its record at compile time.
+            var *ve? = dyn_cast<TypeExpr>(v)
+            if ve != &null && (ve->vop == ValueOp::Decl || ve->vop == ValueOp::Member) {
+                return self._miss(
+                    SlotMiss::Gap,
+                    f"the array {self.tu.str(v)}, whose elements are not written out; that is not yet supported here",
+                )
+            }
+
+            return self._same(v, w)
+        }
+
+        var *rd? = self.tu.record_decl(w)
+        var en   = isa_and_present<EnumDecl>(rd) && !cast<EnumDecl>(unwrap!(rd))->is_adt
+        if !en && !isa_and_present<ClassDecl>(rd) && !isa_and_present<StructDecl>(rd) {
+            if !read {
+                return v
+            }
+
+            return self._miss(
+                SlotMiss::Gap,
+                f"a value of type '{self.tu.str(w)}', which is not yet supported",
+            )
+        }
+
+        var *t? = self._object_type(v)
+        if t == &null {
+            t = self.type_of(v)
+        }
+
+        var *e? = dyn_cast<TypeExpr>(v)
+        if t == &null && e != &null && (e->is_exact() || e->is_float() || e->vop == ValueOp::Str) {
+            return self._miss(
+                SlotMiss::Kind,
+                f"{self.tu.str(v)}, not a '{self.tu.str(w)}'",
+            )
+        }
+
+        if t != &null && !t->is_dependent() && t != w && !self._one_record(unwrap!(t), w) {
+            return self._miss(
+                SlotMiss::Kind,
+                f"a '{self.tu.str(t)}', not a '{self.tu.str(w)}'",
+            )
+        }
+
+        if read && !en {
+            var bad        = ""
+            var at: *Decl? = null
+            self.structural(w, &bad, &at, 0)
+            if bad.size() > 0 {
+                return self._miss(
+                    SlotMiss::Shape,
+                    f"a '{self.tu.str(w)}', which is no compile-time value: {bad}",
+                )
+            }
+        }
+
+        return v
+    }
+
+    /// The types the elements of a list of aggregate type `w` have, in order,
+    /// to `out`: a lane vector's lanes (`bool` for a mask), a fixed array's
+    /// elements, a tuple's or a struct's fields. False when `w` is none.
+    priv fn _parts(self, w: *Type, out: *[*Type]) -> bool {
+        var *lv? = as_lane(w)
+        if lv != &null {
+            var k     = if (lv->is_mask) => (BuiltinKind::Bool) else => lv->lane
+            var *lane = unwrap!(self.tu.builtin(k))
+            for var i: usize = 0; i < (lv->lanes as usize); ++i {
+                out->push(lane)
+            }
+
+            return true
+        }
+
+        var *fa? = dyn_cast<FixedArrayType>(w)
+        if fa != &null {
+            if !fa->has_number() || fa->size_bits > LIST_MAX {
+                return false
+            }
+
+            for var i: usize = 0; i < (fa->size_bits as usize); ++i {
+                out->push(fa->element)
+            }
+
+            return true
+        }
+
+        var fields = self.fields_of(w)
+        if fields.size() == 0 {
+            return false
+        }
+
+        var sub = Substitution(self.sc)
+        sub.bind_from_record(w)
+        for var i: usize = 0; i < fields.size(); ++i {
+            var *t? = if (fields[i]->type_ != &null) => (unwrap!(fields[i]->type_)->canonical) else => &null
+            var *s? = if (t != &null) => (sub.substitute(t)) else => &null
+            if s == &null {
+                return false
+            }
+
+            out->push(s)
+        }
+
+        return true
+    }
+
+    /// The stored fields of struct or tuple type `w`, in declaration order;
+    /// empty for any other type.
+    pub fn fields_of(self, w: *Type) -> [*FieldDecl] {
+        var out: [*FieldDecl]
+        var *rd?              = self.tu.record_decl(w)
+        if !isa_and_present<StructDecl>(rd) {
+            return out
+        }
+
+        var *body? = self.sc->record_body(w)
+        var fields = decl_fields(if (body != &null) => (body) else => rd)
+        for var i: usize = 0; i < fields.size(); ++i {
+            if !is_null_addr(fields[i]) && !fields[i]->is_static() && !fields[i]->is_eval() {
+                out.push(fields[i])
+            }
+        }
+
+        return out
+    }
+
+    /// `v`, a list nothing typed (`[1, 2]` or `(1, true)`), at aggregate type
+    /// `w`: one element for each part of `w`, fitted to it.
+    priv fn _list(self, v: *TypeExpr, w: *Type) -> *Type? {
+        var parts: [*Type]
+        var tuple          = v->vtok == TokenKind::OpLParen
+        var said           = if (tuple) => ("a tuple") else => "a list"
+        if tuple != self.tu.is_tuple(w) || !self._parts(w, &parts) {
+            return self._miss(
+                SlotMiss::Kind,
+                f"{said}, not a '{self.tu.str(w)}'",
+            )
+        }
+
+        if v->vops.size() != parts.size() {
+            return self._miss(
+                SlotMiss::Kind,
+                f"{said} of {v->vops.size()}, and a '{self.tu.str(w)}' has {parts.size()}",
+            )
+        }
+
+        var ops: [*Type]
+        for var i: usize = 0; i < parts.size(); ++i {
+            var slot = ValueSlot(self.sc)
+            var *o?  = slot.fit_part(v->vops[i], parts[i])
+            if o == &null {
+                return self._miss(
+                    slot.miss,
+                    f"{said} whose element {i} is {slot.why}",
+                )
+            }
+
+            ops.push(o)
+        }
+
+        return self.list_of(unsafe &ops, w)
+    }
+
+    /// The value of aggregate type `w` made of `ops`, each fitted already.
+    pub fn list_of(self, ops: unsafe *[*Type], w: *Type) -> *Type {
+        return self.sc->types->value_expr(
+            ValueOp::List,
+            TokenKind::TkUnknown,
+            &null,
+            ops,
+            w,
+        )
+    }
+
+    /// `v` is a list nothing typed.
+    static fn untyped_list(v: *Type) -> bool {
+        var *e? = dyn_cast<TypeExpr>(v)
+        return e != &null && e->is_value && e->vop == ValueOp::List && e->vty == &null
+    }
+
+    /// `v`, no list literal, as lane vector, mask or fixed array `w`.
+    priv fn _same(self, v: *Type, w: *Type) -> *Type? {
+        var *e? = dyn_cast<TypeExpr>(v)
+        var *t? = self._value_type(v)
+        if t != &null {
+            if canon_unqual(t) == w || t->is_dependent() {
+                return v
+            }
+
+            return self._miss(
+                SlotMiss::Kind,
+                f"a '{self.tu.str(t)}', not a '{self.tu.str(w)}'",
+            )
+        }
+
+        // a name or call whose type is not known yet is the backend's
+        if e == &null || e->vop == ValueOp::Decl || e->vop == ValueOp::Call {
+            return v
+        }
+
+        return self._miss(
+            SlotMiss::Kind,
+            f"{self.tu.str(v)}, not a '{self.tu.str(w)}'",
+        )
+    }
+
+    /// The type of any value node that has one.
+    priv fn _value_type(self, v: *Type) -> *Type? {
+        var *t? = self.type_of(v)
+        if t != &null {
+            return t
+        }
+
+        var *g? = dyn_cast<GenericParamType>(v)
+        var *e? = dyn_cast<TypeExpr>(v)
+        if g != &null {
+            return canon_unqual(ValueSlot::_param_type(unwrap!(g)))
+        }
+
+        t = self._object_type(v)
+        if t != &null || e == &null || !e->is_value {
+            return t
+        }
+
+        if e->vop == ValueOp::List {
+            return canon_unqual(e->vty)
+        }
+
+        return canon_unqual(self._named_type(unwrap!(e)))
+    }
+
+    /// `a` and `b` name one record that is no generic's instance.
+    priv fn _one_record(self, a: *Type, b: *Type) -> bool {
+        var *ra? = dyn_cast<RecordType>(a)
+        var *rb? = dyn_cast<RecordType>(b)
+        return ra != &null
+            && rb != &null
+            && ra->args.size() == 0
+            && rb->args.size() == 0
+            && NameLookup::representative(ra->decl) == NameLookup::representative(
+                rb->decl,
+            )
+    }
+
+    /// The type of a value node that is a plain enum's variant, an eval
+    /// class's object, or a name or call of such a type. Null for a scalar
+    /// and when the type is not known yet.
+    priv fn _object_type(self, v: *Type) -> *Type? {
+        var t:  *Type? = null
+        var *g?        = dyn_cast<GenericParamType>(v)
+        var *e?        = dyn_cast<TypeExpr>(v)
+        if g != &null {
+            t = ValueSlot::_param_type(unwrap!(g))
+        } else if e != &null
+            && e->is_value
+            && e->vop == ValueOp::Call
+            && !isa_and_present<FunctionDecl>(e->vdecl) {
+            t = if (e->vty != &null) => (e->vty) else => self.record_of(e->vdecl)
+        } else if e != &null && e->is_value && e->vop == ValueOp::List {
+            t = e->vty
+        } else if e != &null && e->is_value && isa_and_present<EnumVariantDecl>(e->vdecl) {
+            var *dc? = unwrap!(e->vdecl)->semantic_dc
+            t = if (dc != &null) => (self.record_of(dc->dc_owner)) else => &null
+        } else if e != &null && e->is_value {
+            t = self._named_type(unwrap!(e))
+        }
+
+        var *u? = canon_unqual(t)
+        return if (isa_and_present<RecordType>(u)) => (u) else => &null
+    }
+
+    /// The type of record `d`; null for a generic one, whose arguments say.
+    pub fn record_of(self, d: *Decl?) -> *Type? {
+        var *rep? = NameLookup::representative(d)
+        if rep == &null || decl_generic_params(rep).size() > 0 {
+            return &null
+        }
+
+        var a: [*Type]
+        return self.sc->types->record(rep, unsafe &a)
+    }
+
+    /// The declared type of value parameter `g`.
+    priv static fn _param_type(g: *GenericParamType) -> *Type? {
+        var gps = decl_generic_params(g->owner)
+        var ix  = g->param_index as usize
+        if ix >= gps.size() || is_null_addr(gps[ix]) || gps[ix]->value_type == &null {
+            return &null
+        }
+
+        return unwrap!(gps[ix]->value_type)->canonical
+    }
+
+    /// The declared type of the constant `e` names or of the eval fn it
+    /// calls.
+    priv fn _named_type(self, e: *TypeExpr) -> *Type? {
+        var t: *Type? = null
+        if e->vop == ValueOp::Decl && isa_and_present<VariableDecl>(e->vdecl) {
+            t = cast<VariableDecl>(unwrap!(e->vdecl))->type_
+        } else if e->vop == ValueOp::Decl && isa_and_present<FieldDecl>(e->vdecl) {
+            t = cast<FieldDecl>(unwrap!(e->vdecl))->type_
+        } else if e->vop == ValueOp::Call && isa_and_present<FunctionDecl>(e->vdecl) {
+            t = cast<FunctionDecl>(unwrap!(e->vdecl))->return_type
+        } else if e->vop == ValueOp::Member {
+            t = cast<FieldDecl>(unwrap!(e->vdecl))->type_
+        }
+
+        var *c? = if (t != &null) => (t->canonical) else => &null
+        if e->vop != ValueOp::Member || c == &null || !c->is_dependent() {
+            return c
+        }
+
+        var sub = Substitution(self.sc)
+        sub.bind_from_record(self._object_type(e->vops[0]))
+        return sub.substitute(c)
+    }
+
+    /// Field `name` of object node `v` (`P.first` of `<T, eval P: Pair<T>>`)
+    /// as a node; null when `v` is no object with such a field. `named`: the
+    /// field itself, not the value a struct literal wrote for it.
+    pub fn member(self, v: *Type, const name: string, named: bool = false) -> *Type? {
+        var *t? = self._object_type(v)
+        if t == &null {
+            return &null
+        }
+
+        var *body? = self.sc->record_body(t)
+        var fields = decl_fields(
+            if (body != &null) => (body) else => self.tu.record_decl(t),
+        )
+
+        for var i: usize = 0; i < fields.size(); ++i {
+            var *f = fields[i]
+            if is_null_addr(f)
+                || f->is_static()
+                || f->is_eval()
+                || self.sc->ctx->get_spelling(f->name) != name {
+                continue
+            }
+
+            // a struct literal's field is the value written for it
+            var *e? = dyn_cast<TypeExpr>(v)
+            if !named && e != &null && e->is_value && e->vop == ValueOp::List {
+                var own = self.fields_of(unwrap!(t))
+                for var k: usize = 0; k < own.size() && k < e->vops.size(); ++k {
+                    if own[k] == f {
+                        return e->vops[k]
+                    }
+                }
+            }
+
+            var ops: [*Type]
+            ops.push(v)
+            return self.sc->types->value_expr(
+                ValueOp::Member,
+                TokenKind::TkUnknown,
+                f,
+                unsafe &ops,
+                &null,
+            )
+        }
+
+        return &null
+    }
+
+    /// `v` with the literals in it typed at scalar type `w`, folded where
+    /// that makes it a value; null when `v` is not a `w` (`miss`, `why`).
+    /// An operand, unlike a slot, keeps `true` a bool for an integer `w`.
+    pub fn typed(self, v: *Type, w: *Type) -> *Type? {
+        var *e? = dyn_cast<TypeExpr>(v)
+        if e != &null && (e->is_exact() || ValueSlot::untyped_float(v)) {
+            return self._typed_literal(unwrap!(e), w)
+        }
+
+        // An arithmetic operator is of its operands' type.
+        if e != &null
+            && e->is_value
+            && (e->vop == ValueOp::Unary || e->vop == ValueOp::Binary)
+            && !ValueSlot::gives_bool(e->vtok) {
+            var ops: [*Type]
+            for var i: usize = 0; i < e->vops.size(); ++i {
+                var *o? = self.typed(e->vops[i], w)
+                if o == &null {
+                    return &null
+                }
+
+                ops.push(o)
+            }
+
+            return self.arith(e->vop, e->vtok, unsafe &ops, e->vty)
+        }
+
+        var *t? = self.type_of(v)
+        if t == &null || t == w || self.tu.is_integer(t) && self.tu.is_integer(w) {
+            return v
+        }
+
+        // `Flag<true>` of an integer parameter is 1, as C++ converts it.
+        if e != &null && e->scalar() != &null && self.tu.is_integer(w) {
+            return v
+        }
+
+        return self._miss(
+            SlotMiss::Kind,
+            f"a '{self.tu.str(t)}', not a '{self.tu.str(w)}'",
+        )
+    }
+
+    priv fn _typed_literal(self, e: *TypeExpr, w: *Type) -> *Type? {
+        if self.tu.is_float(w) {
+            var *f? = self.ce.float_of(e, w)
+            if f == &null {
+                return self._miss(
+                    SlotMiss::Range,
+                    f"{self.tu.str(e)}, which a '{self.tu.str(w)}' cannot hold",
+                )
+            }
+
+            return f
+        }
+
+        if e->is_float() {
+            return self._miss(
+                SlotMiss::Kind,
+                f"a float, not a '{self.tu.str(w)}'",
+            )
+        }
+
+        if self.tu.is_integer(w) {
+            return e
+        }
+
+        if self.tu.is_bool(w) {
+            return self._miss(SlotMiss::Kind, "an integer, not a 'bool'")
+        }
+
+        // `byte` or `char`, as a variable of it takes the literal
+        var bk = cast<BuiltinType>(w)->builtin
+        if !literal_fits_int(e->vmag, 0, false, e->vneg, bk, 64) {
+            return self._miss(
+                SlotMiss::Range,
+                f"{self.tu.str(e)}, which a '{self.tu.str(w)}' cannot hold",
+            )
+        }
+
+        return self.ce.scalar_node(bk, e->vmag)
+    }
+
+    /// The operands of a comparison at their one type: the type either has,
+    /// f64 for two literals with a float among them. False when they have
+    /// two (`miss`, `why`).
+    pub fn pair(self, l: *(*Type), r: *(*Type)) -> bool {
+        self.miss = SlotMiss::None
+        var *t? = self.type_of(*l)
+        if t == &null {
+            t = self.type_of(*r)
+        }
+
+        if t == &null && (ValueSlot::untyped_float(*l) || ValueSlot::untyped_float(*r)) {
+            t = self.tu.builtin(BuiltinKind::F64)
+        }
+
+        if t == &null {
+            return true
+        }
+
+        // two integer types have no common one, as in any comparison
+        var *u? = self.type_of(*r)
+        if u != &null && u != t && self.tu.is_integer(t) && self.tu.is_integer(u) {
+            self._miss(
+                SlotMiss::Kind,
+                f"a '{self.tu.str(u)}' compared with a '{self.tu.str(t)}'",
+            )
+
+            return false
+        }
+
+        var *x? = self.typed(*l, unwrap!(t))
+        var *y? = self.typed(*r, unwrap!(t))
+        if x == &null || y == &null {
+            return false
+        }
+
+        *l = unwrap!(x)
+        *r = unwrap!(y)
+        return true
+    }
+
+    /// `v` as an argument of a call, or a constant's initializer, at type
+    /// `want`; a float literal nothing types is an f64, as a variable
+    /// initialized with it is. `v` itself when it is not a `want`: the
+    /// call's own check reports that.
+    pub fn operand(self, v: *Type, want: *Type?) -> *Type {
+        var *w? = canon_unqual(want)
+        if w != &null && w->is_dependent() {
+            return self._later(v, unwrap!(w))
+        }
+
+        if ValueSlot::untyped_list(v) {
+            var *l? = if (w != &null) => (self.fit(v, w)) else => &null
+            return if (l != &null) => (unwrap!(l)) else => v
+        }
+
+        if !self.scalar_type(w) {
+            w = self.type_of(v)
+        }
+
+        if w == &null {
+            w = self.tu.builtin(BuiltinKind::F64)
+            var *e? = dyn_cast<TypeExpr>(v)
+            if e == &null || !self._has_float(v) {
+                return v
+            }
+        }
+
+        var *t? = self.typed(v, unwrap!(w))
+        if t == &null {
+            return v
+        }
+
+        // `C(N)` of an `N: i32` at a `u8` parameter: the instance says
+        // whether N fits
+        var *vt? = if (t->is_dependent()) => (self.type_of(t)) else => &null
+        if vt != &null && vt != w && self.tu.is_integer(vt) && self.tu.is_integer(w) {
+            return self._implicit(unwrap!(t), unwrap!(w))
+        }
+
+        return unwrap!(t)
+    }
+
+    /// An arithmetic expression over literals with a float among them.
+    priv fn _has_float(self, v: *Type) -> bool {
+        if ValueSlot::untyped_float(v) {
+            return true
+        }
+
+        var *e? = dyn_cast<TypeExpr>(v)
+        if e == &null || !e->is_value || (e->vop != ValueOp::Unary && e->vop != ValueOp::Binary) {
+            return false
+        }
+
+        for var i: usize = 0; i < e->vops.size(); ++i {
+            if self._has_float(e->vops[i]) {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// The first reason record type `t` is not structural, into `why` /
+    /// `at`. Its fields come from the decl it takes them from
+    /// (SemaContext::record_body: an instance's pattern, or the partial
+    /// or explicit spec selected for it), and each field's type is read
+    /// through `t`'s arguments: `Cfg<*i32>`'s `x: T` is a `*i32`.
+    pub fn structural(self, t: *Type, why: *string, at: *(*Decl?), depth: u32) {
+        if depth > (8 as u32) {
+            return
+        }
+
+        var *own? = self.tu.record_decl(t)
+        if own == &null {
+            return
+        }
+
+        var *body? = self.sc->record_body(t)
+        var *rd    = if (body != &null) => (body) else => own
+        var sub    = Substitution(self.sc)
+        sub.bind_from_record(t)
+
+        var tn = self.tu.decl_name(rd)
+        var fields:  unsafe *FrozenList<*Declarations::FieldDecl>    = &null
+        var methods: unsafe *FrozenList<*Declarations::FunctionDecl> = &null
+        if isa<Declarations::ClassDecl>(rd) {
+            fields  = unsafe &cast<Declarations::ClassDecl>(rd)->fields
+            methods = unsafe &cast<Declarations::ClassDecl>(rd)->methods
+        } else if isa<Declarations::StructDecl>(rd) {
+            fields  = unsafe &cast<Declarations::StructDecl>(rd)->fields
+            methods = unsafe &cast<Declarations::StructDecl>(rd)->methods
+        } else {
+            return
+        }
+
+        var *dt? = ValueSlot::user_dtor(rd)
+        if dt != &null {
+            *why = f"'{tn}' has a destructor"
+            *at  = dt
+            return
+        }
+
+        // The parameter's own class is built at compile time, so its
+        // constructors are `eval`; a field's class needs only to be
+        // structural (the builtin string's are constexpr).
+        var on = tn.copy()
+        for var i: usize = 0; depth == (0 as u32) && i < methods->size(); ++i {
+            var *m = (*methods)[i]
+            if is_null_addr(m) || m->is_operator || m->is_implicit {
+                continue
+            }
+
+            if self.tu.decl_name(m) != on {
+                continue
+            }
+
+            if !m->is_eval() {
+                *why = f"a constructor of '{tn}' is not 'eval'"
+                *at  = m
+                return
+            }
+        }
+
+        for var i: usize = 0; i < fields->size(); ++i {
+            var *f = (*fields)[i]
+            if is_null_addr(f) || f->is_static() || f->is_eval() {
+                continue
+            }
+
+            var fnm = self.sc->ctx->get_spelling(f->name)
+            var vis = f->visibility
+            if vis == VisibilityKind::None {
+                vis = default_visibility_of(f)
+            }
+
+            if vis != VisibilityKind::Public {
+                *why = f"its field '{fnm}' is not 'pub'"
+                *at  = f
+                return
+            }
+
+            if f->is_mutable {
+                *why = f"its field '{fnm}' is 'mutable'"
+                *at  = f
+                return
+            }
+
+            if f->type_ == &null || unwrap!(f->type_)->canonical == &null {
+                continue
+            }
+
+            // Unread (null) when a parameter stays unbound, as in a
+            // dependent `<eval C: Cfg<T>>`: the written type is checked.
+            var *raw? = unwrap!(f->type_)->canonical
+            var *st?  = sub.substitute(raw)
+            var *ft?  = canon_unqual(if (st != &null) => (st) else => raw)
+            var *pt?  = dyn_cast_if_present<PointerType>(ft)
+            if pt != &null && (canon_quals(pt->pointee) & QUAL_CONST) == 0 {
+                *why = f"its field '{fnm}' points to mutable memory"
+                *at  = f
+                return
+            }
+
+            var *frd? = self.tu.record_decl(ft)
+            if frd != &null && pt == &null {
+                self.structural(unwrap!(ft), why, at, depth + (1 as u32))
+                if why->size() > 0 {
+                    var inner = why->copy()
+                    *why = f"its field '{fnm}' is a '{self.tu.decl_name(frd)}', and " + inner
+                    return
+                }
+            }
+        }
+    }
+
+    /// `d`'s user-written `op delete`, or null.
+    pub static fn user_dtor(d: *Decl?) -> *Declarations::FunctionDecl? {
+        if d == &null {
+            return &null
+        }
+
+        var ms: unsafe *FrozenList<*Declarations::FunctionDecl> = &null
+        if isa<Declarations::ClassDecl>(d) {
+            ms = unsafe &cast<Declarations::ClassDecl>(d)->methods
+        } else if isa<Declarations::StructDecl>(d) {
+            ms = unsafe &cast<Declarations::StructDecl>(d)->methods
+        }
+
+        if ms == &null {
+            return &null
+        }
+
+        for var i: usize = 0; i < ms->size(); ++i {
+            var *m = (*ms)[i]
+            if is_null_addr(m) || !m->is_operator || m->op_token.size() == 0 {
+                continue
+            }
+
+            if m->op_token[0].kind != TokenKind::KwFinally {
+                continue
+            }
+
+            if m->body_kind == Declarations::FnBodyKind::Default {
+                continue
+            }
+
+            // A constexpr destructor (the string lang item's; NameResolution::
+            // _literal_ctor_constexpr) runs in a constant expression, so a
+            // compile-time object of the type is constant-destructible.
+            if m->is_constexpr() {
+                continue
+            }
+
+            return m
+        }
+
+        return &null
+    }
+
+    priv fn _miss(self, m: SlotMiss, const why: string) -> *Type? {
+        if self.miss == SlotMiss::None {
+            self.miss = m
+            self.why  = why.copy()
+        }
+
+        return &null
+    }
+}

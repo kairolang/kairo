@@ -15,7 +15,7 @@ class <eval N: usize> Num {
 }
 
 extend i32 {
-    fn <eval N: usize> op as (const self) -> Num<N> { return Num<N>(*self) }
+    fn <eval N: usize> op as (const self) -> Num<N> { return Num<N>(self) }
 }
 
 fn <eval N: usize> f(x: i32) -> i32 { return x + N as i32 }
@@ -28,7 +28,7 @@ fn main() -> i32 {
     var k = 5
     var r = if x.f < n && m > 8 && k > (2) => 1 else => 0       // 1
     r += if x.f < n || m > 10 || k > (9) => 1 else => 0         // 1
-    r += if x.f < n & 3 && m >> 1 > (3) => 1 else => 0          // 1
+    r += if x.f < n + 3 && m >> 1 > (3) => 1 else => 0          // 1
     r += both(x.f < n, m > 8)                                   // 3
     r += both(x.f < n, m > -8)                                  // 3
     r += if n < m && m > WIDE => 1 else => 0                    // 1

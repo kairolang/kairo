@@ -182,6 +182,7 @@ import AST::Node::Types::{
     GenericParamType,
     NullableType,
     PointerType,
+    TypeExpr,
 }
 import AST::RuntimeShape::{
     ShapeClass,
@@ -291,6 +292,9 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
     priv var _in_iface: u32 = 0
     /// The `[x; n]` a runtime-array local is built from: lowered.
     priv var _rta_fill: *ListLiteralExpr? = null
+    /// Inside a generic value argument or an array length, which
+    /// TypeResolution computes: nothing types or emits a literal there.
+    priv var _in_value: u32 = 0
 
     fn FeatureGateCheck(self, sc: *SemaContext) {
         self.sc = sc
@@ -315,7 +319,10 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
     /// and a run-time count into anything else needs the length check
     /// that throws.
     fn visit_list_literal_expr(self, n: *ListLiteralExpr) -> bool {
-        if n->repeat_count == &null || n->is_poisoned() || n == self._rta_fill {
+        if n->repeat_count == &null
+            || n->is_poisoned()
+            || n == self._rta_fill
+            || self._in_value > 0 {
             return true
         }
 
@@ -819,6 +826,17 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
             name.range,
             f"the runtime-shaped type '{nm}' ({shape_class_name(k)}, {fields})",
         )
+    }
+
+    fn traverse_type_expr(self, n: *TypeExpr) -> *TypeExpr {
+        self._in_value += 1
+        var *out = RecursiveASTVisitor<FeatureGateCheck>::traverse_type_expr(
+            self,
+            n,
+        )
+
+        self._in_value -= 1
+        return out
     }
 
     /// # interfaces are not types

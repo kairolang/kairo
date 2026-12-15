@@ -1687,7 +1687,7 @@ extend Speller {
             }
 
             if gp->is_const_param {
-                s += self._type(gp->value_type)
+                s += self.type_specifier(gp->value_type)
             } else {
                 s += "class"
             }

@@ -995,13 +995,16 @@ pub class CanonicalTypeStore {
         return unsafe (t as *TypeExpr)
     }
 
-    /// A string literal in a computed value (ValueOp::Str, Compiler/Spec/Eval.md#eval-classes):
-    /// keyed on its decoded bytes, so two literals with the same bytes are
-    /// one node wherever they are written; `ty` is the string record.
-    pub fn value_str(self, bytes: [const u8;], ty: *Type?) -> *Type {
+    /// A value kept as bytes, keyed on them: two values with the same bytes
+    /// are one node wherever they are written. ValueOp::Str, a string
+    /// literal's decoded bytes with `ty` the string record
+    /// (Compiler/Spec/Eval.md#eval-classes), or ValueOp::Float, a float's
+    /// text with `ty` its type (null for a literal that has none yet).
+    pub fn value_bytes(self, vk: ValueOp, bytes: [const u8;], ty: *Type?) -> *Type {
         var n = bytes.size()
         var h = canon_hash_u64(0, (TypeKind::TypeExpr as u8))
-        h = canon_hash_u64(h, 0x5354)   // apart from value_arg's and value_expr's keys.
+        h = canon_hash_u64(h, 0x5354)     // apart from value_arg's and value_expr's keys.
+        h = canon_hash_u64(h, (vk as u8))
         h = canon_hash_u64(h, n as u64)
         for var i: usize = 0; i < n; ++i {
             h = canon_hash_u64(h, (bytes)[i])
@@ -1019,7 +1022,7 @@ pub class CanonicalTypeStore {
                 }
 
                 var *v = cast<TypeExpr>(c)
-                if !v->is_value || v->vop != ValueOp::Str || v->vty != ty || v->vmag != (n as u64) {
+                if !v->is_value || v->vop != vk || v->vty != ty || v->vmag != (n as u64) {
                     continue
                 }
 
@@ -1044,7 +1047,7 @@ pub class CanonicalTypeStore {
         te->is_value = true
         te->vneg     = false
         te->vmag     = (n as u64)
-        te->vop      = ValueOp::Str
+        te->vop      = vk
         te->vtok     = TokenKind::TkUnknown
         te->vdecl    = &null
         te->vty      = ty

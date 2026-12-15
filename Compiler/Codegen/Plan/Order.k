@@ -335,7 +335,7 @@ extend EmitPlan {
             var *ia      = &unwrap!(t3[i].inst)->args
             for var k: usize = 0; k < ia->size(); ++k {
                 var *v? = dyn_cast<TypeExpr>((*ia)[k])
-                if v != &null && v->is_value && !v->is_exact() {
+                if v != &null && v->is_computed() {
                     computed = true
                     break
                 }

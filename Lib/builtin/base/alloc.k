@@ -12,7 +12,7 @@
 ///       - Uninitialized<T> / UninitializedSlice<T> is storage typed as T that
 ///         is not yet a T: the only way to get a *T from it is to construct
 ///         into it;
-///       - create / destroy (std::create / std::destroy) use the allocator in
+///       - create / destroy (`@create`, `@destroy`, std::mem's destroy) use the allocator in
 ///         effect; the *_in<.., A> family names A. The allocation
 ///         attributes (`@create`, `@destroy`, `@alloc`, `@free`, ...) stand
 ///         for these: `@create T(args)` is `create<T>(args)`, and

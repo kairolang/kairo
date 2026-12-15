@@ -1268,7 +1268,7 @@ pub class <T: type> DeclParse {
         }
 
         while !self.dyn()->is_eof() {
-            var ty: *Type? = self.dyn()->parse_generic_arg(false)
+            var ty: *Type? = self.dyn()->parse_lone_generic_arg()
             if ty == &null || is_recovery(ty) {
                 self._sync_decl_progress(Self::DeclSyncCtx::Generics)
                 if self.dyn()->pay_close() {
@@ -1823,7 +1823,8 @@ pub class <T: type> DeclParse {
     priv fn _maybe_parse_generic_default(self, gp: *Declarations::GenericParamDecl) {
         if self.dyn()->check(TokenKind::OpEqual) {
             self.dyn()->advance(T::SkipNL::After) // consume `=`
-            var dty: *Type? = self.dyn()->parse_type()
+            var dty: *Type? = if (gp->is_const_param) => (self.dyn()->parse_lone_generic_arg())
+                              else => self.dyn()->parse_type()
             if dty != &null && !is_recovery(dty) {
                 gp->default_type = dty
             }

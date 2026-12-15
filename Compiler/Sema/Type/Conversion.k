@@ -93,6 +93,7 @@ import AST::Node::Types::{
 import AST::OperatorFacts::OperatorFacts
 import AST::ParamMode::ParamMode
 import Native::Shims::read_float_text
+import Sema::Check::FloatFold::float_zero
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
@@ -148,28 +149,10 @@ pub enum LiteralRound derives u8 {
 /// Rounds `text` once to nearest even at `bk`, as the backend rounds the
 /// literal, and says where it landed.
 pub fn round_literal_at(const text: string, bk: BuiltinKind) -> LiteralRound {
-    var v = llvm::APFloat(llvm::APFloat::IEEEdouble())
-    match bk {
-        case BuiltinKind::F16 {
-            v = llvm::APFloat(llvm::APFloat::IEEEhalf())
-        } case BuiltinKind::BF16 {
-            v = llvm::APFloat(llvm::APFloat::BFloat())
-        } case BuiltinKind::F32 {
-            v = llvm::APFloat(llvm::APFloat::IEEEsingle())
-        } case BuiltinKind::F64 {
-            v = llvm::APFloat(llvm::APFloat::IEEEdouble())
-        } case BuiltinKind::F80 {
-            v = llvm::APFloat(llvm::APFloat::x87DoubleExtended())
-        } case BuiltinKind::F128 {
-            v = llvm::APFloat(llvm::APFloat::IEEEquad())
-        } case BuiltinKind::F8E4M3 {
-            // E4M3FN: APFloat flags the overflow and gives NaN, no inf.
-            v = llvm::APFloat(llvm::APFloat::Float8E4M3FN())
-        } case BuiltinKind::F8E5M2 {
-            v = llvm::APFloat(llvm::APFloat::Float8E5M2())
-        } default {
-            return LiteralRound::Finite
-        }
+    var ok = false
+    var v  = float_zero(bk, &ok)
+    if !ok {
+        return LiteralRound::Finite
     }
 
     var st = read_float_text(&v, kairo::sref(text))
@@ -418,6 +401,70 @@ pub fn untyped_float_kind(ctx: *ASTContext?, const text: string) -> BuiltinKind 
 
     return if literal_fits_float(text, BuiltinKind::F256, true) => (BuiltinKind::F256)
            else => BuiltinKind::F512
+}
+
+/// The N of a suffix spelled `<lead>N` (`lead` or `up`, then N, all
+/// decimal digits), or 0 when `sfx` is not one.
+pub fn suffix_width(const sfx: string, lead: u8, up: u8) -> u32 {
+    if sfx.size() < 2 {
+        return 0
+    }
+
+    var c0 = sfx.data()[0]
+    if c0 != lead && c0 != up {
+        return 0
+    }
+
+    var w: u32 = 0
+    for var i: usize = 1; i < sfx.size(); ++i {
+        var c = sfx.data()[i]
+        if c < ('0' as u8) || c > ('9' as u8) {
+            return 0
+        }
+
+        w = w * 10 + ((c - ('0' as u8)) as u32)
+        if w > 65535 {
+            return 0
+        }
+    }
+
+    return w
+}
+
+pub fn float_of_width(bits: u32) -> BuiltinKind {
+    match bits {
+        case 16 {
+            return BuiltinKind::F16
+        } case 32 {
+            return BuiltinKind::F32
+        } case 64 {
+            return BuiltinKind::F64
+        } case 80 {
+            return BuiltinKind::F80
+        } case 128 {
+            return BuiltinKind::F128
+        } case 256 {
+            return BuiltinKind::F256
+        } case 512 {
+            return BuiltinKind::F512
+        } default {
+            return BuiltinKind::COUNT
+        }
+    }
+}
+
+/// `fN` for a float width Kairo has, or `bf16`; COUNT for anything else.
+pub fn float_suffix_kind(const sfx: string) -> BuiltinKind {
+    if sfx == "bf16" || sfx == "BF16" {
+        return BuiltinKind::BF16
+    }
+
+    var w = suffix_width(sfx, 'f' as u8, ('F' as u8))
+    if w == 0 {
+        return BuiltinKind::COUNT
+    }
+
+    return float_of_width(w)
 }
 
 /// The integer an untyped integer literal takes where no type is expected

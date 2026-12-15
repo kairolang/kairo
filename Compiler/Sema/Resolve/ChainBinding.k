@@ -801,14 +801,12 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                 // the canonical is what the bound lookup keys on, so a
                 // Dependent anchor carries it exactly as a Value anchor does.
                 var *gp = cast<Declarations::GenericParamDecl>(d)
-                // A value parameter of an eval class (`<eval C: Config>`,
-                // Compiler/Spec/Eval.md#eval-classes) is a value of that class: `C.size` is Config's
+                // A value parameter (`<eval C: Config>`, `<T, eval C: Pair<T>>`,
+                // Compiler/Spec/Eval.md#eval-classes) is a value of its type: `C.size` is Config's
                 // field, as for any Config value.
                 if gp->is_const_param
                     && gp->value_type != &null
-                    && unwrap!(gp->value_type)->canonical != &null
-                    && isa_and_present<RecordType>(canon_unqual(unwrap!(gp->value_type)->canonical))
-                    && !unwrap!(unwrap!(gp->value_type)->canonical)->is_dependent() {
+                    && unwrap!(gp->value_type)->canonical != &null {
                     return self._value_anchor(d, gp->value_type)
                 }
 
