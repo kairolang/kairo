@@ -1276,6 +1276,35 @@ pub class LaneFormFault {
     pub var code: DiagCode = DiagCode(DiagID::SC422E)
 }
 
+/// The type-argument error for `t`, which is not a lane type (a mask for
+/// `mask_form`) where `name` needs one.
+pub fn lane_type_needed(tu:         *TypeUtil,
+                        const name: string,
+                        mask_form:  bool,
+                        t:          *Type?) -> LaneFormFault {
+    var out = LaneFormFault{}
+    var ts  = tu->str(t)
+    if mask_form {
+        out.msg = f"'{name}' needs a mask type; '{ts}' is not one"
+    } else {
+        out.msg  = f"'{name}' needs a lane vector or mask type; '{ts}' is neither"
+        out.note = "guard the generic with 'requires __builtin_simd_is_vector<V>()'"
+    }
+
+    return out
+}
+
+/// `fault` at `at`: its code, message and note.
+pub fn report_lane_fault(sc: *SemaContext, at: SourceRange, const fault: LaneFormFault) {
+    var b = sc->diag->report(fault.code.copy(), at.start, fault.msg.copy())
+    b.first(at)
+    if fault.note.size() > 0 {
+        b.note(at.start, fault.note.copy())
+    }
+
+    b.emit()
+}
+
 pub fn lane_form_fault(tu:         *TypeUtil,
                        k:          LaneFormKind,
                        const name: string,
@@ -1297,15 +1326,7 @@ pub fn lane_form_fault(tu:         *TypeUtil,
     var *v?       = as_lane(t)
     var mask_form = k == LaneFormKind::Any || k == LaneFormKind::All || k == LaneFormKind::Bitmask
     if v == &null || (mask_form && !v->is_mask) {
-        var ts = tu->str(t)
-        if mask_form {
-            out.msg = f"'{name}' needs a mask type; '{ts}' is not one"
-        } else {
-            out.msg  = f"'{name}' needs a lane vector or mask type; '{ts}' is neither"
-            out.note = "guard the generic with 'requires __builtin_simd_is_vector<V>()'"
-        }
-
-        return out
+        return lane_type_needed(tu, name, mask_form, t)
     }
 
     if v->is_mask {
@@ -1439,18 +1460,7 @@ extend LaneOps {
 
         var fault = lane_form_fault(self.tu, f.kind, name, t)
         if fault.msg.size() > 0 {
-            var b = self.sc->diag->report(
-                fault.code.copy(),
-                callee->range.start,
-                fault.msg.copy(),
-            )
-
-            b.first(callee->range)
-            if fault.note.size() > 0 {
-                b.note(callee->range.start, fault.note.copy())
-            }
-
-            b.emit()
+            report_lane_fault(self.sc, callee->range, fault)
             n->poison()
             return f
         }
@@ -1491,18 +1501,7 @@ extend LaneOps {
             return false
         }
 
-        var b = self.sc->diag->report(
-            fault.code.copy(),
-            at.start,
-            fault.msg.copy(),
-        )
-
-        b.first(at)
-        if fault.note.size() > 0 {
-            b.note(at.start, fault.note.copy())
-        }
-
-        b.emit()
+        report_lane_fault(self.sc, at, fault)
         n->poison()
         return true
     }

@@ -2017,6 +2017,24 @@ pub class <T: type> OperatorTyping {
                 return lt
             }
 
+            // Both sides are one underlying type (Compiler/Spec/Nullables.md#coalesce):
+            // an untyped float literal on the right takes the left's type or
+            // has no common type with it, as `var a: i32 = 1.5` is no i32.
+            // (An integer literal is typed against the left already, SC075E.)
+            var la = ArgInfo()
+            if !inner->is_dependent()
+                && self.dyn()->literal_shape(n->rhs, &la)
+                && la.lit == LitKind::Float
+                && !self.dyn()->ovl.literal_takes(&la, inner, true) {
+                self.dyn()->fail(
+                    n,
+                    DiagID::SC033E,
+                    f"'??' operands '{self.dyn()->tu.str(lt)}' and '{self.dyn()->tu.str(rt)}' have no common type: the literal does not fit '{self.dyn()->tu.str(inner)}'",
+                )
+
+                return &null
+            }
+
             // The result is the join of the arms of `if x? => x else y`
             // (Compiler/Spec/Nullables.md#coalesce): `T` when `y` is one, `T?` when `y` is (a
             // `T` arm joins a `T?` one as `T?`). Asked as written first, so

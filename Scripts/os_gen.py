@@ -74,8 +74,15 @@ class Env:
     @classmethod
     def env(cls):
         e = dict(os.environ)
-        e["KAIRO_SYSROOT_SHARE"] = str(cls.share)
+        if cls.share != Path(""):   # no share given: leave it unset, "." is not a share and ksys has its own default
+            e["KAIRO_SYSROOT_SHARE"] = str(cls.share)
         return e
+
+
+def fail_text(out: str) -> str:
+    """A failed command's output from its first error on, 600 characters: the tail alone can be warnings."""
+    i = out.find("error")
+    return out[i:i + 600] if i >= 0 else out[-600:]
 
 
 def sh(cmd, **kw):
@@ -517,7 +524,7 @@ def harvest_target(t) -> dict:
         Path(tu).write_text(body)
         r = run_clang(t, ["-x", "c++", "-E", "-dD", "-w", "-std=c++20"], tu)
         if r.returncode != 0:
-            raise RuntimeError(f"{label}: preprocess failed: {r.stderr[-600:]}")
+            raise RuntimeError(f"{label}: preprocess failed: {fail_text(r.stderr)}")
         stack, owner_of, macros, fmacros = [], {}, {}, {}
         for line in r.stdout.splitlines():
             if line.startswith("# "):
@@ -875,7 +882,7 @@ def arch_ast(fam: str, libos: Path) -> list:
         tu.write_text(f'#include "{hdr}"\n')
         r = sh([Env.bin("kcc"), f"--target={M.ARCH[fam]['triple']}", "-fsyntax-only", "-Xclang", "-ast-dump=json", tu])
     if r.returncode != 0:
-        raise RuntimeError(f"os::arch::{fam}: {hdr.name} does not compile: {(r.stdout + r.stderr)[-600:]}")
+        raise RuntimeError(f"os::arch::{fam}: {hdr.name} does not compile: {fail_text(r.stdout + r.stderr)}")
     out, cur = [], [""]
 
     def see(loc):
@@ -1091,7 +1098,7 @@ def oracle_cmd(a):
             d = hd / f.stem
             r = emit(f, d)
             if r.returncode != 0:
-                print(f"{f}: kairo failed on {tgt}: {(r.stdout + r.stderr)[-600:]}")
+                print(f"{f}: kairo failed on {tgt}: {fail_text(r.stdout + r.stderr)}")
                 bad += 1
                 continue
         p = oracle_prepare(fam, f, rows, d / "kairo/os" / fam / f"{f.stem}.hh")
@@ -1141,6 +1148,8 @@ def check_cmd(a):
 
 def selftest(a):
     """Placement and layout rules on a synthetic harvest: no compiler, no share."""
+    assert Env.env().get("KAIRO_SYSROOT_SHARE") != ".", "no share given must not export the current directory as one"
+    assert fail_text("warning: a\nerror: b\nwarning: c").startswith("error: b")
     def tg(label, fams):
         return (label, "x", "kcc", fams, "x86_64", "x", None)
     targets = [tg("L1", ["posix", "linux"]), tg("L2", ["posix", "linux"]), tg("D1", ["posix", "darwin"]),

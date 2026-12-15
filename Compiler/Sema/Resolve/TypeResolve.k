@@ -263,6 +263,9 @@ import Sema::Type::LaneRules::{
     lane_mask_of,
     lane_query_kind,
     lane_type,
+    lane_type_needed,
+    report_form_written,
+    report_lane_fault,
 }
 import Sema::Type::PanicSets::PanicSets
 import Sema::Type::Substitution::Substitution
@@ -3305,11 +3308,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         if n > 1 || seg0->generic_args.size() != 1 || is_null_addr(seg0->generic_args.get(0)->ty) {
-            self.sc->diag->report(
-                DiagID::SC425E,
-                ct->range.start,
-                f"'{sp}' is written '{sp}<T>'",
-            ).first(ct->range)->emit()
+            report_form_written(self.sc, ct->range, sp, "<T>")
             ct->poison()
             return
         }
@@ -3337,19 +3336,13 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         var *v? = as_lane(a)
         if v == &null {
-            var b = self.sc->diag->report(
-                DiagID::SC422E,
-                ct->range.start,
-                f"'{sp}' needs a lane vector or mask type; '{TypeUtil(self.sc).str(a->canonical)}' is neither",
+            var tu = TypeUtil(self.sc)
+            report_lane_fault(
+                self.sc,
+                ct->range,
+                lane_type_needed(&tu, sp, false, a->canonical),
             )
 
-            b.first(ct->range)
-            b.note(
-                ct->range.start,
-                "guard the generic with 'requires __builtin_simd_is_vector<V>()'",
-            )
-
-            b.emit()
             ct->poison()
             return
         }

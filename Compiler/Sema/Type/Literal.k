@@ -247,19 +247,21 @@ pub class <T: type> LiteralTyping {
     /// argument path reads this: an operand beside a typed one already
     /// gets that type handed down.
     ///
-    /// An `if` whose every arm folds so is untyped too (`take(if (ro) => 1
-    /// else => 2)`): ranked by its largest arm, which fits wherever every
-    /// arm does since none is negative; once selected, type_if_expr hands
-    /// the parameter type to each arm, as `var m: u16 = if ...` does.
+    /// An `if` or `match` whose every arm folds so, or is a negated
+    /// literal, is untyped too (`take(if (ro) => 1 else => 2)`): ranked by
+    /// its worst arm (_fold_arms); once selected, the typer hands the
+    /// parameter type to each arm, as `var m: u16 = if ...` does.
     fn literal_expr_shape(self, e_in: *Expr, a: *ArgInfo) -> bool {
         var e: *Expr? = self.dyn()->tu.strip_parens(e_in)
         if e == &null {
             return false
         }
 
-        var v: i64 = 0
-        if isa_and_present<IfExpr>(e) {
-            if !self._fold_if_arms(cast_present<IfExpr>(e), &v) {
+        var v:    i64      = 0
+        var neg            = false
+        var arms: [*Expr?]
+        if self.dyn()->value_arms(unwrap!(e), &arms) {
+            if unwrap!(e)->type_ != &null || !self._fold_arms(&arms, &v, &neg) {
                 return false
             }
         } else if !isa_and_present<BinaryOperatorExpr>(e) || !self._fold_lit_int(unwrap!(e), &v, 0) {
@@ -267,7 +269,7 @@ pub class <T: type> LiteralTyping {
         }
 
         a->lit      = LitKind::Int
-        a->lit_neg  = false
+        a->lit_neg  = neg
         a->lit_lo   = (v as u64)
         a->lit_hi   = 0
         a->lit_big  = false
@@ -275,33 +277,45 @@ pub class <T: type> LiteralTyping {
         return true
     }
 
-    /// The largest arm of `n` when every arm folds (_fold_lit_int); a block
-    /// arm or a typed one does not.
-    priv fn _fold_if_arms(self, n: *IfExpr, out: *i64) -> bool {
-        if n->type_ != &null || n->else_expr == &null {
-            return false
-        }
-
-        var arms: [*Expr]
-        arms.push(n->then_expr)
-        for var i: usize = 0; i < n->else_ifs.size(); ++i {
-            arms.push(n->else_ifs.get(i)->body)
-        }
-
-        arms.push(n->else_expr)
-        var hi: i64 = 0
-        for var i: usize = 0; i < arms.size(); ++i {
-            var v: i64 = 0
-            if arms[i] == &null || !self._fold_lit_int(arms[i], &v, 0) {
+    /// The rank of the arms `arms` when each folds (_fold_lit_int) or is a
+    /// folded one negated; a block or typed arm does not. `out` is the
+    /// magnitude that decides what fits: the largest arm, or with a negative
+    /// arm (`*neg`) the larger of the most negative arm's magnitude and the
+    /// largest positive one plus 1, which is the exact signed range.
+    priv fn _fold_arms(self, arms: *[*Expr?], out: *i64, neg: *bool) -> bool {
+        var hi:  i64 = 0
+        var low: i64 = 0
+        for var i: usize = 0; i < arms->size(); ++i {
+            var *arm? = (*arms)[i]
+            if arm == &null {
                 return false
             }
 
-            if v > hi {
+            var v:      i64 = 0
+            var negated     = false
+            var u: *UnaryOperatorExpr? = dyn_cast_if_present<UnaryOperatorExpr>(
+                self.dyn()->tu.strip_parens(unwrap!(arm)),
+            )
+
+            if u != &null && unwrap!(u)->is_prefix() && unwrap!(u)->op_token.kind == TokenKind::OpMinus {
+                negated = true
+                arm     = unwrap!(u)->operand
+            }
+
+            if !self._fold_lit_int(unwrap!(arm), &v, 0) {
+                return false
+            }
+
+            if negated && v > low {
+                low = v
+            } else if !negated && v > hi {
                 hi = v
             }
+
+            *neg = *neg || (negated && v != 0)
         }
 
-        *out = hi
+        *out = if (*neg) => (if (low > hi + 1) => low else => hi + 1) else => hi
         return true
     }
 

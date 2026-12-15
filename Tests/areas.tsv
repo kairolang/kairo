@@ -1092,6 +1092,7 @@ codegen/alloc/vec_stack_spill_run.k	opt.alloc	lib.vector,alloc.heap
 codegen/alloc_scope_ctor_inline.k	alloc.scoped	cg.options
 codegen/always_inline_import/main.k	attrs.inline	mod.import-forms
 codegen/always_inline_ir.k	attrs.inline	cg.options
+codegen/arms/arm_literals_signed_arg_run.k	expr.control	expr.literals,expr.calls
 codegen/arms/if_literal_arms_arg_run.k	expr.control	expr.literals,expr.calls
 codegen/arms/multiline.k	expr.control	parse.expr.control
 codegen/arms/never_arm.k	expr.control	-
@@ -2888,6 +2889,7 @@ driver/bundled_sysroot.k	drv.target	-
 driver/bundled_sysroot_apple.k	drv.target	-
 driver/bundled_sysroot_msvc.k	drv.target	target.windows
 driver/deep_chain_stack.k	drv.pipeline	ops.builtin
+driver/explain_bare_code.k	diag.registry	-
 driver/explain_code.k	diag.registry	-
 driver/explain_sc097_sc226.k	diag.registry	diag.rendering
 driver/explain_unclosed_backtick.k	diag.registry	tooling.api
@@ -4425,6 +4427,7 @@ sema/eval/value_generic_loop.k	iter.for-loops	arrays,eval.constants,conv.primiti
 sema/eval/value_generic_loop_computed_extent.k	iter.for-loops	arrays,eval.constants,sema.unsupported
 sema/eval/value_param_generic_class_structural.k	eval.constants	generics.instantiation
 sema/expr_typer/aggregate_holes.k	iter.for-loops	tuples,expr.literals,lib.slice
+sema/expr_typer/arm_literals_signed_arg_errors.k	expr.literals	expr.control,expr.overloads
 sema/expr_typer/array_as_vector_refused.k	conv.casts	arrays,lib.vector,lib.slice
 sema/expr_typer/arrays_are_not_values.k	arrays	expr.calls,params.passing
 sema/expr_typer/bound_call_result.k	iface.conformance	expr.calls,resolve.members
@@ -5304,9 +5307,11 @@ sema/move_check/yield_const_element_move_only.k	move.copy	generators,lib.vector,
 sema/move_check/yield_const_move_only.k	move.copy	generators,sema.const,diag.clang
 sema/nullable/access_errors.k	null.narrowing	null.operators,resolve.members,expr.calls
 sema/nullable/alias.k	null.narrowing	ptr.kinds,closures
+sema/nullable/arm_known_null_expected.k	null.narrowing	expr.control
 sema/nullable/assign_refused_sets_state.k	null.narrowing	conv.primitive,lib.slice,stmt.bindings
 sema/nullable/capture_deref.k	null.narrowing	closures,ptr.kinds
 sema/nullable/cast_to_inner_note_unwrap.k	conv.casts	null.operators,diag.rendering
+sema/nullable/coalesce_literal_operand.k	null.narrowing	expr.control
 sema/nullable/coalesce_types.k	null.operators	ops.builtin,conv.primitive
 sema/nullable/extension_operator_ambiguous.k	extend	null.operators,expr.overloads,diag.registry,diag.rendering
 sema/nullable/extension_operator_refused.k	extend	null.operators,diag.registry

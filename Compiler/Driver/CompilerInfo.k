@@ -42,7 +42,11 @@ import Command::FlagTranslator::FlagTranslator
 import Config::CodeGen::CodeGenOptions
 import Config::Diagnostic::DiagnosticOptions
 import Config::Target::object_format_name
-import Diagnostic::Code::diag_from_code
+import Diagnostic::Code::{
+    DiagCode,
+    diag_from_bare_code,
+    diag_from_code,
+}
 import Diagnostic::Registry::{
     DiagID,
     diag_explain,
@@ -217,6 +221,31 @@ extend CompilerInstance {
 
         var diag_id = diag_from_code(code)
         var explain = diag_explain(diag_id)
+        if explain.is_empty() {
+            // SC028 without its severity letter: the explained codes of that
+            // number, one or an error that names them.
+            var bare = diag_from_bare_code(code)
+            if bare.size() == 1 {
+                diag_id = bare[0]
+                explain = diag_explain(diag_id)
+            } else if bare.size() > 1 {
+                var names = ""
+                for var k: usize = 0; k < bare.size(); ++k {
+                    if k != 0 {
+                        names += ", "
+                    }
+
+                    names += DiagCode(bare[k]) as string
+                }
+
+                io::eprintln(
+                    f"error: ambiguous diagnostic code '{code}': {names}",
+                )
+
+                return EXIT_FAILURE
+            }
+        }
+
         if explain.is_empty() {
             io::eprintln(f"error: unknown diagnostic code '{code}'")
             return EXIT_FAILURE

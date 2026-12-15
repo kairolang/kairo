@@ -124,6 +124,7 @@ import Sema::Check::EffectPropagation::canonical_set
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::Type::LaneRules::LaneOps
 import Sema::Type::NullnessFlow::{
+    NULL_READ_REFUSED,
     NullEnv,
     Nullness,
     null_env_copy,
@@ -362,12 +363,7 @@ pub class <T: type> ControlTyping {
         var ok          = true
         self.dyn()->flow.env = null_env_copy(c.t)
         var arms: [*Expr?]
-        arms.push(n->then_expr)
-        for var i: usize = 0; i < n->else_ifs.size(); ++i {
-            arms.push(n->else_ifs.get(i)->body)
-        }
-
-        arms.push(n->else_expr)
+        self.value_arms(n, &arms)
         var down:  *Type?   = self._literal_arms_type(&arms, expected)
         var bare:  [*Type?]
         var types: [*Type?]
@@ -432,6 +428,11 @@ pub class <T: type> ControlTyping {
             return &null
         }
 
+        if self._refuse_null_arms(&arms, acc, expected) {
+            self.dyn()->poison_only(n)
+            return &null
+        }
+
         self._lint_arm_casts(&arms, &types, &bare, acc)
         // every branch must actually convert to the join.
         self.dyn()->check_convertible(n->then_expr, acc)
@@ -441,6 +442,76 @@ pub class <T: type> ControlTyping {
 
         self.dyn()->check_convertible(n->else_expr, acc)
         return acc
+    }
+
+    /// The value arms of an `if`, `match` or `try` expression in source
+    /// order (null: a block arm); false for any other expression. The one
+    /// list the three typers and literal_expr_shape's ranking read.
+    fn value_arms(self, e: *Expr, arms: *[*Expr?]) -> bool {
+        var ie: *Expressions::IfExpr? = dyn_cast_if_present<Expressions::IfExpr>(
+            e,
+        )
+
+        if ie != &null {
+            arms->push(unwrap!(ie)->then_expr)
+            for var i: usize = 0; i < unwrap!(ie)->else_ifs.size(); ++i {
+                arms->push(unwrap!(ie)->else_ifs.get(i)->body)
+            }
+
+            arms->push(unwrap!(ie)->else_expr)
+            return true
+        }
+
+        var me: *Expressions::MatchExpr? = dyn_cast_if_present<Expressions::MatchExpr>(
+            e,
+        )
+
+        if me != &null {
+            for var i: usize = 0; i < unwrap!(me)->cases.size(); ++i {
+                arms->push(unwrap!(me)->cases.get(i)->expression)
+            }
+
+            return true
+        }
+
+        var te: *Expressions::TryCatchExpr? = dyn_cast_if_present<Expressions::TryCatchExpr>(
+            e,
+        )
+
+        if te == &null {
+            return false
+        }
+
+        arms->push(unwrap!(te)->try_expr)
+        for var i: usize = 0; i < unwrap!(te)->catch_arms.size(); ++i {
+            arms->push(unwrap!(te)->catch_arms.get(i)->body)
+        }
+
+        return true
+    }
+
+    /// A value-producing `if` or `match` whose context wants a non-null
+    /// value (`expected`) and whose arms joined to a nullable: an arm that
+    /// reads a place known to be null is refused as any other read of it is
+    /// (SC265E), instead of a conversion error at the whole expression. True
+    /// when one was refused.
+    priv fn _refuse_null_arms(self, arms: *[*Expr?], acc: *Type?, expected: *Type?) -> bool {
+        if expected == &null
+            || acc == &null
+            || self.dyn()->tu.nullable_inner(expected) != &null
+            || self.dyn()->tu.nullable_inner(acc) == &null {
+            return false
+        }
+
+        var refused = false
+        for var i: usize = 0; i < arms->size(); ++i {
+            var *a? = (*arms)[i]
+            if a != &null && self.dyn()->flow.read_value(unwrap!(a), true, true) == NULL_READ_REFUSED {
+                refused = true
+            }
+        }
+
+        return refused
     }
 
     /// The type every value arm (`if`, `match`, `try`/`catch`) takes when
@@ -879,10 +950,7 @@ pub class <T: type> ControlTyping {
         var bad_null          = self.match_null_missed(n->null_arm, st)
         var fl                = self.dyn()->flow.dead_env()
         var arms:    [*Expr?]
-        for var i: usize = 0; i < n->cases.size(); ++i {
-            arms.push(n->cases.get(i)->expression)
-        }
-
+        self.value_arms(n, &arms)
         var down:  *Type?   = self._literal_arms_type(&arms, expected)
         var bare:  [*Type?]
         var types: [*Type?]
@@ -913,7 +981,7 @@ pub class <T: type> ControlTyping {
 
             self.match_guard(mc)
             if mc->expression != &null {
-                var t: *Type? = self._type_arm(
+                var t: *Type? = self._arm_value(
                     unwrap!(mc->expression),
                     if (down != &null) => (down) else => acc,
                     &bare,
@@ -951,6 +1019,11 @@ pub class <T: type> ControlTyping {
             return &null
         }
 
+        if self._refuse_null_arms(&arms, acc, expected) {
+            self.dyn()->poison_only(n)
+            return &null
+        }
+
         self._lint_arm_casts(&arms, &types, &bare, acc)
         for var i: usize = 0; i < n->cases.size(); ++i {
             var *mc = n->cases.get(i)
@@ -970,11 +1043,7 @@ pub class <T: type> ControlTyping {
         var entry = null_env_copy(self.dyn()->flow.env)
         var arm_entry = self.dyn()->flow.try_entry(&entry, &null, n->try_expr)
         var arms: [*Expr?]
-        arms.push(n->try_expr)
-        for var i: usize = 0; i < n->catch_arms.size(); ++i {
-            arms.push(n->catch_arms.get(i)->body)
-        }
-
+        self.value_arms(n, &arms)
         var down:  *Type?   = self._literal_arms_type(&arms, expected)
         var bare:  [*Type?]
         var types: [*Type?]

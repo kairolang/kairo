@@ -154,6 +154,27 @@ pub fn take_instance_diag(@inout msg: string) -> DiagID {
     return DiagID::Invalid
 }
 
+/// every explained code a number written without its severity letter
+/// names (R049 -> R049E, R049N). diag_from_code keeps the letter
+/// mandatory: an attribute naming a code to allow or deny must name one.
+pub fn diag_from_bare_code(const text: string) -> [DiagID] {
+    var found: [DiagID]
+    var n               = text.size()
+    if n == 0 || text.data()[n - 1] < ('0' as u8) || text.data()[n - 1] > ('9' as u8) {
+        return found
+    }
+
+    var sevs: string = "FEWNRIVD"
+    for var k: usize = 0; k < sevs.size(); ++k {
+        var id = diag_from_code(text.copy() + sevs.subslice(k, 1))
+        if id != DiagID::Invalid {
+            found.push(id)
+        }
+    }
+
+    return found
+}
+
 /// the DiagID for a code as a user writes it: as a diagnostic prints
 /// it (C195W) or as its table spells it (C0195W).
 ///

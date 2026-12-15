@@ -3985,7 +3985,8 @@ pub class NullnessFlow {
     /// The consumer of `e` needs its VALUE (§4): a NULL_READ_* state.
     /// NARROWED leaves `e` (through its parentheses) typed `T`; REFUSED
     /// poisons it, and is the answer only when `must`, else NONE.
-    fn read_value(self, e: *Expr?, must: bool) -> u8 {
+    /// `only_null`: a place that is not known null is left alone (NONE).
+    fn read_value(self, e: *Expr?, must: bool, only_null: bool = false) -> u8 {
         if e == &null || e->is_poisoned() {
             return NULL_READ_NONE
         }
@@ -4002,7 +4003,7 @@ pub class NullnessFlow {
 
         var f    = self._read_list[((it->second) as usize)].copy()
         var *nt? = self.narrowed_type(x->type_)
-        if nt == &null {
+        if nt == &null || only_null && f.state != Nullness::Null {
             return NULL_READ_NONE
         }
 

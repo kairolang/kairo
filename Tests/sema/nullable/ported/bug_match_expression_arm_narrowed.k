@@ -1,4 +1,3 @@
-// XFAIL: *
 // In a value-form `match` on `x: i32?`, every arm after `case null` sees `x`
 // as non-null and reads it as `i32` (nullables.mdx, Matching a nullable:
 // `default => f"port {port}"  // port reads as i32`). Returning the narrowed
