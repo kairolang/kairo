@@ -214,9 +214,9 @@ fn binary_search(n: u64) {
         bench_tic()
         for var i: u64 = 0; i < ops; i += 1 {
             var q = rng.below(3 * n)
-            var r = s.binary_search(q)
-            if r.0 {
-                acc += r.1 as u64
+            var r? = s.binary_search(q)
+            if r? {
+                acc += r as u64
             } else {
                 acc += 1u64 << 40
             }

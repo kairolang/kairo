@@ -502,7 +502,8 @@ struct os_thr {
 static inline uintptr_t os_irq_save(void) {
     uintptr_t f;
 #if defined(__x86_64__)
-    __asm__ volatile("pushfq; popq %0; cli" : "=r"(f)::"memory");
+    /* the push must not land in a leaf caller's red zone; lea keeps the flags */
+    __asm__ volatile("leaq -128(%%rsp), %%rsp; pushfq; popq %0; leaq 128(%%rsp), %%rsp; cli" : "=r"(f)::"memory");
     return f & 0x200;
 #elif defined(__i386__)
     __asm__ volatile("pushfl; popl %0; cli" : "=r"(f)::"memory");

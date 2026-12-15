@@ -987,8 +987,20 @@ extend <T impl Ord> Slice<T> {
         return true
     }
 
-    pub fn binary_search(const self, const v: T) -> (bool, usize) { // found, and the index or insertion point
+    /// Index of the first element equal to `v`, or null. The slice is sorted.
+    pub fn binary_search(const self, const v: T) -> usize? {
         return sort_binary_search<T>(self.cbase(), self.len, &v)
+    }
+
+    /// Where `v` goes to keep the slice sorted: the index of the first
+    /// element not less than `v`, or `size()`.
+    pub fn insertion_point(const self, const v: T) -> usize {
+        return sort_lower_bound<T, SortOrdLess<T>>(
+            self.cbase(),
+            self.len,
+            &v,
+            SortOrdLess<T>(),
+        )
     }
 }
 
@@ -2476,32 +2488,17 @@ priv fn <T, C impl SortLess<T>> sort_lower_bound(base:    unsafe *const T,
     return lo
 }
 
-/// `(true, index of the first element equal to v)`, or `(false, insertion
-/// point)`. The range is sorted.
-priv fn <T, C impl SortLess<T>> sort_binary_search_with(base:    unsafe *const T,
-                                                        n:       usize,
-                                                        v:       *const T,
-                                                        const c: C) -> (bool, usize) {
-    var at    = sort_lower_bound<T, C>(base, n, v, c)
-    var found = false
+/// Index of the first element equal to `v`, or null. The range is sorted.
+priv fn <T impl Ord> sort_binary_search(base: unsafe *const T, n: usize, v: *const T) -> usize? {
+    const c  = SortOrdLess<T>()
+    var   at = sort_lower_bound<T, SortOrdLess<T>>(base, n, v, c)
     unsafe {
-        if at < n {
-            found = !c.lt(v, &base[at])
+        if at < n && !c.lt(v, &base[at]) {
+            return at
         }
     }
 
-    return (found, at)
-}
-
-priv fn <T impl Ord> sort_binary_search(base: unsafe *const T,
-                                        n:    usize,
-                                        v:    *const T) -> (bool, usize) {
-    return sort_binary_search_with<T, SortOrdLess<T>>(
-        base,
-        n,
-        v,
-        SortOrdLess<T>(),
-    )
+    return null
 }
 
 /// Index of the first element for which `pred` is false, in a range where

@@ -85,7 +85,7 @@ fn main() -> i32 {
     reads("var", a)
     const c: [i32; 5] = [1, 3, 3, 7, 9]
     reads("const", c)
-    io::println(f"const: size {c.size()} sorted {c.is_sorted()} search7 {c.binary_search(7).1}")
+    io::println(f"const: size {c.size()} sorted {c.is_sorted()} search7 {c.binary_search(7) ?? c.insertion_point(7)}")
 
     // The read members on a mutable array, not through a const parameter.
     var *ml? = a.last()

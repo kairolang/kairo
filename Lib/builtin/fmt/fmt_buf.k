@@ -210,9 +210,8 @@ pub class FmtBuf {
 
     /// Appends a string hole. With `spec == 0` the string is copied as is; otherwise precision
     /// truncates to that many codepoints, `?` quotes and escapes, and width/fill/alignment pad
-    /// (default left-aligned).
-    ///
-    /// **Note:** With `?`, width and alignment are not applied (the quoted text is written unpadded).
+    /// (default left-aligned). With `?`, the width counts the quoted text, quotes and escapes
+    /// included.
     pub inline fn put_str(self, const s: string, spec: u64) {
         if spec == 0 {
             self.text(s.data(), s.size(), s.codepoints())
@@ -229,7 +228,7 @@ pub class FmtBuf {
         }
 
         if (FmtBuf::flags_(spec) & 16) != 0 {
-            self.quoted_(s.data(), take_n, take_cp, spec)
+            self.quoted_(s.data(), take_n, 34, spec)
             return
         }
 
@@ -252,16 +251,13 @@ pub class FmtBuf {
         }
     }
 
-    /// Appends one character UTF-8 encoded, padded per `spec`; `?` writes it quoted and escaped
-    /// (`'a'`).
+    /// Appends one character UTF-8 encoded, padded per `spec` (default left-aligned); `?` writes it
+    /// quoted and escaped (`'a'`), and the width counts the quotes and escapes.
     pub fn put_char(self, c: char, spec: u64) {
         var tmp: [u8; 4]
         var n            = FmtBuf::encode_(c, &tmp[0])
         if (FmtBuf::flags_(spec) & 16) != 0 {
-            self.reserve_(n * 4 + 2)
-            self.byte_(39) // '
-            self.escaped_(&tmp[0], n, 39)
-            self.byte_(39)
+            self.quoted_(&tmp[0], n, 39, spec)
             return
         }
 
@@ -272,13 +268,15 @@ pub class FmtBuf {
         self.pad_(right, FmtBuf::fill_(spec))
     }
 
-    /// Appends a `byte` as two lowercase hex digits (`ff`); `#` adds `0x`. A byte is storage, not a
-    /// number, so there is no decimal form.
+    /// Appends a `byte` as two hex digits (`ff`, or `FF` when the spec sets the upper flag); `#`
+    /// adds `0x` (`0X` when upper). Width, fill and alignment pad as for a number. A byte is
+    /// storage, not a number, so there is no decimal form.
     pub fn put_byte(self, b: byte, spec: u64) {
-        var v            = b as u8
-        var tmp: [u8; 2]
-        tmp[0] = FmtBuf::digit_(v >> 4, false)
-        tmp[1] = FmtBuf::digit_(v & 15, false)
+        var v             = b as u8
+        var tmp:  [u8; 2]
+        var upper         = FmtBuf::upper_(spec)
+        tmp[0] = FmtBuf::digit_(v >> 4, upper)
+        tmp[1] = FmtBuf::digit_(v & 15, upper)
         var one: u64 = 1         // typed here: `1 << 55` alone is an i32
         var hex      = one << 55 // base field = 1 (hex)
         self.number_(&tmp[0], 2, false, spec | hex)
@@ -671,7 +669,7 @@ pub class FmtBuf {
             return 103
         }
 
-        var e: u8 = if (FmtBuf::flags_(spec) & 8) != 0 => 69 else => 101 // E e
+        var e: u8 = if FmtBuf::upper_(spec) => 69 else => 101 // E e
         return e
     }
 
@@ -884,6 +882,11 @@ pub class FmtBuf {
         return (spec >> 57) & 31
     }
 
+    /// The upper flag: hex digits and an `e` exponent in capitals.
+    priv static inline fn upper_(spec: u64) -> bool {
+        return (FmtBuf::flags_(spec) & 8) != 0
+    }
+
     // --- padding ------------------------------------------------------------------------
 
     /// Writes the left padding for `pad` fill codepoints under the spec's
@@ -1064,7 +1067,7 @@ pub class FmtBuf {
         var tmp:  [u8; 72]
         var i:    usize    = 72
         var base           = FmtBuf::base_(spec)
-        var upper          = (FmtBuf::flags_(spec) & 8) != 0
+        var upper          = FmtBuf::upper_(spec)
         unsafe {
             // Raw cursors: the digits of a u64 in any of these bases fit
             // the 72 bytes, and a remainder of a division by 100 indexes
@@ -1145,7 +1148,7 @@ pub class FmtBuf {
         var tmp:  [u8; 136]
         var i:    usize     = 136
         var base            = FmtBuf::base_(spec)
-        var upper           = (FmtBuf::flags_(spec) & 8) != 0
+        var upper           = FmtBuf::upper_(spec)
         if base == 0 {
             while mag >= 10 {
                 var q = mag / 10
@@ -1191,7 +1194,7 @@ pub class FmtBuf {
         var tmp:  [u8; 520]
         var i:    usize     = 520
         var base            = FmtBuf::base_(spec)
-        var upper           = (FmtBuf::flags_(spec) & 8) != 0
+        var upper           = FmtBuf::upper_(spec)
         if base == 0 {
             while mag >= 10 {
                 var q = mag / 10
@@ -1228,12 +1231,32 @@ pub class FmtBuf {
 
     // --- text ------------------------------------------------------------------------------
 
-    /// `"..."` with `"`, `\` and controls escaped. Width pads the quoted form.
-    priv fn quoted_(self, p: *const u8, n: usize, cp: usize, spec: u64) {
-        self.reserve_(n * 4 + 2)
-        self.byte_(34)
-        self.escaped_(p, n, 34)
-        self.byte_(34)
+    /// `p[0..n]` between `quote` (34 or 39) with `quote`, `\` and controls escaped. Width pads the quoted
+    /// form, in codepoints.
+    priv fn quoted_(self, p: *const u8, n: usize, quote: u8, spec: u64) {
+        var width = FmtBuf::width_(spec)
+        var head  = width * 4            // room for the widest left pad, every fill at four bytes
+        var len0  = self.len
+        var cp0   = self.cp_len
+        self.reserve_(head + n * 4 + 2)
+        // The left pad goes first and the quoted length is known only once escaped:
+        // write the text above the pad's room, then lay it down after the pad.
+        self.len = len0 + head
+        self.byte_(quote)
+        self.escaped_(p, n, quote)
+        self.byte_(quote)
+        if width == 0 {
+            return
+        }
+
+        var qn = self.len - (len0 + head)
+        var qc = self.cp_len - cp0
+        self.len    = len0
+        self.cp_len = cp0
+        var pad:  usize = if width > qc => width - qc else => 0
+        var right       = self.pad_open_(pad, spec, 1)
+        self.text(&self.data[len0 + head], qn, qc)
+        self.pad_(right, FmtBuf::fill_(spec))
     }
 
     priv fn escaped_(self, p: *const u8, n: usize, quote: u8) {

@@ -40,7 +40,7 @@ fn main() -> i32 {
     io::println(f"split {x.size()}/{y.size()} sum {sum} windows {w} chunks {c}")
     var i? = s.index_of(4)
     var j? = s.last_index_of(4)
-    var b  = s.binary_search(7)
+    var b  = (s.binary_search(7) != null, s.binary_search(7) ?? s.insertion_point(7))
     io::println(f"pp {s.partition_point(lt4)} has {s.contains(9)} idx {i ?? 99} last {j ?? 99} bs {b.0} {b.1} sorted {s.is_sorted()}")
     io::println(f"eq {s == s[0..6]} pre {s.starts_with(s[..2])} suf {s.ends_with(s[4..])} sub {s[1..=2].size()}")
     return 0

@@ -6,6 +6,8 @@
 
 import std::io
 
+eval NO_MATCH: usize = usize::MAX // what the hand-written searches return on a miss
+
 static FAILS: i32 = 0
 
 fn fail(const what: string) {
@@ -98,13 +100,13 @@ fn naive_rfind(const h: string, const n: string, to: usize) -> usize {
 }
 
 fn check(const h: string, const n: string, from: usize, const what: string) {
-    var f = n.find_in(h, from)
+    var f = n.find_in(h, from) ?? (NO_MATCH, 0)
     var w = naive_find(h, n, from)
     if f.0 != w || (w != NO_MATCH && f.1 != n.size()) {
         fail(f"find {what}: got {f.0}, want {w}")
     }
 
-    var r  = n.rfind_in(h, from)
+    var r  = n.rfind_in(h, from) ?? (NO_MATCH, 0)
     var wr = naive_rfind(h, n, from)
     if r.0 != wr || (wr != NO_MATCH && r.1 != n.size()) {
         fail(f"rfind {what}: got {r.0}, want {wr}")
@@ -145,8 +147,8 @@ fn random_cases(cases: usize) {
         if needle.size() > 0 {
             var c    = needle[0]
             var one  = needle[..1]
-            var cf   = c.find_in(hay, from).0
-            var cr   = c.rfind_in(hay, from).0
+            var cf   = (c.find_in(hay, from) ?? (NO_MATCH, 0)).0
+            var cr   = (c.rfind_in(hay, from) ?? (NO_MATCH, 0)).0
             var want = naive_find(hay, one, from)
             if cf != want {
                 fail(f"char find, case {k}")

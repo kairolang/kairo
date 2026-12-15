@@ -151,9 +151,9 @@ fn <T impl Elem> one_run(r: *Rng, run: u64) requires T impl Ord {
     } else if n > 0 {
         unsafe {
             var probe = rng_below(r, n as u64) as usize
-            var res   = s.binary_search(T::make(a[probe].key(), 0))
-            if res.1 > n {
-                fail("binary_search out of range", res.1 as u64, n as u64)
+            var res   = s.binary_search(T::make(a[probe].key(), 0)) ?? s.insertion_point(T::make(a[probe].key(), 0))
+            if res > n {
+                fail("binary_search out of range", res as u64, n as u64)
             }
         }
     }

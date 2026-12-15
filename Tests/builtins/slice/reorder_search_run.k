@@ -139,9 +139,10 @@ fn test_binary_search() -> u64 {
                     }
 
                     var hit = want < n && a[want] == v
-                    var got = sa.binary_search(v)
+                    var got = (sa.binary_search(v) != null, sa.binary_search(v) ?? sa.insertion_point(v))
                     check(got.0 == hit && got.1 == want, "binary_search u64", n as u64, v)
-                    var got2 = sp.binary_search(S64::make(v, 0))
+                    var got2 = (sp.binary_search(S64::make(v, 0)) != null,
+                                sp.binary_search(S64::make(v, 0)) ?? sp.insertion_point(S64::make(v, 0)))
                     check(got2.0 == hit && got2.1 == want, "binary_search s64", n as u64, v)
                 }
 

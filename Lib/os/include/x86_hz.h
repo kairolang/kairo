@@ -49,7 +49,8 @@ static inline uint64_t os_x86_tsc(void) { return __builtin_ia32_rdtsc(); }
 static inline uintptr_t os_x86_irq_off(void) {
     uintptr_t f;
 #if defined(__x86_64__)
-    __asm__ volatile("pushfq; popq %0; cli" : "=r"(f)::"memory");
+    /* the push must not land in a leaf caller's red zone; lea keeps the flags */
+    __asm__ volatile("leaq -128(%%rsp), %%rsp; pushfq; popq %0; leaq 128(%%rsp), %%rsp; cli" : "=r"(f)::"memory");
 #else
     __asm__ volatile("pushfl; popl %0; cli" : "=r"(f)::"memory");
 #endif

@@ -692,7 +692,7 @@ priv inline fn encode_to_(c: char, out: unsafe *u8) -> usize {
     return v == 0x2028 || v == 0x2029 || v == 0x202f || v == 0x205f || v == 0x3000
 }
 
-pub eval NO_MATCH: usize = usize::MAX // start of the range a Pattern returns on a miss
+priv eval NO_MATCH: usize = usize::MAX // a miss in the byte scanners below
 
 // --- search -----------------------------------------------------------------
 //
@@ -1207,17 +1207,17 @@ priv fn rfind_bytes_(h: unsafe *const u8, hn: usize, nd: unsafe *const u8, nn: u
     }
 }
 
-/// `Pattern::find_in_` for a byte-string needle: the range of the first match
-/// at or after byte `from`, or `(NO_MATCH, 0)`.
+/// `Pattern::find_in` for a byte-string needle: the range of the first match
+/// at or after byte `from`, or null.
 ///
 /// \safety As `find_bytes_`.
 priv fn find_in_(h:    unsafe *const u8,
                  hn:   usize,
                  nd:   unsafe *const u8,
                  nn:   usize,
-                 from: usize) -> (usize, usize) {
+                 from: usize) -> (usize, usize)? {
     if from > hn {
-        return (NO_MATCH, 0)
+        return null
     }
 
     var r: usize = 0
@@ -1226,14 +1226,14 @@ priv fn find_in_(h:    unsafe *const u8,
     }
 
     if r == NO_MATCH {
-        return (NO_MATCH, 0)
+        return null
     }
 
     return (from + r, nn)
 }
 
-/// `Pattern::rfind_in_` for a byte-string needle: the range of the last match
-/// ending at or before byte `to`, or `(NO_MATCH, 0)`. A `to` past the end is
+/// `Pattern::rfind_in` for a byte-string needle: the range of the last match
+/// ending at or before byte `to`, or null. A `to` past the end is
 /// the end.
 ///
 /// \safety As `rfind_bytes_`.
@@ -1241,7 +1241,7 @@ priv fn rfind_in_(h:  unsafe *const u8,
                   hn: usize,
                   nd: unsafe *const u8,
                   nn: usize,
-                  to: usize) -> (usize, usize) {
+                  to: usize) -> (usize, usize)? {
     var lim = to
     if lim > hn {
         lim = hn
@@ -1249,7 +1249,7 @@ priv fn rfind_in_(h:  unsafe *const u8,
 
     var r = rfind_bytes_(h, lim, nd, nn)
     if r == NO_MATCH {
-        return (NO_MATCH, 0)
+        return null
     }
 
     return (r, nn)
@@ -1720,10 +1720,10 @@ pub interface Append {
 }
 
 pub interface Pattern {
-    /// Byte range of the first match at or after byte `from`; start is NO_MATCH on a miss.
-    fn find_in(const self, const hay: string, from: usize) -> (usize, usize)
-    /// Byte range of the last match ending at or before byte `to`; start is NO_MATCH on a miss.
-    fn rfind_in(const self, const hay: string, to: usize) -> (usize, usize)
+    /// Start and length of the first match at or after byte `from`, or null.
+    fn find_in(const self, const hay: string, from: usize) -> (usize, usize)?
+    /// Start and length of the last match ending at or before byte `to`, or null.
+    fn rfind_in(const self, const hay: string, to: usize) -> (usize, usize)?
 }
 
 /// One type, three states, told apart by the low two bits of `meta`:
@@ -2477,10 +2477,10 @@ pub class string {
 
                 return NO_MATCH
             } else {
-                var v = self.sub_(lo, hi)
-                var (a, m) = p.find_in(v, 0)
-                if a == 0 {
-                    return m
+                var v  = self.sub_(lo, hi)
+                var r? = p.find_in(v, 0)
+                if r? && r.0 == 0 {
+                    return r.1
                 }
 
                 return NO_MATCH
@@ -2519,10 +2519,10 @@ pub class string {
 
                 return NO_MATCH
             } else {
-                var v = self.sub_(lo, hi)
-                var (a, m) = p.rfind_in(v, hi - lo)
-                if a != NO_MATCH && a + m == hi - lo {
-                    return m
+                var v  = self.sub_(lo, hi)
+                var r? = p.rfind_in(v, hi - lo)
+                if r? && r.0 + r.1 == hi - lo {
+                    return r.1
                 }
 
                 return NO_MATCH
@@ -2559,6 +2559,10 @@ pub class string {
         }
     }
 
+    /// The char that starts at byte `b`; `b` is a byte offset, not a char
+    /// index. Traps when `b` is out of range or inside a multi-byte char.
+    /// A read only: it takes the string by const and never changes it, so
+    /// reading a char does not touch the codepoint count.
     @hot_path pub inline fn op [] (const self, b: usize) -> char { // char starting at byte b; traps off a boundary
         @unlikely
         if b >= (self.meta >> LEN_SHIFT) {
@@ -2995,11 +2999,11 @@ extend string impl ToString {
 }
 
 extend string impl Pattern {
-    inline fn find_in(const self, const hay: string, from: usize) -> (usize, usize) {
+    inline fn find_in(const self, const hay: string, from: usize) -> (usize, usize)? {
         return find_in_(hay.raw(), hay.size(), self.raw(), self.size(), from)
     }
 
-    inline fn rfind_in(const self, const hay: string, to: usize) -> (usize, usize) {
+    inline fn rfind_in(const self, const hay: string, to: usize) -> (usize, usize)? {
         return rfind_in_(hay.raw(), hay.size(), self.raw(), self.size(), to)
     }
 }
@@ -3182,6 +3186,10 @@ extend string {
         return is_ascii_(self.raw(), m >> LEN_SHIFT)
     }
 
+    /// Bytes of text the string holds without another allocation: the
+    /// terminating NUL is not counted, so a fresh `with_capacity(n)` reports
+    /// `n`. A literal or a view owns no block and reports 0. The number is a
+    /// measure of this string's storage, not a limit on its length.
     @pure pub inline fn capacity(const self) -> usize { // 0 unless heap
         if (self.meta & OWN_BIT) != 0 {
             unsafe {
@@ -3490,13 +3498,11 @@ extend string {
 
     // search, byte offsets
     pub fn <P impl Pattern> op in (const self, const p: P) -> bool {
-        var (a, m) = p.find_in(self, 0)
-        return a != NO_MATCH
+        return p.find_in(self, 0) != null
     }
 
     pub fn <P impl Pattern> contains(const self, const p: P) -> bool {
-        var (a, m) = p.find_in(self, 0)
-        return a != NO_MATCH
+        return p.find_in(self, 0) != null
     }
 
     pub fn <P impl Pattern> starts_with(const self, const p: P) -> bool {
@@ -3508,21 +3514,21 @@ extend string {
     }
 
     pub fn <P impl Pattern> find(const self, const p: P) -> usize? {
-        var (a, m) = p.find_in(self, 0)
-        if a == NO_MATCH {
+        var r? = p.find_in(self, 0)
+        if r == null {
             return null
         }
 
-        return a
+        return r.0
     }
 
     pub fn <P impl Pattern> rfind(const self, const p: P) -> usize? {
-        var (a, m) = p.rfind_in(self, self.size())
-        if a == NO_MATCH {
+        var r? = p.rfind_in(self, self.size())
+        if r == null {
             return null
         }
 
-        return a
+        return r.0
     }
 
     /// Matches that do not overlap, counted from the start. An empty pattern
@@ -3532,10 +3538,12 @@ extend string {
         var from:  usize = 0
         var total: usize = 0
         while from <= n {
-            var (a, m) = p.find_in(self, from)
-            if a == NO_MATCH {
+            var r? = p.find_in(self, from)
+            if r == null {
                 break
             }
+
+            var (a, m) = unwrap!(r)
 
             total += 1
             from = a + m
@@ -3633,19 +3641,23 @@ extend string {
     }
 
     pub fn <P impl Pattern> split_once(const self, const p: P) -> (string, string)? {
-        var (a, m) = p.find_in(self, 0)
-        if a == NO_MATCH {
+        var r? = p.find_in(self, 0)
+        if r == null {
             return null
         }
+
+        var (a, m) = unwrap!(r)
 
         return (self.sub_(0, a), self.sub_(a + m, self.size()))
     }
 
     pub fn <P impl Pattern> rsplit_once(const self, const p: P) -> (string, string)? {
-        var (a, m) = p.rfind_in(self, self.size())
-        if a == NO_MATCH {
+        var r? = p.rfind_in(self, self.size())
+        if r == null {
             return null
         }
+
+        var (a, m) = unwrap!(r)
 
         return (self.sub_(0, a), self.sub_(a + m, self.size()))
     }
@@ -3664,10 +3676,12 @@ extend string {
         var left         = max
         if left != 0 {
             while left > 1 && from <= n {
-                var (a, m) = p.find_in(self, from)
-                if a == NO_MATCH {
+                var r? = p.find_in(self, from)
+                if r == null {
                     break
                 }
+
+                var (a, m) = unwrap!(r)
 
                 var at = start
                 start = a + m
@@ -3696,10 +3710,12 @@ extend string {
         var unsafe *q   = self.raw()
         if left != 0 {
             while left > 1 && more {
-                var (a, m) = p.rfind_in(self, to)
-                if a == NO_MATCH {
+                var r? = p.rfind_in(self, to)
+                if r == null {
                     break
                 }
+
+                var (a, m) = unwrap!(r)
 
                 var stop = end
                 end = a
@@ -3743,10 +3759,12 @@ extend string {
         var from:  usize = 0
         var left         = max
         while left > 0 && from <= n {
-            var (a, m) = p.find_in(self, from)
-            if a == NO_MATCH {
+            var r? = p.find_in(self, from)
+            if r == null {
                 break
             }
+
+            var (a, m) = unwrap!(r)
 
             out.push_str(self.sub_(start, a))
             out.push_str(by)

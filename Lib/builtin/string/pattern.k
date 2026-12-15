@@ -5,7 +5,7 @@ import string::*
 
 /// A char matches its UTF-8 form: one byte for ASCII, found a word at a time.
 extend char impl Pattern {
-    inline fn find_in(const self, const hay: string, from: usize) -> (usize, usize) {
+    inline fn find_in(const self, const hay: string, from: usize) -> (usize, usize)? {
         var buf: [u8; 4] = [0, 0, 0, 0]
         unsafe {
             var n = string::encode_(self, &buf[0] as unsafe *u8)
@@ -13,7 +13,7 @@ extend char impl Pattern {
         }
     }
 
-    inline fn rfind_in(const self, const hay: string, to: usize) -> (usize, usize) {
+    inline fn rfind_in(const self, const hay: string, to: usize) -> (usize, usize)? {
         var buf: [u8; 4] = [0, 0, 0, 0]
         unsafe {
             var n = string::encode_(self, &buf[0] as unsafe *u8)
@@ -30,7 +30,7 @@ pub struct Pred {
 /// Matches one char the predicate accepts. A `from` or a `to` inside a
 /// char moves to the next boundary in the direction of the search.
 extend Pred impl Pattern {
-    fn find_in(const self, const hay: string, from: usize) -> (usize, usize) {
+    fn find_in(const self, const hay: string, from: usize) -> (usize, usize)? {
         var n = hay.size()
         var i = from
         while i < n && !hay.is_char_boundary(i) {
@@ -46,10 +46,10 @@ extend Pred impl Pattern {
             i += w
         }
 
-        return (NO_MATCH, 0)
+        return null
     }
 
-    fn rfind_in(const self, const hay: string, to: usize) -> (usize, usize) {
+    fn rfind_in(const self, const hay: string, to: usize) -> (usize, usize)? {
         var i = to
         if i > hay.size() {
             i = hay.size()
@@ -67,6 +67,6 @@ extend Pred impl Pattern {
             }
         }
 
-        return (NO_MATCH, 0)
+        return null
     }
 }

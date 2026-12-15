@@ -44,8 +44,8 @@
 
 /* The fatal signals a program's `@signal_handler` (the C function
  * kairo_signal_handler(msg, len, sig)) receives, on every target, numbered
- * as the builtin's SIGNAL is (Linux numbering) whatever the host calls them,
- * and the message each comes with.
+ * as the builtin's SIGNAL is on that target (Linux numbering, or the one
+ * macOS, FreeBSD and NetBSD share), and the message each comes with.
  *
  * Hosted (POSIX, Windows): with KAIRO_RT_SIGNAL_HANDLER defined (the driver
  * defines it in a program with a `@signal_handler`) crash.c catches these
@@ -66,7 +66,11 @@
  * vector stub runs the handler on a stack that is known good (an IST stack
  * on x86_64), never the faulting one. */
 #define KAIRO_RT_SIG_ILL  4
+#if defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__)
+#define KAIRO_RT_SIG_BUS  10
+#else
 #define KAIRO_RT_SIG_BUS  7
+#endif
 #define KAIRO_RT_SIG_FPE  8
 #define KAIRO_RT_SIG_SEGV 11
 

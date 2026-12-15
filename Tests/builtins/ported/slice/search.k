@@ -158,7 +158,8 @@ fn sortedness() {
 /// scan: a hit names an equal element, a miss names the insertion point.
 fn binary_all(const tag: string, const s: [const i32;], lo: i32, hi: i32, code: i32) {
     for var x: i32 = lo; x <= hi; ++x {
-        var (found, at) = s.binary_search(x)
+        var found = s.binary_search(x) != null
+        var at = s.binary_search(x) ?? s.insertion_point(x)
         var want: usize = 0
         var present = false
         for var i: usize = 0; i < s.size(); ++i {
@@ -188,14 +189,18 @@ fn binary_all(const tag: string, const s: [const i32;], lo: i32, hi: i32, code: 
 fn binary_search_int() {
     var none: [i32]
     const e: [const i32;] = none
-    var (f0, a0) = e.binary_search(1)
+    var f0 = e.binary_search(1) != null
+    var a0 = e.binary_search(1) ?? e.insertion_point(1)
     check(!f0 && a0 == 0, "binary_search on empty", 50)
 
     var one: [i32] = [1]
     const o: [const i32;] = one
-    var (f1, a1) = o.binary_search(0)
-    var (f2, a2) = o.binary_search(1)
-    var (f3, a3) = o.binary_search(2)
+    var f1 = o.binary_search(0) != null
+    var a1 = o.binary_search(0) ?? o.insertion_point(0)
+    var f2 = o.binary_search(1) != null
+    var a2 = o.binary_search(1) ?? o.insertion_point(1)
+    var f3 = o.binary_search(2) != null
+    var a3 = o.binary_search(2) ?? o.insertion_point(2)
     check(!f1 && a1 == 0 && f2 && a2 == 0 && !f3 && a3 == 1, "binary_search on one element", 51)
 
     var distinct: [i32] = [1, 2, 4, 6, 8, 9]
@@ -212,8 +217,10 @@ fn binary_search_int() {
     binary_all("all equal", sm, 2, 4, 61)
     var ext: [i32] = [i32::MIN, -1, 0, i32::MAX]
     const x: [const i32;] = ext
-    var (fm, am) = x.binary_search(i32::MIN)
-    var (fM, aM) = x.binary_search(i32::MAX)
+    var fm = x.binary_search(i32::MIN) != null
+    var am = x.binary_search(i32::MIN) ?? x.insertion_point(i32::MIN)
+    var fM = x.binary_search(i32::MAX) != null
+    var aM = x.binary_search(i32::MAX) ?? x.insertion_point(i32::MAX)
     check(fm && am == 0 && fM && aM == 3, "binary_search at the extremes of i32", 64)
 
     for var n: usize = 0; n <= 70; ++n {
@@ -230,20 +237,27 @@ fn binary_search_int() {
 fn binary_search_other() {
     var w: [string] = ["ant", "bee", "cat", "dog", "emu"]
     const sw: [const string;] = w
-    var (f, a) = sw.binary_search("cat")
+    var f = sw.binary_search("cat") != null
+    var a = sw.binary_search("cat") ?? sw.insertion_point("cat")
     check(f && a == 2, "string binary_search hit", 70)
-    var (g, b) = sw.binary_search("cow")
+    var g = sw.binary_search("cow") != null
+    var b = sw.binary_search("cow") ?? sw.insertion_point("cow")
     check(!g && b == 3, "string binary_search miss", 71)
-    var (h, c) = sw.binary_search("aardvark")
-    var (k, d) = sw.binary_search("zebra")
+    var h = sw.binary_search("aardvark") != null
+    var c = sw.binary_search("aardvark") ?? sw.insertion_point("aardvark")
+    var k = sw.binary_search("zebra") != null
+    var d = sw.binary_search("zebra") ?? sw.insertion_point("zebra")
     check(!h && c == 0 && !k && d == 5, "string binary_search before and after", 72)
-    var (m, n) = sw.binary_search("")
+    var m = sw.binary_search("") != null
+    var n = sw.binary_search("") ?? sw.insertion_point("")
     check(!m && n == 0, "string binary_search of the empty string", 73)
 
     var bytes: [u8] = [1, 3, 5, 200, 255]
     const sb: [const u8;] = bytes
-    var (p, q) = sb.binary_search(200)
-    var (r, t) = sb.binary_search(4)
+    var p = sb.binary_search(200) != null
+    var q = sb.binary_search(200) ?? sb.insertion_point(200)
+    var r = sb.binary_search(4) != null
+    var t = sb.binary_search(4) ?? sb.insertion_point(4)
     check(p && q == 3 && !r && t == 2, "u8 binary_search", 74)
 }
 
@@ -279,8 +293,10 @@ fn instrumented() {
         const t: [const Inst;] = w
         var moves0 = MOVES
         check(s.is_sorted(), "inst is_sorted", 93)
-        var (f, a) = s.binary_search(Inst(6, 99))
-        var (g, b) = s.binary_search(Inst(7, 99))
+        var f = s.binary_search(Inst(6, 99)) != null
+        var a = s.binary_search(Inst(6, 99)) ?? s.insertion_point(Inst(6, 99))
+        var g = s.binary_search(Inst(7, 99)) != null
+        var b = s.binary_search(Inst(7, 99)) ?? s.insertion_point(Inst(7, 99))
         check(f && a == 3 && !g && b == 4, "inst binary_search", 94)
         check(s.partition_point(inst_below_3) == 2, "inst partition_point", 95)
         var li? = s.last_index_of(Inst(4, 99))

@@ -60,44 +60,83 @@ pub enum MemoryOrder derives i32 {
     SeqCst  = 5,
 }
 
-eval if defined!(__unix__) || defined!(__KAIRO_SYSTEM_STATIC_HEAP__) {
-    /// A POSIX signal number, for `__builtin_signal`. The values are the Linux numbering.
-    ///
-    /// On a target with no OS whose os layer supplies the runtime, all of them exist (sys::signal
-    /// raises them). On other non-unix targets only `SIGINT`, `SIGILL`, `SIGABRT`, `SIGFPE`,
-    /// `SIGSEGV` and `SIGTERM` exist.
-    pub enum SIGNAL derives i32 {
-        SIGHUP    = 1,
-        SIGINT    = 2,
-        SIGQUIT   = 3,
-        SIGILL    = 4,
-        SIGTRAP   = 5,
-        SIGABRT   = 6,
-        SIGBUS    = 7,
-        SIGFPE    = 8,
-        SIGKILL   = 9,
-        SIGUSR1   = 10,
-        SIGSEGV   = 11,
-        SIGUSR2   = 12,
-        SIGPIPE   = 13,
-        SIGALRM   = 14,
-        SIGTERM   = 15,
-        SIGSTKFLT = 16,
-        SIGCHLD   = 17,
-        SIGCONT   = 18,
-        SIGSTOP   = 19,
-        SIGTSTP   = 20,
-        SIGTTIN   = 21,
-        SIGTTOU   = 22,
-        SIGURG    = 23,
-        SIGXCPU   = 24,
-        SIGXFSZ   = 25,
-        SIGVTALRM = 26,
-        SIGPROF   = 27,
-        SIGWINCH  = 28,
-        SIGIO     = 29,
-        SIGPWR    = 30,
-        SIGSYS    = 31,
+eval if defined!(__unix__) || defined!(__APPLE__) || defined!(__KAIRO_SYSTEM_STATIC_HEAP__) {
+    eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
+        /// A POSIX signal number, for `__builtin_signal`. The values are the target's own: here the
+        /// numbering macOS, FreeBSD and NetBSD share, which differs from Linux's for `SIGBUS`,
+        /// `SIGSYS`, `SIGURG`, `SIGSTOP`, `SIGTSTP`, `SIGCONT`, `SIGCHLD`, `SIGIO`, `SIGUSR1` and
+        /// `SIGUSR2`. `SIGSTKFLT` and `SIGPWR` do not exist on these targets.
+        pub enum SIGNAL derives i32 {
+            SIGHUP    = 1,
+            SIGINT    = 2,
+            SIGQUIT   = 3,
+            SIGILL    = 4,
+            SIGTRAP   = 5,
+            SIGABRT   = 6,
+            SIGFPE    = 8,
+            SIGKILL   = 9,
+            SIGBUS    = 10,
+            SIGSEGV   = 11,
+            SIGSYS    = 12,
+            SIGPIPE   = 13,
+            SIGALRM   = 14,
+            SIGTERM   = 15,
+            SIGURG    = 16,
+            SIGSTOP   = 17,
+            SIGTSTP   = 18,
+            SIGCONT   = 19,
+            SIGCHLD   = 20,
+            SIGTTIN   = 21,
+            SIGTTOU   = 22,
+            SIGIO     = 23,
+            SIGXCPU   = 24,
+            SIGXFSZ   = 25,
+            SIGVTALRM = 26,
+            SIGPROF   = 27,
+            SIGWINCH  = 28,
+            SIGUSR1   = 30,
+            SIGUSR2   = 31,
+        }
+    } else {
+        /// A POSIX signal number, for `__builtin_signal`. The values are the Linux numbering, which
+        /// is also the numbering of every target with no OS.
+        ///
+        /// On a target with no OS whose os layer supplies the runtime, all of them exist (sys::signal
+        /// raises them). On other non-unix targets only `SIGINT`, `SIGILL`, `SIGABRT`, `SIGFPE`,
+        /// `SIGSEGV` and `SIGTERM` exist.
+        pub enum SIGNAL derives i32 {
+            SIGHUP    = 1,
+            SIGINT    = 2,
+            SIGQUIT   = 3,
+            SIGILL    = 4,
+            SIGTRAP   = 5,
+            SIGABRT   = 6,
+            SIGBUS    = 7,
+            SIGFPE    = 8,
+            SIGKILL   = 9,
+            SIGUSR1   = 10,
+            SIGSEGV   = 11,
+            SIGUSR2   = 12,
+            SIGPIPE   = 13,
+            SIGALRM   = 14,
+            SIGTERM   = 15,
+            SIGSTKFLT = 16,
+            SIGCHLD   = 17,
+            SIGCONT   = 18,
+            SIGSTOP   = 19,
+            SIGTSTP   = 20,
+            SIGTTIN   = 21,
+            SIGTTOU   = 22,
+            SIGURG    = 23,
+            SIGXCPU   = 24,
+            SIGXFSZ   = 25,
+            SIGVTALRM = 26,
+            SIGPROF   = 27,
+            SIGWINCH  = 28,
+            SIGIO     = 29,
+            SIGPWR    = 30,
+            SIGSYS    = 31,
+        }
     }
 } else {
     /// A signal number, for `__builtin_signal`. Non-unix targets have only the C standard signals

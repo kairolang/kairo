@@ -12,6 +12,8 @@
 
 import std::io
 
+eval NO_MATCH: usize = usize::MAX // what the hand-written searches return on a miss
+
 static CODE: i32 = 0
 
 fn ck(ok: bool, id: i32, const name: string) {

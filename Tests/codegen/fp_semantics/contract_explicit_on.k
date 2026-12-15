@@ -4,8 +4,8 @@
 // RUN: %kairo %s --emit=llvm-ir -O2 --target=x86_64-linux-musl --mcpu=haswell --fp-contract=on --cache-dir %t.d/hsw
 // RUN: %FileCheck %s --check-prefixes=CHECK,HSW < %t.d/hsw/contract_explicit_on.ll
 // RUN: rm -f %t.exe
-// RUN: %kairo %s -O2 --mcpu=baseline --fp-contract=on -o %t.exe
-// RUN: %t.exe | %FileCheck %s --check-prefix=OUT
+// RUN: %if host-x86_64 %{ %kairo %s -O2 --mcpu=baseline --fp-contract=on -o %t.exe %}
+// RUN: %if host-x86_64 %{ %t.exe | %FileCheck %s --check-prefix=OUT %}
 //
 // A written `--fp-contract=on` is the default's rule: a multiply and an
 // add fuse only where the function's features have a fused multiply-add,

@@ -165,6 +165,8 @@ builtins/copyable_assoc_bound_run.k	iface.conformance	iface.assoc-types,iface.wi
 builtins/cxx_hash_adapter.k	cxx.std-containers	lib.map-set,iface.conformance
 builtins/default_containers_run.k	lib.map-set	lib.vector,generics.instantiation
 builtins/derived_plus_path_no_copy.k	move.check	lib.string,move.copy
+builtins/fmtbuf_char_pad_run.k	lib.fmt	fmt.fstrings,lib.string
+builtins/fmtbuf_spec_run.k	lib.fmt	fmt.fstrings,lib.string
 builtins/for_binder_moves_string.k	iter.for-loops	move.check,lib.string
 builtins/for_borrow_string_binders.k	iter.for-loops	lib.string,lib.map-set
 builtins/for_borrow_string_change.k	iter.for-loops	move.copy,diag.rendering
@@ -377,6 +379,7 @@ builtins/ported/vector/traps.k	lib.bounds	lib.vector,panic.crash
 builtins/purity_bit_intrinsics.k	intrinsics	purity
 builtins/range_literal_argument.k	expr.literals	expr.calls,lib.vector,lib.string
 builtins/slice/api_run.k	lib.slice	lib.iter,lib.bounds
+builtins/slice/binary_search_result_run.k	lib.slice	null.operators
 builtins/slice/bounds_fail_run.k	lib.bounds	lib.slice,panic.crash
 builtins/slice/codegen_asm.k	lib.slice	cg.options,opt.pipeline
 builtins/slice/const_read_run.k	lib.slice	sema.const
@@ -413,7 +416,9 @@ builtins/string/helpers.k	lib.string	lib.text-numbers,iface.conformance
 builtins/string/iterate.k	lib.string	lib.iter,iter.for-loops
 builtins/string/layout.k	lib.string	layout.records,layout.relocatable
 builtins/string/mutate.k	lib.string	strings.literals,lib.bounds
+builtins/string/no_match_private.k	lib.string	resolve.visibility
 builtins/string/order_eq.k	lib.string	ops.semantics,ops.builtin
+builtins/string/pattern_result.k	lib.string	iface.conformance,null.operators
 builtins/string/search.k	lib.string	closures,lib.iter
 builtins/string/search_diff.k	lib.string	closures
 builtins/string/traps.k	lib.string	lib.bounds,panic.crash
@@ -1914,6 +1919,10 @@ codegen/intrinsics/generic_and_target.k	intrinsics	generics.instantiation,drv.ta
 codegen/intrinsics/inline_wrappers_o2.k	intrinsics	cg.options
 codegen/intrinsics/kairo_trait_dependent.k	intrinsics	eval.if,generics.unbounded,null.layout
 codegen/intrinsics/signal.k	intrinsics	panic.crash
+codegen/intrinsics/signal_numbers_freebsd.k	intrinsics	panic.crash
+codegen/intrinsics/signal_numbers_linux.k	intrinsics	panic.crash
+codegen/intrinsics/signal_numbers_macos.k	intrinsics	panic.crash
+codegen/intrinsics/signal_numbers_netbsd.k	intrinsics	panic.crash
 codegen/intrinsics/unpredictable_select.k	intrinsics	cg.options,opt.pipeline
 codegen/iter/arrays.k	iter.for-loops	arrays
 codegen/iter/binder_moves_yielded_run.k	iter.for-loops	generators,move.check
@@ -3099,6 +3108,7 @@ os/freebsd/x86_64.k	os.raw	cxx.macro-const,ffi.declarations
 os/gen_oracle_verdicts.k	os.raw	cxx.macro-const
 os/gen_selftest.k	os.raw	-
 os/import_order.k	os.raw	ffi.declarations
+os/irq_off_red_zone.k	os.raw	tools.kcc
 os/legacy/boot_drive_unknown_run.k	os.raw	target.freestanding
 os/legacy/boot_sector.k	os.raw	link.elf,target.freestanding
 os/legacy/crash_heap_hold_run.k	os.raw	sys.gen,target.freestanding,panic.crash

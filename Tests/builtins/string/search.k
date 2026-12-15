@@ -5,6 +5,8 @@
 
 import std::io
 
+eval NO_MATCH: usize = usize::MAX // what the hand-written searches return on a miss
+
 static FAILS: i32 = 0
 
 fn ck(ok: bool, id: i32) {
@@ -147,7 +149,7 @@ fn main() -> i32 {
 
             for var from: usize = 0; from <= big.size(); from += 1 {
                 var want = naive_find(big, n, from)
-                var got  = n.find_in(big, from).0
+                var got  = (n.find_in(big, from) ?? (NO_MATCH, 0)).0
                 if got != want {
                     bad += 1
                 }
@@ -174,18 +176,18 @@ fn main() -> i32 {
     ck(at(worst.find(needle)) == 20000 && at(worst.rfind(needle)) == 20000, 91)
 
     // Pattern ranges: start and length, and where the search resumes.
-    var r = "é".find_in(mixed, 0)
-    ck(r.0 == 1 && r.1 == 2, 100)
+    var r? = "é".find_in(mixed, 0)
+    ck(r? && r.0 == 1 && r.1 == 2, 100)
     r = "é".find_in(mixed, 2)
-    ck(r.0 == 11 && r.1 == 2, 101)
+    ck(r? && r.0 == 11 && r.1 == 2, 101)
     r = "é".find_in(mixed, 12)
-    ck(r.0 == NO_MATCH, 102)
+    ck(r == null, 102)
     r = "é".rfind_in(mixed, 12)
-    ck(r.0 == 1 && r.1 == 2, 103)
+    ck(r? && r.0 == 1 && r.1 == 2, 103)
     r = "é".rfind_in(mixed, 2)
-    ck(r.0 == NO_MATCH, 104)
+    ck(r == null, 104)
     r = "".find_in(mixed, 99)
-    ck(r.0 == NO_MATCH, 105)
+    ck(r == null, 105)
 
     if FAILS == 0 {
         io::println("ok")
