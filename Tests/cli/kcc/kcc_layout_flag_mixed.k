@@ -4,7 +4,6 @@
 // "are rejected in any translation unit that touches Kairo types").
 // inputs/use_shapes.cc includes shapes.k, so it is such a TU.
 //
-// XFAIL: *
 // Ticket "[Driver] Bring clang's options into kairo (the \"clang flags
 // pass\")": the doc's error
 // for a layout-affecting flag (and for a single-language flag in a mixed

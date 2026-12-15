@@ -41,6 +41,7 @@ ffi "c++" import "llvm/Option/Arg.h"
 ffi "c++" import "llvm/Option/ArgList.h"
 ffi "c++" import "llvm/Option/Option.h"
 ffi "c++" import "llvm/Option/OptTable.h"
+ffi "c++" import "llvm/TargetParser/Host.h"
 ffi "c++" import "llvm/TargetParser/Triple.h"
 ffi "c++" import "llvm/TargetParser/X86TargetParser.h"
 ffi "c++" import "llvm/Support/FileSystem.h"
@@ -56,6 +57,7 @@ import Config::Target::{
     TargetOptions,
 }
 import Diagnostic::ClangDiagLookup::clang_diag_group
+import Support::Ascii::split
 import std::c_char
 
 /// Which clang command line a word is for.
@@ -426,9 +428,16 @@ priv fn _fx_reverse_rows() -> [RevRow] {
 /// clang claims these on its link job, so a compile line of a run that
 /// links must not carry them or clang warns them unused. A link word kcc
 /// does not honour (-fuse-ld=bfd, --ld-path=) is not here and keeps that
-/// warning, which is then the truth.
+/// warning, which is then the truth. -stdlib=libc++ and -static-libstdc++
+/// are met too: the toolchain's C++ library is its own libc++, linked from
+/// an archive, so there is no libstdc++ to make static (link_words refuses
+/// the other -stdlib= values).
 priv fn _fx_link_met(const w: string) -> bool {
-    return w == "-fuse-ld=lld" || w == "-static-libgcc" || w == "-shared-libgcc"
+    return w == "-fuse-ld=lld"
+        || w == "-static-libgcc"
+        || w == "-shared-libgcc"
+        || w == "-static-libstdc++"
+        || w == "-stdlib=libc++"
 }
 
 pub class FlagTranslator {
@@ -1828,6 +1837,151 @@ pub class FlagTranslator {
         }
 
         return o
+    }
+
+    /// ## link words
+
+    /// What kcc's clang-only words (`user`) ask of the link, as kairo words
+    /// appended to `out`; they stay clang's for the C/C++ compiles too.
+    ///
+    /// - -fsanitize=address and =thread: -fsanitize-address and
+    ///   -fsanitize-thread, so the link adds that runtime
+    ///   (Toolchain::_find_sanitizer_rt) and names it when the toolchain has
+    ///   none. A link cannot honour any other sanitizer (no runtime of its
+    ///   own), except those that need none: cfi, kcfi, shadow-call-stack,
+    ///   fuzzer-no-link, and any sanitizer under -fsanitize-trap.
+    /// - -flto, -flto=thin|full|auto|jobserver, -fno-lto: --lto=, with
+    ///   auto and jobserver as full, as clang reads them.
+    /// - -pthread: -l pthread, unless the link names no default libraries
+    ///   (a word of `out` says so) or the target has its threads in the C
+    ///   library (_links_pthread), as clang adds -lpthread.
+    /// - -stdlib=: the toolchain links its own libc++ only, so any other
+    ///   library is refused, on a run that links or not.
+    ///
+    /// `links` is whether the run links.
+    ///
+    /// ### Returns
+    /// false with `error` set when a word cannot be honoured.
+    pub static fn link_words(const user:   [string],
+                             links:        bool,
+                             @inout out:   [string],
+                             @inout error: string) -> bool {
+        var asan             = false
+        var tsan             = false
+        var trap             = false
+        var pthread          = false
+        var lto              = ""
+        var others: [string]
+        for const *w in user {
+            var s = w->copy()
+            if s.starts_with("-fsanitize=") || s.starts_with("-fno-sanitize=") {
+                var on          = s.starts_with("-fsanitize=")
+                var skip: usize = if on => (11) else => 14
+                for const *n in split(s[skip..].copy(), (',' as u8), false) {
+                    if *n == "address" {
+                        asan = on
+                    } else if *n == "thread" {
+                        tsan = on
+                    } else {
+                        var kept: [string]
+                        for const *o in others {
+                            if *o != *n {
+                                kept.push(o->copy())
+                            }
+                        }
+
+                        if on {
+                            kept.push(n->copy())
+                        }
+
+                        others = kept
+                    }
+                }
+            } else if s.starts_with("-fsanitize-trap")
+                || s == "-fsanitize-undefined-trap-on-error" {
+                trap = true
+            } else if s == "-pthread" {
+                pthread = true
+            } else if s == "-fno-lto" {
+                lto = "off"
+            } else if s.starts_with("-flto=") {
+                var v = s[6..].copy()
+                if v == "auto" || v == "jobserver" {
+                    v = "full"
+                }
+
+                if v != "full" && v != "thin" {
+                    (error) = f"unsupported argument '{v}' to option '-flto='"
+                    return false
+                }
+
+                lto = v.copy()
+            } else if s.starts_with("-stdlib=") {
+                var v = s[8..].copy()
+                if v != "libc++" {
+                    (error) = f"-stdlib={v}: the toolchain's C++ library is its own libc++, so a C++ library built against {v} cannot be linked with it; build that library with kcc or use its C API"
+                    return false
+                }
+            }
+        }
+
+        if links && !trap {
+            for const *n in others {
+                if n->starts_with("cfi")
+                    || *n == "kcfi"
+                    || *n == "shadow-call-stack"
+                    || *n == "fuzzer-no-link" {
+                    continue
+                }
+
+                var nm = n->copy()
+                (error) = f"-fsanitize={nm}: the link has the runtimes of address and thread only, and {nm} needs one it does not have; link without it, or add -fsanitize-trap so it needs none"
+                return false
+            }
+        }
+
+        if asan {
+            out.push("-fsanitize-address")
+        }
+
+        if tsan {
+            out.push("-fsanitize-thread")
+        }
+
+        if !lto.is_empty() {
+            out.push("--lto=" + lto)
+        }
+
+        if pthread && !("--no-default-libs" in out) && FlagTranslator::_links_pthread(out) {
+            out.push("-l")
+            out.push("pthread")
+        }
+
+        return true
+    }
+
+    /// Whether clang's link for the target of kairo words `kw` (the host's
+    /// without a --target=) names -lpthread for -pthread. macOS, MSVC and
+    /// Android have threads in the C library, and the last two no such
+    /// library to find.
+    priv static fn _links_pthread(const kw: [string]) -> bool {
+        var triple = kairo::std::from_std_string<string>(
+            llvm::sys::getProcessTriple(),
+        )
+
+        for const *w in kw {
+            if w->starts_with("--target=") {
+                var s = w->copy()
+                triple = s[9..].copy()
+            }
+        }
+
+        var tr = llvm::Triple(llvm::Triple::normalize(kairo::sref(triple)))
+        return (tr.isOSLinux() && !tr.isAndroid())
+            || tr.isWindowsGNUEnvironment()
+            || tr.isOSFreeBSD()
+            || tr.isOSNetBSD()
+            || tr.isWasm()
     }
 
     /// whether tu_driver_words chose a relocation model (probe_filter's `pic`).

@@ -797,10 +797,12 @@ cli/kcc/kcc_interface_kinds.k	cxx.view	interop.include-k,cxx.types
 cli/kcc/kcc_jobs_kairo_cc1_when_compiled.k	tools.kcc	interop.include-k
 cli/kcc/kcc_kairo_heap_link.k	alloc.heap	drv.link,link.elf
 cli/kcc/kcc_layout_flag_mixed.k	tools.kcc	layout.records,cxx.view
+cli/kcc/kcc_layout_flags_more.k	tools.kcc	layout.records,cxx.view
 cli/kcc/kcc_library_cpu.k	drv.caches	cg.target-cpu,tools.kcc
 cli/kcc/kcc_library_paths.k	mod.paths	tools.kcc,mod.import-forms
 cli/kcc/kcc_link_bitcode_object.k	tools.kcc	link.core,drv.link
 cli/kcc/kcc_link_only_flags.k	tools.kcc	drv.cli,drv.link,link.elf
+cli/kcc/kcc_link_words.k	tools.kcc	cg.options,drv.cli,drv.link,link.elf
 cli/kcc/kcc_linker_probe_ld64_prefix.k	tools.kcc	drv.link,link.macho,link.core
 cli/kcc/kcc_linker_words_alone.k	tools.kcc	drv.link
 cli/kcc/kcc_method_defined_in_cxx.k	cxx.view	tools.kcc,cxx.calls
@@ -2982,6 +2984,10 @@ formatter/type_operand_line_end.k	tools.kfmt	parse.expr,parse.decl
 formatter/union_impl.k	tools.kfmt	class.unions
 formatter/virtual_interface.k	tools.kfmt	iface.witnesses
 formatter/write_bad_path.k	tools.kfmt	drv.pipeline
+interop/cross_c_fn_defined_in_cpp.k	ffi.declarations	cxx.headers,cxx.view
+interop/cross_calc/cross_cxx_fn_defined_in_namespace.k	ffi.declarations	cxx.headers,cxx.view
+interop/cross_header_declared_class.k	ffi.declarations	cxx.headers,cxx.view
+interop/cross_method/cross_nonvirtual_method_defined_in_cpp.k	ffi.declarations	cxx.headers,cxx.view
 interop/zst_enum_header.k	layout.zst	cxx.view,enum.plain
 interop/zst_header.k	layout.zst	cxx.view
 interop/zst_member_lifecycle_header.k	layout.zst	cxx.view,life.special-members

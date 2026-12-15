@@ -296,6 +296,19 @@ pub fn _kcc_words(argc:       i32,
         out.push("--emit-scope=inputs")
     }
 
+    // -fsanitize=, -flto, -pthread and -stdlib= are the link's words too,
+    // and a link cannot honour every one (FlagTranslator::link_words).
+    var no_link = compile_only
+    for *w in kw {
+        if *w == "--preprocess" || *w == "--syntax-only" {
+            no_link = true
+        }
+    }
+
+    if !FlagTranslator::link_words(cw, !no_link, &out, &*error) {
+        return false
+    }
+
     // -Wl, / -Xlinker words are linker inputs to clang: a line of only
     // those links them alone (main, link_without_inputs).
     if !compile_only {

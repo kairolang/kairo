@@ -238,11 +238,14 @@ pub class KairoIncludeHook {
         var unsafe *toks = unsafe (@create Vector<clang::Token>() as unsafe *[clang::Token])
         self._streams.push(toks)
 
-        var why = ""
+        var why    = ""
+        var layout = self._layout_flag()
         if self._ci->getLangOpts().CPlusPlus == 0 {
             why = "a Kairo file can only be included from C++ or Objective-C++"
         } else if self._ci->getLangOpts().CPlusPlus20 == 0 {
             why = "including a Kairo file needs C++20 or later (kairo defaults to --cxx-std=c++23)"
+        } else if !layout.is_empty() {
+            why = f"the translation unit is compiled with {layout}, which changes the layout of types a Kairo file shares with it; build the C++ files that include a Kairo file without it"
         } else if self.source == &null {
             why = "no Kairo build to take it from"
         } else if !self.source->tokens_for(self._ci, fid, path, toks) {
@@ -290,6 +293,26 @@ pub class KairoIncludeHook {
         }
 
         return KairoIncludeHook::_stream(toks)
+    }
+
+    /// The driver flag of the host TU that changes how its types are laid
+    /// out (clang keeps each as a language option), or "" when it has none.
+    /// A Kairo file's types are laid out without it, so the two sides would
+    /// disagree on a struct's size or an enum's width.
+    priv fn _layout_flag(self) -> string {
+        if self._ci->getLangOpts().RTTI == 0 {
+            return "-fno-rtti"
+        }
+
+        if self._ci->getLangOpts().ShortEnums != 0 {
+            return "-fshort-enums"
+        }
+
+        if self._ci->getLangOpts().PackStruct != 0 {
+            return "-fpack-struct"
+        }
+
+        return ""
     }
 
     /// `toks` as clang reads it: an empty stream is still ours, so an empty
@@ -474,8 +497,9 @@ pub class KairoHostObj derives clang::EmitObjAction {
 
     /// The action's consumer behind the Sema agreement walk of the Kairo
     /// streams this host TU includes (KairoIncludeSource::agree).
-    override fn CreateASTConsumer(self, @inout ci: clang::CompilerInstance, in_file: llvm::StringRef)
-            -> cxx::std::unique_ptr<clang::ASTConsumer> {
+    override fn CreateASTConsumer(self,
+                                  @inout ci: clang::CompilerInstance,
+                                  in_file:   llvm::StringRef) -> cxx::std::unique_ptr<clang::ASTConsumer> {
         return kairo::sema_agree_wrap(
             clang::EmitObjAction::CreateASTConsumer(self, &ci, in_file),
             host_agree_table(self.hook.source),
@@ -496,8 +520,9 @@ pub class KairoHostAsm derives clang::EmitAssemblyAction {
 
     /// The action's consumer behind the Sema agreement walk of the Kairo
     /// streams this host TU includes (KairoIncludeSource::agree).
-    override fn CreateASTConsumer(self, @inout ci: clang::CompilerInstance, in_file: llvm::StringRef)
-            -> cxx::std::unique_ptr<clang::ASTConsumer> {
+    override fn CreateASTConsumer(self,
+                                  @inout ci: clang::CompilerInstance,
+                                  in_file:   llvm::StringRef) -> cxx::std::unique_ptr<clang::ASTConsumer> {
         return kairo::sema_agree_wrap(
             clang::EmitAssemblyAction::CreateASTConsumer(self, &ci, in_file),
             host_agree_table(self.hook.source),
@@ -518,8 +543,9 @@ pub class KairoHostLLVM derives clang::EmitLLVMAction {
 
     /// The action's consumer behind the Sema agreement walk of the Kairo
     /// streams this host TU includes (KairoIncludeSource::agree).
-    override fn CreateASTConsumer(self, @inout ci: clang::CompilerInstance, in_file: llvm::StringRef)
-            -> cxx::std::unique_ptr<clang::ASTConsumer> {
+    override fn CreateASTConsumer(self,
+                                  @inout ci: clang::CompilerInstance,
+                                  in_file:   llvm::StringRef) -> cxx::std::unique_ptr<clang::ASTConsumer> {
         return kairo::sema_agree_wrap(
             clang::EmitLLVMAction::CreateASTConsumer(self, &ci, in_file),
             host_agree_table(self.hook.source),
@@ -540,8 +566,9 @@ pub class KairoHostBC derives clang::EmitBCAction {
 
     /// The action's consumer behind the Sema agreement walk of the Kairo
     /// streams this host TU includes (KairoIncludeSource::agree).
-    override fn CreateASTConsumer(self, @inout ci: clang::CompilerInstance, in_file: llvm::StringRef)
-            -> cxx::std::unique_ptr<clang::ASTConsumer> {
+    override fn CreateASTConsumer(self,
+                                  @inout ci: clang::CompilerInstance,
+                                  in_file:   llvm::StringRef) -> cxx::std::unique_ptr<clang::ASTConsumer> {
         return kairo::sema_agree_wrap(
             clang::EmitBCAction::CreateASTConsumer(self, &ci, in_file),
             host_agree_table(self.hook.source),
@@ -562,8 +589,9 @@ pub class KairoHostSyntax derives clang::SyntaxOnlyAction {
 
     /// The action's consumer behind the Sema agreement walk of the Kairo
     /// streams this host TU includes (KairoIncludeSource::agree).
-    override fn CreateASTConsumer(self, @inout ci: clang::CompilerInstance, in_file: llvm::StringRef)
-            -> cxx::std::unique_ptr<clang::ASTConsumer> {
+    override fn CreateASTConsumer(self,
+                                  @inout ci: clang::CompilerInstance,
+                                  in_file:   llvm::StringRef) -> cxx::std::unique_ptr<clang::ASTConsumer> {
         return kairo::sema_agree_wrap(
             clang::SyntaxOnlyAction::CreateASTConsumer(self, &ci, in_file),
             host_agree_table(self.hook.source),
@@ -596,8 +624,9 @@ pub class KairoHostPCH derives clang::GeneratePCHAction {
 
     /// The action's consumer behind the Sema agreement walk of the Kairo
     /// streams this host TU includes (KairoIncludeSource::agree).
-    override fn CreateASTConsumer(self, @inout ci: clang::CompilerInstance, in_file: llvm::StringRef)
-            -> cxx::std::unique_ptr<clang::ASTConsumer> {
+    override fn CreateASTConsumer(self,
+                                  @inout ci: clang::CompilerInstance,
+                                  in_file:   llvm::StringRef) -> cxx::std::unique_ptr<clang::ASTConsumer> {
         return kairo::sema_agree_wrap(
             clang::GeneratePCHAction::CreateASTConsumer(self, &ci, in_file),
             host_agree_table(self.hook.source),
