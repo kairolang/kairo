@@ -112,11 +112,9 @@ import AST::Node::PrimaryExpressions::{
     StringLiteralExpr,
 }
 import AST::Node::Types::{
-    FixedArrayType,
     FunctionPointerType,
     GenericParamType,
     PointerType,
-    TypeOfType,
 }
 import Codegen::Emit::Calls
 import Codegen::Emit::Convert
@@ -136,63 +134,23 @@ import Sema::Type::TargetFeatures::file_line_text
 import Support::NullAddr::is_null_addr
 
 extend EmitIR {
-    /// `sizeof t` / `alignof t`. A runtime array's size is its length
-    /// times its element's, read off the object; its alignment is its
-    /// element's.
+    /// `sizeof t` / `alignof t`. `kq` is the instance's own query, where
+    /// only an instance knows whether `t` is zero-sized
+    /// (SizeOfExpr::instance_sized).
     priv fn _size_align(self, e: *Expr, t: *Type, size: bool, const kq: string) {
-        var kw   = if (size) => ("sizeof(") else => "alignof("
-        var *ra? = runtime_array_of(t)
-        if ra == &null {
-            // kq: the instance's own query, where only an instance knows
-            // whether `t` is zero-sized (SizeOfExpr::instance_sized)
-            var ts = self._spell._type(t)
-            self._cg->out()->spell(
+        if runtime_array_of(t) != &null {
+            self._ice(
                 e->range,
-                if (kq.size() == 0) => (kw + ts + ")") else => "::" + kq + "<" + ts + ">",
+                "EmitIR: 'sizeof' or 'alignof' of a runtime array; RuntimeArrayLowering owns it",
             )
-
-            return
         }
 
-        // rows: the rows owner counts every element in `e.len`
-        var *row? = runtime_array_of(unwrap!(ra)->element)
-        var *inn? = if (row != &null) => (unwrap!(row)->element) else => unwrap!(ra)->element
-        var el    = self._spell._type(inn)
-        var *to?  = dyn_cast_if_present<TypeOfType>(t)
-        if !size {
-            self._cg->out()->spell(e->range, kw + el + ")")
-            return
-        }
-
-        // `sizeof [T; n]`: `n * sizeof T`, the length checked as a
-        // declaration checks it, the product for overflow
-        var *ty? = dyn_cast_if_present<FixedArrayType>(t)
-        if to == &null {
-            if row != &null || ty == &null || unwrap!(ty)->size_expr == &null {
-                self._ice(
-                    e->range,
-                    "EmitIR: 'sizeof' of rows or of a runtime array type with no length; FeatureGate keeps them out",
-                )
-            }
-
-            self._cg->out()->spell(
-                e->range,
-                "::" + LowerTargets::rta_bytes() + "(::" + LowerTargets::rta_len() + "((",
-            )
-
-            self.emit(unwrap!(unwrap!(ty)->size_expr))
-            self._cg->out()->spell(e->range, ")), sizeof(" + el + "))")
-            return
-        }
-
-        self._cg->out()->spell(e->range, "((")
-        self.emit(unwrap!(to)->expr)
+        var kw = if (size) => ("sizeof(") else => "alignof("
+        var ts = self._spell._type(t)
         self._cg->out()->spell(
             e->range,
-            if (row != &null) => (").e.len * sizeof(") else => ").len * sizeof(",
+            if (kq.size() == 0) => (kw + ts + ")") else => "::" + kq + "<" + ts + ">",
         )
-
-        self._cg->out()->spell(e->range, el + "))")
     }
 
     /// `offsetof`: the object form is its `&operand`, the raw pointer and
@@ -704,6 +662,8 @@ extend EmitIR {
             self._cg->opts.target_triple,
         )
 
+        head += EmitIR::_frame_attr(n->dynamic_frame)
+
         var small = caps.size() > 0 && !unwrap!(fp)->is_raw && self._closure_small(n)
         if caps.size() > 0 && !small {
             head += " mutable"
@@ -1115,8 +1075,9 @@ extend EmitIR {
                 return
             }
 
-            s->spell(n->range, ") " + ty + "(")
-            self.emit(unwrap!(n->init))
+            var *el? = cast<PointerType>(unwrap!(c))->pointee
+            s->spell(n->range, ") " + self._spell.type_specifier(el) + "(")
+            self._value(n->init, el)
             s->spell(n->range, "))")
             return
         }
@@ -1222,23 +1183,11 @@ extend EmitIR {
         // base, as for the builtin `a[i]`, and the access stays the builtin
         // one (an lvalue of the element, constant-evaluable).
         var *fa? = checked_array_index(n)
-        // a runtime array checks against its own length (`__ix`, once per
-        // evaluation of the base), or reads `[i]` when proven in range
-        if n->resolved_op == &null && runtime_array_of(n->base->type_) != &null {
-            self._cg->out()->spell(n->range, "(")
-            self.emit(n->base)
-            self._cg->out()->spell(
+        if fa != &null && fa->runtime_extent {
+            self._ice(
                 n->range,
-                if (fa != &null) => (").__ix(") else => ")[",
+                "EmitIR: a checked `[]` on a runtime array; RuntimeArrayLowering owns it",
             )
-
-            self.emit(n->index)
-            self._cg->out()->spell(
-                n->range,
-                if (fa != &null) => (")") else => "]",
-            )
-
-            return
         }
 
         self.emit(n->base)

@@ -952,6 +952,7 @@ fn io_closure_expr(ar: *ASTArchive, n: *Expressions::ClosureExpr) {
         // ClosureCaptures' resolution of the capture list.
         ar->sema_zero(n->held.size() as u64, "ClosureExpr::held")
         ar->sema_false(n->caps_resolved, "ClosureExpr::caps_resolved")
+        ar->sema_false(n->dynamic_frame, "ClosureExpr::dynamic_frame")
     }
 }
 

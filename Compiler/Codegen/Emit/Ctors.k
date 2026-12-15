@@ -119,6 +119,9 @@ extend EmitIR {
             inl += "constexpr "
         }
 
+        // S_pre and S_post are bodies of their own
+        inl = EmitIR::_frame_attr(m->dynamic_frame) + inl
+
         var ci   = LowerTargets::ctor_slots(m->ci_index)
         var sa   = LowerTargets::ctor_slot_arg()
         var leaf = self._spell.leaf(owner)

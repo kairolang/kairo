@@ -7,7 +7,7 @@
 ///     `const` is no compile-time value), but the length is 4 on every run.
 ///     clang does not fold the fit check and the dynamic allocation of such
 ///     a declaration, so Sema does: VariableDecl::rt_folded / rt_fold, and
-///     EmitIR gives the array fixed storage with no room check and a
+///     RuntimeArrayLowering gives the array fixed storage with no room check and a
 ///     constant length.
 ///
 ///     Known means ConstEval folds the extent: literals, `const` and `eval`

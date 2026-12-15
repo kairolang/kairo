@@ -46,6 +46,7 @@ import AST::Kind::ExprKind::{
 import AST::LangItems::{
     LangAttrs,
     LowerTargets,
+    PreambleHelper,
     PureAccessors,
     WellKnownType,
     to_string,
@@ -413,6 +414,36 @@ pub class LowerSynth {
             self.sc->types->cxx_rref(t),
             CastMode::Default,
         )
+    }
+
+    /// `::h<targ>(args)`, typed `ty`: a call of preamble helper `h`, bound
+    /// to no declaration (CallExpr::helper_call). At most one argument may
+    /// have an effect: C++ orders none of them.
+    fn preamble_call(self,
+                     at:         SourceRange,
+                     h:          PreambleHelper,
+                     const args: [*Expr],
+                     targ:       *Type?,
+                     ty:         *Type?,
+                     cat:        Expr::ValueCategory) -> *Expr {
+        var *callee = NamedIdentExpr::create(
+            self.sc->ctx,
+            at,
+            self.ident(at, LowerTargets::preamble_helper(h)),
+        )
+
+        var *call = CallExpr::create(self.sc->ctx, at, callee)
+        var list  = ListBuilder<*Expr>(self.sc->ctx)
+        for var i: usize = 0; i < args.size(); ++i {
+            list.push(args[i])
+        }
+
+        list.freeze_into(&call->args)
+        call->helper_call    = h
+        call->helper_arg     = targ
+        call->type_          = ty
+        call->value_category = cat
+        return call
     }
 
     /// `l <k> r`, typed bool: a comparison or a logical operator.
@@ -1153,6 +1184,21 @@ pub class LowerSynth {
         return self.ctor_call(range, f, tu.decl_name(f), &*args, ty, ordered)
     }
 
+    /// `text` as a `*const u8` to its bytes and a NUL, for a runtime helper.
+    /// The literal is `const char*` to the backend, hence the cast.
+    fn text_ptr(self, range: SourceRange, const text: string) -> *Expr {
+        var bytes: [u8]
+        LowerSynth::push_string(text, &bytes)
+        var *u8t? = self.sc->types->qualified(
+            self.sc->builtin(BuiltinKind::U8),
+            QUAL_CONST,
+        )
+
+        var *pu8? = self.sc->types->pointer(u8t)
+        var *lit  = self.bytes_literal(range, &bytes, pu8)
+        return self.cast_to(range, lit, pu8, CastMode::Unsafe)
+    }
+
     /// `unwrap_failed("<text>", <len>)`, typed `!`: the crash family's one
     /// compiler entry (the UnwrapFailed lang item over rt/crash.c, Compiler/Spec/Panic.md
     /// §2.8). `text` is the whole message (what failed and its
@@ -1181,19 +1227,10 @@ pub class LowerSynth {
             )
         }
 
-        var bytes: [u8]
-        LowerSynth::push_string(text, &bytes)
-        var *u8t? = self.sc->types->qualified(
-            self.sc->builtin(BuiltinKind::U8),
-            QUAL_CONST,
-        )
-
-        var *pu8? = self.sc->types->pointer(u8t)
-        var *lit  = self.bytes_literal(range, &bytes, pu8)
-        var args  = ListBuilder<*Expr>(self.sc->ctx)
-        args.push(self.cast_to(range, lit, pu8, CastMode::Unsafe)) // `"..."` is const char*; the parameter is const unsigned char*.
+        var args = ListBuilder<*Expr>(self.sc->ctx)
+        args.push(self.text_ptr(range, text))
         args.push(
-            self.int_literal(range, bytes.size() as u64, BuiltinKind::USize),
+            self.int_literal(range, text.size() as u64, BuiltinKind::USize),
         )
 
         return self.free_call(

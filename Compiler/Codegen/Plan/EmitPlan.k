@@ -99,7 +99,10 @@ import AST::ExprFacts::{
 import AST::Kind::DeclKind::DeclKind
 import AST::Kind::ExprKind::ExprKind
 import AST::Kind::TypeKind::TypeKind
-import AST::LangItems::PreambleHelper
+import AST::LangItems::{
+    PreambleHelper,
+    is_runtime_array_helper,
+}
 import AST::Mixin::Annotation::VisibilityKind
 import AST::Node::Base::{
     Decl,
@@ -1140,10 +1143,10 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
             )
         }
 
-        // `sizeof [T; n]`: the overflow-checked product
-        if e->kind == ExprKind::SizeOfExpr
-            && runtime_array_of(cast<SizeOfExpr>(e)->type_arg) != &null {
+        if e->kind == ExprKind::CallExpr
+            && is_runtime_array_helper(cast<CallExpr>(e)->helper_call) {
             self.needs_runtime_array = true
+            self.needs_index_check   = true
         }
 
         if e->kind == ExprKind::TypeCastExpr && cast<TypeCastExpr>(e)->instance_move {
@@ -1612,7 +1615,8 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
             } case ExprKind::AlignOfExpr {
                 named = cast<AlignOfExpr>(e)->instance_sized
             } case ExprKind::CallExpr {
-                named = cast<CallExpr>(e)->helper_call != PreambleHelper::None
+                var h = cast<CallExpr>(e)->helper_call
+                named = h != PreambleHelper::None && !is_runtime_array_helper(h)
             } default { }
         }
 

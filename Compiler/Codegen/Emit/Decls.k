@@ -92,7 +92,6 @@ import Codegen::Emit::Locals
 import Codegen::Emit::Push
 import Codegen::Emit::Stmts
 import Codegen::Plan::Visitors::EarlyNeeds
-import Codegen::Plan::Visitors::RuntimeArrayLocals
 import Codegen::Spell::Spell::Speller
 import Diagnostic::Code::DiagCode
 import Diagnostic::NoteText::declared_here
@@ -180,10 +179,11 @@ priv fn _foreign_gap(def: *FunctionDecl, cxx: *FunctionDecl, const nm: string) -
 }
 
 extend EmitIR {
-    /// `f` declares a runtime-array local: vla-bound is not checked in it
-    /// (RuntimeArrayLocals says why), with or without a sanitizer on.
-    priv fn _rta_fn_attr(self, f: *FunctionDecl) -> string {
-        if self.plan == &null || !unwrap!(self.plan)->needs_runtime_array || !RuntimeArrayLocals::in_fn(f) {
+    /// For a body whose frame holds storage that may be 0 bytes
+    /// (FunctionDecl::dynamic_frame, a closure's likewise): vla-bound is not
+    /// checked in it, with or without a sanitizer on.
+    prot static fn _frame_attr(dynamic: bool) -> string {
+        if !dynamic {
             return ""
         }
 
@@ -570,7 +570,7 @@ extend EmitIR {
             self._cc_mark(n)
         }
 
-        head += self._rta_fn_attr(n)
+        head += EmitIR::_frame_attr(n->dynamic_frame)
 
         // `@export`: an `ffi "c"` function exported under its own name is
         // that symbol already, so the attributes go on it; any other gets a
@@ -754,7 +754,7 @@ extend EmitIR {
         head += self._spell.template_head(m)
         var inl = m->is_inline() || self._templated_inline(head)
         head += self._spell.fn_attrs(m)
-        head += self._rta_fn_attr(m)
+        head += EmitIR::_frame_attr(m->dynamic_frame)
         self._cc_mark(m)
         // Out of line, so the class definition stays the same bytes in every
         // TU (invariant 11); see _free_fn.
@@ -1337,7 +1337,6 @@ extend EmitIR {
 
         self._cg->out()->synth_at_start(blk->range, clang::tok::l_brace)
         self._param_guards(f, blk->range)
-        self._rta_param_checks(f, blk->range)
         self._nonnull_params(f, blk->range)
         if ext != &null && f->is_operator {
             var pro = if (f->is_const()) => ("const ") else => ""

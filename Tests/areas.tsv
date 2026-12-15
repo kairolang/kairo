@@ -1145,8 +1145,10 @@ codegen/arrays/repeat_const_run.k	arrays	expr.literals,lib.vector,layout.records
 codegen/arrays/runtime_2d_bounds_fail.k	arrays	panic.crash,lib.bounds
 codegen/arrays/runtime_2d_run.k	arrays	iter.for-loops,params.passing
 codegen/arrays/runtime_bounds_fail.k	arrays	panic.crash,lib.bounds
+codegen/arrays/runtime_closure_ubsan_run.k	arrays	cg.options
 codegen/arrays/runtime_destroy_order_run.k	arrays	life.destruction
 codegen/arrays/runtime_fit_check_asm.k	arrays	cg.backend
+codegen/arrays/runtime_for_header_run.k	arrays	iter.for-loops,life.destruction
 codegen/arrays/runtime_generator_run.k	arrays	alloc.heap,life.destruction
 codegen/arrays/runtime_global_allocator_run.k	arrays	alloc.global,attrs.handlers
 codegen/arrays/runtime_global_run.k	arrays	life.destruction,alloc.heap
@@ -1161,6 +1163,9 @@ codegen/arrays/runtime_os_hook_run.k	arrays	os.raw,sys.gen
 codegen/arrays/runtime_os_hook_wine_run.k	arrays	os.raw,sys.gen
 codegen/arrays/runtime_overaligned_run.k	arrays	attrs,layout.records
 codegen/arrays/runtime_overflow_fail.k	arrays	panic.crash
+codegen/arrays/runtime_param_ctor_run.k	arrays	params.passing,life.init
+codegen/arrays/runtime_param_mismatch_closure_fail.k	arrays	params.passing,closures,panic.crash
+codegen/arrays/runtime_param_mismatch_ctor_fail.k	arrays	params.passing,life.init,panic.crash
 codegen/arrays/runtime_param_mismatch_fail.k	arrays	params.passing,panic.crash
 codegen/arrays/runtime_repeat_eval_count_run.k	arrays	expr.literals,move.check
 codegen/arrays/runtime_scoped_allocator_run.k	arrays	alloc.scoped

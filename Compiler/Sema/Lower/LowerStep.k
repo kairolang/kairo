@@ -21,9 +21,10 @@
 ///
 ///     Only the passes of _stage_lowerings. PatternCompilation, in this
 ///     directory, is a check (the last of the check stage), and
-///     TypeQueryLowering is an empty stub no stage runs; the inference and
-///     sweep that follow the lowerings (PurityInference, ParamPassInference,
-///     EnumLayoutSweep) are not tree rewrites and keep their own gates.
+///     TypeQueryLowering is an empty stub no stage runs; the inferences
+///     between Zst and RuntimeArray (PurityInference, ParamPassInference)
+///     and the sweep after the last lowering (EnumLayoutSweep) are not tree
+///     rewrites and keep their own gates.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -72,6 +73,7 @@ pub enum LowerStep derives u8 {
     ListLiteral,
     String,
     Zst,
+    RuntimeArray,
     /// end_lowerings ran: the tree is the one codegen renders.
     Done,
 }

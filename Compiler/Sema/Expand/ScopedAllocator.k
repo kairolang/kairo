@@ -90,6 +90,7 @@
 ffi "c++" import "vector"
 
 import AST::Context::DeclContext::DeclContext
+import AST::DeclFacts::decl_is_ctor
 import AST::LangItems::{
     AllocFn,
     LangAttrs,
@@ -286,9 +287,10 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
     }
 
     /// `s` is a constructor called by name, `Base::Base(self, ...)`, the
-    /// form a base initializer is written in. Read by shape: this runs
-    /// before X binds the callee, and a constructor may be called by name
-    /// only as a base initializer (BaseInitCheck).
+    /// form a base initializer is written in; a constructor may be called by
+    /// name only as one (BaseInitCheck). Read by shape before X binds the
+    /// callee, from its declaration after, which also knows a base named
+    /// through an alias.
     pub static fn is_base_init_shape(sc: *SemaContext, s: *Stmt) -> bool {
         var *es? = dyn_cast<ExpressionStmt>(s)
         if es == &null || is_null_addr(es->expr) {
@@ -308,6 +310,10 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
         var *last = ch->steps.get(ch->steps.size() - 1)
         if last->access_kind != ChainExpr::AccessKind::ColonColon || last->name == &null {
             return false
+        }
+
+        if decl_is_ctor(dyn_cast_if_present<FunctionDecl>(last->resolved_decl)) {
+            return true
         }
 
         var owner: *NamedIdentExpr? = null

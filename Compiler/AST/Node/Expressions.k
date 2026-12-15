@@ -196,7 +196,8 @@ pub class CallExpr derives Expr {
 
     /// A call of a preamble helper bound to no declaration, minted by a
     /// lowering that names a runtime-support template (ZstLowering's member
-    /// read and pointer step); None on every other call. `helper_arg` is its
+    /// read and pointer step, RuntimeArrayLowering's storage and owner); None
+    /// on every other call. `helper_arg` is its
     /// one template argument or null. EmitIR spells
     /// `::<LowerTargets::preamble_helper>  <helper_arg>(args)` and decides
     /// nothing else.
@@ -2954,6 +2955,8 @@ pub class ClosureExpr derives Expr {
     /// `caps_resolved` is false until the check has run; EmitIR ICEs on it.
     pub var held:          FrozenList<Self::Held>
     pub var caps_resolved: bool                   = false
+    /// As on FunctionDecl: the closure is a C++ function of its own.
+    pub var dynamic_frame: bool = false
 
     pub static fn create(ctx: *ASTContext, range: SourceRange) -> *ClosureExpr {
         var *node = unsafe (ctx->alloc<ClosureExpr>() as *ClosureExpr)

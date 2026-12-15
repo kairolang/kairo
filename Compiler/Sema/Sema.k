@@ -136,6 +136,7 @@ import Sema::Lower::Panic::{
     PanicLowering,
 }
 import Sema::Lower::Range::RangeLowering
+import Sema::Lower::RuntimeArray::RuntimeArrayLowering
 import Sema::Lower::Script::ScriptLowering
 import Sema::Lower::Sequence::{
     SequenceCheck,
@@ -1364,13 +1365,11 @@ pub class Sema {
         // SequenceLowering must not hoist every `"hi"` argument into a local.
         self._lowering<StringLowering>("StringLowering")
 
-        // Last: a zero-sized field read, pointer step and type query become
+        // After them: a zero-sized field read, pointer step and type query become
         // core nodes and named helpers (Compiler/Spec ZeroSizedTypes). Every
         // chain a lowering minted is final by now, and a user operator is a
         // call, so a pointer operator left here is the builtin one.
         self._lowering<ZstLowering>("ZstLowering")
-
-        self.sc.end_lowerings()
 
         // -finfer-purity: const / pure for the functions that keep the
         // promise unwritten, by FnPurityCheck's own rules, as a greatest
@@ -1394,10 +1393,20 @@ pub class Sema {
 
         // A by-value COPY record parameter the body never mutates is passed
         // as `const T&` and warned to say `const`. After every
-        // lowering: the tree it reads is the one EmitIR renders, so a use a
-        // lowering mints (a move, an operator's method call) is seen. Writes
-        // ParamDecl::inferred_const, which only codegen reads.
+        // lowering that can use a parameter: the tree it reads is the one
+        // EmitIR renders, so a use a lowering mints (a move, an operator's
+        // method call) is seen. Writes ParamDecl::inferred_const, which only
+        // codegen reads.
         self._lowering<ParamPassInference>("ParamPassInference")
+
+        // Last: a runtime array becomes its storage, its owner and named
+        // helpers. After the two inferences, which judge the declaration and
+        // the uses the program wrote: nothing minted here writes, moves or
+        // calls anything those do not, and the helpers are bound to no
+        // declaration either could read.
+        self._lowering<RuntimeArrayLowering>("RuntimeArrayLowering")
+
+        self.sc.end_lowerings()
 
         // Every generic ADT instance gets the layout C++ will pick for it,
         // predicted, for codegen to pin with static_asserts. After every

@@ -30,11 +30,6 @@ import AST::DeclFacts::{
     decl_name_tok,
     decl_pattern,
 }
-import AST::ExprFacts::{
-    runtime_array_extent,
-    runtime_array_of,
-    runtime_rows_extent,
-}
 import AST::Kind::DeclKind::{
     DeclKind,
     to_string,
@@ -740,214 +735,19 @@ extend EmitIR {
         }
     }
 
-    /// A runtime array local, `var a: [T; e]` or `var a = [x; e]`
-    /// lowered here: the length once, checked; the fit check; the
-    /// byte VLA, declared before the owner so C++ destroys the elements and
-    /// frees a heap block before it restores the stack; the owner, which
-    /// default-initialises or is filled one element per evaluation of `x`.
-    /// The VLA is 0 bytes on the heap path and for an empty array: defined
-    /// for LLVM's alloca, and the function is out of vla-bound's reach
-    /// (_rta_fn_attr). A folded extent (VariableDecl::rt_folded) is a
-    /// constant: fixed storage when it is under the cap, no room check;
-    /// above it the heap, through the cold path for its overflow check.
-    /// Rows (`[[T; n]; m]`) are one block of `m * n` elements under the
-    /// rows owner, both extents read once, outermost first; never folded.
-    /// No trailing `;`: _local_decl_stmt adds it.
-    priv fn _rta_local(self, n: *VariableDecl) {
-        var *ra    = unwrap!(runtime_array_of(n->type_))
-        var at     = n->name.range
-        var *ext?  = runtime_array_extent(n)
-        var *cols? = runtime_rows_extent(n)
-        var *fill? = dyn_cast_if_present<ListLiteralExpr>(n->init)
-        if fill != &null && fill->repeat_count == &null {
-            fill = &null
-        }
-
-        var global = n->storage == StorageClass::Static || n->is_thread
-        if ext == &null
-            || n->init != &null && fill == &null
-            || cols != &null && (global || fill != &null) {
-            self._ice(
-                n->range,
-                "EmitIR: a runtime array local with no extent, one an initializer other than '[x; n]' builds, or rows that are filled or not in a frame; FeatureGate keeps it out",
-            )
-        }
-
-        var nm = self._local_name(n)
-        var *el = if (cols != &null) => (unwrap!(runtime_array_of(ra->element))->element) else => ra->element
-        var e   = self._spell.type_specifier(el)
-        var z   = LowerTargets::cxx_size_t()
-        var out = self._cg->out()
-        // `static` / `thread`: the global's owner, built when control first
-        // reaches it (per thread for `thread`), the extent read then, once
-        if global {
-            var tl = if (n->is_thread) => ("thread_local ") else => ""
-            out->spell(
-                at,
-                "static " + tl + "::" + LowerTargets::rta_global() + "<" + e + "> " + nm + "(::" + LowerTargets::rta_len() + "((",
-            )
-
-            self.emit(unwrap!(ext))
-            out->spell(at, ")))")
-            return
-        }
-
-        var len = "__kairo_rtlen_" + nm
-        var st  = "__kairo_rtst_" + nm
-        var sto = "__kairo_rtsto_" + nm
-        var al  = "alignas(alignof(" + e + ") > 16 ? alignof(" + e + ") : 16) unsigned char " + sto
-        // the owner's length arguments: the folded length, else _rta_lengths'
-        var shape = len.copy() + ", "
-        if n->rt_folded && cols == &null {
-            var under = f"{n->rt_fold}u <= {self._cg->opts.rta_cap()}u / sizeof(" + e + ")"
-            out->spell(at, "constexpr " + z + " " + len + f" = {n->rt_fold}u;")
-            out->spell(
-                at,
-                "const bool " + st + " = " + under + " || ::" + LowerTargets::stack_slow() + "(" + len + ", sizeof(" + e + "));",
-            )
-
-            out->spell(
-                at,
-                al + "[" + under + f" && {n->rt_fold}u ? " + len + " * sizeof(" + e + ") : 1];",
-            )
-        } else if self._cur_fn != &null && unwrap!(self._cur_fn)->is_generator {
-            // a coroutine's frame is suspended, so no stack: the heap, the
-            // size overflow-checked as for a global's; no byte VLA
-            shape = self._rta_lengths(n, ext, cols, len)
-            var gtag = if (fill != &null || n->init_elided) => (LowerTargets::rta_raw_tag())
-                       else => LowerTargets::rta_default_tag()
-            out->spell(
-                at,
-                self._rta_owner(
-                    e,
-                    cols != &null,
-                ) + " " + nm + "(::" + LowerTargets::rta_global_ptr() + "<" + e + ">(nullptr, " + len + ", 0), " + shape + len + " != 0, ::" + gtag + "{})",
-            )
-
-            self._rta_fill(n, fill, nm, e)
-            return
-        } else {
-            shape = self._rta_lengths(n, ext, cols, len)
-            out->spell(
-                at,
-                "const bool " + st + " = ::" + LowerTargets::rta_fits() + "<" + e + ">(" + len + ");",
-            )
-
-            out->spell(
-                at,
-                al + "[" + st + " ? " + len + " * sizeof(" + e + ") : 0];",
-            )
-        }
-
-        // raw: the fill loop builds each element, or InitElision proved the
-        // default initialisation dead
-        var tag = if (fill != &null || n->init_elided) => (LowerTargets::rta_raw_tag())
-                  else => LowerTargets::rta_default_tag()
-        out->spell(
-            at,
-            self._rta_owner(
-                e,
-                cols != &null,
-            ) + " " + nm + "(::" + LowerTargets::rta_ptr() + "<" + e + ">(" + st + ", " + sto + ", " + len + "), " + shape + "!" + st + ", ::" + tag + "{})",
+    /// Frame storage a lowering sized (VariableDecl::frame_for):
+    /// `alignas(<T's, 16 at least>) unsigned char name[<bytes>]`.
+    priv fn _frame_storage(self, n: *VariableDecl) {
+        var e = self._spell.type_specifier(n->frame_for)
+        self._cg->out()->spell(
+            n->name.range,
+            "alignas(alignof(" + e + ") > 16 ? alignof(" + e + ") : 16) unsigned char",
         )
 
-        self._rta_fill(n, fill, nm, e)
-    }
-
-    /// The owner type of a runtime array of `e`, or of rows of `e`.
-    priv fn _rta_owner(self, const e: string, rows: bool) -> string {
-        var o = if (rows) => (LowerTargets::rta_rows()) else => LowerTargets::rta()
-        return "::" + o + "<" + e + ">"
-    }
-
-    /// `const usize len = ...;` for runtime array local `n`, from `ext`, and
-    /// for rows from `cols` as well, `len` their checked product; returns
-    /// the owner's length arguments, each with its trailing `, `.
-    priv fn _rta_lengths(self,
-                         n:         *VariableDecl,
-                         ext:       *Expr?,
-                         cols:      *Expr?,
-                         const len: string) -> string {
-        var at  = n->name.range
-        var z   = LowerTargets::cxx_size_t()
-        var out = self._cg->out()
-        var m   = if (cols != &null) => (len.copy() + "_m") else => len.copy()
-        out->spell(
-            at,
-            "const " + z + " " + m + " = ::" + LowerTargets::rta_len() + "((",
-        )
-
-        self.emit(unwrap!(ext))
-        out->spell(at, "));")
-        if cols == &null {
-            return len.copy() + ", "
-        }
-
-        out->spell(
-            at,
-            "const " + z + " " + len + "_n = ::" + LowerTargets::rta_len() + "((",
-        )
-
-        self.emit(unwrap!(cols))
-        out->spell(
-            at,
-            "));const " + z + " " + len + " = ::" + LowerTargets::rta_total() + "(" + m + ", " + len + "_n);",
-        )
-
-        return m.copy() + ", " + len + "_n, "
-    }
-
-    /// The fill loop of runtime array `nm` built from `[x; n]` (`fill`,
-    /// null for none): the element expression once per element, in index
-    /// order; `built` counts them, so a failure part way destroys exactly
-    /// those.
-    priv fn _rta_fill(self,
-                      n:        *VariableDecl,
-                      fill:     *ListLiteralExpr?,
-                      const nm: string,
-                      const e:  string) {
-        if fill == &null {
-            return
-        }
-
-        var at  = n->name.range
-        var out = self._cg->out()
-        out->spell(
-            at,
-            "; for (; " + nm + ".built < " + nm + ".len; ++" + nm + ".built) ::new (static_cast<void*>(" + nm + ".data + " + nm + ".built), ::" + LowerTargets::placement_tag() + "{}) " + e + "(",
-        )
-
-        self._value(unwrap!(fill)->elements[0], unwrap!(runtime_array_of(n->type_))->element)
-        out->spell(at, ")")
-    }
-
-    /// The callee's check of each runtime-array parameter: the argument's
-    /// length against the extent evaluated from the parameters before it,
-    /// once, at entry, so a call through a fn value is checked too.
-    prot fn _rta_param_checks(self, f: *FunctionDecl, at: SourceRange) {
-        for var i: usize = 0; i < f->params.size(); ++i {
-            var *p = f->params[i]
-            if is_null_addr(p) {
-                continue
-            }
-
-            var *sa? = dyn_cast_if_present<FixedArrayType>(p->type_)
-            if sa == &null || !sa->runtime_extent || sa->size_expr == &null {
-                continue
-            }
-
-            var nm = self._spell.param_name(p, Speller::fid_of(f))
-            self._cg->out()->spell(
-                at,
-                "::" + LowerTargets::rta_arg_check() + "(" + nm + ".len, ::" + LowerTargets::rta_len() + "((",
-            )
-
-            self.emit(unwrap!(sa->size_expr))
-            self._cg->out()->spell(
-                at,
-                ")), \", but parameter '" + nm + "' needs length \");",
-            )
-        }
+        self._local_ref(n, n->name)
+        self._cg->out()->spell(n->name.range, "[")
+        self.emit(unwrap!(n->init))
+        self._cg->out()->spell(n->name.range, "]")
     }
 
     /// `x = e` that constructs a finalized local again
@@ -1060,9 +860,8 @@ extend EmitIR {
             self._ice(n->range, "EmitIR: poisoned VariableDecl reached codegen")
         }
 
-        // one with no extent of its own (a loop's row binder) is a view
-        if runtime_array_extent(n) != &null {
-            self._rta_local(n)
+        if n->frame_for != &null {
+            self._frame_storage(n)
             return
         }
 
@@ -1088,8 +887,8 @@ extend EmitIR {
             return
         }
 
-        // SequenceLowering's bound place (a forwarding reference to it) or
-        // deduced copy.
+        // A lowering's bound place (a forwarding reference to it) or a local
+        // of a deduced type.
         if n->place_ref || n->auto_copy {
             if n->init == &null {
                 self._ice(
@@ -1098,9 +897,15 @@ extend EmitIR {
                 )
             }
 
+            var sc = if (n->storage == StorageClass::Static || n->is_thread) => ("static ")
+                     else => ""
+            if n->is_thread {
+                sc += "thread_local "
+            }
+
             self._cg->out()->spell(
                 n->name.range,
-                if (n->place_ref) => ("auto&&") else => "auto",
+                sc + if (n->place_ref) => ("auto&&") else => "auto",
             )
 
             self._local_ref(n, n->name)
@@ -1374,25 +1179,6 @@ extend EmitIR {
 
         var *saved? = self._cur_global
         self._cur_global = n
-        // a runtime array: its owner, built by this dynamic initializer from
-        // the extent, evaluated here once
-        var *rx? = runtime_array_extent(n)
-        if rx != &null {
-            var saved_ns = self._ns_init
-            self._ns_init = true
-            self._cg->out()->spell(
-                at,
-                head + self._spell.global_var(n) + "(::" + LowerTargets::rta_len() + "((",
-            )
-
-            self.emit(unwrap!(rx))
-            self._cg->out()->spell(at, ")))")
-            self._ns_init    = saved_ns
-            self._cur_global = saved
-            self._cg->out()->synth_at_end(n->range, clang::tok::semi)
-            return
-        }
-
         // Built field by field (SequenceLowering::_raw_global): the thunk
         // builds the object as written in the storage's member, the
         // storage's constructor runs it as its dynamic initialization, at

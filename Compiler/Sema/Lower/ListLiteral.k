@@ -66,7 +66,7 @@
 ///   \par Postcondition
 ///     No ListLiteralExpr, SetLiteralExpr or MapLiteralExpr reaches codegen,
 ///     poisoned ones excepted (the gate stops those), and a `[x; n]` that
-///     builds a runtime array local, which EmitIR fills in place. A set
+///     builds a runtime array local, RuntimeArrayLowering's to fill. A set
 ///     literal is `HashSet(<its elements as a slice>)` and a map literal
 ///     `HashMap(<its entries as a slice of (K, V) tuples>)`, through the
 ///     same backing as a vector's; empty, each is the default constructor.
@@ -380,8 +380,8 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             return out
         }
 
-        // `[x; n]` building a runtime array local: EmitIR's fill loop over
-        // the owner (EmitIR::_rta_local), the element once per element
+        // `[x; n]` building a runtime array local: a fill loop over the
+        // owner (RuntimeArrayLowering), the element once per element
         if n->repeat_count != &null
             && isa<FixedArrayType>(c)
             && cast<FixedArrayType>(c)->runtime_extent {

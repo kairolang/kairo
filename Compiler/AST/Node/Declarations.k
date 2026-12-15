@@ -1006,6 +1006,12 @@ pub class FunctionDecl
     pub var ci_slots: FrozenList<*Decl>
     pub var ci_dense: FrozenList<bool>
     pub var ci_cut:   bool              = false
+    /// The body declares frame storage of a run-time size
+    /// (VariableDecl::frame_for), which is 0 bytes for an array on the heap
+    /// or of no elements. C, and so -fsanitize=vla-bound, forbids that and
+    /// LLVM's alloca allows it: the definition opts out of that one check.
+    /// One writer, RuntimeArrayLowering.
+    pub var dynamic_frame: bool = false
     /// What the function does with each argument past a call, the rows of
     /// ParamEscapes (Sema/Check/ParamEscape.k), one byte per parameter, for
     /// a function of at most 8 parameters. Shared by every TU that calls
@@ -1213,6 +1219,12 @@ pub class VariableDecl derives Decl, FFILinkage<VariableDecl>, HeapOwner {
     /// so nothing is built on the path that never fills it. Only
     /// PanicLowering's `try` slots; never written by the user.
     pub var raw_slot: bool = false
+    /// Frame storage for a runtime array's elements (RuntimeArrayLowering):
+    /// `init` bytes, aligned for an element of this type and to 16 at least.
+    /// A use reads the address of the first byte, `type_`. Null on every
+    /// other variable. The one declaration whose size may be known only when
+    /// it runs. Never written by the user.
+    pub var frame_for: *Type? = null
     /// A place bound once (SequenceLowering): EmitIR declares it `auto&&`, a
     /// reference to the object whatever its cv and value category, so the
     /// name reads and writes the place itself. `type_` is the object's Kairo
@@ -1220,7 +1232,9 @@ pub class VariableDecl derives Decl, FFILinkage<VariableDecl>, HeapOwner {
     pub var place_ref: bool = false
     /// A value copied once (SequenceLowering) whose type C++ deduces: EmitIR
     /// declares it `auto`. For a type Kairo cannot spell where the copy is
-    /// made (an enum nested in a generic pattern, a dependent type).
+    /// made (an enum nested in a generic pattern, a dependent type), and for
+    /// a runtime array, built in place by the owner its initializer calls
+    /// (RuntimeArrayLowering).
     pub var auto_copy: bool = false
     /// A value of a generic parameter's type bound once (SequenceLowering):
     /// a copy, the snapshot, at an instance that copies the type, and a

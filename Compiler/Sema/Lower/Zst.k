@@ -51,7 +51,7 @@
 ///     so it is the value's; read as a value it is the wrapper, which the
 ///     backend rejects where a value is needed.
 ///
-///   Phase: LOWER, last. Every chain a lowering mints is final here, and a
+///   Phase: LOWER, after StringLowering. Every chain a lowering mints is final here, and a
 ///   user operator is a call, so a pointer operator left is the builtin one.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
@@ -75,10 +75,7 @@ import AST::DeclFacts::{
     record_keeps_unset,
     representative,
 }
-import AST::LangItems::{
-    LowerTargets,
-    PreambleHelper,
-}
+import AST::LangItems::PreambleHelper
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -468,10 +465,10 @@ pub class ZstLowering derives ASTWriter<ZstLowering> {
     priv fn _member_value(self, n: *ChainExpr, k: usize, last: bool) -> *Expr {
         var *st  = n->steps.get(k)
         var *pre = self._through(n, k, last)
-        return self._helper(
+        return self.synth.preamble_call(
             pre->range,
             PreambleHelper::MemberValue,
-            pre,
+            [pre],
             &null,
             st->resolved_type,
             pre->value_category,
@@ -876,10 +873,10 @@ pub class ZstLowering derives ASTWriter<ZstLowering> {
             && n->is_prefix()
             && n->resolved_op == &null
             && self._instance_member(n->operand) {
-            var *mv = self._helper(
+            var *mv = self.synth.preamble_call(
                 n->operand->range,
                 PreambleHelper::MemberValue,
-                n->operand,
+                [n->operand],
                 &null,
                 n->operand->type_,
                 n->operand->value_category,
@@ -1014,10 +1011,10 @@ pub class ZstLowering derives ASTWriter<ZstLowering> {
             unwrap!(canon_unqual(peel_ref(unwrap!(pt)->canonical))),
         )
 
-        return self._helper(
+        return self.synth.preamble_call(
             i->range,
             PreambleHelper::Step,
-            i,
+            [i],
             p->pointee,
             i->type_,
             Expr::ValueCategory::RValue,
@@ -1026,32 +1023,6 @@ pub class ZstLowering derives ASTWriter<ZstLowering> {
 
     priv fn _one(self, at: SourceRange) -> *Expr {
         return self.synth.int_literal(at, 1, BuiltinKind::USize)
-    }
-
-    /// `::h<targ>(arg)`, typed `ty`: a call of preamble helper `h`, bound
-    /// to no declaration (CallExpr::helper_call).
-    priv fn _helper(self,
-                    at:   SourceRange,
-                    h:    PreambleHelper,
-                    arg:  *Expr,
-                    targ: *Type?,
-                    ty:   *Type?,
-                    cat:  Expr::ValueCategory) -> *Expr {
-        var *callee = NamedIdentExpr::create(
-            self.sc->ctx,
-            at,
-            self.synth.ident(at, LowerTargets::preamble_helper(h)),
-        )
-
-        var *call = CallExpr::create(self.sc->ctx, at, callee)
-        var args  = ListBuilder<*Expr>(self.sc->ctx)
-        args.push(arg)
-        args.freeze_into(&call->args)
-        call->helper_call    = h
-        call->helper_arg     = targ
-        call->type_          = ty
-        call->value_category = cat
-        return call
     }
 
     /// # type queries

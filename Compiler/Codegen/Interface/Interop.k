@@ -26,6 +26,7 @@ import AST::LangItems::{
     GlobalAllocFn,
     HandlerKind,
     LowerTargets,
+    PreambleHelper,
     cxx_std_name,
 }
 import AST::Node::Base::Decl
@@ -1153,7 +1154,7 @@ extend InterfaceEmitter {
 
         var rt = LowerTargets::rta()
         var rv = LowerTargets::rta_view()
-        var ix = "template <class I> [[gnu::always_inline]] T& __ix(I i) const noexcept { return data[::" + LowerTargets::index_check() + "(i, len)]; } T& operator[](" + z + " i) const noexcept { return data[i]; } T* begin() const noexcept { return data; } T* end() const noexcept { return data + len; }"
+        var ix = "T& operator[](" + z + " i) const noexcept { return data[i]; } T* begin() const noexcept { return data; } T* end() const noexcept { return data + len; }"
         var mk = "::new (static_cast<void*>(d + built), ::" + pn + "{}) T()"
         lines.push(
             "template <class T> struct " + rt + " { T* data; " + z + " len; " + z + " built; bool heap; " + rt + "(T* d, " + z + " n, bool h, ::" + LowerTargets::rta_default_tag() + ") : data(d), len(n), built(0), heap(h) { if constexpr (__is_trivially_constructible(T)) { if (n) __builtin_memset(static_cast<void*>(d), 0, n * sizeof(T)); built = n; } else { for (; built < n; ++built) " + mk + "; } } " + rt + "(T* d, " + z + " n, bool h, ::" + LowerTargets::rta_raw_tag() + ") noexcept : data(d), len(n), built(0), heap(h) {} " + rt + "(const " + rt + "&) = delete; " + rt + "& operator=(const " + rt + "&) = delete; ~" + rt + "() { if constexpr (!__is_trivially_destructible(T)) { while (built) data[--built].~T(); } if (heap) [[unlikely]] " + fre + "; } " + ix + " };",
@@ -1181,15 +1182,17 @@ extend InterfaceEmitter {
 
         var row = "::" + rv + "<T>(e.data + "
         lines.push(
-            "template <class T> struct " + rw + " { ::" + rt + "<T> e; " + z + " len; " + z + " cols; template <class G> " + rw + "(T* d, " + z + " m, " + z + " n, bool h, G g) : e(d, m * n, h, g), len(m), cols(n) {} template <class I> [[gnu::always_inline]] ::" + rv + "<T> __ix(I i) const noexcept { return " + row + "::" + LowerTargets::index_check() + "(i, len) * cols, cols); } ::" + rv + "<T> operator[](" + z + " i) const noexcept { return " + row + "i * cols, cols); } };",
+            "template <class T> struct " + rw + " { ::" + rt + "<T> e; " + z + " len; " + z + " cols; template <class G> " + rw + "(T* d, " + z + " m, " + z + " n, bool h, G g) : e(d, m * n, h, g), len(m), cols(n) {} ::" + rv + "<T> operator[](" + z + " i) const noexcept { return " + row + "i * cols, cols); } };",
         )
+
+        self._rta_forms(&lines)
 
         lines.push(
             "template <class V, class A> [[gnu::always_inline]] inline V " + LowerTargets::rta_as_view() + "(const A& a) noexcept { return V(a.data, a.len); }",
         )
 
         lines.push(
-            "[[gnu::always_inline]] inline void " + LowerTargets::rta_arg_check() + "(" + z + " have, " + z + " need, const char* t1) noexcept { if (have != need) [[unlikely]] ::__kairo_rta_die(\"argument has length \", have, false, t1, need, \"\"); }",
+            "[[gnu::always_inline]] inline void " + LowerTargets::rta_arg_check() + "(" + z + " have, " + z + " need, const unsigned char* t1) noexcept { if (have != need) [[unlikely]] ::__kairo_rta_die(\"argument has length \", have, false, reinterpret_cast<const char*>(t1), need, \"\"); }",
         )
 
         for var i: usize = 0; i < lines.size(); ++i {
@@ -1200,6 +1203,148 @@ extend InterfaceEmitter {
         if header {
             s->directive(at, "#endif")
         }
+    }
+
+    /// The helpers RuntimeArrayLowering calls by name (PreambleHelper) that
+    /// are not already part of the block above: the frame bytes, the owner
+    /// over them or over the heap, and the steps of a fill loop. An owner is
+    /// returned by value and never copied: C++ builds it in the variable.
+    priv fn _rta_forms(self, @inout lines: [string]) {
+        var z     = LowerTargets::cxx_size_t()
+        var ai    = "[[gnu::always_inline]] inline "
+        var cap   = f"{self._cg->opts.rta_cap()}u / sizeof(T)"
+        var rt    = LowerTargets::rta()
+        var rw    = LowerTargets::rta_rows()
+        var store = "bool st, unsigned char* store, "
+        var name = fn (h: PreambleHelper) -> string {
+            return LowerTargets::preamble_helper(h)
+        }
+
+        lines.push(
+            "template <class T> " + ai + z + " " + name(
+                PreambleHelper::RtaRoom,
+            ) + "(bool st, " + z + " len) noexcept { return st ? len * sizeof(T) : 0; }",
+        )
+
+        // a length Sema folded: under the cap the frame takes it, with no
+        // room check; the bytes are a constant expression, so the storage is
+        // an ordinary array
+        lines.push(
+            "template <class T> " + ai + "bool " + name(
+                PreambleHelper::RtaFoldFits,
+            ) + "(" + z + " len) noexcept { return len <= " + cap + " || ::" + LowerTargets::stack_slow() + "(len, sizeof(T)); }",
+        )
+
+        lines.push(
+            "template <class T> constexpr " + z + " " + name(
+                PreambleHelper::RtaFoldRoom,
+            ) + "(" + z + " len) noexcept { return len && len <= " + cap + " ? len * sizeof(T) : 1; }",
+        )
+
+        // in the frame when `st`, else on the heap, the size checked by the
+        // fit check; the short form is always on the heap, its size checked
+        // here
+        var in_frame = "(::" + LowerTargets::rta_ptr() + "<T>(st, store, len), "
+        var on_heap = "(::" + LowerTargets::rta_global_ptr() + "<T>(nullptr, len, 0), "
+        var own = "template <class T, class G> " + ai + "::" + rt + "<T> __kairo_rta_make("
+        lines.push(
+            own.copy() + store + z + " len, G g) { return ::" + rt + "<T>" + in_frame + "len, !st, g); }",
+        )
+
+        lines.push(
+            own + z + " len, G g) { return ::" + rt + "<T>" + on_heap + "len, len != 0, g); }",
+        )
+
+        var rows = "template <class T, class G> " + ai + "::" + rw + "<T> __kairo_rta_make_rows("
+        var dims = z.copy() + " m, " + z + " n, " + z + " len, G g) { return ::" + rw + "<T>"
+        lines.push(rows.copy() + store + dims + in_frame + "m, n, !st, g); }")
+
+        lines.push(rows + dims + on_heap + "m, n, len != 0, g); }")
+
+        var kinds = [
+            PreambleHelper::RtaOwn,
+            PreambleHelper::RtaOwnRaw,
+            PreambleHelper::RtaRows,
+            PreambleHelper::RtaRowsRaw,
+        ]
+
+        for var i: usize = 0; i < kinds.size(); ++i {
+            var of_rows = i >= 2
+            var owner   = if (of_rows) => (rw.copy()) else => rt.copy()
+            var make    = if (of_rows) => ("make_rows") else => "make"
+            var tag = if (i % 2 == 0) => (LowerTargets::rta_default_tag())
+                      else => LowerTargets::rta_raw_tag()
+            lines.push(
+                "template <class T, class... A> " + ai + "::" + owner + "<T> " + name(
+                    kinds[i],
+                ) + "(A... a) { return ::__kairo_rta_" + make + "<T>(a..., ::" + tag + "{}); }",
+            )
+        }
+
+        // where the fill loop builds: a placement form of its own, the tag
+        // and the address in one argument
+        var at = "__kairo_rta_slot"
+        lines.push("struct " + at + " { void* p; };")
+        lines.push(
+            "inline void* operator new(" + z + ", ::" + at + " s) noexcept { return s.p; }",
+        )
+
+        lines.push(
+            "inline void operator delete(void*, ::" + at + ") noexcept {}",
+        )
+
+        var a = "const ::" + rt + "<T>& a) noexcept { return "
+        lines.push(
+            "template <class T> " + ai + "bool " + name(
+                PreambleHelper::RtaMore,
+            ) + "(" + a + "a.built < a.len; }",
+        )
+
+        lines.push(
+            "template <class T> " + ai + "::" + at + " " + name(
+                PreambleHelper::RtaNext,
+            ) + "(" + a + "::" + at + "{static_cast<void*>(a.data + a.built)}; }",
+        )
+
+        lines.push(
+            "template <class T> " + ai + "void " + name(
+                PreambleHelper::RtaStep,
+            ) + "(::" + rt + "<T>& a) noexcept { ++a.built; }",
+        )
+
+        // reads: an owner, rows and a view each have `len` and `[]`
+        lines.push(
+            "template <class A> " + ai + z + " " + name(
+                PreambleHelper::RtaCount,
+            ) + "(const A& a) noexcept { return a.len; }",
+        )
+
+        var size = "template <class T> " + ai + z + " " + name(
+            PreambleHelper::RtaSize,
+        ) + "(const ::"
+        lines.push(
+            size.copy() + rt + "<T>& a) noexcept { return a.len * sizeof(T); }",
+        )
+
+        lines.push(
+            size.copy() + LowerTargets::rta_view() + "<T>& a) noexcept { return a.len * sizeof(T); }",
+        )
+
+        lines.push(
+            size + rw + "<T>& a) noexcept { return a.e.len * sizeof(T); }",
+        )
+
+        // a view of the array for one subscript, the `[]` an operator so C++
+        // evaluates the array before the index
+        lines.push(
+            "template <class A> struct __kairo_rtac { const A& a; template <class I> [[gnu::always_inline]] decltype(auto) operator[](I i) const noexcept { return a[::" + LowerTargets::index_check() + "(i, a.len)]; } };",
+        )
+
+        lines.push(
+            "template <class A> " + ai + "::__kairo_rtac<A> " + name(
+                PreambleHelper::RtaChecked,
+            ) + "(const A& a) noexcept { return ::__kairo_rtac<A>{a}; }",
+        )
     }
 
     /// The builtin's raw allocation function `k`, bound from alloc.k's TU, or

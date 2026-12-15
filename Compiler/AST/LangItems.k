@@ -2928,6 +2928,56 @@ pub enum PreambleHelper derives u8 {
     MemberValue,
     /// `__kairo_zix<T>(i)`: a pointer step of `i`, 0 where T is zero-sized
     Step,
+    /// `__kairo_rta_len(e)`: an extent as written, checked and as a usize.
+    /// This one and all below are a runtime array's (RuntimeArrayLowering);
+    /// is_runtime_array_helper reads the order.
+    RtaLen,
+    /// `__kairo_rta_total(m, n)`: the elements of `m` rows of `n`, checked
+    RtaTotal,
+    /// `__kairo_rta_fits<T>(n)`: the frame takes `n` elements
+    RtaFits,
+    /// `__kairo_rta_room<T>(st, n)`: the frame bytes they need, 0 without `st`
+    RtaRoom,
+    /// RtaFits for an `n` Sema folded: the cap alone, no room check under it
+    RtaFoldFits,
+    /// RtaRoom for an `n` Sema folded: a constant, never 0
+    RtaFoldRoom,
+    /// `__kairo_rta_own<T>(st, sto, n)`: the owner of `n` default-built
+    /// elements, in the frame storage `sto` with `st` and on the heap
+    /// without; `own<T>(n)` is always on the heap
+    RtaOwn,
+    /// RtaOwn with no element built: a fill loop or the program builds them
+    RtaOwnRaw,
+    /// `__kairo_rta_rows<T>(st, sto, m, n, m * n)`, `rows<T>(m, n, m * n)`:
+    /// RtaOwn for `m` rows of `n`
+    RtaRows,
+    RtaRowsRaw,
+    /// `__kairo_gra<T>(n)`: the owner a static, thread or global array is
+    RtaGlobal,
+    /// `__kairo_rta_more(a)`: `a` has an element no one has built yet
+    RtaMore,
+    /// `__kairo_rta_next(a)`: where that element goes, for a `::new`
+    RtaNext,
+    /// `__kairo_rta_step(a)`: it is built, and `a` destroys it from here on
+    RtaStep,
+    /// `__kairo_rta_count(a)`: the length of `a`, an owner, rows or a view
+    RtaCount,
+    /// `__kairo_rta_size(a)`: the bytes its elements take, every row's
+    RtaSize,
+    /// `__kairo_rta_bytes(n, size)`: `n * size`, overflow-checked
+    RtaBytes,
+    /// `__kairo_rta_checked(a)`: `a` with a `[i]` that checks `i` against
+    /// its length; `a` is evaluated once
+    RtaChecked,
+    /// `__kairo_rta_arg(have, need, text)`: a runtime-array argument has the
+    /// length its parameter needs, else the program crashes with `text`
+    /// between the two
+    RtaArg,
+}
+
+/// `h`'s text is the runtime-array block (Interop::_rta_helpers).
+pub fn is_runtime_array_helper(h: PreambleHelper) -> bool {
+    return (h as u8) >= (PreambleHelper::RtaLen as u8)
 }
 
 pub class LowerTargets {
@@ -3819,14 +3869,14 @@ pub class LowerTargets {
     }
 
     /// A runtime array's owner, `__kairo_rta<T>`: `{ T* data; usize len;
-    /// usize built; bool heap; }`, a local `[T; n]` (EmitIR::_rta_local).
+    /// usize built; bool heap; }`, a local `[T; n]` (RuntimeArrayLowering).
     pub static fn rta() -> string {
         return "__kairo_rta"
     }
 
     /// A runtime array of runtime arrays, `__kairo_rta2<T>`: the owner of
     /// all `rows * cols` elements in one block, a row read as the view over
-    /// its `cols` elements (`[[T; n]; m]`, EmitIR::_rta_local).
+    /// its `cols` elements (`[[T; n]; m]`, RuntimeArrayLowering).
     pub static fn rta_rows() -> string {
         return "__kairo_rta2"
     }
@@ -5252,8 +5302,53 @@ pub class LowerTargets {
 
     /// The name of preamble helper `h` (CallExpr::helper_call).
     pub static fn preamble_helper(h: PreambleHelper) -> string {
-        return if (h == PreambleHelper::Step) => (LowerTargets::zst_step())
-               else => LowerTargets::zst_member_value()
+        match h {
+            case PreambleHelper::None {
+                return ""
+            } case PreambleHelper::MemberValue {
+                return LowerTargets::zst_member_value()
+            } case PreambleHelper::Step {
+                return LowerTargets::zst_step()
+            } case PreambleHelper::RtaLen {
+                return LowerTargets::rta_len()
+            } case PreambleHelper::RtaTotal {
+                return LowerTargets::rta_total()
+            } case PreambleHelper::RtaFits {
+                return LowerTargets::rta_fits()
+            } case PreambleHelper::RtaRoom {
+                return "__kairo_rta_room"
+            } case PreambleHelper::RtaFoldFits {
+                return "__kairo_rta_fold_fits"
+            } case PreambleHelper::RtaFoldRoom {
+                return "__kairo_rta_fold_room"
+            } case PreambleHelper::RtaOwn {
+                return "__kairo_rta_own"
+            } case PreambleHelper::RtaOwnRaw {
+                return "__kairo_rta_own_raw"
+            } case PreambleHelper::RtaRows {
+                return "__kairo_rta_rows"
+            } case PreambleHelper::RtaRowsRaw {
+                return "__kairo_rta_rows_raw"
+            } case PreambleHelper::RtaGlobal {
+                return LowerTargets::rta_global()
+            } case PreambleHelper::RtaMore {
+                return "__kairo_rta_more"
+            } case PreambleHelper::RtaNext {
+                return "__kairo_rta_next"
+            } case PreambleHelper::RtaStep {
+                return "__kairo_rta_step"
+            } case PreambleHelper::RtaCount {
+                return "__kairo_rta_count"
+            } case PreambleHelper::RtaSize {
+                return "__kairo_rta_size"
+            } case PreambleHelper::RtaBytes {
+                return LowerTargets::rta_bytes()
+            } case PreambleHelper::RtaChecked {
+                return "__kairo_rta_checked"
+            } case PreambleHelper::RtaArg {
+                return LowerTargets::rta_arg_check()
+            }
+        }
     }
 
     /// A fixed array whose element may be zero-sized (ZeroSized.k,

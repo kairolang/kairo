@@ -37,7 +37,6 @@ import AST::DeclFacts::{
     param_is_type_pack,
     param_type_pack_param,
 }
-import AST::ExprFacts::runtime_size_base
 import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::{
     LowerTargets,
@@ -186,16 +185,6 @@ extend EmitIR {
 
     priv fn _call_inner(self, n: *CallExpr) {
         if self._lane_form_call(n) {
-            return
-        }
-
-        // `a.size()` on a runtime array: the object's own length, no slice
-        // view (rows have none)
-        var *rb? = runtime_size_base(n)
-        if rb != &null {
-            self._cg->out()->spell(n->range, "((")
-            self.emit(rb)
-            self._cg->out()->spell(n->range, ").len)")
             return
         }
 

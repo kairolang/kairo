@@ -598,6 +598,7 @@ fn io_function_decl(ar: *ASTArchive, n: *Declarations::FunctionDecl) {
         ar->sema_zero(n->ci_slots.size() as u64, "FunctionDecl::ci_slots")
         ar->sema_zero(n->ci_dense.size() as u64, "FunctionDecl::ci_dense")
         ar->sema_false(n->ci_cut, "FunctionDecl::ci_cut")
+        ar->sema_false(n->dynamic_frame, "FunctionDecl::dynamic_frame")
         ar->sema_zero(n->escape_rows, "FunctionDecl::escape_rows")
         ar->sema_zero(n->escape_state as u64, "FunctionDecl::escape_state")
     }
@@ -618,6 +619,7 @@ fn io_variable_decl(ar: *ASTArchive, n: *Declarations::VariableDecl) {
     ar->range(&n->storage_kw)
     eval if !defined!(NDEBUG) {
         ar->sema_false(n->raw_slot, "VariableDecl::raw_slot")
+        ar->sema_none<Type>(n->frame_for, "VariableDecl::frame_for")
         ar->sema_false(n->ffi_value.ok, "VariableDecl::ffi_value")
         ar->sema_false(n->place_ref, "VariableDecl::place_ref")
         ar->sema_false(n->auto_copy, "VariableDecl::auto_copy")
