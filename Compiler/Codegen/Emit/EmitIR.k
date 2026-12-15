@@ -476,7 +476,7 @@ pub class EmitIR {
         // another declared below it or in another file. The own ones are
         // skipped where the program walk below reaches them.
 
-        self._eval_vars(hoisted)
+        self._eval_vars(hoisted, true)
 
         for var i: usize = 0; i < items->size(); ++i {
             var item = *items->get(i)
@@ -818,11 +818,55 @@ pub class EmitIR {
 
     /// Eval bindings' `inline constexpr` definitions, in the plan's order
     /// (dependencies first), each in its namespace (Compiler/Spec/Eval.md#eval-bindings).
-    priv fn _eval_vars(self, list: [const *VariableDecl;]) {
+    /// With `merge`, consecutive bindings of one namespace share one block:
+    /// clang walks every earlier opening of a namespace each time the TU
+    /// reopens it, so a block per binding costs time quadratic in the
+    /// module's constants. Without it each binding gets its own block, the
+    /// shape a header's layout reads (a block's first declaration is the
+    /// block's own).
+    priv fn _eval_vars(self, list: [const *VariableDecl;], merge: bool) {
+        var last: *VariableDecl? = null
+        var key                  = ""
+        var wrap: u32            = 0
         for var i: usize = 0; i < list.size(); ++i {
-            if !self._marked(unsafe (list[i] as *Decl), BodyMark::EarlyVar) {
-                self._global_var(list[i])
+            if self._marked(unsafe (list[i] as *Decl), BodyMark::EarlyVar) {
+                continue
             }
+
+            if !merge {
+                self._global_var(list[i])
+                continue
+            }
+
+            var *v = list[i]
+            if self._in_pch(v) { // an eval binding the PCH defines.
+                continue
+            }
+
+            // What _open_ns opens: the named namespace, and the unnamed one
+            // inside it (a join never ends in `::`, so the mark is unambiguous).
+            var d: *Decl = v
+            var ns       = self._spell.ns_segments(d)
+            var k        = self._spell.ns_join(ns)
+            if Speller::is_anon(d) {
+                k += "::"
+            }
+
+            if last == &null || k != key {
+                if last != &null {
+                    self._close_ns(unwrap!(last)->range, wrap)
+                }
+
+                wrap = self._open_ns(d, Speller::at(d))
+                key  = k
+            }
+
+            self._global_var_def(v)
+            last = v
+        }
+
+        if last != &null {
+            self._close_ns(unwrap!(last)->range, wrap)
         }
     }
 
@@ -911,7 +955,7 @@ pub class EmitIR {
             }
         }
 
-        self._eval_vars(vars)
+        self._eval_vars(vars, false)
         for var i: usize = 0; i < list.size(); ++i {
             if !self._compile_time(list[i]) {
                 self._visible_body(list[i])

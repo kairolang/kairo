@@ -29,7 +29,9 @@
 ///   or an argument of a call that neither captures it nor frees anything.
 ///   Anything else (a store of the pointer, a return, an invoke, a
 ///   ptrtoint, a by-value argument) may let it outlive the frame or be
-///   freed behind the pass's back, and leaves the web alone.
+///   freed behind the pass's back, and leaves the web alone. One ptrtoint is
+///   allowed: the buf of a G. It is a `*u8?`, a one-word class that the
+///   Windows x64 calling convention passes as an integer.
 ///
 ///   A placed web gets a block of Nf elements in the frame, F its element
 ///   0, and a flag `used`, both in the entry block. Each site tests
@@ -101,6 +103,7 @@ ffi "c++" import "llvm/IR/Intrinsics.h"
 ffi "c++" import "llvm/IR/LLVMContext.h"
 ffi "c++" import "llvm/IR/Metadata.h"
 ffi "c++" import "llvm/IR/Module.h"
+ffi "c++" import "llvm/IR/Operator.h"
 ffi "c++" import "llvm/IR/Use.h"
 ffi "c++" import "llvm/Support/ModRef.h"
 ffi "c++" import "Native/Types.hh"
@@ -428,8 +431,9 @@ pub class VecStack impl KairoPass {
                 } else if name.starts_with(
                     kairo::sref(r"_ZN7builtin10containers6vector10grow_bytesE"),
                 )
-                    && has_shape(callee, "p:piiii") {
-                    if !self._is_word(ci->getArgOperand(1))
+                    && (has_shape(callee, "p:piiii") || has_shape(callee, "p:iiiii")) {
+                    if self._buf(ci) == &null
+                        || !self._is_word(ci->getArgOperand(1))
                         || !self._const(ci->getArgOperand(2), &s.es)
                         || !self._const(ci->getArgOperand(3), &s.ea) {
                         continue
@@ -449,6 +453,23 @@ pub class VecStack impl KairoPass {
         }
 
         return true
+    }
+
+    /// The pointer G site `g` grows: its first argument, or what that
+    /// argument is the integer of (see the header). Null when it is an
+    /// integer from anywhere else.
+    priv fn _buf(self, g: unsafe *llvm::CallInst) -> unsafe *llvm::Value {
+        var unsafe *arg = g->getArgOperand(0)
+        if arg->getType()->isPointerTy() {
+            return arg
+        }
+
+        var unsafe *p2i = llvm::dyn_cast<llvm::PtrToIntOperator>(arg)
+        if p2i == &null || !self._is_word(arg) {
+            return &null
+        }
+
+        return p2i->getPointerOperand()
     }
 
     priv fn _add(self, v: unsafe *llvm::Value) {
@@ -543,7 +564,7 @@ pub class VecStack impl KairoPass {
             var ops: [unsafe *llvm::Value]
             if k < self._sites.size() {
                 if self._sites[k].grow {
-                    ops.push(self._sites[k].call->getArgOperand(0))
+                    ops.push(self._buf(self._sites[k].call))
                 }
             } else {
                 self._merged(self._vals[k], &ops)
@@ -610,7 +631,7 @@ pub class VecStack impl KairoPass {
             }
 
             if (*s).grow {
-                var unsafe *buf = (*s).call->getArgOperand(0)
+                var unsafe *buf = self._buf((*s).call)
                 var        j    = self._idx.lookup((buf as usize) as u64)
                 if !self._is_empty(buf, dl) && (j == 0 || !self._inb[(j - 1) as usize]) {
                     return false
@@ -824,6 +845,14 @@ pub class VecStack impl KairoPass {
                     continue
                 }
 
+                if llvm::isa<llvm::PtrToIntInst>(ui) {
+                    if c != VS_B || !self._only_grown(ui) {
+                        return false
+                    }
+
+                    continue
+                }
+
                 var unsafe *ii = llvm::dyn_cast<llvm::IntrinsicInst>(ui)
                 if ii != &null {
                     var id = ii->getIntrinsicID()
@@ -843,6 +872,26 @@ pub class VecStack impl KairoPass {
                     return false
                 }
             }
+        }
+
+        return true
+    }
+
+    /// Whether every use of the integer `p2i` is the buf of a G site; records
+    /// those sites in _calls.
+    priv fn _only_grown(self, p2i: unsafe *llvm::Instruction) -> bool {
+        for *u in p2i->uses() {
+            var unsafe *g = llvm::dyn_cast<llvm::CallInst>(u->getUser())
+            if g == &null || u->getOperandNo() != 0 {
+                return false
+            }
+
+            var s = self._site_of.lookup((g as usize) as u64)
+            if s == 0 || !self._sites[(s - 1) as usize].grow {
+                return false
+            }
+
+            self._calls.push(g)
         }
 
         return true
@@ -1196,7 +1245,7 @@ pub class VecStack impl KairoPass {
     /// the original call.
     priv fn _rewrite_grow(self, m: unsafe *llvm::Module, const s: VecSite, const fr: VecFrame) {
         var unsafe *call  = s.call
-        var unsafe *buf   = call->getArgOperand(0)
+        var unsafe *buf   = self._buf(call)
         var unsafe *need  = call->getArgOperand(1)
         var        arms   = self._isolate(call)
         var unsafe *in_f  = self._block(arms, "vs.inframe")

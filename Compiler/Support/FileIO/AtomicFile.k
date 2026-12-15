@@ -12,12 +12,10 @@
 ///   rename wins.
 ///
 ///   Portable through llvm::sys::fs. On Windows llvm's rename replaces an
-///   existing file (SetFileInformationByHandle with ReplaceIfExists, then
-///   MoveFileExW with MOVEFILE_REPLACE_EXISTING), but it opens the source as
-///   a file, so a directory never moves; rename_path then moves it through
-///   Native/Win32's move_path. A rename that Windows refuses (the destination is open or
-///   mapped) is a failed publish, not an error: the caller treats the entry
-///   as not stored.
+///   existing file (SetFileInformationByHandle with ReplaceIfExists) and
+///   moves a directory to a free name. A rename that Windows refuses (the
+///   destination is open or mapped) is a failed publish, not an error: the
+///   caller treats the entry as not stored.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -29,7 +27,6 @@
 /// ------------------------------------------------------------------------ ///
 
 ffi "c++" import "Native/Types.hh"
-ffi "c++" import "Native/Win32.hh" // move_path (Windows directory renames)
 ffi "c++" import "llvm/ADT/Twine.h"
 ffi "c++" import "llvm/Support/Chrono.h"
 ffi "c++" import "llvm/Support/FileSystem.h"
@@ -42,8 +39,10 @@ ffi "c++" import "thread"
 
 import Support::Ascii::find
 import Support::FileIO::Path::Path
-import std::c_char
 import std::io
+
+/// How long rename_path keeps trying a directory move Windows refuses.
+eval RENAME_RETRY_NS: u64 = 2000000000
 
 /// 64 random bits for this process's temporary names (temp_path_for):
 /// read once, from the OS's random source.
@@ -91,30 +90,44 @@ pub fn temp_path_for(const path: string) -> string {
 
 /// Moves `from` to `to`, a file or a directory. Atomic on one
 /// filesystem. A file replaces an existing file at `to`; a directory
-/// fails if `to` is a non-empty directory. False when the move fails;
-/// `from` is then left where it was.
-pub fn rename_path(const from: string, const to: string) -> bool {
+/// fails if `to` is a non-empty directory (on Windows, any directory).
+/// False when the move fails; `from` is then left where it was, and `why`,
+/// when given, holds the system's message.
+///
+/// `from` must not be a symlink on Windows: llvm opens the source through
+/// the link, so the directory or file it names is what moves.
+pub fn rename_path(const from: string, const to: string, why: *string? = &null) -> bool {
     var ec = llvm::sys::fs::rename(
         llvm::Twine(kairo::sref(from)),
         llvm::Twine(kairo::sref(to)),
     )
 
-    if ec.value() == 0 {
-        return true
-    }
-
-    // llvm's Windows rename opens the source as a file, so a directory
-    // never moves there; MoveFileExW moves either.
+    // Windows refuses to move a directory while a file in it is open (a
+    // virus scanner reads what was just written) or while a removed `to` is
+    // still being deleted. Both pass, so a refusal with `to` free is tried
+    // again; one with `to` there is final.
     eval if defined!(_WIN32) {
-        return kairo::win32::move_path(
-            unsafe ((from.data() as unsafe *const u8) as unsafe *const c_char),
-            from.size(),
-            unsafe ((to.data() as unsafe *const u8) as unsafe *const c_char),
-            to.size(),
-        )
+        var denied = cxx::std::make_error_code(
+            cxx::std::errc::permission_denied,
+        ).value()
+
+        var start = now_ns()
+        while ec.value() == denied
+            && now_ns() - start < RENAME_RETRY_NS
+            && !llvm::sys::fs::exists(llvm::Twine(kairo::sref(to))) {
+            cxx::std::this_thread::sleep_for(cxx::std::chrono::milliseconds(10))
+            ec = llvm::sys::fs::rename(
+                llvm::Twine(kairo::sref(from)),
+                llvm::Twine(kairo::sref(to)),
+            )
+        }
     }
 
-    return false
+    if ec.value() != 0 && why != &null {
+        *unwrap!(why) = kairo::std::from_std_string<string>(ec.message())
+    }
+
+    return ec.value() == 0
 }
 
 /// Writes `bytes` to `path` atomically (exact bytes, no newline

@@ -6,7 +6,7 @@
 ///     <root>/stage/<stage>-<key>.tmp  being written; renamed on success
 ///     <root>/stage/<stage>-<key>.failed  a failed stage: log/; retried
 ///     <root>/sysroots/<key>/          finished sysroots
-///     <root>/by-name/<name>           -> ../sysroots/<key>
+///     <root>/by-name/<name>           names sysroots/<key>
 ///     <root>/by-name-share/<name>     sha256 of the share's registry.toml
 ///                                     the entry was published under
 ///     <root>/locks/<key>.lock         flock: concurrent builds of one key wait
@@ -17,11 +17,11 @@
 ///   toolchain cache root as Driver.md defines it ($KAIRO_CACHE_DIR,
 ///   $XDG_CACHE_HOME/kairo, ~/.cache/kairo, %LOCALAPPDATA%/kairo).
 ///
-///   by-name entries are symlinks, rewritten atomically (a new link renamed
-///   over the old). Where a symlink cannot be made (Windows without the
-///   privilege: llvm's create_link makes a hard link there, which a
-///   directory cannot have) the entry is a one-line file holding the key,
-///   and lookup reads either form.
+///   by-name entries are symlinks (-> ../sysroots/<key>), rewritten
+///   atomically (a new link renamed over the old). On Windows, and where a
+///   symlink cannot be made, the entry is a one-line file holding the key:
+///   a Windows rename of a link moves the sysroot it names instead. lookup
+///   reads either form.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -45,6 +45,7 @@ import API::EnvNames::{
 }
 import API::FS::LinkFS
 import API::Text::LinkText
+import Support::FileIO::AtomicFile::unique_suffix
 import Sysroot::SysUtil::SysUtil
 
 /// An exclusive lock on a file, held until the object is destroyed. Blocks:
@@ -202,35 +203,50 @@ pub class SysCache {
     /// `share_dir` is the share tree the key was computed from; its
     /// registry digest is stamped after the rename, so a lookup between the
     /// two sees a stale stamp (a miss that re-ensures), never a fresh one on
-    /// an old root.
+    /// an old root. False with `err` set (the path and the system's message)
+    /// when a file cannot be written.
     pub fn publish(self,
                    const name:      string,
                    const key:       string,
-                   const share_dir: string = "") -> bool {
+                   const share_dir: string,
+                   @inout err:      string) -> bool {
+        var why = ""
         var dir = f"{self.root}/by-name"
-        if !LinkFS::make_dirs(dir) {
+        if !LinkFS::make_dirs(dir, &why) {
+            err = f"cannot create {dir}: {why}"
             return false
         }
 
-        var tmp = f"{dir}/.{name}.tmp-{llvm::sys::Process::getProcessId()}"
-        LinkFS::remove(tmp)
-        // Named, not a temporary: a Twine over a StringRef over an f-string
-        // temporary dangled before create_link read it.
-        var target = f"../sysroots/{key}"
-        var ec = llvm::sys::fs::create_link(
-            llvm::Twine(kairo::sref(target)),
-            llvm::Twine(kairo::sref(tmp)),
-        )
+        var entry  = f"{dir}/{name}"
+        var tmp    = f"{dir}/.{name}.tmp-{llvm::sys::Process::getProcessId()}"
+        var linked = false
+        eval if defined!(_WIN32) {
+            // A file cannot replace a directory there: an entry that is a link
+            // goes first, and a root moved here by the rename of one is moved
+            // aside (gc drops it if the removal fails).
+            if !LinkFS::is_file(entry) {
+                LinkFS::remove(entry)
+                if LinkFS::is_dir(entry) {
+                    var aside = f"{dir}/.{name}.stale-{unique_suffix()}"
+                    LinkFS::rename(entry, aside)
+                    LinkFS::remove_tree(aside)
+                }
+            }
+        } else {
+            linked = LinkFS::symlink(f"../sysroots/{key}", tmp) && LinkFS::is_dir(tmp)
+        }
 
-        if ec.value() != 0 || !LinkFS::is_dir(tmp) {
+        if !linked {
             LinkFS::remove(tmp)
-            if !LinkFS::write(tmp, key.copy() + "\n") {
+            if !LinkFS::write(tmp, key.copy() + "\n", &why) {
+                err = f"cannot write {tmp}: {why}"
                 return false
             }
         }
 
-        if !LinkFS::rename(tmp, f"{dir}/{name}") {
+        if !LinkFS::rename(tmp, entry, &why) {
             LinkFS::remove(tmp)
+            err = f"cannot write {entry}: {why}"
             return false
         }
 
@@ -241,7 +257,12 @@ pub class SysCache {
         }
 
         LinkFS::make_dirs(LinkFS::parent(stamp))
-        return LinkFS::write(stamp, SysCache::_share_id(share_dir) + "\n")
+        if !LinkFS::write(stamp, SysCache::_share_id(share_dir) + "\n", &why) {
+            err = f"cannot write {stamp}: {why}"
+            return false
+        }
+
+        return true
     }
 
     /// `name -> key` lines, sorted by name.
@@ -292,6 +313,10 @@ pub class SysCache {
             if LinkText::starts_with(name->copy(), ".") {
                 var p = f"{self.root}/by-name/{*name}"
                 LinkFS::remove(p)
+                if LinkFS::is_dir(p) {
+                    LinkFS::remove_tree(p)
+                }
+
                 removed.push(p)
                 continue
             }
@@ -384,14 +409,22 @@ pub class SysStage {
         return LinkFS::make_dirs(self.log_dir())
     }
 
-    pub fn commit(self) -> bool {
-        if !LinkFS::write(self.tmp() + "/.ok", "") {
+    /// False with `err` set (the path and the system's message) on failure.
+    pub fn commit(self, @inout err: string) -> bool {
+        var why = ""
+        if !LinkFS::write(self.tmp() + "/.ok", "", &why) {
+            err = f"cannot write {self.tmp()}/.ok: {why}"
             return false
         }
 
         LinkFS::remove_tree(self.dir.copy() + ".failed")
         LinkFS::remove_tree(self.dir)
-        return LinkFS::rename(self.tmp(), self.dir)
+        if !LinkFS::rename(self.tmp(), self.dir, &why) {
+            err = f"cannot rename {self.tmp()} to {self.dir}: {why}"
+            return false
+        }
+
+        return true
     }
 
     /// Keeps the log as `<dir>.failed`; returns its log path.

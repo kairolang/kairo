@@ -35,16 +35,23 @@ fn main() -> i32 {
 
 // RUN: { %kairo %s --print-cxx 2>&1 || true; } | %FileCheck %s --check-prefix=DECL
 // DECL-LABEL: CXX PREAMBLE fid {{[0-9]+}}: {{.*}}storage.k
+// Consecutive globals of one namespace share one block: no block closes
+// between the block's head and each declaration below.
+// DECL: namespace storage {
+// DECL-NOT: }
 // DECL: {{^ *}}extern signed int const BASE;
+// DECL-NOT: }
 // DECL: {{^ *}}extern signed int const NEXT;
+// DECL-NOT: }
 // DECL: {{^ *}}extern signed int counter;
+// DECL-NOT: }
 // DECL: {{^ *}}extern signed int total;
 // A `priv` decl of a module keeps external linkage, in the module's own
 // namespace: the file is a module (decision C), not a pathless entry whose
 // priv decls went in the unnamed namespace.
 // DECL-NOT: namespace {
-// DECL: namespace storage {
-// DECL-NEXT: {{^ *}}extern signed int const HIDDEN;
+// DECL-NOT: }
+// DECL: {{^ *}}extern signed int const HIDDEN;
 // DECL: {{^ *}}extern signed int{{ ?}}*{{ ?}}const PTR;
 // DECL: namespace storage::cfg {
 // DECL-NEXT: {{^ *}}extern signed int const K;

@@ -219,13 +219,11 @@ pub class SysGen {
 
         // After the lock: a concurrent ensure of this key that held it may
         // have finished the root while this one waited.
+        var err      = ""
         var done_dir = c.sysroot_dir(p.key)
         if LinkFS::is_file(done_dir.copy() + "/.ok") {
-            if !c.publish(p.target.name, p.key, p.share.dir) {
-                return out.fail(
-                    f"cannot write {c.root}/by-name/{p.target.name}",
-                    "",
-                )
+            if !c.publish(p.target.name, p.key, p.share.dir, &err) {
+                return out.fail(err, "")
             }
 
             path = done_dir.copy()
@@ -236,8 +234,12 @@ pub class SysGen {
             return false
         }
 
+        if !c.publish(p.target.name, p.key, p.share.dir, &err) {
+            return out.fail(err, "")
+        }
+
         path = done_dir.copy()
-        return c.publish(p.target.name, p.key, p.share.dir)
+        return true
     }
 
     /// `ksys tables <target> --out DIR`: the runtimes tables the builtins
@@ -1243,11 +1245,9 @@ pub class SysGen {
                 return false
             }
 
-            if !st.commit() {
-                return out.fail(
-                    f"stage {name} failed: cannot rename {st.tmp()}",
-                    "",
-                )
+            var err = ""
+            if !st.commit(&err) {
+                return out.fail(f"stage {name} failed: {err}", "")
             }
 
             ctx.done_names.push(name.copy())
@@ -1581,9 +1581,10 @@ pub class SysGen {
         }
 
         LinkFS::remove_tree(fin)
-        if !LinkFS::rename(tmp, fin) {
+        var why = ""
+        if !LinkFS::rename(tmp, fin, &why) {
             LinkFS::remove_tree(tmp)
-            return out.fail(f"cannot rename {tmp} to {fin}", "")
+            return out.fail(f"cannot rename {tmp} to {fin}: {why}", "")
         }
 
         return true

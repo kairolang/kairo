@@ -311,9 +311,10 @@ pub class SysSdk {
 
             LinkFS::write(LinkText::join(tmp.copy(), ".ok"), "")
             LinkFS::remove_tree(dir)
-            if !LinkFS::rename(tmp, dir) {
+            var why = ""
+            if !LinkFS::rename(tmp, dir, &why) {
                 LinkFS::remove_tree(tmp)
-                return out.fail(f"cannot move {tmp} to {dir}", "")
+                return out.fail(f"cannot move {tmp} to {dir}: {why}", "")
             }
 
             // The scripts' closing note, on stderr (ensure's stdout is the
@@ -329,8 +330,9 @@ pub class SysSdk {
             }
         }
 
-        if !c.publish(t->name, key) {
-            return out.fail(f"cannot write {c.root}/by-name/{t->name}", "")
+        var err = ""
+        if !c.publish(t->name, key, "", &err) {
+            return out.fail(err, "")
         }
 
         path = dir.copy()
@@ -814,10 +816,11 @@ pub class SysSdk {
 
             LinkFS::write(LinkText::join(made.copy(), ".ok"), "")
             LinkFS::remove_tree(dir)
-            var ok = LinkFS::rename(made, dir)
+            var why = ""
+            var ok  = LinkFS::rename(made, dir, &why)
             LinkFS::remove_tree(stage)
             if !ok {
-                return out.fail(f"cannot move {made} to {dir}", "")
+                return out.fail(f"cannot move {made} to {dir}: {why}", "")
             }
 
             io::eprintln(
@@ -825,8 +828,9 @@ pub class SysSdk {
             )
         }
 
-        if !c.publish(t->name, key) {
-            return out.fail(f"cannot write {c.root}/by-name/{t->name}", "")
+        var err = ""
+        if !c.publish(t->name, key, "", &err) {
+            return out.fail(err, "")
         }
 
         path = dir.copy()

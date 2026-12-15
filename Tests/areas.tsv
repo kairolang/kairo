@@ -504,6 +504,7 @@ cli/codegen/pic_level.k	cg.options	drv.target
 cli/codegen/pic_level_base.k	cg.options	drv.cli
 cli/codegen/profile.k	cg.options	drv.cli
 cli/codegen/remap_path_prefix.k	cg.options	-
+cli/codegen/remap_path_prefix_library.k	cg.options	source.locations,panic.sets,drv.caches
 cli/codegen/remap_path_prefix_panic.k	cg.options	source.locations,panic.sets,null.operators,pp.macros
 cli/codegen/remap_path_prefix_todo.k	cg.options	panic.crash,source.locations,pp.macros
 cli/codegen/rtti.k	cg.options	-
@@ -991,6 +992,7 @@ cli/preprocessor/print_tokens.k	lex.tokens	pp.options
 cli/preprocessor/std_dir.k	mod.paths	mod.prelude
 cli/preprocessor/token_count_names_file.k	lang.gates	pp.options,diag.rendering
 cli/stage_tree/debug_links.k	build.infra	link.core
+cli/stage_tree/reproducible_rebuild.k	build.infra	drv.caches
 cli/sysroot/armv6_hard_float_builtins_flag.k	ksys.providers	cg.target-cpu,ksys.core
 cli/sysroot/build_glibc.k	ksys.providers	ksys.core,drv.caches
 cli/sysroot/build_glibc_source.k	ksys.providers	ksys.core,drv.caches
@@ -1019,6 +1021,7 @@ cli/sysroot/parse_generic.k	ksys.core	drv.target
 cli/sysroot/parse_x32.k	ksys.core	drv.target
 cli/sysroot/probe.k	ksys.core	drv.target
 cli/sysroot/provenance_paths.k	ksys.core	build.infra
+cli/sysroot/publish_error.k	ksys.core	drv.caches
 cli/sysroot/qemu/kairo_library_non_x86.k	ksys.providers	lib.root,drv.target
 cli/sysroot/revision.k	drv.info	ksys.core
 cli/sysroot/schema2.k	ksys.core	drv.caches,drv.target
@@ -1089,6 +1092,7 @@ codegen/alloc/vec_stack_scope_run.k	opt.alloc	alloc.scoped,lib.vector
 codegen/alloc/vec_stack_shapes_run.k	opt.alloc	lib.vector,panic.try-catch
 codegen/alloc/vec_stack_skips.k	opt.alloc	opt.pipeline,lib.vector
 codegen/alloc/vec_stack_spill_run.k	opt.alloc	lib.vector,alloc.heap
+codegen/alloc/vec_stack_windows_x64.k	opt.alloc	lib.vector,target.windows
 codegen/alloc_scope_ctor_inline.k	alloc.scoped	cg.options
 codegen/always_inline_import/main.k	attrs.inline	mod.import-forms
 codegen/always_inline_ir.k	attrs.inline	cg.options
@@ -1841,6 +1845,7 @@ codegen/global_allocator/twice_separate.k	alloc.global	drv.link,link.core
 codegen/global_stmt_expr_init.k	storage.globals	expr.control,panic.crash
 codegen/globals/crossmodule/main.k	storage.globals	mod.import-forms,cxx.view
 codegen/globals/eval_file_scope.k	eval.constants	eval.if,storage.globals
+codegen/globals/eval_run_one_wrapper.k	cg.core	eval.constants,storage.globals
 codegen/globals/init_order/main.k	storage.globals	drv.link,mod.import-forms,link.coff,link.macho
 codegen/globals/init_order_cycle/main.k	storage.globals	drv.link,mod.import-forms
 codegen/globals/init_priority/main.k	storage.globals	attrs,cg.backend,opt.pipeline,link.coff

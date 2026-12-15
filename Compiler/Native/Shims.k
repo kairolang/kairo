@@ -70,12 +70,13 @@ pub inline fn header_set_revivals() -> *kairo::std::Atomic<u64> {
 /// `text` written to `path` byte for byte: no newline translation on any
 /// host. llvm::sys::writeFileWithEncoding writes in text mode, so on Windows
 /// every '\n' becomes "\r\n" while LinkFS::read hands bytes back as they are;
-/// the Kairo library's manifest reads back paths ending in '\r'.
-pub fn write_file_exact(path: llvm::StringRef, text: llvm::StringRef) -> bool {
+/// the Kairo library's manifest reads back paths ending in '\r'. The error
+/// code of the failed open or write, or none.
+pub fn write_file_exact(path: llvm::StringRef, text: llvm::StringRef) -> cxx::std::error_code {
     var ec = cxx::std::error_code()
     var os = llvm::raw_fd_ostream(path, &ec, llvm::sys::fs::OF_None)
     if ec.value() != 0 {
-        return false
+        return ec
     }
 
     os.write(text.data(), text.size())
@@ -83,9 +84,9 @@ pub fn write_file_exact(path: llvm::StringRef, text: llvm::StringRef) -> bool {
     // The stream's destructor ends the process when the error flag is still
     // set, so the flag is read and cleared here: a failed write is the
     // caller's to report.
-    const failed = os.has_error()
+    ec = os.error()
     os.clear_error()
-    return !failed
+    return ec
 }
 
 /// The f8e4m3 (`e5m2` false: OCP E4M3FN) or f8e5m2 encoding of a float

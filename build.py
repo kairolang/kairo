@@ -62,8 +62,7 @@ STAGE1_GAPS = [
     ("-gline-tables-only (release)", "Stage 1 has -g (full DWARF) only"),
     ("-flto, --lto-partitions, /opt:lldlto*", "--lto is unimplemented in Stage 1"),
     ("-Wl,--no-export-dynamic", "Stage 1 does not pass -rdynamic, so there is nothing to undo"),
-    ("--reproducible: prebuild's registry.o and the clang jobs' own -frandom-seed",
-     "registry.o is shared (build/.kbld) and produced by gen_diag.py: not remapped or checked; "
+    ("--reproducible: the clang jobs' own -frandom-seed",
      "kairo has no -frandom-seed spelling, so anonymous-namespace/local-symbol naming relies on clang's default (content-derived)"),
     ("-w", "dropped on purpose (Compiler/Spec/BuildSystem.md#compile-line): warnings stay on"),
     ("-fsanitize=undefined,bounds,function (debug)", "-fsanitize-ub is accepted but unimplemented (U005W); opt in with --sanitize-ub"),
@@ -177,7 +176,7 @@ def _hash_file(path, h) -> None:
             h.update(chunk)
 
 
-def build_id(roots: list, builder: Path, llvm_lib: Path, words: list, places: list) -> str:
+def build_id(roots: list, builder: Path, llvm_lib: Path, words: list, places: list, repro: bool = False) -> str:
     """The id every tool of one build embeds (write_meta, Native/Shims.hh
     build_id_string): the object cache names its store directory F by it, so
     kairo and kcc of one build share objects, and a compiler built from anything
@@ -188,8 +187,12 @@ def build_id(roots: list, builder: Path, llvm_lib: Path, words: list, places: li
     tree is compiled against), uncommitted edits and new files included; the
     compiler doing the build (its content); the LLVM it links (the pinned fork
     commit and the library files' names and sizes, not their gigabytes); and the
-    build's words, with the checkout and output paths in `places` replaced by
-    their index so a copy of the tree builds the same id."""
+    build's words, with the checkout, compiler and output paths in `places`
+    replaced by their index so a copy of the tree builds the same id.
+
+    --reproducible (`repro`) leaves the builder out: the id is in the binary, so with
+    the builder's content in it a compiler could never rebuild itself bit for bit
+    (Compiler/Spec/SelfHosting.md)."""
     h = hashlib.sha256()
     for label, root in roots:
         h.update(f"root {label}\n".encode())
@@ -202,7 +205,8 @@ def build_id(roots: list, builder: Path, llvm_lib: Path, words: list, places: li
             h.update(os.path.relpath(f, root).replace(os.sep, "/").encode() + b"\0")
             _hash_file(f, h)
     h.update(b"builder\n")
-    _hash_file(builder, h)
+    if not repro:
+        _hash_file(builder, h)
     h.update(f"llvm {pinned_llvm_commit()}\n".encode())
     if llvm_lib.is_dir():
         for e in sorted(llvm_lib.iterdir()):
@@ -1327,16 +1331,20 @@ def source_epoch(src: Path, explicit):
     return 0
 
 
-def reproducible_args(os_: str, epoch: int, src: Path, out: Path) -> list:
+def reproducible_args(os_: str, epoch: int, src: Path, out: Path, toolchain: Path = None, lib_dir=None) -> list:
     """Flags that make the bytes depend only on (source tree, compiler, flags).
-    Path maps go ROOT, src, out in that order: the later, longer prefix wins in clang,
-    and the output dir (which differs between the two builds being compared) maps to a
-    fixed name. kairo's own --remap-path-prefix covers its codegen; the same maps go
-    to --cxx-flags for the C/C++ inputs (the *_meta.cpp)."""
-    maps = [(ROOT, "/kairo-root"), (src, "/kairo-src"), (out, "/kairo-out")]
+    Path maps go from the checkout to the trees inside it: the later prefix wins in
+    clang. The order is fixed, never sorted by length: the words are in build_id. The
+    output dir and `toolchain`, the tree of the compiler doing the build (its sysroot
+    and clang headers), both differ between the two builds being compared and map to
+    fixed names; so does a library root given with --lib-dir. kairo's own
+    --remap-path-prefix covers its codegen; the same maps go to --cxx-flags for the
+    C/C++ inputs (the *_meta.cpp)."""
+    maps = [(ROOT, "/kairo-root"), (src, "/kairo-src"), (toolchain, "/kairo-toolchain"),
+            (Path(lib_dir).resolve() if lib_dir else None, "/kairo-lib"), (out, "/kairo-out")]
     a = ["--source-date-epoch", str(epoch)]
     for old, new in maps:
-        if old is None:   # native_object: no output tree to map
+        if old is None:   # no --lib-dir; native_object: no output tree or toolchain to map
             continue
         a += ["--remap-path-prefix", f"{old}={new}",
               "--cxx-flags=-ffile-prefix-map=%s=%s" % (old, new)]
@@ -1755,7 +1763,7 @@ def main() -> int:
     # Per-tool scratch stays apart: logs under <out>/logs, the registry under registry/.
     tu_cache = cache_root / "tu"
     # Reproducible remaps every source path in the debug info to /kairo-root, /kairo-src,
-    # /kairo-out (so two builds are bit-identical), and then a debugger cannot find the
+    # /kairo-toolchain, /kairo-out (so two builds are bit-identical), and then a debugger cannot find the
     # sources. So it is opt-in for every profile: `build.py --release --reproducible`.
     # run.py's fixedpoint/reprocheck pass --reproducible explicitly.
     repro = bool(a.reproducible)
@@ -1763,6 +1771,7 @@ def main() -> int:
     kairo = find_kairo(a.kairo, triple).resolve()
     if out / "bin" in kairo.parents:
         die(f"--out {out} would overwrite the compiler doing the build ({kairo})")
+    toolchain = kairo.parent.parent   # <toolchain>/bin/kairo, its library and sysroot beside bin/
 
     for t in a.targets:
         if t in NOT_MIGRATED:
@@ -1840,6 +1849,8 @@ def main() -> int:
             reg_extra += ["--target", a.target, *floor_args(CROSS[a.target][1])]
         else:
             reg_extra += host_cpu_args(kairo)
+        if repro:
+            reg_extra += reproducible_args(os_, epoch, src, out, toolchain, a.lib_dir)
         reg_o = selfhost_registry(kairo, src, out, prog, reg_extra, cache_root)
     else:
         die("this tree is not self-hosted (no .selfhosted marker): Stage 0 sources need kbld and "
@@ -1905,7 +1916,7 @@ def main() -> int:
     if agree_flag:
         common.append("--sema-agreement-summary")
     if repro:
-        common += reproducible_args(os_, epoch, src, out)
+        common += reproducible_args(os_, epoch, src, out, toolchain, a.lib_dir)
         native_common += reproducible_args(os_, epoch, src, None)
         prog.log(f"reproducible: epoch {epoch}")
     if a.emit_compile_json:
@@ -1921,7 +1932,7 @@ def main() -> int:
             if w == "--builtins-dir":
                 id_roots.append(("rt", Path(common[i + 1]).parent / "rt"))
     bid = build_id(id_roots, kairo, (cross_dir(a.target) / "llvm" / "lib") if a.target else llvm_build / "lib",
-                   [mode_name, tree_triple, *common], [out, src, ROOT])
+                   [mode_name, tree_triple, *common], [out, toolchain, src, ROOT], repro)
     for t in sorted(a.targets):
         entry, vname, vsuffix, extra_roots = TARGETS[t]
         roots = []

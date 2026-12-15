@@ -1345,6 +1345,15 @@ extend EmitIR {
             return
         }
 
+        var d:   *Decl = n
+        var wrap       = self._open_ns(d, Speller::at(d))
+        self._global_var_def(n)
+        self._close_ns(n->range, wrap)
+    }
+
+    /// _global_var's definition, written into a wrapper the caller opened
+    /// (_eval_vars shares one among a run of bindings).
+    prot fn _global_var_def(self, n: *VariableDecl) {
         if n->type_ == &null {
             self._ice(
                 n->range,
@@ -1352,9 +1361,8 @@ extend EmitIR {
             )
         }
 
-        var d:   *Decl = n
-        var at         = Speller::at(d)
-        var wrap       = self._open_ns(d, at)
+        var d: *Decl = n
+        var at       = Speller::at(d)
         // `inline` (Compiler/Spec/Eval.md#eval-bindings): every TU that reads an eval binding
         // writes this same definition (EmitPlan::visible_eval_vars), since
         // an `extern const` is no constant expression to an importer.
@@ -1382,7 +1390,6 @@ extend EmitIR {
             self._ns_init    = saved_ns
             self._cur_global = saved
             self._cg->out()->synth_at_end(n->range, clang::tok::semi)
-            self._close_ns(n->range, wrap)
             return
         }
 
@@ -1424,7 +1431,6 @@ extend EmitIR {
 
             self._cur_global = saved
             self._cg->out()->synth_at_end(n->range, clang::tok::semi)
-            self._close_ns(n->range, wrap)
             return
         }
 
@@ -1449,7 +1455,6 @@ extend EmitIR {
 
             self._cur_global = saved
             self._cg->out()->synth_at_end(n->range, clang::tok::semi)
-            self._close_ns(n->range, wrap)
             return
         }
 
@@ -1471,8 +1476,6 @@ extend EmitIR {
                 ) + " == " + pin + ", \"EVAL.md 4.2b: an eval if was decided on this constant; Kairo's type facts and clang disagree on its value\");",
             )
         }
-
-        self._close_ns(n->range, wrap)
     }
 
     /// A local's C++ name: its own, or for one that shadows a visible local

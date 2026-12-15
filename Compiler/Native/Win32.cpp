@@ -98,11 +98,6 @@ void free_file(void *data) {
     if (data) { VirtualFree(data, 0, MEM_RELEASE); }
 }
 
-bool move_path(const char *from, size_t flen, const char *to, size_t tlen) {
-    std::wstring f = widen(from, flen), t = widen(to, tlen);
-    return MoveFileExW(f.c_str(), t.c_str(), MOVEFILE_WRITE_THROUGH) != 0;
-}
-
 void console_utf8() {
     SetConsoleOutputCP(CP_UTF8);
     SetConsoleCP(CP_UTF8);

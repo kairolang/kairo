@@ -30,11 +30,6 @@ bool read_file(const char *path, size_t len, unsigned char **data, size_t *size)
 /// Frees the bytes read_file returned.
 void free_file(void *data);
 
-/// Moves \p from to \p to (UTF-8, \p flen / \p tlen bytes each), directories
-/// included, which llvm::sys::fs::rename does not do on Windows. Fails if \p to
-/// exists. MoveFileExW, write-through.
-bool move_path(const char *from, size_t flen, const char *to, size_t tlen);
-
 /// Console input and output code pages to UTF-8 (Locale.hh's init).
 void console_utf8();
 

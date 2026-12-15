@@ -294,6 +294,12 @@ pub class InterfaceEmitter {
     /// the TUs they come from.
     priv var _cycle_defs: llvm::DenseSet<u64>
     priv var _cycle_tus:  llvm::DenseSet<u64>
+    /// The block a run of variable declarations shares (_run_wrapped): its
+    /// namespace, whether it nests the unnamed one, the braces it opened.
+    priv var _run_ns:     [string]
+    priv var _run_anon:   bool     = false
+    priv var _run_braces: u32      = 0
+    priv var _run_open:   bool     = false
 
     pub fn InterfaceEmitter(self, cg: *CodegenContext, plan: *EmitPlan) {
         self._cg    = cg
@@ -1526,7 +1532,12 @@ pub class InterfaceEmitter {
             )
 
             if ev != &null {
-                self._wrapped(ee->decl, fn () { self._global_var_decl(ev) })
+                self._run_wrapped(
+                    ee->decl,
+                    !header,
+                    fn () { self._global_var_decl(ev) },
+                )
+
                 continue
             }
 
@@ -1555,9 +1566,11 @@ pub class InterfaceEmitter {
                 continue
             }
 
+            self._run_close()
             self._wrapped(ee->decl, fn () { self._free_fn_decl(ef, &null) })
         }
 
+        self._run_close()
         self._late_decls(&late, &late_d, todo)
 
         // The functions a record's friend line names qualified
@@ -1746,8 +1759,9 @@ pub class InterfaceEmitter {
             }
 
             if unwrap!(e->decl)->kind == DeclKind::VariableDecl {
-                self._wrapped(
+                self._run_wrapped(
                     e->decl,
+                    !header,
                     fn () {
                         self._global_var_decl(cast<Declarations::VariableDecl>(unwrap!(e->decl)))
                     },
@@ -1756,6 +1770,7 @@ pub class InterfaceEmitter {
                 continue
             }
 
+            self._run_close()
             self._wrapped(
                 e->decl,
                 fn () {
@@ -1763,6 +1778,8 @@ pub class InterfaceEmitter {
                 },
             )
         }
+
+        self._run_close()
 
         // tier 3. A keyed companion writes none: each instance it uses is
         // instantiated in it, as in a kcc include's host.
@@ -2180,6 +2197,41 @@ pub class InterfaceEmitter {
         var opened = self._ns_open(d, ns, Speller::is_anon(d))
         body()
         self._ns_close(opened)
+    }
+
+    /// `body` in `d`'s wrapper, the block the declaration before it left
+    /// open when both are in one namespace with the same unnamed nesting:
+    /// clang walks every earlier opening of a namespace each time the TU
+    /// reopens it, so a block per declaration costs time quadratic in a
+    /// module's constants. `merge` false gives `d` a block of its own (a
+    /// header's layout reads a block's first declaration as the block's
+    /// own). Whatever is written next at another scope calls _run_close
+    /// first.
+    priv fn _run_wrapped(self, d: *Decl?, merge: bool, body: fn()) {
+        if !merge {
+            self._wrapped(d, body)
+            return
+        }
+
+        var ns   = self._spell->ns_segments(d)
+        var anon = Speller::is_anon(d)
+        if !self._run_open || anon != self._run_anon || !self._same_ns(ns, self._run_ns) {
+            self._run_close()
+            self._run_braces = self._ns_open(d, ns, anon)
+            self._run_ns     = ns
+            self._run_anon   = anon
+            self._run_open   = true
+        }
+
+        body()
+    }
+
+    /// Ends the run _run_wrapped left open, if any.
+    priv fn _run_close(self) {
+        if self._run_open {
+            self._ns_close(self._run_braces)
+            self._run_open = false
+        }
     }
 
     /// A plan entry's namespace: an extension scope's own, else its decl's.

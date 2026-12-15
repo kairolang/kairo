@@ -164,8 +164,8 @@ pub class SysRun {
             }
 
             LinkFS::make_dirs(LinkFS::parent(at))
-            // llvm's create_link is a hard link on Windows, resolved against
-            // the working directory: never a substitute for the row.
+            // No link on Windows: making one needs a privilege, and read_link
+            // reports none there, so a copy of the root would lose it.
             var linked = false
             eval if defined!(_WIN32) {
                 linked = false

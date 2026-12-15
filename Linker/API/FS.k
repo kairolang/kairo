@@ -22,7 +22,6 @@ ffi "c++" import "llvm/Support/Path.h"
 ffi "c++" import "llvm/Support/Process.h"
 ffi "c++" import "llvm/Support/Program.h"
 ffi "c++" import "Native/Types.hh"
-ffi "c++" import "Native/Win32.hh" // move_path (Windows directory renames)
 ffi "c++" import "filesystem" // read_link
 ffi "c++" import "vector"
 ffi "c++" import "system_error"
@@ -30,8 +29,8 @@ ffi "c++" import "utility"
 ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import Native::Shims::write_file_exact
+import Support::FileIO::AtomicFile::rename_path
 import std
-import std::c_char
 import std::env
 
 pub class LinkFS {
@@ -172,10 +171,16 @@ pub class LinkFS {
         return true
     }
 
-    pub static fn write(const path: string, const text: string) -> bool {
+    /// `why`, when given, holds the system's message when the write fails.
+    pub static fn write(const path: string, const text: string, why: *string? = &null) -> bool {
         // Exact bytes (Native/Shims.k write_file_exact): writeFileWithEncoding's text
         // mode turned '\n' into "\r\n" on Windows, and read() returns bytes.
-        return write_file_exact(kairo::sref(path), kairo::sref(text))
+        var ec = write_file_exact(kairo::sref(path), kairo::sref(text))
+        if ec.value() != 0 && why != &null {
+            *unwrap!(why) = kairo::std::from_std_string<string>(ec.message())
+        }
+
+        return ec.value() == 0
     }
 
     /// write() for bytes that need not be UTF-8 (an image, an object).
@@ -260,31 +265,9 @@ pub class LinkFS {
         return total
     }
 
-    /// Atomic on one filesystem; false if `to` exists as a non-empty
-    /// directory or the move fails.
-    pub static fn rename(const from: string, const to: string) -> bool {
-        var ec = llvm::sys::fs::rename(
-            llvm::Twine(kairo::sref(from)),
-            llvm::Twine(kairo::sref(to)),
-        )
-
-        if ec.value() == 0 {
-            return true
-        }
-
-        // llvm's Windows rename opens the source as a FILE, so a directory never
-        // moves, and the library cache publishes a directory this way; MoveFileExW
-        // moves either.
-        eval if defined!(_WIN32) {
-            return kairo::win32::move_path(
-                unsafe ((from.data() as unsafe *const u8) as unsafe *const c_char),
-                from.size(),
-                unsafe ((to.data() as unsafe *const u8) as unsafe *const c_char),
-                to.size(),
-            )
-        }
-
-        return false
+    /// rename_path (Support/FileIO/AtomicFile.k).
+    pub static fn rename(const from: string, const to: string, why: *string? = &null) -> bool {
+        return rename_path(from, to, why)
     }
 
     /// A GNU archive of `objects`, with a symbol table, written to `path`:
@@ -367,11 +350,17 @@ pub class LinkFS {
         return true
     }
 
-    pub static fn make_dirs(const p: string) -> bool {
+    /// Creates `p` and its missing parents; `why`, when given, holds the
+    /// system's message when that fails.
+    pub static fn make_dirs(const p: string, why: *string? = &null) -> bool {
         var ec = llvm::sys::fs::create_directories(
             llvm::Twine(kairo::sref(p)),
             true,
         )
+
+        if ec.value() != 0 && why != &null {
+            *unwrap!(why) = kairo::std::from_std_string<string>(ec.message())
+        }
 
         return ec.value() == 0
     }
