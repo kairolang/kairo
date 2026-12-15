@@ -1296,9 +1296,13 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
     /// first) in a Kairo file of the user's, when the error itself is not
     /// in one. That frame is the Kairo code whose use of a C++ (or library)
     /// template made clang instantiate the body that does not compile; an
-    /// error already in the user's Kairo code is reported where it is.
+    /// error already in the user's Kairo code is reported where it is. So is
+    /// a warning, _reanchor_group's text says the template does not compile.
     priv fn _anchor(self) -> usize {
-        if !self.reanchor || self._user_kairo(self._g.at) {
+        var sev = self._g.code.severity()
+        if !self.reanchor
+            || (sev != DiagSeverity::Error && sev != DiagSeverity::Fatal)
+            || self._user_kairo(self._g.at) {
             return usize::MAX
         }
 

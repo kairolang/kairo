@@ -5,7 +5,8 @@
 //
 // `Tok`'s destructor counts itself and overwrites its text, so a read of a
 // destroyed temporary shows as "<dead>" and a destruction before a later
-// hole shows in that hole's `{drops}`.
+// hole shows in that hole's `{drops}`. A moved-from one is empty and counts
+// nothing.
 
 import std::io::*
 
@@ -23,6 +24,10 @@ class Tok {
     }
 
     fn op finally(self) {
+        if self.text.size() == 0 {
+            return
+        }
+
         drops += 1
         self.text = "<dead>"
     }

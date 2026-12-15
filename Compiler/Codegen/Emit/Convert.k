@@ -794,6 +794,19 @@ extend EmitIR {
             if (wt != &null) => (wt) else => canon_unqual(want->canonical),
         )
 
+        // The target is the parameter's type as the callee writes it when
+        // that names the callee's own type parameters: the value's own
+        // type is then the one this scope can spell.
+        var *wc? = canon_unqual(want->canonical)
+        var dep = wc != &null && (wc->is_dependent() || wc->is_instantiation_dependent())
+        // A bare `T` (`fs.push(f)`) is no function type: the instance casts
+        // the argument to its own, which a C or C++ function in another
+        // spelling has no conversion to.
+        var bare = w == &null && dep && (self._fn_alias_sig(d) || self._ffi_array_sig(d))
+        if bare {
+            w = h
+        }
+
         if h == &null || w == &null {
             return false
         }
@@ -826,15 +839,10 @@ extend EmitIR {
         }
 
         var ffi_ret = !w->is_raw && self._spell.ffi_array_ptr(d, d->return_type).size() > 0
-        // The target is the parameter's type as the callee writes it when
-        // that names the callee's own type parameters: the value's own
-        // type is then the one this scope can spell.
-        var *wc? = canon_unqual(want->canonical)
-        var dep = wc != &null && (wc->is_dependent() || wc->is_instantiation_dependent())
         // A C or C++ function over an integer type Kairo spells otherwise
         // (`DWORD`). Where C++ deduces the parameter it takes any pointer,
         // and the function goes as it is.
-        if !any && !ffi_ret && (dep || !self._fn_alias_sig(d)) {
+        if !any && !ffi_ret && !bare && (dep || !self._fn_alias_sig(d)) {
             return false
         }
 
@@ -944,6 +952,18 @@ extend EmitIR {
         }
 
         return false
+    }
+
+    /// A parameter or the result of `d`, a C function with a body here, is a
+    /// pointer to an array, which `d` declares in C's spelling.
+    priv fn _ffi_array_sig(self, d: *FunctionDecl) -> bool {
+        for var i: usize = 0; i < d->params.size(); ++i {
+            if self._spell.ffi_array_param(d, d->params[i]).size() > 0 {
+                return true
+            }
+        }
+
+        return self._spell.ffi_array_ptr(d, d->return_type).size() > 0
     }
 
     /// The cast that takes a Kairo value to `p`'s C spelling, "" when the

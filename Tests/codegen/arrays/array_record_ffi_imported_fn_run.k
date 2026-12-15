@@ -6,6 +6,14 @@ ffi "c" import "array_record_ffi_imported_fn.h"
 
 import std::io
 
+ffi "c" fn own_diff(p: unsafe *[i32; 2]) -> i32 {
+    return (*p)[1] - (*p)[0]
+}
+
+fn <T> same(x: T) -> T {
+    return x
+}
+
 fn run(f: fn(unsafe *[i32; 2]) -> i32, p: unsafe *[i32; 2]) -> i32 {
     return f(p)
 }
@@ -39,6 +47,13 @@ fn main() -> i32 {
         }
     }
 
+    // a generic parameter: C's function and one with a body here
+    fs.push(own_diff)
+    var s = same(arm_sum)
+    unsafe {
+        io::println(f"generic {fs[1](unsafe &a)} {s(unsafe &a)}")
+    }
+
     io::println(f"back {arm_call(arm_sum)} {arm_is_sum(arm_sum)}")
     return 0
 }
@@ -51,4 +66,5 @@ fn main() -> i32 {
 // RUN: %t.exe | %FileCheck %s --match-full-lines
 // CHECK:      15 7 3 true 9 15
 // CHECK-NEXT: maybe 7
+// CHECK-NEXT: generic 1 15
 // CHECK-NEXT: back 7 1

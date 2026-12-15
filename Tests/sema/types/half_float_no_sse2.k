@@ -32,12 +32,12 @@ fn main() -> i32 {
 // VALUES: half_float_no_sse2.k:8:17: error [P003E]: 'f16' needs SSE2
 // VALUES: half_float_no_sse2.k:9:17: error [P003E]: 'bf16' needs SSE2
 // VALUES: half_float_no_sse2.k:10:16: error [P003E]: 'f16' needs SSE2
-// SSE2-NOT: P003E
+// HAVE-NOT: P003E
 
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: host-linux || (sysroot-x86_64-linux-musl && sysroot-i686-linux-musl)
 // RUN: { %kairo %s --type-check-only --target=i686-linux-musl --mcpu=pentium 2>&1 || true; } | %FileCheck %s --check-prefixes=TYPES,P5
 // RUN: { %kairo %s --type-check-only --target=x86_64-linux-musl --kernel-mode 2>&1 || true; } | %FileCheck %s --check-prefixes=TYPES,KERN
 // RUN: { %kairo %s --type-check-only --target=i686-linux-musl --mcpu=pentium -DVALUES 2>&1 || true; } | %FileCheck %s --check-prefix=VALUES
-// RUN: %kairo %s --type-check-only --target=i686-linux-musl 2>&1 | %FileCheck %s --check-prefix=SSE2 --allow-empty
-// RUN: %kairo %s --type-check-only --target=i686-linux-musl -DVALUES 2>&1 | %FileCheck %s --check-prefix=SSE2 --allow-empty
+// RUN: %kairo %s --type-check-only --target=i686-linux-musl 2>&1 | %FileCheck %s --check-prefix=HAVE --allow-empty
+// RUN: %kairo %s --type-check-only --target=i686-linux-musl -DVALUES 2>&1 | %FileCheck %s --check-prefix=HAVE --allow-empty

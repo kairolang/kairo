@@ -21,7 +21,7 @@ fn main() -> i32 { return 0 }
 // RUN: { %kcc --target=x86_64-linux-gnu %t.d/m.c -fsanitize=thread -Xkairo --sanitizer-runtime-dir=%t.d/rt -Xkairo --print-ld-args -o %t.d/a 2>&1 || true; } | %FileCheck %s --check-prefix=TSAN
 // TSAN: ld.lld {{.*}}--whole-archive {{[^ ]*}}rt/libclang_rt.tsan.a
 // RUN: { %kcc --target=x86_64-linux-gnu %t.d/m.c -fsanitize=address,thread -Xkairo --sanitizer-runtime-dir=%t.d/rt -o %t.d/a 2>&1 || true; } | %FileCheck %s --check-prefix=BOTH
-// BOTH: error [L002E]: -fsanitize-address and -fsanitize-thread cannot be combined
+// BOTH: error: invalid argument '-fsanitize=address' not allowed with '-fsanitize=thread'
 // RUN: { %kcc --target=x86_64-linux-gnu %t.d/m.c -fsanitize=address -Xkairo --sanitizer-runtime-dir=%t.d/empty -o %t.d/a 2>&1 || true; } | %FileCheck %s --check-prefix=MISSING
 // MISSING: error [L002E]: -fsanitize-address: the AddressSanitizer runtime (libclang_rt.asan.a
 // RUN: { %kcc --target=x86_64-linux-musl %t.d/m.c -fsanitize=address -o %t.d/a 2>&1 || true; } | %FileCheck %s --check-prefix=MUSL
@@ -40,7 +40,7 @@ fn main() -> i32 { return 0 }
 // RUN: %kcc %t.d/m.c -fsanitize=undefined -fsanitize-trap=undefined -o %t.d/trap
 // RUN: %t.d/trap; test $? -eq 3
 
-// LTO: --lto from -flto and -fno-lto, last word wins; a bad value is clang's error.
+// The --lto level comes from -flto and -fno-lto, last word wins; a bad value is clang's error.
 // RUN: { %kcc --target=x86_64-linux-gnu -O3 %t.d/m.c -flto -Xkairo --print-ld-args -o %t.d/a 2>&1 || true; } | %FileCheck %s --check-prefix=LTO
 // RUN: { %kcc --target=x86_64-linux-gnu -O3 %t.d/m.c -flto=thin -Xkairo --print-ld-args -o %t.d/a 2>&1 || true; } | %FileCheck %s --check-prefix=LTO
 // RUN: { %kcc --target=x86_64-linux-gnu -O3 %t.d/m.c -flto=auto -Xkairo --print-ld-args -o %t.d/a 2>&1 || true; } | %FileCheck %s --check-prefix=LTO

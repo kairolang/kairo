@@ -3,10 +3,6 @@
 // x87 register stack across preemption and each gets its own count.
 // (inputs/threads_program.k, inputs/threads_more.c)
 
-// XFAIL: *
-// Waits on the builtin library compiling under --kernel-mode on i686: the
-// backend has no __bf16 there without SSE.
-
 // CHECK: threads x87: 30000000 30000000
 
 // --- lit wiring -----------------------------------------------------------

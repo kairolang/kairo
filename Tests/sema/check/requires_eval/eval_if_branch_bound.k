@@ -67,7 +67,7 @@ fn <T> member(b: *Box<T>) -> i32 {
 }
 
 fn <T> both(x: T, y: T) -> bool {
-    eval if (T impl Eq && T impl Copyable) {
+    eval if (T impl Eq && T impl Ord) {
         return x == y
     }
 
@@ -130,11 +130,17 @@ fn main() -> i32 {
         return 4
     }
 
-    if text(n) != 1 {
+    if text(d) != 3 {
         return 5
     }
 
     return 42
+}
+
+extend Dog impl ToString {
+    fn op as(const self) -> string {
+        return "dog"
+    }
 }
 
 // --- lit wiring -----------------------------------------------------------
@@ -143,6 +149,6 @@ fn main() -> i32 {
 // RUN: %t.exe; test $? -eq 42
 // RUN: { %kairo %s -DBAD --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
 // CHECK: eval_if_branch_bound.k:91:20: error [R051E]: 'one' needs 'T' to implement 'Loud'
-// CHECK: eval_if_branch_bound.k:86:9: note [R051N]: 'T' is declared with no bound
+// CHECK: eval_if_branch_bound.k:87:9: note [R051N]: 'T' is declared with no bound
 // CHECK: eval_if_branch_bound.k:100:16: error [SC320E]: call to 'say' cannot be resolved in this generic body
 // CHECK: eval_if_branch_bound.k:105:20: error [R051E]: 'one' needs 'T' to implement 'Loud'

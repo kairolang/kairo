@@ -88,6 +88,7 @@ import AST::Node::Declarations::{
     EnumVariantDecl,
     FieldDecl,
     FnModifier,
+    GenericParamDecl,
     ParamDecl,
     VariableDecl,
 }
@@ -2697,24 +2698,32 @@ pub class <T: type> ControlTyping {
             }
 
             var t: *Type? = self.dyn()->type_of(n->init, &null)
-            if self.dyn()->propagate(n, n->init) {
-                return &null
-            }
-
-            // `T(args)` no bound of T grants is the instance's call
-            // (CallTyping::_param_ctor_call), but what it builds is a T.
+            // `T(args)` no bound of T grants is the instance's call and has
+            // no type (CallTyping::_param_ctor_call), but what it builds is a
+            // T. Asked before propagate, which makes `n` unknown for it.
             var call: *Expressions::CallExpr? = dyn_cast_if_present<Expressions::CallExpr>(
                 n->init,
             )
 
-            if t == &null && call != &null {
-                t = self.dyn()->denoted_type(call->callee)
+            if t == &null && call != &null && !call->is_poisoned() {
+                var head: *NamedIdentExpr? = dyn_cast_if_present<NamedIdentExpr>(
+                    call->callee,
+                )
+
+                if head != &null && isa_and_present<GenericParamDecl>(head->resolved_decl) {
+                    t = self.dyn()->denoted_type(head)
+                }
             }
 
             if t == &null {
-                self.dyn()->mark_unknown(n)
+                if !self.dyn()->propagate(n, n->init) {
+                    self.dyn()->mark_unknown(n)
+                }
+
                 return &null
             }
+
+            self.dyn()->propagate(n, n->init)
 
             elem = canon_unqual(self.dyn()->tu.as_value(t))
         }
