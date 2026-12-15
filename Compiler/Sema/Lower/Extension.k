@@ -823,17 +823,16 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
 
     /// The pointer type to cast the receiver to when it is not the target
     /// itself (a member found through a base), or null. A generic
-    /// extension's target is matched exactly by X's seed, so it never needs one.
+    /// extension's target is the instance of it that the receiver derives.
     priv fn _upcast_to(self, f: *FunctionDecl, ext: *ExtensionDecl, obj: *Type?) -> *Type? {
-        if decl_generic_params(ext).size() > 0 {
-            return &null
-        }
-
         if obj == &null || ext->target == &null || unwrap!(ext->target)->canonical == &null {
             return &null
         }
 
-        var *tgt? = canon_unqual(unwrap!(ext->target)->canonical)
+        var *tgt? = if (decl_generic_params(ext).size() > 0) => (canon_unqual(
+                        Substitution(self.sc).extension_receiver(ext, obj),
+                    ))
+                    else => canon_unqual(unwrap!(ext->target)->canonical)
         if obj == tgt {
             return &null
         }

@@ -251,9 +251,18 @@ extend MoveCheck {
                 mode = ParamMode::Inout
             }
 
-            // A `const` parameter reads its argument where it is.
+            // A `const` parameter reads its argument where it is, unless the
+            // argument becomes the parameter's `T?` (_wraps_arg).
+            var *saved_pc? = self._pass_call
+            var *saved_pf? = self._pass_fn
+            self._pass_call = n
+            self._pass_fn   = f
+            var reads = p != &null && p->is_const && !self._wraps_arg(e, unwrap!(p), f)
+            self._pass_call = saved_pc
+            self._pass_fn   = saved_pf
+
             var *saved_arg_ip? = self._in_place
-            if p != &null && p->is_const {
+            if reads {
                 self._in_place = self._tu.strip_parens(e)
             }
 
@@ -266,8 +275,6 @@ extend MoveCheck {
                 continue
             }
 
-            var *saved_pc? = self._pass_call
-            var *saved_pf? = self._pass_fn
             self._pass_call = n
             self._pass_fn   = f
             if mode == ParamMode::Value
@@ -291,7 +298,7 @@ extend MoveCheck {
                 bound_e.push(e)
             }
 
-            if mode == ParamMode::Inout || p != &null && p->is_const {
+            if mode == ParamMode::Inout || reads {
                 self._note_borrow(e, &borrowed)
             }
         }

@@ -1004,6 +1004,7 @@ pub fn worker_main(const args: [string]) -> i32 {
     words.push(CF_TYPE_CHECK_ONLY.copy())
     // After the entry's own arguments, so it wins over a limit they set.
     words.push(CF_NO_ERROR_LIMIT.copy())
+    words.push(CF_EVAL_DEPTH.copy())
 
     // The index run checks what syntax errors leave sound
     // (LanguageServer.md section 9); the syntax pass stops at the parse.

@@ -152,6 +152,7 @@ import AST::Node::Types::{
     GenericParamType,
     NullableType,
     PointerType,
+    TypeExpr,
 }
 import Location::SourceRange::SourceRange
 import Memory::ArenaAllocator::ArenaAllocator
@@ -297,6 +298,38 @@ pub class PartialOracle {
     /// cannot be decided.
     pub virtual fn conformance(self, spec: *Decl, at: *Expr, binds: *[*Type?]) -> i32 {
         return -1
+    }
+}
+
+/// Why ValueOracle gave no value.
+pub class BuiltValue {
+    /// A generic parameter decides: the instance says.
+    pub var depends: bool = false
+    /// A type it needs is not resolved yet: asked later it may have one.
+    pub var early: bool = false
+    /// The statement or expression evaluation stopped at, and why.
+    pub var at:  SourceRange = SourceRange::invalid()
+    pub var why: string
+
+    pub fn BuiltValue(self) { }
+}
+
+/// Runs an `eval` constructor written in a generic value argument, which
+/// an instance is named by the fields of. The registry and the checks hold
+/// value nodes only; the bodies are Sema's to read.
+pub class ValueOracle {
+    /// Calls running, and the statements, calls and element writes of the
+    /// outermost one.
+    pub var depth: u32 = 0
+    pub var steps: u64 = 0
+
+    pub fn ValueOracle(self) { }
+
+    /// Constructor call or object `v` with every part a value; null, with
+    /// `out` set, when it has none here.
+    pub virtual fn build(self, v: *TypeExpr, out: *BuiltValue) -> *Type? {
+        out->depends = true
+        return &null
     }
 }
 

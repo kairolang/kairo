@@ -2737,6 +2737,15 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                            rf:   *Statements::RangedForStmt?) -> *Type? {
         var arr: *Type? = self.dyn()->tu.element_of(t)
         if arr != &null {
+            // A length known only at run time is counted through the array's
+            // slice view (IterLowering::_array).
+            var *fa = cast<FixedArrayType>(unwrap!(canon_unqual(t)))
+            if (fa->runtime_extent || self.dyn()->tu.extent_in_view(t))
+                && !self.dyn()->sc->well_known->has(WellKnownType::Slice) {
+                self.dyn()->missing_lang_item(at, "Slice")
+                return &null
+            }
+
             *kind = Statements::IterKind::Array
             return arr
         }

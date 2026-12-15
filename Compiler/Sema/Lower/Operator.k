@@ -797,8 +797,8 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         )
 
         var *tp? = tu.pointee(dt)
-        var tn   = if (tp != &null) => (tu.str(tp)) else => tu.str(dt)
-        var text = f"{self.ctx->get_spelling(at)}: the object is not a '{tn}' (static type '{tu.str(st)}') at {self.ctx->sm->program_location(at.start)}"
+        var tn = if (tp != &null) => (tu.str_plain(tp)) else => tu.str_plain(dt)
+        var text = f"{self.ctx->get_spelling(at)}: the object is not a '{tn}' (static type '{tu.str_plain(st)}') at {self.ctx->sm->program_location(at.start)}"
         stmts.push(
             self.synth.crash_if(
                 at,

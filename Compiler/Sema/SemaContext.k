@@ -37,10 +37,12 @@ import AST::Context::DeclContext::DeclContext
 import AST::Context::DepLog::DepLog
 import AST::Context::GlobalDisambigTable::GlobalDisambigTable
 import AST::Context::InstantiationRegistry::{
+    BuiltValue,
     InstanceEntry,
     InstantiationRegistry,
     PartialOracle,
     PartialQuestions,
+    ValueOracle,
 }
 import AST::Context::TranslationUnit::TranslationUnit
 import AST::DeclFacts::{
@@ -90,6 +92,10 @@ import AST::Node::Expressions::ConstraintExpr
 import AST::VisibilityFacts::{
     is_library_tu,
     reexports_to,
+}
+import Command::FlagRegistry::{
+    DEFAULT_MAX_CONST_EVAL_DEPTH,
+    DEFAULT_MAX_CONST_EVAL_STEPS,
 }
 import Config::CodeGen::UnmatchedPolicy
 import Config::Invocation::CompilerInvocation
@@ -217,6 +223,11 @@ pub class SemaOptions {
     /// wants to tune without loosening every other nesting limit.
     pub var max_type_alias_depth: i32 = 64
 
+    /// What one value Sema computes may run (--cmax-const-eval-steps,
+    /// --cmax-const-eval-depth).
+    pub var max_const_eval_steps: i32 = DEFAULT_MAX_CONST_EVAL_STEPS
+    pub var max_const_eval_depth: i32 = DEFAULT_MAX_CONST_EVAL_DEPTH
+
     pub var unmatched:     UnmatchedPolicy = UnmatchedPolicy::Trap ///< what a match does with an undeclared value; MatchLowering reads it.
     pub var adt_unmatched: UnmatchedPolicy = UnmatchedPolicy::Unreachable ///< the same for an ADT tag no variant has (CodeGenOptions::adt_tag_policy).
 
@@ -307,6 +318,8 @@ pub class SemaOptions {
         self.implicit_conv        = ci->lang.implicit_conv
         self.cxx_implicit_conv    = ci->lang.cxx_implicit_conv
         self.max_type_alias_depth = ci->lang.max_type_alias_depth
+        self.max_const_eval_steps = ci->lang.max_const_eval_steps
+        self.max_const_eval_depth = ci->lang.max_const_eval_depth
         self.unmatched            = ci->codegen.unmatched_policy()
         self.adt_unmatched        = ci->codegen.adt_tag_policy()
 
@@ -635,6 +648,17 @@ pub class SemaContext {
     /// selected by (settle_entry). Sema's own, wired by it; null leaves
     /// such a conjunct undecided.
     pub var partial_oracle: *PartialOracle? = null
+    /// Runs the constructor calls in generic value arguments
+    /// (ValueSlot::built). Sema's own, wired by it; null leaves them calls.
+    pub var value_oracle: *ValueOracle? = null
+    /// What each constructor call gave, by node: its body is lowered later,
+    /// in place. And the calls that run now, outermost first.
+    pub var built_values: llvm::DenseMap<u64, unsafe *Type>
+    /// Why a call that depends on nothing gave no value, at the index its node
+    /// has in `unbuilt_values`.
+    pub var unbuilt_values:  llvm::DenseMap<u64, u64>
+    pub var unbuilt_why:     [BuiltValue]
+    pub var building_values: [*Type]
     /// A conformance can be tested in this TU: its types are resolved and
     /// its interfaces composed (set by Sema after ConstraintExtraction).
     /// Before that the requirement lists are not final, so a conjunct a

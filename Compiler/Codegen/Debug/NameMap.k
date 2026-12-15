@@ -727,7 +727,7 @@ class DebugNamer {
     /// own modules (`Circle::area`, `Box<left::Circle>::get`), which is how
     /// a member is named in the source.
     priv fn _member_scope(self, ty: *Type) -> string {
-        var s = self._tu.str(ty)
+        var s = self._tu.str_plain(ty)
         if !isa<RecordType>(ty) {
             return s
         }
@@ -844,7 +844,7 @@ class DebugNamer {
                 return ""
             }
 
-            name = "op as " + self._tu.str(to)
+            name = "op as " + self._tu.str_plain(to)
         } else {
             name = self._leaf(
                 kairo::std::from_std_string<string>(t->text(leaf)),
@@ -878,7 +878,7 @@ class DebugNamer {
                         name += ", "
                     }
 
-                    name += self._tu.str(args[a])
+                    name += self._tu.str_plain(args[a])
                 }
 
                 name += ">"
@@ -1017,7 +1017,7 @@ class DebugNamer {
         var *ty? = self.type_of(t, root)
         if ty != &null {
             whole = true
-            return self._tu.str(ty)
+            return self._tu.str_plain(ty)
         }
 
         if t->kind(root) != kairo::dbg::NK_Name {
@@ -1031,7 +1031,7 @@ class DebugNamer {
             var *pd? = self._record(t, p)
             var *pt? = self.type_of(t, p)
             if pd != &null && pt != &null && isa<Declarations::EnumDecl>(pd) {
-                var en = self._tu.str(pt)
+                var en = self._tu.str_plain(pt)
                 if text == LowerTargets::adt_tag_type() {
                     whole = true
                     return en + "::{tag}"
@@ -1081,8 +1081,9 @@ class DebugNamer {
     }
 
     /// The type of `ct`'s member named `name`, or null.
-    priv fn _field_type(self, ct: unsafe *llvm::DICompositeType, const name: string)
-        -> unsafe *llvm::DIType {
+    priv fn _field_type(self,
+                        ct:         unsafe *llvm::DICompositeType,
+                        const name: string) -> unsafe *llvm::DIType {
         var n = self._ed->member_count(ct)
         for var i: usize = 0; i < n; ++i {
             var unsafe *m = self._ed->member(ct, i)
@@ -1232,7 +1233,7 @@ class DebugNamer {
             var unsafe *s   = ed->shaped(i)
             var        *ty? = self._di_type(s)
             if ty != &null {
-                var spelled = self._tu.str(ty)
+                var spelled = self._tu.str_plain(ty)
                 ed->alias(s, kairo::sref(spelled))
             }
         }

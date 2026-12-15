@@ -55,6 +55,7 @@ ffi "c++" import "vector"
 import AST::Context::DeclContext::DeclContext
 import AST::Context::DepLog::dep_log_current
 import AST::Context::SymbolTable::DeclName
+import AST::DeclFacts::decl_enclosing_extension
 import AST::ExprFacts::{
     lane_query_of,
     lane_query_value,
@@ -81,6 +82,7 @@ import AST::Node::Casting::{
     isa_and_present,
 }
 import AST::Node::Declarations::{
+    ClassDecl,
     EnumDecl,
     EnumVariantDecl,
     FieldDecl,
@@ -535,6 +537,11 @@ pub class ConstEval {
                         BuiltinKind::Byte,
                         self.wrap(vals[0], 8, false).mag,
                     )
+                } else if self.tu.is_builtin(u, BuiltinKind::Char) {
+                    return self.scalar_node(
+                        BuiltinKind::Char,
+                        self.wrap(vals[0], 32, false).mag,
+                    )
                 }
             } else {
                 r = self.fold_binary(tok, vals[0], vals[1], ty)
@@ -892,7 +899,7 @@ pub class ConstEval {
 
         if k == TokenKind::OpMinus {
             return if (bits > 0) => (self.wrap(self.negate(v), bits, signed_))
-                   else => self.negate(v)
+                   else => self._held(self.negate(v), t)
         }
 
         if k == TokenKind::OpTilde && bits > 0 {
@@ -913,7 +920,16 @@ pub class ConstEval {
     pub fn fold_binary(self, k: TokenKind, l: IntConst, r: IntConst, t: *Type?) -> IntConst {
         var bits = self._width(t)
         if bits == 0 || l.overflow || r.overflow {
-            return self._fold_exact(k, l, r)
+            // a shift by the width or more is not the exact one
+            var *u? = self.tu.as_value(t)
+            if (k == TokenKind::OpLessLess || k == TokenKind::OpGreaterGreater)
+                && u != &null
+                && self.tu.is_integer(u)
+                && (r.neg || r.mag >= (self.tu.int_bits(u) as u64)) {
+                return self.too_wide()
+            }
+
+            return self._held(self._fold_exact(k, l, r), t)
         }
 
         var signed_ = self.tu.is_signed_int(self.tu.as_value(t))
@@ -937,6 +953,18 @@ pub class ConstEval {
         }
 
         return self.wrap(self._fold_exact(k, l, r), bits, signed_)
+    }
+
+    /// Exact `c` at integer type `t` past 64 bits: below zero in an unsigned
+    /// one it is 2^N less, which no IntConst holds.
+    priv fn _held(self, c: IntConst, t: *Type?) -> IntConst {
+        var *u? = self.tu.as_value(t)
+        return if (c.ok
+                   && c.neg
+                   && u != &null
+                   && self.tu.is_integer(u)
+                   && !self.tu.is_signed_int(u)) => (self.too_wide())
+               else => c
     }
 
     /// The builtin binary operators on exact values, C++'s truncating `/`
@@ -1476,7 +1504,9 @@ pub class ConstEval {
     /// evaluates an array length (`[i32; m::K]`) in phase T, where only the
     /// head of a chain is resolved. A path of `::` steps through modules and
     /// types is looked up here as ChainBinding would, through the frozen
-    /// tables; a single unambiguous hit or nothing. `count`: only the first
+    /// tables; a single unambiguous hit or nothing. A name a class does not
+    /// declare is its bases', as far as they are resolved (TypeResolve's
+    /// _path_decl resolves them first). `count`: only the first
     /// that many steps (the path before a callee). `through_alias`: a step
     /// after an alias of a record looks in the record's pattern, for a
     /// caller that keeps the alias's arguments itself (TypeResolve's
@@ -1551,6 +1581,24 @@ pub class ConstEval {
                 }
 
                 hit = unwrap!(r.cell)->get(0)
+            }
+
+            if hit == &null && isa<ClassDecl>(d) {
+                var none:  [*Type]
+                var found: [*Decl]
+                MemberLookup(self.sc).lookup(
+                    self.sc->types->record(
+                        NameLookup::representative(d),
+                        unsafe &none,
+                    ),
+                    name,
+                    &found,
+                )
+
+                // an extension's member is no record's to name it through
+                if found.size() == 1 && decl_enclosing_extension(found[0]) == &null {
+                    hit = found[0]
+                }
             }
 
             d = hit

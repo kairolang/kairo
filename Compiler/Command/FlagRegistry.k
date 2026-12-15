@@ -4029,8 +4029,6 @@ pub fn register_kairo_flags(cmd: *Command) {
     cmd->mark_unimplemented("diag-cascade")
     // --c* limits nothing enforces.
     cmd->mark_unimplemented("c:max-generic-instantiations")
-    cmd->mark_unimplemented("c:max-const-eval-steps")
-    cmd->mark_unimplemented("c:max-const-eval-depth")
     cmd->mark_unimplemented("c:max-const-backtrace")
     cmd->mark_unimplemented("c:max-for-unroll-count")
     cmd->mark_unimplemented("c:max-inline-depth")

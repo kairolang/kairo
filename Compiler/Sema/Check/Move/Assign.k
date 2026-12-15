@@ -208,7 +208,15 @@ extend MoveCheck {
             // call: the value is passed as its parameter takes it.
             var *vp? = self._setter_value_param(asn)
             if vp != &null {
-                self._pass(asn->rhs, vp, vp->mode)
+                var *sx? = setter_store_target(asn)
+                self._pass(
+                    asn->rhs,
+                    vp,
+                    vp->mode,
+                    cast<FunctionDecl>(unwrap!(unwrap!(sx)->resolved_op)),
+                    unwrap!(sx)->base->type_,
+                )
+
                 return e
             }
 

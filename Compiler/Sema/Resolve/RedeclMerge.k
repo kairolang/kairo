@@ -740,8 +740,8 @@ pub class RedeclMerge {
         var own_a = ""
         var own_b = ""
         if twin {
-            own_a = tu.str(ta) + "::"
-            own_b = tu.str(unwrap!(eb->target)->canonical) + "::"
+            own_a = tu.str_plain(ta) + "::"
+            own_b = tu.str_plain(unwrap!(eb->target)->canonical) + "::"
         }
 
         var rows: [SymbolTable::Entry]
@@ -1250,7 +1250,7 @@ pub class RedeclMerge {
 
             var *t? = f->spec_args[i]
             if t != &null {
-                s += tu.str(unwrap!(t)->canonical)
+                s += tu.str_plain(unwrap!(t)->canonical)
             }
         }
 
@@ -3082,7 +3082,7 @@ pub class RedeclMerge {
             }
 
             first = false
-            s += tu.str(self._param_canonical(p))
+            s += tu.str_plain(self._param_canonical(p))
         }
 
         return s + ")"
@@ -3108,7 +3108,7 @@ pub class RedeclMerge {
             if isa_and_present<BuiltinType>(c) {
                 s += builtin_info(cast<BuiltinType>(unwrap!(c))->builtin)->cxx
             } else {
-                s += tu.str(c)
+                s += tu.str_plain(c)
             }
         }
 

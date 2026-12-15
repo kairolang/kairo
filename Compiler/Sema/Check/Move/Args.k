@@ -81,6 +81,7 @@ import Sema::Check::Move::Report
 import Sema::Check::Move::State::MoveKind
 import Sema::Check::Move::Transfers
 import Sema::Type::ArgumentDeduction::Deduction
+import Sema::Type::Conversion::Conversion
 import Support::NullAddr::is_null_addr
 
 extend MoveCheck {
@@ -89,7 +90,14 @@ extend MoveCheck {
     /// MOVE argument binds as an xvalue (CallTyping::arg_info). A C++
     /// `const T&` / `T&` borrows. A COPY argument is copied, or against a
     /// forwarding reference deduces `T&`; _transfer passes over it.
-    prot fn _pass(self, e: *Expr, p: *ParamDecl?, mode: ParamMode, callee: *FunctionDecl? = null) {
+    /// `recv`: the type of the object an operator with no call of its own
+    /// runs on (_pass_dest).
+    prot fn _pass(self,
+                  e:      *Expr,
+                  p:      *ParamDecl?,
+                  mode:   ParamMode,
+                  callee: *FunctionDecl? = null,
+                  recv:   *Type?         = null) {
         if mode == ParamMode::Move {
             self._move_arg(e)
             return
@@ -141,7 +149,10 @@ extend MoveCheck {
         // whole call (Doc: Functions, Parameter passing modes): a MOVE
         // argument is borrowed, not moved, and stays live. So is one of a
         // dependent type, which a MOVE instance must be free to read again.
-        if !rref && p != &null && p->is_const && !p->is_pack {
+        // An argument the parameter's type wraps is no borrow: the reference
+        // binds a new `T?` the value goes into, as for a by-value `x: T?`.
+        var wraps = !rref && p != &null && self._wraps_arg(e, p, callee, recv)
+        if !rref && p != &null && p->is_const && !p->is_pack && !wraps {
             var *at? = canon_unqual(e->type_)
             if moves_on_pass(self.sc, e->type_)
                 || at != &null && (at->is_dependent() || at->is_instantiation_dependent()) {
@@ -152,7 +163,7 @@ extend MoveCheck {
         // A C++ `T&&` binds an xvalue (`std::move(x)`), and a Kairo `const x: T`
         // is a `const T&`, and a pack forwards (`create<T>(...args)`): none copies, so a deleted copy constructor is
         // not in play (only a plain by-value parameter copies its argument).
-        var borrows = rref || p != &null && (p->is_const || p->is_pack)
+        var borrows = rref || p != &null && (p->is_const && !wraps || p->is_pack)
         // The one argument `__builtin_construct_at<T>(ptr, x)` builds its
         // `T` from, when it is a `T`: the pack forwards it to `T`'s
         // transfer constructor, a real transfer of the whole of it.
@@ -171,7 +182,10 @@ extend MoveCheck {
 
         self._transfer_checked(
             e,
-            if (rref) => ("into a " + LangAttrs::quoted(LangAttrs::param_move()) + " parameter")
+                 if (rref) => ("into a " + LangAttrs::quoted(
+                LangAttrs::param_move(),
+            ) + " parameter")
+            else if (wraps) => (f"into the '{self._tu.str(self._pass_dest(unwrap!(p), callee, recv))}' a 'const' parameter takes")
             else => "into a by-value parameter",
             !borrows,
                  if (p == &null) => (MoveKind::UnknownParam)
@@ -194,36 +208,55 @@ extend MoveCheck {
         }
     }
 
+    /// `e` at the `const` parameter `p` is wrapped: `p` is a `T?` and `e` a
+    /// `T` (Conversion::wraps). The conversion builds a new value from `e`,
+    /// so `e` is transferred; any other argument of `p` is read where it is.
+    prot fn _wraps_arg(self,
+                       e:      *Expr,
+                       p:      *ParamDecl,
+                       callee: *FunctionDecl?,
+                       recv:   *Type? = null) -> bool {
+        if !p->is_const || p->is_pack || p->is_self || e->type_ == &null || e->is_poisoned() {
+            return false
+        }
+
+        return Conversion(self.sc).wraps(
+            self._canon(e->type_),
+            self._canon(self._pass_dest(p, callee, recv)),
+        )
+    }
+
     /// The type of `p` as the call being bound instantiates it
     /// (`_pass_call`): the callee's own parameters read at the call's
     /// arguments and its receiver's, so a transfer into `v: T` of
-    /// `Vector<C>::push` is one into a `C`. `p`'s written type when it
-    /// names no parameter, or when one it names is not bound here.
-    prot fn _pass_dest(self, p: *ParamDecl) -> *Type? {
-        if p->type_ == &null || self._pass_call == &null || self._pass_fn == &null {
+    /// `Vector<C>::push` is one into a `C`. An operator has no call:
+    /// `callee` is its function and `recv` the type it runs on. `p`'s
+    /// written type when it names no parameter, or when one it names is not
+    /// bound here.
+    prot fn _pass_dest(self,
+                       p:      *ParamDecl,
+                       callee: *FunctionDecl? = null,
+                       recv:   *Type?         = null) -> *Type? {
+        var *n? = self._pass_call
+        var *f? = if (n != &null) => (self._pass_fn) else => callee
+        if p->type_ == &null || f == &null || !panic_dep(p->type_) {
             return p->type_
         }
 
-        if !panic_dep(p->type_) {
-            return p->type_
-        }
-
-        var *n?    = self._pass_call
-        var *f?    = self._pass_fn
-        var *recv? = panic_call_receiver(&self._tu, n, f)
-        var d      = Deduction(self.sc, &null)
+        var *on? = if (n != &null) => (panic_call_receiver(&self._tu, n, f)) else => recv
+        var d = Deduction(self.sc, &null)
         // An extension's own parameters are the receiver's arguments its
         // target names; a constructor's record is the type it builds.
-        var *rr? = dyn_cast_if_present<RecordType>(canon_unqual(recv))
+        var *rr? = dyn_cast_if_present<RecordType>(canon_unqual(on))
         if rr != &null {
             d.bind_extension_of(f, rr)
         }
 
-        if n->ctor_decl != &null && n->type_ != &null && recv == &null {
+        if n != &null && n->ctor_decl != &null && n->type_ != &null && on == &null {
             d.bind_from_record(n->type_)
         }
 
-        if !panic_bind_call(&self._tu, &d, f, n, recv) {
+        if !panic_bind_call(&self._tu, &d, f, n, on) {
             return p->type_
         }
 
@@ -380,12 +413,14 @@ extend MoveCheck {
         }
 
         var ops: [*Expr]
-        if via_free || !f->is_method() {
+        var free         = via_free || !f->is_method()
+        if free {
             ops.push(lhs)
         }
 
         ops.push(rhs)
-        self._pass_operands(unwrap!(f), ops)
+        var *recv? = if (!free) => (lhs->type_) else => &null
+        self._pass_operands(unwrap!(f), ops, recv)
         self._operator_panics(opd)
     }
 
@@ -417,12 +452,13 @@ extend MoveCheck {
 
         var ops: [*Expr]
         ops.push(n->operand)
-        self._pass_operands(unwrap!(f), ops)
+        self._pass_operands(unwrap!(f), ops, n->type_)
     }
 
     /// Each of `ops` passed to the parameter of `f` at its position, `self`
     /// not counted: the operands of a call that has no argument list.
-    priv fn _pass_operands(self, f: *FunctionDecl, const ops: [*Expr]) {
+    /// `recv` is the type `f` runs on, or builds.
+    priv fn _pass_operands(self, f: *FunctionDecl, const ops: [*Expr], recv: *Type?) {
         var view: [*ParamDecl]
         for var i: usize = 0; i < f->params.size(); ++i {
             if !is_null_addr(f->params[i]) && !f->params[i]->is_self {
@@ -432,7 +468,7 @@ extend MoveCheck {
 
         for var i: usize = 0; i < ops.size() && i < view.size(); ++i {
             if !is_null_addr(ops[i]) {
-                self._pass(ops[i], view[i], view[i]->mode, f)
+                self._pass(ops[i], view[i], view[i]->mode, f, recv)
             }
         }
     }

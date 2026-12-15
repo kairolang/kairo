@@ -269,7 +269,8 @@ extend InterfaceEmitter {
     /// is built from the value. Each member is initialized from a prvalue of
     /// its type, so it is built where it is; a zero-sized member's wrapper
     /// takes the closure that makes the prvalue and calls it. Public, and
-    /// the same text in every TU.
+    /// the same text in every TU. A class that can be a generic value argument
+    /// has it too (_is_eval_value), one value per base before the fields'.
     ///
     ///   struct __kairo_mw {}; struct __kairo_mz {};
     ///   template <class __kairo_m0> constexpr P(__kairo_mw, __kairo_m0&& __kairo_v0) noexcept
@@ -278,13 +279,31 @@ extend InterfaceEmitter {
     ///             else if constexpr (...__kairo_mz...) { return __kairo_t(); }
     ///             else { return ::__kairo_now(static_cast<__kairo_m0&&>(__kairo_v0)); } }()) {}
     prot fn _memberwise_ctor(self, d: *Decl, at: SourceRange) {
-        var mw         = LowerTargets::memberwise_tag()
-        var mz         = LowerTargets::memberwise_zero()
-        var hd         = ""
-        var ps         = ""
-        var ini        = ""
-        var k:     u64 = 0
-        var fields     = DeclFacts::decl_stored_fields(d)
+        var mw      = LowerTargets::memberwise_tag()
+        var mz      = LowerTargets::memberwise_zero()
+        var hd      = ""
+        var ps      = ""
+        var ini     = ""
+        var k:  u64 = 0
+        // A class's bases lead, each copied from its value.
+        var bases = DeclFacts::decl_bases(d)
+        for var i: usize = 0; i < bases.size() && isa<Declarations::ClassDecl>(d); ++i {
+            var *e = bases.get(i)
+            if is_null_addr(e) || is_null_addr(e->base) {
+                continue
+            }
+
+            hd += (if (k == 0) => ("template <class ") else => ", class ") + f"__kairo_m{k}"
+            ps += f", __kairo_m{k}&& __kairo_v{k}"
+            ini += (if (k == 0) => (" : ") else => ", ") + self._spell->_type(
+                e->base,
+            )
+
+            ini += f"(static_cast<__kairo_m{k}&&>(__kairo_v{k}))"
+            k += 1
+        }
+
+        var fields = DeclFacts::decl_stored_fields(d)
         for var i: usize = 0; i < fields.size(); ++i {
             var *f = fields[i]
             var n  = Speller::memberwise_slots(f)

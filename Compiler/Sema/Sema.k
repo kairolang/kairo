@@ -159,6 +159,7 @@ import Sema::Resolve::MemberLookup::extension_decls_in
 import Sema::Resolve::NameResolution::NameResolution
 import Sema::Resolve::RedeclMerge::RedeclMerge
 import Sema::Resolve::TypeResolve::TypeResolution
+import Sema::Resolve::ValueRun::ValueBuilding
 import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
@@ -287,6 +288,9 @@ pub class Sema {
     /// Answers the conformance conjuncts a partial specialization is
     /// selected by; readers reach it through sc.partial_oracle.
     priv var partial_oracle: PartialConformance
+    /// Runs the constructor calls in generic value arguments; readers reach
+    /// it through sc.value_oracle.
+    priv var value_oracle: ValueBuilding
 
     /// Mirrors ASTParse's ctor: wire handles, no work. ctx->tu must be a
     /// fully parsed TranslationUnit (dc_symbols frozen, out_of_line
@@ -306,6 +310,8 @@ pub class Sema {
         self.sc.lifecycle = unsafe &self.lifecycle
         self.partial_oracle.bind(&self.sc)
         self.sc.partial_oracle = &self.partial_oracle
+        self.value_oracle.bind(&self.sc)
+        self.sc.value_oracle = &self.value_oracle
     }
 
     /// # Entry points

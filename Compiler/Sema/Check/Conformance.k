@@ -4444,6 +4444,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 f"'{nm}' is declared here",
             )->child_first(gp->range)
 
+            slot.explain(&b)
             if chain != &null {
                 self.chain_notes(&b, chain)
             }
@@ -7024,7 +7025,11 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 return true
             }
 
-            args.push(unwrap!(canon_unqual(s)))
+            // a constructor call is the value it builds, so that its two
+            // spellings reach one instance
+            var *c  = unwrap!(canon_unqual(s))
+            var *b? = ValueSlot(self.sc).built(c)
+            args.push(if (b != &null) => (unwrap!(b)) else => c)
         }
 
         var *rep? = NameLookup::representative(callee)

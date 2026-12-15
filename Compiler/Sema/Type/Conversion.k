@@ -431,6 +431,29 @@ pub fn suffix_width(const sfx: string, lead: u8, up: u8) -> u32 {
     return w
 }
 
+/// `iN`, or `uN`; COUNT for a width Kairo has no integer of.
+pub fn int_of_width(bits: u32, unsigned_: bool) -> BuiltinKind {
+    match bits {
+        case 8 {
+            return if (unsigned_) => (BuiltinKind::U8) else => BuiltinKind::I8
+        } case 16 {
+            return if (unsigned_) => (BuiltinKind::U16) else => BuiltinKind::I16
+        } case 32 {
+            return if (unsigned_) => (BuiltinKind::U32) else => BuiltinKind::I32
+        } case 64 {
+            return if (unsigned_) => (BuiltinKind::U64) else => BuiltinKind::I64
+        } case 128 {
+            return if (unsigned_) => (BuiltinKind::U128) else => BuiltinKind::I128
+        } case 256 {
+            return if (unsigned_) => (BuiltinKind::U256) else => BuiltinKind::I256
+        } case 512 {
+            return if (unsigned_) => (BuiltinKind::U512) else => BuiltinKind::I512
+        } default {
+            return BuiltinKind::COUNT
+        }
+    }
+}
+
 pub fn float_of_width(bits: u32) -> BuiltinKind {
     match bits {
         case 16 {
@@ -2200,6 +2223,15 @@ pub class Conversion {
         var *referee = if (to_l) => (cast<CXXLValueRefType>(to)->referee)
                        else => cast<CXXRValueRefType>(to)->referee
         return self.ref_binding(to, cat, c, self.ref_rel(src, referee))
+    }
+
+    /// The conversion of `from` to the nullable `to` is the wrap alone: `to`
+    /// holds a `from` (cv and a C++ reference read through). It builds a new
+    /// value out of the old one, where the identity, a view and a conversion
+    /// operator read theirs in place.
+    fn wraps(self, from: *Type?, to: *Type?) -> bool {
+        var *inner? = self.tu.nullable_inner(to)
+        return inner != &null && self.implicit(from, inner) == ImplicitRank::Exact
     }
 
     fn convertible(self, from: *Type, to: *Type?) -> bool {

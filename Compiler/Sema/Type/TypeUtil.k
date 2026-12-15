@@ -30,6 +30,7 @@ import AST::DeclFacts::{
     decl_extension_of,
     decl_fields,
     decl_generic_params,
+    decl_instantiated_from,
     decl_is_imported,
     decl_is_instance,
     decl_methods,
@@ -503,6 +504,8 @@ pub class TypeUtil {
     /// (`left::Circle`, `[left::Circle]`). Null for a diagnostic, which
     /// prints a name as it is written.
     pub var paths: *RecordPaths? = null
+    /// Set by str_plain: no imported alias, only the type's own spelling.
+    priv var _plain: bool = false
 
     fn TypeUtil(self) { }
 
@@ -4246,7 +4249,20 @@ pub class TypeUtil {
     /// spell it here, so they agree.
     pub fn addr_name(self, v: *Type?) -> string {
         var *p? = self.pointee(v)
-        return self.str(if (p != &null) => (p) else => v)
+        return self.str_plain(if (p != &null) => (p) else => v)
+    }
+
+    /// str() for a text that is compared, kept in a fact or written into
+    /// generated code. A diagnostic's str() may name an imported
+    /// specialization by the alias its library prefers
+    /// (ForeignInstantiate::preferred_alias), which depends on what the
+    /// header set holds at that moment; this spelling does not.
+    pub fn str_plain(self, t: *Type?) -> string {
+        var saved = self._plain
+        self._plain = true
+        var s = self.str(t)
+        self._plain = saved
+        return s
     }
 
     pub fn str(self, t: *Type?) -> string {
@@ -4316,7 +4332,21 @@ pub class TypeUtil {
                 }
 
                 var *r = cast<RecordType>(t)
-                var s  = self.decl_name(r->decl)
+                // An imported specialization its library names (libc++'s
+                // preferred_name) prints as that alias's path, as clang
+                // prints it: `cxx::std::string_view`. Keys and emitted
+                // text use str_plain.
+                if !self._plain
+                    && r->args.size() > 0
+                    && self.sc->foreign != &null
+                    && decl_is_imported(decl_instantiated_from(r->decl)) {
+                    var al = unwrap!(self.sc->foreign)->preferred_alias(r->decl)
+                    if !al.is_empty() {
+                        return al
+                    }
+                }
+
+                var s = self.decl_name(r->decl)
                 // `L<i32>::P`: named through its enclosing instance.
                 var *paths? = self.paths
                 if r->outer != &null {
@@ -4464,9 +4494,22 @@ pub class TypeUtil {
                                      else => create_empty_frozen_list<*Declarations::FieldDecl>()
                         var s         = ""
                         var at: usize = 0
+                        // a class's bases lead its fields, and have no name
+                        var own: usize = 0
+                        for var k: usize = 0; k < fields.size(); ++k {
+                            if !fields[k]->is_static() && !fields[k]->is_eval() {
+                                own += 1
+                            }
+                        }
+
                         for var i: usize = 0; i < v->vops.size(); ++i {
                             if i > 0 {
                                 s += ", "
+                            }
+
+                            if i + own < v->vops.size() {
+                                s += self.str(v->vops[i])
+                                continue
                             }
 
                             while at < fields.size()

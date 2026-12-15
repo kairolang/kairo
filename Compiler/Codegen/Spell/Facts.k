@@ -1450,13 +1450,17 @@ extend Speller {
 
     /// `d` declares a constructor, a deleted one included: its C++ class
     /// is no aggregate, so braces build a struct of it through the
-    /// memberwise constructor, never a designated initializer.
-    pub fn declares_ctor(self, d: *Decl?) -> bool {
+    /// memberwise constructor, never a designated initializer. `at_eval`: an
+    /// `eval` one.
+    pub fn declares_ctor(self, d: *Decl?, at_eval: bool = false) -> bool {
         var ms = DeclFacts::decl_methods(d)
         var nm = self.leaf(d)
         for var i: usize = 0; i < ms.size(); ++i {
             var *m = ms[i]
-            if !is_null_addr(m) && !m->is_operator && self.leaf(m) == nm {
+            if !is_null_addr(m)
+                && !m->is_operator
+                && (!at_eval || m->is_eval())
+                && self.leaf(m) == nm {
                 return true
             }
         }

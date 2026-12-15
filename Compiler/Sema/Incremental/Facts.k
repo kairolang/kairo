@@ -737,7 +737,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
 
         var decls: [*Decl]
         incr_type_records(c, 0, &decls)
-        var s = self._tu.str(c) + "@"
+        var s = self._tu.str_plain(c) + "@"
         for var i: usize = 0; i < decls.size(); ++i {
             if i > 0 {
                 s += ","
@@ -869,7 +869,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
                 if c != &null && isa<RecordType>(c) && cast<RecordType>(c)->decl != &null {
                     ext = self._id(cast<RecordType>(c)->decl)
                 } else if c != &null {
-                    ext = "type:" + self._tu.str(c)
+                    ext = "type:" + self._tu.str_plain(c)
                 }
             }
 

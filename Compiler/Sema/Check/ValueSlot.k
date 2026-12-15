@@ -19,11 +19,13 @@
 ///       a lane vector,   a list (ValueOp::List) with one value per lane,
 ///       mask, array,     element or field, each in the form its own type
 ///       tuple, struct    gives it here.
-///       anything else    the node as built: an enum variant, an eval class's
-///                        constructor call.
+///       an eval class    the list of its bases' and fields' values, which its
+///                        constructor is run for (built()).
+///       anything else    the node as built: an enum variant.
 ///
 ///     A value the backend computes (an eval fn's call, an operator over a value
-///     parameter) keeps its expression, with the literals in it typed.
+///     parameter) keeps its expression, with the literals in it typed. So does a
+///     constructor call whose fields a generic parameter decides.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -37,7 +39,9 @@
 ffi "c++" import "vector"
 
 import AST::ASTSupport::FrozenList
+import AST::Context::InstantiationRegistry::BuiltValue
 import AST::DeclFacts::{
+    decl_bases,
     decl_fields,
     decl_generic_params,
     decl_is_imported,
@@ -86,8 +90,12 @@ import AST::ZeroSized::{
     ZstVerdict,
     zst_verdict,
 }
+import Diagnostic::Code::DiagCode
+import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::Registry::DiagID
+import Location::SourceRange::SourceRange
 import Sema::Check::ConstEval::ConstEval
+import Sema::Check::EvalUsage::has_eval_ctor
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
 import Sema::Type::Conversion::literal_fits_int
@@ -110,6 +118,7 @@ pub enum SlotMiss derives u8 {
     Range, ///< the type cannot hold it.
     Shape, ///< the type is a class that is no structural value (structural()).
     Gap,   ///< no rule says which instance it names yet.
+    Run,   ///< its constructor does not compute it at compile time (built()).
 }
 
 pub class ValueSlot {
@@ -121,6 +130,9 @@ pub class ValueSlot {
     /// argument is ...".
     pub var miss: SlotMiss = SlotMiss::None
     pub var why:  string
+    /// Of SlotMiss::Run: where in the constructor it stopped, and why.
+    pub var run_at:  SourceRange = SourceRange::invalid()
+    pub var run_why: string
 
     fn ValueSlot(self) { }
 
@@ -140,7 +152,61 @@ pub class ValueSlot {
             return DiagID::SC183E
         }
 
+        if self.miss == SlotMiss::Run {
+            return DiagID::SC192E
+        }
+
         return if (self.miss == SlotMiss::Gap) => (DiagID::SC116E) else => DiagID::SC028E
+    }
+
+    /// The note for `miss`, on the diagnostic that says it: the line of the
+    /// constructor that has no value.
+    pub fn explain(self, b: *DiagBuilder) {
+        if self.miss == SlotMiss::Run && self.run_at.is_valid() {
+            b->note(
+                DiagCode(DiagID::SC192N),
+                self.run_at.start,
+                self.run_why.copy(),
+            )->child_first(self.run_at)
+        }
+    }
+
+    /// `v` with a constructor call in it run: `P(1, 2)` is the object
+    /// `P { x: 1, y: 2 }`, one node for one value. `v` itself when it is no
+    /// such call, and while a generic parameter decides what the call gives.
+    /// Null (`miss`, `why`) when it gives no value at compile time.
+    pub fn built(self, v: *Type) -> *Type? {
+        var *e? = dyn_cast<TypeExpr>(v)
+        if e == &null || !e->is_value || self.sc->value_oracle == &null {
+            return v
+        }
+
+        // a part of an object braces wrote is run too: `P { x: f(1) }` beside a
+        // `P(f(1))`
+        var call = e->vop == ValueOp::Call && !isa_and_present<FunctionDecl>(e->vdecl)
+        var parts = e->vop == ValueOp::List
+            && e->is_computed()
+            && has_eval_ctor(self.sc, self.tu.record_decl(e->vty))
+        if !call && !parts {
+            return v
+        }
+
+        var out = BuiltValue()
+        var *x? = unwrap!(self.sc->value_oracle)->build(unwrap!(e), &out)
+        if x != &null {
+            return x
+        }
+
+        if out.depends {
+            return v
+        }
+
+        self.run_at  = out.at
+        self.run_why = out.why.copy()
+        return self._miss(
+            SlotMiss::Run,
+            f"{self.tu.str(v)}, which its constructor does not compute at compile time: {out.why}",
+        )
     }
 
     /// `t` is a builtin type a generic value parameter may have.
@@ -246,7 +312,7 @@ pub class ValueSlot {
             // a shift is of its left side's type
             var shift = k == TokenKind::OpLessLess || k == TokenKind::OpGreaterGreater
             for var i: usize = 0; i < ops->size() && t == &null && !(shift && i > 0); ++i {
-                t = self._operand_type((*ops)[i])
+                t = self.operand_type((*ops)[i])
             }
         }
 
@@ -254,7 +320,7 @@ pub class ValueSlot {
     }
 
     /// The number type of value node `v`, or the type parameter it is of.
-    priv fn _operand_type(self, v: *Type) -> *Type? {
+    pub fn operand_type(self, v: *Type) -> *Type? {
         var t:  *Type? = null
         var *g?        = dyn_cast<GenericParamType>(v)
         var *e?        = dyn_cast<TypeExpr>(v)
@@ -284,16 +350,22 @@ pub class ValueSlot {
         return if (self.scalar_type(u)) => (u) else => &null
     }
 
-    /// Argument `v` as a value parameter of type `want` holds it (the file
+    /// Argument `v0` as a value parameter of type `want` holds it (the file
     /// header). Null, with `miss` and `why` set, when it cannot. While
     /// `want` is dependent the check waits for the instance (_later).
     ///
     /// `read`: `want` was read through arguments (`<T, eval V: T>`), so the
     /// parameter's own declaration could not be checked for it
     /// (EvalUsageChecking).
-    pub fn fit(self, v: *Type, want: *Type?, read: bool = false) -> *Type? {
+    pub fn fit(self, v0: *Type, want: *Type?, read: bool = false) -> *Type? {
         self.miss = SlotMiss::None
         self.why  = ""
+        var *bv? = self.built(v0)
+        if bv == &null {
+            return &null
+        }
+
+        var *v  = unwrap!(bv)
         var *w? = canon_unqual(want)
         if w == &null {
             return v
@@ -327,7 +399,7 @@ pub class ValueSlot {
 
         // an array, a list, an object or a variant is no scalar; an imported
         // enum may convert, as C++ says
-        var *o? = if (self.type_of(v) == &null) => (self._value_type(v)) else => &null
+        var *o? = if (self.type_of(v) == &null) => (self.value_type(v)) else => &null
         var str = isa<TypeExpr>(v) && cast<TypeExpr>(v)->vop == ValueOp::Str
         if ValueSlot::untyped_list(v)
             || str
@@ -406,13 +478,13 @@ pub class ValueSlot {
             return &null
         }
 
-        return dyn_cast_if_present<FixedArrayType>(self._value_type(v))
+        return dyn_cast_if_present<FixedArrayType>(self.value_type(v))
     }
 
     /// Array value `v`, no list, as the list of its elements at array type
     /// `w`: `[A[0], A[1]]`, an element of a written out one the value itself.
     priv fn _written_out(self, v: *Type, w: *FixedArrayType) -> *Type? {
-        var *t? = self._value_type(v)
+        var *t? = self.value_type(v)
         var *a? = dyn_cast_if_present<FixedArrayType>(t)
         if t != &null && !t->is_dependent() && !w->is_dependent() && t != canon_unqual(w)
             || a != &null && a->has_number() && w->has_number() && a->size_bits != w->size_bits {
@@ -493,11 +565,23 @@ pub class ValueSlot {
             return self.fit(e->vops[0], e->vty, true) != &null
         }
 
+        // a member of an object whose constructor fails has no value either
+        var *o? = e
+        while o != &null
+            && o->is_value
+            && (o->vop == ValueOp::Member || o->vop == ValueOp::Element) {
+            o = dyn_cast<TypeExpr>(o->vops[0])
+        }
+
+        if o != e && o != &null && self.built(unwrap!(o)) == &null {
+            return false
+        }
+
         if e != &null && e->is_value && (e->vop == ValueOp::Call || e->vop == ValueOp::List) {
             var parts: [*Type]
             var typed = e->vop == ValueOp::List
                 && e->vty != &null
-                && self._parts(unwrap!(canon_unqual(e->vty)), &parts)
+                && self.parts(unwrap!(canon_unqual(e->vty)), &parts)
                 && parts.size() == e->vops.size()
             // a call's explicit generic arguments lead its operands
             var at = if (e->vop == ValueOp::Call) => (e->vmag as usize) else => 0
@@ -512,7 +596,8 @@ pub class ValueSlot {
                 }
             }
 
-            return true
+            // in a slot, not an argument of a call: that is written out as it is
+            return want == &null || self.built(v) != &null
         }
 
         var *w? = canon_unqual(want)
@@ -621,8 +706,9 @@ pub class ValueSlot {
 
     /// The types the elements of a list of aggregate type `w` have, in order,
     /// to `out`: a lane vector's lanes (`bool` for a mask), a fixed array's
-    /// elements, a tuple's or a struct's fields. False when `w` is none.
-    priv fn _parts(self, w: *Type, out: *[*Type]) -> bool {
+    /// elements, a tuple's or a struct's fields, a class's bases and then its
+    /// fields. False when `w` is none.
+    pub fn parts(self, w: *Type, out: *[*Type]) -> bool {
         var *lv? = as_lane(w)
         if lv != &null {
             var k     = if (lv->is_mask) => (BuiltinKind::Bool) else => lv->lane
@@ -647,9 +733,14 @@ pub class ValueSlot {
             return true
         }
 
+        var bases = self.bases_of(w)
+        for var i: usize = 0; i < bases.size(); ++i {
+            out->push(bases[i])
+        }
+
         var fields = self.fields_of(w)
         if fields.size() == 0 {
-            return false
+            return bases.size() > 0
         }
 
         var sub = Substitution(self.sc)
@@ -667,12 +758,33 @@ pub class ValueSlot {
         return true
     }
 
-    /// The stored fields of struct or tuple type `w`, in declaration order;
-    /// empty for any other type.
+    /// The classes class type `w` derives, each read through `w`'s arguments,
+    /// in the order written; empty for any other type.
+    pub fn bases_of(self, w: *Type) -> [*Type] {
+        var out: [*Type]
+        if !isa_and_present<ClassDecl>(self.tu.record_decl(w)) {
+            return out
+        }
+
+        var sub   = Substitution(self.sc)
+        var edges = decl_bases(self.sc->record_body(w))
+        for var i: usize = 0; i < edges.size(); ++i {
+            var *b? = sub.base_through(w, edges.get(i))
+            var *d? = self.tu.record_decl(b)
+            if isa_and_present<ClassDecl>(d) || isa_and_present<StructDecl>(d) {
+                out.push(unwrap!(b))
+            }
+        }
+
+        return out
+    }
+
+    /// The stored fields of struct, tuple or class type `w`, in declaration
+    /// order, none a base's; empty for any other type.
     pub fn fields_of(self, w: *Type) -> [*FieldDecl] {
         var out: [*FieldDecl]
         var *rd?              = self.tu.record_decl(w)
-        if !isa_and_present<StructDecl>(rd) {
+        if !isa_and_present<StructDecl>(rd) && !isa_and_present<ClassDecl>(rd) {
             return out
         }
 
@@ -693,7 +805,9 @@ pub class ValueSlot {
         var parts: [*Type]
         var tuple          = v->vtok == TokenKind::OpLParen
         var said           = if (tuple) => ("a tuple") else => "a list"
-        if tuple != self.tu.is_tuple(w) || !self._parts(w, &parts) {
+        if tuple != self.tu.is_tuple(w)
+            || isa_and_present<ClassDecl>(self.tu.record_decl(w))
+            || !self.parts(w, &parts) {
             return self._miss(
                 SlotMiss::Kind,
                 f"{said}, not a '{self.tu.str(w)}'",
@@ -712,6 +826,8 @@ pub class ValueSlot {
             var slot = ValueSlot(self.sc)
             var *o?  = slot.fit_part(v->vops[i], parts[i])
             if o == &null {
+                self.run_at  = slot.run_at
+                self.run_why = slot.run_why.copy()
                 return self._miss(
                     slot.miss,
                     f"{said} whose element {i} is {slot.why}",
@@ -744,7 +860,7 @@ pub class ValueSlot {
     /// `v`, no list literal, as lane vector, mask or fixed array `w`.
     priv fn _same(self, v: *Type, w: *Type) -> *Type? {
         var *e? = dyn_cast<TypeExpr>(v)
-        var *t? = self._value_type(v)
+        var *t? = self.value_type(v)
         if t != &null {
             if canon_unqual(t) == w || t->is_dependent() {
                 return v
@@ -768,7 +884,7 @@ pub class ValueSlot {
     }
 
     /// The type of any value node that has one.
-    priv fn _value_type(self, v: *Type) -> *Type? {
+    pub fn value_type(self, v: *Type) -> *Type? {
         var *t? = self.type_of(v)
         if t != &null {
             return t
@@ -859,7 +975,7 @@ pub class ValueSlot {
     priv fn _named_type(self, e: *TypeExpr) -> *Type? {
         if e->vop == ValueOp::Element {
             var *a? = dyn_cast_if_present<FixedArrayType>(
-                self._value_type(e->vops[0]),
+                self.value_type(e->vops[0]),
             )
 
             return if (a != &null) => (a->element) else => &null
@@ -886,11 +1002,14 @@ pub class ValueSlot {
         return sub.substitute(c)
     }
 
-    /// Field `name` of object node `v` (`P.first` of `<T, eval P: Pair<T>>`)
-    /// as a node; null when `v` is no object with such a field. `named`: the
+    /// Field `name` of object node `v0` (`P.first` of `<T, eval P: Pair<T>>`)
+    /// as a node; null when it is no object with such a field. `named`: the
     /// field itself, not the value a struct literal wrote for it.
-    pub fn member(self, v: *Type, const name: string, named: bool = false) -> *Type? {
-        var *t? = self._object_type(v)
+    pub fn member(self, v0: *Type, const name: string, named: bool = false) -> *Type? {
+        // one that gives no value stays a read of the call, the backend's
+        var *bv? = self.built(v0)
+        var *v   = if (bv != &null) => (unwrap!(bv)) else => v0
+        var *t?  = self._object_type(v)
         if t == &null {
             return &null
         }
@@ -910,9 +1029,10 @@ pub class ValueSlot {
             var *e? = dyn_cast<TypeExpr>(v)
             if !named && e != &null && e->is_value && e->vop == ValueOp::List {
                 var own = self.fields_of(unwrap!(t))
-                for var k: usize = 0; k < own.size() && k < e->vops.size(); ++k {
+                var at  = self.bases_of(unwrap!(t)).size()
+                for var k: usize = 0; k < own.size() && at + k < e->vops.size(); ++k {
                     if own[k] == f {
-                        return e->vops[k]
+                        return e->vops[at + k]
                     }
                 }
             }
@@ -942,7 +1062,7 @@ pub class ValueSlot {
             l = &null
         }
 
-        var *t? = self._value_type(v)
+        var *t? = self.value_type(v)
         var *a? = dyn_cast_if_present<FixedArrayType>(t)
         if a == &null && (l == &null || t != &null || l->vtok == TokenKind::OpLParen) {
             return self._miss(

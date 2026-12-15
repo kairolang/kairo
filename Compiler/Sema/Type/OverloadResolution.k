@@ -72,6 +72,7 @@
 ffi "c++" import "Native/Types.hh" // kairo::std::ice_fail
 ffi "c++" import "vector"
 
+import AST::Context::ASTContext::ASTContext
 import AST::Context::DeclContext::DeclContextKind
 import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::Context::SymbolTable::DeclName
@@ -85,7 +86,10 @@ import AST::DeclFacts::{
     param_type_pack_param,
     returns_forwarded,
 }
-import AST::ExprFacts::array_length_kinds_differ
+import AST::ExprFacts::{
+    array_length_kinds_differ,
+    strip_parens,
+}
 import AST::LangItems::{
     LangAttrs,
     WellKnownType,
@@ -109,6 +113,7 @@ import AST::Node::CanonicalNodes::{
 }
 import AST::Node::Casting::{
     cast,
+    cast_present,
     dyn_cast,
     dyn_cast_if_present,
     isa,
@@ -130,10 +135,18 @@ import AST::Node::Expressions::{
     AssignOperatorExpr,
     BinaryOperatorExpr,
     ClosureExpr,
+    IfExpr,
+    MatchExpr,
     PlaceCtx,
     RangeExpr,
     SubscriptExpr,
+    TryCatchExpr,
     UnaryOperatorExpr,
+}
+import AST::Node::PrimaryExpressions::{
+    FloatingLiteralExpr,
+    IntegerLiteralExpr,
+    NullLiteralExpr,
 }
 import AST::Node::Types::{
     CXXLValueRefType,
@@ -174,8 +187,11 @@ import Sema::Type::Conversion::{
     Conversion,
     ImplicitRank,
     RefRel,
+    float_suffix_kind,
+    int_of_width,
     literal_fits_float,
     literal_fits_int,
+    suffix_width,
     untyped_float_kind,
     untyped_int_kind,
 }
@@ -2568,66 +2584,7 @@ pub class OverloadResolution {
             return &null
         }
 
-        return self._base_instance(ar, want, 0)
-    }
-
-    priv fn _base_instance(self, t: *Type?, want: *Decl?, depth: u32) -> *Type? {
-        var *r? = dyn_cast_if_present<RecordType>(canon_unqual(t))
-        if r == &null || r->decl == &null || depth > DERIVES_WALK_DEPTH_MAX {
-            return &null
-        }
-
-        if NameLookup::representative(self.tu.pattern_of(r->decl)) == want {
-            return r
-        }
-
-        var *body? = self.sc->record_body(r)
-        if body == &null {
-            return &null
-        }
-
-        var *cd? = dyn_cast_if_present<ClassDecl>(
-            NameLookup::representative(body),
-        )
-
-        if cd == &null {
-            return &null
-        }
-
-        for var i: usize = 0; i < cd->derives_list.size(); ++i {
-            var *e = cd->derives_list.get(i)
-            if is_null_addr(e) || is_null_addr(e->base) || e->base->canonical == &null {
-                continue
-            }
-
-            var *c? = canon_unqual(e->base->canonical)
-            if c != &null && self.tu.param_edge(e) != &null {
-                c = Substitution(self.sc).base_through( // the argument, or its bound's class.
-                    r,
-                    e,
-                )
-            }
-
-            if c == &null || !isa<RecordType>(c) {
-                continue
-            }
-
-            if c->is_dependent() {
-                var s = Substitution(self.sc)
-                s.bind_from_record(r)
-                var *sub? = s.substitute(c)
-                if sub != &null && isa_and_present<RecordType>(canon_unqual(sub)) {
-                    c = canon_unqual(sub)
-                }
-            }
-
-            var *hit? = self._base_instance(c, want, depth + 1)
-            if hit != &null {
-                return hit
-            }
-        }
-
-        return &null
+        return Substitution(self.sc).base_instance(ar, want)
     }
 
     /// Drop every member candidate a method of a class derived from its own
@@ -2822,19 +2779,24 @@ pub class OverloadResolution {
 
     /// The record `f` is a member of, as its pattern's representative (an
     /// instance's members and the pattern's are one class for this
-    /// question); null for a free function, an extension member or an
-    /// interface requirement.
+    /// question), an extension's member of the class it extends; null for
+    /// a free function or an interface requirement.
     priv fn _method_owner(self, f: *FunctionDecl?) -> *Decl? {
         if f == &null || f->semantic_dc == &null {
             return &null
         }
 
         var *dc? = f->semantic_dc
-        if !unwrap!(dc)->is_type_scope() || unwrap!(dc)->dc_kind == DeclContextKind::Extension {
+        if !unwrap!(dc)->is_type_scope() {
             return &null
         }
 
         var *owner? = unwrap!(dc)->owner_decl()
+        var *ext?   = decl_extension_of(f)
+        if ext != &null {
+            owner = self.tu.extended_record(ext)
+        }
+
         if owner == &null || !isa<ClassDecl>(owner) {
             return &null
         }
@@ -4101,6 +4063,14 @@ pub class OverloadResolution {
                 r = self._rank_arg(c, ra, rt, pi == ARG_PACK_TAIL, mode)
             }
 
+            if r == ImplicitRank::None
+                && mode != ParamMode::Inout
+                && pi != ARG_PACK_TAIL
+                && !p->is_self
+                && unwrap!(pt)->is_dependent() {
+                r = self._rank_decided(c, ra, pt, receiver)
+            }
+
             // A zero-sized value for a `void` parameter: evaluated, dropped.
             if r == ImplicitRank::None
                 && mode != ParamMode::Inout
@@ -4867,6 +4837,48 @@ pub class OverloadResolution {
         }
 
         return r
+    }
+
+    /// Argument `a` at `pt`, a parameter still dependent in a generic body,
+    /// once its shape failed to unify. What the call's explicit arguments or
+    /// its receiver fix is a known type there, only spelled with the body's
+    /// own parameters (`push` on a `[T?]` takes a `T?`), so `a` converts to
+    /// it as to a concrete one. A parameter only the other arguments deduce
+    /// takes no conversion (`f(a, a)` at `fn <T> f(x: T, y: T?)`), but a
+    /// literal does take the type they deduced.
+    priv fn _rank_decided(self,
+                          c:        *Candidate,
+                          a:        *ArgInfo,
+                          pt:       *Type?,
+                          receiver: *Type?) -> ImplicitRank {
+        var want: *Type? = null
+        if receiver != &null {
+            var *rec? = canon_unqual(receiver)
+            var s     = Substitution(self.sc)
+            s.bind_from_record(rec)
+            want = s.substitute(pt)
+            // CallTyping reads the slot a `null` takes its type from through
+            // the candidate's own bindings. Once: a pack's elements append.
+            if want != &null && c->ded.substitute(pt) == &null {
+                c->ded.bind_from_record(rec)
+            }
+        }
+
+        if want == &null && (c->ded.seeded || a->lit != LitKind::None) {
+            want = c->ded.substitute(pt)
+        }
+
+        if want == &null {
+            return ImplicitRank::None
+        }
+
+        want = canon_unqual(want)
+        if a->lit != LitKind::None {
+            var cxx = c->f != &null && unwrap!(c->f)->is_imported()
+            return self._rank_literal_arg(a, want, cxx)
+        }
+
+        return unwrap!(self.conv)->implicit_arg(a->ty, want, a->cat, a->is_const)
     }
 
     /// A literal is a PRVALUE of whatever type it takes. Against a reference
@@ -6315,4 +6327,350 @@ pub class OverloadResolution {
 
         b.emit()
     }
+}
+
+/// # literals that wait for a type
+
+/// `n`'s number text (FloatData::number_text), or "" when it has no
+/// body to read, which literal_fits_float leaves unchecked.
+pub fn float_number_text(ctx: *ASTContext, n: *FloatingLiteralExpr) -> string {
+    if !n->imm->body.is_valid() {
+        return ""
+    }
+
+    var sep = false
+    return n->imm->number_text(ctx->sm, &sep)
+}
+
+/// Fill `a`'s literal shape if `e` is an untyped literal (through parens
+/// and a leading unary minus). Returns true when it is.
+pub fn literal_shape_of(ctx: *ASTContext, e_in: *Expr, a: *ArgInfo) -> bool {
+    var e   = strip_parens(e_in)
+    var neg = false
+    if e != &null && isa_and_present<UnaryOperatorExpr>(e) {
+        var u = cast_present<UnaryOperatorExpr>(e)
+        if u->is_prefix() && u->op_token.kind == TokenKind::OpMinus {
+            neg = true
+            e   = strip_parens(u->operand)
+        }
+    }
+
+    if e == &null {
+        return false
+    }
+
+    if isa_and_present<IntegerLiteralExpr>(e) {
+        var n = cast_present<IntegerLiteralExpr>(e)
+        if n->imm == &null || n->has_suffix() {
+            return false
+        }
+
+        a->lit      = LitKind::Int
+        a->lit_lo   = n->get_value_lo()
+        a->lit_hi   = n->get_value_hi()
+        a->lit_big  = n->is_big()
+        a->lit_bits = n->big_bits()
+        a->lit_neg  = neg
+        a->lit_text = n->imm->float_text()
+        // A resolved C macro is untyped like any literal, but its C type
+        // is what C++ ranks an imported overload set by.
+        if n->foreign != u32::MAX && n->is_pinned() {
+            a->lit_nat       = n->pinned_kind
+            a->lit_nat_alias = n->c_alias
+        }
+
+        return true
+    }
+
+    if isa_and_present<FloatingLiteralExpr>(e) {
+        var n = cast_present<FloatingLiteralExpr>(e)
+        if n->imm != &null && n->has_suffix() {
+            return false
+        }
+
+        a->lit = LitKind::Float
+        if n->imm != &null {
+            a->lit_text = float_number_text(ctx, n)
+        }
+
+        return true
+    }
+
+    if !neg && isa_and_present<NullLiteralExpr>(e) {
+        a->lit = if (cast_present<NullLiteralExpr>(e)->is_ref) => (LitKind::NullPtr)
+                 else => LitKind::Null
+        return true
+    }
+
+    return false
+}
+
+/// `e` is integer arithmetic over untyped integer literals only
+/// (`256 * 1024`, `(1 << 20) - 1`): still untyped, so it takes the type
+/// its parameter asks for, as one literal does (primitives.md §5: a
+/// parameter is an expected type). Ranked by its folded value; once
+/// selected, the typer hands the parameter type to every leaf. Only the
+/// argument path reads this: an operand beside a typed one already
+/// gets that type handed down.
+///
+/// An `if` or `match` whose every arm folds so, or is a negated
+/// literal, is untyped too (`take(if (ro) => 1 else => 2)`): ranked by
+/// its worst arm (_fold_arms); once selected, the typer hands the
+/// parameter type to each arm, as `var m: u16 = if ...` does.
+pub fn literal_expr_shape_of(e_in: *Expr, a: *ArgInfo) -> bool {
+    var e: *Expr? = strip_parens(e_in)
+    if e == &null {
+        return false
+    }
+
+    var v:    i64      = 0
+    var neg            = false
+    var arms: [*Expr?]
+    if value_arms_of(unwrap!(e), &arms) {
+        if unwrap!(e)->type_ != &null || !_fold_arms(&arms, &v, &neg) {
+            return false
+        }
+    } else if !isa_and_present<BinaryOperatorExpr>(e) || !_fold_lit_int(unwrap!(e), &v, 0) {
+        return false
+    }
+
+    a->lit      = LitKind::Int
+    a->lit_neg  = neg
+    a->lit_lo   = (v as u64)
+    a->lit_hi   = 0
+    a->lit_big  = false
+    a->lit_bits = 0
+    return true
+}
+
+/// The rank of the arms `arms` when each folds (_fold_lit_int) or is a
+/// folded one negated; a block or typed arm does not. `out` is the
+/// magnitude that decides what fits: the largest arm, or with a negative
+/// arm (`*neg`) the larger of the most negative arm's magnitude and the
+/// largest positive one plus 1, which is the exact signed range.
+priv fn _fold_arms(arms: *[*Expr?], out: *i64, neg: *bool) -> bool {
+    var hi:  i64 = 0
+    var low: i64 = 0
+    for var i: usize = 0; i < arms->size(); ++i {
+        var *arm? = (*arms)[i]
+        if arm == &null {
+            return false
+        }
+
+        var v:      i64 = 0
+        var negated     = false
+        var u: *UnaryOperatorExpr? = dyn_cast_if_present<UnaryOperatorExpr>(
+            strip_parens(unwrap!(arm)),
+        )
+
+        if u != &null && unwrap!(u)->is_prefix() && unwrap!(u)->op_token.kind == TokenKind::OpMinus {
+            negated = true
+            arm     = unwrap!(u)->operand
+        }
+
+        if !_fold_lit_int(unwrap!(arm), &v, 0) {
+            return false
+        }
+
+        if negated && v > low {
+            low = v
+        } else if !negated && v > hi {
+            hi = v
+        }
+
+        *neg = *neg || (negated && v != 0)
+    }
+
+    *out = if (*neg) => (if (low > hi + 1) => low else => hi + 1) else => hi
+    return true
+}
+
+/// Fold `e_in` into `out` when it is untyped integer literals under
+/// builtin binary integer operators, every step non-negative and below
+/// 2^62, so no step overflows i64; anything else is not folded (and
+/// stays the i32 arithmetic it was).
+priv fn _fold_lit_int(e_in: *Expr, out: *i64, depth: u32) -> bool {
+    if depth > 32 {
+        return false
+    }
+
+    var e = strip_parens(e_in)
+    if e == &null {
+        return false
+    }
+
+    var lim: i64 = (1 as i64) << 62
+    if isa_and_present<IntegerLiteralExpr>(e) {
+        var n = cast_present<IntegerLiteralExpr>(e)
+        if n->imm == &null || n->has_suffix() || n->is_big() || n->get_value_hi() != 0 {
+            return false
+        }
+
+        var lo = n->get_value_lo()
+        if lo >= (lim as u64) {
+            return false
+        }
+
+        *out = (lo as i64)
+        return true
+    }
+
+    if !isa_and_present<BinaryOperatorExpr>(e) {
+        return false
+    }
+
+    var b = cast_present<BinaryOperatorExpr>(e)
+    if b->resolved_op != &null {
+        return false
+    }
+
+    var l: i64 = 0
+    var r: i64 = 0
+    if !_fold_lit_int(b->lhs, &l, depth + 1) || !_fold_lit_int(b->rhs, &r, depth + 1) {
+        return false
+    }
+
+    var k        = b->op_token.kind
+    var res: i64 = 0
+    if k == TokenKind::OpPlus {
+        res = l + r
+    } else if k == TokenKind::OpMinus {
+        res = l - r
+    } else if k == TokenKind::OpStar {
+        var al = if (l < 0) => (-l) else => l
+        var ar = if (r < 0) => (-r) else => r
+        if al != 0 && ar >= lim / al {
+            return false
+        }
+
+        res = l * r
+    } else if k == TokenKind::OpSlash || k == TokenKind::OpPercent {
+        if r == 0 {
+            return false
+        }
+
+        res = if (k == TokenKind::OpSlash) => (l / r) else => l % r
+    } else if k == TokenKind::OpLessLess || k == TokenKind::OpGreaterGreater {
+        if r < 0 || r > 62 || l < 0 {
+            return false
+        }
+
+        if k == TokenKind::OpGreaterGreater {
+            res = l >> r
+        } else {
+            if l >= lim >> r {
+                return false
+            }
+
+            res = l << r
+        }
+    } else if k == TokenKind::OpAmp {
+        res = l & r
+    } else if k == TokenKind::OpPipe {
+        res = l | r
+    } else if k == TokenKind::OpCaret {
+        res = l ^ r
+    } else {
+        return false
+    }
+
+    // Never negative: each leaf takes the parameter's type once
+    // selected, so an unsigned one would see a value its ranking never
+    // saw (`-(4) + 8` at a usize is SC075E at the `4`).
+    if res >= lim || res < 0 {
+        return false
+    }
+
+    *out = res
+    return true
+}
+
+/// The value arms of an `if`, `match` or `try` expression in source
+/// order (null: a block arm); false for any other expression. The one
+/// list the three typers and literal_expr_shape's ranking read.
+pub fn value_arms_of(e: *Expr, arms: *[*Expr?]) -> bool {
+    var ie: *IfExpr? = dyn_cast_if_present<IfExpr>(e)
+
+    if ie != &null {
+        arms->push(unwrap!(ie)->then_expr)
+        for var i: usize = 0; i < unwrap!(ie)->else_ifs.size(); ++i {
+            arms->push(unwrap!(ie)->else_ifs.get(i)->body)
+        }
+
+        arms->push(unwrap!(ie)->else_expr)
+        return true
+    }
+
+    var me: *MatchExpr? = dyn_cast_if_present<MatchExpr>(e)
+
+    if me != &null {
+        for var i: usize = 0; i < unwrap!(me)->cases.size(); ++i {
+            arms->push(unwrap!(me)->cases.get(i)->expression)
+        }
+
+        return true
+    }
+
+    var te: *TryCatchExpr? = dyn_cast_if_present<TryCatchExpr>(e)
+
+    if te == &null {
+        return false
+    }
+
+    arms->push(unwrap!(te)->try_expr)
+    for var i: usize = 0; i < unwrap!(te)->catch_arms.size(); ++i {
+        arms->push(unwrap!(te)->catch_arms.get(i)->body)
+    }
+
+    return true
+}
+
+/// The one type untyped number literals `arms` meet at with nothing expected
+/// (OverloadResolution::literal_join); COUNT when one is something else (a
+/// null is a block arm) or they have none.
+pub fn literals_kind(ovl: *OverloadResolution, arms: *[*Expr?]) -> BuiltinKind {
+    var k = BuiltinKind::COUNT
+    for var i: usize = 0; i < arms->size(); ++i {
+        var a         = ArgInfo()
+        var e: *Expr? = (*arms)[i]
+        if e == &null || !literal_shape_of(ovl->sc->ctx, unwrap!(e), &a) {
+            return BuiltinKind::COUNT
+        }
+
+        k = if (i == 0) => (ovl->literal_default_kind(&a)) else => ovl->literal_join(k, &a)
+        if k == BuiltinKind::COUNT {
+            return k
+        }
+    }
+
+    return k
+}
+
+/// The type integer literal `n` has of its own, from a limit (`u64::MAX`) or
+/// a suffix; COUNT for one that waits for its context, a C macro among
+/// those, and for an unknown suffix.
+pub fn int_literal_own(n: *IntegerLiteralExpr) -> BuiltinKind {
+    if n->is_pinned() && n->foreign == u32::MAX {
+        return n->pinned_kind as BuiltinKind
+    }
+
+    if n->imm == &null || !n->has_suffix() {
+        return BuiltinKind::COUNT
+    }
+
+    if n->is_pointer_sized() {
+        return if (n->is_unsigned()) => (BuiltinKind::USize) else => BuiltinKind::ISize
+    }
+
+    // The lexer's width is only a width when the suffix was `iN` / `uN`: for
+    // any other text it is the value's minimum width, so `1f32` would be an
+    // i8. The text says.
+    var sfx = n->get_suffix_text()
+    if suffix_width(sfx, 'i' as u8, 'I' as u8) != 0
+        || suffix_width(sfx, 'u' as u8, 'U' as u8) != 0 {
+        return int_of_width(n->get_bits() as u32, n->is_unsigned())
+    }
+
+    // `5f32` is the f32 5
+    return float_suffix_kind(sfx)
 }

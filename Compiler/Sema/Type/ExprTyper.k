@@ -3061,9 +3061,16 @@ pub class ExprTyper
         // instance decides the conversion, and it is judged below as any
         // other. A concrete value into a checked parameter is judged below
         // too (concrete_into_param). Every other dependent target is C++'s
-        // to judge per instance.
-        var rigid = self.conv.is_rigid(to) && self.conv.is_rigid(self.tu.as_value(from))
-        var *into? = self.tu.concrete_into_param(from, to)
+        // to judge per instance. A `T?` takes null or what its `T` takes, so
+        // it is judged as that `T` is.
+        var *head?  = self.tu.strip_nullable(to)
+        var *value? = self.tu.as_value(from)
+        if self.tu.nullable_inner(to) != &null {
+            value = self.tu.strip_nullable(value)
+        }
+
+        var rigid  = self.conv.is_rigid(head) && self.conv.is_rigid(value)
+        var *into? = self.tu.concrete_into_param(from, head)
         // Inside an `eval if typeof T == X` branch T is decided per instance
         // and the branch's diagnostics are dropped: a value of X into T is
         // the instance's to judge, and a poison here would reach codegen
@@ -3073,6 +3080,13 @@ pub class ExprTyper
             if ig != &null && self.enclosing_eval_cond(unwrap!(ig)) != &null {
                 into = &null
             }
+        }
+
+        // The same branch drops the error for two parameters, whichever of
+        // them it tests.
+        if self.sc->diag->is_suppressed() {
+            rigid = false
+            into  = &null
         }
 
         if to->is_dependent() && !rigid && into == &null {
@@ -3308,7 +3322,7 @@ pub class ExprTyper
         b.first(e->range)
         self._deduced_const_note(&b, e, from, to)
         if into != &null {
-            if Substitution(self.sc).bound_scopes(unwrap!(to)).size() > 0 {
+            if Substitution(self.sc).bound_scopes(unwrap!(head)).size() > 0 {
                 var pname = self.tu.decl_name(unwrap!(into))
                 b.note(
                     unwrap!(into)->range.start,

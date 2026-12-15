@@ -72,7 +72,6 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     cast_present,
-    dyn_cast,
     dyn_cast_if_present,
     isa,
     isa_and_present,
@@ -87,7 +86,6 @@ import AST::Node::Expressions::{
     RangeExpr,
     SetLiteralExpr,
     TupleLiteralExpr,
-    UnaryOperatorExpr,
 }
 import AST::Node::PrimaryExpressions::{
     BooleanLiteralExpr,
@@ -122,12 +120,10 @@ import Sema::SemaContext::LiteralCalls
 import Sema::Type::Conversion::{
     ImplicitRank,
     LiteralRound,
-    float_of_width,
     float_suffix_kind,
     literal_fits_float,
     literal_fits_int,
     round_literal_at,
-    suffix_width,
     untyped_float_kind,
     untyped_int_kind,
 }
@@ -146,6 +142,10 @@ import Sema::Type::OverloadResolution::{
     OvlResult,
     RANGE_HAS_BEGIN,
     RANGE_HAS_END,
+    float_number_text,
+    int_literal_own,
+    literal_expr_shape_of,
+    literal_shape_of,
 }
 import Sema::Type::Stmt::TyperFrame
 import Sema::Type::TargetFeatures::has_float_format
@@ -179,248 +179,14 @@ pub class <T: type> LiteralTyping {
 
     /// # classification
 
-    /// Fill `a`'s literal shape if `e` is an untyped literal (through parens
-    /// and a leading unary minus). Returns true when it is.
+    /// literal_shape_of, for the typer.
     fn literal_shape(self, e_in: *Expr, a: *ArgInfo) -> bool {
-        var e   = self.dyn()->tu.strip_parens(e_in)
-        var neg = false
-        if e != &null && isa_and_present<UnaryOperatorExpr>(e) {
-            var u = cast_present<UnaryOperatorExpr>(e)
-            if u->is_prefix() && u->op_token.kind == TokenKind::OpMinus {
-                neg = true
-                e   = self.dyn()->tu.strip_parens(u->operand)
-            }
-        }
-
-        if e == &null {
-            return false
-        }
-
-        if isa_and_present<IntegerLiteralExpr>(e) {
-            var n = cast_present<IntegerLiteralExpr>(e)
-            if n->imm == &null || n->has_suffix() {
-                return false
-            }
-
-            a->lit      = LitKind::Int
-            a->lit_lo   = n->get_value_lo()
-            a->lit_hi   = n->get_value_hi()
-            a->lit_big  = n->is_big()
-            a->lit_bits = n->big_bits()
-            a->lit_neg  = neg
-            a->lit_text = n->imm->float_text()
-            // A resolved C macro is untyped like any literal, but its C type
-            // is what C++ ranks an imported overload set by.
-            if n->foreign != u32::MAX && n->is_pinned() {
-                a->lit_nat       = n->pinned_kind
-                a->lit_nat_alias = n->c_alias
-            }
-
-            return true
-        }
-
-        if isa_and_present<FloatingLiteralExpr>(e) {
-            var n = cast_present<FloatingLiteralExpr>(e)
-            if n->imm != &null && n->has_suffix() {
-                return false
-            }
-
-            a->lit = LitKind::Float
-            if n->imm != &null {
-                a->lit_text = self._float_number_text(n)
-            }
-
-            return true
-        }
-
-        if !neg && isa_and_present<NullLiteralExpr>(e) {
-            a->lit = if (cast_present<NullLiteralExpr>(e)->is_ref) => (LitKind::NullPtr)
-                     else => LitKind::Null
-            return true
-        }
-
-        return false
+        return literal_shape_of(self.dyn()->sc->ctx, e_in, a)
     }
 
-    /// `e` is integer arithmetic over untyped integer literals only
-    /// (`256 * 1024`, `(1 << 20) - 1`): still untyped, so it takes the type
-    /// its parameter asks for, as one literal does (primitives.md §5: a
-    /// parameter is an expected type). Ranked by its folded value; once
-    /// selected, the typer hands the parameter type to every leaf. Only the
-    /// argument path reads this: an operand beside a typed one already
-    /// gets that type handed down.
-    ///
-    /// An `if` or `match` whose every arm folds so, or is a negated
-    /// literal, is untyped too (`take(if (ro) => 1 else => 2)`): ranked by
-    /// its worst arm (_fold_arms); once selected, the typer hands the
-    /// parameter type to each arm, as `var m: u16 = if ...` does.
+    /// literal_expr_shape_of, for the typer.
     fn literal_expr_shape(self, e_in: *Expr, a: *ArgInfo) -> bool {
-        var e: *Expr? = self.dyn()->tu.strip_parens(e_in)
-        if e == &null {
-            return false
-        }
-
-        var v:    i64      = 0
-        var neg            = false
-        var arms: [*Expr?]
-        if self.dyn()->value_arms(unwrap!(e), &arms) {
-            if unwrap!(e)->type_ != &null || !self._fold_arms(&arms, &v, &neg) {
-                return false
-            }
-        } else if !isa_and_present<BinaryOperatorExpr>(e) || !self._fold_lit_int(unwrap!(e), &v, 0) {
-            return false
-        }
-
-        a->lit      = LitKind::Int
-        a->lit_neg  = neg
-        a->lit_lo   = (v as u64)
-        a->lit_hi   = 0
-        a->lit_big  = false
-        a->lit_bits = 0
-        return true
-    }
-
-    /// The rank of the arms `arms` when each folds (_fold_lit_int) or is a
-    /// folded one negated; a block or typed arm does not. `out` is the
-    /// magnitude that decides what fits: the largest arm, or with a negative
-    /// arm (`*neg`) the larger of the most negative arm's magnitude and the
-    /// largest positive one plus 1, which is the exact signed range.
-    priv fn _fold_arms(self, arms: *[*Expr?], out: *i64, neg: *bool) -> bool {
-        var hi:  i64 = 0
-        var low: i64 = 0
-        for var i: usize = 0; i < arms->size(); ++i {
-            var *arm? = (*arms)[i]
-            if arm == &null {
-                return false
-            }
-
-            var v:      i64 = 0
-            var negated     = false
-            var u: *UnaryOperatorExpr? = dyn_cast_if_present<UnaryOperatorExpr>(
-                self.dyn()->tu.strip_parens(unwrap!(arm)),
-            )
-
-            if u != &null && unwrap!(u)->is_prefix() && unwrap!(u)->op_token.kind == TokenKind::OpMinus {
-                negated = true
-                arm     = unwrap!(u)->operand
-            }
-
-            if !self._fold_lit_int(unwrap!(arm), &v, 0) {
-                return false
-            }
-
-            if negated && v > low {
-                low = v
-            } else if !negated && v > hi {
-                hi = v
-            }
-
-            *neg = *neg || (negated && v != 0)
-        }
-
-        *out = if (*neg) => (if (low > hi + 1) => low else => hi + 1) else => hi
-        return true
-    }
-
-    /// Fold `e_in` into `out` when it is untyped integer literals under
-    /// builtin binary integer operators, every step non-negative and below
-    /// 2^62, so no step overflows i64; anything else is not folded (and
-    /// stays the i32 arithmetic it was).
-    priv fn _fold_lit_int(self, e_in: *Expr, out: *i64, depth: u32) -> bool {
-        if depth > 32 {
-            return false
-        }
-
-        var e = self.dyn()->tu.strip_parens(e_in)
-        if e == &null {
-            return false
-        }
-
-        var lim: i64 = (1 as i64) << 62
-        if isa_and_present<IntegerLiteralExpr>(e) {
-            var n = cast_present<IntegerLiteralExpr>(e)
-            if n->imm == &null || n->has_suffix() || n->is_big() || n->get_value_hi() != 0 {
-                return false
-            }
-
-            var lo = n->get_value_lo()
-            if lo >= (lim as u64) {
-                return false
-            }
-
-            *out = (lo as i64)
-            return true
-        }
-
-        if !isa_and_present<BinaryOperatorExpr>(e) {
-            return false
-        }
-
-        var b = cast_present<BinaryOperatorExpr>(e)
-        if b->resolved_op != &null {
-            return false
-        }
-
-        var l: i64 = 0
-        var r: i64 = 0
-        if !self._fold_lit_int(b->lhs, &l, depth + 1)
-            || !self._fold_lit_int(b->rhs, &r, depth + 1) {
-            return false
-        }
-
-        var k        = b->op_token.kind
-        var res: i64 = 0
-        if k == TokenKind::OpPlus {
-            res = l + r
-        } else if k == TokenKind::OpMinus {
-            res = l - r
-        } else if k == TokenKind::OpStar {
-            var al = if (l < 0) => (-l) else => l
-            var ar = if (r < 0) => (-r) else => r
-            if al != 0 && ar >= lim / al {
-                return false
-            }
-
-            res = l * r
-        } else if k == TokenKind::OpSlash || k == TokenKind::OpPercent {
-            if r == 0 {
-                return false
-            }
-
-            res = if (k == TokenKind::OpSlash) => (l / r) else => l % r
-        } else if k == TokenKind::OpLessLess || k == TokenKind::OpGreaterGreater {
-            if r < 0 || r > 62 || l < 0 {
-                return false
-            }
-
-            if k == TokenKind::OpGreaterGreater {
-                res = l >> r
-            } else {
-                if l >= lim >> r {
-                    return false
-                }
-
-                res = l << r
-            }
-        } else if k == TokenKind::OpAmp {
-            res = l & r
-        } else if k == TokenKind::OpPipe {
-            res = l | r
-        } else if k == TokenKind::OpCaret {
-            res = l ^ r
-        } else {
-            return false
-        }
-
-        // Never negative: each leaf takes the parameter's type once
-        // selected, so an unsigned one would see a value its ranking never
-        // saw (`-(4) + 8` at a usize is SC075E at the `4`).
-        if res >= lim || res < 0 {
-            return false
-        }
-
-        *out = res
-        return true
+        return literal_expr_shape_of(e_in, a)
     }
 
     fn is_untyped_literal(self, e: *Expr) -> bool {
@@ -651,7 +417,7 @@ pub class <T: type> LiteralTyping {
         // macro's pinned kind is only its default: in context it converts
         // as an unsuffixed literal does (below).
         if n->is_pinned() && n->foreign == u32::MAX {
-            return self.dyn()->tu.builtin(n->pinned_kind as BuiltinKind)
+            return self.dyn()->tu.builtin(int_literal_own(n))
         }
 
         // A C macro use reports on its first read (report_foreign_use); one
@@ -668,31 +434,18 @@ pub class <T: type> LiteralTyping {
 
         // suffixed: typed at the literal.
         if n->has_suffix() {
-            // The lexer's width is only a width when the suffix was `iN` /
-            // `uN`: for any other text it fell back to the value's minimum
-            // width, so `1f32` was silently an i8. Read the text.
-            var sfx = n->get_suffix_text()
-            var k   = BuiltinKind::COUNT
-            if n->is_pointer_sized() {
-                k = if (n->is_unsigned()) => (BuiltinKind::USize) else => BuiltinKind::ISize
-            } else if suffix_width(sfx, 'i' as u8, ('I' as u8)) != 0
-                || suffix_width(sfx, 'u' as u8, ('U' as u8)) != 0 {
-                k = self._int_kind(n->get_bits(), n->is_unsigned())
-            } else {
-                // A float suffix on an integer body: `5f32` is the f32 5.
-                var fk = float_suffix_kind(sfx)
-                if fk != BuiltinKind::COUNT {
-                    if !self._float_fits(
-                        n,
-                        n->imm->float_text(),
-                        n->get_source_text(),
-                        fk,
-                    ) {
-                        return &null
-                    }
-
-                    return self.dyn()->tu.builtin(fk)
+            var k = int_literal_own(n)
+            if k != BuiltinKind::COUNT && builtin_info(k)->is_float() {
+                if !self._float_fits(
+                    n,
+                    n->imm->float_text(),
+                    n->get_source_text(),
+                    k,
+                ) {
+                    return &null
                 }
+
+                return self.dyn()->tu.builtin(k)
             }
 
             if k == BuiltinKind::COUNT {
@@ -885,28 +638,6 @@ pub class <T: type> LiteralTyping {
         return &null
     }
 
-    priv fn _int_kind(self, bits: u16, unsigned_: bool) -> BuiltinKind {
-        match bits {
-            case 8 {
-                return if (unsigned_) => (BuiltinKind::U8) else => BuiltinKind::I8
-            } case 16 {
-                return if (unsigned_) => (BuiltinKind::U16) else => BuiltinKind::I16
-            } case 32 {
-                return if (unsigned_) => (BuiltinKind::U32) else => BuiltinKind::I32
-            } case 64 {
-                return if (unsigned_) => (BuiltinKind::U64) else => BuiltinKind::I64
-            } case 128 {
-                return if (unsigned_) => (BuiltinKind::U128) else => BuiltinKind::I128
-            } case 256 {
-                return if (unsigned_) => (BuiltinKind::U256) else => BuiltinKind::I256
-            } case 512 {
-                return if (unsigned_) => (BuiltinKind::U512) else => BuiltinKind::I512
-            } default {
-                return BuiltinKind::COUNT
-            }
-        }
-    }
-
     /// # floats
 
     fn type_float_literal(self, n: *FloatingLiteralExpr, expected: *Type?) -> *Type? {
@@ -941,7 +672,7 @@ pub class <T: type> LiteralTyping {
 
             if !self._float_fits(
                 n,
-                self._float_number_text(n),
+                float_number_text(self.dyn()->sc->ctx, n),
                 n->get_source_text(),
                 k,
             ) {
@@ -956,7 +687,7 @@ pub class <T: type> LiteralTyping {
             var tk = self.dyn()->tu.kind_of(target)
             if !self._float_fits(
                 n,
-                self._float_number_text(n),
+                float_number_text(self.dyn()->sc->ctx, n),
                 n->get_source_text(),
                 tk,
             ) {
@@ -966,21 +697,10 @@ pub class <T: type> LiteralTyping {
             return target
         }
 
-        var text = self._float_number_text(n)
+        var text = float_number_text(self.dyn()->sc->ctx, n)
         var uk   = untyped_float_kind(self.dyn()->sc->ctx, text)
         self._warn_rounded(n, text, n->get_source_text(), uk)
         return self.dyn()->tu.builtin(uk)
-    }
-
-    /// `n`'s number text (FloatData::number_text), or "" when it has no
-    /// body to read, which literal_fits_float leaves unchecked.
-    priv fn _float_number_text(self, n: *FloatingLiteralExpr) -> string {
-        if !n->imm->body.is_valid() {
-            return ""
-        }
-
-        var sep = false
-        return n->imm->number_text(self.dyn()->sc->ctx->sm, &sep)
     }
 
     /// has_float_format for the literal `n` of type `k`, poisoned when it is not.

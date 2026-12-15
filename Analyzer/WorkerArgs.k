@@ -49,3 +49,6 @@ pub const CF_EMIT_HEADERS_LAYOUT:      string = "--emit-headers-layout"
 /// delivering after twenty, which in a file with that many unresolved
 /// imports hides every error below them.
 pub const CF_NO_ERROR_LIMIT: string = "--cmax-errors=0"
+/// The walk of an eval body recurses. The compiler checks on a 32 MB stack, a
+/// worker on the stack it was started with, so the default depth is cut.
+pub const CF_EVAL_DEPTH: string = "--cmax-const-eval-depth=128"

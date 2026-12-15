@@ -133,6 +133,8 @@ import Sema::Type::NullnessFlow::{
 import Sema::Type::OverloadResolution::{
     ArgInfo,
     LitKind,
+    literals_kind,
+    value_arms_of,
 }
 import Sema::Type::Substitution::Substitution
 import Sema::Type::VariadicEnum::VariadicEnum
@@ -363,7 +365,7 @@ pub class <T: type> ControlTyping {
         var ok          = true
         self.dyn()->flow.env = null_env_copy(c.t)
         var arms: [*Expr?]
-        self.value_arms(n, &arms)
+        value_arms_of(n, &arms)
         var down:  *Type?   = self._literal_arms_type(&arms, expected)
         var bare:  [*Type?]
         var types: [*Type?]
@@ -444,52 +446,6 @@ pub class <T: type> ControlTyping {
         return acc
     }
 
-    /// The value arms of an `if`, `match` or `try` expression in source
-    /// order (null: a block arm); false for any other expression. The one
-    /// list the three typers and literal_expr_shape's ranking read.
-    fn value_arms(self, e: *Expr, arms: *[*Expr?]) -> bool {
-        var ie: *Expressions::IfExpr? = dyn_cast_if_present<Expressions::IfExpr>(
-            e,
-        )
-
-        if ie != &null {
-            arms->push(unwrap!(ie)->then_expr)
-            for var i: usize = 0; i < unwrap!(ie)->else_ifs.size(); ++i {
-                arms->push(unwrap!(ie)->else_ifs.get(i)->body)
-            }
-
-            arms->push(unwrap!(ie)->else_expr)
-            return true
-        }
-
-        var me: *Expressions::MatchExpr? = dyn_cast_if_present<Expressions::MatchExpr>(
-            e,
-        )
-
-        if me != &null {
-            for var i: usize = 0; i < unwrap!(me)->cases.size(); ++i {
-                arms->push(unwrap!(me)->cases.get(i)->expression)
-            }
-
-            return true
-        }
-
-        var te: *Expressions::TryCatchExpr? = dyn_cast_if_present<Expressions::TryCatchExpr>(
-            e,
-        )
-
-        if te == &null {
-            return false
-        }
-
-        arms->push(unwrap!(te)->try_expr)
-        for var i: usize = 0; i < unwrap!(te)->catch_arms.size(); ++i {
-            arms->push(unwrap!(te)->catch_arms.get(i)->body)
-        }
-
-        return true
-    }
-
     /// A value-producing `if` or `match` whose context wants a non-null
     /// value (`expected`) and whose arms joined to a nullable: an arm that
     /// reads a place known to be null is refused as any other read of it is
@@ -526,22 +482,8 @@ pub class <T: type> ControlTyping {
             return expected
         }
 
-        var k = BuiltinKind::COUNT
-        for var i: usize = 0; i < arms->size(); ++i {
-            var a         = ArgInfo()
-            var e: *Expr? = (*arms)[i]
-            if e == &null || !self.dyn()->literal_shape(unwrap!(e), &a) {
-                return &null
-            }
-
-            k = if (i == 0) => (self.dyn()->ovl.literal_default_kind(&a))
-                else => self.dyn()->ovl.literal_join(k, &a)
-            if k == BuiltinKind::COUNT {
-                return &null
-            }
-        }
-
-        return self.dyn()->tu.builtin(k)
+        var k = literals_kind(&self.dyn()->ovl, arms)
+        return if (k == BuiltinKind::COUNT) => &null else => self.dyn()->tu.builtin(k)
     }
 
     /// An arm of a value-producing `if`: a nullable place its condition
@@ -950,7 +892,7 @@ pub class <T: type> ControlTyping {
         var bad_null          = self.match_null_missed(n->null_arm, st)
         var fl                = self.dyn()->flow.dead_env()
         var arms:    [*Expr?]
-        self.value_arms(n, &arms)
+        value_arms_of(n, &arms)
         var down:  *Type?   = self._literal_arms_type(&arms, expected)
         var bare:  [*Type?]
         var types: [*Type?]
@@ -1043,7 +985,7 @@ pub class <T: type> ControlTyping {
         var entry = null_env_copy(self.dyn()->flow.env)
         var arm_entry = self.dyn()->flow.try_entry(&entry, &null, n->try_expr)
         var arms: [*Expr?]
-        self.value_arms(n, &arms)
+        value_arms_of(n, &arms)
         var down:  *Type?   = self._literal_arms_type(&arms, expected)
         var bare:  [*Type?]
         var types: [*Type?]

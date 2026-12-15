@@ -116,11 +116,16 @@ pub class Deduction derives Substitution {
     /// `extend <T> Vec<T>` reached through a `Vec<i64>`: T := i64, before any
     /// argument is ranked. The target is UNIFIED with the receiver, so a
     /// non-identity target (`extend <T> Vec<Box<T>>`) binds what it names and
-    /// rejects a receiver it does not match (false). No receiver binds
+    /// rejects a receiver it does not match (false). A class deriving a
+    /// `Vec<i64>` is read as that base. No receiver binds
     /// nothing: `Vec::m(v)` deduces from its `self` argument like any other
     /// parameter.
     fn bind_from_extension(self, f: *FunctionDecl?, receiver: *Type?) -> bool {
-        return self.bind_extension_target(decl_extension_of(f), receiver)
+        var *ext? = decl_extension_of(f)
+        return self.bind_extension_target(
+            ext,
+            self.extension_receiver(ext, receiver),
+        )
     }
 
     /// bind_from_extension for extension `ext` itself, whatever kind of

@@ -944,7 +944,7 @@ extend Speller {
         return self._operand(o, subst, scope)
     }
 
-    /// `v`, a value of struct or tuple `t` with a value per field in
+    /// `v`, a value of struct, tuple or class `t` with a value per base and field in
     /// declaration order, in the order the class stores its fields. Through
     /// the memberwise constructor where the class declares one, as EmitIR::
     /// _init: it takes an array leaf by leaf.
@@ -960,9 +960,26 @@ extend Speller {
         var built = self.declares_ctor(layout) || DeclFacts::record_keeps_unset(layout)
         var s = if (built) => ("typename " + ty + "::" + LowerTargets::memberwise_tag() + "{}")
                 else => ""
+        var own: usize = 0
+        for var i: usize = 0; i < fields.size(); ++i {
+            if !is_null_addr(fields[i]) && !fields[i]->is_static() && !fields[i]->is_eval() {
+                own += 1
+            }
+        }
+
+        // a class's bases lead
+        var bases = if (v->vops.size() > own) => (v->vops.size() - own) else => 0
+        for var i: usize = 0; i < bases; ++i {
+            s += (if (s.size() > 0) => (", ") else => "") + self._list_part(
+                v->vops[i],
+                subst,
+                scope,
+            )
+        }
+
         for var i: usize = 0; i < stored.size(); ++i {
-            var at: usize = 0
-            var f:  usize = 0
+            var at       = bases
+            var f: usize = 0
             while f < fields.size() && fields[f] != stored[i] {
                 if !is_null_addr(fields[f]) && !fields[f]->is_static() && !fields[f]->is_eval() {
                     at += 1

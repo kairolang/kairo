@@ -1196,6 +1196,7 @@ pub fn index_server_main(const args: [string]) -> i32 {
     words.push(CF_CHECK_PAST_SYNTAX_ERRORS.copy())
     // After the entry's own arguments, so it wins over a limit they set.
     words.push(CF_NO_ERROR_LIMIT.copy())
+    words.push(CF_EVAL_DEPTH.copy())
 
     var *obs = @create IndexObserver()
     finally {

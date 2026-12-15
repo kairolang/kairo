@@ -133,6 +133,7 @@ import Sema::Type::LaneRules::{
 import Sema::Type::TypeUtil::TypeUtil
 import Support::NullAddr::is_null_addr
 import Support::NullAddr::unset_ptr
+import Support::Tuning::DERIVES_WALK_DEPTH_MAX
 import Token::TokenKind::TokenKind
 
 pub class DeducedBinding {
@@ -695,6 +696,13 @@ pub class Substitution {
 
     /// # substitute
 
+    /// Value `v` with a constructor call in it run (ValueSlot::built). One that
+    /// gives no value stays the call, which the instance check reports.
+    priv fn _run_ctor(self, v: *Type) -> *Type {
+        var *x? = ValueSlot(self.sc).built(v)
+        return if (x != &null) => (unwrap!(x)) else => v
+    }
+
     /// `t` with every bound generic param replaced. Null when a param is
     /// still unbound or a component is not canonical. A concrete record
     /// result goes through the registry so `Foo<i32>` is the instance decl.
@@ -938,6 +946,11 @@ pub class Substitution {
                         continue
                     }
 
+                    // `G<P(N, 2)>`, whose fields the arguments say now
+                    if a->kind == TypeKind::TypeExpr {
+                        a = self._run_ctor(unwrap!(a))
+                    }
+
                     if a->is_dependent() {
                         dep = true
                     }
@@ -1001,7 +1014,9 @@ pub class Substitution {
                         return &null
                     }
 
-                    ops.push(o)
+                    // the operand of a call is written out as it is
+                    ops.push(if (v->vop == ValueOp::List) => (self._run_ctor(unwrap!(o)))
+                             else => unwrap!(o))
                 }
 
                 // A Call's record (`Box<T>::sz()`) is an instance's too.
@@ -2603,6 +2618,105 @@ pub class Substitution {
         }
 
         return c
+    }
+
+    /// The instance of record `want` (a pattern's or a partial
+    /// specialization's representative) that record
+    /// `rec` is or has as a base, read through the arguments on the way
+    /// (base_through): `P<[i32]>` of `Q<i32>`, `class <U> Q derives P<[U]>`.
+    /// A parameter has the bases of the classes its `derives` bounds name.
+    /// The first found, as bind_from_record keeps; null when there is none.
+    fn base_instance(self, rec: *Type?, want: *Decl?, depth: u32 = 0) -> *Type? {
+        var *c? = canon_unqual(rec)
+        if c != &null && isa<GenericParamType>(c) {
+            var bs = self.tu.bound_classes(unwrap!(c))
+            for var i: usize = 0; i < bs.size(); ++i {
+                var *hit? = self.base_instance(bs[i], want, depth + 1)
+                if hit != &null {
+                    return hit
+                }
+            }
+
+            return &null
+        }
+
+        var *r? = dyn_cast_if_present<RecordType>(c)
+        if r == &null || r->decl == &null || depth > DERIVES_WALK_DEPTH_MAX {
+            return &null
+        }
+
+        if NameLookup::representative(self.tu.pattern_of(r->decl)) == want {
+            return r
+        }
+
+        // a partial specialization's members are its own, not the primary's
+        var *body? = NameLookup::representative(self.sc->record_body(r))
+        if body == &null {
+            return &null
+        }
+
+        if body == want {
+            return r
+        }
+
+        var bases = self._bases_of(body)
+        for var i: usize = 0; i < bases.size(); ++i {
+            var *hit? = self.base_instance(
+                self.base_through(r, bases.get(i)),
+                want,
+                depth + 1,
+            )
+
+            if hit != &null {
+                return hit
+            }
+        }
+
+        return &null
+    }
+
+    /// The record static member `m` is spelled through when a path names it
+    /// through `rec`: the base instance that declares it when that base is a
+    /// generic one (`N::mk` of `class N derives P<i32>` is `P<i32>::mk`),
+    /// else canonical `rec`. The member's decl is the base pattern's, so a
+    /// `rec` with no arguments of its own says nothing about them. An
+    /// interface's member goes through its witness, never through a base.
+    fn declaring_record(self, rec: *Type?, m: *Decl?) -> *Type? {
+        if m == &null || m->semantic_dc == &null || !unwrap!(m->semantic_dc)->is_type_scope() {
+            return canon_unqual(rec)
+        }
+
+        var *home? = NameLookup::representative(
+            self.tu.pattern_of(unwrap!(m->semantic_dc)->owner_decl()),
+        )
+
+        if home == &null || isa<InterfaceDecl>(home) {
+            return canon_unqual(rec)
+        }
+
+        var *hit? = dyn_cast_if_present<RecordType>(
+            self.base_instance(rec, home),
+        )
+
+        if hit == &null || hit->args.size() == 0 && hit->outer == &null {
+            return canon_unqual(rec)
+        }
+
+        return hit
+    }
+
+    /// What a member of extension `ext` takes as its receiver when it is
+    /// reached through `recv`: the instance of the extended record that
+    /// `recv` is or derives (`P<i32>` for `extend <T> P<T>` through
+    /// `class N derives P<i32>`), else `recv`.
+    fn extension_receiver(self, ext: *ExtensionDecl?, recv: *Type?) -> *Type? {
+        var *d? = self.tu.extended_record(ext)
+        if d == &null {
+            return recv
+        }
+
+        var *hit? = self.base_instance(recv, NameLookup::representative(d))
+        return if (hit != &null) => (hit) else => recv
     }
 
     priv fn _bases_of(self, d: *Decl?) -> FrozenList<InheritEdge> {

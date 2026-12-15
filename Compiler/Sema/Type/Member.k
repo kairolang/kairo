@@ -286,7 +286,9 @@ pub class <T: type> MemberTyping {
     /// (ChainExpr::Step::through), when that record is a generic one's
     /// instance or a nested type of one (`L<i32>::P::k`), else null. The
     /// member's decl is the pattern's, and the arguments are on `cur_type`
-    /// and nowhere else once this chain is typed. The value-chain twin of
+    /// and nowhere else once this chain is typed. An inherited member is
+    /// named through the base that declares it
+    /// (Substitution::declaring_record). The value-chain twin of
     /// GenericArgs::instance_qualifier.
     priv fn _instance_through(self,
                               st:       *ChainExpr::Step,
@@ -298,7 +300,13 @@ pub class <T: type> MemberTyping {
             return &null
         }
 
-        var *r? = dyn_cast_if_present<RecordType>(canon_unqual(cur_type))
+        var *r? = dyn_cast_if_present<RecordType>(
+            Substitution(self.dyn()->sc).declaring_record(
+                cur_type,
+                st->resolved_decl,
+            ),
+        )
+
         if r == &null || r->args.size() == 0 && r->outer == &null && !decl_is_generic(r->decl) {
             return &null
         }
@@ -851,13 +859,18 @@ pub class <T: type> MemberTyping {
                         return &null
                     }
 
-                    // Reached through a `T derives Base` bound, `seen` is the
-                    // PARAMETER, not a record: member_through then binds
-                    // nothing and hands back the base's declared field type,
-                    // which is the right answer. Do not "fix" this into
-                    // resolving the base record: the field is not seen
-                    // through Base's generic args, it is seen through T's.
+                    // Reached through a `T derives Base<i32>` bound, `seen` is
+                    // the PARAMETER, which binds nothing: the field is read
+                    // at the base instance the bound names, the one every
+                    // argument derives.
                     var *seen? = if (cur_kind == ChainKind::Value) => (val) else => cur_type
+                    if isa_and_present<GenericParamType>(canon_unqual(seen)) {
+                        seen = Substitution(self.dyn()->sc).declaring_record(
+                            seen,
+                            f,
+                        )
+                    }
+
                     n->value_category = MemberTyping::_field_category(
                         cur_kind,
                         st,

@@ -26,6 +26,7 @@ import AST::LangItems::{
     LowerTargets,
     entry_point_name,
 }
+import AST::Mixin::Annotation::VisibilityKind
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -51,6 +52,7 @@ import AST::Node::Expressions::{
 }
 import AST::Node::PrimaryExpressions::NamedIdentExpr
 import AST::Node::Types
+import AST::VisibilityFacts::default_visibility_of
 import AST::ZeroSized::{
     ZstFieldForm,
     ZstVerdict,
@@ -1776,7 +1778,37 @@ extend InterfaceEmitter {
             return false
         }
 
-        return (s != &null && self._spell->declares_ctor(d)) || DeclFacts::record_keeps_unset(d)
+        return (s != &null && self._spell->declares_ctor(d))
+            || self._is_eval_value(d)
+            || DeclFacts::record_keeps_unset(d)
+    }
+
+    /// An object of class `d` can be a generic value argument: a constructor is
+    /// `eval` and every field public (ValueSlot::structural). Sema ran the
+    /// constructor, and the argument is spelled field by field.
+    priv fn _is_eval_value(self, d: *Decl?) -> bool {
+        if !isa_and_present<Declarations::ClassDecl>(d) || !self._spell->declares_ctor(d, true) {
+            return false
+        }
+
+        var fields = DeclFacts::decl_fields(d)
+        for var i: usize = 0; i < fields.size(); ++i {
+            var *f = fields[i]
+            if is_null_addr(f) || f->is_static() {
+                continue
+            }
+
+            var vis = f->visibility
+            if vis == VisibilityKind::None {
+                vis = default_visibility_of(f)
+            }
+
+            if vis != VisibilityKind::Public {
+                return false
+            }
+        }
+
+        return true
     }
 
     /// A type the plan defines here may be zero-sized or holds a member the

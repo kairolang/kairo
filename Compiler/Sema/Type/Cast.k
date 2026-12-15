@@ -1236,16 +1236,11 @@ pub class <T: type> CastTyping {
         return self.dyn()->tu.str_apart(src, against)
     }
 
-    /// `src as target` is `T as T?`: the target is a nullable whose inner
-    /// the implicit rules take `src` to exactly (cv and a C++ reference
-    /// read through), so the one conversion left is the wrap.
+    /// `src as target` is `T as T?`, `T` itself not nullable: the one
+    /// conversion left is the wrap.
     priv fn _wraps(self, src: *Type, target: *Type) -> bool {
-        if self.dyn()->tu.nullable_inner(canon_unqual(src)) != &null {
-            return false
-        }
-
-        var *inner? = self.dyn()->tu.nullable_inner(canon_unqual(target))
-        return inner != &null && self.dyn()->conv.implicit(src, inner) == ImplicitRank::Exact
+        return self.dyn()->tu.nullable_inner(canon_unqual(src)) == &null
+            && self.dyn()->conv.wraps(src, target)
     }
 
     /// `src as target` is a `T? as U?` whose nullable has no conversion

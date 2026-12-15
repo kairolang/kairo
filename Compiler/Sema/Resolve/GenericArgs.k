@@ -369,6 +369,7 @@ pub class GenericArgs {
                 named_declared_here(nm),
             )->child_first(gp->range)
 
+            slot.explain(&b)
             b.emit()
         }
 

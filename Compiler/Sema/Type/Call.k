@@ -633,7 +633,8 @@ pub class <T: type> CallTyping {
     /// receiver's own arguments bind (_receiver_slot): resolution deduces
     /// a dependent receiver's record parameters from the arguments, so
     /// `self.put(5)` in `class <T> Cell` reaches here with `pt` i32 and
-    /// only `rpt` says T. True after checking.
+    /// only `rpt` says T. A `T?` slot is judged as its `T`. True after
+    /// checking.
     priv fn _check_concrete_into_param(self, a: *ArgInfo, pt: *Type?, rpt: *Type?) -> bool {
         if a->marked || a->expr == &null || unwrap!(a->expr)->type_ == &null {
             return false
@@ -641,8 +642,14 @@ pub class <T: type> CallTyping {
 
         var *from? = unwrap!(a->expr)->type_
         var *to?   = pt
-        if self.dyn()->tu.concrete_into_param(from, to) == &null {
-            if self.dyn()->tu.concrete_into_param(from, rpt) == &null {
+        if self.dyn()->tu.concrete_into_param(
+            from,
+            self.dyn()->tu.strip_nullable(to),
+        ) == &null {
+            if self.dyn()->tu.concrete_into_param(
+                from,
+                self.dyn()->tu.strip_nullable(rpt),
+            ) == &null {
                 return false
             }
 
@@ -1109,6 +1116,17 @@ pub class <T: type> CallTyping {
                         ) == &null
                         && self.dyn()->same_rigid(din, want) {
                         self.dyn()->flow.read_value(a->expr, true)
+                    }
+
+                    // The receiver, or the record a constructor builds, says
+                    // what the slot is. Resolution did not ask it: it assumes
+                    // a dependent record's constructor takes anything, and
+                    // reads `put(v: V)` on a `Bag<T>` as a `U` given one.
+                    var *own? = self._receiver_slot(f, r, p, false)
+                    if self.dyn()->tu.op_checked_head(
+                        self.dyn()->tu.strip_nullable(own),
+                    ) != &null {
+                        self.dyn()->check_convertible(a->expr, own)
                     }
                 }
 
@@ -3746,7 +3764,19 @@ pub class <T: type> CallTyping {
         }
 
         if step != &null && step->access_kind == ChainExpr::AccessKind::ColonColon {
-            n->qualifier = GenericArgs::instance_qualifier(r.decl, recv)
+            // an inherited static is named through the base that declares it,
+            // which the path as written does not spell
+            var *home? = Substitution(self.dyn()->sc).declaring_record(
+                recv,
+                r.decl,
+            )
+
+            n->qualifier = GenericArgs::instance_qualifier(
+                r.decl,
+                home,
+                home != canon_unqual(recv),
+            )
+
             if n->qualifier == &null && r.decl != &null && unwrap!(r.decl)->is_method() {
                 n->qualifier = self._param_base_qualifier(n)
             }
