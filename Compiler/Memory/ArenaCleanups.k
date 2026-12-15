@@ -126,7 +126,7 @@ pub class ArenaCleanups {
 
         var        mem: unsafe *void = arena->alloc(sizeof(T) * n, alignof(T))
         var unsafe *dst              = unsafe (mem as unsafe *T)
-        var unsafe *src              = unsafe (unwrap!(v.data_mut()) as unsafe *T)
+        var unsafe *src              = unsafe (unwrap!(v.c_ptr_mutable()) as unsafe *T)
         for var i: usize = 0; i < n; ++i {
             kairo::construct_at<T>(
                 unsafe ((dst + i) as unsafe *void),

@@ -1358,8 +1358,6 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
                 return "'@resize(size: old, new_size: n, align: a) p'"
             } case AllocAttr::ResizeInPlace {
                 return "'@resize_in_place(size: old, new_size: n, align: a) p'"
-            } case AllocAttr::TryResizeInPlace {
-                return "'@try_resize_in_place(size: old, new_size: n, align: a) p'"
             } case AllocAttr::COUNT {
                 return ""
             }

@@ -5306,11 +5306,11 @@ group = "ffi"
     explain = """
     # 'string' passed through C's '...'
 
-    pass its bytes as a C string with '.c_str()'.
+    pass its bytes as a C string with '.c_str().c_ptr()'.
 
     ## how to fix
 
-    call '.c_str()'.
+    call '.c_str().c_ptr()': 'c_str()' gives the NUL-terminated string, 'c_ptr()' its pointer.
     """
 
 [SC246]
@@ -7573,7 +7573,6 @@ group = "allocation"
     @free(size: n, align: a) p
     @resize(size: old, new_size: n, align: a) p
     @resize_in_place(size: old, new_size: n, align: a) p
-    @try_resize_in_place(size: old, new_size: n, align: a) p
     ```
 
     `size:` and `align:` describe the block as it is now; `new_size:` is the size asked for. `in:`

@@ -20,20 +20,20 @@ fn say(s: string) {
 fn main() -> i32 {
     for var i: usize = 0; i < 50; ++i {
         const unsafe *a = unsafe (malloc(100 + i) as unsafe *u8)
-        const unsafe *b = unsafe alloc_raw(100 + i, 16)
+        const unsafe *b = unsafe (@alloc(size: 100 + i, align: 16))
         if a == &null || b == &null {
             say("cross free: out of memory")
             return 1
         }
 
-        unsafe free_raw(a, 100 + i, 16)
+        unsafe (@free(size: 100 + i, align: 16) a)
         unsafe free(b as unsafe *void)
     }
 
     var blocks: [unsafe *u8; 64]
     for var k: usize = 0; k < 64; ++k {
         const n = 24 + k * 13
-        blocks[k] = if k % 2 == 0 => unsafe (malloc(n) as unsafe *u8) else => unsafe alloc_raw(n, 16)
+        blocks[k] = if k % 2 == 0 => unsafe (malloc(n) as unsafe *u8) else => unsafe (@alloc(size: n, align: 16))
         for var j: usize = 0; j < n; ++j {
             unsafe { blocks[k][j] = k as u8 }
         }
@@ -53,7 +53,7 @@ fn main() -> i32 {
         if k % 2 == 0 {
             unsafe free(blocks[k] as unsafe *void)
         } else {
-            unsafe free_raw(blocks[k], 24 + k * 13, 16)
+            unsafe (@free(size: 24 + k * 13, align: 16) blocks[k])
         }
     }
 

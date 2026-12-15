@@ -1,10 +1,9 @@
 /// --- The Kairo Project -------------------------------- Lib/std/mem.k --- ///
 ///
-///   Heap allocation, re-exported from Lib/builtin/base/alloc.k. Objects are
-///   made with `@create T(args)`, which has no function form, and freed with
-///   `@destroy p` or mem::destroy(p). The non-_in functions use
-///   the allocator in effect (the innermost open allocator scope on this
-///   thread, else Global); the *_in<.., A> functions name A explicitly.
+///   Heap allocation, re-exported from Lib/builtin/base/alloc.k. Memory is
+///   allocated and freed with the allocation attributes (@create, @destroy,
+///   @alloc, @free, @resize, ...), which have no function form; this module
+///   holds the allocator interfaces and the helpers that are not attributes.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -15,8 +14,9 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-/// Heap allocation API, re-exported from `builtin::base::alloc`. An object is made with
-/// `@create T(args)` (no function form) and freed with `@destroy p` or `mem::destroy(p)`.
+/// Heap allocation API, re-exported from `builtin::base::alloc`. Memory is allocated and
+/// freed with the allocation attributes (`@create T(args)`, `@destroy p`, `@alloc`, `@free`,
+/// `@resize`, ...), which have no function form.
 ///
 /// The functions without an `_in` suffix use the allocator in effect: the innermost open
 /// allocator scope (`@set_scoped_allocator`) on this thread, otherwise `Global`. The
@@ -34,23 +34,12 @@ pub import builtin::base::alloc::{
     Uninitialized,
     UninitializedSlice,
     ZeroAllocator,
-    alloc_bytes,
-    alloc_in,
-    alloc_raw,
-    alloc_zeroed,
-    destroy,
     destroy_in,
     destroy_slice,
     destroy_slice_in,
-    free_bytes,
-    free_raw,
     oom,
     realloc_by_copy,
     release_in,
-    resize_bytes,
-    resize_in_place,
-    resize_raw,
     set_oom_handler,
-    try_resize_in_place,
     uninitialized_from,
 }

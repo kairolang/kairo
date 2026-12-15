@@ -1851,7 +1851,7 @@ pub class <T: type> LiteralTyping {
 
         var holes: unsafe *FormatHole = &null
         if out.size() > 0 {
-            holes = unsafe (unwrap!(out.data_mut()) as unsafe *FormatHole)
+            holes = unsafe (unwrap!(out.c_ptr_mutable()) as unsafe *FormatHole)
         }
 
         n->fmt_holes.from_buf(holes, out.size(), self.dyn()->sc->ctx)

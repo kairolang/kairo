@@ -26,7 +26,7 @@ fn main() -> i32 {
     @destroy(n)
     var *r = @create P2(10i64, 20i64)
     var t = r->b
-    destroy(r)
+    @destroy r
     // 1 + 2 + 3 + 4 + 5 = 15, and three P2 destructors ran.
     if (sum != 15) || (t != 20) { return 1 }
     return dropped

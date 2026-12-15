@@ -355,8 +355,8 @@ pub class TimeReport {
 
     /// Explicit-parent lookup, for a handle that must attach somewhere other
     /// than the caller's current scope.
-    pub static fn region_under(parent: unsafe *TimeReport::Record, const name: string)
-        -> unsafe *TimeReport::Record {
+    pub static fn region_under(parent:     unsafe *TimeReport::Record,
+                               const name: string) -> unsafe *TimeReport::Record {
         var unsafe *r = TimeReport::reg()
         {
             var lk = kairo::std::SharedLock<kairo::std::SharedMutex>(&r->mu)
@@ -787,13 +787,13 @@ pub class TimeReport {
         }
 
         var dashes = TimeReport::dashes()
-        fprintf(out, "\n===-%s-===\n", dashes.c_str())
+        fprintf(out, "\n===-%s-===\n", dashes.c_str().c_ptr())
         fprintf(
             out,
             "                          Kairo Compilation Timing Report\n",
         )
 
-        fprintf(out, "===-%s-===\n", dashes.c_str())
+        fprintf(out, "===-%s-===\n", dashes.c_str().c_ptr())
         // "pool" is what --threads asked for; "recorded" is every thread that
         // entered a region, which additionally includes the driver and the
         // parse diagnostic flusher. Printing only the latter as "threads"
@@ -881,7 +881,7 @@ pub class TimeReport {
                 f,
                 "{\"ph\":\"M\",\"pid\":1,\"tid\":%d,\"name\":\"thread_name\",\"args\":{\"name\":\"%s\"}}",
                 b->slot,
-                if b->slot == 0 => "driver".c_str() else => "worker".c_str(),
+                if b->slot == 0 => "driver".c_str().c_ptr() else => "worker".c_str().c_ptr(),
             )
         }
 
@@ -904,8 +904,8 @@ pub class TimeReport {
                     b->slot,
                     ev.ts_us as usize,
                     ev.dur_us as usize,
-                    name.c_str(),
-                    cat.c_str(),
+                    name.c_str().c_ptr(),
+                    cat.c_str().c_ptr(),
                 )
             }
         }
@@ -1088,7 +1088,7 @@ pub class TimeReport {
             unsafe (&indent[0] as unsafe *const c_char),
             rec->name.size() as i32,
             rec->name.data(),
-            tag.c_str(),
+            tag.c_str().c_ptr(),
         )
 
         var kids = rec->kid_order.copy()
@@ -1145,8 +1145,10 @@ pub class TimeReport {
                 rec->calls() as usize,
                 rec->path.size() as i32,
                 rec->path.data(),
-                if rec->work_ns.load(kairo::std::MemoryOrder::relaxed) != 0 => "  [pool]".c_str()
-                else => "".c_str(),
+                if rec->work_ns.load(
+                    kairo::std::MemoryOrder::relaxed,
+                ) != 0 => "  [pool]".c_str().c_ptr()
+                else => "".c_str().c_ptr(),
             )
         }
     }

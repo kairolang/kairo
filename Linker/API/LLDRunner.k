@@ -153,14 +153,16 @@ pub class LLDRunner {
 
         llvm::CrashRecoveryContext::Enable()
 
-        // Pointers straight into argv's own (NUL-terminated) bytes: lld keeps
-        // them for the whole link, and argv is the caller's and outlives it.
+        // Pointers into argv's own NUL-terminated bytes, or into keep's copy
+        // of a view's: lld keeps them for the whole link, and both outlive it.
         // Indexed, not `for a in`: a by-value loop variable would hand lld a
         // pointer into a copy that dies at the end of each iteration.
+        var keep:  [CStr]
         var cargv: llvm::SmallVector<kairo::std::ConstPtr<c_char>, 8>
         cargv.reserve(argv.size())
         for var i: usize = 0; i < argv.size(); ++i {
-            cargv.push_back(argv[i].c_str())
+            keep.push(argv[i].c_str())
+            cargv.push_back(keep[i])
         }
 
         var out_buf: cxx::std::string

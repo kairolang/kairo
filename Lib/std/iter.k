@@ -1039,12 +1039,14 @@ priv class <T> SliceBlocks {
         }
 
         unsafe {
-            var unsafe *lo = it->first_ptr()
-            var unsafe *hi = it->end_ptr()
-            var        n   = (hi - lo) as usize
+            var rest = it->as_slice()
+            var n    = rest.size()
             if n < SCAN_LEAD + SCAN_BLOCK {
                 return 0
             }
+
+            var unsafe *lo = unwrap!(rest.c_ptr()) as unsafe *const T
+            var unsafe *hi = lo + n
 
             var k: usize = 0
             while k < SCAN_LEAD {
@@ -1099,12 +1101,14 @@ priv class <T> SliceBackBlocks {
         }
 
         unsafe {
-            var unsafe *lo = it->first_ptr()
-            var unsafe *hi = it->end_ptr()
-            var        n   = (hi - lo) as usize
+            var rest = it->as_slice()
+            var n    = rest.size()
             if n < SCAN_LEAD + SCAN_BLOCK {
                 return 0
             }
+
+            var unsafe *lo = unwrap!(rest.c_ptr()) as unsafe *const T
+            var unsafe *hi = lo + n
 
             var k: usize = 1
             while k <= SCAN_LEAD {

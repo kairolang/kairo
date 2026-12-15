@@ -7683,7 +7683,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     priv fn <T> _view(self, v: *[T]) -> FrozenList<T> {
         var l = FrozenList<T>::empty()
         if v->size() > 0 {
-            l.from_raw(unsafe (unwrap!(v->data_mut()) as unsafe *T), v->size())
+            l.from_raw(unsafe (unwrap!(v->c_ptr_mutable()) as unsafe *T), v->size())
         }
 
         return l

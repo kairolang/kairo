@@ -144,7 +144,7 @@ pub class MMapRegion {
             if st.st_size == 0 {
                 close(fd)
                 // As above: a literal, not a mapping, so never munmap it.
-                self._data  = unsafe ((unsafe ("".c_str() as unsafe *const u8)) as unsafe *u8)
+                self._data  = unsafe ((unsafe (unwrap!("".try_c_str()) as unsafe *const u8)) as unsafe *u8)
                 self._size  = 0
                 self._owns  = false
                 self._valid = true

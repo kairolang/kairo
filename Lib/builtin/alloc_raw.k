@@ -1042,7 +1042,7 @@ pub class <A impl ScopedFullAllocator> __builtin_set_scoped_allocator {
 /// - `align`: A power of two (asserted).
 ///   \safety The result is uninitialized memory; free it with `free_raw` using the same `size` and
 ///   `align`.
-pub inline fn alloc_raw(size: usize, align: usize) -> unsafe *u8 {
+prot inline fn alloc_raw(size: usize, align: usize) -> unsafe *u8 {
     assert is_pow2(align) // alignment must be a power of two
     var unsafe *f = scope_top
     @likely
@@ -1137,7 +1137,7 @@ pub fn resize_raw_retry(ptr:      unsafe *u8,
 ///
 /// \safety `ptr` must come from `alloc_raw` / `resize_raw` (or `dangling` for size 0), with the
 /// `size` and `align` it was last allocated with.
-pub inline fn free_raw(ptr: unsafe *u8, size: usize, align: usize) {
+prot inline fn free_raw(ptr: unsafe *u8, size: usize, align: usize) {
     @likely
     if scope_top == &null {
         // As in alloc_raw: one test for "not zero and small".
@@ -1224,7 +1224,7 @@ fn free_below(ptr: unsafe *u8, size: usize, align: usize) {
 /// `alloc_raw`.
 ///
 /// \safety `ptr` must come from `alloc_raw` / `resize_raw` with `old_size` and `align`.
-pub fn resize_raw(ptr: unsafe *u8, old_size: usize, new_size: usize, align: usize) -> unsafe *u8 {
+prot fn resize_raw(ptr: unsafe *u8, old_size: usize, new_size: usize, align: usize) -> unsafe *u8 {
     if new_size == 0 {
         free_raw(ptr, old_size, align)
         return dangling(align)

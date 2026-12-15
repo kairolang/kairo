@@ -2125,7 +2125,7 @@ pub class TypeUtil {
 
         var args: FrozenList<*Type>
         if bound.size() > 0 {
-            args.from_raw(unsafe (unwrap!(bound.data_mut()) as unsafe *(*Type)), bound.size())
+            args.from_raw(unsafe (unwrap!(bound.c_ptr_mutable()) as unsafe *(*Type)), bound.size())
         }
 
         var fs = decl_fields(pat)

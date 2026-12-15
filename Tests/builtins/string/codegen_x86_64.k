@@ -65,7 +65,7 @@ fn fill(n: u64) -> string {
     return s
 }
 
-fn cstr(@inout s: string) -> unsafe *const __builtin_c_char {
+fn cstr(const s: string) -> CStr {
     return s.c_str()
 }
 

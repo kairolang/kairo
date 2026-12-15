@@ -41,11 +41,11 @@ fn main() -> i32 {
     if news != 4 { return 1 }
     if bytes != 4 * sizeof Pooled { return 2 }
     var sum = p->a + q->b + r->a + k->x
-    destroy<Pooled>(p)
+    @destroy p
     @destroy(q)
-    destroy<Pooled>(r)
-    if s? { destroy<Pooled>(s) }
-    destroy(k)
+    @destroy r
+    if s? { @destroy s }
+    @destroy k
     if deletes != 4 { return 3 }
     if bytes != 0 { return 4 }
     // 1 + 4 + 5 + 9

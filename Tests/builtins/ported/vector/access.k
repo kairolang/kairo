@@ -96,7 +96,7 @@ fn <E impl Elem> data_pointers(const tag: string) {
         expect(p1 - p0 == sizeof E, f"{tag}: elements are contiguous")
         var q = &v[3] as usize
         expect(q - p0 == 3 * sizeof E, f"{tag}: contiguous to the end")
-        var dm? = v.data_mut()
+        var dm? = v.c_ptr_mutable()
         expect(dm?, f"{tag}: data_mut")
     }
 

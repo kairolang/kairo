@@ -6425,7 +6425,7 @@ pub class <T: type> DeclParse {
 
         var pbuf: unsafe *Declarations::MacroParamSpec = &null
         if !params.is_empty() {
-            pbuf = unsafe (unwrap!(params.data_mut()) as unsafe *Declarations::MacroParamSpec)
+            pbuf = unsafe (unwrap!(params.c_ptr_mutable()) as unsafe *Declarations::MacroParamSpec)
         }
 
         mac->params_spec.from_buf(pbuf, params.size(), self.dyn()->ctx)

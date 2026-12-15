@@ -8,8 +8,8 @@
 import builtin::base::alloc::*
 
 fn main() -> i32 {
-    var unsafe *b = alloc_bytes<System>(8, 8)
-    free_bytes<System>(b, 8, 8)
+    var unsafe *b = @alloc(size: 8, align: 8, in: System)
+    @free(size: 8, align: 8, in: System) b
     return 0
 }
 

@@ -140,7 +140,7 @@ fn main() -> i32 {
     }
 
     show("get_mut", a)
-    var *dm? = a.data_mut()
+    var *dm? = a.c_ptr_mutable()
     if dm? {
         *dm = 11
     }

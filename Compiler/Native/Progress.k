@@ -154,12 +154,13 @@ pub class ProgressMeter {
         }
 
         if s->mode == Self::LINES {
-            Self::emit_line(
-                s,
-                p,
-                d,
-                if file != &null => s->file.c_str() else => &null,
-            )
+            const name                        = s->file.c_str()
+            var   shown: unsafe *const c_char = &null
+            if file != &null {
+                shown = name
+            }
+
+            Self::emit_line(s, p, d, shown)
         }
     }
 

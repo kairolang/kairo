@@ -3879,7 +3879,7 @@ pub class FrontendAction {
             var e_p: unsafe *u8        = &null
             var c_p: unsafe *const u32 = &null
             if cand.size() > 0 {
-                e_p = unsafe (unwrap!(empty.data_mut()) as unsafe *u8)
+                e_p = unsafe (unwrap!(empty.c_ptr_mutable()) as unsafe *u8)
                 c_p = unsafe (unwrap!(cand.data()) as unsafe *const u32)
             }
 

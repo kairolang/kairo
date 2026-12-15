@@ -33,9 +33,9 @@ fn main() -> i32 {
     var v: unsafe *f64 = &null
     var t: unsafe *f64 = &null
     unsafe {
-        u = alloc_raw(n * sizeof f64, alignof f64) as unsafe *f64
-        v = alloc_raw(n * sizeof f64, alignof f64) as unsafe *f64
-        t = alloc_raw(n * sizeof f64, alignof f64) as unsafe *f64
+        u = (@alloc(size: n * sizeof f64, align: alignof f64)) as unsafe *f64
+        v = (@alloc(size: n * sizeof f64, align: alignof f64)) as unsafe *f64
+        t = (@alloc(size: n * sizeof f64, align: alignof f64)) as unsafe *f64
         for var i: usize = 0; i < n; i += 1 { *(u + i) = 1.0 }
     }
     for var k = 0; k < 10; k += 1 {

@@ -14,7 +14,7 @@ fn main() -> i32 {
         var *p = @create P2(i as i64, 2i64)
         unsafe bench_keep(p as unsafe *void)
         sink += p->a
-        destroy<P2>(p)
+        @destroy p
     }
     return 0
 }

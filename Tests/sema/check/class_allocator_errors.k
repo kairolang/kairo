@@ -32,7 +32,7 @@ class Good {
 
 fn deduced() {
     var *g = @create Good()
-    destroy(g)
+    @destroy g
 }
 
 fn main() -> i32 { return 0 }

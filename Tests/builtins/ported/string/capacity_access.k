@@ -8,6 +8,7 @@
 // Cases from libc++ test/std/strings/string.view/string.view.access/
 // Cases from Rust library/alloctests/tests/str.rs (slicing, is_char_boundary, char_at)
 
+import std::c_char
 import std::io
 
 static CODE: i32 = 0
@@ -314,19 +315,36 @@ fn c_string_access() {
     var sub = h[0..3].view()
     var ts? = sub.try_c_str()
     ck(!ts?, 93, "try_c_str of a range is null")
-    // c_str makes a view heap first, so the terminator is there.
+    // c_str copies a view, so the terminator is there, and the view stays one.
     var w = "wörld"
     var vv = w[0..3]
+    const cv = vv.c_str()
     unsafe {
-        var unsafe *q = vv.c_str() as unsafe *const u8
-        ck(vv.is_owned() && q[3] == 0 && q[0] == 0x77, 94, "c_str of a view promotes")
+        var unsafe *q = cv.c_ptr() as unsafe *const c_char as unsafe *const u8
+        ck(
+            vv.is_view() && q != vv.data() as unsafe *const u8 && q[3] == 0 && q[0] == 0x77,
+            94,
+            "c_str of a view copies",
+        )
     }
 
+    // A heap string and a literal end in NUL already: c_str borrows their bytes.
+    const ch = h.c_str()
+    const cl = l.c_str()
     unsafe {
-        var unsafe *q = h.c_str() as unsafe *const u8
-        ck(h.is_owned() && q[h.size()] == 0, 95, "c_str of a heap string")
-        var unsafe *r = l.c_str() as unsafe *const u8
-        ck(l.is_static() && r[3] == 0, 96, "c_str of a literal keeps it")
+        var unsafe *q = ch.c_ptr() as unsafe *const c_char as unsafe *const u8
+        ck(
+            h.is_owned() && q == h.data() as unsafe *const u8 && q[h.size()] == 0,
+            95,
+            "c_str of a heap string",
+        )
+
+        var unsafe *r = cl.c_ptr() as unsafe *const c_char as unsafe *const u8
+        ck(
+            l.is_static() && r == l.data() as unsafe *const u8 && r[3] == 0,
+            96,
+            "c_str of a literal keeps it",
+        )
     }
 }
 

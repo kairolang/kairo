@@ -20,10 +20,10 @@ import std::c_char
 /// The thread model the compiler was built for, as `--version` prints it.
 pub fn thread_model_cstr() -> unsafe *const c_char {
     eval if defined!(_WIN32) {
-        return "win32".c_str()
+        return unwrap!("win32".try_c_str())
     } else if defined!(__wasm32__) || defined!(__wasm64__) {
-        return "single".c_str()
+        return unwrap!("single".try_c_str())
     } else {
-        return "posix".c_str()
+        return unwrap!("posix".try_c_str())
     }
 }

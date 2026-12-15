@@ -40,8 +40,6 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-import builtin::alloc_raw::alloc_raw
-import builtin::alloc_raw::free_raw
 import module::cold
 import module::error::*
 import module::handle
@@ -253,9 +251,9 @@ priv fn mount() panic(FsError!) {
     }
 
     if win == &null {
-        win  = alloc_raw(SECTOR, 16)
-        dbuf = alloc_raw(SECTOR, 16)
-        nbuf = unsafe (alloc_raw((MAX_LFN + 1) * 2, 16) as unsafe *u16)
+        win  = @alloc(size: SECTOR, align: 16)
+        dbuf = @alloc(size: SECTOR, align: 16)
+        nbuf = unsafe ((@alloc(size: (MAX_LFN + 1) * 2, align: 16)) as unsafe *u16)
         if win == &null || dbuf == &null || nbuf == &null {
             fail(ErrorKind::OutOfMemory)
         }
@@ -1564,7 +1562,7 @@ priv fn sync_fs() panic(FsError!) {
 }
 
 priv fn new_record(mode: u32, sclust: u32, size: u32, sect: u64, off: u32) panic(FsError!) -> unsafe *File {
-    const unsafe *f = unsafe (alloc_raw(sizeof File, 16) as unsafe *File)
+    const unsafe *f = unsafe ((@alloc(size: sizeof File, align: 16)) as unsafe *File)
     if f == &null {
         fail(ErrorKind::OutOfMemory)
     }
@@ -1686,7 +1684,7 @@ priv fn open_dir(sclust: u32, sect: u64, off: u32, path: [const u8;]) panic(FsEr
     const unsafe *f = new_record(O_READ | M_DIR, sclust, 0, sect, off)
     unsafe {
         f->plen = path.size()
-        f->path = alloc_raw(path.size() + 1, 1)
+        f->path = @alloc(size: path.size() + 1, align: 1)
         if f->path == &null {
             close_in(f as usize as isize)
             fail(ErrorKind::OutOfMemory)
@@ -2032,10 +2030,10 @@ priv fn close_in(h: isize) panic(FsError!) {
 priv fn release(f: unsafe *File) {
     unsafe {
         if f->path != &null {
-            free_raw(f->path, f->plen + 1, 1)
+            @free(size: f->plen + 1, align: 1) f->path
         }
 
-        free_raw(f as unsafe *u8, sizeof File, 16)
+        @free(size: sizeof File, align: 16) (f as unsafe *u8)
     }
 }
 

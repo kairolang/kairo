@@ -31,16 +31,16 @@ fn minor_faults() -> i64 {
 // cache of freed mappings always has room for it.
 fn round() -> usize {
     var        n  = 4096 as usize
-    var unsafe *p = alloc_raw(n, 8)
+    var unsafe *p = @alloc(size: n, align: 8)
     unsafe { *p = 1 }
     while n < 2 * MIB {
-        p = resize_raw(p, n, n * 2, 8)
+        p = @resize(size: n, new_size: n * 2, align: 8) p
         for var i = n; i < n * 2; i += 4096 { unsafe { *(p + i) = 1 } }
         n *= 2
     }
     var sum: usize = 0
     unsafe { sum = *p as usize }
-    free_raw(p, n, 8)
+    @free(size: n, align: 8) p
     return sum
 }
 

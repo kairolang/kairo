@@ -12,9 +12,9 @@ ffi "c" import "stdlib.h"
 eval BIG: usize = 256 * 1024
 
 fn freed_alloc() -> unsafe *u8 {
-    var unsafe *p = alloc_raw(BIG, 8)
+    var unsafe *p = @alloc(size: BIG, align: 8)
     unsafe { *p = 1 }
-    free_raw(p, BIG, 8)
+    @free(size: BIG, align: 8) p
     return p
 }
 
@@ -44,7 +44,7 @@ fn main() -> i32 {
     }
 
     if mode == 0 {
-        free_raw(alloc_raw(BIG, 8), BIG, 8)
+        @free(size: BIG, align: 8) (@alloc(size: BIG, align: 8))
         return 0
     }
 

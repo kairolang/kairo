@@ -26,6 +26,7 @@ alloc/create_variant_init.k	alloc.create	enum.adt,resolve.types,move.check
 alloc/create_variant_init_errors.k	alloc.create	enum.adt,resolve.types,move.check
 alloc/destroy_null_noop_run.k	alloc.create	alloc.global
 alloc/error_types_std_only.k	mod.prelude	panic.try-catch
+alloc/forms_not_public.k	alloc.create	resolve.visibility,alloc.heap
 alloc/generic_arg_complete.k	alloc.global	iface.conformance,cxx.templates
 alloc/generic_arg_complete_reject.k	iface.conformance	generics.instantiation
 alloc/large_blocks.k	alloc.heap	alloc.global
@@ -71,6 +72,7 @@ alloc/sga_unused_removed.k	opt.alloc	alloc.global
 alloc/sugar_no_import.k	alloc.create	mod.prelude,resolve.names
 alloc/tls_shared.k	storage.globals	-
 alloc/try_forms_raise.k	alloc.create	alloc.global,panic.lowering
+alloc/try_resize_in_place_removed.k	alloc.create	attrs,alloc.heap
 alloc/weak_nothrow_no_eh.k	alloc.create	generics.instantiation
 alloc/winpthread.k	target.windows	link.coff,cxx.headers
 analyzer/json/bug_json_double_roundtrip.k	kals.protocol	lib.num
@@ -387,6 +389,7 @@ builtins/range_literal_argument.k	expr.literals	expr.calls,lib.vector,lib.string
 builtins/slice/api_run.k	lib.slice	lib.iter,lib.bounds
 builtins/slice/binary_search_result_run.k	lib.slice	null.operators
 builtins/slice/bounds_fail_run.k	lib.bounds	lib.slice,panic.crash
+builtins/slice/c_ptr_run.k	lib.slice	lib.vector,lib.string,arrays
 builtins/slice/codegen_asm.k	lib.slice	cg.options,opt.pipeline
 builtins/slice/const_read_run.k	lib.slice	sema.const
 builtins/slice/const_reject.k	sema.const	lib.slice,resolve.members
@@ -396,6 +399,7 @@ builtins/slice/fuzz_std_run.k	lib.slice	cxx.calls,opt.pipeline
 builtins/slice/layout_run.k	lib.slice	layout.records
 builtins/slice/partition_point_dependent_run.k	lib.slice	generics.instantiation,closures
 builtins/slice/reorder_search_run.k	lib.slice	generics.instantiation,life.destruction
+builtins/slice/slice_iter_ptr_access.k	resolve.visibility	lib.slice,lib.iter
 builtins/slice/sort_by_patterns_run.k	lib.slice	closures,life.destruction
 builtins/slice/sort_integers_run.k	lib.slice	types.primitives
 builtins/slice/sort_ord_patterns_run.k	lib.slice	iface.conformance,generics.instantiation
@@ -414,6 +418,8 @@ builtins/string/codegen_keys_x86_64.k	lib.string	ops.semantics,lower.sequencing
 builtins/string/codegen_x86_64.k	lib.string	cg.backend,cg.options
 builtins/string/construct_state.k	lib.string	strings.literals,move.copy
 builtins/string/copy_deep_run.k	lib.string	strings.literals,move.copy
+builtins/string/cstr_run.k	lib.string	cxx.args,conv.user
+builtins/string/cstr_stored_errors.k	lib.string	conv.user
 builtins/string/from_str_reason_removed.k	lib.text-numbers	lib.string,iface.conformance
 builtins/string/fuzz_std_string.k	lib.string	cxx.std-containers,lib.bounds
 builtins/string/guard_page.k	lib.string	cxx.headers,ffi.declarations
@@ -4122,6 +4128,8 @@ sema/check/copy_deleted_kairo_class.k	move.copy	life.special-members,sema.const
 sema/check/copy_fixit_any_route.k	move.check	move.copy,expr.calls
 sema/check/crash_diverges.k	panic.crash	flow.control,panic.sets
 sema/check/create_by_name_error.k	alloc.create	resolve.names,attrs,diag.registry
+sema/check/create_by_name_path.k	alloc.create	resolve.names,attrs
+sema/check/create_by_name_value.k	alloc.create	resolve.names
 sema/check/create_const_arg.k	move.copy	alloc.create,sema.const
 sema/check/create_ctor_args_checked.k	expr.overloads	alloc.create,conv.casts
 sema/check/create_destroy_misuse.k	alloc.create	parse.expr,ptr.kinds
@@ -6057,6 +6065,7 @@ std/move_places_run.k	lib.std	move.check,life.destruction
 std/move_run.k	lib.std	life.destruction,cxx.headers
 std/move_tracking.k	move.check	lib.std,life.destruction
 std/root_names_by_list.k	lib.std	mod.import-forms
+std/root_names_mem_helpers.k	lib.std	mod.import-forms
 std/root_reexports_run.k	lib.std	mod.import-forms,move.check
 sys/bench/dispatch_cost.k	sys.gen	attrs.target
 sys/bench/hot_path_shape.k	sys.gen	os.raw

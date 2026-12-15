@@ -185,7 +185,7 @@ pub class MemberwiseCheck {
         }
 
         sd->methods.from_buf(
-            unsafe (unwrap!(kept.data_mut()) as unsafe *(*FunctionDecl)),
+            unsafe (unwrap!(kept.c_ptr_mutable()) as unsafe *(*FunctionDecl)),
             kept.size(),
             self.sc->ctx,
         )

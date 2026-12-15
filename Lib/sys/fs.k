@@ -791,7 +791,7 @@ eval if defined!(__linux__) {
 
     // the path statx takes with AT_EMPTY_PATH: the descriptor itself is meant
     priv inline fn empty_path() -> unsafe *const c_char {
-        return "".c_str()
+        return unwrap!("".try_c_str())
     }
 
     // FICLONE shares the blocks (Btrfs, XFS, bcachefs, OCFS2); any failure

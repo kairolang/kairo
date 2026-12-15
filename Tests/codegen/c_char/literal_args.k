@@ -19,7 +19,7 @@ fn main() -> i32 {
     var s = "owned"
     s += "!"
     if count_c(s.c_str()) == 6 { r += 32 }
-    printf("%s %d|%s\n", "lit", 5, s.c_str())
+    printf("%s %d|%s\n", "lit", 5, s.c_str().c_ptr())
     return r
 }
 

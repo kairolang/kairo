@@ -2,7 +2,7 @@
 ///
 /// The allocation attributes in expression position (`@create`,
 /// `@try_create`, `@destroy`, `@alloc`, `@alloc_zeroed`, `@free`,
-/// `@resize`, `@resize_in_place`, `@try_resize_in_place`), each rewritten
+/// `@resize`, `@resize_in_place`), each rewritten
 /// to the alloc.k call its overload stands for (for `@create` and
 /// `@try_create`, the construction built in the block such a call returns),
 /// before anything resolves a name.

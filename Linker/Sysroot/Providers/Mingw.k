@@ -345,11 +345,14 @@ pub class MingwProvider derives SysrootProvider {
 
     /// llvm-dlltool's main, in-process, over `args` (args[0] the name).
     pub static fn dlltool(@inout args: [string]) -> i32 {
-        // Pointers into args' own NUL-terminated bytes; args outlives the call.
+        // Pointers into args' own NUL-terminated bytes, or into keep's copy of
+        // a view's; both outlive the call.
+        var keep:  [CStr]
         var cargv: llvm::SmallVector<kairo::std::ConstPtr<c_char>, 8>
         cargv.reserve(args.size())
         for var i: usize = 0; i < args.size(); ++i {
-            cargv.push_back(args[i].c_str())
+            keep.push(args[i].c_str())
+            cargv.push_back(keep[i])
         }
 
         return llvm::dlltoolDriverMain(

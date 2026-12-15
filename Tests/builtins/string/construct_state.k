@@ -2,6 +2,7 @@
 // constructor builds, which state it is in, and how copy(), view(),
 // c_str() and the capacity members move between states.
 
+import std::c_char
 import std::io
 
 static FAILS: i32 = 0
@@ -95,18 +96,24 @@ fn main() -> i32 {
     var o4 = va.copy()
     ck(o4.is_owned() && o4.is_ascii(), 83)
 
-    // c_str(): free on a literal and a heap string; a view is promoted.
+    // c_str(): borrows a literal and a heap string; a view is copied and stays a view.
     ck(lit.try_c_str() != null && h.try_c_str() != null, 90)
     var pv = h.view()
     var *before = pv.data()
+
+    const pc = pv.c_str()
     unsafe {
-        var unsafe *z = pv.c_str() as unsafe *const u8
-        ck(pv.is_owned() && pv.data() != before && z[6] == 0 && z[0] == 104, 91)
+        var unsafe *z = pc.c_ptr() as unsafe *const c_char as unsafe *const u8
+        ck(
+            pv.is_view() && pv.data() == before && z != before as unsafe *const u8 && z[6] == 0 && z[0] == 104,
+            91,
+        )
     }
 
+    const lc = lit.c_str()
     unsafe {
-        var unsafe *z = lit.c_str() as unsafe *const u8
-        ck(lit.is_static() && z[6] == 0, 92)
+        var unsafe *z = lc.c_ptr() as unsafe *const c_char as unsafe *const u8
+        ck(lit.is_static() && z == lit.data() as unsafe *const u8 && z[6] == 0, 92)
     }
 
     // A slice of a NUL-terminated string is a view even when it reaches the end.

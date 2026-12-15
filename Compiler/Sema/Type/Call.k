@@ -940,13 +940,13 @@ pub class <T: type> CallTyping {
                     var b = self.dyn()->sc->diag->report(
                         DiagID::SC245E,
                         a->range.start,
-                        "a 'string' cannot pass through C's '...'; pass its bytes as a C string with '.c_str()'",
+                        "a 'string' cannot pass through C's '...'; pass its bytes as a C string with '.c_str().c_ptr()'",
                     )
 
                     b.first(a->range)
                     b.insert(
                         a->range.end,
-                        ".c_str()",
+                        ".c_str().c_ptr()",
                         "pass the string's NUL-terminated bytes",
                     )
 
@@ -2082,12 +2082,6 @@ pub class <T: type> CallTyping {
         return ded->lookup(key, gp->index) != &null
     }
 
-    /// True when `fd`, a representative, is alloc.k's function `k`.
-    priv fn _is_alloc_fn(self, fd: *Decl?, k: AllocFn) -> bool {
-        var unsafe *d = self.dyn()->sc->well_known->alloc_fn(k)
-        return d != &null && NameLookup::representative(d) == fd
-    }
-
     /// The attribute an allocation attribute's minted callee was written as
     /// (`alloc` for the create_slice `@alloc(count: n) T` calls): its token
     /// is the attribute's, its name alloc.k's. "" for a name the program
@@ -2114,22 +2108,9 @@ pub class <T: type> CallTyping {
             return true
         }
 
-        // Create .. TryCreateIn, then CreateSlice and CreateSliceIn.
-        var *fd? = NameLookup::representative(unsafe (f as *Decl))
-        var k    = AllocFn::COUNT
-        for var i: u8 = AllocFn::Create as u8; i <= AllocFn::TryCreateIn as u8; ++i {
-            if self._is_alloc_fn(fd, i as AllocFn) {
-                k = i as AllocFn
-            }
-        }
-
-        if self._is_alloc_fn(fd, AllocFn::CreateSlice) {
-            k = AllocFn::CreateSlice
-        }
-
-        if self._is_alloc_fn(fd, AllocFn::CreateSliceIn) {
-            k = AllocFn::CreateSliceIn
-        }
+        var k = self.dyn()->sc->well_known->retired_alloc_fn_of(
+            NameLookup::representative(unsafe (f as *Decl)),
+        )
 
         if k == AllocFn::COUNT {
             return true
@@ -3944,6 +3925,9 @@ pub class <T: type> CallTyping {
         self._write_arg_map(n, r.decl, args, &r)
         self.check_forwarded_bounds(n, r.decl, &r)
         if !self._reject_retired_alloc_fn(unsafe (n as *CallExpr), r.decl) {
+            // its own error: the function is `prot`, and AccessCheck would
+            // report the same call again
+            self.dyn()->poison_only(n->callee)
             self.dyn()->poison_only(n)
             return &null
         }

@@ -796,6 +796,23 @@ pub class WellKnownDecls {
         return AllocFn::COUNT
     }
 
+    /// alloc_fn_of for a function the allocation attributes replace: a
+    /// program that calls one by name is told the attribute (SC381E). COUNT
+    /// for any other declaration.
+    pub fn retired_alloc_fn_of(self, d: *Decl?) -> AllocFn {
+        var k = self.alloc_fn_of(d)
+        if k == AllocFn::Create
+            || k == AllocFn::CreateIn
+            || k == AllocFn::TryCreate
+            || k == AllocFn::TryCreateIn
+            || k == AllocFn::CreateSlice
+            || k == AllocFn::CreateSliceIn {
+            return k
+        }
+
+        return AllocFn::COUNT
+    }
+
     pub fn _set(self, k: WellKnownType, d: *Decl?) {
         self._decls[k as u8 as usize] = unwrap!(d)
     }
@@ -1272,7 +1289,6 @@ pub class LangAttrs {
     ///   `@free p` / `@free(size: n, align: a) p`    storage back, no destructor
     ///   `@resize(size: o, new_size: n, align: a) p` grow or shrink, may move
     ///   `@resize_in_place(size: o, new_size: n, align: a) p`       in place only; false when it cannot
-    ///   `@try_resize_in_place(size: o, new_size: n, align: a) p`   in place only; raises AllocError
     pub static fn try_create() -> string {
         return "try_create"
     }
@@ -1295,10 +1311,6 @@ pub class LangAttrs {
 
     pub static fn resize_in_place() -> string {
         return "resize_in_place"
-    }
-
-    pub static fn try_resize_in_place() -> string {
-        return "try_resize_in_place"
     }
 
     /// The keyword arguments the allocation attributes take. `in: A` names
@@ -1337,7 +1349,6 @@ pub class LangAttrs {
             || word == LangAttrs::free()
             || word == LangAttrs::resize()
             || word == LangAttrs::resize_in_place()
-            || word == LangAttrs::try_resize_in_place()
     }
 
     /// True when the attribute applies to nothing: `@alloc(size: n, align:
@@ -1708,32 +1719,30 @@ pub class LangAttrs {
             } case 33 {
                 return LangAttrs::set_scoped_allocator()
             } case 34 {
-                return LangAttrs::try_resize_in_place()
-            } case 35 {
                 return LangAttrs::export_fn()
-            } case 36 {
+            } case 35 {
                 return LangAttrs::layout()
-            } case 37 {
+            } case 36 {
                 return LangAttrs::handler(HandlerKind::Oom)
-            } case 38 {
+            } case 37 {
                 return LangAttrs::handler(HandlerKind::Crash)
-            } case 39 {
+            } case 38 {
                 return LangAttrs::handler(HandlerKind::Signal)
-            } case 40 {
+            } case 39 {
                 return LangAttrs::init_priority()
-            } case 41 {
+            } case 40 {
                 return LangAttrs::unavailable()
-            } case 42 {
+            } case 41 {
                 return LangAttrs::always_inline()
-            } case 43 {
+            } case 42 {
                 return LangAttrs::target()
-            } case 44 {
+            } case 43 {
                 return LangAttrs::set_file_target()
-            } case 45 {
+            } case 44 {
                 return LangAttrs::pack()
-            } case 46 {
+            } case 45 {
                 return LangAttrs::bitfield()
-            } case 47 {
+            } case 46 {
                 return LangAttrs::overlap()
             } default {
                 return ""
@@ -1805,10 +1814,6 @@ pub class LangAttrs {
 
         if word == LangAttrs::resize_in_place() {
             return "resize_in_place(size: old, new_size: n, align: a) p"
-        }
-
-        if word == LangAttrs::try_resize_in_place() {
-            return "try_resize_in_place(size: old, new_size: n, align: a) p"
         }
 
         if word == LangAttrs::set_global_allocator() {
@@ -2129,10 +2134,6 @@ pub class LangAttrs {
             return "Grow or shrink a block of bytes in place; false when it cannot"
         }
 
-        if word == LangAttrs::try_resize_in_place() {
-            return "Grow or shrink a block of bytes in place; raises `AllocError` when it cannot"
-        }
-
         if word == LangAttrs::set_global_allocator() {
             return "The program's global allocator is `A`; a line of its own at file scope"
         }
@@ -2221,8 +2222,6 @@ pub enum AllocFn derives u8 {
     ResizeBytes,
     ResizeRawInPlace,
     ResizeInPlace,
-    TryResizeRawInPlace,
-    TryResizeInPlace,
     /// The block `@create` / `@try_create` (and their `in:` forms) build
     /// the object in: the compiler writes the construction itself
     /// (AllocSugarDesugar), so Create .. TryCreateIn are only recognized,
@@ -2298,10 +2297,6 @@ pub fn alloc_fn_name(k: AllocFn) -> string {
             return "resize_raw_in_place"
         } case AllocFn::ResizeInPlace {
             return "resize_in_place"
-        } case AllocFn::TryResizeRawInPlace {
-            return "try_resize_raw_in_place"
-        } case AllocFn::TryResizeInPlace {
-            return "try_resize_in_place"
         } case AllocFn::CreateStorage {
             return "__builtin_create_storage"
         } case AllocFn::CreateStorageIn {

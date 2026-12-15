@@ -36,10 +36,10 @@ fn round() -> usize {
     var sum: usize = 0
     for var k: usize = 0; k < BLOCKS; k += 1 {
         var        n  = 4096 as usize
-        var unsafe *p = alloc_raw(n, 8)
+        var unsafe *p = @alloc(size: n, align: 8)
         unsafe { *p = 1 }
         while n < 2 * MIB {
-            p = resize_raw(p, n, n * 2, 8)
+            p = @resize(size: n, new_size: n * 2, align: 8) p
             for var i = n; i < n * 2; i += 4096 { unsafe { *(p + i) = 1 } }
             n *= 2
         }
@@ -51,7 +51,7 @@ fn round() -> usize {
             p = ptrs[k] as unsafe *u8
             sum += *p as usize
         }
-        free_raw(p, 2 * MIB, 8)
+        @free(size: 2 * MIB, align: 8) p
     }
     return sum
 }

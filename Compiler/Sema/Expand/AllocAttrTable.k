@@ -57,10 +57,6 @@
 ///       @resize_in_place(size: o, new_size: n, align: a) p
 ///                                          resize_raw_in_place(p, o, n, a)
 ///                                                                  [resize_in_place<A>]
-///       @try_resize_in_place(size: o, new_size: n, align: a) p
-///                                          try_resize_raw_in_place(p, o, n, a)
-///                                                                  [try_resize_in_place<A>]
-///                                          (raises AllocError)
 ///
 ///     Overloading by the operand's TYPE (`@free p` for a `*T`, an
 ///     Uninitialized<T> or an UninitializedSlice<T>) is not a row: the
@@ -112,7 +108,6 @@ pub enum AllocAttr derives u8 {
     Free,
     Resize,
     ResizeInPlace,
-    TryResizeInPlace,
     COUNT, ///< not an allocation attribute.
 }
 
@@ -216,10 +211,6 @@ pub class AllocAttrTable {
 
         if word == LangAttrs::resize_in_place() {
             return AllocAttr::ResizeInPlace
-        }
-
-        if word == LangAttrs::try_resize_in_place() {
-            return AllocAttr::TryResizeInPlace
         }
 
         return AllocAttr::COUNT
@@ -390,14 +381,6 @@ pub class AllocAttrTable {
                     ALLOC_KW_SIZE | ALLOC_KW_NEW_SIZE | ALLOC_KW_ALIGN,
                     AllocFn::ResizeRawInPlace,
                     AllocFn::ResizeInPlace,
-                )
-            } case 11 {
-                return AllocAttrTable::_row(
-                    AllocAttr::TryResizeInPlace,
-                    AllocNode::Value,
-                    ALLOC_KW_SIZE | ALLOC_KW_NEW_SIZE | ALLOC_KW_ALIGN,
-                    AllocFn::TryResizeRawInPlace,
-                    AllocFn::TryResizeInPlace,
                 )
             } default {
                 return AllocAttrRow{}

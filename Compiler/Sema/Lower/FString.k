@@ -160,7 +160,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
         var out = ASTWriter<FStringLowering>::transform_function_decl(self, n)
         if self._deps.size() > 0 {
             unwrap!(panic_home(n))->fmt_deps.from_buf(
-                unsafe (unwrap!(self._deps.data_mut()) as unsafe *(*Type)),
+                unsafe (unwrap!(self._deps.c_ptr_mutable()) as unsafe *(*Type)),
                 self._deps.size(),
                 self.ctx,
             )

@@ -32,17 +32,17 @@ fn main() -> i32 {
     // mappings keeps, then allocates a 128 KiB block (fresh or grown from
     // 4 KiB) that stays live.
     for var r: usize = 0; r < 100; r += 1 {
-        var unsafe *big = alloc_raw(3 * MIB, 8)
+        var unsafe *big = @alloc(size: 3 * MIB, align: 8)
         touch(big, 3 * MIB)
-        free_raw(big, 3 * MIB, 8)
+        @free(size: 3 * MIB, align: 8) big
         var s: unsafe *u8 = &null
         if r % 2 == 0 {
-            s = alloc_raw(131072, 8)
+            s = @alloc(size: 131072, align: 8)
         } else {
             var n: usize = 4096
-            s = alloc_raw(n, 8)
+            s = @alloc(size: n, align: 8)
             while n < 131072 {
-                s = resize_raw(s, n, n * 2, 8)
+                s = @resize(size: n, new_size: n * 2, align: 8) s
                 n *= 2
             }
         }
@@ -56,7 +56,7 @@ fn main() -> i32 {
     for var r: usize = 0; r < 100; r += 1 {
         var p: unsafe *u8 = &null
         unsafe { p = keep[r] as unsafe *u8 }
-        free_raw(p, 131072, 8)
+        @free(size: 131072, align: 8) p
     }
     return 0
 }

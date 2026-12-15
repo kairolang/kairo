@@ -46,7 +46,7 @@ pub import io::{
 /// (`Iter`, `Map`, ...) are `std::iter`'s.
 pub import iter::iter
 /// Explicit value transfer, re-exported at the std root as `std::move` and `std::copy`.
-/// The allocation API is `std::mem`'s (`import std::mem`, then `mem::destroy`), never the
+/// The allocators are `std::mem`'s (`import std::mem`, then `mem::System`), never the
 /// root's.
 pub import utility::{
     copy,

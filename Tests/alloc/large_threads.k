@@ -21,17 +21,17 @@ fn worker(arg: unsafe *void) -> unsafe *void {
     var sizes: [usize; 4] = [MIB, 2 * MIB, 131072, 300000]
     for var i: usize = 0; i < 2000; i += 1 {
         var n = sizes[(i + id) % 4]
-        var unsafe *p = alloc_raw(n, 8)
+        var unsafe *p = @alloc(size: n, align: 8)
         check(p != &null, "worker alloc")
         fill(p, n, mark)
         if i % 3 == 0 {
-            p = resize_raw(p, n, n * 2, 8)
+            p = @resize(size: n, new_size: n * 2, align: 8) p
             check(p != &null && all(p, n, mark), "worker grow keeps the bytes")
             fill(p, n * 2, mark)
             n *= 2
         }
         check(all(p, n, mark), "no other thread wrote the block")
-        free_raw(p, n, 8)
+        @free(size: n, align: 8) p
     }
     return &null
 }
@@ -44,7 +44,7 @@ fn producer(arg: unsafe *void) -> unsafe *void {
     var base: usize = 0
     unsafe { base = (arg as usize) * 256 }
     for var i: usize = 0; i < 256; i += 1 {
-        var unsafe *p = alloc_raw(MIB, 8)
+        var unsafe *p = @alloc(size: MIB, align: 8)
         fill(p, MIB, 0x5Au8)
         unsafe { slots[base + i] = p as usize }
         unsafe { at_store1(&ready[base + i] as unsafe *i32) }
@@ -60,7 +60,7 @@ fn consumer(arg: unsafe *void) -> unsafe *void {
         var p: unsafe *u8 = &null
         unsafe { p = slots[base + i] as unsafe *u8 }
         check(all(p, MIB, 0x5Au8), "block intact across threads")
-        free_raw(p, MIB, 8)
+        @free(size: MIB, align: 8) p
     }
     return &null
 }

@@ -116,7 +116,7 @@ fn pointers_int() {
 
     const tail: [const i32;] = m[4..]
     check(tail.is_empty() && tail.begin() != null, "empty tail of a slice keeps its position", 44)
-    var *mut? = m.data_mut()
+    var *mut? = m.c_ptr_mutable()
     if !mut? {
         fail("data_mut is non-null on many", 45)
     }
@@ -124,7 +124,7 @@ fn pointers_int() {
     *mut = 99
     check(many[0] == 99, "write through data_mut", 46)
     var empty: [i32;] = Slice<i32>()
-    check(empty.data_mut() == null, "data_mut of the default slice is null", 47)
+    check(empty.c_ptr_mutable() == null, "data_mut of the default slice is null", 47)
 }
 
 fn strings() {

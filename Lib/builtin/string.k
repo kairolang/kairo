@@ -1559,10 +1559,8 @@ priv fn push_decimal_(@inout s: string, v: u64) {
 priv eval ALLOC_ERROR_SIZE_MAX: u64 = (1 as u64 << 56) - 1
 
 /// An allocation the allocator could not serve: `size()` bytes at alignment
-/// `align()`. Raised by `try_create` / `try_create_in` (`@try_create`) and
-/// `try_resize_in_place` / `try_resize_raw_in_place`
-/// (`@try_resize_in_place`), where the size is the one asked for. Nothing
-/// was constructed, and the block a resize was given is untouched.
+/// `align()`. Raised by `@try_create`, where the size is the one asked
+/// for; nothing was constructed.
 ///
 /// 8 bytes, so a call that raises it returns in registers: the size in the
 /// low 56 bits (saturating), the alignment's log2 in the high 8.
@@ -2559,6 +2557,11 @@ pub class string {
         }
     }
 
+    /// The address of the first byte.
+    @pure pub inline fn c_ptr(const self) -> *const u8 {
+        return self.data()
+    }
+
     /// The char that starts at byte `b`; `b` is a byte offset, not a char
     /// index. Traps when `b` is out of range or inside a multi-byte char.
     /// A read only: it takes the string by const and never changes it, so
@@ -3381,20 +3384,17 @@ extend string {
         return Slice<const u8>(self.raw(), self.meta >> LEN_SHIFT)
     }
 
-    pub inline fn c_str(self) -> unsafe *const __builtin_c_char { // a view becomes heap first
+    /// The bytes as a C string. A literal or a heap string already ends in
+    /// NUL and is borrowed; a view is copied, and the copy lives as long as
+    /// the `CStr`.
+    pub inline fn c_str(const self) -> CStr {
         @unlikely
         if (self.meta & NUL_BIT) == 0 {
             var (np, nm) = string::promote_(self.raw(), self.meta)
-            unsafe {
-                self.p.rw = np as unsafe *u8 as *u8
-            }
-
-            self.meta = nm
+            return CStr(string::make_(np, nm))
         }
 
-        unsafe {
-            return self.raw() as unsafe *const __builtin_c_char
-        }
+        return CStr(self.view())
     }
 
     @pure pub inline fn try_c_str(const self) -> (unsafe *const __builtin_c_char)? { // null on a view; never allocates
@@ -4170,6 +4170,33 @@ extend string {
     pub fn <T impl FromStr> try_parse(const self) panic(ParseError) -> T = T::try_from_str(
         self,
     )
+}
+
+/// A string's bytes as a C `const char*`, from `string.c_str()`: borrowed when
+/// the string already ends in NUL, else a copy freed with this value. A
+/// borrow is valid while that string is unchanged. Converts to the pointer
+/// where an `unsafe *const c_char` is wanted, so it passes straight to an
+/// imported `const char*` parameter. Move-only.
+@relocatable
+pub class CStr {
+    priv var s: string // a view of NUL-terminated bytes, or the heap copy
+
+    prot inline fn CStr(self, s: string) {
+        self.s = s
+    }
+
+    /// The first byte; a NUL follows the last one.
+    pub inline fn c_ptr(const self) -> *const __builtin_c_char {
+        unsafe {
+            return self.s.raw() as unsafe *const __builtin_c_char as *const __builtin_c_char
+        }
+    }
+
+    @implicit pub inline fn op as (const self) -> unsafe *const __builtin_c_char {
+        unsafe {
+            return self.s.raw() as unsafe *const __builtin_c_char
+        }
+    }
 }
 
 /// Borrows the string it came from. Move-only.

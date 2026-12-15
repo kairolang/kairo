@@ -709,7 +709,7 @@ eval if defined!(__linux__) {
     }
 
     priv inline fn proc_self_exe() -> unsafe *const c_char {
-        return "/proc/self/exe".c_str()
+        return unwrap!("/proc/self/exe".try_c_str())
     }
 }
 

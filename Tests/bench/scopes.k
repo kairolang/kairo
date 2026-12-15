@@ -39,13 +39,13 @@ static sink: usize = 0
     var unsafe *bottom = base(0)
     for var i = 0; i < iters; i += 1 {
         if mode == 0 {          // block from the innermost scope
-            var unsafe *p = alloc_raw(16, 8)
-            free_raw(p, 16, 8)
+            var unsafe *p = @alloc(size: 16, align: 8)
+            @free(size: 16, align: 8) p
         } else if mode == 1 {   // global block freed inside the scopes
-            var unsafe *p = alloc_bytes<System>(16, 8)
-            free_raw(p, 16, 8)
+            var unsafe *p = @alloc(size: 16, align: 8, in: System)
+            @free(size: 16, align: 8) p
         } else if mode == 2 {   // block from the outermost scope
-            free_raw(bottom, 16, 8)
+            @free(size: 16, align: 8) bottom
         } else {                // open and close one more scope
             level += 1
             @set_scoped_allocator(Bump) { }

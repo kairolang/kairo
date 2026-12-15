@@ -16,14 +16,14 @@ fn pair(size: u64) {
         bench_tic()
         for var i: u64 = 0; i < ops; i += 1 {
             var        n  = bench_opaque(size) as usize
-            var unsafe *p = alloc_raw(n, 8)
+            var unsafe *p = @alloc(size: n, align: 8)
             unsafe {
                 p[0] = (i & 255) as u8
                 bench_sink_ptr(p as unsafe *const void)
                 acc += p[0] as u64
             }
 
-            free_raw(p, n, 8)
+            @free(size: n, align: 8) p
         }
 
         bench_toc(acc)
@@ -66,7 +66,7 @@ fn object16() {
             }
 
             acc += p->a + p->b
-            destroy<Obj16>(p)
+            @destroy p
         }
 
         bench_toc(acc)
@@ -88,7 +88,7 @@ fn object64() {
             }
 
             acc += p->a + p->b
-            destroy<Obj64>(p)
+            @destroy p
         }
 
         bench_toc(acc)
@@ -113,7 +113,7 @@ fn batch(size: u64) {
             unsafe {
                 var unsafe *s = &slot[0] as unsafe *usize
                 for var k: usize = 0; k < live; k += 1 {
-                    var unsafe *p = alloc_raw(n, 8)
+                    var unsafe *p = @alloc(size: n, align: 8)
                     p[0] = (k & 255) as u8
                     s[k] = p as usize
                 }
@@ -122,7 +122,7 @@ fn batch(size: u64) {
                 for var k: usize = 0; k < live; k += 1 {
                     var unsafe *p = s[k] as unsafe *u8
                     acc += p[0] as u64
-                    free_raw(p, n, 8)
+                    @free(size: n, align: 8) p
                 }
             }
         }
@@ -147,11 +147,11 @@ fn grow(size: u64) {
         for var c: u64 = 0; c < chains; c += 1 {
             // 16 bytes, as a value the optimizer knows nothing about.
             var        n  = 16 + (bench_opaque(c) >> 60) as usize
-            var unsafe *p = alloc_raw(n, 8)
+            var unsafe *p = @alloc(size: n, align: 8)
             unsafe {
                 p[0] = 1
                 while n < size as usize {
-                    p    = resize_raw(p, n, n * 2, 8)
+                    p    = @resize(size: n, new_size: n * 2, align: 8) p
                     p[n] = 1
                     bench_sink_ptr(p as unsafe *const void)
                     acc += (p[0] as u64) + (p[n] as u64)
@@ -159,7 +159,7 @@ fn grow(size: u64) {
                 }
             }
 
-            free_raw(p, n, 8)
+            @free(size: n, align: 8) p
         }
 
         bench_toc(acc)

@@ -461,9 +461,9 @@ extend CompilerInstance {
         }
 
         var *be? = self._backend
-        var unsafe *inv_p = unsafe (unwrap!(self._rt_invs.data_mut()) as unsafe *cxx::std::shared_ptr<clang::CompilerInvocation>)
-        var unsafe *log_p = unsafe (unwrap!(self._rt_logs.data_mut()) as unsafe *string)
-        var unsafe *ok_p  = unsafe (unwrap!(self._rt_oks.data_mut()) as unsafe *u8)
+        var unsafe *inv_p = unsafe (unwrap!(self._rt_invs.c_ptr_mutable()) as unsafe *cxx::std::shared_ptr<clang::CompilerInvocation>)
+        var unsafe *log_p = unsafe (unwrap!(self._rt_logs.c_ptr_mutable()) as unsafe *string)
+        var unsafe *ok_p  = unsafe (unwrap!(self._rt_oks.c_ptr_mutable()) as unsafe *u8)
         var unsafe *rec   = TimeReport::current()
         for var i: usize = 0; i < n; ++i {
             if inv_p[i].get() == &null {

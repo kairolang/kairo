@@ -1,8 +1,6 @@
 // The raising allocation forms. `@try_create` and `@try_create(in: A)`
 // return the object, or raise an AllocError carrying the size and alignment
 // asked for, with no constructor run.
-// `@try_resize_in_place` / `try_resize_raw_in_place` / `try_resize_in_place<A>`
-// raise one where `@resize_in_place` gives false, leaving the block as it was.
 
 import builtin::base::alloc::*
 import std::io::println
@@ -69,7 +67,7 @@ fn creates() {
     @destroy a
     var *b = try @try_create Box(6) catch e: AllocError => @create Box(-1)
     check(b->v == 6, "@try_create returns the object again")
-    destroy(b)
+    @destroy b
 
     // Refused through `in:`: AllocError with the size and alignment of a Box.
     var raised = 0
@@ -122,62 +120,9 @@ fn resizes() {
     check(!(@resize_in_place(size: 64, new_size: 128, align: 8) m), "@resize_in_place refuses growth")
     check(@resize_in_place(size: 64, new_size: 48, align: 8) m, "@resize_in_place shrinks")
 
-    // The raising form: AllocError (new size, alignment) to grow, nothing to shrink.
-    var grew = true
-    try {
-        @try_resize_in_place(size: 48, new_size: 96, align: 8) m
-    } catch e: AllocError {
-        check(e.size() == 96 && e.align() == 8, f"@try_resize_in_place reports the request: {e.size()} {e.align()}")
-        grew = false
-    }
-
-    check(!grew && m as usize == m0 && filled(m, 48), "a refused resize leaves the block as it was")
-    var shrank = true
-    try {
-        @try_resize_in_place(size: 48, new_size: 32, align: 8) m
-    } catch e: AllocError {
-        shrank = false
-    }
-
-    check(shrank && filled(m, 32), "@try_resize_in_place shrinks without raising")
-    var direct = false
-    try {
-        try_resize_raw_in_place(m, 32, 4096, 8)
-    } catch e: AllocError {
-        direct = e.size() == 4096
-    }
-
-    check(direct, "try_resize_raw_in_place raises")
-
-    // Zero sizes are refusals, as for the bool form.
-    var zero = false
-    try {
-        @try_resize_in_place(size: 32, new_size: 0, align: 8) m
-    } catch e: AllocError {
-        zero = e.size() == 0
-    }
-
-    check(zero, "a zero size raises")
-
-    // `in: A`: A's resize decides.
-    var via_in = false
-    try {
-        @try_resize_in_place(size: 32, new_size: 16, align: 8, in: Failing) m
-    } catch e: AllocError {
-        via_in = e.size() == 16 && e.align() == 8
-    }
-
-    check(via_in, "@try_resize_in_place(in: Failing) raises")
-    check(!(@resize_in_place(size: 32, new_size: 16, align: 8, in: Failing) m), "@resize_in_place(in: Failing) is false")
-    var generic = false
-    try {
-        try_resize_in_place<G>(m, 32, 16, 8)
-        generic = true
-    } catch e: AllocError {
-    }
-
-    check(generic && filled(m, 16), "try_resize_in_place<A> shrinks through A")
-    @free(size: 16, align: 8) m
+    check(!(@resize_in_place(size: 48, new_size: 16, align: 8, in: Failing) m), "@resize_in_place(in: Failing) is false")
+    check(m as usize == m0 && filled(m, 48), "a refused resize leaves the block as it was")
+    @free(size: 48, align: 8) m
 }
 
 fn errors() {

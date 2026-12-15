@@ -3,6 +3,6 @@ import builtin::base::alloc::*
 
 fn main() -> i32 {
     var *p = @create i64(1i64)
-    destroy<i64>(p)
+    @destroy p
     return 0
 }

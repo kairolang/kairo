@@ -13,6 +13,7 @@
 // multiplies the steps per seed by ten. A failure prints the seed and step.
 
 ffi "c++" import "string"
+import std::c_char
 import std::io
 
 class Rng {
@@ -352,8 +353,9 @@ fn run(seed: u64, steps: u64) -> bool {
             }
         } else if kind == 18 {
             // c_str of the string and of a view of a part.
+            const kc = k.c_str()
             unsafe {
-                var unsafe *z = k.c_str() as unsafe *const u8
+                var unsafe *z = kc.c_ptr() as unsafe *const c_char as unsafe *const u8
                 var unsafe *w = c.c_str() as unsafe *const u8
                 for var i: usize = 0; i <= len; i += 1 {
                     if z[i] != w[i] {
@@ -366,9 +368,11 @@ fn run(seed: u64, steps: u64) -> bool {
             var lo = pick_boundary(&rng, c)
             var v  = k[lo..]
             var cv = cxx::std::string(c, lo, len - lo)
+
+            const vc = v.c_str()
             unsafe {
-                var unsafe *z = v.c_str() as unsafe *const u8
-                if !same(v, cv) || (!v.is_empty() && v.is_view()) || z[len - lo] != 0 {
+                var unsafe *z = vc.c_ptr() as unsafe *const c_char as unsafe *const u8
+                if !same(v, cv) || z[len - lo] != 0 {
                     io::println(f"c_str of a view differs: seed {seed} step {step}")
                     return false
                 }

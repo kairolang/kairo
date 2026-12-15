@@ -3737,7 +3737,9 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             return true
         }
 
-        if h.via_overlay && !self._overlay_access_ok(imm, h.overlay) {
+        if h.via_overlay
+            && !self._overlay_access_ok(imm, h.overlay)
+            && !self._retired_alloc_callee(n, h) {
             self._report_overlay_access(imm, n, h.overlay)
             n->poison()
             self.sc->trace.use_site(
@@ -4229,6 +4231,18 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         }
 
         return false
+    }
+
+    /// `n` is the callee of a call to a function the allocation attributes
+    /// replace (`create<T>(args)`): T reports the call with the attribute to
+    /// write (SC381E), which says more than R047E would. Any other use of the
+    /// name keeps R047E.
+    priv fn _retired_alloc_callee(self, n: *NamedIdentExpr, h: NameHit) -> bool {
+        return self._callee == n
+            && self.sc->well_known != &null
+            && self.sc->well_known->retired_alloc_fn_of(
+                NameLookup::representative(self._hit_decl(h)),
+            ) != AllocFn::COUNT
     }
 
     /// R047E for a name every import of which is out of reach here.

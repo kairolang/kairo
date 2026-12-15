@@ -2,12 +2,12 @@ import builtin::base::alloc::*
 import std::io::println
 fn main() -> i32 {
     for var round = 0; round < 2000; round += 1 {
-        var unsafe *a = alloc_bytes<System>(100000, 8)
-        a = resize_bytes<System>(a, 100000, 16, 8)
-        free_bytes<System>(a, 16, 8)
-        var unsafe *b = alloc_bytes<System>(300000, 8)
+        var unsafe *a = @alloc(size: 100000, align: 8, in: System)
+        a = @resize(size: 100000, new_size: 16, align: 8, in: System) a
+        @free(size: 16, align: 8, in: System) a
+        var unsafe *b = @alloc(size: 300000, align: 8, in: System)
         b = System::realloc(b, 300000, 200, 8)
-        free_bytes<System>(b, 200, 8)
+        @free(size: 200, align: 8, in: System) b
     }
     println("ok")
     return 0

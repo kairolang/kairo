@@ -24,10 +24,11 @@ eval READS: usize = 1000
 
 // Starts `sh -c <script>`; its process id, or -1.
 fn start_sh(script: string) unsafe -> i32 {
+    const sc = script.c_str()
     var argv: [unsafe *c_char; 4]
-    argv[0] = "sh".c_str() as unsafe *c_char
-    argv[1] = "-c".c_str() as unsafe *c_char
-    argv[2] = script.c_str() as unsafe *c_char
+    argv[0] = unwrap!("sh".try_c_str()) as unsafe *c_char
+    argv[1] = unwrap!("-c".try_c_str()) as unsafe *c_char
+    argv[2] = sc.c_ptr() as unsafe *const c_char as unsafe *c_char
     argv[3] = &null
     var pid: posix_types::PidT = 0
     if posix_libc::posix_spawnp(

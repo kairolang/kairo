@@ -98,8 +98,9 @@ pub class InterfacePCHAction derives clang::ASTFrontendAction {
     priv var _buf:  cxx::std::shared_ptr<clang::PCHBuffer>
     pub var  owner: *InterfacePCH?                         = null
 
-    override fn CreateASTConsumer(self, @inout ci: clang::CompilerInstance, in_file: llvm::StringRef)
-            -> cxx::std::unique_ptr<clang::ASTConsumer>
+    override fn CreateASTConsumer(self,
+                                  @inout ci: clang::CompilerInstance,
+                                  in_file:   llvm::StringRef) -> cxx::std::unique_ptr<clang::ASTConsumer>
     override fn getTranslationUnitKind(self) -> clang::TranslationUnitKind
     override fn BeginSourceFileAction(self, @inout ci: clang::CompilerInstance) -> bool
 }
@@ -433,8 +434,9 @@ pub class InterfacePCH {
     }
 }
 
-override fn InterfacePCHAction::CreateASTConsumer(self, @inout ci: clang::CompilerInstance, in_file: llvm::StringRef)
-        -> cxx::std::unique_ptr<clang::ASTConsumer> {
+override fn InterfacePCHAction::CreateASTConsumer(self,
+                                                  @inout ci: clang::CompilerInstance,
+                                                  in_file:   llvm::StringRef) -> cxx::std::unique_ptr<clang::ASTConsumer> {
     // Same generator and arguments as CodegenPCHAction's (ASTWriter.h:1015),
     // behind the Sema agreement walk: a call it repairs is written to the
     // PCH as repaired.

@@ -102,14 +102,14 @@ fn spawn_child() unsafe -> i32 {
     }
 
     var argv: [unsafe *c_char; 3]
-    argv[0] = "sh".c_str() as unsafe *c_char
-    argv[1] = "-c".c_str() as unsafe *c_char
+    argv[0] = unwrap!("sh".try_c_str()) as unsafe *c_char
+    argv[1] = unwrap!("-c".try_c_str()) as unsafe *c_char
     argv[2] = &null
     var pid: posix_types::PidT         = 0
     var ex:  [unsafe *c_char; 4]
-    ex[0] = "sh".c_str() as unsafe *c_char
-    ex[1] = "-c".c_str() as unsafe *c_char
-    ex[2] = "exit 7".c_str() as unsafe *c_char
+    ex[0] = unwrap!("sh".try_c_str()) as unsafe *c_char
+    ex[1] = unwrap!("-c".try_c_str()) as unsafe *c_char
+    ex[2] = unwrap!("exit 7".try_c_str()) as unsafe *c_char
     ex[3] = &null
     if posix_libc::posix_spawnp(
         &pid as unsafe *posix_types::PidT,

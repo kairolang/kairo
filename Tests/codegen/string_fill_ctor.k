@@ -7,7 +7,7 @@ fn main() -> i32 {
     if a.codepoints() != 3 { return 2 }
     if a[0] != '-' { return 3 }
     if a[2] != '-' { return 4 }
-    if unsafe (a.c_str()[3]) != 0 { return 5 }
+    if unsafe (unwrap!(a.try_c_str())[3]) != 0 { return 5 }
     var n: usize = 5
     var b = string(' ' as u8, n)
     if b.size() != 5 { return 6 }

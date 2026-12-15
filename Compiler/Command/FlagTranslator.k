@@ -2154,9 +2154,13 @@ pub class FlagTranslator {
                               @inout error:      string,
                               cl:                bool = false) -> bool {
         var rows = _fx_reverse_rows()
+        // A view's bytes are copied into its CStr; keep holds the copies while
+        // cargv points into them.
+        var keep:  [CStr]
         var cargv: llvm::SmallVector<kairo::std::ConstPtr<c_char>, 8>
         for var i: usize = 0; i < argv.size(); ++i {
-            cargv.push_back(argv[i].c_str())
+            keep.push(argv[i].c_str())
+            cargv.push_back(keep[i])
         }
 
         var missing_idx: u32 = 0

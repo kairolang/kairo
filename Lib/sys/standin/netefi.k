@@ -32,8 +32,6 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-import builtin::alloc_raw::alloc_raw
-import builtin::alloc_raw::free_raw
 import module::cold
 import module::error::*
 import module::handle
@@ -508,11 +506,11 @@ priv fn config_data(cp:         unsafe *void,
         }
 
         if buf != &null {
-            free_raw(buf, cap, 8)
+            @free(size: cap, align: 8) buf
         }
 
         cap = size as usize
-        buf = alloc_raw(cap, 8)
+        buf = @alloc(size: cap, align: 8)
         if buf == &null {
             cap = 0
             return &null
@@ -520,7 +518,7 @@ priv fn config_data(cp:         unsafe *void,
     }
 
     if buf != &null {
-        free_raw(buf, cap, 8)
+        @free(size: cap, align: 8) buf
     }
 
     cap = 0
@@ -558,7 +556,7 @@ priv fn station_of(nic: unsafe *void, @inout mask: u32) -> u32 {
             mask = (mask << 8) | (info->SubnetMask.Addr[i] as u32)
         }
 
-        free_raw(buf, cap, 8)
+        @free(size: cap, align: 8) buf
     }
 
     return ip
@@ -604,7 +602,7 @@ priv fn dhcp(nic: unsafe *void, @inout mask: u32) -> u32 {
 
         if pol != &null {
             dhcp_now = *(pol as unsafe *u32) == (cfg2::Ip4Config2PolicyDhcp as u32)
-            free_raw(pol, cap, 8)
+            @free(size: cap, align: 8) pol
         }
 
         if !dhcp_now {
@@ -617,7 +615,7 @@ priv fn dhcp(nic: unsafe *void, @inout mask: u32) -> u32 {
             )
 
             if man != &null {
-                free_raw(man, cap, 8)
+                @free(size: cap, align: 8) man
                 if got != 0 {
                     return 0
                 }
@@ -689,7 +687,7 @@ priv fn global6(cp: unsafe *efi_misc::EFI_IP6_CONFIG_PROTOCOL) -> bool {
             }
         }
 
-        free_raw(buf, cap, 8)
+        @free(size: cap, align: 8) buf
     }
 
     return found
@@ -726,7 +724,7 @@ priv fn auto6(nic: unsafe *void) -> bool {
 
         if pol != &null {
             is_auto = *(pol as unsafe *u32) == (efi_misc::Ip6ConfigPolicyAutomatic as u32)
-            free_raw(pol, cap, 8)
+            @free(size: cap, align: 8) pol
         }
 
         if !is_auto {
@@ -739,7 +737,7 @@ priv fn auto6(nic: unsafe *void) -> bool {
             )
 
             if man != &null {
-                free_raw(man, cap, 8)
+                @free(size: cap, align: 8) man
                 if got != 0 {
                     return false
                 }
@@ -927,7 +925,7 @@ priv fn alloc_sock(v6: bool, dgram: bool) -> unsafe *Sock {
 
     unlock_free()
     if p == &null {
-        p = alloc_raw(sizeof Sock, 16)
+        p = @alloc(size: sizeof Sock, align: 16)
     }
 
     if p == &null {
@@ -951,12 +949,12 @@ priv fn alloc_sock(v6: bool, dgram: bool) -> unsafe *Sock {
 // socket.
 priv fn free_sock(s: unsafe *Sock) unsafe {
     if s->rx_buf != &null {
-        free_raw(s->rx_buf, s->rx_cap, 8)
+        @free(size: s->rx_cap, align: 8) s->rx_buf
         s->rx_buf = &null
     }
 
     if s->tx_buf != &null {
-        free_raw(s->tx_buf, s->tx_cap, 8)
+        @free(size: s->tx_cap, align: 8) s->tx_buf
         s->tx_buf = &null
     }
 
@@ -1694,12 +1692,12 @@ priv fn room(p: unsafe *unsafe *u8, cap: unsafe *usize, need: usize) unsafe -> b
     }
 
     if *p != &null {
-        free_raw(*p, *cap, 8)
+        @free(size: *cap, align: 8) *p
         *p   = &null
         *cap = 0
     }
 
-    const unsafe *n = alloc_raw(need, 8)
+    const unsafe *n = @alloc(size: need, align: 8)
     if n == &null {
         return false
     }

@@ -28,9 +28,9 @@ fn nest(d: usize, max: usize, g: unsafe *u8) {
     if d == max {
         // innermost: free a block from every level, newest to oldest and back
         for var k: usize = 0; k < max; k += 1 {
-            unsafe { free_raw(blocks[k] as unsafe *u8, 16, 8) }
+            unsafe { @free(size: 16, align: 8) (blocks[k] as unsafe *u8) }
         }
-        free_raw(g, 32, 8)    // global block, deep inside
+        @free(size: 32, align: 8) g    // global block, deep inside
         return
     }
     nest_in(d, max, g)
@@ -38,7 +38,7 @@ fn nest(d: usize, max: usize, g: unsafe *u8) {
 }
 fn nest_in(d: usize, max: usize, g: unsafe *u8) {
     var s = open_scope()      // moved out of open_scope
-    var unsafe *p = alloc_raw(16, 8)
+    var unsafe *p = @alloc(size: 16, align: 8)
     check(level_of(p) == d, "alloc goes to the top scope")
     unsafe { blocks[d] = p as usize }
     nest(d + 1, max, g)
@@ -46,16 +46,16 @@ fn nest_in(d: usize, max: usize, g: unsafe *u8) {
 fn main() -> i32 {
     for var max: usize = 1; max <= 40; max += 13 {
         for var k = 0; k < 64; k += 1 { frees[k] = 0; cursor[k] = 0 }
-        var unsafe *g = alloc_bytes<System>(32, 8)
+        var unsafe *g = @alloc(size: 32, align: 8, in: System)
         nest(0, max, g)
         for var k: usize = 0; k < max; k += 1 { check(frees[k] == 1, "each level freed once, to its own scope") }
         // after closing everything, global again
-        var unsafe *h = alloc_raw(16, 8)
+        var unsafe *h = @alloc(size: 16, align: 8)
         check(level_of(h) >= 64, "global after all scopes close")
-        free_raw(h, 16, 8)
+        @free(size: 16, align: 8) h
     }
     // reopen deep a second time: chunks are reused
-    nest(0, 40, alloc_bytes<System>(32, 8))
+    nest(0, 40, @alloc(size: 32, align: 8, in: System))
     println("ok")
     return 0
 }

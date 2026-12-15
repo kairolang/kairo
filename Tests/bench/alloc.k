@@ -9,7 +9,7 @@ fn main() -> i32 {
     for var i = 0; i < n; i += 1 {
         var *p = @create P2(i as i64, 2i64)
         sink += p->a
-        destroy<P2>(p)
+        @destroy p
     }
     return 0
 }

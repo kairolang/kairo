@@ -85,9 +85,9 @@ pub class <T> Uninitialized {
         return __builtin_construct_at<T>(self.ptr, args...)
     }
 
-    /// For a T whose bytes have all been written through as_bytes. Only for
-    /// types that come into being when their bytes are written (trivially
-    /// copyable and destructible).
+    /// For a T whose bytes have all been written through c_ptr_mutable.
+    /// Only for types that come into being when their bytes are written
+    /// (trivially copyable and destructible).
     pub inline fn assume_init(self) -> *T
       requires __builtin_is_trivially_copyable<T>() && __builtin_is_trivially_destructible<T>() {
         unsafe {
@@ -96,7 +96,7 @@ pub class <T> Uninitialized {
     }
 
     /// Returns the storage as raw bytes.
-    pub inline fn as_bytes(const self) -> unsafe *u8 {
+    pub inline fn c_ptr_mutable(const self) -> unsafe *u8 {
         return self.ptr
     }
 
@@ -160,7 +160,7 @@ pub class <T> UninitializedSlice {
     }
 
     /// Returns the storage as raw bytes.
-    pub inline fn as_bytes(const self) -> unsafe *u8 {
+    pub inline fn c_ptr_mutable(const self) -> unsafe *u8 {
         return self.ptr
     }
 
@@ -219,7 +219,7 @@ pub class <T> UninitializedSlice {
 ///
 /// ### Parameters
 /// - `align`: A power of two (asserted).
-pub inline fn <A impl Allocator> alloc_bytes(size: usize, align: usize) -> unsafe *u8 {
+prot inline fn <A impl Allocator> alloc_bytes(size: usize, align: usize) -> unsafe *u8 {
     assert is_pow2(align), "alignment must be a power of two"
     if size == 0 {
         return dangling(align)
@@ -255,7 +255,7 @@ pub fn <A impl Allocator> alloc_bytes_retry(size: usize, align: usize) -> unsafe
 /// Frees a block to allocator `A`; a zero `size` is a no-op.
 ///
 /// \safety `ptr` must be a block `A` returned for this `size` and `align`.
-pub inline fn <A impl Allocator> free_bytes(ptr: unsafe *u8, size: usize, align: usize) {
+prot inline fn <A impl Allocator> free_bytes(ptr: unsafe *u8, size: usize, align: usize) {
     if size == 0 {
         return
     }
@@ -267,7 +267,7 @@ pub inline fn <A impl Allocator> free_bytes(ptr: unsafe *u8, size: usize, align:
 ///
 /// ### Parameters
 /// - `align`: A power of two (asserted).
-pub inline fn <A impl FullAllocator> alloc_zeroed(size: usize, align: usize) -> unsafe *u8 {
+prot inline fn <A impl FullAllocator> alloc_zeroed(size: usize, align: usize) -> unsafe *u8 {
     assert is_pow2(align), "alignment must be a power of two"
     if size == 0 {
         return dangling(align)
@@ -277,10 +277,10 @@ pub inline fn <A impl FullAllocator> alloc_zeroed(size: usize, align: usize) -> 
 }
 
 /// In place if the allocator can, else move. &null: nothing changed.
-pub inline fn <A impl FullAllocator> resize_bytes(ptr:      unsafe *u8,
-                                                  old_size: usize,
-                                                  new_size: usize,
-                                                  align:    usize) -> unsafe *u8 {
+prot inline fn <A impl FullAllocator> resize_bytes(ptr:      unsafe *u8,
+                                                   old_size: usize,
+                                                   new_size: usize,
+                                                   align:    usize) -> unsafe *u8 {
     if new_size == 0 {
         free_bytes<A>(ptr, old_size, align)
         return dangling(align)
@@ -301,10 +301,10 @@ pub inline fn <A impl FullAllocator> resize_bytes(ptr:      unsafe *u8,
 /// block untouched, when `A` cannot or either size is zero. For containers
 /// holding objects that are not trivially relocatable.
 /// `@resize_in_place(size: o, new_size: n, align: a, in: A) p`.
-pub inline fn <A impl FullAllocator> resize_in_place(ptr:      unsafe *u8,
-                                                     old_size: usize,
-                                                     new_size: usize,
-                                                     align:    usize) -> bool {
+prot inline fn <A impl FullAllocator> resize_in_place(ptr:      unsafe *u8,
+                                                      old_size: usize,
+                                                      new_size: usize,
+                                                      align:    usize) -> bool {
     if old_size == 0 || new_size == 0 {
         return false
     }
@@ -312,20 +312,8 @@ pub inline fn <A impl FullAllocator> resize_in_place(ptr:      unsafe *u8,
     return A::resize(ptr, old_size, new_size, align)
 }
 
-/// `resize_in_place<A>`, raising an `AllocError` (`new_size`, `align`) where
-/// that returns false; the block is untouched then.
-/// `@try_resize_in_place(size: o, new_size: n, align: a, in: A) p`.
-pub inline fn <A impl FullAllocator> try_resize_in_place(ptr:      unsafe *u8,
-                                                         old_size: usize,
-                                                         new_size: usize,
-                                                         align:    usize) panic(AllocError) {
-    if !resize_in_place<A>(ptr, old_size, new_size, align) {
-        panic AllocError::of(new_size, align)
-    }
-}
-
 /// Storage for one T, or null.
-pub inline fn <T, A impl Allocator> alloc_in() -> Uninitialized<T>? {
+prot inline fn <T, A impl Allocator> alloc_in() -> Uninitialized<T>? {
     var unsafe *p = alloc_bytes<A>(sizeof T, alignof T)
     if p == &null {
         return null
@@ -336,7 +324,7 @@ pub inline fn <T, A impl Allocator> alloc_in() -> Uninitialized<T>? {
 
 /// Storage for n Ts from A, or null (including when n * sizeof T overflows):
 /// `@alloc(count: n, in: A) T`. A call by name is an error.
-pub inline fn <T, A impl Allocator> create_slice_in(n: usize) -> UninitializedSlice<T>? {
+prot inline fn <T, A impl Allocator> create_slice_in(n: usize) -> UninitializedSlice<T>? {
     var bytes: usize = 0
     if __builtin_mul_overflow(n, sizeof T, &bytes) {
         return null
@@ -354,13 +342,13 @@ pub inline fn <T, A impl Allocator> create_slice_in(n: usize) -> UninitializedSl
 ///
 /// \safety The storage must have come from `A`.
 pub inline fn <T, A impl Allocator> release_in(@move u: Uninitialized<T>) {
-    free_bytes<A>(u.as_bytes(), sizeof T, alignof T)
+    free_bytes<A>(u.c_ptr_mutable(), sizeof T, alignof T)
 }
 
 /// Destroys what is live, then frees the storage.
 pub inline fn <T, A impl Allocator> destroy_slice_in(@move s: UninitializedSlice<T>) {
     s.clear()
-    free_bytes<A>(s.as_bytes(), s.capacity() * sizeof T, alignof T)
+    free_bytes<A>(s.c_ptr_mutable(), s.capacity() * sizeof T, alignof T)
 }
 
 // --- the block `@create` builds in ---------------------------------------
@@ -419,7 +407,7 @@ pub inline fn <T, A impl Allocator> __builtin_try_create_storage_in() panic(Allo
 /// What the 0.3.0 compiler, which builds every 0.3 compiler, lowers
 /// `@create(in: A) T(args)` to. A call by name is an error. Constructors
 /// never panic, so construction cannot fail once the storage exists.
-pub inline fn <T, A impl Allocator, ...Args> create_in(...args: Args) -> *T {
+prot inline fn <T, A impl Allocator, ...Args> create_in(...args: Args) -> *T {
     return Uninitialized<T>(__builtin_create_storage_in<T, A>()).construct(
         args...,
     )
@@ -427,7 +415,7 @@ pub inline fn <T, A impl Allocator, ...Args> create_in(...args: Args) -> *T {
 
 /// What the 0.3.0 compiler lowers `@try_create(in: A) T(args)` to. A call
 /// by name is an error.
-pub inline fn <T, A impl Allocator, ...Args> try_create_in(...args: Args) panic(AllocError) -> *T {
+prot inline fn <T, A impl Allocator, ...Args> try_create_in(...args: Args) panic(AllocError) -> *T {
     return Uninitialized<T>(__builtin_try_create_storage_in<T, A>()).construct(
         args...,
     )
@@ -445,25 +433,25 @@ pub inline fn <T, A impl Allocator> destroy_in(p: *T) {
     var size  = __builtin_dynamic_size<T>(p)
     var align = __builtin_dynamic_align<T>(p)
     var u     = uninitialized_from(p)
-    free_bytes<A>(u.as_bytes(), size, align)
+    free_bytes<A>(u.c_ptr_mutable(), size, align)
 }
 
 /// What the 0.3.0 compiler, which builds every 0.3 compiler, lowers
 /// `@create T(args)` to. A call by name is an error.
-pub inline fn <T, ...Args> create(...args: Args) -> *T {
+prot inline fn <T, ...Args> create(...args: Args) -> *T {
     return Uninitialized<T>(__builtin_create_storage<T>()).construct(args...)
 }
 
 /// What the 0.3.0 compiler lowers `@try_create T(args)` to. A call by name
 /// is an error.
-pub inline fn <T, ...Args> try_create(...args: Args) panic(AllocError) -> *T {
+prot inline fn <T, ...Args> try_create(...args: Args) panic(AllocError) -> *T {
     return Uninitialized<T>(__builtin_try_create_storage<T>()).construct(
         args...,
     )
 }
 
 /// Destroys *p and gives its storage back to the allocator it came from.
-pub inline fn <T> destroy(p: *T) {
+prot inline fn <T> destroy(p: *T) {
     // null is a no-op: a pointer that may be null frees without a check first
     if p == &null {
         return
@@ -472,12 +460,12 @@ pub inline fn <T> destroy(p: *T) {
     var size  = __builtin_dynamic_size<T>(p)
     var align = __builtin_dynamic_align<T>(p)
     var u     = uninitialized_from(p)
-    free_raw(u.as_bytes(), size, align)
+    free_raw(u.c_ptr_mutable(), size, align)
 }
 
 /// Storage for n Ts from the allocator in effect, or null: `@alloc(count: n)
 /// T`. A call by name is an error.
-pub inline fn <T> create_slice(n: usize) -> UninitializedSlice<T>? {
+prot inline fn <T> create_slice(n: usize) -> UninitializedSlice<T>? {
     var bytes: usize = 0
     if __builtin_mul_overflow(n, sizeof T, &bytes) {
         return null
@@ -494,7 +482,7 @@ pub inline fn <T> create_slice(n: usize) -> UninitializedSlice<T>? {
 /// Destroys what is live and gives the storage back to its allocator.
 pub inline fn <T> destroy_slice(@move s: UninitializedSlice<T>) {
     s.clear()
-    free_raw(s.as_bytes(), s.capacity() * sizeof T, alignof T)
+    free_raw(s.c_ptr_mutable(), s.capacity() * sizeof T, alignof T)
 }
 
 // --- what the allocation attributes add --------------------------------------
@@ -505,7 +493,7 @@ pub inline fn <T> destroy_slice(@move s: UninitializedSlice<T>) {
 // forms of destroy and free that name A and deduce T from the pointer.
 
 /// Storage for one T from the allocator in effect, or null. `@alloc T`.
-pub inline fn <T> alloc_storage() -> Uninitialized<T>? {
+prot inline fn <T> alloc_storage() -> Uninitialized<T>? {
     var unsafe *p = alloc_raw(sizeof T, alignof T)
     if p == &null {
         return null
@@ -519,7 +507,7 @@ pub inline fn <T> alloc_storage() -> Uninitialized<T>? {
 ///
 /// \safety `*p` is not used afterwards, and whatever it owned is leaked unless it was destroyed
 /// (`p->finally()`) or moved out first.
-pub inline fn <T> free_storage(p: *T) {
+prot inline fn <T> free_storage(p: *T) {
     // null is a no-op: a pointer that may be null frees without a check first
     if p == &null {
         return
@@ -533,21 +521,21 @@ pub inline fn <T> free_storage(p: *T) {
 }
 
 /// Gives the storage of an `Uninitialized<T>` back to the allocator it came from. `@free u`.
-pub inline fn <T> free_storage(@move u: Uninitialized<T>) {
-    free_raw(u.as_bytes(), sizeof T, alignof T)
+prot inline fn <T> free_storage(@move u: Uninitialized<T>) {
+    free_raw(u.c_ptr_mutable(), sizeof T, alignof T)
 }
 
 /// Destroys what is live in the slice and gives its storage back to the allocator it came from.
 /// `@free s`.
-pub inline fn <T> free_storage(@move s: UninitializedSlice<T>) {
+prot inline fn <T> free_storage(@move s: UninitializedSlice<T>) {
     s.clear()
-    free_raw(s.as_bytes(), s.capacity() * sizeof T, alignof T)
+    free_raw(s.c_ptr_mutable(), s.capacity() * sizeof T, alignof T)
 }
 
 /// `free_storage(p)` to allocator `A`. `@free(in: A) p`.
 ///
 /// \safety The block must have come from `A`; `*p` is not used afterwards.
-pub inline fn <A impl Allocator, T> free_storage_with(p: *T) {
+prot inline fn <A impl Allocator, T> free_storage_with(p: *T) {
     // null is a no-op: a pointer that may be null frees without a check first
     if p == &null {
         return
@@ -563,22 +551,22 @@ pub inline fn <A impl Allocator, T> free_storage_with(p: *T) {
 /// `free_storage(u)` to allocator `A`. `@free(in: A) u`.
 ///
 /// \safety The storage must have come from `A`.
-pub inline fn <A impl Allocator, T> free_storage_with(@move u: Uninitialized<T>) {
-    free_bytes<A>(u.as_bytes(), sizeof T, alignof T)
+prot inline fn <A impl Allocator, T> free_storage_with(@move u: Uninitialized<T>) {
+    free_bytes<A>(u.c_ptr_mutable(), sizeof T, alignof T)
 }
 
 /// `free_storage(s)` to allocator `A`. `@free(in: A) s`.
 ///
 /// \safety The storage must have come from `A`.
-pub inline fn <A impl Allocator, T> free_storage_with(@move s: UninitializedSlice<T>) {
+prot inline fn <A impl Allocator, T> free_storage_with(@move s: UninitializedSlice<T>) {
     s.clear()
-    free_bytes<A>(s.as_bytes(), s.capacity() * sizeof T, alignof T)
+    free_bytes<A>(s.c_ptr_mutable(), s.capacity() * sizeof T, alignof T)
 }
 
 /// `destroy_in<T, A>(p)` with T taken from the pointer. `@destroy(in: A) p`.
 ///
 /// \safety The block must have come from `A`.
-pub inline fn <A impl Allocator, T> destroy_with(p: *T) {
+prot inline fn <A impl Allocator, T> destroy_with(p: *T) {
     destroy_in<T, A>(p)
 }
 
@@ -587,7 +575,7 @@ pub inline fn <A impl Allocator, T> destroy_with(p: *T) {
 ///
 /// ### Parameters
 /// - `align`: A power of two (asserted).
-pub inline fn alloc_raw_zeroed(size: usize, align: usize) -> unsafe *u8 {
+prot inline fn alloc_raw_zeroed(size: usize, align: usize) -> unsafe *u8 {
     assert is_pow2(align), "alignment must be a power of two"
     if size == 0 {
         return dangling(align)
@@ -601,29 +589,15 @@ pub inline fn alloc_raw_zeroed(size: usize, align: usize) -> unsafe *u8 {
 /// `@resize_in_place(size: o, new_size: n, align: a) p`.
 ///
 /// \safety `ptr` must come from `alloc_raw` / `resize_raw` with `old_size` and `align`.
-pub inline fn resize_raw_in_place(ptr:      unsafe *u8,
-                                  old_size: usize,
-                                  new_size: usize,
-                                  align:    usize) -> bool {
+prot inline fn resize_raw_in_place(ptr:      unsafe *u8,
+                                   old_size: usize,
+                                   new_size: usize,
+                                   align:    usize) -> bool {
     if old_size == 0 || new_size == 0 {
         return false
     }
 
     return resize_in_place_raw(ptr, old_size, new_size, align)
-}
-
-/// `resize_raw_in_place`, raising an `AllocError` (`new_size`, `align`)
-/// where that returns false; the block is untouched then.
-/// `@try_resize_in_place(size: o, new_size: n, align: a) p`.
-///
-/// \safety `ptr` must come from `alloc_raw` / `resize_raw` with `old_size` and `align`.
-pub inline fn try_resize_raw_in_place(ptr:      unsafe *u8,
-                                      old_size: usize,
-                                      new_size: usize,
-                                      align:    usize) panic(AllocError) {
-    if !resize_raw_in_place(ptr, old_size, new_size, align) {
-        panic AllocError::of(new_size, align)
-    }
 }
 
 // --- scoped allocation: one arena per object ---------------------------------

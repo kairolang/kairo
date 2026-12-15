@@ -69,9 +69,9 @@ fn fine() -> i64 {
         var inner: *Node? = null
         inner = a
         total = total + take(a)
-        destroy(a)
+        @destroy a
     }
-    destroy(early)
+    @destroy early
     return total
 }
 

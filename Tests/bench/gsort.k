@@ -92,8 +92,8 @@ fn main() -> i32 {
     var xs: unsafe *Key = &null
     var ps: unsafe *Pair = &null
     unsafe {
-        xs = alloc_raw((n as usize) * sizeof Key, alignof Key) as unsafe *Key
-        ps = alloc_raw((n as usize) * sizeof Pair, alignof Pair) as unsafe *Pair
+        xs = (@alloc(size: (n as usize) * sizeof Key, align: alignof Key)) as unsafe *Key
+        ps = (@alloc(size: (n as usize) * sizeof Pair, align: alignof Pair)) as unsafe *Pair
         for var i: isize = 0; i < n; i += 1 {
             var r = next_rand()
             *(xs + i) = Key { v: (r >> 1) as i64 }

@@ -1,6 +1,6 @@
 // The std root re-exports a fixed list, never a whole module: the allocation
-// API stays std::mem's, so std::destroy is no member of the root while
-// mem::destroy under `import std::mem` is the same function.
+// API stays std::mem's, so std::destroy is no member of the root, and an
+// object is freed with the attribute.
 
 import std
 import std::mem
@@ -9,7 +9,7 @@ fn main() -> i32 {
     var *p = @create i32(4)
     std::destroy(p)
     var *q = @create i32(5)
-    mem::destroy(q)
+    @destroy q
     return 0
 }
 

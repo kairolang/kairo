@@ -6,11 +6,13 @@ import builtin::base::alloc::*
 class NotAlloc { var x: i32 = 0 }
 
 fn main() -> i32 {
-    var unsafe *ok = alloc_bytes<System>(8, 8)
-    var unsafe *a = alloc_bytes<i32>(8, 8)
-    var unsafe *b = alloc_bytes<NotAlloc>(8, 8)
+    var unsafe *ok = @alloc(size: 8, align: 8, in: System)
+    var unsafe *a = @alloc(size: 8, align: 8, in: I32)
+    var unsafe *b = @alloc(size: 8, align: 8, in: NotAlloc)
     return 0
 }
+
+type I32 = i32
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error [" --implicit-check-not="I003E"

@@ -100,7 +100,7 @@ fn from_owners() {
 fn from_raw() {
     var v: [i32] = [1, 2, 3, 4, 5]
     var s: [i32;] = v
-    var *b? = s.data_mut()
+    var *b? = s.c_ptr_mutable()
     if !b? {
         fail("data_mut of a non-empty slice", 20)
     }

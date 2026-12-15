@@ -529,7 +529,7 @@ pub class FnForward {
 
         var items: unsafe *ChainType::GenericArg = &null
         if v.size() > 0 {
-            items = unsafe (unwrap!(v.data_mut()) as unsafe *ChainType::GenericArg)
+            items = unsafe (unwrap!(v.c_ptr_mutable()) as unsafe *ChainType::GenericArg)
         }
 
         if id != &null {

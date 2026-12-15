@@ -2392,7 +2392,7 @@ pub class InstantiationRegistry {
         }
 
         var view = FrozenList<T>::empty()
-        view.from_raw(unsafe (unwrap!(v->data_mut()) as unsafe *T), v->size())
+        view.from_raw(unsafe (unwrap!(v->c_ptr_mutable()) as unsafe *T), v->size())
         return self._freeze(view)
     }
 

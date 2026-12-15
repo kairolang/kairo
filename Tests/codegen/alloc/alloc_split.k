@@ -106,11 +106,11 @@ fn observed(a: i64) -> i64 {
 }
 
 fn resized(a: i64) -> i64 {
-    var unsafe *p = alloc_raw(16, 8)
+    var unsafe *p = @alloc(size: 16, align: 8)
     unsafe { *(p as unsafe *i64) = a }
-    p = resize_raw(p, 16, 4096, 8)
+    p = @resize(size: 16, new_size: 4096, align: 8) p
     var r = unsafe (*(p as unsafe *i64))
-    free_raw(p, 4096, 8)
+    @free(size: 4096, align: 8) p
     return r
 }
 

@@ -275,11 +275,11 @@ pub class <T> SliceIter {
 
     /// The address of the first element left, and the address past the last
     /// one: the same address when none is left.
-    pub inline fn first_ptr(const self) -> unsafe *const T {
+    prot inline fn first_ptr(const self) -> unsafe *const T {
         return self.lo
     }
 
-    pub inline fn end_ptr(const self) -> unsafe *const T {
+    prot inline fn end_ptr(const self) -> unsafe *const T {
         return self.hi
     }
 
@@ -504,6 +504,11 @@ pub class <T> Slice {
         return slice_nullable<T>(self.cbase())
     }
 
+    /// The address of the first element; null when the slice is empty.
+    pub fn c_ptr(const self) -> *const T? {
+        return self.data()
+    }
+
     @hot_path pub fn op []  (const self, i: usize) -> *const T { // checked
         @unlikely
         if i >= self.len {
@@ -626,7 +631,7 @@ pub class <T> Slice {
         }
     }
 
-    pub fn data_mut(self) -> *T? {
+    pub fn c_ptr_mutable(self) -> *T? {
         return self.ptr
     }
 
@@ -726,6 +731,11 @@ pub class <T> Slice<const T> {
 
     pub fn data(const self) -> *const T? {
         return slice_nullable<T>(self.cbase())
+    }
+
+    /// The address of the first element; null when the slice is empty.
+    pub fn c_ptr(const self) -> *const T? {
+        return self.data()
     }
 
     /// The elements by pointer, from either end, with their count.

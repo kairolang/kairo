@@ -28,8 +28,6 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-import builtin::alloc_raw::alloc_raw
-import builtin::alloc_raw::free_raw
 import module::sync
 
 /// What `pipe_read` and `pipe_write` answer instead of a count.
@@ -80,7 +78,7 @@ priv inline fn bytes_of(r: unsafe *Ring) -> unsafe *u8 {
 /// A new pipe: its read end; the write end is that value plus 2. 0 when
 /// the heap has no room.
 pub fn pipe_new() -> isize {
-    const unsafe *p = alloc_raw(BLOCK, 8)
+    const unsafe *p = @alloc(size: BLOCK, align: 8)
     if p == &null {
         return 0
     }
@@ -172,6 +170,6 @@ pub fn pipe_close(h: isize) {
     sync::unlock(word_of(r))
     // the other end is closed too: no one else can reach the block
     if last {
-        unsafe free_raw(r as unsafe *u8, BLOCK, 8)
+        unsafe (@free(size: BLOCK, align: 8) (r as unsafe *u8))
     }
 }

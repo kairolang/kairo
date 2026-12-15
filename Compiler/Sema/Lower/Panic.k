@@ -865,7 +865,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
 
         if self._deps.size() > 0 {
             unwrap!(panic_home(n))->panic_deps.from_buf(
-                unsafe (unwrap!(self._deps.data_mut()) as unsafe *(*Type)),
+                unsafe (unwrap!(self._deps.c_ptr_mutable()) as unsafe *(*Type)),
                 self._deps.size(),
                 self.ctx,
             )
@@ -2473,7 +2473,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
 
         var items: unsafe *CatchArm = &null
         if cas.size() > 0 {
-            items = unsafe (unwrap!(cas.data_mut()) as unsafe *CatchArm)
+            items = unsafe (unwrap!(cas.c_ptr_mutable()) as unsafe *CatchArm)
         }
 
         t->arms.from_buf(items, cas.size(), self.ctx)

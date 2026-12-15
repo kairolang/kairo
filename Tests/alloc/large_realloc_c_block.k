@@ -37,7 +37,7 @@ fn main() -> i32 {
     var m = Global::realloc(g, usable, 3 * MIB, 8)
     check(m != &null, "Global grows a C-heap block past its usable size")
     check(kept(m, MIB - 8192, 0x5au8), "the bytes move with it")
-    free_raw(m, 3 * MIB, 8)
+    @free(size: 3 * MIB, align: 8) m
 
     println("ok")
     return 0

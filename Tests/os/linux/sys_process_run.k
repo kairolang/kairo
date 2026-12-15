@@ -101,7 +101,7 @@ fn process() unsafe -> i32 {
     }
 
     var argv: [unsafe *const c_char; 2]
-    argv[0] = "/nonexistent/os".c_str()
+    argv[0] = unwrap!("/nonexistent/os".try_c_str())
     argv[1] = &null
     if !eq(
         linux_sys::execve(
