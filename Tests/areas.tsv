@@ -1109,6 +1109,8 @@ codegen/arms/values.k	expr.control	-
 codegen/arms/values_pending.k	expr.control	match.patterns
 codegen/arrays/array_record_containers_run.k	arrays	lib.vector,lib.map-set,lib.slice
 codegen/arrays/array_record_ffi_assign_run.k	ffi.declarations	arrays,ptr.kinds
+codegen/arrays/array_record_ffi_const_reject.k	cxx.types	arrays,ptr.kinds,sema.const
+codegen/arrays/array_record_ffi_const_run.k	cxx.types	arrays,ptr.kinds,cxx.args
 codegen/arrays/array_record_ffi_decl_run.k	ffi.declarations	arrays,ptr.kinds,cxx.args
 codegen/arrays/array_record_ffi_fnvalue_run.k	ffi.declarations	arrays,ptr.kinds,cxx.args
 codegen/arrays/array_record_ffi_import_run.k	cxx.types	arrays,ptr.kinds,cxx.args
@@ -2317,6 +2319,7 @@ codegen/operator_semantics/derived_plus_moves_run.k	move.check	ops.overloading,l
 codegen/operator_semantics/div_zero.k	ops.semantics	panic.crash
 codegen/operator_semantics/in_order_run.k	lower.sequencing	ops.overloading
 codegen/operator_semantics/iter_max_run.k	iter.for-loops	ops.semantics
+codegen/operator_semantics/operator_chain.k	ops.semantics	cg.options
 codegen/operator_semantics/order_forms.k	lower.sequencing	cg.core
 codegen/operator_semantics/order_run.k	lower.sequencing	expr.calls
 codegen/operator_semantics/order_run_reject.k	lower.sequencing	ops.semantics
@@ -2519,7 +2522,9 @@ codegen/sanitizers/link_static_target.k	drv.link	cg.options,drv.target
 codegen/sanitizers/tsan_default_heap_run.k	alloc.heap	cg.options,drv.link
 codegen/sanitizers/tsan_race_run.k	cg.options	storage.globals,alloc.heap
 codegen/scalar_ptr_through_constptr_cast.k	conv.casts	cxx.types,generics.unbounded
+codegen/scaling/call_chain.k	purity	-
 codegen/scaling/eval_chain.k	eval.constants	-
+codegen/scaling/operator_chain.k	cg.core	ops.semantics
 codegen/scaling/string_concat.k	cg.core	strings.literals
 codegen/scaling/sum_chain.k	cg.core	ops.semantics
 codegen/script/array_global_constant.k	script	arrays,storage.globals

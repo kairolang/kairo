@@ -37,6 +37,14 @@ def adt(n):
     )
 
 
+def op_chain(ty, op):
+    """One operator over `n` + 1 operands of type `ty`."""
+    return lambda n: (
+        f"fn f(a: {ty}, b: {ty}) -> {ty} {{\n    return (a\n"
+        + lines(n, lambda i: f"        {op} {'ab'[i % 2]}")
+        + ")\n}")
+
+
 SHAPES = {
     # tests of one nullable after another
     "narrow": lambda n: "fn g() -> i32? { return 1 }\nfn f() -> i32 {\n    var s = 0\n"
@@ -50,6 +58,10 @@ SHAPES = {
     "finallys": lambda n: "fn g() -> i32? { return 1 }\nfn h() {}\nfn f() -> i32 {\n    var s = 0\n"
     + lines(n, lambda i: f"    var a{i}? = g()\n    if a{i} == null {{ return 0 }}\n    finally {{ h() }}")
     + "\n    return s\n}",
+    # functions, each calling the next, down to one with a side effect
+    "calls": lambda n: "var last: i32 = 0\n"
+    + lines(n, lambda i: f"fn step{i}(x: i32) -> i32 {{ return step{i + 1}(x) }}")
+    + f"\nfn step{n}(x: i32) -> i32 {{ last = x; return x }}",
     # eval bindings, each read by the next
     "evals": lambda n: "eval g0: i32 = 0\n"
     + lines(n, lambda i: f"eval g{i + 1}: i32 = g{i} + 1"),
@@ -74,6 +86,12 @@ SHAPES = {
     "sum": lambda n: "fn f(a: i32) -> i32 {\n    return (a\n"
     + lines(n, lambda i: f"        {'-' if i % 3 == 0 else '+'} a")
     + ")\n}",
+    "and": op_chain("bool", "&&"),
+    "or": op_chain("bool", "||"),
+    "bits": op_chain("i32", "|"),
+    "narrow_bits": op_chain("i8", "^"),
+    "byte_bits": op_chain("byte", "&"),
+    "floats": op_chain("f64", "+"),
     "extends": lambda n: lines(
         n, lambda i: f"struct T{i} {{ var x: i32 }}\nextend T{i} {{ fn m(const self) -> i32 {{ return self.x }} }}"),
 }

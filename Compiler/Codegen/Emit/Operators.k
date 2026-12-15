@@ -611,9 +611,7 @@ extend EmitIR {
         }
 
         var shift = k == TokenKind::OpLessLess || k == TokenKind::OpGreaterGreater
-        var ints = self._wraps_bits(n->type_)
-            && self._wraps_bits(n->lhs->type_)
-            && (shift || self._wraps_bits(n->rhs->type_))
+        var ints  = self._int_operands(n)
         if n->no_wrap && ints && shift {
             // A count proven in [0, W) (SHIFT spec §4): no mask. A constant
             // count past the width is Sema's error, so reaching here with
@@ -652,8 +650,7 @@ extend EmitIR {
                     "EmitIR: no_wrap on an operator that has no wrap form",
                 )
             }
-        } else if self._chain_step(n) != &null {
-            self._chain_form(n)
+        } else if self._chain_form(n) {
             return
         } else if ints && self._has_wrap_form(k, n->type_) {
             self._op_form(
@@ -787,10 +784,24 @@ extend EmitIR {
         self._cg->out()->spell(n->range, ")")
     }
 
+    /// `n`'s operands and result are integers (a byte too), so it is spelled
+    /// by the wrap rules; a shift's count is not looked at.
+    priv fn _int_operands(self, n: *BinaryOperatorExpr) -> bool {
+        var k = n->op_token.kind
+        return self._wraps_bits(n->type_)
+            && self._wraps_bits(n->lhs->type_)
+            && (k == TokenKind::OpLessLess
+                || k == TokenKind::OpGreaterGreater
+                || self._wraps_bits(n->rhs->type_))
+    }
+
     /// The left operand of `n` when the two are steps of one chain: both
-    /// wrap-form `+` / `-`, or both `*`, on one integer type. The inner
-    /// step's cast back to T and out to the carrier again changes no bit of
-    /// T, since the three are exact modulo 2^W. Null otherwise.
+    /// `+` / `-`, or the same one of `* & | ^ && ||`, with one result type
+    /// and builtin operands. On integers the inner step's cast back to T and
+    /// out again changes no bit of T: `+ - *` are exact modulo 2^W, and
+    /// `& | ^` of sign- or zero-extended values is the extended result. Every
+    /// other step is C++'s own operator, which groups to the left with or
+    /// without the brackets. Null otherwise.
     priv fn _chain_step(self, n: *BinaryOperatorExpr) -> *BinaryOperatorExpr? {
         var *l? = dyn_cast_if_present<BinaryOperatorExpr>(self._strip(n->lhs))
         if l == &null || l->type_cmp_lhs != &null || l->no_wrap || n->no_wrap {
@@ -801,26 +812,37 @@ extend EmitIR {
         var lk = l->op_token.kind
         var sums = (k == TokenKind::OpPlus || k == TokenKind::OpMinus)
             && (lk == TokenKind::OpPlus || lk == TokenKind::OpMinus)
-        if !sums && !(k == TokenKind::OpStar && lk == TokenKind::OpStar) {
+        var same = k == lk
+            && (k == TokenKind::OpStar
+                || Self::_bitwise(k)
+                || k == TokenKind::OpAmpAmp
+                || k == TokenKind::OpPipePipe)
+        if !sums && !same {
             return &null
         }
 
-        if Speller::strip_ref(l->type_) != Speller::strip_ref(n->type_) {
+        if Speller::strip_ref(l->type_) != Speller::strip_ref(n->type_)
+            || self._int_operands(l) != self._int_operands(n) {
             return &null
         }
 
-        var ints = self._wraps(n->type_)
-            && self._wraps(n->rhs->type_)
-            && self._wraps(l->lhs->type_)
-            && self._wraps(l->rhs->type_)
-        return if (ints) => (l) else => &null
+        var builtin = self._chain_operand(n->rhs->type_)
+            && self._chain_operand(l->lhs->type_)
+            && self._chain_operand(l->rhs->type_)
+        return if (builtin) => (l) else => &null
+    }
+
+    priv fn _chain_operand(self, t: *Type?) -> bool {
+        return self._cmp3_scalar(t) || self._is_byte(t)
     }
 
     /// The chain `n` ends (_chain_step) as one flat C++ expression,
-    /// `static_cast<T>(static_cast<U>(a) + static_cast<U>(b) - ...)`: nested
-    /// forms open two brackets a step, and clang stops at
-    /// -fbracket-depth=2048.
-    priv fn _chain_form(self, n: *BinaryOperatorExpr) {
+    /// `static_cast<T>(static_cast<U>(a) + static_cast<U>(b) - ...)`, or
+    /// `(a && b && ...)` for an operator with no wrap form: nested forms open
+    /// one or two brackets a step, and clang stops at -fbracket-depth=2048.
+    /// False, with nothing emitted, when `n` is no chain; one with no wrap
+    /// form keeps a bracket per step until it is long.
+    priv fn _chain_form(self, n: *BinaryOperatorExpr) -> bool {
         var steps: [*BinaryOperatorExpr]
         var *cur?                        = n
         while cur != &null {
@@ -828,11 +850,36 @@ extend EmitIR {
             cur = self._chain_step(unwrap!(cur))
         }
 
-        var u  = self._spell.wrap_carrier(n->type_)
-        var *s = self._cg->out()
+        var k     = n->op_token.kind
+        var wraps = self._int_operands(n) && self._has_wrap_form(k, n->type_)
+        if steps.size() < (if (wraps) => (2 as usize) else => (16 as usize)) {
+            return false
+        }
+
+        var *s     = self._cg->out()
+        var *first = steps[steps.size() - 1]
+        if !wraps {
+            s->spell(n->range, "(")
+            self._operand(first->lhs, first->rhs, first->cmp_type)
+            for var i = steps.size(); i > 0; --i {
+                var *st = steps[i - 1]
+                s->create(st->op_token)
+                self._operand(st->rhs, st->lhs, st->cmp_type)
+            }
+
+            s->spell(n->range, ")")
+            return true
+        }
+
+        // each operand as _op_form opens it
+        var open = "static_cast<" + self._spell.wrap_carrier(n->type_) + ">("
+        if Self::_bitwise(k) && !self._is_byte(n->type_) {
+            open = "("
+        }
+
         self._sc(n->range, self._spell._type(Speller::strip_ref(n->type_)))
-        self._sc(n->range, u)
-        self.emit(steps[steps.size() - 1]->lhs)
+        s->spell(n->range, open)
+        self.emit(first->lhs)
         s->spell(n->range, ")")
         for var i = steps.size(); i > 0; --i {
             var *st = steps[i - 1]
@@ -841,12 +888,13 @@ extend EmitIR {
                 " " + OperatorFacts::cxx_symbol(st->op_token.kind) + " ",
             )
 
-            self._sc(st->range, u)
+            s->spell(st->range, open)
             self.emit(st->rhs)
             s->spell(st->range, ")")
         }
 
         s->spell(n->range, ")")
+        return true
     }
 
     /// Operand `e` of a builtin binary operator whose other operand is

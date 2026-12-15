@@ -286,6 +286,10 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     priv var _unbounded: bool            = false
     priv var _bad_call:  bool            = false
     priv var _deps:      [*FunctionDecl]
+    /// The fixpoints' rows by the first link of each function's chain, and
+    /// per row the rows that read its verdict (_readers).
+    priv var _row_of:  llvm::DenseMap<u64, u64>
+    priv var _read_by: [[usize]]
     /// The Prove walk met something a call on values the program never
     /// passed must not do: stop the program, read through a pointer the
     /// arguments do not reach, or loop. The function is not speculatable
@@ -434,17 +438,24 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         }
 
         // Greatest fixpoint: a level only ever falls, so this ends after at
-        // most two falls per candidate.
+        // most two falls per candidate. A body is walked again only once a
+        // callee it read has fallen: nothing else the walk reads changes.
         self._walk = PurityWalk::Infer
+        self._file_rows(live)
+        var due: [bool]
+        due.resize(live->size(), true)
         var changed = true
         while changed {
             changed = false
             for var i: usize = 0; i < live->size(); ++i {
                 var *f  = (*live)[i]
                 var cur = (f->inferred_purity as PurityLevel)
-                if cur == PurityLevel::None {
+                if !due[i] || cur == PurityLevel::None {
                     continue
                 }
+
+                due[i] = false
+                self._deps.clear()
 
                 var lvl = PurityLevel::None
                 if cur == PurityLevel::Const && self._passes(f, PurityLevel::Const) {
@@ -453,14 +464,64 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
                     lvl = PurityLevel::Pure
                 }
 
+                if lvl != PurityLevel::None {
+                    self._reads(i, 0, self._deps.size())
+                }
+
                 if lvl != cur {
                     self._stamp(f, lvl)
+                    self._wake(f, &due)
                     changed = true
                 }
             }
         }
 
+        self._deps.clear()
         self._walk = PurityWalk::Check
+    }
+
+    /// `fns` are the rows of the fixpoint about to run, with no reader yet.
+    priv fn _file_rows(self, fns: *[*FunctionDecl]) {
+        self._row_of.clear()
+        self._read_by.clear()
+        for var i: usize = 0; i < fns->size(); ++i {
+            self._row_of[(*fns)[i]->first_decl() as usize as u64] = i as u64
+            self._read_by.push([])
+        }
+    }
+
+    /// The row of `f`, through whichever link of its chain; usize::MAX when
+    /// it has none.
+    priv fn _row(self, f: *FunctionDecl) -> usize {
+        var it = self._row_of.find(f->first_decl() as usize as u64)
+        return if (it != self._row_of.end()) => (it->second as usize) else => usize::MAX
+    }
+
+    /// Row `i` read the verdicts of _deps[lo..hi).
+    priv fn _reads(self, i: usize, lo: usize, hi: usize) {
+        for var k = lo; k < hi; ++k {
+            var r = self._row(self._deps[k])
+            if r == usize::MAX {
+                continue
+            }
+
+            var n = self._read_by[r].size()
+            if n == 0 || self._read_by[r][n - 1] != i {
+                self._read_by[r].push(i)
+            }
+        }
+    }
+
+    /// The verdict of `f` changed: every row that read it is due again.
+    priv fn _wake(self, f: *FunctionDecl, due: *[bool]) {
+        var r = self._row(f)
+        if r == usize::MAX {
+            return
+        }
+
+        for var k: usize = 0; k < self._read_by[r].size(); ++k {
+            (*due)[self._read_by[r][k]] = true
+        }
     }
 
     /// The termination proof (header, "Termination"). One Prove walk per
@@ -535,14 +596,24 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         self._level = PurityLevel::None
         self._walk  = PurityWalk::Check
 
+        // A function is asked again only once a callee it waits on is proven.
+        self._file_rows(&fns)
+        for var i: usize = 0; i < fns.size(); ++i {
+            self._reads(i, dep_lo[i], dep_lo[i + 1])
+        }
+
+        var due: [bool]
+        due.resize(fns.size(), true)
         var changed = true
         while changed {
             changed = false
             for var i: usize = 0; i < fns.size(); ++i {
                 var *f = fns[i]
-                if why[i] != 0 || f->purity_proof != (PurityProof::Pending as u8) {
+                if !due[i] || why[i] != 0 || f->purity_proof != (PurityProof::Pending as u8) {
                     continue
                 }
+
+                due[i] = false
 
                 var all = true
                 // Every callee it waited on is decided by now: speculatable
@@ -562,6 +633,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
                 if all {
                     self._mark(f, PurityProof::Proven)
                     self._speculate(f, spec)
+                    self._wake(f, &due)
                     changed = true
                 }
             }
@@ -2265,6 +2337,10 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     priv fn _callable(self, f: *FunctionDecl) -> bool {
         if decl_is_requirement(f) {
             return false
+        }
+
+        if self._walk == PurityWalk::Infer {
+            self._deps.push(f)
         }
 
         var unsafe *c = f->canonical_decl()

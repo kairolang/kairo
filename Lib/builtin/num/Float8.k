@@ -28,9 +28,8 @@
 ///        result is the correctly rounded one.
 ///
 ///        APFloat carries the same semantics (semFloat8E4M3FN,
-///        semFloat8E5M2), and the compiler uses it for literals
-///        (Native/Shims.hh, f8_literal_bits): the two implementations must
-///        agree on all 256 encodings in both directions, which
+///        semFloat8E5M2), and the compiler uses it for literals: the two
+///        implementations must agree on all 256 encodings in both directions, which
 ///        F8E4M3::verify_ / F8E5M2::verify_ check (Tests/codegen/types).
 ///
 ///   \par Which E4M3
@@ -238,8 +237,8 @@ pub class F8E4M3 {
         self.bits = 0
     }
 
-    /// The value whose encoding is `b`: what a literal is emitted as (the
-    /// compiler rounds the digits once, Native/Shims.hh).
+    /// The value whose encoding is `b`. A literal arrives as its encoding:
+    /// the compiler rounds the digits once, to nearest even.
     pub inline static fn from_bits(b: u8) -> F8E4M3 {
         var r = F8E4M3()
         r.bits = b

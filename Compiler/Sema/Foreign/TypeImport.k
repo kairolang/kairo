@@ -496,7 +496,7 @@ pub class TypeImport {
                 }
             }
 
-            var *inner? = self._map_or_opaque(pt->getPointeeType())
+            var *inner? = self._referee(pt->getPointeeType())
             return self.store->qualified(
                 self.store->pointer(inner, true),
                 TypeImport::quals_of(canon),
@@ -516,13 +516,15 @@ pub class TypeImport {
         return &null
     }
 
-    /// A reference's referee. A cv-qualified array is the qualified array,
-    /// not an array of qualified elements: to C++ an array's cv is its
-    /// element's ([basic.type.qualifier]/3), and every reader of a reference
+    /// A reference's referee or a pointer's pointee. A cv-qualified array is
+    /// the qualified array, not an array of qualified elements: to C++ an
+    /// array's cv is its element's ([basic.type.qualifier]/3), and every reader of a reference
     /// (cxx_lref_inout, the binding ranks, deduction through the referee)
     /// reads the referee's own top-level cv. As an array of const elements,
     /// `const T (&)[N]` would read as an `@inout` parameter, and deduction
-    /// from a `[T; N]` argument would fail on the element's const.
+    /// from a `[T; N]` argument would fail on the element's const. Through
+    /// _map alone the cv is lost: clang keeps a canonical array's outside the
+    /// array (own_quals), so `const T (*)[N]` would point at a mutable one.
     priv fn _referee(self, pointee: clang::QualType) -> *Type? {
         var canon = pointee.getCanonicalType()
         if canon.isNull() || !canon->isArrayType() {
@@ -658,8 +660,8 @@ pub class TypeImport {
     }
 
     /// The cv Kairo wraps around `qt`'s own type: none for a function type,
-    /// which carries no object cv, or an array type, whose cv lives on its
-    /// element (clang agrees).
+    /// which carries no object cv, or an array type, whose cv is its
+    /// element's (_referee reads it for a pointee or a referee).
     static fn own_quals(qt: clang::QualType) -> u8 {
         var unsafe *ty = qt.getTypePtrOrNull()
         if ty == &null || ty->isFunctionType() || ty->isArrayType() {
@@ -718,8 +720,7 @@ pub class TypeImport {
                 return f // Kairo `fn(...)` IS the pointer.
             }
 
-            var *inner? = self._map_or_opaque(pointee)
-            return self.store->pointer(inner, true)
+            return self.store->pointer(self._referee(pointee), true)
         }
 
         var unsafe *lr = llvm::dyn_cast<clang::LValueReferenceType>(ty)

@@ -260,13 +260,16 @@ extend EmitIR {
     /// wrap form (an integer's `&= |= ^=` are native: defined, a truncating
     /// store; a `byte`'s go through the carrier like its `& | ^`).
     prot fn _compound_op(self, k: TokenKind, t: *Type?) -> TokenKind {
-        var b       = OperatorFacts::compound_base(k)
-        var bitwise = b == TokenKind::OpAmp || b == TokenKind::OpPipe || b == TokenKind::OpCaret
-        if bitwise && !self._is_byte(t) {
+        var b = OperatorFacts::compound_base(k)
+        if Self::_bitwise(b) && !self._is_byte(t) {
             return TokenKind::TkUnknown
         }
 
         return b
+    }
+
+    prot static fn _bitwise(k: TokenKind) -> bool {
+        return k == TokenKind::OpAmp || k == TokenKind::OpPipe || k == TokenKind::OpCaret
     }
 
     /// Binary op `k` on integer type `t` has a wrap form (`t` is the
@@ -284,7 +287,7 @@ extend EmitIR {
             return true
         }
 
-        if k == TokenKind::OpAmp || k == TokenKind::OpPipe || k == TokenKind::OpCaret {
+        if Self::_bitwise(k) {
             return Speller::int_width(t) < (32 as u32)
         }
 
@@ -399,7 +402,7 @@ extend EmitIR {
             sym = "*"
         }
 
-        var bitwise = k == TokenKind::OpAmp || k == TokenKind::OpPipe || k == TokenKind::OpCaret
+        var bitwise = Self::_bitwise(k)
         if bitwise {
             sym = if (k == TokenKind::OpAmp) => ("&")
                   else => (if (k == TokenKind::OpPipe) => ("|") else => "^")

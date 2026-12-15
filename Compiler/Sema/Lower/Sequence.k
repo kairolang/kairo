@@ -571,25 +571,27 @@ pub class SeqPlan {
     /// converted hole, a temporary _pin_borrowed binds); `forced` is
     /// parallel to `ops` when given.
     pub fn plan(self, ops: *[*Expr], hoist: *[u8], places: *[u8], forced: *[u8]? = null) -> bool {
-        var n             = ops->size()
-        var last          = usize::MAX
-        var impure: usize = 0
+        var n = ops->size()
         for var i: usize = 0; i < n; ++i {
             hoist->push(0)
-            var *e = (*ops)[i]
-            if is_null_addr(e) {
+            if is_null_addr((*ops)[i]) {
                 return false
             }
-
-            if self._effect(e, forced, i) {
-                last = i
-                impure += 1
-            }
         }
 
-        if last == usize::MAX {
+        // From the end, and nothing stands ahead of the first operand: on
+        // `a + b + ...` the long left side is walked only where the right
+        // one has an effect, not at every step.
+        var last = n
+        while last > 1 && !self._effect((*ops)[last - 1], forced, last - 1) {
+            last -= 1
+        }
+
+        if last < 2 {
             return false
         }
+
+        last -= 1
 
         // a write by name only matters to a pure operand ahead of the last
         // effect; none, no scan
@@ -3630,9 +3632,9 @@ pub class SequenceCheck derives RecursiveASTVisitor<SequenceCheck> {
             return true
         }
 
-        var c = self._fx(n->lhs) + self._fx(n->rhs)
-        if c >= (2 as u32) {
-            self._fail(n, "a binary operator", c)
+        // the right side first: the left one is the long side of a chain
+        if self._fx(n->rhs) != 0 && self._fx(n->lhs) != 0 {
+            self._fail(n, "a binary operator", 2)
         }
 
         return true
