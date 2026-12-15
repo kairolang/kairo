@@ -52,6 +52,49 @@ import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 extend InterfaceEmitter {
+    /// A deferred value and its one use (LowerTargets::later). Each step from
+    /// the closure's `return` to the object is an elided prvalue, so the
+    /// value is built where it is kept and needs no copy or move. A class of
+    /// its own, not the bare closure: what takes a value tells the two apart
+    /// by it. Plain C++17, as every header's helpers.
+    ///
+    /// Once per unit, for a memberwise constructor and the zero-sized
+    /// members, which both take one; guarded in a header, as _unit_block.
+    prot fn _later_block(self) {
+        if self.written.has(HelperBlock::Later) {
+            return
+        }
+
+        var header = self._plan->mode() == PlanMode::Header
+        if header {
+            self._cg->out()->directive(
+                self._tu_at(),
+                "#ifndef " + LowerTargets::later_guard(),
+            )
+
+            self._cg->out()->directive(
+                self._tu_at(),
+                "#define " + LowerTargets::later_guard(),
+            )
+        }
+
+        var lt = LowerTargets::later()
+        var nw = LowerTargets::later_now()
+        var ft = LowerTargets::later_fits()
+        var t = "template <class F> struct " + lt + " { F f; constexpr explicit " + lt + "(F g) noexcept : f(static_cast<F&&>(g)) {} }; "
+        t += "template <class T> constexpr T&& " + nw + "(T&& v) noexcept { return static_cast<T&&>(v); } "
+        t += "template <class F> constexpr auto " + nw + "(" + lt + "<F>&& l) -> decltype(l.f()) { return l.f(); } "
+        t += "template <class Z, class A> inline constexpr bool " + ft + " = __is_constructible(Z, A); "
+        t += "template <class Z, class F> inline constexpr bool " + ft + "<Z, " + lt + "<F>> = __is_same(__remove_cv(decltype(static_cast<F*>(nullptr)->operator()())), __remove_cv(Z));"
+        self._cg->out()->spell(self._tu_at(), t)
+        self._cg->out()->brk()
+        if header {
+            self._cg->out()->directive(self._tu_at(), "#endif")
+        }
+
+        self.written.set(HelperBlock::Later)
+    }
+
     /// Zero-sized types (Compiler/Spec ZeroSizedTypes, lowering): C++ gives
     /// an empty class one byte, Kairo none.
     ///   `__kairo_pn`       placement through a tag of Kairo's own: no
@@ -79,6 +122,7 @@ extend InterfaceEmitter {
         var mk = LowerTargets::zst_mark()
         var nw = "::new ((void*)this, ::" + pn + "{}) Z"
         self._placement_block()
+        self._later_block()
 
         // Declared for every C++ level: a header is plain C++17 too, and
         // only a record holding a zero-sized member needs their C++20
@@ -109,10 +153,18 @@ extend InterfaceEmitter {
         fg += "void* __kairo_at() const noexcept { return const_cast<char*>(reinterpret_cast<const char*>(this)) + __kairo_dz(); } "
         fg += "Z& get() noexcept { return *reinterpret_cast<Z*>(__kairo_at()); } const Z& get() const noexcept { return *reinterpret_cast<const Z*>(__kairo_at()); }"
         var fnw = "::new (__kairo_at(), ::" + pn + "{}) Z"
-        var t   = "template <class Z, int I, class O> struct alignas(Z) " + zf + " { "
+        // an element's value where it is used; run for its effects only
+        // where Z is trivial and there is nothing to build
+        var now  = "::" + LowerTargets::later_now() + "(static_cast<A&&>(a))"
+        var each = "(void)" + now
+        var t    = "template <class Z, int I, class O> struct alignas(Z) " + zf + " { "
         t += zf.copy() + "() noexcept(noexcept(Z())) requires __is_constructible(Z) { " + fnw + "(); } "
         t += zf.copy() + "(const Z& z) { " + fnw + "(z); } "
         t += zf.copy() + "(Z&& z) { " + fnw + "(static_cast<Z&&>(z)); } "
+        // a deferred Z is built here, at Z's address
+        var lf = "(::" + LowerTargets::later() + "<F>&& l) "
+        var lq = "template <class F> requires ::" + LowerTargets::later_fits() + "<Z, ::" + LowerTargets::later() + "<F>> "
+        t += lq.copy() + zf + lf + "{ " + fnw + "(l.f()); } "
         // not explicit: a list literal builds a wrapped `[Z; N]` field
         t += "template <class... A> requires __is_constructible(Z, A...) " + zf + "(A&&... a) { " + fnw + "(static_cast<A&&>(a)...); } "
         t += zf.copy() + "(const " + zf + "& o) requires __is_constructible(Z, const Z&) { " + fnw + "(o.get()); } "
@@ -123,7 +175,7 @@ extend InterfaceEmitter {
         self._cg->out()->spell(at, t)
         self._cg->out()->spell(
             at,
-            "template <class Z, int I, class O> requires __is_trivially_constructible(Z) && __is_trivially_copyable(Z) && __is_trivially_destructible(Z) struct alignas(Z) " + zf + "<Z, I, O> { " + zf + "() = default; template <class... A> requires (sizeof...(A) > 0 && __is_constructible(Z, A...)) constexpr " + zf + "(A&&... a) noexcept { ((void)a, ...); } " + fg + " };",
+            "template <class Z, int I, class O> requires __is_trivially_constructible(Z) && __is_trivially_copyable(Z) && __is_trivially_destructible(Z) struct alignas(Z) " + zf + "<Z, I, O> { " + zf + "() = default; " + lq + "constexpr " + zf + lf + "noexcept { (void)l.f(); } template <class... A> requires (sizeof...(A) > 0 && __is_constructible(Z, A...)) constexpr " + zf + "(A&&... a) noexcept { (" + each + ", ...); } " + fg + " };",
         )
 
         // an ADT payload's storage where every payload is zero-sized: built
@@ -145,12 +197,12 @@ extend InterfaceEmitter {
         // `[Z; N]`, Z zero-sized: N elements at one address, built in
         // index order and destroyed in reverse; the index is checked at the
         // use (`__kairo_ix`). The trivial form stays trivially copyable.
-        var ix = "template <class... A> requires (sizeof...(A) == N && (... && __is_constructible(Z, A&&))) "
+        var ix = "template <class... A> requires (sizeof...(A) == N && (... && ::" + LowerTargets::later_fits() + "<Z, A>)) "
         var zg = g.copy() + " static constexpr " + sz + " size() noexcept { return N; } Z& operator[](" + sz + ") noexcept { return get(); } const Z& operator[](" + sz + ") const noexcept { return get(); }"
         var lp  = "for (" + sz + " i = 0; i < N; ++i) "
         var hdr = "template <class Z, " + sz + " N> struct alignas(Z) " + za + " { "
         t = hdr.copy() + za + "() requires __is_constructible(Z) { " + lp + nw + "(); } "
-        t += ix.copy() + za + "(A&&... a) { (" + nw + "(static_cast<A&&>(a)), ...); } "
+        t += ix.copy() + za + "(A&&... a) { (" + nw + "(" + now + "), ...); } "
         t += za.copy() + "(const " + za + "& o) requires __is_constructible(Z, const Z&) { " + lp + nw + "(o.get()); } "
         t += za.copy() + "(" + za + "&& o) requires __is_constructible(Z, Z&&) { " + lp + nw + "(static_cast<Z&&>(o.get())); } "
         t += za.copy() + "& operator=(const " + za + "& o) requires __is_assignable(Z&, const Z&) { " + lp + "get() = o.get(); return *this; } "
@@ -158,7 +210,7 @@ extend InterfaceEmitter {
         t += "~" + za + "() { for (" + sz + " i = N; i > 0; --i) get().~Z(); } " + zg + " };"
         self._cg->out()->spell(at, t)
         t = "template <class Z, " + sz + " N> requires __is_trivially_constructible(Z) && __is_trivially_copyable(Z) && __is_trivially_destructible(Z) struct alignas(Z) " + za + "<Z, N> { "
-        t += za.copy() + "() = default; " + ix + "constexpr " + za + "(A&&... a) noexcept { ((void)a, ...); } " + zg + " };"
+        t += za.copy() + "() = default; " + ix + "constexpr " + za + "(A&&... a) noexcept { (" + each + ", ...); } " + zg + " };"
         self._cg->out()->spell(at, t)
         // The mark is specialized after each Kairo type that may be
         // zero-sized (_zst_marks), or, for one global scope cannot name, is

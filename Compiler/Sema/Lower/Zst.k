@@ -29,6 +29,15 @@
 ///     Each written operand is evaluated once, in the order written:
 ///     SequenceLowering left at most one operand with an effect per node.
 ///
+///     A field value of a struct literal is deferred
+///     (UnaryOperatorExpr::deferred) where something other than a plain
+///     member takes it: the memberwise constructor of a record that declares
+///     a constructor, or a zero-sized field's wrapper. Each evaluates it
+///     where it builds the field, so every literal builds its values in
+///     place, in declared order, with the defaults in their places:
+///       R { y: f(), a: A() }  ->  R { y: defer f(), a: defer A() }
+///     _defer_fields has when a value may be.
+///
 ///     The same walk adds `@overlap` to every field the layout overlaps,
 ///     which is what the record printer renders, and stamps
 ///     FieldDecl::zst_offset for a wrapped field of a record whose layout
@@ -59,8 +68,11 @@ ffi "c++" import "Native/Types.hh"
 import AST::ASTSupport::FrozenList
 import AST::DeclFacts::{
     decl_generic_params,
+    decl_is_imported,
     decl_is_instance,
+    decl_stored_fields,
     peel_ref,
+    record_keeps_unset,
     representative,
 }
 import AST::LangItems::{
@@ -83,12 +95,16 @@ import AST::Node::Casting::{
     cast,
     dyn_cast,
     dyn_cast_if_present,
+    isa,
     isa_and_present,
 }
 import AST::Node::Declarations::{
+    ClassDecl,
     FieldDecl,
+    FieldFold,
     FunctionDecl,
     ParamDecl,
+    StructDecl,
     UnionDecl,
 }
 import AST::Node::Expressions::{
@@ -98,11 +114,18 @@ import AST::Node::Expressions::{
     BinaryOperatorExpr,
     CallExpr,
     CastMode,
+    ClosureExpr,
     InitField,
+    InitListExpr,
+    ListLiteralExpr,
     NamedInitializerExpr,
+    ParenExpr,
     SizeOfExpr,
+    StmtExpr,
     SubscriptExpr,
     UnaryOperatorExpr,
+    UnsafeExpr,
+    raw_ordered,
 }
 import AST::Node::PrimaryExpressions::{
     ChainExpr,
@@ -112,11 +135,18 @@ import AST::Node::Statements::{
     CompoundStmt,
     ExpressionStmt,
 }
-import AST::Node::Types::PointerType
+import AST::Node::Types::{
+    CXXLValueRefType,
+    CXXRValueRefType,
+    FixedArrayType,
+    FunctionPointerType,
+    PointerType,
+}
 import AST::Visitor::ASTWriter::{
     ASTWriter,
     ListBuilder,
 }
+import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import AST::ZeroSized::{
     ZstFieldForm,
     ZstVerdict,
@@ -126,8 +156,10 @@ import AST::ZeroSized::{
     zst_union_member,
     zst_verdict,
 }
+import Codegen::Spell::Spell::Speller
 import Location::SourceRange::SourceRange
 import Optimize::EnumLayout::EnumLayoutQuery
+import Sema::Check::ControlFlowAnalysis::leaves_or_suspends
 import Sema::Lower::LowerStep::LowerStep
 import Sema::Lower::LowerSynth::LowerSynth
 import Sema::SemaContext::{
@@ -137,6 +169,134 @@ import Sema::SemaContext::{
 import Sema::Type::TypeUtil::TypeUtil
 import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
+
+/// Whether a field value holds, below its root, an object that lives to the
+/// end of the statement the value is written in: a class temporary, a
+/// literal's backing array, a closure. A nested initializer's field values
+/// are built in place, and a block's locals end with the block, so neither
+/// counts.
+class TempScan derives RecursiveASTVisitor<TempScan> {
+    pub var  found:  bool        = false
+    priv var _synth: *LowerSynth
+    /// The values built in place: the root, and what stands for it.
+    priv var _placed: [*Expr]
+
+    fn TempScan(self, synth: *LowerSynth) {
+        self._synth = synth
+    }
+
+    pub fn holds(self, root: *Expr) -> bool {
+        self._place(root)
+        self.dispatch_expr(root)
+        return self.found
+    }
+
+    priv fn _place(self, e: *Expr?) {
+        if e != &null {
+            self._placed.push(unwrap!(e))
+        }
+    }
+
+    priv fn _hit(self) -> bool {
+        self.found = true
+        self.stop  = true
+        return false
+    }
+
+    fn visit_expr(self, n: *Expr) -> bool {
+        for var i: usize = 0; i < self._placed.size(); ++i {
+            if self._placed[i] == n {
+                return true
+            }
+        }
+
+        if n->value_category == Expr::ValueCategory::RValue
+            && self._synth->is_class_value(canon_unqual(n->type_)) {
+            return self._hit()
+        }
+
+        return true
+    }
+
+    fn visit_paren_expr(self, n: *ParenExpr) -> bool {
+        self._pass(n, n->inner)
+        return true
+    }
+
+    fn visit_unsafe_expr(self, n: *UnsafeExpr) -> bool {
+        self._pass(n, n->operand)
+        return true
+    }
+
+    /// `inner` is the value of `n`: in place when `n` is.
+    priv fn _pass(self, n: *Expr, inner: *Expr?) {
+        for var i: usize = 0; i < self._placed.size(); ++i {
+            if self._placed[i] == n {
+                self._place(inner)
+                return
+            }
+        }
+    }
+
+    fn visit_named_initializer_expr(self, n: *NamedInitializerExpr) -> bool {
+        self._place_fields(n->fields)
+        return true
+    }
+
+    fn visit_anon_initializer_expr(self, n: *AnonInitializerExpr) -> bool {
+        self._place_fields(n->fields)
+        return true
+    }
+
+    priv fn _place_fields(self, fields: FrozenList<InitField>) {
+        for var i: usize = 0; i < fields.size(); ++i {
+            self._place(fields.get(i)->value)
+        }
+    }
+
+    fn visit_init_list_expr(self, n: *InitListExpr) -> bool {
+        return self._hit()
+    }
+
+    fn visit_list_literal_expr(self, n: *ListLiteralExpr) -> bool {
+        return self._hit()
+    }
+
+    fn visit_closure_expr(self, n: *ClosureExpr) -> bool {
+        return self._hit()
+    }
+
+    fn traverse_unary_operator_expr(self, n: *UnaryOperatorExpr) -> *UnaryOperatorExpr {
+        // judged when it was deferred
+        if n->deferred {
+            return n
+        }
+
+        if n->materialize {
+            self._hit()
+            return n
+        }
+
+        return RecursiveASTVisitor<TempScan>::traverse_unary_operator_expr(
+            self,
+            n,
+        )
+    }
+
+    fn traverse_stmt_expr(self, n: *StmtExpr) -> *StmtExpr {
+        var k = n->body->body.size()
+        var *last? = if (k > 0) => (dyn_cast_if_present<ExpressionStmt>(
+                         n->body->body[k - 1],
+                     ))
+                     else => &null
+        if last != &null {
+            self._place(last->expr)
+            self.dispatch_expr(last->expr)
+        }
+
+        return n
+    }
+}
 
 pub class ZstLowering derives ASTWriter<ZstLowering> {
     pub var  sc:    *SemaContext
@@ -366,7 +526,8 @@ pub class ZstLowering derives ASTWriter<ZstLowering> {
         return n
     }
 
-    /// `U { a: e }`, U a zero-sized union: `({ e; U {} })`.
+    /// `U { a: e }`, U a zero-sized union: `({ e; U {} })`. Any other
+    /// initializer: its values deferred (_defer_fields).
     fn transform_named_initializer_expr(self, n: *NamedInitializerExpr) -> *Expr {
         var *out = ASTWriter<ZstLowering>::transform_named_initializer_expr(
             self,
@@ -377,6 +538,7 @@ pub class ZstLowering derives ASTWriter<ZstLowering> {
             return out
         }
 
+        self._defer_fields(n, n->fields)
         return self._union_init(n, &n->fields)
     }
 
@@ -390,6 +552,7 @@ pub class ZstLowering derives ASTWriter<ZstLowering> {
             return out
         }
 
+        self._defer_fields(n, n->fields)
         return self._union_init(n, &n->fields)
     }
 
@@ -415,6 +578,221 @@ pub class ZstLowering derives ASTWriter<ZstLowering> {
         none.freeze_into(&*fields)
         stmts.push(ExpressionStmt::create(self.sc->ctx, n->range, n))
         return self.synth.stmt_expr(n, &stmts, n->type_)
+    }
+
+    /// # deferred values
+
+    /// The values of `fields`, record initializer `n`'s, deferred where a
+    /// constructor or a wrapper takes them, in place.
+    ///
+    /// Through the memberwise constructor it is every value or none: one
+    /// left where it is written runs before every deferred one, whatever
+    /// the declared order. A constant, and a place read when the field is
+    /// built, have no order and stay as they are. None too when it could not
+    /// tell: no class value to build in place, and no default left to run
+    /// between the written ones.
+    ///
+    /// shortcut: a record with dependent fields keeps its values where they
+    /// are written, defer them once a generic record's members are lowered
+    /// per instance
+    priv fn _defer_fields(self, n: *Expr, fields: FrozenList<InitField>) {
+        if n->is_poisoned()
+            || fields.size() == 0
+            || n->type_ == &null
+            || unwrap!(n->type_)->is_dependent()
+            || unwrap!(n->type_)->is_instantiation_dependent() {
+            return
+        }
+
+        var *rt? = dyn_cast_if_present<RecordType>(canon_unqual(n->type_))
+        if rt == &null {
+            return
+        }
+
+        var *layout? = Speller::layout_of(rt->decl, self.sc->instances)
+        if (!isa_and_present<StructDecl>(layout)) && !isa_and_present<ClassDecl>(layout) {
+            return
+        }
+
+        var at: [usize]
+        if decl_is_imported(layout) || !self.synth.declared_positions(n, fields, &at) {
+            return
+        }
+
+        var declared = decl_stored_fields(layout)
+        // Built in the order written, each value is already evaluated where
+        // its field is: there too only a wrapper takes one.
+        var raw = raw_ordered(n)
+        if raw || !self.tu.declares_ctor(unwrap!(layout)) && !record_keeps_unset(layout) {
+            for var i: usize = 0; i < fields.size(); ++i {
+                var *fd = declared[at[i]]
+                var *f  = fields.get(i)
+                if f->value != &null
+                    && !(raw && (raw_ordered(f->value) || isa_and_present<InitListExpr>(f->value)))
+                    && zst_field_form(fd) == ZstFieldForm::Wrapped
+                    && self._builds_class(f->value)
+                    && self._deferrable(unwrap!(f->value), fd->type_) {
+                    f->value = self._defer(unwrap!(f->value), fd->type_)
+                }
+            }
+
+            return
+        }
+
+        var need = false
+        var any  = false
+        for var i: usize = 0; i < fields.size(); ++i {
+            var *v? = fields.get(i)->value
+            if v == &null {
+                return
+            }
+
+            if self._orderless(unwrap!(v)) {
+                continue
+            }
+
+            if !self._deferrable(unwrap!(v), declared[at[i]]->type_) {
+                return
+            }
+
+            any  = true
+            need = need || self._builds_class(v)
+        }
+
+        for var j: usize = 0; any && !need && j < declared.size(); ++j {
+            need = !(j in at) && self._default_runs(declared[j])
+        }
+
+        if !any || !need {
+            return
+        }
+
+        for var i: usize = 0; i < fields.size(); ++i {
+            var *f = fields.get(i)
+            if !self._orderless(unwrap!(f->value)) {
+                f->value = self._defer(unwrap!(f->value), declared[at[i]]->type_)
+            }
+        }
+    }
+
+    /// The canonical type of the object a field declared `t` is.
+    priv fn _slot_type(self, t: *Type?) -> *Type? {
+        if t == &null || t->canonical == &null {
+            return canon_unqual(t)
+        }
+
+        return canon_unqual(t->canonical)
+    }
+
+    /// `v` is the same value wherever it is evaluated, or a place the
+    /// constructor reads where it builds the field.
+    priv fn _orderless(self, v: *Expr) -> bool {
+        return LowerSynth::constant_value(v) || v->is_lvalue() && LowerSynth::pure(v)
+    }
+
+    /// `v`, or an element of an array literal `v`, makes a class object.
+    priv fn _builds_class(self, v: *Expr?) -> bool {
+        var *il? = dyn_cast_if_present<InitListExpr>(v)
+        if il != &null {
+            for var i: usize = 0; i < il->elements.size(); ++i {
+                if self._builds_class(il->elements[i]) {
+                    return true
+                }
+            }
+
+            return false
+        }
+
+        return v != &null && !v->is_lvalue() && self.synth.is_class_value(canon_unqual(v->type_))
+    }
+
+    /// Building `f` from its default can run code.
+    priv fn _default_runs(self, f: *FieldDecl?) -> bool {
+        if f == &null || f->is_static() || f->is_eval() {
+            return false
+        }
+
+        if f->init_fold == FieldFold::Thunk || f->init_fold == FieldFold::Elems {
+            return true
+        }
+
+        var c = self._slot_type(f->type_)
+        while isa_and_present<FixedArrayType>(c) {
+            c = canon_unqual(cast<FixedArrayType>(unwrap!(c))->element)
+        }
+
+        return self.synth.is_class_value(c)
+    }
+
+    /// `v`, the value of a field of type `t`, means the same evaluated in
+    /// a function of its own that returns it: control does not leave it, and
+    /// it makes no object the rest of the statement could see. An array is
+    /// its elements, as no function returns one.
+    priv fn _deferrable(self, v: *Expr, t: *Type?) -> bool {
+        if t == &null
+            || v->is_poisoned()
+            || unwrap!(t)->is_dependent()
+            || v->type_ == &null
+            || unwrap!(v->type_)->is_dependent() {
+            return false
+        }
+
+        var *c? = self._slot_type(t)
+        var *a? = dyn_cast_if_present<FixedArrayType>(c)
+        if a != &null {
+            var *il? = dyn_cast<InitListExpr>(v)
+            if il == &null {
+                return false
+            }
+
+            for var i: usize = 0; i < il->elements.size(); ++i {
+                if !self._deferrable(il->elements[i], a->element) {
+                    return false
+                }
+            }
+
+            return true
+        }
+
+        if c == &null
+            || isa<CXXLValueRefType>(c)
+            || isa<CXXRValueRefType>(c)
+            || isa<FunctionPointerType>(c)
+            || leaves_or_suspends(self.sc, v) {
+            return false
+        }
+
+        var scan = TempScan(&self.synth)
+        return !scan.holds(v)
+    }
+
+    /// `v` deferred (_deferrable held): an array literal's every element,
+    /// anything else as a whole.
+    priv fn _defer(self, v: *Expr, t: *Type?) -> *Expr {
+        var *c?  = self._slot_type(t)
+        var *a?  = dyn_cast_if_present<FixedArrayType>(c)
+        var *il? = dyn_cast<InitListExpr>(v)
+        if a != &null && il != &null {
+            for var i: usize = 0; i < il->elements.size(); ++i {
+                var **slot = il->elements.get(i)
+                *slot = self._defer(*slot, a->element)
+            }
+
+            return v
+        }
+
+        var *u = UnaryOperatorExpr::create(
+            self.sc->ctx,
+            v->range,
+            v,
+            self.synth.punct(v->range, TokenKind::OpPlus),
+            UnaryOperatorExpr::Fix::Prefix,
+        )
+
+        u->deferred       = true
+        u->type_          = c
+        u->value_category = Expr::ValueCategory::RValue
+        return u
     }
 
     /// # pointer steps

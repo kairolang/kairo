@@ -2579,7 +2579,10 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
     /// `d` has an `impl` edge whose interface is canonical `iface`.
     priv fn _names_iface(self, d: *Decl, iface: *Type) -> bool {
-        var edges = decl_implements(d)
+        var edges = if (isa<Declarations::ExtensionDecl>(d)) => (cast<Declarations::ExtensionDecl>(
+                        d,
+                    )->implements)
+                    else => decl_implements(d)
         for var i: usize = 0; i < edges.size(); ++i {
             var *e = edges.get(i)
             if !is_null_addr(e) && !is_null_addr(e->base) && self._canon(e->base) == iface {
@@ -7242,13 +7245,26 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// `row`'s. Then its partial specialization is `row`'s witness, and a
     /// full one would only repeat it. Null otherwise: a non-instance, an
     /// explicit specialization's own members, a conformance only structural.
+    ///
+    /// A GENERIC `row` that its declaring decl only derives (`impl Hash`
+    /// declares Eq too, _check_declared) is covered the same way by the decl
+    /// that names `iface` itself: two partials over one conformer, each under
+    /// its own bounds, are ambiguous to C++. One that is named stands.
     priv fn _covering(self, x: *Type, iface: *Type?, row: *ConformanceRow) -> *ConformanceRow? {
-        if !isa<RecordType>(x) || x->is_dependent() {
+        if !isa<RecordType>(x) || iface == &null {
+            return &null
+        }
+
+        var dep = x->is_dependent()
+        if dep && (row->declared == &null || self._names_iface(
+            unwrap!(row->declared),
+            unwrap!(iface),
+        )) {
             return &null
         }
 
         var *xd? = cast<RecordType>(x)->decl
-        if xd == &null || !decl_is_instance(xd) {
+        if xd == &null || (!dep && !decl_is_instance(xd)) {
             return &null
         }
 
@@ -7357,8 +7373,18 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return &null
         }
 
+        // Deduction reads no bound: over a generic row, `by` holds wherever
+        // `row` does only when it is the record itself, or its own members
+        // are the witnesses, which `row`'s bounds had to grant.
+        var owner: *Decl? = by
+        var all = !x->is_dependent() || !isa<Declarations::ExtensionDecl>(by)
         for var i: usize = 0; i < g->witnesses.size(); ++i {
             if self._entity(g->witnesses[i]) != self._entity(row->witnesses[i]) {
+                return &null
+            }
+
+            var home: *Decl? = decl_extension_of(g->witnesses[i])
+            if !all && home != owner {
                 return &null
             }
         }

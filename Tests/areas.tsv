@@ -2792,6 +2792,7 @@ codegen/witness/ctor_requirement.k	iface.witnesses	life.special-members,iface.co
 codegen/witness/declared_twice.k	iface.conformance	iface.witnesses
 codegen/witness/declared_twice_two_params.k	iface.conformance	iface.witnesses
 codegen/witness/deep_chain.k	generics.instantiation	iface.witnesses
+codegen/witness/derived_and_named_run.k	iface.witnesses	iface.conformance,extend,lib.map-set,tuples
 codegen/witness/derives.k	iface.composition	iface.witnesses
 codegen/witness/diamond/main.k	iface.witnesses	cg.plan,generics.instantiation
 codegen/witness/eq_from_spaceship_run.k	iface.witnesses	ops.overloading,iface.conformance,extend
@@ -2853,6 +2854,8 @@ codegen/zst/field_address_run.k	layout.zst	generics.instantiation
 codegen/zst/fields_run.k	layout.zst	class.virtual,generics.instantiation
 codegen/zst/fstring_field_address_run.k	layout.zst	fmt.fstrings,generics.instantiation
 codegen/zst/generic_run.k	layout.zst	generics.instantiation
+codegen/zst/literal_in_place_run.k	layout.zst	expr.literals,life.special-members
+codegen/zst/literal_uncopyable_run.k	layout.zst	expr.literals,move.copy
 codegen/zst/member_lifecycle_run.k	layout.zst	life.special-members
 codegen/zst/next_field_ok_run.k	layout.zst	generics.instantiation,attrs
 codegen/zst/next_field_stamp_run.k	layout.zst	generics.instantiation,attrs

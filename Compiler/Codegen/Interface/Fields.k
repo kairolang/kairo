@@ -38,12 +38,23 @@ import AST::Node::Types::{
     FixedArrayType,
     PointerType,
 }
+import AST::ZeroSized::{
+    ZstFieldForm,
+    zst_field_form,
+}
 import Codegen::Interface::InterfaceEmitter::InterfaceEmitter
 import Codegen::Plan::EmitPlan::PlanTier
 import Codegen::Spell::Spell::Speller
 import Location::SourceRange::SourceRange
 import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
+
+/// The call of the default thunk `fn_name`, deferred when `open` (_later_open)
+/// is not empty.
+priv fn _thunk_value(const fn_name: string, const open: string) -> string {
+    var call = fn_name.copy() + "()"
+    return if (open.size() > 0) => (open.copy() + call + "; }}") else => call
+}
 
 extend InterfaceEmitter {
     /// A field's C++ default member initializer, from what
@@ -53,12 +64,13 @@ extend InterfaceEmitter {
     /// declaration included). Either way the text names nothing outside the
     /// record, so the class stays a pure function of the decl.
     prot fn _field_default(self, f: *Declarations::FieldDecl) -> string {
-        var v = self._field_default_value(f)
+        var v = self._field_default_value(f, "")
         return if (v.size() > 0) => (" = " + v) else => ""
     }
 
-    /// _field_default's expression, without the `=`; "" for none.
-    prot fn _field_default_value(self, f: *Declarations::FieldDecl) -> string {
+    /// _field_default's expression, without the `=`; "" for none. With
+    /// `open` (_later_open) each computed value in it is deferred.
+    prot fn _field_default_value(self, f: *Declarations::FieldDecl, const open: string) -> string {
         var folded = self._spell->field_const_default(f)
         if folded.size() > 0 {
             return folded
@@ -66,7 +78,7 @@ extend InterfaceEmitter {
 
         match f->init_fold {
             case Declarations::FieldFold::Thunk {
-                return self._spell->leaf(f->init_thunk) + "()"
+                return _thunk_value(self._spell->leaf(f->init_thunk), open)
             }
 
             // An array, leaf element by leaf element (FieldInitLowering,
@@ -82,14 +94,17 @@ extend InterfaceEmitter {
                             flat += ", "
                         }
 
-                        flat += self._spell->leaf(f->init_elems[i]) + "()"
+                        flat += _thunk_value(
+                            self._spell->leaf(f->init_elems[i]),
+                            open,
+                        )
                     }
 
                     return flat + "}"
                 }
 
                 var next: usize = 0
-                var s           = self._elems_braced(f, at, &next)
+                var s           = self._elems_braced(f, at, &next, open)
                 if next != f->init_elems.size() {
                     self._ice(
                         f->name.range,
@@ -123,25 +138,56 @@ extend InterfaceEmitter {
     /// `= T()` for a member of an imported aggregate whose default is
     /// explicit, which `{}` would copy-list-initialize (EmitIR::_var_init
     /// builds a local of it the same way). "" for none.
+    ///
+    /// A zero-sized field in its member wrapper takes a computed default
+    /// deferred (_later_open): the wrapper builds the value in place, where
+    /// one already built would be copied into it.
     prot fn _member_default(self, f: *Declarations::FieldDecl, d: *Decl, plain: bool) -> string {
         if plain
-            && self._field_default_value(f).size() == 0
+            && self._field_default_value(f, "").size() == 0
             && DeclFacts::field_zero_by_default(f) {
             return "{}"
         }
 
-        var v = self._member_default_value(f, d, plain)
+        var open = ""
+        if plain && zst_field_form(f) == ZstFieldForm::Wrapped {
+            open = self._later_open(f->type_, d)
+        }
+
+        var v = self._member_default_value(f, d, plain, open)
         return if (v.size() > 0) => (" = " + v) else => ""
+    }
+
+    /// `::__kairo_later{[&]() -> T { return `, closed by _thunk_value: a
+    /// value of type `t`, or of array `t`'s leaf, in a default of a member
+    /// of `d`, evaluated where the member builds it.
+    priv fn _later_open(self, t: *Type?, d: *Decl) -> string {
+        var ty: *Type? = t
+        var *a? = dyn_cast_if_present<FixedArrayType>(
+            canon_unqual(unwrap!(t)->canonical),
+        )
+
+        while a != &null {
+            ty = a->element
+            a  = dyn_cast_if_present<FixedArrayType>(canon_unqual(ty))
+        }
+
+        return "::" + LowerTargets::later() + "{" + LowerTargets::value_closure(
+            "[&]",
+            self._cg->opts.unwind,
+            self._spell->_type(ty, &null, d),
+        )
     }
 
     /// The value _member_default initializes `f` from with `=`: its
     /// default, else for a member of an imported aggregate whose default
     /// is explicit `T()`; "" for neither (zeroed by `{}`, or default-built).
     priv fn _member_default_value(self,
-                                  f:     *Declarations::FieldDecl,
-                                  d:     *Decl,
-                                  plain: bool) -> string {
-        var v = self._field_default_value(f)
+                                  f:          *Declarations::FieldDecl,
+                                  d:          *Decl,
+                                  plain:      bool,
+                                  const open: string) -> string {
+        var v = self._field_default_value(f, open)
         if v.size() == 0 && plain && DeclFacts::field_list_init_refused(f) {
             v = self._spell->value_init(f->type_, &null, d)
         }
@@ -218,17 +264,19 @@ extend InterfaceEmitter {
     /// from its value with no user code run: a slot whose value is the tag
     /// takes the field's default (the member's own default member
     /// initializer, which a constructor naming the member skips), one
-    /// whose value is the zero tag is value-initialized, any other is
-    /// built from the value. Each member is initialized from a prvalue of
-    /// its type, so it is built where it is. Public, and the same text in
-    /// every TU.
+    /// whose value is the zero tag is value-initialized, one whose value is
+    /// deferred (UnaryOperatorExpr::deferred) evaluates it here, any other
+    /// is built from the value. Each member is initialized from a prvalue of
+    /// its type, so it is built where it is; a zero-sized member's wrapper
+    /// takes the closure that makes the prvalue and calls it. Public, and
+    /// the same text in every TU.
     ///
     ///   struct __kairo_mw {}; struct __kairo_mz {};
     ///   template <class __kairo_m0> constexpr P(__kairo_mw, __kairo_m0&& __kairo_v0) noexcept
     ///       : x([&]<class __kairo_t = signed int>() -> __kairo_t {
     ///             if constexpr (__is_same(__remove_cvref(__kairo_m0), __kairo_mw)) { return 7; }
     ///             else if constexpr (...__kairo_mz...) { return __kairo_t(); }
-    ///             else { return static_cast<__kairo_m0&&>(__kairo_v0); } }()) {}
+    ///             else { return ::__kairo_now(static_cast<__kairo_m0&&>(__kairo_v0)); } }()) {}
     prot fn _memberwise_ctor(self, d: *Decl, at: SourceRange) {
         var mw         = LowerTargets::memberwise_tag()
         var mz         = LowerTargets::memberwise_zero()
@@ -263,14 +311,16 @@ extend InterfaceEmitter {
 
             var lt = if (arr) => (self._spell->_type(leaf, &null, d))
                      else => self._spell->_type(f->type_, &null, d)
-            var dflt = if (arr) => ("") else => self._member_default_value(f, d, true)
+            var dflt = if (arr) => ("") else => self._member_default_value(f, d, true, "")
             // a record that keeps a part unset has no default constructor
             var zero = "return __kairo_t();"
             if DeclFacts::type_keeps_unset(leaf) {
                 zero = "return " + self._spell->value_init(leaf, &null, d) + ";"
             }
 
-            var vals = ""
+            // the wrapper evaluates the slot itself, at its value's address
+            var wrapped = zst_field_form(f) == ZstFieldForm::Wrapped
+            var vals    = ""
             for var j: u64 = 0; j < n; ++j {
                 var m = f"__kairo_m{k}"
                 var v = f"__kairo_v{k}"
@@ -294,7 +344,9 @@ extend InterfaceEmitter {
                 // A template lambda: its type `__kairo_t` is dependent, so a branch
                 // not taken is never checked (a field type with no default),
                 // and `__kairo_t()` is one word where `signed int()` is two.
-                var pick = "[&]<class __kairo_t = " + lt + ">() -> __kairo_t { if constexpr (__is_same(__remove_cvref(" + m + "), " + mw + ")) { " + own + " } else if constexpr (__is_same(__remove_cvref(" + m + "), " + mz + ")) { " + zero + " } else { return static_cast<" + m + "&&>(" + v + "); } }()"
+                var pick = "[&]<class __kairo_t = " + lt + ">() -> __kairo_t { if constexpr (__is_same(__remove_cvref(" + m + "), " + mw + ")) { " + own + " } else if constexpr (__is_same(__remove_cvref(" + m + "), " + mz + ")) { " + zero + " } else { return ::" + LowerTargets::later_now() + "(static_cast<" + m + "&&>(" + v + ")); } }"
+                pick = if (wrapped) => ("::" + LowerTargets::later() + "{" + pick + "}")
+                       else => pick + "()"
                 vals += if (j == 0) => (pick) else => ", " + pick
                 k += 1
             }
@@ -449,7 +501,12 @@ extend InterfaceEmitter {
     /// element thunks (row-major, FieldInitLowering), an inner array its own
     /// braces: `{{t0(), t1()}, {t2(), t3()}}`. Brace elision would accept
     /// the flat list too; the nesting says what the Kairo literal said.
-    priv fn _elems_braced(self, f: *Declarations::FieldDecl, at: *Type?, next: *usize) -> string {
+    /// `open` as in _field_default_value.
+    priv fn _elems_braced(self,
+                          f:          *Declarations::FieldDecl,
+                          at:         *Type?,
+                          next:       *usize,
+                          const open: string) -> string {
         var *a? = dyn_cast_if_present<FixedArrayType>(at)
         if a == &null {
             self._ice(
@@ -469,7 +526,7 @@ extend InterfaceEmitter {
             }
 
             if inner {
-                s += self._elems_braced(f, el, next)
+                s += self._elems_braced(f, el, next, open)
                 continue
             }
 
@@ -482,7 +539,7 @@ extend InterfaceEmitter {
                 return ""
             }
 
-            s += self._spell->leaf(f->init_elems[*next]) + "()"
+            s += _thunk_value(self._spell->leaf(f->init_elems[*next]), open)
             *next += 1
         }
 

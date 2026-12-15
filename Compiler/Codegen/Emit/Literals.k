@@ -86,6 +86,10 @@ import AST::PrimitiveLimits::{
     PrimLimit,
     PrimitiveLimits,
 }
+import AST::ZeroSized::{
+    ZstFieldForm,
+    zst_field_form,
+}
 import Codegen::Emit::Convert
 import Codegen::Emit::Decls
 import Codegen::Emit::EmitIR::EmitIR
@@ -1473,11 +1477,15 @@ extend EmitIR {
         }
 
         if fd->init_fold == FieldFold::Thunk {
-            self._cg->out()->spell(
-                at,
-                self._raw_new(p) + "(" + self._raw_thunk(obj, fd->init_thunk) + "), ",
-            )
+            var v = self._raw_thunk(obj, fd->init_thunk)
+            // the wrapper builds its value itself, in place
+            if zst_field_form(fd) == ZstFieldForm::Wrapped {
+                v = "::" + LowerTargets::later() + "{" + self._value_closure(
+                    self._spell._type(fd->type_),
+                ) + v + "; }}"
+            }
 
+            self._cg->out()->spell(at, self._raw_new(p) + "(" + v + "), ")
             return
         }
 
@@ -1767,6 +1775,38 @@ extend EmitIR {
 
         self._ns_init = saved_ns
         self._cg->out()->spell(n->range, "}; })")
+    }
+
+    /// The head of a closure written at a value position, returning `ty`
+    /// (LowerTargets::value_closure). `[&]` reaches the locals the value
+    /// reads; a global's initializer has none, and no capture-default is
+    /// allowed there.
+    priv fn _value_closure(self, const ty: string) -> string {
+        return LowerTargets::value_closure(
+            if (self._ns_init) => ("[]") else => "[&]",
+            self._cg->opts.unwind,
+            ty,
+        )
+    }
+
+    /// A deferred field value (UnaryOperatorExpr::deferred): the closure its
+    /// constructor calls where it builds the field.
+    ///
+    ///   ::__kairo_later{[&]() noexcept -> T { return v; }}
+    prot fn _deferred(self, n: *UnaryOperatorExpr) {
+        self._cg->out()->spell(
+            n->range,
+            "::" + LowerTargets::later() + "{" + self._value_closure(
+                self._spell._type(n->type_),
+            ),
+        )
+
+        // the closure's body is a block scope, as a payload's is
+        var saved_ns = self._ns_init
+        self._ns_init = false
+        self._value(n->operand, n->type_)
+        self._ns_init = saved_ns
+        self._cg->out()->spell(n->range, "; }}")
     }
 
     /// An array where a `[T; N]?` is wanted: `Null<__kairo_arr<T, N>>(a)`,

@@ -1014,6 +1014,13 @@ pub class UnaryOperatorExpr derives Expr {
     /// `::__kairo_tmp(e)`. Written by ExtensionLowering only. SequenceLowering
     /// binds `e`, never the pointer.
     pub var materialize: bool = false
+    /// `v`, a field's value in a struct literal, not evaluated where it is
+    /// written: the constructor that takes it evaluates it once, where it
+    /// builds the field, so it is built in place. `type_` is the field's.
+    /// Nothing leaves `v`, and no temporary of its is seen after it.
+    /// Written by ZstLowering only, on a prefix `+`; EmitIR renders it as a
+    /// closure (_deferred).
+    pub var deferred: bool = false
     /// `++`/`--`/`-`/`~` on an integer whose overflow is proven impossible
     /// (IterLowering's induction variable): EmitIR prints C++'s own operator,
     /// whose UB is then unreachable, instead of the wrapping form. Never
@@ -1057,6 +1064,7 @@ pub class UnaryOperatorExpr derives Expr {
         node->fix            = fix
         node->is_mode_marker = false
         node->materialize    = false
+        node->deferred       = false
         node->no_wrap        = false
         node->const_addr     = false
         node->resolved_op    = &null
@@ -1074,6 +1082,7 @@ pub class UnaryOperatorExpr derives Expr {
         node->range          = range
         node->is_mode_marker = false
         node->materialize    = false
+        node->deferred       = false
         node->no_wrap        = false
         node->resolved_op    = &null
         node->op_via_free    = false

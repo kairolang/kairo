@@ -593,6 +593,7 @@ fn io_unary_operator_expr(ar: *ASTArchive, n: *Expressions::UnaryOperatorExpr) {
     eval if !defined!(NDEBUG) {
         ar->sema_false(n->is_mode_marker, "UnaryOperatorExpr::is_mode_marker")
         ar->sema_false(n->materialize, "UnaryOperatorExpr::materialize")
+        ar->sema_false(n->deferred, "UnaryOperatorExpr::deferred")
         ar->sema_false(n->no_wrap, "UnaryOperatorExpr::no_wrap")
         ar->sema_none<Decl>(n->resolved_op, "UnaryOperatorExpr::resolved_op")
         ar->sema_false(n->op_via_free, "UnaryOperatorExpr::op_via_free")

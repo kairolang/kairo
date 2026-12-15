@@ -209,6 +209,7 @@ pub enum HelperBlock derives u32 {
     Zst          = 1 << 28, ///< _zst_helpers.
     Placement    = 1 << 29, ///< _placement_block (LowerTargets::placement_tag).
     CxxHeap      = 1 << 30, ///< _cxx_heap_helpers.
+    Later        = 1 << 31, ///< _later_block (LowerTargets::later).
 }
 
 /// HelperBlock's variants are its FlagSet's bits (Support/FlagSet.k).
@@ -689,7 +690,6 @@ pub class InterfaceEmitter {
                 "template <class T> constexpr auto " + LowerTargets::tmp_addr() + "(T&& t) { return " + LowerTargets::clang_addressof() + "(t); }",
             )
 
-
             self._cg->out()->brk()
             // The non-deduced spelling of a type (Functions.k, _forwarder).
             self._cg->out()->spell(
@@ -775,6 +775,13 @@ pub class InterfaceEmitter {
 
             self._cg->out()->unanchored(false)
             self.written.set(HelperBlock::Helpers)
+        }
+
+        // A memberwise constructor evaluates its deferred values.
+        if !self.written.has(HelperBlock::Later) && self._needs_later() {
+            self._cg->out()->unanchored(true)
+            self._later_block()
+            self._cg->out()->unanchored(false)
         }
 
         // The zero-sized helpers, only where the TU names one (EmitPlan::

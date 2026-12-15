@@ -388,6 +388,11 @@ extend EmitIR {
             return
         }
 
+        if n->deferred {
+            self._deferred(n)
+            return
+        }
+
         if n->materialize {
             // a lane read is an lvalue no reference binds: copy it out first
             var lane  = self._lane_place(n->operand) != &null

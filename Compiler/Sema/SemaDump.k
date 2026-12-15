@@ -1988,6 +1988,10 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
                 self._p.paint(Color::Dim, "  [materialized]")
             }
 
+            if u->deferred {
+                self._p.paint(Color::Dim, "  [deferred]")
+            }
+
             self._note_instance(u->op_instance)
             return
         }

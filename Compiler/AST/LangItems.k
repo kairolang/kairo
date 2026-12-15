@@ -3601,6 +3601,34 @@ pub class LowerTargets {
         return "__kairo_tmp"
     }
 
+    /// `__kairo_later{<closure>}`: a value its taker evaluates, by calling
+    /// the closure once where the value is kept
+    /// (UnaryOperatorExpr::deferred, a zero-sized field's default).
+    pub static fn later() -> string {
+        return "__kairo_later"
+    }
+
+    /// `__kairo_now(x)`: the value of a `__kairo_later`, built where the
+    /// call's result is; any other `x` forwarded as it is.
+    pub static fn later_now() -> string {
+        return "__kairo_now"
+    }
+
+    /// `__kairo_fits<Z, A>`: `Z(__kairo_now(a))` is well-formed for an `a`
+    /// of type A. A closure's prvalue fits a Z that cannot be moved.
+    pub static fn later_fits() -> string {
+        return "__kairo_fits"
+    }
+
+    /// `<cap>() -> T { return `, the head of a closure whose call builds its
+    /// value in place, closed by `; }`. noexcept unless -funwind, as every
+    /// Kairo function is. always_inline: inlined late, the closure keeps
+    /// its result in memory.
+    pub static fn value_closure(const cap: string, unwind: bool, const ty: string) -> string {
+        var nx = if (unwind) => ("") else => "noexcept "
+        return cap.copy() + "() " + LowerTargets::attr_always_inline() + nx + "-> " + ty + " { return "
+    }
+
     /// `template <class T> struct __kairo_nd { using type = T; }`: `typename
     /// __kairo_nd<P>::type` is P as a non-deduced context. An extension
     /// operator's C++ forwarder spells its other operands with it, so its
@@ -5329,6 +5357,10 @@ pub class LowerTargets {
 
     pub static fn placement_guard() -> string {
         return "__KAIRO_PN"
+    }
+
+    pub static fn later_guard() -> string {
+        return "__KAIRO_LATER"
     }
 
     pub static fn array_record_guard() -> string {
