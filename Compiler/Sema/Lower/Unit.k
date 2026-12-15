@@ -17,6 +17,11 @@
 ///     `()` is dropped (`return ()` -> `return`); reading either has no
 ///     effect.
 ///
+///     A statement that reads the unit with no effect, `()` or the name of a
+///     `void` local or parameter, is dropped: the backend would flag the
+///     discarded value. The last statement of a statement expression is its
+///     value, so it stays.
+///
 ///     A `void` parameter's default is taken whole too: CallLowering moves
 ///     it into the value of its thunk's `return` and mints the thunk and its
 ///     call after this pass, so it applies the two rules above to them
@@ -50,6 +55,7 @@ import AST::Node::Declarations::ParamDecl
 import AST::Node::Expressions::{
     CallExpr,
     ParenExpr,
+    StmtExpr,
     TupleLiteralExpr,
     UnsafeExpr,
 }
@@ -66,6 +72,7 @@ import Sema::SemaContext::{
     SemaPhase,
 }
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 
 pub class UnitLowering derives ASTWriter<UnitLowering> {
     pub var  sc:    *SemaContext
@@ -74,6 +81,9 @@ pub class UnitLowering derives ASTWriter<UnitLowering> {
     /// The expression a statement or a `return` takes whole, while its
     /// subtree is rewritten: C++ takes a `void` call there as it is.
     priv var _top: *Expr? = null
+    /// The last statement of the statement expression being rewritten: its
+    /// value, never dropped.
+    priv var _tail: *Stmt? = null
 
     fn UnitLowering(self, sc: *SemaContext) {
         self.sc    = sc
@@ -94,8 +104,25 @@ pub class UnitLowering derives ASTWriter<UnitLowering> {
     }
 
     fn transform_expression_stmt(self, n: *ExpressionStmt) -> [*Stmt] {
+        if n != self._tail && !is_null_addr(n->expr) && self._unit_read(n->expr) {
+            var none: [*Stmt]
+            return none
+        }
+
         self._top = self._whole(n->expr)
         return ASTWriter<UnitLowering>::transform_expression_stmt(self, n)
+    }
+
+    fn transform_stmt_expr(self, n: *StmtExpr) -> *Expr {
+        var *saved? = self._tail
+        self._tail = &null
+        if !is_null_addr(n->body) && n->body->body.size() > 0 {
+            self._tail = n->body->body[n->body->body.size() - 1]
+        }
+
+        var *out = ASTWriter<UnitLowering>::transform_stmt_expr(self, n)
+        self._tail = saved
+        return out
     }
 
     fn transform_return_stmt(self, n: *ReturnStmt) -> [*Stmt] {

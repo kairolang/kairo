@@ -1250,6 +1250,19 @@ pub class LaneForm {
     pub var dependent: bool         = false
 }
 
+/// SC425E at `at`: the form or lane query `name` written without the type
+/// argument it needs, `syntax` being how it is written (`<T>`).
+pub fn report_form_written(sc:           *SemaContext,
+                           at:           SourceRange,
+                           const name:   string,
+                           const syntax: string) {
+    sc->diag->report(
+        DiagID::SC425E,
+        at.start,
+        f"'{name}' is written '{name}{syntax}'",
+    ).first(at)->emit()
+}
+
 /// What form `k` (spelled `name`) says of the concrete type argument `t`:
 /// the type-argument error's message and note when `t` is not a type the form takes,
 /// the lane-kind error's when it is a lane type of a kind the form does not take;
@@ -1377,7 +1390,7 @@ extend LaneOps {
         }
 
         if f.kind == LaneFormKind::Lane || f.kind == LaneFormKind::Mask {
-            self.report_type_query_as_value(callee, name)
+            self.report_lane_name_as_value(callee, name)
             n->poison()
             return f
         }
@@ -1448,22 +1461,22 @@ extend LaneOps {
 
     /// The form-spelling error for a form written without the type argument it needs.
     priv fn _report_written(self, n: *Expr, k: LaneFormKind, const name: string) {
-        self.sc->diag->report(
-            DiagID::SC425E,
-            n->range.start,
-            f"'{name}' is written '{name}{_form_syntax(k)}'",
-        ).first(n->range)->emit()
+        report_form_written(self.sc, n->range, name, _form_syntax(k))
         n->poison()
     }
 
-    /// The query-position error for `__builtin_simd_lane` / `__builtin_simd_mask` where a
-    /// value is read.
-    pub fn report_type_query_as_value(self, at: *Expr, const name: string) {
-        self.sc->diag->report(
-            DiagID::SC426E,
-            at->range.start,
-            f"'{name}' names a type and cannot be used as a value",
-        ).first(at->range)->emit()
+    /// SC426E where the reserved lane name `name` is read as a value:
+    /// a lane type, a type query (`__builtin_simd_lane` / `__builtin_simd_mask`)
+    /// or a form that is only called.
+    pub fn report_lane_name_as_value(self, at: *Expr, const name: string) {
+        var k = lane_form_kind(name)
+        var what = if (lane_shape_of(name).reserved) => (f"'{name}' is a type, not a value")
+                   else => (if (k == LaneFormKind::Lane
+                                || k == LaneFormKind::Mask) => (f"'{name}' names a type and cannot be used as a value")
+                            else => f"'{name}' is a builtin form and is only called")
+        self.sc->diag->report(DiagID::SC426E, at->range.start, what).first(
+            at->range,
+        )->emit()
     }
 
     /// The lane-kind error at `at` when form `f` does not take `v`'s lane kind. True:
@@ -1645,13 +1658,13 @@ extend LaneOps {
         }
 
         // any, all, bitmask: one mask.
-        var *m?  = if (f->v != &null) => (f->v) else => types[0]
-        var *ml? = as_lane(m)
-        if ml == &null || !ml->is_mask {
+        var *m?   = if (f->v != &null) => (f->v) else => types[0]
+        var fault = lane_form_fault(self.tu, f->kind, f->name, m)
+        if fault.msg.size() > 0 {
             self.sc->diag->report(
-                DiagID::SC422E,
+                fault.code.copy(),
                 args[0]->range.start,
-                f"'{f->name}' needs a mask type; '{self.tu->str(types[0])}' is not one",
+                fault.msg.copy(),
             ).first(args[0]->range)->emit()
             n->poison()
             return &null

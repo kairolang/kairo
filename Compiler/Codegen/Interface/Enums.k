@@ -349,7 +349,7 @@ extend InterfaceEmitter {
         self._body_predicate_asserts(d)
         // a zero-sized enum is marked so `__kairo_sizeof` says 0: here only
         // where global scope cannot name it (_zst_marks)
-        if en->adt_tagless && !self._global_nameable(d) {
+        if en->adt_tagless && !Speller::global_nameable(d) {
             self._cg->out()->spell(
                 at,
                 "using " + LowerTargets::zst_tag() + " = " + nm + ";",

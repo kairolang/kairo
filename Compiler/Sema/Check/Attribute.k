@@ -462,20 +462,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     /// Placement error of the file-scope target line: anywhere but the
     /// file's first item, which ASTParse takes, it is misplaced.
     priv fn _file_target_misplaced(self, e: *AnnotationEntry) {
-        var an = LangAttrs::quoted(LangAttrs::set_file_target())
-        var b = self.sc->diag->report(
-            DiagID::S116E,
-            e->range.start,
-            an + " is the first item of a file",
-        )
-
-        b.first(e->range)
-        b.note(
-            e->range.start,
-            "only comments and blank lines may stand before it",
-        )
-
-        b.emit()
+        AttrFacts::report_file_target_misplaced(self.sc->diag, e->range)
     }
 
     priv fn _bad_arg(self, e: *AnnotationEntry, at: SourceRange, const msg: string) {

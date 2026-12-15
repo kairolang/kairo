@@ -130,6 +130,7 @@ import Codegen::Emit::Names
 import Codegen::Emit::Operators
 import Codegen::Emit::Stmts
 import Codegen::Plan::Visitors::CaptureWrites
+import Codegen::Spell::Records::CxxHeap
 import Codegen::Spell::Spell::Speller
 import Sema::Type::TargetFeatures::file_line_text
 import Support::NullAddr::is_null_addr
@@ -404,11 +405,7 @@ extend EmitIR {
                     ) + ")",
                 )
             } case ExprKind::DeleteExpr {
-                // `@cxx::delete p` / `@cxx::delete [] p`: C++'s own delete. A
-                // bare Kairo `delete p` is S091E and never reaches here.
-                var *n = cast<DeleteExpr>(e)
-                self._cg->out()->spell(e->range, (if (n->is_array) => ("delete[] ") else => "delete "))
-                self.emit(n->operand)
+                self._cxx_delete(cast<DeleteExpr>(e))
             } case ExprKind::CxxNewExpr {
                 self._cxx_new(cast<CxxNewExpr>(e))
             } case ExprKind::UnsafeExpr {
@@ -1074,7 +1071,13 @@ extend EmitIR {
     /// in the new storage straight from the prvalue (no copy, no move), so
     /// whatever the construction lowered to is the initializer as written.
     /// `@cxx::new [T; n]` -> `(new T[n])`. Parenthesized so a postfix after
-    /// it applies to the pointer. `@create T(args)` -> `(::new (<storage>)
+    /// it applies to the pointer. A Kairo record is built in its cell
+    /// (LowerTargets::cxx_heap), whose one member it is, so the block comes
+    /// from the allocator C++'s `delete` gives it back to:
+    /// `(reinterpret_cast<T*>(new cell<T>{T(<T(args)>)}))`. The array form is
+    /// `new cell<T>[n]{}`: the braces build each element from here, where a
+    /// `priv` constructor the expression may call is reachable; the cell's
+    /// own constructor could not call it. `@create T(args)` -> `(::new (<storage>)
     /// <T(args)>)`, in the block alloc.k's storage call returns (its header
     /// brings <new>): a construction spelled type first is placement new's
     /// type and initializer as it stands (_in_place). Anything else is
@@ -1082,13 +1085,12 @@ extend EmitIR {
     priv fn _cxx_new(self, n: *CxxNewExpr) {
         var *s = self._cg->out()
         if n->is_array() {
-            s->spell(
-                n->range,
-                "(new " + self._spell._type(n->elem_type()) + "[",
-            )
-
+            var ety  = self._spell._type(n->elem_type())
+            var heap = self._spell.cxx_heap(n->elem_type())
+            s->spell(n->range, self._cxx_new_head(heap, ety) + "[")
             self.emit(unwrap!(n->count))
-            s->spell(n->range, "])")
+            s->spell(n->range, (if (heap == CxxHeap::Kairo) => ("]{}") else => "]"))
+            s->spell(n->range, (if (heap == CxxHeap::Cxx) => (")") else => "))"))
             return
         }
 
@@ -1117,9 +1119,63 @@ extend EmitIR {
             return
         }
 
-        s->spell(n->range, "(new " + ty + "(")
+        var heap = self._spell.cxx_heap(cast<PointerType>(unwrap!(c))->pointee)
+        var head = self._cxx_new_head(heap, ty)
+        if heap == CxxHeap::Cxx {
+            s->spell(n->range, head + "(")
+            self.emit(unwrap!(n->init))
+            s->spell(n->range, "))")
+            return
+        }
+
+        // parentheses where the instance may be T itself: `T{T(args)}` could
+        // pick another constructor
+        var cell = heap == CxxHeap::Kairo
+        s->spell(n->range, head + (if (cell) => ("{") else => "(") + ty + "(")
         self.emit(unwrap!(n->init))
-        s->spell(n->range, "))")
+        s->spell(n->range, (if (cell) => (")}))") else => "))))"))
+    }
+
+    /// `(new T`, or `(reinterpret_cast<T*>(new X` with X what `heap` has a
+    /// `ty` allocated as.
+    priv fn _cxx_new_head(self, heap: CxxHeap, const ty: string) -> string {
+        if heap == CxxHeap::Cxx {
+            return "(new " + ty
+        }
+
+        var x = if (heap == CxxHeap::Kairo) => (LowerTargets::cxx_heap())
+                else => LowerTargets::cxx_heap_mem()
+        return "(reinterpret_cast<" + ty + "*>(new ::" + x + "<" + ty + ">"
+    }
+
+    /// `@cxx::delete p` / `@cxx::delete [] p` -> `delete p` / `delete[] p`,
+    /// with `p` as a pointer to the cell of a Kairo record, which `@cxx::new`
+    /// (_cxx_new) and C++'s `new` of it both lay out. A C cast: `p` may
+    /// point to const. A bare Kairo `delete p` is S091E and never reaches
+    /// here.
+    priv fn _cxx_delete(self, n: *DeleteExpr) {
+        var *s   = self._cg->out()
+        var *t?  = Speller::pointee_of(n->operand->type_)
+        var heap = self._spell.cxx_heap(t)
+        s->spell(n->range, (if (n->is_array) => ("delete[] ") else => "delete "))
+        if heap == CxxHeap::Cxx {
+            self.emit(n->operand)
+            return
+        }
+
+        if heap == CxxHeap::Kairo {
+            s->spell(
+                n->range,
+                "(typename ::" + LowerTargets::cxx_heap_as() + "<::" + LowerTargets::cxx_heap() + "<" + self._spell._type(
+                    t,
+                ) + ">>::t*)(",
+            )
+        } else {
+            s->spell(n->range, "::" + LowerTargets::cxx_heap_ptr() + "(")
+        }
+
+        self.emit(n->operand)
+        s->spell(n->range, ")")
     }
 
     /// Whether `init` spells itself as a construction of the type spelled

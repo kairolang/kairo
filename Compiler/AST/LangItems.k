@@ -4036,6 +4036,49 @@ pub class LowerTargets {
         return "__KAIRO_CXX_ALLOC"
     }
 
+    /// `template <class T> struct __kairo_cxx_heap { T v; ... }`: what
+    /// `@cxx::new` / `@cxx::delete` of a Kairo record T allocate and free
+    /// (writer: InterfaceEmitter::_cxx_heap_helpers): T's size and
+    /// alignment, with the allocation operators C++ sees on T.
+    pub static fn cxx_heap() -> string {
+        return "__kairo_cxx_heap"
+    }
+
+    /// `__kairo_cxx_as<X>::t`: the type C++'s `delete` is told: X, or T for
+    /// a `__kairo_cxx_heap<T>` whose T answers for itself.
+    pub static fn cxx_heap_as() -> string {
+        return "__kairo_cxx_as"
+    }
+
+    /// cxx_heap_pick's key: `template <class T> struct __kairo_cxx_key`.
+    pub static fn cxx_heap_key() -> string {
+        return "__kairo_cxx_key"
+    }
+
+    /// `auto __kairo_cxx_pick(__kairo_cxx_key<T>*, int) -> __kairo_cxx_as<
+    /// __kairo_cxx_heap<T>>;`, declared only, never defined: T is a Kairo
+    /// record (EmitPlan::heap_records). A declaration, so every TU may
+    /// repeat it; cxx_heap_mem finds it by ADL through the key, and any
+    /// other type gets the `...` overload.
+    pub static fn cxx_heap_pick() -> string {
+        return "__kairo_cxx_pick"
+    }
+
+    /// `__kairo_cxx_mem<T>`: cxx_heap_as's answer for a T only the
+    /// instance knows.
+    pub static fn cxx_heap_mem() -> string {
+        return "__kairo_cxx_mem"
+    }
+
+    /// `__kairo_cxx_ptr(p)`: `p` as a `__kairo_cxx_mem<T>*`.
+    pub static fn cxx_heap_ptr() -> string {
+        return "__kairo_cxx_ptr"
+    }
+
+    pub static fn cxx_heap_guard() -> string {
+        return "__KAIRO_CXX_HEAP"
+    }
+
     /// # Default arguments (writer: CallLowering)
 
     /// `__kairo_default_<fn>_<param>`: the nullary function a parameter's

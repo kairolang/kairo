@@ -941,7 +941,18 @@ extend InterfaceEmitter {
             s += ";"
         }
 
-        self._cg->out()->spell(self._at(d), s)
+        // The home line is where clang says the instance was "requested
+        // here", so it goes at the use. Unanchored: the use's bytes are
+        // taken by its own tokens, and a token that walks past them would
+        // put the note on whatever comes next.
+        if e->is_home && self._used_in_tu(unwrap!(ie)) {
+            self._cg->out()->unanchored(true)
+            self._cg->out()->spell(unwrap!(ie)->use_at, s)
+            self._cg->out()->unanchored(false)
+        } else {
+            self._cg->out()->spell(self._at(d), s)
+        }
+
         self._cg->out()->brk()
         self._instance_layout_asserts(d, unwrap!(ie))
         self._instance_spec_assert(d, ie, e->is_home)
@@ -961,6 +972,14 @@ extend InterfaceEmitter {
 
         // Last: the bound asserts follow the instance's own line.
         self._dm_instance_assert(d, ie)
+    }
+
+    /// The use Sema reports `ie` at (InstanceEntry::use_at) is in this TU's
+    /// file. The TU that mints an instance, its home, is not always the one
+    /// whose use made it live.
+    priv fn _used_in_tu(self, ie: *InstanceEntry) -> bool {
+        return ie->use_at.is_valid()
+            && self._cg->ctx->sm->resolve_locked(ie->use_at.start).fid == (unwrap!(self._cg->tu)->fid as usize)
     }
 
     /// The tag of record `d`'s body when its template has a partial

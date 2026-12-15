@@ -3342,19 +3342,7 @@ pub class ASTParse
         }
 
         if !first {
-            var b = self.diag->report(
-                DiagID::S116E,
-                at.start,
-                an + " is the first item of a file",
-            )
-
-            b.first(whole)
-            b.note(
-                at.start,
-                "only comments and blank lines may stand before it",
-            )
-
-            b.emit()
+            AttrFacts::report_file_target_misplaced(self.diag, whole)
             return
         }
 

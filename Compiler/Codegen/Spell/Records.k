@@ -43,16 +43,154 @@ import AST::Node::Casting::{
     isa_and_present,
 }
 import AST::Node::Declarations
-import AST::Node::Types::GenericParamType
+import AST::Node::Types::{
+    FixedArrayType,
+    GenericParamType,
+    NullableType,
+    PointerType,
+}
 import AST::ParamMode::ParamMode
 import Codegen::Spell::Constraints
 import Codegen::Spell::Facts
 import Codegen::Spell::Scopes
-import Codegen::Spell::Spell::Speller
+import Codegen::Spell::Spell::{
+    Speller,
+    vis_priv,
+    vis_prot,
+}
 import Codegen::Spell::Types
 import Support::NullAddr::is_null_addr
 
+/// Whose heap `@cxx::new` / `@cxx::delete` of a type use (Speller::cxx_heap).
+pub enum CxxHeap derives u8 {
+    Cxx = 0,  ///< C++'s own expression, as written.
+    Kairo,    ///< The global allocator, through LowerTargets::cxx_heap.
+    Instance, ///< The instance's answer, LowerTargets::cxx_heap_mem.
+}
+
 extend Speller {
+    /// # C++'s new and delete of a Kairo record
+
+    /// `d` is of a kind C++-facing text gives allocation operators
+    /// (InterfaceEmitter::_cxx_alloc_ops): a class, a struct, an ADT enum.
+    static fn is_alloc_record(d: *Decl?) -> bool {
+        var *en? = dyn_cast_if_present<Declarations::EnumDecl>(d)
+        return isa_and_present<Declarations::ClassDecl>(d)
+            || isa_and_present<Declarations::StructDecl>(d)
+            || (en != &null && en->is_adt)
+    }
+
+    /// A variable template's specialization for the Kairo type `d` can be
+    /// written at global scope: a type in a function has no name there, and
+    /// one nested in a generic or specialized record is a member of a
+    /// template, which no specialization's pattern can deduce. Those keep
+    /// the primary's answer.
+    static fn global_nameable(d: *Decl) -> bool {
+        if DeclFacts::decl_is_imported(d) {
+            return false
+        }
+
+        if Speller::in_function_scope(d) {
+            return false
+        }
+
+        var *dc? = d->semantic_dc
+        while dc != &null && dc->is_type_scope() {
+            var *o? = dc->dc_owner
+            if o == &null
+                || DeclFacts::decl_generic_params(o).size() > 0
+                || Speller::is_record_spec(o) {
+                return false
+            }
+
+            dc = dc->dc_parent
+        }
+
+        return true
+    }
+
+    /// Record `d0` has allocation operators in C++-facing text and none in
+    /// a module's own object, so `@cxx::new` / `@cxx::delete` of it must
+    /// name the allocator those operators use, or the block C++ frees is
+    /// not from the heap it is given back to. Not a class with a virtual
+    /// destructor: it has them in both (InterfaceEmitter::_cxx_alloc_here),
+    /// and its `delete` must run the deleting destructor.
+    ///
+    /// shortcut: a record global scope cannot name (local, nested in a
+    /// generic one, or `priv` / `prot` in its owner) stays on C++'s heap on
+    /// both Kairo sides, since a generic body's instance could not be told
+    /// about it; a mark in the record's own body would lift that.
+    fn takes_cxx_heap(self, d0: *Decl?) -> bool {
+        var *d? = Speller::rep(DeclFacts::decl_pattern(Speller::rep(d0)))
+        if d == &null
+            || !Speller::is_alloc_record(d)
+            || DeclFacts::decl_ffi_tag_target(d) != &null
+            || !Speller::global_nameable(unwrap!(d))
+            || Speller::has_virtual_dtor(d, 0, true) {
+            return false
+        }
+
+        var *m?  = d
+        var *dc? = unwrap!(d)->semantic_dc
+        while dc != &null && dc->is_type_scope() {
+            var v = self.written_vis(m)
+            if v == vis_priv() || v == vis_prot() {
+                return false
+            }
+
+            m  = dc->dc_owner
+            dc = dc->dc_parent
+        }
+
+        return true
+    }
+
+    /// Whose heap `@cxx::new` / `@cxx::delete` of a `t` use. A null `t` is
+    /// one Sema left to the instance.
+    fn cxx_heap(self, t: *Type?) -> CxxHeap {
+        if t == &null {
+            return CxxHeap::Instance
+        }
+
+        var *c? = canon_unqual(
+            if (t->canonical != &null) => (t->canonical) else => t,
+        )
+
+        if isa_and_present<NullableType>(c) {
+            c = cast<NullableType>(unwrap!(c))->lowered
+        }
+
+        if isa_and_present<RecordType>(c) {
+            return if (self.takes_cxx_heap(cast<RecordType>(unwrap!(c))->decl)) => (CxxHeap::Kairo)
+                   else => CxxHeap::Cxx
+        }
+
+        // an array's or a pointer's storage is C++'s, whatever it holds
+        if c == &null
+            || isa<FixedArrayType>(c)
+            || isa<PointerType>(c)
+            || !unwrap!(c)->is_dependent() {
+            return CxxHeap::Cxx
+        }
+
+        return CxxHeap::Instance
+    }
+
+    /// What a pointer of type `t` points at, through a reference and a
+    /// nullable pointer; null when `t` is not known to be one.
+    static fn pointee_of(t: *Type?) -> *Type? {
+        var *c? = Speller::strip_ref(t)
+        if isa_and_present<NullableType>(c) {
+            c = canon_unqual(cast<NullableType>(unwrap!(c))->inner)
+        }
+
+        if !isa_and_present<PointerType>(c) {
+            return &null
+        }
+
+        return canon_unqual(cast<PointerType>(unwrap!(c))->pointee)
+    }
+
     /// # Specializations of a generic record
 
     /// `d` is a registered explicit or partial specialization of a record

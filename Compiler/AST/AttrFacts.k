@@ -68,7 +68,10 @@ import AST::Node::PrimaryExpressions::{
     NamedIdentExpr,
     StringLiteralExpr,
 }
+import Diagnostic::BufferedDiagSink::BufferedDiagSink
+import Diagnostic::Registry::DiagID
 import Lexer::Immediate::ImmediateTable
+import Location::SourceRange::SourceRange
 import Support::NullAddr::is_null_addr
 
 /// The largest `@align(N)`: clang's limit for an ELF object (2^28).
@@ -77,6 +80,20 @@ pub fn attr_max_align() -> u64 {
 }
 
 pub class AttrFacts {
+    /// S116E at `whole`, a `@set_file_target` that is not the first item of
+    /// its file: the parser reports the ones it sees, AttributeCheck the rest.
+    pub static fn report_file_target_misplaced(diag: *BufferedDiagSink, whole: SourceRange) {
+        var b = diag->report(
+            DiagID::S116E,
+            whole.start,
+            LangAttrs::quoted(LangAttrs::set_file_target()) + " is the first item of a file",
+        )
+
+        b.first(whole)
+        b.note(whole.start, "only comments and blank lines may stand before it")
+        b.emit()
+    }
+
     /// `d`'s attribute named `name`, or null. `local` is the table of
     /// the file `d` is written in, for a decl no scope reaches (a local
     /// variable has no semantic_dc): the caller knows the file it is in.

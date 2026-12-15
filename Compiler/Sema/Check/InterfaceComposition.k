@@ -272,19 +272,34 @@ pub class InterfaceComposition {
             }
 
             if k == TokenKind::OpMinus {
+                var ok = true
                 for var i: usize = 0; i < l.size(); ++i {
-                    if self._find(id, &l[i], &r) == usize::MAX {
+                    var j = self._find(id, &l[i], &r)
+                    if j == usize::MAX {
                         out.push(l[i])
+                    } else if self._return_conflict(
+                        id,
+                        &l[i],
+                        &r[j],
+                        b->op_token.range,
+                    ) {
+                        ok = false
                     }
                 }
 
-                return true
+                return ok
             }
 
             // `&`: what both require; an associated type keeps the bounds both state.
+            var ok = true
             for var i: usize = 0; i < l.size(); ++i {
                 var j = self._find(id, &l[i], &r)
                 if j == usize::MAX {
+                    continue
+                }
+
+                if self._return_conflict(id, &l[i], &r[j], b->op_token.range) {
+                    ok = false
                     continue
                 }
 
@@ -296,7 +311,7 @@ pub class InterfaceComposition {
                 out.push(keep)
             }
 
-            return true
+            return ok
         }
 
         // A leaf.
@@ -374,36 +389,56 @@ pub class InterfaceComposition {
                 continue
             }
 
-            var *fa = cast<FunctionDecl>(a->decl)
-            var *fb = cast<FunctionDecl>(b->decl)
-            if self._norm(id, a, fa->return_type, &null) != self._norm(
-                id,
-                b,
-                fb->return_type,
-                fa,
-            ) {
-                var nm = self._name(a->decl)
-                var d = self.sc->diag->report(
-                    DiagID::SC167E,
-                    at.start,
-                    f"'{nm}' is required twice with the same parameters and different return types; one requirement cannot return both",
-                )
-
-                d.first(at)
-                d.note(
-                    a->decl->range.start,
-                    f"'{nm}' returning '{self._type_text(id, a, fa->return_type)}' is declared here",
-                )->child_first(a->decl->range)
-                d.note(
-                    b->decl->range.start,
-                    f"'{nm}' returning '{self._type_text(id, b, fb->return_type)}' is declared here",
-                )->child_first(b->decl->range)
-                d.emit()
+            if self._return_conflict(id, a, b, at) {
                 ok = false
             }
         }
 
         return ok
+    }
+
+    /// SC167E at `at` when `a` and `b`, the same function requirement
+    /// reached from the two operands of `+`, `-` or `&`, return different
+    /// types. Not a diamond (one decl reached twice) and not an associated
+    /// type, which `+` merges and `&` keeps the common bounds of.
+    priv fn _return_conflict(self,
+                             id: *InterfaceDecl,
+                             a:  *Requirement,
+                             b:  *Requirement,
+                             at: SourceRange) -> bool {
+        if a->decl == b->decl || isa<TypeAliasDecl>(a->decl) {
+            return false
+        }
+
+        var *fa = cast<FunctionDecl>(a->decl)
+        var *fb = cast<FunctionDecl>(b->decl)
+        if self._norm(id, a, fa->return_type, &null) == self._norm(
+            id,
+            b,
+            fb->return_type,
+            fa,
+        ) {
+            return false
+        }
+
+        var nm = self._name(a->decl)
+        var d = self.sc->diag->report(
+            DiagID::SC167E,
+            at.start,
+            f"'{nm}' is required twice with the same parameters and different return types; one requirement cannot return both",
+        )
+
+        d.first(at)
+        d.note(
+            a->decl->range.start,
+            f"'{nm}' returning '{self._type_text(id, a, fa->return_type)}' is declared here",
+        )->child_first(a->decl->range)
+        d.note(
+            b->decl->range.start,
+            f"'{nm}' returning '{self._type_text(id, b, fb->return_type)}' is declared here",
+        )->child_first(b->decl->range)
+        d.emit()
+        return true
     }
 
     /// Two `type N`s under `+`: one, with the bounds of both and at most one

@@ -764,6 +764,7 @@ cli/kcc/kcc_cwd_removed.k	tools.kcc	drv.pipeline
 cli/kcc/kcc_cxx_alloc_ops.k	alloc.global	alloc.create,cxx.view,cxx.args
 cli/kcc/kcc_cxx_delete_virtual.k	alloc.global	class.virtual,cxx.view,alloc.create,tools.kcc
 cli/kcc/kcc_cxx_new_delete.k	cxx.args	alloc.create,alloc.global
+cli/kcc/kcc_cxx_new_record.k	alloc.global	cxx.view,alloc.create,tools.kcc
 cli/kcc/kcc_cxx_programs.k	tools.kcc	drv.link,cxx.native-inputs
 cli/kcc/kcc_dash_dash_inputs.k	tools.kcc	drv.cli,target.windows
 cli/kcc/kcc_define_undefine_order.k	tools.kcc	drv.cli,pp.options
@@ -1673,6 +1674,7 @@ codegen/float_literal_rounded_f80_run.k	expr.literals	types.primitives,diag.clan
 codegen/float_literal_rounded_run.k	expr.literals	types.primitives,diag.clang
 codegen/float_methods/cross.k	lib.num	drv.target,cg.options,intrinsics
 codegen/float_methods/half_oracle.k	lib.num	types.primitives,cg.options
+codegen/float_methods/libm_f128.k	lib.num	intrinsics,drv.target
 codegen/float_methods/methods.k	lib.num	intrinsics,types.primitives,cg.options
 codegen/fmt_f80_guard.k	fmt.fstrings	lib.fmt,types.primitives
 codegen/fmt_f80_guard_msvc.k	fmt.fstrings	lib.fmt,types.primitives
@@ -1796,6 +1798,7 @@ codegen/generics/generic_fn_target_deduce_run.k	generics.instantiation	closures,
 codegen/generics/generic_fn_value.k	generics.instantiation	closures,expr.overloads
 codegen/generics/generic_fn_value_bounded.k	generics.instantiation	iface.conformance,closures
 codegen/generics/generic_slice_view_ops_run.k	lib.slice	lib.vector,ops.overloading,generics.instantiation
+codegen/generics/instantiation_note_at_use.k	diag.clang	generics.instantiation,source.locations
 codegen/generics/literal_argument_explicit_args.k	expr.literals	generics.instantiation,lib.vector,expr.overloads
 codegen/generics/member_spec_overlap.k	generics.specialization	generics.instantiation
 codegen/generics/member_spec_run.k	generics.specialization	generics.instantiation,iface.conformance
@@ -2697,6 +2700,7 @@ codegen/void/default_arg_trailing_run.k	expr.default-args	types.primitives,cg.co
 codegen/void/erase_asm.k	params.passing	types.primitives,cg.core
 codegen/void/erase_run.k	params.passing	types.primitives,closures,lower.sequencing,cg.core
 codegen/void/params_run.k	params.passing	types.primitives,lower.sequencing,closures,cg.core
+codegen/void/unit_statement_quiet.k	types.primitives	lower.core,cg.core
 codegen/void/zst_arg_order_run.k	params.passing	types.primitives,conv.casts,lower.sequencing,lower.core,cg.core
 codegen/void/zst_arg_quiet.k	params.passing	types.primitives,conv.casts,lower.core,cg.core
 codegen/void_main_bare_return.k	stmt.bindings	flow.control,cg.core
@@ -4042,6 +4046,7 @@ sema/check/instantiation_chain_long.k	generics.instantiation	iface.conformance,d
 sema/check/instantiation_depth.k	generics.instantiation	lang.gates
 sema/check/interface_algebra.k	iface.composition	-
 sema/check/interface_algebra_errors.k	iface.composition	-
+sema/check/interface_algebra_return_errors.k	iface.composition	-
 sema/check/interface_not_a_type.k	iface.conformance	resolve.types
 sema/check/interface_pointer_virtual.k	iface.conformance	sema.unsupported,class.virtual
 sema/check/is_declared.k	eval.if	-

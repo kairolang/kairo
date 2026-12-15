@@ -2000,7 +2000,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
     }
 
-    /// `e` computes a value and does nothing else: a literal, a bare name,
+    /// `e` computes a value and does nothing else: a literal, a bare name (not
+    /// a `void` one),
     /// or a BUILTIN unary / binary operator (not `++`/`--`, not a user `op`,
     /// which may act, and not `&&` / `||` / `??`, which are control flow).
     priv fn _discards_pure_value(self, e_in: *Expr) -> bool {
@@ -2010,6 +2011,11 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         if !e->range.start.is_valid() { // synthesized, not written.
+            return false
+        }
+
+        // The unit value is the point of `void`: naming it is legal.
+        if self.dyn()->tu.is_void(e->type_) {
             return false
         }
 

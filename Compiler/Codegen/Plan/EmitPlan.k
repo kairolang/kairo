@@ -129,6 +129,8 @@ import AST::Node::Expressions::{
     CallExpr,
     ClosureExpr,
     ConstraintExpr,
+    CxxNewExpr,
+    DeleteExpr,
     EvalExpr,
     OffsetOfExpr,
     SizeOfExpr,
@@ -179,6 +181,7 @@ import Codegen::Plan::Visitors::{
 }
 pub import Codegen::Plan::Witness
 import Codegen::Sink::EmitSink::EmitSink
+import Codegen::Spell::Records::CxxHeap
 import Codegen::Spell::Spell::{
     Speller,
     vis_internal,
@@ -515,6 +518,18 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// Interop::_rta_helpers (and index_check and the allocator's, which it
     /// calls).
     pub var needs_runtime_array: bool = false
+    /// A body news or deletes a Kairo record with `@cxx::`, or a type only
+    /// its instance knows (Speller::cxx_heap): the preamble must define
+    /// LowerTargets::cxx_heap and the rest. Only then, so other TUs keep
+    /// their text.
+    pub var needs_cxx_heap: bool = false
+    /// One of those is the instance's to decide: every record of the plan
+    /// the answer is yes for is listed in heap_records.
+    pub var needs_heap_marks: bool = false
+    /// Filled by run() from the whole set of entries, which the emitters
+    /// prune (the interface PCH's stream, a TU under it). Preamble only:
+    /// in C++-facing text the records have the operators themselves.
+    pub var heap_records: [*Decl]
     /// A type the plan admits is a lane vector or mask: the preamble must
     /// define the lane helpers (LowerTargets::lane_vec and the rest). Only
     /// then, so other TUs keep their text.
@@ -689,7 +704,72 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
 
         self._order()
         self._cg->may_alias = self.needs_may_alias
+        if self.needs_heap_marks && self._mode == PlanMode::Preamble {
+            self._note_heap_records()
+        }
+
         self._note_empty()
+    }
+
+    /// heap_records: what the plan declares at namespace scope, and what is
+    /// nested in the records it defines (an undefined owner's member has no
+    /// name).
+    priv fn _note_heap_records(self) {
+        for var i: usize = 0; i < self.entries.size(); ++i {
+            var *e  = &self.entries[i]
+            var *d? = e->decl
+            if d == &null || e->scope != &null || e->witness != &null || e->eval_item != &null {
+                continue
+            }
+
+            var *dc? = d->semantic_dc
+            if e->tier == PlanTier::FwdDecls && (dc == &null || !dc->is_type_scope()) {
+                self._note_heap_record(unwrap!(d))
+            } else if e->tier == PlanTier::Definitions {
+                self._note_nested_heap_records(d)
+            }
+        }
+    }
+
+    /// A generic record is its primary's entry, which answers for every
+    /// instance and specialization.
+    priv fn _note_heap_record(self, d: *Decl) {
+        if DeclFacts::decl_pattern(d) == d && self._spell.takes_cxx_heap(d) {
+            self.heap_records.push(d)
+        }
+    }
+
+    priv fn _note_nested_heap_records(self, d: *Decl?) {
+        var *dc? = Speller::dc_of(d)
+        if dc == &null {
+            return
+        }
+
+        for var i: usize = 0; i < dc->dc_decls.size(); ++i {
+            var *nd = *dc->dc_decls.get(i)
+            if is_null_addr(nd) || !self._is_type_decl(nd) || Speller::rep(nd) != nd {
+                continue
+            }
+
+            self._note_heap_record(nd)
+            self._note_nested_heap_records(nd)
+        }
+    }
+
+    /// `@cxx::new` / `@cxx::delete` of a `t`: C++ lays the record out and
+    /// destroys it here, so it is complete.
+    priv fn _note_cxx_heap(self, t: *Type?) {
+        var heap = self._spell.cxx_heap(t)
+        if heap == CxxHeap::Cxx {
+            return
+        }
+
+        self.needs_cxx_heap = true
+        if heap == CxxHeap::Instance {
+            self.needs_heap_marks = true
+        } else {
+            self._admit_type(t, PlanNeed::Complete)
+        }
     }
 
     /// The one writer of is_empty. Foreign entries alone do not count: they
@@ -1041,6 +1121,19 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
 
         if e->kind == ExprKind::EvalExpr {
             self._eval_expr(cast<EvalExpr>(e)->operand)
+        }
+
+        if e->kind == ExprKind::DeleteExpr {
+            self._note_cxx_heap(
+                Speller::pointee_of(cast<DeleteExpr>(e)->operand->type_),
+            )
+        }
+
+        if e->kind == ExprKind::CxxNewExpr && cast<CxxNewExpr>(e)->storage == &null {
+            var *nw = cast<CxxNewExpr>(e)
+            self._note_cxx_heap(
+                if (nw->is_array()) => (nw->elem_type()) else => Speller::pointee_of(nw->type_),
+            )
         }
 
         // `sizeof [T; n]`: the overflow-checked product

@@ -33,7 +33,7 @@
 // SEMA-NEXT: }
 // A - A is empty; the own member keeps it an interface.
 // SEMA-NEXT: AA  1 requirement(s)
-// `-` matches on identity alone, whatever the return types.
+// `-` matches the requirement with the same return type (another is SC167E).
 // SEMA-NEXT: DD  1 requirement(s)
 // Trap C: two `type Item`s are one, with the bounds of both.
 // SEMA-NEXT: CU  2 requirement(s)
@@ -56,7 +56,7 @@ interface B { fn <T impl S> process(self, v: T) }
 interface AB derives A - B { }
 interface AA derives A - A { fn keep(self) }
 interface D1 { fn goo(self) -> i64 }
-interface D2 { fn goo(self) -> i32 }
+interface D2 { fn goo(self) -> i64 }
 interface DD derives D1 - D2 { fn k(self) }
 interface Disp { fn show(const self) -> i32 }
 interface Num { fn num(const self) -> i32 }

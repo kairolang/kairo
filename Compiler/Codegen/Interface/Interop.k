@@ -225,6 +225,14 @@ extend InterfaceEmitter {
             return
         }
 
+        self._cxx_alloc_forms(nm, at)
+    }
+
+    /// The operators themselves, as members of the class spelled `nm` in its
+    /// own body: a record's (_cxx_alloc_ops), and the cell `@cxx::new` of a
+    /// record allocates (_cxx_heap_helpers), which pair because the text is
+    /// one.
+    priv fn _cxx_alloc_forms(self, const nm: string, at: SourceRange) {
         var z  = LowerTargets::cxx_size_t()
         var av = "::" + cxx_std_name() + "::" + LowerTargets::cxx_align_val_t()
         var nt = "const ::" + cxx_std_name() + "::" + LowerTargets::cxx_nothrow_t() + "&"
@@ -317,7 +325,8 @@ extend InterfaceEmitter {
     /// global heap. So a `@cxx::new` / `@cxx::delete` of such a class in Kairo
     /// code finds them too, and pairs with a C++ `delete` / `new` of it. No
     /// other record needs them there: create / destroy call the allocator
-    /// themselves, and a non-virtual `delete` is resolved at the C++ call.
+    /// themselves, a non-virtual `delete` is resolved at the C++ call, and
+    /// `@cxx::new` / `@cxx::delete` go through _cxx_heap_helpers.
     prot fn _cxx_alloc_here(self, d: *Decl?) -> bool {
         if self._plan->mode() != PlanMode::Preamble {
             return true
@@ -411,6 +420,77 @@ extend InterfaceEmitter {
         self._cg->out()->brk()
         if header {
             self._cg->out()->directive(at, "#endif")
+        }
+    }
+
+    /// What `@cxx::new` / `@cxx::delete` of a Kairo record go through
+    /// (EmitIR::_cxx_new, _cxx_delete; Speller::cxx_heap), once per C++ TU.
+    /// Needs _cxx_alloc_helpers ahead.
+    ///
+    /// The cell: a class of T's size and alignment holding a T, with the
+    /// operators C++ sees on T. The record's own text in a module's object
+    /// has none and is shared by every TU, so they cannot be put there for
+    /// the one TU that asks. `new cell[n]` is C++'s own array new of a
+    /// class whose `operator delete[]` takes the size, as T is to C++, so
+    /// the cookie is the one `new T[n]` / `delete[]` there write and read on
+    /// every ABI, for a trivially destroyed T too.
+    ///
+    /// `as` gives `delete` back the T itself where the cell would be
+    /// wrong: an abstract T cannot be a member, and a virtual destructor
+    /// (a specialization's, its primary having none) must be dispatched.
+    ///
+    /// `mem` / `ptr` are for a T only the instance knows: the overload
+    /// _cxx_heap_marks declares per Kairo record, else T as written. In
+    /// C++-facing text nothing is declared and T's own operators answer.
+    priv fn _cxx_heap_helpers(self, header: bool) {
+        var at = self._tu_at()
+        var s  = self._cg->out()
+        var hp = LowerTargets::cxx_heap()
+        var to = LowerTargets::cxx_heap_as()
+        var ky = LowerTargets::cxx_heap_key()
+        var pk = LowerTargets::cxx_heap_pick()
+        var mm = LowerTargets::cxx_heap_mem()
+        if header {
+            s->directive(at, "#ifndef " + LowerTargets::cxx_heap_guard())
+            s->directive(at, "#define " + LowerTargets::cxx_heap_guard())
+        }
+
+        s->spell(at, "template <class T> struct " + hp + " { T v;")
+        self._cxx_alloc_forms(hp, at)
+        s->spell(at, "};")
+        s->brk()
+
+        var self_           = "(__is_abstract(T) || __has_virtual_destructor(T))"
+        var lines: [string]
+        lines.push("template <class T> struct " + to + " { using t = T; };")
+        lines.push(
+            "template <class T> requires(!" + self_ + ") struct " + to + "<::" + hp + "<T>> { using t = ::" + hp + "<T>; };",
+        )
+
+        lines.push(
+            "template <class T> requires(" + self_ + ") struct " + to + "<::" + hp + "<T>> { using t = T; };",
+        )
+
+        lines.push("template <class T> struct " + ky + ";")
+        lines.push(
+            "template <class T> ::" + to + "<T> " + pk + "(::" + ky + "<T>*, ...);",
+        )
+
+        lines.push(
+            "template <class T> using " + mm + " = typename decltype(" + pk + "(static_cast<::" + ky + "<T>*>(nullptr), 0))::t;",
+        )
+
+        lines.push(
+            "template <class T> inline ::" + mm + "<T>* " + LowerTargets::cxx_heap_ptr() + "(const volatile T* p) noexcept { return (::" + mm + "<T>*)(p); }",
+        )
+
+        for var i: usize = 0; i < lines.size(); ++i {
+            s->spell(at, lines[i])
+            s->brk()
+        }
+
+        if header {
+            s->directive(at, "#endif")
         }
     }
 
@@ -1145,13 +1225,7 @@ extend InterfaceEmitter {
                 continue
             }
 
-            if isa_and_present<Declarations::ClassDecl>(e->decl)
-                || isa_and_present<Declarations::StructDecl>(e->decl) {
-                return true
-            }
-
-            var *en? = dyn_cast_if_present<Declarations::EnumDecl>(e->decl)
-            if en != &null && en->is_adt {
+            if Speller::is_alloc_record(e->decl) {
                 return true
             }
         }

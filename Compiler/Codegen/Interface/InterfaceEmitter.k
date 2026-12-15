@@ -208,6 +208,7 @@ pub enum HelperBlock derives u32 {
     Unit         = 1 << 27, ///< _unit_block (LowerTargets::unit_type).
     Zst          = 1 << 28, ///< _zst_helpers.
     Placement    = 1 << 29, ///< _placement_block (LowerTargets::placement_tag).
+    CxxHeap      = 1 << 30, ///< _cxx_heap_helpers.
 }
 
 /// HelperBlock's variants are its FlagSet's bits (Support/FlagSet.k).
@@ -1235,11 +1236,21 @@ pub class InterfaceEmitter {
         // What a record's C++ operator new / delete call (_cxx_alloc_ops),
         // ahead of the first record C++-facing text defines.
         if !self.written.has(HelperBlock::CxxAlloc)
-            && (self._needs_cxx_alloc() || self._plan->needs_runtime_array) {
+            && (self._needs_cxx_alloc()
+                || self._plan->needs_runtime_array
+                || self._plan->needs_cxx_heap) {
             self._cg->out()->unanchored(true)
             self._cxx_alloc_helpers(header)
             self._cg->out()->unanchored(false)
             self.written.set(HelperBlock::CxxAlloc)
+        }
+
+        // `@cxx::new` / `@cxx::delete` of a Kairo record.
+        if !self.written.has(HelperBlock::CxxHeap) && self._plan->needs_cxx_heap {
+            self._cg->out()->unanchored(true)
+            self._cxx_heap_helpers(header)
+            self._cg->out()->unanchored(false)
+            self.written.set(HelperBlock::CxxHeap)
         }
 
         // Runtime arrays (_rta_helpers), after the bounds check and the
@@ -1712,6 +1723,7 @@ pub class InterfaceEmitter {
         // Any left (its class is not defined in this stream): declared
         // before the functions, which may name it.
         self._vp_fwd_decls(t0_end, i, header)
+        self._cxx_heap_marks()
 
         for var j: usize = 0; j < self.pch_static_owners.size(); ++j {
             var *so = self.pch_static_owners[j]

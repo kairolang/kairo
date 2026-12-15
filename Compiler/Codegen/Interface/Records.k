@@ -384,7 +384,7 @@ extend InterfaceEmitter {
         // A record that may be zero-sized is marked so (_zst_marks), else an
         // empty class keeps C++'s one byte. One global scope cannot name
         // carries the mark in its body, publicly: `__kairo_zst_mark` reads it.
-        if zst_marked(d) && !self._global_nameable(d) {
+        if zst_marked(d) && !Speller::global_nameable(d) {
             cur_access = self._access(cur_access, vis_pub(), false, at)
             self._cg->out()->spell(
                 at,
@@ -1436,38 +1436,9 @@ extend InterfaceEmitter {
     }
 
     /// `d` is a class template's body (its primary or a partial
-    /// specialization) that the trait can name (_global_nameable).
+    /// specialization) that the trait can name (Speller::global_nameable).
     priv fn _dm_nameable(self, d: *Decl) -> bool {
-        return isa<Declarations::ClassDecl>(d) && self._global_nameable(d)
-    }
-
-    /// A variable template's specialization for the Kairo type `d` can be
-    /// written at global scope: a type in a function has no name there, and
-    /// one nested in a generic or specialized record is a member of a
-    /// template, which no specialization's pattern can deduce. Those keep
-    /// the primary's answer.
-    prot fn _global_nameable(self, d: *Decl) -> bool {
-        if DeclFacts::decl_is_imported(d) {
-            return false
-        }
-
-        if Speller::in_function_scope(d) {
-            return false
-        }
-
-        var *dc? = d->semantic_dc
-        while dc != &null && dc->is_type_scope() {
-            var *o? = dc->dc_owner
-            if o == &null
-                || DeclFacts::decl_generic_params(o).size() > 0
-                || Speller::is_record_spec(o) {
-                return false
-            }
-
-            dc = dc->dc_parent
-        }
-
-        return true
+        return isa<Declarations::ClassDecl>(d) && Speller::global_nameable(d)
     }
 
     /// The family selects its body by a `requires` clause (_spec_tag), which
@@ -1757,8 +1728,28 @@ extend InterfaceEmitter {
             }
         }
 
-        if d != &null && zst_marked(d) && self._global_nameable(unwrap!(d)) {
+        if d != &null && zst_marked(d) && Speller::global_nameable(unwrap!(d)) {
             self._trait_spec(d, LowerTargets::zst_mark(), "true")
+        }
+    }
+
+    /// LowerTargets::cxx_heap_pick's declaration for each record a generic
+    /// body's `@cxx::new` / `@cxx::delete` may meet, at global scope after
+    /// the definitions (a nested type is named through its owner's). `auto`
+    /// keeps the return type's `::` away from a requires clause.
+    priv fn _cxx_heap_marks(self) {
+        for var d: *Decl in self._plan->heap_records {
+            var head = if (DeclFacts::decl_generic_params(
+                           d,
+                       ).size() > 0) => (self._spell->record_head(d))
+                       else => ""
+            var x = self._trait_arg(d)
+            self._cg->out()->spell(
+                self._at(d),
+                head + "auto " + LowerTargets::cxx_heap_pick() + "(::" + LowerTargets::cxx_heap_key() + "<" + x + ">*, int) -> ::" + LowerTargets::cxx_heap_as() + "<::" + LowerTargets::cxx_heap() + "<" + x + ">>;",
+            )
+
+            self._cg->out()->brk()
         }
     }
 
