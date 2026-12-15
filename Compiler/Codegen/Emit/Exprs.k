@@ -1068,6 +1068,26 @@ extend EmitIR {
 
         var ty = self._spell._type(cast<PointerType>(unwrap!(c))->pointee)
         if n->storage != &null {
+            // a braced array: every element built where it stays, the raw
+            // array's address handed on as its record's
+            var *il? = dyn_cast<InitListExpr>(unwrap!(n->init))
+            if il != &null && Speller::is_array_record(cast<PointerType>(unwrap!(c))->pointee) {
+                s->spell(
+                    n->range,
+                    "(::" + LowerTargets::array_record_ptr() + "(&(::new (",
+                )
+
+                self.emit(unwrap!(n->storage))
+                s->spell(
+                    n->range,
+                    ") ::" + LowerTargets::array_cell() + "<" + ty + ">{",
+                )
+
+                self._init_list(unwrap!(il), true)
+                s->spell(n->range, "})->v))")
+                return
+            }
+
             s->spell(n->range, "(::new (")
             self.emit(unwrap!(n->storage))
             if self._in_place(unwrap!(n->init), ty) {

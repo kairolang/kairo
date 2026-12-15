@@ -69,8 +69,6 @@
 ///     - Records the compiler mints (ADT layouts, tuples, closures).
 ///     - A forward declaration: its definition is the one reported.
 ///     - Library code (SemaContext::in_library): no user can reorder it.
-///     - A record declared inside a function body: the walk covers the
-///       declaration scopes only.
 ///
 ///   The warning is OPT003W, its note OPT003N.
 ///
@@ -147,14 +145,17 @@ import AST::Node::Declarations::{
     FunctionDecl,
     StructDecl,
     UnionDecl,
+    VariableDecl,
 }
 import AST::Node::Program::TopLevelKind
+import AST::Node::Statements::DeclStmt
 import AST::Node::Types::{
     FixedArrayType,
     PointerType,
     strip_nullables,
 }
 import AST::ParamMode::ParamMode
+import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import AST::ZeroSized::plain_enum_zero_sized
 import Diagnostic::Code::DiagCode
 import Diagnostic::DiagBuilder::DiagBuilder
@@ -208,6 +209,30 @@ pub fn zst_enum_c_fix(b: *DiagBuilder, t: *Type?) {
     )->child_first(en->name.range)
 }
 
+/// The declarations written in the statements of one function: a record, an
+/// enum, a union or a function declared in its body, at any block depth and
+/// inside its closures. Each one's own members are the walk's, so the scan
+/// stops at it; a local variable is no declaration scope and is looked
+/// through.
+pub class LocalDecls derives RecursiveASTVisitor<LocalDecls> {
+    pub var found: [*Decl]
+
+    fn LocalDecls(self) { }
+
+    fn visit_decl_stmt(self, n: *DeclStmt) -> bool {
+        if is_null_addr(n) || is_null_addr(n->decl) || n->decl->is_poisoned() {
+            return true
+        }
+
+        if dyn_cast<VariableDecl>(n->decl) != &null {
+            return true
+        }
+
+        self.found.push(n->decl)
+        return false
+    }
+}
+
 pub class FieldOrderLint {
     pub var  sc: *SemaContext
     priv var _q: EnumLayoutQuery
@@ -248,6 +273,7 @@ pub class FieldOrderLint {
         var *fd? = dyn_cast<FunctionDecl>(d)
         if fd != &null {
             self._check_ffi_c(fd)
+            self._walk_locals(unwrap!(fd))
             return
         }
 
@@ -293,6 +319,16 @@ pub class FieldOrderLint {
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             self._walk(*dc->dc_decls.get(i))
+        }
+    }
+
+    /// What `f`'s body declares: a record there is judged as one at file
+    /// scope.
+    priv fn _walk_locals(self, f: *FunctionDecl) {
+        var scan = LocalDecls()
+        scan.dispatch_decl(f)
+        for var i: usize = 0; i < scan.found.size(); ++i {
+            self._walk(scan.found[i])
         }
     }
 

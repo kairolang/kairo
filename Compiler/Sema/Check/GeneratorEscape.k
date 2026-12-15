@@ -39,11 +39,18 @@
 ///     not known here, and so does one over a `const` or reference
 ///     parameter of the walked function.
 ///
+///     A plain address of a local or a by-value parameter (`return &n`,
+///     `return const &s.n`), and a vector or an array that lands as a
+///     slice (`return v`), borrow it too. Either is often stored and taken
+///     back in one function, so it is reported only where nothing can undo
+///     it: returned, itself or held by a local untouched since, or left in
+///     a container that outlives it (PendingStore).
+///
 ///     A closure that captures a local or a by-value parameter by pointer
 ///     (`|*x|`, `|const *x|`, `|*|`, as ClosureCaptures decided) borrows it
 ///     the same way, so the rules above report it when it leaves the
 ///     local's block (closures.mdx, Tether and Lifetime Safety). A copy
-///     capture, `self`, a static, and a name an enclosing closure already
+///     of a local brings what that local borrows; `self`, a static, and a name an enclosing closure already
 ///     holds as a pointer borrow nothing here. A closure's body is judged as
 ///     a function of its own: what the enclosing function declares is not its
 ///     to destroy.
@@ -82,17 +89,21 @@ import AST::Node::Casting::{
     isa_and_present,
 }
 import AST::Node::Declarations::{
+    FieldDecl,
     FunctionDecl,
     ParamDecl,
     StorageClass,
     VariableDecl,
 }
 import AST::Node::Expressions::{
+    AnonInitializerExpr,
     AssignOperatorExpr,
     CallExpr,
     CaptureMode,
     ClosureExpr,
+    InitField,
     ListLiteralExpr,
+    NamedInitializerExpr,
 }
 import AST::Node::PrimaryExpressions::{
     ChainExpr,
@@ -152,6 +163,24 @@ struct GenBorrow {
     pub var origin: u32    = 0
     pub var at:     *Expr? = null
     pub var made:   *Type? = null
+    /// A plain address or a view. It is often stored and put back within
+    /// one function, so only a `return` and a container's keep report it.
+    pub var soft: bool = false
+    /// Held in a record literal's field, which a later store can replace.
+    pub var in_literal: bool = false
+    /// A closure holds it by copy, not as a pointer capture.
+    pub var copied: bool = false
+}
+
+/// A view of a local that a container outliving it took (`out.push(v)`):
+/// an error once the local's block ends, unless the local or the
+/// container is used again before that, which may take the view out.
+struct PendingStore {
+    pub var at:   *Expr?    = null
+    pub var ty:   *Type?    = null
+    pub var what: string    = ""
+    pub var held: GenBorrow = GenBorrow {}
+    pub var into: *Decl?    = null
 }
 
 pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck> {
@@ -173,6 +202,8 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
     priv var _fn: *FunctionDecl? = null
     /// The parameters of the function or closure whose body is walked.
     priv var _params: FrozenList<*ParamDecl>
+    /// The views of the current function's locals still in a container.
+    priv var _pending: [PendingStore]
 
     fn GeneratorEscapeCheck(self, sc: *SemaContext) {
         self.sc  = sc
@@ -214,6 +245,10 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
     /// judged by what it captures (_captured).
     fn visit_closure_expr(self, n: *ClosureExpr) -> bool {
         if !is_null_addr(n) && !n->is_poisoned() {
+            for var i: usize = 0; i < n->held.size(); ++i {
+                self._touched(n->held[i].decl)
+            }
+
             self._walk_body(
                 n->params,
                 n->return_type,
@@ -230,14 +265,16 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
                        ret:    *Type?,
                        block:  *CompoundStmt?,
                        value:  *Expr?) {
-        var s_depth  = self._depth
-        var s_locals = move(self._locals)
-        var *s_ret?  = self._ret
-        var s_params = self._params
-        self._depth  = 0
-        self._locals = []
-        self._ret    = ret
-        self._params = params
+        var s_depth   = self._depth
+        var s_locals  = move(self._locals)
+        var *s_ret?   = self._ret
+        var s_params  = self._params
+        var s_pending = move(self._pending)
+        self._depth   = 0
+        self._locals  = []
+        self._pending = []
+        self._ret     = ret
+        self._params  = params
         if block != &null {
             self.dyn()->traverse_block(unwrap!(block))
         } else if value != &null {
@@ -246,10 +283,11 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
             self._check_return(value)
         }
 
-        self._depth  = s_depth
-        self._locals = s_locals
-        self._ret    = s_ret
-        self._params = s_params
+        self._depth   = s_depth
+        self._locals  = s_locals
+        self._ret     = s_ret
+        self._params  = s_params
+        self._pending = s_pending
     }
 
     fn traverse_compound_stmt(self, n: *CompoundStmt) -> *CompoundStmt {
@@ -263,6 +301,7 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
             n,
         )
 
+        self._end_pending()
         end_block_locals(&self._locals, self._depth)
         self._depth -= 1
         return out
@@ -282,7 +321,7 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
         var nm       = "'" + self._tu.decl_name(d) + "'"
         var b        = self._kept(n->init, n->type_)
         if self._depth == 0 || n->storage == StorageClass::Static || n->is_thread {
-            if b.temp || b.origin > 0 {
+            if b.temp || (b.origin > 0 && !b.soft) {
                 self._report(
                     n->init,
                     "initializes the static variable " + nm,
@@ -299,10 +338,60 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
         }
 
         self._locals.push(
-            BlockLocal { decl: d, depth: self._depth, origin: b.origin, src: b.at },
+            BlockLocal {
+                decl:   d,
+                depth:  self._depth,
+                origin: b.origin,
+                src:    b.at,
+                weak:   b.soft || b.in_literal,
+            },
         )
 
         return out
+    }
+
+    /// The call's own operands name the container and the local, so its
+    /// stores wait until they are walked.
+    fn traverse_call_expr(self, n: *CallExpr) -> *CallExpr {
+        var *out = RecursiveASTVisitor<GeneratorEscapeCheck>::traverse_call_expr(
+            self,
+            n,
+        )
+
+        if !is_null_addr(n) && !n->is_poisoned() {
+            self._note_stores(n)
+        }
+
+        return out
+    }
+
+    /// A use of `n` ends what rests on nothing having touched it since: a
+    /// weak tie of the local itself or to it, and a view waiting in or of it.
+    fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
+        if !is_null_addr(n) && n->resolved_decl != &null {
+            self._touched(n->resolved_decl)
+        }
+
+        return true
+    }
+
+    priv fn _touched(self, d: *Decl?) {
+        for var i: usize = 0; i < self._locals.size(); ++i {
+            if self._locals[i].weak
+                && (self._locals[i].decl == d || place_root_decl(self._locals[i].src) == d) {
+                self._locals[i].origin = 0
+                self._locals[i].weak   = false
+            }
+        }
+
+        var i: usize = 0
+        while i < self._pending.size() {
+            if self._pending[i].into == d || place_root_decl(self._pending[i].held.at) == d {
+                self._pending.swap_remove(i)
+            } else {
+                i += 1
+            }
+        }
     }
 
     /// # the rules
@@ -326,7 +415,7 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
             return true
         }
 
-        if b.origin == 0 {
+        if b.origin == 0 || b.soft {
             return true
         }
 
@@ -357,6 +446,7 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
             if i < self._locals.size() && self._locals[i].origin < b.origin {
                 self._locals[i].origin = b.origin
                 self._locals[i].src    = b.at
+                self._locals[i].weak   = b.in_literal
             }
         }
 
@@ -374,6 +464,16 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
             return true
         }
 
+        // `pop()` in a method names no `self`.
+        var si = self_index(f)
+        if si < f->params.size() && !isa<ChainExpr>(n->callee) {
+            for var i: usize = 0; i < self._params.size(); ++i {
+                if self._params[i]->is_self {
+                    self._touched(self._params[i])
+                }
+            }
+        }
+
         for var i: usize = 0; i < f->params.size(); ++i {
             var fl = self._esc.flow(f, i)
             if fl.sink == SINK_NONE {
@@ -383,6 +483,7 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
             var b = self._param_borrow(n, f, i, false)
             if !b.temp
                 && (b.origin == 0
+                    || b.soft
                     || (fl.sink != SINK_STATIC && !self._sink_outlives(n, f, fl, b.origin))) {
                 continue
             }
@@ -395,25 +496,127 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
                 }
             }
 
-            var recv     = false
-            var *arg?    = call_param_arg(n, f, i, &recv)
-            var *marked? = address_operand(arg)
-            if marked != &null {
-                arg = marked
-            }
-
             // Named by the parameter's type: a vector argument is stored as
             // the slice it converts to.
-            var fd: *Decl = f
             self._report(
-                arg,
-                "is stored by '" + self._tu.decl_name(fd) + "' past the call",
+                self._stored_arg(n, f, i),
+                self._stored_by(f),
                 b,
                 self._param_type(n, f, i),
             )
         }
 
         return true
+    }
+
+    priv fn _stored_arg(self, n: *CallExpr, f: *FunctionDecl, i: usize) -> *Expr? {
+        var recv     = false
+        var *arg?    = call_param_arg(n, f, i, &recv)
+        var *marked? = address_operand(arg)
+        return if (marked != &null) => (marked) else => arg
+    }
+
+    priv fn _stored_by(self, f: *FunctionDecl) -> string {
+        var fd: *Decl = f
+        return "is stored by '" + self._tu.decl_name(fd) + "' past the call"
+    }
+
+    /// The views of a local that call `n` leaves in an object which outlives
+    /// the local's block, onto _pending.
+    priv fn _note_stores(self, n: *CallExpr) {
+        var *f? = called_fn(n)
+        if f == &null {
+            return
+        }
+
+        for var i: usize = 0; i < f->params.size(); ++i {
+            var fl = self._esc.flow(f, i)
+            if fl.sink < 0 || fl.sink_via {
+                continue
+            }
+
+            var recv  = false
+            var *arg? = call_param_arg(n, f, i, &recv)
+            var *to?  = self._param_type(n, f, i)
+            var b     = if (recv) => (GenBorrow {}) else => self._view(arg, to)
+            if b.origin == 0 || !self._sink_outlives(n, f, fl, b.origin) {
+                continue
+            }
+
+            var trecv   = false
+            var *tgt?   = call_param_arg(n, f, fl.sink as usize, &trecv)
+            var *place? = address_operand(tgt)
+            var *into? = place_root_decl(
+                if (place != &null) => (place) else => tgt,
+            )
+
+            if into == &null || self._handed_on(into) {
+                continue
+            }
+
+            self._pending.push(
+                PendingStore {
+                    at: arg,
+                    ty: to,
+                    what: self._stored_by(unwrap!(f)),
+                    held: b,
+                    into: into,
+                },
+            )
+        }
+    }
+
+    /// A live local was made from `d` (`var g = Restore(&out)`) or is a
+    /// closure: its destructor or its call may undo a store into `d` with no
+    /// use of `d` in sight.
+    priv fn _handed_on(self, d: *Decl?) -> bool {
+        for var i: usize = 0; i < self._locals.size(); ++i {
+            var *v? = dyn_cast_if_present<VariableDecl>(self._locals[i].decl)
+            if v == &null {
+                continue
+            }
+
+            var *made? = self._tu.strip_parens(v->init)
+            if isa_and_present<ClosureExpr>(made) {
+                return true
+            }
+
+            var *c? = dyn_cast_if_present<CallExpr>(made)
+            if c == &null {
+                continue
+            }
+
+            for var k: usize = 0; k < c->args.size(); ++k {
+                var *a?     = c->args[k]
+                var *place? = address_operand(a)
+                if place_root_decl(if (place != &null) => (place) else => a) == d {
+                    return true
+                }
+            }
+        }
+
+        return false
+    }
+
+    /// The current block ends: each view of one of its locals still in a
+    /// container dangles from here. A by-value parameter dies with the body.
+    priv fn _end_pending(self) {
+        var i: usize = 0
+        while i < self._pending.size() {
+            if self._pending[i].held.origin < self._depth {
+                i += 1
+                continue
+            }
+
+            self._report(
+                self._pending[i].at,
+                self._pending[i].what,
+                self._pending[i].held,
+                self._pending[i].ty,
+            )
+
+            self._pending.swap_remove(i)
+        }
     }
 
     /// The object call `n` stores into (`fl.sink`, a parameter of `f`)
@@ -466,7 +669,15 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
     priv fn _check_return(self, value: *Expr?) {
         var b = self._kept(value, self._ret)
         if b.temp || b.origin > 0 {
-            self._report(value, "is returned from the function", b)
+            // A vector returned as a slice is named by the slice.
+            var *slot? = self._slot(self._ret)
+            var sliced = b.soft && self._tu.is_slice(slot)
+            self._report(
+                value,
+                "is returned from the function",
+                b,
+                if (sliced) => (slot) else => &null,
+            )
         }
     }
 
@@ -480,7 +691,65 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
             return GenBorrow {}
         }
 
-        return self._borrow(e)
+        var v = self._view(e, slot)
+        return if (v.origin > 0) => (v) else => self._borrow(e)
+    }
+
+    /// What a slot declared `t` holds, its `?` aside. A declared type is as
+    /// written, and the type queries answer only for its canonical one.
+    priv fn _slot(self, t: *Type?) -> *Type? {
+        return self._tu.strip_nullable(self._tu.object_of(t))
+    }
+
+    /// A vector or an array that lands as the slice `slot`: a view of the
+    /// local or by-value parameter it is, or is a part of.
+    priv fn _view(self, e_in: *Expr?, slot: *Type?) -> GenBorrow {
+        var *e? = self._tu.strip_parens(e_in)
+        if e == &null
+            || !e->is_lvalue()
+            || !self._tu.is_slice(self._slot(slot))
+            || !(self._tu.is_vector_like(e->type_) || self._tu.viewable_array(e->type_) != &null)
+            || !self._esc.owned_part(e, true) {
+            return GenBorrow {}
+        }
+
+        var b = self._held(e, false)
+        b.soft = true
+        return b
+    }
+
+    /// `&x` or `const &x.f`: the local or by-value parameter it points
+    /// into. An `unsafe` pointer is the programmer's to keep, and an element
+    /// of a vector is not followed: its buffer can outlive the variable.
+    priv fn _address(self, e: *Expr, place: *Expr?) -> GenBorrow {
+        if self._tu.is_unsafe_ptr(self._tu.strip_nullable(e->type_))
+            || !self._esc.owned_part(place, true) {
+            return GenBorrow {}
+        }
+
+        var b = self._held(place, false)
+        b.soft = true
+        return if (b.temp) => (GenBorrow {}) else => b
+    }
+
+    /// What the fields of a record literal borrow, each as its own slot
+    /// takes it.
+    priv fn _literal(self, fields: FrozenList<InitField>) -> GenBorrow {
+        var out = GenBorrow {}
+        for var i: usize = 0; i < fields.size(); ++i {
+            var *f? = dyn_cast_if_present<FieldDecl>(fields.get(i)->field_decl)
+            var *val? = fields.get(i)->value
+            if f == &null || val == &null {
+                continue
+            }
+
+            if !self._tu.is_unsafe_ptr(self._slot(f->type_)) {
+                out = self._shorter(out, self._kept(val, f->type_))
+            }
+        }
+
+        out.in_literal = true
+        return out
     }
 
     /// What the generator value `e_in` borrows that dies first: through a
@@ -498,7 +767,11 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
             )
 
             if i < self._locals.size() && self._locals[i].origin > 0 {
-                return GenBorrow { origin: self._locals[i].origin, at: self._locals[i].src }
+                return GenBorrow {
+                    origin: self._locals[i].origin,
+                    at:     self._locals[i].src,
+                    soft:   self._locals[i].weak,
+                }
             }
 
             return GenBorrow {}
@@ -506,6 +779,19 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
 
         if isa<ClosureExpr>(e) {
             return self._captured(cast<ClosureExpr>(e))
+        }
+
+        if isa<NamedInitializerExpr>(e) {
+            return self._literal(cast<NamedInitializerExpr>(e)->fields)
+        }
+
+        if isa<AnonInitializerExpr>(e) {
+            return self._literal(cast<AnonInitializerExpr>(e)->fields)
+        }
+
+        var *place? = address_operand(e)
+        if place != &null {
+            return self._address(unwrap!(e), place)
         }
 
         if !isa<CallExpr>(e) {
@@ -529,8 +815,13 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
                 out = self._shorter(out, self._param_borrow(c, f, i, true))
             }
 
+            // A plain address or view is not followed into the callee,
+            // which may walk on from it (`p = p->next`) before it returns.
             if fl.held_val {
-                out = self._shorter(out, self._param_borrow(c, f, i, false))
+                var b = self._param_borrow(c, f, i, false)
+                if !b.soft {
+                    out = self._shorter(out, b)
+                }
             }
         }
 
@@ -538,9 +829,9 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
     }
 
     /// What closure `c` holds by pointer that dies first, read off its
-    /// first use of each pointer capture (the name in a named list). A
-    /// copy, `self`, and an enclosing closure's pointer copied in
-    /// (`via_ptr`) are not followed.
+    /// first use of each pointer capture (the name in a named list), and
+    /// what a local it copies borrows. `self`, and an enclosing closure's
+    /// pointer copied in (`via_ptr`), are not followed.
     priv fn _captured(self, c: *ClosureExpr) -> GenBorrow {
         var out = GenBorrow {}
         if !c->caps_resolved {
@@ -549,7 +840,24 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
 
         for var i: usize = 0; i < c->held.size(); ++i {
             var m = c->held[i].mode
-            if c->held[i].via_ptr || (m != CaptureMode::Ptr && m != CaptureMode::ConstPtr) {
+            if c->held[i].via_ptr || m == CaptureMode::Receiver {
+                continue
+            }
+
+            if m != CaptureMode::Ptr && m != CaptureMode::ConstPtr {
+                var k = local_index(self._locals, c->held[i].decl)
+                if k < self._locals.size() && self._locals[k].origin > 0 {
+                    out = self._shorter(
+                        out,
+                        GenBorrow {
+                            origin: self._locals[k].origin,
+                            at:     self._locals[k].src,
+                            soft:   self._locals[k].weak,
+                            copied: true,
+                        },
+                    )
+                }
+
                 continue
             }
 
@@ -813,7 +1121,7 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
 
         var borrows = "borrows " + nm
         var *root?  = place_root_decl(b.at)
-        var capture = !b.temp && kind == "closure"
+        var capture = !b.temp && !b.copied && kind == "closure"
         if !b.temp {
             dies = f"{nm} is destroyed at the end of its block"
             if isa_and_present<ParamDecl>(root) {

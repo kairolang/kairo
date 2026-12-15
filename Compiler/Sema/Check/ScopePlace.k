@@ -94,6 +94,9 @@ pub struct BlockLocal {
     pub var depth:  u32    = 0
     pub var origin: u32    = 0
     pub var src:    *Expr? = null
+    /// The tie is a plain address, a view or a record literal's field: any
+    /// later use of the local can replace it, so the tie ends there.
+    pub var weak: bool = false
 }
 
 /// The index of `d` in `locals`, locals.size() when it is none of them.

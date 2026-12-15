@@ -1047,12 +1047,26 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
         )
 
         b.first(at)
-        if c != &null && !has_target(c) {
-            b.insert(
-                unwrap!(c)->range.start,
-                f"@target(\"{self._joined(named)}\")\n",
-                f"build {who} with the feature",
-            )
+        if c != &null {
+            var *te? = AttrFacts::target_entry(c)
+            var text = AttrFacts::target_text(c)
+            if te != &null {
+                // the caller's own string takes the feature: a second
+                // `@target` on it is SC144E
+                if !text.is_empty() {
+                    b.fix(
+                        unwrap!(te)->args[0]->range,
+                        f"\"{text},{self._joined(named)}\"",
+                        f"build {who} with the feature",
+                    )
+                }
+            } else if !has_target(c) {
+                b.insert(
+                    unwrap!(c)->range.start,
+                    f"@target(\"{self._joined(named)}\")\n",
+                    f"build {who} with the feature",
+                )
+            }
         }
 
         b.note(

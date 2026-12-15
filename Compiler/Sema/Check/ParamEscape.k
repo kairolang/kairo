@@ -84,6 +84,7 @@ import AST::Node::Casting::{
 }
 import AST::Node::Declarations::{
     AbiKind,
+    FieldDecl,
     FunctionDecl,
     ParamDecl,
     StorageClass,
@@ -94,6 +95,7 @@ import AST::Node::Expressions::{
     CallExpr,
     CaptureMode,
     ClosureExpr,
+    NamedInitializerExpr,
     SubscriptExpr,
 }
 import AST::Node::PrimaryExpressions::{
@@ -101,7 +103,11 @@ import AST::Node::PrimaryExpressions::{
     NamedIdentExpr,
 }
 import AST::Node::Statements::ReturnStmt
-import AST::Node::Types::GenericParamType
+import AST::Node::Types::{
+    CXXLValueRefType,
+    CXXRValueRefType,
+    GenericParamType,
+}
 import AST::ParamMode::ParamMode
 import AST::Visitor::RecursiveASTVisitor::{
     RecursiveASTVisitor,
@@ -937,9 +943,25 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
             return self._captured(cast<ClosureExpr>(e))
         }
 
+        // A closure in a record literal leaves with the record.
+        if isa<NamedInitializerExpr>(e) {
+            var out = Carried {}
+            var *ni = cast<NamedInitializerExpr>(e)
+            for var i: usize = 0; i < ni->fields.size(); ++i {
+                var *fv? = self._tu.strip_parens(ni->fields.get(i)->value)
+                if isa_and_present<ClosureExpr>(fv) {
+                    var h = self._captured(cast<ClosureExpr>(unwrap!(fv)))
+                    out.vals = out.vals | h.vals
+                    out.objs = out.objs | h.objs
+                }
+            }
+
+            return out
+        }
+
         var *place? = address_operand(e)
         if place != &null {
-            var q = if (self._owned_part(place)) => (self._object_param(place, false)) else => 64
+            var q = if (self.owned_part(place)) => (self._object_param(place, false)) else => 64
             if q < 64 {
                 return Carried { objs: (1 as u64) << (q as u64) }
             }
@@ -1025,15 +1047,29 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
 
     /// Place `e` is storage of its root's own: each index on the way is into
     /// a vector, a map or an array, not through a slice or a pointer.
-    priv fn _owned_part(self, e_in: *Expr?) -> bool {
+    /// `in_place`: the bytes are the root's frame storage, so no vector or
+    /// map buffer (a move of the container keeps that alive) and no
+    /// reference, whose referent lives elsewhere.
+    pub fn owned_part(self, e_in: *Expr?, in_place: bool = false) -> bool {
         var *e? = strip_place(e_in)
         while e != &null {
             if isa<NamedIdentExpr>(e) {
-                return true
+                return !in_place || !self._refers(cast<NamedIdentExpr>(e)->resolved_decl)
             }
 
             if isa<ChainExpr>(e) {
-                e = strip_place(cast<ChainExpr>(e)->base)
+                var *ch = cast<ChainExpr>(e)
+                for var i: usize = 0; in_place && i < ch->steps.size(); ++i {
+                    var *st = ch->steps.get(i)
+                    if st->access_kind != ChainExpr::AccessKind::Dot
+                        || st->hop_type != &null
+                        || !isa_and_present<FieldDecl>(st->resolved_decl)
+                        || self._refers(st->resolved_decl) {
+                        return false
+                    }
+                }
+
+                e = strip_place(ch->base)
                 continue
             }
 
@@ -1043,8 +1079,8 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
 
             var *b? = strip_place(cast<SubscriptExpr>(e)->base)
             if b == &null
-                || !(self._tu.is_vector_like(b->type_)
-                    || self._tu.is_map_like(b->type_)
+                || !(!in_place && self._tu.is_vector_like(b->type_)
+                    || !in_place && self._tu.is_map_like(b->type_)
                     || self._tu.viewable_array(b->type_) != &null) {
                 return false
             }
@@ -1053,6 +1089,28 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
         }
 
         return false
+    }
+
+    /// `d` is declared with a C++ reference type: its name is the referent.
+    priv fn _refers(self, d: *Decl?) -> bool {
+        var t:  *Type? = null
+        var *p?        = dyn_cast_if_present<ParamDecl>(d)
+        var *v?        = dyn_cast_if_present<VariableDecl>(d)
+        var *f?        = dyn_cast_if_present<FieldDecl>(d)
+        if p != &null {
+            t = p->type_
+        } else if v != &null {
+            t = v->type_
+            var *vi? = v->init
+            if t == &null && vi != &null {
+                t = vi->type_
+            }
+        } else if f != &null {
+            t = f->type_
+        }
+
+        var *c? = self._canon(t)
+        return isa_and_present<CXXLValueRefType>(c) || isa_and_present<CXXRValueRefType>(c)
     }
 
     /// The parameter of the summarized function that refers to its argument

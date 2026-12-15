@@ -41,6 +41,7 @@ alloc/perf.k	alloc.heap	alloc.scoped,storage.globals
 alloc/scope_deep.k	alloc.scoped	-
 alloc/scope_hash_map.k	alloc.scoped	lib.map-set
 alloc/scope_vector.k	alloc.scoped	lib.vector
+alloc/scoped_base_alias.k	alloc.scoped	life.init
 alloc/scoped_block.k	alloc.scoped	-
 alloc/scoped_class.k	alloc.scoped	lib.string,lib.vector,lib.map-set
 alloc/scoped_class_ctor_init.k	alloc.scoped	life.init
@@ -831,6 +832,7 @@ cli/kcc/kcc_panic_shared_lib.k	cxx.view	panic.lowering,tools.kcc
 cli/kcc/kcc_panic_sites_coff.k	panic.lowering	tools.kcc,cxx.view
 cli/kcc/kcc_panic_two_headers.k	cxx.view	panic.lowering,tools.kcc
 cli/kcc/kcc_panic_two_includes.k	interop.include-k	panic.lowering,cxx.templates
+cli/kcc/kcc_pch_edited_header.k	diag.clang	tools.kcc
 cli/kcc/kcc_plain_enum_c_abi.k	cxx.view	enum.plain,ffi.declarations,attrs,tools.kcc
 cli/kcc/kcc_plain_enum_width.k	cxx.view	enum.plain,null.layout,tools.kcc
 cli/kcc/kcc_preprocessor.k	interop.include-k	pp.macros,pp.options,diag.registry
@@ -865,6 +867,7 @@ cli/lang/edition_values.k	drv.cli	lang.gates,diag.rendering
 cli/lang/fimplicit_conv.k	lang.gates	conv.primitive
 cli/lang/fno_unsafe.k	lang.gates	ptr.kinds
 cli/lang/library_fixed_dialect.k	lang.gates	mod.prelude,cxx.calls,expr.overloads
+cli/lang/library_fixed_unwind_closure.k	lang.gates	mod.prelude
 cli/lang/no_cxx.k	lang.gates	cxx.headers
 cli/lang/no_cxx_ffi_words.k	lang.gates	ffi.declarations
 cli/lang/no_ffi.k	lang.gates	ffi.declarations
@@ -1155,6 +1158,8 @@ codegen/arrays/optional_chain_members_run.k	arrays	lib.slice,null.operators,eval
 codegen/arrays/repeat_const_run.k	arrays	expr.literals,lib.vector,layout.records
 codegen/arrays/runtime_2d_bounds_fail.k	arrays	panic.crash,lib.bounds
 codegen/arrays/runtime_2d_run.k	arrays	iter.for-loops,params.passing
+codegen/arrays/runtime_array_element_drops_run.k	arrays	expr.literals,life.destruction
+codegen/arrays/runtime_array_elements_run.k	arrays	params.passing,closures
 codegen/arrays/runtime_bounds_fail.k	arrays	panic.crash,lib.bounds
 codegen/arrays/runtime_closure_ubsan_run.k	arrays	cg.options
 codegen/arrays/runtime_destroy_order_run.k	arrays	life.destruction
@@ -2610,8 +2615,10 @@ codegen/sequence/assign_index_written_local_run.k	lower.sequencing	ops.semantics
 codegen/sequence/assign_target_first_run.k	lower.sequencing	ops.semantics
 codegen/sequence/assign_target_first_run_reject.k	lower.sequencing	ops.semantics
 codegen/sequence/borrowed_arg_temp_lifetime.k	lower.sequencing	life.destruction
+codegen/sequence/const_arg_temp_place_run.k	lower.sequencing	life.destruction,expr.calls
 codegen/sequence/const_arg_temp_pointer_run.k	lower.sequencing	life.destruction,expr.calls
 codegen/sequence/dependent_init_field_order_run.k	lower.sequencing	move.check,life.destruction,generics.instantiation,alloc.create
+codegen/sequence/for_header_lifted_temp_drop_run.k	lower.sequencing	life.destruction,iter.for-loops
 codegen/sequence/fstring_hole_written_local_run.k	lower.sequencing	fmt.fstrings
 codegen/sequence/generic_move_operand_run.k	lower.sequencing	generics.instantiation,move.copy
 codegen/sequence/global_raw_order_header.k	lower.sequencing	storage.globals,cxx.view
@@ -2683,6 +2690,7 @@ codegen/strings/fstring_hole_pins.k	fmt.fstrings	lib.fmt,opt.pipeline
 codegen/strings/fstring_hole_place_order.k	fmt.fstrings	lower.sequencing,generics.instantiation
 codegen/strings/fstring_hole_read_order.k	fmt.fstrings	lower.sequencing
 codegen/strings/fstring_hole_temp_lifetime.k	fmt.fstrings	lower.sequencing,life.destruction
+codegen/strings/fstring_hole_temp_place_run.k	fmt.fstrings	lower.sequencing,life.destruction
 codegen/strings/fstring_string_hole_turn.k	fmt.fstrings	lower.sequencing,generics.instantiation
 codegen/strings/fstring_string_hole_turn_ref.k	fmt.fstrings	lower.sequencing
 codegen/strings/index_write_cps.k	lib.string	lex.utf8
@@ -3837,6 +3845,7 @@ sema/check/access_rules.k	resolve.visibility	class.virtual,resolve.members
 sema/check/access_static_through_edge.k	resolve.visibility	resolve.members,class.virtual
 sema/check/access_struct_members_other_file.k	resolve.visibility	parse.decl
 sema/check/addr_to_const_lint.k	ptr.kinds	sema.const
+sema/check/address_of_local_returned.k	generators	lib.slice,life.destruction
 sema/check/adt_lifecycle_dtor.k	life.destruction	enum.adt,life.special-members
 sema/check/adt_unknown_facts.k	enum.adt	generics.instantiation,life.special-members
 sema/check/alloc_attr_args.k	alloc.create	attrs
@@ -4055,6 +4064,7 @@ sema/check/field_order_all_flag.k	layout.records	diag.rendering
 sema/check/field_order_ffi_c_signature.k	layout.records	ffi.declarations
 sema/check/field_order_fires.k	layout.records	diag.rendering,ast.core
 sema/check/field_order_kept.k	layout.records	diag.rendering,attrs
+sema/check/field_order_local.k	layout.records	diag.rendering,class.unions
 sema/check/field_order_silent.k	layout.records	-
 sema/check/field_without_type.k	parse.stmt	parse.decl,diag.rendering
 sema/check/field_without_type_accept.k	parse.decl	stmt.bindings,class.out-of-line
@@ -4561,6 +4571,7 @@ sema/expr_typer/quals.k	sema.const	ptr.kinds,expr.type-queries
 sema/expr_typer/receiver_const.k	sema.const	expr.calls,class.virtual,diag.rendering,expr.overloads
 sema/expr_typer/redundant_cast_arm.k	conv.casts	expr.control
 sema/expr_typer/redundant_cast_load_bearing.k	conv.casts	expr.overloads
+sema/expr_typer/redundant_cast_slots.k	conv.casts	expr.overloads
 sema/expr_typer/slice_as_vector_copy.k	lib.slice	conv.casts,lib.vector
 sema/expr_typer/slice_as_vector_not_copyable.k	move.copy	lib.slice,conv.casts
 sema/expr_typer/slice_as_vector_refused.k	conv.casts	lib.slice,lib.vector
@@ -5621,6 +5632,7 @@ sema/target/defined.k	attrs.target	cg.target-cpu
 sema/target/defined_line.k	attrs.target	cg.target-cpu
 sema/target/field_initializer_who.k	attrs.target	attrs
 sema/target/file_line/main.k	attrs.target	types.lanes,mod.import-forms
+sema/target/file_line_block_end.k	attrs.target	attrs
 sema/target/file_line_contents.k	attrs.target	attrs
 sema/target/file_line_nested.k	attrs.target	attrs
 sema/target/file_line_place.k	attrs.target	attrs
@@ -5631,7 +5643,9 @@ sema/target/fn_value_convert.k	attrs.target	types.lanes
 sema/target/grammar.k	attrs.target	attrs
 sema/target/importer_level/main.k	attrs.target	types.lanes,mod.import-forms
 sema/target/intrinsics.k	attrs.target	ffi.declarations
+sema/target/intrinsics_extend.k	attrs.target	ffi.declarations
 sema/target/lanes.k	attrs.target	types.lanes
+sema/target/lanes_cross.k	attrs.target	types.lanes
 sema/target/lanes_implicit.k	attrs.target	types.lanes
 sema/target/layout/mac.k	attrs.target	types.lanes
 sema/target/layout/mac_locals.k	attrs.target	types.lanes

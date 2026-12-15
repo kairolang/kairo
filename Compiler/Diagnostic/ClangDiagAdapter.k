@@ -12,6 +12,7 @@ ffi "c++" import "Native/Types.hh"
 ffi "c++" import "clang/Basic/Diagnostic.h"
 ffi "c++" import "clang/Basic/DiagnosticIDs.h"
 ffi "c++" import "clang/Basic/DiagnosticSema.h" // err_access*
+ffi "c++" import "clang/Basic/DiagnosticSerialization.h" // err_fe_ast_file_modified
 ffi "c++" import "clang/Basic/SourceManager.h"
 ffi "c++" import "llvm/ADT/SmallString.h"
 ffi "c++" import "clang/Lex/Lexer.h"
@@ -388,6 +389,16 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
             && self._is_access_error(info) {
             code = DiagCode(DiagID::I003E)
             msg = "code generation refuses an access Kairo accepted (the access check and the compiled record's access levels or friends disagree; a compiler bug): " + msg
+        }
+
+        // A header rewritten between its precompiled form being built and a
+        // codegen unit loading it: clang's text names the file and the
+        // precompiled header, which is a path nobody wrote. Said as
+        // HeaderIndex says it when it sees the edit first.
+        if lvl == clang::DiagnosticsEngine::Fatal
+            && info.getID() == (clang::diag::err_fe_ast_file_modified as u32) {
+            code = DiagCode(DiagID::I102F)
+            msg += "; a header changed on disk while it was being compiled, compile again once it stops changing"
         }
 
         if kloc.is_valid() {

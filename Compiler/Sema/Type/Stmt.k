@@ -144,6 +144,7 @@ import Sema::Check::ClassLifecycle::{
 import Sema::Check::ConstEval::ConstEval
 import Sema::Check::EffectPropagation::panic_in_generic
 import Sema::Check::FfiRefReturn::check_ref_return_value
+import Sema::Expand::ScopedAllocator::ScopedAllocatorExpand
 import Sema::Lower::LowerSynth::LowerSynth
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::Resolve::ResolutionState::ResolveState
@@ -1311,6 +1312,10 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         self.dyn()->ovl.unsafe_depth = 0
         if n->body_block != &null {
             self.dyn()->dispatch_stmt(unwrap!(n->body_block))
+            ScopedAllocatorExpand::settle_lead(
+                self.dyn()->sc,
+                unwrap!(n->body_block),
+            )
         }
 
         self.dyn()->ovl.unsafe_depth = saved_unsafe

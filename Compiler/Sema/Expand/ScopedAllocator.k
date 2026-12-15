@@ -43,7 +43,9 @@
 ///     (`Base::Base(self, ...)`), which stay its first statements
 ///     (BaseInitCheck); it is recorded in SemaContext::scoped_lead, so a
 ///     constructor that initializes a field in place opens the scope where
-///     the object exists (CtorInitLowering).
+///     the object exists (CtorInitLowering). A base named through an alias
+///     is known only once X binds the call, and settle_lead moves the guard
+///     past it then.
 ///
 ///     An expression-bodied function (`fn f() -> T = e`) becomes the block
 ///     it abbreviates first, as ExprBodyDesugar would make it: `{ return e }`,
@@ -332,15 +334,53 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
         )
     }
 
-    /// How many statements open `blk` as base initializers: where a guard
-    /// goes, after them.
-    pub static fn lead_base_inits(sc: *SemaContext, blk: *CompoundStmt) -> usize {
-        var n: usize = 0
+    /// Where the run of base initializers of `blk` that starts at statement
+    /// `from` ends. The one that opens the block ends where a guard goes.
+    pub static fn lead_base_inits(sc: *SemaContext, blk: *CompoundStmt, from: usize = 0) -> usize {
+        var n = from
         while n < blk->body.size() && ScopedAllocatorExpand::is_base_init_shape(sc, blk->body[n]) {
             n += 1
         }
 
         return n
+    }
+
+    /// Moves the statements insert_lead put ahead of a base initializer
+    /// after it. Before X a base named through an alias (`type B = Base`,
+    /// `B::Base(self, ...)`) does not read as one, so the guard goes first;
+    /// once X bound the callees every one is known. Must run before any
+    /// check reads the order of the body.
+    pub static fn settle_lead(sc: *SemaContext, blk: *CompoundStmt) {
+        var at   = ScopedAllocatorExpand::lead_base_inits(sc, blk)
+        var last = at
+        while last < blk->body.size()
+            && sc->scoped_lead.count(blk->body[last] as usize as u64) != 0 {
+            last += 1
+        }
+
+        var to = ScopedAllocatorExpand::lead_base_inits(sc, blk, last)
+        if last == at || to == last {
+            return
+        }
+
+        var b = ListBuilder<*Stmt>(sc->ctx)
+        for var i: usize = 0; i < at; ++i {
+            b.push(blk->body[i])
+        }
+
+        for var i: usize = last; i < to; ++i {
+            b.push(blk->body[i])
+        }
+
+        for var i: usize = at; i < last; ++i {
+            b.push(blk->body[i])
+        }
+
+        for var i: usize = to; i < blk->body.size(); ++i {
+            b.push(blk->body[i])
+        }
+
+        b.freeze_into(&blk->body)
     }
 
     /// `blk` with `stmts` after its base initializers, each recorded in

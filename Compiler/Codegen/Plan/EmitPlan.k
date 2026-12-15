@@ -561,9 +561,10 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// may_alias). Only then, so other TUs keep their text.
     pub var needs_may_alias: bool = false
     /// A type the plan admits holds a fixed array as a template argument,
-    /// a pointee or a witness's conformer (Speller::is_array_record): the
-    /// preamble must define LowerTargets::array_record and its conversions.
-    /// Only then, so other TUs keep their text.
+    /// a pointee, a runtime array's element or a witness's conformer
+    /// (Speller::is_array_record): the preamble must define LowerTargets::
+    /// array_record and its conversions. Only then, so other TUs keep their
+    /// text.
     pub var needs_array_record: bool = false
     /// A `void` local or parameter, a `fn` type with a `void` parameter or
     /// `()` (Speller::is_unit): the preamble must define LowerTargets::

@@ -446,6 +446,7 @@ pub class InterfaceEmitter {
         out += " constexpr const E* begin() const noexcept { return v; } constexpr const E* end() const noexcept { return v + N; } };"
         out += " template <class A> constexpr typename " + wt + "<A>::t* " + LowerTargets::array_record_ptr() + "(A* p) noexcept {"
         out += " if constexpr (__is_array(A)) return reinterpret_cast<typename " + wt + "<A>::t*>(p); else return p; }"
+        out += " template <class A> struct " + LowerTargets::array_cell() + " { A v; };"
         return out
     }
 

@@ -382,6 +382,11 @@ pub class <T: type> StmtParse {
             return self._parse_assume()
         }
 
+        // a statement of its own: the `}` may follow it
+        if self.dyn()->check(TokenKind::OpAt) && self.dyn()->_file_target_ahead() {
+            return self._error_stmt(self.dyn()->misplaced_file_target())
+        }
+
         var annot: T::PendingAnnotations
         self.dyn()->consume_leading_annotations(&annot, true)
 

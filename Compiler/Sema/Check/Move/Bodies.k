@@ -262,7 +262,7 @@ extend MoveCheck {
     /// `noexcept`: a function by FunctionDecl::no_unwind, a closure (`f`
     /// null) unless the build is -funwind (EmitIR's closure head).
     prot fn _settle_locals(self, f: *FunctionDecl?) {
-        var may_unwind = if (f == &null) => (self.sc->opts.unwind_all) else => !f->no_unwind
+        var may_unwind = if (f == &null) => (self.sc->unwind_all_on()) else => !f->no_unwind
         self._ends.settle(self.sc, may_unwind)
     }
 

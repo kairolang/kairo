@@ -589,6 +589,12 @@ extend EmitPlan {
             // through the record path, which already walks their generic
             // arguments (a tuple's elements are by value, so at `need`).
             case TypeKind::FixedArrayType {
+                // a runtime array's element is a template argument of its
+                // owner, view and helpers
+                if cast<FixedArrayType>(c)->runtime_extent {
+                    self._note_array_record(cast<FixedArrayType>(c)->element)
+                }
+
                 self._admit_type(cast<FixedArrayType>(c)->element, need)
                 self._admit_type(
                     cast<FixedArrayType>(c)->extent_param,

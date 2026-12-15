@@ -205,6 +205,13 @@ pub struct ParserCheckpoint {
     pub var no_comment_skip: bool  = false
 }
 
+/// A `@set_file_target("...")` line as written, wherever it stands.
+pub struct FileTargetLine {
+    pub var whole:  SourceRange = SourceRange::invalid()
+    pub var lparen: SourceRange = SourceRange::invalid()
+    pub var arg:    *Expr?      = null
+}
+
 /// A pack written with its `...` on the wrong side of the name, or with `..`
 /// for `...`. Held while a TentativeGuard drops diagnostics, so a
 /// speculation that commits still reports it; a rollback forgets it.
@@ -3249,7 +3256,7 @@ pub class ASTParse
     }
 
     /// true at `@set_file_target (`. The guard rolls back unconditionally.
-    priv fn _file_target_ahead(self) -> bool {
+    pub fn _file_target_ahead(self) -> bool {
         var t = Self::TentativeGuard(&self)
         if !self.check(TokenKind::OpAt) {
             return false
@@ -3271,30 +3278,29 @@ pub class ASTParse
         // guard dtor rolls back unconditionally (never commit)
     }
 
-    /// `@set_file_target("avx2,fma")` at file scope: the string as
-    /// TranslationUnit::file_target. It is the file's first item: only
-    /// comments and blank lines stand before it, since `defined!` and the
-    /// file's conditional imports are decided at the level it sets. Every
-    /// misplacement is a parse error; TargetCheck reads the string itself.
-    priv fn _parse_file_target(self, program: *Program, annot: *Self::PendingAnnotations) {
-        var at = self._current->range
+    /// The tokens of the `@set_file_target("...")` the cursor is at (the
+    /// caller asked _file_target_ahead): the whole line, its `(` and the
+    /// argument. An unclosed `(` is S102E and the rest of the line skipped.
+    pub fn _take_file_target(self) -> FileTargetLine {
+        var line = FileTargetLine()
+        var at   = self._current->range
         self.advance() // `@`
         self.advance() // `set_file_target`
-        var lparen = self._current->range
+        line.lparen = self._current->range
         self.advance(Self::SkipNL::After) // `(`
-        var *arg? = self.parse_expr()
-        var end   = self._prev->range
+        line.arg = self.parse_expr()
+        var end = self._prev->range
         if self.check(TokenKind::OpRParen) {
             end = self._current->range
             self.advance_raw()
         } else {
             self.diag->report(
                 DiagID::S102E,
-                lparen.start,
+                line.lparen.start,
                 "expected ')' to close '" + LangAttrs::at(
                     LangAttrs::set_file_target(),
                 ) + "('",
-            ).first(lparen)->emit()
+            ).first(line.lparen)->emit()
             while !self.is_eof()
                 && !self._is_terminator_tok(self._current)
                 && !self.check(TokenKind::OpRParen) {
@@ -3306,7 +3312,32 @@ pub class ASTParse
             }
         }
 
-        var whole = at | end
+        line.whole = at | end
+        return line
+    }
+
+    /// A `@set_file_target` at the cursor that is not at file scope: it is the
+    /// file's level, no attribute of what follows, so it is taken and reported.
+    pub fn misplaced_file_target(self) -> SourceRange {
+        var line = self._take_file_target()
+        if self.mode == Self::ParseMode::Full {
+            AttrFacts::report_file_target_misplaced(self.diag, line.whole)
+        }
+
+        return line.whole
+    }
+
+    /// `@set_file_target("avx2,fma")` at file scope: the string as
+    /// TranslationUnit::file_target. It is the file's first item: only
+    /// comments and blank lines stand before it, since `defined!` and the
+    /// file's conditional imports are decided at the level it sets. Every
+    /// misplacement is a parse error; TargetCheck reads the string itself.
+    priv fn _parse_file_target(self, program: *Program, annot: *Self::PendingAnnotations) {
+        var line   = self._take_file_target()
+        var whole  = line.whole
+        var lparen = line.lparen
+        var *arg?  = line.arg
+        var at     = whole
         if self.mode != Self::ParseMode::Full {
             return
         }
@@ -3640,6 +3671,12 @@ pub class ASTParse
                 && file_scope
                 && (self._global_alloc_ahead() || self._file_target_ahead()) {
                 break
+            }
+
+            if resolved.kind == TokenKind::OpAt && self._file_target_ahead() {
+                self.misplaced_file_target()
+                self._skip_nl_fwd()
+                continue
             }
 
             if resolved.kind == TokenKind::OpAt {

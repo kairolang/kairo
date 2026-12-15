@@ -137,6 +137,7 @@ import AST::Node::Statements::{
     CompoundStmt,
     DeclStmt,
     ExpressionStmt,
+    ReturnStmt,
 }
 import AST::Node::Types::{
     CXXLValueRefType,
@@ -1465,6 +1466,10 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             self._raw_ok.pop()
         }
 
+        if !n->place_ref && !n->header_scope {
+            n->init = self._copied(n->init)
+        }
+
         return out
     }
 
@@ -1716,6 +1721,21 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         return false
     }
 
+    /// `a` moves a local _lift_header has put ahead of the declaration.
+    priv fn _moves_lifted(self, a: *Expr) -> bool {
+        var *e? = self.tu.strip_parens(a)
+        var *n? = if (e != &null) => (dyn_cast_if_present<NamedIdentExpr>(
+            self.tu.strip_parens(_moved_place(unwrap!(e))),
+        )) else => &null
+
+        if n == &null {
+            return false
+        }
+
+        var *v? = dyn_cast_if_present<VariableDecl>(n->resolved_decl)
+        return v != &null && v->header_scope
+    }
+
     /// `e`, an operand of a `for` header, bound to a local that `out`
     /// takes; returns what reads it. As _hoist binds it, marked as the
     /// header's own local is.
@@ -1852,6 +1872,14 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                 }
 
                 return e
+            } case ExprKind::SubscriptExpr {
+                // An element read through a pointer (`view(make())[i]`).
+                var *s = cast<Expressions::SubscriptExpr>(e)
+                if s->resolved_op == &null {
+                    s->base = unwrap!(self._lift_header(s->base, out))
+                }
+
+                return e
             } case ExprKind::StmtExpr {
                 var *se = cast<Expressions::StmtExpr>(e)
                 // Its locals are hoisted to run ahead: never under an arm.
@@ -1920,11 +1948,14 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                     }
 
                     // An extension's receiver (`__kairo_tmp(e)`) is borrowed
-                    // whatever its parameter says.
+                    // whatever its parameter says. The move of a local that
+                    // is lifted already is no temporary: bound again, it
+                    // would be a second object with a destructor of its own.
                     var held = self.plan.materialized(a)
                         || !a->is_lvalue() && i < borrowed.size() && borrowed[i] != 0
                     var *mk? = dyn_cast<Expressions::UnaryOperatorExpr>(a)
                     if held
+                        && !self._moves_lifted(a)
                         && (mk == &null || !mk->is_mode_marker)
                         && (quiet || self.plan.synth.pure_read(a))
                         && !isa_and_present<NamedIdentExpr>(
@@ -2020,7 +2051,9 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         var *host? = self._temp_block_recv(n)
         var *r     = self._sequence_call(n, out)
         if host == &null {
-            return self._sink_arg(n, r)
+            var *s = self._sink_arg(n, r)
+            // `(*list(make(), side()))[0]`: an element, read as any place is.
+            return if (s == n && SequenceLowering::ref_result(n)) => (self._sink_read(n)) else => s
         }
 
         var *last = self._tail(unwrap!(host))
@@ -2070,6 +2103,162 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         return &null
     }
 
+    /// What the place `x` is read through: `p` of `*p`, `&p`, `unsafe p`,
+    /// `p.f`, `p->f` and `p[i]`, and the receiver of a call that returns a
+    /// reference; null for any other expression. `to` takes its place.
+    priv fn _step(self, x: *Expr, to: *Expr? = &null) -> *Expr? {
+        match x->kind {
+            case ExprKind::ParenExpr {
+                var *p = cast<Expressions::ParenExpr>(x)
+                if to != &null {
+                    p->inner = unwrap!(to)
+                }
+
+                return p->inner
+            } case ExprKind::UnsafeExpr {
+                var *u = cast<Expressions::UnsafeExpr>(x)
+                if to != &null {
+                    u->operand = unwrap!(to)
+                }
+
+                return u->operand
+            } case ExprKind::UnaryOperatorExpr {
+                var *u = cast<Expressions::UnaryOperatorExpr>(x)
+                var k  = u->op_token.kind
+                if !u->is_prefix()
+                    || u->resolved_op != &null
+                    || u->materialize
+                    || k != TokenKind::OpStar && k != TokenKind::OpAmp {
+                    return &null
+                }
+
+                if to != &null {
+                    u->operand = unwrap!(to)
+                }
+
+                return u->operand
+            } case ExprKind::ChainExpr {
+                var *c = cast<ChainExpr>(x)
+                for var i: usize = 0; i < c->steps.size(); ++i {
+                    var ak = c->steps.get(i)->access_kind
+                    if ak != ChainExpr::AccessKind::Arrow && ak != ChainExpr::AccessKind::Dot {
+                        return &null
+                    }
+                }
+
+                if to != &null {
+                    c->base = to
+                }
+
+                return c->base
+            } case ExprKind::SubscriptExpr {
+                var *s = cast<Expressions::SubscriptExpr>(x)
+                if s->resolved_op != &null {
+                    return &null
+                }
+
+                if to != &null {
+                    s->base = unwrap!(to)
+                }
+
+                return s->base
+            } case ExprKind::CallExpr {
+                var *n  = cast<Expressions::CallExpr>(x)
+                var *r? = self._member_recv(n)
+                if r == &null || !SequenceLowering::ref_result(n) {
+                    return &null
+                }
+
+                if to != &null {
+                    r->base = to
+                }
+
+                return r->base
+            } default {
+                return &null
+            }
+        }
+    }
+
+    /// The block in _temp_blocks that `e` is or is read through: the block
+    /// of `(*first(make(), side())).name[i]`. What reads the place has to
+    /// run in that block, whose temporary the place is a part of.
+    priv fn _through(self, e: *Expr?) -> *Expressions::StmtExpr? {
+        if self._temp_blocks.size() == 0 {
+            return &null
+        }
+
+        var *x? = e
+        while x != &null {
+            var *se? = self._temp_block(x)
+            if se != &null {
+                return se
+            }
+
+            x = self._step(unwrap!(x))
+        }
+
+        return &null
+    }
+
+    /// `e`, read through the block `se` (_through), reading through
+    /// `se`'s tail value instead: what `e` is inside the block.
+    priv fn _opened(self, e: *Expr, se: *Expressions::StmtExpr) -> *Expr {
+        var *tail = self._tail(se)->expr
+        if self._temp_block(e) == se {
+            return tail
+        }
+
+        var *x = e
+        while self._temp_block(self._step(x)) != se {
+            x = unwrap!(self._step(x))
+        }
+
+        self._step(x, tail)
+        return e
+    }
+
+    /// The place `n`, read for its value: moved into the block it is read
+    /// through (_sink), when there is one and the value can leave it.
+    priv fn _sink_read(self, n: *Expr) -> *Expr {
+        if self._is_place(n) || !self._sinkable(n->type_) {
+            return n
+        }
+
+        var *se? = self._through(n)
+        if se == &null {
+            return n
+        }
+
+        return self._sink(unwrap!(se), self._opened(n, unwrap!(se)))
+    }
+
+    /// `e`, the value of a local, a field, an element, an assignment or a
+    /// `return`: a record read whole through a block in _temp_blocks
+    /// (`var r = *first(make(), side())`) is copied inside the block, while
+    /// the temporary it is a part of is alive. That is the one copy the use
+    /// makes: the block's value is a prvalue. A record that is no copy
+    /// (moved on, or neither) stays where it is.
+    priv fn _copied(self, e: *Expr?) -> *Expr? {
+        if e == &null || !e->is_lvalue() || e->type_ == &null {
+            return e
+        }
+
+        var *se? = self._through(e)
+        if se == &null
+            || unwrap!(e->type_)->is_dependent()
+            || unwrap!(e->type_)->is_instantiation_dependent()
+            || !self.plan.synth.is_class_value(canon_unqual(e->type_))
+            || moves_on_pass(self.sc, e->type_)
+            || cannot_copy(self.sc, e->type_) {
+            return e
+        }
+
+        var *r = self._sink(unwrap!(se), self._opened(unwrap!(e), unwrap!(se)))
+        r->type_ = self.tu.as_value(r->type_)
+        return r
+    }
+
     /// The statement whose value a block in _temp_blocks yields: its last,
     /// an expression (_sequence_call writes every one so).
     priv fn _tail(self, se: *Expressions::StmtExpr) -> *ExpressionStmt {
@@ -2089,15 +2278,19 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     }
 
     /// A value of `t` can be a statement expression's value as it is: a
-    /// builtin (void included) or a pointer. A record would be copied out
-    /// of the block, a copy its type may not have.
+    /// builtin (void included), a pointer or an enum with no payload. A
+    /// record place would be copied out of the block, a copy its type may
+    /// not have (_copied); a record prvalue is built in its destination.
     priv fn _sinkable(self, t: *Type?) -> bool {
         if t == &null || unwrap!(t)->is_dependent() || unwrap!(t)->is_instantiation_dependent() {
             return false
         }
 
         var *c? = canon_unqual(t)
-        return c != &null && (isa<BuiltinType>(c) || isa<PointerType>(c))
+        return c != &null
+            && (isa<BuiltinType>(c)
+                || isa<PointerType>(c)
+                || isa<RecordType>(c) && !self.plan.synth.is_class_value(c))
     }
 
     /// `use`, whose operand that was the block `se` is now `se`'s tail
@@ -2123,16 +2316,18 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         return se
     }
 
-    /// `n` (sequenced into `r`) passes a block in _temp_blocks as an
-    /// argument: `use(first(make(), side()))` would read through the
-    /// pointer after `make()`'s temporary ended. `n` is moved into that
+    /// `n` (sequenced into `r`) passes a block in _temp_blocks, or a place
+    /// read through one (`use(*first(..))`), as an argument:
+    /// `use(first(make(), side()))` would read through the pointer after `make()`'s temporary ended. `n` is moved into that
     /// block, or the block's statements into `r` ahead of `n`, so the
     /// temporary lives until `n` returns. Every operand before it then runs
     /// after the block's statements: each is one _sequence_call bound in
     /// `r`, or one that has no effect and reads no state an effect could
     /// change (SeqPlan::observes). Otherwise nothing is moved.
     priv fn _sink_arg(self, n: *Expressions::CallExpr, r: *Expr) -> *Expr {
-        if n->is_poisoned() || !self._sinkable(n->type_) {
+        if n->is_poisoned()
+            || SequenceLowering::ref_result(n) && self._is_place(n)
+            || !self._sinkable(n->type_) && !self.plan.record_prvalue(n) {
             return r
         }
 
@@ -2154,7 +2349,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                 return r
             }
 
-            if self._temp_block(a) != &null {
+            if self._through(a) != &null {
                 at = i
             } else if self.plan.observes(unwrap!(a)) {
                 return r
@@ -2165,10 +2360,12 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             return r
         }
 
-        var *se  = unwrap!(self._temp_block(n->args[at]))
+        var *se  = unwrap!(self._through(n->args[at]))
         var args = self.list_builder<*Expr>()
         for var i: usize = 0; i < n->args.size(); ++i {
-            args.push(if (i == at) => (self._tail(se)->expr) else => n->args[i])
+            args.push(
+                if (i == at) => (self._opened(n->args[i], se)) else => n->args[i],
+            )
         }
 
         args.freeze_into(&n->args)
@@ -2212,8 +2409,10 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     }
 
     /// `n`'s receiver, when it is a block in _temp_blocks whose result is a
-    /// pointer: the receiver is replaced by the block's tail expression and
-    /// the block returned, for transform_call_expr to finish around `n`.
+    /// pointer, or a place read through one (`(*first(..)).get()`): the
+    /// block is replaced by its tail expression there and returned, for
+    /// transform_call_expr to finish around `n`. Not a place whose call
+    /// returns a reference: the block would yield a copy of the referent.
     priv fn _temp_block_recv(self, n: *Expressions::CallExpr) -> *Expressions::StmtExpr? {
         if is_null_addr(n->callee) || !isa<ChainExpr>(n->callee) {
             return &null
@@ -2225,6 +2424,12 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         }
 
         var *se? = self._temp_block(ch->base)
+        if se == &null
+            && !SequenceLowering::ref_result(n)
+            && !SequenceLowering::dependent_result(n) {
+            se = self._through(ch->base)
+        }
+
         if se == &null || se->body->body.size() == 0 {
             return &null
         }
@@ -2237,7 +2442,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             return &null
         }
 
-        ch->base = last->expr
+        ch->base = self._opened(unwrap!(ch->base), unwrap!(se))
         return se
     }
 
@@ -2350,24 +2555,11 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
 
         // `first(make(), side())->v`: the field is read inside the block
         // whose local the pointer points into (_sink).
-        if out != n || n->steps.size() == 0 || self._is_place(n) || !self._sinkable(n->type_) {
+        if out != n || n->steps.size() == 0 {
             return out
         }
 
-        for var i: usize = 0; i < n->steps.size(); ++i {
-            var ak = n->steps.get(i)->access_kind
-            if ak != ChainExpr::AccessKind::Arrow && ak != ChainExpr::AccessKind::Dot {
-                return out
-            }
-        }
-
-        var *se? = self._temp_block(n->base)
-        if se == &null {
-            return out
-        }
-
-        n->base = self._tail(unwrap!(se))->expr
-        return self._sink(unwrap!(se), n)
+        return self._sink_read(n)
     }
 
     /// `*first(make(), side())`: the pointer is read inside the block whose
@@ -2394,19 +2586,11 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             || !n->is_prefix()
             || n->resolved_op != &null
             || n->materialize
-            || k != TokenKind::OpStar
-            || self._is_place(n)
-            || !self._sinkable(n->type_) {
+            || k != TokenKind::OpStar {
             return out
         }
 
-        var *se? = self._temp_block(n->operand)
-        if se == &null {
-            return out
-        }
-
-        n->operand = self._tail(unwrap!(se))->expr
-        return self._sink(unwrap!(se), n)
+        return self._sink_read(n)
     }
 
     /// `x in xs` through a user `op in`: the call is `xs.op_in(x)` (or
@@ -2522,6 +2706,8 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             return out
         }
 
+        n->rhs = unwrap!(self._copied(n->rhs))
+
         if SequenceLowering::wrap_ordered(n, &self.tu) {
             return out
         }
@@ -2585,18 +2771,75 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         places.push(0)
         var hoist: [u8]
         if !self.plan.plan(&ops, &hoist, &places) {
-            return out
+            return self._sink_read(n)
         }
 
         var stmts = self.list_builder<*Stmt>()
-        n->base = self._hoist(n->base, &stmts, false, places[0] != 0)
+        self._bound_temp = false
+        self._held_temp  = false
+        n->base          = self._hoist(n->base, &stmts, false, places[0] != 0)
         if !n->is_lvalue() {
             stmts.push(ExpressionStmt::create(self.ctx, n->range, n))
 
             return self.plan.synth.stmt_expr(n, &stmts, n->type_)
         }
 
-        return self._close_lvalue(n, &stmts, false)
+        // `first(make(), side())[i()]`: the address the block yields can
+        // point into the temporary bound with the base.
+        var temp = self._bound_temp || self._held_temp
+        var *d   = self._close_lvalue(n, &stmts, false)
+        if !temp {
+            return d
+        }
+
+        self._temp_blocks.push(
+            cast<Expressions::StmtExpr>(
+                cast<Expressions::UnaryOperatorExpr>(d)->operand,
+            ),
+        )
+
+        return if (self._is_place(n)) => (d) else => self._sink_read(d)
+    }
+
+    /// Each arm is the value of the `if`, copied where its temporary lives.
+    /// An `if` that is a place keeps its arms places.
+    fn transform_if_expr(self, n: *Expressions::IfExpr) -> *Expr {
+        var *out = ASTWriter<SequenceLowering>::transform_if_expr(self, n)
+        if n->is_lvalue() {
+            return out
+        }
+
+        n->then_expr = unwrap!(self._copied(n->then_expr))
+        for var i: usize = 0; i < n->else_ifs.size(); ++i {
+            var *arm = n->else_ifs.get(i)
+            arm->body = unwrap!(self._copied(arm->body))
+        }
+
+        n->else_expr = unwrap!(self._copied(n->else_expr))
+        return out
+    }
+
+    fn transform_return_stmt(self, n: *ReturnStmt) -> [*Stmt] {
+        var out = ASTWriter<SequenceLowering>::transform_return_stmt(self, n)
+        n->value = self._copied(n->value)
+        return out
+    }
+
+    /// Each element is copied in as a local's value is (_copied).
+    fn transform_list_literal_expr(self, n: *Expressions::ListLiteralExpr) -> *Expr {
+        var *out = ASTWriter<SequenceLowering>::transform_list_literal_expr(
+            self,
+            n,
+        )
+
+        for var i: usize = 0; i < n->elements.size(); ++i {
+            var **slot = n->elements.get(i)
+            if !is_null_addr(*slot) {
+                *slot = unwrap!(self._copied(*slot))
+            }
+        }
+
+        return out
     }
 
     ///   T { b: f(), a: g() }   (declared a, b)
@@ -2641,6 +2884,11 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                           n:             *Expr,
                           @inout fields: FrozenList<Expressions::InitField>,
                           out:           *Expr) -> *Expr {
+        for var i: usize = 0; i < fields.size(); ++i {
+            var *f = fields.get(i)
+            f->value = self._copied(f->value)
+        }
+
         // A field value built in the order written has no prvalue to
         // hand on: it is built where this initializer's field is, so this
         // one is built field by field too, around it.
@@ -3072,10 +3320,11 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
 
         // A block holding a temporary its value points into
         // (`({ R t = make(); first(t) })`) bound to a local here would end
-        // `t` at its own `}`, before this block reads through the local. Its
-        // statements run here instead, ahead of the binding, in the same
-        // order, and its value is what is bound.
-        var *tb? = self._temp_block(e)
+        // `t` at its own `}`, before this block reads through the local, and
+        // so would a place read through one (`*({ .. })`). Its statements run
+        // here instead, ahead of the binding, in the same order, and its
+        // value, or the place, is what is bound.
+        var *tb? = self._through(e)
         if tb != &null {
             var nb = tb->body->body.size()
             for var i: usize = 0; i + 1 < nb; ++i {
@@ -3083,7 +3332,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             }
 
             self._held_temp = true
-            return self._hoist(self._tail(unwrap!(tb))->expr, stmts, consumed, place)
+            return self._hoist(self._opened(e, unwrap!(tb)), stmts, consumed, place)
         }
 
         // An array literal is bound by its elements (SeqPlan::array_literal),
@@ -3410,6 +3659,8 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         var in_order = true
         var impure   = false
         for var i: usize = 0; i < count; ++i {
+            var **slot = n->fields.get(i)
+            *slot = unwrap!(self._copied(*slot))
             if (n->source_order[i] as usize) != i {
                 in_order = false
             }

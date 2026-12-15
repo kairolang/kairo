@@ -28,6 +28,7 @@ import AST::Context::ASTContext::ASTContext
 import AST::Context::InstantiationRegistry::InstantiationRegistry
 import AST::Context::TranslationUnit::TranslationUnit
 import AST::LangItems::HandlerKind
+import AST::VisibilityFacts::is_library_tu
 import Codegen::Sink::EmitSink::EmitSink
 import Config::Target::ObjectFormat
 import Preprocessor::PreprocessorSymbolTable::PreprocessorSymbolTable
@@ -219,7 +220,9 @@ pub class CodegenContext {
             sink->ice_ctx = ctx
         }
 
-        if !is_null_addr(ctx->ci) && ctx->ci->lang.unwind == 1 {
+        // a library closure is noexcept whatever the user passes, as the
+        // library's functions are (SemaContext::unwind_all_on)
+        if !is_null_addr(ctx->ci) && ctx->ci->lang.unwind == 1 && !is_library_tu(ctx->tu) {
             self.opts.unwind = true
         }
 

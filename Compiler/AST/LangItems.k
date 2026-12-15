@@ -3206,6 +3206,14 @@ pub class LowerTargets {
         return "__kairo_arr_ptr"
     }
 
+    /// `template <class A> struct __kairo_arr_cell { A v; };`: an aggregate
+    /// over the raw array A, so `::new (p) __kairo_arr_cell<T[2]>{{x, y}}`
+    /// builds each element in its place. The record's constructors take the
+    /// elements by reference and would move every one.
+    pub static fn array_cell() -> string {
+        return "__kairo_arr_cell"
+    }
+
     /// # Lane vectors and masks (writer: InterfaceEmitter; readers: Speller, EmitIR)
 
     /// `template <class T, int B> using __kairo_lv = T __attribute__((vector_size(B)));`
