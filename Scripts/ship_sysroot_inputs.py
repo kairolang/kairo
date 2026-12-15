@@ -470,7 +470,7 @@ armv6   = "arm"
 thumbv7 = "arm"
 riscv64 = "riscv64"
 riscv32 = "riscv32"
-# Z5: clang's defaults are the ABIs musl's configure accepts (checked with kcc -dM): ppc64
+# clang's defaults are the ABIs musl's configure accepts (checked with kcc -dM): ppc64
 # ELFv2 (_CALL_ELF 2, musl refuses ELFv1), ppc32 and ppc64 long double = double (musl's
 # bits/float.h), mips o32 / n64 hard-float (no -sf SUBARCH), loongarch64 lp64d. kcc passes
 # configure's per-arch asm probes too ('d' constraint on ppc, FCSR on loongarch), so no
@@ -487,7 +487,7 @@ loongarch64 = "loongarch64"
 x32         = "x32"                                # musl configure: x86_64 + __ILP32__
 
 # Kernel headers_install output depends only on the kernel ARCH and not on endianness or the
-# Arm instruction set (P642): linux-uapi/asm/<dir> per arch.
+# Arm instruction set: linux-uapi/asm/<dir> per arch.
 [per_arch.uapi_arch]
 x86_64     = "x86_64"
 i686       = "i686"
@@ -498,7 +498,7 @@ armv6      = "armv6"
 thumbv7    = "armv7"
 riscv64    = "riscv64"
 riscv32    = "riscv32"
-# Z5: from `make headers_install ARCH=<kernel arch>` (Linux 7.0), dirs named by kernel ARCH.
+# from `make headers_install ARCH=<kernel arch>` (Linux 7.0), dirs named by kernel ARCH.
 powerpc     = "powerpc"
 powerpc64   = "powerpc"
 powerpc64le = "powerpc"
@@ -524,9 +524,9 @@ cxx_flags  = ["-nostdlibinc", "-nostdinc++", "-isystem", "{stage}/include"]
 asm_flags  = ["-nostdlibinc", "-isystem", "{stage}/include"]
 assert_cache_regex = ["COMPILER_RT_HAS_[a-z0-9_]+_BFLOAT16:INTERNAL=1"]   # build-builtins.sh:95
 
-# LIBCXX_HAS_MUSL_LIBC: without it __config_site says glibc and <__locale> #errors (P604).
+# LIBCXX_HAS_MUSL_LIBC: without it __config_site says glibc and <__locale> #errors.
 # LIBCXXABI_HAS_CXA_THREAD_ATEXIT_IMPL=OFF: musl has none; a compile-only try_compile "finds" it
-# and libc++abi then needs it strongly (Alpine's references it weakly, as this gives) (P606).
+# and libc++abi then needs it strongly (Alpine's references it weakly, as this gives).
 [runtimes_cmake]                                  # as glibc (build-glibc-runtimes.sh); the
 cmake_defs = ["CMAKE_BUILD_TYPE=Release", "CMAKE_SYSTEM_NAME={sysname}", "CMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY", "CMAKE_POSITION_INDEPENDENT_CODE=ON", "LLVM_ENABLE_PER_TARGET_RUNTIME_DIR=OFF", "LLVM_INCLUDE_TESTS=OFF", "COMPILER_RT_BUILD_CRT=ON", "COMPILER_RT_BUILD_SANITIZERS=OFF", "COMPILER_RT_BUILD_XRAY=OFF", "COMPILER_RT_BUILD_LIBFUZZER=OFF", "COMPILER_RT_BUILD_PROFILE=OFF", "COMPILER_RT_BUILD_MEMPROF=OFF", "COMPILER_RT_BUILD_ORC=OFF", "COMPILER_RT_BUILD_CTX_PROFILE=OFF", "COMPILER_RT_INCLUDE_TESTS=OFF", "LIBUNWIND_ENABLE_SHARED=OFF", "LIBUNWIND_USE_COMPILER_RT=ON", "LIBCXXABI_ENABLE_SHARED=OFF", "LIBCXXABI_USE_LLVM_UNWINDER=ON", "LIBCXXABI_USE_COMPILER_RT=ON", "LIBCXX_ENABLE_SHARED=OFF", "LIBCXX_CXX_ABI=libcxxabi", "LIBCXX_USE_COMPILER_RT=ON", "LIBCXX_INCLUDE_BENCHMARKS=OFF", "LIBCXX_ENABLE_STATIC_ABI_LIBRARY=OFF", "LIBCXX_HAS_MUSL_LIBC=ON", "LIBCXXABI_HAS_CXA_THREAD_ATEXIT_IMPL=OFF"]
 c_flags    = ["-fPIC"]                            # curated musl runtimes were Alpine's (no
@@ -736,7 +736,7 @@ FAMILIES["mingw"] = '''\
 # [toml]; the curated roots are llvm-mingw 20260224's per-arch trees), build-builtins.sh
 # (builtins). The crt (crt objects, libmingw*, the CRT and import libraries) is built from
 # mingw-crt/ (mingw-w64-crt sources + tables, Scripts/mingw_crt_recipe.py); mingw/crt/<arch>
-# holds only what mingw-w64-crt does not build (P623).
+# holds only what mingw-w64-crt does not build.
 family       = "mingw"
 provider     = "mingw"
 arches       = ["x86_64", "i686", "aarch64", "armv7"]
@@ -1211,7 +1211,7 @@ QUIRKS = '''\
 
 # build-builtins.sh:48-50, fetch-musl-compiler-rt.sh:25: Alpine armv7 is AAPCS-VFP
 # (musleabihf); a plain -musl triple makes clang assume soft-float, another call ABI. Every
-# 32-bit Arm musl name is hard-float (names carry no float ABI), thumbv7 too (P642).
+# 32-bit Arm musl name is hard-float (names carry no float ABI), thumbv7 too.
 [quirk.armv7-musl-hardfloat]
 match_family   = ["musl"]
 match_cpu      = ["arm"]
@@ -1219,7 +1219,7 @@ target_rewrite = "{arch}-unknown-linux-musleabihf"
 musl_arch      = "arm"
 
 # build-builtins.sh:72-89 (-fforce-enable-int128 + SOFTWARE_INT128, every musl/mingw arch),
-# Z5: libunwind (LLVM 23) on x32 narrows Registers_x86_64's 64-bit link_reg_t into
+# libunwind (LLVM 23) on x32 narrows Registers_x86_64's 64-bit link_reg_t into
 # LocalAddressSpace's 32-bit pint_t in an initializer list (DwarfParser.hpp:480), an error
 # by default; the value is an x32 address, so it fits. Kept through the derivation's
 # warning filter (runtimes_recipe.py KEEP_W).
@@ -1228,10 +1228,10 @@ match_arch     = ["x32"]
 cflags_stages  = ["runtimes"]
 cflags_add_cxx = ["-Wno-c++11-narrowing"]
 
-# Z5: 32-bit PowerPC and MIPS have no 8-byte lock-free atomics, so clang emits __atomic_*_8
+# 32-bit PowerPC and MIPS have no 8-byte lock-free atomics, so clang emits __atomic_*_8
 # libcalls (the Kairo runtime's mimalloc needs __atomic_load_8), and neither musl nor glibc
 # ships a libatomic (it is GCC's): compiler-rt's atomic.c goes into the builtins, as for MinGW
-# (and riscv32 musl's template fixup, P641). i686 and 32-bit Arm have a lock-free 8-byte op
+# (riscv32 musl gets it from the runtimes template). i686 and 32-bit Arm have a lock-free 8-byte op
 # but only for an 8-aligned object: a u64 at a smaller alignment (packed struct) is a libcall.
 [quirk.atomics-in-builtins-32]
 match_family = ["musl", "glibc"]
@@ -1239,7 +1239,7 @@ match_arch   = ["powerpc", "mips", "mipsel", "i686", "armv6", "armv7", "thumbv7"
 cmake_stages = ["builtins"]
 cmake_defs   = ["COMPILER_RT_EXCLUDE_ATOMIC_BUILTIN=OFF"]
 
-# Z5: compiler-rt spells 64-bit SPARC sparcv9; with COMPILER_RT_DEFAULT_TARGET_ONLY its arch is
+# compiler-rt spells 64-bit SPARC sparcv9; with COMPILER_RT_DEFAULT_TARGET_ONLY its arch is
 # the clang triple's first component (COMPILER_RT_DEFAULT_TARGET_TRIPLE is refused then), and
 # sparc64 is not in its list, so no builtins or crt objects were configured at all. LLVM reads
 # sparc64 and sparcv9 as one arch, so every compile names it sparcv9.
@@ -1317,7 +1317,7 @@ match_arch           = ["aarch64"]
 force_include_stages = ["runtimes"]
 force_include_file   = "shims/freebsd-getauxval.h"
 
-# build-bsd-runtimes.sh:109-114 (kairo-lang P460): dlopen is in libc; a compile-only
+# build-bsd-runtimes.sh:109-114: dlopen is in libc; a compile-only
 # try_compile still finds libdl and libunwind then demands one no static link can give.
 [quirk.netbsd-no-libdl]
 match_family = ["netbsd"]
@@ -1378,7 +1378,7 @@ VALIDATE = {
                    "[exit]\n\"t.c\"      = \"7\"\n\"t.cpp\"    = \"12\"\n\"test.k\"   = \"0\"\n"
                    "\"floats.k\" = \"5\"\n\"tfbf.k\"   = \"1\"\n\n"
                    "# the Kairo float types a program spells: validate SKIPs it where the target lacks one\n"
-                   "# (Z5: no f16 on PowerPC / MIPS, no bf16 there or on SystemZ, no f128 on any of them)\n"
+                   "# (no f16 on PowerPC / MIPS, no bf16 there or on SystemZ, no f128 on any of them)\n"
                    "[types]\n\"floats.k\" = [\"f16\"]\n\"tfbf.k\"   = [\"f128\", \"bf16\"]\n\n"
                    "# defined (T) in every builtins archive (section 4.5); quirks add more.\n"
                    "# build-builtins.sh:106, build-bsd-runtimes.sh:173, build-wasi-builtins.sh:80\n"
@@ -1950,8 +1950,8 @@ def build_mingw(c: Ctx) -> None:
             "include/: the curated windows-gnu roots' include/ (llvm-mingw 20260224), minus c++/ and "
             "libunwind's headers; byte-identical on all four arches, so shipped once",
             "crt/<arch>/: the curated lib/ files that mingw-crt/<arch>.toml [install] does not build "
-            "(winpthreads, libssp, winstorecompat, windowsappcompat, libomp's import lib: P623), verbatim; "
-            "no def/ (mingw-crt builds every import library, P622)", *stats]
+            "(winpthreads, libssp, winstorecompat, windowsappcompat, libomp's import lib), verbatim; "
+            "no def/ (mingw-crt builds every import library)", *stats]
         return
     crt_src = mingw_def_sources(c)
     clang, dlltool = find_tool("clang"), shutil.which("llvm-dlltool")
@@ -2587,7 +2587,7 @@ def main() -> int:
                          "root (armv6/riscv32 musl; Scripts/runtimes_recipe.py --headers)")
     ap.add_argument("--crt-tree", type=Path, default=ROOT / "build" / "relcand",
                     help="toolchain whose kcc builds the mingw-crt / wasi-libc reference builds (linked into a "
-                         "kit without sysroot/, P610)")
+                         "kit without sysroot/)")
     ap.add_argument("--template-recipes", type=Path, nargs="+", default=[],
                     help="runtimes-template step: runtimes-recipe/ dirs to derive over besides <out>/runtimes-recipe "
                          "(the EXTRA targets' tables, e.g. build/sysgen/b3/rr-with-armv6-riscv32)")
@@ -2610,7 +2610,7 @@ def main() -> int:
     ap.add_argument("--report", action="store_true", help="size report + parity check into <scratch>/")
     ap.add_argument("--legacy-links", action="store_true",
                     help="schema 1: keep the BSD symlinks on disk and hash following them (the reader "
-                         "before P612); the default (schema 2) records them in links.tsv instead")
+                         "before schema 2); the default (schema 2) records them in links.tsv instead")
     ap.add_argument("--upgrade-schema", action="store_true",
                     help="allow writing schema 2 over an existing schema 1 tree (a ksys that reads only "
                          "schema 1 then refuses it: flip a shared tree only with its reader)")
@@ -2621,7 +2621,7 @@ def main() -> int:
     have = registry_schema(a.out)
     if have is not None and have != SCHEMA and not (a.upgrade_schema and SCHEMA > have):
         die(f"{a.out} is registry schema {have}, this run would write schema {SCHEMA}: pass "
-            + ("--legacy-links to keep schema 1, or --upgrade-schema to flip it (P612)" if have == 1
+            + ("--legacy-links to keep schema 1, or --upgrade-schema to flip it" if have == 1
                else "no --legacy-links (a schema 2 tree is never downgraded in place)"))
     c = Ctx(a)
     c.share.mkdir(parents=True, exist_ok=True)

@@ -162,6 +162,7 @@ import AST::Context::DeclContext::DeclContext
 import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::{
     decl_in_generic_scope,
+    decl_is_imported,
     decl_is_requirement,
     fn_keeps_value_params,
     is_global_storage,
@@ -1247,10 +1248,14 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             return
         }
 
-        if !f->no_unwind && !self.sc->unwind_all_on() && f->has_body() {
+        if !f->no_unwind
+            && !self.sc->unwind_all_on()
+            && f->has_body()
+            && !decl_is_imported(unsafe (f->first_decl() as *FunctionDecl?)) {
             // X stamps no_unwind on every typed function but one marked
             // `@unwind`; under -funwind none is stamped, and the attribute
-            // itself then supplies the nounwind every callee also keeps.
+            // itself then supplies the nounwind every callee also keeps. A
+            // definition of a header's function has the header's spec.
             self._report_head(
                 f,
                 "is marked " + LangAttrs::quoted(

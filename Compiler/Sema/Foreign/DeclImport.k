@@ -3117,8 +3117,12 @@ pub class DeclImport {
             kf->body_kind = Declarations::FnBodyKind::Virtual
         }
 
+        // `throw()` and __declspec(nothrow) too: a redeclaration of either
+        // must not throw, and `noexcept` agrees with both.
         kf->ffi_noexcept = fd->getExceptionSpecType() == clang::EST_BasicNoexcept
             || fd->getExceptionSpecType() == clang::EST_NoexceptTrue
+            || fd->getExceptionSpecType() == clang::EST_DynamicNone
+            || fd->getExceptionSpecType() == clang::EST_NoThrow
         if is_ctor {
             var unsafe *c = llvm::cast<clang::CXXConstructorDecl>(fd)
             kf->ffi_explicit = c->isExplicit()

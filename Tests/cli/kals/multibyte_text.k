@@ -7,6 +7,7 @@
 fn main() -> i32 { return 0 }
 
 // --- lit wiring -----------------------------------------------------------
+// UNSUPPORTED: system-windows
 // RUN: python3 %S/inputs/multibyte_text.py %lsp_dev %kals | %FileCheck %s
 // CHECK: .clangd written: yes
 // CHECK-NEXT: clangd: PathMatch: ['bé\.cc']

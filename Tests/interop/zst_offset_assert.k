@@ -17,10 +17,10 @@ fn main() -> i32 { return 0 }
 // RUN: %FileCheck %s --input-file %t.d/h/zst_offset_assert.hh
 // RUN: printf '#include "zst_offset_assert.hh"\nint use() { ::zst_offset_assert::Holder h{}; return h.t.x; }\n' > %t.d/use.cc
 // RUN: %clangxx --target=x86_64-linux-gnu -std=c++23 -fsyntax-only -I %t.d/h -I %S/../../Lib %t.d/use.cc
-// CHECK: static_assert(__builtin_offsetof(::zst_offset_assert::Tail<unsigned long>, z) +::zst_offset_assert::Tail<unsigned long>::__kairo_zk(::__kairo_zi<2>
+// CHECK: static_assert(__builtin_offsetof(::zst_offset_assert::Tail<unsigned long{{( long)?}}>, z) +::zst_offset_assert::Tail<unsigned long{{( long)?}}>::__kairo_zk(::__kairo_zi<2>
 // CHECK-NEXT: }
 // CHECK-NEXT: ) == 8);
-// CHECK: static_assert(__builtin_offsetof(::zst_offset_assert::Entry<unsigned long,::zst_offset_assert::Marker>, key)
+// CHECK: static_assert(__builtin_offsetof(::zst_offset_assert::Entry<unsigned long{{( long)?}},::zst_offset_assert::Marker>, key)
 // CHECK: ) == 0);
-// CHECK: static_assert(__builtin_offsetof(::zst_offset_assert::Entry<unsigned long,::zst_offset_assert::Marker>, val)
+// CHECK: static_assert(__builtin_offsetof(::zst_offset_assert::Entry<unsigned long{{( long)?}},::zst_offset_assert::Marker>, val)
 // CHECK: ) == 8);

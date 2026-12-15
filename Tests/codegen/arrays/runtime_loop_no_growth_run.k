@@ -22,6 +22,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring ---
+// REQUIRES: host-linux
 // RUN: rm -f %t.exe
 // RUN: %kairo %s %S/runtime_stack_hook.c -O0 -o %t.exe
 // RUN: %t.exe | %FileCheck %s --match-full-lines

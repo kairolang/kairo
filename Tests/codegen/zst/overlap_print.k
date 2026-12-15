@@ -2,6 +2,7 @@
 // to every field the layout overlaps, as the target's no-unique-address
 // attribute on the field's member; a field without it is printed as its
 // type. Under the MSVC ABI the attribute is MSVC's own spelling.
+// REQUIRES: sysroot-x86_64-windows-msvc
 // RUN: { %kairo %s --type-check-only --print-cxx 2>&1 || true; } | %FileCheck %s
 // RUN: { %kairo %s --type-check-only --print-cxx --target x86_64-windows-msvc 2>&1 || true; } | %FileCheck %s --check-prefix=MSVC
 

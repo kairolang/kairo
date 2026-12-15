@@ -25,12 +25,10 @@ ffi "c++" import "llvm/ADT/SmallVector.h"
 import AST::AttrFacts::AttrFacts
 import AST::Context::DeclContext::DeclContext
 import AST::DeclFacts::{
-    decl_cxx_spelling,
     decl_extension_of,
     decl_fields,
     decl_fold_pin,
     decl_generic_params,
-    decl_in_cxx_template,
     decl_methods,
     eval_assert_of,
     fn_body_is_template,
@@ -99,84 +97,6 @@ import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
 import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
-
-/// Byte offset of the last `needle` in `s`; `usize::MAX` when there is none.
-priv fn _rfind_str(const s: string, const needle: string) -> usize {
-    if needle.size() > s.size() {
-        return usize::MAX
-    }
-
-    var i = s.size() - needle.size() + 1
-    while i > 0 {
-        i -= 1
-        var j: usize = 0
-        while j < needle.size() && s.data()[i + j] == needle.data()[j] {
-            j += 1
-        }
-
-        if j == needle.size() {
-            return i
-        }
-    }
-
-    return usize::MAX
-}
-
-/// What `def`, a Kairo definition of the C++-declared `cxx` (C++ name
-/// `nm`), is when EmitIR cannot write it, worded for SC116E; "" when it
-/// can. A constructor or destructor has no return type and takes member
-/// initializers; a template's member or a function template is defined
-/// per instance, which an out-of-line definition does not spell.
-priv fn _foreign_gap(def: *FunctionDecl, cxx: *FunctionDecl, const nm: string) -> string {
-    var *owner? = cxx->semantic_dc
-    if owner != &null && decl_in_cxx_template(owner->dc_owner) {
-        return "a member of a C++ class template"
-    }
-
-    var last  = nm.copy()
-    var outer = ""
-    var prev  = ""
-    var cut   = _rfind_str(nm, "::")
-    if cut != usize::MAX {
-        last  = nm.subslice(cut + 2, nm.size())
-        outer = nm.subslice(0, cut)
-        var cut2 = _rfind_str(outer, "::")
-        prev = if (cut2 != usize::MAX) => (outer.subslice(
-                   cut2 + 2,
-                   outer.size(),
-               ))
-               else => outer.copy()
-    }
-
-    // The qualifier only: `S::operator<` is an operator, `Q<int>::f` an
-    // instance's member.
-    if _rfind_str(outer, "<") != usize::MAX {
-        return "a member of a C++ class template"
-    }
-
-    if last.starts_with("~") {
-        return "a C++ destructor"
-    }
-
-    if last == prev {
-        return "a C++ constructor"
-    }
-
-    if decl_generic_params(def).size() > 0 {
-        return "a C++ function template"
-    }
-
-    // Below writes a block body only; `= default` / `= delete` went nowhere.
-    if def->body_kind == FnBodyKind::Default {
-        return "a defaulted definition"
-    }
-
-    if def->body_kind == FnBodyKind::Delete {
-        return "a deleted definition"
-    }
-
-    return ""
-}
 
 extend EmitIR {
     /// For a body whose frame holds storage that may be 0 bytes
@@ -1126,10 +1046,8 @@ extend EmitIR {
 
     /// A Kairo definition of a function C++ declares (`fn W::at`, `fn
     /// ns::f`; Speller::defines_foreign), at global scope in the C++
-    /// declaration's own signature: its return, its parameter types (a
-    /// `const T&` the Kairo side reads as `x: T` stays `const T&`), its
-    /// `const`, and `noexcept` only when C++ says so. Anything else would
-    /// declare a second function beside the one C++ calls, and the C++
+    /// declaration's own signature (Speller::foreign_head). Anything else
+    /// would declare a second function beside the one C++ calls, and the C++
     /// declaration would stay undefined. The names are the definition's
     /// own, so the body reads them as written.
     priv fn _foreign_def(self, f: *FunctionDecl) {
@@ -1139,16 +1057,11 @@ extend EmitIR {
 
         var unsafe *cxx = f->first_decl()
         var        at   = Speller::at(f)
-        // The C++ name as imported; qual_name would go through Speller::rep,
-        // which is this Kairo definition, and spell it under the module.
-        var nm = decl_cxx_spelling(unsafe (cxx as *FunctionDecl))
-        if nm.starts_with("::") {
-            nm = nm.subslice(2, nm.size())
-        }
+        var        nm   = Speller::foreign_name(f)
 
         // Nothing below can write these, and C++'s declaration would stay
         // undefined: the link fails naming a symbol, never this line.
-        var gap = _foreign_gap(f, unsafe (cxx as *FunctionDecl), nm)
+        var gap = Speller::foreign_gap(f)
         if !gap.is_empty() {
             var b = self._cg->ctx->diag_sink.report(
                 DiagCode(DiagID::SC116E),
@@ -1170,53 +1083,7 @@ extend EmitIR {
             return
         }
 
-        // The declarator-id is parenthesized (as InterfaceEmitter's explicit
-        // instances): after a class return type, `W ::W::at` would lex as
-        // one nested-name-specifier.
-        var head        = self._spell.declared_return(f) + " (" + nm + ")("
-        var fp:   usize = 0
-        var first       = true
-        for var i: usize = 0; i < f->params.size(); ++i {
-            var *p = f->params[i]
-            if is_null_addr(p) || p->is_self {
-                continue
-            }
-
-            while fp < cxx->params.size()
-                && (is_null_addr(cxx->params[fp]) || cxx->params[fp]->is_self) {
-                fp += 1
-            }
-
-            if fp >= cxx->params.size() {
-                self._ice(
-                    f->range,
-                    "EmitIR: a definition of a C++ function has more parameters than its declaration",
-                )
-            }
-
-            if !first {
-                head += ", "
-            }
-
-            first = false
-            head += self._spell.decl(
-                cxx->params[fp]->type_,
-                self._spell.param_name(p, Speller::fid_of(f)),
-            )
-
-            fp += 1
-        }
-
-        head += ")"
-        if f->is_method() && f->is_const() {
-            head += " const"
-        }
-
-        if cxx->ffi_noexcept {
-            head += " noexcept"
-        }
-
-        self._cg->out()->spell(at, head)
+        self._cg->out()->spell(at, self._spell.foreign_head(f, nm))
         self._body(f, &null)
         self._cg->out()->brk()
     }

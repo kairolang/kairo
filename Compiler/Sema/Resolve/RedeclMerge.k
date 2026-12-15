@@ -32,7 +32,9 @@
 ///            with Kairo's exception spec, not the header's. It is not
 ///            linked to it (only the qualified `fn ns::f` defines a header's
 ///            function, language/c-cpp-calling): an error, with the
-///            qualified name as the fix-it.
+///            qualified name as the fix-it. An `ffi` function is the
+///            header's own function declared again, and takes its
+///            `noexcept`.
 ///
 ///   \par What a SIGNATURE is
 ///     Arity, canonical parameter types in order, and generic-parameter
@@ -2270,16 +2272,26 @@ pub class RedeclMerge {
     /// (NameLookup::walk_qualifier). A twin has the C++ signature the
     /// backend writes for `f` (the exact form of _same_signature): a
     /// Kairo `const x: T` of a record is the header's `const T&`, a plain
-    /// `x: T` its `T`.
+    /// `x: T` its `T`. An `ffi` function may redeclare its twin, and takes
+    /// its `noexcept`: C++ rejects a redeclaration that leaves it out. An
+    /// `ffi "c"` one is C's by name alone, in whatever namespace.
     priv fn _check_header_twin(self, f: *Declarations::FunctionDecl, sp: *Speller) {
         if f->is_poisoned()
             || f->is_out_of_line()
-            || f->has_ffi_linkage()
             || f->clang_decl != &null
             || f->is_operator
             || f->generic_params.size() > 0
             || NameLookup::is_specialization(f)
             || Speller::member_owner(f, true) != &null {
+            return
+        }
+
+        if f->is_ffi_c() {
+            var *h? = unwrap!(self.sc->foreign)->header_c_function(
+                self.sc->ctx->get_spelling(f->name),
+            )
+
+            f->ffi_noexcept = h != &null && h->ffi_noexcept
             return
         }
 
@@ -2327,6 +2339,11 @@ pub class RedeclMerge {
             var *cxx = group[j]
             if cxx == f || !self._cxx_owned(cxx) || !self._same_signature(cxx, f, true) {
                 continue
+            }
+
+            if f->has_ffi_linkage() {
+                f->ffi_noexcept = cxx->ffi_noexcept
+                return
             }
 
             // `::lib::detail::twice` -> `lib::detail::`, the qualifier the

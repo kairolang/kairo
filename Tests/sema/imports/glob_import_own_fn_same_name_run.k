@@ -3,6 +3,7 @@
 // import brings in (TIOCGWINSZ): the call binds to the file's own function and
 // the program compiles and runs.
 
+// UNSUPPORTED: system-windows
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -o %t.exe
 // RUN: %t.exe

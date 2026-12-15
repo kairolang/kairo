@@ -24,6 +24,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring ---
+// REQUIRES: host-linux
 // RUN: { %kairo %s --cxx-flags=-fsanitize=vla-bound --cxx-flags=-fsanitize-trap=vla-bound --print-clang-args || true; } | %FileCheck %s --check-prefix=ARGS
 // ARGS: -fsanitize-trap=vla-bound
 // RUN: rm -f %t.exe

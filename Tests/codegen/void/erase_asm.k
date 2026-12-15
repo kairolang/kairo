@@ -20,7 +20,7 @@ fn caller() -> i32 {
 }
 
 // --- lit wiring ---
-// REQUIRES: clang
+// REQUIRES: clang, sysroot-x86_64-windows-msvc
 // RUN: rm -rf %t.d
 // RUN: %kairo %s -O0 --emit=asm --target=aarch64-linux-gnu --cache-dir %t.d/a0
 // RUN: grep -vE '^[[:space:]]*(\.|//)|^\.L' %t.d/a0/erase_asm.s | %FileCheck %s --check-prefix=A64

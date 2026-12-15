@@ -71,7 +71,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// REQUIRES: llvm-objdump
+// REQUIRES: llvm-objdump, host-linux
 // RUN: rm -rf %t.d && mkdir -p %t.d
 // RUN: %kairo %s -O0 -o %t.d/o0 --cache-dir %t.d/c0
 // RUN: %t.d/o0 > %t.d/o0.txt; echo "exit $?" >> %t.d/o0.txt

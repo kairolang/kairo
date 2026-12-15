@@ -62,6 +62,10 @@ SHAPES = {
     "finally_rest": lambda n: "fn h() {}\nfn f() -> i32 {\n"
     + lines(n, lambda i: f"    var a{i}: i32? = {i}\n    finally {{ h() }}")
     + "\n    return 0\n}",
+    # an exit of the function after each `finally`, and no nullable
+    "finally_exits": lambda n: "fn h(x: i32) {}\nfn f(x: i32) -> i32 {\n"
+    + lines(n, lambda i: f"    if x == {i} {{ return {i} }}\n    finally {{ {'; '.join(['h(x)'] * 8)} }}")
+    + "\n    return 0\n}",
     # functions, each calling the next, down to one with a side effect
     "calls": lambda n: "var last: i32 = 0\n"
     + lines(n, lambda i: f"fn step{i}(x: i32) -> i32 {{ return step{i + 1}(x) }}")

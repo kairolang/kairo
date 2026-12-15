@@ -785,6 +785,16 @@ extend EmitPlan {
     /// carry its `ffi "c"` linkage or `[[noreturn]]`, which a friend
     /// declaration may not.
     priv fn _ff_fn_kind(self, f: *Declarations::FunctionDecl, ns: unsafe *[string]) -> u8 {
+        // A definition of a header's function, a C++ class's method too: the
+        // header declares it, and every type it names, ahead of any record.
+        // Not one returning a nested type: that may be private to the C++
+        // class, and a friend line names it before the method's own scope.
+        if Speller::defines_foreign(f) && !f->is_poisoned() {
+            return if (Speller::foreign_gap(f).is_empty()
+                       && !self._ff_nested(f->return_type, 0)) => 2
+                   else => 0
+        }
+
         // A specialization is befriended with its primary: a friend
         // template declaration names every specialization of it.
         if f->is_poisoned()

@@ -5,7 +5,7 @@
 fn main() -> i32 { return 0 }
 
 // --- lit wiring -----------------------------------------------------------
-// REQUIRES: kcc
+// REQUIRES: kcc, sysroot-x86_64-windows-msvc
 // RUN: rm -rf %t.d && mkdir -p %t.d
 // RUN: printf 'int add(int a, int b) { return a + b; }\n' > %t.d/a.c
 // RUN: %kcc --driver-mode=cl --target=x86_64-pc-windows-msvc -Xkairo --freestanding /nologo /c /Fo%t.d/cl.obj -- %t.d/a.c 2>&1 | %FileCheck %s --allow-empty

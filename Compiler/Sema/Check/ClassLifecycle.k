@@ -960,10 +960,12 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         return if (s != &null) => (s) else => t
     }
 
-    /// Facts for a canonical TYPE: a record's are its decl's; everything
-    /// else is trivially everything, except the library containers, which
-    /// are movable, copyable and non-trivially destroyed, and a by-value
-    /// type that depends on a generic parameter, which is Unknown throughout.
+    /// Facts for a canonical TYPE: a record's are its decl's; an array, a
+    /// tuple and a `T?` that is no pointer have those of what they hold;
+    /// everything else is trivially everything, except the library
+    /// containers, which are movable, copyable and non-trivially destroyed,
+    /// and a by-value type that depends on a generic parameter, which is
+    /// Unknown throughout.
     pub fn facts_of_type(self, t_in: *Type?) -> LifecycleFacts {
         var out = LifecycleFacts()
         // No type is no answer (file header, Asked too early): Yes here would
@@ -1146,10 +1148,24 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                     out.why_not_relocatable = "a nullable value is relocatable only when the value is trivially copyable and trivially destroyed"
                 }
 
-                // It holds the value and destroys it.
+                // It holds the value: it copies, moves and is destroyed as
+                // the value is. `op =` rebuilds it through that transfer, as
+                // an ADT's does.
+                out.in_progress          = vf.in_progress
+                out.copyable             = vf.copyable
+                out.why_not_copyable     = vf.why_not_copyable.copy()
+                out.movable              = vf.movable
+                out.why_not_movable      = vf.why_not_movable.copy()
+                out.category             = self._folded_category(&vf)
+                out.trivially_copyable   = vf.trivially_copyable
+                out.trivial_dtor         = vf.trivial_dtor
                 out.destructible         = vf.destructible
                 out.why_not_destructible = vf.why_not_destructible.copy()
+                out.assignable           = lifecycle_or(vf.copyable, vf.movable)
                 out.unfilled_import      = vf.unfilled_import
+                if out.assignable == LifecycleTri::No {
+                    out.why_not_assignable = "it can be neither copied nor moved"
+                }
 
                 self._held_deprecated_copy(unwrap!(t), &out)
                 return out
@@ -1194,48 +1210,6 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 out->why_not_destructible = f"its element type '{self._tu.str(held[i])}' cannot be destroyed"
             }
         }
-    }
-
-    /// Whether destroying a value of `t` runs no destructor, for the
-    /// destructive fold (file header, destructive). A `T?` that is no
-    /// pointer, an array and a tuple hold their payloads by value and
-    /// destroy them, so each answers as its payload does; facts_of_type
-    /// reads a nullable as trivial whatever it holds, and a part's
-    /// moved-from payload would go undestroyed.
-    priv fn _destroyed_trivially(self, t_in: *Type?) -> LifecycleTri {
-        if t_in == &null {
-            return LifecycleTri::Unknown
-        }
-
-        var *t? = canon_unqual(t_in)
-        if isa_and_present<FixedArrayType>(t) {
-            return self._destroyed_trivially(cast<FixedArrayType>(unwrap!(t))->element)
-        }
-
-        if isa_and_present<NullableType>(t) {
-            var *inner = cast<NullableType>(unwrap!(t))->inner
-            if is_null_addr(inner) || isa_and_present<PointerType>(canon_unqual(inner)) {
-                return LifecycleTri::Yes
-            }
-
-            if unwrap!(t)->is_dependent() || unwrap!(t)->is_instantiation_dependent() {
-                return LifecycleTri::Unknown
-            }
-
-            return self._destroyed_trivially(inner)
-        }
-
-        if self._tu.is_tuple(t) {
-            var out   = LifecycleTri::Yes
-            var elems = self._tu.tuple_elems(t)
-            for var i: usize = 0; i < elems.size(); ++i {
-                out = lifecycle_and(out, self._destroyed_trivially(elems[i]))
-            }
-
-            return out
-        }
-
-        return self.facts_of_type(t).trivial_dtor
     }
 
     /// The facts of a by-value type that depends on a generic parameter: all
@@ -1297,7 +1271,8 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 return f
             }
 
-            var *d? = self._tu.record_decl(c)
+            // A `T?` answers as its `T`.
+            var *d? = self._tu.record_decl(self._tu.strip_nullables(c))
             if d != &null && decl_in_generic_owner(d) {
                 return f
             }
@@ -1720,12 +1695,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
 
             parts_destructive = lifecycle_and(
                 parts_destructive,
-                lifecycle_or(
-                    self._destroyed_trivially(
-                        self._through(unwrap!(fd->type_)->canonical),
-                    ),
-                    ff.destructive,
-                ),
+                lifecycle_or(ff.trivial_dtor, ff.destructive),
             )
 
             self._absorb(
@@ -4120,9 +4090,10 @@ pub fn moves_on_pass(sc: *SemaContext, written: *Type?) -> bool {
     return lifecycle_of(sc)->facts_of(d)->category == LifecycleCategory::Move
 }
 
-/// `t` (through a C++ reference) definitely cannot be copied: a record or a
-/// tuple whose facts say so. A type that hangs on a generic parameter is
-/// not one here; its instance decides (binder_mode_by_instance).
+/// `t` (through a C++ reference) definitely cannot be copied: a record, a
+/// tuple or a nullable of one whose facts say so. A type that hangs on a
+/// generic parameter is not one here; its instance decides
+/// (binder_mode_by_instance).
 ///
 /// A plain `for` or `case` binder of such a type borrows its element
 /// read-only rather than copying it (control-flow.mdx, Loop binders).
@@ -4148,12 +4119,12 @@ priv fn _cannot_transfer(sc: *SemaContext, t: *Type?, by_move: bool) -> bool {
         return false
     }
 
-    var *r? = tu.record_decl(c)
+    var *r? = tu.record_decl(tu.strip_nullables(c))
     if r == &null || isa<InterfaceDecl>(r) {
         return false
     }
 
-    if tu.is_tuple(c) {
+    if tu.is_tuple(c) || isa<NullableType>(unwrap!(canon_unqual(c))) {
         var tf = lifecycle_of(sc)->facts_of_type(c)
         return if (by_move) => (tf.movable == LifecycleTri::No)
                else => (tf.copyable == LifecycleTri::No)

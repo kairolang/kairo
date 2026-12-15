@@ -368,6 +368,20 @@ pub class MoveState {
         return r
     }
 
+    /// A live path on which nothing was moved, ended or is pending: every
+    /// state of this kind is the same one.
+    fn is_clear(const self) -> bool {
+        return !self.dead
+            && self.moved.is_empty()
+            && self.reported.is_empty()
+            && self.pend.is_empty()
+            && self.links.is_empty()
+            && self.ended.is_empty()
+            && self.disarmed.is_empty()
+            && self.parts.is_empty()
+            && self.move_fns.is_empty()
+    }
+
     /// This state, a join of `from` with the exit of code walked from it,
     /// says what `from` does but for the locals that code declared
     /// (`declared[fresh..]`): walked again from here, each declaration

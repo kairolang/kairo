@@ -115,6 +115,28 @@ import Token::Token::Token
 import Token::TokenKind::TokenKind
 import Token::TokenText::TokenText
 
+/// Byte offset of the last `needle` in `s`; `usize::MAX` when there is none.
+priv fn _rfind_str(const s: string, const needle: string) -> usize {
+    if needle.size() > s.size() {
+        return usize::MAX
+    }
+
+    var i = s.size() - needle.size() + 1
+    while i > 0 {
+        i -= 1
+        var j: usize = 0
+        while j < needle.size() && s.data()[i + j] == needle.data()[j] {
+            j += 1
+        }
+
+        if j == needle.size() {
+            return i
+        }
+    }
+
+    return usize::MAX
+}
+
 extend Speller {
     /// # Decl facts
 
@@ -703,6 +725,133 @@ extend Speller {
 
         var first: *Declarations::FunctionDecl? = unsafe (f->first_decl() as *Declarations::FunctionDecl?)
         return first != null && first != f && DeclFacts::decl_is_imported(first)
+    }
+
+    /// The C++ name of `f` (defines_foreign) as imported, no leading `::`.
+    pub static fn foreign_name(f: *Declarations::FunctionDecl) -> string {
+        var nm = DeclFacts::decl_cxx_spelling(
+            unsafe (f->first_decl() as *Declarations::FunctionDecl),
+        )
+
+        if nm.starts_with("::") {
+            nm = nm.subslice(2, nm.size())
+        }
+
+        return nm
+    }
+
+    /// What `f` (defines_foreign) is when EmitIR cannot write it, worded
+    /// for SC116E; "" when it can. A constructor or destructor has no return
+    /// type and takes member initializers; a template's member or a function
+    /// template is defined per instance, which an out-of-line definition
+    /// does not spell.
+    pub static fn foreign_gap(f: *Declarations::FunctionDecl) -> string {
+        var unsafe *cxx    = f->first_decl()
+        var        nm      = Speller::foreign_name(f)
+        var        *owner? = cxx->semantic_dc
+        if owner != &null && DeclFacts::decl_in_cxx_template(owner->dc_owner) {
+            return "a member of a C++ class template"
+        }
+
+        var last  = nm.copy()
+        var outer = ""
+        var prev  = ""
+        var cut   = _rfind_str(nm, "::")
+        if cut != usize::MAX {
+            last  = nm.subslice(cut + 2, nm.size())
+            outer = nm.subslice(0, cut)
+            var cut2 = _rfind_str(outer, "::")
+            prev = if (cut2 != usize::MAX) => (outer.subslice(
+                       cut2 + 2,
+                       outer.size(),
+                   ))
+                   else => outer.copy()
+        }
+
+        // The qualifier only: `S::operator<` is an operator, `Q<int>::f` an
+        // instance's member.
+        if _rfind_str(outer, "<") != usize::MAX {
+            return "a member of a C++ class template"
+        }
+
+        if last.starts_with("~") {
+            return "a C++ destructor"
+        }
+
+        if last == prev {
+            return "a C++ constructor"
+        }
+
+        if DeclFacts::decl_generic_params(f).size() > 0 {
+            return "a C++ function template"
+        }
+
+        // EmitIR writes a block body only; `= default` / `= delete` went nowhere.
+        if f->body_kind == Declarations::FnBodyKind::Default {
+            return "a defaulted definition"
+        }
+
+        if f->body_kind == Declarations::FnBodyKind::Delete {
+            return "a deleted definition"
+        }
+
+        return ""
+    }
+
+    /// `R (nm)(P...) [const] [noexcept]` of `f` (defines_foreign), `nm` its
+    /// C++ name: the C++ declaration's parameter types (a `const T&` the Kairo
+    /// side reads as `x: T` stays `const T&`), its `const`, and `noexcept`
+    /// only when it says so, with the definition's own parameter names. The
+    /// definition and a class's friend line both write this, C++ rejects a
+    /// redeclaration that differs in any of it. The declarator-id is
+    /// parenthesized: after a class return type, `W ::W::at` would lex as
+    /// one nested-name-specifier.
+    fn foreign_head(self, f: *Declarations::FunctionDecl, const nm: string) -> string {
+        var unsafe *cxx        = f->first_decl()
+        var        head        = self.declared_return(f) + " (" + nm + ")("
+        var        fp:   usize = 0
+        var        first       = true
+        for var i: usize = 0; i < f->params.size(); ++i {
+            var *p = f->params[i]
+            if is_null_addr(p) || p->is_self {
+                continue
+            }
+
+            while fp < cxx->params.size()
+                && (is_null_addr(cxx->params[fp]) || cxx->params[fp]->is_self) {
+                fp += 1
+            }
+
+            if fp >= cxx->params.size() {
+                self._ice(
+                    f->range,
+                    "CXXSpell: a definition of a C++ function has more parameters than its declaration",
+                )
+            }
+
+            if !first {
+                head += ", "
+            }
+
+            first = false
+            head += self.decl(
+                cxx->params[fp]->type_,
+                self.param_name(p, Speller::fid_of(f)),
+            )
+
+            fp += 1
+        }
+
+        head += ")"
+        if f->is_method() && f->is_const() {
+            head += " const"
+        }
+
+        if cxx->ffi_noexcept {
+            head += " noexcept"
+        }
+
+        return head
     }
 
     /// The C++ spelling recorded for `f`'s parameter `p`

@@ -59,7 +59,7 @@ fn main() -> i32 {
 // CHECK:       alloca [65 x i8], align 16
 // CHECK-NOT:   __kairo_stack_low
 // CHECK-NOT:   alloca i8, i64 %
-// CHECK-LABEL: define {{.*}}14by_written_varEm(
+// CHECK-LABEL: define {{.*}}14by_written_varE{{[my]}}(
 // CHECK:       __kairo_stack_low
 // CHECK:       alloca i8, i64 %
 // CHECK-LABEL: define {{.*}}9above_capEv(

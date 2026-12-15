@@ -11,7 +11,7 @@ pub fn some() -> Marker? = Marker {}
 fn main() -> i32 { return 0 }
 
 // --- lit wiring ---
-// REQUIRES: clang
+// REQUIRES: clang, sysroot-x86_64-windows-msvc
 // RUN: rm -rf %t.d && mkdir -p %t.d
 // RUN: %kairo %s --type-check-only --emit-headers %t.d/h
 // RUN: %kairo %s --type-check-only --emit-headers %t.d/w --target x86_64-pc-windows-msvc

@@ -1326,13 +1326,16 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     ///   - else `@unwind` on any link, or -funwind: not noexcept, so a C++
     ///     exception from a callee passes through this frame;
     ///   - else noexcept: a C++ exception reaching the frame terminates.
-    /// A function with ffi linkage, or one imported from a header, is never
-    /// stamped: it is C/C++'s own declaration, whose exception spec its
-    /// header already states. Both attributes on one function is SC001E.
-    /// Names probed, never interned: a name this file never spelled is on
-    /// no decl.
+    /// An out-of-line definition of a header's function takes the header's
+    /// specification instead, over both attributes and -funwind. A function
+    /// with ffi linkage, or one imported from a header, is C/C++'s own
+    /// declaration: `noexcept` when the header that declares it says so
+    /// (ffi_noexcept), and never by default. Both attributes on one function
+    /// is SC267E. Names probed, never interned: a name this file never
+    /// spelled is on no decl.
     priv fn _stamp_no_unwind(self, n: *FunctionDecl) {
         if n->has_ffi_linkage() || n->clang_decl != &null {
+            n->no_unwind = n->ffi_noexcept
             return
         }
 
@@ -1381,7 +1384,14 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             b.emit()
         }
 
+        // A definition of a header's function is C++'s declaration with a
+        // body: the header's specification holds, whatever the definition says.
         var spell = no_at != &null || un_at == &null && !self.dyn()->sc->unwind_all_on()
+        var unsafe *head = n->first_decl()
+        if decl_is_imported(unsafe (head as *FunctionDecl?)) {
+            spell = head->ffi_noexcept
+        }
+
         for var i: usize = 0; i < ring.size(); ++i {
             cast<FunctionDecl>(ring[i])->no_unwind = spell
         }

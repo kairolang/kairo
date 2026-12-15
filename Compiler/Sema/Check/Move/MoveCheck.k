@@ -226,6 +226,12 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// Finally bodies being walked: a panic met inside one does not walk
     /// the pending bodies again, its own among them.
     prot var _fin_depth: usize = 0
+    /// The pending finally bodies a walk from a clear state (MoveState::
+    /// is_clear) went through and left clear, meeting no move, exit or
+    /// error: a later exit in that state would only repeat it
+    /// (_run_block_finallys). Taken out when the `finally` is recorded
+    /// again, since a loop's next pass declares what the body reads anew.
+    prot var _fin_clear: llvm::DenseSet<u64>
     /// The label of the LabeledStmt being entered, for the loop it wraps
     /// to take onto its frame (_loop); cleared there.
     prot var _pending_has_label: bool  = false

@@ -6,6 +6,7 @@
 fn main() -> i32 { return 0 }
 
 // --- lit wiring -----------------------------------------------------------
+// REQUIRES: sysroot-x86_64-windows-msvc
 // RUN: %kairo %s --target=x86_64-windows-gnu -O3 --print-clang-args | %FileCheck %s --check-prefix=NONE
 // RUN: %kairo %s --target=x86_64-windows-msvc -O3 --print-clang-args | %FileCheck %s --check-prefix=NONE
 // RUN: %kairo %s --target=arm64-apple-macosx14.0 -O4 --print-clang-args | %FileCheck %s --check-prefix=NONE

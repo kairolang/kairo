@@ -1056,6 +1056,7 @@ codegen/adt/match.k	match.patterns	match.lowering,enum.adt
 codegen/adt/move_payload_no_copy_pair.k	enum.adt	life.special-members
 codegen/adt/noexcept_members.k	enum.adt	panic.sets,cxx.exceptions
 codegen/adt/nongeneric.k	enum.adt	life.special-members,move.copy,layout.records
+codegen/adt/nullable_payload_lifecycle_run.k	enum.adt	life.special-members,null.operators,move.copy
 codegen/adt/packed_record_member_layout.k	layout.records	enum.adt,attrs
 codegen/adt/packed_record_member_layout_reject.k	layout.records	enum.adt
 codegen/adt/payload_field_jump_run.k	enum.adt	panic.lowering,flow.control,expr.control,life.destruction,alloc.create,generators,null.operators
@@ -1630,8 +1631,10 @@ codegen/ffi_c_nounwind.k	cxx.exceptions	cxx.headers,cg.backend
 codegen/ffi_ctor_cast/ctor_cast.k	conv.user	cxx.templates,conv.casts
 codegen/ffi_define_foreign.k	ffi.declarations	cxx.calls,resolve.members
 codegen/ffi_define_foreign_ctor_dtor.k	ffi.declarations	sema.unsupported,resolve.redecl
+codegen/ffi_define_foreign_friend.k	ffi.declarations	cxx.exceptions,resolve.visibility
 codegen/ffi_define_foreign_ns_member.k	ffi.declarations	resolve.names,cxx.calls
 codegen/ffi_define_foreign_operator_lt.k	ffi.declarations	ops.overloading,cxx.calls
+codegen/ffi_define_foreign_reads_priv.k	ffi.declarations	resolve.visibility,cxx.view
 codegen/ffi_dependent_member_path.k	cxx.templates	cxx.types
 codegen/ffi_forwarding/emplace_back.k	cxx.templates	cxx.args,packs
 codegen/ffi_forwarding/explicit_args.k	cxx.templates	cxx.calls
@@ -1639,6 +1642,7 @@ codegen/ffi_forwarding/pack_errors.k	cxx.calls	cxx.templates,packs,diag.renderin
 codegen/ffi_forwarding/std_make_unique.k	cxx.calls	cxx.templates,expr.overloads
 codegen/ffi_forwarding/user_forward.k	cxx.templates	cxx.args,cxx.calls
 codegen/ffi_friend_redeclared.k	cxx.names	cxx.headers,cxx.calls
+codegen/ffi_header_noexcept.k	ffi.declarations	cxx.exceptions,cxx.headers
 codegen/ffi_header_odr/c_header.k	cg.pch	cxx.headers,link.core,cg.backend
 codegen/ffi_header_odr/namespaced.k	cg.pch	cxx.headers,link.core,cg.backend
 codegen/ffi_header_odr/own_import.k	cg.pch	cxx.headers,link.core,cg.backend
@@ -2189,6 +2193,7 @@ codegen/nullable/layout_i686_windows.k	layout.records	null.layout,enum.adt
 codegen/nullable/loop_local_value.k	null.narrowing	flow.control
 codegen/nullable/loops.k	null.narrowing	flow.control,iter.for-loops
 codegen/nullable/match.k	match.lowering	null.operators,match.patterns
+codegen/nullable/move_only_element_run.k	null.operators	lib.vector,life.special-members,move.copy
 codegen/nullable/move_only_nullable_transfer_run.k	move.check	null.operators,life.special-members,closures
 codegen/nullable/narrowed.k	null.narrowing	null.operators,ptr.kinds
 codegen/nullable/narrowed_cast_else_if_loop.k	null.narrowing	conv.casts,flow.control
@@ -4188,6 +4193,7 @@ sema/check/nonnull_compare.k	ptr.kinds	null.operators,diag.rendering
 sema/check/null_compared_nested.k	ptr.kinds	null.operators
 sema/check/null_into_safe_pointer.k	ptr.kinds	null.operators,diag.rendering
 sema/check/null_safe_pointer.k	ptr.kinds	null.operators
+sema/check/nullable_lifecycle.k	life.special-members	null.operators,move.check,eval.constants
 sema/check/nullable_overload_cv.k	expr.overloads	null.operators,sema.const
 sema/check/nullable_overload_cv_reject.k	expr.overloads	null.operators
 sema/check/offsetof.k	expr.type-queries	tuples,layout.records
@@ -5299,6 +5305,7 @@ sema/move_check/element_move_param.k	move.check	lib.vector,params.modes
 sema/move_check/element_move_param_run.k	move.check	lib.vector
 sema/move_check/element_plain_move_param.k	move.check	params.modes,lib.vector
 sema/move_check/field_write_after_move.k	move.check	life.init,tuples
+sema/move_check/finally_after_clear_exit.k	finally	move.check,flow.control
 sema/move_check/finally_after_move.k	life.finally-call	move.check
 sema/move_check/finally_exit.k	finally	move.check
 sema/move_check/identity_cast_moves.k	move.check	conv.casts,lib.vector,lib.string
@@ -5561,6 +5568,7 @@ sema/scaling/early_returns.k	move.check	null.narrowing
 sema/scaling/eval_chain.k	eval.constants	-
 sema/scaling/extend_blocks.k	resolve.redecl	extend
 sema/scaling/finally_blocks.k	null.narrowing	flow.control
+sema/scaling/finally_exits.k	move.check	finally
 sema/scaling/finally_rest.k	null.narrowing	finally
 sema/scaling/match_char_arms.k	match.lowering	match.patterns
 sema/scaling/match_payload_arms.k	match.patterns	enum.adt,match.lowering

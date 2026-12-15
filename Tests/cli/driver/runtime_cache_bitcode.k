@@ -6,7 +6,7 @@
 fn main() -> i32 { return 7 }
 
 // --- lit wiring -----------------------------------------------------------
-// REQUIRES: default-sysroot
+// REQUIRES: default-sysroot, host-linux
 // RUN: rm -rf %t.c && mkdir -p %t.c
 // RUN: env KAIRO_CACHE_DIR=%t.c env KAIRO_NO_CACHE=0 %kairo %s -o %t.exe -O3 -v 2>&1 | %FileCheck %s --check-prefix=COLD
 // COLD:     runtime cache miss: {{.*}}.tmp.c/rt/mimalloc-{{[0-9A-F]+}}-{{[0-9A-F]+}}.o

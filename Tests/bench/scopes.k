@@ -57,10 +57,8 @@ static sink: usize = 0
 fn nest(d: usize) {
     if d == 0 { run(); return }
     level += 1
-    @set_scoped_allocator(Bump) {
-        nest(d - 1)
-        level -= 1
-    }
+    @set_scoped_allocator(Bump) { nest(d - 1) }
+    level -= 1      // after the block: its leave() still needs this depth's arena
 }
 
 fn main() -> i32 {

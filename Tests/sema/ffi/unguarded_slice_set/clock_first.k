@@ -1,3 +1,4 @@
+// REQUIRES: run-x86_64-linux-musl
 // RUN: rm -f %t.exe
 // RUN: { %kairo %s --type-check-only --target x86_64-linux-musl 2>&1 || true; } | %FileCheck %s --allow-empty
 // RUN: %kairo %s --target x86_64-linux-musl -o %t.exe --cache-dir %t.d

@@ -1275,7 +1275,16 @@ extend InterfaceEmitter {
     /// the record's namespace, which file_friends made sure is its own;
     /// `qualified`, it names one declared ahead of the record
     /// (EmitPlan::friend_early).
+    /// A definition of a C++-declared function (Speller::defines_foreign)
+    /// repeats the header's declaration, as the definition itself does.
     priv fn _friend_fn_text(self, f: *Declarations::FunctionDecl, qualified: bool) -> string {
+        if Speller::defines_foreign(f) {
+            return "friend " + self._spell->foreign_head(
+                f,
+                self._spell->qual_name(f),
+            ) + ";"
+        }
+
         var s = self._spell->template_head(f)
         s += "friend "
         // The calling convention is no attribute in that sense: it is part

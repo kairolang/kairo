@@ -1,5 +1,6 @@
 // A row index past the row count of `[[T; n]; m]` crashes with the fixed
 // array's message, on both storage paths.
+// REQUIRES: host-linux
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -O0 -o %t.exe
 // RUN: not --crash %t.exe 2>&1 | %FileCheck %s

@@ -120,6 +120,7 @@ extend MoveCheck {
                     kairo::std::ice_fail("MoveCheck: `finally` outside a block")
                 }
 
+                self._fin_clear.erase(s as usize as u64)
                 self._blocks[self._blocks.size() - 1].push(
                     cast<Statements::FinallyStmt>(s),
                 )

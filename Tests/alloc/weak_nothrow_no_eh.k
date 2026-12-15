@@ -14,7 +14,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring ---
-// REQUIRES: llvm-nm
+// REQUIRES: llvm-nm, run-x86_64-linux-musl
 // RUN: rm -rf %t.d
 // RUN: %kairo %s --target=x86_64-linux-musl -O2 -o %t.exe --cache-dir %t.d
 // RUN: %t.exe

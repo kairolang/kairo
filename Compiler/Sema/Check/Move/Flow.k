@@ -303,9 +303,29 @@ extend MoveCheck {
             k = k - 1
             var *fin = self._blocks[i][k]
             if !is_null_addr(fin) && !is_null_addr(fin->body) {
+                // An open `try` takes the state of a panic in the body, and
+                // an open operand list the moves made in it.
+                var key = (fin as usize as u64)
+                var clear = self._tries.is_empty()
+                    && self._list_mark == usize::MAX
+                    && self._st.is_clear()
+                if clear && self._fin_clear.count(key) != 0 {
+                    continue
+                }
+
+                var moves  = self._ends.clock
+                var leaves = self._leaves
+                var errors = self.n_errored
                 self._fin_depth += 1
                 self.dispatch_stmt(fin->body)
                 self._fin_depth -= 1
+                if clear
+                    && self._st.is_clear()
+                    && self._ends.clock == moves
+                    && self._leaves == leaves
+                    && self.n_errored == errors {
+                    self._fin_clear.insert(key)
+                }
             }
         }
 

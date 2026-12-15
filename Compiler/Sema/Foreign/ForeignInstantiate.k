@@ -1256,6 +1256,35 @@ pub class ForeignInstantiate {
         return verdict
     }
 
+    /// The function some header of the build declares as C's `name` at file
+    /// scope, or null. The importing file need not be this one: every TU
+    /// compiles beside all the build's headers, so a Kairo `ffi "c"`
+    /// declaration of that name redeclares it there. Null for a system
+    /// header's: clang lets a redeclaration of one leave `noexcept` out,
+    /// and whether it is written there differs between C libraries.
+    fn header_c_function(self, const name: string) -> *FunctionDecl? {
+        var usr = "c:@F@" + name
+        var *f? = dyn_cast_if_present<FunctionDecl>(
+            self._reg->find(kairo::sref(usr)),
+        )
+
+        if f == &null {
+            return &null
+        }
+
+        // Under the set lock, for decl_purity's reason.
+        var unsafe *cd = decl_clang(f)
+        var unsafe *hs = unsafe (decl_origin_set(f) as unsafe *HeaderSet)
+        if cd == &null || hs == &null {
+            return f
+        }
+
+        var        slock = kairo::std::LockGuard(*hs->sema_lock())
+        var unsafe *d    = unsafe (cd as unsafe *clang::Decl)
+        var unsafe *csm  = unsafe &d->getASTContext().getSourceManager()
+        return if (csm->isInSystemHeader(d->getLocation())) => (&null) else => f
+    }
+
     /// What clang says of the imported function `f`'s side effects (see
     /// Native/ClangPurity.k): 0 none, 1 const, 2 pure.
     ///
