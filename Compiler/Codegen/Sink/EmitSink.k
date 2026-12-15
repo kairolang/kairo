@@ -159,6 +159,12 @@ pub class EmitSink {
         return false
     }
 
+    /// What is written until the next in_order(false) is a forward
+    /// declaration that needs what precedes it complete: TextSink's layout
+    /// mode, which collects the others ahead of the header, leaves it in
+    /// place. The other sinks keep every token in order.
+    virtual fn in_order(self, on: bool) { }
+
     /// The anchor for a TU's tokens with no Kairo bytes of their own (its
     /// helpers, a directive), given `byte0`, the first byte of its file.
     /// TokenSink makes it zero-length under debug info, which marks those

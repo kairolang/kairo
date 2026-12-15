@@ -190,24 +190,21 @@ extend CompilerInstance {
             }
         }
 
-        // A bare-metal target's runtime takes compiler-rt's helpers too; the
-        // sources stamp their dir's headers with them.
-        if !os_inc.is_empty() && self._bare_metal() {
-            var crt = self._builtins_src_dir()
-            if !crt.is_empty() {
-                var names = LinkFS::list_dir(crt)
-                names.sort()
-                for *name in names {
-                    if LinkText::ends_with(name->copy(), ".h") {
-                        out += CompilerInstance::_rt_stamp(
-                            crt.copy() + "/" + *name,
-                        )
-                    }
-                }
-
-                for *name in ResourceLayout::bare_builtins_sources() {
+        // compiler-rt's helpers, where the runtime takes them; the sources
+        // stamp their dir's headers with them.
+        var helpers = self._builtins_sources()
+        if !helpers.is_empty() {
+            var crt   = self._builtins_src_dir()
+            var names = LinkFS::list_dir(crt)
+            names.sort()
+            for *name in names {
+                if LinkText::ends_with(name->copy(), ".h") {
                     out += CompilerInstance::_rt_stamp(crt.copy() + "/" + *name)
                 }
+            }
+
+            for *f in helpers {
+                out += CompilerInstance::_rt_stamp(f->copy())
             }
         }
 

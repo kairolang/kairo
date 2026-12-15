@@ -114,6 +114,7 @@ import AST::DeclFacts::{
     decl_is_instance,
     decl_pattern,
     decl_type_owner,
+    peel_ref,
 }
 import AST::EnumNiche::enum_niche_kind
 import AST::LangItems::{
@@ -160,6 +161,7 @@ import AST::Node::Declarations::{
     StorageClass,
     StructDecl,
     TransferKind,
+    TypeAliasDecl,
     UnionDecl,
     VariableDecl,
 }
@@ -223,6 +225,10 @@ import Sema::Check::ScopedAllocator::ScopedAllocatorCheck
 import Sema::Expand::ScopedAllocator::ScopedAllocatorExpand
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
+import Sema::Type::TargetFeatures::{
+    refuse_soft_f80,
+    soft_f80,
+}
 import Sema::Type::TypeUtil::TypeUtil
 import Support::NullAddr::is_null_addr
 import Support::Spelling::{
@@ -2529,6 +2535,17 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             return
         }
 
+        if soft_f80(self.sc) && self._holds_f80(unwrap!(d)) && !(at.start in self._seen) {
+            self._seen.push(at.start)
+            refuse_soft_f80(
+                self.sc,
+                at,
+                f"the 'long double' of '{self._tu.decl_name(d)}'",
+            )
+
+            return
+        }
+
         self._undefined_use(unwrap!(d), if (name_at.is_valid()) => (name_at) else => at)
         self._report_marked(
             attr_marking(self.sc, d, LangAttrs::deprecated()),
@@ -2536,6 +2553,46 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             DiagID::SC146W,
             "deprecated",
         )
+    }
+
+    /// A use of `d` is an f80 value with no `f80` written: a C function that
+    /// takes or returns a `long double`, a C variable or a field of one, and
+    /// an alias of it (`std::ctypes::longdouble`). Not a Kairo variable,
+    /// whose initializer is the use.
+    priv fn _holds_f80(self, d: *Decl) -> bool {
+        var *al? = dyn_cast<TypeAliasDecl>(d)
+        if al != &null {
+            return self._is_f80(al->aliased)
+        }
+
+        var *fd? = dyn_cast<FieldDecl>(d)
+        if fd != &null {
+            return self._is_f80(fd->type_)
+        }
+
+        var *v? = dyn_cast<VariableDecl>(d)
+        if v != &null {
+            return decl_is_imported(v) && self._is_f80(v->type_)
+        }
+
+        var *f? = dyn_cast<FunctionDecl>(d)
+        if f == &null {
+            return false
+        }
+
+        for var i: usize = 0; i < f->params.size(); ++i {
+            if self._is_f80(f->params[i]->type_) {
+                return true
+            }
+        }
+
+        return self._is_f80(f->return_type)
+    }
+
+    /// `t`, or what it refers to, is f80.
+    priv fn _is_f80(self, t: *Type?) -> bool {
+        return t != &null
+            && self._tu.kind_of(peel_ref(canon_unqual(t->canonical))) == BuiltinKind::F80
     }
 
     /// A use at `at` of the declaration `m` marks: `id` ("'f' is `word`:

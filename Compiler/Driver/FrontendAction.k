@@ -1280,7 +1280,7 @@ pub class FrontendAction {
                 )
 
                 var x86 = bi->macro_predefined("__x86_64__") || bi->macro_predefined("__i386__")
-                self._ci->invocation()->target.x87_only = x86 && !bi->macro_predefined("__SSE2__")
+                self._ci->invocation()->target.no_sse2 = x86 && !bi->macro_predefined("__SSE2__")
             }
         }
 
@@ -4679,7 +4679,7 @@ pub class FrontendAction {
                     src = objcache_hash128_bytes(buf.data(), buf.size())
                 }
 
-                j->record = ocache.record_asm(
+                j->record = ocache.record_text(
                     ocache.record(
                         j->key,
                         ObjectCache::clean(modname),
@@ -5364,7 +5364,7 @@ pub class FrontendAction {
             src = objcache_hash128_bytes(buf.data(), buf.size())
         }
 
-        c->record = ocache->record_asm(
+        c->record = ocache->record_text(
             ocache->record(
                 c->key,
                 ObjectCache::clean(modname.copy() + " " + what),

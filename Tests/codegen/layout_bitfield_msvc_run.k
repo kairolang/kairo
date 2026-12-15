@@ -117,10 +117,12 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// REQUIRES: wine, sysroot-x86_64-windows-msvc
+// REQUIRES: wine, sysroot-x86_64-windows-msvc, sysroot-x86_64-windows-gnu
 // RUN: rm -rf %t && mkdir -p %t
 // RUN: %kairo %s --target=x86_64-windows-msvc -o %t/layout.exe --cache-dir %t/c
 // RUN: %wine %t/layout.exe | %FileCheck %s
+// RUN: %kairo %s --target=x86_64-windows-gnu -o %t/mingw.exe --cache-dir %t/c
+// RUN: %wine %t/mingw.exe | %FileCheck %s
 // CHECK: B1 16 4 e=12/12 true
 // CHECK-NEXT: B2 6 2 y=4/4 true
 // CHECK-NEXT: B3 6 2 c=4/4 true

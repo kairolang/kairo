@@ -37,7 +37,8 @@
 ///   built from one tree into one --cache-dir, reuse each other's objects.
 ///
 ///   An object is self-validating: its record (an SHF_EXCLUDE / no-load /
-///   LNK_REMOVE section the linker drops) holds the key it was built
+///   LNK_REMOVE section the linker drops, or a block of its own after the
+///   module of a bitcode object) holds the key it was built
 ///   under, and a lookup accepts a file only when that key equals the one
 ///   it wants. The file name is a hint; a file with no record, another
 ///   schema's or a damaged one is a miss, never trusted.
@@ -77,7 +78,10 @@ import Driver::CacheFormat::{
     fingerprint_schema_key,
     fingerprint_version_key,
 }
-import Interop::Clang::ClangBackend::ClangBackend
+import Interop::Clang::ClangBackend::{
+    ClangBackend,
+    lto_bitcode,
+}
 import Interop::Clang::HeaderSet::HeaderSet
 import Interop::Clang::HeaderSetCache::HeaderSetCache
 import Native::ObjCache::{
@@ -184,10 +188,11 @@ pub class ObjectCache {
     pub var compiled:  usize = 0
     pub var stored:    usize = 0
 
-    priv var _f_lines:   string   = "" ///< F's parts, one per line, for the record
-    priv var _diag_part: string   = "" ///< clang -W words: what clang reports, not what it emits
-    priv var _includes:  [string]      ///< -include files, hashed with the headers
-    priv var _fmt:       u8       = 0  ///< 0 ELF, 1 Mach-O, 2 COFF
+    priv var _f_lines:   string   = ""    ///< F's parts, one per line, for the record
+    priv var _diag_part: string   = ""    ///< clang -W words: what clang reports, not what it emits
+    priv var _includes:  [string]         ///< -include files, hashed with the headers
+    priv var _fmt:       u8       = 0     ///< 0 ELF, 1 Mach-O, 2 COFF
+    priv var _bitcode:   bool     = false ///< the objects are bitcode (lto_bitcode)
     /// begin_run's view of the graph for tu_headers: every header file once
     /// (index = rank in path order) with its content hash (filled on first
     /// use), whether it is imported as C and whether clang counts it a
@@ -254,7 +259,7 @@ pub class ObjectCache {
             }
         }
 
-        // The record needs a section every link leaves out (record_asm). A
+        // The record needs a section every link leaves out (record_text). A
         // wasm custom section is copied into the linked module, so a format
         // without such a section caches nothing.
         var norm = llvm::Triple::normalize(kairo::sref(be->triple()))
@@ -267,6 +272,7 @@ pub class ObjectCache {
             return false
         }
 
+        self._bitcode = lto_bitcode(be->invocation())
         self._f_lines = self._fingerprint(be, &args, build)
         self.f_hash   = ObjectCache::hash(self._f_lines)
         self._root    = cache_dir.copy() + "/" + cache_dir_name()
@@ -679,16 +685,24 @@ pub class ObjectCache {
         return r
     }
 
-    /// the record as one top-level `asm(...)` string for the TU's
-    /// stream: a section of its own, kept out of every link by its
-    /// flags, then back to .text.
+    /// the record as CodegenBackend::set_record takes it. For a native
+    /// object, one top-level `asm(...)` string for the TU's stream: a
+    /// section of its own, kept out of every link by its flags, then
+    /// back to .text. For a bitcode object, the record itself: in the
+    /// stream it would be module asm, which the module's hash covers, so
+    /// the backend adds it to the finished object
+    /// (objcache_record_block).
     ///
-    /// In the stream rather than added to the object after: the
-    /// object is written once, by clang, and an object cut short
-    /// by a crash has no complete record to match. The record holds
-    /// only [A-Za-z0-9 ._:/+=,()-] (_clean), so it needs no quoting
-    /// beyond the C++ literal's own.
-    pub fn record_asm(self, const record: string) -> string {
+    /// Either way an object cut short by a crash has no complete record
+    /// to match: the section is written by clang with the object, the
+    /// block only into a whole object, which then replaces clang's in one
+    /// rename. The record holds only [A-Za-z0-9 ._:/+=,()-] (_clean), so
+    /// it needs no quoting beyond the C++ literal's own.
+    pub fn record_text(self, const record: string) -> string {
+        if self._bitcode {
+            return record.copy()
+        }
+
         var open = ""
         if self._fmt == (1 as u8) {
             // ld64.lld drops a debug section only in __DWARF: in any other
@@ -808,10 +822,9 @@ pub class ObjectCache {
     /// ### Parameters
     /// - `found`: the Sema agreement findings of that compile as text
     ///   (agree_encode), "" when it has none. They cannot be in
-    ///   the object's record, which is written into the stream
-    ///   before clang's Sema runs, so they are a file beside the
-    ///   object, and the object is filed under a name fetch
-    ///   serves only together with them.
+    ///   the object's record, which is made before clang's Sema
+    ///   runs, so they are a file beside the object, and the object
+    ///   is filed under a name fetch serves only together with them.
     pub fn store(self, const key: string, const out: string, const found: string) -> bool {
         if !self.on {
             return false
@@ -1251,7 +1264,7 @@ pub class ObjectCache {
     }
 
     /// `s` with every byte outside [A-Za-z0-9 ._:/+=,()-] as `_`: what a
-    /// record line may hold (record_asm writes it into an .ascii string).
+    /// record line may hold (record_text writes it into an .ascii string).
     priv static fn _clean(const s: string) -> string {
         var out = ""
         for var i: usize = 0; i < s.size(); ++i {

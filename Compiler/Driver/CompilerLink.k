@@ -503,7 +503,7 @@ extend CompilerInstance {
     /// a clang drop-in must leave such a program's heap, size and behaviour
     /// alone. A `-l` library is not opened; one that holds Kairo objects
     /// needs a Kairo input or note-carrying object beside it.
-    priv fn _link_has_kairo(self) -> bool {
+    prot fn _link_has_kairo(self) -> bool {
         if self._compiles_kairo() {
             return true
         }

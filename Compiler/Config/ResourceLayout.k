@@ -92,10 +92,24 @@ pub class ResourceLayout {
 
     /// Whether `name`, a bare_builtins_sources() entry, compiles only with
     /// SSE2: the f16 and bf16 conversions use types x86 has only with it, and
-    /// on x86-64 (`x86_64`) a conversion that returns an f32 or f64 returns it
-    /// in an SSE register. Without SSE2 no code can call one of them either.
+    /// on x86-64 with hard floats (`x86_64`) a conversion that returns an f32
+    /// or f64 returns it in an SSE register. Without SSE2 no code can call one
+    /// of them either.
     pub static fn bare_builtin_needs_sse2(const name: string, x86_64: bool) -> bool {
         return "hf" in name || "bf" in name || (x86_64 && name.starts_with("float"))
+    }
+
+    /// What the runtime of a CompilerInvocation::soft_float compile takes
+    /// beside bare_builtins_sources(): f32 and f64 arithmetic, comparison and
+    /// the conversions between them and with 32-bit integers.
+    pub static fn soft_float_sources() -> [string] {
+        return [
+            "adddf3.c",      "addsf3.c",      "subdf3.c",      "subsf3.c",     "muldf3.c",
+            "mulsf3.c",      "divdf3.c",      "divsf3.c",      "negdf2.c",     "negsf2.c",
+            "comparedf2.c",  "comparesf2.c",  "extendsfdf2.c", "truncdfsf2.c", "fixdfsi.c",
+            "fixsfsi.c",     "fixunsdfsi.c",  "fixunssfsi.c",  "floatsidf.c",  "floatsisf.c",
+            "floatunsidf.c", "floatunsisf.c", "fp_mode.c",
+        ]
     }
 
     /// The builtins sources under a runtimes tree (Lib/llvm-runtimes,

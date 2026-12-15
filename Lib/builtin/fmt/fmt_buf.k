@@ -564,8 +564,9 @@ pub class FmtBuf {
     // binary128 on x86_64), as TypeResolve's f80 gate (Target
     // long_double_is_x87) decides. clang 22 predefines no __SIZEOF_FLOAT80__
     // and eval if cannot read __LDBL_MANT_DIG__'s value, hence the triple
-    // facts. Elsewhere an f80 hole is LiteralTyping's SC081E.
-    eval if (defined!(__x86_64__) || defined!(__i386__)) && !defined!(_MSC_VER) && !defined!(__ANDROID__) {
+    // facts. Elsewhere an f80 hole is LiteralTyping's SC081E. Soft float
+    // (x86-64 --kernel-mode) has no x87 and no f80.
+    eval if (defined!(__x86_64__) || defined!(__i386__)) && !defined!(_MSC_VER) && !defined!(__ANDROID__) && !defined!(__KAIRO_SOFT_FLOAT__) {
         /// Appends an `f80` hole via the runtime formatter (rt/fmt.h), honouring the sign bit of
         /// -0.0 (a NaN prints as nan whatever its sign) (x87 extended: the sign is bit 79). Precision, width, fill and alignment
         /// come from `spec`; the `e` base selects exponent form, `E` with the upper flag.

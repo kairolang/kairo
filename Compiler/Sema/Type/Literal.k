@@ -148,7 +148,7 @@ import Sema::Type::OverloadResolution::{
     RANGE_HAS_END,
 }
 import Sema::Type::Stmt::TyperFrame
-import Sema::Type::TargetFeatures::has_half_float
+import Sema::Type::TargetFeatures::has_float_format
 import Sema::Type::TypeUtil::bind_temp_edit
 import Support::NullAddr::unset_ptr
 import Support::UTF8View::UTF8View
@@ -983,9 +983,9 @@ pub class <T: type> LiteralTyping {
         return n->imm->number_text(self.dyn()->sc->ctx->sm, &sep)
     }
 
-    /// has_half_float for the literal `n` of type `k`, poisoned when it is not.
+    /// has_float_format for the literal `n` of type `k`, poisoned when it is not.
     priv fn _has_float(self, n: *Expr, k: BuiltinKind) -> bool {
-        if has_half_float(self.dyn()->sc, k, n->range) {
+        if has_float_format(self.dyn()->sc, k, n->range) {
             return true
         }
 

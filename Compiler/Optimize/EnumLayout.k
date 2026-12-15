@@ -1549,7 +1549,10 @@ pub class EnumLayoutQuery {
     ///     when packed). Microsoft: it shares the open unit only when the
     ///     unit is of the same size and has N bits left, else it opens a
     ///     new one at its alignment. The field after a bit-field starts at
-    ///     the next byte (Itanium) or after the unit (Microsoft).
+    ///     the next byte (Itanium) or after the unit (Microsoft). Which
+    ///     rule is SemaContext::ms_bitfields; MinGW's ms_struct and the
+    ///     MSVC ABI part only on zero-width fields, which no `@bitfield`
+    ///     is, and on unions, which are not laid out here.
     ///
     /// Where `fields[field]` starts goes to `at` when both are given (a
     /// bit-field's is the byte its first bit is in); every field's offset,
@@ -1567,7 +1570,7 @@ pub class EnumLayoutQuery {
                            walk:         *ZstWalk? = null) {
         var cap       = AttrFacts::member_cap(d)
         var want      = AttrFacts::align_of(d)
-        var ms        = self.sc->ms_abi()
+        var ms        = self.sc->ms_bitfields()
         var bits: u64 = 0 // the end of what is laid out, in bits
         var unit: u64 = 0 // Microsoft: the open bit-field unit's size, 0 for none
         var left: u64 = 0 // Microsoft: the bits still free in it

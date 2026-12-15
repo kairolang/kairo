@@ -1400,7 +1400,8 @@ pub class SemaContext {
     }
 
     /// The compile targets the Microsoft C++ ABI (an `-msvc` triple): its
-    /// parameter destruction and its bit-field layout differ from Itanium's.
+    /// parameter destruction differs from Itanium's. Bit-fields are
+    /// ms_bitfields' question, true on more targets.
     pub fn ms_abi(self) -> bool {
         var *ci = self.ctx->ci
         if is_null_addr(ci) {
@@ -1412,6 +1413,19 @@ pub class SemaContext {
         }
 
         return ci->target.triple.ends_with("-msvc")
+    }
+
+    /// Bit-fields are laid out by Microsoft's rule: every `-msvc` target,
+    /// and every one the backend compiles as windows-gnu, MinGW and the
+    /// COFF UEFI targets, whose C++ ABI is Itanium's in all else. What
+    /// clang's defaultsToMsStruct() answers for the same triple.
+    pub fn ms_bitfields(self) -> bool {
+        if self.ms_abi() {
+            return true
+        }
+
+        var *ci = self.ctx->ci
+        return !is_null_addr(ci) && ci->target.backend_triple.ends_with("-windows-gnu")
     }
 
     /// Shorthand for the single most-requested canonical.

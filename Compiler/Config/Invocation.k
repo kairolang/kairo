@@ -134,6 +134,29 @@ pub class CompilerInvocation {
         return if n > 0 => n else => 0
     }
 
+    /// The code uses no float register: --kernel-mode on x86-64, whose calling
+    /// convention returns an f32 or f64 in an SSE register and has none. Both
+    /// pass and return in integer registers, arithmetic is library calls, and
+    /// no x87 instruction is emitted, so there is no f80. i686 returns floats
+    /// on the x87 stack and keeps it. Every object of a program, its C and the
+    /// runtime's included, must agree on this.
+    pub fn soft_float(self) -> bool {
+        return self.codegen.kernel_mode && self.target.is_x86_64
+    }
+
+    /// Defined for Kairo files, C and C++ inputs and the runtime's C sources
+    /// of a soft_float compile: clang predefines nothing that tells it.
+    pub static fn soft_float_macro() -> string {
+        return "__KAIRO_SOFT_FLOAT__"
+    }
+
+    /// x87 is the only float unit. It keeps a result at 64 bits of precision,
+    /// so f32 and f64 arithmetic runs on the integer routines
+    /// (EmitIR::_float_routed).
+    pub fn x87_only(self) -> bool {
+        return self.target.no_sse2 && !self.soft_float()
+    }
+
     /// Whether the run ends in a link once it has a linkable input: no -c,
     /// -S or --emit stop, and no stop before codegen.
     pub fn plans_link(self) -> bool {

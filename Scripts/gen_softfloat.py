@@ -136,7 +136,7 @@ pub class @C@ {
     // f80 is x87 extended where it exists at all (fmt_buf.k's gate). Its
     // bytes are read and written directly: sizeof is 16 or 12, the value
     // is the low 10, little-endian (x86).
-    eval if (defined!(__x86_64__) || defined!(__i386__)) && !defined!(_MSC_VER) && !defined!(__ANDROID__) {
+    eval if (defined!(__x86_64__) || defined!(__i386__)) && !defined!(_MSC_VER) && !defined!(__ANDROID__) && !defined!(__KAIRO_SOFT_FLOAT__) {
         /// `x as @F@` from f80.
         pub fn @C@(self, v: f80) {
             var m: u64 = 0

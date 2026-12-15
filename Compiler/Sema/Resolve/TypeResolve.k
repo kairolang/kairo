@@ -293,7 +293,7 @@ import Sema::Type::LaneRules::{
 }
 import Sema::Type::PanicSets::PanicSets
 import Sema::Type::Substitution::Substitution
-import Sema::Type::TargetFeatures::has_half_float
+import Sema::Type::TargetFeatures::has_float_format
 import Sema::Type::TypeUtil::{
     TypeUtil,
     conjuncts,
@@ -3695,10 +3695,11 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
     /// Reject a primitive whose REPRESENTATION does not exist on the target.
     ///
-    /// `f16` and `bf16` are has_half_float's question; the rest is `f80`'s. f80
-    /// is the x87 80-bit extended format, 1/15/64 with an explicit integer
-    /// bit, which no IEEE interchange format has, and it lowers to C++ `long double`, so it
-    /// exists exactly where the target ABI's `long double` is x87 extended.
+    /// `f16`, `bf16` and an `f80` where floats are soft are has_float_format's
+    /// question; the rest is `f80`'s. f80 is the x87 80-bit extended format,
+    /// 1/15/64 with an explicit integer bit, which no IEEE interchange format
+    /// has, and it lowers to C++ `long double`, so it exists exactly where the
+    /// target ABI's `long double` is x87 extended.
     /// That is an ABI fact, not an ISA fact: x86_64-windows-msvc has x87
     /// hardware and a binary64 `long double`, x86_64-linux-android has a
     /// binary128 one, and off x86 it is binary64 (Apple, MSVC), binary128
@@ -3719,11 +3720,11 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// CompilerInstance::_apply_invocation has no target facts, and guessing
     /// "not x87" there would reject f80 on the very host it works on.
     priv fn _target_supports(self, bk: BuiltinKind, ct: *ChainType) -> bool {
-        if bk != BuiltinKind::F80 {
-            return has_half_float(self.sc, bk, ct->range)
+        if !has_float_format(self.sc, bk, ct->range) {
+            return false
         }
 
-        if is_null_addr(self.sc->ctx) || self.sc->ctx->target_has_f80() {
+        if bk != BuiltinKind::F80 || is_null_addr(self.sc->ctx) || self.sc->ctx->target_has_f80() {
             return true
         }
 

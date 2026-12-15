@@ -175,7 +175,9 @@ extend InterfaceEmitter {
             self._wrapped(
                 fd,
                 fn () {
+                    self._cg->out()->in_order(true)
                     self._fwd_decl(unwrap!(fd))
+                    self._cg->out()->in_order(false)
                 },
             )
         }

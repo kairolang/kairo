@@ -79,6 +79,8 @@ pub class TextSink derives EmitSink {
     priv var _rec_dir:   [bool]
     priv var _line_dir:  bool     = false ///< the buffered line is a directive (own physical line)
     priv var _rec_depth: [usize] ///< brace depth after each recorded line
+    priv var _rec_stay:  [bool] ///< a forward declaration in_order() keeps where it is
+    priv var _in_order:  bool     = false
     priv var _pl_text:   [string] ///< finish_layout: physical line k is index k - 1
     priv var _pl_lock:   [bool] ///< a directive: nothing joins it
     priv var _pl_depth:  [usize] ///< brace depth at the end of the line
@@ -99,6 +101,38 @@ pub class TextSink derives EmitSink {
     priv var _skip_fwd:  [bool] ///< a forward declaration that claims no line (_lay_)
     priv var _pl_rec:    [usize] ///< the record whose text claimed this physical line, else usize::MAX
     priv var _drop:      [bool] ///< a record of a definition the header leaves out (_mark_drops_)
+
+    /// finish_layout's plan (_plan_), one entry per record: the Kairo line
+    /// it claims (0: none), how many physical lines everything up to it
+    /// takes whatever the claims are (a directive, the text after one), and
+    /// whether it is on the chain of claims the header keeps, with the next
+    /// such record.
+    priv var _claim:  [usize]
+    priv var _taken:  [usize]
+    priv var _chain:  [bool]
+    priv var _next:   [usize]
+    priv var _wanted: [bool] ///< a line some prototype or doc comment goes on: a guard goes elsewhere
+    priv var _protos: [bool] ///< a line some prototype goes on
+
+    priv var _cond:    usize           = 0 ///< _lay_: the conditional depth at the cursor
+    priv var _low:     usize           = 0 ///< _lay_: the lowest depth the record being placed reaches
+    priv var _acc:     [u8] ///< _lay_: the access in effect at each depth (_access_), 0 unknown
+    priv var _pl_cond: [usize] ///< conditional depth of the line
+    priv var _pl_low:  [usize] ///< the lowest depth on the line
+    priv var _pl_acc:  [u8] ///< the access in effect at its end
+    priv var _barrier: usize           = 0 ///< no prototype moves to this line or above it
+    priv var _cls:     {string: usize} ///< records and their lines, which bound the prototypes that spell `X::`
+
+    /// A namespace-scope declaration that is not a record (an explicit
+    /// specialization, an alias, a variable) bounds only the prototypes that
+    /// spell its name; _nb_max is the highest of their lines, which bounds a
+    /// prototype whose text C++ evaluates (_evaluates_) unless it names
+    /// nothing of the header's (_alone_): fail closed there.
+    priv var _nb:        {string: usize}
+    priv var _nb_max:    usize           = 0
+    priv var _names:     {string: usize} ///< each name placed so far at namespace scope: an enum's line, else usize::MAX
+    priv var _mem_names: [string] ///< member types and variables, which a member moving up must not pass
+    priv var _mem_lines: [usize]
 
     /// The deferred tail of a header in an include cycle (begin_tail /
     /// end_tail, EmitPlan::tail_unit_path): its text, in line mode, with
@@ -335,6 +369,10 @@ pub class TextSink derives EmitSink {
         return self.directive(at, "#include <" + name + ">")
     }
 
+    override fn in_order(self, on: bool) {
+        self._in_order = on
+    }
+
     override fn brk(self) {
         if self._at_line_start {
             return
@@ -398,6 +436,7 @@ pub class TextSink derives EmitSink {
             self._rec_line.push(self._line_no)
             self._rec_dir.push(self._line_dir)
             self._rec_depth.push(self._depth)
+            self._rec_stay.push(self._in_order)
             self._line      = ""
             self._line_file = ""
             self._line_no   = 0
@@ -501,14 +540,22 @@ pub class TextSink derives EmitSink {
     /// presumed and physical lines agree from there on); a line that is
     /// behind, or names no line (a closing brace, glue), continues the
     /// current physical line, since C++ does not care; a directive takes a
-    /// fresh line. A namespace-scope chunk of plain prototypes is the one
-    /// thing moved: the emitter puts functions after every class, so a
-    /// function declared above a struct would otherwise land below it. Each
-    /// prototype becomes `namespace n { proto; }` on its own Kairo line when
-    /// that line is at namespace scope and nothing it may need comes later
-    /// (types are forward-declared in the prelude; a class whose nested name
-    /// it spells, a specialization, alias or variable whose name it spells,
-    /// or any other namespace-scope declaration, is a barrier). Text that
+    /// fresh line. The emission order is not the Kairo order, so not every
+    /// claim can be met: _plan_ picks the longest chain of claims that can,
+    /// and a line off the chain is padded to only where the chain still fits
+    /// after it. What moves, because nothing C++ needs is passed:
+    /// - a namespace-scope prototype. The emitter puts functions after every
+    ///   class, so a function declared above a struct would otherwise land
+    ///   below it. Each becomes `namespace n { proto; }` on its own Kairo
+    ///   line when that line is at namespace scope, outside every
+    ///   conditional, and nothing it may need comes later (types are
+    ///   forward-declared in the prelude; a class whose nested name it
+    ///   spells, a specialization, alias or variable whose name it spells,
+    ///   or any other namespace-scope declaration, is a barrier);
+    /// - the body of a free function template that spells no name but its own
+    ///   and the compiler's: it joins its prototype's line (_raise_body_);
+    /// - a member function declaration, up to its own line in the same class
+    ///   body (_raise_member_). Text that
     /// claims no line: forward declarations whose definition then has it,
     /// and what declares a name the compiler mints. Text left out:
     /// an out-of-line function definition whose declaration holds its line,
@@ -525,6 +572,8 @@ pub class TextSink derives EmitSink {
                 home = self.home_path.copy()
             }
         }
+
+        self._sink_protos_(home)
 
         // Chunks: records from namespace scope (depth 0) back to it. kind:
         // 0 plain, 1 forward declarations, 2 prototypes.
@@ -606,6 +655,7 @@ pub class TextSink derives EmitSink {
             self._drop.push(false)
         }
 
+        self._want_lines_(first)
         self._lay_(first, include_line)
         if self._mark_drops_(first) {
             self._lay_(first, include_line)
@@ -775,24 +825,32 @@ pub class TextSink derives EmitSink {
             }
         }
 
-        var barrier:   usize    = 0
-        var cls_names: [string]
-        var cls_lines: [usize]
-        // A namespace-scope declaration that is not a record (an explicit
-        // specialization, an alias, a variable) bounds only the prototypes
-        // that spell its name; nb_max is the highest of their lines, which
-        // bounds a prototype whose text C++ evaluates (noexcept(), requires,
-        // decltype() other than the size_t spelling): fail closed there.
-        var nb_names: [string]
-        var nb_lines: [usize]
-        var nb_max:   usize    = 0
+        self._barrier = 0
+        self._nb_max  = 0
+        self._cond    = 0
+        self._low     = 0
+        self._cls.clear()
+        self._nb.clear()
+        self._names.clear()
+        self._mem_names.clear()
+        self._mem_lines.clear()
+        self._acc.clear()
+        self._pl_cond.clear()
+        self._pl_low.clear()
+        self._pl_acc.clear()
+        for var q: usize = 0; q < 2; ++q {
+            self._pl_cond.push(0)
+            self._pl_low.push(0)
+            self._pl_acc.push(0)
+        }
 
-        // Text the compiler names (an ADT's payload structs, tag and union)
-        // is never what clangd is asked about, but it carries its variant's
-        // Kairo line, which the factory C++ calls wants: it, and all of its
-        // body, claims no line. inv_depth: the depth inside such a body.
-        var inv_depth: usize = 0
-        var r                = first
+        // Without the tail the plan is still the one made with it.
+        if !self._lay_skip {
+            self._plan_(first)
+        }
+
+        var block_to: usize = 0
+        var r               = first
         while r < n {
             if self._lay_skip && (r >= self._tail_from) && (r < self._tail_to) {
                 r = self._tail_to
@@ -804,178 +862,964 @@ pub class TextSink derives EmitSink {
                 starts_at = self._rec_depth[r - 1]
             }
 
-            if (inv_depth != 0) && (starts_at < inv_depth) {
-                inv_depth = 0
-            }
-
-            var minted = (inv_depth != 0)
-            if (!minted)
-                && (!self._rec_dir[r])
-                && (c_kind[r] == 0)
-                && TextSink::_invented_(TextSink::_trim_(self._rec_text[r])) {
-                minted = true
-                // An extend block's struct holds the block's own functions.
-                var ext = TextSink::_has_(
-                    self._rec_text[r],
-                    LowerTargets::ext_scope_prefix(),
-                )
-
-                if (!ext)
-                    && TextSink::_trim_(self._rec_text[r]).ends_with("{")
-                    && (self._rec_depth[r] > starts_at) {
-                    inv_depth = self._rec_depth[r]
-                }
-            }
-
             if (c_kind[r] == 1) || self._drop[r] {
                 r += 1
                 continue
             }
 
+            self._low = starts_at
+            if self._rec_depth[r] < starts_at {
+                self._low = self._rec_depth[r]
+            }
+
             if c_kind[r] == 2 {
-                var j    = c_end[r]
-                var open = TextSink::_trim_(self._rec_text[r])
+                var j = c_end[r]
                 for var q = r + 1; q < j; ++q {
-                    var piece = open.copy() + " " + TextSink::_trim_(
-                        self._rec_text[q],
-                    ) + " }"
-                    var k: usize = 0
-                    if self._rec_file[q] == home {
-                        k = self._rec_line[q]
-                    } else if self._rec_file[r] == home {
-                        k = self._rec_line[r]
-                    }
-
-                    var hoist = (k >= 2)
-                        && (k <= self._cursor)
-                        && (!self._pl_lock[k - 1])
-                        && (self._pl_depth[k - 1] == 0)
-                        && (k > barrier)
-                    for var c: usize = 0; hoist && (c < cls_names.size()); ++c {
-                        if (cls_lines[c] >= k)
-                            && TextSink::_has_(
-                                piece,
-                                cls_names[c].copy() + "::",
-                            ) {
-                            hoist = false
-                        }
-                    }
-
-                    for var c: usize = 0; hoist && (c < nb_names.size()); ++c {
-                        if (nb_lines[c] >= k) && has_word(piece, nb_names[c]) {
-                            hoist = false
-                        }
-                    }
-
-                    if hoist && (nb_max >= k) && TextSink::_evaluates_(piece) {
-                        hoist = false
-                    }
-
-                    var landed = self._cursor
-
-                    if k > self._cursor {
-                        self._place_(k, piece, 0)
-                        self._pl_rec[k - 1] = q
-                        landed              = k
-                    } else if hoist {
-                        if self._pl_text[k - 1].is_empty() {
-                            self._pl_text[k - 1] = piece.copy()
-                            self._pl_decl[k - 1] = k
-                            self._pl_rec[k - 1]  = q
-                        } else {
-                            self._pl_text[k - 1] += " " + piece
-                        }
-
-                        landed = k
-                    } else {
-                        self._join_(piece, 0)
-                        landed = self._cursor
-                    }
-
-                    // An extern variable is a name a later prototype may spell.
-                    var t = TextSink::_trim_(self._rec_text[q])
-                    if t.starts_with("extern ") {
-                        var vn = TextSink::_var_name_(t)
-                        if !vn.is_empty() {
-                            nb_names.push(vn.copy())
-                            nb_lines.push(landed)
-                            if landed > nb_max {
-                                nb_max = landed
-                            }
-                        }
-                    }
+                    self._put_proto_(q, r)
                 }
 
                 r = j + 1
                 continue
             }
 
-            var text = self._rec_text[r].copy()
-            if self._rec_dir[r] {
-                self._fresh_(self._cursor + 1, text, self._run_dep)
-                self._pl_lock[self._cursor - 1] = true
-            } else {
-                // A forward declaration finish_layout skips claims no line.
-                var k: usize = 0
-                if (self._rec_file[r] == home) && (!self._skip_fwd[r]) && (!minted) {
-                    k = self._rec_line[r]
+            if (starts_at == 0) && (self._cond == 0) {
+                if self._raise_body_(r) {
+                    r = c_end[r] + 1
+                    continue
                 }
 
-                if k > self._cursor {
+                if r >= block_to {
+                    block_to = self._open_block_(r)
+                }
+            }
+
+            var text = self._rec_text[r].copy()
+            var k    = self._claim[r]
+            if self._rec_dir[r] {
+                // Both the `#if` and the `#endif` line are inside.
+                var after = TextSink::_cond_depth_(text, true, self._cond)
+                if after > self._cond {
+                    self._cond = after
+                }
+
+                self._fresh_(self._cursor + 1, text, self._run_dep)
+                self._pl_lock[self._cursor - 1] = true
+                self._cond                      = after
+            } else if (starts_at == 0)
+                && ((r + 1) < n)
+                && self._chain[r + 1]
+                && (self._claim[r + 1] > self._cursor)
+                && TextSink::_is_opener_(text) {
+                // The opener shares its declaration's line, so that the lines
+                // above stay free for what else goes there; _docs_ lifts it
+                // over a doc comment.
+                k = self._claim[r + 1]
+                self._enter_(r, starts_at)
+                self._enter_(r + 1, self._rec_depth[r])
+                self._place_(
+                    k,
+                    TextSink::_trim_(text) + " " + TextSink::_trim_(
+                        self._rec_text[r + 1],
+                    ),
+                    self._rec_depth[r + 1],
+                )
+
+                self._pl_rec[k - 1] = r + 1
+                r += 1
+            } else {
+                self._enter_(r, starts_at)
+                if (k > self._cursor) && (self._chain[r] || self._fits_(r, k)) {
                     self._place_(k, text, self._rec_depth[r])
                     self._pl_rec[k - 1] = r
-                } else {
+                } else if !self._raise_member_(
+                    r,
+                    k,
+                    starts_at,
+                    self._access_at_(starts_at),
+                ) {
                     self._join_(text, self._rec_depth[r])
+                }
+
+                if starts_at >= 2 {
+                    self._note_member_(r)
                 }
             }
 
             // A chunk's end: what it declared bounds what may move above it.
             if (c_end[r] == r) && (self._run_dep == 0) {
-                var j0 = r
-                while (j0 > 0) && (c_end[j0 - 1] == r) {
-                    j0 -= 1
-                }
-
-                // The chunk's declaration: after its namespace opener, or
-                // its first line when it has none (a specialization at
-                // global scope).
-                var head: string = ""
-                var h0           = TextSink::_trim_(self._rec_text[j0])
-                var opener = h0.starts_with("namespace ") && h0.ends_with("{")
-                if opener && ((j0 + 1) <= r) {
-                    head = TextSink::_trim_(self._rec_text[j0 + 1])
-                } else if (!opener) && (!self._rec_dir[j0]) {
-                    head = h0.copy()
-                }
-
-                var spec = head.starts_with("template<>") || head.starts_with("template <>")
-                var cls = TextSink::_class_name_(TextSink::_untemplate_(head))
-                if spec {
-                    var sn = TextSink::_spec_name_(head)
-                    if sn.is_empty() {
-                        barrier = self._cursor
-                    } else {
-                        nb_names.push(sn.copy())
-                        nb_lines.push(self._cursor)
-                        nb_max = self._cursor
-                    }
-                } else if !cls.is_empty() {
-                    cls_names.push(cls.copy())
-                    cls_lines.push(self._cursor)
-                } else if (!head.is_empty()) && (!TextSink::_has_(head, "(")) {
-                    var vn = TextSink::_var_name_(head)
-                    if !vn.is_empty() {
-                        nb_names.push(vn.copy())
-                        nb_lines.push(self._cursor)
-                        nb_max = self._cursor
-                    } else if opener || (j0 < r) {
-                        barrier = self._cursor
-                    }
-                }
+                self._bound_(r)
             }
 
             r += 1
         }
+    }
+
+    /// What the chunk ending at record `r`, just placed, declares.
+    priv fn _bound_(self, r: usize) {
+        var j0 = r
+        while (j0 > 0) && (self._c_end[j0 - 1] == r) {
+            j0 -= 1
+        }
+
+        // The chunk's declaration: after its namespace opener, or its first
+        // line when it has none (a specialization at global scope).
+        var head:  string = ""
+        var h0            = TextSink::_trim_(self._rec_text[j0])
+        var opener        = TextSink::_is_opener_(h0)
+        var hd            = j0
+        if opener && ((j0 + 1) <= r) {
+            hd   = j0 + 1
+            head = TextSink::_trim_(self._rec_text[hd])
+        } else if (!opener) && (!self._rec_dir[j0]) {
+            head = h0.copy()
+        }
+
+        var spec = head.starts_with("template<>") || head.starts_with("template <>")
+        var cls = TextSink::_class_name_(TextSink::_untemplate_(head))
+        if spec {
+            var sn = TextSink::_spec_name_(head)
+            if sn.is_empty() {
+                self._barrier = self._cursor
+            } else {
+                self._note_nb_(sn, self._cursor)
+            }
+        } else if !cls.is_empty() {
+            self._cls[cls.copy()] = self._cursor
+            // The prelude doesn't declare it: nothing that names it passes.
+            if self._rec_stay[hd] {
+                self._note_nb_(cls, self._cursor)
+            }
+        } else if (!head.is_empty()) && (!TextSink::_has_(head, "(")) {
+            var vn = TextSink::_var_name_(head)
+            if !vn.is_empty() {
+                self._note_nb_(vn, self._cursor)
+            } else if opener || (j0 < r) {
+                self._barrier = self._cursor
+            }
+        }
+
+        // Every name, for _alone_.
+        for var q = j0; q <= r; ++q {
+            var at: usize = 0
+            if q > 0 {
+                at = self._rec_depth[q - 1]
+            }
+
+            if (at > 1) || self._rec_dir[q] {
+                continue
+            }
+
+            var u = TextSink::_untemplate_all_(
+                TextSink::_trim_(self._rec_text[q]),
+            )
+
+            if u.starts_with("namespace ") || u.starts_with("}") {
+                continue
+            }
+
+            // Its chunk can start with the witness it tests.
+            if u.starts_with("concept ") {
+                self._note_nb_(TextSink::_var_name_(u), self._cursor)
+            }
+
+            var name = TextSink::_class_name_(u)
+            if !name.is_empty() {
+                var line = usize::MAX
+                if u.starts_with("enum ") {
+                    line = self._cursor
+                }
+
+                self._names[name.copy()] = line
+                continue
+            }
+
+            if TextSink::_has_(u, "(") {
+                var qual = false
+                name = TextSink::_fn_name_(u, &qual)
+                if !name.is_empty() {
+                    self._names[name.copy()] = usize::MAX
+                }
+            }
+
+            name = TextSink::_var_name_(u)
+            if !name.is_empty() {
+                self._names[name.copy()] = usize::MAX
+            }
+        }
+    }
+
+    /// Which Kairo line each record claims, and the claims the header keeps:
+    /// the longest chain of declarations whose lines rise in emission order
+    /// with room between them for the lines directives take. Taking each
+    /// claim that is still ahead instead lets one late line (an interface's
+    /// concept, a field C++ orders first) push every declaration after it
+    /// off its own.
+    ///
+    /// Text the compiler names (an ADT's payload structs, tag and union) is
+    /// never what clangd is asked about, but it carries its variant's Kairo
+    /// line, which the factory C++ calls wants: it, and all of its body,
+    /// claims no line.
+    priv fn _plan_(self, first: usize) {
+        var n = self._rec_text.size()
+        self._claim.clear()
+        self._taken.clear()
+        self._chain.clear()
+        self._next.clear()
+        for var q: usize = 0; q <= n; ++q {
+            self._claim.push(0)
+            self._taken.push(0)
+            self._chain.push(false)
+            self._next.push(usize::MAX)
+        }
+
+        // Patience sorting: ends[l] is the record ending the best chain of
+        // l + 1 claims, keys[l] its key, prev the record before each.
+        var keys:      [usize]
+        var ends:      [usize]
+        var prev:      [usize]
+        var inv_depth: usize   = 0    // the depth inside a body that claims no line
+        var fn_depth:  usize   = 0    // the depth inside a function's body
+        var taken:     usize   = 0
+        var after_dir          = true
+        var high:      usize   = 0    // the highest line a method of the class claims
+        var high_at:   usize   = 0    // and the depth of its members
+        for var q: usize = 0; q < n; ++q {
+            prev.push(usize::MAX)
+        }
+
+        for var q = first; q < n; ++q {
+            var at: usize = 0
+            if q > 0 {
+                at = self._rec_depth[q - 1]
+            }
+
+            if at < inv_depth {
+                inv_depth = 0
+            }
+
+            if at < fn_depth {
+                fn_depth = 0
+            }
+
+            self._taken[q] = taken
+            if (self._c_kind[q] != 0) || self._drop[q] {
+                continue
+            }
+
+            if self._rec_dir[q] {
+                taken += 1
+                after_dir      = true
+                self._taken[q] = taken
+                continue
+            }
+
+            if after_dir {
+                taken += 1
+                after_dir      = false
+                self._taken[q] = taken
+            }
+
+            var t = TextSink::_trim_(self._rec_text[q])
+            if inv_depth != 0 {
+                continue
+            }
+
+            if TextSink::_invented_(t) {
+                // An extend block's struct holds the block's own functions.
+                if (!TextSink::_has_(t, LowerTargets::ext_scope_prefix()))
+                    && t.ends_with("{")
+                    && (self._rec_depth[q] > at) {
+                    inv_depth = self._rec_depth[q]
+                }
+
+                continue
+            }
+
+            // A forward declaration finish_layout skips claims no line, nor
+            // does the tail, which leaves the header.
+            if (self._rec_file[q] == self._home)
+                && (!self._skip_fwd[q])
+                && ((q < self._tail_from) || (q >= self._tail_to)) {
+                self._claim[q] = self._rec_line[q]
+            }
+
+            var in_body = fn_depth != 0
+            var opens   = TextSink::_opens_scope_(t)
+            if (!in_body) && t.ends_with("{") && (!opens) {
+                fn_depth = self._rec_depth[q]
+            }
+
+            // Not a declaration clangd jumps to, or a definition at namespace
+            // scope (a function, a constant) whose declaration has the line.
+            var k = self._claim[q]
+            if in_body
+                || (k < (taken + 2))
+                || TextSink::_is_fwd_(t)
+                || (TextSink::_access_(t) != 0)
+                || t.starts_with("namespace ")
+                || t.starts_with("}")
+                || t.starts_with("{")
+                || t.starts_with(")")
+                || t.starts_with("extern template")
+                || t.starts_with("static_assert")
+                || ((at <= 1) && (!opens) && (t.ends_with("{") || self._has_proto_(k))) {
+                continue
+            }
+
+            // A method written after one declared below it goes back up to
+            // its own line (_raise_member_), so it bounds nothing here.
+            if opens || (at != high_at) {
+                high    = 0
+                high_at = at
+            }
+
+            if (at >= 2) && TextSink::_is_method_(t) {
+                if k < high {
+                    continue
+                }
+
+                high = k
+            }
+
+            // k - taken must not fall, and where it stays taken must rise:
+            // one number orders both. On a tie the first claim stays.
+            var key       = (k + n - taken) * (n + 1) + taken
+            var lo: usize = 0
+            var hi        = keys.size()
+            while lo < hi {
+                var mid = (lo + hi) / 2
+                if keys[mid] < key {
+                    lo = mid + 1
+                } else {
+                    hi = mid
+                }
+            }
+
+            if (lo < keys.size()) && (keys[lo] == key) {
+                continue
+            }
+
+            if lo > 0 {
+                prev[q] = ends[lo - 1]
+            }
+
+            if lo == keys.size() {
+                keys.push(key)
+                ends.push(q)
+            } else {
+                keys[lo] = key
+                ends[lo] = q
+            }
+        }
+
+        self._taken[n] = taken
+        if !ends.is_empty() {
+            var q = ends[ends.size() - 1]
+            while q != usize::MAX {
+                self._chain[q] = true
+                q              = prev[q]
+            }
+        }
+
+        var next = usize::MAX
+        for var q = n; q > 0; --q {
+            self._next[q - 1] = next
+            if self._chain[q - 1] {
+                next = q - 1
+            }
+        }
+    }
+
+    /// Whether record `q` may take line `k` with the chain still met after it.
+    priv fn _fits_(self, q: usize, k: usize) -> bool {
+        var x = self._next[q]
+        return (x == usize::MAX)
+            || ((k < self._claim[x]) && ((k + self._taken[x] - self._taken[q]) <= self._claim[x]))
+    }
+
+    /// The lines a guard that can stand anywhere keeps off: a prototype's,
+    /// and those of a doc comment and of the opener _docs_ lifts over it.
+    priv fn _want_lines_(self, first: usize) {
+        self._wanted.clear()
+        self._protos.clear()
+        for var q = first; q < self._rec_text.size(); ++q {
+            var k = self._rec_line[q]
+            var t = TextSink::_trim_(self._rec_text[q])
+            if (self._rec_file[q] != self._home)
+                || (k < 3)
+                || self._rec_dir[q]
+                || (self._c_kind[q] == 1)
+                || t.starts_with("}")
+                || t.starts_with("namespace ") {
+                continue
+            }
+
+            while self._wanted.size() <= k {
+                self._wanted.push(false)
+                self._protos.push(false)
+            }
+
+            if self._c_kind[q] == 2 {
+                self._wanted[k] = true
+                self._protos[k] = true
+            }
+
+            var top: usize = 0
+            if (!self._doc_above_(k, &top).is_empty()) && (top > 1) {
+                for var d = top - 1; d < k; ++d {
+                    self._wanted[d] = true
+                }
+            }
+        }
+    }
+
+    priv fn _has_proto_(self, k: usize) -> bool {
+        return (k < self._protos.size()) && self._protos[k]
+    }
+
+    priv fn _all_free_(self, at: usize, count: usize) -> bool {
+        for var d: usize = at; d < (at + count); ++d {
+            if (d < self._wanted.size()) && self._wanted[d] {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    /// Before the chunk, or the whole conditional, that starts at record `r`
+    /// at namespace scope: the line it starts on, if it holds directives. One
+    /// with a claim of its own starts as late as that allows, so the lines
+    /// before it are outside the conditional; any other goes where no line is
+    /// wanted. Returns the record after it.
+    priv fn _open_block_(self, r: usize) -> usize {
+        var n           = self._rec_text.size()
+        var e           = r
+        var open: usize = 0
+        while e < (n - 1) {
+            open = TextSink::_cond_depth_(
+                self._rec_text[e],
+                self._rec_dir[e],
+                open,
+            )
+
+            if (open == 0) && (self._rec_depth[e] == 0) {
+                break
+            }
+
+            e += 1
+        }
+
+        var x = self._next[r]
+        if self._chain[r] {
+            x = r
+        }
+
+        // The last line the block can start on.
+        var limit = usize::MAX
+        if x != usize::MAX {
+            limit = self._claim[x] - (self._taken[x] - self._taken[r])
+        }
+
+        if (self._taken[e] == self._taken[r]) && (!self._rec_dir[r]) {
+            return e + 1
+        }
+
+        if (!self._rec_dir[r]) && (limit != usize::MAX) {
+            limit -= 1 // the opener's line
+        }
+
+        var start = self._cursor + 1
+        if (x != usize::MAX) && (x <= e) {
+            if limit > start {
+                var at = limit
+                while (at > start) && (!self._all_free_(at, self._taken[x] - self._taken[r])) {
+                    at -= 1
+                }
+
+                start = at
+                if !self._all_free_(at, self._taken[x] - self._taken[r]) {
+                    start = limit
+                }
+            }
+        } else {
+            var count = self._taken[e] - self._taken[r] + 1
+            var at    = start
+            while (at < limit) && (!self._all_free_(at, count)) {
+                at += 1
+            }
+
+            if self._all_free_(at, count) {
+                start = at
+            }
+        }
+
+        if start > (self._cursor + 1) {
+            if (!self._mapped) && self._rec_dir[r] {
+                self._map_(start)
+            } else {
+                self._fresh_(start - 1, "", self._run_dep)
+            }
+        }
+
+        return e + 1
+    }
+
+    priv fn _proto_line_(self, q: usize, open: usize) -> usize {
+        if self._rec_file[q] == self._home {
+            return self._rec_line[q]
+        }
+
+        if self._rec_file[open] == self._home {
+            return self._rec_line[open]
+        }
+
+        return 0
+    }
+
+    /// Places one prototype, record `q` of the chunk opened by record `open`.
+    priv fn _put_proto_(self, q: usize, open: usize) {
+        var t     = TextSink::_trim_(self._rec_text[q])
+        var piece = TextSink::_trim_(self._rec_text[open]) + " " + t + " }"
+        var k     = self._proto_line_(q, open)
+        var name  = TextSink::_decl_name_(t)
+        self._low = 0
+        // A line inside a conditional is not there for every includer.
+        var hoist = (k >= 2)
+            && (k <= self._cursor)
+            && (self._cond == 0)
+            && (!self._pl_lock[k - 1])
+            && (self._pl_depth[k - 1] == 0)
+            && (self._pl_cond[k - 1] == 0)
+            && (k > self._barrier)
+        if hoist && self._bounded_(piece, k) {
+            hoist = false
+        }
+
+        if hoist
+            && (self._nb_max >= k)
+            && TextSink::_evaluates_(piece)
+            && (!self._alone_(t, name, k)) {
+            hoist = false
+        }
+
+        var landed = self._cursor
+        if (k > self._cursor) && self._fits_(open, k) {
+            self._place_(k, piece, 0)
+            self._pl_rec[k - 1] = q
+            landed              = k
+        } else if hoist {
+            if self._pl_text[k - 1].is_empty() {
+                self._pl_text[k - 1] = piece.copy()
+                self._pl_decl[k - 1] = k
+                self._pl_rec[k - 1]  = q
+            } else {
+                self._pl_text[k - 1] += " " + piece
+            }
+
+            landed = k
+        } else {
+            self._join_(piece, 0)
+            landed = self._cursor
+        }
+
+        if !name.is_empty() {
+            self._names[name.copy()] = usize::MAX
+        }
+
+        // An extern variable is a name a later prototype may spell.
+        if t.starts_with("extern ") && (!name.is_empty()) {
+            self._note_nb_(name, landed)
+        }
+    }
+
+    priv fn _note_nb_(self, const name: string, line: usize) {
+        if !((name in self._nb) && (self._nb[name] >= line)) {
+            self._nb[name.copy()] = line
+        }
+
+        if line > self._nb_max {
+            self._nb_max = line
+        }
+    }
+
+    /// Whether prototype `t` names what is on line `k` or below it: a
+    /// declaration that isn't a record, or a name nested in a record.
+    priv fn _bounded_(self, const t: string, k: usize) -> bool {
+        var i: usize = 0
+        while i < t.size() {
+            var b = i
+            while (i < t.size()) && is_ident_char(t.data()[i]) {
+                i += 1
+            }
+
+            if i == b {
+                i += 1
+                continue
+            }
+
+            var id = t.subslice(b, i - b)
+            if (id in self._nb) && (self._nb[id] >= k) {
+                return true
+            }
+
+            if (!(id in self._cls)) || (self._cls[id] < k) {
+                continue
+            }
+
+            // `X::Y`, or `X<int>::Y`.
+            var p        = i
+            var d: usize = 0
+            while (p < t.size()) && ((d != 0) || (t.data()[p] == ('<' as u8))) {
+                if t.data()[p] == ('<' as u8) {
+                    d += 1
+                } else if t.data()[p] == ('>' as u8) {
+                    d -= 1
+                }
+
+                p += 1
+            }
+
+            if has_at(t, p, "::") {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// A free function template's body, in the chunk at record `r`, joined
+    /// to its prototype's line, where clangd's go-to-definition then lands.
+    /// Only a body that names nothing (_alone_), not even another header's
+    /// declaration: what its template parameters reach is looked up where it
+    /// is used.
+    priv fn _raise_body_(self, r: usize) -> bool {
+        var j = self._c_end[r]
+        var h = r + 1
+        if (self._c_kind[r] != 0)
+            || (h >= j)
+            || (self._rec_file[h] != self._home)
+            || (!self._is_fn_chunk_(r)) {
+            return false
+        }
+
+        var qual = false
+        var name = TextSink::_fn_name_(
+            TextSink::_untemplate_all_(TextSink::_trim_(self._rec_text[h])),
+            &qual,
+        )
+
+        var k = self._rec_line[h]
+        if qual
+            || name.is_empty()
+            || (name == "operator")
+            || (k < 2)
+            || (k > self._cursor)
+            || (k <= self._barrier)
+            || self._pl_lock[k - 1]
+            || (self._pl_decl[k - 1] != k)
+            || (self._pl_depth[k - 1] != 0)
+            || (self._pl_cond[k - 1] != 0) {
+            return false
+        }
+
+        var c = self._pl_rec[k - 1]
+        if (c == usize::MAX)
+            || (self._c_kind[c] != 2)
+            || (TextSink::_decl_name_(TextSink::_trim_(self._rec_text[c])) != name) {
+            return false
+        }
+
+        var text: string = ""
+        for var q = h; q < j; ++q {
+            text += TextSink::_trim_(self._rec_text[q]) + " "
+        }
+
+        // A name from another header can need a witness this one writes on a
+        // line below `k`: only the compiler's own names may be spelled.
+        for var i: usize = 0; (i + 2) <= text.size(); ++i {
+            if has_at(text, i, "::") && (!has_at(text, i + 2, LowerTargets::reserved_stem())) {
+                return false
+            }
+        }
+
+        if !self._alone_(text, name, k) {
+            return false
+        }
+
+        self._pl_text[k - 1] += " " + TextSink::_trim_(self._rec_text[r]) + " " + text + "}"
+        return true
+    }
+
+    /// Whether the chunk at record `i` is `namespace n {`, one function's
+    /// definition, `}`.
+    priv fn _is_fn_chunk_(self, i: usize) -> bool {
+        var j = self._c_end[i]
+        var h = i + 1
+        if h >= j {
+            return false
+        }
+
+        // The shape: one function definition and nothing else.
+        var opener = TextSink::_trim_(self._rec_text[i])
+        var head   = TextSink::_trim_(self._rec_text[h])
+        if (!opener.starts_with("namespace "))
+            || (!opener.ends_with("{"))
+            || (opener == "namespace {")
+            || (TextSink::_openers_(opener) != opener)
+            || (self._rec_depth[i] != 1)
+            || (!head.ends_with("{"))
+            || (self._rec_depth[h] != 2)
+            || (TextSink::_trim_(self._rec_text[j]) != "}")
+            || (self._rec_depth[j] != 0)
+            || (TextSink::_trim_(self._rec_text[j - 1]) != "}")
+            || (self._rec_depth[j - 1] != 1) {
+            return false
+        }
+
+        for var q = i; q <= j; ++q {
+            if self._rec_dir[q] || ((q > h) && (q < (j - 1)) && (self._rec_depth[q] < 2)) {
+                return false
+            }
+        }
+
+        var u = TextSink::_untemplate_all_(head)
+        return TextSink::_class_name_(u).is_empty()
+            && (!u.starts_with("namespace "))
+            && (!u.starts_with("using "))
+            && TextSink::_has_(u, "(")
+    }
+
+    /// A member function's declaration, record `r`, written after members
+    /// declared below it (those an `eval if` picks come last): back on its
+    /// own line `k` when that is an empty line of the same class body. The
+    /// order of member functions means nothing to C++ unless one is virtual,
+    /// or names a member type or variable it would pass, or its declaration
+    /// is evaluated in place.
+    priv fn _raise_member_(self, r: usize, k: usize, at: usize, here: u8) -> bool {
+        if (k < 2)
+            || (k > self._cursor)
+            || (at < 2)
+            || (self._rec_depth[r] != at)
+            || self._pl_lock[k - 1]
+            || (!self._pl_text[k - 1].is_empty())
+            || (self._pl_depth[k - 1] != at)
+            || (self._pl_cond[k - 1] != self._cond) {
+            return false
+        }
+
+        var t = TextSink::_trim_(self._rec_text[r])
+        if (!TextSink::_is_method_(t)) || TextSink::_evaluates_(t) {
+            return false
+        }
+
+        // Nothing since left the class, or a conditional's side of it.
+        for var q = k; q < self._cursor; ++q {
+            if (self._pl_low[q] < at) || (self._pl_cond[q] != self._cond) {
+                return false
+            }
+        }
+
+        for var c = self._mem_names.size(); (c > 0) && (self._mem_lines[c - 1] >= k); --c {
+            if has_word(t, self._mem_names[c - 1]) {
+                return false
+            }
+        }
+
+        var there = self._pl_acc[k - 1]
+        if (here == 0) || (there == 0) {
+            return false
+        }
+
+        self._pl_text[k - 1] = TextSink::_with_access_(t, here, there)
+        self._pl_decl[k - 1] = k
+        self._pl_rec[k - 1]  = r
+        return true
+    }
+
+    /// The access in effect after record `r`, which starts at depth `at`.
+    priv fn _enter_(self, r: usize, at: usize) {
+        var t  = TextSink::_trim_(self._rec_text[r])
+        var to = self._rec_depth[r]
+        while (self._acc.size() <= at) || (self._acc.size() <= to) {
+            self._acc.push(0)
+        }
+
+        var a = TextSink::_access_(t)
+        if a != 0 {
+            self._acc[at] = a
+        } else if to > at {
+            self._acc[to] = TextSink::_default_access_(t)
+        }
+    }
+
+    /// A member type, alias or variable, for _raise_member_.
+    priv fn _note_member_(self, r: usize) {
+        var t = TextSink::_untemplate_all_(TextSink::_trim_(self._rec_text[r]))
+
+        var name = TextSink::_class_name_(t)
+        if name.is_empty() && (!TextSink::_is_method_(t)) {
+            name = TextSink::_var_name_(t)
+        }
+
+        if !name.is_empty() {
+            self._mem_names.push(name.copy())
+            self._mem_lines.push(self._cursor)
+        }
+    }
+
+    /// Whether the template `t` spells its own name `own` once and no other
+    /// name the header has declared so far, but for enums above line `k`.
+    /// Such text can stand on line `k`: it needs nothing below it. Any other
+    /// name may bring in one that is (a function whose result type is a class
+    /// further down).
+    priv fn _alone_(self, const t: string, const own: string, k: usize) -> bool {
+        if own.is_empty() || (!t.starts_with("template<")) || t.starts_with("template<>") {
+            return false
+        }
+
+        var seen: usize = 0
+        var i:    usize = 0
+        while i < t.size() {
+            var b = i
+            while (i < t.size()) && is_ident_char(t.data()[i]) {
+                i += 1
+            }
+
+            if i == b {
+                i += 1
+                continue
+            }
+
+            var id = t.subslice(b, i - b)
+            if id == own {
+                seen += 1
+            } else if (id in self._names) && (self._names[id] >= k) {
+                return false
+            }
+        }
+
+        return seen == 1
+    }
+
+    /// Prototypes of the module's own that come before the first record the
+    /// prelude cannot hold do not end it: they move after the text that
+    /// follows them (guards of witnesses and tuples, four lines each) as far
+    /// as that names none of them.
+    priv fn _sink_protos_(self, const home: string) {
+        var n = self._rec_text.size()
+        if self._tail_to > self._tail_from {
+            n = self._tail_from
+        }
+
+        var order:      [usize]      // the records in front, then those that sink
+        var sunk:       [usize]
+        var names:      [string]
+        var keep_order: usize    = 0
+        var keep_sunk:  usize    = 0
+        var keep_to:    usize    = 0
+        var open:       usize    = 0
+        var i:          usize    = 0
+        while i < n {
+            var j    = i
+            var ours = self._rec_file[i] == home
+            while (j < (n - 1)) && (self._rec_depth[j] != 0) {
+                j += 1
+                ours = ours || (self._rec_file[j] == home)
+            }
+
+            var kind = self._chunk_kind_(i, j)
+            if ours && (kind != 1) {
+                if (kind != 2) || (open != 0) {
+                    break
+                }
+
+                var named = true
+                for var q = i + 1; q < j; ++q {
+                    names.push(
+                        TextSink::_decl_name_(
+                            TextSink::_trim_(self._rec_text[q]),
+                        ),
+                    )
+
+                    named = named && (!names[names.size() - 1].is_empty())
+                }
+
+                if !named {
+                    break
+                }
+
+                for var q = i; q <= j; ++q {
+                    sunk.push(q)
+                }
+            } else {
+                var clear = true
+                for var q = i; clear && (q <= j); ++q {
+                    if self._rec_dir[q] {
+                        clear = names.is_empty()
+                            || (!TextSink::_has_(self._rec_text[q], "#include"))
+                    }
+
+                    for var c: usize = 0; clear && (c < names.size()); ++c {
+                        clear = !has_word(self._rec_text[q], names[c])
+                    }
+                }
+
+                if !clear {
+                    break
+                }
+
+                for var q = i; q <= j; ++q {
+                    order.push(q)
+                    open = TextSink::_cond_depth_(
+                        self._rec_text[q],
+                        self._rec_dir[q],
+                        open,
+                    )
+                }
+
+                if open == 0 {
+                    keep_order = order.size()
+                    keep_sunk  = sunk.size()
+                    keep_to    = j + 1
+                }
+            }
+
+            i = j + 1
+        }
+
+        if keep_sunk == 0 {
+            return
+        }
+
+        var text:  [string]
+        var file:  [string]
+        var line:  [usize]
+        var dir:   [bool]
+        var depth: [usize]
+        var stay:  [bool]
+        for var p: usize = 0; p < self._rec_text.size(); ++p {
+            var q = p
+            if p < keep_order {
+                q = order[p]
+            } else if p < keep_to {
+                q = sunk[p - keep_order]
+            }
+
+            text.push(self._rec_text[q].copy())
+            file.push(self._rec_file[q].copy())
+            line.push(self._rec_line[q])
+            dir.push(self._rec_dir[q])
+            depth.push(self._rec_depth[q])
+            stay.push(self._rec_stay[q])
+        }
+
+        self._rec_text  = text.copy()
+        self._rec_file  = file.copy()
+        self._rec_line  = line.copy()
+        self._rec_dir   = dir.copy()
+        self._rec_depth = depth.copy()
+        self._rec_stay  = stay.copy()
     }
 
     /// Out-of-line function definitions the header leaves out, from the
@@ -1008,39 +1852,13 @@ pub class TextSink derives EmitSink {
                 continue
             }
 
-            // The shape: one function definition and nothing else.
-            var opener = TextSink::_trim_(self._rec_text[j0])
-            var head   = TextSink::_trim_(self._rec_text[h])
-            var shape = opener.starts_with("namespace ")
-                && opener.ends_with("{")
-                && (opener != "namespace {")
-                && (TextSink::_openers_(opener) == opener)
-                && (self._rec_depth[j0] == 1)
-                && head.ends_with("{")
-                && (self._rec_depth[h] == 2)
-                && (TextSink::_trim_(self._rec_text[j]) == "}")
-                && (self._rec_depth[j] == 0)
-                && (TextSink::_trim_(self._rec_text[j - 1]) == "}")
-                && (self._rec_depth[j - 1] == 1)
-            for var q = j0; shape && (q <= j); ++q {
-                if self._rec_dir[q] || ((q > h) && (q < (j - 1)) && (self._rec_depth[q] < 2)) {
-                    shape = false
-                }
-            }
-
-            var u = TextSink::_untemplate_all_(head)
-            if shape
-                && ((!TextSink::_class_name_(u).is_empty())
-                    || u.starts_with("namespace ")
-                    || u.starts_with("using ")
-                    || (!TextSink::_has_(u, "("))) {
-                shape = false
-            }
-
-            if !shape {
+            if !self._is_fn_chunk_(j0) {
                 j0 = j + 1
                 continue
             }
+
+            var head = TextSink::_trim_(self._rec_text[h])
+            var u    = TextSink::_untemplate_all_(head)
 
             // What C++ beyond the header can need the body for.
             if has_word(head, "constexpr")
@@ -1111,6 +1929,212 @@ pub class TextSink derives EmitSink {
         }
 
         return any
+    }
+
+    priv static fn _is_opener_(const text: string) -> bool {
+        var t = TextSink::_trim_(text)
+        return t.starts_with("namespace ") && t.ends_with("{")
+    }
+
+    /// A line whose `{` opens a namespace, a record or an enum, not a
+    /// function's body or an initializer.
+    priv static fn _opens_scope_(const t: string) -> bool {
+        var u = TextSink::_untemplate_all_(t)
+        if u.starts_with("template<>") {
+            u = TextSink::_trim_(u.subslice(10, u.size() - 10))
+        }
+
+        // A constrained specialization: past the clause's parentheses.
+        if u.starts_with("requires(") {
+            var d: usize = 0
+            var p: usize = 8
+            while p < u.size() {
+                if u.data()[p] == ('(' as u8) {
+                    d += 1
+                } else if u.data()[p] == (')' as u8) {
+                    d -= 1
+                }
+
+                p += 1
+                if d == 0 {
+                    break
+                }
+            }
+
+            u = TextSink::_trim_(u.subslice(p, u.size() - p))
+        }
+
+        return u.ends_with("{")
+            && (u.starts_with("namespace ")
+                || u.starts_with("extern \"")
+                || (!TextSink::_class_name_(u).is_empty()))
+    }
+
+    /// An access specifier's line: 1 public, 2 private, 3 protected; else 0.
+    priv static fn _access_(const t: string) -> u8 {
+        for var a: u8 = 1; a <= 3; ++a {
+            if t == TextSink::_access_text_(a) {
+                return a
+            }
+        }
+
+        return 0
+    }
+
+    priv static fn _access_text_(a: u8) -> string {
+        if a == 1 {
+            return "public :"
+        }
+
+        if a == 2 {
+            return "private :"
+        }
+
+        return "protected :"
+    }
+
+    /// The access a record's body, opened by line `t`, starts with.
+    priv static fn _default_access_(const t: string) -> u8 {
+        var u = TextSink::_untemplate_all_(t)
+        if u.starts_with("class ") {
+            return 2
+        }
+
+        if u.starts_with("struct ") {
+            return 1
+        }
+
+        return 0
+    }
+
+    /// Member `t`, of access `here`, for a place where `there` is in effect.
+    priv static fn _with_access_(const t: string, here: u8, there: u8) -> string {
+        if here == there {
+            return t.copy()
+        }
+
+        return TextSink::_access_text_(here) + " " + t + " " + TextSink::_access_text_(
+            there,
+        )
+    }
+
+    /// The name a prototype or an `extern` variable declares; "" for an
+    /// operator, which text can use without spelling it.
+    priv static fn _decl_name_(const t: string) -> string {
+        if t.starts_with("extern ") && (!t.starts_with("extern \"")) {
+            var e = find(t, " __attribute__", 0)
+            if e == usize::MAX {
+                return TextSink::_var_name_(t)
+            }
+
+            return TextSink::_var_name_(t.subslice(0, e) + ";")
+        }
+
+        var qual = false
+        var name = TextSink::_fn_name_(TextSink::_untemplate_all_(t), &qual)
+        if name == "operator" {
+            return ""
+        }
+
+        return name
+    }
+
+    /// A non-virtual member function's declaration, by its shape: a name, one
+    /// balanced parameter list, then only `const`, `noexcept`, `&` and `;`.
+    /// A field whose type has a parameter list never reads so.
+    priv static fn _is_method_(const t: string) -> bool {
+        var u = TextSink::_untemplate_all_(t)
+        if (!u.ends_with(";"))
+            || has_word(u, "operator")
+            || has_word(u, "virtual")
+            || has_word(u, "friend")
+            || has_word(u, "using")
+            || TextSink::_has_(u, "static_assert") {
+            return false
+        }
+
+        var qual = false
+        var name = TextSink::_fn_name_(u, &qual)
+        if qual || name.is_empty() {
+            return false
+        }
+
+        // The parameter list: the last `(` outside every bracket.
+        var angle: usize = 0
+        var paren: usize = 0
+        var from         = usize::MAX
+        var to:    usize = 0
+        for var i: usize = 0; i < u.size(); ++i {
+            var c = u.data()[i]
+            if c == ('(' as u8) {
+                if (angle == 0) && (paren == 0) {
+                    from = i
+                }
+
+                paren += 1
+            } else if c == (')' as u8) {
+                if paren == 0 {
+                    return false
+                }
+
+                paren -= 1
+                if (angle == 0) && (paren == 0) {
+                    to = i + 1
+                }
+            } else if (paren == 0) && (c == ('<' as u8)) {
+                angle += 1
+            } else if (paren == 0) && (c == ('>' as u8)) {
+                if angle == 0 {
+                    return false
+                }
+
+                angle -= 1
+            }
+        }
+
+        // `T x = __kairo_init_x();` is a field, and fields keep their order.
+        if (from == usize::MAX)
+            || (to <= from)
+            || (angle != 0)
+            || (paren != 0)
+            || TextSink::_has_(u.subslice(0, from), "=") {
+            return false
+        }
+
+        var b = from
+        while (b > 0) && is_ident_char(u.data()[b - 1]) {
+            b -= 1
+        }
+
+        if u.subslice(b, from - b) != name {
+            return false
+        }
+
+        var rest       = u.subslice(to, u.size() - to)
+        var i:   usize = 0
+        while i < rest.size() {
+            var at = i
+            while (i < rest.size()) && is_ident_char(rest.data()[i]) {
+                i += 1
+            }
+
+            if i == at {
+                var c = rest.data()[i]
+                if (c != (' ' as u8)) && (c != ('&' as u8)) && (c != (';' as u8)) {
+                    return false
+                }
+
+                i += 1
+                continue
+            }
+
+            var w = rest.subslice(at, i - at)
+            if (w != "const") && (w != "noexcept") {
+                return false
+            }
+        }
+
+        return true
     }
 
     /// The preprocessor conditional depth after record `t` (a directive
@@ -1346,7 +2370,7 @@ pub class TextSink derives EmitSink {
         var fwd   = true
         var proto = true
         for var q = i; q <= j; ++q {
-            if self._rec_dir[q] || ((q < j) && (self._rec_depth[q] > 1)) {
+            if self._rec_dir[q] || self._rec_stay[q] || ((q < j) && (self._rec_depth[q] > 1)) {
                 return 0
             }
 
@@ -1392,19 +2416,20 @@ pub class TextSink derives EmitSink {
     /// `#line` naming the Kairo file on the line before it when there is room.
     priv fn _place_(self, k: usize, const text: string, depth_after: usize) {
         if (!self._mapped) && (k >= (self._cursor + 2)) {
-            self._fresh_(
-                k - 1,
-                f"#line {k} \"" + self._home + "\"",
-                self._run_dep,
-            )
-
-            self._pl_lock[k - 2] = true
-            self._mapped         = true
-            self._line_at        = k - 1
+            self._map_(k)
         }
 
         self._fresh_(k, text, depth_after)
         self._pl_decl[k - 1] = k
+    }
+
+    /// The one `#line`, above line `k`, at least two past the cursor.
+    priv fn _map_(self, k: usize) {
+        self._fresh_(k - 1, f"#line {k} \"" + self._home + "\"", self._run_dep)
+
+        self._pl_lock[k - 2] = true
+        self._mapped         = true
+        self._line_at        = k - 1
     }
 
     /// Text on line `k`, the lines between padded with nothing.
@@ -1415,6 +2440,9 @@ pub class TextSink derives EmitSink {
             self._pl_depth.push(self._run_dep)
             self._pl_decl.push(0)
             self._pl_rec.push(usize::MAX)
+            self._pl_cond.push(self._cond)
+            self._pl_low.push(self._run_dep)
+            self._pl_acc.push(self._access_at_(self._run_dep))
         }
 
         self._pl_text.push(text.copy())
@@ -1422,8 +2450,19 @@ pub class TextSink derives EmitSink {
         self._pl_depth.push(depth_after)
         self._pl_decl.push(0)
         self._pl_rec.push(usize::MAX)
+        self._pl_cond.push(self._cond)
+        self._pl_low.push(self._low)
+        self._pl_acc.push(self._access_at_(depth_after))
         self._cursor  = k
         self._run_dep = depth_after
+    }
+
+    priv fn _access_at_(self, depth: usize) -> u8 {
+        if depth < self._acc.size() {
+            return self._acc[depth]
+        }
+
+        return 0
     }
 
     priv fn _remember_fid_(self, const name: string, fid: u32) {
@@ -1642,7 +2681,12 @@ pub class TextSink derives EmitSink {
 
         self._pl_text[self._cursor - 1] += " " + TextSink::_trim_(text)
         self._pl_depth[self._cursor - 1] = depth_after
-        self._run_dep                    = depth_after
+        self._pl_acc[self._cursor - 1]   = self._access_at_(depth_after)
+        if self._low < self._pl_low[self._cursor - 1] {
+            self._pl_low[self._cursor - 1] = self._low
+        }
+
+        self._run_dep = depth_after
     }
 
     /// The record a namespace-scope chunk's first inner line defines
@@ -1663,6 +2707,7 @@ pub class TextSink derives EmitSink {
             return ""
         }
 
+        at = TextSink::_skip_attrs_(t, at)
         var e = at
         while (e < t.size())
             && (((t.data()[e] >= ('a' as u8)) && (t.data()[e] <= ('z' as u8)))
@@ -1673,6 +2718,33 @@ pub class TextSink derives EmitSink {
         }
 
         return t.subslice(at, e - at)
+    }
+
+    /// The offset in `t`, from `at`, after a record head's attributes
+    /// (`__attribute__((trivial_abi)) `, `alignas(16) `, `[[...]] `).
+    priv static fn _skip_attrs_(const t: string, at: usize) -> usize {
+        var p = at
+        while has_at(t, p, "__attribute__") || has_at(t, p, "alignas") || has_at(t, p, "[[") {
+            var d:   usize = 0
+            var seen       = false
+            while (p < t.size()) && ((!seen) || (d != 0)) {
+                var c = t.data()[p]
+                if (c == ('(' as u8)) || (c == ('[' as u8)) {
+                    d += 1
+                    seen = true
+                } else if ((c == (')' as u8)) || (c == (']' as u8))) && (d > 0) {
+                    d -= 1
+                }
+
+                p += 1
+            }
+
+            while (p < t.size()) && (t.data()[p] == (' ' as u8)) {
+                p += 1
+            }
+        }
+
+        return p
     }
 
     /// A line that declares a name the compiler mints (`struct __kairo_V_t {`,
@@ -1844,7 +2916,13 @@ pub class TextSink derives EmitSink {
             return ""
         }
 
-        return t.subslice(b, e - b)
+        // A function's line can end in a word before its `{` or `;`.
+        var name = t.subslice(b, e - b)
+        if (name == "noexcept") || (name == "const") || (name == "override") {
+            return ""
+        }
+
+        return name
     }
 
     /// A prototype whose text C++ evaluates where it is declared: a

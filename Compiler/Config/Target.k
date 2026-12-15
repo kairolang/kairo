@@ -192,7 +192,8 @@ pub class TargetOptions {
 
     /// The triple the backend compiles for. effective_triple everywhere but
     /// on a UEFI target, where it is what clang calls the same machine code
-    /// (Toolchain::backend_triple). Only what is handed to clang reads this.
+    /// (Toolchain::backend_triple). Only what is handed to clang, or must
+    /// agree with its layout, reads this.
     pub var backend_triple: string = ""
 
     pub var arch_name:   string = "" ///< first component, e.g. "x86_64".
@@ -214,6 +215,8 @@ pub class TargetOptions {
     /// so a new spelling of an x86 triple cannot quietly change the answer at
     /// one call site and not another.
     pub var is_x86: bool = false
+    /// x86_64 alone, x32 included.
+    pub var is_x86_64: bool = false
 
     /// The triple names an OS (llvm::Triple's OS is not UnknownOS): a hosted
     /// target, which has an unwinder, so C++ exceptions default on
@@ -254,12 +257,11 @@ pub class TargetOptions {
     pub var has_float128: bool = false
 
     /// x86 code built without SSE2 (--kernel-mode, an --mcpu below pentium4,
-    /// --freestanding on i686): x87 is the only float unit. clang has no f16
-    /// or bf16 there (has_half_float), and x87 keeps a result at 64 bits of
-    /// precision, so f32 and f64 arithmetic runs on the integer routines
-    /// (EmitIR::_float_routed). From clang's predefined macros, so it is set
-    /// once the backend has started and before any Sema runs.
-    pub var x87_only: bool = false
+    /// --freestanding on i686). clang has no f16 or bf16 there
+    /// (has_float_format), and unless floats are soft x87 is the only float
+    /// unit (CompilerInvocation::x87_only). From clang's predefined macros, so
+    /// it is set once the backend has started and before any Sema runs.
+    pub var no_sse2: bool = false
 
     /// sizeof(wchar_t) * 8: 32 on most targets, 16 on Windows. The type
     /// store lays std::c_wchar out from it (BuiltinKind::CWChar). 0 means

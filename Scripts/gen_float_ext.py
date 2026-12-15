@@ -29,7 +29,7 @@ from gen_softfloat import kfmt  # noqa: E402  (the repo's kfmt invocation)
 G_F16 = 'defined!(__FLT16_MAX__)'
 G_BF16 = ('defined!(__SSE2__) || defined!(__aarch64__) || defined!(__arm__)'
           '\n     || defined!(__riscv) || defined!(__loongarch__)')
-G_F80 = '(defined!(__x86_64__) || defined!(__i386__)) && !defined!(_MSC_VER) && !defined!(__ANDROID__)'
+G_F80 = '(defined!(__x86_64__) || defined!(__i386__)) && !defined!(_MSC_VER) && !defined!(__ANDROID__) && !defined!(__KAIRO_SOFT_FLOAT__)'
 G_F128 = 'defined!(__SIZEOF_FLOAT128__) || defined!(__wasm__)'
 
 # The library is type-checked under the user's flags, so -fno-implicit-conv

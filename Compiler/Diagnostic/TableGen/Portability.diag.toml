@@ -87,7 +87,18 @@ group = "portability"
     var h: f16 = 1.5;   // error: f16 needs SSE2
 ```
 
+    `--kernel-mode` on x86-64 has no `f80` either, and no C `long double` by value: `f32` and
+    `f64` are computed in integer registers there, the code has no x87 instruction, and nothing
+    computes the 80-bit format without one. on i686 `--kernel-mode` keeps x87 and `f80`.
+
+```kairo
+    // building with --kernel-mode --target=x86_64-unknown-none-elf
+    var l: f80 = 1.5;   // error: f80 needs x87
+```
+
     ## how to fix
+
+    **`f80` under `--kernel-mode`?** use `f64`, or build without `--kernel-mode`.
 
     **`f16` or `bf16` without SSE2?** compute in `f32` and store the encoding in a `u16`, or build
     for a CPU that has SSE2.

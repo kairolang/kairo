@@ -961,6 +961,7 @@ extend CompilerInstance {
     /// With neither the builtin library nor the os layer in the build (the
     /// bare flags, --no-builtins --no-oslib ...) nothing calls into a
     /// runtime, and none is compiled, whatever roots the command line names.
+    /// Soft floats still take their helpers (_builtins_sources).
     prot fn _runtime_sources(self) -> [InputKind] {
         var out: [InputKind]
         var *inv             = self.invocation()
@@ -986,6 +987,7 @@ extend CompilerInstance {
         // still needs the nolibc headers and the os runtime
         // (_os_include_dir).
         if inv->pp.no_builtins && !inv->pp.searches_root(OS_ROOT) {
+            self._push_builtins(&out)
             return out
         }
 
@@ -999,6 +1001,7 @@ extend CompilerInstance {
         // (armv7-none-eabi); Lib/rt is hosted C. An OS whose C startup
         // links takes the hosted runtime below.
         if free && inc.is_empty() && (inv->linker.no_crt || tt.getOS() == llvm::Triple::UnknownOS) {
+            self._push_builtins(&out)
             return out
         }
 
@@ -1073,30 +1076,7 @@ extend CompilerInstance {
                     )
                 }
 
-                // compiler-rt's helpers, which a C library's toolchain
-                // brings and firmware's sysroot holds as an archive. Only
-                // with the builtin library: 32-bit code without it has no
-                // SSE2 (_bare_metal_defaults), and the bf16 helpers do not
-                // compile without it.
-                if !uefi && self._os_runtime() {
-                    var crt = self._builtins_src_dir()
-                    if !crt.is_empty() {
-                        var sse2 = !x86 || self._bare_sse2()
-                        var x64  = tt.getArch() == llvm::Triple::x86_64
-                        for *name in ResourceLayout::bare_builtins_sources() {
-                            if !sse2 && ResourceLayout::bare_builtin_needs_sse2(*name, x64) {
-                                continue
-                            }
-
-                            out.push(
-                                classify_input(
-                                    Path::join_str(crt, name->copy()),
-                                    "",
-                                ),
-                            )
-                        }
-                    }
-                }
+                self._push_builtins(&out)
             }
 
             // Only the builtin library calls into Lib/rt or allocates
@@ -1110,6 +1090,8 @@ extend CompilerInstance {
                     classify_input(Path::join_str(inc, "nolibc_new.cc"), ""),
                 )
             }
+        } else {
+            self._push_builtins(&out)
         }
 
         var rroot = self._runtime_root()
@@ -1249,12 +1231,105 @@ extend CompilerInstance {
         )
     }
 
-    /// compiler-rt's builtins sources for a _bare_metal target's runtime: the
-    /// runtimes tree beside the runtime root (Lib/llvm-runtimes in a source
-    /// tree), else the sysroot share's (share/kairo/runtimes, or the one
-    /// $KAIRO_SYSROOT_SHARE names). "" when neither has them: the link then
-    /// misses the helpers it needs.
+    /// The compiler-rt sources the runtime compiles, by full path: the helpers
+    /// a C library's toolchain brings, on a _bare_metal target, and where
+    /// floats are soft on every target, since a sysroot's archive takes an f32
+    /// or f64 in an SSE register. With hard floats only with the builtin
+    /// library: 32-bit code without it has no SSE2 (_bare_metal_defaults), and
+    /// the bf16 helpers do not compile without it.
+    prot fn _builtins_sources(self) -> [string] {
+        var out: [string]
+        var *inv          = self.invocation()
+        var soft          = inv->soft_float()
+        if !soft && !(self._bare_metal() && self._os_runtime()) {
+            return out
+        }
+
+        var crt = self._builtins_src_dir()
+        if crt.is_empty() {
+            return out
+        }
+
+        var sse2 = !inv->target.is_x86 || self._bare_sse2()
+        for *name in ResourceLayout::bare_builtins_sources() {
+            if sse2
+                || !ResourceLayout::bare_builtin_needs_sse2(
+                    *name,
+                    inv->target.is_x86_64 && !soft,
+                ) {
+                out.push(Path::join_str(crt, name->copy()))
+            }
+        }
+
+        if soft {
+            for *name in ResourceLayout::soft_float_sources() {
+                out.push(Path::join_str(crt, name->copy()))
+            }
+        }
+
+        return out
+    }
+
+    priv fn _push_builtins(self, out: *[InputKind]) {
+        for *f in self._builtins_sources() {
+            out->push(classify_input(f->copy(), ""))
+        }
+    }
+
+    /// False, with one error, when this run links soft-float code and the
+    /// sources of its helpers are nowhere: the link would take a sysroot's,
+    /// which read their operands from SSE registers, and the program would
+    /// compute wrong values. With neither the builtin library nor the default
+    /// libraries nothing stands in for a helper, so a program that needs none
+    /// links and one that does has an undefined symbol.
+    prot fn _check_soft_helpers(self) -> bool {
+        var *inv = self.invocation()
+        if self._link_out.is_empty()
+            || inv->frontend.stops_before_codegen()
+            || inv->linker.inputs_only()
+            || !inv->soft_float()
+            || (inv->pp.no_builtins && inv->linker.no_libs())
+            || !self._link_has_kairo()
+            || !self._builtins_src_dir().is_empty() {
+            return true
+        }
+
+        var looked = ""
+        for *d in self._builtins_src_dirs() {
+            looked += if (looked.is_empty()) => (d->copy()) else => " and " + *d
+        }
+
+        var b = self._diag->report(
+            DiagID::L001E,
+            "the soft-float helpers --kernel-mode links on x86-64 cannot be built: compiler-rt's sources are missing",
+        )
+
+        b.note(f"looked in {looked}")
+        b.note(
+            "point KAIRO_SYSROOT_SHARE at a toolchain's share/kairo/sysroot, or put the runtimes tree (llvm-runtimes) beside the builtin library",
+        )
+
+        b.emit()
+        return false
+    }
+
+    /// compiler-rt's builtins sources for _builtins_sources: the first of
+    /// _builtins_src_dirs that holds them, "" when none does.
     prot fn _builtins_src_dir(self) -> string {
+        for *c in self._builtins_src_dirs() {
+            if LinkFS::is_file(Path::join_str(c->copy(), "int_lib.h")) {
+                return c->copy()
+            }
+        }
+
+        return ""
+    }
+
+    /// Where they are looked for: the runtimes tree beside the runtime root
+    /// (Lib/llvm-runtimes in a source tree), then the sysroot share's
+    /// (share/kairo/runtimes, or the one $KAIRO_SYSROOT_SHARE names). A share
+    /// that is not there is its own path, which holds none.
+    priv fn _builtins_src_dirs(self) -> [string] {
         var cands: [string]
         var rroot           = self._runtime_root()
         if !rroot.is_empty() {
@@ -1267,25 +1342,19 @@ extend CompilerInstance {
         }
 
         var share = ShareTree::locate("")
-        if ShareTree::present(share) {
-            var st = ShareTree()
-            if st.load(share) {
-                cands.push(
-                    Path::join_str(
-                        st.input_path("runtimes"),
-                        ResourceLayout::builtins_src_subdir(),
-                    ),
-                )
-            }
+        var st    = ShareTree()
+        if ShareTree::present(share) && st.load(share) {
+            cands.push(
+                Path::join_str(
+                    st.input_path("runtimes"),
+                    ResourceLayout::builtins_src_subdir(),
+                ),
+            )
+        } else {
+            cands.push(share)
         }
 
-        for *c in cands {
-            if LinkFS::is_file(Path::join_str(c->copy(), "int_lib.h")) {
-                return c->copy()
-            }
-        }
-
-        return ""
+        return cands
     }
 
     /// The os layer's runtime is linked whole (_runtime_sources): an

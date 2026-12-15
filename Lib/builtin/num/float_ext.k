@@ -441,7 +441,7 @@ extend f64 {
 
 // f80 is x87 extended, so x86 only, and not where long double is
 // binary64 (MSVC) or binary128 (Android x86_64): TypeResolve's f80 gate.
-eval if (defined!(__x86_64__) || defined!(__i386__)) && !defined!(_MSC_VER) && !defined!(__ANDROID__) {
+eval if (defined!(__x86_64__) || defined!(__i386__)) && !defined!(_MSC_VER) && !defined!(__ANDROID__) && !defined!(__KAIRO_SOFT_FLOAT__) {
     extend f80 {
         /// The 80-bit x87 encoding in the low bits of a u128: bit 79 the sign, bits 78-64 the
         /// exponent, bit 63 the explicit integer bit. The bits above 79 are 0.

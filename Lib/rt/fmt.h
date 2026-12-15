@@ -60,7 +60,8 @@ void           kairo_rt_fmt_free(unsigned char *p) KAIRO_RT_NOEXCEPT;
  * on a target without one (binary64 or binary128), so the symbol links;
  * TypeResolution has already refused `f80` there anyway. Where long double
  * is IBM double-double (glibc PowerPC) the entry is not defined at all: no
- * put_f80 exists there to call it (P703).
+ * put_f80 exists there to call it. Nor under soft float (__KAIRO_SOFT_FLOAT__,
+ * x86-64 --kernel-mode): no x87 there, and a long double by value is an error.
  */
 int kairo_rt_fmt_f16   (unsigned char *out, size_t cap, uint16_t    bits, int prec, unsigned char conv) KAIRO_RT_NOEXCEPT;
 int kairo_rt_fmt_bf16  (unsigned char *out, size_t cap, uint16_t    bits, int prec, unsigned char conv) KAIRO_RT_NOEXCEPT;
@@ -68,7 +69,9 @@ int kairo_rt_fmt_f8e4m3(unsigned char *out, size_t cap, uint8_t     bits, int pr
 int kairo_rt_fmt_f8e5m2(unsigned char *out, size_t cap, uint8_t     bits, int prec, unsigned char conv) KAIRO_RT_NOEXCEPT;
 int kairo_rt_fmt_f32   (unsigned char *out, size_t cap, float       v,    int prec, unsigned char conv) KAIRO_RT_NOEXCEPT;
 int kairo_rt_fmt_f64   (unsigned char *out, size_t cap, double      v,    int prec, unsigned char conv) KAIRO_RT_NOEXCEPT;
+#ifndef __KAIRO_SOFT_FLOAT__
 int kairo_rt_fmt_f80   (unsigned char *out, size_t cap, long double v,    int prec, unsigned char conv) KAIRO_RT_NOEXCEPT;
+#endif
 int kairo_rt_fmt_f128  (unsigned char *out, size_t cap, uint64_t hi, uint64_t lo, int prec, unsigned char conv) KAIRO_RT_NOEXCEPT;
 
 #ifdef __cplusplus

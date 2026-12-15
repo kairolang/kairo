@@ -281,6 +281,10 @@ RUNTIMES_DROP = {"test", "tests", "docs", "benchmarks", "utils", "__pycache__"}
 # libcxx/utils stays (unlike ship-runtimes.sh): libcxx/CMakeLists.txt add_subdirectory()s it
 # unconditionally, and its include/ build runs utils/generate_iwyu_mapping.py (target ALL).
 RUNTIMES_KEEP = {"libcxx/utils"}
+# The driver compiles these compiler-rt/lib/builtins files into a program's runtime
+# itself (a bare-metal target, and soft float on any): their lists, read from here.
+RESOURCE_LAYOUT = ROOT / "Compiler" / "Config" / "ResourceLayout.k"
+RUNTIME_BUILTINS_FNS = ("bare_builtins_sources", "soft_float_sources")
 RUNTIMES_REV_PATHS = ["compiler-rt", "libunwind", "libcxxabi", "libcxx", "runtimes", "llvm/cmake", "cmake",
                       "libc/shared", "libc/hdr", "libc/include", "libc/src/__support"]
 
@@ -338,6 +342,20 @@ def runtimes_revision() -> str:
     return rev
 
 
+def runtime_builtins_sources(layout: Path | None = None) -> list[str]:
+    """The compiler-rt/lib/builtins files RUNTIME_BUILTINS_FNS name in ResourceLayout.k. A
+    release without one fails every link that needs it, so stage_runtimes checks each."""
+    layout = layout or RESOURCE_LAYOUT
+    text = layout.read_text()
+    out = []
+    for fn in RUNTIME_BUILTINS_FNS:
+        m = re.search(r"fn " + fn + r"\(\)[^{]*\{(.*?)^    \}", text, re.S | re.M)
+        if not m:
+            die(f"{layout} has no {fn}()")
+        out += re.findall(r'"([\w]+\.c)"', m.group(1))
+    return out
+
+
 def stage_runtimes(dst: Path) -> None:
     """share/kairo/runtimes: the sources scripts/*.sh build, plus REVISION (the fork commit,
     with a diff hash when the checkout is dirty) and compiler-rt/lib/builtins/sources.toml."""
@@ -373,7 +391,8 @@ def stage_runtimes(dst: Path) -> None:
     write_new(out / "compiler-rt" / "lib" / "builtins" / "sources.toml", "\n".join(lines) + "\n")
     for must in ("libcxx/include/vector", "runtimes/CMakeLists.txt", "libcxxabi/CMakeLists.txt",
                  "compiler-rt/lib/builtins/addtf3.c", "llvm/cmake/modules/HandleLLVMOptions.cmake",
-                 "libc/shared/fp_bits.h", "libcxx/utils/CMakeLists.txt", "compiler-rt/tools/CMakeLists.txt"):
+                 "libc/shared/fp_bits.h", "libcxx/utils/CMakeLists.txt", "compiler-rt/tools/CMakeLists.txt",
+                 *(f"compiler-rt/lib/builtins/{s}" for s in runtime_builtins_sources())):
         if not (out / must).exists():
             die(f"curated runtimes lack {must}")
     size = sum(p.stat().st_size for p in out.rglob("*") if p.is_file() and not p.is_symlink())

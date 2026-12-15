@@ -87,6 +87,7 @@ import Lexer::ImmBig::ImmBigInt
 import Lexer::Immediate::Immediate
 import Location::SourceRange::SourceRange
 import Sema::SemaContext::SemaContext
+import Sema::Type::TargetFeatures::has_float_format
 import Support::FlagSet::FlagSet
 import Support::NullAddr::is_null_addr
 import Token::Token::Token
@@ -274,6 +275,10 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
         }
 
         if b == BuiltinKind::F80 && !is_null_addr(self.sc->ctx) && !self.sc->ctx->target_has_f80() {
+            if !has_float_format(self.sc, b, range) {
+                return &null
+            }
+
             var *t = &self.sc->ctx->ci->target
             self.sc->diag->report(
                 DiagID::P003E,

@@ -60,6 +60,7 @@ ffi "c++" import "Native/ClangLineScan.hh"
 ffi "c++" import "vector"
 ffi "c++" import "memory"
 
+import API::FS::LinkFS
 import AST::AttrFacts::AttrFacts
 import AST::Context::ASTContext::ASTContext
 import AST::Context::InstantiationRegistry::InstantiationRegistry
@@ -138,6 +139,7 @@ import Native::ClangTime::{
     ktime_clang_begin,
     ktime_clang_end,
 }
+import Native::ObjCache::objcache_record_block
 import Native::Progress::ProgressMeter
 import Optimize::AltivecFloat::altivec_float
 import Optimize::ContractSplit::contract_split
@@ -153,6 +155,7 @@ import Sema::Type::LaneRules::{
     lane_key_features,
 }
 import Support::Ascii::string_from_ref
+import Support::FileIO::AtomicFile::publish_bytes
 import Support::FileIO::Path::Path
 import Support::NullAddr::is_null_addr
 import Support::NullAddr::unset_ptr
@@ -232,9 +235,10 @@ pub class CodegenBackend derives TokenFiller {
     priv var _vfs:     llvm::IntrusiveRefCntPtr<llvm::vfs::FileSystem>
     priv var _adapter: unsafe *ClangDiagAdapter
     priv var _locmap:  unsafe *ClangLocMap
-    /// The incremental cache's record for this TU's object, as a C++
-    /// string literal (ObjectCache::record_asm), or "": written as the
-    /// stream's last item, so the object carries the key it was built under.
+    /// The incremental cache's record for this TU's object
+    /// (ObjectCache::record_text), or "", so the object carries the key it
+    /// was built under: a C++ string literal written as the stream's last
+    /// item, or for a bitcode object the text run() appends to it.
     priv var _record: string = ""
     /// The Sema agreement pass (Compiler/Spec/SemaAgreement.md): whether a
     /// run of this TU has reported yet (a TU runs once per output kind, and
@@ -382,7 +386,7 @@ pub class CodegenBackend derives TokenFiller {
         self._dbg_names = index
     }
 
-    /// The object's cache record (ObjectCache::record_asm), or "".
+    /// The object's cache record (ObjectCache::record_text), or "".
     fn set_record(self, const r: string) {
         self._record = r.copy()
     }
@@ -524,8 +528,9 @@ pub class CodegenBackend derives TokenFiller {
 
         // The cache record, after everything the key hashed (hash_stream
         // writes the same stream without it): one top-level asm whose
-        // section the linker drops. Unanchored: it has no Kairo bytes.
-        if !self._record.is_empty() {
+        // section the linker drops. Unanchored: it has no Kairo bytes. A
+        // bitcode object takes it after the compile (_append_record).
+        if !self._record.is_empty() && !lto_bitcode(self._be->invocation()) {
             var fid = self._kfid
             var at = if (self._ctx->sm->get_file_size(fid) == 0) => (self._ctx->sm->get_range(
                          fid,
@@ -920,7 +925,24 @@ pub class CodegenBackend derives TokenFiller {
         ok = ok && ci->getDiagnostics().getNumErrors() == 0
         @cxx::delete ci
         time_bill_since("TUTeardown", t_teardown)
+        if ok && !self._record.is_empty() && act_kind == EmitKind::LLVMBC {
+            self._append_record(out_obj)
+        }
+
         return ok
+    }
+
+    /// Adds the cache record to the bitcode object `path`, as a block after
+    /// the module (objcache_record_block). One that cannot be written leaves
+    /// the object clang wrote, which has no record and so is never stored.
+    priv fn _append_record(self, const path: string) {
+        var obj = ""
+        if LinkFS::is_file(path) && LinkFS::read(path, &obj) {
+            publish_bytes(
+                path,
+                obj.copy() + objcache_record_block(kairo::sref(self._record)),
+            )
+        }
     }
 
     /// Runs `act` in `ci` over this TU's stream (`inj` is the action's

@@ -1724,11 +1724,17 @@ pub class CompilerInstance {
 
         // Before the library: its objects are cached by this bit too.
         self._settle_global_allocator()
+        if !self._check_soft_helpers() {
+            result.aborted = true
+            return result
+        }
+
         // free_start.c alone (an OS under --freestanding) is start code with
-        // no crash entries
-        var rt_n: usize = 0
+        // no crash entries, and so are compiler-rt's helpers
+        var helpers       = self._builtins_sources()
+        var rt_n:   usize = 0
         for *k in self._runtime_sources() {
-            if Path(k->path).stem() != "free_start" {
+            if Path(k->path).stem() != "free_start" && !(k->path in helpers) {
                 rt_n += 1
             }
         }

@@ -1045,6 +1045,10 @@ pub class FlagTranslator {
                 if tri.isX86() {
                     _fx_push2(&o, "-target-feature", "-sse")
                 }
+
+                if inv.soft_float() {
+                    _fx_push(&o, "-msoft-float")
+                }
             } else {
                 if kernel_model {
                     _fx_push(&o, "-mcmodel=kernel")
@@ -1056,6 +1060,18 @@ pub class FlagTranslator {
                 if tri.isX86() {
                     _fx_push(&o, "-mno-sse")
                 }
+
+                // clang's driver drops its own -msoft-float on x86, so the
+                // cc1 word. Not -mno-x87, the driver's way to the same code:
+                // clang then refuses every inline long double function, which
+                // libc++'s <cmath> has.
+                if inv.soft_float() {
+                    _fx_xclang(&o, "-msoft-float")
+                }
+            }
+
+            if inv.soft_float() {
+                _fx_push(&o, "-D" + CompilerInvocation::soft_float_macro())
             }
         }
 
@@ -1559,6 +1575,14 @@ pub class FlagTranslator {
         if !asm_only {
             for var a in FlagTranslator::codegen(&inv, triple, ClangSpelling::Driver, missing_plugins) {
                 _fx_push(&o, a)
+            }
+
+            // clang then refuses a long double in a C input, where
+            // -msoft-float alone stops the backend: LLVM has no soft x87
+            // format. With no OS only: a C library's <math.h> has inline
+            // functions that take one.
+            if inv.soft_float() && lang == "c" && tgt->no_os() {
+                _fx_push(&o, "-mno-x87")
             }
 
             // Kairo's own objects are always PIC (cc1's default relocation

@@ -132,7 +132,8 @@ pub class ASTContext {
     }
 
     /// f80 is a builtin on this TU's target: its C `long double` is x87
-    /// (target.long_double_is_x87; an x86 ABI may still not expose x87).
+    /// (target.long_double_is_x87; an x86 ABI may still not expose x87) and
+    /// the compile has x87 code (not CompilerInvocation::soft_float).
     /// No invocation, or one that never resolved a target, answers yes: a
     /// hand-built context must not reject f80 on the host it works on.
     pub fn target_has_f80(self) -> bool {
@@ -141,7 +142,7 @@ pub class ASTContext {
         }
 
         var *t = &self.ci->target
-        return !t->resolved || t->long_double_is_x87
+        return !t->resolved || (t->long_double_is_x87 && !self.ci->soft_float())
     }
 
     /// f128 is a builtin on this TU's target (`__float128` exists). Same

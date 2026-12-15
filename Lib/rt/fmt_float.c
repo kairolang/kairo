@@ -78,8 +78,9 @@ int kairo_rt_fmt_f128(unsigned char *out, size_t cap, uint64_t hi, uint64_t lo, 
  * and formatting the pair as one value is not something this file can do
  * exactly (hi and lo can sit further apart than any IEEE format holds).
  * Leaving the definition out keeps a stray call a link error, never wrong
- * digits. (P703) */
-#if !(defined(__LONG_DOUBLE_IBM128__) || LDBL_MANT_DIG == 106)
+ * digits. Soft float (__KAIRO_SOFT_FLOAT__) has no x87 and no
+ * long double by value, so no entry either. */
+#if !(defined(__LONG_DOUBLE_IBM128__) || LDBL_MANT_DIG == 106 || defined(__KAIRO_SOFT_FLOAT__))
 int kairo_rt_fmt_f80(unsigned char *out, size_t cap, long double v, int prec, unsigned char conv) {
 #if LDBL_MANT_DIG == 64
     /* Little-endian x87: 8 bytes of significand, then sign|exponent. */

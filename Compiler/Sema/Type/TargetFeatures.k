@@ -88,17 +88,48 @@ pub fn compile_family(sc: *SemaContext) -> TargetFamily {
     return target_family(w.triple)
 }
 
-/// Whether the target has `bk`, with P003E at `range` when it does not. Only
-/// f16 and bf16 are asked: on x86 clang has neither type without SSE2, and
-/// x87 has no instruction for them. Every spelling that gives a value one of
-/// them asks (the type, a literal's suffix, `f16::MAX`), so a program that
-/// names neither never hears of it.
-pub fn has_half_float(sc: *SemaContext, bk: BuiltinKind, range: SourceRange) -> bool {
+/// Whether an f80 is missing only because the compile's floats are soft: the
+/// target's `long double` is x87 extended, and no x87 code may be emitted.
+pub fn soft_f80(sc: *SemaContext) -> bool {
+    if is_null_addr(sc->ctx) || is_null_addr(sc->ctx->ci) {
+        return false
+    }
+
+    var *ci = sc->ctx->ci
+    return ci->soft_float() && ci->target.long_double_is_x87
+}
+
+/// P003E at `range` for `what`, an f80 or C's `long double`, where soft_f80.
+pub fn refuse_soft_f80(sc: *SemaContext, range: SourceRange, const what: string) {
+    sc->diag->report(
+        DiagID::P003E,
+        range.start,
+        f"{what} needs x87, which --kernel-mode turns off",
+    ).first(range)->note(
+        range.start,
+        f"the effective target is '{sc->ctx->ci->target.describe()}'; with --kernel-mode its f32 and f64 are computed in integer registers, and nothing computes x87's 80-bit format there",
+    )->note(
+        range.start,
+        "use 'f64', or build without --kernel-mode; see --explain P003E",
+    )->emit()
+}
+
+/// Whether the compile has the float format `bk`, with P003E at `range` when
+/// it does not. Asked of f16 and bf16, which clang has on x86 only with SSE2
+/// (x87 has no instruction for them), and of f80 where floats are soft. Every
+/// spelling that gives a value one of them asks (the type, a literal's suffix,
+/// `f16::MAX`), so a program that names none never hears of it.
+pub fn has_float_format(sc: *SemaContext, bk: BuiltinKind, range: SourceRange) -> bool {
+    if bk == BuiltinKind::F80 && soft_f80(sc) {
+        refuse_soft_f80(sc, range, "'f80'")
+        return false
+    }
+
     if bk != BuiltinKind::F16 && bk != BuiltinKind::BF16 {
         return true
     }
 
-    if is_null_addr(sc->ctx) || is_null_addr(sc->ctx->ci) || !sc->ctx->ci->target.x87_only {
+    if is_null_addr(sc->ctx) || is_null_addr(sc->ctx->ci) || !sc->ctx->ci->target.no_sse2 {
         return true
     }
 

@@ -2217,6 +2217,7 @@ extend CompilerInstance {
         t->object_format      = object_format_name(objfmt)
         t->is_little_endian   = tt.isLittleEndian()
         t->is_x86             = tt.isX86()
+        t->is_x86_64          = tt.getArch() == llvm::Triple::x86_64
         // Firmware is no OS in this sense: it has no unwinder.
         t->has_os = tt.getOS() != llvm::Triple::UnknownOS && !t->is_uefi()
         self._fill_clang_type_facts(tt)

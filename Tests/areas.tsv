@@ -484,6 +484,7 @@ cli/codegen/kairo_passes.k	opt.pipeline	drv.pipeline
 cli/codegen/kairo_passes_alloc_split.k	opt.pipeline	opt.alloc,drv.pipeline
 cli/codegen/kernel_mode.k	cg.options	-
 cli/codegen/kernel_mode_bare.k	cg.options	target.freestanding
+cli/codegen/kernel_mode_soft_float.k	cg.options	target.freestanding
 cli/codegen/lto_unsupported_targets.k	cg.options	drv.link,drv.target,link.coff,link.macho,link.wasm
 cli/codegen/lto_validation.k	cg.options	drv.cli
 cli/codegen/m32.k	cg.options	drv.target
@@ -635,6 +636,7 @@ cli/driver/incremental_sema_key.k	incr.sema	drv.caches,drv.info,conv.casts
 cli/driver/incremental_sema_native_cpu.k	incr.sema	cg.target-cpu
 cli/driver/incremental_shared_extern_order.k	drv.caches	generics.instantiation
 cli/driver/incremental_target.k	drv.caches	drv.target
+cli/driver/incremental_thin_lto_symbols.k	drv.caches	cg.options,drv.link
 cli/driver/incremental_warnings.k	ops.semantics	drv.caches,diag.rendering
 cli/driver/info_query_bad_flag.k	drv.cli	drv.info,diag.rendering
 cli/driver/input_encoding.k	drv.cli	drv.pipeline
@@ -721,6 +723,7 @@ cli/driver/runtime_cache_free_start.k	drv.caches	drv.target
 cli/driver/runtime_cache_key.k	drv.caches	drv.target
 cli/driver/runtime_cache_same_mtime.k	drv.caches	drv.target
 cli/driver/save_temps.k	drv.pipeline	drv.link
+cli/driver/soft_float_helpers_missing.k	drv.target	cg.options
 cli/driver/stats.k	drv.info	drv.pipeline
 cli/driver/std_dir_alone.k	mod.prelude	drv.cli,resolve.members
 cli/driver/syntax_only.k	drv.pipeline	conv.primitive
@@ -1011,6 +1014,7 @@ cli/preprocessor/token_count_library_once.k	lang.gates	pp.options,diag.rendering
 cli/preprocessor/token_count_names_file.k	lang.gates	pp.options,diag.rendering
 cli/stage_tree/debug_links.k	build.infra	link.core
 cli/stage_tree/reproducible_rebuild.k	build.infra	drv.caches
+cli/stage_tree/runtime_builtins.k	build.infra	target.freestanding
 cli/sysroot/armv6_hard_float_builtins_flag.k	ksys.providers	cg.target-cpu,ksys.core
 cli/sysroot/atomics_in_builtins_32_bit.k	ksys.providers	ksys.core,drv.target
 cli/sysroot/build_glibc.k	ksys.providers	ksys.core,drv.caches
@@ -1464,8 +1468,18 @@ codegen/emit_headers_discard_param.k	cxx.view	cxx.names,params.passing
 codegen/emit_headers_docs_layout_only.k	cxx.view	parse.comments
 codegen/emit_headers_layout.k	cxx.view	kals.features
 codegen/emit_headers_layout_bodies.k	cxx.view	kals.features
+codegen/emit_headers_layout_bound.k	cxx.view	kals.features,iface.witnesses
+codegen/emit_headers_layout_concept_below.k	cxx.view	kals.features,iface.witnesses
+codegen/emit_headers_layout_eval_fn.k	cxx.view	kals.features,eval.constants
+codegen/emit_headers_layout_eval_if.k	cxx.view	kals.features,eval.if
+codegen/emit_headers_layout_field_init.k	cxx.view	kals.features,layout.records
+codegen/emit_headers_layout_guards.k	cxx.view	kals.features,iface.witnesses
 codegen/emit_headers_layout_home.k	cxx.view	interop.include-k,kals.features
 codegen/emit_headers_layout_lines.k	cxx.view	kals.features,enum.adt
+codegen/emit_headers_layout_nested_name.k	cxx.view	kals.features
+codegen/emit_headers_layout_order.k	cxx.view	kals.features
+codegen/emit_headers_layout_value_param.k	cxx.view	kals.features,eval.constants
+codegen/emit_headers_layout_witness_order.k	cxx.view	kals.features,iface.witnesses
 codegen/emit_headers_line_directives.k	cxx.view	kals.features
 codegen/emit_headers_line_directives_cxx.k	cxx.view	diag.clang
 codegen/emit_headers_macro_guard.k	cxx.view	-
@@ -1555,6 +1569,7 @@ codegen/eval/eval_literals.k	eval.constants	expr.literals,lex.literals
 codegen/eval/eval_local_reads_later_fn_run.k	eval.constants	generics.instantiation,stmt.bindings
 codegen/eval/eval_split_ctor.k	eval.constants	life.init,life.special-members
 codegen/eval/eval_strings.k	eval.constants	strings.literals,lib.string
+codegen/eval/extension_fn_in_constant_run.k	eval.constants	resolve.members,ops.overloading
 codegen/eval/field_extent.k	eval.constants	class.out-of-line,arrays
 codegen/eval/field_initializer.k	eval.constants	storage.globals,class.out-of-line
 codegen/eval/float_routines_without_lanes.k	eval.constants	types.lanes,generics.unbounded
@@ -1993,6 +2008,10 @@ codegen/iter/user_begin_end_err.k	iter.for-loops	resolve.members
 codegen/iter/vector_string.k	iter.for-loops	lib.vector,lib.string
 codegen/iter/yield_moves_local_run.k	generators	move.check,iter.for-loops,life.destruction
 codegen/kairo_op_subscript_dependent_index.k	ops.subscript	generics.instantiation
+codegen/kernel_mode_float_abi.k	cg.options	cg.target-cpu,lib.num
+codegen/kernel_mode_float_bare.k	cg.options	target.freestanding,lib.num
+codegen/kernel_mode_float_no_builtins_run.k	cg.options	cg.target-cpu,drv.target
+codegen/kernel_mode_float_run.k	cg.options	lib.num,lib.fmt
 codegen/lanes/bounds.k	types.lanes	ops.subscript,lib.bounds
 codegen/lanes/bounds_ir.k	types.lanes	ops.subscript,lib.bounds
 codegen/lanes/contraction.k	types.lanes	ops.semantics
@@ -2027,6 +2046,7 @@ codegen/layout_attrs.k	layout.records	attrs
 codegen/layout_attrs_heap.k	alloc.create	attrs,layout.records
 codegen/layout_bitfield_generic_derived_run.k	layout.records	attrs,generics.instantiation,class.virtual
 codegen/layout_bitfield_headers.k	layout.records	attrs,cxx.view
+codegen/layout_bitfield_mingw.k	layout.records	attrs,target.windows
 codegen/layout_bitfield_msvc_run.k	layout.records	attrs,target.windows
 codegen/layout_bitfield_run.k	layout.records	attrs
 codegen/layout_pack_run.k	layout.records	attrs
@@ -4878,6 +4898,7 @@ sema/ffi/local_from_cxx_reference.k	cxx.ref-returns	stmt.bindings,cxx.calls
 sema/ffi/long_double_binary64_overload.k	expr.overloads	cxx.calls,cxx.types
 sema/ffi/long_double_i686.k	cxx.types	cxx.headers
 sema/ffi/long_double_i686_errors.k	cxx.types	expr.overloads
+sema/ffi/long_double_kernel_mode.k	cxx.types	types.primitives,cg.options
 sema/ffi/long_ident.k	cxx.headers	lex.tokens
 sema/ffi/lref_place_args.k	cxx.args	cxx.ref-returns,lower.sequencing
 sema/ffi/macro_const/cast_min.k	cxx.macro-const	expr.literals,conv.casts,eval.constants
@@ -5731,6 +5752,7 @@ sema/types/containers.k	lib.vector	lib.map-set,lib.slice
 sema/types/empty_arg_list_errors.k	generics.instantiation	packs,parse.types,sema.unsupported
 sema/types/empty_arg_list_expr_errors.k	generics.instantiation	packs,parse.disambiguation,expr.calls
 sema/types/enum_cast_into_any_int.k	enum.plain	conv.casts
+sema/types/f80_kernel_mode.k	types.primitives	expr.literals,cg.options
 sema/types/f80_target.k	types.primitives	target.windows,conv.primitive
 sema/types/f80_target_android.k	types.primitives	-
 sema/types/f80_target_msvc.k	types.primitives	target.windows

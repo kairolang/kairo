@@ -150,6 +150,14 @@ extend EmitIR {
                 return
             }
 
+            if d->kind == DeclKind::ExtensionDecl {
+                if self._pass == EmitPass::EvalFree {
+                    self._extension_bodies(cast<ExtensionDecl>(d))
+                }
+
+                return
+            }
+
             var rec = d->kind == DeclKind::ClassDecl
                 || d->kind == DeclKind::StructDecl
                 || d->kind == DeclKind::UnionDecl
@@ -227,20 +235,7 @@ extend EmitIR {
             } case DeclKind::ProcedureMacroDecl {
                 return // a use is refused in Sema (SC116E); an unused definition has no run-time form
             } case DeclKind::ExtensionDecl {
-                var *x = cast<ExtensionDecl>(d)
-                // A conditional block's bodies are emitted where a use
-                // brought its scope into the plan (EmitPlan::visible_bodies),
-                // this file included; never because the block is written here.
-                if x->gate != &null {
-                    return
-                }
-
-                for var i: usize = 0; i < x->methods.size(); ++i {
-                    var *m = x->methods[i]
-                    if !is_null_addr(m) {
-                        self._free_fn(m, x)
-                    }
-                }
+                self._extension_bodies(cast<ExtensionDecl>(d))
             } case DeclKind::VariableDecl {
                 if self._marked(d, BodyMark::Hoisted) { // emit_tu wrote it, in dependency order.
                     return
@@ -274,6 +269,7 @@ extend EmitIR {
             }
 
             var *gd    = unwrap!(g)
+            var *ext?  = decl_extension_of(gd)
             var needed = fn_body_is_template(gd)
             for var k: usize = 0; k < n.const_items.size(); ++k {
                 if n.const_items[k] == n.items[i] {
@@ -285,7 +281,7 @@ extend EmitIR {
                 || !self._compile_time(gd)
                 || self._eval_thunk(gd)
                 || Speller::tu_of(gd) != self._cg->tu
-                || decl_extension_of(gd) != &null
+                || (ext != &null && ext->gate != &null)
                 || Speller::is_hoisted_local(gd)
                 || Speller::ool_body_owner(gd) != &null {
                 continue
@@ -294,11 +290,41 @@ extend EmitIR {
             self._mark_done(gd)
             self._needs_first(gd)
             var *owner? = Speller::member_owner(gd)
-            if owner == &null {
-                self._free_fn(gd, &null)
+            if ext != &null || owner == &null {
+                self._free_fn(gd, ext)
             } else {
                 self._method(gd, owner)
             }
+        }
+    }
+
+    /// The methods of an `extend` block: its compile-time ones in the eval
+    /// pass, beside the free functions', since an eval binding or an eval
+    /// field may call one; the rest in the runtime pass.
+    priv fn _extension_bodies(self, x: *ExtensionDecl) {
+        // A conditional block's bodies are emitted where a use brought its
+        // scope into the plan (EmitPlan::visible_bodies), this file included;
+        // never because the block is written here.
+        if x->gate != &null {
+            return
+        }
+
+        for var i: usize = 0; i < x->methods.size(); ++i {
+            var *m = x->methods[i]
+            if is_null_addr(m) || self._done(m) {
+                continue
+            }
+
+            if self._pass != EmitPass::Runtime {
+                if !self._compile_time(m) {
+                    continue
+                }
+
+                self._mark_done(m)
+                self._needs_first(m)
+            }
+
+            self._free_fn(m, x)
         }
     }
 

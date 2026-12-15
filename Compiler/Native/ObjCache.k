@@ -4,8 +4,8 @@
 ///   range, a string or a file, as 32 hex digits, the cache record a
 ///   cached object carries in its `.kairo.cache` (ELF), `__cache` (Mach-O)
 ///   or `.kcache` (COFF) section, and the trailer a store entry ends in.
-///   A bitcode object (an LTO build's) has no sections: there the record is
-///   read from the module asm the section was written in.
+///   A bitcode object (an LTO build's) has no sections: its record is a
+///   bitstream block of its own after the module (objcache_record_block).
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -19,10 +19,11 @@
 ffi "c++" import "Native/Types.hh" // sref
 ffi "c++" import "clang/Basic/Version.h"
 ffi "c++" import "llvm/ADT/ArrayRef.h"
+ffi "c++" import "llvm/ADT/SmallVector.h"
 ffi "c++" import "llvm/ADT/StringRef.h"
 ffi "c++" import "llvm/Bitcode/BitcodeReader.h"
-ffi "c++" import "llvm/IR/LLVMContext.h"
-ffi "c++" import "llvm/IR/Module.h"
+ffi "c++" import "llvm/Bitstream/BitstreamReader.h"
+ffi "c++" import "llvm/Bitstream/BitstreamWriter.h"
 ffi "c++" import "llvm/Object/ObjectFile.h"
 ffi "c++" import "llvm/Support/Error.h"
 ffi "c++" import "llvm/Support/FileSystem.h"
@@ -30,6 +31,7 @@ ffi "c++" import "llvm/Support/MemoryBuffer.h"
 ffi "c++" import "llvm/Support/xxhash.h"
 
 import Native::Shims::kairo_build_id
+import std::c_char
 import std::env
 
 eval HEX_DIGITS: [u8; 16] = [
@@ -238,66 +240,112 @@ pub fn objcache_record_bytes(bytes: llvm::StringRef) -> string {
     return ""
 }
 
-/// The record of the bitcode object `bytes`, "" when it has none. The TU's
-/// stream writes it as a top-level asm statement (ObjectCache::record_asm),
-/// which bitcode keeps as module asm: the ELF section's opening line, one
-/// `.ascii "<line>\n"` per record line, then `.popsection`. LTO is ELF only
-/// (CompilerInvocation::lto_supported), so no other format's spelling.
-fn objcache_record_bitcode(bytes: llvm::StringRef) -> string {
-    var mods = llvm::getBitcodeModuleList(
-        llvm::MemoryBufferRef(bytes, kairo::sref("")),
+/// The top-level bitstream block a bitcode object's record is kept in. An id
+/// no LLVM reader knows: each skips the block by its length word. The
+/// module's hash covers the module's own block only, and ThinLTO names a
+/// promoted local after that hash, so a record inside the module would put
+/// the compiler's build id and the options into the program's symbols.
+eval OBJCACHE_BLOCK_ID: u32 = 0x6b63
+
+/// The block that holds `record`, to append to a bitcode object: whole
+/// 32-bit words, as every top-level block is.
+pub fn objcache_record_block(record: llvm::StringRef) -> string {
+    var buf: llvm::SmallVector<c_char, 0>
+    {
+        // writes its last word when it is destroyed
+        var w = llvm::BitstreamWriter(&buf)
+        w.EnterSubblock(OBJCACHE_BLOCK_ID, 2)
+        w.EmitRecord(
+            1,
+            llvm::ArrayRef<u8>(
+                unsafe (record.data() as unsafe *const u8),
+                record.size(),
+            ),
+        )
+
+        w.ExitBlock()
+    }
+
+    return string::from_bytes_unchecked(
+        unsafe ((buf.data() as unsafe *const u8) as *const u8),
+        buf.size(),
     )
+}
 
-    if !(mods as bool) {
-        llvm::consumeError(mods.takeError())
+/// The record of the bitcode object `bytes` (objcache_record_block), ""
+/// when it has none or its block is not whole.
+fn objcache_record_bitcode(bytes: llvm::StringRef) -> string {
+    var cur = llvm::BitstreamCursor(bytes)
+    if llvm::errorToBool(cur.JumpToBit(32)) { // the magic
         return ""
     }
 
-    if mods.get().size() == 0 {
-        return ""
-    }
+    while !cur.AtEndOfStream() {
+        var block = cur.advance()
+        if !(block as bool) {
+            llvm::consumeError(block.takeError())
+            return ""
+        }
 
-    // ctx outlives the module it owns: declared first, destroyed last
-    var ctx: llvm::LLVMContext
-    var bm                     = mods.get()[0]
-    var m                      = bm.getLazyModule(&ctx, true, false) // ShouldLazyLoadMetadata, IsImporting
-    if !(m as bool) {
-        llvm::consumeError(m.takeError())
-        return ""
-    }
+        if block.get().Kind != llvm::BitstreamEntry::SubBlock {
+            return ""
+        }
 
-    // one fragment per top-level asm statement, each ending in a newline
-    var unsafe *mod  = m.get().get()
-    var        frags = mod->getModuleInlineAsm()
-    var        text  = ""
-    for var f: usize = 0; f < frags.size(); ++f {
-        text += kairo::std::from_std_string<string>(frags[f].Asm)
-    }
+        if block.get().ID != OBJCACHE_BLOCK_ID {
+            if llvm::errorToBool(cur.SkipBlock()) {
+                return ""
+            }
 
-    var out          = ""
-    var inside       = false
-    var start: usize = 0
-    for var i: usize = 0; i <= text.size(); ++i {
-        if i < text.size() && text.data()[i] != ('\n' as u8) {
             continue
         }
 
-        var line = text[start..i].copy()
-        start = i + 1
-        if !inside {
-            inside = ".kairo.cache" in line
-            continue
+        var words: u32 = 0
+        if llvm::errorToBool(
+            cur.EnterSubBlock(OBJCACHE_BLOCK_ID, unsafe (&words as unsafe *u32)),
+        ) {
+            return ""
         }
 
-        if line.starts_with(".popsection") {
-            return out
+        var end = (cur.getCurrentByteNo() as usize) + (words as usize) * 4
+        if !cur.canSkipToPos(end) {
+            return ""
         }
 
-        // `.ascii "` and the closing `\n"`
-        if line.starts_with(".ascii \x22") && line.ends_with("\\n\x22") && line.size() >= 11 {
-            out += line[8..line.size() - 3]
-            out += "\n"
+        var rec = cur.advance()
+        if !(rec as bool) {
+            llvm::consumeError(rec.takeError())
+            return ""
         }
+
+        if rec.get().Kind != llvm::BitstreamEntry::Record {
+            return ""
+        }
+
+        var vals: llvm::SmallVector<u64, 0>
+        var code = cur.readRecord(rec.get().ID, &vals)
+        if !(code as bool) {
+            llvm::consumeError(code.takeError())
+            return ""
+        }
+
+        // the block ends right after its one record, where its length says
+        var close = cur.advance()
+        if !(close as bool) {
+            llvm::consumeError(close.takeError())
+            return ""
+        }
+
+        if close.get().Kind != llvm::BitstreamEntry::EndBlock
+            || (cur.getCurrentByteNo() as usize) != end {
+            return ""
+        }
+
+        var out = ""
+        for var i: usize = 0; i < vals.size(); ++i {
+            out.push(vals[i] as u8)
+        }
+
+        return out
     }
 
     return ""
