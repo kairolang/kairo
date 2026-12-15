@@ -133,6 +133,27 @@ pub class DiagCode {
     }
 }
 
+/// The message a per-instance diagnostic goes through the backend with: `text`
+/// behind its code, which the backend has no way to carry
+/// (EmitIR::_instance_diag).
+pub fn instance_diag_text(id: DiagID, const text: string) -> string {
+    return f"[{DiagCode(id) as string}] {text}"
+}
+
+/// The code in front of `msg` when instance_diag_text wrote it, taken off
+/// `msg`; else DiagID::Invalid.
+pub fn take_instance_diag(@inout msg: string) -> DiagID {
+    for var id in [DiagID::R010W, DiagID::R010N, DiagID::R013E] {
+        var tag = instance_diag_text(id, "")
+        if msg.starts_with(tag) {
+            msg = msg.subslice(tag.size(), msg.size() - tag.size())
+            return id
+        }
+    }
+
+    return DiagID::Invalid
+}
+
 /// the DiagID for a code as a user writes it: as a diagnostic prints
 /// it (C195W) or as its table spells it (C0195W).
 ///

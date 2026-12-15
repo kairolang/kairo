@@ -547,7 +547,10 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
             return false
         }
 
-        if f->abi == AbiKind::Virtual || f->abi == AbiKind::Override || f->call_conv != 0 {
+        // A virtual method's twin is no vtable entry, but its parameters are
+        // written where the override set fixes them.
+        var *w = if (f->erased_pair != &null) => (unwrap!(f->erased_pair)) else => f
+        if w->abi == AbiKind::Virtual || w->abi == AbiKind::Override || f->call_conv != 0 {
             return false
         }
 

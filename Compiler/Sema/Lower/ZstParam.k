@@ -27,14 +27,35 @@
 ///     one by-value `void` parameter that is not `self`, and none of: a
 ///     member of a generic record or extension, a block-scope function, a
 ///     redeclared one (a prototype or an out-of-line definition: one link,
-///     so every head agrees on `inline`), a constructor, an operator,
-///     `virtual` / `override`, a generator, `async`, `eval`, `ffi` or
+///     so every head agrees on `inline`), an operator, a transfer
+///     constructor, a generator, `async`, `eval`, `ffi` or
 ///     `@export` linkage, a handler, a calling convention, `@target`, a
 ///     `where` member, `main`, an ADT's generated member, one with a
 ///     by-value parameter that can be neither copied nor moved. Those keep the
 ///     unit argument (Speller::is_unit), which is always correct. Only
 ///     `void` is erased: an empty struct or another zero-sized record stays
 ///     an empty-class argument.
+///
+///   \par A constructor
+///       fn C(self, a: void, x: i32) { B::B(self, a, x); self.x = x }
+///     ->
+///       @always_inline inline fn C(self, a: void, x: i32) { C::C(self, x) }
+///       priv fn C(self, x: i32) { B::B(self, (), x); var a: void = (); self.x = x }
+///
+///     C++ builds bases and fields in a constructor and nowhere else, so the
+///     twin is one too and the forwarder delegates to it. A constructor has
+///     no name of its own: one whose twin takes as many arguments as another
+///     constructor of the record, or would be its default or a transfer
+///     constructor, keeps the unit argument (_ctor_twin_ok). CtorInitCheck's
+///     cut moves to the twin with the body, its count grown by the locals
+///     put in S_pre.
+///
+///   \par A virtual method
+///     The method stays virtual with its full signature, since an override
+///     anywhere, in C++ too, has to match it. The twin is not virtual: each
+///     vtable entry is the thunk to its own class's twin, and a call bound
+///     without the vtable (`B::m(b, (), 3)`, a devirtualized one) is a
+///     direct call of the twin.
 ///
 ///   \par A zero-sized value for a `void` parameter
 ///     OverloadResolution and a `fn` value's call accept one
@@ -48,7 +69,7 @@
 ///   block, every `where` group folded) and before CopyMoveLowering, which
 ///   casts the forwarder's by-value MOVE arguments recorded here
 ///   (FnForward::forward). It inserts statements only into the twins it
-///   mints, never into a constructor, so CtorInitLowering's count holds.
+///   mints; in a constructor's it keeps the count CtorInitLowering cuts at.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -62,6 +83,7 @@
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
+import AST::ASTSupport::FrozenList
 import AST::AttrFacts::AttrFacts
 import AST::Context::DeclContext::{
     DeclContext,
@@ -70,6 +92,7 @@ import AST::Context::DeclContext::{
 import AST::DeclFacts::{
     decl_in_generic_scope,
     decl_is_ctor,
+    decl_methods,
 }
 import AST::ExprFacts::{
     CalleeOpt,
@@ -79,6 +102,7 @@ import AST::LangItems::{
     LowerTargets,
     entry_point_name,
 }
+import AST::Mixin::Annotation::VisibilityKind
 import AST::Mixin::FFILinkage::LinkageKind
 import AST::Node::Base::{
     Decl,
@@ -117,13 +141,16 @@ import AST::Visitor::ASTWriter::{
     ASTWriter,
     ListBuilder,
 }
+import Sema::Check::BaseInit::base_init_stmt
 import Sema::Check::ClassLifecycle::cannot_move
+import Sema::Check::CtorInit::CtorNameFind
 import Sema::Lower::FnForward::{
     DeclRemap,
     FnForward,
 }
 import Sema::Lower::LowerStep::LowerStep
 import Sema::Lower::LowerSynth::LowerSynth
+import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
@@ -339,10 +366,7 @@ pub class ZstParamLowering derives ASTWriter<ZstParamLowering> {
             return false
         }
 
-        if n->is_operator
-            || n->abi == AbiKind::Virtual
-            || n->abi == AbiKind::Override
-            || n->overrides_virtual {
+        if n->is_operator {
             return false
         }
 
@@ -371,10 +395,6 @@ pub class ZstParamLowering derives ASTWriter<ZstParamLowering> {
             return false
         }
 
-        if decl_is_ctor(n, self.ctx) {
-            return false
-        }
-
         if !n->is_method() && self.sc->ctx->get_spelling(n->name) == entry_point_name() {
             return false
         }
@@ -383,7 +403,7 @@ pub class ZstParamLowering derives ASTWriter<ZstParamLowering> {
         for var i: usize = 0; i < n->params.size(); ++i {
             var *p   = n->params[i]
             var *pt? = self.tu.param_value_type(p)
-            var e = !p->is_self && !p->is_pack && p->mode == ParamMode::Value && self.tu.is_void(pt)
+            var e    = self._erases(p)
             // The forwarder hands each kept parameter on; one that can be
             // neither copied nor moved cannot be (SC182E for the same call
             // written by hand).
@@ -398,7 +418,115 @@ pub class ZstParamLowering derives ASTWriter<ZstParamLowering> {
             }
         }
 
-        return any
+        return any && (!decl_is_ctor(n, self.ctx) || self._ctor_twin_ok(n, *keep, *erased))
+    }
+
+    /// A by-value `void` parameter: no slot in the twin.
+    priv fn _erases(self, p: *ParamDecl) -> bool {
+        return !p->is_self
+            && !p->is_pack
+            && p->mode == ParamMode::Value
+            && self.tu.is_void(self.tu.param_value_type(p))
+    }
+
+    /// The backend tells constructor `n`'s twin from every other constructor
+    /// of the record by its argument count alone, and `n`'s base
+    /// initializers, which run before the twin's locals exist, only pass an
+    /// erased parameter on.
+    priv fn _ctor_twin_ok(self,
+                          n:            *FunctionDecl,
+                          const keep:   [bool],
+                          const erased: [usize]) -> bool {
+        var *owner?       = NameLookup::representative(unwrap!(n->semantic_dc)->dc_owner)
+        var kept:   usize = 0
+        var own           = false
+        for var i: usize = 0; i < n->params.size(); ++i {
+            var *p = n->params[i]
+            if !keep[i] || p->is_self {
+                continue
+            }
+
+            if p->is_pack {
+                return false
+            }
+
+            kept += 1
+            own = NameLookup::representative(
+                self.tu.record_decl(self.tu.param_value_type(p)),
+            ) == owner
+        }
+
+        // the default constructor, or a transfer one
+        if kept == 0 || (kept == 1 && own) {
+            return false
+        }
+
+        var ms = decl_methods(owner)
+        for var i: usize = 0; i < ms.size(); ++i {
+            var *m = ms[i]
+            if is_null_addr(m) || m == n || !decl_is_ctor(m, self.ctx) {
+                continue
+            }
+
+            // `m`'s own count, and its twin's
+            var total: usize = 0
+            var voids: usize = 0
+            for var k: usize = 0; k < m->params.size(); ++k {
+                var *p = m->params[k]
+                if p->is_pack {
+                    return false
+                }
+
+                total += (!p->is_self) as usize
+                voids += self._erases(p) as usize
+            }
+
+            if m->generic_params.size() > 0 || total == kept || total - voids == kept {
+                return false
+            }
+        }
+
+        var body = unwrap!(n->body_block)->body
+        var find = CtorNameFind()
+        for var i: usize = 0; i < self._lead_inits(body); ++i {
+            var *c = unwrap!(base_init_stmt(body[i]))
+            for var k: usize = 0; k < c->args.size(); ++k {
+                if !self._names_erased(n, erased, c->args[k]) {
+                    find.dispatch_expr(c->args[k])
+                }
+            }
+        }
+
+        for var i: usize = 0; i < erased.size(); ++i {
+            var p: *Decl = n->params[erased[i]]
+            if p in find.decls {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    /// How many of `body`'s first statements are base initializers.
+    priv fn _lead_inits(self, const body: FrozenList<*Stmt>) -> usize {
+        var k: usize = 0
+        while k < body.size() && base_init_stmt(body[k]) != &null {
+            k += 1
+        }
+
+        return k
+    }
+
+    /// `e` is the name of one of `n`'s erased parameters.
+    priv fn _names_erased(self, n: *FunctionDecl, const erased: [usize], e: *Expr) -> bool {
+        var *d? = self.tu.name_decl(self.tu.strip_parens(e))
+        for var i: usize = 0; i < erased.size(); ++i {
+            if d == n->params[erased[i]] {
+                return true
+            }
+        }
+
+        return false
     }
 
     /// A file, a module, or a record or extension body: where a function's
@@ -426,42 +554,58 @@ pub class ZstParamLowering derives ASTWriter<ZstParamLowering> {
                    const keep:   [bool],
                    const erased: [usize]) -> *FunctionDecl {
         var name = self.tu.decl_name(n)
+        var ctor = decl_is_ctor(n, self.ctx)
+        // A constructor's twin is private: only the forwarder delegates to
+        // it, and no C++ trait may see it.
         var *c = self.fwd.mint(
             n,
-            self.synth.ident(n->range, LowerTargets::erased_twin(name, erased)),
-            n->visibility,
+            if ctor => n->name
+            else => self.synth.ident(
+                n->range,
+                LowerTargets::erased_twin(name, erased),
+            ),
+            if ctor => VisibilityKind::Private else => n->visibility,
             keep,
         )
 
-        // Each erased parameter is a local of the twin holding its one value,
-        // under its own name: the body reads it, takes its address or
-        // captures it as before.
-        var rm   = DeclRemap(self.ctx)
-        var head = ListBuilder<*Stmt>(self.ctx)
-        for var i: usize = 0; i < erased.size(); ++i {
-            var *p = n->params[erased[i]]
-            var *vd = VariableDecl::create(
-                self.ctx,
-                p->range,
-                p->name,
-                StorageClass::Var,
-            )
-
-            vd->type_       = p->type_
-            vd->init        = self.synth.unit(p->range)
-            vd->semantic_dc = p->semantic_dc
-            vd->lexical_dc  = p->lexical_dc
-            head.push(DeclStmt::create(self.ctx, p->range, vd))
-            rm.from.push(p)
-            rm.to.push(vd)
+        // The vtable entry is `n`, the thunk.
+        if c->abi == AbiKind::Virtual || c->abi == AbiKind::Override {
+            c->abi = AbiKind::None
         }
 
-        var *body = unwrap!(c->body_block)
-        rm.remap(body)
-        for var i: usize = 0; i < body->body.size(); ++i {
-            head.push(body->body[i])
+        var *body       = unwrap!(c->body_block)
+        var old         = body->body
+        var head        = ListBuilder<*Stmt>(self.ctx)
+        var from: usize = 0
+        if ctor {
+            from = self._lead_inits(old)
+            for var i: usize = 0; i < from; ++i {
+                var *b = unwrap!(base_init_stmt(old[i]))
+                for var k: usize = 0; k < b->args.size(); ++k {
+                    if self._names_erased(n, erased, b->args[k]) {
+                        (*b->args.get(k)) = self.synth.unit(b->args[k]->range)
+                    }
+                }
+
+                head.push(old[i])
+            }
+
+            // S_pre and S_post get the locals each: one shared by both would
+            // be a slot (ci_slots).
+            if n->ci_split != 0 {
+                var cut = n->ci_split as usize
+                self._with_locals(n, erased, old, from, cut, &head)
+                from = cut
+
+                c->ci_split = n->ci_split + (erased.size() as u32)
+                c->ci_index = n->ci_index
+                c->ci_slots = n->ci_slots
+                c->ci_dense = n->ci_dense
+                n->ci_split = 0
+            }
         }
 
+        self._with_locals(n, erased, old, from, old.size(), &head)
         head.freeze_into(&body->body)
 
         self.fwd.fresh_params(n, keep)
@@ -495,5 +639,40 @@ pub class ZstParamLowering derives ASTWriter<ZstParamLowering> {
         n->erased_pair = c
         c->erased_pair = n
         return c
+    }
+
+    /// Statements [from, to) of `n`'s old body on `out`, after a local per
+    /// erased parameter holding its one value, under its own name: the
+    /// statements read it, take its address or capture it as before.
+    priv fn _with_locals(self,
+                         n:            *FunctionDecl,
+                         const erased: [usize],
+                         const body:   FrozenList<*Stmt>,
+                         from:         usize,
+                         to:           usize,
+                         out:          *ListBuilder<*Stmt>) {
+        var rm = DeclRemap(self.ctx)
+        for var i: usize = 0; i < erased.size(); ++i {
+            var *p = n->params[erased[i]]
+            var *vd = VariableDecl::create(
+                self.ctx,
+                p->range,
+                p->name,
+                StorageClass::Var,
+            )
+
+            vd->type_       = p->type_
+            vd->init        = self.synth.unit(p->range)
+            vd->semantic_dc = p->semantic_dc
+            vd->lexical_dc  = p->lexical_dc
+            out->push(DeclStmt::create(self.ctx, p->range, vd))
+            rm.from.push(p)
+            rm.to.push(vd)
+        }
+
+        for var i = from; i < to; ++i {
+            rm.remap(body[i])
+            out->push(body[i])
+        }
     }
 }

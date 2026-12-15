@@ -47,7 +47,6 @@ import AST::Node::Declarations::{
     ParamDecl,
 }
 import AST::Node::Expressions
-import AST::Node::PrimaryExpressions::ChainExpr
 import Location::SourceRange::SourceRange
 import Sema::Check::ClassLifecycle::moves_on_pass
 import Sema::Check::Move::Args
@@ -138,7 +137,7 @@ extend MoveCheck {
                 && pl.d != &null
                 && pl.rest == 1
                 && !pl.opaque
-                && self._may_be_moved(self._receiver_type(n->callee)) {
+                && self._may_be_moved(self._tu.receiver_type(n->callee)) {
                 self._mark_place(pl, n->range, how, f)
             }
         }
@@ -219,7 +218,7 @@ extend MoveCheck {
             if pl.d != &null
                 && pl.rest == 1
                 && !pl.opaque
-                && self._may_be_moved(self._receiver_type(n->callee)) {
+                && self._may_be_moved(self._tu.receiver_type(n->callee)) {
                 self._cxx_verdict(n, f, name, pl, -1)
             }
         }
@@ -423,32 +422,6 @@ extend MoveCheck {
     /// since taking a COPY value out of its storage copies it.
     priv fn _may_be_moved(self, t: *Type?) -> bool {
         return t != &null && moves_on_pass(self.sc, t)
-    }
-
-    /// The type of the object `obj.m(...)` / `p->m(...)` runs on; null when
-    /// the callee is not such a chain.
-    priv fn _receiver_type(self, callee: *Expr) -> *Type? {
-        var *c? = self._tu.strip_parens(callee)
-        if c == &null || !isa<ChainExpr>(c) {
-            return &null
-        }
-
-        var *ce = cast<ChainExpr>(c)
-        if ce->steps.size() == 0 || ce->base == &null {
-            return &null
-        }
-
-        var *t? = unwrap!(ce->base)->type_
-        if ce->steps.size() >= 2 {
-            t = ce->steps.get(ce->steps.size() - 2)->resolved_type
-        }
-
-        if t != &null
-            && ce->steps.get(ce->steps.size() - 1)->access_kind == ChainExpr::AccessKind::Arrow {
-            t = self._tu.pointee(t)
-        }
-
-        return t
     }
 
     /// `pl` becomes moved-from at `at`, by a call to `f`, whose body

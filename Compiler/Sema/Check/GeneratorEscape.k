@@ -19,7 +19,8 @@
 ///         declared outside the local's block;
 ///       handed to a call that stores it past the call (ParamEscapes): over
 ///         a temporary, unless it is stored into a temporary that dies with
-///         it; over a local, when it is stored to a static.
+///         it; over a local, when it is stored to a static or into an
+///         object that outlives the local's block.
 ///
 ///     "Over" is direct only: the call of a generator, a local holding one
 ///     (initialized or assigned from such a call or from another such
@@ -43,8 +44,9 @@
 ///     the same way, so the rules above report it when it leaves the
 ///     local's block (closures.mdx, Tether and Lifetime Safety). A copy
 ///     capture, `self`, a static, and a name an enclosing closure already
-///     holds as a pointer borrow nothing here. What a closure's body does
-///     is not followed.
+///     holds as a pointer borrow nothing here. A closure's body is judged as
+///     a function of its own: what the enclosing function declares is not its
+///     to destroy.
 ///
 ///   Phase: CHECK (after ExprTyper: reads resolved callees, `is_generator`
 ///          and `arg_map`; after ClosureCaptures: reads each closure's
@@ -60,6 +62,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+import AST::ASTSupport::FrozenList
 import AST::DeclFacts::decl_name_tok
 import AST::ExprFacts::is_temporary
 import AST::LangItems::WellKnownType
@@ -104,10 +107,12 @@ import Location::SourceLocation::SourceLocation
 import Location::SourceRange::SourceRange
 import Sema::Check::ParamEscape::{
     ParamEscapes,
+    ParamFlow,
     SINK_NONE,
     SINK_STATIC,
     call_param_arg,
     called_fn,
+    self_index,
 }
 import Sema::Check::ScopePlace::{
     BlockLocal,
@@ -118,12 +123,14 @@ import Sema::Check::ScopePlace::{
     local_index,
     place_home,
     place_root_decl,
+    pointee_home,
     store_outlives,
 }
 import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
 }
+import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::{
     TypeUtil,
     bind_temp_edit,
@@ -157,8 +164,11 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
     priv var _locals: [BlockLocal]
     /// The current function's declared return type; null when inferred.
     priv var _ret: *Type? = null
-    /// The current function; null outside any.
+    /// The current function, the one around it inside a closure; null
+    /// outside any.
     priv var _fn: *FunctionDecl? = null
+    /// The parameters of the function or closure whose body is walked.
+    priv var _params: FrozenList<*ParamDecl>
 
     fn GeneratorEscapeCheck(self, sc: *SemaContext) {
         self.sc  = sc
@@ -189,33 +199,53 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
             return false
         }
 
-        var s_depth  = self._depth
-        var s_locals = move(self._locals)
-        var *s_ret?  = self._ret
-        var *s_fn?   = self._fn
-        self._fn     = n
-        self._depth  = 0
-        self._locals = []
-        self._ret    = n->return_type
-
-        if n->body_block != &null {
-            self.dyn()->traverse_block(unwrap!(n->body_block))
-        } else if n->body_expr != &null {
-            // `= e` is `return e`.
-            self._check_return(n->body_expr)
-        }
-
-        self._depth  = s_depth
-        self._locals = s_locals
-        self._ret    = s_ret
-        self._fn     = s_fn
+        var *s_fn? = self._fn
+        self._fn = n
+        self._walk_body(n->params, n->return_type, n->body_block, n->body_expr)
+        self._fn = s_fn
         return false
     }
 
     /// A closure's body is its own function; the closure as a value is
     /// judged by what it captures (_captured).
     fn visit_closure_expr(self, n: *ClosureExpr) -> bool {
+        if !is_null_addr(n) && !n->is_poisoned() {
+            self._walk_body(
+                n->params,
+                n->return_type,
+                n->body_block,
+                n->body_expr,
+            )
+        }
+
         return false
+    }
+
+    priv fn _walk_body(self,
+                       params: FrozenList<*ParamDecl>,
+                       ret:    *Type?,
+                       block:  *CompoundStmt?,
+                       value:  *Expr?) {
+        var s_depth  = self._depth
+        var s_locals = move(self._locals)
+        var *s_ret?  = self._ret
+        var s_params = self._params
+        self._depth  = 0
+        self._locals = []
+        self._ret    = ret
+        self._params = params
+        if block != &null {
+            self.dyn()->traverse_block(unwrap!(block))
+        } else if value != &null {
+            // `= e` is `return e`.
+            self.dyn()->dispatch_expr(value)
+            self._check_return(value)
+        }
+
+        self._depth  = s_depth
+        self._locals = s_locals
+        self._ret    = s_ret
+        self._params = s_params
     }
 
     fn traverse_compound_stmt(self, n: *CompoundStmt) -> *CompoundStmt {
@@ -332,7 +362,8 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
     /// A value the callee stores past the call (ParamEscapes): one over a
     /// temporary dangles once the statement ends, unless the place it is
     /// stored into is itself a temporary that dies with it; one over a
-    /// local dangles in a static once the local's block ends.
+    /// local dangles in a static, or in an object declared outside the
+    /// local's block, once that block ends.
     fn visit_call_expr(self, n: *CallExpr) -> bool {
         var *f? = called_fn(n)
         if f == &null {
@@ -346,7 +377,9 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
             }
 
             var b = self._param_borrow(n, f, i, false)
-            if !b.temp && (b.origin == 0 || fl.sink != SINK_STATIC) {
+            if !b.temp
+                && (b.origin == 0
+                    || (fl.sink != SINK_STATIC && !self._sink_outlives(n, f, fl, b.origin))) {
                 continue
             }
 
@@ -372,11 +405,58 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
                 arg,
                 "is stored by '" + self._tu.decl_name(fd) + "' past the call",
                 b,
-                f->params[i]->type_,
+                self._param_type(n, f, i),
             )
         }
 
         return true
+    }
+
+    /// The object call `n` stores into (`fl.sink`, a parameter of `f`)
+    /// outlives the block at depth `origin`.
+    priv fn _sink_outlives(self,
+                           n:        *CallExpr,
+                           f:        *FunctionDecl,
+                           const fl: ParamFlow,
+                           origin:   u32) -> bool {
+        var recv  = false
+        var *tgt? = call_param_arg(n, f, fl.sink as usize, &recv)
+        if tgt == &null {
+            return false
+        }
+
+        if recv {
+            // With no chain the call is on the caller's own `self`. A store
+            // through a pointer the receiver holds lands somewhere unknown.
+            var *ch? = dyn_cast_if_present<ChainExpr>(tgt)
+            if ch == &null || ch->steps.size() == 0 {
+                return !fl.sink_via
+            }
+
+            var *last = ch->steps.get(ch->steps.size() - 1)
+            if fl.sink_via
+                || last->access_kind == ChainExpr::AccessKind::ColonColon
+                || last->hop_type != &null {
+                return false
+            }
+        }
+
+        var none:    [*Decl?] = []
+        var *marked?          = address_operand(tgt)
+        if marked != &null {
+            tgt = marked
+        } else if fl.sink_via {
+            var h = pointee_home(&self._tu, tgt, none, PlaceRules {}).home
+            return h == PlaceHome::Param || h == PlaceHome::Static
+        }
+
+        // A by-value parameter lives as long as the body's own block does.
+        var r = place_home(&self._tu, tgt, none, PlaceRules {})
+        if r.home == PlaceHome::Param && !r.via_pointer && self._own_param(r.decl) {
+            return origin > 1
+        }
+
+        return store_outlives(&self._tu, self._locals, tgt, origin, "", "") != ""
     }
 
     priv fn _check_return(self, value: *Expr?) {
@@ -485,17 +565,59 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
         return a
     }
 
+    /// The type of parameter `i` of `f` as call `c` reaches it: `T` of a
+    /// method of `[T]` is the receiver's element type.
+    priv fn _param_type(self, c: *CallExpr, f: *FunctionDecl, i: usize) -> *Type? {
+        var to: *Type? = f->params[i]->type_
+        if to != &null && unwrap!(to)->canonical != &null {
+            to = unwrap!(to)->canonical
+        }
+
+        if to == &null || !unwrap!(to)->is_dependent() {
+            return to
+        }
+
+        var recv  = false
+        var *on?  = call_param_arg(c, f, self_index(f), &recv)
+        var *obj? = if (recv) => (self._tu.receiver_type(on)) else => &null
+        if obj == &null {
+            return to
+        }
+
+        var s = Substitution(self.sc)
+        s.keep_unbound = true
+        s.bind_from_record(unwrap!(obj)->canonical)
+        var *got? = s.substitute(to)
+        return if (got != &null) => (got) else => to
+    }
+
+    /// `d` is a parameter the walked body holds a copy of: it dies when the
+    /// function returns. A `const`, `@inout` or `@move` parameter, and
+    /// `self`, are the caller's; one of the function around a closure is not
+    /// the closure's to destroy.
+    priv fn _own_param(self, d: *Decl?) -> bool {
+        var *p? = dyn_cast_if_present<ParamDecl>(d)
+        if p == &null || p->is_self || p->is_const || p->mode != ParamMode::Value {
+            return false
+        }
+
+        for var i: usize = 0; i < self._params.size(); ++i {
+            if self._params[i] == p {
+                return true
+            }
+        }
+
+        return false
+    }
+
     /// What call `c` hands parameter `i` of `f`: with `obj` the argument
     /// object itself, else what the argument's value borrows. A slice made
     /// from a slice literal, a temporary array or a temporary vector views
     /// a temporary; a value converted into an owning slot is a copy.
     priv fn _param_borrow(self, c: *CallExpr, f: *FunctionDecl, i: usize, obj: bool) -> GenBorrow {
-        var recv         = false
-        var *arg?        = call_param_arg(c, f, i, &recv)
-        var to:   *Type? = f->params[i]->type_
-        if to != &null && unwrap!(to)->canonical != &null {
-            to = unwrap!(to)->canonical
-        }
+        var recv  = false
+        var *arg? = call_param_arg(c, f, i, &recv)
+        var *to?  = self._param_type(c, f, i)
 
         if obj {
             var b = self._held(arg, recv)
@@ -604,15 +726,8 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
             return GenBorrow {}
         }
 
-        // The walked function's own copy dies when it returns, after every
-        // local of its body. A `const`, `@inout` or `@move` parameter, and
-        // `self`, are the caller's.
-        var *p? = dyn_cast_if_present<ParamDecl>(r.decl)
-        if r.home == PlaceHome::Param
-            && p != &null
-            && !p->is_self
-            && !p->is_const
-            && p->mode == ParamMode::Value {
+        // Dies after every local of the body.
+        if r.home == PlaceHome::Param && self._own_param(r.decl) {
             return GenBorrow { origin: 1, at: head }
         }
 
@@ -632,7 +747,7 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
     /// # reporting
 
     /// What the escaping value is, for the message: "slice", "generator",
-    /// "closure" (a `fn` value), a record's type in quotes, or "value".
+    /// "closure" (a `fn` value), "pointer", a record's type in quotes, or "value".
     /// Read off `ty` when given (a declared type), else off `e`'s type.
     priv fn _kind(self, e: *Expr?, ty: *Type?) -> string {
         var t: *Type? = null
@@ -654,6 +769,10 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
         var *ct? = if (unwrap!(t)->canonical != &null) => (unwrap!(t)->canonical) else => t
         if isa_and_present<FunctionPointerType>(ct) {
             return "closure"
+        }
+
+        if self._tu.pointee(t) != &null {
+            return "pointer"
         }
 
         if self._tu.record_decl(t) == &null {

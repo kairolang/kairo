@@ -2370,6 +2370,10 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
                 self.scan_expr(cast<Statements::PanicStmt>(s)->payload)
                 self._exit(s->range)
                 self.st.dead = true
+            } case StmtKind::StaticAssertStmt {
+                if cast<Statements::StaticAssertStmt>(s)->unknown_body {
+                    self.st.dead = true
+                }
             } case StmtKind::BreakStmt {
                 var *b = cast<Statements::BreakStmt>(s)
                 var t  = self._target(b->has_label, b->label)

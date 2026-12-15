@@ -1041,6 +1041,51 @@ pub class LowerSynth {
         return call
     }
 
+    /// `C::C(self, ...)`: constructor `f` of the record being built, called by
+    /// name, `self` the first of `args`. A base initializer's shape
+    /// (base_init_ctor_of) naming the record's own constructor, only valid as
+    /// a constructor's first statement: EmitIR writes it as the delegating
+    /// mem-initializer (_mem_inits).
+    fn delegate_call(self,
+                     range:       SourceRange,
+                     f:           *FunctionDecl,
+                     @inout args: ListBuilder<*Expr>) -> *Expr {
+        var tu     = TypeUtil(self.sc)
+        var *owner = unwrap!(unwrap!(f->semantic_dc)->dc_owner)
+        var *base = NamedIdentExpr::create(
+            self.sc->ctx,
+            range,
+            self.ident(range, tu.decl_name(owner)),
+        )
+
+        base->resolved_decl = owner
+
+        var *chain = ChainExpr::create(self.sc->ctx, range, base)
+        var steps  = ListBuilder<ChainExpr::Step>(self.sc->ctx)
+        var st     = ChainExpr::Step()
+        st.range         = range
+        st.access_kind   = ChainExpr::AccessKind::ColonColon
+        st.resolved_decl = f
+        st.resolved_type = &null
+        st.target        = ChainExpr::StepTarget::Name
+        st.name = NamedIdentExpr::create(
+            self.sc->ctx,
+            range,
+            self.ident(range, tu.decl_name(f)),
+        )
+
+        st.name->resolved_decl = f
+        steps.push(st)
+        steps.freeze_into(&chain->steps)
+
+        var *call = CallExpr::create(self.sc->ctx, range, chain)
+        args.freeze_into(&call->args)
+        call->type_          = self.sc->builtin(BuiltinKind::Void)
+        call->value_category = Expr::ValueCategory::RValue
+        self._mint_check(call, &null, "delegate_call")
+        return call
+    }
+
     /// The mint-time half of the evaluation-order invariant (Compiler/Spec/Codegen.md,
     /// "Integer arithmetic and evaluation order"). SequenceLowering wrote
     /// Kairo's left-to-right order into the tree; a pass after it that
@@ -1416,9 +1461,11 @@ pub class LowerSynth {
                     && LowerSynth::constant_value(u->operand)
             } case ExprKind::BinaryOperatorExpr {
                 var *b = cast<BinaryOperatorExpr>(e)
-                return b->resolved_op == &null
-                    && LowerSynth::constant_value(b->lhs)
-                    && LowerSynth::constant_value(b->rhs)
+                // `typeof T == U` reads no operand
+                return b->type_cmp_lhs != &null
+                    || (b->resolved_op == &null
+                        && LowerSynth::constant_value(b->lhs)
+                        && LowerSynth::constant_value(b->rhs))
             } case ExprKind::ChainExpr {
                 var *c = cast<ChainExpr>(e)
                 for var i: usize = 0; i < c->steps.size(); ++i {
@@ -1670,7 +1717,8 @@ pub class LowerSynth {
                     return false
                 }
 
-                return LowerSynth::_pure(b->lhs, acc) && LowerSynth::_pure(b->rhs, acc)
+                return b->type_cmp_lhs != &null
+                    || (LowerSynth::_pure(b->lhs, acc) && LowerSynth::_pure(b->rhs, acc))
             } case ExprKind::SubscriptExpr {
                 var *s = cast<SubscriptExpr>(e)
                 if s->resolved_op != &null {

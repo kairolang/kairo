@@ -1881,22 +1881,22 @@ pub class <T: type> ExprParse {
 
         /// # keyword prefix: sizeof
         if self.dyn()->check(TokenKind::KwSizeOf) {
-            return self._parse_size_align_expr(false)
+            return self._parse_size_align_expr(false, stop)
         }
 
         /// # keyword prefix: alignof
         if self.dyn()->check(TokenKind::KwAlignOf) {
-            return self._parse_size_align_expr(true)
+            return self._parse_size_align_expr(true, stop)
         }
 
         /// # keyword prefix: typeof
         if self.dyn()->check(TokenKind::KwTypeOf) {
-            return self._parse_typeof_expr()
+            return self._parse_typeof_expr(stop)
         }
 
         /// # keyword prefix: offsetof
         if self.dyn()->check(TokenKind::KwOffsetOf) {
-            return self._parse_offsetof_expr()
+            return self._parse_offsetof_expr(stop)
         }
 
         /// # no prefix: parse postfix
@@ -1951,8 +1951,10 @@ pub class <T: type> ExprParse {
     /// when `is_align`. A type is tried first; an operand that is no type,
     /// or one a postfix step continues (`s.f`, `p->f`, `a[0]`, `f()`), is
     /// a prefix-level expression, held as `typeof e`. A bare name stays a
-    /// type here: name resolution decides whether it names a value.
-    priv inline fn _parse_size_align_expr(self, is_align: bool) -> *Expr {
+    /// type here: name resolution decides whether it names a value. `stop`
+    /// is the enclosing expression's: the `{` of `if 4 == sizeof s.f {`
+    /// opens the body.
+    priv inline fn _parse_size_align_expr(self, is_align: bool, stop: Self::ExprStop) -> *Expr {
         var word:    string = if (is_align) => ("alignof") else => "sizeof"
         var kw_range        = self.dyn()->current_ptr()->range
         self.dyn()->advance() // consume `sizeof` / `alignof`
@@ -1992,7 +1994,7 @@ pub class <T: type> ExprParse {
         }
 
         if ty == &null {
-            var e: *Expr? = self.parse_typeof_operand()
+            var e: *Expr? = self.parse_typeof_operand(stop)
             if e != &null {
                 var r    = kw_range | self.dyn()->prev().range
                 var *opd = TypeOfType::create(self.dyn()->ctx, e->range, unwrap!(e))
@@ -2059,7 +2061,7 @@ pub class <T: type> ExprParse {
         return e
     }
 
-    priv inline fn _parse_typeof_expr(self) -> *Expr {
+    priv inline fn _parse_typeof_expr(self, stop: Self::ExprStop) -> *Expr {
         var kw_range = self.dyn()->current_ptr()->range
         self.dyn()->advance() // consume `typeof`
 
@@ -2070,14 +2072,24 @@ pub class <T: type> ExprParse {
 
         // Unparenthesized, the operand is a prefix-level one (operators.mdx:
         // `typeof` binds as a unary operator), so `typeof x == i32` compares
-        // the type and `typeof x + 1` is not `typeof (x + 1)`.
+        // the type and `typeof x + 1` is not `typeof (x + 1)`. A bare
+        // primitive names the type in parentheses too, as it does without
+        // them (_parse_primary_expr's type operand).
         var operand: *Expr? = null
-        if has_paren {
+        if has_paren
+            && self.dyn()->ig_peek_kind() == TokenKind::OpRParen
+            && self.dyn()->check(
+                fn(k: TokenKind) -> bool {
+                    return is_annotation(k)
+                },
+            ) {
+            operand = self._parse_ident_expr()
+        } else if has_paren {
             operand = self.parse_expr(
                 self.stop_on(Self::ExprStopKind::StopParen),
             )
         } else {
-            operand = self.parse_typeof_operand()
+            operand = self.parse_typeof_operand(stop)
         }
 
         if operand == &null {
@@ -2115,7 +2127,7 @@ pub class <T: type> ExprParse {
     /// parentheses. The operand is a prefix-level expression, as typeof's
     /// is, so `offsetof p->f + 1` adds to the result. Whether its head is a
     /// type is name resolution's to say; here it only has to reach a field.
-    priv inline fn _parse_offsetof_expr(self) -> *Expr {
+    priv inline fn _parse_offsetof_expr(self, stop: Self::ExprStop) -> *Expr {
         var kw_range = self.dyn()->current_ptr()->range
         self.dyn()->advance() // consume `offsetof`
 
@@ -2140,7 +2152,7 @@ pub class <T: type> ExprParse {
                 self.stop_on(Self::ExprStopKind::StopParen),
             )
         } else if !none {
-            operand = self.parse_typeof_operand()
+            operand = self.parse_typeof_operand(stop)
         }
 
         if operand == &null {

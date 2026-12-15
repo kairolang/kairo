@@ -503,7 +503,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
         }
 
         self._check_outer(
-            self._receiver_type(ch),
+            self._tu.receiver_type(ch),
             callee,
             n->range,
             self._not_const(f) + ", is called on",
@@ -873,31 +873,6 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
 
         var *b? = self._tu.strip_parens(ch->base)
         return b != &null && isa<NamedIdentExpr>(b)
-    }
-
-    /// The type of the object method chain `ch` is called on.
-    priv fn _receiver_type(self, ch: *ChainExpr) -> *Type? {
-        var n         = ch->steps.size()
-        var t: *Type? = null
-        if n >= 2 {
-            t = ch->steps.get(n - 2)->resolved_type
-        } else {
-            var *b? = ch->base
-            if b != &null {
-                t = b->type_
-            }
-        }
-
-        if t == &null || t->canonical == &null {
-            return &null
-        }
-
-        var k = ch->steps.get(n - 1)->access_kind
-        if k == ChainExpr::AccessKind::Arrow || k == ChainExpr::AccessKind::QuestionArrow {
-            return self._tu.pointee(t->canonical)
-        }
-
-        return t
     }
 
     /// # one allocator for a record and a scope

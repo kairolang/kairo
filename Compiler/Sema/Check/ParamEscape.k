@@ -20,11 +20,17 @@
 ///     assigned from it, or of a call whose own summary passes it on. A
 ///     store to a by-value parameter or a part of one replaces the callee's
 ///     own copy, which nothing reads after the call. Nothing else
-///     carries a parameter: a closure, a call through a function value or
-///     a virtual method, a body this compilation does not have, and a
+///     carries a parameter: a call through a function value or a virtual
+///     method, a body this compilation does not have, and a
 ///     callee whose summary is still being built (recursion) pass nothing
 ///     on. A value that lands in a slot of an owning type (a slice
 ///     returned as `[T]`, a string) is a copy, and the flow ends there.
+///
+///     A closure carries what it captures: the value of a parameter it
+///     copies, and the object of `self` or of a borrowed parameter it
+///     captures by pointer. A pointer to a borrowed parameter, a field of it
+///     or an element of a vector, map or array it owns (`return &s.n`)
+///     borrows that object; an `unsafe` pointer is the programmer's to keep.
 ///
 ///     A view of a vector or an array that a borrowed parameter owns
 ///     (`return self.items` as `[T;]`) borrows that object, as a
@@ -58,6 +64,7 @@ import AST::DeclFacts::{
 import AST::ExprFacts::{
     CalleeOpt,
     callee_decl,
+    strip_place,
 }
 import AST::LangItems::WellKnownType
 import AST::Node::Base::{
@@ -85,7 +92,9 @@ import AST::Node::Declarations::{
 import AST::Node::Expressions::{
     AssignOperatorExpr,
     CallExpr,
+    CaptureMode,
     ClosureExpr,
+    SubscriptExpr,
 }
 import AST::Node::PrimaryExpressions::{
     ChainExpr,
@@ -578,8 +587,8 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
         return f->abi != AbiKind::Virtual && f->abi != AbiKind::Override && !f->overrides_virtual
     }
 
-    /// A nested function is summarized on its own, and a closure is not
-    /// followed.
+    /// A nested function is summarized on its own; what a closure's body does
+    /// with a parameter is not followed.
     fn visit_function_decl(self, n: *FunctionDecl) -> bool {
         return false
     }
@@ -790,7 +799,8 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
 
         var *f   = unwrap!(self._f)
         var *to? = if (f->return_type != &null) => (f->return_type) else => unwrap!(e)->type_
-        if !self.may_borrow(to) {
+        if !self.may_borrow(to)
+            || self._tu.is_unsafe_ptr(self._tu.strip_nullable(self._canon(to))) {
             return
         }
 
@@ -842,6 +852,20 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
             return Carried {}
         }
 
+        if isa<ClosureExpr>(e) {
+            return self._captured(cast<ClosureExpr>(e))
+        }
+
+        var *place? = address_operand(e)
+        if place != &null {
+            var q = if (self._owned_part(place)) => (self._object_param(place, false)) else => 64
+            if q < 64 {
+                return Carried { objs: (1 as u64) << (q as u64) }
+            }
+
+            return Carried {}
+        }
+
         if !isa<CallExpr>(e) {
             return Carried {}
         }
@@ -877,6 +901,77 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
         }
 
         return out
+    }
+
+    /// What closure `c` holds of the summarized function's parameters
+    /// (ClosureCaptures). Nothing while its captures are undecided, which
+    /// only a member of the same import cycle can see.
+    priv fn _captured(self, c: *ClosureExpr) -> Carried {
+        var out = Carried {}
+        if !c->caps_resolved {
+            return out
+        }
+
+        for var i: usize = 0; i < c->held.size(); ++i {
+            var m   = c->held[i].mode
+            var *d? = c->held[i].decl
+            var pi  = self._param_index(d)
+            var li  = self._local(d)
+            if m == CaptureMode::Receiver {
+                var si = self._self_index()
+                if si < 64 {
+                    out.objs = out.objs | ((1 as u64) << (si as u64))
+                }
+            } else if m == CaptureMode::Ptr || m == CaptureMode::ConstPtr {
+                if !c->held[i].via_ptr
+                    && pi < unwrap!(self._f)->params.size()
+                    && pi < 64
+                    && param_borrows(unwrap!(self._f), pi) {
+                    out.objs = out.objs | ((1 as u64) << (pi as u64))
+                }
+            } else if pi < unwrap!(self._f)->params.size() && pi < 64 {
+                if self.may_borrow(unwrap!(self._f)->params[pi]->type_) {
+                    out.vals = out.vals | ((1 as u64) << (pi as u64))
+                }
+            } else if li < self._locals.size() {
+                out.vals = out.vals | self._locals[li].held.vals
+                out.objs = out.objs | self._locals[li].held.objs
+            }
+        }
+
+        return out
+    }
+
+    /// Place `e` is storage of its root's own: each index on the way is into
+    /// a vector, a map or an array, not through a slice or a pointer.
+    priv fn _owned_part(self, e_in: *Expr?) -> bool {
+        var *e? = strip_place(e_in)
+        while e != &null {
+            if isa<NamedIdentExpr>(e) {
+                return true
+            }
+
+            if isa<ChainExpr>(e) {
+                e = strip_place(cast<ChainExpr>(e)->base)
+                continue
+            }
+
+            if !isa<SubscriptExpr>(e) {
+                return false
+            }
+
+            var *b? = strip_place(cast<SubscriptExpr>(e)->base)
+            if b == &null
+                || !(self._tu.is_vector_like(b->type_)
+                    || self._tu.is_map_like(b->type_)
+                    || self._tu.viewable_array(b->type_) != &null) {
+                return false
+            }
+
+            e = b
+        }
+
+        return false
     }
 
     /// The parameter of the summarized function that refers to its argument

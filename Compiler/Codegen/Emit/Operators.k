@@ -560,12 +560,9 @@ extend EmitIR {
         // `typeof T == U`: the operands are types, never values; clang
         // answers the comparison, per instance in a template.
         if n->type_cmp_lhs != &null {
-            var neg = if (n->op_token.kind != TokenKind::OpEqualEqual) => ("!") else => ""
-            var ls  = self._spell._type(n->type_cmp_lhs)
-            var rs  = self._spell._type(n->type_cmp_rhs)
             self._cg->out()->spell(
                 n->range,
-                "(" + neg + "__is_same(" + ls + ", " + rs + "))",
+                "(" + self._spell.type_cmp_text(n) + ")",
             )
 
             return

@@ -25,7 +25,10 @@ import AST::Node::CanonicalNodes::{
 }
 import Diagnostic::BufferedDiagSink::BufferedDiagSink
 import Diagnostic::ClangDiagLookup::clang_diag_number
-import Diagnostic::Code::DiagCode
+import Diagnostic::Code::{
+    DiagCode,
+    take_instance_diag,
+}
 import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::NoteText::type_declared_here
 import Diagnostic::Registry::{
@@ -82,6 +85,7 @@ pub struct ClangNote {
 /// group is whole (see ClangDiagAdapter::_g).
 pub class ClangDiagGroup {
     pub var on:    bool           = false
+    pub var ours:  bool           = false ///< a Kairo diagnostic of one instance (take_instance_diag)
     pub var code:  DiagCode       = DiagCode(Diag::CL(1, DiagSeverity::Error))
     pub var at:    SourceRange    = SourceRange::invalid()
     pub var msg:   string         = ""
@@ -124,9 +128,10 @@ pub class ClangDiagGroup {
     fn ClangDiagGroup(self) { }
 
     fn reset(self) {
-        self.on  = false
-        self.at  = SourceRange::invalid()
-        self.msg = ""
+        self.on   = false
+        self.ours = false
+        self.at   = SourceRange::invalid()
+        self.msg  = ""
         self.hl.clear()
         self.fixes.clear()
         self.notes.clear()
@@ -289,6 +294,12 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
         }
 
         if is_note && self._last_fwded && self._g.on {
+            // "from 'diagnose_if' attribute on 'operator()'": how codegen
+            // carried the diagnostic, at the place it is already reported at
+            if self._g.ours && msg.starts_with("from 'diagnose_if' attribute") {
+                return
+            }
+
             var frame = ClangDiagAdapter::_is_frame(msg)
             self._add_note(kloc, msg, frame)
             self._note_cause(info, msg)
@@ -321,6 +332,10 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
         }
 
         var code = self._map_code(lvl, info) // C0xxx{E,W,R} / CL001x
+        var own  = take_instance_diag(&msg)
+        if own != DiagID::Invalid {
+            code = DiagCode(own)
+        }
 
         // A float literal out of its type's range in Kairo source names the
         // type Kairo wrote it at, never the C++ spelling it was handed over as.
@@ -345,6 +360,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
         if kloc.is_valid() {
             self._g.reset()
             self._g.on   = true
+            self._g.ours = own != DiagID::Invalid
             self._g.code = code
             self._g.at   = kloc
             self._g.msg  = msg.copy()

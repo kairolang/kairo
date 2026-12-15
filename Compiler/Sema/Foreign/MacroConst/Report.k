@@ -65,21 +65,26 @@ pub fn report_foreign_use(sc: *SemaContext, lit: *IntegerLiteralExpr) -> bool {
         return false
     }
 
-    // Through a trial's suppression too (an overload tried and dropped):
-    // the verdict holds for every read, and the failed literal is poisoned
-    // at this one, so no later read would report it.
     var *e = unwrap!(u)
-    if !e->reported {
-        e->reported = true
-        var held = sc->diag->lift_suppress()
-        for var i: usize = 0; i < e->diags.size(); ++i {
-            _emit(sc, e, i)
-        }
+    report_use(sc, e)
+    return e->state == ForeignMacroState::Resolved && lit->is_pinned()
+}
 
-        sc->diag->restore_suppress(held)
+/// `e`'s diagnostics, once. Through a trial's suppression too (an overload
+/// tried and dropped): the verdict holds for every read, and the failed
+/// literal is poisoned at this one, so no later read would report it.
+pub fn report_use(sc: *SemaContext, e: *ForeignMacroUse) {
+    if e->reported {
+        return
     }
 
-    return e->state == ForeignMacroState::Resolved && lit->is_pinned()
+    e->reported = true
+    var held = sc->diag->lift_suppress()
+    for var i: usize = 0; i < e->diags.size(); ++i {
+        _emit(sc, e, i)
+    }
+
+    sc->diag->restore_suppress(held)
 }
 
 /// The note code of a macro diagnostic's own code.

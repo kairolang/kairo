@@ -218,6 +218,11 @@ fn io_runtime_assert_stmt(ar: *ASTArchive, n: *Statements::RuntimeAssertStmt) {
 fn io_static_assert_stmt(ar: *ASTArchive, n: *Statements::StaticAssertStmt) {
     ar->expr<Expr>(&n->condition)
     ar->expr<Expr>(&n->message)
+    eval if !defined!(NDEBUG) {
+        ar->sema_none(n->report, "StaticAssertStmt::report")
+        ar->sema_zero(n->report_code as u64, "StaticAssertStmt::report_code")
+        ar->sema_false(n->unknown_body, "StaticAssertStmt::unknown_body")
+    }
 }
 
 fn io_label_intrinsic_stmt(ar: *ASTArchive, n: *Statements::LabelIntrinsicStmt) {

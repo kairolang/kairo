@@ -598,9 +598,20 @@ pub class RuntimeAssertStmt derives Stmt {
 ///  second operand. At file scope, in a module or in a type body it is the
 ///  `stmt` of an EvalBlockDecl.
 ///
+///  EvalIfFolding also makes one of a preprocessor diagnostic in a branch each
+///  instance decides (EvalIfFolding::_per_instance_diag): `report_code` is
+///  its DiagID and `condition` is `false`. With `report` set it is no
+///  assertion: the backend reports that text under that code, for each
+///  instance that reaches it.
+///
 pub class StaticAssertStmt derives Stmt {
-    pub var condition: *Expr  = unset_ptr<Expr>()
-    pub var message:   *Expr?                     ///< null if no message operand.
+    pub var condition:   *Expr  = unset_ptr<Expr>()
+    pub var message:     *Expr?                     ///< null if no message operand.
+    pub var report:      *Expr? = null              ///< Sema's: a StringLiteralExpr, never walked.
+    pub var report_code: u32    = 0                 ///< Sema's: 0 for an `eval assert` as written.
+    /// Sema's: it stands for a branch body holding an unknown macro. What the
+    /// body does is unknown, so nothing is said about a path through it.
+    pub var unknown_body: bool = false
 
     pub static fn create(ctx:       *ASTContext,
                          range:     SourceRange,

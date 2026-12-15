@@ -77,6 +77,7 @@ import AST::Node::CanonicalNodes::{
     QUAL_VOLATILE,
     QualifiedType,
     RecordType,
+    builtin_for_token,
     builtin_info,
     canon_has_const,
     canon_has_volatile,
@@ -96,6 +97,7 @@ import AST::Node::Expressions::{
     CallExpr,
     ConstraintExpr,
     ListLiteralExpr,
+    TypeOfExpr,
     UnaryOperatorExpr,
 }
 import AST::Node::PrimaryExpressions::{
@@ -129,7 +131,10 @@ import Sema::SemaContext::SemaContext
 import Support::Ascii::has_word
 import Support::NullAddr::is_null_addr
 import Support::NullAddr::unset_ptr
-import Token::TokenKind::TokenKind
+import Token::TokenKind::{
+    TokenKind,
+    is_annotation,
+}
 
 /// The pointer levels of a canonical type (TypeUtil::pointer_shape): how
 /// many, whether the outermost is `unsafe`, and what is under the last.
@@ -1175,6 +1180,32 @@ pub class TypeUtil {
         }
 
         return c
+    }
+
+    /// The type of the object `obj.m(...)` / `p->m(...)` runs on; null when
+    /// `callee` is no such chain or the object's type is not resolved.
+    pub fn receiver_type(self, callee: *Expr?) -> *Type? {
+        var *ch? = dyn_cast_if_present<ChainExpr>(self.strip_parens(callee))
+        if ch == &null || ch->steps.size() == 0 || ch->base == &null {
+            return &null
+        }
+
+        var n         = ch->steps.size()
+        var t: *Type? = unwrap!(ch->base)->type_
+        if n >= 2 {
+            t = ch->steps.get(n - 2)->resolved_type
+        }
+
+        if t == &null || t->canonical == &null {
+            return &null
+        }
+
+        var k = ch->steps.get(n - 1)->access_kind
+        if k == ChainExpr::AccessKind::Arrow || k == ChainExpr::AccessKind::QuestionArrow {
+            return self.pointee(t->canonical)
+        }
+
+        return t
     }
 
     /// The concrete type of x in a chain `x.copy` / `p->copy` whose last
@@ -3172,6 +3203,61 @@ pub class TypeUtil {
         }
 
         return self.slice_of(elem)
+    }
+
+    /// The canonical type one side of a `typeof` comparison names, from what
+    /// name and type resolution wrote: a primitive, a type parameter, the
+    /// name of a type with no argument list, or `typeof x` of a parameter
+    /// that is not const. For a reader that runs before the comparison is
+    /// typed (BinaryOperatorExpr::type_cmp_lhs is the typer's answer); null
+    /// for a side only typing can name.
+    fn typeof_side_type(self, side: *Expr?) -> *Type? {
+        var *e?  = ExprFacts::typeof_side(side)
+        var *to? = dyn_cast_if_present<TypeOfExpr>(e)
+        if to != &null {
+            e = self.strip_parens(to->operand)
+        }
+
+        var *id? = dyn_cast_if_present<NamedIdentExpr>(e)
+        if id == &null || id->is_poisoned() || id->has_arg_list() {
+            return &null
+        }
+
+        if is_annotation(id->name.kind) {
+            return self.builtin(builtin_for_token(id->name.kind))
+        }
+
+        var *d? = id->resolved_decl
+        var *p? = dyn_cast_if_present<Declarations::ParamDecl>(d)
+        if p != &null {
+            return if (to != &null && !p->is_const) => (self.param_value_type(p)) else => &null
+        }
+
+        var *gp? = dyn_cast_if_present<Declarations::GenericParamDecl>(d)
+        if gp != &null {
+            if gp->is_const_param || gp->is_pack || gp->owner == &null {
+                return &null
+            }
+
+            return self.sc->types->generic_param(
+                NameLookup::representative(gp->owner),
+                gp->index,
+                false,
+            )
+        }
+
+        var *rep? = NameLookup::representative(d)
+        if !self.is_type_decl(rep) || self.generic_params_of(rep).size() > 0 {
+            return &null
+        }
+
+        var *ta? = dyn_cast_if_present<Declarations::TypeAliasDecl>(rep)
+        if ta != &null {
+            return if (ta->aliased != &null) => (unwrap!(ta->aliased)->canonical) else => &null
+        }
+
+        var none: [*Type]
+        return self.sc->types->record(rep, unsafe &none)
     }
 
     /// `p`'s index in `f->params`, `self` included; usize(-1) if absent.

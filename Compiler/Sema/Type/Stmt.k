@@ -4693,6 +4693,10 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             self.dyn()->type_of(n->message, self.dyn()->tu.string_type())
         }
 
+        if n->unknown_body {
+            self.dyn()->flow.diverge()
+        }
+
         return n
     }
 

@@ -19,6 +19,7 @@ ffi "c++" import "Native/Shims.hh"
 ffi "c++" import "clang/Basic/TokenKinds.h"
 ffi "c++" import "vector"
 
+import AST::AttrFacts::AttrFacts
 import AST::DeclFacts::place_has_const_root
 import AST::ExprFacts::strip_parens
 import AST::Kind::DeclKind::to_string
@@ -104,7 +105,13 @@ import Codegen::Emit::Loops
 import Codegen::Emit::Names
 import Codegen::Emit::Push
 import Codegen::Spell::Spell::Speller
+import Diagnostic::Code::instance_diag_text
+import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
+import Support::Escape::{
+    CEscapeStyle,
+    c_escape,
+}
 import Support::NullAddr::is_null_addr
 
 /// The longest assertion text a failed `assert` with a run-time message
@@ -730,12 +737,41 @@ extend EmitIR {
         return if (r->args.size() > 0) => (r->args[0]) else => &null
     }
 
+    /// A diagnostic of the instances that reach it (StaticAssertStmt::report):
+    /// the call of a closure whose `diagnose_if` always holds. In a template
+    /// the closure's type is dependent, so clang makes the call, and reports,
+    /// only where it instantiates the branch; `sizeof` keeps it out of the
+    /// code. The text is an unevaluated literal: no octal escape in it.
+    priv fn _instance_diag(self, n: *StaticAssertStmt) {
+        var id = n->report_code as DiagID
+        var text = instance_diag_text(
+            id,
+            AttrFacts::string_text(
+                dyn_cast_if_present<StringLiteralExpr>(n->report),
+            ),
+        )
+
+        var level = if (id == DiagID::R013E) => ("error") else => "warning"
+        self._cg->out()->spell(
+            n->range,
+            "(void)sizeof([]() __attribute__((diagnose_if(true, \"" + c_escape(
+                text,
+                CEscapeStyle::Readable,
+            ) + "\", \"" + level + "\"))) { return 0; }());",
+        )
+    }
+
     /// `eval assert c, "msg"` is C++'s `static_assert(c, "msg")`. In a
     /// generic body `c` depends on the parameters (a C++ trait over `T`), so
     /// no Kairo pass can decide it; clang does, per instance, and a false one
     /// is that instance's error. The message must be a literal in C++, so it
     /// is spelled from the source text, not emitted as a `string` value.
     priv fn _static_assert(self, n: *StaticAssertStmt) {
+        if n->report != &null {
+            self._instance_diag(n)
+            return
+        }
+
         self._cg->out()->spell(n->range, "static_assert(")
         self.emit(n->condition)
         // StringLowering has already replaced the message with a `string`

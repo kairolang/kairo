@@ -10388,7 +10388,7 @@ group = "lifetimes"
     explain = """
     # generator or slice outlives what it borrows
 
-    a generator or slice that captures or views a local, a parameter or a temporary by pointer holds an address that stops being valid when that object is destroyed: at the end of its statement for a temporary, at the end of its block for a local, when the function returns for a parameter. returning it, storing it to something that lives longer, or keeping it past that point is an error.
+    a generator, a slice, a closure or a pointer that captures, views or points into a local, a parameter or a temporary holds an address that stops being valid when that object is destroyed: at the end of its statement for a temporary, at the end of its block for a local, when the function returns for a parameter. returning it, storing it to something that lives longer, or keeping it past that point is an error.
 
 
     ## how to fix

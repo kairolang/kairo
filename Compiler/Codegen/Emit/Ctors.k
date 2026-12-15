@@ -499,7 +499,8 @@ extend EmitIR {
     /// The constructor a statement calls by qualified name to initialize a
     /// base (`Animal::Animal(self, 4);`) or null. BaseInitCheck admits
     /// such a call only as one of a constructor's leading statements, so
-    /// the shape alone identifies it here.
+    /// the shape alone identifies it here. A forwarder's call of its twin
+    /// (LowerSynth::delegate_call) has the same shape and place.
     priv fn _base_init_ctor(self, s: *Stmt) -> *FunctionDecl? {
         var *es? = dyn_cast<ExpressionStmt>(s)
         if es == &null || is_null_addr(es->expr) {
@@ -611,12 +612,17 @@ extend EmitIR {
 
     /// The base `f` constructs, spelled as `owner`'s base list names it
     /// (`GB<int>`, not the template); a virtual base further up is found
-    /// through the bases in between.
+    /// through the bases in between. `owner` itself when `f` is its own
+    /// constructor, delegated to.
     priv fn _base_init_type(self, owner: *Decl?, f: *FunctionDecl, at: SourceRange) -> string {
         var *dc? = f->semantic_dc
         var *want? = Speller::rep(
             decl_pattern(Speller::rep(unwrap!(dc)->dc_owner)),
         )
+
+        if Speller::rep(owner) == want {
+            return self._spell.leaf(owner)
+        }
 
         var seen: [*Decl]
         var *t? = self._base_edge_to(Speller::rep(owner), want, &seen, 0)

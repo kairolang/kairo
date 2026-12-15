@@ -1869,7 +1869,7 @@ extend EmitIR {
 
     /// The leaves of array type `t` from `v`, its list literal, row-major,
     /// each after a comma (_memberwise); the zero tag for each leaf past
-    /// the literal's end.
+    /// the literal's end. `[x; N]` is `x` in each of its N leaves.
     priv fn _memberwise_leaves(self, v: *Expr?, t: *Type, const ty: string, at: SourceRange) {
         var *a   = cast<FixedArrayType>(t)
         var *el? = canon_unqual(a->element)
@@ -1883,8 +1883,8 @@ extend EmitIR {
 
         for var i: u64 = 0; i < (a->size_bits as u64); ++i {
             var x: *Expr? = null
-            if il != &null && (i as usize) < il->elements.size() {
-                x = il->elements[i as usize]
+            if il != &null && (i as usize) < il->length() {
+                x = il->elements[if (il->repeat) => (0 as usize) else => i as usize]
             }
 
             if isa_and_present<FixedArrayType>(el) {

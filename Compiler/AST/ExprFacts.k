@@ -51,13 +51,16 @@ import AST::Node::Declarations::{
 }
 import AST::Node::Expressions::{
     AssignOperatorExpr,
+    BinaryOperatorExpr,
     CallExpr,
+    EvalExpr,
     IfExpr,
     ImplicitBoundaryCastExpr,
     ListLiteralExpr,
     ParenExpr,
     StmtExpr,
     SubscriptExpr,
+    TypeOfExpr,
     UnsafeExpr,
 }
 import AST::Node::PrimaryExpressions::{
@@ -86,6 +89,30 @@ pub fn strip_parens(e: *Expr?) -> *Expr? {
     }
 
     return x
+}
+
+/// One side of a `typeof` comparison without its parentheses and its
+/// `eval`: the prefix binds tighter than `==`, so `eval typeof x == i32`
+/// holds it on the side.
+pub fn typeof_side(e: *Expr?) -> *Expr? {
+    var *x? = strip_parens(e)
+    while x != &null && isa<EvalExpr>(x) {
+        x = strip_parens(cast<EvalExpr>(x)->operand)
+    }
+
+    return x
+}
+
+/// `b` is `typeof A == B` or `!=`, the `typeof` on either side: two types
+/// compared, neither side a value.
+pub fn compares_typeof(b: *BinaryOperatorExpr) -> bool {
+    var k = b->op_token.kind
+    if k != TokenKind::OpEqualEqual && k != TokenKind::OpExclaimEqual && k != TokenKind::KwNotEq {
+        return false
+    }
+
+    return isa_and_present<TypeOfExpr>(typeof_side(b->lhs))
+        || isa_and_present<TypeOfExpr>(typeof_side(b->rhs))
 }
 
 /// `e` is an `if` expression every arm of which (through parentheses and

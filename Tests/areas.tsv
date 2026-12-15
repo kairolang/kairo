@@ -1317,6 +1317,7 @@ codegen/crossfile/panicking_generator_stored/app.k	panic.lowering	generators,cg.
 codegen/crossfile/tuples/main.k	tuples	cg.plan,cxx.view
 codegen/crossfile/void_erase/diag.k	params.passing	expr.overloads,resolve.names
 codegen/crossfile/void_erase/main.k	params.passing	types.primitives,cg.plan
+codegen/crossfile/void_erase_ctor/main.k	params.passing	life.init,cg.plan
 codegen/crossfile/where_dispatch/main.k	where	cg.plan
 codegen/crtp_second_base_unsafe_cast.k	class.crtp	ptr.kinds,class.virtual
 codegen/crtp_second_base_unsafe_cast_reject.k	class.crtp	ptr.kinds,class.virtual
@@ -1539,6 +1540,7 @@ codegen/eval/requires_predicates.k	requires	eval.constants,generics.instantiatio
 codegen/eval/requires_record_items.k	requires	eval.constants,generics.instantiation,diag.registry
 codegen/eval/self_generic_call_extent.k	eval.constants	arrays,generics.instantiation,resolve.types
 codegen/eval/type_trait_intrinsics.k	eval.if	intrinsics,expr.type-queries
+codegen/eval/typeof_decl_scope_run.k	eval.if	expr.type-queries,eval.constants
 codegen/eval/value_generics.k	eval.constants	generics.instantiation,arrays
 codegen/eval_block_file_scope.k	eval.constants	parse.decl
 codegen/eval_if_typeof_narrows.k	eval.if	generics.unbounded,generics.instantiation
@@ -2459,6 +2461,7 @@ codegen/relocatable/transfer_in_class.k	life.special-members	layout.relocatable
 codegen/relocatable/windows.k	target.windows	layout.relocatable
 codegen/relocatable/windows_msvc.k	target.windows	layout.relocatable
 codegen/relocatable_attr.k	layout.relocatable	attrs
+codegen/repeat_literal_ctor_struct_run.k	arrays	expr.literals
 codegen/requirement_returns_nullable_self.k	iface.conformance	null.operators
 codegen/requires/derived_interface_item_in_clause_run.k	requires	iface.assoc-types,iface.conformance,generics.instantiation
 codegen/requires/generic_body_bound_selects_run.k	requires	generics.instantiation,iface.conformance
@@ -2475,6 +2478,7 @@ codegen/requires/overload_derives_run.k	requires	expr.overloads,class.virtual
 codegen/requires/overload_derives_unordered_reject.k	requires	expr.overloads,class.virtual
 codegen/requires/overload_none_viable.k	expr.overloads	requires,iface.conformance
 codegen/requires/overload_select_run.k	requires	expr.overloads,cxx.templates
+codegen/requires/typeof_forms_run.k	requires	expr.type-queries,eval.if,expr.overloads,parse.expr
 codegen/runtime_notices.k	link.core	cg.options
 codegen/sanitizers/asan_default_heap_run.k	alloc.heap	cg.options,drv.link
 codegen/sanitizers/asan_delayed_init_run.k	life.init	cg.options,life.destruction,move.check
@@ -2709,6 +2713,7 @@ codegen/void/default_arg_mid_run.k	expr.default-args	types.primitives,cg.core
 codegen/void/default_arg_run.k	expr.default-args	types.primitives,params.passing,lower.sequencing,cg.core
 codegen/void/default_arg_trailing_run.k	expr.default-args	types.primitives,cg.core
 codegen/void/erase_asm.k	params.passing	types.primitives,cg.core
+codegen/void/erase_ctor_run.k	params.passing	life.init,types.primitives,lower.sequencing,cg.core
 codegen/void/erase_run.k	params.passing	types.primitives,closures,lower.sequencing,cg.core
 codegen/void/params_run.k	params.passing	types.primitives,lower.sequencing,closures,cg.core
 codegen/void/unit_statement_quiet.k	types.primitives	lower.core,cg.core
@@ -3648,6 +3653,7 @@ preprocessor/errors/arity_both_directions.k	pp.macros	-
 preprocessor/errors/builtin_multiline_body_discarded.k	pp.macros	-
 preprocessor/errors/duplicate_macro.k	pp.macros	-
 preprocessor/errors/eval_if_dead_branch_macro_unknown.k	pp.macros	eval.if
+preprocessor/errors/eval_if_instance_unknown_c_macro.k	eval.if	cxx.macro-const,pp.macros,generics.instantiation
 preprocessor/errors/eval_if_macro_branch_diagnostics.k	pp.macros	eval.if
 preprocessor/errors/eval_if_open_branch_unknown_macro.k	pp.macros	eval.if
 preprocessor/errors/eval_if_sema_branch_unknown_macro.k	pp.macros	eval.if
@@ -3680,6 +3686,8 @@ preprocessor/eval_if_defined_no_ffi.k	pp.macros	eval.if,pp.options
 preprocessor/eval_if_defined_target.k	pp.macros	eval.if,cxx.headers
 preprocessor/eval_if_instance_compile_error.k	eval.if	pp.macros,generics.instantiation
 preprocessor/eval_if_instance_compile_error_run.k	eval.if	pp.macros,generics.instantiation
+preprocessor/eval_if_instance_diagnostics.k	eval.if	pp.macros,generics.instantiation,diag.clang
+preprocessor/eval_if_instance_unknown_macro_run.k	eval.if	pp.macros,generics.instantiation,flow.control
 preprocessor/eval_if_kept_branch_compile_error.k	pp.macros	eval.if
 preprocessor/eval_if_kept_branch_errors.k	pp.macros	eval.if
 preprocessor/eval_if_macro_instance_compile_error.k	eval.if	pp.macros,generics.instantiation
@@ -3837,6 +3845,7 @@ sema/check/closure_captures.k	closures	move.check
 sema/check/closure_default_call_arity.k	expr.calls	expr.default-args,closures
 sema/check/closure_default_rebound.k	expr.default-args	expr.calls,closures
 sema/check/closure_default_script_rebound.k	expr.default-args	script,closures,expr.calls
+sema/check/closure_escape_through_calls.k	closures	ptr.kinds,generators,life.destruction
 sema/check/closure_pointer_capture_escape.k	closures	ptr.kinds
 sema/check/closure_pointer_capture_escapes.k	closures	ptr.kinds,generators,life.destruction
 sema/check/closure_pointer_capture_ok.k	closures	ptr.kinds,generators
@@ -4159,6 +4168,7 @@ sema/check/param_base_rules.k	class.crtp	class.virtual,life.special-members
 sema/check/param_const_addr_read.k	params.passing	sema.const
 sema/check/param_const_fixit_out_of_line.k	params.passing	class.out-of-line
 sema/check/param_never_mutated_loop.k	params.passing	flow.control
+sema/check/pointer_into_temporary.k	generators	lib.slice,life.destruction
 sema/check/pointer_offset_constant_oob.k	arrays	ptr.kinds
 sema/check/poisoned_cast_arg_single_error.k	conv.casts	-
 sema/check/polymorphic_trivial.k	class.virtual	-
@@ -4191,6 +4201,7 @@ sema/check/requires_is_same.k	requires	iface.conformance,conv.primitive
 sema/check/requires_member_move_reuse.k	move.check	requires,generics.instantiation
 sema/check/requires_or_bound_member_note.k	requires	resolve.members,diag.rendering
 sema/check/requires_or_bound_note.k	requires	generics.unbounded,eval.if,conv.casts,diag.rendering
+sema/check/requires_typeof_reject.k	requires	expr.type-queries,resolve.members
 sema/check/runtime_array_alias.k	arrays	eval.constants
 sema/check/runtime_array_copy.k	arrays	sema.unsupported
 sema/check/runtime_array_ffi_value.k	arrays	ffi.declarations
@@ -4275,6 +4286,7 @@ sema/check/unsafe_subscript_receiver.k	ops.subscript	expr.overloads,ptr.kinds
 sema/check/unsafe_subscript_selection.k	ops.subscript	expr.overloads,ptr.kinds
 sema/check/variadic_enum_errors.k	packs	enum.adt,match.patterns
 sema/check/view_of_temp_receiver.k	lib.slice	generators,lib.vector,arrays
+sema/check/view_stored_by_container.k	lib.slice	generators,lib.vector,lib.map-set
 sema/check/virtual_dtor.k	class.virtual	life.destruction,life.special-members
 sema/check/virtual_interface_call_forms.k	sema.unsupported	iface.witnesses,class.virtual
 sema/check/virtual_interface_call_gate.k	sema.unsupported	iface.witnesses
@@ -4357,6 +4369,7 @@ sema/eval/eval_if_interface_type_param.k	eval.if	iface.conformance,generics.inst
 sema/eval/eval_if_interface_untaken.k	iface.conformance	eval.if
 sema/eval/eval_if_interface_var.k	eval.if	iface.conformance
 sema/eval/eval_if_sizeof.k	eval.if	types.primitives,expr.type-queries
+sema/eval/eval_if_typeof_decl_scope_reject.k	eval.if	expr.type-queries,generics.instantiation
 sema/eval/eval_if_typeof_taken_branch_error.k	eval.if	expr.type-queries,conv.primitive
 sema/eval/eval_if_wide_literal.k	eval.if	eval.constants,expr.literals
 sema/eval/eval_literal_gaps.k	sema.unsupported	eval.constants,lib.fmt

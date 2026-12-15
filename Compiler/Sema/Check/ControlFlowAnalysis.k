@@ -258,6 +258,8 @@ pub class FallThrough {
                 return !self._unknown_ends
             } case StmtKind::InlineBlockStmt {
                 return !self._unknown_ends
+            } case StmtKind::StaticAssertStmt {
+                return !(cast<Statements::StaticAssertStmt>(s)->unknown_body && self._unknown_ends)
             } case StmtKind::ReturnStmt {
                 return false
             } case StmtKind::PanicStmt {

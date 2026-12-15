@@ -44,6 +44,7 @@ ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
 import AST::Context::ASTContext::ASTContext
+import AST::DeclFacts::decl_is_ctor
 import AST::Mixin::Annotation::VisibilityKind
 import AST::Node::Base::{
     Decl,
@@ -229,7 +230,9 @@ pub class FnForward {
 
     /// The statements that call `c` with `from`'s parameters whose `keep`
     /// entry is true (every one when `keep` is empty) and leave:
-    /// `return c(args)`, or `c(args); return` when there is no value.
+    /// `return c(args)`, or `c(args); return` when there is no value. A
+    /// constructor `c` is called by name on `self`, which must stay the
+    /// first statement (LowerSynth::delegate_call).
     fn forward(self,
                from:       *FunctionDecl,
                c:          *FunctionDecl,
@@ -237,6 +240,7 @@ pub class FnForward {
                const keep: [bool]) -> [*Stmt] {
         var args         = ListBuilder<*Expr>(self.ctx)
         var recv: *Expr? = null
+        var ctor         = decl_is_ctor(c, self.ctx)
         for var i: usize = 0; i < from->params.size(); ++i {
             if keep.size() != 0 && !keep[i] {
                 continue
@@ -244,12 +248,14 @@ pub class FnForward {
 
             var *p   = from->params[i]
             var *use = self._use(p, at)
-            if p->is_self {
+            if p->is_self && !ctor {
                 recv = use
                 continue
             }
 
-            if p->mode == ParamMode::Value && moves_on_pass(self.sc, self.tu.param_value_type(p)) {
+            if !p->is_self
+                && p->mode == ParamMode::Value
+                && moves_on_pass(self.sc, self.tu.param_value_type(p)) {
                 self.sc->move_sites.insert(use as usize as u64)
             }
 
@@ -258,7 +264,9 @@ pub class FnForward {
 
         var *rt?         = self.synth.result_type(c)
         var call: *Expr? = null
-        if recv != &null {
+        if ctor {
+            call = self.synth.delegate_call(at, c, &args)
+        } else if recv != &null {
             call = self.synth.member_call(at, recv, c, &args, rt)
         } else {
             call = self.synth.free_call(at, c, &args, rt)

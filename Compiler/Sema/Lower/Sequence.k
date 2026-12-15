@@ -2441,8 +2441,9 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             n,
         )
 
+        // `typeof a == typeof b` evaluates neither side
         var k = n->op_token.kind
-        if k == TokenKind::OpAmpAmp || k == TokenKind::OpPipePipe {
+        if k == TokenKind::OpAmpAmp || k == TokenKind::OpPipePipe || n->type_cmp_lhs != &null {
             return out
         }
 
@@ -3621,7 +3622,7 @@ pub class SequenceCheck derives RecursiveASTVisitor<SequenceCheck> {
         }
 
         var k = n->op_token.kind
-        if k == TokenKind::OpAmpAmp || k == TokenKind::OpPipePipe {
+        if k == TokenKind::OpAmpAmp || k == TokenKind::OpPipePipe || n->type_cmp_lhs != &null {
             return true
         }
 

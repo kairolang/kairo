@@ -1465,6 +1465,11 @@ extend Speller {
                 return ""
             }
 
+            // a record's head precedes the types this may name (body_predicates)
+            if b->type_cmp_lhs != &null {
+                return if (concepts) => (self.type_cmp_text(b, self.pred_subst)) else => ""
+            }
+
             var o = Speller::_pred_op(b->op_token.kind)
             if o.size() == 0 {
                 return ""
@@ -1480,6 +1485,16 @@ extend Speller {
         }
 
         return ""
+    }
+
+    /// `typeof T == U` / `!=`: clang compares the two types, per instance in
+    /// a template.
+    fn type_cmp_text(self, b: *BinaryOperatorExpr, subst: *InstanceEntry? = null) -> string {
+        var neg = if (b->op_token.kind != TokenKind::OpEqualEqual) => ("!") else => ""
+        return neg + "__is_same(" + self._type(b->type_cmp_lhs, subst) + ", " + self._type(
+            b->type_cmp_rhs,
+            subst,
+        ) + ")"
     }
 
     priv static fn _pred_op(k: TokenKind) -> string {

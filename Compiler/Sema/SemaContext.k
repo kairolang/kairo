@@ -832,6 +832,11 @@ pub class SemaContext {
     /// late fold if it keeps their branch. One writer: EvalIfFolding.
     pub var held_macro_diags: [usize]
 
+    /// The same for an unknown C macro use (an index into
+    /// TranslationUnit::foreign_macro_uses) in a generic body, which E took
+    /// out of its branch, so no literal of it is left to report it.
+    pub var held_foreign_uses: [usize]
+
     /// How many function-body `eval if`s E left to the late fold because
     /// their condition reads a type fact (ConditionalStmt::eval_deferred in
     /// a body). EvalIfLateFolding walks function bodies only when one is

@@ -266,6 +266,12 @@ extend MoveCheck {
                 self._leave_by_panic(self._panic_type(n->payload))
                 self._st.dead = true
                 return s
+            } case StmtKind::StaticAssertStmt {
+                if cast<Statements::StaticAssertStmt>(s)->unknown_body {
+                    self._st.dead = true
+                }
+
+                return RecursiveASTVisitor<MoveCheck>::dispatch_stmt(self, s)
             } case StmtKind::LabeledStmt {
                 var *n = cast<Statements::LabeledStmt>(s)
                 self._pending_has_label = true

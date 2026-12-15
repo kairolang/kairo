@@ -1,6 +1,6 @@
 // An unknown macro in an `eval if` branch that only Sema can decide is
 // R013E when the branch is kept, once, at the invocation, and nothing when
-// the branch is discarded. A branch that stays `if constexpr` is kept.
+// the branch is discarded. A branch each instance decides is the instance's.
 
 macro wrap!() { missing_inner!() }
 
@@ -36,5 +36,4 @@ fn main() -> i32 { return A + B + stays(1) }
 // CHECK: eval_if_open_branch_unknown_macro.k:16:19: error [R013E]: unknown macro 'missing_inner!' (macros must be defined or imported before use)
 // CHECK-NEXT: eval_if_open_branch_unknown_macro.k:5:17: note [I900N]: expanded from here
 // CHECK-NOT: discarded_
-// CHECK: eval_if_open_branch_unknown_macro.k:23:16: error [R013E]: unknown macro 'kept_c!' (macros must be defined or imported before use)
-// CHECK-NOT: discarded_
+// CHECK-NOT: kept_c

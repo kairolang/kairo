@@ -89,6 +89,7 @@ import AST::DeclFacts::{
 }
 import AST::ExprFacts::{
     callee_decl,
+    compares_typeof,
     lane_query_of,
     lane_query_value,
 }
@@ -1102,7 +1103,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
     /// Predicate `e` under `d`: literals, `!` `&&` `||`, comparisons and
     /// integer arithmetic, `sizeof` / `alignof` of a builtin or a pointer,
-    /// `sizeof` of a zero-sized type,
+    /// `sizeof` of a zero-sized type, `typeof A == B` and `!=`,
     /// the trivially-copyable / -destructible facts (`is_..!(T)` and the
     /// `__builtin_is_...<T>()` lang items), from ClassLifecycle, and a
     /// conformance or `derives` test (_constraint_vp). Anything
@@ -1275,7 +1276,11 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         if isa<BinaryOperatorExpr>(e) {
             var *bn = cast<BinaryOperatorExpr>(e)
             var k   = bn->op_token.kind
-            var l   = self._vp(bn->lhs, d, depth + 1)
+            if compares_typeof(bn) {
+                return self._typeof_vp(bn, d)
+            }
+
+            var l = self._vp(bn->lhs, d, depth + 1)
             if k == TokenKind::OpAmpAmp || k == TokenKind::KwAnd {
                 if l.known && l.v == 0 {
                     out.known = true
@@ -1375,6 +1380,32 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return out
         }
 
+        return out
+    }
+
+    /// `typeof A == B` / `!=` under `d`, known once both types are concrete.
+    /// The types are the typer's, or, in a clause overload resolution asks
+    /// about before it is typed, the ones the sides name. Compared whole, as
+    /// the backend compares them: `const i32` is not `i32`.
+    priv fn _typeof_vp(self, b: *BinaryOperatorExpr, d: *Deduction) -> PartialPredValue {
+        var out   = PartialPredValue{}
+        var typed = b->type_cmp_lhs != &null
+        var *l? = self._subst(
+            if (typed) => (b->type_cmp_lhs) else => self.tu.typeof_side_type(b->lhs),
+            d,
+        )
+
+        var *r? = self._subst(
+            if (typed) => (b->type_cmp_rhs) else => self.tu.typeof_side_type(b->rhs),
+            d,
+        )
+
+        if l == &null || r == &null {
+            return out
+        }
+
+        out.known = true
+        out.v     = if ((l == r) == (b->op_token.kind == TokenKind::OpEqualEqual)) => (1) else => 0
         return out
     }
 

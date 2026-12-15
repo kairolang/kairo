@@ -1302,6 +1302,11 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             } case StmtKind::PanicStmt {
                 self._scan_stmt(s)
                 self._st.dead = true
+            } case StmtKind::StaticAssertStmt {
+                self._scan_stmt(s)
+                if cast<Statements::StaticAssertStmt>(s)->unknown_body {
+                    self._st.dead = true
+                }
             } case StmtKind::BreakStmt {
                 self._st.dead = true
             } case StmtKind::ContinueStmt {

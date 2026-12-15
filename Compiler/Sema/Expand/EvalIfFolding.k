@@ -61,8 +61,9 @@
 ///       body the statement stays and is C++ `if constexpr`.
 ///
 ///     \par Type facts (Compiler/Spec/Eval.md#deferred-conditions)
-///       `sizeof`, `alignof`, `is_trivially_copyable!` and
-///       `is_trivially_destructible!`, directly or in the initializer of
+///       `sizeof`, `alignof`, `is_trivially_copyable!`,
+///       `is_trivially_destructible!` and, at declaration scope, a
+///       `typeof A == B` comparison, directly or in the initializer of
 ///       an `eval` constant the condition reads, need resolved types, which
 ///       phase E does not have. At declaration scope such an `eval if` is
 ///       DEFERRED: it stays where it is with every branch indexed, marked
@@ -124,6 +125,7 @@ import AST::Context::SymbolTable::{
     OverloadCell,
     SymbolTable,
 }
+import AST::Context::TranslationUnit::ForeignMacroState
 import AST::DeclFacts::{
     decl_fields,
     decl_generic_params,
@@ -131,6 +133,7 @@ import AST::DeclFacts::{
     decl_name_tok,
 }
 import AST::ExprFacts::{
+    compares_typeof,
     lane_query_of,
     lane_query_value,
 }
@@ -207,6 +210,7 @@ import Sema::Check::ClassLifecycle::{
 }
 import Sema::Check::ConstEval::ConstEval
 import Sema::Expand::DeclaredQuery::DeclaredQuery
+import Sema::Foreign::MacroConst::Report::report_use
 import Sema::Lower::LowerSynth::LowerSynth
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::Resolve::TypeResolve::TypeResolution
@@ -458,8 +462,12 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     priv var _dropped_braces: [[SourceRange]]
     /// E only: the range of each `eval if` left to the late fold.
     priv var _waits_at: [SourceRange]
+    /// E only: each of those in a generic body, where the late fold may
+    /// leave it to the instances. Inner ones first.
+    priv var _waits_generic: [*ConditionalStmt]
     /// Each `eval if` of this run that stays `if constexpr` in a generic
-    /// body: each instance instantiates only the branch it takes.
+    /// body: each instance instantiates only the branch it takes. Inner
+    /// ones first.
     priv var _per_instance: [*ConditionalStmt]
     /// Each condition the last _choose decided, and its truth, in chain
     /// order: what a late body fold pins (_body_pins).
@@ -525,10 +533,13 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// Each diagnostic the preprocessor left to Sema
     /// (TranslationUnit::deferred_macro_errors) that no fold of this run
     /// discarded. A compile_* diagnostic in an `eval if` that waits for the
-    /// late fold waits with it (sc->held_macro_diags). An unknown macro
-    /// there is reported now, since an error here stops the schedule before
-    /// the late fold; so is everything in an `eval if` that stays
-    /// `if constexpr`, which keeps every branch.
+    /// late fold waits with it (sc->held_macro_diags), and so does an unknown
+    /// macro there in a generic body, once its branch no longer holds what
+    /// the macro left unparsed (_drop_unknown). An unknown macro elsewhere is
+    /// reported now: N and T would only add errors about what it would have
+    /// declared. In an `eval if` that stays `if constexpr` a diagnostic is
+    /// its instances' in a generic body (_per_instance_diag), else reported
+    /// now, since every branch is kept.
     priv fn _report_deferred_macros(self) {
         self.sc->held_macro_diags.clear()
         var count = unwrap!(self.sc->tu)->deferred_macro_errors.size()
@@ -539,13 +550,55 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
                 continue
             }
 
-            if entry->code != (DiagID::R013E as u32) && self._inside_waiting(at) {
+            if self._inside_waiting(at)
+                && (entry->code != (DiagID::R013E as u32) || self._drop_unknown(i)) {
                 self.sc->held_macro_diags.push(i)
                 continue
             }
 
-            if !self._per_instance_error(i) {
+            if !self._per_instance_diag(i) {
                 self._report_deferred(i)
+            }
+        }
+
+        self._place_foreign_unknowns()
+    }
+
+    /// A bare `NAME!` of a file with an ffi import is a C macro use, and one
+    /// no header defines is an unknown macro too, known since
+    /// ForeignMacroResolve: the same rule, for a branch that each instance
+    /// decides or that waits in a generic body. Anywhere else the use is
+    /// reported where its literal is read (report_foreign_use).
+    priv fn _place_foreign_unknowns(self) {
+        self.sc->held_foreign_uses.clear()
+        var *uses = &unwrap!(self.sc->tu)->foreign_macro_uses
+        for var i: usize = 0; i < uses->size(); ++i {
+            var *u = uses->get(i)
+            if u->state != ForeignMacroState::Failed
+                || u->diags.size() == 0
+                || u->diags[0].code != (DiagID::R013E as u32)
+                || self._discarded(u->site.start) {
+                continue
+            }
+
+            var *waits? = self._branch_of(
+                &self._waits_generic,
+                u->site.start,
+                null,
+            )
+
+            var *b? = self._innermost(
+                waits,
+                self._branch_of(&self._per_instance, u->site.start, null),
+            )
+
+            if b == &null {
+                continue
+            }
+
+            self._replace_unknown(unwrap!(b), u->site, unknown_macro_message(u->name))
+            if waits != &null {
+                self.sc->held_foreign_uses.push(i)
             }
         }
     }
@@ -558,12 +611,21 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             var i      = self.sc->held_macro_diags[k]
             var *entry = unwrap!(self.sc->tu)->deferred_macro_errors.get(i)
             if !self._discarded(entry->site.start, &entry->branches)
-                && !self._per_instance_error(i) {
+                && !self._per_instance_diag(i) {
                 self._report_deferred(i)
             }
         }
 
         self.sc->held_macro_diags.clear()
+        for var i in self.sc->held_foreign_uses {
+            var *u = unwrap!(self.sc->tu)->foreign_macro_uses.get(i)
+            if !self._discarded(u->site.start)
+                && self._branch_of(&self._per_instance, u->site.start, null) == &null {
+                report_use(self.sc, u)
+            }
+        }
+
+        self.sc->held_foreign_uses.clear()
     }
 
     /// `at` is in a branch a fold of this run discarded. In a chain a macro
@@ -606,64 +668,164 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         return false
     }
 
-    /// Entry `i`, a compile_error!, when it sits in a branch of an `eval if`
-    /// that stays `if constexpr` in a generic body (_per_instance): becomes
-    /// `eval assert false, "msg"` at the head of that branch instead of
-    /// an error now. An instance instantiates only the branch it takes
-    /// ([stmt.if]/2) and an assertion that names no parameter is checked
-    /// only when instantiated, so the error is reported by the backend at
-    /// each instance that takes the branch and at no other. False when `i`
-    /// is no such entry: it is reported now. compile_warn! / compile_note!
-    /// have no per-instance form and are reported now.
-    priv fn _per_instance_error(self, i: usize) -> bool {
+    /// Entry `i`, when it sits in a branch of an `eval if` that stays
+    /// `if constexpr` in a generic body (_per_instance): becomes a statement
+    /// at the head of that branch instead of a diagnostic now. An instance
+    /// instantiates only the branch it takes ([stmt.if]/2), and the statement
+    /// names no parameter and is checked only when instantiated, so the
+    /// backend reports it at each instance that takes the branch and at no
+    /// other. A compile_error! is `eval assert false, "msg"`; the others are
+    /// a StaticAssertStmt::report, an unknown macro's in place of the whole
+    /// body. False when `i` is no such entry: it is reported now.
+    priv fn _per_instance_diag(self, i: usize) -> bool {
         var *entry = unwrap!(self.sc->tu)->deferred_macro_errors.get(i)
-        if entry->code != (DiagID::R010E as u32) || is_null_addr(self.ctx->sm) {
+        if is_null_addr(self.ctx->sm) {
             return false
         }
 
-        var at                     = entry->site.start
-        var branch: *CompoundStmt? = null
-        for var k: usize = 0; k < self._per_instance.size(); ++k {
-            var *b? = self._branch_at(
-                self._per_instance[k],
-                at,
-                &entry->branches,
-            )
-
-            if b == &null || b == branch {
-                continue
-            }
-
-            // the innermost: an outer branch holds an inner one's range. Nested
-            // chains a macro made share one range; _per_instance lists the
-            // inner first, so an equal range keeps it
-            if branch == &null
-                || (unwrap!(branch)->range.contains(b->range.start)
-                    && !b->range.contains(unwrap!(branch)->range.start)) {
-                branch = b
-            }
-        }
-
-        if branch == &null {
-            return false
-        }
-
-        var *cond = BooleanLiteralExpr::create(self.sc->ctx, entry->site, false)
-        var *sa = StaticAssertStmt::create(
-            self.sc->ctx,
-            entry->site,
-            cond,
-            self._message_literal(entry->written, entry->message),
+        var *b? = self._branch_of(
+            &self._per_instance,
+            entry->site.start,
+            &entry->branches,
         )
 
-        var b = ListBuilder<*Stmt>(self.sc->ctx)
-        b.push(sa)
-        for var k: usize = 0; k < unwrap!(branch)->body.size(); ++k {
-            b.push(unwrap!(branch)->body[k])
+        if b == &null {
+            return false
         }
 
-        b.freeze_into(&unwrap!(branch)->body)
+        var *branch = unwrap!(b)
+        if entry->code == (DiagID::R013E as u32) {
+            // held from E: already there
+            if !self._late() {
+                self._replace_unknown(
+                    branch,
+                    entry->site,
+                    self._unknown_text(i),
+                )
+            }
+
+            return true
+        }
+
+        var *sa  = self._instance_stmt(entry->site, entry->code, entry->message)
+        var body = ListBuilder<*Stmt>(self.sc->ctx)
+        body.push(sa)
+        for var k: usize = 0; k < branch->body.size(); ++k {
+            body.push(branch->body[k])
+        }
+
+        body.freeze_into(&branch->body)
+        if entry->code == (DiagID::R010E as u32) {
+            sa->report  = &null
+            sa->message = self._message_literal(entry->written, entry->message)
+        }
+
         return true
+    }
+
+    /// Entry `i`, an unknown macro, when an `eval if` in a generic body that
+    /// waits for the late fold holds it: its branch becomes the diagnostic
+    /// now, before N and T read the branch. The late fold drops it with the
+    /// branch, leaves it to the instances, or reports it (_report_held_macros).
+    priv fn _drop_unknown(self, i: usize) -> bool {
+        var *entry = unwrap!(self.sc->tu)->deferred_macro_errors.get(i)
+        if is_null_addr(self.ctx->sm) {
+            return false
+        }
+
+        var at = entry->site.start
+        var *waits? = self._branch_of(
+            &self._waits_generic,
+            at,
+            &entry->branches,
+        )
+
+        if waits == &null {
+            return false
+        }
+
+        var *b? = self._innermost(
+            waits,
+            self._branch_of(&self._per_instance, at, &entry->branches),
+        )
+
+        self._replace_unknown(unwrap!(b), entry->site, self._unknown_text(i))
+        return true
+    }
+
+    priv fn _unknown_text(self, i: usize) -> string {
+        var *entry = unwrap!(self.sc->tu)->deferred_macro_errors.get(i)
+        return unknown_macro_message(self.ctx->sm->get_text(entry->name))
+    }
+
+    /// `branch` holds an unknown macro: its body becomes the diagnostic, with
+    /// the ones already put there. The rest of the body reads whatever the
+    /// macro would have made, so it is neither resolved nor typed.
+    priv fn _replace_unknown(self, branch: *CompoundStmt, site: SourceRange, const text: string) {
+        var *sa = self._instance_stmt(site, DiagID::R013E as u32, text)
+        sa->unknown_body = true
+        var body = ListBuilder<*Stmt>(self.sc->ctx)
+        for var k: usize = 0; k < branch->body.size(); ++k {
+            var *old? = dyn_cast<StaticAssertStmt>(branch->body[k])
+            if old != &null && old->report_code != 0 {
+                body.push(branch->body[k])
+            }
+        }
+
+        body.push(sa)
+        body.freeze_into(&branch->body)
+    }
+
+    /// The statement that reports `text` under `code` for an instance.
+    priv fn _instance_stmt(self,
+                           site:       SourceRange,
+                           code:       u32,
+                           const text: string) -> *StaticAssertStmt {
+        var bytes: [u8]
+        for var k: usize = 0; k < text.size(); ++k {
+            bytes.push(text.data()[k])
+        }
+
+        var synth = LowerSynth(self.sc)
+        var *sa = StaticAssertStmt::create(
+            self.sc->ctx,
+            site,
+            BooleanLiteralExpr::create(self.sc->ctx, site, false),
+            &null,
+        )
+
+        sa->report      = synth.bytes_literal(site, &bytes, &null)
+        sa->report_code = code
+        return sa
+    }
+
+    /// The innermost branch of `chains` that holds `at`, or null.
+    priv fn _branch_of(self,
+                       chains:   *[*ConditionalStmt],
+                       at:       SourceLocation,
+                       branches: *[SourceRange]?) -> *CompoundStmt? {
+        var found: *CompoundStmt? = null
+        for var k: usize = 0; k < chains->size(); ++k {
+            found = self._innermost(
+                found,
+                self._branch_at((*chains)[k], at, branches),
+            )
+        }
+
+        return found
+    }
+
+    /// The inner of two branches that hold one place: an outer branch holds
+    /// an inner one's range. Nested chains a macro made share one range; the
+    /// chains are listed inner first, so an equal range keeps `a`.
+    priv fn _innermost(self, a: *CompoundStmt?, b: *CompoundStmt?) -> *CompoundStmt? {
+        if a == &null || b == &null {
+            return if (a == &null) => (b) else => a
+        }
+
+        var ra = unwrap!(a)->range
+        var rb = unwrap!(b)->range
+        return if (ra.contains(rb.start) && !rb.contains(ra.start)) => (b) else => a
     }
 
     /// The branch of chain `n` that holds `at`. A chain a macro made shares
@@ -963,9 +1125,19 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             return ASTWriter<EvalIfFolding>::transform_conditional_stmt(self, n)
         }
 
-        // The late fold decides only what E deferred.
+        // The late fold decides only what E deferred. What E left to the
+        // instances is listed again: a diagnostic E held may be in it.
         if self._late() && !n->eval_deferred {
-            return ASTWriter<EvalIfFolding>::transform_conditional_stmt(self, n)
+            var out = ASTWriter<EvalIfFolding>::transform_conditional_stmt(
+                self,
+                n,
+            )
+
+            if self._body_depth > 0 && self._generic_owner(false) != &null {
+                self._per_instance.push(n)
+            }
+
+            return out
         }
 
         var r = self._choose(n)
@@ -978,8 +1150,12 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
                     n,
                 )
 
-                if !n->eval_deferred && self._generic_owner(false) != &null {
-                    self._per_instance.push(n)
+                if self._generic_owner(false) != &null {
+                    if n->eval_deferred {
+                        self._waits_generic.push(n)
+                    } else {
+                        self._per_instance.push(n)
+                    }
                 }
 
                 return out
@@ -1952,6 +2128,10 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     }
 
     priv fn _binary(self, b: *BinaryOperatorExpr, depth: u32) -> FoldVal {
+        if compares_typeof(b) {
+            return self._typeof_fact(b)
+        }
+
         var *e = b
         var k  = b->op_token.kind
         var l  = self._fold(b->lhs, depth)
@@ -2308,6 +2488,45 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
         self._leaves += 1
         return self._bool(yes)
+    }
+
+    /// `typeof A == B` / `!=`, at declaration scope. In a function body the
+    /// typer decides it, or each instance does (StmtTyping::
+    /// _type_cmp_truth), and the statement stays. A side no name spells
+    /// (`typeof f()`) has no type until expressions are typed.
+    priv fn _typeof_fact(self, b: *BinaryOperatorExpr) -> FoldVal {
+        var *e = b
+        if self._body_depth > 0 {
+            return self._no(
+                e,
+                "a 'typeof' comparison is decided once expressions are typed",
+            )
+        }
+
+        if !self._late() {
+            return self._defer(e, "")
+        }
+
+        var *l? = self._tu.typeof_side_type(b->lhs)
+        var *r? = self._tu.typeof_side_type(b->rhs)
+        if l == &null || r == &null {
+            return self._defer(
+                e,
+                "only primitives, type names and type aliases without arguments are compared by 'typeof' here",
+            )
+        }
+
+        if unwrap!(l)->is_dependent() || unwrap!(r)->is_dependent() {
+            return self._no(
+                e,
+                "it depends on a type parameter, and the members it chooses are the same for every instance",
+            )
+        }
+
+        self._leaves += 1
+        return self._bool(
+            (l == r) == (b->op_token.kind == TokenKind::OpEqualEqual),
+        )
     }
 
     /// A fact about a type parameter: one answer per instance, while a

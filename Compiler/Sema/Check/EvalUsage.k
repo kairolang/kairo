@@ -1295,6 +1295,11 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         return n
     }
 
+    /// `typeof e == T`: likewise.
+    fn traverse_type_of_expr(self, n: *Expressions::TypeOfExpr) -> *Expressions::TypeOfExpr {
+        return n
+    }
+
     /// `sizeof a` of a runtime array reads its length, a run-time value.
     fn visit_size_of_expr(self, n: *Expressions::SizeOfExpr) -> bool {
         if self._ctx > 0 && runtime_array_of(n->type_arg) != &null {
