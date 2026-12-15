@@ -757,7 +757,11 @@ pub class VecStack impl KairoPass {
                     var off = llvm::APInt((*dl).getIndexSizeInBits(0), 0 as u64)
                     if gep->accumulateConstantOffset(*dl, &off) {
                         var o = off.getSExtValue()
-                        if o < 0 {
+                        // A step back from a run-time index is an element
+                        // (`v[n - 1]`) or a read before element 0, which a
+                        // heap block has the same header in front of. It
+                        // stays an E value, so no release takes it.
+                        if o < 0 && !(c == VS_E && self._run_time_step(v, dl)) {
                             if c != VS_B {
                                 return false
                             }
@@ -842,6 +846,17 @@ pub class VecStack impl KairoPass {
         }
 
         return true
+    }
+
+    /// Whether `v` is a GEP with a run-time index.
+    priv fn _run_time_step(self, v: unsafe *llvm::Value, dl: *const llvm::DataLayout) -> bool {
+        var unsafe *gep = llvm::dyn_cast<llvm::GetElementPtrInst>(v)
+        if gep == &null {
+            return false
+        }
+
+        var off = llvm::APInt((*dl).getIndexSizeInBits(0), 0 as u64)
+        return !gep->accumulateConstantOffset(*dl, &off)
     }
 
     /// Queues `v` with class bits `c` unless it has them already; false

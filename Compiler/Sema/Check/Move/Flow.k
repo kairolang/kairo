@@ -228,7 +228,10 @@ extend MoveCheck {
 
     /// Two passes over the body: the second starts from the join of the
     /// entry state and the first pass's exit, so a move on iteration one is
-    /// visible to a read on iteration two. `continue` states join the back
+    /// visible to a read on iteration two. The second is skipped when that
+    /// join says nothing new (MoveState::adds_nothing): it would end as the
+    /// first did, and nested loops would walk 2^depth times for it.
+    /// `continue` states join the back
     /// edge; `break` states join the exit. The exit is reachable without
     /// entering the body at all (a false condition), so the entry state is
     /// a path too, when `finite`. With a condition, the body starts from
@@ -257,10 +260,14 @@ extend MoveCheck {
         self._pending_has_label = false
         self._loops.push(frame)
 
+        var fresh = self._declared.size()
         var exit1 = self._loop_pass(cond, body, update, rf)
         self._st = move_join(entry, exit1)
-        var head  = self._st.copy()
-        var exit2 = self._loop_pass(cond, body, update, rf)
+        var head = self._st.copy()
+        // Only a `break` leaves an infinite loop, and the first pass's do
+        // not hold the transfers pending at the back edge.
+        var exit2 = if head.adds_nothing(entry, self._declared, fresh, finite) => exit1
+                    else => self._loop_pass(cond, body, update, rf)
         if finite && cond != &null {
             self._st = move_join(head, exit2)
             var last = self._cond(cond)

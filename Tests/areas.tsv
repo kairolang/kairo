@@ -774,10 +774,12 @@ cli/kcc/kcc_eq_hash_key.k	ops.overloading	cxx.std-containers,cxx.args
 cli/kcc/kcc_error_limit.k	tools.kcc	drv.cli,diag.clang
 cli/kcc/kcc_errors.k	tools.kcc	diag.rendering,drv.link,cxx.args
 cli/kcc/kcc_ext_conversion.k	conv.user	cxx.args,cxx.view
+cli/kcc/kcc_ffi_cxx_fn_defined_in_cxx.k	cxx.view	tools.kcc,cxx.calls
 cli/kcc/kcc_field_order.k	layout.records	cxx.view,tools.kcc
 cli/kcc/kcc_finally_layout.k	life.finally-call	layout.records,cxx.view
 cli/kcc/kcc_fn_sig_complete.k	cxx.view	cxx.args,interop.include-k
 cli/kcc/kcc_generic_extension_host.k	extend	cxx.view,tools.kcc,interop.include-k,generics.instantiation
+cli/kcc/kcc_header_only_class_pointer.k	cxx.calls	tools.kcc,cxx.view
 cli/kcc/kcc_heaplib.k	tools.kcc	alloc.heap,drv.link,drv.cli
 cli/kcc/kcc_heaplib_libc_kairo.k	tools.kcc	alloc.heap,drv.link
 cli/kcc/kcc_heaplib_libc_kairo_runs.k	tools.kcc	alloc.heap,drv.caches
@@ -795,6 +797,7 @@ cli/kcc/kcc_link_bitcode_object.k	tools.kcc	link.core,drv.link
 cli/kcc/kcc_link_only_flags.k	tools.kcc	drv.cli,drv.link,link.elf
 cli/kcc/kcc_linker_probe_ld64_prefix.k	tools.kcc	drv.link,link.macho,link.core
 cli/kcc/kcc_linker_words_alone.k	tools.kcc	drv.link
+cli/kcc/kcc_method_defined_in_cxx.k	cxx.view	tools.kcc,cxx.calls
 cli/kcc/kcc_module_paths.k	mod.paths	tools.kcc,interop.include-k
 cli/kcc/kcc_multi_module.k	tools.kcc	mod.import-forms,interop.include-k,drv.link
 cli/kcc/kcc_niche_two_includes.k	null.layout	cxx.view,interop.include-k
@@ -1033,6 +1036,7 @@ codegen/adt/generic_niche_concrete_field_reject.k	enum.adt	null.layout
 codegen/adt/generic_tag_eq.k	enum.adt	ops.overloading,generics.instantiation
 codegen/adt/lifecycle.k	life.special-members	life.destruction,enum.adt
 codegen/adt/match.k	match.patterns	match.lowering,enum.adt
+codegen/adt/move_payload_no_copy_pair.k	enum.adt	life.special-members
 codegen/adt/noexcept_members.k	enum.adt	panic.sets,cxx.exceptions
 codegen/adt/nongeneric.k	enum.adt	life.special-members,move.copy,layout.records
 codegen/adt/packed_record_member_layout.k	layout.records	enum.adt,attrs
@@ -1068,6 +1072,7 @@ codegen/alloc/vec_stack_counts_run.k	opt.alloc	alloc.global,lib.vector
 codegen/alloc/vec_stack_debug_info.k	opt.alloc	lib.vector
 codegen/alloc/vec_stack_escapes.k	opt.alloc	lib.vector,closures
 codegen/alloc/vec_stack_flag.k	opt.alloc	opt.pipeline,drv.pipeline
+codegen/alloc/vec_stack_last.k	opt.alloc	lib.vector
 codegen/alloc/vec_stack_push_ivs.k	opt.alloc	lib.vector,opt.pipeline
 codegen/alloc/vec_stack_same_module_run.k	opt.alloc	alloc.global,lib.vector
 codegen/alloc/vec_stack_scope_run.k	opt.alloc	alloc.scoped,lib.vector
@@ -2412,6 +2417,7 @@ codegen/purity/infer_implicit_conv.k	purity	conv.user
 codegen/purity/infer_implicit_conv_reject.k	purity	conv.user
 codegen/purity/infer_purity.k	purity	-
 codegen/purity/infer_reads_memory.k	purity	params.passing,arrays
+codegen/purity/infer_writes_self.k	purity	params.passing
 codegen/purity/promise_volatile_member.k	purity	layout.records,arrays,ptr.kinds
 codegen/purity/promise_write_wording.k	purity	cxx.types
 codegen/purity/pure_cxx_ref_field.k	purity	cxx.types
@@ -4266,6 +4272,7 @@ sema/check/zst_instance_diff.k	layout.zst	ptr.kinds,generics.instantiation
 sema/check/zst_next_field.k	layout.zst	generics.instantiation
 sema/check/zst_offsetof_layout_unknown.k	layout.zst	ffi.declarations,class.virtual
 sema/check/zst_overlap_attr.k	layout.zst	attrs
+sema/conversions/as_f16_bf16_values.k	conv.primitive	types.primitives
 sema/conversions/char_integer_implicit.k	conv.primitive	types.primitives,expr.literals
 sema/conversions/char_literal_unicode_range.k	lex.literals	lex.utf8
 sema/conversions/deduce_through_nullable.k	expr.overloads	null.operators,expr.calls
@@ -5187,11 +5194,13 @@ sema/move_check/inout_return_moves.k	move.check	params.modes,null.narrowing
 sema/move_check/inout_return_moves_run.k	move.check	params.modes
 sema/move_check/literal_container_transfer.k	move.check	lib.vector,expr.literals
 sema/move_check/literal_moves_elements.k	move.check	expr.literals
+sema/move_check/loop_own_locals_run.k	move.check	
 sema/move_check/match_guard_moves.k	move.check	match.patterns,params.modes
 sema/move_check/match_owned_payload_reuse.k	move.check	match.patterns
 sema/move_check/match_value_arm_moves.k	move.check	expr.control
 sema/move_check/move_only_copy_shapes.k	move.copy	iter.for-loops,cxx.move-walk
 sema/move_check/move_only_late_copies.k	move.copy	ops.overloading
+sema/move_check/nested_loops_linear.k	move.check	
 sema/move_check/non_transfer_by_value_ok.k	move.check	life.special-members,move.copy,enum.adt
 sema/move_check/non_transfer_by_value_reject.k	move.check	life.special-members,move.copy,enum.adt
 sema/move_check/non_transfer_generic_accepts.k	move.check	generics.instantiation,life.special-members

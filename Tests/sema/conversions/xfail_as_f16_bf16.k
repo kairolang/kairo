@@ -8,7 +8,6 @@
 // prints its names; the exit code counts them. Each value comes out of
 // a call (one_S), so the casts are runtime conversions at -O0.
 //
-// XFAIL: *
 // Waits on `f16 as bf16` / `bf16 as f16` emitting a cast clang
 // accepts. Both are E (R4: every float pair but the three
 // widenings), so Sema accepts them, and EmitIR's _cast spells every numeric

@@ -207,6 +207,9 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// ## Stmts.k and Flow.k: blocks, loops, arms
 
     prot var _loops: [LoopFrame]
+    /// Every local declared so far, in walk order: what a loop pass adds
+    /// here is its body's, forgotten again at each declaration (_loop).
+    prot var _declared: [*Decl]
     /// Pending finally bodies per open block, innermost block last (Flow.k,
     /// Finally bodies). Per body: saved and cleared across a nested function
     /// or closure like _st is.

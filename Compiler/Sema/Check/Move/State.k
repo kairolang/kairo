@@ -168,6 +168,17 @@ pub class MovedPart {
     }
 }
 
+/// `d` is one of `declared[fresh..]`.
+priv fn _declared_in(d: *Decl, const declared: [*Decl], fresh: usize) -> bool {
+    for var i: usize = fresh; i < declared.size(); ++i {
+        if declared[i] == d {
+            return true
+        }
+    }
+
+    return false
+}
+
 /// An independent copy of `v`.
 pub fn copy_parts(const v: [MovedPart]) -> [MovedPart] {
     var out: [MovedPart]
@@ -355,6 +366,64 @@ pub class MoveState {
         r.parts    = copy_parts(self.parts)
         r.move_fns = self.move_fns.copy()
         return r
+    }
+
+    /// This state, a join of `from` with the exit of code walked from it,
+    /// says what `from` does but for the locals that code declared
+    /// (`declared[fresh..]`): walked again from here, each declaration
+    /// forgets its local first, so the code does what it did. `pending`: a
+    /// pending transfer out of such a local may be one more.
+    fn adds_nothing(const self,
+                    const from:     MoveState,
+                    const declared: [*Decl],
+                    fresh:          usize,
+                    pending:        bool) -> bool {
+        // The sets a join intersects only lose, the others only gain.
+        if self.dead != from.dead
+            || self.links.size() != from.links.size()
+            || self.ended.size() != from.ended.size()
+            || self.disarmed.size() != from.disarmed.size()
+            || self.parts.size() != from.parts.size()
+            || self.moved.size() < from.moved.size() {
+            return false
+        }
+
+        for var i: usize = 0; i < self.moved.size(); ++i {
+            if i >= from.moved.size() {
+                if !_declared_in(self.moved[i].d, declared, fresh) {
+                    return false
+                }
+
+                continue
+            }
+
+            // mark() puts an empty storage's mark in a move's place.
+            if self.moved[i].d != from.moved[i].d
+                || self.moved[i].path != from.moved[i].path
+                || self.moved[i].kind != from.moved[i].kind {
+                return false
+            }
+        }
+
+        for var i: usize = from.reported.size(); i < self.reported.size(); ++i {
+            if !_declared_in(self.reported[i], declared, fresh) {
+                return false
+            }
+        }
+
+        for var i: usize = from.move_fns.size(); i < self.move_fns.size(); ++i {
+            if !_declared_in(self.move_fns[i], declared, fresh) {
+                return false
+            }
+        }
+
+        for var i: usize = from.pend.size(); i < self.pend.size(); ++i {
+            if !pending || !_declared_in(self.pend[i].d, declared, fresh) {
+                return false
+            }
+        }
+
+        return true
     }
 
     fn has_part(const self, d: *Decl?, const path: string) -> bool {

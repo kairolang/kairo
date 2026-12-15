@@ -91,6 +91,7 @@ extend MoveCheck {
         }
 
         self._st.forget(n)
+        self._declared.push(n)
         // Declared with no object in it (_delays_init): unbuilt on every
         // path from here, until a whole assignment builds it (_remake).
         if n->starts_empty && self._ends.has(n) {

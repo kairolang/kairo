@@ -257,6 +257,7 @@ import Support::Ascii::{
 import Support::Escape::json_string
 import Support::FileIO::Path::Path
 import Support::NullAddr::is_null_addr
+import Support::StrongComponents::strong_components
 import Support::TimeReport::{
     TimeRegion,
     time_mark_idle,
@@ -6983,7 +6984,8 @@ pub class ImportGroups {
     priv var _order:  [u32]
     priv var _adj:    [usize] ///< the imports of order[i], as indices: _adj[_adj_at[i] .. _adj_at[i + 1]).
     priv var _adj_at: [usize]
-    priv var _reach:  [u8] ///< n*n: order[i] reaches order[j] through imports.
+    priv var _comp:   [usize] ///< order[i]'s component (strong_components).
+    priv var _of:     [[usize]] ///< the members of component c, ascending, at _of[c].
     priv var _done:   [u8]
 
     fn ImportGroups(self) { }
@@ -7030,27 +7032,13 @@ pub class ImportGroups {
 
         self._adj_at.push(self._adj.size())
 
-        // Reachability by one walk from each fid: graphs are small, and a
-        // component is then "reaches and is reached by".
-        for var i: usize = 0; i < n * n; ++i {
-            self._reach.push(0)
+        self._comp = strong_components(self._adj_at, self._adj)
+        for var i: usize = 0; i < n; ++i {
+            self._of.push([])
         }
 
         for var i: usize = 0; i < n; ++i {
-            var stack: [usize]
-            stack.push(i)
-            while stack.size() > 0 {
-                var v = stack.remove(stack.size() - 1)
-                for var a: usize = (self._adj_at[(v)]); a < (self._adj_at[v + 1]); ++a {
-                    var w = self._adj[a]
-                    if self._reach[i * n + (w)] != 0 {
-                        continue
-                    }
-
-                    self._reach[i * n + (w)] = 1
-                    stack.push(w)
-                }
-            }
+            self._of[self._comp[i]].push(i)
         }
 
         for var i: usize = 0; i < n; ++i {
@@ -7064,15 +7052,6 @@ pub class ImportGroups {
         self.starts.push(self.fids.size())
     }
 
-    priv fn _same(self, i: usize, j: usize) -> bool {
-        if i == j {
-            return true
-        }
-
-        var n = self._order.size()
-        return self._reach[i * n + j] != 0 && self._reach[j * n + i] != 0
-    }
-
     /// Place `i`'s component after every component it imports. Its members
     /// are marked first: no import of another component can lead back into
     /// this one (it would be in it), so the recursion ends.
@@ -7081,21 +7060,17 @@ pub class ImportGroups {
             return
         }
 
-        var n                = self._order.size()
-        var members: [usize]
-        for var j: usize = 0; j < n; ++j {
-            if self._same(i, j) {
-                members.push(j)
-                self._done[j] = 1
-            }
+        var members = self._of[self._comp[i]].copy()
+        for var m: usize = 0; m < members.size(); ++m {
+            self._done[members[m]] = 1
         }
 
         for var m: usize = 0; m < members.size(); ++m {
             var v = members[m]
             for var a: usize = (self._adj_at[(v)]); a < (self._adj_at[v + 1]); ++a {
                 var w = self._adj[a]
-                if !self._same(i, (w)) {
-                    self._place((w))
+                if self._comp[w] != self._comp[i] {
+                    self._place(w)
                 }
             }
         }

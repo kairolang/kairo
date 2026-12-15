@@ -42,6 +42,7 @@ import Resolution::ImportProbe::{
 import Resolution::ModulePath::ModulePath
 import Support::Ascii::copy_strings
 import Support::FileIO::Path::Path
+import Support::StrongComponents::strong_components
 import Support::TimeReport::TimeRegion
 import Token::IdentifierToken::IdentifierToken
 import Token::Token::Token
@@ -367,6 +368,16 @@ pub fn sorted_fids(const fids: {u32}) -> [u32] {
     return out
 }
 
+/// `f`'s index in `files`, added at the end when it is not there yet.
+priv fn _index_fid(f: u32, @inout at: {u32: usize}, @inout files: [u32]) -> usize {
+    if !(f in at) {
+        at[f] = files.size()
+        files.push(f)
+    }
+
+    return at[f]
+}
+
 /// One import edge as a set key.
 fn edge_key(from: u32, to: u32) -> u64 {
     return ((from as u64) << 32) | (to as u64)
@@ -505,20 +516,15 @@ pub class DepGraph {
         return sorted_fids(out)
     }
 
-    /// The edges of the recorded cycles (the ones not in deps), from file to
-    /// file, or from file to importer when `backward`.
-    priv fn _cycle_edges(self, backward: bool) -> {u32: [u32]} {
+    /// The edges of the recorded cycles (the ones not in deps).
+    priv fn _cycle_edges(self) -> {u32: [u32]} {
         var out: {u32: [u32]}
         for var c: usize = 0; c < self.cycles.size(); ++c {
             var n = self.cycles[c].size()
             for var i: usize = 0; i < n; ++i {
                 var a = self.cycles[c][i]
                 var b = self.cycles[c][(i + 1) % n]
-                if backward {
-                    out[b].push(a)
-                } else {
-                    out[a].push(b)
-                }
+                out[a].push(b)
             }
         }
 
@@ -534,7 +540,7 @@ pub class DepGraph {
     /// that gets reported, at that import. A group of simple cycles gets
     /// none. Call it before order_cycle_groups, whose edges are not imports.
     fn name_group_cycles(self, const groups: [[u32]]) {
-        var edges          = self._cycle_edges(false)
+        var edges          = self._cycle_edges()
         var covered: {u64}
         for var c: usize = 0; c < self.cycles.size(); ++c {
             var n = self.cycles[c].size()
@@ -583,8 +589,46 @@ pub class DepGraph {
     /// group all the same. Each group lists its seed cycle in import order,
     /// then the rest ascending.
     fn cycle_groups(self) -> [[u32]] {
-        var fwd              = self._cycle_edges(false)
-        var bwd              = self._cycle_edges(true)
+        // Every file the cycles reach, indexed: a group lies inside it.
+        var extra               = self._cycle_edges()
+        var at:    {u32: usize}
+        var files: [u32]
+        for var c: usize = 0; c < self.cycles.size(); ++c {
+            for var i: usize = 0; i < self.cycles[c].size(); ++i {
+                _index_fid(self.cycles[c][i], &at, &files)
+            }
+        }
+
+        var adj_at: [usize]
+        var adj:    [usize]
+        for var i: usize = 0; i < files.size(); ++i {
+            adj_at.push(adj.size())
+            var *ds? = self.deps.get(files[i])
+            if ds != &null {
+                for d in *unwrap!(ds) {
+                    adj.push(_index_fid(d, &at, &files))
+                }
+            }
+
+            var *xs? = extra.get(files[i])
+            if xs != &null {
+                for var k: usize = 0; k < xs->size(); ++k {
+                    adj.push(_index_fid((*xs)[k], &at, &files))
+                }
+            }
+        }
+
+        adj_at.push(adj.size())
+        var comp         = strong_components(adj_at, adj)
+        var of:  [{u32}]                                  ///< component c's files, at of[c].
+        for var i: usize = 0; i < files.size(); ++i {
+            of.push({})
+        }
+
+        for var i: usize = 0; i < files.size(); ++i {
+            of[comp[i]].insert(files[i])
+        }
+
         var grouped: {u32}
         var out:     [[u32]]
         for var c: usize = 0; c < self.cycles.size(); ++c {
@@ -592,9 +636,6 @@ pub class DepGraph {
                 continue
             }
 
-            var seed         = self.cycles[c][0]
-            var from         = self._reach(seed, fwd, false)
-            var to           = self._reach(seed, bwd, true)
             var group: [u32]
             for var i: usize = 0; i < self.cycles[c].size(); ++i {
                 var f = self.cycles[c][i]
@@ -604,8 +645,8 @@ pub class DepGraph {
                 }
             }
 
-            for f in sorted_fids(from) {
-                if f in to && !(f in grouped) {
+            for f in sorted_fids(of[comp[at[self.cycles[c][0]]]]) {
+                if !(f in grouped) {
                     grouped.insert(f)
                     group.push(f)
                 }
@@ -653,45 +694,6 @@ pub class DepGraph {
                 }
             }
         }
-    }
-
-    /// Every file reachable from `from` (itself included) over deps, or
-    /// over rdeps when `backward`, and over `extra`.
-    priv fn _reach(self, from: u32, const extra: {u32: [u32]}, backward: bool) -> {u32} {
-        var seen: {u32}
-        var work: [u32]
-        work.push(from)
-        seen.insert(from)
-        for var i: usize = 0; i < work.size(); ++i {
-            var v           = work[i]
-            var next: [u32]
-            var *ds?        = self.deps.get(v)
-            if backward {
-                ds = self.rdeps.get(v)
-            }
-
-            if ds != &null {
-                for d in *unwrap!(ds) {
-                    next.push(d)
-                }
-            }
-
-            var *xs? = extra.get(v)
-            if xs != &null {
-                for var k: usize = 0; k < xs->size(); ++k {
-                    next.push((*xs)[k])
-                }
-            }
-
-            for d in next {
-                if !(d in seen) {
-                    seen.insert(d)
-                    work.push(d)
-                }
-            }
-        }
-
-        return seen
     }
 
     fn roots(self) -> [u32] {

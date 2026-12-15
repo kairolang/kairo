@@ -1733,6 +1733,10 @@ extend EmitIR {
             return
         }
 
+        if kind == "static_cast" && self._f16_bf16(n) {
+            return
+        }
+
         self._cast_to(n->target, n->operand, kind)
     }
 
@@ -1973,6 +1977,63 @@ extend EmitIR {
 
         self.emit(n->operand)
         self._cg->out()->spell(n->operand->range, ")")
+        if wrap {
+            self._cg->out()->spell(n->operand->range, ")")
+        }
+
+        return true
+    }
+
+    /// `f16 as bf16` and `bf16 as f16`: clang has no direct conversion
+    /// between the two half-width formats. Both widen to f32 exactly, so the
+    /// cast goes through f32 and rounds once. A nullable target converts to
+    /// its inner type first. True when the cast was spelled; false for any
+    /// other pair.
+    ///
+    /// ### Parameters
+    /// - `n`: an `as` whose kind is static_cast.
+    ///
+    /// ### Returns
+    /// Whether the cast was emitted here.
+    priv fn _f16_bf16(self, n: *TypeCastExpr) -> bool {
+        if n->mode != CastMode::Default && n->mode != CastMode::Static {
+            return false
+        }
+
+        var *dst?   = self._builtin_of(n->target)
+        var *inner? = n->target
+        if dst == &null && !is_null_addr(n->target) && n->target->canonical != &null {
+            inner = self._nullable_inner(canon_unqual(n->target->canonical))
+            dst   = self._builtin_of(inner)
+        }
+
+        var *src? = self._builtin_of(n->operand->type_)
+        if src == &null || dst == &null {
+            return false
+        }
+
+        var half = (src->builtin == BuiltinKind::F16 && dst->builtin == BuiltinKind::BF16)
+            || (src->builtin == BuiltinKind::BF16 && dst->builtin == BuiltinKind::F16)
+        if !half {
+            return false
+        }
+
+        var fl   = builtin_info(BuiltinKind::F32)->cxx.copy()
+        var wrap = inner != n->target
+        if wrap {
+            self._cg->out()->spell(
+                n->operand->range,
+                "static_cast<" + self._spell._type(n->target, &null) + ">(",
+            )
+        }
+
+        self._cg->out()->spell(
+            n->operand->range,
+            "static_cast<" + self._spell._type(inner, &null) + ">(static_cast<" + fl + ">(",
+        )
+
+        self.emit(n->operand)
+        self._cg->out()->spell(n->operand->range, "))")
         if wrap {
             self._cg->out()->spell(n->operand->range, ")")
         }

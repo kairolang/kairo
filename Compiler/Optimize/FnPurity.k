@@ -1139,6 +1139,11 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             return true
         }
 
+        // A written `void` is sugar over the builtin until canonicalized.
+        if rt->canonical != &null {
+            rt = rt->canonical
+        }
+
         return self._tu.is_void(rt)
     }
 
@@ -2450,7 +2455,8 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             self._volatile(at, e, "write")
             // A parameter passed by reference is the caller's memory.
             var *p? = dyn_cast_if_present<ParamDecl>(rd)
-            if p != &null && (p->mode == ParamMode::Inout || p->mode == ParamMode::Move) {
+            if p != &null
+                && (p->is_self || p->mode == ParamMode::Inout || p->mode == ParamMode::Move) {
                 self._deref(at, "assign to a parameter passed by reference")
             }
 

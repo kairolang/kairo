@@ -5706,6 +5706,10 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
                         else => Declarations::AdtForm::Deleted
             move_form = if (f->category == LifecycleCategory::NonTransfer) => (Declarations::AdtForm::Deleted)
                         else => Declarations::AdtForm::Body
+        } else if f->category != LifecycleCategory::Copy {
+            // Every payload's bytes copy, but one is MOVE: a defaulted copy
+            // would be implicitly deleted, so the pair is not defaulted.
+            copy_form = Declarations::AdtForm::Deleted
         }
 
         if f->trivial_dtor != LifecycleTri::Yes {

@@ -91,6 +91,7 @@ import Support::Ascii::{
     string_less,
 }
 import Support::NullAddr::is_null_addr
+import Support::StrongComponents::strong_components
 
 extend EmitPlan {
     /// # Hidden decls another header names (_BORROWED)
@@ -286,55 +287,50 @@ extend EmitPlan {
                                      to:    [const string;]) {
         _hdr_cycle_path.clear()
         _hdr_cycle_scc.clear()
-        var n = paths.size()
-        // reach[i * n + j]: header i includes header j, directly or not.
-        var reach: [u8]
-        reach.resize(n * n, 0 as u8)
-        for var k: usize = 0; k < from.size(); ++k {
-            for var j: usize = 0; j < n; ++j {
-                if paths[j] == to[k] {
-                    reach[from[k] * n + j] = 1 as u8
-                }
-            }
-        }
-
-        // Warshall's closure: tens of headers.
-        for var m: usize = 0; m < n; ++m {
-            for var i: usize = 0; i < n; ++i {
-                if reach[i * n + m] == (0 as u8) {
-                    continue
-                }
-
-                for var j: usize = 0; j < n; ++j {
-                    if reach[m * n + j] != (0 as u8) {
-                        reach[i * n + j] = 1 as u8
+        var n                 = paths.size()
+        var adj_at:   [usize]
+        var adj:      [usize]
+        var in_cycle: [u8]                   ///< header i includes itself, or shares its component.
+        in_cycle.resize(n, 0 as u8)
+        for var i: usize = 0; i < n; ++i {
+            adj_at.push(adj.size())
+            for var k: usize = 0; k < from.size(); ++k {
+                for var j: usize = 0; from[k] == i && j < n; ++j {
+                    if paths[j] == to[k] {
+                        adj.push(j)
+                        if j == i {
+                            in_cycle[i] = 1
+                        }
                     }
                 }
             }
         }
 
-        var group = llvm::SmallVector<u32, 64>()
-        group.resize(n, 0 as u32)
-        var next: u32 = 1
+        adj_at.push(adj.size())
+        var comp = strong_components(adj_at, adj)
         for var i: usize = 0; i < n; ++i {
-            if group[i] != 0 || reach[i * n + i] == (0 as u8) {
+            if comp[i] != i {
+                in_cycle[i]       = 1
+                in_cycle[comp[i]] = 1
+            }
+        }
+
+        // By component, named by its first header: numbered in path order.
+        var group: [u32]
+        group.resize(n, 0 as u32)
+        var next: u32 = 0
+        for var i: usize = 0; i < n; ++i {
+            if in_cycle[i] == 0 {
                 continue
             }
 
-            for var j: usize = i; j < n; ++j {
-                if reach[i * n + j] != (0 as u8) && reach[j * n + i] != (0 as u8) {
-                    group[j] = next
-                }
+            if comp[i] == i {
+                next += 1
+                group[i] = next
             }
 
-            next += 1
-        }
-
-        for var i: usize = 0; i < n; ++i {
-            if group[i] != 0 {
-                _hdr_cycle_path.push(paths[i].copy())
-                _hdr_cycle_scc.push(group[i])
-            }
+            _hdr_cycle_path.push(paths[i].copy())
+            _hdr_cycle_scc.push(group[comp[i]])
         }
     }
 
