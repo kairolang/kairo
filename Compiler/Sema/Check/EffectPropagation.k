@@ -68,6 +68,7 @@ import AST::Context::ASTContext::ASTContext
 import AST::DeclFacts::{
     decl_extension_of,
     decl_generic_params,
+    decl_is_ctor,
     decl_is_imported,
 }
 import AST::ExprFacts::{
@@ -127,7 +128,10 @@ import AST::ParamMode::ParamMode
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Location::SourceRange::SourceRange
 import Sema::Resolve::NameLookup::NameLookup
-import Sema::SemaContext::SemaContext
+import Sema::SemaContext::{
+    MethodNames,
+    SemaContext,
+}
 import Sema::Type::ArgumentDeduction::Deduction
 import Sema::Type::PanicSets::PanicSets
 import Sema::Type::Substitution::Substitution
@@ -1058,6 +1062,35 @@ pub fn override_param_same(tu: *TypeUtil,
     return a != &null && b != &null && tu->cxx_same(a, b, true)
 }
 
+/// The virtual and `override` methods of `bc`, filed by name.
+priv fn virtual_names_of(tu: *TypeUtil, bc: *Declarations::ClassDecl) -> *MethodNames {
+    var *names = &tu->sc->virtual_names
+    var n      = bc->methods.size()
+    if names->has(bc, n) {
+        return names
+    }
+
+    names->begin(bc, n)
+    for var i = n; i > 0; --i {
+        var *b = bc->methods[i - 1]
+        if is_null_addr(b)
+            || b->abi != Declarations::AbiKind::Virtual
+                && b->abi != Declarations::AbiKind::Override {
+            continue
+        }
+
+        names->add(bc, overridden_name(tu, b), i - 1)
+    }
+
+    return names
+}
+
+/// The name an override is matched by. An operator has no name to spell
+/// (FunctionDecl::name): it is matched by its symbol.
+priv fn overridden_name(tu: *TypeUtil, m: *Declarations::FunctionDecl) -> string {
+    return if (m->is_operator) => (OperatorFacts::symbol(m)) else => tu->decl_name(m)
+}
+
 /// `loose`: name and arity only, the parameter types unread: the base
 /// method an `override` was meant for when no parameter list matches (SI8).
 /// `out_open` is set when some base's methods cannot be read here (a type
@@ -1069,12 +1102,18 @@ pub fn overridden_at(tu:       *TypeUtil,
                      out_base: *(*Type?),
                      loose:    bool,
                      out_open: *bool) -> *Declarations::FunctionDecl? {
-    // An operator has no name to spell (FunctionDecl::name): it is
-    // matched by its symbol.
-    var nm = if (m->is_operator) => (OperatorFacts::symbol(m)) else => tu->decl_name(m)
     *out_open = false
-    var seen: [*Decl]
-    var todo          = llvm::SmallVector<*Type, 2>()
+    // A constructor not written `override` or `virtual` replaces nothing.
+    if m->abi != Declarations::AbiKind::Override
+        && m->abi != Declarations::AbiKind::Virtual
+        && decl_is_ctor(m, tu->sc->ctx) {
+        return &null
+    }
+
+    var nm   = overridden_name(tu, m)
+    var seen = llvm::DenseSet<u64>()
+    var todo = llvm::SmallVector<*Type, 2>()
+    var sub  = Substitution(tu->sc)
     for var i: usize = 0; i < cd->derives_list.size(); ++i {
         var *e = cd->derives_list.get(i)
         if is_null_addr(e) || is_null_addr(e->base) || e->base->canonical == &null {
@@ -1108,32 +1147,43 @@ pub fn overridden_at(tu:       *TypeUtil,
             *out_open = true
         }
 
-        var dup = false
-        for var i: usize = 0; i < seen.size(); ++i {
-            if seen[i] == d {
-                dup = true
-                break
-            }
-        }
-
-        if dup {
+        if !seen.insert(unwrap!(d) as usize as u64).second {
             continue
         }
 
-        seen.push(unwrap!(d))
         var *bc? = dyn_cast_if_present<Declarations::ClassDecl>(d)
         if bc == &null {
             continue
         }
 
-        var sub     = Substitution(tu->sc)
         var generic = decl_generic_params(d).size() > 0
         if generic {
+            sub.bindings = []
+            sub.packs    = []
             sub.bind_from_record(bt)
         }
 
-        for var i: usize = 0; i < bc->methods.size(); ++i {
+        // A few methods are read in place; of many, the ones so named.
+        var *names       = &tu->sc->virtual_names
+        var count        = bc->methods.size()
+        var named        = count > 8
+        var entry        = usize::MAX
+        var i:     usize = 0
+        if named {
+            names = virtual_names_of(tu, unwrap!(bc))
+            entry = names->first(unwrap!(bc), nm)
+            i = if (entry != usize::MAX) => (names->method(entry)) else => count
+        }
+
+        while i < count {
             var *b = bc->methods[i]
+            if named {
+                entry = names->after(entry)
+                i = if (entry != usize::MAX) => (names->method(entry)) else => count
+            } else {
+                i += 1
+            }
+
             if is_null_addr(b)
                 || b->abi != Declarations::AbiKind::Virtual
                     && b->abi != Declarations::AbiKind::Override {
@@ -1144,12 +1194,11 @@ pub fn overridden_at(tu:       *TypeUtil,
                 continue
             }
 
-            var bn = if (b->is_operator) => (OperatorFacts::symbol(b)) else => tu->decl_name(b)
-            if bn != nm {
+            if b->params.size() != m->params.size() {
                 continue
             }
 
-            if b->params.size() != m->params.size() {
+            if overridden_name(tu, b) != nm {
                 continue
             }
 

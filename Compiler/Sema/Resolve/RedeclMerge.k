@@ -436,14 +436,19 @@ pub class RedeclMerge {
             name = "op " + OperatorFacts::symbol(group[0])
         }
 
-        // O(n^2) over one cell. Overload sets are single digits; hashing a
-        // vector of canonical pointers costs more than the scan.
+        // Pairwise over one cell: overload sets are single digits, and most
+        // pairs of a long one part at their first record (_lead_record).
         //
         // A poisoned link is skipped on both sides: once a pair has been
         // diagnosed, comparing the loser again produces a second error for
         // one mistake. The cost is that a third genuinely distinct conflict
         // can go unreported until the first is fixed, which is the right
         // trade: one error per compile beats a cascade.
+        var leads: [u64]
+        for var i: usize = 0; i < group.size(); ++i {
+            leads.push(self._lead_record(group[i]))
+        }
+
         for var i: usize = 0; i < group.size(); ++i {
             var *a = group[i]
             if a->is_poisoned() {
@@ -451,6 +456,14 @@ pub class RedeclMerge {
             }
 
             for var j: usize = i + 1; j < group.size(); ++j {
+                // Two records first: two entities, in Kairo and in C++.
+                if leads[i] != leads[j]
+                    && leads[i] > 1
+                    && leads[j] > 1
+                    && ((leads[i] ^ leads[j]) & 1) == 0 {
+                    continue
+                }
+
                 var *b = group[j]
                 if b->is_poisoned() {
                     continue
@@ -516,6 +529,31 @@ pub class RedeclMerge {
 
         self._stamp_where_groups(group)
         self._check_unsafe_exports(name, group)
+    }
+
+    /// The record the first parameter of `f` after `self` names, as the
+    /// address of its canonical, and in bit 0 whether `f` takes `self`: one
+    /// position to compare. 0 or 1 for a generic `f`, a generic record and
+    /// every other type, which more than one spelling may name.
+    priv fn _lead_record(self, f: *Declarations::FunctionDecl) -> u64 {
+        var at: usize = 0
+        if f->params.size() > 0 && !is_null_addr(f->params[0]) && f->params[0]->is_self {
+            at = 1
+        }
+
+        if f->generic_params.size() > 0 || f->params.size() <= at || is_null_addr(f->params[at]) {
+            return at as u64
+        }
+
+        var *rt? = dyn_cast_if_present<RecordType>(
+            self._param_canonical(f->params[at]),
+        )
+
+        if rt == &null || rt->args.size() > 0 || rt->is_dependent() {
+            return at as u64
+        }
+
+        return (unwrap!(rt) as usize as u64) | (at as u64)
     }
 
     /// An `ffi` export keeps the name it exports, so an unsafe one cannot

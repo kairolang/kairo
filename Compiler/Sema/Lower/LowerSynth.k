@@ -37,6 +37,7 @@ import AST::DeclFacts::{
     decl_fields,
     decl_pattern,
     decl_stored_fields,
+    fields_by_name,
 }
 import AST::ExprFacts::strip_parens
 import AST::Kind::ExprKind::{
@@ -795,18 +796,13 @@ pub class LowerSynth {
         // Each declared field by its address, or by its name; the first wins.
         var decls                       = llvm::DenseMap<u64, u64>()
         var names: llvm::StringMap<u64>
-        for var j: usize = 0; j < declared.size(); ++j {
-            var *fd = declared[j]
-            if is_null_addr(fd) {
-                continue
-            }
+        if !by_decl {
+            fields_by_name(declared, self.sc->ctx, &names)
+        }
 
-            if !by_decl {
-                names.try_emplace(
-                    kairo::sref(self.sc->ctx->get_spelling(fd->name)),
-                    j as u64,
-                )
-            } else if decls.find(fd as usize as u64) == decls.end() {
+        for var j: usize = 0; by_decl && j < declared.size(); ++j {
+            var *fd = declared[j]
+            if !is_null_addr(fd) && decls.find(fd as usize as u64) == decls.end() {
                 decls[fd as usize as u64] = j as u64
             }
         }

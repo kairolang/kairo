@@ -27,6 +27,7 @@
 
 ffi "c++" import "llvm/ADT/DenseMap.h"
 ffi "c++" import "llvm/ADT/DenseSet.h"
+ffi "c++" import "llvm/Support/xxhash.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
@@ -545,6 +546,60 @@ pub class ImportReach {
     }
 }
 
+/// The methods of the classes one TU asked about, by name: the ones a name
+/// picks are read instead of every method of the class. Two names may share
+/// a run, so a reader still compares names.
+pub class MethodNames {
+    /// class -> how many methods it had when filed.
+    priv var _filed: llvm::DenseMap<u64, u64>
+    /// class and name -> its first entry.
+    priv var _first: llvm::DenseMap<u64, u64>
+    /// Per entry: the method's index, and the entry after it.
+    priv var _method: [usize]
+    priv var _next:   [usize]
+
+    fn MethodNames(self) { }
+
+    priv static fn _key(cd: *Decl, const name: string) -> u64 {
+        return llvm::xxh3_64bits(kairo::sref(name)) ^ ((cd as usize as u64) >> 4)
+    }
+
+    /// The `count` methods of `cd` are filed.
+    pub fn has(self, cd: *Decl, count: usize) -> bool {
+        var it = self._filed.find(cd as usize as u64)
+        return it != self._filed.end() && it->second as usize == count
+    }
+
+    /// Starts filing the `count` methods of `cd`, the last one first: add()
+    /// puts each ahead of the ones filed before it, those of a class filed
+    /// again because it grew included.
+    pub fn begin(self, cd: *Decl, count: usize) {
+        self._filed[cd as usize as u64] = count as u64
+    }
+
+    pub fn add(self, cd: *Decl, const name: string, method: usize) {
+        var next = self.first(cd, name)
+        self._first[MethodNames::_key(cd, name)] = self._method.size() as u64
+        self._method.push(method)
+        self._next.push(next)
+    }
+
+    /// The entry of the first method of `cd` that may be named `name`, and
+    /// the one after `entry`; usize::MAX for none.
+    pub fn first(self, cd: *Decl, const name: string) -> usize {
+        var it = self._first.find(MethodNames::_key(cd, name))
+        return if (it != self._first.end()) => (it->second as usize) else => usize::MAX
+    }
+
+    pub fn after(self, entry: usize) -> usize {
+        return self._next[entry]
+    }
+
+    pub fn method(self, entry: usize) -> usize {
+        return self._method[entry]
+    }
+}
+
 priv fn _tu_of(g: *GlobalDisambigTable, fid: u32) -> *TranslationUnit? {
     var *c? = g->get_context(fid)
     if c == &null {
@@ -663,6 +718,8 @@ pub class SemaContext {
     /// The Semas die with their group, before any file is checked again.
     pub var ext_stable: bool           = false
     pub var ext_index:  ExtensionIndex
+    /// The virtual methods of the larger base classes (overridden_at).
+    pub var virtual_names: MethodNames
     /// Conditional extensions of this file whose paths the file does not
     /// declare itself (ExtensionGate::local false). Counted by
     /// DeclaredQueryFolding; ConditionalExtensionCheck walks the file only

@@ -29,7 +29,9 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+ffi "c++" import "Native/Types.hh"
 ffi "c++" import "atomic"
+ffi "c++" import "llvm/ADT/StringMap.h"
 ffi "c++" import "vector"
 ffi "c++" import "llvm/ADT/SmallVector.h"
 
@@ -2641,6 +2643,14 @@ pub class Substitution {
                                                e,
                                            )) => (cast<NamedInitializerExpr>(e)->fields)
                                            else => cast<AnonInitializerExpr>(e)->fields
+        var names: llvm::StringMap<u64>
+        for var j: usize = 0; j < given.size(); ++j {
+            names.try_emplace(
+                kairo::sref(self.sc->ctx->get_spelling(given.get(j)->name)),
+                j as u64,
+            )
+        }
+
         var out: [*FieldDecl]
         var fs                = decl_fields(rd)
         for var i: usize = 0; i < fs.size(); ++i {
@@ -2650,15 +2660,7 @@ pub class Substitution {
             }
 
             var fnm = self.sc->ctx->get_spelling(f->name)
-            var has = false
-            for var j: usize = 0; j < given.size(); ++j {
-                if self.sc->ctx->get_spelling(given.get(j)->name) == fnm {
-                    has = true
-                    break
-                }
-            }
-
-            if !has {
+            if names.find(kairo::sref(fnm)) == names.end() {
                 out.push(f)
             }
         }

@@ -74,6 +74,8 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+ffi "c++" import "Native/Types.hh"
+ffi "c++" import "llvm/ADT/StringMap.h"
 ffi "c++" import "vector"
 
 import AST::Context::DeclContext::DeclContextKind
@@ -83,6 +85,7 @@ import AST::DeclFacts::{
     decl_is_imported,
     decl_name_tok,
     decl_pattern,
+    fields_by_name,
     visibility_decl,
 }
 import AST::Mixin::Annotation::VisibilityKind
@@ -526,6 +529,8 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
             return true
         }
 
+        var names: llvm::StringMap<u64>
+        fields_by_name(fields, unwrap!(fctx), &names)
         for var i: usize = 0; i < n->fields.size(); ++i {
             var *fi = n->fields.get(i)
             if is_null_addr(fi) {
@@ -533,14 +538,9 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
             }
 
             var want = self.sc->ctx->get_spelling(fi->name)
-            for var j: usize = 0; j < fields.size(); ++j {
-                var *f = fields[j]
-                if is_null_addr(f) || fctx->get_spelling(f->name) != want {
-                    continue
-                }
-
-                self._check(f, fi->range, &null)
-                break
+            var it   = names.find(kairo::sref(want))
+            if it != names.end() {
+                self._check(fields[it->second as usize], fi->range, &null)
             }
         }
 

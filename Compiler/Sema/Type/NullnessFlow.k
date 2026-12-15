@@ -136,6 +136,7 @@ ffi "c++" import "llvm/ADT/DenseMap.h"
 ffi "c++" import "llvm/ADT/DenseSet.h"
 ffi "c++" import "vector"
 
+import AST::ASTSupport::FrozenList
 import AST::Context::DeclContext::DeclContextKind
 import AST::Context::SymbolTable::OverloadCell
 import AST::DeclFacts::peel_ref
@@ -379,27 +380,15 @@ extend NullEscape impl Copyable {
     }
 }
 
-/// One fact: `place` holds `state` here.
+/// One fact: `place` holds `state` here. Every test copies a whole state,
+/// so a fact owns nothing: its place is in the arena.
 pub struct NullFact {
-    var place:  [*Decl]
-    var state:  Nullness    = Nullness::Maybe
-    var why:    NullWhy     = NullWhy::None
+    var place:  FrozenList<*Decl>
+    var state:  Nullness          = Nullness::Maybe
+    var why:    NullWhy           = NullWhy::None
     var at:     SourceRange
-    var global: bool        = false
-    var runs:   SourceRange                   ///< Finally: the exit where the body runs.
-}
-
-extend NullFact impl Copyable {
-    pub fn copy(const self) -> NullFact {
-        return NullFact {
-            place:  self.place.copy(),
-            state:  self.state,
-            why:    self.why,
-            at:     self.at,
-            global: self.global,
-            runs:   self.runs,
-        }
-    }
+    var global: bool              = false
+    var runs:   SourceRange                         ///< Finally: the exit where the body runs.
 }
 
 /// The state at one program point. `dead` is the state after a divergence:
@@ -445,12 +434,7 @@ pub struct NullHeld {
 
 extend NullHeld impl Copyable {
     pub fn copy(const self) -> NullHeld {
-        return NullHeld {
-            e:       self.e,
-            range:   self.range,
-            fact:    self.fact.copy(),
-            on_trap: self.on_trap,
-        }
+        return NullHeld { e: self.e, range: self.range, fact: self.fact, on_trap: self.on_trap }
     }
 }
 
@@ -584,6 +568,51 @@ pub fn null_place_eq(a: *[*Decl], b: *[*Decl]) -> bool {
     return true
 }
 
+/// `f` is `place`'s fact.
+pub fn null_fact_of(f: *NullFact, place: *[*Decl]) -> bool {
+    return f->place.size() == place->size() && null_fact_under(f, place)
+}
+
+/// `f` is the fact of `root` or of a path under it.
+pub fn null_fact_under(f: *NullFact, root: *[*Decl]) -> bool {
+    if f->place.size() < root->size() {
+        return false
+    }
+
+    for var i: usize = 0; i < root->size(); ++i {
+        if f->place[i] != (*root)[i] {
+            return false
+        }
+    }
+
+    return true
+}
+
+/// `a` and `b` are facts of one place.
+pub fn null_fact_same_place(a: *NullFact, b: *NullFact) -> bool {
+    if a->place.size() != b->place.size() {
+        return false
+    }
+
+    for var i: usize = 0; i < a->place.size(); ++i {
+        if a->place[i] != b->place[i] {
+            return false
+        }
+    }
+
+    return true
+}
+
+/// The place of `f`.
+pub fn null_fact_place(const f: NullFact) -> [*Decl] {
+    var out: [*Decl]
+    for var i: usize = 0; i < f.place.size(); ++i {
+        out.push(f.place[i])
+    }
+
+    return out
+}
+
 /// `p` is `root` or a path under it.
 pub fn null_place_under(const p: [*Decl], const root: [*Decl]) -> bool {
     if p.size() < root.size() {
@@ -608,13 +637,25 @@ pub fn null_join_state(a: Nullness, b: Nullness) -> Nullness {
     return Nullness::Maybe
 }
 
-/// The index of `place`'s fact in `env`, or -1. A place has one fact, so
-/// where the search starts (`from`, wrapping round) changes only its cost.
-pub fn null_env_find(env: *NullEnv, place: *[*Decl], from: usize = 0) -> i64 {
+/// The index of `place`'s fact in `env`, or -1.
+pub fn null_env_find(env: *NullEnv, place: *[*Decl]) -> i64 {
+    for var i: usize = 0; i < env->facts.size(); ++i {
+        if null_fact_of(&env->facts[i], place) {
+            return i as i64
+        }
+    }
+
+    return -1
+}
+
+/// The index in `env` of the fact of `f`'s place, or -1. A place has one
+/// fact, so where the search starts (`from`, wrapping round) changes only
+/// its cost.
+pub fn null_env_find_same(env: *NullEnv, f: *NullFact, from: usize = 0) -> i64 {
     var n = env->facts.size()
     for var k: usize = 0; k < n; ++k {
         var i = (from + k) % n
-        if null_place_eq(&env->facts[i].place, place) {
+        if null_fact_same_place(&env->facts[i], f) {
             return i as i64
         }
     }
@@ -625,7 +666,7 @@ pub fn null_env_find(env: *NullEnv, place: *[*Decl], from: usize = 0) -> i64 {
 /// `env` with `f` as `f.place`'s fact, the old one replaced. Paths under
 /// it keep theirs: a test does not change them.
 pub fn null_env_put(env: *NullEnv, f: NullFact) {
-    var i = null_env_find(env, &f.place)
+    var i = null_env_find_same(env, &f)
     if i >= 0 {
         env->facts[i as usize] = f
         return
@@ -637,10 +678,19 @@ pub fn null_env_put(env: *NullEnv, f: NullFact) {
 /// Drop the fact of `place` and of every path under it: what an
 /// assignment to `place` does to them before it sets its own.
 pub fn null_env_kill_under(env: *NullEnv, place: *[*Decl]) {
+    var any = false
+    for var i: usize = 0; i < env->facts.size() && !any; ++i {
+        any = null_fact_under(&env->facts[i], place)
+    }
+
+    if !any {
+        return
+    }
+
     var keep: [NullFact]
     for var i: usize = 0; i < env->facts.size(); ++i {
-        if !null_place_under(env->facts[i].place, *place) {
-            keep.push(env->facts[i].copy())
+        if !null_fact_under(&env->facts[i], place) {
+            keep.push(env->facts[i])
         }
     }
 
@@ -658,7 +708,7 @@ pub fn null_env_weaken_under(env:    *NullEnv,
                              at:     SourceRange) {
     for var i: usize = 0; i < env->facts.size(); ++i {
         var *f = &env->facts[i]
-        if !null_place_under(f->place, *place) {
+        if !null_fact_under(f, place) {
             continue
         }
 
@@ -688,8 +738,8 @@ pub fn null_env_join(a: *NullEnv, b: *NullEnv) -> NullEnv {
     var out         = NullEnv{}
     var next: usize = 0
     for var i: usize = 0; i < a->facts.size(); ++i {
-        var fa = a->facts[i].copy()
-        var j  = null_env_find(b, &fa.place, next)
+        var fa = a->facts[i]
+        var j  = null_env_find_same(b, &fa, next)
         if j < 0 {
             if fa.state == Nullness::Maybe {
                 out.facts.push(fa)
@@ -700,7 +750,7 @@ pub fn null_env_join(a: *NullEnv, b: *NullEnv) -> NullEnv {
 
         next = (j as usize) + 1
 
-        var fb = b->facts[j as usize].copy()
+        var fb = b->facts[j as usize]
         var st = null_join_state(fa.state, fb.state)
         if st == fa.state {
             out.facts.push(fa)
@@ -726,8 +776,8 @@ pub fn null_env_join(a: *NullEnv, b: *NullEnv) -> NullEnv {
             continue
         }
 
-        var fb = b->facts[i].copy()
-        var j  = null_env_find(a, &fb.place, next)
+        var fb = b->facts[i]
+        var j  = null_env_find_same(a, &fb, next)
         if j >= 0 {
             next = (j as usize) + 1
             continue
@@ -1479,6 +1529,15 @@ pub fn null_scan_inout_at(d: *Decl?, i: usize, recv: bool) -> bool {
     return !is_null_addr(p) && p->mode == ParamMode::Inout && !p->is_pack
 }
 
+/// The key of the root `d` in NullLoopScan::touched: 0 for no one root.
+pub fn null_touch_key(part: u64, d: *Decl?) -> u64 {
+    return part ^ (if (d != &null) => (unwrap!(d) as usize as u64) else => 0)
+}
+
+/// With no more proven places than this, following them all costs less than
+/// first asking which ones a part may write (NullnessFlow::_written).
+eval NULL_WRITTEN_MIN: usize = 8
+
 /// The loop pre-scan (3.5): what one pass through a loop body may have
 /// done to each place proven at its head (`cands`) by the time it gets
 /// back there, path by path. The typer walks the body once, from the
@@ -1530,6 +1589,12 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
     /// reaches with the candidate lost; invalid when none does.
     pub var exits:   bool          = false
     pub var exit_at: [SourceRange]
+    /// Set for a scan that follows no place and only files here, under
+    /// `part` (null_touch_key), the root of each place the part may write
+    /// and the last statement of the part that may.
+    pub var  touched: *llvm::DenseMap<u64, u64>? = null
+    pub var  part:    u64                        = 0
+    priv var _now:    u64                        = 0
     /// exits: the candidates lost on some path and noted at no exit yet.
     priv var _unnoted: [usize]
     /// The candidates of one root: the last one by root, and before each the
@@ -1581,9 +1646,30 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         self._prev.push(before)
     }
 
+    /// Files a write to the root `d` (null: to any) by the statement the
+    /// scan is at.
+    priv fn _touch(self, d: *Decl?) {
+        var *to = unwrap!(self.touched)
+        var key = null_touch_key(self.part, d)
+        var it  = to->find(key)
+        if it == to->end() || it->second < self._now {
+            (*to)[key] = self._now
+        }
+    }
+
     /// The candidates at or under the place `q`; every one for an empty `q`.
     priv fn _under(self, q: *[*Decl]) -> [usize] {
         var out: [usize]
+        if self.touched != &null {
+            var root: *Decl? = null
+            if q->size() > 0 {
+                root = (*q)[0]
+            }
+
+            self._touch(root)
+            return out
+        }
+
         if q->size() == 0 {
             for var i: usize = 0; i < self.cands.size(); ++i {
                 out.push(i)
@@ -1618,6 +1704,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         if body != &null && skip > 0 && body->kind == StmtKind::CompoundStmt {
             var *c = cast<Statements::CompoundStmt>(body)
             for var i = skip; i < c->body.size(); ++i {
+                self._now = i as u64
                 self.scan_stmt(c->body[i])
             }
         } else if body != &null {
@@ -1873,6 +1960,11 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         var *t? = null_scan_decl_type(d)
         if t != &null && !null_flow_type_is_nullable(t) {
             return // a place declared `T`: its type already says it.
+        }
+
+        if self.touched != &null {
+            self._touch(d)
+            return
         }
 
         var k = self._local_slot(d)
@@ -2630,6 +2722,11 @@ pub class NullnessFlow {
     priv var _cond_list: [NullCond]
     /// The `finally` bodies typed in blocks still open, innermost last.
     priv var _finallys: [NullFinally]
+    /// What the rest of each block with a `finally` may write
+    /// (NullLoopScan::touched), and the blocks read; a block is read again
+    /// if it is typed again.
+    priv var _rest:    llvm::DenseMap<u64, u64>
+    priv var _rest_of: llvm::DenseSet<u64>
 
     fn NullnessFlow(self) { }
 
@@ -2691,7 +2788,7 @@ pub class NullnessFlow {
         scan.sc = self.sc
         var keep: [NullFact]
         for var i: usize = 0; i < outer->facts.size(); ++i {
-            var f = outer->facts[i].copy()
+            var f = outer->facts[i]
             if f.global || f.place.size() == 0 || f.state == Nullness::Maybe {
                 continue
             }
@@ -2711,8 +2808,8 @@ pub class NullnessFlow {
                 continue
             }
 
-            keep.push(f.copy())
-            scan.cands.push(f.place)
+            keep.push(f)
+            scan.cands.push(null_fact_place(f))
         }
 
         if keep.size() == 0 {
@@ -2728,7 +2825,7 @@ pub class NullnessFlow {
         for var i: usize = 0; i < keep.size(); ++i {
             // As at a loop's head: the next call starts from what this one left.
             if null_scan_kept(keep[i].state, touched.flags[i]) {
-                out.facts.push(keep[i].copy())
+                out.facts.push(keep[i])
             }
         }
 
@@ -2776,11 +2873,18 @@ pub class NullnessFlow {
 
     /// ## the state
 
+    /// `place` in the arena, as a fact holds it.
+    priv fn _kept(self, const place: [*Decl]) -> FrozenList<*Decl> {
+        var out: FrozenList<*Decl>
+        out.from_vec(const &place, self.sc->ctx)
+        return out
+    }
+
     /// `place`'s fact here. An address-taken root is never narrowed, and
     /// unreachable code reads every place as NonNull (nothing runs there).
     fn get(self, place: *[*Decl]) -> NullFact {
         var f = NullFact{}
-        f.place = (*place).copy()
+        f.place = self._kept(*place)
         if place->size() == 0 {
             return f
         }
@@ -2793,7 +2897,7 @@ pub class NullnessFlow {
 
         var i = null_env_find(&self.env, place)
         if i >= 0 {
-            return self.env.facts[i as usize].copy()
+            return self.env.facts[i as usize]
         }
 
         return f
@@ -2830,7 +2934,7 @@ pub class NullnessFlow {
         if null_env_find(&self.env, place) < 0
             && null_flow_type_is_nullable(self._place_type(*place)) {
             var f = NullFact{}
-            f.place  = (*place).copy()
+            f.place  = self._kept(*place)
             f.why    = why
             f.at     = at
             f.global = self._shared((*place)[0])
@@ -3404,8 +3508,10 @@ pub class NullnessFlow {
             f = self.value_state(v->init, v->range)
         }
 
-        f.place.push(v)
-        self._set(f)
+        var place: [*Decl]
+        place.push(v)
+        f.place = self._kept(place)
+        self._set(f, &place)
     }
 
     /// `lhs = rhs`, typed. A nullable place takes `rhs`'s state; any place
@@ -3425,8 +3531,8 @@ pub class NullnessFlow {
         var *x? = null_flow_strip_parens(lhs)
         if x != &null && null_flow_type_is_nullable(x->type_) {
             var f = self.value_state(rhs, at)
-            f.place = place
-            self._set(f)
+            f.place = self._kept(place)
+            self._set(f, &place)
             return
         }
 
@@ -3435,14 +3541,15 @@ pub class NullnessFlow {
         }
     }
 
-    priv fn _set(self, const f_in: NullFact) {
+    /// `f_in` is the fact of `place` from here.
+    priv fn _set(self, const f_in: NullFact, place: *[*Decl]) {
         if self.env.dead {
             return
         }
 
-        var f = f_in.copy()
-        f.global = self._shared(f.place[0])
-        null_env_kill_under(&self.env, &f.place)
+        var f = f_in
+        f.global = self._shared((*place)[0])
+        null_env_kill_under(&self.env, place)
         if f.state == Nullness::Maybe && f.why == NullWhy::None {
             return
         }
@@ -3552,7 +3659,7 @@ pub class NullnessFlow {
     /// The fact the test at `at` decided: `place` (not empty) holds `state`.
     priv fn _tested(self, place: *[*Decl], state: Nullness, at: SourceRange) -> NullFact {
         var f = NullFact{}
-        f.place  = (*place).copy()
+        f.place  = self._kept(*place)
         f.state  = state
         f.why    = NullWhy::Tested
         f.at     = at
@@ -3578,14 +3685,14 @@ pub class NullnessFlow {
         var *from = entry
         var i     = null_env_find(from, &place)
         if i >= 0 {
-            null_env_put(&self.env, from->facts[i as usize].copy())
+            null_env_put(&self.env, from->facts[i as usize])
             return
         }
 
         var keep: [NullFact]
         for var k: usize = 0; k < self.env.facts.size(); ++k {
-            if !null_place_eq(&self.env.facts[k].place, &place) {
-                keep.push(self.env.facts[k].copy())
+            if !null_fact_of(&self.env.facts[k], &place) {
+                keep.push(self.env.facts[k])
             }
         }
 
@@ -3678,12 +3785,13 @@ pub class NullnessFlow {
         self._label = ""
         if !self.env.dead {
             var scan = NullLoopScan()
-            self._scan_for(&scan, &self.env)
-            if scan.cands.size() > 0 { // else there is nothing to lose
+            var rows = self._scan_for(&scan, &self.env, body, update, 0)
+            if rows.size() > 0 { // else there is nothing to lose
                 var back = scan.run(body, update, l.label)
                 if !back.dead {
                     self._scan_weaken(
                         &self.env,
+                        &rows,
                         &back,
                         NullWhy::Looped,
                         body->range,
@@ -3697,41 +3805,117 @@ pub class NullnessFlow {
         self._loops.push(l)
     }
 
-    /// `scan` set up to follow what comes after `env`: its candidates are
-    /// the places `env` proves, globals aside (any call ends those anyway).
-    priv fn _scan_for(self, scan: *NullLoopScan, env: *NullEnv) {
+    /// `scan` set up to follow what comes after `env`, `body` (from its
+    /// statement `skip` on) and `value`: its candidates are the places
+    /// `env` proves, globals aside (any call ends those anyway), and of many
+    /// only those the part may write. Returns the index of each one's fact.
+    priv fn _scan_for(self,
+                      scan:  *NullLoopScan,
+                      env:   *NullEnv,
+                      body:  *Stmt?,
+                      value: *Expr?,
+                      skip:  usize) -> [usize] {
         scan->sc       = self.sc
         scan->carriers = self._carriers.copy()
+        var rows: [usize]
         for var i: usize = 0; i < env->facts.size(); ++i {
             var *f = &env->facts[i]
-            if f->global || f->state == Nullness::Maybe {
+            if !f->global && f->state != Nullness::Maybe {
+                rows.push(i)
+            }
+        }
+
+        if rows.size() > NULL_WRITTEN_MIN {
+            rows = self._written(env, rows, body, value, skip)
+        }
+
+        for var j: usize = 0; j < rows.size(); ++j {
+            scan->cands.push(null_fact_place(env->facts[rows[j]]))
+        }
+
+        return rows
+    }
+
+    /// Of the facts `rows` of `env`, those whose root `body` (from its
+    /// statement `skip` on) or `value` may write, by the same scan run with
+    /// no candidates. The rest of a block is read once for all its
+    /// `finally`s (_rest): what a later one sees is part of what the first
+    /// saw, but for the carriers made since, so every place one carries stays.
+    priv fn _written(self,
+                     env:        *NullEnv,
+                     const rows: [usize],
+                     body:       *Stmt?,
+                     value:      *Expr?,
+                     skip:       usize) -> [usize] {
+        var own       = llvm::DenseMap<u64, u64>()
+        var *to       = &own
+        var part: u64 = 0
+        var known     = false
+        if skip > 0 && body != &null {
+            var block = unwrap!(body) as usize as u64
+            to    = &self._rest
+            part  = block << 17
+            known = !self._rest_of.insert(block).second
+        }
+
+        if !known {
+            var ask = NullLoopScan()
+            ask.sc       = self.sc
+            ask.carriers = self._carriers.copy()
+            ask.touched  = to
+            ask.part     = part
+            ask.run_unordered(body, value, skip)
+        }
+
+        var kept = llvm::DenseSet<u64>()
+        for var i: usize = 0; skip > 0 && i < self._carriers.size(); ++i {
+            var *places = &self._carriers[i].places
+            for var j: usize = 0; j < places->size(); ++j {
+                if (*places)[j].size() > 0 {
+                    kept.insert((*places)[j][0] as usize as u64)
+                }
+            }
+        }
+
+        var any = to->find(null_touch_key(part, &null))
+        if any != to->end() && any->second >= skip as u64 {
+            return rows.copy()
+        }
+
+        var out: [usize]
+        for var j: usize = 0; j < rows.size(); ++j {
+            var *f = &env->facts[rows[j]]
+            if f->place.size() == 0 {
                 continue
             }
 
-            scan->cands.push(f->place.copy())
+            var *root = f->place[0]
+            var it    = to->find(null_touch_key(part, root))
+            if it != to->end() && it->second >= skip as u64
+                || kept.count(root as usize as u64) != 0 {
+                out.push(rows[j])
+            }
         }
+
+        return out
     }
 
-    /// Each fact of `env` that `scan` followed (_scan_for, same order) and
+    /// Each fact of `env` that `scan` followed (`rows`, from _scan_for) and
     /// that `r` says may not hold any more (null_scan_kept) becomes Maybe,
     /// noted `why` where it was lost, else at `fallback` (invalid: its own
     /// note's place). Returns, per candidate, the index of its fact when it
     /// was lost, else -1.
     priv fn _scan_weaken(self,
                          env:      *NullEnv,
+                         rows:     *[usize],
                          r:        *NullScanState,
                          why:      NullWhy,
                          fallback: SourceRange) -> [i64] {
         var lost: [i64]
-        var j:    usize = 0
-        for var i: usize = 0; i < env->facts.size(); ++i {
+        for var j: usize = 0; j < rows->size(); ++j {
+            var i  = (*rows)[j]
             var *f = &env->facts[i]
-            if f->global || f->state == Nullness::Maybe {
-                continue
-            }
-
             var fl = r->flags[j]
-            j = j + 1
             if null_scan_kept(f->state, fl) {
                 lost.push(-1)
                 continue
@@ -3741,7 +3925,7 @@ pub class NullnessFlow {
             f->state = Nullness::Maybe
             f->why   = why
             if (fl & NULL_SCAN_LOST) != 0 {
-                f->at = r->at[j - 1]
+                f->at = r->at[j]
             } else if fallback.is_valid() {
                 f->at = fallback
             }
@@ -3763,7 +3947,7 @@ pub class NullnessFlow {
             var keep: [NullFact]
             for var i: usize = 0; i < env->facts.size(); ++i {
                 if !env->facts[i].global {
-                    keep.push(env->facts[i].copy())
+                    keep.push(env->facts[i])
                 }
             }
 
@@ -3862,15 +4046,15 @@ pub class NullnessFlow {
         }
 
         var scan = NullLoopScan()
-        self._scan_for(&scan, &out)
-        if scan.cands.size() == 0 {
+        var rows = self._scan_for(&scan, &out, body, value, skip)
+        if rows.size() == 0 {
             self._drop_shared(&out)
             return out
         }
 
         scan.exits = end.is_valid()
         var all  = scan.run_unordered(body, value, skip)
-        var lost = self._scan_weaken(&out, &all, why, SourceRange())
+        var lost = self._scan_weaken(&out, &rows, &all, why, SourceRange())
         if end.is_valid() {
             for var j: usize = 0; j < lost.size(); ++j {
                 if lost[j] < 0 {
@@ -3935,7 +4119,7 @@ pub class NullnessFlow {
                     continue
                 }
 
-                rec.ran.push(f->copy())
+                rec.ran.push(*f)
             }
         }
 
@@ -3946,6 +4130,7 @@ pub class NullnessFlow {
     /// `block` ends here: the `finally` bodies typed in it run, the last
     /// one written first.
     fn block_leave(self, block: *Stmt) {
+        self._rest_of.erase(block as usize as u64)
         while self._finallys.size() > 0 {
             var k = self._finallys.size() - 1
             if self._finallys[k].block != block {
@@ -3980,8 +4165,9 @@ pub class NullnessFlow {
                 continue
             }
 
-            null_env_kill_under(&out, &rec->ran[i].place)
-            out.facts.push(rec->ran[i].copy())
+            var place = null_fact_place(rec->ran[i])
+            null_env_kill_under(&out, &place)
+            out.facts.push(rec->ran[i])
         }
 
         return out
@@ -4019,7 +4205,7 @@ pub class NullnessFlow {
 
             for var k: usize = 0; k < rec->ran.size(); ++k {
                 var *f = &rec->ran[k]
-                if f->state == Nullness::NonNull && null_place_eq(&f->place, place) {
+                if f->state == Nullness::NonNull && null_fact_of(f, place) {
                     return f->at
                 }
             }
@@ -4090,7 +4276,7 @@ pub class NullnessFlow {
             return NULL_READ_NONE
         }
 
-        var f    = self._read_list[((it->second) as usize)].copy()
+        var f    = self._read_list[((it->second) as usize)]
         var *nt? = self.narrowed_type(x->type_)
         if nt == &null || only_null && f.state != Nullness::Null {
             return NULL_READ_NONE
@@ -4249,7 +4435,7 @@ pub class NullnessFlow {
     }
 
     priv fn _refuse(self, x: *Expr, const f: NullFact) {
-        self._refuse_at(x, x->range, f.copy(), self.narrowed_type(x->type_))
+        self._refuse_at(x, x->range, f, self.narrowed_type(x->type_))
     }
 
     /// Report (or hold, inside a trap) the read of `f.place` at `r`, and
@@ -4262,8 +4448,8 @@ pub class NullnessFlow {
             var h  = NullHeld{}
             h.e     = x
             h.range = r
-            h.fact  = f.copy()
-            h.on_trap = f.state == Nullness::Maybe && null_place_eq(&f.place, &t->place)
+            h.fact  = f
+            h.on_trap = f.state == Nullness::Maybe && null_fact_of(&f, &t->place)
             t->held.push(h)
             return
         }
@@ -4273,7 +4459,8 @@ pub class NullnessFlow {
 
     /// The SC001E itself. `trap`, when set, adds the 4.1 fix-it.
     priv fn _emit(self, x: *Expr?, r: SourceRange, const f: NullFact, trap: *NullTrap?) {
-        var nm  = self.place_name(f.place)
+        var pl  = null_fact_place(f)
+        var nm  = self.place_name(pl)
         var msg = f"'{nm}' may be null here; check it with 'if {nm}?' first"
         if f.state == Nullness::Null {
             msg = f"'{nm}' is always null here"
@@ -4304,7 +4491,6 @@ pub class NullnessFlow {
         }
 
         // a `finally` body before this read sets it, but runs only later.
-        var pl = f.place.copy()
         var fw = self._finally_write(&pl)
         if fw.is_valid() {
             b.note(

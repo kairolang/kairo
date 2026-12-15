@@ -27,6 +27,7 @@
 /// ------------------------------------------------------------------------ ///
 
 ffi "c++" import "Native/Types.hh" // kairo::std::ice_fail
+ffi "c++" import "llvm/ADT/StringMap.h"
 ffi "c++" import "vector"
 
 import AST::ASTSupport::{
@@ -1444,6 +1445,22 @@ pub fn decl_fields(d: *Decl?) -> FrozenList<*Declarations::FieldDecl> {
     }
 
     return create_empty_frozen_list<*Declarations::FieldDecl>()
+}
+
+/// `names` gets the index of each of `fields` by its name, read in `ctx`; of
+/// two fields of one name, the first.
+pub fn fields_by_name(fields: FrozenList<*Declarations::FieldDecl>,
+                      ctx:    *ASTContext,
+                      names:  *llvm::StringMap<u64>) {
+    for var i: usize = 0; i < fields.size(); ++i {
+        var *f = fields[i]
+        if !is_null_addr(f) {
+            names->try_emplace(
+                kairo::sref(ctx->get_spelling(f->name)),
+                i as u64,
+            )
+        }
+    }
 }
 
 /// decl_fields in the order the record stores them: what C++ sees, in the

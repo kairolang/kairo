@@ -58,6 +58,10 @@ SHAPES = {
     "finallys": lambda n: "fn g() -> i32? { return 1 }\nfn h() {}\nfn f() -> i32 {\n    var s = 0\n"
     + lines(n, lambda i: f"    var a{i}? = g()\n    if a{i} == null {{ return 0 }}\n    finally {{ h() }}")
     + "\n    return s\n}",
+    # a `finally` after each nullable given a value, with no exit between
+    "finally_rest": lambda n: "fn h() {}\nfn f() -> i32 {\n"
+    + lines(n, lambda i: f"    var a{i}: i32? = {i}\n    finally {{ h() }}")
+    + "\n    return 0\n}",
     # functions, each calling the next, down to one with a side effect
     "calls": lambda n: "var last: i32 = 0\n"
     + lines(n, lambda i: f"fn step{i}(x: i32) -> i32 {{ return step{i + 1}(x) }}")
@@ -92,6 +96,24 @@ SHAPES = {
     "narrow_bits": op_chain("i8", "^"),
     "byte_bits": op_chain("byte", "&"),
     "floats": op_chain("f64", "+"),
+    # classes, each derived from the one before
+    "derives": lambda n: "class C0 { pub var x: i32 = 0; fn C0(self) {} }\n"
+    + lines(n, lambda i: f"class C{i + 1} derives C{i} {{ fn C{i + 1}(self) {{}} }}"),
+    # methods of one class, each overriding one of its base
+    "overrides": lambda n: "class B {\n"
+    + lines(n, lambda i: f"    virtual fn m{i}(self) -> i32 {{ return 1 }}")
+    + "\n}\nclass C derives B {\n"
+    + lines(n, lambda i: f"    override fn m{i}(self) -> i32 {{ return 2 }}")
+    + "\n}",
+    # methods of one name, each taking its own type
+    "overloads": lambda n: lines(n, lambda i: f"struct T{i} {{ var x: i32 }}")
+    + "\nclass C {\n"
+    + lines(n, lambda i: f"    fn g(self, const a: T{i}) -> i32 {{ return a.x }}")
+    + "\n}",
+    # a loop after each nullable is proven, reading it
+    "loops": lambda n: "fn g() -> i32? { return 1 }\nfn f() -> i32 {\n    var s = 0\n"
+    + lines(n, lambda i: f"    var a{i}? = g()\n    if a{i} == null {{ return 0 }}\n    while s < {i} {{ s += a{i} }}")
+    + "\n    return s\n}",
     "extends": lambda n: lines(
         n, lambda i: f"struct T{i} {{ var x: i32 }}\nextend T{i} {{ fn m(const self) -> i32 {{ return self.x }} }}"),
 }

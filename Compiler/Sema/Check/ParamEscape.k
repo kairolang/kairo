@@ -139,6 +139,10 @@ eval SUM_LOCAL: u8 = 2
 /// each in FunctionDecl::escape_rows.
 eval SHARED_ROWS: usize = 8
 
+/// Past this many walks inside walks (a chain of calls), the rest of a chain
+/// is walked from a list instead of the stack.
+eval WALK_DEPTH: usize = 128
+
 /// What a function does with one parameter's argument.
 pub struct ParamFlow {
     /// Where the argument's value is stored past the call: SINK_NONE,
@@ -328,6 +332,14 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
     priv var _cur:    [ParamFlow]
     priv var _locals: [CarryLocal]
 
+    /// The walks running inside each other, and whether the innermost is one
+    /// of a list (_walk_listed): it is given up where it meets a function
+    /// with no summary yet, `_want` (shareable: `_want_shared`).
+    priv var _depth:       usize          = 0
+    priv var _listed:      bool           = false
+    priv var _want:        *FunctionDecl? = null
+    priv var _want_shared: bool           = false
+
     fn ParamEscapes(self) { }
 
     pub fn bind(self, sc: *SemaContext) {
@@ -342,7 +354,7 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
         }
 
         var at = self._summary(unwrap!(f))
-        return self._flows[(at - 1) as usize + i]
+        return if (at == 0) => (ParamFlow {}) else => self._flows[(at - 1) as usize + i]
     }
 
     /// A slot of type `t` can hold a borrow: anything but a scalar and an
@@ -361,6 +373,8 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
 
     /// # the walk
 
+    /// One past the first row of `f`'s summary, made when there is none; 0
+    /// in a walk that was given up, whose answers nothing reads.
     priv fn _summary(self, f: *FunctionDecl) -> u64 {
         var key = (f as usize) as u64
         var it  = self._at.find(key)
@@ -371,6 +385,10 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
             }
 
             return found
+        }
+
+        if self._want != &null {
+            return 0
         }
 
         var n  = f->params.size()
@@ -392,10 +410,76 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
             return at
         }
 
+        if self._listed {
+            self._want        = f
+            self._want_shared = shared
+            self.stop         = true
+            return 0
+        }
+
         var *s_f?    = self._f
         var s_cur    = move(self._cur)
         var s_locals = move(self._locals)
         var s_dep    = self._local_dep
+        self._cur    = []
+        self._locals = []
+        self._depth += 1
+        if self._depth < WALK_DEPTH {
+            self._walk(f)
+        } else {
+            self._walk_listed(f)
+        }
+
+        self._depth -= 1
+        self._record(f, at)
+        var pure = shared && !self._local_dep
+        self._f         = s_f
+        self._cur       = s_cur
+        self._locals    = s_locals
+        self._local_dep = s_dep
+        self._settle(f, at, pure)
+        return at
+    }
+
+    /// Walks `f`, and first every function its walk needs that has no
+    /// summary, each in the order and with the summaries the nested walks
+    /// would have: a walk given up at a function starts again once that
+    /// one is done.
+    priv fn _walk_listed(self, f: *FunctionDecl) {
+        var list:   [*FunctionDecl]
+        var shared: [bool]
+        list.push(f)
+        shared.push(false)
+        self._listed = true
+        while true {
+            var k  = list.size() - 1
+            var *g = list[k]
+            self._walk(g)
+            if self._want != &null {
+                list.push(unwrap!(self._want))
+                shared.push(self._want_shared)
+                self._want = &null
+                self.stop  = false
+                continue
+            }
+
+            if k == 0 {
+                break
+            }
+
+            var at = self._at.find((g as usize) as u64)->second
+            self._record(g, at)
+            self._settle(g, at, shared[k] && !self._local_dep)
+            list.pop()
+            shared.pop()
+        }
+
+        self._listed = false
+    }
+
+    /// Walks the body of `f` into _cur.
+    priv fn _walk(self, f: *FunctionDecl) {
+        var n = f->params.size()
         self._f         = f
         self._cur       = []
         self._locals    = []
@@ -417,7 +501,11 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
             self.dyn()->dispatch_expr(f->body_expr)
             self._returned(f->body_expr)
         }
+    }
 
+    /// The rows at `at` get what the finished walk of `f` found.
+    priv fn _record(self, f: *FunctionDecl, at: u64) {
+        var n = f->params.size()
         // A constructor's `self` is the object it builds: what it stores
         // there, the call's result holds.
         if decl_is_ctor(f, self._tu.sc->ctx) {
@@ -435,13 +523,6 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
         }
 
         self._container_stores(f, at)
-        var pure = shared && !self._local_dep
-        self._f         = s_f
-        self._cur       = s_cur
-        self._locals    = s_locals
-        self._local_dep = s_dep
-        self._settle(f, at, pure)
-        return at
     }
 
     /// # sharing across TUs

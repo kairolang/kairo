@@ -935,7 +935,6 @@ pub class <T: type> PatternTyping {
                               st:          *Type,
                               ve:          *VariadicEnum,
                               pes:         *[*Type]) -> i32 {
-        var stn = self.dyn()->tu.str(st)
         if !ve->elems(st, pes) {
             self.dyn()->sc->diag->report(
                 DiagID::SC116E,
@@ -949,7 +948,7 @@ pub class <T: type> PatternTyping {
             var b = self.dyn()->sc->diag->report(
                 DiagID::SC255E,
                 p->range.start,
-                f"'{stn}' has no '{owner}' variant: its pack is empty",
+                f"'{self.dyn()->tu.str(st)}' has no '{owner}' variant: its pack is empty",
             )
 
             b.first(p->range)
@@ -995,7 +994,7 @@ pub class <T: type> PatternTyping {
                 var b = self.dyn()->sc->diag->report(
                     DiagID::SC256E,
                     unwrap!(bp->ascription)->range.start,
-                    f"no '{owner}' of '{stn}' holds a '{self.dyn()->tu.str(unwrap!(bp->ascription)->canonical)}'",
+                    f"no '{owner}' of '{self.dyn()->tu.str(st)}' holds a '{self.dyn()->tu.str(unwrap!(bp->ascription)->canonical)}'",
                 )
 
                 b.first(
@@ -1015,7 +1014,7 @@ pub class <T: type> PatternTyping {
                 self.dyn()->sc->diag->report(
                     DiagID::SC256E,
                     unwrap!(bp->ascription)->range.start,
-                    f"these binders name two different '{owner}' variants of '{stn}'",
+                    f"these binders name two different '{owner}' variants of '{self.dyn()->tu.str(st)}'",
                 ).first(unwrap!(bp->ascription)->range)->emit()
                 return -1
             }
@@ -1034,7 +1033,7 @@ pub class <T: type> PatternTyping {
         var b = self.dyn()->sc->diag->report(
             DiagID::SC256E,
             p->range.start,
-            f"'{owner}' is one variant per element of a pack in '{stn}'; name the payload's type to pick one",
+            f"'{owner}' is one variant per element of a pack in '{self.dyn()->tu.str(st)}'; name the payload's type to pick one",
         )
 
         b.first(p->range, "matches which?")
