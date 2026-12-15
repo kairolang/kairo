@@ -18,6 +18,5 @@ fn caller() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// XFAIL: *
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
 // CHECK: bug_move_param_of_copy_class.k:13:{{[0-9]+}}: error [{{[A-Z]+[0-9]+E}}]:

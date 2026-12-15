@@ -179,7 +179,9 @@ import Sema::Check::ClassLifecycle::{
     LifecycleCategory,
     LifecycleFailure,
     LifecycleTri,
+    cannot_copy,
     cannot_move,
+    copy_only_record,
     lifecycle_of,
 }
 import Sema::Check::Destructible::DestructibleCheck
@@ -223,10 +225,26 @@ pub class _NestedUses derives RecursiveASTVisitor<_NestedUses> {
     pub var types: [*Type]
     /// Parallel to `types`: where each was found, the hop note's place.
     pub var type_at: [SourceRange]
+    /// Every `T impl I` of an `eval if` condition, met or not.
+    pub var tests: [*ConstraintExpr]
+    /// Each outermost `eval if`, whose branches are not in the lists above.
+    pub var ifs: [*Statements::ConditionalStmt]
+    /// Collect `tests` alone, those of nested branches included: a branch
+    /// nobody can say is taken.
+    pub var  tests_only: bool = false
+    priv var _in_cond:   bool = false
     fn _NestedUses(self) { }
 
     fn visit_expr(self, e: *Expr) -> bool {
         if is_null_addr(e) || e->is_poisoned() {
+            return true
+        }
+
+        if self._in_cond && isa<ConstraintExpr>(e) && !cast<ConstraintExpr>(e)->is_derives() {
+            self.tests.push(cast<ConstraintExpr>(e))
+        }
+
+        if self.tests_only {
             return true
         }
 
@@ -257,7 +275,7 @@ pub class _NestedUses derives RecursiveASTVisitor<_NestedUses> {
     }
 
     fn visit_type(self, t: *Type) -> bool {
-        if !is_null_addr(t) && t->is_dependent() {
+        if !self.tests_only && !is_null_addr(t) && t->is_dependent() {
             self.types.push(t)
             self.type_at.push(t->range)
         }
@@ -273,7 +291,9 @@ pub class _NestedUses derives RecursiveASTVisitor<_NestedUses> {
     /// explicit instantiation of it would instantiate it for every instance.
     /// Clang instantiates what the taken branch uses implicitly, from the
     /// template definitions every TU that uses the instance holds. Only the
-    /// conditions are walked.
+    /// conditions are walked. The statement is kept in `ifs`: what the taken
+    /// branch asks of a conformance is still the instance's to carry
+    /// (ConformanceChecking::_ask_tests).
     fn traverse_conditional_stmt(self,
                                  n: *Statements::ConditionalStmt) -> *Statements::ConditionalStmt {
         if is_null_addr(n) || !n->is_eval {
@@ -283,13 +303,27 @@ pub class _NestedUses derives RecursiveASTVisitor<_NestedUses> {
             )
         }
 
+        if !self.tests_only {
+            self.ifs.push(n)
+        }
+
         var *c = n
         while !is_null_addr(c) {
             if !is_null_addr(c->cond) {
+                self._in_cond = true
                 self.dispatch_expr(c->cond)
+                self._in_cond = false
+            }
+
+            if self.tests_only {
+                self.traverse_block(c->then_)
             }
 
             if c->else_ == &null || !isa_and_present<Statements::ConditionalStmt>(c->else_) {
+                if self.tests_only && c->else_ != &null {
+                    self.dispatch_stmt(c->else_)
+                }
+
                 break
             }
 
@@ -323,6 +357,10 @@ pub struct PredFalse {
 /// ClauseAtom::param of an extension's parameter: its index past this, so
 /// it meets no parameter of the member's own.
 eval EXT_PARAM_BASE: u32 = 0x10000
+
+/// How many instances _ask_tests follows for one: a generic that names ever
+/// larger instances of itself has no last one.
+eval ASKED_MAX: usize = 256
 
 struct ClauseAtom {
     pub var param: u32    = 0
@@ -840,7 +878,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                     site: SourceRange,
                     d:    *Deduction?     = null,
                     via:  *InstanceEntry? = null) {
-        if e_in == &null
+        if self._asking
+            || e_in == &null
             || rt == &null
             || e_in->depth == 0
             || e_in->failed
@@ -3110,6 +3149,12 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// (usize::MAX: for every one).
     priv var _into:    *InstanceEntry? = null
     priv var _into_at: usize           = usize::MAX
+    /// _ask_tests's worklist: each instance the taken branches name, once.
+    /// While `_asking`, _reach_uses queues here and makes nothing live.
+    priv var _asked:  [*InstanceEntry]
+    priv var _asking: bool             = false
+    /// Instances with no `T impl I` test in their body or below it.
+    priv var _testless: llvm::DenseSet<u64>
 
     /// `e` is used at `site`: a root of the discovery fixpoint. Its bounds
     /// are checked here, once for the build: a non-conforming instance is
@@ -3618,8 +3663,10 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 if t != &null && !t->is_dependent() && !t->is_instantiation_dependent() {
                     // A copy C++ drops from the instance (`[Mv]`) is no copy:
                     // the instance moves where it must (MoveCheck::_instance_move).
-                    if lifecycle_of(self.sc)->facts_of_type(t).copyable == LifecycleTri::No
-                        || self.dropped_copy(t).ctor != &null {
+                    // A `T?` copies where its T does.
+                    var *v? = self.tu.strip_nullables(t)
+                    if lifecycle_of(self.sc)->facts_of_type(v).copyable == LifecycleTri::No
+                        || self.dropped_copy(v).ctor != &null {
                         bad = canon_unqual(t)
                     }
                 }
@@ -3633,16 +3680,27 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             // copies, and this instance's value cannot be copied. A generic
             // function's only: a record instance asks every method, and C++
             // instantiates only the ones a program uses.
-            if read == site && prim == &null {
+            // So does a `??` out of a place it cannot move from, whose
+            // `read` is the `??` (MoveCheck::_take_by_instance).
+            var *co?  = dyn_cast<BinaryOperatorExpr>(read)
+            var taken = co != &null && (co->lhs == site || co->rhs == site)
+            if (read == site || taken) && prim == &null {
                 continue
             }
 
-            if read == site {
+            if taken {
+                bad = canon_unqual(self.tu.strip_nullables(bad))
+            }
+
+            if read == site || taken {
                 var cn  = self.sc->ctx->get_spelling(site->range)
                 var cts = self.tu.str(bad)
                 var cin = self.inst_name(e)
                 var why = if (elem) => (f"'{cn}' is an element of a pack, which a transfer copies")
                           else => (f"'{cn}' is const, so the transfer cannot move it")
+                if taken {
+                    why = f"'??' takes the value out of '{cn}', which it cannot move from here"
+                }
 
                 var cb = self.sc->diag->report(
                     DiagID::SC182E,
@@ -3714,6 +3772,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             }
 
             if lifecycle_of(self.sc)->facts_of_type(t).copyable != LifecycleTri::No
+                && !cannot_copy(self.sc, t)
                 && self.dropped_copy(t).ctor == &null {
                 continue
             }
@@ -4755,10 +4814,12 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         return self._constraint_vp_at(c, d, 0)
     }
 
+    /// `rows`, when given, takes the row of a conformance that holds.
     priv fn _constraint_vp_at(self,
                               c:     *ConstraintExpr,
                               d:     *Deduction,
-                              depth: u32) -> PartialPredValue {
+                              depth: u32,
+                              rows:  *[*ConformanceRow]? = null) -> PartialPredValue {
         var out = PartialPredValue{}
         var *x? = self._constraint_arg(c, d)
         if is_null_addr(c->rhs) {
@@ -4803,6 +4864,10 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         out.known = true
         out.v     = if (row != &null && row->ok) => (1) else => 0
+        if out.v != 0 && rows != &null && !(unwrap!(row) in *unwrap!(rows)) {
+            unwrap!(rows)->push(unwrap!(row))
+        }
+
         return out
     }
 
@@ -6016,7 +6081,9 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// that cannot be destroyed. A builtin or std pattern is skipped as in
     /// _undestroyable_values, and nothing here moves: an imported template
     /// (clang's to instantiate, its `const T&` is a reference), a pack (it
-    /// forwards its arguments), a C++ reference parameter or result.
+    /// forwards its arguments), a C++ reference parameter or result. An
+    /// argument that is a copy-only class (copy_only_record) is SC001E where
+    /// the generic has a `@move` parameter of that type.
     priv fn _unmovable_values(self, e: *InstanceEntry, out: *[LifecycleFailure]) {
         if e->is_explicit
             || decl_in_library(e->primary)
@@ -6027,7 +6094,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         var any = false
         for var i: usize = 0; i < e->args.size() && !any; ++i {
-            any = cannot_move(self.sc, e->args[i])
+            any = cannot_move(self.sc, e->args[i]) || copy_only_record(self.sc, e->args[i]) != &null
         }
 
         if !any {
@@ -6232,42 +6299,11 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var *body?                 = self.instance_body(e, &pattern_args)
 
         var uses = _NestedUses()
-        if isa<Declarations::FunctionDecl>(prim) {
-            uses.dispatch_decl(prim)
-        } else {
-            var ms         = self._methods_of(body)
-            var rt: *Type? = null
-            if e->decl != &null {
-                rt = self.sc->types->record(e->decl, unsafe &e->args)
-            }
-
-            for var i: usize = 0; i < ms.size(); ++i {
-                if !is_null_addr(ms[i]) && !self._dropped_at(ms[i], rt) {
-                    uses.dispatch_decl(ms[i])
-                }
-            }
-
-            // The fields' types are instantiated with the record (C++ checks a
-            // constrained template's bounds even where it is only named, as
-            // behind a pointer), and a field is no method's use.
-            var fs = self._fields_of(body)
-            for var i: usize = 0; i < fs.size(); ++i {
-                var *f = fs[i]
-                if is_null_addr(f) || f->type_ == &null {
-                    continue
-                }
-
-                var *ft? = self._canon(f->type_)
-                if ft == &null || !ft->is_dependent() {
-                    continue
-                }
-
-                uses.types.push(unwrap!(f->type_))
-                uses.type_at.push(f->range)
-            }
-        }
-
-        if uses.calls.size() == 0 && uses.ops.size() == 0 && uses.types.size() == 0 {
+        self._collect_uses(e, unwrap!(prim), body, &uses)
+        if uses.calls.size() == 0
+            && uses.ops.size() == 0
+            && uses.types.size() == 0
+            && uses.ifs.size() == 0 {
             return
         }
 
@@ -6291,14 +6327,182 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             }
         }
 
-        for var i: usize = 0; i < uses.calls.size(); ++i {
-            var *c = uses.calls[i]
+        self._ask_tests(e, &uses, &d)
+        self._reach_uses(from, &uses, &d)
+    }
+
+    /// What instance `e`'s `body` (instance_body) uses: a function's, or a
+    /// record's methods' and its fields' types.
+    priv fn _collect_uses(self, e: *InstanceEntry, prim: *Decl, body: *Decl?, uses: *_NestedUses) {
+        if isa<Declarations::FunctionDecl>(prim) {
+            uses->dispatch_decl(prim)
+        } else {
+            var ms         = self._methods_of(body)
+            var rt: *Type? = null
+            if e->decl != &null {
+                rt = self.sc->types->record(e->decl, unsafe &e->args)
+            }
+
+            for var i: usize = 0; i < ms.size(); ++i {
+                if !is_null_addr(ms[i]) && !self._dropped_at(ms[i], rt) {
+                    uses->dispatch_decl(ms[i])
+                }
+            }
+
+            // The fields' types are instantiated with the record (C++ checks a
+            // constrained template's bounds even where it is only named, as
+            // behind a pointer), and a field is no method's use.
+            var fs = self._fields_of(body)
+            for var i: usize = 0; i < fs.size(); ++i {
+                var *f = fs[i]
+                if is_null_addr(f) || f->type_ == &null {
+                    continue
+                }
+
+                var *ft? = self._canon(f->type_)
+                if ft == &null || !ft->is_dependent() {
+                    continue
+                }
+
+                uses->types.push(unwrap!(f->type_))
+                uses->type_at.push(f->range)
+            }
+        }
+    }
+
+    /// The rows of the conformances the `eval if`s of `e`'s body find to
+    /// hold, `uses` read at `d`. A condition is the interface's concept in
+    /// C++, which is true of a conformance the compiler or an extension
+    /// provides only where the witness is emitted, and it is emitted only
+    /// where an instance carries the row: without it the condition is
+    /// silently false. A generic the taken branch names is never live
+    /// through `e` (_NestedUses), so what it asks in its own body is `e`'s to
+    /// carry too, followed here without making anything live.
+    ///
+    /// shortcut: a branch whose condition only C++ decides gives its own
+    /// tests and not those of the generics it names, since a recursion
+    /// such a condition ends would not end here; follow them once _vp
+    /// decides value parameters and record layouts.
+    priv fn _ask_tests(self, e: *InstanceEntry, uses: *_NestedUses, d: *Deduction) {
+        var rows: [*ConformanceRow]
+        self._asked.clear()
+        var any       = self._ask_in(e, uses, d, &rows)
+        var i:  usize = 0
+        while i < self._asked.size() && i < ASKED_MAX {
+            var *a = self._asked[i]
+            i += 1
+            if a->primary == &null {
+                continue
+            }
+
+            var pattern_args: [*Type?]
+            var *body?                 = self.instance_body(a, &pattern_args)
+            var inner                  = _NestedUses()
+            self._collect_uses(a, unwrap!(a->primary), body, &inner)
+            var ad = Deduction(self.sc, &null)
+            self.bind_body(&ad, a, body, pattern_args, false)
+            any = self._ask_in(a, &inner, &ad, &rows) || any
+            self._ask_uses(a, &inner, &ad)
+        }
+
+        // No test anywhere below: no other instance looks here again.
+        if !any && i == self._asked.size() {
+            for var k: usize = 0; k < i; ++k {
+                self._testless.insert(self._asked[k] as usize as u64)
+            }
+        }
+
+        if rows.size() > 0 {
+            self.sc->instances->add_rows(e, &rows)
+        }
+    }
+
+    /// _ask_tests for one body: the rows of its own tests, and the generics
+    /// its taken branches name queued in `_asked`. True when it has a test.
+    priv fn _ask_in(self,
+                    e:    *InstanceEntry,
+                    uses: *_NestedUses,
+                    d:    *Deduction,
+                    rows: *[*ConformanceRow]) -> bool {
+        var taken = _NestedUses()
+        for var i: usize = 0; i < uses->ifs.size(); ++i {
+            self._take_branch(uses->ifs[i], d, &taken)
+        }
+
+        // A taken branch's own `eval if`s join the list as they are found.
+        for var i: usize = 0; i < taken.ifs.size(); ++i {
+            self._take_branch(taken.ifs[i], d, &taken)
+        }
+
+        for var i: usize = 0; i < uses->tests.size(); ++i {
+            self._constraint_vp_at(uses->tests[i], d, 0, rows)
+        }
+
+        for var i: usize = 0; i < taken.tests.size(); ++i {
+            self._constraint_vp_at(taken.tests[i], d, 0, rows)
+        }
+
+        self._ask_uses(e, &taken, d)
+        return uses->tests.size() > 0 || taken.tests.size() > 0
+    }
+
+    /// The branch `eval if` chain `n` takes at `d`, collected into `out`.
+    /// From a condition this cannot decide on, only the tests.
+    priv fn _take_branch(self, n: *Statements::ConditionalStmt, d: *Deduction, out: *_NestedUses) {
+        var *c = n
+        while true {
+            var v = self._vp(c->cond, d, 0)
+            if !v.known || v.v != 0 {
+                out->tests_only = !v.known
+                out->dispatch_stmt(c->then_)
+                if !v.known && c->else_ != &null {
+                    out->dispatch_stmt(c->else_)
+                }
+
+                out->tests_only = false
+                return
+            }
+
+            var *next? = dyn_cast_if_present<Statements::ConditionalStmt>(
+                c->else_,
+            )
+
+            if next == &null {
+                if c->else_ != &null {
+                    out->dispatch_stmt(c->else_)
+                }
+
+                return
+            }
+
+            c = next
+        }
+    }
+
+    /// The instances `uses` name at `d`, queued for _ask_tests.
+    priv fn _ask_uses(self, e: *InstanceEntry, uses: *_NestedUses, d: *Deduction) {
+        self._asking = true
+        self._reach_uses(e, uses, d)
+        self._asking = false
+    }
+
+    priv fn _ask(self, e: *InstanceEntry) {
+        if !e->failed && !(e in self._asked) && !self._testless.contains(e as usize as u64) {
+            self._asked.push(e)
+        }
+    }
+
+    /// The instances `uses` name at `d`, reached from `from` and made live
+    /// one hop below it; only queued while `_asking`.
+    priv fn _reach_uses(self, from: *InstanceEntry, uses: *_NestedUses, d: *Deduction) {
+        for var i: usize = 0; i < uses->calls.size(); ++i {
+            var *c = uses->calls[i]
             if c->dep_args.size() == 0 {
                 self._use_on(
                     c->instance,
                     self._owner_type(c),
                     c->range,
-                    &d,
+                    d,
                     from,
                 )
 
@@ -6307,7 +6511,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
             if !self._reach_dependent(
                 from,
-                &d,
+                d,
                 callee_decl(c),
                 c->dep_args,
                 c->range,
@@ -6317,14 +6521,14 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             }
         }
 
-        for var i: usize = 0; i < uses.ops.size(); ++i {
-            var *b = uses.ops[i]
+        for var i: usize = 0; i < uses->ops.size(); ++i {
+            var *b = uses->ops[i]
             if b->op_dep_args.size() == 0 {
                 self._use_on(
                     b->op_instance,
                     self._op_receiver(b),
                     b->range,
-                    &d,
+                    d,
                     from,
                 )
 
@@ -6333,7 +6537,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
             if !self._reach_dependent(
                 from,
-                &d,
+                d,
                 b->resolved_op,
                 b->op_dep_args,
                 b->range,
@@ -6349,14 +6553,14 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         // names it, and the hop note must land on that expression. A type
         // only rangeless uses name falls back to the root's use.
         for var pass: u32 = 0; pass < 2; ++pass {
-            for var i: usize = 0; i < uses.types.size(); ++i {
-                var site   = uses.type_at[i]
+            for var i: usize = 0; i < uses->types.size(); ++i {
+                var site   = uses->type_at[i]
                 var placed = site.start.is_valid()
                 if placed != (pass == 0) {
                     continue
                 }
 
-                var *s? = d.substitute(self._canon(uses.types[i]))
+                var *s? = d->substitute(self._canon(uses->types[i]))
                 if s == &null || s->is_dependent() {
                     continue
                 }
@@ -6402,7 +6606,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         var *rep? = NameLookup::representative(callee)
-        if e->depth >= self._depth_limit() {
+        if !self._asking && e->depth >= self._depth_limit() {
             var *have? = self.sc->instances->find(rep, unsafe &args)
             if have == &null || have->depth == 0 {
                 self._too_deep_at(e, self._spell(rep, &args), at)
@@ -6414,6 +6618,11 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var *ne? = GenericArgs::instance(self.sc, rep, unsafe &args)
 
         if ne == &null {
+            return true
+        }
+
+        if self._asking {
+            self._ask(unwrap!(ne))
             return true
         }
 
@@ -6495,6 +6704,11 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
                 var *ne? = self.sc->instances->entry_of(unwrap!(r->decl))
                 if ne == &null {
+                    return true
+                }
+
+                if self._asking {
+                    self._ask(unwrap!(ne))
                     return true
                 }
 

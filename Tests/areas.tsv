@@ -1164,6 +1164,7 @@ codegen/arrays/runtime_bounds_fail.k	arrays	panic.crash,lib.bounds
 codegen/arrays/runtime_closure_ubsan_run.k	arrays	cg.options
 codegen/arrays/runtime_destroy_order_run.k	arrays	life.destruction
 codegen/arrays/runtime_fit_check_asm.k	arrays	cg.backend
+codegen/arrays/runtime_fn_value_const_param_run.k	arrays	params.passing,closures
 codegen/arrays/runtime_for_header_run.k	arrays	iter.for-loops,life.destruction
 codegen/arrays/runtime_generator_run.k	arrays	alloc.heap,life.destruction
 codegen/arrays/runtime_global_allocator_run.k	arrays	alloc.global,attrs.handlers
@@ -1553,8 +1554,10 @@ codegen/eval/generic_eval_class_value_param.k	eval.constants	generics.instantiat
 codegen/eval/generic_eval_class_value_param_run.k	eval.constants	generics.instantiation
 codegen/eval/generic_record_args_eval_constant_run.k	eval.constants	generics.instantiation,expr.calls
 codegen/eval/if_declarations.k	eval.if	eval.constants,mod.import-forms
+codegen/eval/if_impl_asks_the_rule.k	eval.if	iface.conformance,generics.instantiation
 codegen/eval/if_impl_per_instance.k	eval.if	iface.conformance,generics.instantiation
 codegen/eval/if_impl_per_instance_reject.k	resolve.members	eval.if,iface.conformance
+codegen/eval/if_impl_primitive_alone.k	eval.if	iface.conformance,generics.instantiation
 codegen/eval/if_positions.k	eval.if	class.out-of-line,stmt.bindings,eval.constants
 codegen/eval/if_wide_literal.k	eval.if	eval.constants,expr.literals
 codegen/eval/interface_constexpr/use.k	eval.constants	iface.witnesses,cxx.view
@@ -1929,6 +1932,9 @@ codegen/intrinsics/signal_numbers_linux.k	intrinsics	panic.crash
 codegen/intrinsics/signal_numbers_macos.k	intrinsics	panic.crash
 codegen/intrinsics/signal_numbers_netbsd.k	intrinsics	panic.crash
 codegen/intrinsics/unpredictable_select.k	intrinsics	cg.options,opt.pipeline
+codegen/iter/array_elements_err.k	iter.for-loops	arrays,sema.const
+codegen/iter/array_elements_instance_err.k	iter.for-loops	arrays,sema.const
+codegen/iter/array_elements_run.k	iter.for-loops	arrays,match.patterns,move.copy
 codegen/iter/arrays.k	iter.for-loops	arrays
 codegen/iter/binder_moves_yielded_run.k	iter.for-loops	generators,move.check
 codegen/iter/binder_written_type_run.k	iter.for-loops	conv.user,generators
@@ -2184,6 +2190,7 @@ codegen/nullable/builtin_type.k	null.operators	life.destruction,cxx.view,mod.pre
 codegen/nullable/capture_deref.k	null.narrowing	closures,null.operators
 codegen/nullable/carrier_test.k	null.narrowing	ptr.kinds,closures
 codegen/nullable/coalesce.k	null.operators	life.destruction,lower.sequencing,flow.control,parse.types
+codegen/nullable/coalesce_generic_move_only_run.k	null.operators	move.check,move.copy,generics.instantiation
 codegen/nullable/coalesce_move_only_borrow_run.k	null.operators	move.check,move.copy,closures
 codegen/nullable/coalesce_move_only_moves.k	null.operators	move.check,move.copy
 codegen/nullable/coalesce_safe_access_borrow_run.k	null.operators	move.check,move.copy
@@ -3328,6 +3335,8 @@ parser/disambiguation/dependent_static_path_baseline.k	parse.disambiguation	reso
 parser/disambiguation/eval_if_hoisted_generic/main.k	parse.disambiguation	eval.if,mod.import-forms
 parser/disambiguation/generic_args_deep_nesting_valid.k	parse.disambiguation	parse.types
 parser/disambiguation/generic_close_run.k	parse.disambiguation	lex.tokens,parse.types
+parser/disambiguation/generic_greater_compares.k	parse.disambiguation	parse.expr
+parser/disambiguation/generic_name_led_value_arg.k	parse.disambiguation	parse.types,generics.instantiation,eval.constants
 parser/disambiguation/generic_paren_compare_member.k	parse.disambiguation	parse.expr,parse.types
 parser/disambiguation/generic_paren_type_arg_missing_rparen.k	parse.disambiguation	parse.types,parse.recovery
 parser/disambiguation/generic_paren_value_arg.k	parse.disambiguation	parse.types,generics.instantiation,generics.specialization,eval.constants
@@ -4197,6 +4206,8 @@ sema/check/move_dtor_no_ctor_instance.k	life.special-members	generics.instantiat
 sema/check/move_out_through_pointer.k	move.copy	move.check,ptr.kinds
 sema/check/move_out_through_pointer_cases.k	move.copy	move.check,ptr.kinds
 sema/check/move_out_through_pointer_ok.k	move.check	move.copy,ptr.kinds
+sema/check/move_param_copy_only.k	move.check	move.copy,params.modes
+sema/check/move_param_copy_only_instance.k	move.check	move.copy,params.modes,generics.instantiation
 sema/check/move_param_pointee_use_after_move.k	move.check	params.modes,ptr.kinds
 sema/check/move_tuple.k	move.check	tuples,life.special-members
 sema/check/movecheck_cxx_arm_entry.k	move.check	cxx.exceptions,panic.try-catch,cxx.move-walk
@@ -5303,6 +5314,7 @@ sema/move_check/coalesce_move_only.k	move.check	null.operators,move.copy
 sema/move_check/coalesce_move_only_borrow_refused.k	move.copy	null.operators,move.check,closures
 sema/move_check/coalesce_move_only_refused.k	move.copy	null.operators,move.check
 sema/move_check/coalesce_right_operand_paths.k	move.check	null.operators,move.copy
+sema/move_check/const_nullable_copy_reject.k	move.copy	move.check,null.operators
 sema/move_check/const_param_container_no_move.k	move.copy	params.modes,lib.vector
 sema/move_check/const_to_move_param.k	move.check	params.modes
 sema/move_check/conversion_keeps_source.k	move.check	conv.user
@@ -5388,6 +5400,7 @@ sema/nullable/arm_known_null_expected.k	null.narrowing	expr.control
 sema/nullable/assign_refused_sets_state.k	null.narrowing	conv.primitive,lib.slice,stmt.bindings
 sema/nullable/capture_deref.k	null.narrowing	closures,ptr.kinds
 sema/nullable/cast_to_inner_note_unwrap.k	conv.casts	null.operators,diag.rendering
+sema/nullable/coalesce_generic_move_only_reject.k	null.operators	move.check,move.copy,generics.instantiation
 sema/nullable/coalesce_literal_operand.k	null.narrowing	expr.control
 sema/nullable/coalesce_types.k	null.operators	ops.builtin,conv.primitive
 sema/nullable/extension_operator_ambiguous.k	extend	null.operators,expr.overloads,diag.registry,diag.rendering

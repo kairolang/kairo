@@ -95,11 +95,12 @@ fn main() -> i32 {
 
 // RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX:      return((!this->cache.is_null()) ? this->cache.__value():(- 1));
-// CXX:      return((!t.is_null()) ? t.__value(): d);
+// CXX:      ::builtin::Null<T> __kairo_coal0 = static_cast<{{ ?}}::builtin::Null<T> &&>(t);
+// CXX-NEXT: ((!__kairo_coal0.is_null()) ? static_cast<T &&>(__kairo_coal0.__value()): static_cast<T &&>(d));
 // CXX:      ((!a.is_null()) ? a.__value(): 0);
 // CXX:      (*((!p.is_null()) ? p.__value():(& m)));
-// CXX:      ::builtin::Null<signed int> __kairo_coal0 ={{ ?}}::{{.*}}find(5);
-// CXX-NEXT: ((!__kairo_coal0.is_null()) ? static_cast<signed int &&>(__kairo_coal0.__value()): 100);
+// CXX:      ::builtin::Null<signed int> __kairo_coal1 ={{ ?}}::{{.*}}find(5);
+// CXX-NEXT: ((!__kairo_coal1.is_null()) ? static_cast<signed int &&>(__kairo_coal1.__value()): 100);
 // CXX:      static_cast<{{ ?}}::builtin::Null<signed int> &&>(__kairo_coal{{[0-9]+}}.__value()): b);
 // CXX:      ((!x.cache.is_null()) ? x.cache.__value(): 11);
 // CXX:      static_cast<{{ ?}}::{{.*}}Widget &&>(__kairo_coal{{[0-9]+}}.__value()):{{ ?}}::{{.*}}Widget(9));

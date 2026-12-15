@@ -68,6 +68,7 @@ import Sema::Check::ClassLifecycle::{
 }
 import Sema::Check::Conformance::ConformanceChecking
 import Sema::Check::Move::MoveCheck::MoveCheck
+import Sema::Check::Move::Operands
 import Sema::Check::Move::Places
 import Sema::Check::Move::Report
 import Sema::Type::BinderBorrow::note_borrowed_binder
@@ -346,7 +347,8 @@ extend MoveCheck {
     }
 
     /// SC182E at `e`, whose value is copied and cannot be: `why` says why
-    /// the copy is the transfer here. False when the type can be copied.
+    /// the copy is the transfer here. False when the type can be copied, or
+    /// for a `T?` when its T can.
     /// With `offer`, a place whose type copies itself gets the `.copy()`
     /// fix-it (_offer_copy). `bb`: the borrowing binder `e` reads, which
     /// gets its own note (BinderBorrow). `later`: a read of `e` after the
@@ -357,9 +359,15 @@ extend MoveCheck {
                      offer:     bool                 = true,
                      bb:        *VariableDecl? = null,
                      later:     *Expr?         = null) -> bool {
-        var tf             = LifecycleFacts()
-        var rd:     *Decl? = null
-        var *facts?        = self._uncopyable_facts(e->type_, &tf, &rd)
+        var tf         = LifecycleFacts()
+        var rd: *Decl? = null
+        // a `T?` copies and moves as its T does (moves_on_pass)
+        var *inner? = self._tu.nullable_inner(self._tu.as_value(e->type_))
+        var *facts? = self._uncopyable_facts(
+            self._tu.strip_nullables(self._tu.as_value(e->type_)),
+            &tf,
+            &rd,
+        )
 
         if facts == &null {
             return false
@@ -374,7 +382,9 @@ extend MoveCheck {
 
         b.first(e->range)
         b.note(e->range.start, why)
-        if offer {
+        if offer && inner != &null {
+            self._payload_copy_fix(&b, e, inner)
+        } else if offer {
             self._offer_copy(&b, e)
         }
 

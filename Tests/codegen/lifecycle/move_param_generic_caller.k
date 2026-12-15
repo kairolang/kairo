@@ -89,8 +89,8 @@ fn main() -> i32 {
         return 3
     }
 
-    // A COPY class has no move constructor: its "move" is one copy.
-    var rg = take_u<C>(unsafe &g)
+    // A COPY class has no move constructor: std::move of one is one copy.
+    var rg = take_std<C>(unsafe &g)
     if copies != 1 || rg.k != 7 {
         return 4
     }

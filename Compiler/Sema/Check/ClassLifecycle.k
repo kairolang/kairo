@@ -4091,14 +4091,16 @@ pub fn moves_on_pass(sc: *SemaContext, written: *Type?) -> bool {
 }
 
 /// `t` (through a C++ reference) definitely cannot be copied: a record, a
-/// tuple or a nullable of one whose facts say so. A type that hangs on a
-/// generic parameter is not one here; its instance decides
+/// tuple or a nullable of one whose facts say so, or an array, which is no
+/// value whatever its elements are (collections.mdx). A type that hangs on
+/// a generic parameter is not one here; its instance decides
 /// (binder_mode_by_instance).
 ///
 /// A plain `for` or `case` binder of such a type borrows its element
 /// read-only rather than copying it (control-flow.mdx, Loop binders).
 pub fn cannot_copy(sc: *SemaContext, t: *Type?) -> bool {
-    return _cannot_transfer(sc, t, false)
+    return isa_and_present<FixedArrayType>(TypeUtil(sc).as_value(t))
+        || _cannot_transfer(sc, t, false)
 }
 
 /// `t` (through a C++ reference) definitely cannot be moved, so not handed
@@ -4260,6 +4262,57 @@ priv fn _canon_or(t: *Type?) -> *Type? {
     }
 
     return t
+}
+
+/// The Kairo record `t` names when it is copy-only: it writes a `@copy`
+/// constructor, so it has no move of its own (Doc: Parameter Modes, `@move`
+/// is checked). Null for a dependent type (the instance decides), a tuple,
+/// a record imported from C++ (clang's constructors, nothing written) and
+/// a record that writes no transfer constructor (DEFAULT, folded).
+pub fn copy_only_record(sc: *SemaContext, t: *Type?) -> *Decl? {
+    if t == &null {
+        return &null
+    }
+
+    var tu  = TypeUtil(sc)
+    var *c? = tu.as_value(t)
+    if c == &null || c->is_dependent() || c->is_instantiation_dependent() || tu.is_tuple(c) {
+        return &null
+    }
+
+    var *r? = tu.record_decl(c)
+    if r == &null
+        || isa<InterfaceDecl>(r)
+        || decl_is_imported(r)
+        || MemberLookup::filled_by_clang(r) {
+        return &null
+    }
+
+    var *f = lifecycle_of(sc)->facts_of(r)
+    if !f->user_transfer || f->category != LifecycleCategory::Copy {
+        return &null
+    }
+
+    return r
+}
+
+/// SC001E as data for `@move` on the parameter `pname` of `rd`, a record
+/// copy_only_record named: the declaration reports it with a fix-it, an
+/// instance (DestructibleCheck) at its use with the chain.
+pub fn copy_only_move_failure(sc:          *SemaContext,
+                              rd:          *Decl,
+                              const pname: string) -> LifecycleFailure {
+    var mv = LangAttrs::at(LangAttrs::param_move())
+    var cn = TypeUtil(sc).decl_name(rd)
+    var x  = LifecycleFailure()
+    x.msg = f"parameter '{pname}' cannot be '{mv}': '{cn}' is copy-only and has no move"
+    x.add_note(
+        DiagID::I900N,
+        rd->range,
+        f"'{cn}' declares '{LangAttrs::at(LangAttrs::transfer_copy())}' and no '{mv}' constructor",
+    )
+
+    return x
 }
 
 /// `t` hangs on a generic parameter, so whether a plain binder of it copies

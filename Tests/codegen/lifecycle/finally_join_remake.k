@@ -69,7 +69,7 @@ class Res {
     }
 }
 
-fn sink_cp(@move c: Cp) { println(f"sink_cp {c.id}") }
+fn sink_cp(c: Cp) { println(f"sink_cp {c.id}") }
 
 fn take(r: Res) { println(f"take {r.id}") }
 
@@ -77,14 +77,14 @@ fn sink_res(@move r: Res) { println(f"sink_res {r.id}") }
 
 fn cp_move_first(c: bool) {
     var r = Cp(1)
-    if c { sink_cp(r) } else { r.finally() }
+    if c { sink_cp(std::move(r)) } else { r.finally() }
     r = Cp(2)
     println(f"cp_move_first {r.id}")
 }
 
 fn cp_finally_first(c: bool) {
     var r = Cp(3)
-    if c { r.finally() } else { sink_cp(r) }
+    if c { r.finally() } else { sink_cp(std::move(r)) }
     r = Cp(4)
     println(f"cp_finally_first {r.id}")
 }

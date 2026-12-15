@@ -140,6 +140,8 @@ import Location::SourceRange::SourceRange
 import Sema::Check::ClassLifecycle::{
     binder_mode_by_instance,
     cannot_copy,
+    copy_only_move_failure,
+    copy_only_record,
 }
 import Sema::Check::ConstEval::ConstEval
 import Sema::Check::EffectPropagation::panic_in_generic
@@ -1140,6 +1142,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             }
         }
 
+        self._reject_move_of_copy_only(n)
+
         // A definition takes and returns by value only what can be an
         // object: not an abstract class, not a record only ever forward-
         // declared. Left to clang, both were CL001E on the
@@ -1321,6 +1325,58 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         self.dyn()->ovl.unsafe_depth = saved_unsafe
         self.pop_frame()
         return n
+    }
+
+    /// `@move` on a parameter of a copy-only class: the class has no move,
+    /// so the mode promises a hand-off the type cannot make (Doc: Parameter
+    /// Modes, `@move` is checked). Patterns only: an instance's `T` is a
+    /// generic `@move x: T`, which every type may fill. A C++ declaration
+    /// (ffi linkage or a header's) spells its own `T&&` and is left alone.
+    priv fn _reject_move_of_copy_only(self, n: *FunctionDecl) {
+        if n->has_ffi_linkage() || n->clang_decl != &null || decl_is_instance(n) {
+            return
+        }
+
+        for var i: usize = 0; i < n->params.size(); ++i {
+            var *p = n->params[i]
+            if p == &null || p->is_self || p->type_ == &null || p->mode != ParamMode::Move {
+                continue
+            }
+
+            // type written out: inferred through dyn() it stays unresolved in
+            // this `: type` body, and unwrap! can't be emitted
+            var rd: *Decl? = copy_only_record(
+                self.dyn()->sc,
+                unwrap!(p->type_)->canonical,
+            )
+
+            if rd == &null {
+                continue
+            }
+
+            var x = copy_only_move_failure(
+                self.dyn()->sc,
+                unwrap!(rd),
+                self.dyn()->tu.param_name(p),
+            )
+
+            var at = p->mode_range
+            if !at.is_valid() {
+                at = p->range
+            }
+
+            var b = self.dyn()->sc->diag->report(x.id, at.start, x.msg.copy())
+            b.first(p->range)
+            x.put_notes(&b)
+            if p->mode_range.is_valid() {
+                b.remove(
+                    p->mode_range,
+                    f"remove '{LangAttrs::at(LangAttrs::param_move())}'; a plain parameter takes the copy",
+                )
+            }
+
+            b.emit()
+        }
     }
 
     /// Whether the function is spelled `noexcept` (FunctionDecl::no_unwind),
@@ -3547,7 +3603,6 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             if is_null_addr(b)
                 || b->is_discard
                 || b->decl == &null
-                || b->type_ != &null
                 || b->shorthand.has(Statements::BindingShorthand::Pointer)
                 || b->shorthand.has(Statements::BindingShorthand::Nullable) {
                 continue
@@ -3555,6 +3610,20 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
             var *vd? = dyn_cast_if_present<VariableDecl>(b->decl)
             if vd == &null || vd->type_ == &null {
+                continue
+            }
+
+            if b->type_ != &null {
+                if !vd->is_poisoned() && isa_and_present<FixedArrayType>(canon_unqual(vd->type_)) {
+                    var nm = self.dyn()->sc->ctx->get_spelling(vd->name)
+                    self.dyn()->sc->diag->report(
+                        DiagID::SC083E,
+                        b->range.start,
+                        f"an array is not copyable; drop the written type and '{nm}' borrows the element, or bind '*{nm}' to point at it",
+                    ).first(b->range)->emit()
+                    vd->poison()
+                }
+
                 continue
             }
 

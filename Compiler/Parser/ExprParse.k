@@ -119,6 +119,7 @@ import Token::TokenKind::{
     TokenKind,
     is_annotation,
     is_builtin,
+    is_literal,
     is_unary_operator,
     token_kind_to_readable_string,
 }
@@ -141,7 +142,7 @@ pub enum SyncCtx derives u8 {
 /// nested in ExprParse<T>: the FlagBit extension needs a type it can
 /// name, and an enum nested in a class template is not one.
 enum ExprStopBit derives u8 {
-    StopAngle       = 1 << 0, ///< also stop at > >> at depth 0 (generic param defaults)
+    StopAngle       = 1 << 0, ///< also stop at the > >> that closes a generic list (angle_closes)
     StopParen       = 1 << 1, ///< also stop at ) at depth 0
     StopSquare      = 1 << 2, ///< also stop at ] at depth 0
     StopBrace       = 1 << 3, ///< also stop at } at depth 0
@@ -917,10 +918,139 @@ pub class <T: type> ExprParse {
 
         if (k == TokenKind::OpGreater || k == TokenKind::OpGreaterGreater)
             && stop.has(Self::ExprStopKind::StopAngle) {
-            return true
+            return self.angle_closes()
         }
 
         return false
+    }
+
+    /// whether the `>` or `>>` at the cursor closes the generic list it
+    /// stands in. It compares or shifts (`Flag<N > 8>()`, `Buf<N >> 1>`)
+    /// when the token after it starts an operand and cannot follow a closed
+    /// list, and a later `>` closes the list instead. After `(`, `*` or `&`,
+    /// which go on from a closed list too, and at a line's end, it closes.
+    ///
+    /// a list read on speculation may be two comparisons (`a.f < n && m > 8
+    /// && k > (2)`). There the `>` must also be chained to the list's `<`
+    /// or to its closer, as in no valid pair of comparisons.
+    pub fn angle_closes(self) -> bool {
+        var at     = self.dyn()->c_idx
+        var k      = self.dyn()->ig_peek_kind()
+        var prefix = k == TokenKind::OpMinus || k == TokenKind::OpExclaim || k == TokenKind::KwNot
+
+        if (!is_literal(k))
+            && k != TokenKind::OpTilde
+            && k != TokenKind::KwCompl
+            && k != TokenKind::KwSizeOf
+            && k != TokenKind::KwAlignOf
+            && (!prefix || self.dyn()->_operand_type) {
+            return true
+        }
+
+        var end = self._angle_end(at + 1)
+        if end == 0 {
+            return true
+        }
+
+        return self.dyn()->_angle_guess
+            && !self._binds_tight(self.dyn()->_angle_from, at)
+            && !self._binds_tight(at + 1, end)
+    }
+
+    /// index of the `>` or `>>` that closes the list the token `from` is
+    /// in, or 0 when the statement ends first. Tokens only: a parse here
+    /// would make a row of `>` exponential.
+    priv fn _angle_end(self, from: usize) -> usize {
+        var nest: u32 = 0                       // ( [ {
+        var open: u32 = 0                       // nested lists
+        var n         = self.dyn()->span.size()
+        for var i: usize = from; i < n; ++i {
+            var k = self.dyn()->resolve_kind_deep(self.dyn()->span.get(i))
+            if k == TokenKind::OpLParen || k == TokenKind::OpLSquare || k == TokenKind::OpLBrace {
+                nest += 1
+                continue
+            }
+
+            if k == TokenKind::OpRParen || k == TokenKind::OpRSquare || k == TokenKind::OpRBrace {
+                if nest == 0 {
+                    return 0
+                }
+
+                nest -= 1
+                continue
+            }
+
+            if k == TokenKind::TkEof {
+                return 0
+            }
+
+            if nest > 0 {
+                continue
+            }
+
+            if k == TokenKind::OpSemicolon
+                || self._infix_precedence(k) == Self::Precedence::Assign {
+                return 0
+            }
+
+            if k == TokenKind::TkNewLine {
+                // a list goes on over a line after a `,` or before its closer
+                var p = self.dyn()->resolve_kind_deep(
+                    self.dyn()->span.get(i - 1),
+                )
+
+                var x = self.dyn()->resolve_kind_deep(
+                    self.dyn()->span.get(i + 1),
+                )
+
+                if p != TokenKind::OpComma
+                    && p != TokenKind::TkNewLine
+                    && x != TokenKind::OpGreater
+                    && x != TokenKind::OpGreaterGreater {
+                    return 0
+                }
+            } else if k == TokenKind::OpLess {
+                var *name = self.dyn()->span.get(i - 1)
+                if name->kind != TokenKind::LitIdentifier
+                    || self._generic_verdict(*name) != Self::GenericVerdict::NotGeneric {
+                    open += 1
+                }
+            } else if k == TokenKind::OpGreater || k == TokenKind::OpGreaterGreater {
+                var ends: u32 = if (k == TokenKind::OpGreater) => 1 else => 2
+                if ends > open {
+                    return i
+                }
+
+                open -= ends
+            }
+        }
+
+        return 0
+    }
+
+    /// no token in [from, to), outside brackets, is a `,` or an operator
+    /// that binds as a comparison or looser.
+    priv fn _binds_tight(self, from: usize, to: usize) -> bool {
+        var nest: u32 = 0
+        for var i: usize = from; i < to; ++i {
+            var k = self.dyn()->resolve_kind_deep(self.dyn()->span.get(i))
+            if k == TokenKind::OpLParen || k == TokenKind::OpLSquare || k == TokenKind::OpLBrace {
+                nest += 1
+            } else if k == TokenKind::OpRParen
+                || k == TokenKind::OpRSquare
+                || k == TokenKind::OpRBrace {
+                nest -= 1
+            } else if nest == 0 {
+                var p = self._infix_precedence(k)
+                if k == TokenKind::OpComma
+                    || p != Self::Precedence::None
+                        && (p as u8) <= (Self::Precedence::Comparison as u8) {
+                    return false
+                }
+            }
+        }
+
+        return true
     }
 
     /// true if the current token continues a value expression, i.e. it is
@@ -930,16 +1060,17 @@ pub class <T: type> ExprParse {
     /// (`Foo<i32, N + 1>`, `Foo<i32, bar()>`) from a type argument: a
     /// clean type parse that stops here on an operator means the arg was
     /// really a value expression that merely began with a type-shaped
-    /// token. The generic-list terminators `,` `>` `>>` are deliberately
-    /// excluded (`>`/`>>` are operators in the precedence table but here
-    /// they close the list, not continue an expression).
+    /// token. The generic-list terminator `,` is deliberately excluded, and
+    /// so are the `>` and `>>` that close the list (angle_closes).
     pub fn at_value_expr_continuation(self) -> bool {
         var k = self.dyn()->ig_kind()
 
-        if k == TokenKind::OpComma
-            || k == TokenKind::OpGreater
-            || k == TokenKind::OpGreaterGreater {
+        if k == TokenKind::OpComma {
             return false
+        }
+
+        if k == TokenKind::OpGreater || k == TokenKind::OpGreaterGreater {
+            return !self.angle_closes()
         }
 
         // `impl` / `derives` are constraint operators (bound/heritage/requires
@@ -950,8 +1081,9 @@ pub class <T: type> ExprParse {
             return false
         }
 
-        // postfix openers: call, subscript, member access
-        if k == TokenKind::OpLParen
+        // a cast, and the postfix openers: call, subscript, member access
+        if k == TokenKind::KwAs
+            || k == TokenKind::OpLParen
             || k == TokenKind::OpLSquare
             || k == TokenKind::OpDot
             || k == TokenKind::OpArrow
@@ -1971,7 +2103,7 @@ pub class <T: type> ExprParse {
                 self.dyn()->advance(T::SkipNL::After)
             }
 
-            ty = self.dyn()->parse_type()
+            ty = self.dyn()->parse_operand_type()
             var is_type = ty != &null && !is_recovery(unwrap!(ty))
             if is_type && has_paren {
                 if self.dyn()->check(TokenKind::OpRParen) {
@@ -3452,7 +3584,7 @@ pub class <T: type> ExprParse {
             self.dyn()->advance()
         }
 
-        var target: *Type? = self.dyn()->parse_type()
+        var target: *Type? = self.dyn()->parse_operand_type()
         if target == &null || is_recovery(target) {
             return &null // guard dtor pops suppress + rolls cursor back to `as`
         }

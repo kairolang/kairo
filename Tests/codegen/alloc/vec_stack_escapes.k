@@ -137,9 +137,9 @@ fn return_slice(a: i32) -> [const i32;] {
 }
 
 @no_inline
-fn return_elem(a: i32) -> *const i32 {
+fn return_elem(a: i32) -> unsafe *const i32 {
     var v: [i32] = [a, a + 1]
-    return &v[0]
+    return unsafe &v[0]
 }
 
 @no_inline

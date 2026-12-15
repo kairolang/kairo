@@ -54,7 +54,7 @@ class MBuf {
     }
 }
 
-fn keep_c(@move b: CBuf) -> usize { return b.xs.size() }
+fn keep_c(b: CBuf) -> usize { return b.xs.size() }
 
 fn take_m(b: MBuf) -> usize { return b.xs.size() }
 
@@ -63,7 +63,7 @@ fn keep_m(@move b: MBuf) -> usize { return b.xs.size() }
 fn c_join(c: bool) -> usize {
     var b = CBuf(100)
     var n: usize = 0
-    if c { n = keep_c(b) } else { b.finally() }
+    if c { n = keep_c(std::move(b)) } else { b.finally() }
     b = CBuf(200)
     return n + b.xs.size()
 }
@@ -71,7 +71,7 @@ fn c_join(c: bool) -> usize {
 fn c_join_swapped(c: bool) -> usize {
     var b = CBuf(300)
     var n: usize = 0
-    if c { b.finally() } else { n = keep_c(b) }
+    if c { b.finally() } else { n = keep_c(std::move(b)) }
     b = CBuf(400)
     return n + b.xs.size()
 }

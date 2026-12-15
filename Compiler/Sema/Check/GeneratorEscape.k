@@ -668,6 +668,16 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
 
     priv fn _check_return(self, value: *Expr?) {
         var b = self._kept(value, self._ret)
+        // An element of a vector or a map the function destroys on the way out.
+        var *place? = address_operand(value)
+        if !b.temp
+            && b.origin == 0
+            && place != &null
+            && !self._tu.is_unsafe_ptr(self._tu.strip_nullable(unwrap!(value)->type_))
+            && self._esc.owned_part(place) {
+            b = self._held(place, false)
+        }
+
         if b.temp || b.origin > 0 {
             // A vector returned as a slice is named by the slice.
             var *slot? = self._slot(self._ret)

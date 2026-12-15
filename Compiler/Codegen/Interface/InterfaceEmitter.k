@@ -1048,9 +1048,19 @@ pub class InterfaceEmitter {
             )
 
             self._cg->out()->brk()
+            // an array record has a copy constructor, an array no copy: the
+            // record is told by its `__kairo_raw`, which reads the same
+            // where the record is not defined
+            var cp = LowerTargets::binder_type() + "_copies"
             self._cg->out()->spell(
                 self._tu_at(),
-                "template <class T> using " + LowerTargets::binder_type() + " = __type_pack_element<__is_constructible(T, T&) ? 0 : 1, T, const T&>;",
+                "template <class T, class = void> inline constexpr bool " + cp + " = __is_constructible(T, T&); template <class T> inline constexpr bool " + cp + "<T, decltype(static_cast<typename T::__kairo_raw*>(nullptr), void())> = false;",
+            )
+
+            self._cg->out()->brk()
+            self._cg->out()->spell(
+                self._tu_at(),
+                "template <class T> using " + LowerTargets::binder_type() + " = __type_pack_element<" + cp + "<T> ? 0 : 1, T, const T&>;",
             )
 
             self._cg->out()->brk()

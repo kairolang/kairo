@@ -48,11 +48,18 @@ import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::NoteText::type_declared_here
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
-import Sema::Check::ClassLifecycle::LifecycleFacts
+import Sema::Check::ClassLifecycle::{
+    LifecycleCategory,
+    LifecycleFacts,
+    LifecycleTri,
+    lifecycle_of,
+    moves_on_pass,
+}
 import Sema::Check::Conformance::ConformanceChecking
 import Sema::Check::Move::Copies
 import Sema::Check::Move::Marks
 import Sema::Check::Move::MoveCheck::MoveCheck
+import Sema::Check::Move::Pending
 import Sema::Check::Move::Places
 import Sema::Check::Move::Report
 import Sema::Check::Move::Scans::NameScan
@@ -288,19 +295,18 @@ extend MoveCheck {
         }
 
         var *inner? = self._tu.nullable_inner(self._tu.as_value(bo->lhs->type_))
-
-        if inner == &null || inner->is_dependent() {
-            return
-        }
-
-        var tf         = LifecycleFacts()
-        var rd: *Decl? = null
-        if self._uncopyable_facts(inner, &tf, &rd) == &null {
+        var moves   = self._payload_moves(inner)
+        if moves == LifecycleTri::No {
             return
         }
 
         var *d? = if (isa<NamedIdentExpr>(x)) => (cast<NamedIdentExpr>(x)->resolved_decl)
                   else => &null
+        if moves == LifecycleTri::Unknown {
+            self._take_by_instance(bo, bo->lhs, x, self._names(bo->rhs, d))
+            return
+        }
+
         var nm = self._spelled(x)
         if d != &null && self._names(bo->rhs, d) {
             self._coalesce_copy_error(
@@ -345,6 +351,51 @@ extend MoveCheck {
         }
 
         self._derived_sites.push(bo)
+    }
+
+    /// Whether a `??` that takes a value of type `t` out of a place has to
+    /// move it: No when `t` copies, Unknown when a generic parameter decides.
+    priv fn _payload_moves(self, t: *Type?) -> LifecycleTri {
+        if t == &null {
+            return LifecycleTri::No
+        }
+
+        if !t->is_dependent() {
+            var tf         = LifecycleFacts()
+            var rd: *Decl? = null
+            return if (self._uncopyable_facts(t, &tf, &rd) != &null) => (LifecycleTri::Yes)
+                   else => LifecycleTri::No
+        }
+
+        if moves_on_pass(self.sc, t) {
+            return LifecycleTri::Yes
+        }
+
+        return if (lifecycle_of(self.sc)->facts_of_type(
+                   t,
+               ).category == LifecycleCategory::Unknown) => (LifecycleTri::Unknown)
+               else => LifecycleTri::No
+    }
+
+    /// Operand `e` of `bo` (`x` without its parentheses), whose value the
+    /// `??` takes and whose category the instance decides. A local or
+    /// by-value parameter moves at its last use, as any transfer of such a
+    /// value does (_dependent_transfer). Any other place, or one the other
+    /// operand names (`named`), copies at every instance, and one that
+    /// cannot copy the value reports it (ConformanceChecking::_reuse_in).
+    priv fn _take_by_instance(self,
+                              bo:    *Expressions::BinaryOperatorExpr,
+                              e:     *Expr,
+                              x:     *Expr,
+                              named: bool) {
+        if self._returned_local(x) && !named && !self._const_place(x) && !place_has_const_root(x) {
+            self._dependent_transfer(e)
+            return
+        }
+
+        if !self._st.dead {
+            self._keep_reuse(e, bo)
+        }
     }
 
     /// `x?.m` is `if x? => x.m else null` (Compiler/Spec/Nullables.md#safe-access),
@@ -465,13 +516,13 @@ extend MoveCheck {
         var *t?     = self._tu.as_value(y->type_)
         var *inner? = self._tu.nullable_inner(t)
         var *pay?   = if (inner != &null) => (inner) else => t
-        if pay == &null || pay->is_dependent() {
+        var moves   = self._payload_moves(pay)
+        if moves == LifecycleTri::No {
             return
         }
 
-        var tf         = LifecycleFacts()
-        var rd: *Decl? = null
-        if self._uncopyable_facts(pay, &tf, &rd) == &null {
+        if moves == LifecycleTri::Unknown {
+            self._take_by_instance(bo, y, x, false)
             return
         }
 
@@ -514,7 +565,7 @@ extend MoveCheck {
 
     /// On `b`, the fix-it that copies the payload `inner` of the nullable
     /// place `e` (`e?.copy()`, a `T?` again) when `inner` copies itself.
-    priv fn _payload_copy_fix(self, b: *DiagBuilder, e: *Expr, inner: *Type?) {
+    prot fn _payload_copy_fix(self, b: *DiagBuilder, e: *Expr, inner: *Type?) {
         if ConformanceChecking(self.sc).copy_method(inner) == &null {
             return
         }

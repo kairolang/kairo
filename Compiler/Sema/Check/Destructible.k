@@ -49,7 +49,10 @@
 ///     initializer or a temporary, is never moved; a record that holds the
 ///     T by value is itself unmovable, which each move of it reports. A
 ///     transfer constructor or a function with a `@move` parameter at such
-///     a type is left to the call's own error.
+///     a type is left to the call's own error. A `@move` parameter of a
+///     generic's `T` at a copy-only class (copy_only_record) is SC001E at
+///     the instance's use, as a written `@move` parameter of that class is
+///     at its declaration.
 ///
 ///   Errors: SC486E.
 ///
@@ -80,6 +83,7 @@ import AST::ExprFacts::{
     CalleeOpt,
     callee_decl,
 }
+import AST::LangItems::LangAttrs
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -126,6 +130,8 @@ import Sema::Check::ClassLifecycle::{
     LifecycleFailure,
     LifecycleTri,
     cannot_move,
+    copy_only_move_failure,
+    copy_only_record,
     ctor_own_field_write,
     lifecycle_of,
     unmovable_failure,
@@ -313,6 +319,10 @@ pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
             return true
         }
 
+        if self._moves && n->mode == ParamMode::Move {
+            self._move_param_of_copy_only(n)
+        }
+
         // an unnamed one has no name token to point at, only its type
         var at = if (n->unname) => n->range else => n->name.range
         self._declared(n, n->type_, at, "takes")
@@ -369,22 +379,46 @@ pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
             return
         }
 
-        self._reported = true
-        var *g = unwrap!(self._generic)
-        var u  = unmovable_failure(self.sc, it)
-        var x  = LifecycleFailure()
-        x.id  = u.id
-        x.msg = f"in '{self._iname}', {u.msg}"
         var ts = self._tu.str(it)
-        var gn = decl_name(g, self.sc->ctx)
+        var gn = decl_name(unwrap!(self._generic), self.sc->ctx)
         var held = if (verb == "holds") => f"moves a '{ts}' into {self._label(d)}"
                    else => f"takes or returns a '{ts}' by value"
-        x.add_note(
-            DiagID::I900N,
-            decl_name_tok(g).range,
+        self._push_unmovable(
+            unmovable_failure(self.sc, it),
             f"every type parameter may be moved, and '{gn}' {held}",
         )
+    }
 
+    /// Move mode: `n` is a `@move` parameter whose type at the instance is
+    /// copy-only (copy_only_record): the declaration of such a parameter is
+    /// an error, and a generic's `@move x: T` leaves it to each instance.
+    priv fn _move_param_of_copy_only(self, n: *ParamDecl) {
+        var *it? = self._value_type(n->type_)
+        if self._reported || it == &null {
+            return
+        }
+
+        var *rd? = copy_only_record(self.sc, it)
+        if rd == &null {
+            return
+        }
+
+        var gn = decl_name(unwrap!(self._generic), self.sc->ctx)
+        self._push_unmovable(
+            copy_only_move_failure(self.sc, unwrap!(rd), self._tu.param_name(n)),
+            f"'{gn}' takes a '{self._tu.str(unwrap!(it))}' by '{LangAttrs::at(LangAttrs::param_move())}', so every type it is instantiated with must be movable",
+        )
+    }
+
+    /// Move mode: `u`, the reason the instance's value cannot be moved,
+    /// said at the instance with `held`, a note at the generic, then `u`'s
+    /// own notes. Only the first failure of the instance is kept.
+    priv fn _push_unmovable(self, u: LifecycleFailure, const held: string) {
+        self._reported = true
+        var x = LifecycleFailure()
+        x.id  = u.id
+        x.msg = f"in '{self._iname}', {u.msg}"
+        x.add_note(DiagID::I900N, decl_name_tok(unwrap!(self._generic)).range, held)
         for var k: usize = 0; k < u.note_ids.size(); ++k {
             x.add_note(u.note_ids[k], u.note_at[k], u.note_msg[k])
         }

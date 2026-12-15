@@ -99,7 +99,7 @@ fn const_binding_to_move_param() -> i32 {
 
 fn generic_move_param_consumes_copy_type() -> i32 {
     var c = Cp(1)
-    var r = gen_move(c)
+    var r = gen_move(c) //! SC001E
     return r + c.id //! SC052E
 }
 
@@ -145,6 +145,7 @@ fn non_transfer_std_move() -> i32 {
 // CHECK: copy_and_move_errors.k:75:{{[0-9]+}}: error [SC182E]:
 // CHECK: copy_and_move_errors.k:92:{{[0-9]+}}: error [SC052E]:
 // CHECK: copy_and_move_errors.k:97:{{[0-9]+}}: error [SC301E]:
+// CHECK: copy_and_move_errors.k:102:{{[0-9]+}}: error [SC001E]: in 'gen_move<Cp>', parameter 'x' cannot be '@move'
 // CHECK: copy_and_move_errors.k:103:{{[0-9]+}}: error [SC052E]:
 // CHECK: copy_and_move_errors.k:109:{{[0-9]+}}: error [SC052E]:
 // CHECK: copy_and_move_errors.k:114:{{[0-9]+}}: error [SC182E]:

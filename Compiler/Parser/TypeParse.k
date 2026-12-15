@@ -135,6 +135,24 @@ pub class <T: type> TypeParse {
     /// rollback cannot leave a debt behind that a later list pays wrongly.
     pub var _angle_debt: u8 = 0
 
+    /// The generic argument list being read: the index of its first token,
+    /// and whether it, or a list around it, is read on speculation
+    /// (ExprParse::angle_closes).
+    pub var _angle_from:  usize = 0
+    pub var _angle_guess: bool  = false
+
+    /// An operator may follow the type being read (`x as Foo<N> - 1`).
+    pub var _operand_type: bool = false
+
+    /// a type that an operator may follow: a cast's, `sizeof`'s.
+    pub fn parse_operand_type(self) -> *Type? {
+        var was = self._operand_type
+        self._operand_type = true
+        var ty: *Type? = self.parse_type()
+        self._operand_type = was
+        return ty
+    }
+
     /// a nested generic consumed `>>`: the enclosing list's `>` is gone.
     pub inline fn owe_close(self) {
         self._angle_debt = 1
@@ -2208,9 +2226,24 @@ pub class <T: type> TypeParse {
     ///
     /// ### Returns
     /// true if the argument list closed successfully.
-    inline fn _parse_generic_args(self,
-                                  out:         *llvm::SmallVector<Types::ChainType::GenericArg, 4>,
-                                  paren_value: bool = true) -> bool {
+    fn _parse_generic_args(self,
+                           out:         *llvm::SmallVector<Types::ChainType::GenericArg, 4>,
+                           paren_value: bool = true) -> bool {
+        var from  = self._angle_from
+        var guess = self._angle_guess
+        self._angle_from  = self.dyn()->c_idx + 1
+        self._angle_guess = guess || !paren_value
+        var closed = self._generic_arg_list(out, paren_value)
+        self._angle_from  = from
+        self._angle_guess = guess
+        return closed
+    }
+
+    priv inline fn _generic_arg_list(
+        self,
+        out:         *llvm::SmallVector<Types::ChainType::GenericArg, 4>,
+        paren_value: bool,
+    ) -> bool {
         var start_range = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `<`
         self.dyn()->nl_push()                 // suppress newlines inside `< >`
@@ -2416,20 +2449,43 @@ pub class <T: type> TypeParse {
         return self.parse_type(false, skip_newline, true)
     }
 
-    /// probes whether the `(`-led argument at the cursor parses as a type.
+    /// probes whether the `(`-led argument at the cursor parses as a type,
+    /// up to its `)`: `(N + 1)` parses as far as `N`.
     /// silent and never committed: the guard rewinds to the `(` on return,
     /// and the caller reparses a type for real so its own diagnostics (a
     /// missing `)`) are still reported.
     priv fn _paren_arg_is_type(self, skip_newline: bool) -> bool {
         type ASTTentativeGuard = T::TentativeGuard
 
+        var close         = self._paren_end()
         var t             = ASTTentativeGuard(self.dyn())
         var probe: *Type? = self.parse_type(false, skip_newline, true)
-        return probe != &null && !is_recovery(probe)
+        return probe != &null && !is_recovery(probe) && self.dyn()->c_idx > close
+    }
+
+    /// index of the `)` that closes the `(` at the cursor, 0 when it has none.
+    priv fn _paren_end(self) -> usize {
+        var nest: u32 = 0
+        var n         = self.dyn()->span.size()
+        for var i: usize = self.dyn()->c_idx; i < n; ++i {
+            var k = self.dyn()->resolve_kind_deep(self.dyn()->span.get(i))
+            if k == TokenKind::OpLParen || k == TokenKind::OpLSquare || k == TokenKind::OpLBrace {
+                nest += 1
+            } else if k == TokenKind::OpRParen
+                || k == TokenKind::OpRSquare
+                || k == TokenKind::OpRBrace {
+                nest -= 1
+                if nest == 0 {
+                    return if k == TokenKind::OpRParen => i else => 0
+                }
+            }
+        }
+
+        return 0
     }
 
     /// a value generic argument: an expression that stops at the list's
-    /// `,` and at a `>` / `>>`, which close the list here, not compare.
+    /// `,` and at the `>` / `>>` that closes it (ExprParse::angle_closes).
     priv inline fn _parse_generic_value_arg(self) -> *Type? {
         return self._parse_type_expr(
             self.dyn()->stop_on(T::ExprStopKind::StopAngle).plus(

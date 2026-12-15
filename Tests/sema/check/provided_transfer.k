@@ -1,4 +1,4 @@
-ffi "c++" import "<mutex>";
+ffi "c++" import "<mutex>"; import std;
 class Guard {
     var m: cxx::std::mutex;
     fn Guard(self) = default
@@ -23,10 +23,10 @@ class <T> BoxCopy {
     @copy
     fn BoxCopy(self, const other: Self) { }
 }
-fn sink_g(@move g: Guard) { }
+fn <T> sink_g(@move g: T) { }
 fn sink_m(@move m: Mover) { }
 fn f(g: Guard, m: Mover) {
-    sink_g(g);                              // expect: clean -- a copy is a valid move
+    var moved = std::move(g);               // expect: clean -- a hand-written @copy also moves
     sink_m(m);                              // expect: clean
 }
 

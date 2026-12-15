@@ -154,6 +154,28 @@ fn ok_view(const v: [i32]) -> [const i32;] {
     return v
 }
 
+fn vector_element(a: i32) -> *const i32 {
+    var v: [i32] = [a, a + 1]
+    return &v[0]
+}
+
+fn map_value(m: {i32: i32}) -> *i32? {
+    return &m[1]
+}
+
+fn ok_lent_element(const v: [i32]) -> *const i32 {
+    return &v[0]
+}
+
+fn ok_slice_element(s: [i32;]) -> *i32 {
+    return &s[0]
+}
+
+fn ok_unsafe_element(a: i32) -> unsafe *const i32 {
+    var v: [i32] = [a, a + 1]
+    return unsafe &v[0]
+}
+
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
 // CHECK: address_of_local_returned.k:23:12: error [SC484E]: a pointer that borrows 'n' is returned from the function, but 'n' is destroyed at the end of its block
@@ -171,3 +193,5 @@ fn ok_view(const v: [i32]) -> [const i32;] {
 // CHECK: address_of_local_returned.k:141:12: error [SC484E]: a slice that borrows 'a' is returned from the function, but 'a' is destroyed at the end of its block
 // CHECK: address_of_local_returned.k:145:12: error [SC484E]: a slice that borrows 'v' is returned from the function, but 'v' is destroyed when the function returns
 // CHECK: address_of_local_returned.k:150:12: error [SC484E]: a 'V' that borrows 'v' is returned from the function, but 'v' is destroyed at the end of its block
+// CHECK: address_of_local_returned.k:159:12: error [SC484E]: a pointer that borrows 'v' is returned from the function, but 'v' is destroyed at the end of its block
+// CHECK: address_of_local_returned.k:163:12: error [SC484E]: a pointer that borrows 'm' is returned from the function, but 'm' is destroyed when the function returns

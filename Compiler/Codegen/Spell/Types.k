@@ -1757,7 +1757,18 @@ extend Speller {
                         rref:       u8 = 0) -> string {
         var *ra? = runtime_array_of(t)
         if ra != &null {
-            return self._join(self.rta_view(unwrap!(ra), is_const, subst, scope), name)
+            // never by value: a Value-mode one is a `const` parameter's view,
+            // in a `fn` type, which has no `const` of its own, as in a
+            // declaration
+            return self._join(
+                self.rta_view(
+                    unwrap!(ra),
+                    is_const || mode == ParamMode::Value,
+                    subst,
+                    scope,
+                ),
+                name,
+            )
         }
 
         // A unit holds nothing to share or write back: by value in every mode.
