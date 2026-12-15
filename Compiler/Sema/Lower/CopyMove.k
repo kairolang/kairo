@@ -52,7 +52,10 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-import AST::ExprFacts::strip_parens
+import AST::ExprFacts::{
+    callee_expr_decl,
+    strip_parens,
+}
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -63,6 +66,7 @@ import AST::Node::Casting::{
     dyn_cast,
     dyn_cast_if_present,
 }
+import AST::Node::Declarations::FunctionDecl
 import AST::Node::Expressions::{
     CallExpr,
     CastMode,
@@ -197,7 +201,19 @@ pub class CopyMoveLowering derives ASTWriter<CopyMoveLowering> {
     /// as it is.
     priv fn _forwarded(self, out: *Expr) -> *Expr {
         var *c? = dyn_cast<CallExpr>(out)
-        if c == &null || out->type_ == &null || unwrap!(c)->args.size() != 1 || is_null_addr(unwrap!(c)->args[0]) {
+        if c == &null
+            || out->type_ == &null
+            || is_null_addr(unwrap!(c)->callee)
+            || unwrap!(c)->args.size() != 1
+            || is_null_addr(unwrap!(c)->args[0]) {
+            return out
+        }
+
+        // the site sets are keyed by address: a node a pass between MoveCheck
+        // and here freed and reused must not lose its call
+        var tu  = TypeUtil(self.sc)
+        var *f? = dyn_cast_if_present<FunctionDecl>(callee_expr_decl(unwrap!(c)->callee))
+        if f == &null || !tu.is_builtin_move(unwrap!(f)) {
             return out
         }
 

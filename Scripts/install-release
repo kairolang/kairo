@@ -27,6 +27,9 @@ set "x\" <# " "$@"
 #                    (default: https://github.com/kairolang/kairo/releases/latest/download, or
 #                     with KAIRO_VERSION https://github.com/kairolang/kairo/releases/download/v<version>;
 #                     a file:// URL works, for testing a local dist/ directory)
+#                    A pinned KAIRO_VERSION whose release v<version> does not exist installs the
+#                     newest release tagged v<version>-patch.<N> instead (a published release cannot
+#                     be changed, so a fixed one is published again under a patch tag).
 #                    The version that gets installed is the one in the archive's name
 #                    (kairo-<version>-<triple>), which is what kairo --version prints, so a
 #                    release tagged v0.3.3-patch.1 that holds kairo-0.3.3-* archives installs as 0.3.3.
@@ -225,8 +228,19 @@ fetch_sums() { # dest
         *) return 1 ;;
     esac
     fetch "$api" "$1.json" || return 1
-    awk -F'"' '$2 == "name" { n = $4 } $2 == "digest" && $4 ~ /^sha256:/ { print substr($4, 8) "  " n }' "$1.json" > "$1"
+    # GitHub sends the JSON on one line: one key per line first.
+    tr ',{' '\n\n' < "$1.json" | awk -F'"' '$2 == "name" { n = $4 } $2 == "digest" && $4 ~ /^sha256:/ { print substr($4, 8) "  " n }' > "$1"
     [ -s "$1" ]
+}
+
+# The newest v<version>-patch.<N> tag of the releases list (the newest 100), highest N, or nothing.
+patch_tag() { # version dest
+    fetch "${KAIRO_TEST_API_URL:-https://api.github.com/repos/kairolang/kairo/releases?per_page=100}" "$2" || return 1
+    tr ',{' '\n\n' < "$2" | awk -F'"' -v p="v$1-patch." '
+        $2 == "tag_name" && index($4, p) == 1 {
+            n = substr($4, length(p) + 1)
+            if (n ~ /^[0-9]+$/ && (tag == "" || n + 0 > best)) { best = n + 0; tag = $4 } }
+        END { if (tag != "") print tag }'
 }
 
 # The archive a release lists for one target: kairo-<version>-<triple>.<ext>, the first match.
@@ -330,9 +344,12 @@ main() {
     # read from the archive name in its SHA256SUMS (see pick_archive).
     VERSION="${KAIRO_VERSION:-}"
     PREFIX="${KAIRO_PREFIX:-$HOME/.local}"
+    # KAIRO_TEST_RELEASES_URL and KAIRO_TEST_API_URL (see patch_tag) are test hooks, deliberately undocumented.
+    REL="${KAIRO_TEST_RELEASES_URL:-https://github.com/kairolang/kairo/releases}"
+    PINNED=
     if [ -n "${KAIRO_BASE_URL:-}" ]; then BASE=$KAIRO_BASE_URL
-    elif [ -n "$VERSION" ]; then BASE="https://github.com/kairolang/kairo/releases/download/v$VERSION"
-    else BASE="https://github.com/kairolang/kairo/releases/latest/download"
+    elif [ -n "$VERSION" ]; then BASE="$REL/download/v$VERSION"; PINNED=1
+    else BASE="$REL/latest/download"
     fi
 
     # An assignment from $(...) keeps the substitution's status, so a die inside detect_triple stops us.
@@ -391,7 +408,15 @@ main() {
             say "warning: no --sha256 given, so $ARCHIVE is installed unverified (sha256 $got)"
         fi
     else
-        fetch_sums "$TMP/SHA256SUMS" || die "could not get the checksums for this release ($BASE/SHA256SUMS)"
+        if ! fetch_sums "$TMP/SHA256SUMS"; then
+            ptag=
+            [ -z "$PINNED" ] || ptag=$(patch_tag "$VERSION" "$TMP/releases.json")
+            [ -n "$ptag" ] || die "could not get the checksums for this release ($BASE/SHA256SUMS)${PINNED:+
+      no release tagged v$VERSION or v$VERSION-patch.<N> was found}"
+            say "no release tagged v$VERSION, using $ptag"
+            BASE="$REL/download/$ptag"
+            fetch_sums "$TMP/SHA256SUMS" || die "could not get the checksums for $ptag ($BASE/SHA256SUMS)"
+        fi
         want=
         [ -z "$ARCHIVE" ] || want=$(awk -v f="$ARCHIVE" '$2 == f { print $1 }' "$TMP/SHA256SUMS")
         if [ -z "$want" ]; then
@@ -601,6 +626,35 @@ for ($i = 0; $i -lt $args.Count; $i++) {
     else { [Console]::Error.WriteLine("kairo-install: error: unknown argument: $($args[$i]) (usage: -Archive <path-or-url> [-Sha256 <hex>])"); if ($PSCommandPath) { exit 1 } }
 }
 
+# SHA256SUMS of a release into $Sums, or, for a GitHub release published without one, the same
+# lines from the release's asset digests.
+function Get-ReleaseSums([string]$Base, [string]$Sums) {
+    try { Get-Remote "$Base/SHA256SUMS" $Sums } catch {
+        $why = $_.Exception.Message
+        if ($Base -match '^https://github\.com/(.+)/releases/download/(.+)$') { $api = "https://api.github.com/repos/$($Matches[1])/releases/tags/$($Matches[2])" }
+        elseif ($Base -match '^https://github\.com/(.+)/releases/latest/download$') { $api = "https://api.github.com/repos/$($Matches[1])/releases/latest" }
+        else { throw "could not download $Base/SHA256SUMS : $why" }
+        try {
+            $rel = Invoke-RestMethod -UseBasicParsing -Uri $api
+            $lines = @($rel.assets | Where-Object { $_.digest -like 'sha256:*' } | ForEach-Object { $_.digest.Substring(7) + '  ' + $_.name })
+        } catch { throw "could not download $Base/SHA256SUMS ($why) or the release's asset digests: $($_.Exception.Message)" }
+        if (-not $lines.Count) { throw "could not download $Base/SHA256SUMS : $why" }
+        Set-Content -LiteralPath $Sums -Value $lines -Encoding ASCII
+    }
+}
+
+# The newest v<version>-patch.<N> tag of the releases list (the newest 100), highest N, or $null.
+# KAIRO_TEST_API_URL is a test hook, deliberately undocumented.
+function Get-PatchTag([string]$Ver) {
+    $url = if ($env:KAIRO_TEST_API_URL) { $env:KAIRO_TEST_API_URL } else { 'https://api.github.com/repos/kairolang/kairo/releases?per_page=100' }
+    try { $rels = Invoke-RestMethod -UseBasicParsing -Uri $url } catch { return $null }
+    $best = -1; $tag = $null
+    foreach ($r in @($rels)) {
+        if ($r.tag_name -match ('^v' + [regex]::Escape($Ver) + '-patch\.(\d+)$') -and [int]$Matches[1] -gt $best) { $best = [int]$Matches[1]; $tag = $r.tag_name }
+    }
+    $tag
+}
+
 function Install-Kairo {
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'   # the progress bar makes 5.1 downloads ~10x slower
@@ -659,7 +713,10 @@ function Install-Kairo {
         if ($ext -ne 'zip') { throw "$triple is a .tar.xz build, which PowerShell cannot unpack; use the sh installer for it" }
         $name = $null; $archive = $null
         if ($ver) { $name = "kairo-$ver-$triple"; $archive = "$name.$ext" }
-        $base = if ($env:KAIRO_BASE_URL) { $env:KAIRO_BASE_URL.TrimEnd('/') } elseif ($ver) { "https://github.com/kairolang/kairo/releases/download/v$ver" } else { 'https://github.com/kairolang/kairo/releases/latest/download' }
+        # KAIRO_TEST_RELEASES_URL is a test hook, deliberately undocumented.
+        $relUrl = if ($env:KAIRO_TEST_RELEASES_URL) { $env:KAIRO_TEST_RELEASES_URL.TrimEnd('/') } else { 'https://github.com/kairolang/kairo/releases' }
+        $pinned = (-not $env:KAIRO_BASE_URL) -and [bool]$ver
+        $base = if ($env:KAIRO_BASE_URL) { $env:KAIRO_BASE_URL.TrimEnd('/') } elseif ($ver) { "$relUrl/download/v$ver" } else { "$relUrl/latest/download" }
     }
 
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ("kairo-install-" + [Guid]::NewGuid().ToString('N'))
@@ -683,19 +740,15 @@ function Install-Kairo {
                 Write-Host 'kairo-install: checksum ok'
             } else { Write-Host "kairo-install: warning: no -Sha256 given, so $archive is installed unverified (sha256 $got)" }
         } else {
-            # SHA256SUMS, or, for a GitHub release published without one, the same lines from the release's asset digests.
             $sums = Join-Path $tmp 'SHA256SUMS'
-            try { Get-Remote "$base/SHA256SUMS" $sums } catch {
-                $why = $_.Exception.Message
-                if ($base -match '^https://github\.com/(.+)/releases/download/(.+)$') { $api = "https://api.github.com/repos/$($Matches[1])/releases/tags/$($Matches[2])" }
-                elseif ($base -match '^https://github\.com/(.+)/releases/latest/download$') { $api = "https://api.github.com/repos/$($Matches[1])/releases/latest" }
-                else { throw "could not download $base/SHA256SUMS : $why" }
-                try {
-                    $rel = Invoke-RestMethod -UseBasicParsing -Uri $api
-                    $lines = @($rel.assets | Where-Object { $_.digest -like 'sha256:*' } | ForEach-Object { $_.digest.Substring(7) + '  ' + $_.name })
-                } catch { throw "could not download $base/SHA256SUMS ($why) or the release's asset digests: $($_.Exception.Message)" }
-                if (-not $lines.Count) { throw "could not download $base/SHA256SUMS : $why" }
-                Set-Content -LiteralPath $sums -Value $lines -Encoding ASCII
+            try { Get-ReleaseSums $base $sums } catch {
+                $msg = $_.Exception.Message
+                $ptag = $null
+                if ($pinned) { $ptag = Get-PatchTag $ver; $msg = "$msg`n  no release tagged v$ver or v$ver-patch.<N> was found" }
+                if (-not $ptag) { throw $msg }
+                Write-Host "kairo-install: no release tagged v$ver, using $ptag"
+                $base = "$relUrl/download/$ptag"
+                Get-ReleaseSums $base $sums
             }
             $want = $null
             $avail = @()

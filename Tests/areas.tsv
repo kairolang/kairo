@@ -1014,6 +1014,7 @@ cli/sysroot/glibc_stub_entry.k	ksys.core	link.elf,ksys.providers
 cli/sysroot/glibc_stub_versions.k	link.elf	ksys.core
 cli/sysroot/hook.k	drv.target	ksys.core,drv.caches
 cli/sysroot/install_release_latest.k	ksys.core	build.infra
+cli/sysroot/install_release_patch_tag.k	ksys.core	build.infra
 cli/sysroot/libc_only_keeps_symlinks.k	ksys.core	ksys.providers,drv.caches
 cli/sysroot/llvm_version_drift.k	ksys.core	build.infra
 cli/sysroot/llvm_version_mismatch.k	ksys.core	link.core
@@ -1984,6 +1985,7 @@ codegen/layout_bitfield_msvc_run.k	layout.records	attrs,target.windows
 codegen/layout_bitfield_run.k	layout.records	attrs
 codegen/layout_pack_run.k	layout.records	attrs
 codegen/lifecycle/construct_at_moves_once_run.k	life.special-members	intrinsics,lib.vector,move.check
+codegen/lifecycle/construct_at_user_move_run.k	life.special-members	intrinsics,move.check
 codegen/lifecycle/delayed_init.k	life.init	finally,life.destruction,move.check,stmt.bindings
 codegen/lifecycle/delayed_init_never_assigned.k	life.init	life.destruction,move.check,stmt.bindings
 codegen/lifecycle/delayed_init_tuple.k	life.init	life.destruction,move.check,tuples
@@ -2954,6 +2956,7 @@ driver/null_checks_kept.k	cg.options	ptr.kinds
 driver/pkg_config_missing_program.k	drv.target	drv.cli
 driver/print_clang_args.k	drv.info	cg.options
 driver/run_lines_no_early_exit_grep.k	build.infra	-
+driver/sema_fuzz_script.k	build.infra	drv.pipeline
 driver/source_rewritten_during_build.k	source.locations	drv.pipeline
 driver/stdio_lf_newlines.k	drv.pipeline	diag.rendering
 driver/sysroot_exact_ignores_bundled.k	drv.target	-
