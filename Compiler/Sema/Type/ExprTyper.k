@@ -87,6 +87,7 @@ import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::DeclFacts::{
     decl_builtin_id,
     decl_extension_of,
+    decl_has_no_instance,
     decl_is_imported,
     decl_name_tok,
     peel_ref,
@@ -1149,6 +1150,11 @@ pub class ExprTyper
                     return &null
                 }
 
+                if decl_has_no_instance(d) {
+                    self.poison_only(n)
+                    return &null
+                }
+
                 var *f = cast<FunctionDecl>(unwrap!(d))
                 if self._ffi_c_runtime_array_value(n, f) {
                     return &null
@@ -1479,6 +1485,11 @@ pub class ExprTyper
             }
 
             return unwrap!(e->target)->canonical
+        }
+
+        if decl_has_no_instance(d) {
+            self.poison_only(at)
+            return &null
         }
 
         if isa_and_present<TypeAliasDecl>(d) {

@@ -249,6 +249,7 @@ builtins/map/try_insert_insert_new.k	lib.map-set	panic.try-catch,null.operators
 builtins/native_conformance.k	iface.conformance	lib.map-set,cxx.types
 builtins/native_conformance_ir.k	iface.witnesses	iface.conformance
 builtins/op_in_enum_element_run.k	iface.conformance	ops.overloading,lib.vector,lib.map-set
+builtins/op_in_every_container_run.k	ops.overloading	lib.vector,lib.slice,lib.map-set,lib.string,iter.for-loops
 builtins/op_in_nullable_element_run.k	iface.conformance	ops.overloading,lib.vector
 builtins/ported/fmt/bug_generic_hole_extension_repr.k	fmt.fstrings	generics.unbounded,extend,conv.user
 builtins/ported/fmt/bug_hole_read_order.k	fmt.fstrings	lower.sequencing
@@ -436,6 +437,7 @@ builtins/vector/layout.k	lib.vector	layout.records
 builtins/vector/modifiers_run.k	lib.vector	-
 builtins/vector/push_growth_run.k	lib.vector	alloc.heap
 builtins/vector/resize_in_place_run.k	lib.vector	alloc.scoped
+builtins/vector/vector_elements_eq_hash_run.k	lib.vector	lib.map-set,iface.conformance,ops.overloading
 builtins/vector/vector_fuzz_run.k	lib.vector	cxx.std-containers
 cli/codegen/cinline_cost_threshold.k	cg.options	tools.kcc
 cli/codegen/cmax_unroll_count.k	cg.options	tools.kcc
@@ -2605,6 +2607,7 @@ codegen/strings/fstring_generic_conv_order.k	fmt.fstrings	lower.sequencing,gener
 codegen/strings/fstring_generic_cxx_extension_conv.k	fmt.fstrings	extend,conv.user,cxx.types,cxx.templates,generics.instantiation
 codegen/strings/fstring_generic_extension_conv.k	fmt.fstrings	generics.unbounded,extend,conv.user,generics.instantiation
 codegen/strings/fstring_generic_repr_order.k	fmt.fstrings	lower.sequencing,generics.instantiation
+codegen/strings/fstring_hole_arg_temp_run.k	fmt.fstrings	lower.sequencing,life.destruction
 codegen/strings/fstring_hole_pins.k	fmt.fstrings	lib.fmt,opt.pipeline
 codegen/strings/fstring_hole_place_order.k	fmt.fstrings	lower.sequencing,generics.instantiation
 codegen/strings/fstring_hole_read_order.k	fmt.fstrings	lower.sequencing
@@ -5049,6 +5052,7 @@ sema/incremental/replay_gated.k	incr.sema	cxx.headers,mod.import-forms,expr.over
 sema/incremental/replay_in_place.k	incr.sema	-
 sema/incremental/replay_in_place_scenarios.k	incr.sema	generics.instantiation
 sema/incremental/replay_instances.k	incr.sema	generics.instantiation,iface.conformance
+sema/incremental/replay_layout.k	incr.sema	layout.zst,generics.instantiation
 sema/incremental/replay_observer.k	incr.sema	tooling.api
 sema/incremental/replay_off_reason.k	incr.sema	-
 sema/incremental/replay_overlay.k	incr.sema	-
@@ -5552,6 +5556,7 @@ sema/types/int_literal_hex_as_written_reject.k	expr.literals	diag.rendering,lex.
 sema/types/int_literal_wide_range.k	expr.literals	types.primitives
 sema/types/local_alias_generic.k	resolve.types	generics.unbounded
 sema/types/member_alias_generic.k	resolve.types	resolve.members,generics.instantiation
+sema/types/misplaced_pack_contained.k	packs	sema.unsupported,sema.core,generics.instantiation
 sema/types/nested_instance_concrete.k	resolve.types	resolve.members,generics.instantiation,conv.primitive
 sema/types/nested_instance_errors.k	resolve.members	resolve.types,generics.instantiation
 sema/types/nullable_no_builtin_root.k	mod.prelude	null.operators

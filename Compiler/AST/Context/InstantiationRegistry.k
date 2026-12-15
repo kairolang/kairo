@@ -781,9 +781,9 @@ pub class InstantiationRegistry {
     /// Per InstanceLatch (indexed by its value), the entries its sweep may
     /// still act on, by their primary's address: what pending() hands out.
     /// The three live-entry sweeps' are queued by mark_live, LayoutSwept's
-    /// by the mint; an entry leaves at the first pending() after its latch
-    /// is taken. Ambiguity's and Undecided's stay empty (claimed at naming
-    /// sites, not swept).
+    /// by the mint and by mark_live; an entry leaves at the first pending()
+    /// after its latch is taken. Ambiguity's and Undecided's stay empty
+    /// (claimed at naming sites, not swept).
     priv var _pend: [llvm::DenseMap<u64, [*InstanceEntry]>; 6]
     /// fid -> the entries note_formed gave that fid, in call order. A later
     /// note_formed can move an entry to another fid: readers check
@@ -3148,6 +3148,9 @@ pub class InstantiationRegistry {
             self._queue(e, InstanceLatch::PanicChecked)
             self._queue(e, InstanceLatch::PanicDone)
             self._queue(e, InstanceLatch::ExtentChecked)
+            // queued by the mint, again here for an entry a retraction
+            // re-armed: its SC442E is at its first use
+            self._queue(e, InstanceLatch::LayoutSwept)
         }
 
         return true

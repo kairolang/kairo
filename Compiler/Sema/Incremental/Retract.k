@@ -271,6 +271,7 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
             e->undecided_reported = false
             e->panic_checked      = false
             e->extent_checked     = false
+            e->layout_swept       = false
             st.rearmed += 1
             st.rearmed_list.push(e)
         }

@@ -257,6 +257,13 @@ pub fn misplaced_pack(gps: FrozenList<*Declarations::GenericParamDecl>) -> *Decl
     return &null
 }
 
+/// `d` is a Kairo generic with a misplaced_pack: SC116E at its declaration
+/// and no instance, so every use of it is poisoned without a report. An
+/// imported C++ template keeps its own parameter order, clang deduces it.
+pub fn decl_has_no_instance(d: *Decl?) -> bool {
+    return misplaced_pack(decl_generic_params(d)) != &null && !decl_is_imported(d)
+}
+
 /// The decl's `requires` clause (RequiresDesugar hoisted every inline
 /// bound into it), or null.
 pub fn decl_requires_clause(d: *Decl?) -> *Expr? {

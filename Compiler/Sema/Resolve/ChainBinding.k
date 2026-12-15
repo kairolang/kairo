@@ -64,6 +64,7 @@ import AST::Context::TranslationUnit::TranslationUnit
 import AST::DeclFacts::{
     decl_cxx_spelling,
     decl_generic_params,
+    decl_has_no_instance,
     decl_name,
     decl_pattern,
     decl_spec_kind,
@@ -678,6 +679,11 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                                range: SourceRange) -> Anchor {
         var a = Anchor()
         a.decl = NameLookup::representative(d)
+        if decl_has_no_instance(d) {
+            a.kind = AnchorKind::Errored
+            return a
+        }
+
         var ga = GenericArgs(self.sc)
         ga.report = false
         var dep     = false
@@ -714,7 +720,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return a
         }
 
-        if d->is_poisoned() {
+        if d->is_poisoned() || decl_has_no_instance(d) {
             a.kind = AnchorKind::Errored
             return a
         }

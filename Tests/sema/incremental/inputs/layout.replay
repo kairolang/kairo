@@ -1,0 +1,16 @@
+step a_body
+replace s/a.k:::return v.y as i32:::return v.y as i32 + 1
+step a_body_moves_the_use
+replace s/a.k:::    var v = :::    var n = 0\n    var v = 
+step a_stops_naming_it
+replace s/a.k:::shapes::Mid<shapes::Al0>:::shapes::Mid<u64>
+step a_names_it_again
+replace s/a.k:::shapes::Mid<u64>:::shapes::Mid<shapes::Al0>
+step main_body
+replace s/main.k:::return a::of_a():::return a::of_a() + 1
+step argument_layout_fixed
+replace s/base.k:::[u64; 0]:::[u8; 0]
+step argument_layout_broken
+replace s/base.k:::[u8; 0]:::[u64; 0]
+step pattern_fixed
+replace s/shapes.k:::    pub var m: T\n    pub var y: u8:::    pub var y: u8\n    pub var m: T

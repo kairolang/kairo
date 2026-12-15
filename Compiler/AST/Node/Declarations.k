@@ -1231,8 +1231,9 @@ pub class VariableDecl derives Decl, FFILinkage<VariableDecl>, HeapOwner {
     /// declared in the loop's own block (IterLowering): the temporaries of
     /// its initializer live until that block ends. SequenceLowering reads
     /// the mark and binds each one to a local of the same block, ahead of
-    /// this one, instead of leaving it to end with the declaration. Never
-    /// written by the user.
+    /// this one, instead of leaving it to end with the declaration. Also the
+    /// local of an f-string's hole (FStringLowering): the string it borrows
+    /// is read until the f-string ends. Never written by the user.
     pub var header_scope: bool = false
     /// The hidden local that holds the generator a `for` drives, made by
     /// the call in its initializer (IterLowering; not set when the loop

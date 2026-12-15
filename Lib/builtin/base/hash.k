@@ -12,6 +12,7 @@
 import base::cmp::*
 import base::intrinsics::*
 import containers::slice::*
+import containers::vector::*
 
 // Odd in both 32-bit halves, so neither narrow-path multiplier is even.
 priv eval K0: u64 = 0x9e3779b97f4a7c15u64
@@ -220,6 +221,24 @@ pub class Hasher {
 
 pub interface Hash derives Eq {
     fn hash(const self, @inout h: Hasher)
+}
+
+extend <T impl Hash> Slice<T> {
+    /// The count first, so `[[1], [2, 3]]` and `[[1, 2], [3]]` hash apart.
+    pub fn hash(const self, @inout h: Hasher) {
+        var n = self.size()
+        h.write_usize(n)
+        for var i: usize = 0; i < n; ++i {
+            self[i].hash(&h)
+        }
+    }
+}
+
+extend <T impl Hash> Vector<T> impl Hash {
+    fn hash(const self, @inout h: Hasher) {
+        var s: [const T;] = self
+        s.hash(&h)
+    }
 }
 
 // 0 until the first call. Racing first calls store the same value: it

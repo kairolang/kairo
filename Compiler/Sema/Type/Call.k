@@ -68,6 +68,7 @@ import AST::Context::SymbolTable::OverloadCell
 import AST::DeclFacts::{
     decl_extension_of,
     decl_generic_params,
+    decl_has_no_instance,
     decl_is_cxx_handoff,
     decl_is_imported,
     decl_requires_clause,
@@ -3571,6 +3572,13 @@ pub class <T: type> CallTyping {
                     cands,
                     &all,
                 )
+            }
+        }
+
+        for var i: usize = 0; i < all.size(); ++i {
+            if decl_has_no_instance(all[i]) {
+                self.dyn()->poison_only(n)
+                return &null
             }
         }
 

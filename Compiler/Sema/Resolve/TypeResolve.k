@@ -80,6 +80,7 @@ import AST::DeclFacts::{
     decl_enclosing_extension,
     decl_generic_params,
     decl_has_ffi_linkage,
+    decl_has_no_instance,
     decl_heads_type,
     decl_instantiated_from,
     decl_is_imported,
@@ -6006,12 +6007,18 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// count (no default, not a pack), at most the total unless a pack makes
     /// it unbounded. Named args are counted, not positioned: positioning is
     /// _collect_args' job.
-    /// GenericArgs::check_arity, poisoning `ct` on a miss.
+    /// GenericArgs::check_arity, poisoning `ct` on a miss, and without a
+    /// report for a `d` whose declaration is the error (decl_has_no_instance).
     priv fn _check_arity(self,
                          d:   *Decl?,
                          gps: FrozenList<*Declarations::GenericParamDecl>,
                          seg: *ChainType::ChainSegment,
                          ct:  *ChainType) -> bool {
+        if decl_has_no_instance(d) {
+            ct->poison()
+            return false
+        }
+
         var ga = GenericArgs(self.sc)
         if ga.check_arity(
             unwrap!(d),
@@ -8542,6 +8549,9 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             )
         } else {
             var what = if (isa<Declarations::FunctionDecl>(d)) => ("function") else => "type"
+            // every use is poisoned (decl_has_no_instance), so the rest of
+            // the file still gets its checks
+            self.sc->contained_errors += 1
             self._pattern_pack_unsupported(
                 d,
                 pk->range,

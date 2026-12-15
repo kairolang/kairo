@@ -1,7 +1,7 @@
 THE STD CONTRACT
 ================
 
-What every file in std may assume, may not do, and must ship with. Every file in std is held to this document. A rule here changes by editing this file in the same commit as the code that needs it.
+What every file in Lib/std, Lib/os and Lib/sys may assume, may not do, and must ship with. Every such file is held to this document. A rule here changes by editing this file in the same commit as the code that needs it.
 
 
 1. WHAT STD IS
@@ -18,6 +18,8 @@ What every file in std may assume, may not do, and must ship with. Every file in
 
 2. NAMING AND LAYOUT
 --------------------
+
+  - Every file follows IDIOMS.md beside this file. It gives the one way to say each thing in a public API; a second way is a review reject.
 
   - One module per file, one file per concept: std/vec.k is kairo::std::vec and extends [T], std/string.k extends string, std/fmt.k formatting, std/io.k I/O. A directory with a module.k is a module; module.k only re-exports, after its optional pin. The pin is a bare `module a::b` as the file's first declaration: it makes the directory the root of library a::b whatever the folder is called, and is the one non-re-export a module.k may hold. std/module.k pins `module kairo::std`, the name the driver registers std under; the two must agree. At the ROOT's top level the directory is the root, so std/module.k is kairo::std itself and not kairo::std::module.
 

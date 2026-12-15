@@ -1164,6 +1164,23 @@ extend <T impl Copyable> Vector<T> {
     }
 }
 
+extend <T impl Eq> Vector<T> impl Eq {
+    /// Eq's requirement takes `Self`, which the slice view's `op ==` (it
+    /// takes `[const T;]`) does not meet; without this `[[T]]` and `{[T]}`
+    /// reject their element.
+    pub fn op == (const self, const o: [T]) -> bool {
+        var s: [const T;] = self
+        return s == o
+    }
+
+    /// Declaring `op ==` here hides the view's, so a slice or array operand
+    /// needs its own overload.
+    pub fn op == (const self, const o: [const T;]) -> bool {
+        var s: [const T;] = self
+        return s == o
+    }
+}
+
 extend <T impl Eq> Vector<T> {
     /// `x in v`: the iteration `op in` above does not take an operand, so
     /// the containment test is spelled here and searches as `contains` does.

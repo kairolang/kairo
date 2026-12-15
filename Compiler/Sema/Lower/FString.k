@@ -137,20 +137,20 @@ import Sema::Type::TypeUtil::TypeUtil
 import Token::TokenKind::TokenKind
 
 pub class FStringLowering derives ASTWriter<FStringLowering> {
-    pub var  sc:    *SemaContext
-    priv var tu:    TypeUtil
-    priv var synth: LowerSynth
-    priv var plan:  SeqPlan
+    pub var  sc: *SemaContext
+    priv var tu: TypeUtil
+    /// Every local this pass makes comes from plan.synth: one counter, or a
+    /// `__kairo_argK` _keep_temp binds repeats one made here (CL001E).
+    priv var plan: SeqPlan
     /// The deferred holes' value types of the function being lowered, so
     /// far: its FunctionDecl::fmt_deps. A closure's count as its function's.
     priv var _deps: [*Type]
 
     pub fn FStringLowering(self, sc: *SemaContext) {
-        self.sc    = sc
-        self.ctx   = sc->ctx
-        self.tu    = TypeUtil(sc)
-        self.synth = LowerSynth(sc)
-        self.plan  = SeqPlan(sc)
+        self.sc   = sc
+        self.ctx  = sc->ctx
+        self.tu   = TypeUtil(sc)
+        self.plan = SeqPlan(sc)
     }
 
     fn transform_function_decl(self, n: *FunctionDecl) -> [*Decl] {
@@ -297,13 +297,14 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                     self._deferred_hold(place, unwrap!(str_t)),
                     true,
                     &stmts,
+                    e->is_lvalue() && !LowerSynth::pure(e),
                 )
             } else if h->conv != &null {
                 // `(e).repr()` / `(e).op as()`: a string, bound.
                 var *recv = ParenExpr::create(self.ctx, at, e)
                 recv->adopt_sema(e)
                 var none = self.list_builder<*Expr>()
-                var *call = self.synth.member_call(
+                var *call = self.plan.synth.member_call(
                     at,
                     recv,
                     h->conv,
@@ -311,26 +312,37 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                     str_t,
                 )
 
-                var *vd = self.synth.local(at, "arg", str_t, call)
+                var *vd = self.plan.synth.local(at, "arg", str_t, call)
                 stmts.push(DeclStmt::create(self.ctx, at, vd))
 
                 lens.push(vd)
-                arg = self.synth.use_of(vd, at, Expr::ValueCategory::LValue)
+                arg = self.plan.synth.use_of(
+                    vd,
+                    at,
+                    Expr::ValueCategory::LValue,
+                )
             } else if h->kind == FormatKind::String {
                 if e->is_lvalue() {
                     self._keep_temp(e, &stmts)
                 }
 
                 // Read twice (its len, then its bytes): one local.
-                var *vd = self.synth.local(at, "arg", str_t, e)
+                var *vd = self.plan.synth.local(at, "arg", str_t, e)
                 // The two-word string is move-only: the hole reads it where
                 // it is (a temporary lives to the end of the block), so it
                 // is put at its turn when a later hole could write it.
                 vd->place_ref = self.sc->well_known->two_word()
+                // The temporaries a call in the hole hands by reference to
+                // what it returns a pointer into live as long as the read.
+                vd->header_scope = e->is_lvalue() && !LowerSynth::pure(e)
                 stmts.push(DeclStmt::create(self.ctx, at, vd))
 
                 lens.push(vd)
-                arg = self.synth.use_of(vd, at, Expr::ValueCategory::LValue)
+                arg = self.plan.synth.use_of(
+                    vd,
+                    at,
+                    Expr::ValueCategory::LValue,
+                )
             } else if h->by_addr {
                 // The value's address: its own if it has one, a local's if not.
                 // A place a later hole's effect could move (`*p` after `p`
@@ -347,9 +359,9 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                     )
                 }
 
-                arg = self.synth.cast_to(
+                arg = self.plan.synth.cast_to(
                     at,
-                    self.synth.addr_of(obj),
+                    self.plan.synth.addr_of(obj),
                     usize_t,
                     CastMode::Unsafe,
                 )
@@ -360,7 +372,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
             } else if h->lanes > 0 {
                 // A lane vector or mask is read once, at its turn, and its
                 // lanes are put from that copy.
-                var *vd = self.synth.local(
+                var *vd = self.plan.synth.local(
                     at,
                     "arg",
                     self.tu.as_value(e->type_),
@@ -369,7 +381,11 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
 
                 stmts.push(DeclStmt::create(self.ctx, at, vd))
                 lane_vd = vd
-                arg     = self.synth.use_of(vd, at, Expr::ValueCategory::LValue)
+                arg = self.plan.synth.use_of(
+                    vd,
+                    at,
+                    Expr::ValueCategory::LValue,
+                )
             } else {
                 arg = e
                 if i < early.size() && early[i] != 0 || !LowerSynth::pure(e) {
@@ -387,7 +403,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                     // underlying integer is a static_cast.
                     var mode = if (h->kind == FormatKind::Ptr) => (CastMode::Unsafe)
                                else => CastMode::Default
-                    arg = self.synth.cast_to(at, arg, h->cast_to, mode)
+                    arg = self.plan.synth.cast_to(at, arg, h->cast_to, mode)
                 }
             }
 
@@ -422,16 +438,16 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
 
         // 4. The value.
         var fargs = self.list_builder<*Expr>()
-        var *fin = self.synth.member_call(
+        var *fin = self.plan.synth.member_call(
             n->range,
-            self.synth.use_of(unwrap!(buf), n->range, Expr::ValueCategory::LValue),
+            self.plan.synth.use_of(unwrap!(buf), n->range, Expr::ValueCategory::LValue),
             n->fmt_finish,
             &fargs,
             str_t,
         )
 
         stmts.push(ExpressionStmt::create(self.ctx, n->range, fin))
-        return self.synth.stmt_expr(n, &stmts, n->type_)
+        return self.plan.synth.stmt_expr(n, &stmts, n->type_)
     }
 
     /// The `__kairo_fmtN` local, declared in `stmts`, sized to `bound` plus
@@ -442,7 +458,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                     lens:  *[*VariableDecl],
                     stmts: *ListBuilder<*Stmt>) -> *VariableDecl {
         var *usize_t? = self.sc->builtin(BuiltinKind::USize)
-        var cap: *Expr = self.synth.int_literal(
+        var cap: *Expr = self.plan.synth.int_literal(
             n->range,
             bound,
             BuiltinKind::USize,
@@ -450,9 +466,9 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
 
         for var i: usize = 0; i < lens->size(); ++i {
             var none = self.list_builder<*Expr>()
-            var *len = self.synth.member_call(
+            var *len = self.plan.synth.member_call(
                 n->range,
-                self.synth.use_of(
+                self.plan.synth.use_of(
                     (*lens)[i],
                     n->range,
                     Expr::ValueCategory::LValue,
@@ -467,7 +483,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                 n->range,
                 cap,
                 len,
-                self.synth.punct(n->range, TokenKind::OpPlus),
+                self.plan.synth.punct(n->range, TokenKind::OpPlus),
             )
 
             sum->type_          = usize_t
@@ -479,11 +495,11 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
         var *buf_t? = self.tu.lang_record(WellKnownType::FmtBuf, &no_args)
         var cargs   = self.list_builder<*Expr>()
         cargs.push(cap)
-        var *buf = self.synth.local(
+        var *buf = self.plan.synth.local(
             n->range,
             "fmt",
             buf_t,
-            self.synth.ctor_call(
+            self.plan.synth.ctor_call(
                 n->range,
                 n->fmt_ctor,
                 to_string(WellKnownType::FmtBuf),
@@ -532,8 +548,8 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
             if h->on_value {
                 var vargs = self.list_builder<*Expr>()
                 vargs.push(
-                    self.synth.addr_of(
-                        self.synth.use_of(
+                    self.plan.synth.addr_of(
+                        self.plan.synth.use_of(
                             buf,
                             e->range,
                             Expr::ValueCategory::LValue,
@@ -542,10 +558,14 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                 )
 
                 vargs.push(
-                    self.synth.int_literal(e->range, h->spec, BuiltinKind::U64),
+                    self.plan.synth.int_literal(
+                        e->range,
+                        h->spec,
+                        BuiltinKind::U64,
+                    ),
                 )
 
-                var *vput = self.synth.member_call(
+                var *vput = self.plan.synth.member_call(
                     e->range,
                     (*args)[i],
                     h->put,
@@ -570,7 +590,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
 
                 pargs.push(self._bytes_arg(e->range, &name))
                 pargs.push(
-                    self.synth.int_literal(
+                    self.plan.synth.int_literal(
                         e->range,
                         name.size() as u64,
                         BuiltinKind::USize,
@@ -579,12 +599,16 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
             }
 
             pargs.push(
-                self.synth.int_literal(e->range, h->spec, BuiltinKind::U64),
+                self.plan.synth.int_literal(e->range, h->spec, BuiltinKind::U64),
             )
 
-            var *put = self.synth.member_call(
+            var *put = self.plan.synth.member_call(
                 e->range,
-                self.synth.use_of(buf, e->range, Expr::ValueCategory::LValue),
+                self.plan.synth.use_of(
+                    buf,
+                    e->range,
+                    Expr::ValueCategory::LValue,
+                ),
                 h->put,
                 &pargs,
                 self.sc->builtin(BuiltinKind::Void),
@@ -625,8 +649,8 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
             var *rd = SubscriptExpr::create(
                 self.ctx,
                 at,
-                self.synth.use_of(vd, at, Expr::ValueCategory::LValue),
-                self.synth.int_literal(at, k as u64, BuiltinKind::USize),
+                self.plan.synth.use_of(vd, at, Expr::ValueCategory::LValue),
+                self.plan.synth.int_literal(at, k as u64, BuiltinKind::USize),
             )
 
             rd->in_bounds      = true
@@ -634,10 +658,13 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
             rd->value_category = Expr::ValueCategory::LValue
             var pargs = self.list_builder<*Expr>()
             pargs.push(rd)
-            pargs.push(self.synth.int_literal(at, h->spec, BuiltinKind::U64))
-            var *put = self.synth.member_call(
+            pargs.push(
+                self.plan.synth.int_literal(at, h->spec, BuiltinKind::U64),
+            )
+
+            var *put = self.plan.synth.member_call(
                 at,
-                self.synth.use_of(buf, at, Expr::ValueCategory::LValue),
+                self.plan.synth.use_of(buf, at, Expr::ValueCategory::LValue),
                 h->put,
                 &pargs,
                 self.sc->builtin(BuiltinKind::Void),
@@ -651,17 +678,20 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
     }
 
     /// `init` bound to a fresh `__kairo_argN` local in `stmts`, `auto&&`
-    /// when `place_ref`; returns the read of it.
+    /// when `place_ref`; returns the read of it. `lives`: the temporaries of
+    /// `init` live to the end of the f-string (VariableDecl::header_scope).
     priv fn _bound(self,
                    at:        SourceRange,
                    t:         *Type?,
                    init:      *Expr,
                    place_ref: bool,
-                   stmts:     *ListBuilder<*Stmt>) -> *Expr {
-        var *vd = self.synth.local(at, "arg", t, init)
-        vd->place_ref = place_ref
+                   stmts:     *ListBuilder<*Stmt>,
+                   lives:     bool = false) -> *Expr {
+        var *vd = self.plan.synth.local(at, "arg", t, init)
+        vd->place_ref    = place_ref
+        vd->header_scope = lives
         stmts->push(DeclStmt::create(self.ctx, at, vd))
-        return self.synth.use_of(vd, at, Expr::ValueCategory::LValue)
+        return self.plan.synth.use_of(vd, at, Expr::ValueCategory::LValue)
     }
 
     /// Lvalue hole `e` read through a pointer a record temporary's method
@@ -710,7 +740,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
 
         var cargs = self.list_builder<*Expr>()
         cargs.push(e)
-        cargs.push(self.synth.cast_to(at, tag, str_p, CastMode::Unsafe))
+        cargs.push(self.plan.synth.cast_to(at, tag, str_p, CastMode::Unsafe))
         return self._fmt_dyn_call(at, &cargs, e->type_)
     }
 
@@ -727,14 +757,18 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
         LowerSynth::push_string(spelled, &name)
         self._note_dep(e->type_)
         var cargs = self.list_builder<*Expr>()
-        cargs.push(self.synth.use_of(buf, at, Expr::ValueCategory::LValue))
+        cargs.push(self.plan.synth.use_of(buf, at, Expr::ValueCategory::LValue))
         cargs.push(arg)
         cargs.push(self._bytes_arg(at, &name))
         cargs.push(
-            self.synth.int_literal(at, name.size() as u64, BuiltinKind::USize),
+            self.plan.synth.int_literal(
+                at,
+                name.size() as u64,
+                BuiltinKind::USize,
+            ),
         )
 
-        cargs.push(self.synth.int_literal(at, h->spec, BuiltinKind::U64))
+        cargs.push(self.plan.synth.int_literal(at, h->spec, BuiltinKind::U64))
         return self._fmt_dyn_call(
             at,
             &cargs,
@@ -764,7 +798,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
         var *callee = NamedIdentExpr::create(
             self.ctx,
             at,
-            self.synth.ident(at, LowerTargets::fmt_dyn()),
+            self.plan.synth.ident(at, LowerTargets::fmt_dyn()),
         )
 
         var *call = CallExpr::create(self.ctx, at, callee)
@@ -799,7 +833,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
         var args = self.list_builder<*Expr>()
         args.push(self._bytes_arg(n->range, text))
         args.push(
-            self.synth.int_literal(
+            self.plan.synth.int_literal(
                 n->range,
                 text->size() as u64,
                 BuiltinKind::USize,
@@ -807,16 +841,16 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
         )
 
         args.push(
-            self.synth.int_literal(
+            self.plan.synth.int_literal(
                 n->range,
                 LowerSynth::cp_count(*text) as u64,
                 BuiltinKind::USize,
             ),
         )
 
-        var *call = self.synth.member_call(
+        var *call = self.plan.synth.member_call(
             n->range,
-            self.synth.use_of(buf, n->range, Expr::ValueCategory::LValue),
+            self.plan.synth.use_of(buf, n->range, Expr::ValueCategory::LValue),
             n->fmt_text,
             &args,
             self.sc->builtin(BuiltinKind::Void),
@@ -836,9 +870,9 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
             ),
         )
 
-        return self.synth.cast_to(
+        return self.plan.synth.cast_to(
             at,
-            self.synth.bytes_literal(at, bytes, pu8),
+            self.plan.synth.bytes_literal(at, bytes, pu8),
             pu8,
             CastMode::Unsafe,
         )
@@ -931,7 +965,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
         }
 
         self._decode(n, seg, self._range(from, self._open(seg, k)), out)
-        self.synth.copy_text(seg->holes[k].doc, &*out)
+        self.plan.synth.copy_text(seg->holes[k].doc, &*out)
     }
 
     /// The bytes after the last hole, then every segment after its own. With
@@ -972,7 +1006,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                     seg: unsafe *Immediate::StringData,
                     r:   SourceRange,
                     out: *[u8]) {
-        if !self.synth.decode_text(r, self._raw(n, seg), out) {
+        if !self.plan.synth.decode_text(r, self._raw(n, seg), out) {
             kairo::std::ice_fail(
                 "FStringLowering: escape the lexer accepted but the decoder does not know; keep Lexer::is_valid_escape and LowerSynth::decode_text in step",
             )
