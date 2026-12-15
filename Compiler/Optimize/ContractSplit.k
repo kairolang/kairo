@@ -70,7 +70,7 @@ pub fn contract_split(m:   unsafe *llvm::Module,
 }
 
 /// `f`'s `name` function attribute, "" without one.
-priv fn _fn_attr(f: unsafe *llvm::Function, const name: string) -> string {
+prot fn fn_attr(f: unsafe *llvm::Function, const name: string) -> string {
     var a = f->getFnAttribute(kairo::sref(name))
     if !a.isValid() {
         return ""
@@ -98,8 +98,8 @@ priv fn _split_function(f: unsafe *llvm::Function, const triple: string) -> bool
         return false
     }
 
-    var cpu   = _fn_attr(f, "target-cpu")
-    var feats = _fn_attr(f, "target-features")
+    var cpu   = fn_attr(f, "target-cpu")
+    var feats = fn_attr(f, "target-features")
     // Four answers at most per function: f32 or f64, scalar or vector.
     var known:  [u8] = [0, 0, 0, 0]
     var changed      = false

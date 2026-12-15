@@ -1067,14 +1067,18 @@ extend Speller {
         // -finfer-purity's verdict (FnPurityCheck::settle) is spelled like a
         // written promise; it is stamped on every link, so each head agrees.
         // Either attribute is `willreturn` to clang, so it is spelled only
-        // on a function whose termination is proven.
+        // on a function whose termination is proven. Never under
+        // --fp-model=strict: float code reads the rounding mode and sets the
+        // exception flags, which neither attribute lets it do.
         var inferred = f->inferred_purity
         if inferred == (Declarations::PurityLevel::None as u8) && c != &null {
             inferred = c->inferred_purity
         }
 
-        var proven = f->purity_proof == (Declarations::PurityProof::Proven as u8)
-            || c != &null && c->purity_proof == (Declarations::PurityProof::Proven as u8)
+        var strict = !is_null_addr(self._cg) && self._cg->opts.strict_fp
+        var proven = !strict
+            && (f->purity_proof == (Declarations::PurityProof::Proven as u8)
+                || c != &null && c->purity_proof == (Declarations::PurityProof::Proven as u8))
         var is_const = f->is_const_fn
             || c != &null && c->is_const_fn
             || inferred == (Declarations::PurityLevel::Const as u8)

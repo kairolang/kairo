@@ -6057,6 +6057,35 @@ pub class LowerTargets {
         return "__attribute__((exclude_from_explicit_instantiation)) "
     }
 
+    /// `sp` names a template of C++'s std that keeps its elements behind a
+    /// pointer, so an object of it is complete while the element type is only
+    /// declared. A template not listed may store one.
+    pub static fn cxx_std_points_at(const sp: string) -> bool {
+        var lead = cxx_std_name() + "::"
+        var name = if (sp.starts_with("::")) => sp.subslice(2, sp.size() - 2)
+                   else => sp.subslice(0, sp.size())
+        if !name.starts_with(lead) {
+            return false
+        }
+
+        name = name.subslice(lead.size(), name.size() - lead.size())
+        return name == "vector"
+            || name == "list"
+            || name == "forward_list"
+            || name == "map"
+            || name == "multimap"
+            || name == "set"
+            || name == "multiset"
+            || name == "unordered_map"
+            || name == "unordered_multimap"
+            || name == "unordered_set"
+            || name == "unordered_multiset"
+            || name == "unique_ptr"
+            || name == "shared_ptr"
+            || name == "weak_ptr"
+            || name == "allocator"
+    }
+
     /// The Hash interface's C++ side: `std::hash`, which a primitive's
     /// conformance is and a C++ type's hash is read through (EmitPlan,
     /// EmitWitness). Qualified; is_cxx_std_hash also takes it unqualified,

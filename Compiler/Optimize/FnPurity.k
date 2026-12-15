@@ -2534,6 +2534,11 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             if p != &null
                 && (p->is_self || p->mode == ParamMode::Inout || p->mode == ParamMode::Move) {
                 self._deref(at, "assign to a parameter passed by reference")
+            } else if p != &null && self._silent() && self._by_reference(p) {
+                // By value to the program, but the caller's object to the
+                // backend, and the caller's destructor reads it after the
+                // call. A written promise stands, without the attribute.
+                self._fail = true
             }
 
             return

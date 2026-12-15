@@ -1303,8 +1303,10 @@ codegen/copyable/vector_copy_bound_note.k	iface.conformance	lib.vector,move.copy
 codegen/crossfile/body_needs_complete/app.k	cg.plan	class.virtual,cxx.args
 codegen/crossfile/body_only_dep/main.k	cg.plan	layout.records,cxx.types
 codegen/crossfile/class_eval_file_eval/app.k	eval.constants	cg.plan,storage.globals
+codegen/crossfile/cxx_container_element/main.k	cg.plan	cxx.templates,cxx.std-containers
 codegen/crossfile/cxx_ptr_arg/main.k	cxx.args	cg.plan
 codegen/crossfile/default_arg_incomplete/app.k	expr.default-args	cxx.calls,cg.plan
+codegen/crossfile/duck_call_result/main.k	cg.plan	generics.unbounded
 codegen/crossfile/duck_reach_complete/app.k	cg.plan	generics.unbounded,cxx.templates
 codegen/crossfile/expr_body_extension_member/main.k	cg.plan	extend,generics.instantiation
 codegen/crossfile/field_init/main.k	life.init	cg.plan,generics.instantiation
@@ -1721,6 +1723,7 @@ codegen/fp_semantics/contract_fma_target.k	cg.options	cg.target-cpu,ops.semantic
 codegen/fp_semantics/contract_fold_baseline.k	cg.options	ops.semantics
 codegen/fp_semantics/contract_header.k	cg.options	cxx.headers,cxx.calls
 codegen/fp_semantics/pch_set.k	cg.pch	cg.options,cxx.headers
+codegen/fp_semantics/scalar_f32_loop_altivec.k	cg.options	ops.semantics,cg.target-cpu,attrs.target
 codegen/fp_semantics/scalar_f32_loop_neon.k	cg.options	ops.semantics,cg.target-cpu
 codegen/fp_semantics/textual_set.k	cg.options	cxx.headers,cg.pch
 codegen/fp_semantics/user_flags.k	cg.options	cxx.headers,drv.cli
@@ -2465,11 +2468,16 @@ codegen/purity/infer_implicit_conv_reject.k	purity	conv.user
 codegen/purity/infer_library_always.k	purity	-
 codegen/purity/infer_purity.k	purity	-
 codegen/purity/infer_reads_memory.k	purity	params.passing,arrays
+codegen/purity/infer_reads_see_writes_run.k	purity	params.passing,arrays
+codegen/purity/infer_writes_by_value_param.k	purity	params.passing
+codegen/purity/infer_writes_keep_calls_run.k	purity	params.passing,ops.semantics
+codegen/purity/infer_writes_mutable_field.k	purity	params.passing,layout.records
 codegen/purity/infer_writes_self.k	purity	params.passing
 codegen/purity/promise_volatile_member.k	purity	layout.records,arrays,ptr.kinds
 codegen/purity/promise_write_wording.k	purity	cxx.types
 codegen/purity/pure_cxx_ref_field.k	purity	cxx.types
 codegen/purity/speculatable.k	purity	intrinsics
+codegen/purity/strict_fp_not_pure.k	purity	cg.options,ops.semantics
 codegen/purity/termination_import.k	purity	mod.import-forms
 codegen/purity/termination_proof.k	purity	flow.control
 codegen/purity/termination_run.k	purity	flow.control

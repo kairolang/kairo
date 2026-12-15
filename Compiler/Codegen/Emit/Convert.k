@@ -1001,7 +1001,7 @@ extend EmitIR {
         }
 
         var unsafe *c = d->canonical_decl()
-        if !(d->speculatable || c != &null && c->speculatable) {
+        if self._cg->opts.strict_fp || !(d->speculatable || c != &null && c->speculatable) {
             return false
         }
 

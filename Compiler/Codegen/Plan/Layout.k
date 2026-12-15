@@ -165,7 +165,9 @@ extend EmitPlan {
         return self.param_by_value(prim, i as u32)
     }
 
-    fn param_by_value(self, prim: *Decl?, idx_in: u32) -> bool {
+    /// With `held`, an argument of an imported template counts too
+    /// (`Box<T> { var v: cxx::std::vector<T> }` yes): LayoutSpine::held.
+    fn param_by_value(self, prim: *Decl?, idx_in: u32, held: bool = false) -> bool {
         if prim == &null {
             return false
         }
@@ -185,6 +187,10 @@ extend EmitPlan {
         // record is the same one, so it gets one memo key.
         var *p? = self.layout_decl(prim)
         var key = ((if (p != null) => (unwrap!(p) as usize) else => (0 as usize)) as u64) << 8 ^ (idx as u64)
+        if held {
+            key ^= (1 as u64) << 63
+        }
+
         for var i: usize = 0; i < self._pbv_key.size(); ++i {
             if self._pbv_key[i] == key {
                 return self._pbv_val[i] != 0
@@ -196,7 +202,7 @@ extend EmitPlan {
         }
 
         self._pbv_depth += 1
-        var ans = self._param_by_value_walk(p, idx)
+        var ans = self._param_by_value_walk(p, idx, held)
         self._pbv_depth -= 1
         self._pbv_key.push(key)
         self._pbv_val.push(ans as u8)
@@ -205,33 +211,35 @@ extend EmitPlan {
 
     /// An ADT's fields are its layout record's (adt_record). `prim` stays what
     /// a generic parameter's owner is compared against (_type_reaches_param).
-    priv fn _param_by_value_walk(self, prim: *Decl?, idx: u32) -> bool {
+    priv fn _param_by_value_walk(self, prim: *Decl?, idx: u32, held: bool) -> bool {
         var *rec? = self.adt_record(prim)
         match unwrap!(rec)->kind {
             case DeclKind::ClassDecl {
                 var *n = cast<Declarations::ClassDecl>(unwrap!(rec))
-                if self._edges_reach_param(&n->derives_list, prim, idx) {
+                if self._edges_reach_param(&n->derives_list, prim, idx, held) {
                     return true
                 }
 
-                return self._fields_reach_param(&n->fields, prim, idx)
+                return self._fields_reach_param(&n->fields, prim, idx, held)
             } case DeclKind::StructDecl {
                 return self._fields_reach_param(
                     &cast<Declarations::StructDecl>(unwrap!(rec))->fields,
                     prim,
                     idx,
+                    held,
                 )
             } case DeclKind::UnionDecl {
                 return self._fields_reach_param(
                     &cast<Declarations::UnionDecl>(unwrap!(rec))->fields,
                     prim,
                     idx,
+                    held,
                 )
             } case DeclKind::EnumDecl {
                 var *n = cast<Declarations::EnumDecl>(unwrap!(rec))
                 for var i: usize = 0; i < n->variants.size(); ++i {
                     var *v = *n->variants.get(i)
-                    if !is_null_addr(v) && self._fields_reach_param(&v->payload, prim, idx) {
+                    if !is_null_addr(v) && self._fields_reach_param(&v->payload, prim, idx, held) {
                         return true
                     }
                 }
@@ -246,10 +254,11 @@ extend EmitPlan {
     priv fn _edges_reach_param(self,
                                list: *FrozenList<Declarations::InheritEdge>,
                                prim: *Decl?,
-                               idx:  u32) -> bool {
+                               idx:  u32,
+                               held: bool) -> bool {
         for var i: usize = 0; i < list->size(); ++i {
             var *e = list->get(i)
-            if !is_null_addr(e) && self._type_reaches_param(e->base, prim, idx) {
+            if !is_null_addr(e) && self._type_reaches_param(e->base, prim, idx, held) {
                 return true
             }
         }
@@ -260,7 +269,8 @@ extend EmitPlan {
     priv fn _fields_reach_param(self,
                                 list: *FrozenList<*Declarations::FieldDecl>,
                                 prim: *Decl?,
-                                idx:  u32) -> bool {
+                                idx:  u32,
+                                held: bool) -> bool {
         for var i: usize = 0; i < list->size(); ++i {
             var *f = *list->get(i)
             if is_null_addr(f) {
@@ -273,6 +283,7 @@ extend EmitPlan {
                     &unwrap!(self.anon_union_of(f))->fields,
                     prim,
                     idx,
+                    held,
                 ) {
                     return true
                 }
@@ -280,7 +291,7 @@ extend EmitPlan {
                 continue
             }
 
-            if self._type_reaches_param(f->type_, prim, idx) {
+            if self._type_reaches_param(f->type_, prim, idx, held) {
                 return true
             }
         }
@@ -288,7 +299,7 @@ extend EmitPlan {
         return false
     }
 
-    priv fn _type_reaches_param(self, t: *Type?, prim: *Decl?, idx: u32) -> bool {
+    priv fn _type_reaches_param(self, t: *Type?, prim: *Decl?, idx: u32, held: bool) -> bool {
         if t == &null {
             return false
         }
@@ -304,12 +315,14 @@ extend EmitPlan {
                     cast<QualifiedType>(c)->inner,
                     prim,
                     idx,
+                    held,
                 )
             } case TypeKind::NullableType {
                 return self._type_reaches_param(
                     cast<NullableType>(c)->lowered,
                     prim,
                     idx,
+                    held,
                 )
             } case TypeKind::GenericParamType {
                 var *g = cast<GenericParamType>(c)
@@ -322,15 +335,26 @@ extend EmitPlan {
                 // A payload struct is laid out inside its ADT (LayoutSpine::reaches).
                 var *ps? = dyn_cast_if_present<Declarations::StructDecl>(d)
                 if ps != &null && ps->is_adt_payload {
-                    return self._fields_reach_param(&ps->fields, prim, idx)
+                    return self._fields_reach_param(
+                        &ps->fields,
+                        prim,
+                        idx,
+                        held,
+                    )
                 }
 
                 for var i: usize = 0; i < r->args.size(); ++i {
-                    if !self.param_by_value(d, i as u32) {
+                    if !(held && DeclFacts::decl_is_imported(d))
+                        && !self.param_by_value(d, i as u32, held) {
                         continue
                     }
 
-                    if self._type_reaches_param(*r->args.get(i), prim, idx) {
+                    if self._type_reaches_param(
+                        *r->args.get(i),
+                        prim,
+                        idx,
+                        held,
+                    ) {
                         return true
                     }
                 }
@@ -339,7 +363,12 @@ extend EmitPlan {
             } case TypeKind::TupleType {
                 var *tp = cast<TupleType>(c)
                 for var i: usize = 0; i < tp->elements.size(); ++i {
-                    if self._type_reaches_param(*tp->elements.get(i), prim, idx) {
+                    if self._type_reaches_param(
+                        *tp->elements.get(i),
+                        prim,
+                        idx,
+                        held,
+                    ) {
                         return true
                     }
                 }
@@ -350,6 +379,7 @@ extend EmitPlan {
                     cast<FixedArrayType>(c)->element,
                     prim,
                     idx,
+                    held,
                 )
             } default {
                 return false

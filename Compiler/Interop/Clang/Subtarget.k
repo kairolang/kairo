@@ -303,6 +303,25 @@ pub fn join_words(const a: string, const b: string) -> string {
     return a.copy() + "," + b
 }
 
+/// The lane float unit is IEEE for `f64` lanes (`wide`, else `f32`) under the
+/// features `fs`: x87, 32-bit ARM Advanced SIMD, PowerPC Altivec
+/// and MIPS MSA are not.
+pub fn ieee_lane_unit(fam: TargetFamily, fs: *[string], wide: bool) -> bool {
+    match fam {
+        case TargetFamily::X86 {
+            return (if (wide) => ("sse2") else => "sse") in *fs
+        } case TargetFamily::Arm {
+            return wide || !("neon" in *fs)
+        } case TargetFamily::Ppc {
+            return wide || "vsx" in *fs || !("altivec" in *fs)
+        } case TargetFamily::Mips {
+            return wide || !("msa" in *fs)
+        } default {
+            return true
+        }
+    }
+}
+
 /// Whether a function the backend builds with `cpu` and `feats` on `triple`
 /// fuses a multiply and an add of an `f32` (`is_f64` false) or `f64` value
 /// into one instruction: what that target's

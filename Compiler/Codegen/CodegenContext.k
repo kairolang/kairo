@@ -64,6 +64,10 @@ pub class EmitOptions {
     /// LowerTargets::nonnull_ptr (EmitIR::_nonnull_params / _nonnull_wrap).
     /// Only sound while no `*T` holds null at run time, so off unless asked.
     pub var nonnull_ptrs: bool = false
+    /// --fp-model=strict: the rounding mode is an input of every float
+    /// operation and its exception flags are a result, so no function is
+    /// spelled const or pure (Speller::fn_attrs) or says it may run ahead.
+    pub var strict_fp: bool = false
     /// --freestanding: no loader runs a constructor before main, so the
     /// panic sites link on first use (Helpers.k).
     pub var freestanding: bool = false
@@ -228,6 +232,7 @@ pub class CodegenContext {
             self.opts.tls_model      = ctx->ci->codegen.tls_model.copy()
             self.opts.check_assume   = ctx->ci->codegen.opt_level == 0
             self.opts.nonnull_ptrs   = ctx->ci->codegen.nonnull_ptrs()
+            self.opts.strict_fp      = ctx->ci->codegen.fp_model == "strict"
             self.opts.freestanding   = ctx->ci->lang.freestanding
             self.opts.runtime_linked = ctx->ci->lang.runtime_linked
             self.opts.no_builtins    = ctx->ci->pp.no_builtins

@@ -952,6 +952,21 @@ extend EmitPlan {
         return sd != &null && sd->tuple_arity > 0
     }
 
+    /// What an untyped call of `d` gives the body around it: a `<T: type>`
+    /// body's call over T's values has no type of its own, so no expression
+    /// names the class C++ returns by value, or the one the rest of the chain
+    /// looks into (`facts_of(self.dyn()->sc)->n`). A header names it only, as
+    /// _admit_instance has it.
+    fn _duck_result(self, d: *Decl?) {
+        var *f? = dyn_cast_if_present<Declarations::FunctionDecl>(d)
+        if f == &null || self._mode == PlanMode::Header {
+            return
+        }
+
+        self._duck_reach(f->return_type, 0)
+        self._duck_reach(f->panic_result, 0)
+    }
+
     /// Every record `t` reaches through pointers, fields, method results and
     /// generic arguments, each complete (see _admit_instance, O36b). Once per
     /// record per plan: _duck_seen.

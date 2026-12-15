@@ -91,6 +91,7 @@ import AST::Context::InstantiationRegistry::{
 import AST::Context::TranslationUnit::TranslationUnit
 import AST::DeclFacts
 import AST::ExprFacts::{
+    callee_decl,
     checked_array_index,
     checked_lane_index,
     lane_form_callee,
@@ -100,6 +101,7 @@ import AST::Kind::DeclKind::DeclKind
 import AST::Kind::ExprKind::ExprKind
 import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::{
+    LowerTargets,
     PreambleHelper,
     is_runtime_array_helper,
 }
@@ -341,9 +343,17 @@ pub struct BigStr {
 
 /// _needs_complete(who, *) for one who (EmitPlan::_need_row): true for dep
 /// exactly when dep is in `direct` or layout_decl(dep) is in `layout`.
+/// `held` is only a preference (EmitPlan::_toposort): no layout needs those,
+/// but a body C++ compiles ahead of the rest may. `builds`: who's own
+/// definition has such a body. One that has none keeps its place, and `held`
+/// is for the witnesses and scopes that build who; `stored` is the part of it
+/// such a record prefers itself (LayoutSpine::stored).
 pub struct NeedRow {
     var direct: llvm::DenseSet<u64>
     var layout: llvm::DenseSet<u64>
+    var held:   llvm::DenseSet<u64>
+    var stored: llvm::DenseSet<u64>
+    var builds: bool                = false
 }
 
 /// One record's value-parameter template names and nested-type owners,
@@ -1322,8 +1332,16 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
                 // must be here for clang to try them. A conversion's result
                 // is the class the member is then read from.
                 var *dc = cast<CallExpr>(e)
+                if e->type_ == &null {
+                    self._duck_result(callee_decl(dc))
+                }
+
                 for var i: usize = 0; i < dc->dep_ext.size(); ++i {
                     self._admit_use(dc->dep_ext[i])
+                    if e->type_ == &null {
+                        self._duck_result(dc->dep_ext[i])
+                    }
+
                     var *cf? = dyn_cast<Declarations::FunctionDecl>(
                         dc->dep_ext[i],
                     )
@@ -1798,6 +1816,16 @@ pub class LayoutSpine {
     /// compare against the target goes in here, and nothing answers true,
     /// so the walk covers the whole spine once for every target.
     pub var collect: unsafe *llvm::DenseSet<u64> = &null
+    /// With `collect`: walk what building or destroying a value of the type
+    /// may instantiate, not only what its layout needs. A record's own bases
+    /// and fields follow it, and every argument of an imported template counts:
+    /// `~vector<B>()` is constexpr, so clang instantiates it at the first use,
+    /// and needs B complete there, not at the end of the unit.
+    pub var held: bool = false
+    /// With `held`: leave out the arguments of a C++ template that only points
+    /// at them. Any other (`std::optional<B>`) may store one, and is complete
+    /// with the record that holds it, so B comes before that record.
+    pub var stored: bool = false
 
     fn LayoutSpine(self, plan: *EmitPlan, target: *Decl?) {
         self._plan = plan
@@ -1844,6 +1872,33 @@ pub class LayoutSpine {
         }
 
         return false
+    }
+
+    /// What record `rec` holds by value: its bases and fields, an ADT's
+    /// payloads.
+    fn parts(self, rec: *Decl) -> bool {
+        match rec->kind {
+            case DeclKind::ClassDecl {
+                var *n = cast<Declarations::ClassDecl>(rec)
+                return self.bases(&n->derives_list) || self.fields(&n->fields)
+            } case DeclKind::StructDecl {
+                return self.fields(&cast<Declarations::StructDecl>(rec)->fields)
+            } case DeclKind::UnionDecl {
+                return self.fields(&cast<Declarations::UnionDecl>(rec)->fields)
+            } case DeclKind::EnumDecl {
+                var *n = cast<Declarations::EnumDecl>(rec)
+                for var i: usize = 0; i < n->variants.size(); ++i {
+                    var *v = *n->variants.get(i)
+                    if !is_null_addr(v) && self.fields(&v->payload) {
+                        return true
+                    }
+                }
+
+                return false
+            } default {
+                return false
+            }
+        }
     }
 
     /// A method written with a C++ default argument (`= __kairo_default_f_x()`)
@@ -1896,8 +1951,17 @@ pub class LayoutSpine {
             } case TypeKind::RecordType {
                 var *r  = cast<RecordType>(c)
                 var *d? = self._plan->layout_decl(r->decl)
+                var imp = DeclFacts::decl_is_imported(d)
                 if self.collect != &null {
-                    self.collect->insert((if (d != null) => (unwrap!(d) as usize) else => (0 as usize)) as u64)
+                    var fresh = self.collect->insert((if (d != null) => (unwrap!(d) as usize) else => (0 as usize)) as u64).second
+                    if self.held && fresh && d != &null && !imp {
+                        // A nested record is defined inside its outermost owner.
+                        self.collect->insert(
+                            self._plan->_outermost_type(d) as usize as u64,
+                        )
+
+                        self.parts(unwrap!(d))
+                    }
                 } else if d == self._target {
                     return true
                 }
@@ -1910,13 +1974,20 @@ pub class LayoutSpine {
                     return self.fields(&ps->fields)
                 }
 
+                if self.stored
+                    && imp
+                    && LowerTargets::cxx_std_points_at(
+                        DeclFacts::decl_cxx_spelling(d),
+                    ) {
+                    return false
+                }
+
                 // An imported C++ template may store an argument inline
                 // (`llvm::SmallVector<(A, B), 4>`), which no Kairo field says.
                 // A tuple record has no source position to fall into place by,
                 // so one as such an argument orders the holder after it (O36b).
                 // Other records keep (fid, offset) order: `vector<B>` in A and
                 // `vector<A>` in B is valid C++ an edge would make a cycle.
-                var imp = DeclFacts::decl_is_imported(d)
                 for var i: usize = 0; i < r->args.size(); ++i {
                     var *a = *r->args.get(i)
                     if imp && self._plan->is_tuple_type(a) {
@@ -1927,7 +1998,7 @@ pub class LayoutSpine {
                         continue
                     }
 
-                    if !self._plan->param_by_value(d, i as u32) {
+                    if !(self.held && imp) && !self._plan->param_by_value(d, i as u32, self.held) {
                         continue
                     }
 

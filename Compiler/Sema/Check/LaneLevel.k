@@ -92,6 +92,7 @@ import Diagnostic::Registry::DiagID
 import Interop::Clang::Subtarget::{
     TargetFamily,
     feature_words,
+    ieee_lane_unit,
     subtarget_fuses,
     target_family,
 }
@@ -449,25 +450,6 @@ pub class LaneLevelCheck derives RecursiveASTVisitor<LaneLevelCheck> {
         return &self._fs
     }
 
-    /// The lane float unit is IEEE for `f64` lanes (`wide`, else `f32`) under the
-    /// features `fs`: x87, 32-bit ARM Advanced SIMD, PowerPC Altivec
-    /// and MIPS MSA are not.
-    priv fn _ieee_unit(self, fam: TargetFamily, fs: *[string], wide: bool) -> bool {
-        match fam {
-            case TargetFamily::X86 {
-                return (if (wide) => ("sse2") else => "sse") in *fs
-            } case TargetFamily::Arm {
-                return wide || !("neon" in *fs)
-            } case TargetFamily::Ppc {
-                return wide || "vsx" in *fs || !("altivec" in *fs)
-            } case TargetFamily::Mips {
-                return wide || !("msa" in *fs)
-            } default {
-                return true
-            }
-        }
-    }
-
     /// CallExpr::lane_path and lane_path_f64 of the form `n`. The path
     /// depends on the lane type, so an operand whose type is a type
     /// parameter gets the answer for each float width (and for the 16-byte
@@ -535,7 +517,7 @@ pub class LaneLevelCheck derives RecursiveASTVisitor<LaneLevelCheck> {
             return 0
         }
 
-        if !self._ieee_unit(fam, fs, wide) {
+        if !ieee_lane_unit(fam, fs, wide) {
             // The scalar unit, one lane at a time, only where the backend
             // keeps it scalar: it folds per-lane PowerPC and MIPS float
             // code back onto Altivec and MSA, which flush subnormals, but

@@ -125,7 +125,11 @@ import Interop::Clang::ClangInstance::{
 import Interop::Clang::ClangLocMap::ClangLocMap
 import Interop::Clang::CodegenPCH::CodegenPCH
 import Interop::Clang::HeaderSet::HeaderSet
-import Interop::Clang::Subtarget::feature_words
+import Interop::Clang::Subtarget::{
+    TargetFamily,
+    feature_words,
+    target_family,
+}
 import Location::SourceManager::FileID
 import Location::SourceRange::SourceRange
 import Memory::ArenaAllocator::ArenaAllocator
@@ -135,6 +139,7 @@ import Native::ClangTime::{
     ktime_clang_end,
 }
 import Native::Progress::ProgressMeter
+import Optimize::AltivecFloat::altivec_float
 import Optimize::ContractSplit::contract_split
 import Optimize::DebugContext::DebugPassContext
 import Optimize::KairoPass::PassPoint
@@ -763,6 +768,18 @@ pub class CodegenBackend derives TokenFiller {
                     &null,
                 )
             }
+        }
+
+        // Outside the registry as well: where a subnormal f32 goes is
+        // semantics. -O0 vectorizes nothing.
+        if opt_level > 0
+            && target_family(self._ctx->ci->target.effective_triple) == TargetFamily::Ppc {
+            kairo_register_pass(
+                &*cgo,
+                PassPoint::VectorizerStart as u8,
+                altivec_float,
+                &null,
+            )
         }
 
         // Outside the registry: the init order is a guarantee, so no

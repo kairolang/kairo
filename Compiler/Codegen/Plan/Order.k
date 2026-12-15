@@ -532,6 +532,7 @@ extend EmitPlan {
         // untaken j entry i still needs.
         var needs:   [u8]
         var pending: [usize]
+        var wanted:  [usize] // pending[i], for the preferences alone
         needs.resize(n * n, 0 as u8)
         for var i: usize = 0; i < n; ++i {
             taken.push(0)
@@ -550,13 +551,48 @@ extend EmitPlan {
             pending.push(c)
         }
 
+        // What a record's inline bodies may instantiate (NeedRow::held), marked
+        // 2: it goes first as well where some order allows it.
+        var at_of: llvm::DenseMap<u64, u64>
+        for var j: usize = 0; j < n; ++j {
+            if self._is_record_entry(&(v)[j]) {
+                at_of.try_emplace(self._spine_key((v)[j].decl), j as u64)
+            }
+        }
+
+        for var i: usize = 0; i < n; ++i {
+            // A witness or a scope compiles its forwarders where it is defined,
+            // over the records it already follows.
+            var *e       = &(v)[i]
+            var c: usize = 0
+            if e->witness != &null {
+                var *deps = &unwrap!(e->witness)->deps
+                for var k: usize = 0; k < deps->size(); ++k {
+                    c += self._prefer_held((*deps)[k], i, n, &at_of, &needs)
+                }
+            } else if e->scope != &null {
+                var *deps = &unwrap!(e->scope)->deps
+                for var k: usize = 0; k < deps->size(); ++k {
+                    c += self._prefer_held((*deps)[k], i, n, &at_of, &needs)
+                }
+            } else if self._is_record_entry(e) {
+                c = self._prefer_held(e->decl, i, n, &at_of, &needs, true)
+            }
+
+            wanted.push(c)
+        }
+
         for var round: usize = 0; round < n; ++round {
             var picked = usize::MAX
             for var i: usize = 0; i < n; ++i {
-                if taken[i] == 0 && pending[i] == 0 {
+                if taken[i] == 0 && pending[i] == 0 && wanted[i] == 0 {
                     picked = i
                     break
                 }
+            }
+
+            if picked == usize::MAX {
+                picked = self._drop_preference(&needs, &taken, &pending)
             }
 
             if picked == usize::MAX {
@@ -583,8 +619,14 @@ extend EmitPlan {
             taken[picked] = 1
             out.push((v)[picked])
             for var i: usize = 0; i < n; ++i {
-                if taken[i] == 0 && needs[i * n + picked] != (0 as u8) {
+                if taken[i] != 0 {
+                    continue
+                }
+
+                if needs[i * n + picked] == 1 {
                     pending[i] -= 1
+                } else if needs[i * n + picked] == 2 {
+                    wanted[i] -= 1
                 }
             }
         }
@@ -592,6 +634,86 @@ extend EmitPlan {
         for var i: usize = 0; i < n; ++i {
             (v)[i] = out[i]
         }
+    }
+
+    /// Entry `i` prefers to follow what planned record `d` holds (NeedRow::held):
+    /// marks 2 in `needs` for each it does not already need, and counts them.
+    /// `own`: `i` is d's own definition, which needs less when it builds
+    /// nothing (NeedRow::stored).
+    priv fn _prefer_held(self,
+                         d:     *Decl?,
+                         i:     usize,
+                         n:     usize,
+                         at_of: *llvm::DenseMap<u64, u64>,
+                         needs: *[u8],
+                         own:   bool = false) -> usize {
+        if d == &null || at_of->find(self._spine_key(d)) == at_of->end() {
+            return 0
+        }
+
+        var c:   usize = 0
+        var *row       = &self._need_rows[self._need_row(d)]
+        var *h         = &row->held
+        if own && !row->builds {
+            h = &row->stored
+        }
+
+        for var it = h->begin(); it != h->end(); ++it {
+            var to = at_of->find(*it)
+            if to == at_of->end() {
+                continue
+            }
+
+            var at = i * n + to->second as usize
+            if to->second as usize != i && (*needs)[at] == 0 {
+                (*needs)[at] = 2
+                c += 1
+            }
+        }
+
+        return c
+    }
+
+    /// The entry _toposort takes when every untaken one waits: `vector<B>` in A
+    /// beside a B that holds an A by value needs A first, whatever A prefers.
+    /// Follows needs, a must before a preference, until an entry repeats; that
+    /// cycle's lowest entry with no must left is the one, so a preference off
+    /// the cycle is kept. usize::MAX when the cycle is of musts alone.
+    priv fn _drop_preference(self,
+                             needs:   *const [u8],
+                             taken:   *const [u8],
+                             pending: *const [usize]) -> usize {
+        var n          = taken->size()
+        var seen: [u8]
+        seen.resize(n, 0 as u8)
+        var at: usize = 0
+        while (*taken)[at] != 0 {
+            at += 1
+        }
+
+        // 1 on the way in, 2 on the second lap, which is the cycle alone.
+        var picked = usize::MAX
+        while seen[at] < 2 {
+            seen[at] += 1
+            if seen[at] == 2 && (*pending)[at] == 0 && at < picked {
+                picked = at
+            }
+
+            var want: u8    = if ((*pending)[at] == 0) => 2 else => 1
+            var next: usize = 0
+            while (*taken)[next] != 0 || (*needs)[at * n + next] != want {
+                next += 1
+            }
+
+            at = next
+        }
+
+        return picked
+    }
+
+    /// `e` is a record's or enum's own definition: no witness, scope or eval item.
+    priv fn _is_record_entry(self, e: *PlanEntry) -> bool {
+        return e->witness == &null && e->scope == &null && e->eval_item == &null && e->decl != &null
     }
 
     /// True when entry `who` must follow entry `dep`. A scope follows its
@@ -898,8 +1020,13 @@ extend EmitPlan {
             return true
         }
 
-        var *ld? = self.layout_decl(dep)
-        return r->layout.contains(if (ld != null) => (unwrap!(ld) as usize as u64) else => 0)
+        return r->layout.contains(self._spine_key(dep))
+    }
+
+    /// layout_decl(d) as the key LayoutSpine collects; 0 for none.
+    priv fn _spine_key(self, d: *Decl?) -> u64 {
+        var *ld? = self.layout_decl(d)
+        return if (ld != null) => (unwrap!(ld) as usize as u64) else => 0
     }
 
     /// What `who`'s definition needs complete before it, for every dep at once:
@@ -911,6 +1038,9 @@ extend EmitPlan {
     ///   or whose nested type it names.
     /// - layout: what `who` holds by value (LayoutSpine): its bases, fields
     ///   and C++ default arguments, an ADT's payloads.
+    /// - held: the records `layout` leaves out that a body compiled inside the
+    ///   definition (an ADT's members, a memberwise constructor, a default
+    ///   argument's temporary) may need complete (LayoutSpine::held).
     /// A record nested in `who` is defined INSIDE its body (`struct Entry` in
     /// a class), so what it needs orders `who` exactly as `who`'s own fields
     /// do; an Entry reached only through a template argument (`vector<Entry>`)
@@ -970,33 +1100,52 @@ extend EmitPlan {
                 for var it = nn->layout.begin(); it != nn->layout.end(); ++it {
                     row.layout.insert(*it)
                 }
+
+                for var it = nn->held.begin(); it != nn->held.end(); ++it {
+                    row.held.insert(*it)
+                }
+
+                for var it = nn->stored.begin(); it != nn->stored.end(); ++it {
+                    row.stored.insert(*it)
+                }
+
+                row.builds = row.builds || nn->builds
             }
         }
 
         var probe = LayoutSpine(&self, who)
         probe.collect = unsafe &row.layout
-        match unwrap!(rec)->kind {
-            case DeclKind::ClassDecl {
-                var *n = cast<Declarations::ClassDecl>(unwrap!(rec))
-                probe.bases(&n->derives_list)
-                probe.fields(&n->fields)
-                probe.defaults(&n->methods)
-            } case DeclKind::StructDecl {
-                var *sn = cast<Declarations::StructDecl>(unwrap!(rec))
-                probe.fields(&sn->fields)
-                probe.defaults(&sn->methods)
-            } case DeclKind::UnionDecl {
-                probe.fields(&cast<Declarations::UnionDecl>(unwrap!(rec))->fields)
-            } case DeclKind::EnumDecl {
-                var *n = cast<Declarations::EnumDecl>(unwrap!(rec))
-                for var i: usize = 0; i < n->variants.size(); ++i {
-                    var *vr = *n->variants.get(i)
-                    if !is_null_addr(vr) {
-                        probe.fields(&vr->payload)
-                    }
-                }
-            } default { }
+        probe.parts(unwrap!(rec))
+        // The default arguments' temporaries on their own first: a class that
+        // has one builds in its definition, as every ADT and struct does.
+        var temps: llvm::DenseSet<u64>
+        var held                       = LayoutSpine(&self, who)
+        held.collect = unsafe &temps
+        held.held    = true
+        var *cd? = dyn_cast_if_present<Declarations::ClassDecl>(rec)
+        var *sd? = dyn_cast_if_present<Declarations::StructDecl>(rec)
+        if cd != &null {
+            probe.defaults(&cd->methods)
+            held.defaults(&cd->methods)
+        } else if sd != &null {
+            probe.defaults(&sd->methods)
+            held.defaults(&sd->methods)
         }
+
+        row.builds = row.builds
+            || cd == &null
+            || temps.size() > 0
+            || DeclFacts::record_keeps_unset(rec)
+
+        for var it = temps.begin(); it != temps.end(); ++it {
+            row.held.insert(*it)
+        }
+
+        held.collect = unsafe &row.held
+        held.parts(unwrap!(rec))
+        held.collect = unsafe &row.stored
+        held.stored  = true
+        held.parts(unwrap!(rec))
 
         var at = self._need_rows.size()
         self._need_rows.push(row)
