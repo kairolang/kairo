@@ -38,6 +38,8 @@ alloc/large_threads.k	alloc.heap	-
 alloc/mi_boundary.k	alloc.heap	-
 alloc/mi_threads.k	alloc.heap	alloc.global,cxx.headers
 alloc/perf.k	alloc.heap	alloc.scoped,storage.globals
+alloc/scope_closed_free.k	alloc.scoped	alloc.heap
+alloc/scope_closed_threads.k	alloc.scoped	alloc.heap
 alloc/scope_deep.k	alloc.scoped	-
 alloc/scope_hash_map.k	alloc.scoped	lib.map-set
 alloc/scope_vector.k	alloc.scoped	lib.vector
@@ -1483,6 +1485,7 @@ codegen/enums/dotted_plain.k	enum.plain	expr.literals
 codegen/enums/niche.k	null.layout	enum.adt,cxx.view
 codegen/enums/niche_of.k	null.layout	intrinsics,expr.type-queries
 codegen/enums/niche_of_generic.k	null.layout	generics.instantiation,sema.core
+codegen/enums/no_zero_default_run.k	enum.plain	life.init,match.patterns
 codegen/enums/nullable_enum_cast.k	conv.casts	null.operators,enum.plain
 codegen/enums/plain_width_c_abi.k	cxx.view	enum.plain,ffi.declarations,attrs
 codegen/enums/plain_width_cast_run.k	conv.casts	enum.plain
@@ -1715,6 +1718,7 @@ codegen/ffi_value_args/two_tu_errors.k	drv.pipeline	diag.clang,cxx.templates,dia
 codegen/ffi_var_two_closures.k	cxx.headers	expr.overloads,cxx.types
 codegen/field_init.k	life.init	life.special-members,cxx.view,lower.sequencing
 codegen/field_order/compare_run.k	layout.records	ops.overloading,enum.adt
+codegen/field_order/ctor_field_run.k	layout.records	life.destruction,life.init,eval.if
 codegen/field_order/ctor_run.k	layout.records	life.init
 codegen/field_order/defaults_run.k	layout.records	life.init,lower.sequencing
 codegen/field_order/init_order_run.k	layout.records	lower.sequencing
@@ -4056,6 +4060,7 @@ sema/check/duck_generics_gate.k	lang.gates	generics.unbounded
 sema/check/dynamic_layout_no_vdtor.k	generics.instantiation	class.virtual
 sema/check/enum_discriminant_err.k	enum.plain	eval.constants
 sema/check/enum_duplicate_value.k	enum.plain	-
+sema/check/enum_no_zero_default.k	enum.plain	life.init,move.check
 sema/check/eq_from_spaceship_reject.k	iface.conformance	ops.overloading
 sema/check/eval_destructor.k	eval.constants	life.special-members
 sema/check/eval_if_impl_forms.k	eval.if	iface.conformance
@@ -4084,6 +4089,7 @@ sema/check/feature_gate_eval_stmt.k	sema.unsupported	eval.if
 sema/check/feature_gate_iter.k	iter.for-loops	lib.vector
 sema/check/field_init_order.k	life.init	resolve.names,class.virtual
 sema/check/field_order_all_flag.k	layout.records	diag.rendering
+sema/check/field_order_ctor_field.k	layout.records	diag.rendering,ffi.declarations
 sema/check/field_order_ffi_c_signature.k	layout.records	ffi.declarations
 sema/check/field_order_fires.k	layout.records	diag.rendering,ast.core
 sema/check/field_order_kept.k	layout.records	diag.rendering,attrs

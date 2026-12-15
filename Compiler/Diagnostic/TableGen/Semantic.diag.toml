@@ -4115,8 +4115,9 @@ group = "initialization"
 
     Kairo has no uninitialized variables. A variable declared without an initializer starts from
     its type's default, and the message says why this type has none: `bool` has no zero state,
-    an enum with payloads has no variant to pick, and a record with no usable default constructor
-    is never built from nothing.
+    an enum with payloads has no variant to pick, a closed enum with no variant of value 0 has no
+    variant for zero to be, and a record with no usable default constructor is never built from
+    nothing.
 
     A local of such a type may still be declared first and assigned later. It holds no object
     until a whole assignment (`x = e`) builds it, and it cannot be read, passed, captured,
@@ -4137,9 +4138,9 @@ group = "initialization"
     ```
 
     A field of a record that declares no constructor follows the same rule when its type has
-    no value to assume (`bool`, a mask, a safe pointer `*T`, an array of those, a record of the
-    same kind). Braces that leave it out, `R()` and `var r: R` build the record with that field
-    unset, and it cannot be read, nor can anything holding it (the record copied, passed,
+    no value to assume (`bool`, a mask, a safe pointer `*T`, a closed enum with no variant of
+    value 0, an array of those, a record of the same kind). Braces that leave it out, `R()` and
+    `var r: R` build the record with that field unset, and it cannot be read, nor can anything holding it (the record copied, passed,
     returned or captured whole), on a path that has not set it.
 
     ```kairo
@@ -7889,9 +7890,9 @@ group = "initialization"
     ```
 
     A field whose type has no value to assume (`bool`, a mask, a safe
-    pointer `*T`, an array of those, a record of the same kind) is not this
-    error: it stays unset until it is set, and reading it before that is
-    SC179E at the read. A `const` field with no initializer is not this
+    pointer `*T`, a closed enum with no variant of value 0, an array of
+    those, a record of the same kind) is not this error: it stays unset
+    until it is set, and reading it before that is SC179E at the read. A `const` field with no initializer is not this
     error either: a brace initializer gives it its one value.
 
     A field whose type is a generic parameter is not checked at the generic

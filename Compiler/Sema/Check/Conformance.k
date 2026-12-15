@@ -8733,9 +8733,9 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// OWN table under DeclName::ctor(), never member lookup, whose walk
     /// reaches a base's constructors and no extension can add one. A record
     /// that declares none has the implicit default constructor `X()` types
-    /// against; the record itself stands for it, so the row is complete. A
-    /// builtin has no constructor to call (`i32()` is SC037E), and so
-    /// meets none.
+    /// against, when there is something to build (Substitution::why_no_default);
+    /// the record itself stands for it, so the row is complete. A builtin has
+    /// no constructor to call (`i32()` is SC037E), and so meets none.
     priv fn _ctor_implementation(self,
                                  x:     *Type?,
                                  iface: *Type,
@@ -8771,7 +8771,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         if cands.size() == 0 {
-            if self._arity(m) == 0 {
+            if self._arity(m) == 0 && Substitution(self.sc).why_no_default(c).is_empty() {
                 return NameLookup::representative(d)
             }
 

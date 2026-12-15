@@ -25,7 +25,7 @@ enum Shape {
 @align(16) struct A16 { var a: u8; var b: u64; var c: u8 }
 struct FA { var a: u8; @align(8) var b: u8; var c: u64; var d: u8 }
 
-// A field of a type with a destructor: built and destroyed in order.
+// A field of a type with a destructor keeps its place; stored in 32.
 class Noisy {
     var id: i32 = 0
     fn Noisy(self) { }
@@ -90,12 +90,11 @@ fn main() -> i32 { return 0 }
 // CHECK-NOT: 'S' is
 // CHECK-NOT: 'Node' is
 // CHECK-NOT: 'Shape::
+// CHECK-NOT: 'Held' is
 // CHECK: field_order_kept.k:25:19: warning [OPT003W]: 'A16' is 32 bytes; ordered by alignment it would be 16
 // CHECK: field_order_kept.k:25:29: note [OPT003N]: order the fields b, a, c
 // CHECK: field_order_kept.k:26:8: warning [OPT003W]: 'FA' is 32 bytes; ordered by alignment it would be 16
 // CHECK: field_order_kept.k:26:17: note [OPT003N]: order the fields c, b, a, d
-// CHECK: field_order_kept.k:36:8: warning [OPT003W]: 'Held' is 40 bytes; ordered by alignment it would be 32
-// CHECK: field_order_kept.k:37:9: note [OPT003N]: order the fields b, d, first, second, a, c
 // CHECK: field_order_kept.k:52:8: warning [OPT003W]: 'WithAdt' is 40 bytes; ordered by alignment it would be 32
 // CHECK: field_order_kept.k:52:22: note [OPT003N]: order the fields s, b, a, c
 // CHECK: field_order_kept.k:53:8: warning [OPT003W]: 'WithOpt' is 32 bytes; ordered by alignment it would be 24

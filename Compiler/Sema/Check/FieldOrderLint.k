@@ -15,10 +15,10 @@
 ///     `S` above is stored b, a, c: 16 bytes), so such a record needs no
 ///     warning. Some records keep an order the compiler may not change:
 ///     one with `@align` on it or on a field, one with a field whose
-///     default runs code (no field crosses it), one with a field of a type
-///     that has a constructor or a destructor, or a field the order is not
-///     decided over (an ADT, a `T?` that is no pointer), and an enum
-///     payload with a field that is not plain bytes. Where such a record,
+///     default runs code or whose type has a constructor or a destructor
+///     (no field crosses it), or a field the order is not decided over (an
+///     ADT, a `T?` that is no pointer), and an enum payload with a field
+///     that is not plain bytes. Where such a record,
 ///     as stored, is larger than its fields in the order
 ///     field_order_pick gives them when all may move, the warning says
 ///     both sizes and its note lists that order:

@@ -1236,8 +1236,6 @@ class Gen:
             path = f"module::standin::{area}" if family == "standin" else f"os::{family}::{area}"
             if ts == every:
                 guard = ""
-            elif any(self.tiers.backends[t][1] == "else" for t in ts):     # the target with no guard: not the others
-                guard = "!(" + " || ".join(g for t, (_, g) in self.tiers.backends.items() if t not in ts) + ")"
             else:
                 guard = self.tiers.guard(ts)
             guarded.setdefault(guard, []).append(f"import {path} as {alias(family, area)}")
@@ -1359,8 +1357,8 @@ class Gen:
             for x in names:
                 if x not in self.tiers.backends:
                     raise GenError(path, n, f"backend!({x}): '{x}' is not a backend of TIERS")
-            if any(self.tiers.backends[x][1] == "else" for x in names):     # the target with no guard: not the others
-                return "!(" + " || ".join(g for t, (_, g) in self.tiers.backends.items() if t not in names) + ")"
+            if any(self.tiers.backends[x][1] == "else" for x in names):
+                return self.tiers.guard(names)
             return "(" + " || ".join(f"({self.tiers.exact(x)})" for x in self.tiers.backends if x in names) + ")"
         return re.sub(r"\bbackend!\(([^)]*)\)", guard, line) if "backend!(" in line else line
 

@@ -4395,23 +4395,8 @@ pub class <T: type> CallTyping {
                 // answer `var x: R` gets too. A field with no value to
                 // assume stays unset, and MoveCheck refuses its first read,
                 // or the call itself where the value is used at once.
-                var why = if (dep) => ("")
-                          else => Substitution(self.dyn()->sc).why_no_default_leaving_unset(
-                              rec,
-                          )
-
-                if !why.is_empty() {
-                    var nm = self.dyn()->tu.decl_name(d)
-                    self.dyn()->sc->diag->report(
-                        DiagID::SC250E,
-                        n->range.start,
-                        f"'{nm}()' cannot be called: {why}",
-                    ).first(n->range)->note(
-                        DiagCode(DiagID::SC250N),
-                        unwrap!(d)->range.start,
-                        f"'{nm}' declared here",
-                    )->child_first(d->range)->emit()
-                    n->poison()
+                // InitCheck asks again once every enum's values are known.
+                if !dep && Substitution(self.dyn()->sc).reject_default_call(n, rec) {
                     return &null
                 }
 

@@ -260,6 +260,10 @@ class Tiers:
         return [b for b, (tier, _) in self.backends.items() if (top, tier) not in self.lost]
 
     def guard(self, backends):
+        """The condition that selects one of `backends`. The target with the guard `else` has no condition of its own:
+        a set that holds it is every target but the others', so it is the negation of theirs."""
+        if any(self.backends[b][1] == "else" for b in backends):
+            return "!(" + " || ".join(g for b, (_, g) in self.backends.items() if b not in backends) + ")"
         return " || ".join(self.backends[b][1] for b in self.backends if b in backends)
 
     def exact(self, b):

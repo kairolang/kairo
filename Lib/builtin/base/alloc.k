@@ -29,8 +29,9 @@
 ///         two open scopes have overlapping ranges.
 ///     Pairing (not yet checked by the compiler):
 ///       - create / try_create / create_slice / alloc_raw pair with destroy /
-///         destroy_slice / free_raw: the block goes back to whichever open
-///         scope's range holds it, else to Global;
+///         destroy_slice / free_raw: the block goes back to whichever scope's
+///         range holds it (open, or closed with blocks still out on this
+///         thread: see alloc_raw.k), else to Global;
 ///       - the *_in<.., A> family pairs only with *_in<.., A> for the same A.
 ///         A block from create_in<T, A> where A is neither Global nor an open
 ///         scope must never reach destroy / free_raw: it would go to Global.
@@ -731,7 +732,7 @@ fn <A impl ArenaAllocator> arena_finish(arena: usize) {
     var prev  = arena_pending[n * ARENA_PENDING_WORDS + 2]
     var depth = arena_pending[n * ARENA_PENDING_WORDS + 3]
     arena_pending_n = n
-    scope_pop(depth)
+    scope_pop(depth, false)
     A::arena_leave(prev)
     A::arena_close(arena)
 }
@@ -891,7 +892,7 @@ pub class <A impl ArenaAllocator> __builtin_set_scoped_allocator_arena_scope {
         }
 
         self.active = false
-        scope_pop(self.depth)
+        scope_pop(self.depth, false)
         A::arena_leave(self.prev)
     }
 }

@@ -30,15 +30,19 @@ import std::io
 /// thread, by address range. Three rules follow, and this file is built
 /// around them.
 ///
-/// A block is known only while a scope over its region is open:
-///   With no scope over the region open on the calling thread, growing or
-///   dropping a container whose block lies in the region hands that block to
-///   the global allocator, which does not own it. A container that keeps a
-///   region block is therefore one of:
-///     - filled inside an ArenaScope, then never grown, and never dropped
-///       (its owner lives in the arena and is not destroyed); or
-///     - grown and dropped only under an ArenaScope or ArenaHold over the
-///       same region, on the thread that holds it.
+/// A block stays routed after its scope closes:
+///   A frame that closes with blocks still out is retired: it stays on the
+///   thread's stack, so growing or dropping a container whose block lies in
+///   the region reaches the region with no scope open, on the thread that
+///   made the block. It goes through the functions of its slot
+///   (ArenaRegionAlloc<N>), so a retired frame serves whatever region its
+///   slot holds then: once the first region's scopes are all closed, another
+///   region may take its slot, and a block of the first is then freed as a
+///   no-op there, or grown by moving it into the new region. A retired range
+///   ends when a scope of another allocator opens over it, or the global
+///   allocator hands out or takes back a block over it. Blocks freed on
+///   another thread go by that thread's stack, so a container that keeps a
+///   region block stays on the thread that holds the region.
 ///   An empty container owns no block: created inside a scope and first
 ///   filled after it closed, its block comes from the allocator in effect at
 ///   that fill, not from the region.
@@ -78,9 +82,10 @@ import std::io
 /// ArenaScope is open comes from the region: temporaries, the elements'
 /// own blocks (the strings of a `[string]`), an object made with `@create`,
 /// the first block of a container that lives elsewhere. Whatever is still
-/// owned outside the arena when the scope closes is later grown or freed
-/// with no scope open, as above: a string stored in a longer-lived table, a
-/// diagnostic's text, a cache filled on first use. So a scope belongs around
+/// owned outside the arena when the scope closes keeps its region block, and
+/// growing it later abandons that block in the region: a string stored in a
+/// longer-lived table, a diagnostic's text, a cache filled on first use. It
+/// dangles once the arena is reset or destroyed. So a scope belongs around
 /// the statements that fill arena-owned containers, not around a phase, and
 /// code that must allocate for a longer-lived owner inside one names its
 /// allocator (`@create(in: Global)`, as ArenaAllocator does for its block
@@ -94,8 +99,9 @@ import std::io
 ///
 /// Lifetime:
 ///   The region and its span are arena memory: reset(), reset_fast() and
-///   destroy() on the arena end the region, and no scope over it may be open
-///   then.
+///   destroy() on the arena end the region: no scope over it may be open
+///   then, and no container may still own a block of it, since a retired
+///   frame would send that block's growth or drop into freed memory.
 
 /// Regions one thread may hold open at once.
 pub eval ARENA_SCOPE_SLOTS: usize = 4

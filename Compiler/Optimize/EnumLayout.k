@@ -1766,15 +1766,17 @@ pub class EnumLayoutQuery {
     ///   - neither it nor a field carries `@packed` or `@align`: that
     ///     layout is the one asked for;
     ///   - every field has a size known from its declaration alone
-    ///     (_stable_size) and a type whose values are plain bytes
-    ///     (Declarations::fields_quiet). A field with a constructor or a
-    ///     destructor is built and destroyed in storage order, which a
-    ///     program can observe, and an initializer's value of such a type
-    ///     may have no local to wait in while the fields before it run;
+    ///     (_stable_size);
     ///   - the picked order (field_order_pick) is smaller than the
-    ///     declared one. A field whose default runs code is a barrier no
-    ///     field crosses: defaults run in storage order and may read the
-    ///     fields declared before them.
+    ///     declared one. A barrier keeps its place and no field crosses
+    ///     it, so the fields stored before it are the ones declared before
+    ///     it: a field whose default runs code, since defaults run in
+    ///     storage order and may read the fields declared before them, and
+    ///     a field whose type is not plain bytes (Declarations::
+    ///     fields_quiet), since it is built and destroyed in storage
+    ///     order, which a program can observe, and an initializer's value
+    ///     of such a type may have no local to wait in while the fields
+    ///     stored before it run.
     ///
     /// The answer is a function of the declaration and of the declarations
     /// of its fields' types, never of what a pass has computed by the time
@@ -1852,12 +1854,10 @@ pub class EnumLayoutQuery {
                 movable = false
             }
 
-            // A field of a type with a constructor or a destructor pins
-            // the record; one whose default runs code only stays put.
+            // A field built or destroyed by code, or whose default runs
+            // code, keeps its place; the plain fields between two such
+            // fields are ordered among themselves.
             var free = fq && self._default_constant(f)
-            if !fq {
-                movable = false
-            }
 
             if !free {
                 quiet = false

@@ -78,17 +78,26 @@ facing statement is allocators.mdx, "The global allocator ABI".
     their names, argument order and types. global_alloc.c defines them
     weakly as System; the file that writes @set_global_allocator(A)
     defines them strongly as forwarders to A (the compiler writes those).
-  - ScopeFrame (Lib/builtin/base/alloc.k): one open scoped allocator,
-    seven pointer-sized fields in this order, no padding:
-        alloc    unsigned char *(*)(size_t size, size_t align)
+  - ScopeFrame (Lib/builtin/alloc_raw.k): one scope on a thread's scope
+    stack, nine pointer-sized fields in this order, no padding:
+        alloc    unsigned char *(*)(size_t size, size_t align): the allocator's
+                 alloc, or a wrapper that counts the block on the top frame
         free     void (*)(unsigned char *ptr, size_t size, size_t align)
         resize   bool (*)(unsigned char *ptr, size_t old, size_t new, size_t align)
         realloc  unsigned char *(*)(unsigned char *ptr, size_t old, size_t new, size_t align)
         lo, hi   unsigned char *: the allocator's range() when the scope opened
-        prev     ScopeFrame *: the frame below, or null
-    linked from the per-thread scope_top (a plain global where there are
-    no threads). Reordering, removing or retyping a field breaks every
-    object built against the old layout.
+        agg_lo, agg_hi
+                 unsigned char *: the box over lo..hi, every scope below and
+                 every retired range
+        live     ptrdiff_t: blocks the allocator handed out minus frees
+                 routed to it
+    Frames sit in ScopeChunks of 16, linked by the chunk's own prev and next
+    (the first chunk is the thread-local kairo_rt_scope_first_buf, alloc.h);
+    a frame has no link of its own. scope_top, per thread (a plain global
+    where there are no threads), points at the innermost open frame, or at the
+    retired list's base frame when no scope is open and a closed scope left
+    blocks out, else it is null. Adding, reordering, removing or retyping a
+    field breaks every object built against the old layout.
 
 Portability
 -----------

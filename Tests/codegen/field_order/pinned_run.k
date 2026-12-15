@@ -2,9 +2,10 @@
 // its declaration spells: a union, an `@packed` record, a record with
 // `@align` on it or on a field, a record imported from C or declared
 // with C linkage, a generic record, a class with a base or a virtual method, a tuple, and a record
-// with a field the order is not decided over: a type with a constructor or
-// a destructor (its fields are built in declared order and destroyed in
-// reverse), an enum with payloads, a `T?` that is no pointer.
+// with a field the order is not decided over: an enum with payloads, a
+// `T?` that is no pointer. A field of a type with a constructor or a
+// destructor keeps its place (built in declared order, destroyed in
+// reverse) and the plain fields between two of them move: Held is 32.
 
 ffi "c" import "pinned_c.h"
 
@@ -59,8 +60,8 @@ struct WithOpt { var a: u8; var n: i32?; var b: u64; var c: u8 }
 
 fn build_and_drop() {
     var h = Held { a: 1, b: 2, c: 3, d: 4 }
-    if ((&h.first as usize) - (&h.a as usize)) != 16 { log = -1 }
-    if ((&h.second as usize) - (&h.a as usize)) != 32 { log = -1 }
+    if ((&h.first as usize) - (&h.a as usize)) != 4 { log = -1 }
+    if ((&h.second as usize) - (&h.a as usize)) != 20 { log = -1 }
     if h.a != 1 { log = -1 }
 }
 
@@ -76,7 +77,7 @@ fn main() -> i32 {
     if sizeof CDecl != 24 { return 13 }
     var tup: (u8, u64, u8) = (1, 2, 3)
     if ((&tup.1 as usize) - (&tup.0 as usize)) != 8 { return 9 }
-    if sizeof Held != 40 { return 10 }
+    if sizeof Held != 32 { return 10 }
     if sizeof WithAdt != 40 { return 11 }
     if sizeof WithOpt != 32 { return 12 }
 

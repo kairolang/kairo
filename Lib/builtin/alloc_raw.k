@@ -79,6 +79,11 @@ pub interface ZeroAllocator derives Allocator {
 /// `enter()` returns a token that `leave()` takes back, and `range()` is the address range every
 /// block it hands out lies in while the scope is open. No two open scopes may have overlapping
 /// ranges.
+///
+/// A block can outlive the scope that made it: it is still grown and freed through this
+/// allocator's functions, on the thread that made it. So the allocator outlives its scope: its
+/// functions stay callable, and the range stays its own (never handed to another allocator), for
+/// as long as such a block can still be freed.
 pub interface ScopedAllocator derives Allocator {
     /// Called when a scope opens; returns a token that is passed back to `leave`.
     static fn enter() -> usize
@@ -279,6 +284,34 @@ eval if !defined!(__KAIRO_GLOBAL_ALLOCATOR_SET__) && !defined!(__KAIRO_GLOBAL_AL
 // address, so a block from the global heap freed inside a scope still goes
 // back to the global heap.
 //
+// Which allocator a block belongs to, at every point:
+//   - made with no scope open (on a thread with no retired frame): Global's,
+//     for its whole life, whatever opens later
+//   - made in a scope: that scope's allocator while the scope is open, and
+//     after it closes too: a frame that closes with blocks still out (its
+//     live count is not 0) is retired, i.e. its routing stays on this
+//     thread's stack, and the block is grown and freed through it
+//   - nested: a callee with no attribute allocates from the innermost open
+//     scope, which owns the block as above; a block of a closed inner scope
+//     freed while an outer one is open still finds the inner allocator
+//   - a scope that opens over the same allocator and a range covering a
+//     retired one takes it over (count included); any other scope that opens
+//     over a retired range, or a global block made or freed over one, ends
+//     that retired range: by the ScopedAllocator contract nothing of the old
+//     allocator is live there
+//   - the class form (an object's arena) never retires: its blocks are
+//     reached only inside the object's own scopes, and its arena closes with
+//     the object
+//   - freed on another thread: that thread's stack decides, so a block of a
+//     closed scope reaches its allocator only on the thread that made it (or
+//     one with a scope over the same allocator open); elsewhere it goes to
+//     Global, as any scoped block always did
+//   - the allocator object gone: not detectable here; the ScopedAllocator
+//     contract makes the allocator outlive every block it can still be asked
+//     to free
+// A thread that never opens a scope never reaches any of this: its
+// scope_top stays null and every call takes the inlined global path.
+//
 // The frames live in per-thread chunks of SCOPE_CHUNK: the first is in
 // thread-local storage (rt/alloc.h), the rest are allocated the first time a thread nests
 // that deep and kept for reuse. Each frame also carries the bounding box of
@@ -295,8 +328,9 @@ eval SCOPE_CHUNK: usize = 16
 eval SCOPE_FIRST_BYTES: usize = 1536
 
 /// One active scope: the allocator's static functions as pointers, the range
-/// snapshot taken when it opened, and the bounding box of it and every scope
-/// below it. 64 bytes on a 64-bit target: one cache line.
+/// snapshot taken when it opened, the bounding box of it, every scope below it
+/// and every retired range, and how many of its blocks are out. 72 bytes on a
+/// 64-bit target. A retired frame keeps the same shape.
 pub struct ScopeFrame {
     var alloc:   unsafe fn(usize, usize) -> unsafe *u8
     var free:    unsafe fn(unsafe *u8, usize, usize)
@@ -306,6 +340,10 @@ pub struct ScopeFrame {
     var hi:      unsafe *u8
     var agg_lo:  unsafe *u8
     var agg_hi:  unsafe *u8
+    // blocks this frame's allocator handed out (scope_counted_alloc) minus
+    // frees routed to it: signed, since a block made with the `in:` form and
+    // freed here only counts down
+    var live: isize
 }
 
 /// SCOPE_CHUNK frames, plus their ranges packed for the scan: lo[i + 1] and
@@ -321,28 +359,63 @@ pub struct ScopeChunk {
     var next:   unsafe *ScopeChunk
 }
 
+/// The thread's retired frames: closed scopes whose blocks are still out.
+/// `base` is what scope_top points at while some are retired and no scope is
+/// open (scope_rest holds &base then, else &null): it allocates from Global,
+/// owns no address (lo == hi), and its box spans every retired range. Made
+/// the first time a frame retires and kept for the thread's life, so base's
+/// address is stable.
+pub struct ScopeRetired {
+    var base:  ScopeFrame
+    var items: unsafe *ScopeFrame
+    var n:     usize
+    var cap:   usize
+}
+
 // The stack is per thread. Hosted targets have thread-local storage, and so
 // does a target whose os layer supplies the runtime (UEFI, x86 with no OS,
 // 16-bit code included: Lib/os/include/thread_rt.c sets the thread register
 // of every thread); a target with neither runs one thread.
 //
-// The optimiser reads three facts off scope_top (Compiler/Optimize/LLVM/
-// AllocSplit.k), which every edit here keeps: only scope_push and scope_pop
-// store to it; its address is used for nothing but a load or a store; and no
-// allocator entry point (System's, Global's, the kairo_global_* symbols)
-// returns with a scope opened or closed. With those it joins the no-scope
-// arm of an allocation to the no-scope arm of its free.
+// The optimiser reads three facts off scope_top (Compiler/Optimize/
+// AllocSplit.k), which every edit here keeps: only the stack's own code stores
+// to it (scope_push, scope_pop, and the retired list going empty with no scope
+// open, which happens only inside an out-of-line call); its address is used
+// for nothing but a load or a store; and no allocator entry point (System's,
+// Global's, the kairo_global_* symbols) returns with a scope opened or closed.
+// With those it joins the no-scope arm of an allocation to the no-scope arm
+// of its free.
 eval if defined!(__linux__) || defined!(_WIN32) || defined!(__APPLE__)
      || defined!(__FreeBSD__) || defined!(__NetBSD__) || defined!(__OpenBSD__)
      || defined!(__ANDROID__) || defined!(__wasi__) || defined!(__EMSCRIPTEN__)
      || defined!(__KAIRO_SYSTEM_STATIC_HEAP__) {
-    thread scope_top:   unsafe *ScopeFrame = &null
-    thread scope_depth: usize              = 0
-    thread scope_chunk: unsafe *ScopeChunk = &null
+    thread scope_top:     unsafe *ScopeFrame   = &null
+    thread scope_depth:   usize                = 0
+    thread scope_chunk:   unsafe *ScopeChunk   = &null
+    thread scope_retired: unsafe *ScopeRetired = &null
+    thread scope_rest:    unsafe *ScopeFrame   = &null
 } else {
-    static scope_top:   unsafe *ScopeFrame = &null
-    static scope_depth: usize              = 0
-    static scope_chunk: unsafe *ScopeChunk = &null
+    static scope_top:     unsafe *ScopeFrame   = &null
+    static scope_depth:   usize                = 0
+    static scope_chunk:   unsafe *ScopeChunk   = &null
+    static scope_retired: unsafe *ScopeRetired = &null
+    static scope_rest:    unsafe *ScopeFrame   = &null
+}
+
+/// A block from System for the stack's own storage (chunks, the retired
+/// frames); runs the OOM path until it gets one. Not from Global or a scope:
+/// the stack must not route its own memory.
+@cold_path @no_inline
+fn scope_storage(size: usize, align: usize) -> unsafe *u8 {
+    while true {
+        var unsafe *m = System::alloc(size, align)
+        @likely
+        if m != &null {
+            return m
+        }
+
+        oom_retry(size, align)
+    }
 }
 
 /// The next chunk after c, allocated the first time this thread nests this
@@ -352,18 +425,7 @@ fn scope_grow(c: unsafe *ScopeChunk) -> unsafe *ScopeChunk {
     unsafe {
         var unsafe *n = c->next
         if n == &null {
-            var m: unsafe *u8 = &null
-            while true {
-                m = System::alloc(sizeof ScopeChunk, alignof ScopeChunk)
-                @likely
-                if m != &null {
-                    break
-                }
-
-                oom_retry(sizeof ScopeChunk, alignof ScopeChunk)
-            }
-
-            n          = m as unsafe *ScopeChunk
+            n          = scope_storage(sizeof ScopeChunk, alignof ScopeChunk) as unsafe *ScopeChunk
             n->base    = c->base + SCOPE_CHUNK
             n->lo[0]   = 0
             n->span[0] = ~0usize
@@ -376,8 +438,9 @@ fn scope_grow(c: unsafe *ScopeChunk) -> unsafe *ScopeChunk {
     }
 }
 
-/// The open scope below the top whose range holds ptr, or &null: a scan of
-/// the packed ranges, newest first, one subtract and one compare per frame.
+/// The open scope below the top whose range holds ptr, else the retired frame
+/// whose range holds it, else &null: a scan of the packed ranges, newest
+/// first, one subtract and one compare per frame.
 @cold_path @no_inline
 fn owner_scan(ptr: unsafe *u8) -> unsafe *ScopeFrame {
     // One cursor over lo[]: span[k] sits a fixed distance after lo[k], and the
@@ -402,7 +465,7 @@ fn owner_scan(ptr: unsafe *u8) -> unsafe *ScopeFrame {
 
             c = c->prev
             if c == &null {
-                return &null
+                return retired_find(ptr)
             }
 
             n = SCOPE_CHUNK
@@ -410,9 +473,9 @@ fn owner_scan(ptr: unsafe *u8) -> unsafe *ScopeFrame {
     }
 }
 
-/// The innermost open scope whose range holds ptr; &null means the global
-/// heap. The top frame answers both common cases: its own block, and a block
-/// outside every open range.
+/// The innermost open scope whose range holds ptr, else the retired frame
+/// whose range holds it; &null means the global heap. The top frame answers
+/// both common cases: its own block, and a block outside every range.
 inline fn owner_of(ptr: unsafe *u8) -> unsafe *ScopeFrame {
     var unsafe *f = scope_top
     if f == &null {
@@ -465,6 +528,276 @@ fn range_is_free(lo:   unsafe *u8,
     return true
 }
 
+// --- scoped allocation: retired frames ---------------------------------------
+// A frame that closes with blocks still out stays on this thread as a retired
+// frame, so those blocks are grown and freed by the allocator that made them
+// (see the invariants above). Everything here is off the no-scope path: a
+// thread reaches it only after one of its scopes closed with blocks out.
+
+/// The retired frame whose range holds ptr, or &null.
+@cold_path @no_inline
+fn retired_find(ptr: unsafe *u8) -> unsafe *ScopeFrame {
+    var unsafe *r = scope_retired
+    if r == &null {
+        return &null
+    }
+
+    unsafe {
+        var i = r->n
+        while i > 0 {
+            i -= 1
+            var unsafe *f = r->items + i
+            if ptr >= f->lo && ptr < f->hi {
+                return f
+            }
+        }
+    }
+
+    return &null
+}
+
+/// Recomputes base's box from the retired ranges left. The open frames keep
+/// theirs: a box too wide only sends a free through the scan.
+fn retired_box(r: unsafe *ScopeRetired) {
+    var lo: unsafe *u8 = &null
+    var hi: unsafe *u8 = &null
+    unsafe {
+        for var i: usize = 0; i < r->n; i += 1 {
+            var unsafe *f = r->items + i
+            if i == 0 || f->lo < lo {
+                lo = f->lo
+            }
+
+            if i == 0 || f->hi > hi {
+                hi = f->hi
+            }
+        }
+
+        r->base.agg_lo = lo
+        r->base.agg_hi = hi
+    }
+}
+
+/// Drops retired frame i. With none left and no scope open, the thread is back
+/// on the inlined global path: the one store to scope_top outside push and pop,
+/// always inside an out-of-line call.
+fn retired_remove(r: unsafe *ScopeRetired, i: usize) {
+    unsafe {
+        r->n -= 1
+        *(r->items + i) = *(r->items + r->n)
+    }
+
+    retired_box(r)
+    if r->n == 0 {
+        scope_rest = &null
+        if scope_depth == 0 {
+            scope_top = &null
+        }
+    }
+}
+
+/// A free took f's count to zero: when f is retired, nothing of it is out any
+/// more, so it is dropped.
+@cold_path @no_inline
+fn retired_drain(f: unsafe *ScopeFrame) {
+    var unsafe *r = scope_retired
+    if r == &null {
+        return
+    }
+
+    unsafe {
+        if f >= r->items && f < r->items + r->n {
+            retired_remove(
+                r,
+                ((f as usize) - (r->items as usize)) / sizeof ScopeFrame,
+            )
+        }
+    }
+}
+
+/// Drops every retired frame whose range overlaps [lo, hi): that memory is
+/// another allocator's now, so by the ScopedAllocator contract nothing of the
+/// old one is out there. Walks down, so a swapped-in frame was already seen.
+@cold_path @no_inline
+fn retired_forget(lo: unsafe *u8, hi: unsafe *u8) {
+    var unsafe *r = scope_retired
+    if r == &null {
+        return
+    }
+
+    unsafe {
+        var i = r->n
+        while i > 0 {
+            i -= 1
+            var unsafe *f = r->items + i
+            if lo < f->hi && f->lo < hi {
+                retired_remove(r, i)
+            }
+        }
+    }
+}
+
+/// A scope opening over [lo, hi) with `free`: a retired frame of the same
+/// allocator whose range it covers is taken over, and its count is returned
+/// for the new frame, which now routes those blocks; any other retired frame
+/// it overlaps is dropped (retired_forget's reason).
+@cold_path @no_inline
+fn retired_claim(lo:   unsafe *u8,
+                 hi:   unsafe *u8,
+                 free: unsafe fn(unsafe *u8, usize, usize)) -> isize {
+    var unsafe *r          = scope_retired
+    var        live: isize = 0
+    unsafe {
+        var i = r->n
+        while i > 0 {
+            i -= 1
+            var unsafe *f = r->items + i
+            if lo < f->hi && f->lo < hi {
+                if f->free == free && lo <= f->lo && f->hi <= hi {
+                    live += f->live
+                }
+
+                retired_remove(r, i)
+            }
+        }
+    }
+
+    return live
+}
+
+/// base's alloc: Global's. A block Global hands out over a retired range means
+/// that range's memory went back and was reused, so the range is dropped
+/// before the block can be freed to the wrong allocator.
+fn retired_global_alloc(size: usize, align: usize) -> unsafe *u8 {
+    var unsafe *p = Global::alloc(size, align)
+    var unsafe *r = scope_retired
+    unsafe {
+        @unlikely
+        if p != &null && p < r->base.agg_hi && p + size > r->base.agg_lo {
+            retired_forget(p, p + size)
+        }
+    }
+
+    return p
+}
+
+/// Appends a copy of f to the retired frames, and widens base's box and every
+/// open frame's over f's range: a box test must never send f's blocks to
+/// Global.
+@cold_path @no_inline
+fn retired_add(f: unsafe *ScopeFrame) {
+    var unsafe *r = scope_retired
+    unsafe {
+        if r == &null {
+            r = scope_storage(sizeof ScopeRetired, alignof ScopeRetired) as unsafe *ScopeRetired
+            r->base.alloc   = retired_global_alloc
+            r->base.free    = Global::free
+            r->base.resize  = Global::resize
+            r->base.realloc = Global::realloc
+            r->base.lo      = &null
+            r->base.hi      = &null
+            r->base.live    = 0
+            r->items        = &null
+            r->n            = 0
+            r->cap          = 0
+            scope_retired   = r
+        }
+
+        if r->n == r->cap {
+            var cap: usize = if r->cap == 0 => 4 else => r->cap * 2
+            var unsafe *m = scope_storage(
+                cap * sizeof ScopeFrame,
+                alignof ScopeFrame,
+            )
+
+            if r->n != 0 {
+                __builtin_copy(
+                    m,
+                    r->items as unsafe *u8,
+                    r->n * sizeof ScopeFrame,
+                )
+
+                System::free(
+                    r->items as unsafe *u8,
+                    r->cap * sizeof ScopeFrame,
+                    alignof ScopeFrame,
+                )
+            }
+
+            r->items = m as unsafe *ScopeFrame
+            r->cap   = cap
+        }
+
+        *(r->items + r->n) = *f
+        r->n += 1
+        scope_rest = unsafe &r->base
+    }
+
+    retired_box(r)
+
+    var unsafe *c = scope_chunk
+    var        n  = 0usize
+    unsafe {
+        n = scope_depth - c->base
+    }
+
+    while c != &null {
+        unsafe {
+            while n > 0 {
+                n -= 1
+                var unsafe *g = unsafe &c->frames[n]
+                if f->lo < g->agg_lo {
+                    g->agg_lo = f->lo
+                }
+
+                if f->hi > g->agg_hi {
+                    g->agg_hi = f->hi
+                }
+            }
+
+            c = c->prev
+        }
+
+        n = SCOPE_CHUNK
+    }
+}
+
+/// scope_pop's slow path: frame f closed with blocks out. An open frame of the
+/// same allocator and range (one allocator may nest in itself) takes the count
+/// over, since it routes those blocks now; otherwise f is retired. A frame
+/// with an empty range owns no address, so no free can reach it: dropped.
+@cold_path @no_inline
+fn scope_retire(f: unsafe *ScopeFrame) {
+    var unsafe *c = scope_chunk
+    var        n  = 0usize
+    unsafe {
+        if f->lo >= f->hi {
+            return
+        }
+
+        n = scope_depth - c->base
+    }
+
+    while c != &null {
+        unsafe {
+            while n > 0 {
+                n -= 1
+                var unsafe *g = unsafe &c->frames[n]
+                if g->lo == f->lo && g->hi == f->hi && g->free == f->free {
+                    g->live += f->live
+                    return
+                }
+            }
+
+            c = c->prev
+        }
+
+        n = SCOPE_CHUNK
+    }
+
+    retired_add(f)
+}
+
 /// Pushes a frame; returns its depth, which scope_pop takes back.
 /// prot: base/alloc.k's arena guard is its one caller outside this file.
 prot inline fn scope_push(alloc:   unsafe fn(usize, usize) -> unsafe *u8,
@@ -473,6 +806,20 @@ prot inline fn scope_push(alloc:   unsafe fn(usize, usize) -> unsafe *u8,
                           realloc: unsafe fn(unsafe *u8, usize, usize, usize) -> unsafe *u8,
                           lo:      unsafe *u8,
                           hi:      unsafe *u8) -> usize {
+    // First, so the top read below is what is left once the new range has
+    // taken over or ended the retired frames it overlaps. base's box spans
+    // every retired range, so one that misses it overlaps none.
+    var        live: isize = 0
+    var unsafe *rest       = scope_rest
+    @unlikely
+    if rest != &null {
+        unsafe {
+            if lo < rest->agg_hi && rest->agg_lo < hi {
+                live = retired_claim(lo, hi, free)
+            }
+        }
+    }
+
     var        d             = scope_depth
     var unsafe *top          = scope_top
     var unsafe *c            = scope_chunk
@@ -480,7 +827,7 @@ prot inline fn scope_push(alloc:   unsafe fn(usize, usize) -> unsafe *u8,
     var unsafe *agg_lo       = lo
     var unsafe *agg_hi       = hi
     unsafe {
-        if top == &null {
+        if d == 0 {
             // The first chunk's storage is in rt/alloc.h (see there for why).
             assert sizeof ScopeChunk <= SCOPE_FIRST_BYTES // ScopeChunk outgrew its first-chunk storage
             c           = kairo_rt_scope_first() as unsafe *ScopeChunk
@@ -494,20 +841,24 @@ prot inline fn scope_push(alloc:   unsafe fn(usize, usize) -> unsafe *u8,
                 assert range_is_free(lo, hi, free) // a scoped allocator's range overlaps an open scope's
             }
 
-            if top->agg_lo < agg_lo {
-                agg_lo = top->agg_lo
-            }
-
-            if top->agg_hi > agg_hi {
-                agg_hi = top->agg_hi
-            }
-
             i = d - c->base
             @unlikely
             if i == SCOPE_CHUNK {
                 c           = scope_grow(c)
                 scope_chunk = c
                 i           = 0
+            }
+        }
+
+        // With no scope open top is base when some frame is retired: the new
+        // box spans the retired ranges too.
+        if top != &null {
+            if top->agg_lo < agg_lo {
+                agg_lo = top->agg_lo
+            }
+
+            if top->agg_hi > agg_hi {
+                agg_hi = top->agg_hi
             }
         }
 
@@ -520,6 +871,7 @@ prot inline fn scope_push(alloc:   unsafe fn(usize, usize) -> unsafe *u8,
         f->hi          = hi
         f->agg_lo      = agg_lo
         f->agg_hi      = agg_hi
+        f->live        = live
         c->lo[i + 1]   = lo as usize
         c->span[i + 1] = (hi as usize) - (lo as usize)
         scope_top      = f
@@ -530,24 +882,38 @@ prot inline fn scope_push(alloc:   unsafe fn(usize, usize) -> unsafe *u8,
 }
 
 /// Pops the frame scope_push returned d for. Scopes close in reverse order.
-prot inline fn scope_pop(d: usize) {
+///
+/// With `retire`, a frame that closes with blocks out keeps routing them
+/// (scope_retire). The class form passes false: an object's arena blocks are
+/// reached only inside its own scopes (the compiler rejects one leaving
+/// them, SC368E), and its arena closes with the object.
+prot inline fn scope_pop(d: usize, retire: bool) {
     assert scope_depth == d + 1 // allocator scopes must close in reverse order
+    var unsafe *f = scope_top
     scope_depth = d
-    if d == 0 {
-        scope_top = &null
-        return
+    if d != 0 {
+        unsafe {
+            var unsafe *c = scope_chunk
+            var        i  = d - c->base
+            if i == 0 {
+                c           = c->prev
+                scope_chunk = c
+                i           = SCOPE_CHUNK
+            }
+
+            scope_top = unsafe &c->frames[i - 1]
+        }
     }
 
     unsafe {
-        var unsafe *c = scope_chunk
-        var        i  = d - c->base
-        if i == 0 {
-            c           = c->prev
-            scope_chunk = c
-            i           = SCOPE_CHUNK
+        @unlikely
+        if retire && f->live != 0 {
+            scope_retire(f)
         }
+    }
 
-        scope_top = unsafe &c->frames[i - 1]
+    if d == 0 {
+        scope_top = scope_rest
     }
 }
 
@@ -564,13 +930,30 @@ eval SMALL_MAX: usize = 128 * sizeof usize
 // intrinsics) without adding a file, and without alloc.k's thread globals
 // for the class form, which a dlopen'd library has no static TLS room for.
 
+/// What a scope's frame holds as its alloc: `A::alloc`, counting each block on the top frame,
+/// the frame every allocation through the stack serves (alloc_like_scoped moves the count to the
+/// owner it allocates for). Out of line, so the inlined scope arm of alloc_raw is the indirect
+/// call it was.
+fn <A impl ScopedFullAllocator> scope_counted_alloc(size: usize, align: usize) -> unsafe *u8 {
+    var unsafe *p = A::alloc(size, align)
+    if p != &null {
+        unsafe {
+            scope_top->live += 1
+        }
+    }
+
+    return p
+}
+
 /// Opens a scoped allocator for the rest of the enclosing block: every allocation through the
 /// non-`_in` family (`create`, `alloc_raw`, containers), in this function and everything it calls
 /// on this thread, comes from `A` until the guard is destroyed.
 ///
 /// Movable: the frame lives in the thread's scope stack, not in the guard. Scopes must close in
 /// reverse order of opening, and a block freed inside a scope goes back to whichever allocator's
-/// range holds it, so a global-heap block freed inside a scope still reaches the global heap.
+/// range holds it, so a global-heap block freed inside a scope still reaches the global heap. A
+/// block made in the scope and still out when it closes stays `A`'s: on this thread it is grown
+/// and freed through `A`'s functions after the scope closed.
 pub class <A impl ScopedFullAllocator> __builtin_set_scoped_allocator {
     priv var mark:   usize
     priv var depth:  usize
@@ -583,7 +966,7 @@ pub class <A impl ScopedFullAllocator> __builtin_set_scoped_allocator {
         self.mark = A::enter()
         var r = A::range()
         self.depth = scope_push(
-            A::alloc,
+            scope_counted_alloc<A>,
             A::free,
             A::resize,
             A::realloc,
@@ -611,7 +994,7 @@ pub class <A impl ScopedFullAllocator> __builtin_set_scoped_allocator {
         }
 
         self.active = false
-        scope_pop(self.depth)
+        scope_pop(self.depth, true)
         A::leave(self.mark)
     }
 }
@@ -714,8 +1097,8 @@ pub fn resize_raw_retry(ptr:      unsafe *u8,
     }
 }
 
-/// Gives a block back to whichever allocator it came from: the open scope whose range holds it,
-/// else `Global`.
+/// Gives a block back to whichever allocator it came from: the scope whose range holds it (open, or
+/// closed with blocks still out on this thread), else `Global`.
 ///
 /// With no scope open this is one thread-local load, one test of the size and a call into
 /// `Global::free`. A zero `size` is a no-op.
@@ -752,11 +1135,14 @@ fn free_scoped(ptr: unsafe *u8, size: usize, align: usize) {
     var unsafe *f = scope_top
     unsafe {
         if ptr >= f->lo && ptr < f->hi {
+            f->live -= 1
             f->free(ptr, size, align)
             return
         }
 
-        if ptr < f->agg_lo || ptr >= f->agg_hi {
+        // The whole block outside the box: no frame's range, open or retired,
+        // touches it.
+        if ptr >= f->agg_hi || ptr + size <= f->agg_lo {
             Global::free(ptr, size, align)
             return
         }
@@ -766,17 +1152,28 @@ fn free_scoped(ptr: unsafe *u8, size: usize, align: usize) {
 }
 
 /// free_scoped's slowest path: the block is inside the bounding box but not
-/// the top frame's, so scan the frames below.
+/// the top frame's, so scan the frames below and the retired ones.
 @cold_path @no_inline
 fn free_below(ptr: unsafe *u8, size: usize, align: usize) {
     var unsafe *f = owner_scan(ptr)
     if f == &null {
+        // A global block over a retired range: its memory went back to the
+        // heap, so the range is not that allocator's any more.
+        retired_forget(ptr, ptr + size)
         Global::free(ptr, size, align)
         return
     }
 
     unsafe {
-        f->free(ptr, size, align)
+        // Read before the count drops: draining a retired frame moves another
+        // into its slot, and the allocator's free may reenter the stack.
+        var fr = f->free
+        f->live -= 1
+        if f->live == 0 {
+            retired_drain(f)
+        }
+
+        fr(ptr, size, align)
     }
 }
 
@@ -811,11 +1208,15 @@ pub fn resize_raw(ptr: unsafe *u8, old_size: usize, new_size: usize, align: usiz
     }
 
     unsafe {
-        if f->resize(ptr, old_size, new_size, align) {
+        // Both read before either call: a call may reenter the stack and
+        // move a retired frame.
+        var rs = f->resize
+        var rl = f->realloc
+        if rs(ptr, old_size, new_size, align) {
             return ptr
         }
 
-        return f->realloc(ptr, old_size, new_size, align)
+        return rl(ptr, old_size, new_size, align)
     }
 }
 
@@ -886,9 +1287,31 @@ fn alloc_like_scoped(like: unsafe *u8, size: usize, align: usize) -> unsafe *u8 
         return Global::alloc(size, align)
     }
 
+    var unsafe *t                 = scope_top
+    var        before: isize      = 0
+    var        p:      unsafe *u8 = &null
     unsafe {
-        return f->alloc(size, align)
+        before = t->live
+        p      = f->alloc(size, align)
     }
+
+    // A counting alloc (scope_counted_alloc) put the block on the top frame;
+    // it is the owner's. Only what it added moves (the class form's alloc
+    // counts nothing), and the owner is found again: the call may have moved
+    // a retired frame.
+    unsafe {
+        var counted = t->live - before
+        @unlikely
+        if counted != 0 && t != f {
+            t->live -= counted
+            var unsafe *o = owner_of(like)
+            if o != &null {
+                o->live += counted
+            }
+        }
+    }
+
+    return p
 }
 
 /// Resizes a block in place with the allocator that owns it; false, with the

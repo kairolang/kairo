@@ -54,7 +54,7 @@ group = "optimization"
 
     a struct, class or enum variant payload is laid out field by field, each at its alignment, so a narrow field before a wider one leaves a gap. the compiler stores the fields of most records in the order that leaves the least padding, whatever order they are declared in. this record keeps an order the compiler may not change, and as stored it is larger than the same fields ordered by alignment, widest first.
 
-    a record keeps its declared order when it carries `@layout(declared)`, when it or a field carries `@align`, when a field has a type with a constructor or a destructor, and when a field's size is not known where the order is decided (an enum with payloads, a `T?` that is no pointer). no field moves across a field whose default runs code. an enum payload keeps its declared order when the enum carries `@layout(declared)` or a field is not plain bytes.
+    a record keeps its declared order when it carries `@layout(declared)`, when it or a field carries `@align`, and when a field's size is not known where the order is decided (an enum with payloads, a `T?` that is no pointer). no field moves across a field whose default runs code or whose type has a constructor or a destructor. an enum payload keeps its declared order when the enum carries `@layout(declared)` or a field is not plain bytes.
 
     not reported for a union, an `@packed` record, an `ffi` or imported record, a generic record, a class with a base or a virtual method, or a record with a field whose size is not known.
 

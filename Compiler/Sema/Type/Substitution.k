@@ -53,6 +53,7 @@ import AST::DeclFacts::{
     decl_is_instance,
     decl_layout,
     decl_type_owner,
+    enum_without_zero,
     field_has_init,
     no_value_to_assume,
 }
@@ -97,6 +98,7 @@ import AST::Node::Declarations::{
 }
 import AST::Node::Expressions::{
     AnonInitializerExpr,
+    CallExpr,
     ConstraintExpr,
     InitField,
     NamedInitializerExpr,
@@ -116,6 +118,8 @@ import AST::Node::Types::{
     VectorType,
 }
 import AST::ParamMode::ParamMode
+import Diagnostic::Code::DiagCode
+import Diagnostic::Registry::DiagID
 import Sema::Check::ConstEval::ConstEval
 import Sema::Check::ValueSlot::ValueSlot
 import Sema::Resolve::MemberLookup::MemberLookup
@@ -2617,9 +2621,9 @@ pub class Substitution {
     /// null, a nullable is null, a record with a usable constructor callable
     /// on `self` alone is that, an array is its elements'. `bool` has no zero
     /// state to assume, a record without such a constructor (none at all,
-    /// or one deleted) is never built, and an enum with payloads has no
-    /// variant to pick. Imported C++ types and dependent ones answer empty:
-    /// clang and instantiation decide them, except a C++ record clang
+    /// or one deleted) is never built, and an enum with payloads, or a closed
+    /// one with no variant of value 0, has no variant to pick. Imported C++
+    /// types and dependent ones answer empty: clang and instantiation decide them, except a C++ record clang
     /// already says has no usable default constructor. An instance of a
     /// record that declares no constructor is judged by its own fields and
     /// bases, its pattern's read through its arguments (`Box<bool>` of
@@ -2633,10 +2637,35 @@ pub class Substitution {
         return self._why_no_default(t, 0, false)
     }
 
+    /// The implicit default construction `n`, `R()` of record type `rec`, has
+    /// nothing to build: SC250E at `n`, which is poisoned. A part of `rec`
+    /// with no value to assume may stay unset: MoveCheck follows it to its
+    /// first read.
+    fn reject_default_call(self, n: *CallExpr, rec: *Type?) -> bool {
+        var why = self.why_no_default_leaving_unset(rec)
+        if why.is_empty() {
+            return false
+        }
+
+        var *d = unwrap!(self.tu.record_decl(rec))
+        var nm = self.tu.decl_name(d)
+        self.sc->diag->report(
+            DiagID::SC250E,
+            n->range.start,
+            f"'{nm}()' cannot be called: {why}",
+        ).first(n->range)->note(
+            DiagCode(DiagID::SC250N),
+            d->range.start,
+            f"'{nm}' declared here",
+        )->child_first(d->range)->emit()
+        n->poison()
+        return true
+    }
+
     /// why_no_default for a local, whose reads delayed init follows
     /// (MoveCheck): a record that declares no constructor is built by its
     /// implicit default constructor even when a field of it has a type with
-    /// no value to assume (bool, a mask, a safe pointer, an array of what
+    /// no value to assume (no_value_to_assume, an array of what
     /// may stay unset, a record of the same kind). That field stays unset
     /// until the local sets it, and a read before that is SC179E at the
     /// read. The fields left unset are in `unset`. A tuple and an array are
@@ -2818,6 +2847,12 @@ pub class Substitution {
         if en != &null {
             var en_nm = self.sc->ctx->get_spelling(en->name)
             return f"'{en_nm}' is an enum with payloads, so no variant is its default"
+        }
+
+        var *ze? = enum_without_zero(t)
+        if ze != &null {
+            var ze_nm = self.sc->ctx->get_spelling(ze->name)
+            return f"'{ze_nm}' is an enum with no variant of value 0, so no variant is its default"
         }
 
         var *xd? = self.tu.record_decl(t)

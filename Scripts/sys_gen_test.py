@@ -1,6 +1,7 @@
 """The sys generator's own tests: the readers, the resolution rules and the emitter on the fixture tree, and every
 error the generator reports, each on a copy of the fixture with one line changed."""
 
+import re
 import shutil
 import tempfile
 from pathlib import Path
@@ -234,6 +235,17 @@ def run(fixtures: Path):
         expect('} else if defined!(__wasi__) {\n    @unavailable("the fixture says no")' in text(t3, "handle.k")
                and '!defined!(__UEFI__) {\n    @unavailable("nor here")' in text(t3, "handle.k"),
                "unavailable: each target's signature gives its own reason")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "fx"
+        shutil.copytree(fixtures, root, ignore=shutil.ignore_patterns("golden"))
+        f = root / "sys" / "handle.k"
+        f.write_text(f.read_text().replace("//@ else:    nop\n", '//@ else:    unavailable "no stdio here"\n', 1))
+        _, t7 = gen(root)
+        own, others = text(t7, "handle.k"), "defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || defined!(_WIN32) || defined!(__UEFI__)"
+        expect(f'eval if !(!({others})) {{\n    @always_inline\n    pub inline fn close' in own
+               and f'}} else if !({others}) {{\n    @unavailable("no stdio here")\n    pub inline fn close' in own
+               and not re.search(r"\belse\)|\|\| else\b|\(else\b", own),
+               "unavailable on the target with no guard: its guard is the negation of the others', never the word else")
         f.write_text(f.read_text() + "\neval if backend!(uefi, legacy) {\n}\neval if backend!(wasi, freestanding) {\n}\n")
         _, t4 = gen(root)
         expect("eval if ((defined!(__UEFI__)) || ((defined!(__i386__)" in text(t4, "handle.k")

@@ -1729,8 +1729,9 @@ fn _braces_build(rd: *Decl?) -> bool {
     return true
 }
 
-/// `t` has no value to assume: `bool`, a mask (each lane is true or false)
-/// or a safe pointer `*T` (never null). Nothing builds one from nothing, so
+/// `t` has no value to assume: `bool`, a mask (each lane is true or false),
+/// a safe pointer `*T` (never null) or a closed enum whose zero is no
+/// variant's (enum_without_zero). Nothing builds one from nothing, so
 /// a field of it with no initializer in a record that declares no
 /// constructor stays unset until a local holding the record sets it.
 pub fn no_value_to_assume(t: *Type?) -> bool {
@@ -1746,8 +1747,41 @@ pub fn no_value_to_assume(t: *Type?) -> bool {
         return lv->is_mask
     }
 
+    if enum_without_zero(c) != &null {
+        return true
+    }
+
     var *pt? = dyn_cast_if_present<PointerType>(c)
     return pt != &null && !pt->is_unsafe_ptr
+}
+
+/// The plain enum `t` names when zero is no value of it: closed, defined,
+/// and with no variant of value 0 (`enum E { A = 1, B = 2 }`). Null for
+/// every other type, and for an enum whose variants have no value: one that
+/// failed said so, and expression typing has not reached the others, so an
+/// answer that counts is asked for after it.
+pub fn enum_without_zero(t: *Type?) -> *Declarations::EnumDecl? {
+    var *en? = dyn_cast_if_present<Declarations::EnumDecl>(
+        _named_record(canon_unqual(t)),
+    )
+
+    if en == &null || en->is_adt || en->is_open {
+        return &null
+    }
+
+    var unsafe *def = en->definition()
+    if def == &null || def->is_poisoned() {
+        return &null
+    }
+
+    for var i: usize = 0; i < def->variants.size(); ++i {
+        var *v = def->variants[i]
+        if is_null_addr(v) || !v->value.ok || v->value.mag == 0 {
+            return &null
+        }
+    }
+
+    return en
 }
 
 /// `rd` is a Kairo class or struct that declares no constructor and whose

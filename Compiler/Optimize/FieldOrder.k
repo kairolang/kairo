@@ -20,10 +20,12 @@
 ///     first.
 ///
 ///     Not every field may move. A field is Free, or a Barrier: one whose
-///     default member initializer runs code. A default may read the fields
-///     declared before it, and defaults run in storage order, so no field
-///     crosses a Barrier in either direction: the fields between two
-///     Barriers are ordered among themselves.
+///     default member initializer runs code, or whose type runs code to
+///     build or destroy a value. A default may read the fields declared
+///     before it, defaults run in storage order, and fields are built in
+///     storage order and destroyed in reverse, so no field crosses a
+///     Barrier in either direction: the fields between two Barriers are
+///     ordered among themselves.
 ///
 ///     Nothing here says whether an order is used: the caller compares
 ///     field_order_size of the pick with the declared order's and keeps

@@ -34,7 +34,8 @@
 ///
 ///     A `var x: T` with no initializer is default-constructed, so T must
 ///     have a default: a number or a pointer (0, null), a nullable, a
-///     record with a usable constructor callable on `self` alone, an
+///     record with a usable constructor callable on `self` alone, an enum
+///     with a variant of value 0 or an `@open` one, an
 ///     array of any of those (Substitution::why_no_default). `bool` has no
 ///     zero state to assume. A record without such a constructor (none
 ///     at all, or one deleted) is never built, and an enum with
@@ -77,10 +78,12 @@ import AST::ASTSupport::FrozenList
 import AST::DeclFacts::{
     decl_fields,
     decl_generic_params,
+    decl_is_imported,
     decl_is_instance,
     decl_pattern,
     holds_unset_fields,
 }
+import AST::ExprFacts::callee_expr_decl
 import AST::Kind::DeclKind::DeclKind
 import AST::Node::Base::{
     Decl,
@@ -95,6 +98,7 @@ import AST::Node::Casting::{
 import AST::Node::Declarations::{
     AdtRole,
     ClassDecl,
+    EnumDecl,
     FieldDecl,
     FunctionDecl,
     StructDecl,
@@ -103,6 +107,7 @@ import AST::Node::Declarations::{
 }
 import AST::Node::Expressions::{
     AnonInitializerExpr,
+    CallExpr,
     NamedInitializerExpr,
 }
 import AST::Node::PrimaryExpressions::NamedIdentExpr
@@ -295,6 +300,29 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
         return true
     }
 
+    /// `E()` and `Box<E>()`, judged at the call by CallTyping, which may see
+    /// an enum `E` before its variants have values: asked again here.
+    fn visit_call_expr(self, n: *CallExpr) -> bool {
+        if n->is_poisoned()
+            || n->type_ == &null
+            || n->args.size() != 0
+            || n->ctor_decl != &null
+            || is_null_addr(n->callee)
+            || unwrap!(n->type_)->is_dependent()
+            || !self._tu.is_type_decl(callee_expr_decl(n->callee)) {
+            return true
+        }
+
+        var *d?  = self._tu.record_decl(n->type_)
+        var *rd? = self._user_record(n->type_)
+        if d == &null || decl_is_imported(d) || rd != &null && self._tu.declares_ctor(unwrap!(rd)) {
+            return true
+        }
+
+        Substitution(self.sc).reject_default_call(n, n->type_)
+        return true
+    }
+
     fn visit_named_initializer_expr(self, n: *NamedInitializerExpr) -> bool {
         self._check_brace_init(n)
         return true
@@ -312,6 +340,7 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
 
         var *rd? = self._user_record(e->type_)
         if rd == &null {
+            self._check_enum_braces(e)
             return
         }
 
@@ -344,6 +373,42 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
                 f"'{nm}' declares a transfer constructor here; give it a constructor to call, or remove this one to build it from braces",
             )->child_first(ctor->range)
         }
+
+        b.emit()
+        e->poison()
+    }
+
+    /// `E{}` of an enum, which names no variant, is its default: SC088E when
+    /// it has none.
+    priv fn _check_enum_braces(self, e: *Expr) {
+        if isa<NamedInitializerExpr>(e) {
+            var *n = cast<NamedInitializerExpr>(e)
+            if n->is_dotted || n->variant_decl != &null {
+                return
+            }
+        }
+
+        var *d? = self._tu.record_decl(e->type_)
+        if !isa_and_present<EnumDecl>(d) || unwrap!(e->type_)->is_dependent() {
+            return
+        }
+
+        var why = self._why_no_default(e->type_)
+        if why.is_empty() {
+            return
+        }
+
+        var nm = self._tu.decl_name(d)
+        var b = self.sc->diag->report(
+            DiagID::SC088E,
+            e->range.start,
+            f"'{nm}' cannot be built from empty braces, and {why}",
+        )
+
+        b.first(e->range, "name a variant")
+        b.note(unwrap!(d)->range.start, f"'{nm}' is declared here")->child_first(
+            d->range,
+        )
 
         b.emit()
         e->poison()
