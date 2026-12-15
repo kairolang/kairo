@@ -26,6 +26,8 @@
 /// ------------------------------------------------------------------------ ///
 
 ffi "c++" import "Native/Types.hh"
+ffi "c++" import "llvm/ADT/DenseMap.h"
+ffi "c++" import "llvm/ADT/StringMap.h"
 ffi "c++" import "vector"
 
 import AST::ASTSupport::FrozenList
@@ -759,30 +761,48 @@ pub class LowerSynth {
                           declared:  FrozenList<*FieldDecl>,
                           by_decl:   bool,
                           @inout at: [usize]) -> bool {
-        for var i: usize = 0; i < fields.size(); ++i {
-            var *f  = fields.get(i)
-            var nm  = self.sc->ctx->get_spelling(f->name)
-            var pos = usize::MAX
-            for var j: usize = 0; j < declared.size(); ++j {
-                var *fd = declared[j]
-                if is_null_addr(fd) {
-                    continue
-                }
-
-                var want: *Decl = fd
-                var same = if (by_decl) => (f->field_decl == want)
-                           else => self.sc->ctx->get_spelling(fd->name) == nm
-                if same {
-                    pos = j
-                    break
-                }
+        // Each declared field by its address, or by its name; the first wins.
+        var decls                       = llvm::DenseMap<u64, u64>()
+        var names: llvm::StringMap<u64>
+        for var j: usize = 0; j < declared.size(); ++j {
+            var *fd = declared[j]
+            if is_null_addr(fd) {
+                continue
             }
 
-            if pos == usize::MAX {
+            if !by_decl {
+                names.try_emplace(
+                    kairo::sref(self.sc->ctx->get_spelling(fd->name)),
+                    j as u64,
+                )
+            } else if decls.find(fd as usize as u64) == decls.end() {
+                decls[fd as usize as u64] = j as u64
+            }
+        }
+
+        for var i: usize = 0; i < fields.size(); ++i {
+            var *f = fields.get(i)
+            if by_decl {
+                if f->field_decl == &null {
+                    return false
+                }
+
+                var it = decls.find(unwrap!(f->field_decl) as usize as u64)
+                if it == decls.end() {
+                    return false
+                }
+
+                at.push(it->second as usize)
+                continue
+            }
+
+            var nm = self.sc->ctx->get_spelling(f->name)
+            var it = names.find(kairo::sref(nm))
+            if it == names.end() {
                 return false
             }
 
-            at.push(pos)
+            at.push(it->second as usize)
         }
 
         return true

@@ -2104,6 +2104,7 @@ codegen/match/adt_dispatch.k	match.lowering	enum.adt,cg.options,drv.cli
 codegen/match/binder_branch_x86.k	match.lowering	cg.options,cg.target-cpu
 codegen/match/binder_read_in_place.k	match.lowering	match.patterns,params.passing
 codegen/match/binder_read_in_place_wide_tag.k	match.lowering	match.patterns,enum.adt
+codegen/match/char_chain_run.k	match.lowering	match.patterns
 codegen/match/generic_body.k	match.lowering	generics.instantiation,enum.adt
 codegen/match/match_const_pattern_enum.k	match.lowering	match.patterns,eval.constants
 codegen/match/match_const_pattern_record.k	match.lowering	match.patterns,eval.constants,ops.overloading
@@ -2507,6 +2508,8 @@ codegen/sanitizers/link_static_target.k	drv.link	cg.options,drv.target
 codegen/sanitizers/tsan_default_heap_run.k	alloc.heap	cg.options,drv.link
 codegen/sanitizers/tsan_race_run.k	cg.options	storage.globals,alloc.heap
 codegen/scalar_ptr_through_constptr_cast.k	conv.casts	cxx.types,generics.unbounded
+codegen/scaling/eval_chain.k	eval.constants	-
+codegen/scaling/string_concat.k	cg.core	strings.literals
 codegen/script/array_global_constant.k	script	arrays,storage.globals
 codegen/script/deferred_const.k	script	sema.const,storage.globals
 codegen/script/deferred_const_write.k	sema.const	script
@@ -5512,11 +5515,14 @@ sema/redecl_merge/parity/signature/member-no-redecl.k	resolve.redecl	class.out-o
 sema/redecl_merge/parity/signature/member-same-sig.k	resolve.redecl	class.out-of-line
 sema/redecl_merge/parity/signature/top-level-const.k	resolve.redecl	sema.const
 sema/scaling/eval_chain.k	eval.constants	-
+sema/scaling/extend_blocks.k	resolve.redecl	extend
+sema/scaling/match_char_arms.k	match.lowering	match.patterns
 sema/scaling/match_payload_arms.k	match.patterns	enum.adt,match.lowering
 sema/scaling/match_range_arms.k	match.patterns	match.lowering
 sema/scaling/match_tuple_arms.k	match.patterns	match.lowering
 sema/scaling/match_variant_names.k	match.patterns	enum.adt
 sema/scaling/narrow_tests.k	null.narrowing	flow.control
+sema/scaling/struct_literal_fields.k	expr.literals	-
 sema/scenarios/01_bind_shadow.k	resolve.names	stmt.bindings,iter.for-loops
 sema/scenarios/02_generic_self.k	resolve.members	generics.instantiation,resolve.types
 sema/scenarios/03_spec_explicit.k	generics.specialization	extend,resolve.members

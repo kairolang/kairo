@@ -720,12 +720,14 @@ extend EmitPlan {
 
         var out:   [*Declarations::VariableDecl]
         var state: [u8] // 0 new, 1 on the path, 2 placed; parallel to pick.
+        var at                                   = llvm::DenseMap<u64, u64>() // a variable's place in pick.
         for var i: usize = 0; i < pick.size(); ++i {
             state.push(0 as u8)
+            at[pick[i] as usize as u64] = i as u64
         }
 
         for var i: usize = 0; i < pick.size(); ++i {
-            self._place_eval_var(i, &pick, &state, &out)
+            self._place_eval_var(i, &pick, &at, &state, &out)
         }
 
         return out
@@ -734,6 +736,7 @@ extend EmitPlan {
     priv fn _place_eval_var(self,
                             i:     usize,
                             pick:  *[*Declarations::VariableDecl],
+                            at:    *llvm::DenseMap<u64, u64>,
                             state: *[u8],
                             out:   *[*Declarations::VariableDecl]) {
         if (*state)[i] != (0 as u8) {
@@ -744,11 +747,10 @@ extend EmitPlan {
         // What the initializer reads, through the eval fns it calls too: `eval
         // A = f()` with f returning B needs B defined first, though A's
         // initializer never names it.
-        var *me = unsafe ((*pick)[i] as *Decl)
-        self._early_needs(me)
+        var *me   = unsafe ((*pick)[i] as *Decl)
         var seeds = llvm::SmallVector<*Decl, 2>()
-        for var r: usize = 0; r < self._en.size(); ++r {
-            if self._en[r].item == me && self._en[r].kind == (0 as u8) {
+        for var r = self._early_needs(me); r < self._en.size() && self._en[r].item == me; ++r {
+            if self._en[r].kind == (0 as u8) {
                 seeds.push_back(self._en[r].val)
             }
         }
@@ -761,10 +763,9 @@ extend EmitPlan {
         )
 
         for var r: usize = 0; r < refs.size(); ++r {
-            for var k: usize = 0; k < pick->size(); ++k {
-                if ((*pick)[k]) == refs[r] {
-                    self._place_eval_var(k, pick, state, out)
-                }
+            var k = at->find(refs[r] as usize as u64)
+            if k != at->end() {
+                self._place_eval_var(k->second as usize, pick, at, state, out)
             }
         }
 

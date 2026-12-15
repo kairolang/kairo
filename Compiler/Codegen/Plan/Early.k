@@ -16,6 +16,7 @@
 
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "llvm/ADT/DenseMap.h"
+ffi "c++" import "llvm/ADT/DenseSet.h"
 ffi "c++" import "llvm/ADT/StringMap.h"
 ffi "c++" import "vector"
 ffi "c++" import "llvm/ADT/SmallVector.h"
@@ -123,15 +124,11 @@ extend EmitPlan {
         }
 
         for var k: usize = 0; k < self.early.size(); ++k {
-            var *x = self.early[k]
-            self._early_needs(x)
-            var defs = llvm::SmallVector<*Decl, 2>()
+            var *x    = self.early[k]
+            var first = self._early_needs(x)
+            var defs  = llvm::SmallVector<*Decl, 2>()
             var want = if (isa<Declarations::VariableDecl>(x)) => (0 as u8) else => (1)
-            for var i: usize = 0; i < self._en.size(); ++i {
-                if self._en[i].item != x {
-                    continue
-                }
-
+            for var i = first; i < self._en.size() && self._en[i].item == x; ++i {
                 if self._en[i].kind == (2 as u8) {
                     var *r? = self._layout_key(self._en[i].val)
                     if r != &null && r != x {
@@ -161,8 +158,8 @@ extend EmitPlan {
             // An early fn x names whose signature computes from other items is
             // declared only once those are defined (InterfaceEmitter): x's
             // definition follows them, so that declaration precedes it.
-            for var i: usize = 0; i < self._en.size(); ++i {
-                if self._en[i].item != x || self._en[i].kind != (0 as u8) {
+            for var i = first; i < self._en.size() && self._en[i].item == x; ++i {
+                if self._en[i].kind != (0 as u8) {
                     continue
                 }
 
@@ -207,15 +204,17 @@ extend EmitPlan {
         }
     }
 
-    /// `x`'s EarlyNeeds, computed once into the _en_ tables.
-    fn _early_needs(self, x: *Decl) {
-        for var i: usize = 0; i < self._en_done.size(); ++i {
-            if self._en_done[i] == x {
-                return
-            }
+    /// `x`'s EarlyNeeds, computed once into _en; the start of their run,
+    /// which lasts while the item is `x`.
+    fn _early_needs(self, x: *Decl) -> usize {
+        var key = (x as usize as u64)
+        var it  = self._en_at.find(key)
+        if it != self._en_at.end() {
+            return it->second as usize
         }
 
-        self._en_done.push(x)
+        var start = self._en.size()
+        self._en_at[key] = start as u64
         var n   = EarlyNeeds()
         var *f? = dyn_cast<Declarations::FunctionDecl>(x)
         if f != &null {
@@ -251,6 +250,8 @@ extend EmitPlan {
         for var i: usize = 0; i < n.recs.size(); ++i {
             self._en_add(x, 2 as u8, n.recs[i])
         }
+
+        return start
     }
 
     priv fn _en_add(self, item: *Decl, kind: u8, val: *Decl) {
@@ -261,18 +262,21 @@ extend EmitPlan {
         self._en.push(r)
     }
 
-    /// `seeds` and every item they read (kind 0), transitively, into `out`.
+    /// `seeds` and every item they read (kind 0), transitively, into `out`,
+    /// empty on entry.
     fn _early_close(self, seeds: [const *Decl;], kind: u8, out: *[*Decl]) {
+        var have = llvm::DenseSet<u64>()
         for var i: usize = 0; i < seeds.size(); ++i {
-            EarlyNeeds::_once(&*out, (seeds)[i])
+            if have.insert((seeds)[i] as usize as u64).second {
+                out->push((seeds)[i])
+            }
         }
 
         for var k: usize = 0; k < out->size(); ++k {
             var *it = (*out)[k]
-            self._early_needs(it)
-            for var i: usize = 0; i < self._en.size(); ++i {
-                if self._en[i].item == it && self._en[i].kind == kind {
-                    EarlyNeeds::_once(&*out, self._en[i].val)
+            for var i = self._early_needs(it); i < self._en.size() && self._en[i].item == it; ++i {
+                if self._en[i].kind == kind && have.insert(self._en[i].val as usize as u64).second {
+                    out->push(self._en[i].val)
                 }
             }
         }

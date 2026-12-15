@@ -603,8 +603,9 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     prot var _eo_who: [*Decl]
     prot var _eo_dep: [*Decl]
     /// EarlyNeeds per item, flattened: one row per thing an item needs.
-    prot var _en_done: [*Decl]
-    prot var _en:      [EarlyNeed]
+    /// _en_at is where an item's run of rows starts, by decl address.
+    prot var _en:    [EarlyNeed]
+    prot var _en_at: llvm::DenseMap<u64, u64>
     /// _set's index by decl address: _admit asked _index_of for every
     /// use, a linear scan of the set. _set only grows, at one push site.
     prot var _set_at: llvm::DenseMap<u64, u64>

@@ -98,6 +98,9 @@ pub struct PendingArenaTok {
     var entry_len: u32            ///< bytes of the expansion this opens; 0 joins the previous one
 }
 
+/// In TokenSink::_held, a byte whose token is claiming another place (_steal).
+const HELD_LIFTED: u64 = u64::MAX
+
 /// A token holding a file byte it was not anchored on exactly (TokenSink::
 /// _claim): which token, and the anchor it would claim from again if a
 /// declaration's name needs that byte back.
@@ -204,9 +207,9 @@ pub class TokenSink derives EmitSink {
     /// every taken byte for a stray; a long anchor many tokens share (again
     /// the registry) made that O(len) per token. A settled byte stays
     /// settled: a byte is held once, when it is first taken, and a steal
-    /// re-holds it inside the stealer's anchor. The exceptions clear this:
-    /// the one _used erase, and a failed _steal, which un-holds and
-    /// re-holds its byte around a nested walk that saw it settled.
+    /// re-holds it inside the stealer's anchor. A byte a _steal has lifted
+    /// may be a stray again, so it stops the nested walk (HELD_LIFTED) and no
+    /// run crosses it. The one _used erase clears this.
     priv var _next_unsettled: llvm::DenseMap<u64, u64>
     /// The bytes in _used held by a token that is not the exact spelling of
     /// its anchor (an index into _held_list), so an exact one can take them
@@ -828,6 +831,10 @@ pub class TokenSink derives EmitSink {
             return false
         }
 
+        if it->second == HELD_LIFTED {
+            return true
+        }
+
         var h  = self._held_list[it->second as usize]
         var lo = (h.anchor.raw() as u64)
         return r < lo || r - lo >= (h.len as u64)
@@ -999,7 +1006,7 @@ pub class TokenSink derives EmitSink {
     /// byte back and forth.
     priv fn _stray_at(self, at: SourceLocation) -> bool {
         var it = self._held.find(at.raw() as u64)
-        if it == self._held.end() {
+        if it == self._held.end() || it->second == HELD_LIFTED {
             return false
         }
 
@@ -1029,7 +1036,7 @@ pub class TokenSink derives EmitSink {
     priv fn _steal(self, at: SourceLocation) -> bool {
         var key = (at.raw() as u64)
         var it  = self._held.find(key)
-        if it == self._held.end() {
+        if it == self._held.end() || it->second == HELD_LIFTED {
             return false
         }
 
@@ -1039,17 +1046,19 @@ pub class TokenSink derives EmitSink {
             return false
         }
 
-        self._held.erase(key)
+        self._held[key] = HELD_LIFTED
         var moved = self._claim_for(h.anchor, h.len, false, h.tok)
         if !moved.is_valid() {
             if self._to_arena(h) {
+                self._held.erase(key)
                 return true
             }
 
             self._held[key] = hi
-            self._next_unsettled.clear() // the nested walk saw this byte settled
             return false
         }
+
+        self._held.erase(key)
 
         var *t = self._tokens.get(h.tok)
         t->setLocation(self._loc(moved))

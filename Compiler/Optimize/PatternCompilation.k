@@ -818,7 +818,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
             return self._switch_string(&rows2, &o)
         }
 
-        return self._test(rows2, &o)
+        return self._test_chain(rows2, &o)
     }
 
     /// The first row whose head is opaque, or -1.
@@ -1560,6 +1560,62 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
     }
 
     /// ### opaque
+
+    /// _test down a lone column of literals (a `char` match), where an
+    /// unguarded row's `yes` side is its accept and its `no` side is the rows
+    /// under it that test another literal. Walked as one list: a _test per
+    /// row copies every later row. Same nodes in the same order, the accepts
+    /// first and the tests from the last up; the first row of another shape
+    /// and all under it go to _build.
+    priv fn _test_chain(self, const rows: [CRow], occs: *[u32]) -> u32 {
+        var seen:  llvm::StringMap<u32>
+        var tests: [DEdge]
+        var rest:  [CRow]
+        var i:     usize                = 0
+        while i < rows.size() && !self._bad && !self._over {
+            var *r  = &(rows)[i]
+            var *h? = r->cols[0]
+            var hc  = self._ps.ctor_of(h)
+            if hc.kind == CtorKind::Opaque && seen.find(kairo::sref(hc.key)) != seen.end() {
+                i += 1
+                continue
+            }
+
+            if hc.kind != CtorKind::Opaque || r->guarded || r->cols.size() != 1 {
+                break
+            }
+
+            self._check_opaque(h)
+            seen.try_emplace(kairo::sref(hc.key), 0 as u32)
+            var yes: [CRow]
+            yes.push(r->copy())
+            yes[0].cols[0] = &null
+            tests.push(self._test_edge(hc, h, self._build(&yes, occs)))
+            i += 1
+        }
+
+        if tests.size() == 0 {
+            return self._test(rows, occs)
+        }
+
+        while i < rows.size() {
+            var hc = self._ps.ctor_of((rows)[i].cols[0])
+            if hc.kind != CtorKind::Opaque || seen.find(kairo::sref(hc.key)) == seen.end() {
+                rest.push((rows)[i].copy())
+            }
+
+            i += 1
+        }
+
+        var f = self._build(&rest, occs)
+        var k = tests.size()
+        while k > 0 {
+            k = k - 1
+            f = self._test_node((*occs)[0], tests[k], f)
+        }
+
+        return f
+    }
 
     /// Binary test on the first non-wildcard head. See the file header.
     priv fn _test(self, const rows: [CRow], occs: *[u32]) -> u32 {

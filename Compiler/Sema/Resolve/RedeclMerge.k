@@ -196,6 +196,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+ffi "c++" import "llvm/ADT/DenseMap.h"
 ffi "c++" import "vector"
 
 import AST::AttrFacts::AttrFacts
@@ -565,9 +566,45 @@ pub class RedeclMerge {
     priv fn _merge_extensions(self, tu: *TranslationUnit) {
         var exts: [*Declarations::ExtensionDecl]
         resolved_extensions_in(tu, &exts)
+        // Blocks of two records are never one scope struct, so only those of
+        // one record pair up; every other target shares key 0. Pairs go in
+        // file order.
+        var types           = TypeUtil(self.sc)
+        var slot            = llvm::DenseMap<u64, u32>()
+        var groups: [[u32]]
+        var group:  [u32]
+        var pos:    [usize]
         for var i: usize = 0; i < exts.size(); ++i {
-            for var j: usize = i + 1; j < exts.size(); ++j {
-                self._merge_ext_pair(exts[i], exts[j])
+            var *rt? = dyn_cast_if_present<RecordType>(
+                canon_unqual(unwrap!(exts[i]->target)->canonical),
+            )
+
+            var key: u64 = 0
+            if rt != &null && rt->decl != &null {
+                var *rd? = NameLookup::representative(
+                    types.pattern_of(rt->decl),
+                )
+
+                if rd != &null {
+                    key = (rd as usize as u64)
+                }
+            }
+
+            if slot.find(key) == slot.end() {
+                slot[key] = groups.size() as u32
+                groups.push([])
+            }
+
+            var g = slot.find(key)->second
+            group.push(g)
+            pos.push(groups[g as usize].size())
+            groups[g as usize].push(i as u32)
+        }
+
+        for var i: usize = 0; i < exts.size(); ++i {
+            var *g = &groups[group[i] as usize]
+            for var j = pos[i] + 1; j < g->size(); ++j {
+                self._merge_ext_pair(exts[i], exts[(*g)[j] as usize])
             }
         }
     }

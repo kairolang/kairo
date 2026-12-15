@@ -60,6 +60,9 @@ SHAPES = {
                lambda i: f"    case .V{i} {{ return {i} }}", ""),
     "struct_literal": lambda n: f"struct C {{\n{lines(n, lambda i: f'    var x{i}: i32')}\n}}\n"
     + f"fn f() -> i32 {{\n    var c = C {{\n{lines(n, lambda i: f'        x{i}: {i},')}\n    }}\n    return c.x0\n}}",
+    "concat": lambda n: "fn f() -> string {\n    return (string(\"a\")\n"
+    + lines(n, lambda i: f'        + "line {i}"')
+    + ")\n}",
     "extends": lambda n: lines(
         n, lambda i: f"struct T{i} {{ var x: i32 }}\nextend T{i} {{ fn m(const self) -> i32 {{ return self.x }} }}"),
 }
