@@ -341,7 +341,7 @@ pub class EmitSink {
                     j += 1
                 }
 
-                var word = text.subslice(i, j - i)
+                const word = text[i..j]
                 self.create_ident(at, word)
                 after_operator = word == "operator"
                 any            = true

@@ -60,7 +60,7 @@ pub class HashSink derives EmitSink {
     priv var _unanchored: bool               = false
     /// Bytes not folded into _acc yet; folded every MiB, so a TU's stream
     /// never sits in memory whole (the compiler's largest is tens of MiB of
-    /// text, times every worker).
+    /// text, times every worker). Where a fold falls is part of the digest.
     priv var _buf:    string = ""
     priv var _acc:    string = ""
     priv var _tokens: usize  = 0
@@ -74,11 +74,23 @@ pub class HashSink derives EmitSink {
     /// (files()). Which modules (and headers) the stream draws on decides
     /// which header files the TU's key holds (ObjectCache::tu_headers).
     priv var _seen: [u8]
+    /// The position the last anchored token started at and what it resolved
+    /// to: a spelled fragment puts all its tokens on one anchor.
+    priv var _at:  SourceLocation
+    priv var _res: VirtualFileManager::SegmentResolve
+    /// By clang token kind: a punctuator's or keyword's spelling, "" until
+    /// the stream holds one. Made per token, each would be an allocation.
+    priv var _words: [string]
 
     pub fn HashSink(self, sm: *SourceManager, tcm: *TokenCacheManager, with_locs: bool) {
         self._sm   = sm
         self._tcm  = tcm
         self._locs = with_locs
+        self._at   = SourceLocation::invalid()
+        self._res  = sm->resolve(self._at)
+        for var k: u32 = 0; k < ((clang::tok::NUM_TOKENS as u16) as u32); ++k {
+            self._words.push("")
+        }
     }
 
     /// The stream's hash, 32 hex digits. Call once, after the fill.
@@ -119,7 +131,7 @@ pub class HashSink derives EmitSink {
             self.ice_at(at, "HashSink::punct: kind has no punctuator spelling")
         }
 
-        self._tok(string(unsafe ((p as unsafe *const u8) as *const u8)), at)
+        self._tok(*self._word(k, unsafe (p as unsafe *const u8)), at)
         return true
     }
 
@@ -129,7 +141,7 @@ pub class HashSink derives EmitSink {
             self.ice_at(at, "HashSink::keyword: kind is not a keyword")
         }
 
-        self._tok(string(unsafe ((kw as unsafe *const u8) as *const u8)), at)
+        self._tok(*self._word(k, unsafe (kw as unsafe *const u8)), at)
         return true
     }
 
@@ -177,23 +189,36 @@ pub class HashSink derives EmitSink {
         return self._unanchored
     }
 
+    /// `k`'s spelling, read from clang's `p` the first time.
+    priv fn _word(self, k: clang::tok::TokenKind, p: unsafe *const u8) -> *const string {
+        var *w = &self._words[(k as u16) as usize]
+        if w->is_empty() {
+            *w = string(unsafe (p as *const u8))
+        }
+
+        return w
+    }
+
     priv fn _tok(self, const s: string, at: SourceRange) {
         self._tokens += 1
         self._buf += s
         // An unanchored token takes an arena location, which is a pure
         // function of the stream already hashed: nothing to add.
         if !self._unanchored {
-            var res = self._sm->resolve(at.start)
-            if res.fid != usize::MAX {
-                while self._seen.size() <= res.fid {
-                    self._seen.push(0 as u8)
-                }
+            if at.start != self._at {
+                self._at  = at.start
+                self._res = self._sm->resolve(at.start)
+                if self._res.fid != usize::MAX {
+                    while self._seen.size() <= self._res.fid {
+                        self._seen.push(0 as u8)
+                    }
 
-                self._seen[res.fid] = (1 as u8)
+                    self._seen[self._res.fid] = (1 as u8)
+                }
             }
 
             if self._locs {
-                self._put_where(res)
+                self._put_where(self._res)
             }
         }
 
@@ -208,10 +233,9 @@ pub class HashSink derives EmitSink {
             return
         }
 
-        var chunk = self._acc.copy() + self._buf
-        self._acc = objcache_hash128(kairo::sref(chunk))
-
-        self._buf = ""
+        self._acc += self._buf
+        self._acc = objcache_hash128(kairo::sref(self._acc))
+        self._buf.clear()
     }
 
     /// Appends ` @<file>:<line>:<col>` to _buf; a file is named once, when

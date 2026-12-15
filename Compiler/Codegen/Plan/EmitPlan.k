@@ -428,14 +428,17 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     prot var _in_body: bool             = false
     prot var _queue:   [usize]
     prot var _insts:   [*InstanceEntry]
-    /// _insts' members by address: what _insts already holds.
+    /// What is admitted already, by address: _insts' members, and the
+    /// member-template instances, which have no tier-3 line.
     prot var _inst_seen: llvm::DenseSet<u64>
     /// _rank_of's walk: fid -> this TU's order (u32::MAX: not met).
     prot var _rank:   [u32]
     prot var _ranked: bool  = false
-    /// Member-template instances admitted (no tier-3 line, so not _insts):
-    /// their reach is followed once.
-    prot var _members: [*InstanceEntry]
+    /// Admitted member templates' per-receiver reach not taken yet: the entry
+    /// and its on_owners index. One is taken when the plan holds every owner
+    /// (_admit_on_owners), whichever was admitted first.
+    prot var _on_owner:    [*InstanceEntry]
+    prot var _on_owner_at: [usize]
     /// Every extension scope the plan touches. Indexed while the closure
     /// runs (it grows); PlanEntry::scope points in only once it is done.
     prot var _scopes: [ExtScope]

@@ -175,6 +175,8 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
     priv var _fns: [*FunctionDecl?]
     /// Unsafe blocks and `unsafe` operands the walk is inside.
     priv var _unsafe: u32 = 0
+    /// The field whose initializer the walk is inside, null elsewhere.
+    priv var _init_of: *FieldDecl?
     /// Callee expressions (and a callee chain's last name) of the calls
     /// seen: a name there is called, not taken as a value.
     priv var _callees: llvm::DenseSet<u64>
@@ -419,6 +421,14 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
         return r
     }
 
+    fn traverse_field_decl(self, n: *FieldDecl) -> *FieldDecl {
+        var outer = self._init_of
+        self._init_of = n
+        var *r = RecursiveASTVisitor<TargetCheck>::traverse_field_decl(self, n)
+        self._init_of = outer
+        return r
+    }
+
     fn traverse_closure_expr(self, n: *ClosureExpr) -> *ClosureExpr {
         self._fns.push(null)
         var *r = RecursiveASTVisitor<TargetCheck>::traverse_closure_expr(
@@ -458,9 +468,23 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
         return self._fns[self._fns.size() - 1]
     }
 
-    /// Code outside every function: a global's or a static's initializer.
+    /// Code outside every function: a global's, a static's or a field's
+    /// initializer.
     priv fn _at_file_scope(self) -> bool {
         return self._fns.is_empty()
+    }
+
+    /// What code outside every function is called in a message: a global's
+    /// initializer, or a field's or a static field's when the walk is inside
+    /// one.
+    priv fn _file_scope_who(self) -> string {
+        var *f? = self._init_of
+        if f == &null {
+            return "a global's initializer"
+        }
+
+        return if (unwrap!(f)->storage == StorageClass::Static) => ("a static's initializer")
+               else => "a field's initializer"
     }
 
     /// Inside an unsafe block or operand, or an unsafe function's body.
@@ -939,7 +963,7 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
             return true
         }
 
-        var who = if (self._at_file_scope()) => ("a global's initializer")
+        var who = if (self._at_file_scope()) => (self._file_scope_who())
                   else => self._name(self._caller())
         if always_inline_target_call(
             self.sc,
@@ -1049,7 +1073,7 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
 
         var *c?   = self._caller()
         var named = self._named_need(d, need)
-        var who = if (self._at_file_scope()) => ("a global's initializer") else => self._name(c)
+        var who = if (self._at_file_scope()) => (self._file_scope_who()) else => self._name(c)
         var b = self.sc->diag->report(
             DiagID::SC433E,
             at.start,

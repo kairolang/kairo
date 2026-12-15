@@ -1066,7 +1066,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
             return "an 'f512' value"
         }
 
-        // The f8 classes (std/rt/Float8.k) are no literal types either.
+        // The f8 classes (num/Float8.k) are no literal types either.
         if k == BuiltinKind::F8E4M3 {
             return "an 'f8e4m3' value"
         }

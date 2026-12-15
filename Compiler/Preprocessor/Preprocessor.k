@@ -30,10 +30,7 @@ ffi "c++" import "algorithm"
 
 import AST::Context::GlobalDisambigTable::GlobalDisambigTable
 import AST::Context::TranslationUnit::TranslationUnit
-import AST::LangItems::{
-    builtin_root_name,
-    std_root_spelling,
-}
+import AST::LangItems::builtin_root_name
 import AST::Mixin::Annotation::VisibilityKind
 import AST::Node::Declarations::MacroDecl
 import Config::Invocation::CompilerInvocation
@@ -1117,7 +1114,7 @@ pub class PreProcessor {
             // `f256` / `f512`: num/f256_t.k and num/f512_t.k, which the
             // builtin root does not re-export, for the files that name one;
             // `f128`: num/f128_ext.k, its methods (sqrt and fma run the engine);
-            // `f8e4m3` / `f8e5m2`: std/rt/Float8.k, their classes.
+            // `f8e4m3` / `f8e5m2`: num/Float8.k, their classes.
             self._wide_imports.clear()
             if !self._opts.no_builtins && self._opts.prelude_path.size() == 0 {
                 self._add_wide_floats(
@@ -1147,13 +1144,11 @@ pub class PreProcessor {
                     graph.f128_users,
                 )
 
-                // `f8e4m3` / `f8e5m2`: std/rt/Float8.k, from std, which
-                // a builtin file cannot import either.
                 self._add_wide_floats(
                     &scanner,
                     &graph,
-                    std_root_spelling(),
-                    "rt",
+                    builtin_root_name(),
+                    "num",
                     "Float8",
                     graph.f8_users,
                 )

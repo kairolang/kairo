@@ -94,7 +94,7 @@ pub fn write_file_exact(path: llvm::StringRef, text: llvm::StringRef) -> bool {
 /// clang rounds a literal at its own type: EmitIR emits an f8 literal as
 /// its class's `from_bits(<this>)` since no C++ literal has the
 /// format and a double literal would round twice. E4M3FN has no infinity:
-/// an overflow saturates to +/-448, Kairo's rule (std/rt/Float8.k), where
+/// an overflow saturates to +/-448, Kairo's rule (num/Float8.k), where
 /// APFloat would give NaN. -1 when APFloat does not read the digits.
 pub fn f8_literal_bits(s: unsafe *const u8, n: usize, e5m2: bool) -> i32 {
     var v = llvm::APFloat(

@@ -592,7 +592,7 @@ extend EmitIR {
     }
 
     /// f256 / f512 / f8e4m3 / f8e5m2: classes in C++ (num/f256_t.k,
-    /// std/rt/Float8.k) that declare `+ - * /`
+    /// num/Float8.k) that declare `+ - * /`
     /// only, Kairo deriving `+=` and the rest (operator-overloading.mdx),
     /// so C++ has no `+=` to call.
     prot fn _wide_float(self, t: *Type?) -> bool {

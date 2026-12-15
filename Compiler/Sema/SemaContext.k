@@ -1273,6 +1273,13 @@ pub class SemaContext {
         return (!self.in_library()) && self.opts.unwind_all
     }
 
+    /// -finfer-purity in the user's files; the library infers whatever the
+    /// user passes, so its verdicts (and the attributes they print) are the
+    /// same in every build.
+    pub fn infer_purity_on(self) -> bool {
+        return self.in_library() || self.opts.infer_purity
+    }
+
     /// ## Implicit conversions
 
     /// The `@implicit op as` that converts `e` (implicit_convs), null when

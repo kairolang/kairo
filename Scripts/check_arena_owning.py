@@ -19,7 +19,9 @@ which types own heap memory, and fails when
     its own or of a base or mixin, and neither it nor a base derives
     HeapOwner;
   - a FrozenList field holds owning elements and nothing in Compiler/
-    freezes it with from_vec_owned, the freeze that registers them.
+    freezes it with from_vec_owned, the freeze that registers them;
+  - an `alloc_init<T>` places a T that owns heap memory in an arena and T
+    derives no HeapOwner (a string built that way is never destroyed).
 
 Deliberate exceptions are in ALLOW, each with its reason.
 
@@ -230,6 +232,25 @@ def frozen_owned_writers(root):
     return names
 
 
+def unregistered_alloc_inits(root, index):
+    """Every `alloc_init<T>(` of Compiler/ whose T owns heap memory and is no
+    HeapOwner class: the arena runs no destructor for it."""
+    out = []
+    pat = re.compile(r"\balloc_init<([^>(]+(?:<[^>]*>)?)>\s*\(")
+    comp = os.path.join(root, "Compiler")
+    for d, _, files in os.walk(comp):
+        for f in sorted(files):
+            if not f.endswith(".k"):
+                continue
+            path = os.path.join(d, f)
+            for n, line in enumerate(open(path, encoding="utf-8"), 1):
+                for t in pat.findall(strip_comment(line)):
+                    if index.owning_type(t) and not any(index.marked(c) for c in index.lookup(t)):
+                        out.append("alloc_init<%s> (Compiler/%s:%d) places an owning value in an "
+                                   "arena that never destroys it" % (t, os.path.relpath(path, comp), n))
+    return out
+
+
 def main():
     root = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.dirname(
         os.path.dirname(os.path.abspath(__file__)))
@@ -259,6 +280,7 @@ def main():
             missing.append("%s (Compiler/%s:%d) owns heap memory (%s) but derives no HeapOwner"
                            % (c.name, c.rel, c.line, why))
 
+    missing.extend(unregistered_alloc_inits(root, index))
     for line in missing:
         print("check_arena_owning: " + line)
     print("check_arena_owning: %d classes checked, %d allowed, %d missing"

@@ -183,6 +183,7 @@ import Sema::Check::ClassLifecycle::{
     lifecycle_of,
 }
 import Sema::Check::Destructible::DestructibleCheck
+import Sema::Check::EffectPropagation::panic_base_at
 import Sema::Resolve::GenericArgs::GenericArgs
 import Sema::Resolve::MemberLookup::{
     MemberLookup,
@@ -211,7 +212,9 @@ import Token::TokenKind::TokenKind
 /// The dependent uses in a generic body that name instances of their own
 /// once the body's parameters are known: calls whose callee's arguments are
 /// still dependent (CallExpr::dep_args), operators the same
-/// (BinaryOperatorExpr::op_dep_args), and dependent record types.
+/// (BinaryOperatorExpr::op_dep_args), and dependent record types. Calls and
+/// operators that name their instance outright too: a member template's body still reaches
+/// more on a receiver the parameters decide (ConformanceChecking::_use_on).
 /// Collected, not checked: ConformanceChecking substitutes and checks them
 /// per instance of the enclosing generic.
 pub class _NestedUses derives RecursiveASTVisitor<_NestedUses> {
@@ -234,7 +237,7 @@ pub class _NestedUses derives RecursiveASTVisitor<_NestedUses> {
 
         if e->kind == ExprKind::BinaryOperatorExpr {
             var *b = cast<BinaryOperatorExpr>(e)
-            if b->op_dep_args.size() > 0 {
+            if b->op_dep_args.size() > 0 || b->op_instance != &null {
                 self.ops.push(b)
             }
 
@@ -246,7 +249,7 @@ pub class _NestedUses derives RecursiveASTVisitor<_NestedUses> {
         }
 
         var *c = cast<CallExpr>(e)
-        if c->dep_args.size() > 0 {
+        if c->dep_args.size() > 0 || c->instance != &null {
             self.calls.push(c)
         }
 
@@ -402,6 +405,17 @@ pub class PartialConformance derives PartialOracle {
 
         return ConformanceChecking(sc).partial_conjunct(spec, at, *binds)
     }
+}
+
+/// A member-template instance whose body is to be walked on one receiver
+/// (ConformanceChecking::_use_on).
+priv class _OwnerUse {
+    pub var e:    *InstanceEntry? = null
+    pub var at:   usize           = 0 ///< its index in InstanceEntry::on_owners.
+    pub var via:  *InstanceEntry? = null ///< the instance whose body uses it; null at a root.
+    pub var site: SourceRange     = SourceRange::invalid()
+
+    pub fn _OwnerUse(self) { }
 }
 
 pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
@@ -644,6 +658,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var *oi? = self._op_instance(e)
         if oi != &null {
             self._check_instance(oi, e->range)
+            self._use_on(oi, self._op_receiver(e), e->range)
         }
 
         if e->kind == ExprKind::SubscriptExpr {
@@ -698,6 +713,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var *ie? = c->instance
         if ie != &null {
             self._check_instance(ie, c->range)
+            self._use_on(ie, self._owner_type(c), c->range)
         }
 
         self._check_qualified(c)
@@ -750,6 +766,140 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
     }
 
+    /// The operand whose record declares a member operator `e` resolved to;
+    /// null for a free one.
+    priv fn _op_receiver(self, e: *Expr) -> *Type? {
+        match e->kind {
+            case ExprKind::BinaryOperatorExpr {
+                var *b = cast<BinaryOperatorExpr>(e)
+                return if (b->op_via_free) => (&null) else => b->lhs->type_
+            } case ExprKind::UnaryOperatorExpr {
+                var *u = cast<UnaryOperatorExpr>(e)
+                return if (u->op_via_free) => (&null) else => u->operand->type_
+            } case ExprKind::AssignOperatorExpr {
+                var *a = cast<AssignOperatorExpr>(e)
+                return if (a->op_via_free) => (&null) else => a->lhs->type_
+            } case ExprKind::SubscriptExpr {
+                var *s = cast<SubscriptExpr>(e)
+                return if (s->op_via_free) => (&null) else => s->base->type_
+            } default {
+                return &null
+            }
+        }
+    }
+
+    /// The type whose record declares the member `c` calls: the one a static
+    /// member is named through, a method's receiver, what a constructor
+    /// makes.
+    priv fn _owner_type(self, c: *CallExpr) -> *Type? {
+        if c->qualifier != &null {
+            return c->qualifier
+        }
+
+        var *rt? = self._call_receiver(c)
+        return if (rt != &null) => (rt) else => c->type_
+    }
+
+    /// The type the last step of `c`'s callee is called on; null when the
+    /// callee is no chain.
+    priv fn _call_receiver(self, c: *CallExpr) -> *Type? {
+        var *ch? = dyn_cast_if_present<ChainExpr>(
+            self.tu.strip_parens(c->callee),
+        )
+
+        if ch == &null || ch->steps.size() == 0 {
+            return &null
+        }
+
+        // a member found on a fixed array's slice view or an `@implicit op
+        // as` result is called on hop_type, not on the receiver: reading the
+        // receiver (`[u8; 4]`, no record) skips the clause, and the
+        // primitive's Copyable witness its row carries is never emitted
+        var rt: *Type? = ch->steps.get(ch->steps.size() - 1)->hop_type
+        if rt == &null && ch->steps.size() >= 2 {
+            rt = ch->steps.get(ch->steps.size() - 2)->resolved_type
+        } else if rt == &null && ch->base != &null {
+            rt = unwrap!(ch->base)->type_
+        }
+
+        return rt
+    }
+
+    /// Instance `e_in`, used on a receiver of type `rt` (read through `d`
+    /// when given), is a member template's of a generic record: its entry
+    /// holds the member's own arguments only, so what its body reaches at
+    /// the record's arguments is a walk of its own, queued here once per
+    /// receiver instance for the build. Nothing for any other instance, nor
+    /// for a receiver still dependent: the instances of the body that names
+    /// it come back here with it bound.
+    ///
+    /// `site` is the use, in the body of live `via` when given.
+    priv fn _use_on(self,
+                    e_in: *InstanceEntry?,
+                    rt:   *Type?,
+                    site: SourceRange,
+                    d:    *Deduction?     = null,
+                    via:  *InstanceEntry? = null) {
+        if e_in == &null
+            || rt == &null
+            || e_in->depth == 0
+            || e_in->failed
+            || !isa_and_present<Declarations::FunctionDecl>(e_in->primary)
+            || decl_is_imported(e_in->primary)
+            || decl_extension_of(e_in->primary) != &null {
+            return
+        }
+
+        var *dc? = unwrap!(e_in->primary)->semantic_dc
+        if dc == &null || !dc->is_type_scope() {
+            return
+        }
+
+        var *t? = self._canon(rt)
+        if d != &null {
+            t = d->substitute(t)
+        }
+
+        // `class D derives Holder<i64>`: the record is the base, at the
+        // arguments D gives it.
+        var *rec? = panic_base_at(
+            &self.tu,
+            self._receiver_record(t),
+            NameLookup::representative(self.tu.pattern_of(dc->owner_decl())),
+            0,
+        )
+
+        var owners: [*InstanceEntry]
+        while rec != &null && isa<RecordType>(rec) {
+            var *r = cast<RecordType>(unwrap!(rec))
+            if decl_is_instance(r->decl) {
+                var *o? = self.sc->instances->entry_of(r->decl)
+                if o == &null || o->failed {
+                    return
+                }
+
+                owners.push(unwrap!(o))
+            }
+
+            rec = canon_unqual(r->outer)
+        }
+
+        if owners.size() == 0 {
+            return
+        }
+
+        var *e = unwrap!(e_in)
+        var at = self.sc->instances->add_owner(e, owners)
+        if at != usize::MAX {
+            var u = _OwnerUse()
+            u.e    = e
+            u.at   = at
+            u.via  = via
+            u.site = site
+            self._owed.push(u)
+        }
+    }
+
     /// # a generic record's member `requires` at a call
 
     /// A call of a generic record's method whose `requires` has value
@@ -767,26 +917,12 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return
         }
 
-        var *ch? = dyn_cast_if_present<ChainExpr>(
-            self.tu.strip_parens(c->callee),
+        self._check_member_requires_on(
+            f,
+            self._call_receiver(c),
+            c->range,
+            c->instance,
         )
-
-        if ch == &null || ch->steps.size() == 0 {
-            return
-        }
-
-        // a member found on a fixed array's slice view or an `@implicit op
-        // as` result is called on hop_type, not on the receiver: reading the
-        // receiver (`[u8; 4]`, no record) skips the clause, and the
-        // primitive's Copyable witness its row carries is never emitted
-        var rt: *Type? = ch->steps.get(ch->steps.size() - 1)->hop_type
-        if rt == &null && ch->steps.size() >= 2 {
-            rt = ch->steps.get(ch->steps.size() - 2)->resolved_type
-        } else if rt == &null && ch->base != &null {
-            rt = unwrap!(ch->base)->type_
-        }
-
-        self._check_member_requires_on(f, rt, c->range, c->instance)
     }
 
     /// _check_member_requires for method `f0` called on a receiver of type
@@ -2965,6 +3101,12 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// under: checked there if no written use came by the end of the TU.
     priv var _rangeless:    [*InstanceEntry]
     priv var _rangeless_at: [SourceRange]
+    /// Member-template walks on one receiver, still owed (_use_on).
+    priv var _owed: [_OwnerUse]
+    /// The walk in progress: whose reach it records, and for which receiver
+    /// (usize::MAX: for every one).
+    priv var _into:    *InstanceEntry? = null
+    priv var _into_at: usize           = usize::MAX
 
     /// `e` is used at `site`: a root of the discovery fixpoint. Its bounds
     /// are checked here, once for the build: a non-conforming instance is
@@ -5922,15 +6064,72 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             self._indexed = true
         }
 
-        while batch.size() > 0 {
+        while batch.size() > 0 || self._owed.size() > 0 {
             for var i: usize = 0; i < batch.size(); ++i {
                 reg->set_checked(batch[i])
                 self._walk(batch[i])
             }
 
+            // A walk may queue more: the list grows under this loop.
+            for var i: usize = 0; i < self._owed.size(); ++i {
+                var *e? = self._owed[i].e
+                var at  = self._owed[i].at
+                if e != &null && self._owners_live(i) {
+                    self._walk(unwrap!(e), at)
+                }
+            }
+
+            self._owed.clear()
+
             batch.clear()
             reg->drain(&batch)
         }
+    }
+
+    /// Every owner of owed walk `i` is live, made so here below the use when
+    /// nothing named it yet: `Mid<T> derives Holder<T>` reaches Holder<i64>
+    /// through no expression's type. False for one whose bounds fail, or past
+    /// the depth limit: the body is not walked there, which is what ends a
+    /// member that calls itself on an ever larger record.
+    priv fn _owners_live(self, i: usize) -> bool {
+        var *e? = self._owed[i].e
+        if e == &null {
+            return false
+        }
+
+        var *via?                    = self._owed[i].via
+        var site                     = self._owed[i].site
+        var owners: [*InstanceEntry]
+        var known:  [*InstanceEntry]
+        self.sc->instances->owner_reach_of(
+            unwrap!(e),
+            self._owed[i].at,
+            &owners,
+            &known,
+        )
+
+        for var k: usize = 0; k < owners.size(); ++k {
+            var *o = owners[k]
+            if o->depth == 0 {
+                if via == &null {
+                    self._check_instance(o, site)
+                } else if unwrap!(via)->depth < self._depth_limit()
+                    && self.sc->instances->mark_live(
+                        o,
+                        SourceRange::invalid(),
+                        via,
+                        site,
+                    ) {
+                    self._check_bounds(o)
+                }
+            }
+
+            if o->depth == 0 || o->failed {
+                return false
+            }
+        }
+
+        return true
     }
 
     /// Instance `e`'s argument for `gp`, a parameter of `prim` or of its
@@ -6014,7 +6213,13 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// bounds; its own reach is the worklist's next batch. The cycle state
     /// is the entry's (`checked`), never the decl's: every function instance
     /// shares its primary's decl.
-    priv fn _walk(self, e: *InstanceEntry) {
+    ///
+    /// With `at`, member template `e` on the receiver of its on_owners[at]:
+    /// the record's parameters are bound too, and the reach is recorded for
+    /// that receiver. What it makes live hangs below the deepest of `e` and
+    /// the owners: `e`'s depth is one for every receiver, so a body that
+    /// calls itself on `Holder<*T>` would never meet the depth limit.
+    priv fn _walk(self, e: *InstanceEntry, at: usize = usize::MAX) {
         var *prim? = e->primary
         if prim == &null {
             return
@@ -6065,14 +6270,45 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         var d = Deduction(self.sc, &null)
         self.bind_body(&d, e, body, pattern_args, false)
+        self._into    = e
+        self._into_at = at
+        var *from = e
+        if at != usize::MAX {
+            var owners: [*InstanceEntry]
+            var known:  [*InstanceEntry]
+            self.sc->instances->owner_reach_of(e, at, &owners, &known)
+            for var i: usize = 0; i < owners.size(); ++i {
+                var *o               = owners[i]
+                var oargs:  [*Type?]
+                var *obody?          = self.instance_body(o, &oargs)
+                self.bind_body(&d, o, obody, oargs, false)
+                if o->depth > from->depth {
+                    from = o
+                }
+            }
+        }
+
         for var i: usize = 0; i < uses.calls.size(); ++i {
             var *c = uses.calls[i]
+            if c->dep_args.size() == 0 {
+                self._use_on(
+                    c->instance,
+                    self._owner_type(c),
+                    c->range,
+                    &d,
+                    from,
+                )
+
+                continue
+            }
+
             if !self._reach_dependent(
-                e,
+                from,
                 &d,
                 callee_decl(c),
                 c->dep_args,
                 c->range,
+                self._owner_type(c),
             ) {
                 return
             }
@@ -6080,12 +6316,25 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         for var i: usize = 0; i < uses.ops.size(); ++i {
             var *b = uses.ops[i]
+            if b->op_dep_args.size() == 0 {
+                self._use_on(
+                    b->op_instance,
+                    self._op_receiver(b),
+                    b->range,
+                    &d,
+                    from,
+                )
+
+                continue
+            }
+
             if !self._reach_dependent(
-                e,
+                from,
                 &d,
                 b->resolved_op,
                 b->op_dep_args,
                 b->range,
+                self._op_receiver(b),
             ) {
                 return
             }
@@ -6098,8 +6347,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         // only rangeless uses name falls back to the root's use.
         for var pass: u32 = 0; pass < 2; ++pass {
             for var i: usize = 0; i < uses.types.size(); ++i {
-                var at     = uses.type_at[i]
-                var placed = at.start.is_valid()
+                var site   = uses.type_at[i]
+                var placed = site.start.is_valid()
                 if placed != (pass == 0) {
                     continue
                 }
@@ -6110,10 +6359,10 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 }
 
                 if !placed {
-                    at = e->use_at
+                    site = from->use_at
                 }
 
-                if !self._take_type(e, s, at, 0) {
+                if !self._take_type(from, s, site, 0) {
                     return
                 }
             }
@@ -6122,16 +6371,19 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
     /// One dependent use in `e`'s body: the instance of `callee` its
     /// arguments `dep` name once `d` binds the body's parameters, reached
-    /// from `e` and made live (its bounds checked) at `at`. A use whose
-    /// arguments stay dependent belongs to an inner generic, whose own
-    /// instances reach it. False when `e` is too deep to reach a new
-    /// instance (reported): the walk of `e` stops there.
+    /// from `e` and made live (its bounds checked) at `at`, on a receiver of
+    /// type `recv` when a member. A use whose arguments stay dependent
+    /// belongs to an inner generic, whose own instances reach it, or to a
+    /// member template whose receiver is not bound here (_use_on). False when
+    /// `e` is too deep to reach a new instance (reported): the walk of `e`
+    /// stops there.
     priv fn _reach_dependent(self,
                              e:         *InstanceEntry,
                              d:         *Deduction,
                              callee:    *Decl?,
                              const dep: FrozenList<*Type>,
-                             at:        SourceRange) -> bool {
+                             at:        SourceRange,
+                             recv:      *Type?) -> bool {
         if callee == &null || self._owned_by_interface(callee) {
             return true
         }
@@ -6162,13 +6414,14 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return true
         }
 
-        self.sc->instances->add_reach(e, ne)
+        self.sc->instances->add_reach(self._into, ne, self._into_at)
         // Its failure is reported at the root use, the hop notes saying
         // which body asked for it (chain_notes).
         if self.sc->instances->mark_live(ne, SourceRange::invalid(), e, at) {
             self._check_bounds(ne)
         }
 
+        self._use_on(ne, recv, at, d, e)
         return true
     }
 
@@ -6242,7 +6495,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                     return true
                 }
 
-                self.sc->instances->add_reach(outer, ne)
+                self.sc->instances->add_reach(self._into, ne, self._into_at)
                 if ne->depth > 0 {
                     return true
                 }

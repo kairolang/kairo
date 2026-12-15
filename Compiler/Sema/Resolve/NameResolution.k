@@ -179,7 +179,6 @@ import AST::Node::Types::{
 import AST::OperatorFacts::OperatorFacts
 import AST::VisibilityFacts::overlay_target_visible
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
-import Config::ResourceLayout::ResourceLayout
 import Diagnostic::Code::DiagCode
 import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::NoteText::named_declared_here
@@ -433,8 +432,8 @@ pub class NameBindingVerifier derives RecursiveASTVisitor<NameBindingVerifier> {
         return n
     }
 
-    fn traverse_unresolved_constructor_pattern(self, n: *UnresolvedConstructorPattern)
-            -> *UnresolvedConstructorPattern {
+    fn traverse_unresolved_constructor_pattern(self,
+                                               n: *UnresolvedConstructorPattern) -> *UnresolvedConstructorPattern {
         if is_null_addr(n) {
             return n
         }
@@ -866,7 +865,6 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         }
 
         if !self.sc->g->is_builtin_fid(self.sc->ctx->fid) {
-            self._fill_std_lang_items()
             return
         }
 
@@ -901,6 +899,8 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         self._bind_lang(root, WellKnownType::Byte)
         self._bind_lang(root, WellKnownType::F256)
         self._bind_lang(root, WellKnownType::F512)
+        self._bind_lang(root, WellKnownType::F8E4M3)
+        self._bind_lang(root, WellKnownType::F8E5M2)
         self._bind_lang(root, WellKnownType::UnwrapFailed)
         self._bind_lang(root, WellKnownType::NicheOf)
         self._bind_lang(root, WellKnownType::TypeIdOf)
@@ -1011,10 +1011,12 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         // `byte` is spelled as the Byte enum, so a TU that uses it must
         // declare that enum. Codegen has no route to well_known, but every
         // `byte` it walks IS this one build-wide singleton: record it there.
-        // f256 / f512 likewise: spelled as the F256 / F512 classes.
+        // f256 / f512 / f8e4m3 / f8e5m2 likewise: spelled as their classes.
         self._spell_builtin_as(BuiltinKind::Byte, WellKnownType::Byte)
         self._spell_builtin_as(BuiltinKind::F256, WellKnownType::F256)
         self._spell_builtin_as(BuiltinKind::F512, WellKnownType::F512)
+        self._spell_builtin_as(BuiltinKind::F8E4M3, WellKnownType::F8E4M3)
+        self._spell_builtin_as(BuiltinKind::F8E5M2, WellKnownType::F8E5M2)
 
         // `null_t`'s constant has no Kairo declaration (`null` is a
         // keyword), so codegen writes it from a mark on the record.
@@ -1113,31 +1115,6 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// `to_string(k)` and nothing else: the diagnostics that name a missing
     /// item quote the same function, so the name looked up and the name
     /// reported cannot drift apart.
-    /// The lang items std declares: f8e4m3 / f8e5m2's classes (std/rt/
-    /// Float8.k), which std holds because they are loaded only into
-    /// the files that spell the types (Preprocessor::_add_wide_floats), as
-    /// f256's are from builtin. Bound from that one std TU, typed before
-    /// its users by the implicit import's edge. Any other std TU misses.
-    priv fn _fill_std_lang_items(self) {
-        var *ci = self.sc->ctx->ci
-        if is_null_addr(ci) || is_null_addr(self.sc->ctx->sm) {
-            return
-        }
-
-        if !ResourceLayout::is_std_file(
-            ci,
-            self.sc->ctx->sm->get_filename(self.sc->ctx->fid),
-        ) {
-            return
-        }
-
-        var *root = unwrap!(self.sc->tu)
-        self._bind_lang(root, WellKnownType::F8E4M3)
-        self._bind_lang(root, WellKnownType::F8E5M2)
-        self._spell_builtin_as(BuiltinKind::F8E4M3, WellKnownType::F8E4M3)
-        self._spell_builtin_as(BuiltinKind::F8E5M2, WellKnownType::F8E5M2)
-    }
-
     /// Builtin `b` is spelled in C++ as lang item `k`'s declaration
     /// (BuiltinType::lang_decl), when `k` is bound: a TU that uses `b`
     /// declares it (EmitPlan), and codegen, which has no route to
@@ -3216,8 +3193,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
 
     /// Destructuring declares into the ENCLOSING frame (it is a decl
     /// statement, not a scope), so there is no frame push here.
-    fn traverse_destructuring_decl_stmt(self, n: *DestructuringDeclStmt)
-            -> *DestructuringDeclStmt {
+    fn traverse_destructuring_decl_stmt(self, n: *DestructuringDeclStmt) -> *DestructuringDeclStmt {
         if is_null_addr(n) {
             return n
         }
@@ -4604,8 +4580,8 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         return n
     }
 
-    fn traverse_unresolved_constructor_pattern(self, n: *UnresolvedConstructorPattern)
-            -> *UnresolvedConstructorPattern {
+    fn traverse_unresolved_constructor_pattern(self,
+                                               n: *UnresolvedConstructorPattern) -> *UnresolvedConstructorPattern {
         if is_null_addr(n) {
             return n
         }

@@ -407,7 +407,7 @@ pub class <T: type> CastTyping {
         }
 
         // f8e4m3 / f8e5m2 against f256 / f512: both sides are library
-        // classes in C++ (std/rt/Float8.k, num/f256_t.k) that do not know
+        // classes in C++ (num/Float8.k, num/f256_t.k) that do not know
         // each other, so clang found the conversion ambiguous, and through
         // f64 it would round twice. Said here, with the route that works.
         if self._f8_wide_pair(src, unwrap!(target)) {

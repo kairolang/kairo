@@ -1,6 +1,6 @@
 // `f8e4m3` and `f8e5m2` compile. C++ spells the types as
 // `::kairo::rt::f8e4m3` and so on; they are
-// std/rt/Float8.k's
+// num/Float8.k's
 // F8E4M3 / F8E5M2 classes, loaded into the files that spell the types
 // as f256's class is: a literal is its encoding rounded once from the
 // digits at compile time (1000.0 saturates to 448 in the finite-only E4M3),
@@ -8,11 +8,11 @@
 // float and integer, a limit is the class, and `{x}` prints the shortest
 // digits that read back as the same encoding (rt's kairo_rt_fmt_f8*).
 
-import std::io
-import std::rt::Float8::{
+import num::Float8::{
     F8E4M3,
     F8E5M2,
 }
+import std::io
 
 struct Pair {
     var a: f8e5m2 = 1.0

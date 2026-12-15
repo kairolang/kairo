@@ -1,4 +1,4 @@
-/// --- The Kairo Project -------------------------- Lib/std/rt/Float8.k --- ///
+/// --- The Kairo Project --------------------- Lib/builtin/num/Float8.k --- ///
 ///
 /// The two OCP FP8 formats as classes: F8E4M3 and F8E5M2, what C++
 /// spells `f8e4m3` and `f8e5m2`.
@@ -52,6 +52,7 @@
 
 ffi "c++" import "rt/fmt.h"
 
+import base::intrinsics::*
 import fmt::fmt_buf::FmtBuf
 
 // === the two formats, as parameters =========================================

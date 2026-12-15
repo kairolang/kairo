@@ -24,7 +24,6 @@ import AST::Context::TranslationUnit::TranslationUnit
 import Config::Invocation::CompilerInvocation
 import Diagnostic::BufferedDiagSink::BufferedDiagSink
 import Diagnostic::Engine::DiagEngine
-import Diagnostic::Registry::DiagID
 import Driver::TUStage::TUStage // standalone enum, no imports of its own; no cycle
 import Lexer::Immediate::{
     Immediate,
@@ -36,7 +35,6 @@ import Memory::ArenaAllocator::ArenaAllocator
 import Memory::ArenaCleanups::ArenaCleanups
 import Resolution::ImportProbe::ImportResolver
 import Resolution::ModulePath::ModulePath
-import Support::EvalHash::compute_hash
 import Support::FileIO::Path::Path
 import Support::NullAddr::is_null_addr
 import Token::Token::Token
@@ -457,22 +455,8 @@ pub class ASTContext {
         var tok = Token()
         tok.set_kind(kind)
         tok.set_range(range)
-        // token = lexer->intern_ident(s_p, length, h);
-        // fn intern_ident(self, const data: *u8, len: usize, hash: u32) -> u32
-        var unsafe *str = self.string_alloc.alloc_init<string>(s.copy())
-        if str == &null {
-            self.diags->report(
-                DiagID::I002F,
-                range.start,
-                f"internal error: ASTContext::make_token failed to allocate string for token '{s}'",
-            ).first(range)->emit()
-            return Token()
-        }
-
-        var unsafe *r = unsafe (str->data() as kairo::std::ConstPtr<u8>)
-        var        l  = str->size()
-        var        h  = compute_hash(r, l)
-        tok.imm = self.tcm->intern_ident(self.fid, r, l, (h as u32))
+        // The table keeps the spelling (its own copy, destroyed with it).
+        tok.imm = self.tcm->intern_ident_copy(self.fid, s)
         return tok
     }
 

@@ -173,7 +173,7 @@ pub enum BuiltinKind derives u8 {
     /// enum runs Half, BFloat, Float, Double, X86_FP80, FP128, PPC_FP128 and
     /// stops. There is no Float8*TyID. So:
     ///
-    ///   *storage*    std/rt/Float8.k's `F8E4M3` / `F8E5M2` classes, each
+    ///   *storage*    num/Float8.k's `F8E4M3` / `F8E5M2` classes, each
     ///                wrapping its byte, loaded into the files that spell the
     ///                type, as f256's class is).
     ///   *arithmetic* in f32, the result rounded once to the format (the
@@ -858,7 +858,7 @@ pub fn make_builtin_table() -> [BuiltinInfo] {
             BuiltinKind::F8E4M3,
             TokenKind::AtF8E4M3,
             "f8e4m3",
-            "::kairo::std::rt::Float8::F8E4M3",
+            "::builtin::num::Float8::F8E4M3",
             8,
             BF_FLOAT,
             FloatLayout {
@@ -878,7 +878,7 @@ pub fn make_builtin_table() -> [BuiltinInfo] {
             BuiltinKind::F8E5M2,
             TokenKind::AtF8E5M2,
             "f8e5m2",
-            "::kairo::std::rt::Float8::F8E5M2",
+            "::builtin::num::Float8::F8E5M2",
             8,
             BF_FLOAT,
             FloatLayout {

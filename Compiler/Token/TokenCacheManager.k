@@ -440,6 +440,19 @@ pub class TokenCacheManager {
         return unwrap!(tbl)->intern_ident(data, len, hash)
     }
 
+    /// intern_ident for a spelling the table copies into storage it owns
+    /// (ImmediateTable::intern_ident_copy), so the caller keeps nothing alive.
+    pub fn intern_ident_copy(self, fid: u32, const s: string) -> u32 {
+        var *tbl? = self.get_imm_table_for_fid(fid)
+        eval if !defined!(NDEBUG) {
+            if !(tbl != &null) {
+                kairo::std::ice_fail(r"intern_ident_copy: no imm table for fid")
+            }
+        }
+
+        return unwrap!(tbl)->intern_ident_copy(s)
+    }
+
     fn <T> create_imm(self, fid: u32) -> u32 {
         var *tbl? = self.get_imm_table_for_fid(fid)
         eval if !defined!(NDEBUG) {

@@ -2527,12 +2527,12 @@ id = "lib.num"
 title = "Software floats and big numbers"
 summary = "Wide and small floats implemented in the library (f128 extensions, f256, f512, f8 and bf16 helpers), big integers and big floats, and their methods."
 pick_when = "Pick when a test does arithmetic or conversions on f128, f256, f512, f8 or big numbers."
-sources = ["Lib/builtin/num/**", "Lib/rt/libm_f128.c", "Lib/std/rt/Float8.k", "Scripts/gen_softfloat.py", "Scripts/gen_softfloat_tests.py", "Scripts/gen_float_ext.py", "Scripts/softfloat_oracle/**"]
+sources = ["Lib/builtin/num/**", "Lib/rt/libm_f128.c", "Scripts/gen_softfloat.py", "Scripts/gen_softfloat_tests.py", "Scripts/gen_float_ext.py", "Scripts/softfloat_oracle/**"]
 tests = ["codegen/float_methods/**", "codegen/f256_*", "codegen/f512_*", "codegen/f8_*", "codegen/softfloat_*", "codegen/wide_float_*", "sema/eval/eval_wide_float.k"]
 codes = []
 neighbours = ["types.primitives", "lib.text-numbers"]
 breadth = "narrow"
-docs = ["library/core/numbers.mdx", "library/std/rt-float8.mdx"]
+docs = ["library/core/numbers.mdx"]
 spec = []
 
 # =========================================================================

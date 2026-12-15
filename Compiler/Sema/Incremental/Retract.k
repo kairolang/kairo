@@ -209,6 +209,9 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
         }
 
         // Kept. What was done once for a file of the set is undone.
+        // A member template's per-receiver walks run again at the next use:
+        // what one made live may be re-armed below, or dropped.
+        e->on_owners.clear()
         var rearm = false
         if e->use_at.is_valid() && in_f.contains((sm->resolve(e->use_at.start).fid as u32) as u64) {
             rearm = true

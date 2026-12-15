@@ -471,6 +471,17 @@ pub class ExtentLiteral {
     pub fn ExtentLiteral(self) { }
 }
 
+/// What a member template's body reaches on one receiver
+/// (InstanceEntry::on_owners).
+pub class OwnerReach {
+    /// The instances the receiver's record and its enclosing records are,
+    /// innermost first (`Outer<i64>::Gin<i32>`: Gin<i32>, Outer<i64>).
+    pub var owners:  [*InstanceEntry]
+    pub var reached: [*InstanceEntry] ///< as InstanceEntry::reached, for this receiver only.
+
+    pub fn OwnerReach(self) { }
+}
+
 /// One concrete instance of a generic type. Both halves of "an
 /// instantiation" hang here: the CHECKING-side decl (what RecordType
 /// points at, what M2 fills) and the EMIT-side fact (the explicit
@@ -673,6 +684,14 @@ pub class InstanceEntry derives HeapOwner {
     /// too, their explicit instantiation in their home and `extern template`
     /// elsewhere. Writer: add_reach, under the lock.
     pub var reached: [*InstanceEntry]
+    /// For a member template of a generic record, whose entry holds the
+    /// member's own arguments only (`Box<A>::both<X>` and `Box<B>::both<X>`
+    /// are one entry): what its body reaches once a receiver binds the
+    /// record's parameters too, one element per receiver instance, in
+    /// first-use order. A plan takes an element only when it holds this
+    /// entry and every owner: a unit with `Box<B>` alone may be unable to
+    /// name A. Writers: add_owner, add_reach, under the lock.
+    pub var on_owners: [OwnerReach]
     /// The first instance whose body reached this one, or null (never
     /// reached). The chain diagnostics follow `via` instead: an instance a
     /// tree names is a root whoever reaches it later.
@@ -2350,8 +2369,9 @@ pub class InstantiationRegistry {
 
     /// `inner` is reached by `outer`'s body (ConformanceChecking's reach).
     /// Once per pair; `inner` keeps its first reacher. An instance that
-    /// reaches itself (`f<T>` calling `f<T>`) records nothing.
-    pub fn add_reach(self, outer: *InstanceEntry?, inner: *InstanceEntry?) {
+    /// reaches itself (`f<T>` calling `f<T>`) records nothing. `at`: only on
+    /// the receiver of `outer`'s on_owners[at].
+    pub fn add_reach(self, outer: *InstanceEntry?, inner: *InstanceEntry?, at: usize = usize::MAX) {
         if self._frozen_now() {
             self._frozen_write("add_reach")
         }
@@ -2360,17 +2380,76 @@ pub class InstantiationRegistry {
             return
         }
 
-        var lock = kairo::std::LockGuard(self._mu)
-        for var i: usize = 0; i < outer->reached.size(); ++i {
-            if outer->reached[i] == inner {
+        var lock                    = kairo::std::LockGuard(self._mu)
+        var list: *[*InstanceEntry] = &outer->reached
+        if at != usize::MAX {
+            list = &outer->on_owners[at].reached
+        }
+
+        for var i: usize = 0; i < list->size(); ++i {
+            if (*list)[i] == inner {
                 return
             }
         }
 
-        outer->reached.push(inner)
+        list->push(inner)
         if inner->reached_by == &null {
             inner->reached_by = outer
         }
+    }
+
+    /// Member template `e` is used on the receiver `owners` are
+    /// (OwnerReach::owners): its index in on_owners the first time, when the
+    /// caller walks the body for it, usize::MAX every later time.
+    pub fn add_owner(self, e: *InstanceEntry, const owners: [*InstanceEntry]) -> usize {
+        if self._frozen_now() {
+            self._frozen_write("add_owner")
+        }
+
+        var lock = kairo::std::LockGuard(self._mu)
+        for var i: usize = 0; i < e->on_owners.size(); ++i {
+            var *have = &e->on_owners[i].owners
+            var same  = have->size() == owners.size()
+            for var k: usize = 0; same && k < owners.size(); ++k {
+                same = (*have)[k] == owners[k]
+            }
+
+            if same {
+                return usize::MAX
+            }
+        }
+
+        var fresh = OwnerReach()
+        for var k: usize = 0; k < owners.size(); ++k {
+            fresh.owners.push(owners[k])
+        }
+
+        e->on_owners.push(fresh)
+        return e->on_owners.size() - 1
+    }
+
+    /// `e`'s on_owners[at], appended to `owners` and `out`, a copy as
+    /// reached_of's. False past the last one.
+    pub fn owner_reach_of(self,
+                          e:      *InstanceEntry,
+                          at:     usize,
+                          owners: *[*InstanceEntry],
+                          out:    *[*InstanceEntry]) -> bool {
+        var rlock = RegistryRead(self._read_mutex())
+        if at >= e->on_owners.size() {
+            return false
+        }
+
+        var *o = &e->on_owners[at]
+        for var i: usize = 0; i < o->owners.size(); ++i {
+            owners->push(o->owners[i])
+        }
+
+        for var i: usize = 0; i < o->reached.size(); ++i {
+            out->push(o->reached[i])
+        }
+
+        return true
     }
 
     /// `e`'s reached instances, in reach order, appended to `out`. A copy:
@@ -2932,6 +3011,7 @@ pub class InstantiationRegistry {
             e->reached_by  = &null
             e->rows.clear()
             e->reached.clear()
+            e->on_owners.clear()
             e->fill_reqs.clear()
             e->fill_req_fids.clear()
         }

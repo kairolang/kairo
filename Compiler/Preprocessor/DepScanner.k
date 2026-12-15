@@ -416,7 +416,7 @@ pub class DepGraph {
     pub var f128_users: {u32}
     /// Files that name `f8e4m3` or `f8e5m2` (the keyword, or the class
     /// name `F8E4M3` / `F8E5M2`; neither has a literal suffix):
-    /// std/rt/Float8.k, the two classes C++ spells them as, is added for
+    /// num/Float8.k, the two classes C++ spells them as, is added for
     /// them the same way.
     pub var f8_users: {u32}
     /// Per file, the modules it names by a full path that starts with a

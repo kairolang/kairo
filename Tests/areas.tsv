@@ -657,6 +657,7 @@ cli/driver/no_oslib_no_syslib.k	mod.prelude	mod.paths,os.raw
 cli/driver/no_stdlib.k	mod.prelude	mod.paths
 cli/driver/object_cache_cap.k	drv.caches	-
 cli/driver/object_cache_cap_other_compiler.k	drv.caches	-
+cli/driver/object_store_cold_key.k	drv.caches	-
 cli/driver/object_store_cold_start.k	drv.caches	drv.cli
 cli/driver/object_store_compiler_identity.k	drv.caches	-
 cli/driver/object_store_damaged_entry.k	drv.caches	-
@@ -1253,6 +1254,7 @@ codegen/closures/script_nested_ptr_capture.k	script	closures
 codegen/closures/self_capture.k	closures	resolve.members
 codegen/closures/small_in_place.k	closures	opt.alloc
 codegen/closures/stored.k	closures	storage.globals
+codegen/compiler_shapes/arena_alloc_init_owning.k	compiler.base	ast.core
 codegen/compiler_shapes/arena_owning_fields.k	compiler.base	ast.core
 codegen/compiler_shapes/closure_default_param.k	closures	expr.default-args
 codegen/compiler_shapes/closures.k	closures	expr.calls
@@ -2435,6 +2437,7 @@ codegen/purity/infer_foreign_callee.k	purity	cxx.calls
 codegen/purity/infer_foreign_const_rejects.k	purity	cxx.calls
 codegen/purity/infer_implicit_conv.k	purity	conv.user
 codegen/purity/infer_implicit_conv_reject.k	purity	conv.user
+codegen/purity/infer_library_always.k	purity	-
 codegen/purity/infer_purity.k	purity	-
 codegen/purity/infer_reads_memory.k	purity	params.passing,arrays
 codegen/purity/infer_writes_self.k	purity	params.passing
@@ -2789,6 +2792,8 @@ codegen/witness/header_declared/main.k	cxx.view	iface.witnesses,interop.include-
 codegen/witness/header_declared_derives/main.k	cxx.view	iface.witnesses,iface.conformance,iface.composition
 codegen/witness/inherited.k	iface.witnesses	iface.conformance
 codegen/witness/lone_literal/main.k	iface.witnesses	extend
+codegen/witness/member_template_three_modules/use_free.k	iface.witnesses	mod.import-forms,generics.instantiation,extend
+codegen/witness/member_template_three_modules/use_member.k	iface.witnesses	mod.import-forms,generics.instantiation,extend
 codegen/witness/member_template_xmod/use_site.k	iface.witnesses	mod.import-forms,generics.instantiation,extend
 codegen/witness/native_eq.k	iface.witnesses	ops.overloading,cxx.calls
 codegen/witness/nested.k	iface.witnesses	generics.instantiation,iface.conformance
@@ -4098,6 +4103,7 @@ sema/check/member_requires_generic_caller.k	requires	resolve.members,iface.confo
 sema/check/member_requires_impl_bound.k	requires	iface.conformance,generics.instantiation
 sema/check/member_requires_not_met_call.k	requires	iface.conformance
 sema/check/member_spec_refused.k	generics.specialization	sema.unsupported,class.virtual
+sema/check/member_template_depth.k	generics.instantiation	lang.gates
 sema/check/missing_return.k	stmt.bindings	match.patterns,flow.control,panic.sets
 sema/check/missing_return_dependent.k	stmt.bindings	generics.instantiation
 sema/check/module_block_bounds.k	iface.conformance	requires,mod.import-forms
@@ -4278,6 +4284,8 @@ sema/check/unsafe_call_prefixed.k	expr.overloads	ptr.kinds,expr.calls
 sema/check/unsafe_cast.k	conv.casts	ptr.kinds,conv.primitive
 sema/check/unsafe_operator_calls.k	ops.overloading	expr.overloads,ptr.kinds
 sema/check/unsafe_operator_pair_run.k	ops.overloading	expr.overloads,ptr.kinds
+sema/check/unsafe_overload_extend_blocks.k	expr.overloads	extend,resolve.redecl
+sema/check/unsafe_overload_extend_blocks_dup.k	resolve.redecl	extend,expr.overloads
 sema/check/unsafe_overload_ffi_export.k	resolve.redecl	ffi.declarations,expr.overloads
 sema/check/unsafe_overload_same_params.k	expr.overloads	resolve.redecl,class.virtual
 sema/check/unsafe_overload_where_guard.k	expr.overloads	where,resolve.redecl
@@ -4944,6 +4952,7 @@ sema/imports/ffi_reexport/reexport_forms.k	mod.import-forms	ffi.declarations,cxx
 sema/imports/ffi_reexport/reexport_run.k	mod.import-forms	ffi.declarations,cxx.headers,cxx.calls
 sema/imports/ffi_reexport/two_reexporters.k	mod.import-forms	ffi.declarations,cxx.headers
 sema/imports/file_dir_ambiguous.k	mod.paths	-
+sema/imports/float8_std_rt_gone.k	mod.paths	lib.num
 sema/imports/glob_import_own_fn_same_name_run.k	expr.overloads	mod.import-forms
 sema/imports/import_anchors.k	mod.paths	mod.import-forms
 sema/imports/import_cycle.k	mod.import-forms	mod.paths
@@ -5510,6 +5519,7 @@ sema/target/calls.k	attrs.target	attrs
 sema/target/closure_value.k	attrs.target	types.lanes
 sema/target/defined.k	attrs.target	cg.target-cpu
 sema/target/defined_line.k	attrs.target	cg.target-cpu
+sema/target/field_initializer_who.k	attrs.target	attrs
 sema/target/file_line/main.k	attrs.target	types.lanes,mod.import-forms
 sema/target/file_line_contents.k	attrs.target	attrs
 sema/target/file_line_nested.k	attrs.target	attrs
@@ -5537,6 +5547,7 @@ sema/target/line_headers/load_time.k	attrs.target	ffi.declarations
 sema/target/line_headers/shared_body.k	attrs.target	ffi.declarations,types.lanes,generics.instantiation
 sema/target/placement.k	attrs.target	attrs,callconv
 sema/target/redecl.k	attrs.target	attrs
+sema/target/redecl_feature_order.k	attrs.target	attrs
 sema/types/adt_tag_derives_narrow.k	enum.plain	enum.adt,types.primitives
 sema/types/alias_to_generic_nested_type.k	resolve.members	resolve.types,generics.instantiation
 sema/types/assoc_inherited_foreign_base.k	iface.assoc-types	resolve.types

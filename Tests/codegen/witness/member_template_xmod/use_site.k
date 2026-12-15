@@ -1,14 +1,9 @@
-// XFAIL: *
-//
-// Compiler defect: a member template of an imported class template
+// A member template of an imported class template
 // (`Holder<T>::sort_key<K>`) instantiated here reaches a row of a generic
 // extension conformance (`extend <T, K impl Ord> KeyLess<T, K> impl
-// Less<T>`), but this unit is not given that extension's witness
-// specialization, so the call falls back to the primary witness and is
-// rejected by its constraint (CL001E "no matching function for call to
-// 'sort3'"). A free function reaching the same row admits it, which would
-// hide the defect, so this unit calls only the member; the member works when
-// everything is in one module.
+// Less<T>`): this unit writes that extension's witness specialization. A free
+// function reaching the same row admits it by itself, so this unit calls only
+// the member.
 
 import keysort::*
 import std::io

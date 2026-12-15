@@ -208,6 +208,7 @@ import AST::Context::SymbolTable::{
 import AST::Context::TranslationUnit::TranslationUnit
 import AST::DeclFacts::{
     decl_cxx_spelling,
+    decl_ext_same_gate,
     decl_extension_of,
     decl_generic_params,
     decl_in_cxx_template,
@@ -276,6 +277,11 @@ import Sema::SemaContext::{
     SemaPhase,
 }
 import Sema::Type::Substitution::Substitution
+import Sema::Type::TargetFeatures::{
+    fn_set,
+    set_minus,
+    target_words,
+}
 import Sema::Type::TypeUtil::{
     TypeUtil,
     constraint_conjuncts,
@@ -597,12 +603,7 @@ pub class RedeclMerge {
             return
         }
 
-        // A conditional block is a scope struct of its own (its gate's).
-        if (ea->gate == &null) != (eb->gate == &null) {
-            return
-        }
-
-        if ea->gate != &null && unwrap!(ea->gate)->scope != unwrap!(eb->gate)->scope {
+        if !decl_ext_same_gate(ea, eb) {
             return
         }
 
@@ -3359,6 +3360,17 @@ pub class RedeclMerge {
         var before = self._target_phrase(prev)
         if now == before {
             return
+        }
+
+        // The effective feature sets decide, not the text: `"avx2,fma"` and
+        // `"fma,avx2"` are one set. Without an oracle for the target only
+        // the text can say.
+        if target_words(self.sc).ok {
+            var a = fn_set(self.sc, prev)
+            var b = fn_set(self.sc, cur)
+            if set_minus(a, b).is_empty() && set_minus(b, a).is_empty() {
+                return
+            }
         }
 
         self.sc->diag->report(

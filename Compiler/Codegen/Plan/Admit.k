@@ -372,17 +372,13 @@ extend EmitPlan {
 
             // Its body is compiled wherever the owner is, so what it reaches is
             // needed there too, rows included (no tier-3 line of its own).
-            var mseen = false
-            for var i: usize = 0; i < self._members.size(); ++i {
-                if self._members[i] == e {
-                    mseen = true
-                    break
-                }
-            }
-
-            if !mseen {
-                self._members.push(e)
+            if self._inst_seen.insert(e as usize as u64).second {
                 self._admit_reached(e)
+                for var i: usize = 0; i < e->on_owners.size(); ++i {
+                    self._on_owner.push(e)
+                    self._on_owner_at.push(i)
+                }
+
                 for var i: usize = 0; i < e->panic_types.size(); ++i {
                     self._admit_type(e->panic_types[i], PlanNeed::Complete)
                 }
@@ -709,7 +705,11 @@ extend EmitPlan {
 
     priv fn _close(self) {
         var outer = self._in_body
-        while self._queue.size() > 0 {
+        while self._queue.size() > 0 || self._admit_on_owners() {
+            if self._queue.size() == 0 {
+                continue
+            }
+
             var at = self._queue[self._queue.size() - 1]
             self._queue.pop()
             self._in_body = outer
@@ -1104,6 +1104,53 @@ extend EmitPlan {
     priv fn _admit_reached(self, e: *InstanceEntry) {
         var rs: [*InstanceEntry]
         unwrap!(self._cg->instances)->reached_of(e, &rs)
+        self._admit_all(rs)
+    }
+
+    /// What member templates' bodies reach on the receivers the plan holds
+    /// (InstanceEntry::on_owners), each once. The entry and its owners are
+    /// admitted in any order, so this is asked again until it takes nothing
+    /// (_close); true when it took something.
+    priv fn _admit_on_owners(self) -> bool {
+        var took                      = false
+        var kept:    [*InstanceEntry]
+        var kept_at: [usize]
+        // Admitting may append to the list: it grows under this loop.
+        for var i: usize = 0; i < self._on_owner.size(); ++i {
+            var *e                       = self._on_owner[i]
+            var at                       = self._on_owner_at[i]
+            var owners: [*InstanceEntry]
+            var rs:     [*InstanceEntry]
+            unwrap!(self._cg->instances)->owner_reach_of(e, at, &owners, &rs)
+            var held = true
+            for var k: usize = 0; held && k < owners.size(); ++k {
+                held = self._holds_instance(owners[k])
+            }
+
+            if !held {
+                kept.push(e)
+                kept_at.push(at)
+                continue
+            }
+
+            took = true
+            // Only the body of `e` reaches them.
+            var outer = self._in_body
+            self._in_body = true
+            self._admit_all(rs)
+            self._in_body = outer
+        }
+
+        self._on_owner    = kept
+        self._on_owner_at = kept_at
+        return took
+    }
+
+    priv fn _holds_instance(self, e: *InstanceEntry) -> bool {
+        return self._inst_seen.contains(e as usize as u64)
+    }
+
+    priv fn _admit_all(self, const rs: [*InstanceEntry]) {
         for var i: usize = 0; i < rs.size(); ++i {
             var *r = rs[i]
             if isa_and_present<Declarations::FunctionDecl>(r->primary) {

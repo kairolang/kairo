@@ -2207,6 +2207,11 @@ pub fn decl_safe_namesake_of(f: *Declarations::FunctionDecl?) -> *Declarations::
             }
         }
 
+        var *sib? = _sibling_block_namesake(f, unwrap!(ext))
+        if sib != &null {
+            return sib
+        }
+
         var *et? = ext->target
         if et != &null && et->canonical != &null {
             var *xt? = dyn_cast_if_present<RecordType>(
@@ -2248,6 +2253,68 @@ pub fn decl_safe_namesake_of(f: *Declarations::FunctionDecl?) -> *Declarations::
     }
 
     return &null
+}
+
+/// A safe namesake of `f` in another block of `ext`'s scope struct: a
+/// block beside `ext` in its parent with its target and its gate. The
+/// backend declares every such block in one struct, which a TU sees whole,
+/// so each TU names the unsafe side apart alike. Generic blocks own their
+/// parameters, so their targets never compare equal here and their pair
+/// stays R052E.
+priv fn _sibling_block_namesake(f:   *Declarations::FunctionDecl,
+                                ext: *Declarations::ExtensionDecl) -> *Declarations::FunctionDecl? {
+    var *p?  = ext->dc_parent
+    var *et? = ext->target
+    if p == &null || et == &null || et->canonical == &null {
+        return &null
+    }
+
+    var *t? = canon_unqual(et->canonical)
+
+    var blocks: [*Declarations::ExtensionDecl]
+    var *out                                   = &blocks
+    for var i: usize = 0; i < p->dc_decls.size(); ++i {
+        for_each_unwrapped_decl(
+            *p->dc_decls.get(i),
+            fn (x: *Decl) {
+                if isa<Declarations::ExtensionDecl>(x) {
+                    out->push(cast<Declarations::ExtensionDecl>(x))
+                }
+            },
+        )
+    }
+
+    for var i: usize = 0; i < blocks.size(); ++i {
+        var *b = blocks[i]
+        if b == ext || !decl_ext_same_gate(b, ext) {
+            continue
+        }
+
+        var *bt? = b->target
+        if bt == &null || bt->canonical == &null || canon_unqual(bt->canonical) != t {
+            continue
+        }
+
+        for var j: usize = 0; j < b->methods.size(); ++j {
+            var *g? = _safe_namesake(f, b->methods[j])
+            if g != &null {
+                return g
+            }
+        }
+    }
+
+    return &null
+}
+
+/// Blocks `a` and `b` are both unconditional or both gated by one
+/// scope: a conditional block is a scope struct of its own (its gate's).
+pub fn decl_ext_same_gate(a: *Declarations::ExtensionDecl,
+                          b: *Declarations::ExtensionDecl) -> bool {
+    if (a->gate == &null) != (b->gate == &null) {
+        return false
+    }
+
+    return a->gate == &null || unwrap!(a->gate)->scope == unwrap!(b->gate)->scope
 }
 
 /// `d` as a safe function spelled as `f` is (an operator: the same

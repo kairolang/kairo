@@ -1385,7 +1385,7 @@ pub class Sema {
         {
             var _p = TimeRegion("PurityInference")
             var pi = FnPurityCheck(&self.sc)
-            pi.settle(self.sc.opts.infer_purity)
+            pi.settle(self.sc.infer_purity_on())
             purity_inferred_const()->fetch_add(pi.n_const as u64)
             purity_inferred_pure()->fetch_add(pi.n_pure as u64)
             purity_unproven_loop()->fetch_add(pi.n_lost_loop as u64)
