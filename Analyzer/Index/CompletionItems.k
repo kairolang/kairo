@@ -49,6 +49,7 @@ import AST::Node::Base::{
 }
 import AST::Node::CanonicalNodes::{
     BuiltinKind,
+    BuiltinType,
     RecordType,
     builtin_for_token,
     canon_unqual,
@@ -435,6 +436,11 @@ extend IndexWalker {
             return
         }
 
+        if isa<BuiltinType>(t) {
+            self.items_of_primitive_(t, depth)
+            return
+        }
+
         if !isa<RecordType>(t) {
             return
         }
@@ -618,6 +624,11 @@ extend IndexWalker {
             return
         }
 
+        var *home? = NameLookup::ctx_of(d)
+        if (home != &null) && (home != self.ast_()) && (home->fid == self.fid) {
+            self.unsure_ = true
+        }
+
         if isa<Declarations::ModuleDecl>(d) {
             // A file IS a module: `import std::io` binds `io` to io.k's
             // module_self, and what the file declares lives in its TU.
@@ -673,6 +684,10 @@ extend IndexWalker {
         self.ac_         = null
         self.ac_through_ = &null
         self.ml_         = null
+        // No list, where part of one would be taken for the whole.
+        if self.unsure_ {
+            self.completed = false
+        }
     }
 
     /// Whether record `d` takes part in inheritance, so that its methods are
@@ -853,18 +868,28 @@ extend IndexWalker {
         var ml = MemberLookup(unwrap!(self.sc))
         self.ac_ = &ac
         self.ml_ = &ml
-        var unsafe *exts = ml.extensions_of_type(unwrap!(self.sc)->types->builtin(b))
-        if exts != &null {
-            for var i: usize = 0; i < exts->size(); ++i {
-                var *e = (*exts)[i]
-                for var m: usize = 0; m < e->methods.size(); ++m {
-                    self.item_(e->methods[m], 0)
-                }
-            }
-        }
-
+        self.items_of_primitive_(unwrap!(self.sc)->types->builtin(b), 0)
         self.ac_ = null
         self.ml_ = null
+    }
+
+    /// The methods of the `extend` blocks of primitive `t` this file sees.
+    fn items_of_primitive_(self, t: *Type?, sort: u32) {
+        if self.ml_ == null {
+            return
+        }
+
+        var unsafe *exts = unwrap!(self.ml_)->extensions_of_type(t)
+        if exts == &null {
+            return
+        }
+
+        for var i: usize = 0; i < exts->size(); ++i {
+            var *e = (*exts)[i]
+            for var m: usize = 0; m < e->methods.size(); ++m {
+                self.item_(e->methods[m], sort)
+            }
+        }
     }
 
     fn members_of_receiver_(self, recv_type: *Type?, recv_decl: *Decl?, colons: bool) {

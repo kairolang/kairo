@@ -2044,10 +2044,8 @@ pub class Toolchain {
     }
 
     /// A UEFI link takes nothing from a host or a C library: the sysroot,
-    /// when there is one, supplies the builtins archive and nothing else.
-    /// A --freestanding link takes not even that (its compile still reads
-    /// the sysroot's firmware headers); a library it wants is named with
-    /// -L / -l.
+    /// when there is one, supplies the builtins archive and nothing else; a
+    /// library the program wants is named with -L / -l.
     priv fn _resolve_uefi(self,
                           t:           *TargetOptions,
                           o:           *LinkerOptions,
@@ -2057,7 +2055,7 @@ pub class Toolchain {
         self.unwindlib   = "none"
         self.static_only = true
         var sr = LinkText::strip_slash(t->sysroot.copy())
-        if sr.is_empty() || o->freestanding {
+        if sr.is_empty() {
             self.ok = true
             return true
         }

@@ -30,7 +30,7 @@ fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
 // RUN: wc -c < %t.img | %FileCheck %s --check-prefix=SIZE
 // RUN: od -An -tx1 -N6 %t.img | %FileCheck %s --check-prefix=START
 // RUN: od -An -tx1 -j510 -N2 %t.img | %FileCheck %s --check-prefix=SIG
-// RUN: { %kairo %S/e820_run.k --target=i686-unknown-none-code16 --freestanding -Oz --image=boot-sector -o %t.big 2>&1 || true; } | %FileCheck %s --check-prefix=BIG
+// RUN: { %kairo %S/e820_run.k --target=i686-unknown-none-code16 --no-builtins --no-syslib --no-stdlib --no-crt --no-default-libs -Oz --image=boot-sector -o %t.big 2>&1 || true; } | %FileCheck %s --check-prefix=BIG
 // RUN: test ! -e %t.big
 // RUN: { %kairo %s --target=i686-unknown-none-elf --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs -fno-exceptions --image=boot-sector -o %t.big 2>&1 || true; } | %FileCheck %s --check-prefix=MODE
 // RUN: { %kairo %s --target=i686-unknown-none-code16 --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs -fno-exceptions --image=boot-sector --image-base 0x8000 -o %t.big 2>&1 || true; } | %FileCheck %s --check-prefix=BASE

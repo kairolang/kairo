@@ -1003,10 +1003,12 @@ extend InterfaceEmitter {
         return "::" + LowerTargets::rt_crash() + "(b, at);"
     }
 
-    /// A freestanding image with no os layer links no runtime: with no
-    /// handler of the program's to tell, a compiler-inserted crash traps.
+    /// An image with no OS (the target's, or --freestanding) and no os
+    /// layer links no runtime: with no handler of the program's to tell, a
+    /// compiler-inserted crash traps. The bare flags drop the os layer
+    /// without --freestanding, so the target's own answer counts too.
     priv fn _crash_traps(self) -> bool {
-        return self._cg->opts.freestanding
+        return (self._cg->opts.freestanding || self._cg->opts.no_os)
             && !self._cg->opts.runtime_linked
             && !self._cg->opts.crash_handler
     }

@@ -97,13 +97,13 @@ pub class WasmArgs {
 
         // A reactor has no _start: its crt is crt1-reactor.o (which supplies
         // _initialize), never the command crt, so the command crt is skipped.
-        var no_crt = o->no_crt || o->no_entry || o->freestanding || bare || reactor
+        var no_crt = o->no_crt || o->no_entry || bare || reactor
 
         if bare && !no_libs {
             msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
-                    f"{tc.triple} has no libc, and Kairo's runtime needs libc++; target wasm32-wasip1, or pass --freestanding",
+                    f"{tc.triple} has no libc, and Kairo's runtime needs libc++; target wasm32-wasip1, or pass --no-default-libs",
                 ),
             )
 
@@ -131,7 +131,7 @@ pub class WasmArgs {
         argv.push(job.output.copy())
 
         /// # crt startup
-        if reactor && !o->no_crt && !o->freestanding && !bare {
+        if reactor && !o->no_crt && !bare {
             var rc = tc.find_lib_file("crt1-reactor.o")
             if rc.is_empty() {
                 msgs.push(

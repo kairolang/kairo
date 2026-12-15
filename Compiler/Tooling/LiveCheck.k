@@ -177,6 +177,14 @@ pub class LiveCheck {
     /// check: the copy has nothing to bring up to date. The parser's
     /// diagnostics of the refused file are in file_diags(), without an owner.
     pub var aside: bool = false
+    /// With `aside`, for a caller that reads the one file's rows and no
+    /// diagnostics (a completion): the file is re-checked by ITSELF. What
+    /// imports it is neither retracted nor queued, so of an import cycle
+    /// only this file is checked again, against the others as they stand.
+    /// Those still name the declarations of the file's replaced tree: a
+    /// caller must not trust a row made from one
+    /// (IndexWalker::complete_member_).
+    pub var alone: bool = false
 
     priv var _words:  [string]
     priv var _ci:     *CompilerInstance? = null
@@ -398,13 +406,17 @@ pub class LiveCheck {
         // edges turned round once: a core file's set is half the graph,
         // and asking each of its files who imports it walked every file
         // of the build per file.
-        var rev          = self._importer_table()
-        var in_set       = llvm::DenseSet<u64>()
+        // `alone`: the file itself is the whole set.
+        var rev:   [[u32]]
+        var in_set         = llvm::DenseSet<u64>()
         var added: [u32]
         set->push(fid)
         in_set.insert(fid as u64)
-        added.push(fid)
-        self._grow(&rev, fid, set, &in_set, &added)
+        if !self.alone {
+            rev = self._importer_table()
+            added.push(fid)
+            self._grow(&rev, fid, set, &in_set, &added)
+        }
 
         // A file whose record a file of the set extends sees the
         // extension without importing it: it joins, with its importers.
@@ -433,6 +445,12 @@ pub class LiveCheck {
             if unwrap!(self._ci)->global_scope()->is_builtin_fid(f) {
                 return "a builtin file"
             }
+        }
+
+        // Its diagnostics are not read.
+        if self.alone {
+            names->push(unwrap!(self._ci)->sm()->get_filename(fid))
+            return ""
         }
 
         // A diagnostic of one of the files that no Sema drain delivered
@@ -950,6 +968,32 @@ pub class LiveCheck {
         return out
     }
 
+    /// Whether `path` is in an import cycle: a file it imports imports it,
+    /// however far.
+    pub fn in_cycle(self, const path: string) -> bool {
+        if self._ci == &null {
+            return false
+        }
+
+        var fid = unwrap!(self._ci)->sm()->find_fid(Path(path))
+        if fid == u32::MAX {
+            return false
+        }
+
+        var rev          = self._importer_table()
+        var in_set       = llvm::DenseSet<u64>()
+        var set:   [u32]
+        var added: [u32]
+        self._grow(&rev, fid, &set, &in_set, &added)
+        for var t: u32 in self._imports_of(fid) {
+            if t != fid && in_set.contains(t as u64) {
+                return true
+            }
+        }
+
+        return false
+    }
+
     priv fn _queued(self, fid: u32) -> bool {
         for var q: u32 in self._q {
             if q == fid {
@@ -1034,6 +1078,7 @@ pub class LiveCheck {
 
         var t1 = _live_us()
         unwrap!(self._action)->tiered = true
+        unwrap!(self._action)->alone  = self.alone
         var rs = unwrap!(self._action)->retract(set)
         var t2 = _live_us()
         self.dropped_instances = rs.dropped

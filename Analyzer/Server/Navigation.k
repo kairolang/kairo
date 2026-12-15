@@ -117,8 +117,13 @@ extend Server {
     fn calls(self, d: *const JsonDoc, item: u32, incoming: bool, const id: string) {
         var path = self.path_of(d->get_str(item, K_URI))
         var sel  = d->get(d->get(item, K_SELECTION_RANGE), K_START)
-        var line = d->get_int(sel, K_LINE)
+        var sh   = self.item_shift(path)
+        var line = sh.to_old(d->get_int(sel, K_LINE))
         var ch   = d->get_int(sel, K_CHARACTER)
+        if line < 0 {
+            self.respond(id, "[]")
+            return
+        }
 
         // Results are grouped by the function on the other end; `keys` holds
         // one entry per group, the parallel vectors its parts.
@@ -129,6 +134,11 @@ extend Server {
         for var ei: usize = 0; ei < self.entries.size(); ++ei {
             if !self.entries[ei].has_idx {
                 continue
+            }
+
+            var ql = self.shift_across(const &sh, ei, path, line)
+            if ql < 0 {
+                continue // this index has a different text of the item's line
             }
 
             var *o = &self.entries[ei].idx
@@ -146,7 +156,7 @@ extend Server {
                     var c = o->first(o->get(of, SK_SYMBOLS))
                     while c != json_none() {
                         var ss = o->get(o->get(c, K_SELECTION_RANGE), K_START)
-                        if (o->get_int(ss, K_LINE) == line) && (o->get_int(ss, K_CHARACTER) == ch) {
+                        if (o->get_int(ss, K_LINE) == ql) && (o->get_int(ss, K_CHARACTER) == ch) {
                             body = c
                         }
 
@@ -181,7 +191,7 @@ extend Server {
                     var key: string = ""
                     var head        = JsonWriter()
                     if incoming {
-                        if (dpath != path) || (dl != line) || (dc != ch) {
+                        if (dpath != path) || (dl != ql) || (dc != ch) {
                             r = o->next(r)
                             continue
                         }
@@ -198,13 +208,25 @@ extend Server {
                         )
 
                         var fe = o->get(o->get(from, K_SELECTION_RANGE), K_END)
-                        key = fpath.copy() + ":" + o->dump(fs)
+                        var fl = self.shift_out(
+                            const &sh,
+                            ei,
+                            fpath,
+                            o->get_int(fs, K_LINE),
+                        )
+
+                        if fl < 0 {
+                            r = o->next(r)
+                            continue
+                        }
+
+                        key = f"{fpath}:{fl}:{o->get_int(fs, K_CHARACTER)}"
                         self.hierarchy_item(
                             &head,
                             o->get_str(from, K_NAME),
                             SYM_FUNCTION,
                             fpath,
-                            o->get_int(fs, K_LINE),
+                            fl,
                             o->get_int(fs, K_CHARACTER),
                             o->get_int(fe, K_CHARACTER) - o->get_int(
                                 fs,
@@ -214,6 +236,12 @@ extend Server {
                     } else {
                         var inside = self.enclosing_fn(o, of, rl, rc)
                         if inside != body {
+                            r = o->next(r)
+                            continue
+                        }
+
+                        dl = self.shift_out(const &sh, ei, dpath, dl)
+                        if dl < 0 {
                             r = o->next(r)
                             continue
                         }
@@ -236,6 +264,13 @@ extend Server {
                             dc,
                             o->as_int(self.nth(o, r, REF_DEF_LEN)),
                         )
+                    }
+
+                    // A call on a line with no place in the buffer is left out.
+                    rl = self.shift_out(const &sh, ei, fpath, rl)
+                    if rl < 0 {
+                        r = o->next(r)
+                        continue
                     }
 
                     var rw = JsonWriter()

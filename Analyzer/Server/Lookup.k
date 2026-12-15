@@ -523,6 +523,21 @@ extend Server {
         return sh
     }
 
+    /// line_shift for a position in `path` that came with no request on that
+    /// buffer (a hierarchy item): inactive when nothing older than the
+    /// buffer answers for it.
+    fn item_shift(self, const path: string) -> LineShift {
+        var di = self.docs.index_of_path(path)
+        var ei = self.entry_of(path)
+        if (di == usize::MAX)
+            || (ei == usize::MAX)
+            || (self.entries[ei].idx_rev >= self.docs.docs[di].changed_at) {
+            return LineShift()
+        }
+
+        return self.line_shift(ei, di)
+    }
+
     /// Line `a` of buffer `di`'s indexed text and line `b` of its text are
     /// the same bytes (line terminators aside).
     priv fn same_line_(self, di: usize, a: usize, b: usize) -> bool {

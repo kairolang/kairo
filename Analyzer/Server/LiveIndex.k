@@ -225,6 +225,12 @@ extend Server {
     /// entry is gone, is answered with nothing).
     fn live_ask_falls_back_(self, a: *LiveAsk) {
         self.garbage.push(a->out.copy())
+        // Nobody waits for it: not worth a whole compile.
+        if a->cancelled {
+            self.garbage.push(a->marked.copy())
+            return
+        }
+
         var ei = self.entry_by_id(a->entry_id)
         if (ei == usize::MAX) || (self.session == Session::ShutDown) {
             self.garbage.push(a->marked.copy())
@@ -636,18 +642,19 @@ extend Server {
             }
 
             var cj = Job()
-            cj.kind     = JobKind::Complete
-            cj.entry_id = mine.entry_id
-            cj.out      = mine.out.copy()
-            cj.id       = mine.lsp_id.copy()
-            cj.path     = mine.path.copy()
-            cj.member   = mine.member
-            cj.key      = mine.key
-            cj.edit     = mine.edit.copy()
-            cj.bang     = mine.bang.copy()
-            cj.prefix   = mine.prefix.copy()
-            cj.how      = HOW_LIVE.copy()
-            cj.t0_us    = mine.t0_us
+            cj.kind      = JobKind::Complete
+            cj.entry_id  = mine.entry_id
+            cj.out       = mine.out.copy()
+            cj.id        = mine.lsp_id.copy()
+            cj.path      = mine.path.copy()
+            cj.member    = mine.member
+            cj.key       = mine.key
+            cj.edit      = mine.edit.copy()
+            cj.bang      = mine.bang.copy()
+            cj.prefix    = mine.prefix.copy()
+            cj.how       = HOW_LIVE.copy()
+            cj.t0_us     = mine.t0_us
+            cj.cancelled = mine.cancelled
             self.trace(f"live completion done id={id} {now_ms() - mine.ms} ms")
             self.finish_complete(&cj, 0)
             self.garbage.push(mine.out.copy())

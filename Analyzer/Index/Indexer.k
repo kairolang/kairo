@@ -255,6 +255,10 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
     var ac_through_: *Type?        = null
     /// The extensions this file sees, for the receiver's.
     var ml_: *MemberLookup? = null
+    /// A record listed is of this file's REPLACED tree, reached through a
+    /// file that was checked against it (LiveCheck::alone): its private
+    /// members look like another file's, so the list is not whole.
+    var unsure_: bool = false
     /// What the receiver is while its members are listed: MEMBERS_VALUE
     /// (a value: `x.`, `x->`) leaves out what only a type names.
     var mode_: u32 = MEMBERS_ANY

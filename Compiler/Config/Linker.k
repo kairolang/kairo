@@ -39,7 +39,7 @@ pub class LinkerOptions {
     pub var shared:          bool     = false ///< --shared, or --dll
     pub var static_link:     bool     = false ///< --static
     pub var no_entry:        bool     = false ///< --no-entry: no crt, no -e
-    pub var freestanding:    bool     = false ///< implies no_crt and no_default_libs
+    pub var freestanding:    bool     = false ///< --freestanding: no OS; the start code may be the os layer's
     pub var no_crt:          bool     = false ///< --no-crt
     pub var no_default_libs: bool     = false ///< --no-default-libs
     pub var entry:           string   = "main" ///< ELF entry only when there is no crt
@@ -207,17 +207,17 @@ pub class LinkerOptions {
         return self.emit_scope == "inputs" || self.print_scope != 0
     }
 
-    /// clang's -nodefaultlibs, or --freestanding: the link takes no libc, C++
-    /// library, unwinder or compiler-rt builtins.
+    /// clang's -nodefaultlibs: the link takes no libc, C++ library, unwinder
+    /// or compiler-rt builtins.
     pub fn no_libs(self) -> bool {
-        return self.no_default_libs || self.freestanding
+        return self.no_default_libs
     }
 
     /// The link takes neither startup objects nor default libraries
     /// (-nostdlib), so nothing is read from the sysroot and a sysroot that
     /// holds no runtime is no error.
     pub fn no_sysroot_files(self) -> bool {
-        return (self.no_crt || self.freestanding) && self.no_libs()
+        return self.no_crt && self.no_libs()
     }
 
     /// The symbol an ELF or Mach-O link names with -e, "" for none. The
@@ -272,11 +272,14 @@ pub class LinkerOptions {
         // library; it is otherwise an ordinary program.
         var uefi = TargetOptions::triple_is_uefi(args.get_string("target"))
         o.freestanding = args.get_bool("freestanding")
-        o.no_crt       = args.get_bool("no-crt") || o.freestanding || uefi
-        o.no_default_libs = args.get_bool("no-default-libs") || o.freestanding || uefi
-        o.entry        = args.get_string("entry")
-        o.entry_set    = args.is_set("entry")
-        o.no_def_entry = args.get_bool("no-default-entry")
+        // --freestanding implies neither: a target with no OS drops them
+        // itself (here, _bare_metal_defaults), and on an OS they go only
+        // when the bare flags say so
+        o.no_crt          = args.get_bool("no-crt") || uefi
+        o.no_default_libs = args.get_bool("no-default-libs") || uefi
+        o.entry           = args.get_string("entry")
+        o.entry_set       = args.is_set("entry")
+        o.no_def_entry    = args.get_bool("no-default-entry")
         // Firmware calls the image's entry with (image, system_table): the os
         // root's start code, which keeps both and calls the program's efi_main
         // (uefi_main.c's, which calls main, when the program has none).

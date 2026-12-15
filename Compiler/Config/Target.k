@@ -220,6 +220,12 @@ pub class TargetOptions {
     /// (LangOptions::cxx_exceptions). A bare-metal triple has none.
     pub var has_os: bool = true
 
+    /// The resolved triple names no OS: a bare-metal target, whatever the
+    /// flags say. False until the triple is resolved.
+    pub fn no_os(const self) -> bool {
+        return self.resolved && !self.has_os
+    }
+
     /// # C++ `long double`, read from clang::TargetInfo
     ///
     /// `f80` lowers to C++ `long double`, so whether f80 exists is an ABI fact,

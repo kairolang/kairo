@@ -18,13 +18,13 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --type-check-only --freestanding -DCRASHES 2>&1 || true; } | %FileCheck %s
+// RUN: { %kairo %s --type-check-only --freestanding --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs -DCRASHES 2>&1 || true; } | %FileCheck %s
 // CHECK: handler_required.k:12:4: error [SC392E]: the program can crash, and this target has nothing to handle it: define a function marked '@crash_handler'
 // CHECK: fix-it:"{{.*}}handler_required.k":{12:1-12:1}:"@crash_handler{{.*}}fn on_crash(msg: *const u8, len: usize, code: i32) -> !
 // CHECK: handler_required.k:14:16: note [SC392N]: the program can crash from here: it has an 'assert'
 // CHECK-NOT: '@oom_handler'
 // CHECK-NOT: '@signal_handler'
-// RUN: { %kairo %s --type-check-only --freestanding 2>&1 || true; } | %FileCheck %s --check-prefix=UNREACH --implicit-check-not=SC392N
+// RUN: { %kairo %s --type-check-only --freestanding --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs 2>&1 || true; } | %FileCheck %s --check-prefix=UNREACH --implicit-check-not=SC392N
 // UNREACH: handler_required.k:12:4: error [SC392E]: a program on this target must define a function marked '@crash_handler': nothing else ends it when it crashes
 // UNREACH: fix-it:"{{.*}}handler_required.k":{12:1-12:1}:"@crash_handler{{.*}}fn on_crash(msg: *const u8, len: usize, code: i32) -> !
 // RUN: %kairo %s --type-check-only -DCRASHES 2>&1 | %FileCheck %s --check-prefix=NONE --allow-empty

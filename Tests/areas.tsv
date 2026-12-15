@@ -601,6 +601,8 @@ cli/driver/emit_kinds_coroutine_lto.k	drv.pipeline	drv.link,cg.backend
 cli/driver/emit_set_link_rule.k	drv.pipeline	drv.cli,drv.link
 cli/driver/emit_values.k	drv.cli	drv.pipeline
 cli/driver/emit_with_link.k	drv.pipeline	drv.link,cg.backend
+cli/driver/freestanding_bare_flags.k	target.freestanding	mod.prelude,link.core,drv.target
+cli/driver/freestanding_keeps_libraries.k	target.freestanding	mod.prelude,link.core,os.raw
 cli/driver/from_clang.k	tools.kcc	drv.cli,drv.info
 cli/driver/help.k	drv.info	drv.cli
 cli/driver/help_dev_flags_hidden.k	drv.info	drv.cli
@@ -742,6 +744,8 @@ cli/init/init_name.k	drv.init	mod.paths
 cli/init/init_never_overwrites.k	drv.init	drv.pipeline
 cli/init/init_project.k	drv.init	mod.paths
 cli/kals/bridge_atomic.k	kals.server	kals.features
+cli/kals/completion_cancel.k	kals.server	kals.protocol,kals.features
+cli/kals/completion_in_cycle.k	kals.server	kals.features,incr.sema
 cli/kals/cxx_completion_memo.k	kals.features	kals.server,kals.protocol,cxx.std-containers
 cli/kals/eval_if_interface.k	kals.features	iface.conformance,eval.if
 cli/kals/live_teardown_frees_tokens.k	kals.server	incr.sema,lex.tokens,pp.macros
@@ -750,9 +754,12 @@ cli/kals/macro_completion_default_vis.k	kals.features	pp.macros,resolve.visibili
 cli/kals/macro_completion_prot_import.k	kals.features	pp.macros,resolve.visibility,mod.import-forms
 cli/kals/module_root_made.k	kals.server	mod.paths
 cli/kals/multibyte_text.k	kals.features	kals.server,lex.utf8
+cli/kals/name_list_cap.k	kals.features	-
 cli/kals/nonascii_k_name.k	kals.server	lex.utf8,interop.include-k
+cli/kals/primitive_receiver_completion.k	kals.features	kals.server,extend
 cli/kals/progress_create.k	kals.server	-
 cli/kals/reexport_completion.k	kals.features	resolve.visibility,mod.import-forms
+cli/kals/stale_hierarchy.k	kals.features	kals.server
 cli/kals/sweep_leftover_temps.k	kals.server	-
 cli/kals/unsaved_module_pin.k	kals.server	mod.paths,incr.sema
 cli/katar/messages_text.k	tools.katar	fmt.fstrings,cxx.std-containers
@@ -1905,6 +1912,7 @@ codegen/globals/toolchain_const_hidden.k	storage.globals	cg.core
 codegen/guard_hoist_debug_info.k	opt.guard	dbg.info,lib.bounds
 codegen/guard_hoist_fail_run.k	opt.guard	lib.bounds,panic.crash
 codegen/guard_hoist_select.k	opt.guard	opt.pipeline,lib.bounds
+codegen/handlers/bare_no_os_index_trap.k	attrs.handlers	target.freestanding,panic.crash
 codegen/handlers/container_oom_run.k	attrs.handlers	alloc.global,lib.vector,lib.map-set
 codegen/handlers/crash_handler_inserted_run.k	attrs.handlers	panic.crash
 codegen/handlers/crash_handler_run.k	attrs.handlers	panic.crash
@@ -3140,6 +3148,7 @@ os/import_order.k	os.raw	ffi.declarations
 os/irq_off_red_zone.k	os.raw	tools.kcc
 os/legacy/boot_drive_unknown_run.k	os.raw	target.freestanding
 os/legacy/boot_sector.k	os.raw	link.elf,target.freestanding
+os/legacy/boot_sector_library.k	os.raw	drv.cli,target.freestanding
 os/legacy/crash_heap_hold_run.k	os.raw	sys.gen,target.freestanding,panic.crash
 os/legacy/crash_run.k	os.raw	target.freestanding,panic.crash
 os/legacy/e820_run.k	os.raw	target.freestanding

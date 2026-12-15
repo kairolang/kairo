@@ -496,11 +496,11 @@ extend CompilerInstance {
         var n      = self._rt_objs.size()
         var ok     = true
         var stored = false
-        // A freestanding program has no start code to root the os layer's
-        // runtime (_runtime_sources): each object joins the link only for a
-        // symbol the program uses, so a boot sector that never crashes
-        // holds none of it, and 16-bit code links no object it cannot reach.
-        var lazy = self._freestanding()
+        // With no builtin library nothing roots the os layer's runtime
+        // (_runtime_sources): each object joins the link only for a symbol
+        // the program uses, so a boot sector that never crashes holds none
+        // of it, and 16-bit code links no object it cannot reach.
+        var lazy = self.invocation()->pp.no_builtins
         var uefi = self.invocation()->target.is_uefi()
         for var i: usize = 0; i < n; ++i {
             if !self._rt_logs[i].is_empty() {
@@ -918,7 +918,7 @@ extend CompilerInstance {
     /// installed), so `rt/fmt.h` names Lib/rt/fmt.h from anywhere. The
     /// builtin root is found as the import resolver finds it:
     /// --builtins-dir, else <resource-dir>/builtin. A build that looks for
-    /// no builtin root (--freestanding, _discover_roots) has only that
+    /// no builtin root (--no-builtins, _discover_roots) has only that
     /// guess, which need not exist; the os root sits beside the builtin one
     /// and names the same parent, for the os layer's runtime (rt/crash.h).
     /// "" when none.
@@ -944,15 +944,19 @@ extend CompilerInstance {
     /// A target whose os layer stands in for the C library (UEFI, a machine
     /// with no OS: _os_include_dir) takes the os root's runtime in its place.
     ///
-    /// Under --freestanding Lib/rt is never compiled, even with an explicit
-    /// --builtins-dir: it is hosted C (crash.c includes stdlib.h, mimalloc
-    /// string.h) and a freestanding target has no C library to compile it
-    /// against. An os layer target still takes the os root's runtime minus
-    /// the start code and what needs the builtin library (its heap is
-    /// StaticHeap): the crash family, the fault entry and the memory
-    /// functions stay, so a crash keeps its default output there and
+    /// --freestanding takes the same runtime as the target's own build,
+    /// with free_start.c's start code (_free_start_dir) in place of
+    /// legacy_start.cc, virt_start.cc and x86 UEFI's uefi_start.c. On an OS
+    /// whose C startup is off (--no-crt) it takes the start code alone:
+    /// Lib/rt is hosted C (crash.c includes stdlib.h, mimalloc string.h)
+    /// and needs the C library's startup.
+    ///
+    /// With no builtin library (--no-builtins) an os layer target takes the
+    /// os root's runtime minus the start code and what needs the builtin
+    /// library (_os_runtime): the crash family, the fault entry and the
+    /// memory functions stay, so a crash keeps its default output there and
     /// HandlerCheck asks for no `@crash_handler` (LangOptions::
-    /// runtime_linked). The start code is free_start.c's (_free_start_dir).
+    /// runtime_linked).
     ///
     /// With neither the builtin library nor the os layer in the build (the
     /// bare flags, --no-builtins --no-oslib ...) nothing calls into a
@@ -976,12 +980,11 @@ extend CompilerInstance {
             out.push(classify_input(Path::join_str(inc, "multiboot64.c"), ""))
         }
 
-        // --no-oslib takes the os layer's default handlers out of a
-        // freestanding build, even beside an --os-dir. Not of a hosted-style
-        // one: there the builtin library and its runtime still need the
-        // nolibc headers and the os runtime (_os_include_dir). --freestanding
-        // implies --no-builtins, and U031E keeps --no-builtins from leaving
-        // the os layer in otherwise.
+        // --no-oslib takes the os layer's default handlers out of a bare
+        // build, even beside an --os-dir. U031E keeps --no-builtins from
+        // leaving the os layer in: with builtin in the build its runtime
+        // still needs the nolibc headers and the os runtime
+        // (_os_include_dir).
         if inv->pp.no_builtins && !inv->pp.searches_root(OS_ROOT) {
             return out
         }
@@ -991,8 +994,11 @@ extend CompilerInstance {
             out.push(classify_input(Path::join_str(fs_dir, "free_start.c"), ""))
         }
 
-        // an OS under --freestanding: the start code alone
-        if free && inc.is_empty() {
+        // --freestanding with no os layer: the start code alone on an OS with
+        // no C startup, nothing on a machine the os layer does not know
+        // (armv7-none-eabi); Lib/rt is hosted C. An OS whose C startup
+        // links takes the hosted runtime below.
+        if free && inc.is_empty() && (inv->linker.no_crt || tt.getOS() == llvm::Triple::UnknownOS) {
             return out
         }
 
@@ -1018,12 +1024,12 @@ extend CompilerInstance {
 
                     // The start code, with no --entry: it keeps the image
                     // handle and system table and installs the fault
-                    // vectors before efi_main. Under --freestanding too
-                    // (no heap, no threads there), except on x86, whose
-                    // crash output needs no table and whose entry stays
-                    // efi_main.
+                    // vectors before efi_main. Under --freestanding too,
+                    // where on x86 free_start.c enters first and calls it
+                    // for the heap and threads; with neither, x86 needs it
+                    // not, its crash output needing no table.
                     var own = !inv->linker.entry_set || inv->linker.entry == "os_uefi_start"
-                    if own && (!free || !x86) {
+                    if own && (!free || !x86 || self._os_runtime()) {
                         out.push(
                             classify_input(
                                 Path::join_str(inc, "uefi_start.c"),
@@ -1042,7 +1048,7 @@ extend CompilerInstance {
                         ),
                     )
 
-                    if !free && !inv->linker.entry_set {
+                    if !free && !inv->linker.entry_set && self._os_runtime() {
                         out.push(
                             classify_input(
                                 Path::join_str(inc, stem + "_start.cc"),
@@ -1059,20 +1065,20 @@ extend CompilerInstance {
                 }
 
                 // thread-local storage, the thread register and the
-                // scheduler (16-bit code's too); a --freestanding build runs
-                // one thread with no heap for them (its link would also take
-                // this object for _tls_used alone)
-                if !free {
+                // scheduler (16-bit code's too), which take the main thread's
+                // block from free_start.c under --freestanding
+                if self._os_runtime() {
                     out.push(
                         classify_input(Path::join_str(inc, "thread_rt.c"), ""),
                     )
                 }
 
                 // compiler-rt's helpers, which a C library's toolchain
-                // brings and firmware's sysroot holds as an archive. Not
-                // under --freestanding: its 32-bit code has no SSE2, and
-                // the bf16 helpers do not compile without it.
-                if !uefi && !free {
+                // brings and firmware's sysroot holds as an archive. Only
+                // with the builtin library: 32-bit code without it has no
+                // SSE2 (_bare_metal_defaults), and the bf16 helpers do not
+                // compile without it.
+                if !uefi && self._os_runtime() {
                     var crt = self._builtins_src_dir()
                     if !crt.is_empty() {
                         var sse2 = !x86 || self._bare_sse2()
@@ -1095,7 +1101,7 @@ extend CompilerInstance {
 
             // Only the builtin library calls into Lib/rt or allocates
             // through operator new.
-            if free || inv->pp.no_builtins {
+            if inv->pp.no_builtins {
                 return out
             }
 
@@ -1283,8 +1289,8 @@ extend CompilerInstance {
     }
 
     /// The os layer's runtime is linked whole (_runtime_sources): an
-    /// _os_include_dir target with the builtin library, so not under
-    /// --freestanding, which takes no heap, or the bare flags. Its
+    /// _os_include_dir target with the builtin library, so not under the
+    /// bare flags. Its
     /// Kairo code and the os layer's C are then compiled with
     /// __KAIRO_SYSTEM_STATIC_HEAP__: System is mimalloc over StaticHeap's
     /// pages, or StaticHeap itself in 16-bit code and on a machine too small
@@ -1294,8 +1300,9 @@ extend CompilerInstance {
         return !self.invocation()->pp.no_builtins && !self._os_include_dir().is_empty()
     }
 
-    /// Lib/os/include when a --freestanding build enters at the os layer's
-    /// os_free_start (free_start.c), "" otherwise. The start code an OS's
+    /// Lib/os/include when a --freestanding build with no C startup (no OS,
+    /// UEFI, or --no-crt) enters at the os layer's os_free_start
+    /// (free_start.c), "" otherwise. The start code an OS's
     /// loader and C runtime would be: the fault vectors with no OS, the main
     /// thread's thread-local storage, the constructors, then main (efi_main
     /// on UEFI) and its status out the target's way. On a machine with no OS
@@ -1306,7 +1313,7 @@ extend CompilerInstance {
     /// --image=flat.
     prot fn _free_start_dir(self) -> string {
         var *inv = self.invocation()
-        if !self._freestanding() || !inv->pp.searches_root(OS_ROOT) {
+        if !self._freestanding() || !inv->linker.no_crt || !inv->pp.searches_root(OS_ROOT) {
             return ""
         }
 

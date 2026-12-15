@@ -71,7 +71,7 @@ fn main() -> i32 {
 // REQUIRES: shell, qemu-system-x86
 // RUN: rm -rf %t.sys %t.s1 %t.s2
 // RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
-// RUN: %kairo %S/inputs/stage1.k --target=i686-unknown-none-code16 --freestanding -Oz --image=boot-sector -o %t.s1
+// RUN: %kairo %S/inputs/stage1.k --target=i686-unknown-none-code16 --no-builtins --no-syslib --no-stdlib --no-crt --no-default-libs -Oz --image=boot-sector -o %t.s1
 // RUN: %kairo --sys-dir %t.sys %s --target=i686-unknown-none-code16 -Oz --image=flat -o %t.s2
 // RUN: %qemu_boot %t.disk %t.s1 %t.s2@1 --send "cooked> " 'ab\x7fc\r' --send "raw> " 'x\r\x1b[A' --until "input done" | %FileCheck %s
 // RUN: rm -f %t.elf %t.x64

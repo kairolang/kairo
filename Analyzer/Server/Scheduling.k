@@ -278,23 +278,28 @@ pub class LiveAsk {
     pub var ms:       i64    = 0     ///< now_ms() when it was sent
     pub var t0_us:    i64    = 0     ///< now_us() when the request arrived
 
+    /// Already answered "cancelled". It goes on for the next letter of the
+    /// word, which is the same marked buffer (Completion.k, memo_keep_).
+    pub var cancelled: bool = false
+
     fn LiveAsk(self) = default
 
     pub fn copy(const self) -> LiveAsk {
         var o = LiveAsk()
-        o.id       = self.id
-        o.lsp_id   = self.lsp_id.copy()
-        o.entry_id = self.entry_id
-        o.path     = self.path.copy()
-        o.marked   = self.marked.copy()
-        o.out      = self.out.copy()
-        o.edit     = self.edit.copy()
-        o.bang     = self.bang.copy()
-        o.prefix   = self.prefix.copy()
-        o.member   = self.member
-        o.key      = self.key
-        o.ms       = self.ms
-        o.t0_us    = self.t0_us
+        o.id        = self.id
+        o.lsp_id    = self.lsp_id.copy()
+        o.entry_id  = self.entry_id
+        o.path      = self.path.copy()
+        o.marked    = self.marked.copy()
+        o.out       = self.out.copy()
+        o.edit      = self.edit.copy()
+        o.bang      = self.bang.copy()
+        o.prefix    = self.prefix.copy()
+        o.member    = self.member
+        o.key       = self.key
+        o.ms        = self.ms
+        o.t0_us     = self.t0_us
+        o.cancelled = self.cancelled
         return o
     }
 }

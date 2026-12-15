@@ -66,18 +66,18 @@ fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: rm -f %t.b
-// RUN: %kairo %s --target=x86_64-unknown-none-elf --freestanding --print-ld-args -o %t.x64 | %FileCheck %s --check-prefix=NONE
-// RUN: %kairo %s --target=x86_64-unknown-none-elf --freestanding --entry=kmain --print-ld-args -o %t.x64 | %FileCheck %s --check-prefix=OWN
-// RUN: %kairo %s --target=x86_64-unknown-none-elf --freestanding --no-oslib --no-syslib --print-ld-args -o %t.x64 | %FileCheck %s --check-prefix=NOOS
-// RUN: %kairo %s --target=i686-unknown-none-code16 --freestanding --image=boot-sector --print-ld-args -o %t.img | %FileCheck %s --check-prefix=SECTOR --allow-empty
-// RUN: %kairo %s --target=i686-unknown-none-code16 --freestanding --print-ld-args -o %t.c16elf | %FileCheck %s --check-prefix=SECTOR --allow-empty
-// RUN: %kairo %s --target=x86_64-unknown-none-elf --freestanding -v -o %t.x64 2>&1 | grep 'main-file-name free_start.c' | %FileCheck %s --check-prefix=CC-ELF
-// RUN: %kairo %s --target=i686-unknown-none-code16 --freestanding --image=flat -v -o %t.c16 2>&1 | grep 'main-file-name free_start.c' | %FileCheck %s --check-prefix=CC-C16
-// RUN: %if sysroot-x86_64-uefi %{ %kairo %s --target=x86_64-unknown-uefi --freestanding --print-ld-args -o %t.efi | %FileCheck %s --check-prefix=UEFI %}
-// RUN: %if sysroot-x86_64-uefi %{ %kairo %s --target=x86_64-unknown-uefi --freestanding -v -c -o %t.efi.o 2>&1 | grep 'main-file-name free_start.c' | %FileCheck %s --check-prefix=CC-UEFI %}
-// RUN: %if sysroot-aarch64-uefi %{ %kairo %s --target=aarch64-unknown-uefi --freestanding --print-ld-args -o %t.efi | %FileCheck %s --check-prefix=UEFI-A64 %}
-// RUN: %if sysroot-x86_64-linux-musl %{ %kairo %s --target=x86_64-linux-musl --freestanding --print-ld-args -o %t.b | %FileCheck %s --check-prefix=LINUX-B %}
-// RUN: %if sysroot-x86_64-linux-musl %{ %kairo %s --target=x86_64-linux-musl --freestanding -v -o %t.b 2>&1 | grep 'main-file-name free_start.c' | %FileCheck %s --check-prefix=CC-B %}
+// RUN: %kairo %s --target=x86_64-unknown-none-elf --freestanding --no-builtins --no-syslib --no-stdlib --no-crt --no-default-libs --print-ld-args -o %t.x64 | %FileCheck %s --check-prefix=NONE
+// RUN: %kairo %s --target=x86_64-unknown-none-elf --freestanding --no-builtins --no-syslib --no-stdlib --no-crt --no-default-libs --entry=kmain --print-ld-args -o %t.x64 | %FileCheck %s --check-prefix=OWN
+// RUN: %kairo %s --target=x86_64-unknown-none-elf --freestanding --no-builtins --no-stdlib --no-crt --no-default-libs --no-oslib --no-syslib --print-ld-args -o %t.x64 | %FileCheck %s --check-prefix=NOOS
+// RUN: %kairo %s --target=i686-unknown-none-code16 --freestanding --no-builtins --no-syslib --no-stdlib --no-crt --no-default-libs --image=boot-sector --print-ld-args -o %t.img | %FileCheck %s --check-prefix=SECTOR --allow-empty
+// RUN: %kairo %s --target=i686-unknown-none-code16 --freestanding --no-builtins --no-syslib --no-stdlib --no-crt --no-default-libs --print-ld-args -o %t.c16elf | %FileCheck %s --check-prefix=SECTOR --allow-empty
+// RUN: %kairo %s --target=x86_64-unknown-none-elf --freestanding --no-builtins --no-syslib --no-stdlib --no-crt --no-default-libs -v -o %t.x64 2>&1 | grep 'main-file-name free_start.c' | %FileCheck %s --check-prefix=CC-ELF
+// RUN: %kairo %s --target=i686-unknown-none-code16 --freestanding --no-builtins --no-syslib --no-stdlib --no-crt --no-default-libs --image=flat -v -o %t.c16 2>&1 | grep 'main-file-name free_start.c' | %FileCheck %s --check-prefix=CC-C16
+// RUN: %if sysroot-x86_64-uefi %{ %kairo %s --target=x86_64-unknown-uefi --freestanding --no-builtins --no-syslib --no-stdlib --no-crt --no-default-libs --print-ld-args -o %t.efi | %FileCheck %s --check-prefix=UEFI %}
+// RUN: %if sysroot-x86_64-uefi %{ %kairo %s --target=x86_64-unknown-uefi --freestanding --no-builtins --no-syslib --no-stdlib --no-crt --no-default-libs -v -c -o %t.efi.o 2>&1 | grep 'main-file-name free_start.c' | %FileCheck %s --check-prefix=CC-UEFI %}
+// RUN: %if sysroot-aarch64-uefi %{ %kairo %s --target=aarch64-unknown-uefi --freestanding --no-builtins --no-syslib --no-stdlib --no-crt --no-default-libs --print-ld-args -o %t.efi | %FileCheck %s --check-prefix=UEFI-A64 %}
+// RUN: %if sysroot-x86_64-linux-musl %{ %kairo %s --target=x86_64-linux-musl --freestanding --no-builtins --no-syslib --no-stdlib --no-crt --no-default-libs --print-ld-args -o %t.b | %FileCheck %s --check-prefix=LINUX-B %}
+// RUN: %if sysroot-x86_64-linux-musl %{ %kairo %s --target=x86_64-linux-musl --freestanding --no-builtins --no-syslib --no-stdlib --no-crt --no-default-libs -v -o %t.b 2>&1 | grep 'main-file-name free_start.c' | %FileCheck %s --check-prefix=CC-B %}
 // RUN: %if run-x86_64-linux-musl %{ { %t.b; echo "status $?"; } | %FileCheck %s --check-prefix=RUN-B %}
-// RUN: %if sysroot-aarch64-linux-musl %{ %kairo %s --target=aarch64-linux-musl --freestanding --print-ld-args -o %t.a | %FileCheck %s --check-prefix=LINUX-A %}
-// RUN: %if sysroot-aarch64-linux-musl %{ { %kairo %s --target=aarch64-linux-musl --freestanding -v -c -o %t.a.o 2>&1 || true; } | grep 'main-file-name free_start.c' | %FileCheck %s --check-prefix=CC-A %}
+// RUN: %if sysroot-aarch64-linux-musl %{ %kairo %s --target=aarch64-linux-musl --freestanding --no-builtins --no-syslib --no-stdlib --no-crt --no-default-libs --print-ld-args -o %t.a | %FileCheck %s --check-prefix=LINUX-A %}
+// RUN: %if sysroot-aarch64-linux-musl %{ { %kairo %s --target=aarch64-linux-musl --freestanding --no-builtins --no-syslib --no-stdlib --no-crt --no-default-libs -v -c -o %t.a.o 2>&1 || true; } | grep 'main-file-name free_start.c' | %FileCheck %s --check-prefix=CC-A %}

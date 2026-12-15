@@ -745,11 +745,12 @@ extend CompilerInstance {
             // The prelude's f16 and bf16 need SSE2 (clang has neither type
             // without it). A build with the prelude links the os layer's
             // start code, which turns SSE on before any compiled code runs
-            // (Lib/os/include/legacy_start.cc); the user's --mfeatures come
-            // after, so a -sse2 there still wins. Not under --kernel-mode,
-            // which takes SSE away: its C (the os runtime's included) would
-            // get SSE back, since these come after its -mno-sse.
-            if !self._freestanding() && !self.invocation()->codegen.kernel_mode {
+            // (legacy_start.cc, free_start.c under --freestanding); the
+            // user's --mfeatures come after, so a -sse2 there still wins.
+            // Not under --kernel-mode, which takes SSE away: its C (the os
+            // runtime's included) would get SSE back, since these come after
+            // its -mno-sse.
+            if !self.invocation()->pp.no_builtins && !self.invocation()->codegen.kernel_mode {
                 tg->mfeatures = if (tg->mfeatures.is_empty()) => ("+sse,+sse2")
                                 else => "+sse,+sse2," + tg->mfeatures
             }
@@ -1198,7 +1199,7 @@ extend CompilerInstance {
     /// reads as a sema bug rather than a missing directory. No warning for
     /// a library the flags took out of the build (searches_root): builtin,
     /// os, sys, std under --no-builtins, --no-oslib, --no-syslib,
-    /// --no-stdlib; --freestanding implies --no-builtins and --no-stdlib.
+    /// --no-stdlib.
     priv fn _discover_roots(self) {
         var *inv   = self.invocation()
         var prefix = CompilerInstance::_toolchain_prefix()
@@ -1220,11 +1221,10 @@ extend CompilerInstance {
             }
         }
 
-        // --no-builtins / --freestanding: "builtin is not linked", so none is
-        // looked for either. A found one would also bring the hosted runtime
-        // (lib/rt: stdlib.h) into a bare-metal build; --builtins-dir still
-        // adds the builtin root on purpose (never the runtime under
-        // --freestanding: _runtime_sources).
+        // --no-builtins: "builtin is not linked", so none is looked for
+        // either. A found one would also bring the hosted runtime (lib/rt:
+        // stdlib.h) into a bare build; --builtins-dir still adds the builtin
+        // root on purpose.
         var *rows = library_roots()
         var n     = rows->size()
 
@@ -1521,8 +1521,9 @@ extend CompilerInstance {
 
     /// The library layers stack builtin <- os <- sys <- std, each built on
     /// the ones below it, so a flag that takes one out needs the flags of
-    /// every layer above it (U031E). --freestanding's own --no-builtins is
-    /// exempt: it keeps os, which its programs call the kernel through.
+    /// every layer above it (U031E). os is the exception above builtin: it
+    /// is written without the builtin library, so --no-builtins may keep it
+    /// (a boot stage that reaches the machine through os).
     ///
     /// A layer still in the build links against libc, libc++, libc++abi and
     /// the compiler-rt builtins, and the C startup runs its static
@@ -1530,12 +1531,10 @@ extend CompilerInstance {
     /// with --no-default-libs or --no-crt then has to supply them (U032W);
     /// UEFI's and the BIOS targets' os layer supplies them itself. Every
     /// layer is in the build whenever builtin is: the rule above holds the
-    /// rest, and --freestanding is not warned about.
+    /// rest.
     priv fn _check_library_flags(self) -> bool {
         var *inv = self.invocation()
         var *pp  = &inv->pp
-        var fs   = inv->lang.freestanding
-
         // bottom to top
         var flags: [string]
         flags.push("--no-builtins")
@@ -1548,7 +1547,7 @@ extend CompilerInstance {
         names.push("sys")
         names.push("std")
         var off: [bool]
-        off.push(pp->no_builtins && !fs)
+        off.push(pp->no_builtins)
         off.push(pp->no_oslib)
         off.push(pp->no_syslib)
         off.push(pp->no_stdlib)
@@ -1563,6 +1562,11 @@ extend CompilerInstance {
             var kept          = ""
             var n_kept: usize = 0
             for var j: usize = i + 1; j < off.size(); ++j {
+                // os needs nothing of builtin's
+                if i == 0 && j == 1 {
+                    continue
+                }
+
                 if !off[j] {
                     add = if (add.is_empty()) => (flags[j].copy()) else => (add + " " + flags[j])
                     kept = if (kept.is_empty()) => (names[j].copy())
@@ -1584,12 +1588,24 @@ extend CompilerInstance {
             return false
         }
 
-        if fs || pp->no_builtins || !self._inputs_name_kairo() {
+        if pp->no_builtins || !self._inputs_name_kairo() {
             return true
         }
 
         if inv->linker.compile_only || inv->frontend.action != FrontendActionKind::EmitObj {
             return true
+        }
+
+        if inv->linker.image == "boot-sector" {
+            self._diag->report(
+                DiagID::U039E,
+                "--image=boot-sector cannot hold the builtin library: the image has room for 510 bytes of code and data, and runs no constructors",
+            ).emit()
+            self._diag->report(
+                DiagID::U039N,
+                "add --no-builtins --no-syslib --no-stdlib --no-crt --no-default-libs, or build a second stage with --image=flat",
+            ).emit()
+            return false
         }
 
         var tt = llvm::Triple(

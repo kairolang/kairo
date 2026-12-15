@@ -38,6 +38,7 @@ import DocumentStore::{
 }
 import Index::Legend::*
 import Index::Primitives::{
+    PrimConst,
     primitive_consts,
     primitive_of,
     primitive_spelling,
@@ -74,6 +75,7 @@ import Server::Tokens::*
 import Server::Workers::*
 import Support::Ascii::has_at
 import Support::FileIO::Path::Path
+import Support::Spelling::ascii_lower
 import TextScan::{
     bytes_to_string,
     classify,
@@ -118,6 +120,8 @@ pub struct Recv {
     var open: bool = false
     /// A type or module named (`Box`, `vault`, `Self`), not a value.
     var named: bool = false
+    /// A value of a primitive (`ok` is false: no table has a row of one).
+    var prim: BuiltinKind = BuiltinKind::COUNT
 }
 
 /// One candidate of a list.
@@ -440,6 +444,94 @@ fn is_type_kind(k: i64) -> bool {
         || (k == CIK_TEXT)
 }
 
+/// Whether the bytes of `typed` (lower case) are in `label` in that order,
+/// in any case: the loosest filter an editor puts on a list.
+fn reached_by_(const label: string, const typed: string) -> bool {
+    var k: usize = 0
+    for var i: usize = 0; (i < label.size()) && (k < typed.size()); ++i {
+        if ascii_lower(label.data()[i]) == typed.data()[k] {
+            k += 1
+        }
+    }
+
+    return k == typed.size()
+}
+
+/// Cuts a list of names past NAME_ITEMS_CAP, its imported names alone: the
+/// ones the typed letters start are kept first, then the ones they are
+/// found in, then the others, while there is room. True when some went.
+fn cut_imported_(req: *CompReq) -> bool {
+    var n = req->out.size()
+    if n <= NAME_ITEMS_CAP {
+        return false
+    }
+
+    var typed        = lower(req->prefix)
+    var rank:  [u32]
+    var count: usize = 0
+    for var i: usize = 0; i < n; ++i {
+        var *c = &req->out[i]
+        if c->sort != SORT_IMPORT {
+            rank.push(0)
+            count += 1
+        } else if lower(c->label).starts_with(typed) {
+            rank.push(1)
+        } else {
+            rank.push(
+                if reached_by_(c->label, typed) => (2 as u32) else => (3 as u32),
+            )
+        }
+    }
+
+    var keep: [bool]
+    keep.resize(n, false)
+    for var g: u32 = 0; g < 4; ++g {
+        for var i: usize = 0; i < n; ++i {
+            if (rank[i] != g) || ((g > 0) && (count >= NAME_ITEMS_CAP)) {
+                continue
+            }
+
+            keep[i] = true
+            if g > 0 {
+                count += 1
+            }
+        }
+    }
+
+    var kept: [Cand]
+    for var i: usize = 0; i < n; ++i {
+        if keep[i] {
+            kept.push(req->out[i].copy())
+        }
+    }
+
+    var some = kept.size() < n
+    req->out = kept
+    return some
+}
+
+/// The value of a type spelled `text`, when that is a primitive's name and
+/// nothing more (a `?` or a pointer is another type).
+fn prim_recv(const text: string) -> Recv {
+    var b: usize = 0
+    var e        = text.size()
+    while (b < e) && (text.data()[b] == (' ' as u8)) {
+        b += 1
+    }
+
+    if has_at(text, b, "const ") {
+        b += 6
+    }
+
+    while (e > b) && (text.data()[e - 1] == (' ' as u8)) {
+        e -= 1
+    }
+
+    var out = Recv{}
+    out.prim = primitive_of(text.subslice(b, e - b))
+    return out
+}
+
 /// The 0-based line byte `off` of `text` is on.
 fn line_of_offset(const text: string, off: usize) -> usize {
     var n: usize = 0
@@ -689,9 +781,10 @@ extend Server {
             req->out = kept
         }
 
-        var w = JsonWriter()
+        var cut = (req->site.what == SITE_NAME) && cut_imported_(req)
+        var w   = JsonWriter()
         w.begin_object()
-        w.field_bool(K_IS_INCOMPLETE, capped)
+        w.field_bool(K_IS_INCOMPLETE, capped || cut)
         if self.edit_default_ok {
             w.key(K_ITEM_DEFAULTS)
             w.begin_object()
@@ -944,9 +1037,19 @@ extend Server {
             // no bound verdict is known for it.
             if !c.type_.is_empty() {
                 var named = self.type_name_recv_(req, type_head(c.type_))
+                if !named.ok {
+                    return prim_recv(c.type_)
+                }
+
                 named.open  = false
                 named.named = false
                 return named
+            }
+
+            // An inferred one, as hover prints it or a literal says.
+            var pr = prim_recv(decl_type_text(c.detail, c.label, false))
+            if pr.prim != BuiltinKind::COUNT {
+                return pr
             }
 
             var init       = c.init.copy()
@@ -1097,7 +1200,7 @@ extend Server {
         )
 
         if to.t == usize::MAX {
-            return out
+            return prim_recv(self.row_type_text_(req, c, called))
         }
 
         out.ok = true
@@ -1106,6 +1209,28 @@ extend Server {
         out.vt = c.t
         out.vr = c.r
         return out
+    }
+
+    /// The type of table candidate `c` as its declaration spells it: a
+    /// value's, or (`called`) a function's result when its overloads agree
+    /// on one; else "".
+    fn row_type_text_(self, req: *CompReq, const c: Cand, called: bool) -> string {
+        var *t = &self.entries[req->ei].tb.t[c.t]
+        var text = decl_type_text(
+            t->detail[c.r as usize],
+            t->name[c.r as usize],
+            called,
+        )
+
+        for var r: usize = 0; called && (r < t->rows()); ++r {
+            if (t->parent[r] == t->parent[c.r as usize])
+                && (t->name[r] == t->name[c.r as usize])
+                && (decl_type_text(t->detail[r], t->name[r], true) != text) {
+                return ""
+            }
+        }
+
+        return text
     }
 
     /// What `n` subscripts of candidate `c` (called first when `called`)
@@ -1173,7 +1298,8 @@ extend Server {
                     return out
                 }
 
-                return self.type_name_recv_(req, type_head(text))
+                var el = self.type_name_recv_(req, type_head(text))
+                return if (el.ok) => el else => prim_recv(text)
             }
 
             if !cur.ok {
@@ -1229,6 +1355,15 @@ extend Server {
                 }
             } else {
                 cur = self.op_index_recv_(req, self.cand_recv_(req, c, called))
+                // A collection of primitives: no row to point at.
+                if !cur.ok {
+                    var et = self.row_type_text_(req, c, called)
+                    for var i: usize = 0; i < n; ++i {
+                        et = elem_type_text(et)
+                    }
+
+                    return prim_recv(et)
+                }
             }
 
             k = 1
@@ -2653,7 +2788,17 @@ extend Server {
             }
         }
 
-        var recv = self.chain_recv_(req, const &steps)
+        var recv   = self.chain_recv_(req, const &steps)
+        var colons = has_at(*text, req->site.recv_end, "::")
+        // A value of a primitive has what the `extend` blocks of it this file
+        // sees give it, and as a rule that is nothing: an empty list, as the
+        // compiler's.
+        if (recv.prim != BuiltinKind::COUNT) && (!colons) {
+            req->value = true
+            self.primitive_members_(req, recv.prim)
+            return true
+        }
+
         if !recv.ok {
             return false
         }
@@ -2661,7 +2806,6 @@ extend Server {
         // `.` (or `->`) cannot follow a type or a module (R027E): nothing
         // to offer, and nothing the compiler would. After `::` a type names
         // what needs no object; a module, a file, everything it declares.
-        var colons = has_at(*text, req->site.recv_end, "::")
         if (recv.named || recv.file) && (!colons) {
             req->settled = true
             return true
@@ -2741,12 +2885,17 @@ extend Server {
     }
 
     /// After `b::`, `b` a primitive: its associated constants (the
-    /// compiler's table, Index/Primitives.k), then the members of the
+    /// compiler's table, Index/Primitives.k; a value, `req.value`, has none),
+    /// then the members of the
     /// `extend` blocks of it this file sees, whose rows spell the
     /// primitive (`DC_DETAIL` of a DF_EXT row, Tables.k). As the marker
     /// path lists them (CompletionItems.k, complete_primitive_).
     fn primitive_members_(self, req: *CompReq, b: BuiltinKind) {
-        var cs = primitive_consts(b)
+        var cs: [PrimConst]
+        if !req->value {
+            cs = primitive_consts(b)
+        }
+
         for var i: usize = 0; i < cs.size(); ++i {
             var c = Cand{}
             c.label  = cs[i].name.copy()
@@ -2791,7 +2940,11 @@ extend Server {
     fn chain_recv_(self, req: *CompReq, steps: *const [RecvStep]) -> Recv {
         var none = Recv{}
         var recv = self.head_recv_(req, (*steps)[0])
-        for var k: usize = 1; (k < steps->size()) && recv.ok; ++k {
+        for var k: usize = 1; k < steps->size(); ++k {
+            if !recv.ok {
+                return none // a primitive's member is in no table either
+            }
+
             var tmp = CompReq()
             tmp.di     = req->di
             tmp.ei     = req->ei

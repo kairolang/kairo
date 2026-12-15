@@ -352,11 +352,13 @@ pub class Server {
         // stopping the worker would hand it to a process of its own.
         for var k: usize = 0; k < self.lives.size(); ++k {
             for var q: usize = 0; q < self.lives[k].asks.size(); ++q {
-                self.respond_error(
-                    self.lives[k].asks[q].lsp_id,
-                    ERR_REQUEST_CANCELLED,
-                    "cancelled: the server is shutting down",
-                )
+                if !self.lives[k].asks[q].cancelled {
+                    self.respond_error(
+                        self.lives[k].asks[q].lsp_id,
+                        ERR_REQUEST_CANCELLED,
+                        "cancelled: the server is shutting down",
+                    )
+                }
 
                 self.garbage.push(self.lives[k].asks[q].out.copy())
                 self.garbage.push(self.lives[k].asks[q].marked.copy())
@@ -654,18 +656,22 @@ pub class Server {
         if (method == M_SUPERTYPES) || (method == M_SUBTYPES) {
             var item = d.get(params, K_ITEM)
             var sel  = d.get(d.get(item, K_SELECTION_RANGE), K_START)
+            var path = self.path_of(d.get_str(item, K_URI))
+            var sh   = self.item_shift(path)
+            var line = sh.to_old(d.get_int(sel, K_LINE))
             var w    = JsonWriter()
             w.begin_array()
-            var nosh = LineShift() // an item from an answer already placed
-            self.related_types(
-                self.path_of(d.get_str(item, K_URI)),
-                d.get_int(sel, K_LINE),
-                d.get_int(sel, K_CHARACTER),
-                method == M_SUPERTYPES,
-                &w,
-                true,
-                const &nosh,
-            )
+            if line >= 0 {
+                self.related_types(
+                    path,
+                    line,
+                    d.get_int(sel, K_CHARACTER),
+                    method == M_SUPERTYPES,
+                    &w,
+                    true,
+                    const &sh,
+                )
+            }
 
             w.end_array()
             self.respond(id, w.out)
@@ -730,8 +736,9 @@ pub class Server {
         if method == M_CANCEL_REQUEST {
             // The editor has moved on: a request still waiting for a snapshot
             // is answered "cancelled" now rather than computed later, and a
-            // completion still running is disowned (its worker finishes and
-            // is ignored; a process cannot be recalled mid-compile).
+            // completion still running is disowned: it goes on for the next
+            // letter of the same word, and is stopped when a request for
+            // anything else comes (drop_cancelled_).
             var want           = d.dump(d.get(params, K_ID))
             var kept: [Parked]
             for var q: usize = 0; q < self.parked.size(); ++q {
@@ -753,10 +760,33 @@ pub class Server {
                 }
             }
 
+            for var k: usize = 0; k < self.lives.size(); ++k {
+                for var q: usize = 0; q < self.lives[k].asks.size(); ++q {
+                    if (self.lives[k].asks[q].lsp_id == want)
+                        && (!self.lives[k].asks[q].cancelled) {
+                        self.lives[k].asks[q].cancelled = true
+                        self.respond_error(
+                            want,
+                            ERR_REQUEST_CANCELLED,
+                            "cancelled",
+                        )
+                    }
+                }
+            }
+
             if (!self.comp_wait_id.is_empty()) && (self.comp_wait_id == want) {
                 self.respond_error(want, ERR_REQUEST_CANCELLED, "cancelled")
                 self.comp_wait    = ""
                 self.comp_wait_id = ""
+            }
+
+            // One that waited for what was just cancelled looks again: it
+            // need not wait for an answer it cannot use.
+            if !self.comp_wait.is_empty() {
+                var m = self.comp_wait.copy()
+                self.comp_wait    = ""
+                self.comp_wait_id = ""
+                self.handle(m)
             }
 
             return

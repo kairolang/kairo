@@ -5621,6 +5621,8 @@ import Diagnostic::Severity::DiagSeverity;
   U036E = 645706687 /* "U036E" */,
   U037W = 644164406 /* "U037W" */,
   U038E = 644585177 /* "U038E" */,
+  U039E = 645637882 /* "U039E" */,
+  U039N = 645641085 /* "U039N" */,
 }
 
 pub fn diag_meta(id: DiagID) -> DiagMeta;

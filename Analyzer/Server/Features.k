@@ -217,7 +217,17 @@ extend Server {
         // asked about one position is answered from what there is, and the
         // editor is told to ask again when the rest lands.
         if (ei != usize::MAX) && (self.entries[ei].live_pending > 0) {
-            if (method == M_RENAME) || (method == M_PREPARE_RENAME) {
+            if method == M_RENAME {
+                self.respond_error(
+                    id,
+                    ERR_REQUEST_FAILED,
+                    "cannot rename yet: files that import the edited one are still being checked",
+                )
+
+                return true
+            }
+
+            if method == M_PREPARE_RENAME {
                 self.respond(id, "null")
                 return true
             }
@@ -292,9 +302,9 @@ extend Server {
         // a line both texts share is answered from it, its position moved
         // to that text and every same-file position in the answer moved
         // back (LineShift). Only what is asked for by hand at a position,
-        // and only what stays right on the shared lines: rename and the
-        // hierarchy items do not (a rename's edits would miss the uses in
-        // the changed middle, and an item is asked about again later).
+        // and only what stays right on the shared lines: a rename does not
+        // (its edits would miss the uses in the changed middle). What is
+        // asked about a hierarchy item later is mapped again (item_shift).
         var di    = self.docs.index_of_path(path)
         var sh    = LineShift()
         var stale = (di != usize::MAX) && (self.entries[ei].idx_rev < self.docs.docs[di].changed_at)
@@ -305,6 +315,8 @@ extend Server {
                 || (method == M_TYPE_DEFINITION)
                 || (method == M_IMPLEMENTATION)
                 || (method == M_REFERENCES)
+                || (method == M_PREPARE_CALL_HIERARCHY)
+                || (method == M_PREPARE_TYPE_HIERARCHY)
                 || (method == M_DOCUMENT_HIGHLIGHT)) {
             sh = self.line_shift(ei, di)
             var spos = d.get(params, K_POSITION)
@@ -343,12 +355,17 @@ extend Server {
         }
 
         if stale {
-            if (method == M_HOVER)
+            if method == M_RENAME {
+                self.respond_error(
+                    id,
+                    ERR_REQUEST_FAILED,
+                    "cannot rename: the uses on the lines changed since this file last checked are not known",
+                )
+            } else if (method == M_HOVER)
                 || (method == M_DEFINITION)
                 || (method == M_DECLARATION)
                 || (method == M_TYPE_DEFINITION)
                 || (method == M_PREPARE_RENAME)
-                || (method == M_RENAME)
                 || (method == M_IMPLEMENTATION)
                 || (method == M_PREPARE_CALL_HIERARCHY)
                 || (method == M_PREPARE_TYPE_HIERARCHY) {
@@ -608,6 +625,19 @@ extend Server {
                 return true
             }
 
+            var dpath = s->str(self.nth(s, s->get(f, SK_FILES), fi))
+            var dl = self.shift_out(
+                const &sh,
+                ei,
+                dpath,
+                s->as_int(self.nth(s, row, REF_DEF_LINE)),
+            )
+
+            if dl < 0 {
+                self.respond(id, "null")
+                return true
+            }
+
             var w = JsonWriter()
             w.begin_array()
             self.hierarchy_item(
@@ -622,8 +652,8 @@ extend Server {
                     ),
                 ),
                 if call => SYM_FUNCTION else => SYM_CLASS,
-                s->str(self.nth(s, s->get(f, SK_FILES), fi)),
-                s->as_int(self.nth(s, row, REF_DEF_LINE)),
+                dpath,
+                dl,
                 s->as_int(self.nth(s, row, REF_DEF_CHAR)),
                 s->as_int(self.nth(s, row, REF_DEF_LEN)),
             )
@@ -841,8 +871,18 @@ extend Server {
         }
 
         if method == M_RENAME {
-            if (row == json_none()) || self.any_incomplete_index() {
+            if row == json_none() {
                 self.respond(id, "null")
+                return true
+            }
+
+            if self.any_incomplete_index() {
+                self.respond_error(
+                    id,
+                    ERR_REQUEST_FAILED,
+                    "cannot rename: a file has a syntax error, and the uses in it are not known",
+                )
+
                 return true
             }
 

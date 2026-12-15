@@ -16,7 +16,7 @@
 // REQUIRES: shell, qemu-system-x86
 // RUN: rm -rf %t.sys %t.s1 %t.s2 %t.elf %t.va %t.vb %t.da %t.db
 // RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
-// RUN: %kairo %S/inputs/stage1_next.k --target=i686-unknown-none-code16 --freestanding -Oz --image=boot-sector -o %t.s1
+// RUN: %kairo %S/inputs/stage1_next.k --target=i686-unknown-none-code16 --no-builtins --no-syslib --no-stdlib --no-crt --no-default-libs -Oz --image=boot-sector -o %t.s1
 // RUN: %kairo --sys-dir %t.sys %S/inputs/boot_drive.k --target=i686-unknown-none-code16 -Oz --image=flat -o %t.s2
 // RUN: %mkfs_fat -F 16 -C %t.va 4096
 // RUN: %mkfs_fat -F 16 -C %t.vb 4096

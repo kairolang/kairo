@@ -8,9 +8,9 @@ ffi "c" fn constant(x: u32) -> u32 = x << 4
 
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: sysroot-armv7-linux-musl
-// RUN: { %kairo %s --freestanding --target thumbv7m-none-eabi -Wshift-count-unproven -c -o %t.o 2>&1 || true; } | %FileCheck %s --check-prefix=ARM
-// RUN: { %kairo %s --freestanding --target thumbv7m-none-eabi -c -o %t.off.o 2>&1 || true; } | %FileCheck %s --check-prefix=OFF --allow-empty
-// RUN: { %kairo %s --freestanding --target aarch64-none-elf -Wshift-count-unproven -c -o %t.a64.o 2>&1 || true; } | %FileCheck %s --check-prefix=OFF --allow-empty
+// RUN: { %kairo %s --freestanding --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs --target thumbv7m-none-eabi -Wshift-count-unproven -c -o %t.o 2>&1 || true; } | %FileCheck %s --check-prefix=ARM
+// RUN: { %kairo %s --freestanding --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs --target thumbv7m-none-eabi -c -o %t.off.o 2>&1 || true; } | %FileCheck %s --check-prefix=OFF --allow-empty
+// RUN: { %kairo %s --freestanding --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs --target aarch64-none-elf -Wshift-count-unproven -c -o %t.a64.o 2>&1 || true; } | %FileCheck %s --check-prefix=OFF --allow-empty
 // A hosted build compiles the builtins too; only the user's shift warns.
 // RUN: { %kairo %s --target armv7-linux-musleabihf -Wshift-count-unproven -c -o %t.h.o 2>&1 || true; } | %FileCheck %s --check-prefix=HOSTED --implicit-check-not=SC241W
 // HOSTED: shift_unproven_warn.k:5:41: warning [SC241W]

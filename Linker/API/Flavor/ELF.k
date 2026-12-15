@@ -172,7 +172,7 @@ pub class ELFArgs {
         var static_pie = want_stat && !shared && o->f_pie == 1
         var pie        = !shared && !want_stat && (o->f_pie == 1 || o->f_pie == -1 && is_linux)
         var dyn_exe    = !shared && !want_stat
-        var no_crt     = o->no_crt || o->no_entry || o->freestanding
+        var no_crt     = o->no_crt || o->no_entry
         var no_libs    = o->no_libs()
 
         if shared && tc.static_only {

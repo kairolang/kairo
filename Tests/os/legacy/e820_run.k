@@ -51,6 +51,6 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: qemu-system-x86
 // RUN: rm -f %t.s1 %t.s2
-// RUN: %kairo %S/inputs/stage1.k --target=i686-unknown-none-code16 --freestanding -Oz --image=boot-sector -o %t.s1
-// RUN: %kairo %s --target=i686-unknown-none-code16 --freestanding -Oz --image=flat -o %t.s2
+// RUN: %kairo %S/inputs/stage1.k --target=i686-unknown-none-code16 --no-builtins --no-syslib --no-stdlib --no-crt --no-default-libs -Oz --image=boot-sector -o %t.s1
+// RUN: %kairo %s --target=i686-unknown-none-code16 --no-builtins --no-syslib --no-stdlib --no-crt --no-default-libs -Oz --image=flat -o %t.s2
 // RUN: %qemu_boot %t.disk %t.s1 %t.s2@1 | %FileCheck %s

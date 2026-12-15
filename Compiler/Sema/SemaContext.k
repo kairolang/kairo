@@ -326,7 +326,7 @@ pub class SemaOptions {
         self.duck_generics = ci->lang.duck_generics == 1 // unset = off (see above)
         // FlagTranslator's test of a hosted target, on the resolved triple.
         var hosted = !(ci->lang.freestanding || ci->codegen.kernel_mode)
-        if ci->target.resolved && !ci->target.has_os {
+        if ci->target.no_os() {
             hosted = false
         }
 

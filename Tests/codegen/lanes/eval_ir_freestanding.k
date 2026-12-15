@@ -1,7 +1,7 @@
 // RUN: rm -rf %t.d
-// RUN: %kairo %s --emit=llvm-ir --target=x86_64-none-elf --freestanding --cache-dir %t.d/x64 && %FileCheck %s < %t.d/x64/eval_ir_freestanding.ll
-// RUN: %kairo %s --emit=llvm-ir --target=s390x-none-elf --freestanding --cache-dir %t.d/z && %FileCheck %s < %t.d/z/eval_ir_freestanding.ll
-// RUN: %kairo %s --emit=llvm-ir --target=aarch64-none-elf --freestanding --cache-dir %t.d/a64 && %FileCheck %s < %t.d/a64/eval_ir_freestanding.ll
+// RUN: %kairo %s --emit=llvm-ir --target=x86_64-none-elf --freestanding --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs --cache-dir %t.d/x64 && %FileCheck %s < %t.d/x64/eval_ir_freestanding.ll
+// RUN: %kairo %s --emit=llvm-ir --target=s390x-none-elf --freestanding --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs --cache-dir %t.d/z && %FileCheck %s < %t.d/z/eval_ir_freestanding.ll
+// RUN: %kairo %s --emit=llvm-ir --target=aarch64-none-elf --freestanding --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs --cache-dir %t.d/a64 && %FileCheck %s < %t.d/a64/eval_ir_freestanding.ll
 //
 // An eval lane value is the same constant on a little-endian and a
 // big-endian target, with no C library: division by zero of each

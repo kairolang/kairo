@@ -81,7 +81,7 @@ pub class PreprocessorOptions {
     /// # prelude
 
     pub var prelude_path: string = ""    ///< --prelude
-    pub var no_builtins:  bool   = false ///< --no-builtins / --freestanding
+    pub var no_builtins:  bool   = false ///< --no-builtins
     /// Where each of the toolchain's libraries lives: one directory per row
     /// of library_roots(), in row order, from the row's flag (--builtins-dir,
     /// --std-dir, ...) or from root discovery. A value no flags were read
@@ -96,8 +96,8 @@ pub class PreprocessorOptions {
     pub var root_dirs: [string]
     /// --no-stdlib: no std root. Distinct from --no-builtins: builtin
     /// DECLARES the lang items sema needs, std only extends them, so a
-    /// freestanding TU can drop std and keep builtin.
-    pub var no_stdlib: bool = false ///< --no-stdlib / --freestanding
+    /// TU can drop std and keep builtin.
+    pub var no_stdlib: bool = false ///< --no-stdlib
     pub var no_syslib: bool = false ///< --no-syslib
     pub var no_oslib:  bool = false ///< --no-oslib
     /// # debug / trace
@@ -204,10 +204,12 @@ pub class PreprocessorOptions {
         o.preserve_comments  = args.get_bool("preserve-comments")
         o.macro_debug_filter = args.get_string("macro-debug-filter")
         o.prelude_path       = args.get_string("prelude")
-        o.no_builtins = args.get_bool("no-builtins") || args.get_bool("freestanding")
-        o.no_stdlib = args.get_bool("no-stdlib") || args.get_bool("freestanding")
-        o.no_syslib = args.get_bool("no-syslib")
-        o.no_oslib  = args.get_bool("no-oslib")
+        // --freestanding takes no library out: the target's os layer
+        // supplies what an OS would (start code, heap, crash output)
+        o.no_builtins = args.get_bool("no-builtins")
+        o.no_stdlib   = args.get_bool("no-stdlib")
+        o.no_syslib   = args.get_bool("no-syslib")
+        o.no_oslib    = args.get_bool("no-oslib")
         for var i: usize = 0; i < library_roots()->size(); ++i {
             o.set_root_dir(i, args.get_string((*library_roots())[i].flag))
         }

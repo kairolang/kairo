@@ -264,8 +264,8 @@ def main():
         ("aarch64", "aarch64-linux-musl", [], "aarch64-linux-musl", [qa64]),
         ("riscv64", "riscv64-linux-musl", [], "riscv64-linux-musl", [qrv]),
         ("armv7a", "armv7-linux-musleabihf", [], "armv7-linux-musleabihf", [qarm]),
-        ("thumbv7m", "thumbv7m-none-eabi", ["--freestanding", "-mcpu=cortex-m3"], "armv7-linux-musleabihf", [qarm]),
-        ("thumbv6m", "thumbv6m-none-eabi", ["--freestanding", "-mcpu=cortex-m0plus"], "armv7-linux-musleabihf", [qarm]),
+        ("thumbv7m", "thumbv7m-none-eabi", ["--no-builtins", "--no-oslib", "--no-syslib", "--no-stdlib", "--no-crt", "--no-default-libs", "-mcpu=cortex-m3"], "armv7-linux-musleabihf", [qarm]),
+        ("thumbv6m", "thumbv6m-none-eabi", ["--no-builtins", "--no-oslib", "--no-syslib", "--no-stdlib", "--no-crt", "--no-default-libs", "-mcpu=cortex-m0plus"], "armv7-linux-musleabihf", [qarm]),
     ]
     want = expected()
     names = labels()
@@ -280,7 +280,7 @@ def main():
         pflag = ["--target", pt] if pt else []
         # A freestanding build takes the bare binary: the hosted roots %kairo
         # names pull in Lib/rt, which needs a libc (Tests/demo/lit.local.cfg).
-        kc = ([kairo[0], "--error-format=basic"] if "--freestanding" in cflags else kairo)
+        kc = ([kairo[0], "--error-format=basic"] if "--no-builtins" in cflags else kairo)
         run(kc + cflags + tflag + [level, "-c", cases, "-o", obj, "--cache-dir", os.path.join(d, "c1")], f"{name} {level}: cases")
         run(kairo + pflag + [level, mainf, obj, "-o", exe, "--cache-dir", os.path.join(d, "c2")], f"{name} {level}: main")
         got = run(runner + [exe], f"{name} {level}: run").splitlines()

@@ -791,7 +791,7 @@ pub fn register_kairo_flags(cmd: *Command) {
         "freestanding",
         "",
         "freestanding",
-        "freestanding: implies --no-builtins --no-stdlib --no-crt --no-default-libs and -e main",
+        "no OS: C inputs are freestanding and the os layer's start code is the entry where no C startup links; builtin, std and the prelude stay",
         false,
     )
 

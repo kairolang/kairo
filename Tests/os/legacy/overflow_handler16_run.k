@@ -11,6 +11,6 @@
 // REQUIRES: qemu-system-x86, shell
 // RUN: rm -rf %t.sys %t.s1 %t.over
 // RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
-// RUN: %kairo %S/inputs/stage1_big.k --target=i686-unknown-none-code16 --freestanding -Oz --image=boot-sector -o %t.s1
+// RUN: %kairo %S/inputs/stage1_big.k --target=i686-unknown-none-code16 --no-builtins --no-syslib --no-stdlib --no-crt --no-default-libs -Oz --image=boot-sector -o %t.s1
 // RUN: %kairo --sys-dir %t.sys %S/inputs/overflow_handler_program.k %S/../uefi/inputs/canary_smp.c -DSMALL --target=i686-unknown-none-code16 -Oz --image=flat -o %t.over
 // RUN: python3 %S/inputs/qemu_boot.py %S/inputs/kvm/qemu-system-i386 %t.disk %t.s1 %t.over@1 --until "code 139" | %FileCheck %s

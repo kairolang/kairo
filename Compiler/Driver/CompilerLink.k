@@ -970,7 +970,8 @@ extend CompilerInstance {
         // No OS, UEFI, or --freestanding: the os layer's start code is the
         // entry when the runtime takes it (_runtime_sources). It runs main or
         // efi_main once the heap, the fault vectors, the main thread's
-        // thread-local storage and the constructors are set up.
+        // thread-local storage and the constructors are set up. free_start.c
+        // wins: on x86 UEFI it calls uefi_start.c's entry, linked beside it.
         if !lk_eff->entry_set {
             for *o in self._rt_objs {
                 var stem = Path::stem_of(*o)
@@ -979,6 +980,9 @@ extend CompilerInstance {
                     || stem == "uefi_start"
                     || stem == "free_start" {
                     lk_eff->entry = "os_" + stem
+                    if stem == "free_start" {
+                        break
+                    }
                 }
             }
         }

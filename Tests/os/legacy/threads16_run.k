@@ -28,7 +28,7 @@
 // REQUIRES: qemu-system-x86, shell
 // RUN: rm -rf %t.sys %t.s1 %t.join %t.pre %t.tls %t.wake %t.sleepy %t.rate %t.crash %t.spread %t.bios %t.over %t.many %t.exit
 // RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
-// RUN: %kairo %S/inputs/stage1_big.k --target=i686-unknown-none-code16 --freestanding -Oz --image=boot-sector -o %t.s1
+// RUN: %kairo %S/inputs/stage1_big.k --target=i686-unknown-none-code16 --no-builtins --no-syslib --no-stdlib --no-crt --no-default-libs -Oz --image=boot-sector -o %t.s1
 // RUN: %kairo --sys-dir %t.sys %S/inputs/threads_program.k -DJOIN --target=i686-unknown-none-code16 -Oz --image=flat -o %t.join
 // RUN: python3 %S/inputs/qemu_boot.py %S/inputs/kvm/qemu-system-i386 %t.disk %t.s1 %t.join@1 --until "threads: done" | %FileCheck %s --check-prefix=JOIN
 // RUN: %kairo --sys-dir %t.sys %S/inputs/threads_program.k -DPREEMPT --target=i686-unknown-none-code16 -Oz --image=flat -o %t.pre

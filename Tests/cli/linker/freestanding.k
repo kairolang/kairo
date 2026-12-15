@@ -12,7 +12,7 @@ fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
 
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: sysroot-x86_64-linux-musl
-// RUN: %kairo %s --target=x86_64-linux-musl --print-ld-args --freestanding | %FileCheck %s
+// RUN: %kairo %s --target=x86_64-linux-musl --print-ld-args --freestanding --no-builtins --no-syslib --no-stdlib --no-crt --no-default-libs | %FileCheck %s
 // CHECK-NOT: crt1.o
 // CHECK-NOT: -lc
 // CHECK:     -e os_free_start

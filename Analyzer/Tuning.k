@@ -24,6 +24,13 @@ pub const DEBOUNCE_MS: i64 = 150
 /// the word grows, and a longer prefix reaches every name.
 pub const MEMBER_ITEMS_CAP: usize = 200
 
+/// The most items the list at a bare name sends, as long as the file's own
+/// names are fewer: only what its imports bring in is cut (a project file
+/// imports thousands of names, and the list is sent at every word begun).
+/// The imported names the typed letters lead to come first, and the list is
+/// marked `isIncomplete` as a cut member list is.
+pub const NAME_ITEMS_CAP: usize = 500
+
 /// The largest compiler answer a completion keeps to answer the next
 /// request of the same marked buffer from (Completion.k, memo_keep_). A cut
 /// list is asked again at every keystroke of the word after it, and each ask

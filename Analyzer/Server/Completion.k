@@ -19,6 +19,7 @@ ffi "c++" import "optional"
 ffi "c++" import "string"
 ffi "c++" import "llvm/ADT/SmallVector.h"
 ffi "c++" import "chrono"
+ffi "c" import "kals_io.h"
 
 import API::FS::LinkFS
 import DocumentStore::{
@@ -30,6 +31,7 @@ import DocumentStore::{
 }
 import Index::Legend::*
 import Index::Snapshot::*
+import Index::WorkerKeys::*
 import Json::{
     JsonDoc,
     JsonWriter,
@@ -257,6 +259,7 @@ extend Server {
         // process, or a live worker's ask), and then is likely answered
         // from what that one found. One waits; an older waiting request
         // is answered empty, the editor has moved past it.
+        self.drop_cancelled_(key)
         if self.completions_in_flight_() > 0 {
             if !self.comp_wait_id.is_empty() {
                 self.respond(
@@ -315,6 +318,41 @@ extend Server {
         }
 
         return n
+    }
+
+    /// Stops the cancelled completions whose answer cannot serve a request
+    /// of key `key`: that request would wait for them.
+    fn drop_cancelled_(self, key: u64) {
+        for var q: usize = 0; q < self.jobs.size(); ++q {
+            if (self.jobs[q].kind == JobKind::Complete)
+                && self.jobs[q].cancelled
+                && (self.jobs[q].key != key) {
+                unsafe kals_kill(self.jobs[q].pi.Pid as i64)
+            }
+        }
+
+        for var k: usize = 0; k < self.lives.size(); ++k {
+            var rest: [LiveAsk]
+            for var q: usize = 0; q < self.lives[k].asks.size(); ++q {
+                var *a = &self.lives[k].asks[q]
+                if (!a->cancelled) || (a->key == key) {
+                    rest.push(a->copy())
+                    continue
+                }
+
+                var w = JsonWriter()
+                w.begin_object()
+                w.field_int(RQ_ID, a->id)
+                w.field_bool(RQ_CANCEL, true)
+                w.end_object()
+                self.trace(f"live completion dropped id={a->id}")
+                self.garbage.push(a->out.copy())
+                self.garbage.push(a->marked.copy())
+                self.lives[k].t.send(w.out)
+            }
+
+            self.lives[k].asks = rest.copy()
+        }
     }
 
     /// What the compiler's completion at marked buffer `marked` (of buffer

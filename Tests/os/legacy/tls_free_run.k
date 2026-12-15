@@ -14,6 +14,6 @@
 // RUN: %kairo %S/inputs/long_stage.c --target=i686-unknown-none-elf --freestanding --image=multiboot2 --entry stage_main -o %t.stage
 // RUN: %kairo %S/inputs/tls_free_program.k --target=x86_64-unknown-none-elf --freestanding --image=flat --image-base 0x400000 -o %t.x64
 // RUN: python3 %S/inputs/qemu_kernel.py %t.stage --initrd %t.x64 --x86_64 --until "84" | %FileCheck %s
-// RUN: %kairo %S/inputs/stage1.k --target=i686-unknown-none-code16 --freestanding -Oz --image=boot-sector -o %t.s1
+// RUN: %kairo %S/inputs/stage1_big.k --target=i686-unknown-none-code16 --no-builtins --no-syslib --no-stdlib --no-crt --no-default-libs -Oz --image=boot-sector -o %t.s1
 // RUN: %kairo %S/inputs/tls_free_program.k --target=i686-unknown-none-code16 --freestanding -Oz --image=flat -o %t.c16
 // RUN: %qemu_boot %t.disk %t.s1 %t.c16@1 --until "84" | %FileCheck %s

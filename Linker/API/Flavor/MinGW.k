@@ -113,7 +113,7 @@ pub class MinGWArgs {
 
         var shared    = o->shared
         var want_stat = o->static_link || tc.static_only
-        var no_crt    = o->no_crt || o->no_entry || o->freestanding
+        var no_crt    = o->no_crt || o->no_entry
         var no_libs   = o->no_libs()
 
         MinGWArgs::_elf_only(o, &msgs)

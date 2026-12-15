@@ -72,9 +72,11 @@ pub class EmitOptions {
     /// --freestanding: no loader runs a constructor before main, so the
     /// panic sites link on first use (Helpers.k).
     pub var freestanding: bool = false
+    /// The target names no OS (TargetOptions::no_os), --freestanding or not.
+    pub var no_os: bool = false
     /// The link takes a runtime with the crash entries (LangOptions::
-    /// runtime_linked): on --freestanding, the os layer's of UEFI and x86
-    /// with no OS. Without one a compiler-inserted index check traps.
+    /// runtime_linked): on a target with no OS, the os layer's of UEFI and
+    /// x86. Without one a compiler-inserted index check traps there.
     pub var runtime_linked: bool = true
     /// --no-builtins (--freestanding): no builtin library, so nothing
     /// declares the runtime's crash entries a TU calls (rt/crash.h).
@@ -237,6 +239,7 @@ pub class CodegenContext {
             self.opts.nonnull_ptrs   = ctx->ci->codegen.nonnull_ptrs()
             self.opts.strict_fp      = ctx->ci->codegen.fp_model == "strict"
             self.opts.freestanding   = ctx->ci->lang.freestanding
+            self.opts.no_os          = ctx->ci->target.no_os()
             self.opts.runtime_linked = ctx->ci->lang.runtime_linked
             self.opts.no_builtins    = ctx->ci->pp.no_builtins
             self.opts.crash_handler = (ctx->ci->pp.handlers_set & ((1 as u8) << (HandlerKind::Crash as u8))) != 0

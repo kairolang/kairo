@@ -560,7 +560,8 @@ group = "cli"
 
     - `--no-syslib` needs `--no-stdlib`;
     - `--no-oslib` needs `--no-syslib --no-stdlib`;
-    - `--no-builtins` needs `--no-oslib --no-syslib --no-stdlib`.
+    - `--no-builtins` needs `--no-syslib --no-stdlib`. os may stay: it is written without the
+      builtin library, so a bare program can still reach the machine through it.
 
         kairo --no-oslib main.k                              // error: add --no-syslib --no-stdlib
         kairo --no-oslib --no-syslib --no-stdlib main.k      // fine
@@ -709,3 +710,33 @@ group = "cli"
 
     correct the script the message names and run it again.
     """
+
+[U039]
+brief = "a boot sector cannot hold the builtin library"
+group = "cli"
+
+    [U039.E]
+    explain = """
+    # a boot sector cannot hold the builtin library
+
+    `--image=boot-sector` writes 512 bytes, 510 of them code and data, and its start code calls
+    `main` without running constructors. the builtin library and its runtime need far more room and
+    need their constructors run, so a program that links them cannot be a boot sector.
+    `--freestanding` does not take them out: it only says there is no operating system.
+
+        kairo boot.k --target=i686-unknown-none-code16 --freestanding --image=boot-sector      // error
+
+    ## how to fix
+
+    take the library layers and the startup out of the boot sector's build. os may stay: it is
+    written without the builtin library, so the program can still reach the BIOS through it.
+
+        kairo boot.k --target=i686-unknown-none-code16 --image=boot-sector \\
+            --no-builtins --no-syslib --no-stdlib --no-crt --no-default-libs
+
+    a program that needs the library goes in a second stage the boot sector loads
+    (`--image=flat`).
+    """
+
+    [U039.N]
+    explain = "Names the flags that take the library out."

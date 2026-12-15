@@ -317,7 +317,10 @@ pub class FrontendAction {
     ///  - an adopted stand-in's record is compared with the layout it had
     ///    before the first retraction since the last tier_finish
     ///    (`_tt_old_i`), whichever slice re-reads it.
-    pub var  tiered:     bool                 = false
+    pub var tiered: bool = false
+    /// The next retract() and refresh() are of one file without the files
+    /// that import it (LiveCheck::alone).
+    pub var  alone:      bool                 = false
     priv var _tt_sets:   [[u32]]
     priv var _rearm_set: [u64] ///< parallel to _rearmed: its retraction's set
     priv var _rearm_ok:  [u8] ///< parallel: used again by that set, or dropped
@@ -1981,7 +1984,9 @@ pub class FrontendAction {
             }
         }
 
-        for var i: usize = 0; i < relive.size(); ++i {
+        // Not `alone`: the files that import this one were not retracted, so
+        // an instance one of them was first to use is still live here.
+        for var i: usize = 0; i < relive.size() && !self.alone; ++i {
             if relive[i]->primary != &null && decl_is_imported(relive[i]->primary) {
                 continue
             }

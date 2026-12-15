@@ -10,7 +10,7 @@
 // REQUIRES: qemu-system-x86, shell
 // RUN: rm -rf %t.sys %t.s1 %t.prog
 // RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
-// RUN: %kairo %S/inputs/stage1_big.k --target=i686-unknown-none-code16 --freestanding -Oz --image=boot-sector -o %t.s1
+// RUN: %kairo %S/inputs/stage1_big.k --target=i686-unknown-none-code16 --no-builtins --no-syslib --no-stdlib --no-crt --no-default-libs -Oz --image=boot-sector -o %t.s1
 // RUN: %kairo --sys-dir %t.sys %S/inputs/threads_main_wait.k --target=i686-unknown-none-code16 -Oz --image=flat -o %t.prog
 // RUN: python3 %S/inputs/qemu_boot.py %S/inputs/kvm/qemu-system-i386 %t.disk %t.s1 %t.prog@1 --until "main wait: done" | %FileCheck %s
 // RUN: python3 %S/inputs/qemu_boot.py %S/inputs/kvm/qemu-system-i386 %t.disk %t.s1 %t.prog@1 --smp 4 --cpu max,+x2apic --until "main wait: done" | %FileCheck %s

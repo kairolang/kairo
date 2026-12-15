@@ -48,7 +48,8 @@
 ///   marker in it). After the request's own step the worker makes a copy of
 ///   itself (kairo::aside_fork); the copy gives those buffers their texts,
 ///   re-checks each as an edit's first tier does (with LiveCheck::past_syntax:
-///   syntax errors inside function bodies drop those bodies), writes the
+///   syntax errors inside function bodies drop those bodies; a completion's
+///   file without the rest of its import cycle, LiveCheck::alone), writes the
 ///   files' diagnostics and rows to `asideOut`, and ends. This process never
 ///   sees the texts: what it holds for those files is the last text that was
 ///   sent to be kept, and nothing of its graph or its queue moves. An `open`
@@ -86,6 +87,7 @@ import Index::Snapshot::{
     SK_DEPS,
     SK_DIAGNOSTICS,
     SK_FILES,
+    SK_ITEMS,
     SK_OK,
     SK_PARTIAL,
     SK_PATH,
@@ -112,6 +114,7 @@ import Json::{
     json_none,
 }
 import JsonRpc::Transport
+import Support::Ascii::find
 import Support::FileIO::Path::Path
 import Tooling::LiveCheck::LiveCheck
 import Tuning::{
@@ -130,6 +133,10 @@ fn live_us() -> i64 {
 
     return d.count() as i64
 }
+
+/// How a copy that re-checked its file alone ends when that did not settle
+/// the list (live_aside_copy).
+const ASIDE_EXIT_UNSETTLED: i32 = 3
 
 fn live_has(list: *const [string], const s: string) -> bool {
     for var i: usize = 0; i < list->size(); ++i {
@@ -194,6 +201,16 @@ class LiveState {
     pub var d_count: [usize]
 
     pub fn LiveState(self) = default
+}
+
+/// Where live_take puts the messages that have come. `r`, `asks` and `gone`
+/// are read once nothing is being answered; while an ask is, `gone` is
+/// looked at too (live_ask_wait).
+struct LiveInbox {
+    var t:    *Transport
+    var r:    *LiveReq   ///< the requests, joined
+    var asks: *[LiveReq] ///< the ones that are asides alone
+    var gone: *[i64]     ///< the asks cancelled, by id
 }
 
 /// Renders the diagnostics of `owners` (all of them when `all`) into the
@@ -428,10 +445,18 @@ fn live_snapshot(st:    *LiveState,
 
 /// Takes every buffered request into `r`: the newest buffers and output
 /// path, the changed lists joined; each older id is answered `superseded`.
-fn live_take(t: *Transport, r: *LiveReq, asks: *[LiveReq]) {
+fn live_take(box: *LiveInbox) {
+    var *t    = box->t
+    var *r    = box->r
+    var *asks = box->asks
     while t->wait(0) {
         var d = JsonDoc()
         if !d.parse(t->take()) {
+            continue
+        }
+
+        if d.get_bool(d.root, RQ_CANCEL) {
+            box->gone->push(d.get_int(d.root, RQ_ID))
             continue
         }
 
@@ -653,7 +678,7 @@ fn live_step(st: *LiveState, live: *LiveCheck, obs: *IndexObserver, r: *LiveReq,
         }
     }
 
-    r->aside = live_aside(st, live, obs, r)
+    r->aside = live_aside(st, live, obs, r, null)
     live_finish(
         st,
         live,
@@ -670,9 +695,49 @@ fn live_step(st: *LiveState, live: *LiveCheck, obs: *IndexObserver, r: *LiveReq,
     )
 }
 
+fn live_gone(box: *const LiveInbox, id: i64) -> bool {
+    for var i: usize = 0; i < box->gone->size(); ++i {
+        if (*box->gone)[i] == id {
+            return true
+        }
+    }
+
+    return false
+}
+
+/// kairo::aside_wait for the copy `pid` that answers ask `id`, reading what
+/// comes meanwhile: -2 also when the ask is cancelled or the server is gone.
+fn live_ask_wait(pid: i64, id: i64, box: *LiveInbox) -> i32 {
+    var t0 = live_us()
+    while true {
+        var rc: i32 = kairo::aside_poll(pid)
+        if rc != kairo::ASIDE_RUNNING {
+            return rc
+        }
+
+        if box->t->wait(1) {
+            live_take(box)
+        }
+
+        if live_gone(box, id)
+            || box->t->closed
+            || ((live_us() - t0) > (LIVE_ASIDE_TIMEOUT_MS * 1000)) {
+            kairo::aside_kill(pid)
+            return -2
+        }
+    }
+
+    return -2
+}
+
 /// The buffers of `r` that are tried and not kept, in a copy of this
 /// process: see the head of this file. Returns how it went (LiveReq::aside).
-fn live_aside(st: *LiveState, live: *LiveCheck, obs: *IndexObserver, r: *LiveReq) -> string {
+/// `box`: an ask's, which a message may cancel while the copy runs.
+fn live_aside(st:   *LiveState,
+              live: *LiveCheck,
+              obs:  *IndexObserver,
+              r:    *LiveReq,
+              box:  *LiveInbox?) -> string {
     if r->aside_paths.is_empty()
         || r->aside_out.is_empty()
         || (!st->checked)
@@ -680,21 +745,42 @@ fn live_aside(st: *LiveState, live: *LiveCheck, obs: *IndexObserver, r: *LiveReq
         return ""
     }
 
-    var pid = kairo::aside_fork()
-    if pid < 0 {
-        return ASIDE_UNSUPPORTED.copy()
+    // A completion is one file's rows: the file is re-checked without the
+    // rest of its import cycle first, and with it when that did not settle
+    // the list.
+    for var alone: bool in [r->only, false] {
+        var pid = kairo::aside_fork()
+        if pid < 0 {
+            return ASIDE_UNSUPPORTED.copy()
+        }
+
+        if pid == 0 {
+            live->alone = alone
+            var settled = live_aside_copy(st, live, obs, r)
+            kairo::aside_exit(
+                if (alone && (!settled)) => (ASIDE_EXIT_UNSETTLED) else => (0 as i32),
+            )
+        }
+
+        var rc: i32 = -2
+        if box != null {
+            rc = live_ask_wait(pid, r->id, unwrap!(box))
+        } else {
+            rc = kairo::aside_wait(pid, LIVE_ASIDE_TIMEOUT_MS as i32)
+        }
+
+        if rc == 0 {
+            return ASIDE_OK.copy()
+        }
+
+        // -2, killed: cancelled, or out of time (the cycle would take
+        // longer still).
+        if (!alone) || (rc == -2) {
+            break
+        }
     }
 
-    if pid == 0 {
-        live_aside_copy(st, live, obs, r)
-        kairo::aside_exit(0)
-    }
-
-    if kairo::aside_wait(pid, LIVE_ASIDE_TIMEOUT_MS as i32) != 0 {
-        return ASIDE_FAILED.copy()
-    }
-
-    return ASIDE_OK.copy()
+    return ASIDE_FAILED.copy()
 }
 
 /// In the copy: each buffer's text, its re-check, and what it gave, written
@@ -703,7 +789,12 @@ fn live_aside(st: *LiveState, live: *LiveCheck, obs: *IndexObserver, r: *LiveReq
 /// function bodies its syntax errors are in), `unchecked` (it could not be
 /// re-checked in place: its parser diagnostics alone) or `none` (not a file
 /// of the graph, or its text could not be read).
-fn live_aside_copy(st: *LiveState, live: *LiveCheck, obs: *IndexObserver, r: *LiveReq) {
+///
+/// ### Returns
+/// with LiveCheck::alone, whether the list at the marker can be answered:
+/// always for a file in no import cycle (the rest of the graph is what it
+/// would be), else when there is one with something in it.
+fn live_aside_copy(st: *LiveState, live: *LiveCheck, obs: *IndexObserver, r: *LiveReq) -> bool {
     live->past_syntax = true
     live->aside       = true
     // This copy's re-check makes trees of its own: no fact of the
@@ -828,6 +919,14 @@ fn live_aside_copy(st: *LiveState, live: *LiveCheck, obs: *IndexObserver, r: *Li
     w.field_raw(SK_DIAGNOSTICS, "[" + diags + "]")
     w.end_object()
     LinkFS::write(r->aside_out, w.out)
+    if !live->alone {
+        return true
+    }
+
+    // A quote inside a string is escaped, so the key is found only as one.
+    var key  = "\"" + SK_ITEMS + "\":["
+    var none = find(files, f"{key}]", 0) != usize::MAX
+    return ((find(files, key, 0) != usize::MAX) && (!none)) || (!live->in_cycle(r->aside_paths[0]))
 }
 
 /// The end of a step, first tier or slice: the rows and diagnostics of
@@ -1147,7 +1246,9 @@ pub fn index_server_main(const args: [string]) -> i32 {
 
         var r               = LiveReq()
         var asks: [LiveReq]
-        live_take(&t, &r, &asks)
+        var gone: [i64]
+        var box             = LiveInbox { t: &t, r: &r, asks: &asks, gone: &gone }
+        live_take(&box)
         if (r.id >= 0) && (delay_ms > 0) {
             cxx::std::this_thread::sleep_for(
                 cxx::std::chrono::milliseconds(delay_ms),
@@ -1155,16 +1256,25 @@ pub fn index_server_main(const args: [string]) -> i32 {
 
             // What arrived meanwhile replaces it, as a change during a
             // per-run worker's run kills that run.
-            live_take(&t, &r, &asks)
+            live_take(&box)
         }
 
         // Asides alone, answered from the graph as it stands (a queue of
         // importers waits for them and goes on).
-        for var q: usize = 0; q < asks.size(); ++q {
-            var how = live_aside(&st, &live, obs, &asks[q])
-            var aw  = JsonWriter()
+        while !asks.is_empty() {
+            var ask = asks.remove(0)
+            if live_gone(const &box, ask.id) {
+                continue
+            }
+
+            var how = live_aside(&st, &live, obs, &ask, &box)
+            if live_gone(const &box, ask.id) {
+                continue
+            }
+
+            var aw = JsonWriter()
             aw.begin_object()
-            aw.field_int(RP_ID, asks[q].id)
+            aw.field_int(RP_ID, ask.id)
             aw.field_bool(RP_OK, true)
             aw.field_bool(RP_ONLY, true)
             aw.field(RP_ASIDE, how)

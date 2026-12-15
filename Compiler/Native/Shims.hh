@@ -606,9 +606,42 @@ inline long long aside_fork() noexcept {
 /// re-check is tens of them.
 inline constexpr long ASIDE_POLL_NS = 500000;
 
-/// Waits for the copy \p pid, at most \p timeout_ms: its exit status (0 to
-/// 255), -1 when it ended any other way, -2 when it was still running and
-/// has been killed.
+/// aside_poll's answer for a copy that has not ended.
+inline constexpr int ASIDE_RUNNING = -3;
+
+/// One look at the copy \p pid: its exit status (0 to 255), -1 when it ended
+/// any other way, ASIDE_RUNNING while it runs.
+inline int aside_poll(long long pid) noexcept {
+#if defined(_WIN32)
+    (void)pid;
+    return -1;
+#else
+    int st = 0;
+    pid_t r = ::waitpid((pid_t)pid, &st, WNOHANG);
+    if (r == (pid_t)pid) {
+        return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+    }
+
+    // A signal that interrupts the call says nothing about the copy.
+    return (r < 0 && errno != EINTR) ? -1 : ASIDE_RUNNING;
+#endif
+}
+
+/// Ends the copy \p pid from the original.
+inline void aside_kill(long long pid) noexcept {
+#if defined(_WIN32)
+    (void)pid;
+#else
+    int st = 0;
+    ::kill((pid_t)pid, SIGKILL);
+    // Reaped whatever interrupts the wait: an unreaped copy stays a
+    // zombie for the life of this process.
+    while (::waitpid((pid_t)pid, &st, 0) < 0 && errno == EINTR) {}
+#endif
+}
+
+/// Waits for the copy \p pid, at most \p timeout_ms: aside_poll's answer, or
+/// -2 when it was still running and has been killed.
 inline int aside_wait(long long pid, int timeout_ms) noexcept {
 #if defined(_WIN32)
     (void)pid;
@@ -618,25 +651,16 @@ inline int aside_wait(long long pid, int timeout_ms) noexcept {
     struct timespec t0;
     ::clock_gettime(CLOCK_MONOTONIC, &t0);
     for (;;) {
-        int st = 0;
-        pid_t r = ::waitpid((pid_t)pid, &st, WNOHANG);
-        if (r == (pid_t)pid) {
-            return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
-        }
-
-        // A signal that interrupts the call says nothing about the copy.
-        if (r < 0 && errno != EINTR) {
-            return -1;
+        int rc = aside_poll(pid);
+        if (rc != ASIDE_RUNNING) {
+            return rc;
         }
 
         struct timespec now;
         ::clock_gettime(CLOCK_MONOTONIC, &now);
         long long ms = (long long)(now.tv_sec - t0.tv_sec) * 1000 + (now.tv_nsec - t0.tv_nsec) / 1000000;
         if (ms >= (long long)timeout_ms) {
-            ::kill((pid_t)pid, SIGKILL);
-            // Reaped whatever interrupts the wait: an unreaped copy stays a
-            // zombie for the life of this process.
-            while (::waitpid((pid_t)pid, &st, 0) < 0 && errno == EINTR) {}
+            aside_kill(pid);
             return -2;
         }
 
