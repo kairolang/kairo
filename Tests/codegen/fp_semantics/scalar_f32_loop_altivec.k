@@ -6,8 +6,10 @@
 
 @no_inline pub fn f32_axpy_loop(a: *f32, b: *f32, c: *f32, n: usize) {
     unsafe {
-        for i in (0 as usize)..n {
+        var i: usize = 0
+        while i < n {
             c[i] = a[i] * b[i] + c[i]
+            i += 1
         }
     }
 }
@@ -28,8 +30,10 @@
 
 @no_inline pub fn i32_sum_loop(a: *i32, b: *i32, c: *i32, n: usize) {
     unsafe {
-        for i in (0 as usize)..n {
+        var i: usize = 0
+        while i < n {
             c[i] = a[i] + b[i]
+            i += 1
         }
     }
 }
@@ -40,7 +44,7 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: rm -rf %t.d
-// RUN: %kairo %s -O2 --emit=llvm-ir --target=powerpc-unknown-linux-musl --mcpu=7400 --cache-dir %t.d/g4 -o %t.g4.ll
+// RUN: %kairo %s -O2 --emit=llvm-ir --no-builtins --no-syslib --no-stdlib --no-crt --no-default-libs --freestanding --target=powerpc-unknown-linux-musl --mcpu=7400 --cache-dir %t.d/g4 -o %t.g4.ll
 // RUN: awk '/define.*f32_/{p=1} p{print} p&&/^}/{p=0}' %t.g4.ll | %FileCheck %s --check-prefix=SCALAR --implicit-check-not="x float"
 // RUN: awk '/define.*i32_sum_loop/{p=1} p{print} p&&/^}/{exit}' %t.g4.ll | %FileCheck %s --check-prefix=INT
 // SCALAR: f32_axpy_loop
@@ -49,8 +53,8 @@ fn main() -> i32 {
 // SCALAR: load float
 // INT: load <{{[0-9]+}} x i32>
 
-// RUN: %kairo %s -O2 --emit=llvm-ir --target=powerpc-unknown-linux-musl --mcpu=7400 --fp-model=fast --cache-dir %t.d/fast -o %t.fast.ll
+// RUN: %kairo %s -O2 --emit=llvm-ir --no-builtins --no-syslib --no-stdlib --no-crt --no-default-libs --freestanding --target=powerpc-unknown-linux-musl --mcpu=7400 --fp-model=fast --cache-dir %t.d/fast -o %t.fast.ll
 // RUN: awk '/define.*f32_axpy_loop/{p=1} p{print} p&&/^}/{exit}' %t.fast.ll | %FileCheck %s --check-prefix=VEC
-// RUN: %kairo %s -O2 --emit=llvm-ir --target=powerpc64le-unknown-linux-musl --mcpu=pwr8 --cache-dir %t.d/vsx -o %t.vsx.ll
+// RUN: %kairo %s -O2 --emit=llvm-ir --no-builtins --no-syslib --no-stdlib --no-crt --no-default-libs --freestanding --target=powerpc64le-unknown-linux-musl --mcpu=pwr8 --cache-dir %t.d/vsx -o %t.vsx.ll
 // RUN: awk '/define.*f32_axpy_loop/{p=1} p{print} p&&/^}/{exit}' %t.vsx.ll | %FileCheck %s --check-prefix=VEC
 // VEC: load <{{[0-9]+}} x float>

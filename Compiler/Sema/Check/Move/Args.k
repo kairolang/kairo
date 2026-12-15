@@ -27,6 +27,7 @@ ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
 import AST::DeclFacts::{
+    decl_is_imported,
     decl_name,
     place_has_const_root,
     returns_forwarded,
@@ -187,6 +188,10 @@ extend MoveCheck {
             && (pc == &null || unwrap!(pc)->value_category != Expr::ValueCategory::XValue) {
             self._note_forward(e)
         }
+
+        if p == &null && callee == &null {
+            self._note_taker(e)
+        }
     }
 
     /// The type of `p` as the call being bound instantiates it
@@ -303,19 +308,64 @@ extend MoveCheck {
     /// temporary. The argument stays moved-from and keeps its destructor
     /// (MoveKind::MoveParam), which frees what a callee did not take.
     priv fn _note_forward(self, e: *Expr) {
-        var *x? = self._tu.strip_parens(e)
-        var *c? = dyn_cast_if_present<Expressions::CallExpr>(x)
+        if self._is_move_call(e) {
+            self.sc->forward_sites.insert(
+                unwrap!(self._tu.strip_parens(e)) as usize as u64,
+            )
+        }
+    }
+
+    /// `e` is `move(x)`, a call of the builtin `move`.
+    priv fn _is_move_call(self, e: *Expr) -> bool {
+        var *c? = dyn_cast_if_present<Expressions::CallExpr>(
+            self._tu.strip_parens(e),
+        )
+
         if c == &null || is_null_addr(unwrap!(c)->callee) || unwrap!(c)->args.size() != 1 {
-            return
+            return false
         }
 
         if is_null_addr(unwrap!(c)->args[0]) || named_call_arg_value(unwrap!(c)->args[0]) != &null {
-            return
+            return false
         }
 
         var *f? = dyn_cast_if_present<FunctionDecl>(callee_expr_decl(unwrap!(c)->callee))
-        if f != &null && self._tu.is_builtin_move(unwrap!(f)) {
-            self.sc->forward_sites.insert(unwrap!(x) as usize as u64)
+        return f != &null && self._tu.is_builtin_move(unwrap!(f))
+    }
+
+    /// `e` is `move(x)` of a local, the one argument of a member call on a
+    /// C++ record of a dependent type, whose overload only the instance
+    /// picks: kept with the call (SemaContext::forward_takers). A `T&&`
+    /// member may bind `x` as in _note_forward; a `const T&` one must not,
+    /// `x` is released with the call and not at the end of its scope.
+    priv fn _note_taker(self, e: *Expr) {
+        var *n? = self._pass_call
+        if n == &null || n->args.size() != 1 || !self._moves_local(e) || !self._is_move_call(e) {
+            return
+        }
+
+        var *ch? = dyn_cast_if_present<ChainExpr>(
+            self._tu.strip_parens(n->callee),
+        )
+
+        if ch == &null || ch->steps.size() == 0 {
+            return
+        }
+
+        var *st = ch->steps.get(ch->steps.size() - 1)
+        if st->name == &null
+            || st->generic_args.size() > 0
+            || st->access_kind != ChainExpr::AccessKind::Dot
+                && st->access_kind != ChainExpr::AccessKind::Arrow {
+            return
+        }
+
+        var *r? = canon_unqual(panic_call_receiver(&self._tu, n, &null))
+        if r != &null
+            && isa<RecordType>(r)
+            && r->is_dependent()
+            && decl_is_imported(cast<RecordType>(r)->decl) {
+            self.sc->forward_takers[unwrap!(self._tu.strip_parens(e)) as usize as u64] = unwrap!(n) as usize as u64
         }
     }
 

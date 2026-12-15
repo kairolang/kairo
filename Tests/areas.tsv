@@ -2034,6 +2034,7 @@ codegen/lifecycle/finally_transfer_kinds.k	finally	move.copy,life.special-member
 codegen/lifecycle/finally_unwind.k	finally	panic.lowering,cxx.exceptions,life.finally-call,life.destruction
 codegen/lifecycle/generic_dtor_cxx_container_move.k	life.special-members	generics.instantiation,cxx.std-containers,move.copy,life.destruction
 codegen/lifecycle/generic_dtor_cxx_container_move_reject.k	move.check	cxx.std-containers,generics.instantiation,move.copy,life.special-members
+codegen/lifecycle/generic_pointee_field_move_run.k	move.copy	generics.instantiation,cxx.std-containers,move.check,ptr.kinds
 codegen/lifecycle/generic_value_param_handover.k	params.passing	generics.instantiation,life.destruction,move.check
 codegen/lifecycle/generic_value_param_handover_duck.k	params.passing	generics.unbounded,generics.instantiation,life.destruction
 codegen/lifecycle/generic_value_param_protocol.k	params.passing	generators,generics.instantiation,life.destruction
@@ -2621,6 +2622,7 @@ codegen/sequence/named_arg_state_read_run.k	lower.sequencing	expr.calls,expr.def
 codegen/sequence/named_arg_written_local_run.k	lower.sequencing	expr.calls,move.check
 codegen/sequence/no_transfer_borrow_run.k	lower.sequencing	move.copy,generics.unbounded
 codegen/sequence/no_transfer_borrow_run_reject.k	move.copy	lower.sequencing
+codegen/sequence/nullable_operand_moved_run.k	lower.sequencing	move.check,life.destruction,null.operators
 codegen/sequence/operand_written_local.k	lower.sequencing	expr.calls,ops.semantics
 codegen/sequence/partial_spec_init_field_order_run.k	lower.sequencing	generics.specialization,generics.instantiation
 codegen/sequence/partial_spec_init_in_place_reject.k	lower.sequencing	generics.specialization,move.copy,life.init
@@ -3030,6 +3032,7 @@ interop/cross_c_fn_defined_in_cpp.k	ffi.declarations	cxx.headers,cxx.view
 interop/cross_calc/cross_cxx_fn_defined_in_namespace.k	ffi.declarations	cxx.headers,cxx.view
 interop/cross_header_declared_class.k	ffi.declarations	cxx.headers,cxx.view
 interop/cross_method/cross_nonvirtual_method_defined_in_cpp.k	ffi.declarations	cxx.headers,cxx.view
+interop/cxx_instance_rvalue_param_run.k	cxx.args	generics.instantiation,move.check,life.destruction,cxx.std-containers
 interop/cxx_rvalue_param_moves_once_run.k	cxx.args	move.check,life.destruction,cxx.std-containers
 interop/zst_enum_header.k	layout.zst	cxx.view,enum.plain
 interop/zst_header.k	layout.zst	cxx.view
@@ -5549,13 +5552,13 @@ sema/redecl_merge/parity/signature/generic-pack-decl-def.k	resolve.redecl	packs,
 sema/redecl_merge/parity/signature/member-no-redecl.k	resolve.redecl	class.out-of-line
 sema/redecl_merge/parity/signature/member-same-sig.k	resolve.redecl	class.out-of-line
 sema/redecl_merge/parity/signature/top-level-const.k	resolve.redecl	sema.const
+sema/scaling/call_chain_long.k	generators	closures
 sema/scaling/derive_chain.k	class.virtual	callconv
 sema/scaling/early_returns.k	move.check	null.narrowing
 sema/scaling/eval_chain.k	eval.constants	-
 sema/scaling/extend_blocks.k	resolve.redecl	extend
 sema/scaling/finally_blocks.k	null.narrowing	flow.control
 sema/scaling/finally_rest.k	null.narrowing	finally
-sema/scaling/long_call_chain.k	generators	closures
 sema/scaling/match_char_arms.k	match.lowering	match.patterns
 sema/scaling/match_payload_arms.k	match.patterns	enum.adt,match.lowering
 sema/scaling/match_range_arms.k	match.patterns	match.lowering

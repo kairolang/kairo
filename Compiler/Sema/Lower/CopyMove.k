@@ -36,7 +36,8 @@
 ///     object (SemaContext::forward_sites): the `move` call goes, and `x`
 ///     reaches the constructor as `x as T&&`. So is `move(x)` of a local
 ///     given to a C++ `T&&` parameter: the callee takes `x`, or leaves it
-///     to the destructor the local keeps.
+///     to the destructor the local keeps. Where the instance picks the
+///     callee, the cast names it (_forwarded_to) and the instance decides.
 ///
 ///   Phase: LOWER, after FieldInitLowering and before every pass that
 ///   rebuilds an expression, so each recorded node is still the one
@@ -51,6 +52,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+import AST::ExprFacts::strip_parens
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -59,20 +61,24 @@ import AST::Node::CanonicalNodes::canon_unqual
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
 }
 import AST::Node::Expressions::{
     CallExpr,
     CastMode,
     TypeCastExpr,
 }
+import AST::Node::PrimaryExpressions::ChainExpr
 import AST::Node::Types::InferredType
 import AST::Visitor::ASTWriter::ASTWriter
+import Sema::Check::EffectPropagation::panic_call_receiver
 import Sema::Lower::LowerStep::LowerStep
 import Sema::Lower::LowerSynth::LowerSynth
 import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
 }
+import Sema::Type::TypeUtil::TypeUtil
 import Support::NullAddr::is_null_addr
 
 pub class CopyMoveLowering derives ASTWriter<CopyMoveLowering> {
@@ -95,7 +101,8 @@ pub class CopyMoveLowering derives ASTWriter<CopyMoveLowering> {
         if self.sc->move_sites.empty()
             && self.sc->instance_move_sites.empty()
             && self.sc->hand_sites.empty()
-            && self.sc->forward_sites.empty() {
+            && self.sc->forward_sites.empty()
+            && self.sc->forward_takers.empty() {
             return
         }
 
@@ -122,9 +129,19 @@ pub class CopyMoveLowering derives ASTWriter<CopyMoveLowering> {
             to = unsafe ((hand->second as unsafe *Decl) as *Decl?)
         }
 
+        var taker = self.sc->forward_takers.find(e as usize as u64)
+        var taken_by: *CallExpr? = null
+        if taker != self.sc->forward_takers.end() {
+            taken_by = unsafe ((taker->second as unsafe *CallExpr) as *CallExpr?)
+        }
+
         var *out? = ASTWriter<CopyMoveLowering>::transform_expr(self, e)
         if out == &null {
             return out
+        }
+
+        if taken_by != &null {
+            return self._forwarded_to(unwrap!(out), unwrap!(taken_by))
         }
 
         if fwd {
@@ -198,6 +215,23 @@ pub class CopyMoveLowering derives ASTWriter<CopyMoveLowering> {
 
         m->value_category = Expr::ValueCategory::XValue
         return m
+    }
+
+    /// A `move(x)` that is the one argument of `call`, a member call whose
+    /// C++ overload the instance picks (SemaContext::forward_takers): the
+    /// cast _forwarded makes, marked with the member (TypeCastExpr::taker).
+    priv fn _forwarded_to(self, out: *Expr, call: *CallExpr) -> *Expr {
+        var *ch? = dyn_cast_if_present<ChainExpr>(strip_parens(call->callee))
+        var *c?  = dyn_cast<TypeCastExpr>(self._forwarded(out))
+        if ch == &null || c == &null || c->instance_move || c->disarms != &null {
+            return out
+        }
+
+        var tu = TypeUtil(self.sc)
+        c->taker    = ch->steps.get(ch->steps.size() - 1)
+        c->taker_of = canon_unqual(panic_call_receiver(&tu, call, &null))
+        c->kept     = true
+        return unwrap!(c)
     }
 
     /// An instance move of a name Sema could not type (MoveCheck::

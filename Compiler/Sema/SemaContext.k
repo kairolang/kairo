@@ -824,6 +824,12 @@ pub class SemaContext {
     /// constructor. Written by MoveCheck, which clears it at the start of
     /// each run.
     pub var forward_sites: llvm::DenseSet<u64>
+    /// The `move(x)` of a local that is the one argument of a member call
+    /// whose C++ overload the instance picks (`v.push_back(move(x))`, `v` a
+    /// container of `T`) -> that call, both as u64. CopyMoveLowering makes
+    /// each the cast the instance decides (TypeCastExpr::taker). Written by
+    /// MoveCheck, which clears it at the start of each run.
+    pub var forward_takers: llvm::DenseMap<u64, u64>
     /// The `x ?? y` (`*Expr` as u64) whose result is only read in place and
     /// so borrows its operands: neither moves, and the value is whichever
     /// operand is chosen, where it is. One writer, MoveCheck

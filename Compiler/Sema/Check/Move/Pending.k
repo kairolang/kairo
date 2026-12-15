@@ -56,14 +56,19 @@ import AST::Node::Casting::{
     dyn_cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
+    FieldDecl,
     ParamDecl,
     StorageClass,
     VariableDecl,
 }
 import AST::Node::Expressions
-import AST::Node::PrimaryExpressions::NamedIdentExpr
+import AST::Node::PrimaryExpressions::{
+    ChainExpr,
+    NamedIdentExpr,
+}
 import AST::Node::Types::GenericParamType
 import AST::ParamMode::ParamMode
 import Sema::Check::ClassLifecycle::{
@@ -145,10 +150,8 @@ extend MoveCheck {
         }
 
         var pl = self._place(e)
-        // `*f()`: what a call's pointer points at, which no binding names.
-        if pl.d == &null
-            && isa<Expressions::UnaryOperatorExpr>(x)
-            && self._is_deref(cast<Expressions::UnaryOperatorExpr>(x)) {
+        // `*f()`, `(p + i)->f`: what a pointer no binding names points at.
+        if pl.d == &null && self._unnamed_pointee(x) {
             self.sc->instance_move_sites.insert(e as usize as u64)
             return
         }
@@ -182,6 +185,44 @@ extend MoveCheck {
         }
 
         self._pend_last_use(e, unwrap!(d), pl, real)
+    }
+
+    /// `e`, a place rooted at no tracked binding, is what a pointer points
+    /// at (`*f()`) or a field of it (`(p + i)->f`, `(*f()).a.b`).
+    priv fn _unnamed_pointee(self, e: *Expr) -> bool {
+        var *x? = self._tu.strip_parens(e)
+        if isa_and_present<Expressions::UnaryOperatorExpr>(x) {
+            return self._is_deref(cast<Expressions::UnaryOperatorExpr>(unwrap!(x)))
+        }
+
+        var *c? = dyn_cast_if_present<ChainExpr>(x)
+        if c == &null || c->base == &null {
+            return false
+        }
+
+        var *cur?   = unwrap!(c->base)->type_
+        var through = false
+        for var i: usize = 0; i < c->steps.size(); ++i {
+            var *st  = c->steps.get(i)
+            var *fd? = dyn_cast_if_present<FieldDecl>(st->resolved_decl)
+            if fd == &null || fd->is_static() {
+                return false
+            }
+
+            if st->access_kind == ChainExpr::AccessKind::Arrow {
+                if cur == &null || self._tu.pointee(cur) == &null {
+                    return false
+                }
+
+                through = true
+            } else if st->access_kind != ChainExpr::AccessKind::Dot {
+                return false
+            }
+
+            cur = st->resolved_type
+        }
+
+        return through || self._unnamed_pointee(unwrap!(c->base))
     }
 
     /// The pending moves once every body is walked: a pack expansion whose

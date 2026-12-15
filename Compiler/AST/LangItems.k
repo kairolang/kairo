@@ -3720,6 +3720,24 @@ pub class LowerTargets {
         return "__kairo_bind_t"
     }
 
+    /// `template <bool B, class T> decltype(auto) __kairo_move_to(T&& v)`:
+    /// the argument `move(x)` is to a member whose overload the instance
+    /// picks (TypeCastExpr::taker), `x` itself when that member takes a
+    /// `T&&` (takes_rvalue), else a temporary `x` is moved into. Defined
+    /// beside instance_move, under the same guard.
+    pub static fn move_to() -> string {
+        return "__kairo_move_to"
+    }
+
+    /// `template <class T, ...> void __kairo_takes(R (C::*)(T&&))`, declared
+    /// only: `__kairo_takes<T>(&C::m)` is well formed when an overload of
+    /// `C::m` takes one `T&&`, which a `T` xvalue always picks over `const
+    /// T&`. Not for a member that answers a `T&&`, which may hand its
+    /// argument back.
+    pub static fn takes_rvalue() -> string {
+        return "__kairo_takes"
+    }
+
     /// The header guard around instance_move's definition.
     pub static fn instance_move_guard() -> string {
         return "__KAIRO_XFER"

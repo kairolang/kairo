@@ -465,6 +465,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         self.sc->hand_sites.clear()
         self.sc->kept_move_sites.clear()
         self.sc->forward_sites.clear()
+        self.sc->forward_takers.clear()
         self.sc->coalesce_borrows.clear()
         self._hand_log_e = []
         self._hand_log_d = []

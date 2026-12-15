@@ -95,6 +95,7 @@ import Codegen::Emit::EmitIR::EmitIR
 import Codegen::Emit::Exprs
 import Codegen::Emit::Lanes
 import Codegen::Emit::Literals
+import Codegen::Emit::Names
 import Codegen::Emit::Operators
 import Codegen::Emit::Stmts
 import Codegen::Spell::Spell::Speller
@@ -1641,6 +1642,25 @@ extend EmitIR {
             )
 
             self.emit(n->operand)
+            self._cg->out()->spell(n->range, ")")
+            return
+        }
+
+        // `move(x)` into a member whose overload the instance picks: asked by
+        // address, so only a set with no member template can answer, and
+        // any other one gets the temporary.
+        if n->taker != &null && n->taker_of != &null {
+            var ts = self._spell._type(canon_unqual(n->operand->type_))
+            self._cg->out()->spell(
+                n->range,
+                "::" + LowerTargets::move_to() + "<requires { ::" + LowerTargets::takes_rvalue() + "<" + ts + ">(&" + self._spell._type(
+                    n->taker_of,
+                ) + "::",
+            )
+
+            self._member_name(unwrap!(n->taker))
+            self._cg->out()->spell(n->range, "); }, " + ts + ">(")
+            self._cast_to(n->target, n->operand, "static_cast")
             self._cg->out()->spell(n->range, ")")
             return
         }

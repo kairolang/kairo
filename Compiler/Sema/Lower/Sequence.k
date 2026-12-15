@@ -1047,20 +1047,8 @@ pub class SeqPlan {
             }
 
             // Consumed, the local is read once: a `fn` value or an ADT is
-            // moved on, as a record is (_moved). A `fn` value holding a
-            // closure with a MOVE capture traps when copied. A payload-free
-            // enum is an `enum class`, read as it is. A value of a dependent
-            // type is moved on too: copied, a move-only instance has no copy.
-            var *fp? = if (pc != &null) => (dyn_cast<FunctionPointerType>(pc)) else => &null
-            if consumed
-                && (fp != &null && !fp->is_raw
-                    || self.synth.is_class_value(pc)
-                    || SequenceLowering::dependent_type(e->type_))
-                && !isa_and_present<CXXLValueRefType>(e->type_) {
-                return self.synth.rref(e->range, du, e->type_)
-            }
-
-            return du
+            // moved on, as a record is (moved).
+            return if (consumed) => (self.moved(du)) else => du
         }
 
         // never moved when materialized: `*__kairo_tmp(e)` is a non-const
@@ -1232,15 +1220,30 @@ pub class SeqPlan {
         return self.synth.use_of(vd, e->range, Expr::ValueCategory::LValue)
     }
 
-    /// A record local bound for one payload field is moved into it: nothing
-    /// else reads it. A reference-typed local already names its referent.
+    /// A bound local of type `t` is moved into the one thing that reads it:
+    /// a record or an ADT, a `fn` value (one holding a closure with a MOVE
+    /// capture traps when copied), a value of a dependent type (a move-only
+    /// instance has no copy), and a nullable of any of them, which transfers
+    /// as its payload does. A payload-free enum is an `enum class`, read as
+    /// it is.
+    priv fn _moves_on(self, t: *Type?) -> bool {
+        var *c?  = canon_unqual(self.tu.strip_nullables(t))
+        var *fp? = dyn_cast_if_present<FunctionPointerType>(c)
+        return fp != &null && !fp->is_raw
+            || self.synth.is_class_value(c)
+            || SequenceLowering::dependent_type(c)
+    }
+
+    /// A local bound for one argument or payload field is moved into it:
+    /// nothing else reads it. A reference-typed local already names its
+    /// referent.
     pub fn moved(self, use: *Expr) -> *Expr {
         var *t? = use->type_
         if t == &null || isa<CXXLValueRefType>(t) || isa<CXXRValueRefType>(t) {
             return use
         }
 
-        if !self.synth.is_class_value(canon_unqual(t)) {
+        if !self._moves_on(t) {
             return use
         }
 

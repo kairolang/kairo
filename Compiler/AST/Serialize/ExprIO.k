@@ -897,6 +897,8 @@ fn io_type_cast_expr(ar: *ASTArchive, n: *Expressions::TypeCastExpr) {
         ar->sema_none<Decl>(n->disarms, "TypeCastExpr::disarms")
         ar->sema_none<Decl>(n->hand, "TypeCastExpr::hand")
         ar->sema_false(n->kept, "TypeCastExpr::kept")
+        ar->sema_is(n->taker == &null, "TypeCastExpr::taker")
+        ar->sema_none<Type>(n->taker_of, "TypeCastExpr::taker_of")
         ar->sema_false(n->instance_move, "TypeCastExpr::instance_move")
     }
 }

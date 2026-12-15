@@ -2635,6 +2635,14 @@ pub class TypeCastExpr derives Expr {
     /// value.
     pub var kept: bool = false
 
+    /// The member of the C++ record `taker_of` this move is the one
+    /// argument of, when the instance picks its overload (SemaContext::
+    /// forward_takers), else null: EmitIR hands over the moved place itself
+    /// where that member takes a `T&&`, and a temporary moved from it where
+    /// it does not (LowerTargets::move_to).
+    pub var taker:    *ChainExpr::Step? = null
+    pub var taker_of: *Type?            = null
+
     /// The bare `dynamic_cast<D*>(p)`, a null pointer on a miss: only
     /// OperatorLowering's expansion of an asserting downcast makes one.
     /// EmitIR spells it as is.

@@ -1053,6 +1053,24 @@ pub class InterfaceEmitter {
             )
 
             self._cg->out()->brk()
+            self._cg->out()->spell(
+                self._tu_at(),
+                "template <class T, class R, class C> requires (!__is_rvalue_reference(R)) void " + LowerTargets::takes_rvalue() + "(R (C::*)(T&&)) noexcept;",
+            )
+
+            self._cg->out()->brk()
+            self._cg->out()->spell(
+                self._tu_at(),
+                "template <class T, class R, class C> requires (!__is_rvalue_reference(R)) void " + LowerTargets::takes_rvalue() + "(R (C::*)(T&&) const) noexcept;",
+            )
+
+            self._cg->out()->brk()
+            self._cg->out()->spell(
+                self._tu_at(),
+                "template <bool B, class T> constexpr decltype(auto) " + LowerTargets::move_to() + "(T&& v) noexcept { if constexpr (B) { return static_cast<T&&>(v); } else { return T(static_cast<T&&>(v)); } }",
+            )
+
+            self._cg->out()->brk()
             if header {
                 self._cg->out()->directive(self._tu_at(), "#endif")
             }

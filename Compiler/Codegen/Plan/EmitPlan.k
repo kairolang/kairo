@@ -504,7 +504,8 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// InterfaceEmitter declares the names, and each named type is admitted.
     pub var fmt_insts: [*InstanceEntry]
     /// A body holds a move its generic instance decides (TypeCastExpr::
-    /// instance_move): the preamble must define LowerTargets::instance_move.
+    /// instance_move, taker): the preamble must define LowerTargets::
+    /// instance_move and move_to.
     /// Only then, so other TUs keep their text.
     pub var needs_instance_move: bool = false
     /// A by-value parameter's helpers may be named (LowerTargets::
@@ -1159,7 +1160,8 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
             self.needs_index_check   = true
         }
 
-        if e->kind == ExprKind::TypeCastExpr && cast<TypeCastExpr>(e)->instance_move {
+        if e->kind == ExprKind::TypeCastExpr
+            && (cast<TypeCastExpr>(e)->instance_move || cast<TypeCastExpr>(e)->taker != &null) {
             self.needs_instance_move = true
         }
 
