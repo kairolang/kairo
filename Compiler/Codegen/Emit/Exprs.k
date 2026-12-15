@@ -1085,7 +1085,9 @@ extend EmitIR {
     priv fn _cxx_new(self, n: *CxxNewExpr) {
         var *s = self._cg->out()
         if n->is_array() {
-            var ety  = self._spell._type(n->elem_type())
+            // an element that is an array is its record, the pointee of the
+            // result; `T[3][n]` would be n-element arrays, 3 of them
+            var ety  = self._spell.type_specifier(n->elem_type())
             var heap = self._spell.cxx_heap(n->elem_type())
             s->spell(n->range, self._cxx_new_head(heap, ety) + "[")
             self.emit(unwrap!(n->count))

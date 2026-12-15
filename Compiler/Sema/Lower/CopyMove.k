@@ -32,6 +32,10 @@
 ///     cast (TypeCastExpr::hand); a prvalue, which needs no move, is
 ///     wrapped in a cast to its own type for it.
 ///
+///     `__builtin_construct_at<T>(ptr, move(x))` is one transfer into the
+///     object (SemaContext::forward_sites): the `move` call goes, and `x`
+///     reaches the constructor as `x as T&&`.
+///
 ///   Phase: LOWER, after FieldInitLowering and before every pass that
 ///   rebuilds an expression, so each recorded node is still the one
 ///   MoveCheck saw.
@@ -50,8 +54,12 @@ import AST::Node::Base::{
     Expr,
 }
 import AST::Node::CanonicalNodes::canon_unqual
-import AST::Node::Casting::cast
+import AST::Node::Casting::{
+    cast,
+    dyn_cast,
+}
 import AST::Node::Expressions::{
+    CallExpr,
     CastMode,
     TypeCastExpr,
 }
@@ -63,6 +71,7 @@ import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
 }
+import Support::NullAddr::is_null_addr
 
 pub class CopyMoveLowering derives ASTWriter<CopyMoveLowering> {
     pub var  sc:    *SemaContext
@@ -83,7 +92,8 @@ pub class CopyMoveLowering derives ASTWriter<CopyMoveLowering> {
 
         if self.sc->move_sites.empty()
             && self.sc->instance_move_sites.empty()
-            && self.sc->hand_sites.empty() {
+            && self.sc->hand_sites.empty()
+            && self.sc->forward_sites.empty() {
             return
         }
 
@@ -100,6 +110,7 @@ pub class CopyMoveLowering derives ASTWriter<CopyMoveLowering> {
 
         var e: *Expr = en
 
+        var fwd  = self.sc->forward_sites.count(e as usize as u64) != 0
         var site = self.sc->move_sites.count(e as usize as u64) != 0
         var some = self.sc->instance_move_sites.count(e as usize as u64) != 0
         var kept        = self.sc->kept_move_sites.count(e as usize as u64) != 0
@@ -112,6 +123,10 @@ pub class CopyMoveLowering derives ASTWriter<CopyMoveLowering> {
         var *out? = ASTWriter<CopyMoveLowering>::transform_expr(self, e)
         if out == &null {
             return out
+        }
+
+        if fwd {
+            return self._forwarded(unwrap!(out))
         }
 
         if out->type_ == &null {
@@ -153,6 +168,33 @@ pub class CopyMoveLowering derives ASTWriter<CopyMoveLowering> {
         }
 
         return c
+    }
+
+    /// A `move(x)` `__builtin_construct_at` builds its object from
+    /// (SemaContext::forward_sites): `x` as the xvalue the `@move`
+    /// parameter binds, so the constructor moves from `x` itself; the
+    /// call's result would be a temporary moved again and destroyed. An `x`
+    /// that is no lvalue (a move's cast, a prvalue) goes as it is.
+    priv fn _forwarded(self, out: *Expr) -> *Expr {
+        var *c? = dyn_cast<CallExpr>(out)
+        if c == &null || out->type_ == &null || unwrap!(c)->args.size() != 1 || is_null_addr(unwrap!(c)->args[0]) {
+            return out
+        }
+
+        var *x = unwrap!(c)->args[0]
+        if !x->is_lvalue() {
+            return x
+        }
+
+        var *m = self.synth.cast_to(
+            x->range,
+            x,
+            self.sc->types->cxx_rref(canon_unqual(out->type_)),
+            CastMode::Default,
+        )
+
+        m->value_category = Expr::ValueCategory::XValue
+        return m
     }
 
     /// An instance move of a name Sema could not type (MoveCheck::

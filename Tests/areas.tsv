@@ -1096,9 +1096,11 @@ codegen/arms/never_arm_reject.k	expr.control	-
 codegen/arms/values.k	expr.control	-
 codegen/arms/values_pending.k	expr.control	match.patterns
 codegen/arrays/array_record_containers_run.k	arrays	lib.vector,lib.map-set,lib.slice
+codegen/arrays/array_record_ffi_assign_run.k	ffi.declarations	arrays,ptr.kinds
 codegen/arrays/array_record_ffi_decl_run.k	ffi.declarations	arrays,ptr.kinds,cxx.args
 codegen/arrays/array_record_ffi_fnvalue_run.k	ffi.declarations	arrays,ptr.kinds,cxx.args
 codegen/arrays/array_record_ffi_import_run.k	cxx.types	arrays,ptr.kinds,cxx.args
+codegen/arrays/array_record_ffi_imported_fn_run.k	cxx.types	arrays,ptr.kinds,cxx.args
 codegen/arrays/array_record_ffi_inout_run.k	ffi.declarations	arrays,ptr.kinds,cxx.args
 codegen/arrays/array_record_generic_run.k	arrays	generics.instantiation,expr.literals
 codegen/arrays/array_record_import/main.k	arrays	mod.import-forms,generics.instantiation,ptr.kinds
@@ -1333,6 +1335,9 @@ codegen/cxx_alloc_ops_imported_virtual_base.k	class.virtual	cxx.view
 codegen/cxx_fn_template_arg.k	cxx.calls	cxx.templates,ops.overloading,expr.calls
 codegen/cxx_fn_template_arg_import.k	cxx.calls	cxx.templates,mod.import-forms
 codegen/cxx_forwarding_lvalue.k	cxx.calls	cxx.templates,cxx.ref-returns,move.check
+codegen/cxx_new_nested_array_run.k	cxx.args	arrays,alloc.create
+codegen/cxx_new_type_param_run.k	cxx.args	generics.instantiation,alloc.create
+codegen/cxx_new_type_param_unbounded.k	cxx.args	generics.instantiation,alloc.create
 codegen/cxx_operator_c_string_literal.k	cxx.calls	strings.literals,cxx.args
 codegen/cxx_private_iterator_type.k	cxx.types	iter.for-loops,cxx.headers
 codegen/cxx_range_for_dependent_instance.k	iter.for-loops	cxx.templates,generics.instantiation,cxx.std-containers
@@ -1946,10 +1951,12 @@ codegen/lanes/value_form_paths_generic.k	types.lanes	generics.instantiation,cg.t
 codegen/lanes/values.k	types.lanes	null.layout,generics.instantiation,layout.records
 codegen/layout_attrs.k	layout.records	attrs
 codegen/layout_attrs_heap.k	alloc.create	attrs,layout.records
+codegen/layout_bitfield_generic_derived_run.k	layout.records	attrs,generics.instantiation,class.virtual
 codegen/layout_bitfield_headers.k	layout.records	attrs,cxx.view
 codegen/layout_bitfield_msvc_run.k	layout.records	attrs,target.windows
 codegen/layout_bitfield_run.k	layout.records	attrs
 codegen/layout_pack_run.k	layout.records	attrs
+codegen/lifecycle/construct_at_moves_once_run.k	life.special-members	intrinsics,lib.vector,move.check
 codegen/lifecycle/delayed_init.k	life.init	finally,life.destruction,move.check,stmt.bindings
 codegen/lifecycle/delayed_init_never_assigned.k	life.init	life.destruction,move.check,stmt.bindings
 codegen/lifecycle/delayed_init_tuple.k	life.init	life.destruction,move.check,tuples
@@ -3999,6 +4006,7 @@ sema/check/fwd_decl_fixit_per_edge.k	types.cycles	class.virtual,diag.rendering
 sema/check/generator_escape.k	generators	iter.for-loops,life.destruction
 sema/check/generator_escape_call.k	generators	lib.slice,life.destruction
 sema/check/generator_escape_call_ok.k	generators	lib.slice,iter.for-loops
+sema/check/generator_escape_const_move.k	generators	iter.for-loops,life.destruction
 sema/check/generator_escape_ok.k	generators	iter.for-loops
 sema/check/generator_outlives.k	generators	life.destruction,iter.for-loops
 sema/check/generic_array_copy_body.k	move.copy	generics.instantiation,arrays
@@ -4059,6 +4067,8 @@ sema/check/kind_bound_check.k	iface.conformance	generics.instantiation
 sema/check/label_gate.k	sema.unsupported	flow.control
 sema/check/label_in_macro.k	flow.control	pp.macros
 sema/check/layout_bitfield_address.k	attrs	layout.records
+sema/check/layout_bitfield_enum_width.k	attrs	enum.plain,layout.records
+sema/check/layout_bitfield_receiver.k	attrs	layout.records
 sema/check/layout_bitfield_zst.k	attrs	layout.records
 sema/check/layout_c.k	layout.records	attrs,diag.rendering
 sema/check/layout_c_ffi_signature.k	layout.records	ffi.declarations,attrs

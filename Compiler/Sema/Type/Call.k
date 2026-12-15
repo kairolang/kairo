@@ -511,29 +511,12 @@ pub class <T: type> CallTyping {
             }
 
             var f: *FunctionDecl = unwrap!(f_or)
-            if decl_is_cxx_handoff(f, self.dyn()->sc->ctx) || self._is_builtin_move(f) {
+            if decl_is_cxx_handoff(f, self.dyn()->sc->ctx) || self.dyn()->tu.is_builtin_move(f) {
                 return true
             }
         }
 
         return false
-    }
-
-    /// `f` is the builtin library's `move` (`std::move` re-exports it).
-    priv fn _is_builtin_move(self, f: *FunctionDecl) -> bool {
-        var g = self.dyn()->sc->g
-        if f->params.size() != 1 || is_null_addr(f->params[0]) {
-            return false
-        }
-
-        var *d? = self.dyn()->tu.pattern_of(unsafe (f as *Decl))
-        if d == &null {
-            d = unsafe (f as *Decl)
-        }
-
-        return f->params[0]->mode == ParamMode::Move
-            && g->is_builtin_fid(self.dyn()->tu.fid_of(d))
-            && self.dyn()->tu.decl_name(d) == "move"
     }
 
     /// The `&x` node, now known to be the marker: it reads as its operand.

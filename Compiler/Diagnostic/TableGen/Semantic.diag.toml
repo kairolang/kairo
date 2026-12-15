@@ -3522,6 +3522,17 @@ group = "attributes"
     fn m() { }
     ```
 
+    `@bitfield(N)` takes the field's width in bits: at most the width of its type, and for a plain
+    enum enough for the value of every variant (one bit more when the enum `derives` a signed type).
+
+    ```kairo
+    enum Mode { Off, Low, High }
+
+    struct S {
+        @bitfield(1) var m: Mode       // error: 'High' is 2, which needs 2 bits
+    }
+    ```
+
     ## how to fix
 
     correct the argument. For a feature of another architecture, guard the function with `eval if defined!(...)`.
@@ -10205,7 +10216,8 @@ group = "attributes"
 
     a `@bitfield(N)` field shares its bytes with the fields next to it and may start in the
     middle of a byte, so it has no address. `&s.f`, `const &s.f`, `unsafe &s.f`, `offsetof`
-    of it, and passing it as an `@inout` argument (`g(&s.f)`) all need one.
+    of it, passing it as an `@inout` argument (`g(&s.f)`), and calling an extension method on
+    it (`s.f.m()`) or an extension operator that is not `const self` all need one.
 
     ```kairo
     struct S {
@@ -10272,8 +10284,7 @@ group = "attributes"
 
     - `@pack(N)` with N above 1 on a generic record, a class with a base or a virtual method,
       or a record with a field whose alignment is not known where the record is declared;
-    - `@bitfield(N)` on a field of a generic record or of a class with a base or a virtual
-      method;
+    - `@bitfield(N)` in a record that also has a zero-sized field;
     - `@bitfield(N)` in an `@pack(M)` record when the field's type is aligned above M: the two
       C++ ABIs place such a field differently.
 
@@ -10294,7 +10305,7 @@ group = "attributes"
     ## how to fix
 
     use `@packed`, a field type aligned to M or less in an `@pack(M)` record, or move the
-    packed fields into a struct of their own that is not generic and has no base.
+    capped fields into a struct of their own that is not generic and has no base.
     """
 
 [SC480]
@@ -10382,7 +10393,7 @@ group = "lifetimes"
 
     ## how to fix
 
-    move or copy the borrowed value into the generator, or keep the value alive for as long as the generator is used.
+    bind a temporary to a `var` first, move or copy the borrowed value into the generator, or keep the value alive for as long as the generator is used. a generator copies in only its plain parameters: `self` and an `@inout`, `@move` or `const` record argument stay the caller's.
     """
 
 [SC485]

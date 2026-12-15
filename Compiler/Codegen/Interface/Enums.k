@@ -1443,8 +1443,8 @@ extend InterfaceEmitter {
 
     /// A variant's lambda constructor, `template <class F> E(vt, F&& f)`:
     /// `inits` ends with the union member the callable's prvalue builds.
-    /// always_inline, and so is the site's lambda (EmitIR::
-    /// _payload_lambda_head): both take the result's address, and inlined
+    /// always_inline, and so is the site's lambda (Speller::
+    /// payload_lambda_head): both take the result's address, and inlined
     /// by the ordinary inliner they come in after the caller's last SROA,
     /// so a panic result built through them stays a stack slot.
     priv static fn _lambda_ctor(const nm:    string,

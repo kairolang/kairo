@@ -119,8 +119,14 @@ import AST::ZeroSized::{
 import Diagnostic::Code::DiagCode
 import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::Registry::DiagID
-import Sema::Resolve::NameLookup::NameLookup
+import Location::SourceLocation::SourceLocation
+import Location::SourceManager::SourceManager
+import Sema::Resolve::NameLookup::{
+    NameLookup,
+    SemaLookupResult,
+}
 import Sema::SemaContext::SemaContext
+import Support::Ascii::has_word
 import Support::NullAddr::is_null_addr
 import Support::NullAddr::unset_ptr
 import Token::TokenKind::TokenKind
@@ -229,6 +235,81 @@ pub fn note_no_bound(sc: *SemaContext, b: *DiagBuilder, gp: *Decl, const hint: s
             f"'{pname}' is declared with no bound{hint}",
         )->child_first(gp->range)
     }
+}
+
+/// The fix-it that gives temporary `e` a name: `var tmp = <e>` on its own
+/// line above the statement at `stmt_at` (the text returned, inserted there),
+/// with `tmp` (`name`) written for `e`. `f`: the function the statement is
+/// in. Empty when the statement does not start its line, where a line insert
+/// would split the line's first statement, or no name is free.
+pub fn bind_temp_edit(sc:          *SemaContext,
+                      e:           *Expr,
+                      stmt_at:     SourceLocation,
+                      f:           *Declarations::FunctionDecl?,
+                      @inout name: string) -> string {
+    if !stmt_at.is_valid() {
+        return ""
+    }
+
+    var sm:  *SourceManager = sc->ctx->sm
+    var col                 = sm->get_line_col(stmt_at).column
+    var line                = sm->get_full_line(stmt_at)
+    if col == 0 || line.size() < col - 1 {
+        return ""
+    }
+
+    var indent = ""
+    for var i: usize = 0; i + 1 < col; ++i {
+        var c = line.data()[i]
+        if c != (' ' as u8) && c != ('\t' as u8) {
+            return ""
+        }
+
+        indent.push(c)
+    }
+
+    name = _unused_local_name(sc, f, "tmp")
+    if name.is_empty() {
+        return ""
+    }
+
+    return f"var {name} = {sc->ctx->get_spelling(e->range)}\n{indent}"
+}
+
+/// `base`, else `base2`, `base3`, ...: the first that the text of `f` never
+/// names and no file-scope declaration takes, so a `var` of that name
+/// inserted in the body neither clashes with nor shadows anything the body
+/// reads. Empty when none of the first 99 is free.
+priv fn _unused_local_name(sc:         *SemaContext,
+                           f:          *Declarations::FunctionDecl?,
+                           const base: string) -> string {
+    var body = ""
+    if f != &null {
+        body = sc->ctx->get_spelling(f->range)
+    }
+
+    for var k: usize = 1; k < 100; ++k {
+        var name: string = if (k == 1) => (base.copy()) else => f"{base}{k}"
+        if has_word(body, name) {
+            continue
+        }
+
+        if sc->tu != &null {
+            var imm = sc->imm_table()->intern_ident_copy(name.copy())
+            var r: SemaLookupResult = sc->lookup.unqualified(
+                unwrap!(sc->tu),
+                DeclName::ident(imm),
+            )
+
+            if r.found() {
+                continue
+            }
+        }
+
+        return name
+    }
+
+    return ""
 }
 
 /// The `g impl I` / `g derives B` in `e0` that sits under `||` or `!`
@@ -2246,6 +2327,22 @@ pub class TypeUtil {
         }
 
         return c->fid
+    }
+
+    /// `f` is the builtin library's `move` (`std::move` re-exports it).
+    pub fn is_builtin_move(self, f: *Declarations::FunctionDecl) -> bool {
+        if f->params.size() != 1 || is_null_addr(f->params[0]) {
+            return false
+        }
+
+        var *d? = self.pattern_of(unsafe (f as *Decl))
+        if d == &null {
+            d = unsafe (f as *Decl)
+        }
+
+        return f->params[0]->mode == ParamMode::Move
+            && self.sc->g->is_builtin_fid(self.fid_of(d))
+            && self.decl_name(d) == "move"
     }
 
     fn is_foreign(self, d: *Decl) -> bool {

@@ -2171,6 +2171,27 @@ extend Speller {
         return "typename " + nq + "::template " + leaf + targs
     }
 
+    /// `T(tag, <lambda>() -> P { return {`, the head of the lambda form of
+    /// a variant's construction: the payload P is the lambda's prvalue, so
+    /// the union member is built straight from it and nothing asks P (or an
+    /// array field of it) to be copied or moved. noexcept unless -funwind,
+    /// as the constructor it is passed to is (InterfaceEmitter::
+    /// _adt_noexcept). `[&]` reaches the fields' locals; a global's
+    /// initializer (`ns_init`) has none to capture and no capture-default is
+    /// allowed there, so it gets `[]`. The caller writes the payload's
+    /// fields and closes with `}; })`.
+    fn payload_lambda_head(self,
+                           const t:    string,
+                           const tag:  string,
+                           const pt:   string,
+                           ns_init:    bool = false,
+                           always_inl: bool = false) -> string {
+        var nx  = if (self._cg->opts.unwind) => ("") else => "noexcept "
+        var cap = if (ns_init) => ("[]") else => "[&]"
+        var inl = if (always_inl) => (LowerTargets::attr_always_inline()) else => ""
+        return t.copy() + "(" + tag + ", " + cap + "() " + inl + nx + "-> " + pt + " { return {"
+    }
+
     /// `t` spelled to stand before `::` (a nested-name-specifier). A
     /// dependent member type's leading `typename` is dropped there: C++
     /// takes it only on a whole type name, and `typename Q::Inner::sz()`

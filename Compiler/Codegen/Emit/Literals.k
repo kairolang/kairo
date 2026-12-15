@@ -1731,7 +1731,14 @@ extend EmitIR {
             }
         }
 
-        self._cg->out()->spell(n->range, self._payload_lambda_head(t, tag, pt))
+        // always_inline, as the constructor is (InterfaceEmitter::
+        // _lambda_ctor): inlined late, the closure keeps the result in memory.
+        self._cg->out()->spell(
+            n->range,
+            self._spell.payload_lambda_head(t, tag, pt, self._ns_init, true),
+        )
+
+        // the lambda body is a block scope
         var saved_ns = self._ns_init
         self._ns_init = false
         for var i: usize = 0; i < n->fields.size(); ++i {
@@ -1760,26 +1767,6 @@ extend EmitIR {
 
         self._ns_init = saved_ns
         self._cg->out()->spell(n->range, "}; })")
-    }
-
-    /// `T(tag, <lambda>() -> P { return {`, the head of the lambda form of
-    /// a variant's construction: the payload P is the lambda's prvalue, so
-    /// the union member is built straight from it and nothing asks P (or an
-    /// array field of it) to be copied or moved. noexcept unless -funwind,
-    /// as the constructor it is passed to is (InterfaceEmitter::
-    /// _adt_noexcept). `[&]` reaches the fields' locals; a global's
-    /// initializer has none to capture and no capture-default is allowed
-    /// there, so it gets `[]`. The caller emits the payload's fields with
-    /// _ns_init off (the lambda body is a block scope) and closes with
-    /// `}; })`. always_inline, as the constructor is (InterfaceEmitter::
-    /// _lambda_ctor): inlined late, the closure keeps the result in memory.
-    prot fn _payload_lambda_head(self,
-                                 const t:   string,
-                                 const tag: string,
-                                 const pt:  string) -> string {
-        var nx  = if (self._cg->opts.unwind) => ("") else => "noexcept "
-        var cap = if (self._ns_init) => ("[]") else => "[&]"
-        return t.copy() + "(" + tag + ", " + cap + "() " + LowerTargets::attr_always_inline() + nx + "-> " + pt + " { return {"
     }
 
     /// An array where a `[T; N]?` is wanted: `Null<__kairo_arr<T, N>>(a)`,

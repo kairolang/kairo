@@ -6,8 +6,9 @@
 ///     A summary per function, read at its calls: for each parameter,
 ///     whether the function's result holds the argument's value (`return
 ///     s`, or a generator's frame, which keeps its plain parameters) or
-///     borrows the argument object itself (`self` or an `@inout` argument
-///     that a returned generator keeps), and where the argument's value is
+///     borrows the argument object itself (`self`, or an `@inout`,
+///     `@move` or by-reference `const` argument that a returned generator
+///     keeps: param_borrows), and where the argument's value is
 ///     stored past the call: a static, or through the object or pointee of
 ///     another parameter (a constructor's `self` is its result instead).
 ///     GeneratorEscapeCheck follows a borrow through a call with it: `var t
@@ -25,8 +26,8 @@
 ///     on. A value that lands in a slot of an owning type (a slice
 ///     returned as `[T]`, a string) is a copy, and the flow ends there.
 ///
-///     A view of a vector or an array that `self` or an `@inout` parameter
-///     owns (`return self.items` as `[T;]`) borrows that object, as a
+///     A view of a vector or an array that a borrowed parameter owns
+///     (`return self.items` as `[T;]`) borrows that object, as a
 ///     returned generator over it does. A builtin vector, map or set
 ///     method with a non-`const` `self` (`push`, `insert`) stores each
 ///     argument of an element type in the container: its body writes
@@ -51,6 +52,7 @@ import AST::DeclFacts::{
     decl_ctx,
     decl_is_ctor,
     decl_is_instance,
+    decl_pattern,
     is_global_storage,
 }
 import AST::ExprFacts::{
@@ -96,6 +98,8 @@ import AST::Visitor::RecursiveASTVisitor::{
     RecursiveASTVisitor,
     named_call_arg_value,
 }
+import Codegen::Spell::Spell::Speller
+import Codegen::Spell::Types::ParamPass
 import Sema::Check::ScopePlace::{
     PlaceHome,
     PlaceRoot,
@@ -135,7 +139,7 @@ pub struct ParamFlow {
     /// The result holds the argument's value: a copy of it, or a frame
     /// that keeps one.
     pub var held_val: bool = false
-    /// The result borrows the argument object (`self` or `@inout`).
+    /// The result borrows the argument object (param_borrows).
     pub var held_obj: bool = false
     pub var sink_via: bool = false
 }
@@ -261,16 +265,40 @@ pub fn self_index(f: *FunctionDecl) -> usize {
     return 64
 }
 
-/// A parameter whose argument the callee may keep a reference to:
-/// `self`, `@inout`.
+/// A parameter the callee may store to, where the store reaches the
+/// argument: `self`, `@inout`.
 pub fn param_by_ref(p: *ParamDecl?) -> bool {
     return p != &null && (p->is_self || p->is_inout())
 }
 
-/// A parameter a generator's frame keeps a copy of: by value, not
-/// `const`, not `self`.
-pub fn param_plain(p: *ParamDecl?) -> bool {
-    return p != &null && !param_by_ref(p) && !p->is_const && p->mode == ParamMode::Value
+/// Parameter `i` of `f` refers to the argument object, so a generator's
+/// frame keeps a reference to it and not a copy: `self`, `@inout`, and a
+/// `const` or `@move` one the backend passes by reference. A `const` scalar
+/// is a copy. An instance's parameter is passed as its pattern's is, so a
+/// `const x: T` refers to its argument whatever `T` is.
+pub fn param_borrows(f: *FunctionDecl, i: usize) -> bool {
+    var *p? = f->params[i]
+    if param_by_ref(p) {
+        return true
+    }
+
+    if p == &null || p->is_pack || (!p->is_const && p->mode != ParamMode::Move) {
+        return false
+    }
+
+    var *of   = f
+    var *pat? = dyn_cast_if_present<FunctionDecl>(decl_pattern(f))
+    if pat != &null && i < pat->params.size() {
+        of = unwrap!(pat)
+    }
+
+    var *q = of->params[i]
+    if q->type_ == &null || unwrap!(q->type_)->canonical == &null {
+        return false
+    }
+
+    var pass = Speller::decl_param_pass(q, of)
+    return pass == ParamPass::ConstRef || pass == ParamPass::TypeParamRef || pass == ParamPass::RRef
 }
 
 pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
@@ -366,10 +394,8 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
         for var i: usize = 0; i < n; ++i {
             var fl = ParamFlow {}
             if f->is_generator {
-                // The frame keeps `self` and `@inout` arguments by
-                // reference and a copy of each plain one.
-                fl.held_obj = param_by_ref(f->params[i])
-                fl.held_val = param_plain(f->params[i])
+                fl.held_obj = param_borrows(f, i)
+                fl.held_val = !fl.held_obj
             }
 
             self._cur.push(fl)
@@ -790,9 +816,9 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
             return Carried {}
         }
 
-        // A vector or an array `self` or an `@inout` parameter owns, landing
-        // in a borrowing slot (the caller checked), is viewed in place: the
-        // view borrows that object.
+        // A vector or an array a borrowed parameter owns, landing in a
+        // borrowing slot (the caller checked), is viewed in place: the view
+        // borrows that object.
         if self._tu.is_vector_like(e->type_) || self._tu.viewable_array(e->type_) != &null {
             var q = self._object_param(e, false)
             if q < 64 {
@@ -853,8 +879,9 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
         return out
     }
 
-    /// The `self` or `@inout` parameter of the summarized function whose
-    /// object (not a pointee) `arg` is, or a part of; 64 when none.
+    /// The parameter of the summarized function that refers to its argument
+    /// (param_borrows) and whose object (not a pointee) `arg` is, or a part
+    /// of; 64 when none.
     /// `receiver`: `arg` is the callee chain of `x.m()`, and a call with no
     /// chain is on the walked function's own `self`.
     priv fn _object_param(self, arg_in: *Expr?, receiver: bool) -> usize {
@@ -882,12 +909,13 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
             return 64
         }
 
-        var *p? = dyn_cast_if_present<ParamDecl>(r.decl)
-        if !param_by_ref(p) {
+        var *f = unwrap!(self._f)
+        var q  = self._param_index(r.decl)
+        if q >= f->params.size() || !param_borrows(f, q) {
             return 64
         }
 
-        return self._param_index(r.decl)
+        return q
     }
 
     priv fn _self_index(self) -> usize {

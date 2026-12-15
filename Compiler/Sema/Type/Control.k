@@ -2701,6 +2701,16 @@ pub class <T: type> ControlTyping {
                 return &null
             }
 
+            // `T(args)` no bound of T grants is the instance's call
+            // (CallTyping::_param_ctor_call), but what it builds is a T.
+            var call: *Expressions::CallExpr? = dyn_cast_if_present<Expressions::CallExpr>(
+                n->init,
+            )
+
+            if t == &null && call != &null {
+                t = self.dyn()->denoted_type(call->callee)
+            }
+
             if t == &null {
                 self.dyn()->mark_unknown(n)
                 return &null

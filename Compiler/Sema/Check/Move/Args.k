@@ -31,6 +31,7 @@ import AST::DeclFacts::{
     place_has_const_root,
     returns_forwarded,
 }
+import AST::ExprFacts::callee_expr_decl
 import AST::LangItems::LangAttrs
 import AST::Node::Base::{
     Decl,
@@ -61,6 +62,7 @@ import AST::Node::Types::{
     CXXRValueRefType,
 }
 import AST::ParamMode::ParamMode
+import AST::Visitor::RecursiveASTVisitor::named_call_arg_value
 import Diagnostic::Registry::DiagID
 import Sema::Check::ClassLifecycle::moves_on_pass
 import Sema::Check::EffectPropagation::{
@@ -161,6 +163,7 @@ extend MoveCheck {
                 e->type_,
             )
 
+            self._note_forward(e)
             return
         }
 
@@ -250,6 +253,28 @@ extend MoveCheck {
         }
 
         return self._same_type(built, e->type_)
+    }
+
+    /// `e`, the value `__builtin_construct_at` builds from, is a call of the
+    /// builtin `move`: its argument reaches the constructor as it is
+    /// (SemaContext::forward_sites). The call's result is a prvalue the pack
+    /// would bind and move again, a second move and a destroy of a
+    /// temporary the one transfer _constructs_from counts does not have.
+    priv fn _note_forward(self, e: *Expr) {
+        var *x? = self._tu.strip_parens(e)
+        var *c? = dyn_cast_if_present<Expressions::CallExpr>(x)
+        if c == &null || is_null_addr(unwrap!(c)->callee) || unwrap!(c)->args.size() != 1 {
+            return
+        }
+
+        if is_null_addr(unwrap!(c)->args[0]) || named_call_arg_value(unwrap!(c)->args[0]) != &null {
+            return
+        }
+
+        var *f? = dyn_cast_if_present<FunctionDecl>(callee_expr_decl(unwrap!(c)->callee))
+        if f != &null && self._tu.is_builtin_move(unwrap!(f)) {
+            self.sc->forward_sites.insert(unwrap!(x) as usize as u64)
+        }
     }
 
     /// A user operator is a call: its operands are its arguments, the left

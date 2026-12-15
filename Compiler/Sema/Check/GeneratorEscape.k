@@ -5,11 +5,11 @@
 ///
 ///   \detail
 ///     A generator's suspended body keeps references to `self` and to its
-///     `@inout` arguments after the call that made it returns
-///     (functions-generators.mdx, Generator lifetimes). A `for` over the
-///     call keeps them alive for the loop; a generator value kept longer
-///     reads them after they are destroyed. This pass reports one that
-///     visibly is:
+///     `@inout`, `@move` and by-reference `const` arguments after the call
+///     that made it returns (functions-generators.mdx, Generator lifetimes).
+///     A `for` over the call keeps them alive for the loop; a generator value
+///     kept longer reads them after they are destroyed. This pass reports one
+///     that visibly is:
 ///
 ///       over a temporary (`make().gen()`, `L().gen()`), and it initializes
 ///         a variable, is assigned, or is returned: the temporary dies at
@@ -26,11 +26,10 @@
 ///     local), or the call of a generator handed such a value as a plain
 ///     argument, which its frame then owns. A call's result is followed
 ///     through the callee's summary (ParamEscapes): a function that returns
-///     a generator over its `self` or `@inout` argument, a view of a vector
-///     or an array that argument owns (`make().view()`), or the value of a
-///     parameter, passes the argument's borrow on, so a slice or another
-///     value kept from such a call is judged like a generator. A
-///     temporary also stands behind a slice argument made from a slice
+///     a generator over such an argument, a view of a vector or an array the
+///     argument owns (`make().view()`), or the value of a parameter, passes
+///     the argument's borrow on, so a slice or another value kept from such a
+///     call is judged like a generator. A temporary also stands behind a slice argument made from a slice
 ///     literal, a temporary array or a temporary vector, and behind the
 ///     receiver of a method found through a conversion (`v.windows(2)` on
 ///     a vector runs on the `[T;]` view, a temporary). Otherwise a value
@@ -86,6 +85,7 @@ import AST::Node::Expressions::{
     CallExpr,
     CaptureMode,
     ClosureExpr,
+    ListLiteralExpr,
 }
 import AST::Node::PrimaryExpressions::{
     ChainExpr,
@@ -98,7 +98,10 @@ import AST::Node::Statements::{
 import AST::Node::Types::FunctionPointerType
 import AST::ParamMode::ParamMode
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
+import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::Registry::DiagID
+import Location::SourceLocation::SourceLocation
+import Location::SourceRange::SourceRange
 import Sema::Check::ParamEscape::{
     ParamEscapes,
     SINK_NONE,
@@ -121,7 +124,10 @@ import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
 }
-import Sema::Type::TypeUtil::TypeUtil
+import Sema::Type::TypeUtil::{
+    TypeUtil,
+    bind_temp_edit,
+}
 import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
@@ -151,6 +157,8 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
     priv var _locals: [BlockLocal]
     /// The current function's declared return type; null when inferred.
     priv var _ret: *Type? = null
+    /// The current function; null outside any.
+    priv var _fn: *FunctionDecl? = null
 
     fn GeneratorEscapeCheck(self, sc: *SemaContext) {
         self.sc  = sc
@@ -184,6 +192,8 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
         var s_depth  = self._depth
         var s_locals = move(self._locals)
         var *s_ret?  = self._ret
+        var *s_fn?   = self._fn
+        self._fn     = n
         self._depth  = 0
         self._locals = []
         self._ret    = n->return_type
@@ -198,6 +208,7 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
         self._depth  = s_depth
         self._locals = s_locals
         self._ret    = s_ret
+        self._fn     = s_fn
         return false
     }
 
@@ -249,7 +260,7 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
         }
 
         if b.temp {
-            self._report(n->init, "initializes " + nm, b)
+            self._report(n->init, "initializes " + nm, b, &null, n->range.start)
             b = GenBorrow {}
         }
 
@@ -424,8 +435,8 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
         }
 
         // What the result keeps (ParamEscapes): a generator's frame keeps
-        // `self` and every `@inout` argument by reference and a copy of each
-        // plain one, so a generator passed there brings what it borrows
+        // a reference to each borrowed argument (param_borrows) and a copy of
+        // each plain one, so a generator passed there brings what it borrows
         // along; a function passes on what its `return` holds.
         var out = GenBorrow {}
         for var i: usize = 0; i < f->params.size(); ++i {
@@ -479,10 +490,27 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
     /// from a slice literal, a temporary array or a temporary vector views
     /// a temporary; a value converted into an owning slot is a copy.
     priv fn _param_borrow(self, c: *CallExpr, f: *FunctionDecl, i: usize, obj: bool) -> GenBorrow {
-        var recv  = false
-        var *arg? = call_param_arg(c, f, i, &recv)
+        var recv         = false
+        var *arg?        = call_param_arg(c, f, i, &recv)
+        var to:   *Type? = f->params[i]->type_
+        if to != &null && unwrap!(to)->canonical != &null {
+            to = unwrap!(to)->canonical
+        }
+
         if obj {
-            return self._held(arg, recv)
+            var b = self._held(arg, recv)
+            // A vector or an array passed for a slice: what the callee refers
+            // to is the view made for the call.
+            if !b.temp
+                && !recv
+                && arg != &null
+                && self._tu.is_slice(to)
+                && (self._tu.is_vector_like(arg->type_)
+                    || self._tu.viewable_array(arg->type_) != &null) {
+                return GenBorrow { temp: true, at: self._tu.strip_parens(arg), made: to }
+            }
+
+            return b
         }
 
         if arg == &null || recv {
@@ -492,11 +520,6 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
         var *marked? = address_operand(arg)
         if marked != &null {
             arg = marked
-        }
-
-        var to: *Type? = f->params[i]->type_
-        if to != &null && unwrap!(to)->canonical != &null {
-            to = unwrap!(to)->canonical
         }
 
         if self._tu.views_temporary(arg, to) {
@@ -641,8 +664,15 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
     }
 
     /// `what`: the rest of "a generator that borrows <x> <what>". `ty`
-    /// names what escapes when it is not `at_e`'s own type.
-    priv fn _report(self, at_e: *Expr?, const what: string, const b: GenBorrow, ty: *Type? = null) {
+    /// names what escapes when it is not `at_e`'s own type. `stmt_at`: the
+    /// statement a `var` for the temporary can go above, when the value kept
+    /// lives in the same block.
+    priv fn _report(self,
+                    at_e:       *Expr?,
+                    const what: string,
+                    const b:    GenBorrow,
+                    ty:         *Type? = null,
+                    stmt_at:    SourceLocation = SourceLocation::invalid()) {
         if at_e == &null {
             return
         }
@@ -682,6 +712,7 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
         d.first(at)
         if b.at != &null {
             d.note(unwrap!(b.at)->range.start, here)->child_first(unwrap!(b.at)->range)
+            self._name_temp(&d, b, stmt_at)
         }
 
         var decl_at = decl_name_tok(root).range
@@ -692,5 +723,29 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
         }
 
         d.emit()
+    }
+
+    /// The note's fix-it: the temporary in a `var` of its own above the
+    /// statement at `stmt_at`. None for a literal, which makes another type
+    /// in a `var`, or for a conversion's result.
+    priv fn _name_temp(self, d: *DiagBuilder, const b: GenBorrow, stmt_at: SourceLocation) {
+        if !b.temp || b.made != &null || b.at == &null || isa<ListLiteralExpr>(b.at) {
+            return
+        }
+
+        var *at  = unwrap!(b.at)
+        var name = ""
+        var text = bind_temp_edit(self.sc, at, stmt_at, self._fn, &name)
+        if text.is_empty() {
+            return
+        }
+
+        d->child_fix(
+            SourceRange(stmt_at, stmt_at),
+            text,
+            "bind the temporary to a 'var' first",
+        )
+
+        d->child_fix(at->range, name, f"use '{name}'")
     }
 }

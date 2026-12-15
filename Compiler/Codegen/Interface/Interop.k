@@ -154,8 +154,7 @@ extend InterfaceEmitter {
                 body = nm.copy() + "(" + tag + ", " + vals + ")"
             } else {
                 // The lambda constructor builds the payload in place, as a
-                // generic body's site does (EmitIR: `T(tag, [&]() -> P {
-                // return {...}; })`). A generic record's payload is a
+                // generic body's site does. A generic record's payload is a
                 // dependent type already; a concrete one is made dependent
                 // on the dummy (see above).
                 var p = self._spell->leaf(self._payload_struct_of(v))
@@ -163,7 +162,7 @@ extend InterfaceEmitter {
                     p = "__type_pack_element<0, " + p + ", " + mk + ">"
                 }
 
-                body = nm.copy() + "(" + tag + ", [&]()" + nx + " -> " + p + " { return { " + vals + " }; })"
+                body = self._spell->payload_lambda_head(nm, tag, p) + " " + vals + " }; })"
             }
 
             self._cg->out()->spell(

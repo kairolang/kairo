@@ -137,6 +137,7 @@ import AST::Node::CanonicalNodes::{
     BuiltinType,
     LaneVectorType,
     RecordType,
+    builtin_info,
     canon_has_const,
     canon_unqual,
 }
@@ -213,6 +214,7 @@ import Lexer::Immediate::ImmediateTable
 import Location::SourceLocation::SourceLocation
 import Location::SourceRange::SourceRange
 import Optimize::EnumLayout::EnumLayoutQuery
+import Sema::Check::ConstEval::ConstEval
 import Sema::Check::FieldOrderLint::{
     zst_enum_c_fix,
     zst_not_c_why,
@@ -745,7 +747,9 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         b.emit()
     }
 
-    /// Why record `d` cannot carry `@pack(N)` above 1, or "".
+    /// Why record `d` cannot carry `@pack(N)` above 1, or "": the cap goes on
+    /// each member's C++ declaration, and these have a member it cannot be
+    /// written on (a base, the vtable pointer, a field of a parameter's type).
     priv fn _pack_shape_why(self, d: *Decl) -> string {
         if decl_generic_params(d).size() > 0 || decl_is_instance(d) {
             return "a generic record"
@@ -814,10 +818,12 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     /// `@bitfield(N)`: on a per-object field of a class, struct or union
     /// whose type is an integer, `bool` or a plain enum (SC474E), N from 1
     /// to the type's width in bits (`bool`'s is 1), not beside `@align`
-    /// (SC476E). In a generic record its storage is not Kairo's to lay
-    /// out, and in an `@pack(N)` record a field whose type is aligned above
+    /// (SC476E). In an `@pack(N)` record a field whose type is aligned above
     /// N has no C++ spelling that keeps both ABIs' layouts (SC477E). A
-    /// valid one marks the field a bit-field (FieldDecl::is_bitfield).
+    /// generic record, or a class with a base or a virtual method, is laid
+    /// out by the backend with its bit-fields as with any other field
+    /// (EnumLayoutQuery answers nothing for it). A valid one marks the field
+    /// a bit-field (FieldDecl::is_bitfield).
     priv fn _check_bitfield(self, d: *Decl, e: *AnnotationEntry) {
         var nm   = LangAttrs::bitfield()
         var *f?  = dyn_cast<FieldDecl>(d)
@@ -901,13 +907,11 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             return
         }
 
-        var why = self._pack_shape_why(unwrap!(ow))
+        var why = ""
         var n   = AttrFacts::pack_of(ow)
         var ta  = (unwrap!(bt)->align_bits / 8) as u64
-        if why.is_empty() && n > 1 && ta > n {
+        if n > 1 && ta > n {
             why = f"an '{LangAttrs::at(LangAttrs::pack())}({n})' record: '{tn}' is aligned to {ta}, above {n}; use a type aligned to {n} or less, or '{LangAttrs::at(LangAttrs::packed())}'"
-        } else if !why.is_empty() {
-            why = why + ": the backend lays it out, so Kairo cannot know where its bits go"
         }
 
         // a zero-sized field before a bit-field moves Kairo's offset but not
@@ -916,7 +920,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             var fs = decl_fields(ow)
             for var i: usize = 0; i < fs.size(); ++i {
                 var *g = fs[i]
-                if !is_null_addr(g) && !g->is_static() && zst_verdict(g->type_) != ZstVerdict::No {
+                if !is_null_addr(g) && !g->is_static() && zst_verdict(g->type_) == ZstVerdict::Yes {
                     why = f"a record with a zero-sized field ('{self._tu.decl_name(g)}')"
                     break
                 }
@@ -937,6 +941,79 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         }
 
         f->is_bitfield = true
+    }
+
+    /// A valid `@bitfield(N)` field `f` of a plain enum type holds every
+    /// variant's value (SC144E): a store would drop the high bits, and a
+    /// signed enum reads its top bit back as the sign. Run past typing, which
+    /// writes the values and the word a `derives`-less enum is stored in. An
+    /// imported enum's values are clang's, never written here.
+    priv fn _check_bitfield_enum(self, f: *FieldDecl) {
+        var *en? = dyn_cast_if_present<EnumDecl>(
+            decl_pattern(self._tu.record_decl(f->type_)),
+        )
+
+        if en == &null || decl_is_imported(en) {
+            return
+        }
+
+        var unsafe *def = en->definition()
+        if def != &null {
+            en = unsafe (def as *EnumDecl)
+        }
+
+        var nm  = LangAttrs::bitfield()
+        var *e? = AttrFacts::find(f, nm)
+        if e == &null || e->args.size() != 1 || is_null_addr(self._arg(unwrap!(e), 0)) {
+            return
+        }
+
+        var at  = self._arg(unwrap!(e), 0)->range
+        var w   = AttrFacts::bitfield_of(f)
+        var tn  = self._tu.str(f->type_)
+        var *bi = builtin_info(enum_niche_kind(unwrap!(en)))
+        if bi->bits != 0 && w > (bi->bits as u64) {
+            self._bad_arg(
+                unwrap!(e),
+                at,
+                f"{LangAttrs::quoted(nm)} expects one integer literal from 1 to {bi->bits}, the width of '{tn}' in bits",
+            )
+
+            return
+        }
+
+        var ce                       = ConstEval(self.sc)
+        var need:  usize             = w as usize
+        var worst: *EnumVariantDecl? = null
+        for var i: usize = 0; i < en->variants.size(); ++i {
+            var *v = en->variants[i]
+            if is_null_addr(v) || !v->value.ok || v->value.overflow {
+                continue
+            }
+
+            while need < (AttrFacts::bitfield_max() as usize)
+                && !ce.fits_bits(v->value, need, bi->is_signed()) {
+                need += 1
+                worst = v
+            }
+        }
+
+        if worst == &null {
+            return
+        }
+
+        var vn = self._tu.decl_name(worst)
+        var val = (if (unwrap!(worst)->value.neg) => ("-") else => "") + f"{unwrap!(worst)->value.mag}"
+        var b = self.sc->diag->report(
+            DiagID::SC144E,
+            at.start,
+            f"'{LangAttrs::at(nm)}({w})' cannot hold every value of '{tn}': '{vn}' is {val}, which needs {need} bits",
+        )
+
+        b.first(at)
+        b.note(unwrap!(worst)->range.start, f"'{vn}' is declared here")
+        b.fix(at, f"{need}", f"use {need} bits")
+        b.emit()
     }
 
     /// `@overlap`: on a field each object stores, of a record that is not
@@ -2292,6 +2369,11 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
                 EnumLayoutQuery(self.sc).stamp_pack_caps(n)
             }
 
+            var *bf? = dyn_cast<FieldDecl>(n)
+            if bf != &null && bf->is_bitfield {
+                self._check_bitfield_enum(unwrap!(bf))
+            }
+
             return true
         }
 
@@ -2615,6 +2697,21 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             }
 
             self._use(st->resolved_decl, st->range, st->name_range())
+
+            // `s.f.m()` with m an extension method, `const self` or not: it
+            // takes the receiver's address.
+            var *m? = dyn_cast_if_present<FunctionDecl>(st->resolved_decl)
+            if m != &null && m->is_method() && decl_extension_of(m) != &null {
+                if i == 0 {
+                    self._bitfield_address(n->base, unwrap!(n->base)->range)
+                } else {
+                    var *rs = n->steps.get(i - 1)
+                    self._bitfield_receiver(
+                        dyn_cast_if_present<FieldDecl>(rs->resolved_decl),
+                        rs->range,
+                    )
+                }
+            }
         }
 
         return true
@@ -2647,6 +2744,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     fn visit_binary_operator_expr(self, n: *BinaryOperatorExpr) -> bool {
         if self._mode == 2 && n->resolved_op != &null {
             self._use(n->resolved_op, n->op_token.range)
+            self._bitfield_operand(n->resolved_op, n->lhs)
         }
 
         return true
@@ -2655,6 +2753,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     fn visit_assign_operator_expr(self, n: *AssignOperatorExpr) -> bool {
         if self._mode == 2 && n->resolved_op != &null {
             self._use(n->resolved_op, n->op_token.range)
+            self._bitfield_operand(n->resolved_op, n->lhs)
         }
 
         return true
@@ -2663,6 +2762,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     fn visit_unary_operator_expr(self, n: *UnaryOperatorExpr) -> bool {
         if self._mode == 2 && n->resolved_op != &null {
             self._use(n->resolved_op, n->op_token.range)
+            self._bitfield_operand(n->resolved_op, n->operand)
         }
 
         // `&x`, `const &x`, `unsafe &x`, an `@inout` argument's marker and
@@ -2672,6 +2772,15 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         }
 
         return true
+    }
+
+    /// An extension operator `o` that is not `const self` takes its left
+    /// operand `x` by reference; a `const self` one reads a copy.
+    priv fn _bitfield_operand(self, o: *Decl?, x: *Expr?) {
+        var *f? = dyn_cast_if_present<FunctionDecl>(o)
+        if x != &null && f != &null && f->mutates_receiver() && decl_extension_of(f) != &null {
+            self._bitfield_address(x, x->range)
+        }
     }
 
     /// The type form of `offsetof`: a byte offset, which a bit-field has
@@ -2702,6 +2811,12 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             fd = dyn_cast_if_present<FieldDecl>(ni->resolved_decl)
         }
 
+        self._bitfield_receiver(fd, at)
+    }
+
+    /// SC475E at `at`, a use of the field `fd` that needs its address, when
+    /// `fd` is a `@bitfield` one.
+    priv fn _bitfield_receiver(self, fd: *FieldDecl?, at: SourceRange) {
         if fd == &null || AttrFacts::bitfield_of(fd) == 0 {
             return
         }

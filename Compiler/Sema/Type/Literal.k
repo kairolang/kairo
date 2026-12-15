@@ -109,7 +109,6 @@ import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::Registry::DiagID
 import Lexer::Immediate::Immediate
 import Location::SourceLocation::SourceLocation
-import Location::SourceManager::SourceManager
 import Location::SourceRange::SourceRange
 import Sema::Check::ClassLifecycle::{
     LifecycleTri,
@@ -146,7 +145,7 @@ import Sema::Type::OverloadResolution::{
     RANGE_HAS_END,
 }
 import Sema::Type::Stmt::TyperFrame
-import Support::Ascii::has_word
+import Sema::Type::TypeUtil::bind_temp_edit
 import Support::NullAddr::unset_ptr
 import Support::UTF8View::UTF8View
 import Token::Token::Token
@@ -2701,89 +2700,24 @@ pub class <T: type> LiteralTyping {
         return true
     }
 
-    /// reject_temp_conv_pointer's fix-it: `var tmp = <e>` on its own line
-    /// above the statement at `stmt_at`, and `tmp` for `e`. Only when the
-    /// statement starts its line: after other code a line insert would
-    /// split the line's first statement.
+    /// reject_temp_conv_pointer's fix-it (bind_temp_edit), for the statement
+    /// at `stmt_at` in the innermost function being typed.
     priv fn _bind_temp_fixit(self, b: *DiagBuilder, e: *Expr, stmt_at: SourceLocation) {
-        if !stmt_at.is_valid() {
+        var in_fn:  *FunctionDecl? = null
+        var frames: *[TyperFrame]  = &self.dyn()->frames
+        var n                      = frames->size()
+        for var i: usize = 0; i < n && in_fn == &null; ++i {
+            in_fn = (*frames)[n - 1 - i].fn_decl
+        }
+
+        var name = ""
+        var text = bind_temp_edit(self.dyn()->sc, e, stmt_at, in_fn, &name)
+        if text.is_empty() {
             return
         }
 
-        var sm:  *SourceManager = self.dyn()->sc->ctx->sm
-        var col                 = sm->get_line_col(stmt_at).column
-        var line                = sm->get_full_line(stmt_at)
-        if col == 0 || line.size() < col - 1 {
-            return
-        }
-
-        var indent = ""
-        for var i: usize = 0; i + 1 < col; ++i {
-            var c = line.data()[i]
-            if c != (' ' as u8) && c != ('\t' as u8) {
-                return
-            }
-
-            indent.push(c)
-        }
-
-        var name = self._unused_local_name("tmp")
-        if name.is_empty() {
-            return
-        }
-
-        var text = self.dyn()->sc->ctx->get_spelling(e->range)
-        b->insert(
-            stmt_at,
-            f"var {name} = {text}\n{indent}",
-            "bind the temporary to a 'var' first",
-        )
-
+        b->insert(stmt_at, text, "bind the temporary to a 'var' first")
         b->fix(e->range, name, f"convert '{name}'")
-    }
-
-    /// `base`, else `base2`, `base3`, ...: the first that the enclosing
-    /// function's text never names and no file-scope declaration takes, so
-    /// a `var` of that name inserted in the body neither clashes with nor
-    /// shadows anything the body reads. Empty when none of the first 99 is free.
-    priv fn _unused_local_name(self, const base: string) -> string {
-        var body                  = ""
-        var frames: *[TyperFrame] = &self.dyn()->frames
-        var n                     = frames->size()
-        for var i: usize = 0; i < n; ++i {
-            var fdecl: *FunctionDecl? = (*frames)[n - 1 - i].fn_decl
-            if fdecl != &null {
-                body = self.dyn()->sc->ctx->get_spelling(fdecl->range)
-                break
-            }
-        }
-
-        var file_tu: *TranslationUnit? = self.dyn()->sc->tu
-        for var k: usize = 1; k < 100; ++k {
-            var name: string = if (k == 1) => (base.copy()) else => f"{base}{k}"
-            if has_word(body, name) {
-                continue
-            }
-
-            if file_tu != &null {
-                var imm = self.dyn()->sc->imm_table()->intern_ident_copy(
-                    name.copy(),
-                )
-
-                var r: SemaLookupResult = self.dyn()->sc->lookup.unqualified(
-                    unwrap!(file_tu),
-                    DeclName::ident(imm),
-                )
-
-                if r.found() {
-                    continue
-                }
-            }
-
-            return name
-        }
-
-        return ""
     }
 
     /// `v` initializes or (`assign`) is assigned to an array of type `t`,

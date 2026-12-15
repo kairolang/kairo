@@ -190,11 +190,10 @@ extend EmitIR {
         self.emit(unwrap!(e))
     }
 
-    /// `e` stored into `place` (an assignment, a field of a literal): where the
-    /// field is an imported pointer to a C integer alias, the value is cast
-    /// to the header's spelling (FieldDecl::cxx_alias_spelling()), which
-    /// Kairo's spelling of the same type does not name (`unsigned long *`
-    /// for `UINTN *` on riscv64). Same object, same width: Sema accepted it.
+    /// `e` stored into `place` (an assignment, a field of a literal): where
+    /// C spells the place's pointer type another way than Kairo does
+    /// (_header_type), the value is cast to C's spelling. Same object, same
+    /// width: Sema accepted it.
     prot fn _field_value(self, e: *Expr?, want: *Type?, place: *Decl?) {
         var *x? = strip_parens(e)
         var hdr = self._header_type(place)
@@ -206,10 +205,19 @@ extend EmitIR {
         self._alias_value(unwrap!(e), hdr, want, fn () { self._value(e, want) })
     }
 
-    /// The header's own type of the imported pointer `place`, "" where a
-    /// Kairo value needs no cast to it. A function-pointer variable records
-    /// no spelling, so C++ is asked for its type.
+    /// C's spelling of the pointer `place` holds, "" where a Kairo value
+    /// needs no cast to it: an imported field's own; an imported
+    /// function-pointer variable's, which records no spelling, so C++ is
+    /// asked for its type; `int (*)[2]` for a pointer to an array that is a
+    /// parameter of the FFI function being written.
     priv fn _header_type(self, place: *Decl?) -> string {
+        var *pd? = dyn_cast_if_present<ParamDecl>(place)
+        if pd != &null && self._spell.ffi_array_param(self._cur_fn, pd).size() > 0 {
+            // the pointer alone: an `@inout` one is spelled `int (*&)[2]`,
+            // a reference no value casts to
+            return self._spell.ffi_array_ptr(self._cur_fn, pd->type_)
+        }
+
         var *vd? = dyn_cast_if_present<VariableDecl>(place)
         if vd != &null && decl_is_imported(vd) && self._is_raw_fn(vd->type_) {
             return "__remove_cvref(decltype(" + self._spell.qual_name(vd) + "))"
@@ -237,6 +245,19 @@ extend EmitIR {
                 self.emit(e)
                 return
             }
+
+            // an FFI function over C's `int (*)[2]` has no Kairo function
+            // type to go through, and its name is a plain C function
+            if d != &null && self._fn_array_sig(d) {
+                self._cg->out()->spell(
+                    e->range,
+                    "reinterpret_cast<" + hdr + ">(",
+                )
+
+                self.emit(e)
+                self._cg->out()->spell(e->range, ")")
+                return
+            }
         }
 
         self._cg->out()->spell(
@@ -251,8 +272,8 @@ extend EmitIR {
         self._cg->out()->spell(e->range, if (raw) => ("))") else => ")")
     }
 
-    /// The declaration the name or chain `e` ends in, the field or variable
-    /// of a place (`b.p`, `self.f`, `ns::g`), or null.
+    /// The declaration the name or chain `e` ends in, the field, parameter
+    /// or variable of a place (`b.p`, `self.f`, `p`, `ns::g`), or null.
     prot fn _field_of(self, e: *Expr?) -> *Decl? {
         var *x?  = self._strip_unsafe(e)
         var *ni? = dyn_cast_if_present<NamedIdentExpr>(x)
@@ -317,8 +338,9 @@ extend EmitIR {
     /// `e` reads a value in the header's spelling where Kairo's differs: a
     /// call of an imported function with such a result, an imported field of
     /// such a pointer type (a function pointer's included), the address of an
-    /// imported alias field, or an imported function-pointer variable, which
-    /// records no spelling and so always counts as one.
+    /// imported alias field, an imported function-pointer variable, which
+    /// records no spelling and so always counts as one, or a parameter of the
+    /// FFI function being written, in C's spelling.
     priv fn _c_alias_read(self, e: *Expr?) -> bool {
         var *x?    = self._strip_unsafe(e)
         var *call? = dyn_cast_if_present<CallExpr>(x)
@@ -347,16 +369,6 @@ extend EmitIR {
             return af != &null
                 && af->cxx_alias_spelling().size() > 0
                 && !self._is_pointer(af->type_)
-        }
-
-        // a parameter of the FFI function being written, in C's spelling
-        var *ni? = dyn_cast_if_present<NamedIdentExpr>(x)
-        var *pd? = if (ni != &null) => (dyn_cast_if_present<ParamDecl>(
-                       ni->resolved_decl,
-                   ))
-                   else => &null
-        if pd != &null {
-            return self._spell.ffi_array_param(self._cur_fn, pd).size() > 0
         }
 
         return self._header_type(self._field_of(x)).size() > 0
@@ -901,6 +913,21 @@ extend EmitIR {
         )
 
         return true
+    }
+
+    /// A parameter or the result of the FFI function `d` is C's `int (*)[2]`.
+    priv fn _fn_array_sig(self, d: *FunctionDecl) -> bool {
+        if self._spell.ffi_array_ptr(d, d->return_type).size() > 0 {
+            return true
+        }
+
+        for var i: usize = 0; i < d->params.size(); ++i {
+            if self._spell.ffi_array_param(d, d->params[i]).size() > 0 {
+                return true
+            }
+        }
+
+        return false
     }
 
     /// A parameter or the result of `d` is a C type Kairo spells with another
