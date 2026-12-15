@@ -27,7 +27,7 @@ from gen_softfloat import kfmt  # noqa: E402  (the repo's kfmt invocation)
 # The guards: where clang (and Sema) give the type. The same conditions as
 # Lib/builtin/fmt/fmt_buf.k's put_* and the f256 / f512 classes.
 G_F16 = 'defined!(__FLT16_MAX__)'
-G_BF16 = ('defined!(__x86_64__) || defined!(__i386__) || defined!(__aarch64__) || defined!(__arm__)'
+G_BF16 = ('defined!(__SSE2__) || defined!(__aarch64__) || defined!(__arm__)'
           '\n     || defined!(__riscv) || defined!(__loongarch__)')
 G_F80 = '(defined!(__x86_64__) || defined!(__i386__)) && !defined!(_MSC_VER) && !defined!(__ANDROID__)'
 G_F128 = 'defined!(__SIZEOF_FLOAT128__) || defined!(__wasm__)'
@@ -40,6 +40,25 @@ WIDEN = 'var w = self as f32\n        '
 WIDEN3 = 'var x = self as f64\n        var y = b as f64\n        var z = c as f64\n        '
 
 # name: (bits type, guard, sqrt body, fma body, to_bits body, guard comment)
+# x86 without SSE2: x87 rounds to 64 bits first, so f32 and f64 use the lane
+# forms, whose integer routines round once.
+G_X87 = '(defined!(__x86_64__) || defined!(__i386__)) && !defined!(__SSE2__)'
+X87_SQRT = 'return __builtin_simd_sqrt(__builtin_simd_splat<%s>(self))[0]'
+X87_FMA = '''return __builtin_simd_fma(
+                __builtin_simd_splat<@V@>(self),
+                __builtin_simd_splat<@V@>(b),
+                __builtin_simd_splat<@V@>(c),
+            )[0]'''
+
+
+def x87_or(soft, hard):
+    return f'''eval if {G_X87} {{
+            {soft}
+        }} else {{
+            {hard}
+        }}'''
+
+
 TYPES = {
     'f16': dict(
         u='u16', guard=G_F16,
@@ -64,19 +83,23 @@ TYPES = {
     ),
     'f32': dict(
         u='u32', guard=None, why=None,
-        sqrt='return __builtin_sqrtf(self)',
-        fma='return __builtin_fmaf(self, b, c)',
+        sqrt=x87_or(X87_SQRT % '__builtin_f32x4', 'return __builtin_sqrtf(self)'),
+        fma=x87_or(X87_FMA.replace('@V@', '__builtin_f32x4'), 'return __builtin_fmaf(self, b, c)'),
         bits='return __builtin_bitcast<u32, f32>(self)',
-        sqrt_doc='correctly rounded: `__builtin_sqrtf`',
-        fma_doc='`__builtin_fmaf`: the instruction, or libm\'s fmaf',
+        sqrt_doc='correctly rounded: `__builtin_sqrtf`, and where x87 is the only float\n'
+                 '    /// unit, whose fsqrt rounds to 64 bits first, the lane form\'s integer routine',
+        fma_doc='`__builtin_fmaf`: the instruction, or libm\'s fmaf. Where x87 is the only\n'
+                '    /// float unit, the lane form\'s integer routine, which needs no libm',
     ),
     'f64': dict(
         u='u64', guard=None, why=None,
-        sqrt='return __builtin_sqrt(self)',
-        fma='return __builtin_fma(self, b, c)',
+        sqrt=x87_or(X87_SQRT % '__builtin_f64x2', 'return __builtin_sqrt(self)'),
+        fma=x87_or(X87_FMA.replace('@V@', '__builtin_f64x2'), 'return __builtin_fma(self, b, c)'),
         bits='return __builtin_bitcast<u64, f64>(self)',
-        sqrt_doc='correctly rounded: `__builtin_sqrt`',
-        fma_doc='`__builtin_fma`: the instruction, or libm\'s fma',
+        sqrt_doc='correctly rounded: `__builtin_sqrt`, and where x87 is the only float\n'
+                 '    /// unit, whose fsqrt rounds to 64 bits first, the lane form\'s integer routine',
+        fma_doc='`__builtin_fma`: the instruction, or libm\'s fma. Where x87 is the only\n'
+                '    /// float unit, the lane form\'s integer routine, which needs no libm',
     ),
     'f80': dict(
         u='u128', guard=G_F80,
@@ -231,6 +254,13 @@ def header(name, brief, detail):
     return HEADER.replace('@BANNER@', banner).replace('@BRIEF@', brief).replace('@DETAIL@', detail)
 
 
+FMA_ODD_GATE = '''// f16 and bf16 alone compute through it, so it exists where one of them does. On
+// x86 without SSE2 neither does, and x86-64 then has no register to return an
+// f32 or f64 in.
+eval if defined!(__FLT16_MAX__) || defined!(__SSE2__) || defined!(__aarch64__) || defined!(__arm__)
+     || defined!(__riscv) || defined!(__loongarch__) {
+'''
+
 FMA_ODD = '''/// a * b + c for f16 / bf16 operands (widened, exactly, to f64), rounded to
 /// odd at f32 precision, which the caller rounds to nearest at its own.
 ///
@@ -331,7 +361,8 @@ def gen_eager():
     parts = [header('float_ext.k', 'The methods of the native float types: `extend f16` .. `extend f80`.',
                     detail)]
     parts.append('ffi "c++" import "rt/intrinsics.h"\n\nimport base::intrinsics::*\n')
-    parts.append(FMA_ODD + '\n')
+    odd = '\n'.join(('    ' + l) if l else l for l in FMA_ODD.rstrip('\n').split('\n'))
+    parts.append(FMA_ODD_GATE + odd + '\n}\n')
     for t in ('f16', 'bf16', 'f32', 'f64', 'f80'):
         parts.append(extend_block(t, TYPES[t], ''))
         parts.append('')

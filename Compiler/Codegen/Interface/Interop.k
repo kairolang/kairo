@@ -552,7 +552,8 @@ extend InterfaceEmitter {
     /// every float lane operation (_lane_helpers). Integer code only,
     /// correctly rounded, no division and no 128-bit type, so they need no
     /// library on any target, and `static`, so each object keeps its own.
-    /// Only an eval context spells them (EmitIR::_in_eval), so run-time
+    /// An eval context spells them (EmitIR::_in_eval), and run-time code only
+    /// where x87 is the only float unit (EmitIR::_float_routed), so run-time
     /// contraction elsewhere is untouched. f16, bf16, f80, f128 have no
     /// routine: fsp gives the IEEE result of the cases the evaluator refuses
     /// (1 NaN, 2 +inf, 3 -inf), 0 leaves the operator to it, which rounds
@@ -610,7 +611,21 @@ extend InterfaceEmitter {
         )
 
         lines.push(
-            "template <int OP, class A, class B> @FWD@auto @fop@(A&& a, B&& b) noexcept { using T = __remove_cvref(A); if constexpr (__is_same(T, __remove_cvref(B)) && (__is_same(T, float) || __is_same(T, double))) { if consteval { using F = @fb@<T>; constexpr unsigned long long one = ((1ull @SHL@ (F::E - 1)) - 1) @SHL@ F::M, sg = 1ull @SHL@ (F::M + F::E); unsigned long long x = __builtin_bit_cast(typename F::U, a), y = __builtin_bit_cast(typename F::U, b); unsigned long long r = OP == 3 ? ::@sfdiv@<F::M, F::E>(x, y) : OP == 2 ? ::@sffma@<F::M, F::E>(x, y, sg) : ::@sffma@<F::M, F::E>(x, one, OP == 1 ? y ^ sg : y); return __builtin_bit_cast(T, (typename F::U)r); } } else if constexpr (__is_same(T, __remove_cvref(B)) && __is_floating_point(T)) { if consteval { int k = ::@fsp@<OP, T>(a, b); if (k) { return k == 1 ? (T)__builtin_nan(\"\") : k == 2 ? (T)__builtin_inf() : -(T)__builtin_inf(); } } } if constexpr (OP == 0) { return static_cast<A&&>(a) + static_cast<B&&>(b); } else if constexpr (OP == 1) { return static_cast<A&&>(a) - static_cast<B&&>(b); } else if constexpr (OP == 2) { return static_cast<A&&>(a) * static_cast<B&&>(b); } else { return static_cast<A&&>(a) / static_cast<B&&>(b); } }",
+            "template <int M, int E> static constexpr unsigned long long @sfi2f@(bool neg, unsigned long long mag) noexcept { return mag ? ::@sfpack@<M, E>(neg, mag, 0, false) : 0; }",
+        )
+
+        // An integer of at most 64 bits to f32 / f64. x87 loads it exactly and
+        // keeps all 64 bits in the register, so there the cast is this one too
+        // (EmitIR::_int_to_float).
+        lines.push(
+            "template <class T, class F> @FWD@T @i2f@(F x) noexcept { bool neg = (F)-1 < (F)0 && x < (F)0; unsigned long long mag = neg ? 0ull - (unsigned long long)(long long)x : (unsigned long long)x; return __builtin_bit_cast(T, (typename @fb@<T>::U)::@sfi2f@<@fb@<T>::M, @fb@<T>::E>(neg, mag)); }",
+        )
+
+        // Where x87 is the only float unit the f32 / f64 arm runs at run time
+        // too: an x87 result keeps 64 bits of precision until it is stored.
+        var when = if (self._cg->opts.x87_only) => ("") else => "if consteval "
+        lines.push(
+            "template <int OP, class A, class B> @FWD@auto @fop@(A&& a, B&& b) noexcept { using T = __remove_cvref(A); if constexpr (__is_same(T, __remove_cvref(B)) && (__is_same(T, float) || __is_same(T, double))) { " + when + "{ using F = @fb@<T>; constexpr unsigned long long one = ((1ull @SHL@ (F::E - 1)) - 1) @SHL@ F::M, sg = 1ull @SHL@ (F::M + F::E); unsigned long long x = __builtin_bit_cast(typename F::U, a), y = __builtin_bit_cast(typename F::U, b); unsigned long long r = OP == 3 ? ::@sfdiv@<F::M, F::E>(x, y) : OP == 2 ? ::@sffma@<F::M, F::E>(x, y, sg) : ::@sffma@<F::M, F::E>(x, one, OP == 1 ? y ^ sg : y); return __builtin_bit_cast(T, (typename F::U)r); } } else if constexpr (__is_same(T, __remove_cvref(B)) && __is_floating_point(T)) { if consteval { int k = ::@fsp@<OP, T>(a, b); if (k) { return k == 1 ? (T)__builtin_nan(\"\") : k == 2 ? (T)__builtin_inf() : -(T)__builtin_inf(); } } } if constexpr (OP == 0) { return static_cast<A&&>(a) + static_cast<B&&>(b); } else if constexpr (OP == 1) { return static_cast<A&&>(a) - static_cast<B&&>(b); } else if constexpr (OP == 2) { return static_cast<A&&>(a) * static_cast<B&&>(b); } else { return static_cast<A&&>(a) / static_cast<B&&>(b); } }",
         )
 
         lines.push(
@@ -797,10 +812,6 @@ extend InterfaceEmitter {
         )
 
         lines.push(
-            "template <int M, int E> static constexpr unsigned long long @sfi2f@(bool neg, unsigned long long mag) noexcept { return mag ? ::@sfpack@<M, E>(neg, mag, 0, false) : 0; }",
-        )
-
-        lines.push(
             "template <int M, int E, int W, bool S> static constexpr unsigned long long @sff2i@(unsigned long long a) noexcept { using U = unsigned long long; constexpr int B = (1 @SHL@ (E - 1)) - 1; constexpr U EM = (1ull @SHL@ E) - 1; constexpr U FM = (1ull @SHL@ M) - 1; constexpr U WM = ~0ull @SHR@ (64 - W); constexpr int L = S ? W - 1 : W; U s = (a @SHR@ (M + E)) & 1, ea = (a @SHR@ M) & EM, fa = a & FM; if ((ea == EM && fa) || ea == 0) { return 0; } int x = (int)ea - B; if (x < 0 || (s && !S)) { return 0; } if (x >= L) { return s ? (1ull @SHL@ (W - 1)) : (S ? WM @SHR@ 1 : WM); } U m = fa | (1ull @SHL@ M); U mag = x >= M ? m @SHL@ (x - M) : m @SHR@ (M - x); return (s ? 0 - mag : mag) & WM; }",
         )
 
@@ -809,7 +820,7 @@ extend InterfaceEmitter {
         )
 
         lines.push(
-            "template <class T, class F> @FWD@T @fcv@(F x) noexcept { if constexpr (__is_floating_point(F) && __is_floating_point(T)) { return __builtin_bit_cast(T, (typename @fb@<T>::U)::@sfcvt@<@fb@<F>::M, @fb@<F>::E, @fb@<T>::M, @fb@<T>::E>(__builtin_bit_cast(typename @fb@<F>::U, x))); } else if constexpr (__is_floating_point(T)) { bool neg = (F)-1 < (F)0 && x < (F)0; unsigned long long mag = neg ? 0ull - (unsigned long long)(long long)x : (unsigned long long)x; return __builtin_bit_cast(T, (typename @fb@<T>::U)::@sfi2f@<@fb@<T>::M, @fb@<T>::E>(neg, mag)); } else { return (T)::@sff2i@<@fb@<F>::M, @fb@<F>::E, (int)sizeof(T) * 8, ((T)-1 < (T)0)>(__builtin_bit_cast(typename @fb@<F>::U, x)); } }",
+            "template <class T, class F> @FWD@T @fcv@(F x) noexcept { if constexpr (__is_floating_point(F) && __is_floating_point(T)) { return __builtin_bit_cast(T, (typename @fb@<T>::U)::@sfcvt@<@fb@<F>::M, @fb@<F>::E, @fb@<T>::M, @fb@<T>::E>(__builtin_bit_cast(typename @fb@<F>::U, x))); } else if constexpr (__is_floating_point(T)) { return ::@i2f@<T>(x); } else { return (T)::@sff2i@<@fb@<F>::M, @fb@<F>::E, (int)sizeof(T) * 8, ((T)-1 < (T)0)>(__builtin_bit_cast(typename @fb@<F>::U, x)); } }",
         )
 
         lines.push(

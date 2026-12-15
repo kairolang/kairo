@@ -1275,6 +1275,9 @@ pub class FrontendAction {
                     self._global_scope,
                     unwrap!(self._ci->foreign_registry()),
                 )
+
+                var x86 = bi->macro_predefined("__x86_64__") || bi->macro_predefined("__i386__")
+                self._ci->invocation()->target.x87_only = x86 && !bi->macro_predefined("__SSE2__")
             }
         }
 

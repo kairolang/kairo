@@ -920,8 +920,16 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             var fs = decl_fields(ow)
             for var i: usize = 0; i < fs.size(); ++i {
                 var *g = fs[i]
-                if !is_null_addr(g) && !g->is_static() && zst_verdict(g->type_) == ZstVerdict::Yes {
-                    why = f"a record with a zero-sized field ('{self._tu.decl_name(g)}')"
+                if is_null_addr(g) || g->is_static() {
+                    continue
+                }
+
+                // a field some instance makes zero-sized is laid out from the
+                // end of the one before it, and a bit-field has no such place
+                var z = zst_verdict(g->type_)
+                if z != ZstVerdict::No {
+                    why = if (z == ZstVerdict::Yes) => (f"a record with a zero-sized field ('{self._tu.decl_name(g)}')")
+                          else => f"a record with a field that may be zero-sized ('{self._tu.decl_name(g)}' of type '{self._tu.str(g->type_)}')"
                     break
                 }
             }

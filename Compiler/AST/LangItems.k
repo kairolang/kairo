@@ -3209,7 +3209,7 @@ pub class LowerTargets {
     /// forms pshufb, tbl and swizzle, q (the lane queries of a type
     /// parameter), the lane float routines (sffma, sfsqrt, sfpack, sfdiv,
     /// sfcmp, sfcvt, sfi2f, sff2i) and the eval forms built on them (fop,
-    /// fopa, fcmp, fcv on scalars; vop, vopa, vcmp, vcv on lanes).
+    /// fopa, i2f, fcmp, fcv on scalars; vop, vopa, vcmp, vcv on lanes).
     pub static fn lane_helper(const form: string) -> string {
         return "__kairo_l" + form
     }

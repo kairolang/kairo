@@ -62,6 +62,10 @@ import Interop::Clang::ClangBackend::{
     NATIVE_GROUP,
 }
 import Interop::Clang::ClangJobs::ClangJobs
+import Interop::Clang::Subtarget::{
+    join_words,
+    subtarget_features,
+}
 import Location::SourceManager::SourceManager
 import Native::TimeReport::TimeReport
 import Preprocessor::PreprocessorSymbolTable::PreprocessorSymbolTable
@@ -1071,7 +1075,13 @@ extend CompilerInstance {
                 if !uefi && !free {
                     var crt = self._builtins_src_dir()
                     if !crt.is_empty() {
+                        var sse2 = !x86 || self._bare_sse2()
+                        var x64  = tt.getArch() == llvm::Triple::x86_64
                         for *name in ResourceLayout::bare_builtins_sources() {
+                            if !sse2 && ResourceLayout::bare_builtin_needs_sse2(*name, x64) {
+                                continue
+                            }
+
                             out.push(
                                 classify_input(
                                     Path::join_str(crt, name->copy()),
@@ -1213,6 +1223,24 @@ extend CompilerInstance {
         }
 
         return self._os_include_with("nolibc_rt.c")
+    }
+
+    /// Whether the code of this x86 build may use SSE2: by the words the C
+    /// compile gets, --kernel-mode's -mno-sse first and the --mfeatures after
+    /// it. Asked of the backend's CPU table, which needs no started clang:
+    /// the runtime's source list is built before and after one runs.
+    priv fn _bare_sse2(self) -> bool {
+        var *tg = &self.invocation()->target
+        var feat = if (self.invocation()->codegen.kernel_mode) => ("-sse") else => ""
+        for const *w in tg->feature_list() {
+            feat = join_words(feat, *w)
+        }
+
+        return "sse2" in subtarget_features(
+            self._effective_triple(),
+            if (tg->mcpu.is_empty()) => (tg->march.copy()) else => tg->mcpu.copy(),
+            feat,
+        )
     }
 
     /// compiler-rt's builtins sources for a _bare_metal target's runtime: the

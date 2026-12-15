@@ -639,14 +639,7 @@ pub class PreProcessor {
         walker->set_invocation(self._inv)
         walker->set_left_out(&self._left_out)
         self._known_ffi(walker, fid)
-        var library = self._opts.max_token_count > 0
-            && ResourceLayout::is_library_file(
-                self._inv,
-                self._sm->get_filename(fid),
-            )
-
-        walker->set_library_file(library)
-
+        var library = self._mark_library(walker, fid)
         if self._prelude_fid != u32::MAX && !self._prelude_files.contains(fid as u64) {
             walker->set_prelude_scope(self._prelude_scope)
         }
@@ -819,6 +812,7 @@ pub class PreProcessor {
                 walker->set_backend(self._backend)
                 walker->set_invocation(self._inv)
                 self._known_ffi(walker, fid)
+                self._mark_library(walker, fid)
                 walker->set_replay(toks)
                 walker->collect_macros()
                 @destroy walker
@@ -828,6 +822,19 @@ pub class PreProcessor {
                 self._prelexed[fid as u64] = pf
             }
         }
+    }
+
+    /// Tell `walker` when `fid` is a toolchain library file under a token cap,
+    /// on every walk of it: _walk_one records the trip, no walk reports it.
+    priv fn _mark_library(self, walker: *PPWalker, fid: u32) -> bool {
+        var library = self._opts.max_token_count > 0
+            && ResourceLayout::is_library_file(
+                self._inv,
+                self._sm->get_filename(fid),
+            )
+
+        walker->set_library_file(library)
+        return library
     }
 
     /// What the scans read of `fid`'s ffi imports, for its walker.

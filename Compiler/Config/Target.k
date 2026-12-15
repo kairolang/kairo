@@ -247,6 +247,14 @@ pub class TargetOptions {
     /// available. Decides whether a diagnostic may suggest f128.
     pub var has_float128: bool = false
 
+    /// x86 code built without SSE2 (--kernel-mode, an --mcpu below pentium4,
+    /// --freestanding on i686): x87 is the only float unit. clang has no f16
+    /// or bf16 there (has_half_float), and x87 keeps a result at 64 bits of
+    /// precision, so f32 and f64 arithmetic runs on the integer routines
+    /// (EmitIR::_float_routed). From clang's predefined macros, so it is set
+    /// once the backend has started and before any Sema runs.
+    pub var x87_only: bool = false
+
     /// sizeof(wchar_t) * 8: 32 on most targets, 16 on Windows. The type
     /// store lays std::c_wchar out from it (BuiltinKind::CWChar). 0 means
     /// never filled, and the store keeps 32.

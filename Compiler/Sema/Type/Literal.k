@@ -145,6 +145,7 @@ import Sema::Type::OverloadResolution::{
     RANGE_HAS_END,
 }
 import Sema::Type::Stmt::TyperFrame
+import Sema::Type::TargetFeatures::has_half_float
 import Sema::Type::TypeUtil::bind_temp_edit
 import Support::NullAddr::unset_ptr
 import Support::UTF8View::UTF8View
@@ -903,7 +904,8 @@ pub class <T: type> LiteralTyping {
         }
 
         if n->is_pinned() {
-            return self.dyn()->tu.builtin(n->pinned_kind as BuiltinKind)
+            var pk = n->pinned_kind as BuiltinKind
+            return if (self._has_float(n, pk)) => (self.dyn()->tu.builtin(pk)) else => &null
         }
 
         if n->has_suffix() {
@@ -964,8 +966,19 @@ pub class <T: type> LiteralTyping {
         return n->imm->number_text(self.dyn()->sc->ctx->sm, &sep)
     }
 
+    /// has_half_float for the literal `n` of type `k`, poisoned when it is not.
+    priv fn _has_float(self, n: *Expr, k: BuiltinKind) -> bool {
+        if has_half_float(self.dyn()->sc, k, n->range) {
+            return true
+        }
+
+        self.dyn()->poison_only(n)
+        return false
+    }
+
     /// A literal must fit the float it takes (primitives.mdx, Floating-Point):
-    /// SC075E at `n` (written `src`) when `text` rounds to an infinity at `k`.
+    /// P003E at `n` when the target has no `k`, SC075E at `n` (written `src`)
+    /// when `text` rounds to an infinity at `k`.
     /// One that fits is still reported when it does not keep its value
     /// (_warn_rounded).
     priv fn _float_fits(self,
@@ -973,6 +986,10 @@ pub class <T: type> LiteralTyping {
                         const text: string,
                         const src:  string,
                         k:          BuiltinKind) -> bool {
+        if !self._has_float(n, k) {
+            return false
+        }
+
         if !literal_fits_float(text, k, false) {
             self.dyn()->fail(
                 n,

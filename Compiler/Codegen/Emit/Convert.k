@@ -1866,7 +1866,7 @@ extend EmitIR {
             return
         }
 
-        if kind == "static_cast" && self._int_to_bf16(n) {
+        if kind == "static_cast" && self._int_to_float(n) {
             return
         }
 
@@ -2020,16 +2020,24 @@ extend EmitIR {
     ///
     /// Taken for a builtin integer source of 32 bits or more; a narrower one
     /// is exact in f32 and keeps the plain conversion, as does an operand
-    /// typed only per instance. A nullable target (`x as bf16?`) converts to
-    /// its inner type first. True when the cast was spelled; false for any
-    /// other pair.
+    /// typed only per instance.
+    ///
+    /// Where x87 is the only float unit an integer of at most 64 bits with
+    /// more bits than f32's or f64's significand goes through the float
+    /// routines, `::__kairo_li2f<double>(e)`: x87 loads it exactly and the
+    /// backend leaves it in the register unrounded, so the plain cast compares
+    /// unequal to its own stored value. A wider one is a library call that
+    /// rounds once.
+    ///
+    /// A nullable target (`x as bf16?`) converts to its inner type first.
+    /// True when the cast was spelled; false for any other pair.
     ///
     /// ### Parameters
     /// - `n`: an `as` whose kind is static_cast.
     ///
     /// ### Returns
     /// Whether the cast was emitted here.
-    priv fn _int_to_bf16(self, n: *TypeCastExpr) -> bool {
+    priv fn _int_to_float(self, n: *TypeCastExpr) -> bool {
         if n->mode != CastMode::Default && n->mode != CastMode::Static {
             return false
         }
@@ -2041,13 +2049,29 @@ extend EmitIR {
             dst   = self._builtin_of(inner)
         }
 
-        if dst == &null || dst->builtin != BuiltinKind::BF16 {
+        if dst == &null {
+            return false
+        }
+
+        // The widest integer the plain cast converts with at most one rounding.
+        var plain: u64 = 31
+        var x87        = self._cg->opts.x87_only
+        if x87 && dst->builtin == BuiltinKind::F32 {
+            plain = 24
+        } else if x87 && dst->builtin == BuiltinKind::F64 {
+            plain = 53
+        } else if dst->builtin == BuiltinKind::BF16 {
+            x87 = false
+        } else {
             return false
         }
 
         var *st?  = n->operand->type_
         var *src? = self._builtin_of(st)
-        if src == &null || !src->info()->is_integer() || src->size_bits < 32 {
+        if src == &null
+            || !src->info()->is_integer()
+            || (src->size_bits as u64) <= plain
+            || (x87 && src->size_bits > 64) {
             return false
         }
 
@@ -2060,6 +2084,21 @@ extend EmitIR {
                 n->operand->range,
                 "static_cast<" + self._spell._type(n->target, &null) + ">(",
             )
+        }
+
+        if x87 {
+            self._cg->out()->spell(
+                n->operand->range,
+                "::" + LowerTargets::lane_helper("i2f") + "<" + bf + ">(",
+            )
+
+            self.emit(n->operand)
+            self._cg->out()->spell(
+                n->operand->range,
+                if (wrap) => ("))") else => ")",
+            )
+
+            return true
         }
 
         // Every name the body declares is reserved, so no macro of an

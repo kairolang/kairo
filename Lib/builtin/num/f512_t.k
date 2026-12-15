@@ -75,7 +75,7 @@ pub class F512 {
     // --- from other types: what `x as f512` lowers to ---------------------
 
     /// `x as f512` from f64, exactly (every f64 is an f512).
-    pub fn F512(self, v: f64) {
+    pub inline fn F512(self, v: f64) {
         self.bits = sf_cvt(
             F512::fmt_(),
             sf_fmt(64, 11),
@@ -84,7 +84,7 @@ pub class F512 {
     }
 
     /// `x as f512` from f32.
-    pub fn F512(self, v: f32) {
+    pub inline fn F512(self, v: f32) {
         self.bits = sf_cvt(
             F512::fmt_(),
             sf_fmt(32, 8),
@@ -205,7 +205,7 @@ pub class F512 {
     // but wasm: there a bf16 value's mere passing calls compiler-rt's
     // __truncsfbf2 with the wrong signature, a link warning in every
     // program.
-    eval if defined!(__x86_64__) || defined!(__i386__) || defined!(__aarch64__) || defined!(__arm__)
+    eval if defined!(__SSE2__) || defined!(__aarch64__) || defined!(__arm__)
          || defined!(__riscv) || defined!(__loongarch__) {
         /// `x as f512` from bf16.
         pub fn F512(self, v: bf16) {
@@ -221,12 +221,12 @@ pub class F512 {
     // __SIZEOF_FLOAT128__ marks __float128; wasm32 has it without the macro.
     eval if defined!(__SIZEOF_FLOAT128__) || defined!(__wasm__) {
         /// `x as f512` from f128.
-        pub fn F512(self, v: f128) {
+        pub inline fn F512(self, v: f128) {
             self.bits = sf_cvt(F512::fmt_(), sf_fmt(128, 15), __builtin_bitcast<u128, f128>(v) as u512)
         }
 
         /// `x as f128`, rounded once.
-        pub fn op as (const self) -> f128 {
+        pub inline fn op as (const self) -> f128 {
             return __builtin_bitcast<f128, u128>(sf_cvt(sf_fmt(128, 15), F512::fmt_(), self.bits) as u128)
         }
     }
@@ -266,14 +266,14 @@ pub class F512 {
     // --- to other types: what `x as T` lowers to ---------------------------
 
     /// `x as f64`, rounded once (never through an intermediate format).
-    pub fn op as (const self) -> f64 {
+    pub inline fn op as (const self) -> f64 {
         return __builtin_bitcast<f64, u64>(
             sf_cvt(sf_fmt(64, 11), F512::fmt_(), self.bits) as u64,
         )
     }
 
     /// `x as f32`, rounded once.
-    pub fn op as (const self) -> f32 {
+    pub inline fn op as (const self) -> f32 {
         return __builtin_bitcast<f32, u32>(
             sf_cvt(sf_fmt(32, 8), F512::fmt_(), self.bits) as u32,
         )

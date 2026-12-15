@@ -141,7 +141,7 @@ pub class BuiltinImport {
     }
 
     /// Is `name` a predefined macro of the target (Compiler/Spec/Eval.md#defined).
-    fn macro_predefined(self, const name: string) -> bool {
+    pub fn macro_predefined(self, const name: string) -> bool {
         if self._oracle == &null {
             return false
         }

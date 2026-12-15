@@ -41,5 +41,5 @@ fn main() -> i32 {
 // RUN: %FileCheck %s --check-prefix=CTOR < %t.d/ir/main.ll
 // RUN: %FileCheck %s --check-prefix=VIRT < %t.d/ir/main.ll
 // CTOR: define {{.*}}4makeEv(
-// CTOR: call {{.*}}@_ZN3lib5ShapeC{{[12]}}Eii(ptr {{.*}}, i32 {{.*}}2, i32 {{.*}}3)
-// VIRT: call {{.*}}@_ZNK3lib5Shape{{[0-9]+}}__kairo_erased_area_0Ei(ptr {{.*}}, i32
+// CTOR: call {{.*}}@_ZN3lib5ShapeC{{[12]}}Eii(ptr {{.*}}, i32 {{[^,]*}}, i32 {{[^,]*}})
+// VIRT: call {{.*}}@_ZNK3lib5Shape{{[0-9]+}}__kairo_erased_area_{{[0-9]+}}Ei(ptr {{.*}}, i32

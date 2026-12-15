@@ -1447,9 +1447,10 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
 
     /// The float routines' decision (InterfaceEmitter): a float `+ - * /`
     /// in an eval context, or any lane type or form, whose float eval forms
-    /// run on them.
+    /// run on them. Always where x87 is the only float unit: run-time
+    /// arithmetic uses them there (EmitIR::_float_routed).
     fn float_routines(self) -> bool {
-        return self.needs_eval_float || self.lane_helpers()
+        return self._cg->opts.x87_only || self.needs_eval_float || self.lane_helpers()
     }
 
     /// The lane helpers are written, not only the mask record: a header

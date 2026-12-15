@@ -389,7 +389,7 @@ fn layout_special(buf: unsafe *u8, at: usize, nan: bool) -> usize {
 /// whatever its sign and payload.
 ///
 /// **Precondition:** `buf` is valid for writes of `F64_TEXT_MAX` (24) bytes.
-prot fn f64_to_text(v: f64, buf: unsafe *u8) -> usize {
+prot inline fn f64_to_text(v: f64, buf: unsafe *u8) -> usize {
     var bits: u64 = 0
     unsafe {
         __builtin_copy(&bits as unsafe *u8, &v as unsafe *const u8, 8)
@@ -422,7 +422,7 @@ prot fn f64_to_text(v: f64, buf: unsafe *u8) -> usize {
 /// The f32 counterpart of `f64_to_text`.
 ///
 /// **Precondition:** `buf` is valid for writes of `F32_TEXT_MAX` (15) bytes.
-prot fn f32_to_text(v: f32, buf: unsafe *u8) -> usize {
+prot inline fn f32_to_text(v: f32, buf: unsafe *u8) -> usize {
     var bits: u32 = 0
     unsafe {
         __builtin_copy(&bits as unsafe *u8, &v as unsafe *const u8, 4)
@@ -1045,9 +1045,10 @@ priv static const NUMTEXT_EXACT_POW10_F32: [f32; 11] = [
 ]
 
 /// Whether the float unit rounds each f32 and f64 operation once, to the
-/// type: true for the SSE2 unit every x86-64 has and for AArch64, false for
-/// x87 (excess precision) and soft-float targets, which keep to integers.
-eval FLOAT_OPS_EXACT: bool = defined!(__x86_64__) || defined!(__aarch64__)
+/// type: true for x86-64's SSE2 unit and for AArch64, false for x87 (excess
+/// precision; x86-64 has only it under --kernel-mode) and soft-float targets,
+/// which keep to integers.
+eval FLOAT_OPS_EXACT: bool = (defined!(__x86_64__) && defined!(__SSE2__)) || defined!(__aarch64__)
 
 /// `w * 10^q` rounded once, when that is one float operation on exact
 /// operands (W. D. Clinger, "How to Read Floating Point Numbers

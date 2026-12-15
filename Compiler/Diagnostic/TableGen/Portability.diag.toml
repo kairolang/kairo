@@ -59,13 +59,12 @@ group = "portability"
     for. the effective target triple - `--target` if given, otherwise the host triple, after
     `-m32`/`-m64` - is named in the diagnostic.
 
-    today `f80` is the only such type. it is the x87 80-bit extended format: 1 sign bit, 15 exponent
-    bits and a 64-bit significand with an EXPLICIT integer bit, which no IEEE interchange format has.
-    `f80` lowers to C++ `long double`, so it exists exactly where the target ABI's `long double` IS
-    x87 extended. that is a property of the ABI, not the CPU: x86_64-windows-msvc has x87 hardware
-    and a binary64 `long double`, and x86_64-linux-android has a binary128 one. off x86, `long double`
-    is binary64 (Apple, MSVC), binary128 (AArch64 and RISC-V Linux, s390x) or IBM double-double
-    (PowerPC64).
+    `f80` is the x87 80-bit extended format: 1 sign bit, 15 exponent bits and a 64-bit significand
+    with an EXPLICIT integer bit, which no IEEE interchange format has. `f80` lowers to C++
+    `long double`, so it exists exactly where the target ABI's `long double` IS x87 extended. that is
+    a property of the ABI, not the CPU: x86_64-windows-msvc has x87 hardware and a binary64
+    `long double`, and x86_64-linux-android has a binary128 one. off x86, `long double` is binary64
+    (Apple, MSVC), binary128 (AArch64 and RISC-V Linux, s390x) or IBM double-double (PowerPC64).
 
 ```kairo
     // building with --target=aarch64-unknown-linux-gnu
@@ -80,7 +79,18 @@ group = "portability"
     would turn a build error into a numerical difference discovered much later and much further
     away. the choice is yours to write down.
 
+    `f16` and `bf16` need SSE2 on x86. a compile without it has neither: `--kernel-mode`, a CPU
+    older than the pentium 4 (`--mcpu=pentium`), or `--freestanding` on i686.
+
+```kairo
+    // building with --kernel-mode
+    var h: f16 = 1.5;   // error: f16 needs SSE2
+```
+
     ## how to fix
+
+    **`f16` or `bf16` without SSE2?** compute in `f32` and store the encoding in a `u16`, or build
+    for a CPU that has SSE2.
 
     **matching a C `long double` across FFI?** use the type the diagnostic names: `f64` where
     `long double` is binary64, `f128` where it is binary128. that is not a compromise, it is the

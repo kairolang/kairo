@@ -770,6 +770,15 @@ pub class EmitIR {
         return f != &null && self._compile_time(unwrap!(f))
     }
 
+    /// Whether `+ - * /` on f32 and f64 here runs on the float routines: in an
+    /// eval context, and everywhere when x87 is the only float unit. x87
+    /// computes with a 64-bit significand and the backend leaves a result in
+    /// its register unrounded, so `a * b == c` would compare the wrong value
+    /// and a stored one is rounded twice.
+    prot fn _float_routed(self) -> bool {
+        return self._cg->opts.x87_only || self._in_eval()
+    }
+
     /// `f` is an eval field's initializer thunk (FieldInitLowering): a
     /// compiler-made consteval function the field's definition calls.
     prot fn _eval_thunk(self, f: *FunctionDecl) -> bool {

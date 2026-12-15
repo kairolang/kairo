@@ -10284,7 +10284,8 @@ group = "attributes"
 
     - `@pack(N)` with N above 1 on a generic record, a class with a base or a virtual method,
       or a record with a field whose alignment is not known where the record is declared;
-    - `@bitfield(N)` in a record that also has a zero-sized field;
+    - `@bitfield(N)` in a record that also has a zero-sized field, or one of a generic
+      parameter's type, which an instance may make zero-sized;
     - `@bitfield(N)` in an `@pack(M)` record when the field's type is aligned above M: the two
       C++ ABIs place such a field differently.
 

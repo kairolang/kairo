@@ -38,61 +38,67 @@ ffi "c++" import "rt/intrinsics.h"
 
 import base::intrinsics::*
 
-/// a * b + c for f16 / bf16 operands (widened, exactly, to f64), rounded to
-/// odd at f32 precision, which the caller rounds to nearest at its own.
-///
-/// One rounding, not two: rounding the exact sum to nearest at f32 and then
-/// again at 11 or 8 bits can land on the wrong side of a midpoint. Rounding
-/// to odd keeps "it was inexact" in the last bit, and with two or more spare
-/// bits (24 >= 11 + 2) the second rounding to nearest is then the correctly
-/// rounded result (Boldo and Melquiond, "Emulation of FMA and correctly
-/// rounded sums: proved algorithms using rounding to odd", 2008). The steps:
-///   - p = a * b is exact: at most 22 significant bits, and the exponents
-///     of f16 / bf16 are far inside f64's range;
-///   - s + lo = p + c exactly (Knuth's TwoSum), s rounded to nearest; when
-///     lo is nonzero and s even, s moves one ulp toward lo: odd at 53 bits;
-///   - f = s rounded to f32, moved the same way when inexact and even: odd
-///     at 24 bits (rounding to odd twice is rounding to odd once). f32
-///     shares bf16's exponent range and has 16 more bits at every
-///     magnitude, subnormals included, so the margin holds everywhere.
-/// A NaN or infinite operand makes s non-finite, and both adjustments are
-/// skipped: the result is what IEEE says for those.
-priv inline fn float_ext_fma_odd_(a: f64, b: f64, c: f64) -> f32 {
-    var p = a * b
-    var s = p + c
-    if kairo_rt_fp_isfinite(s) {
-        var bb = s - p
-        var lo = p - (s - bb) + (c - bb)
-        if lo != 0.0 {
-            var sb = __builtin_bitcast<u64, f64>(s)
-            if (sb & 1) == 0 {
-                // s != 0 here: a sum that rounds to zero is exact.
-                if lo > 0.0 == s > 0.0 {
-                    sb = sb + 1
+// f16 and bf16 alone compute through it, so it exists where one of them does. On
+// x86 without SSE2 neither does, and x86-64 then has no register to return an
+// f32 or f64 in.
+eval if defined!(__FLT16_MAX__) || defined!(__SSE2__) || defined!(__aarch64__) || defined!(__arm__)
+     || defined!(__riscv) || defined!(__loongarch__) {
+    /// a * b + c for f16 / bf16 operands (widened, exactly, to f64), rounded to
+    /// odd at f32 precision, which the caller rounds to nearest at its own.
+    ///
+    /// One rounding, not two: rounding the exact sum to nearest at f32 and then
+    /// again at 11 or 8 bits can land on the wrong side of a midpoint. Rounding
+    /// to odd keeps "it was inexact" in the last bit, and with two or more spare
+    /// bits (24 >= 11 + 2) the second rounding to nearest is then the correctly
+    /// rounded result (Boldo and Melquiond, "Emulation of FMA and correctly
+    /// rounded sums: proved algorithms using rounding to odd", 2008). The steps:
+    ///   - p = a * b is exact: at most 22 significant bits, and the exponents
+    ///     of f16 / bf16 are far inside f64's range;
+    ///   - s + lo = p + c exactly (Knuth's TwoSum), s rounded to nearest; when
+    ///     lo is nonzero and s even, s moves one ulp toward lo: odd at 53 bits;
+    ///   - f = s rounded to f32, moved the same way when inexact and even: odd
+    ///     at 24 bits (rounding to odd twice is rounding to odd once). f32
+    ///     shares bf16's exponent range and has 16 more bits at every
+    ///     magnitude, subnormals included, so the margin holds everywhere.
+    /// A NaN or infinite operand makes s non-finite, and both adjustments are
+    /// skipped: the result is what IEEE says for those.
+    priv inline fn float_ext_fma_odd_(a: f64, b: f64, c: f64) -> f32 {
+        var p = a * b
+        var s = p + c
+        if kairo_rt_fp_isfinite(s) {
+            var bb = s - p
+            var lo = p - (s - bb) + (c - bb)
+            if lo != 0.0 {
+                var sb = __builtin_bitcast<u64, f64>(s)
+                if (sb & 1) == 0 {
+                    // s != 0 here: a sum that rounds to zero is exact.
+                    if lo > 0.0 == s > 0.0 {
+                        sb = sb + 1
+                    } else {
+                        sb = sb - 1
+                    }
+
+                    s = __builtin_bitcast<f64, u64>(sb)
+                }
+            }
+        }
+
+        var f = s as f32
+        if kairo_rt_fp_isfinite(f) && (f as f64) != s {
+            var fb = __builtin_bitcast<u32, f32>(f)
+            if (fb & 1) == 0 {
+                if kairo_rt_fp_abs(s) > (kairo_rt_fp_abs(f) as f64) {
+                    fb = fb + 1
                 } else {
-                    sb = sb - 1
+                    fb = fb - 1
                 }
 
-                s = __builtin_bitcast<f64, u64>(sb)
+                f = __builtin_bitcast<f32, u32>(fb)
             }
         }
+
+        return f
     }
-
-    var f = s as f32
-    if kairo_rt_fp_isfinite(f) && (f as f64) != s {
-        var fb = __builtin_bitcast<u32, f32>(f)
-        if (fb & 1) == 0 {
-            if kairo_rt_fp_abs(s) > (kairo_rt_fp_abs(f) as f64) {
-                fb = fb + 1
-            } else {
-                fb = fb - 1
-            }
-
-            f = __builtin_bitcast<f32, u32>(fb)
-        }
-    }
-
-    return f
 }
 
 // clang defines __FLT16_MAX__ exactly where _Float16 exists.
@@ -178,7 +184,7 @@ eval if defined!(__FLT16_MAX__) {
 // RISC-V, LoongArch. Not WebAssembly: its f32 -> bf16 narrowing calls
 // __truncsfbf2 with a signature compiler-rt does not define (P706), so a
 // wasm link warns L002W in every program; fmt_buf.k's put_bf16 only widens.
-eval if defined!(__x86_64__) || defined!(__i386__) || defined!(__aarch64__) || defined!(__arm__)
+eval if defined!(__SSE2__) || defined!(__aarch64__) || defined!(__arm__)
      || defined!(__riscv) || defined!(__loongarch__) {
     extend bf16 {
         /// The encoding (bit 15 the sign).
@@ -265,17 +271,33 @@ extend f32 {
 
     /// The square root; sqrt(-0) is -0, other negatives NaN.
     ///
-    /// Correctly rounded: `__builtin_sqrtf`.
+    /// Correctly rounded: `__builtin_sqrtf`, and where x87 is the only float
+    /// unit, whose fsqrt rounds to 64 bits first, the lane form's integer routine.
     /// A NaN result is the one the hardware or libm gives.
     pub inline fn sqrt(const self) -> f32 {
-        return __builtin_sqrtf(self)
+        eval if (defined!(__x86_64__) || defined!(__i386__)) && !defined!(__SSE2__) {
+            return __builtin_simd_sqrt(
+                __builtin_simd_splat<__builtin_f32x4>(self),
+            )[0]
+        } else {
+            return __builtin_sqrtf(self)
+        }
     }
 
     /// self * b + c, rounded once.
     ///
-    /// `__builtin_fmaf`: the instruction, or libm's fmaf.
+    /// `__builtin_fmaf`: the instruction, or libm's fmaf. Where x87 is the only
+    /// float unit, the lane form's integer routine, which needs no libm.
     pub inline fn fma(const self, b: f32, c: f32) -> f32 {
-        return __builtin_fmaf(self, b, c)
+        eval if (defined!(__x86_64__) || defined!(__i386__)) && !defined!(__SSE2__) {
+            return __builtin_simd_fma(
+                __builtin_simd_splat<__builtin_f32x4>(self),
+                __builtin_simd_splat<__builtin_f32x4>(b),
+                __builtin_simd_splat<__builtin_f32x4>(c),
+            )[0]
+        } else {
+            return __builtin_fmaf(self, b, c)
+        }
     }
 
     /// |self|: the sign bit cleared.
@@ -337,17 +359,33 @@ extend f64 {
 
     /// The square root; sqrt(-0) is -0, other negatives NaN.
     ///
-    /// Correctly rounded: `__builtin_sqrt`.
+    /// Correctly rounded: `__builtin_sqrt`, and where x87 is the only float
+    /// unit, whose fsqrt rounds to 64 bits first, the lane form's integer routine.
     /// A NaN result is the one the hardware or libm gives.
     pub inline fn sqrt(const self) -> f64 {
-        return __builtin_sqrt(self)
+        eval if (defined!(__x86_64__) || defined!(__i386__)) && !defined!(__SSE2__) {
+            return __builtin_simd_sqrt(
+                __builtin_simd_splat<__builtin_f64x2>(self),
+            )[0]
+        } else {
+            return __builtin_sqrt(self)
+        }
     }
 
     /// self * b + c, rounded once.
     ///
-    /// `__builtin_fma`: the instruction, or libm's fma.
+    /// `__builtin_fma`: the instruction, or libm's fma. Where x87 is the only
+    /// float unit, the lane form's integer routine, which needs no libm.
     pub inline fn fma(const self, b: f64, c: f64) -> f64 {
-        return __builtin_fma(self, b, c)
+        eval if (defined!(__x86_64__) || defined!(__i386__)) && !defined!(__SSE2__) {
+            return __builtin_simd_fma(
+                __builtin_simd_splat<__builtin_f64x2>(self),
+                __builtin_simd_splat<__builtin_f64x2>(b),
+                __builtin_simd_splat<__builtin_f64x2>(c),
+            )[0]
+        } else {
+            return __builtin_fma(self, b, c)
+        }
     }
 
     /// |self|: the sign bit cleared.

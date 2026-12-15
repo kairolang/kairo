@@ -103,6 +103,9 @@ pub class EmitOptions {
     /// initial-exec access only in its REX.W movq / addq form, and x32's is a
     /// REX-less movl, so Speller::tls_model never picks initial-exec there.
     pub var x32: bool = false
+    /// TargetOptions::x87_only: f32 and f64 arithmetic runs on the float
+    /// routines at run time too (EmitIR::_float_routed).
+    pub var x87_only: bool = false
     /// The target is 16-bit x86 code (`i686-unknown-none-code16`): an
     /// initial-exec access names its GOT slot by an absolute address, which
     /// 16-bit code encodes in 16 bits and no TLS relocation has that size,
@@ -234,6 +237,7 @@ pub class CodegenContext {
             var tt = ctx->ci->target.effective_triple.copy()
             self.opts.x32 = tt.starts_with("x86_64") && tt.ends_with("x32")
             self.opts.code16       = tt.ends_with("code16")
+            self.opts.x87_only     = ctx->ci->target.x87_only
             self.opts.agree_no_adl = ctx->ci->codegen.test_sema_agreement_no_adl
             var sw = ctx->ci->codegen.test_sema_agreement_swap.copy()
             for var i: usize = 0; i < sw.size(); ++i {

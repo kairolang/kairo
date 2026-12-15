@@ -153,7 +153,7 @@ priv fn f8_nan_(neg: bool, mant: u32, fnz: bool) -> u8 {
 
 /// The encoding nearest the f64 `v`: what every float converts through
 /// when it is exact in f64 (f32, f16, bf16 and f64 itself).
-priv fn f8_from_f64_(v: f64, mant: u32, bias: i32, fnz: bool) -> u8 {
+priv inline fn f8_from_f64_(v: f64, mant: u32, bias: i32, fnz: bool) -> u8 {
     var w   = v.to_bits()
     var neg = (w >> 63) != 0
     var exp = ((w >> 52) & 0x7FF) as i32
@@ -179,7 +179,7 @@ priv fn f8_from_f64_(v: f64, mant: u32, bias: i32, fnz: bool) -> u8 {
 }
 
 /// The encoding as an f32, exactly: every value of both formats is one.
-priv fn f8_to_f32_(b: u8, mant: u32, bias: i32, fnz: bool) -> f32 {
+priv inline fn f8_to_f32_(b: u8, mant: u32, bias: i32, fnz: bool) -> f32 {
     var neg             = (b & 0x80) != 0
     var top:        u32 = (1 as u32) << mant
     var field           = ((b & 0x7F) as u32) >> mant
@@ -249,12 +249,12 @@ pub class F8E4M3 {
     // --- from other types: what `x as f8e4m3` lowers to ---------------------
 
     /// From f64, rounded once.
-    pub fn F8E4M3(self, v: f64) {
+    pub inline fn F8E4M3(self, v: f64) {
         self.bits = f8_from_f64_(v, 3, 7, true)
     }
 
     /// From f32, rounded once (f32 is exact in f64).
-    pub fn F8E4M3(self, v: f32) {
+    pub inline fn F8E4M3(self, v: f32) {
         self.bits = f8_from_f64_(v, 3, 7, true)
     }
 
@@ -323,7 +323,7 @@ pub class F8E4M3 {
     }
 
     // The arches clang gives __bf16, but wasm (f256_t.k says why).
-    eval if defined!(__x86_64__) || defined!(__i386__) || defined!(__aarch64__) || defined!(__arm__)
+    eval if defined!(__SSE2__) || defined!(__aarch64__) || defined!(__arm__)
          || defined!(__riscv) || defined!(__loongarch__) {
         /// From bf16, rounded once (bf16 is exact in f64).
         pub fn F8E4M3(self, v: bf16) { self.bits = f8_from_f64_(v, 3, 7, true) }
@@ -335,14 +335,14 @@ pub class F8E4M3 {
     // __SIZEOF_FLOAT128__ marks __float128; wasm32 has it without the macro.
     eval if defined!(__SIZEOF_FLOAT128__) || defined!(__wasm__) {
         /// From f128, rounded once.
-        pub fn F8E4M3(self, v: f128) { self.bits = F8E4M3::from_f128_(v) }
+        pub inline fn F8E4M3(self, v: f128) { self.bits = F8E4M3::from_f128_(v) }
 
         /// To f128, exactly.
-        pub fn op as (const self) -> f128 { return self.to_f32() as f128 }
+        pub inline fn op as (const self) -> f128 { return self.to_f32() as f128 }
 
         /// The encoding nearest the f128 `v`: its 113-bit significand cut to
         /// the 64 bits f8_encode_ takes, the rest a sticky bit.
-        priv static fn from_f128_(v: f128) -> u8 {
+        priv static inline fn from_f128_(v: f128) -> u8 {
             var w   = __builtin_bitcast<u128, f128>(v)
             var neg = (w >> 127) != 0
             var exp = ((w >> 112) & 0x7FFF) as i32
@@ -365,17 +365,17 @@ pub class F8E4M3 {
     // --- to other types: what `x as T` lowers to ----------------------------
 
     /// The value as an f32, exactly.
-    pub fn to_f32(const self) -> f32 {
+    pub inline fn to_f32(const self) -> f32 {
         return f8_to_f32_(self.bits, 3, 7, true)
     }
 
     /// To f32, exactly.
-    pub fn op as (const self) -> f32 {
+    pub inline fn op as (const self) -> f32 {
         return self.to_f32()
     }
 
     /// To f64, exactly.
-    pub fn op as (const self) -> f64 {
+    pub inline fn op as (const self) -> f64 {
         return self.to_f32()
     }
 
@@ -569,12 +569,12 @@ pub class F8E5M2 {
     }
 
     /// From f64, rounded once.
-    pub fn F8E5M2(self, v: f64) {
+    pub inline fn F8E5M2(self, v: f64) {
         self.bits = f8_from_f64_(v, 2, 15, false)
     }
 
     /// From f32, rounded once.
-    pub fn F8E5M2(self, v: f32) {
+    pub inline fn F8E5M2(self, v: f32) {
         self.bits = f8_from_f64_(v, 2, 15, false)
     }
 
@@ -641,7 +641,7 @@ pub class F8E5M2 {
         pub fn op as (const self) -> f16 { return self.to_f32() as f16 }
     }
 
-    eval if defined!(__x86_64__) || defined!(__i386__) || defined!(__aarch64__) || defined!(__arm__)
+    eval if defined!(__SSE2__) || defined!(__aarch64__) || defined!(__arm__)
          || defined!(__riscv) || defined!(__loongarch__) {
         /// From bf16, rounded once.
         pub fn F8E5M2(self, v: bf16) { self.bits = f8_from_f64_(v, 2, 15, false) }
@@ -652,13 +652,13 @@ pub class F8E5M2 {
 
     eval if defined!(__SIZEOF_FLOAT128__) || defined!(__wasm__) {
         /// From f128, rounded once.
-        pub fn F8E5M2(self, v: f128) { self.bits = F8E5M2::from_f128_(v) }
+        pub inline fn F8E5M2(self, v: f128) { self.bits = F8E5M2::from_f128_(v) }
 
         /// To f128, exactly.
-        pub fn op as (const self) -> f128 { return self.to_f32() as f128 }
+        pub inline fn op as (const self) -> f128 { return self.to_f32() as f128 }
 
         /// The encoding nearest the f128 `v` (F8E4M3::from_f128_'s rule).
-        priv static fn from_f128_(v: f128) -> u8 {
+        priv static inline fn from_f128_(v: f128) -> u8 {
             var w   = __builtin_bitcast<u128, f128>(v)
             var neg = (w >> 127) != 0
             var exp = ((w >> 112) & 0x7FFF) as i32
@@ -683,17 +683,17 @@ pub class F8E5M2 {
     }
 
     /// The value as an f32, exactly.
-    pub fn to_f32(const self) -> f32 {
+    pub inline fn to_f32(const self) -> f32 {
         return f8_to_f32_(self.bits, 2, 15, false)
     }
 
     /// To f32, exactly.
-    pub fn op as (const self) -> f32 {
+    pub inline fn op as (const self) -> f32 {
         return self.to_f32()
     }
 
     /// To f64, exactly.
-    pub fn op as (const self) -> f64 {
+    pub inline fn op as (const self) -> f64 {
         return self.to_f32()
     }
 

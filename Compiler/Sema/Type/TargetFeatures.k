@@ -29,7 +29,12 @@ import AST::DeclFacts::{
     tu_of,
 }
 import AST::Node::Base::Decl
+import AST::Node::CanonicalNodes::{
+    BuiltinKind,
+    builtin_info,
+}
 import AST::Node::Declarations::FunctionDecl
+import Diagnostic::Registry::DiagID
 import Interop::Clang::Subtarget::{
     TargetFamily,
     feature_words,
@@ -39,12 +44,14 @@ import Interop::Clang::Subtarget::{
     subtarget_features,
     target_family,
 }
+import Location::SourceRange::SourceRange
 import Sema::Foreign::ForeignInstantiate::ForeignInstantiate
 import Sema::SemaContext::SemaContext
 import Support::Ascii::{
     split,
     trim,
 }
+import Support::NullAddr::is_null_addr
 
 /// The compile line's target words: triple, CPU and feature words.
 pub class TargetWords {
@@ -79,6 +86,40 @@ pub fn compile_family(sc: *SemaContext) -> TargetFamily {
     }
 
     return target_family(w.triple)
+}
+
+/// Whether the target has `bk`, with P003E at `range` when it does not. Only
+/// f16 and bf16 are asked: on x86 clang has neither type without SSE2, and
+/// x87 has no instruction for them. Every spelling that gives a value one of
+/// them asks (the type, a literal's suffix, `f16::MAX`), so a program that
+/// names neither never hears of it.
+pub fn has_half_float(sc: *SemaContext, bk: BuiltinKind, range: SourceRange) -> bool {
+    if bk != BuiltinKind::F16 && bk != BuiltinKind::BF16 {
+        return true
+    }
+
+    if is_null_addr(sc->ctx) || is_null_addr(sc->ctx->ci) || !sc->ctx->ci->target.x87_only {
+        return true
+    }
+
+    var *ci  = sc->ctx->ci
+    var sp   = builtin_info(bk)->spelling.copy()
+    var why  = f"the effective target is '{ci->target.describe()}', compiled without SSE2"
+    var lift = "build for a CPU that has SSE2 (--mcpu=pentium4 or later)"
+    if ci->codegen.kernel_mode {
+        why += ": --kernel-mode turns it off"
+        lift = "build without --kernel-mode"
+    }
+
+    sc->diag->report(
+        DiagID::P003E,
+        range.start,
+        f"'{sp}' needs SSE2, which this compile does not have",
+    ).first(range)->note(range.start, why)->note(
+        range.start,
+        f"compute in 'f32' and store the encoding in a 'u16', or {lift}; see --explain P003E",
+    )->emit()
+    return false
 }
 
 /// Whether `f` carries a `@target` (on any declaration of its chain or its

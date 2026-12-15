@@ -8,7 +8,8 @@ import std::io::println
 struct <T> Gen {
     @bitfield(3) var a: u32
     @bitfield(7) var c: u32
-    var              b: T
+    var              b: u8
+    var              p: *T?
 }
 
 class Base { pub var x: u8 = 1 }
@@ -35,13 +36,13 @@ fn at(base: unsafe *u8, p: unsafe *u8) -> usize {
 }
 
 fn main() -> i32 {
-    var        g   = Gen<u8> { a: 1, c: 2, b: 3 }
+    var        g   = Gen<u8> { a: 1, c: 2, b: 3, p: null }
     var unsafe *pg = unsafe (unsafe &g as unsafe *u8)
     println(
         f"Gen<u8> {sizeof Gen<u8>} {alignof Gen<u8>} b={at(pg, unsafe &g.b)}",
     )
 
-    var        w   = Gen<u64> { a: 1, c: 2, b: 3 }
+    var        w   = Gen<u64> { a: 1, c: 2, b: 3, p: null }
     var unsafe *pw = unsafe (unsafe &w as unsafe *u8)
     println(
         f"Gen<u64> {sizeof Gen<u64>} {alignof Gen<u64>} b={at(pw, unsafe (unsafe &w.b as unsafe *u8))}",
@@ -62,7 +63,7 @@ fn main() -> i32 {
     g.a = 7
     g.a += 2
     g.c = 100
-    w.b = 1 << 40
+    w.b = 200
     d.a += 7
     v.a = 6
     println(
@@ -78,12 +79,12 @@ fn main() -> i32 {
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -o %t.exe --cache-dir %t.d
 // RUN: %t.exe | %FileCheck %s --match-full-lines
-// CHECK: Gen<u8> 4 4 b=2
-// CHECK-NEXT: Gen<u64> 16 8 b=8
+// CHECK: Gen<u8> 16 8 b=2
+// CHECK-NEXT: Gen<u64> 16 8 b=2
 // CHECK-NEXT: Derived 4 4 b=2
 // CHECK-NEXT: Virt 16 8 b=9
-// CHECK-NEXT: Opt 8
-// CHECK-NEXT: values 1 100 3 1 2 1099511627776 1 1 3 6 5
+// CHECK-NEXT: Opt 24
+// CHECK-NEXT: values 1 100 3 1 2 200 1 1 3 6 5
 
 // RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-DAG: unsigned int a{{ ?}}: 3

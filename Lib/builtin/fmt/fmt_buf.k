@@ -436,8 +436,9 @@ pub class FmtBuf {
 
     // __bf16 has no feature macro in clang 22 (__BFLT16_MAX__ is never
     // predefined), so the arches clang gives it: x86 (SSE2), Arm, AArch64,
-    // RISC-V, LoongArch, WebAssembly. Not PowerPC, SystemZ, MIPS or SPARC.
-    eval if defined!(__x86_64__) || defined!(__i386__) || defined!(__aarch64__) || defined!(__arm__)
+    // RISC-V, LoongArch, WebAssembly. Not x86 without SSE2, PowerPC, SystemZ,
+    // MIPS or SPARC.
+    eval if defined!(__SSE2__) || defined!(__aarch64__) || defined!(__arm__)
          || defined!(__riscv) || defined!(__loongarch__) || defined!(__wasm__) {
         /// Appends an `bf16` hole via the runtime formatter (rt/fmt.h), honouring the sign bit of
         /// -0.0 (a NaN prints as nan whatever its sign). Precision, width, fill and alignment come from `spec`; the `e` base selects

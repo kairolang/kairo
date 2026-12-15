@@ -14,7 +14,7 @@ fn reordered(a: i32) -> i32 { return a }
 fn narrower(a: i32) -> i32
 
 // CHECK: redecl_feature_order.k:[[@LINE+3]]:1: error [SC462E]: 'narrower' is redeclared with different target features: 'avx2,fma' here, 'avx2' before
-// CHECK: redecl_feature_order.k:[[@LINE-4]]:1: note [I900N]: previous declaration of 'narrower' is here
+// CHECK: redecl_feature_order.k:[[@LINE-3]]:1: note [I900N]: previous declaration of 'narrower' is here
 @target("avx2,fma")
 fn narrower(a: i32) -> i32 { return a }
 

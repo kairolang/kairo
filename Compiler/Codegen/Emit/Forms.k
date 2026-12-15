@@ -399,13 +399,16 @@ extend EmitIR {
             sym = "*"
         }
 
-        if (k == TokenKind::OpAmp || k == TokenKind::OpPipe || k == TokenKind::OpCaret)
-            && !self._is_byte(t) {
+        var bitwise = k == TokenKind::OpAmp || k == TokenKind::OpPipe || k == TokenKind::OpCaret
+        if bitwise {
+            sym = if (k == TokenKind::OpAmp) => ("&")
+                  else => (if (k == TokenKind::OpPipe) => ("|") else => "^")
+        }
+
+        if bitwise && !self._is_byte(t) {
             // Narrow bitwise: defined in int already; the cast keeps the
             // result at T instead of the promoted int. A byte takes the
             // carrier form below, its enum has no operator.
-            sym = if (k == TokenKind::OpAmp) => ("&")
-                  else => (if (k == TokenKind::OpPipe) => ("|") else => "^")
             self._sc(at, ts)
             s->spell(at, "(")
             a()

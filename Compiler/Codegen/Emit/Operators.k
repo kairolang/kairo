@@ -235,7 +235,7 @@ extend EmitIR {
         WrapForms::int_arm(self._cg->out(), at, k, ta, tb, d)
         s->spell(at, "} else { return ")
         var eop = Speller::eval_op(k)
-        if eop >= 0 && self._in_eval() {
+        if eop >= 0 && self._float_routed() {
             // the instance's float arithmetic on the routines;
             // fop keeps any other type's operator
             s->spell(
@@ -322,7 +322,7 @@ extend EmitIR {
                 OperatorFacts::compound_of(k),
             ) + " " + tb
             var eop = Speller::eval_op(k)
-            if eop >= 0 && self._in_eval() {
+            if eop >= 0 && self._float_routed() {
                 cop = p.copy() + " = ::" + LowerTargets::lane_helper(
                     "fop",
                 ) + f"<{eop}>(" + p + ", " + tb + ")"
@@ -586,9 +586,10 @@ extend EmitIR {
 
         var k = n->op_token.kind
         // float `+ - * /` in an eval context goes through fop, so a NaN
-        // result or a zero divisor evaluates as at run time
+        // result or a zero divisor evaluates as at run time; on x87 at
+        // run time too, which would round it twice
         var eop = Speller::eval_op(k)
-        if eop >= 0 && Speller::ieee_float(n->type_) && self._in_eval() {
+        if eop >= 0 && Speller::ieee_float(n->type_) && self._float_routed() {
             self._cg->out()->spell(
                 n->range,
                 "::" + LowerTargets::lane_helper("fop") + f"<{eop}>(",
@@ -983,7 +984,7 @@ extend EmitIR {
             }
 
             var eop = Speller::eval_op(ck)
-            if eop >= 0 && Speller::ieee_float(n->lhs->type_) && self._in_eval() {
+            if eop >= 0 && Speller::ieee_float(n->lhs->type_) && self._float_routed() {
                 self._cg->out()->spell(
                     n->range,
                     "(::" + LowerTargets::lane_helper("fopa") + f"<{eop}>(",

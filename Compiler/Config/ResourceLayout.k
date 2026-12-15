@@ -90,6 +90,14 @@ pub class ResourceLayout {
         ]
     }
 
+    /// Whether `name`, a bare_builtins_sources() entry, compiles only with
+    /// SSE2: the f16 and bf16 conversions use types x86 has only with it, and
+    /// on x86-64 (`x86_64`) a conversion that returns an f32 or f64 returns it
+    /// in an SSE register. Without SSE2 no code can call one of them either.
+    pub static fn bare_builtin_needs_sse2(const name: string, x86_64: bool) -> bool {
+        return "hf" in name || "bf" in name || (x86_64 && name.starts_with("float"))
+    }
+
     /// The builtins sources under a runtimes tree (Lib/llvm-runtimes,
     /// share/kairo/runtimes).
     pub static fn builtins_src_subdir() -> string {
