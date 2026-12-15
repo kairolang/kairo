@@ -607,10 +607,8 @@ extend EmitIR {
         // A chain through a duck-deduced local (`tail = tail->next`) is not
         // flagged dependent: Sema only knows its base's type is inferred.
         // The local is `auto` (_duck_local), so the step is the instance's.
-        var via_local = n->base != &null
-            && isa_and_present<NamedIdentExpr>(n->base)
-            && self._duck_local(cast<NamedIdentExpr>(unwrap!(n->base))->resolved_decl)
-        var k = st->access_kind
+        var via_local = self._via_duck_local(n)
+        var k         = st->access_kind
         if k != ChainExpr::AccessKind::Dot
             && k != ChainExpr::AccessKind::Arrow
             && k != ChainExpr::AccessKind::ColonColon {
@@ -825,16 +823,30 @@ extend EmitIR {
             return false
         }
 
-        return ch->is_instantiation_dependent() && self._duck_rooted(ch)
+        return (ch->is_instantiation_dependent() || self._via_duck_local(ch))
+            && self._duck_rooted(ch)
+    }
+
+    /// `n` starts at a name _duck_local holds for.
+    priv fn _via_duck_local(self, n: *ChainExpr) -> bool {
+        return isa_and_present<NamedIdentExpr>(n->base)
+            && self._duck_local(cast<NamedIdentExpr>(unwrap!(n->base))->resolved_decl)
     }
 
     /// `d` is a local with no type of its own, deduced from a duck chain:
     /// emitted `auto`, so what it holds is the instance's (as a name base,
     /// `tail->next`, or as the head step of a chain the parser left baseless).
+    /// So is a binder of a C++-dependent `for` (`p.second` over a `map<K, V>`).
     priv fn _duck_local(self, d: *Decl?) -> bool {
         var *vd? = dyn_cast_if_present<VariableDecl>(d)
         if vd == &null {
             return false
+        }
+
+        for var i: usize = 0; i < self._dep_binders.size(); ++i {
+            if self._dep_binders[i] == unwrap!(d) {
+                return true
+            }
         }
 
         // `var m: T::Pending;`: declared, but its type is the instance's.

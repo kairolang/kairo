@@ -151,7 +151,9 @@ pub class TypeImport {
 
     /// # spelling
 
-    /// The fully qualified C++ spelling of a (sugared) type, for EmitIR.
+    /// The fully qualified C++ spelling of a (sugared) type, for EmitIR. One
+    /// written through an alias only its class may name is spelled by its
+    /// canonical type: the spelling is read outside that class.
     fn spelling(self, qt: clang::QualType) -> string {
         var pol = clang::PrintingPolicy(self.cctx->getLangOpts())
         // getFullyQualifiedName below already puts a `::`-rooted qualifier on
@@ -172,13 +174,97 @@ pub class TypeImport {
         // `(unsigned char)'\xff'`, and an integer is `4UL`: both exact.
         pol.AlwaysIncludeTypeForTemplateArgument = (true as u32)
         var s = clang::TypeName::getFullyQualifiedName(
-            qt,
+            if (TypeImport::_hidden_alias(self.cctx, qt)) => (qt.getCanonicalType()) else => qt,
             *self.cctx,
             pol,
             true,
         )
 
         return kairo::std::from_std_string<string>(s)
+    }
+
+    /// `qt` is written through a private or protected member alias, at its top
+    /// or under pointers, references, arrays and function signatures.
+    /// Dependent sugar answers false, its canonical type names template
+    /// parameters by position and spells nothing.
+    priv static fn _hidden_alias(cctx: unsafe *clang::ASTContext, qt: clang::QualType) -> bool {
+        if qt.isNull()
+            || qt.isCanonical()
+            || qt->isDependentType()
+            || qt->isInstantiationDependentType() {
+            return false
+        }
+
+        var cur = qt
+        while !cur.isCanonical() {
+            var unsafe *tt = llvm::dyn_cast<clang::TypedefType>(
+                cur.getTypePtr(),
+            )
+
+            if tt != &null && TypeImport::_hidden_member(tt->getDecl()) {
+                return true
+            }
+
+            var unsafe *ts = llvm::dyn_cast<clang::TemplateSpecializationType>(
+                cur.getTypePtr(),
+            )
+
+            if ts != &null && ts->isTypeAlias() {
+                var unsafe *td = ts->getTemplateName().getAsTemplateDecl()
+                if td != &null && TypeImport::_hidden_member(td) {
+                    return true
+                }
+            }
+
+            var next = cur.getSingleStepDesugaredType(*cctx)
+            if next == cur {
+                break
+            }
+
+            cur = next
+        }
+
+        if TypeImport::_hidden_alias(cctx, cur->getPointeeType()) {
+            return true
+        }
+
+        var unsafe *at = cctx->getAsArrayType(cur)
+        if at != &null {
+            return TypeImport::_hidden_alias(cctx, at->getElementType())
+        }
+
+        var unsafe *fp = cur->getAs<clang::FunctionProtoType>()
+        if fp == &null {
+            return false
+        }
+
+        for var i: u32 = 0; i < fp->getNumParams(); ++i {
+            if TypeImport::_hidden_alias(cctx, fp->getParamType(i)) {
+                return true
+            }
+        }
+
+        return TypeImport::_hidden_alias(cctx, fp->getReturnType())
+    }
+
+    /// `d`, or a class it is nested in, is a private or protected member.
+    priv static fn _hidden_member(d: unsafe *const clang::Decl) -> bool {
+        var unsafe *cur = d
+        while cur != &null {
+            var acc = cur->getAccess()
+            if acc == clang::AS_private || acc == clang::AS_protected {
+                return true
+            }
+
+            var unsafe *dc = cur->getDeclContext()
+            if dc == &null || !dc->isRecord() {
+                return false
+            }
+
+            cur = llvm::cast<clang::RecordDecl>(dc)
+        }
+
+        return false
     }
 
     /// `::std::map`: the C++ spelling of `d`, a decl's (DeclImport) or a

@@ -69,6 +69,7 @@ import Codegen::Spell::Spell::{
     vis_priv,
 }
 import Codegen::Spell::Types
+import Location::SourceRange::SourceRange
 import Preprocessor::PreprocessorSymbolTable::PreprocessorSymbolTable
 import Resolution::ModulePath::cxx_segment_of
 import Support::Ascii::is_ident_char
@@ -178,6 +179,28 @@ extend Speller {
         var o = if (owner != &null) => (self.leaf(owner)) else => "void"
         s += "::" + w + "<" + self._type(f->type_, &null, owner) + ", " + f"{i}" + ", " + o + "> "
         return s + self.leaf(f)
+    }
+
+    /// Opens (`on`) or closes the stretch of a header that asks C++ for the
+    /// offsets of Kairo's fields. A record with a `priv` field has no
+    /// standard layout and the offset is right all the same, so a C++
+    /// includer is not warned. Nothing in a token stream, ClangDiagAdapter
+    /// drops the warning there.
+    pub fn quiet_offsets(self, at: SourceRange, on: bool) {
+        if !self.nua_macro {
+            return
+        }
+
+        if !on {
+            self._cg->out()->directive(at, "#pragma GCC diagnostic pop")
+            return
+        }
+
+        self._cg->out()->directive(at, "#pragma GCC diagnostic push")
+        self._cg->out()->directive(
+            at,
+            "#pragma GCC diagnostic ignored \"-Winvalid-offsetof\"",
+        )
     }
 
     /// The offsets of `owner`'s `@overlap` fields, one in-class function per

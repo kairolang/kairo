@@ -627,7 +627,9 @@ extend InterfaceEmitter {
         var zo = if (zst_union) => ("") else => self._spell->field_offsets(d, fields)
         if zo.size() > 0 {
             cur_access = self._access(cur_access, vis_pub(), false, at)
+            self._spell->quiet_offsets(at, true)
             self._cg->out()->spell(at, zo)
+            self._spell->quiet_offsets(at, false)
         }
 
         // Two passes: an explicit specialization is declared after every

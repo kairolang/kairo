@@ -155,7 +155,9 @@ extend EmitIR {
 
     /// `offsetof`: the object form is its `&operand`, the raw pointer and
     /// the safe one being one pointer to the backend. The type form is
-    /// `__builtin_offsetof` over the type and the field steps after it.
+    /// `__builtin_offsetof` over the type and the field steps after it. The
+    /// `typeof` tells its warnings from those about an offset codegen asks
+    /// for (ClangDiagAdapter).
     priv fn _offsetof(self, n: *OffsetOfExpr) {
         if n->type_arg == &null {
             if n->addr == &null {
@@ -189,7 +191,7 @@ extend EmitIR {
 
         self._cg->out()->spell(
             n->range,
-            "__builtin_offsetof(" + self._spell._type(n->type_arg) + ",",
+            "__builtin_offsetof(__typeof__(" + self._spell._type(n->type_arg) + "),",
         )
 
         for var i = (n->path_start as usize); i < ch->steps.size(); ++i {

@@ -326,8 +326,20 @@ extend EmitIR {
         s->spell(at, ") {" + ptr)
         var sl = self._ef_loops
         self._ef_loops += 1 // its break/continue are this loop's, not an `eval for`'s fold.
+        var open = self._dep_binders.size()
+        for var i: usize = 0; i < nb; ++i {
+            var *b = n->bindings.get(i)
+            if b->decl != &null {
+                self._dep_binders.push(unwrap!(b->decl))
+            }
+        }
+
         for var i: usize = 0; i < n->body->body.size(); ++i {
             self.emit(n->body->body[i])
+        }
+
+        while self._dep_binders.size() > open {
+            self._dep_binders.pop()
         }
 
         self._ef_loops = sl

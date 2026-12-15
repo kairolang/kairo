@@ -1260,6 +1260,7 @@ extend InterfaceEmitter {
         var x  = self._spell->qual_name(d) + self._spell->args_str(ie->args)
         var zk = LowerTargets::zst_offset()
         var zi = "::" + LowerTargets::zst_index()
+        self._spell->quiet_offsets(self._at(d), true)
         for var i: usize = 0; i < ie->zst_fields.size(); ++i {
             var *f = ie->zst_fields[i]
             if f->semantic_dc == &null {
@@ -1289,6 +1290,8 @@ extend InterfaceEmitter {
 
             self._cg->out()->brk()
         }
+
+        self._spell->quiet_offsets(self._at(d), false)
     }
 
     priv fn _ret_subst(self, f: *Declarations::FunctionDecl, ie: *InstanceEntry?) -> string {

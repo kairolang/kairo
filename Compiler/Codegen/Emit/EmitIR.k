@@ -303,6 +303,9 @@ pub class EmitIR {
     /// scope needs one).
     prot var _ns_init:  bool = false
     prot var _ef_loops: u32  = 0
+    /// The binders of the C++-dependent `for`s being emitted, innermost last
+    /// (_cxx_dependent_for): `auto`, typed by the instance alone.
+    prot var _dep_binders: [*Decl]
     /// The locals of the function being written that are bound to a small
     /// closure and never rebound (EmitIR::_direct_closure), each with the
     /// closure it was declared in (null: the function itself). A call of

@@ -211,6 +211,8 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
     /// calls (lvl == Note) immediately after their primary, which stays
     /// open in _g until the next primary or flush.
     priv var _last_fwded: bool = false
+    /// the diagnostic before was dropped, and its notes go with it
+    priv var _dropped: bool = false
     /// The open primary is clang's "redefinition of 'X'" in a C++ file:
     /// the file it is in, and X (see _explain_redefinition). Empty otherwise.
     priv var _redef_file: string = ""
@@ -282,6 +284,12 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
             }
         }
 
+        if is_note && self._dropped {
+            return
+        }
+
+        self._dropped = false
+
         // "'hn_test' declared here" about a module namespace: codegen wrote it,
         // so the note points at an arbitrary token of the user's `.k` file and
         // names nothing they declared. A namespace from a header keeps
@@ -312,6 +320,31 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
         }
 
         self._flush_open()
+        if lvl == clang::DiagnosticsEngine::Warning
+            && kloc.is_valid()
+            && self._in_kairo_source(kloc)
+            && info.getID() == (clang::diag::ext_offsetof_non_standardlayout_type as u32) {
+            // The program's own `offsetof` names its type through `typeof`
+            // (EmitIR::_offsetof). Any other in Kairo source is codegen's,
+            // where a record keeps its zero-sized fields, and says nothing
+            // about the program.
+            var ty  = find(msg, "'typeof(", 0)
+            var aka = " (aka "
+            var ak  = find(msg, aka, 0)
+            if ty == usize::MAX {
+                self._dropped = true
+                return
+            }
+
+            if ak != usize::MAX {
+                var from = ak + aka.size()
+                msg = msg.subslice(0, ty) + msg.subslice(
+                    from,
+                    msg.size() - from - 1,
+                )
+            }
+        }
+
         self._redef_file = ""
         self._redef_name = ""
         if lvl == clang::DiagnosticsEngine::Error

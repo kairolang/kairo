@@ -75,6 +75,9 @@ def shown(p) -> str:
 
 
 GLIBC_VERSIONS = [f"2.{n}" for n in range(17, 43)]   # every release 2.17 .. 2.42 (glibc/abilists)
+# glibc has __cxa_thread_atexit_impl from 2.18. With a floor below that, libc++abi must not call it
+# outright: off, it looks for a weak one at run time and has its own list where there is none.
+GLIBC_NO_ATEXIT_IMPL = ', "LIBCXXABI_HAS_CXA_THREAD_ATEXIT_IMPL=OFF"' if int(GLIBC_VERSIONS[0].split(".")[1]) < 18 else ""
 GLIBC_DEFAULT = "2.31"                                # what a name without -glibc<v> means (0.2.0's)
 GLIBC_KEYS = ["glibc/abilists", "glibc/crt", "glibc/headers", "glibc/src"]
 MUSL_ARCH = {"x86_64": "x86_64", "i686": "i386", "aarch64": "aarch64", "armv7": "arm",
@@ -692,8 +695,10 @@ uapi     = ["linux-uapi/generic", "linux-uapi/asm/{per_arch.uapi_arch}"]   # cop
 source     = "runtimes"
 cmake_defs = ["COMPILER_RT_BUILD_BUILTINS=ON", "COMPILER_RT_DEFAULT_TARGET_ONLY=ON"]
 
+# The runtimes are built once, against the glibc floor (runtimes_libc_version), and serve every
+# release, so a symbol newer than the floor may only be a weak one (GLIBC_NO_ATEXIT_IMPL).
 [runtimes_cmake]                                  # build-glibc-runtimes.sh:52-91
-cmake_defs = ["CMAKE_BUILD_TYPE=Release", "CMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY", "CMAKE_POSITION_INDEPENDENT_CODE=ON", "LLVM_ENABLE_PER_TARGET_RUNTIME_DIR=OFF", "LLVM_INCLUDE_TESTS=OFF", "COMPILER_RT_BUILD_CRT=ON", "COMPILER_RT_BUILD_SANITIZERS=OFF", "COMPILER_RT_BUILD_XRAY=OFF", "COMPILER_RT_BUILD_LIBFUZZER=OFF", "COMPILER_RT_BUILD_PROFILE=OFF", "COMPILER_RT_BUILD_MEMPROF=OFF", "COMPILER_RT_BUILD_ORC=OFF", "COMPILER_RT_BUILD_CTX_PROFILE=OFF", "COMPILER_RT_INCLUDE_TESTS=OFF", "LIBUNWIND_ENABLE_SHARED=OFF", "LIBUNWIND_USE_COMPILER_RT=ON", "LIBCXXABI_ENABLE_SHARED=OFF", "LIBCXXABI_USE_LLVM_UNWINDER=ON", "LIBCXXABI_USE_COMPILER_RT=ON", "LIBCXX_ENABLE_SHARED=OFF", "LIBCXX_CXX_ABI=libcxxabi", "LIBCXX_USE_COMPILER_RT=ON", "LIBCXX_INCLUDE_BENCHMARKS=OFF", "LIBCXX_ENABLE_STATIC_ABI_LIBRARY=OFF"]
+cmake_defs = ["CMAKE_BUILD_TYPE=Release", "CMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY", "CMAKE_POSITION_INDEPENDENT_CODE=ON", "LLVM_ENABLE_PER_TARGET_RUNTIME_DIR=OFF", "LLVM_INCLUDE_TESTS=OFF", "COMPILER_RT_BUILD_CRT=ON", "COMPILER_RT_BUILD_SANITIZERS=OFF", "COMPILER_RT_BUILD_XRAY=OFF", "COMPILER_RT_BUILD_LIBFUZZER=OFF", "COMPILER_RT_BUILD_PROFILE=OFF", "COMPILER_RT_BUILD_MEMPROF=OFF", "COMPILER_RT_BUILD_ORC=OFF", "COMPILER_RT_BUILD_CTX_PROFILE=OFF", "COMPILER_RT_INCLUDE_TESTS=OFF", "LIBUNWIND_ENABLE_SHARED=OFF", "LIBUNWIND_USE_COMPILER_RT=ON", "LIBCXXABI_ENABLE_SHARED=OFF", "LIBCXXABI_USE_LLVM_UNWINDER=ON", "LIBCXXABI_USE_COMPILER_RT=ON", "LIBCXX_ENABLE_SHARED=OFF", "LIBCXX_CXX_ABI=libcxxabi", "LIBCXX_USE_COMPILER_RT=ON", "LIBCXX_INCLUDE_BENCHMARKS=OFF", "LIBCXX_ENABLE_STATIC_ABI_LIBRARY=OFF"@GLIBC_NO_ATEXIT_IMPL@]
 c_flags    = ["-fPIC"]
 cxx_flags  = ["-fPIC"]
 
@@ -724,7 +729,7 @@ cc_isolation  = ["-nostdlibinc", "-nostdinc++"]
 
 [validate]
 run = "native-or-qemu-with-root"
-'''
+'''.replace("@GLIBC_NO_ATEXIT_IMPL@", GLIBC_NO_ATEXIT_IMPL)
 
 FAMILIES["mingw"] = '''\
 # Windows / MinGW-w64 (UCRT). Reference invocations: kairo-sysroots curate/mingw.sh (layout,
@@ -1226,10 +1231,11 @@ cflags_add_cxx = ["-Wno-c++11-narrowing"]
 # Z5: 32-bit PowerPC and MIPS have no 8-byte lock-free atomics, so clang emits __atomic_*_8
 # libcalls (the Kairo runtime's mimalloc needs __atomic_load_8), and neither musl nor glibc
 # ships a libatomic (it is GCC's): compiler-rt's atomic.c goes into the builtins, as for MinGW
-# (and riscv32 musl's template fixup, P641).
+# (and riscv32 musl's template fixup, P641). i686 and 32-bit Arm have a lock-free 8-byte op
+# but only for an 8-aligned object: a u64 at a smaller alignment (packed struct) is a libcall.
 [quirk.atomics-in-builtins-32]
 match_family = ["musl", "glibc"]
-match_arch   = ["powerpc", "mips", "mipsel"]
+match_arch   = ["powerpc", "mips", "mipsel", "i686", "armv6", "armv7", "thumbv7"]
 cmake_stages = ["builtins"]
 cmake_defs   = ["COMPILER_RT_EXCLUDE_ATOMIC_BUILTIN=OFF"]
 

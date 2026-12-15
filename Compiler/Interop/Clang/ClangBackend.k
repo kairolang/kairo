@@ -1540,6 +1540,12 @@ pub class ClangBackend {
         for *a in self._cfg.wargs {
             self._arg(&*argv, (*a))
         }
+
+        // clang would count a denied one as an error even where the adapter
+        // drops it as codegen's own; the engine's policy promotes the rest
+        if kairo_v {
+            self._arg(&*argv, "-Wno-error=invalid-offsetof")
+        }
     }
 
     /// hands the invocation's -mllvm words to LLVM's option parser.

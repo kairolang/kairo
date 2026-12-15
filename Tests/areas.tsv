@@ -995,6 +995,7 @@ cli/preprocessor/token_count_names_file.k	lang.gates	pp.options,diag.rendering
 cli/stage_tree/debug_links.k	build.infra	link.core
 cli/stage_tree/reproducible_rebuild.k	build.infra	drv.caches
 cli/sysroot/armv6_hard_float_builtins_flag.k	ksys.providers	cg.target-cpu,ksys.core
+cli/sysroot/atomics_in_builtins_32_bit.k	ksys.providers	ksys.core,drv.target
 cli/sysroot/build_glibc.k	ksys.providers	ksys.core,drv.caches
 cli/sysroot/build_glibc_source.k	ksys.providers	ksys.core,drv.caches
 cli/sysroot/build_libc_source.k	ksys.providers	ksys.core,target.windows
@@ -1006,6 +1007,7 @@ cli/sysroot/cache.k	ksys.core	drv.caches,drv.target
 cli/sysroot/glibc_mips_link.k	link.elf	ksys.providers,drv.target
 cli/sysroot/glibc_own_start_files.k	ksys.providers	ksys.core,build.infra
 cli/sysroot/glibc_rt_dir_clang_lookup.k	ksys.providers	drv.target,tools.kcc
+cli/sysroot/glibc_runtimes_no_thread_atexit_impl.k	ksys.providers	ksys.core,build.infra
 cli/sysroot/glibc_start_files_addrsig.k	ksys.core	link.elf
 cli/sysroot/glibc_static_ld_script.k	ksys.providers	link.elf,ksys.core
 cli/sysroot/glibc_stub_entry.k	ksys.core	link.elf,ksys.providers
@@ -2100,6 +2102,7 @@ codegen/literals/set_literal_reject.k	conv.primitive	expr.literals
 codegen/literals/suffix_spellings.k	expr.literals	lex.literals,types.primitives
 codegen/literals/vector_literal.k	expr.literals	lib.vector
 codegen/literals/wide_negative_literal_extended.k	expr.literals	lex.literals,types.primitives
+codegen/loops/cxx_dependent_for_member_run.k	iter.for-loops	cxx.templates,cxx.std-containers,generics.instantiation
 codegen/loops/for_in_header_nested_static_call_run.k	iter.for-loops	expr.calls,resolve.members
 codegen/m0_diag_spans.k	ast.printer	ast.core,diag.rendering,stmt.bindings
 codegen/m1_hello.k	cg.core	cxx.view,lower.sequencing
@@ -2225,6 +2228,7 @@ codegen/nullable_wide_int_layout_i686.k	null.layout	types.primitives
 codegen/nullable_wide_scalar_i686.k	null.layout	types.primitives
 codegen/nullable_wide_scalar_layout.k	null.layout	types.primitives
 codegen/nullable_wide_scalar_layout_i686.k	null.layout	types.primitives
+codegen/offsetof/non_standard_layout_warns.k	expr.type-queries	diag.clang,layout.records
 codegen/offsetof/object_form_run.k	expr.type-queries	ptr.kinds
 codegen/offsetof/private_field_run.k	expr.type-queries	resolve.visibility,layout.records,eval.constants
 codegen/offsetof/type_form_run.k	expr.type-queries	layout.records,eval.if,ffi.declarations,generics.instantiation
@@ -2865,6 +2869,7 @@ codegen/zst/member_lifecycle_run.k	layout.zst	life.special-members
 codegen/zst/next_field_ok_run.k	layout.zst	generics.instantiation,attrs
 codegen/zst/next_field_stamp_run.k	layout.zst	generics.instantiation,attrs
 codegen/zst/nullable_run.k	layout.zst	null.operators,lib.vector,generics.instantiation
+codegen/zst/offset_priv_field_quiet.k	layout.zst	diag.clang,generics.instantiation
 codegen/zst/offsetof_address_msvc_run.k	layout.zst	generics.instantiation
 codegen/zst/offsetof_address_run.k	layout.zst	generics.instantiation
 codegen/zst/overaligned_next_field_msvc_run.k	layout.zst	generics.instantiation
@@ -3016,6 +3021,7 @@ interop/zst_member_lifecycle_header.k	layout.zst	cxx.view,life.special-members
 interop/zst_next_field_header.k	layout.zst	cxx.view,generics.instantiation
 interop/zst_nullable_header.k	layout.zst	cxx.view,null.operators
 interop/zst_offset_assert.k	layout.zst	cxx.view,generics.instantiation
+interop/zst_offset_priv_field_header.k	layout.zst	cxx.view,generics.instantiation
 lexer/adjacent_prefixed_strings.k	lex.literals	strings.literals,fmt.fstrings
 lexer/adjacent_prefixed_strings_diag.k	lex.literals	strings.literals,fmt.fstrings,resolve.names,expr.literals
 lexer/adjacent_strings_long_chain.k	lex.literals	strings.literals
@@ -4741,6 +4747,8 @@ sema/ffi/header_odr_clash.k	cxx.headers	cxx.macro-const,cxx.types
 sema/ffi/header_typedef_builtin_name.k	mod.import-forms	cxx.headers,cxx.types
 sema/ffi/header_typedef_builtin_name_use.k	mod.import-forms	cxx.headers,cxx.types
 sema/ffi/header_view_clash.k	cxx.headers	cg.pch,diag.clang
+sema/ffi/hidden_alias_param.k	cxx.types	cxx.calls
+sema/ffi/hidden_alias_param_darwin.k	cxx.types	cxx.calls
 sema/ffi/hidden_friend_variants.k	cxx.templates	cxx.calls,expr.overloads
 sema/ffi/if_expr_lvalue_ref.k	cxx.calls	cxx.args,expr.control
 sema/ffi/if_expr_ref_branch.k	expr.control	cxx.calls,cxx.ref-returns
