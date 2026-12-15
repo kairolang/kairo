@@ -555,6 +555,8 @@ cli/driver/backend_startup_failed_fatal.k	cg.backend	drv.cli,diag.rendering,drv.
 cli/driver/bare_flags_no_runtime.k	target.freestanding	mod.prelude,link.core,os.raw
 cli/driver/binary_chain_depth.k	ops.builtin	parse.expr,ast.printer
 cli/driver/binary_chain_depth_reject.k	ops.builtin	cg.core,parse.expr
+cli/driver/build_llvm_major.k	build.infra	drv.target
+cli/driver/build_ship_target.k	build.infra	drv.target
 cli/driver/build_stale_llvm.k	build.infra	drv.target
 cli/driver/build_stale_llvm_pipeline.k	build.infra	drv.target
 cli/driver/cache_dir.k	drv.caches	link.core
@@ -993,6 +995,7 @@ cli/sysroot/glibc_static_ld_script.k	ksys.providers	link.elf,ksys.core
 cli/sysroot/glibc_stub_entry.k	ksys.core	link.elf,ksys.providers
 cli/sysroot/glibc_stub_versions.k	link.elf	ksys.core
 cli/sysroot/hook.k	drv.target	ksys.core,drv.caches
+cli/sysroot/install_release_latest.k	ksys.core	build.infra
 cli/sysroot/libc_only_keeps_symlinks.k	ksys.core	ksys.providers,drv.caches
 cli/sysroot/llvm_version_drift.k	ksys.core	build.infra
 cli/sysroot/llvm_version_mismatch.k	ksys.core	link.core
@@ -1002,6 +1005,7 @@ cli/sysroot/parse.k	ksys.core	drv.target
 cli/sysroot/parse_generic.k	ksys.core	drv.target
 cli/sysroot/parse_x32.k	ksys.core	drv.target
 cli/sysroot/probe.k	ksys.core	drv.target
+cli/sysroot/provenance_paths.k	ksys.core	build.infra
 cli/sysroot/qemu/kairo_library_non_x86.k	ksys.providers	lib.root,drv.target
 cli/sysroot/revision.k	drv.info	ksys.core
 cli/sysroot/schema2.k	ksys.core	drv.caches,drv.target
@@ -2256,6 +2260,7 @@ codegen/oop/virtual_interface.k	iface.witnesses	class.virtual
 codegen/operator_semantics/accessor_order.k	ops.semantics	lower.sequencing,lib.string
 codegen/operator_semantics/bitfield.k	ops.semantics	cxx.types,ffi.declarations
 codegen/operator_semantics/bitfield_order.k	lower.sequencing	ops.semantics,cxx.types
+codegen/operator_semantics/byte_bitwise_run.k	ops.semantics	types.primitives
 codegen/operator_semantics/cxx_reference.k	ops.semantics	cxx.ref-returns,cxx.calls
 codegen/operator_semantics/dependent_div_zero.k	ops.semantics	generics.unbounded
 codegen/operator_semantics/dependent_edges_run.k	ops.semantics	generics.unbounded

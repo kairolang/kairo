@@ -436,6 +436,11 @@ eval if defined!(__aarch64__) {
 
     eval if defined!(__linux__) || defined!(__FreeBSD__) {
         // AT_HWCAP and AT_HWCAP2, whose arm64 bits Linux and FreeBSD share
+        // kernel ABI values, same on Linux and FreeBSD. glibc before 2.32 names neither,
+        // so the header constants cannot be used on the glibc floor
+        priv eval HWCAP2_SVE2: u64 = 1 << 1
+        priv eval HWCAP2_RNG:  u64 = 1 << 16
+
         priv fn arm_hwcap_features(hw: u64, hw2: u64) -> u64 {
             var f: u64 = 0
             if (hw & (hwcap::HWCAP_ASIMD as u64)) != 0 {
@@ -466,11 +471,11 @@ eval if defined!(__aarch64__) {
                 f = f | bit_of(.Sve)
             }
 
-            if (hw2 & (hwcap::HWCAP2_SVE2 as u64)) != 0 {
+            if (hw2 & HWCAP2_SVE2) != 0 {
                 f = f | bit_of(.Sve2)
             }
 
-            if (hw2 & (hwcap::HWCAP2_RNG as u64)) != 0 {
+            if (hw2 & HWCAP2_RNG) != 0 {
                 f = f | bit_of(.Rndr)
             }
 

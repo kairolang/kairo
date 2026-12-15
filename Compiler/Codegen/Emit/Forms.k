@@ -84,13 +84,14 @@ extend EmitIR {
         return b->info()->is_integer()
     }
 
-    /// `t` is an operand type of a `<<` / `>>` wrap form: an integer, or
-    /// `byte`, which shifts as an unsigned 8-bit integer.
-    prot fn _wraps_shift(self, t: *Type?) -> bool {
-        if self._wraps(t) {
-            return true
-        }
+    /// `t` is an operand type of a bitwise or shift wrap form: an integer,
+    /// or `byte`, which computes as an unsigned 8-bit integer (a scoped enum
+    /// has no `& | ^ ~ << >>` of its own).
+    prot fn _wraps_bits(self, t: *Type?) -> bool {
+        return self._wraps(t) || self._is_byte(t)
+    }
 
+    prot fn _is_byte(self, t: *Type?) -> bool {
         var *c? = Speller::strip_ref(t)
         return c != &null
             && isa<BuiltinType>(c)
@@ -251,11 +252,13 @@ extend EmitIR {
         self._bind_depth = d
     }
 
-    /// The op a compound assignment applies, TkUnknown when it has no wrap form
-    /// (`&= |= ^=` are native: defined, a truncating store).
-    prot fn _compound_op(self, k: TokenKind) -> TokenKind {
-        var b = OperatorFacts::compound_base(k)
-        if b == TokenKind::OpAmp || b == TokenKind::OpPipe || b == TokenKind::OpCaret {
+    /// The op a compound assignment on `t` applies, TkUnknown when it has no
+    /// wrap form (an integer's `&= |= ^=` are native: defined, a truncating
+    /// store; a `byte`'s go through the carrier like its `& | ^`).
+    prot fn _compound_op(self, k: TokenKind, t: *Type?) -> TokenKind {
+        var b       = OperatorFacts::compound_base(k)
+        var bitwise = b == TokenKind::OpAmp || b == TokenKind::OpPipe || b == TokenKind::OpCaret
+        if bitwise && !self._is_byte(t) {
             return TokenKind::TkUnknown
         }
 
@@ -263,7 +266,7 @@ extend EmitIR {
     }
 
     /// Binary op `k` on integer type `t` has a wrap form (`t` is the
-    /// node's type): `+ - * / % << >>`, and `& | ^` narrower than int.
+    /// node's type): `+ - * / % << >>`, and `& | ^` narrower than int (a byte's too).
     prot fn _has_wrap_form(self, k: TokenKind, t: *Type?) -> bool {
         if k == TokenKind::OpPlus || k == TokenKind::OpMinus || k == TokenKind::OpStar {
             return true
@@ -392,9 +395,11 @@ extend EmitIR {
             sym = "*"
         }
 
-        if k == TokenKind::OpAmp || k == TokenKind::OpPipe || k == TokenKind::OpCaret {
+        if (k == TokenKind::OpAmp || k == TokenKind::OpPipe || k == TokenKind::OpCaret)
+            && !self._is_byte(t) {
             // Narrow bitwise: defined in int already; the cast keeps the
-            // result at T instead of the promoted int.
+            // result at T instead of the promoted int. A byte takes the
+            // carrier form below, its enum has no operator.
             sym = if (k == TokenKind::OpAmp) => ("&")
                   else => (if (k == TokenKind::OpPipe) => ("|") else => "^")
             self._sc(at, ts)

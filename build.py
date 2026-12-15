@@ -510,9 +510,23 @@ def fork_major(llvm_src: Path) -> int:
     return int(m.group(1)) if m else 0
 
 
+def derive_ship_target(a) -> None:
+    """No --target and no host LLVM: build for this host's shipping target against its cross LLVM,
+    as --target <ship> --stale-llvm=use would. A host with no shipping tree is left to main()'s guard."""
+    if a.target or a.print_jobs or a.print_command or a.emit_compile_json:
+        return
+    ship = cross_llvm.host_tree()
+    if ship and ship in CROSS and llvm_major(ROOT / "build" / "llvm") == 0 and (cross_dir(ship) / "llvm" / "lib").is_dir():
+        a.target, a.stale_llvm = ship, a.stale_llvm or "use"
+
+
 def llvm_major(llvm_build: Path) -> int:
-    m = re.search(r"^#define LLVM_VERSION_MAJOR (\d+)",
-                  (llvm_build / "include" / "llvm" / "Config" / "llvm-config.h").read_text(), re.M)
+    """The major of the host LLVM at llvm_build (0 when the checkout has no host LLVM)."""
+    try:
+        text = (llvm_build / "include" / "llvm" / "Config" / "llvm-config.h").read_text()
+    except OSError:
+        return 0
+    m = re.search(r"^#define LLVM_VERSION_MAJOR (\d+)", text, re.M)
     return int(m.group(1)) if m else 0
 
 
@@ -1718,6 +1732,7 @@ def main() -> int:
             print(f"{flag}\n    {why}")
         return 0
 
+    derive_ship_target(a)
     os_, triple = host_os(), host_triple()
     if not (a.single or a.out or a.print_jobs or a.src or a.emit_compile_json) and REPO_SELFHOSTED:
         return pipeline(a, triple)

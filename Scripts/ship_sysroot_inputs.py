@@ -68,6 +68,12 @@ sys.path.insert(0, str(ROOT / "Scripts"))
 import glibc_stubs  # noqa: E402
 
 LLVM_VERSION = "23.1.6"
+def shown(p) -> str:
+    """A path as provenance records it: repo-relative, or the bare name outside the repo, never a local absolute path."""
+    p = Path(p).resolve()
+    return p.relative_to(ROOT).as_posix() if p.is_relative_to(ROOT) else p.name
+
+
 GLIBC_VERSIONS = [f"2.{n}" for n in range(17, 43)]   # every release 2.17 .. 2.42 (glibc/abilists)
 GLIBC_DEFAULT = "2.31"                                # what a name without -glibc<v> means (0.2.0's)
 GLIBC_KEYS = ["glibc/abilists", "glibc/crt", "glibc/headers", "glibc/src"]
@@ -1611,7 +1617,7 @@ def build_uapi(c: Ctx) -> None:
         "asm/armv6 = asm/armv7 and asm/riscv32 = asm/riscv64 (kernel ARCH twins; x86_64 and i686 "
         "roots carry identical asm/, which is what makes this sound)",
         f"asm/{{{','.join(UAPI_KERNEL)}}}/: `make O=<scratch> headers_install ARCH=<a>` of "
-        f"{os.path.relpath(c.linux_src, ROOT) if c.linux_src.is_relative_to(ROOT) else c.linux_src} (Linux "
+        f"{shown(c.linux_src)} (Linux "
         "7.0, the curated version), minus generic/ by name (every non-asm file but the curated-only "
         "ones checked identical to generic/); arch-only headers: " + (", ".join(kextra) or "none")]
 
@@ -1760,13 +1766,13 @@ def build_glibc(c: Ctx) -> None:
     head = subprocess.run(["git", "-C", str(c.glibc_git), "rev-parse", f"glibc-{newest}^{{commit}}"],
                           capture_output=True, text=True).stdout.strip()[:12]
     c.prov["glibc/abilists"] = [
-        f"glibc git ({c.glibc_git}) tags glibc-{tags[0]} .. glibc-{newest}: every sysdeps/**/*.abilist, mapped "
+        f"glibc git ({shown(c.glibc_git)}) tags glibc-{tags[0]} .. glibc-{newest}: every sysdeps/**/*.abilist, mapped "
         "to ABIs (glibc_abilists.ABI_DIRS) and merged with the releases exporting each entry",
         "<stem>.compat: compat-only bindings found in each tag's source (compat_symbol and friends, "
         "Scripts/glibc_compat.py); checked against the Ubuntu focal 2.31 DSOs on five arches"]
     c.prov["glibc/headers"] = [
         f"glibc-{newest} ({head}) configure + make install-headers per arch, clang as CC, against "
-        f"Linux UAPI from {c.linux_src} (work dir only); gnu/lib-names-<abi>.h from glibc's make, "
+        f"Linux UAPI from {shown(c.linux_src)} (work dir only); gnu/lib-names-<abi>.h from glibc's make, "
         "gnu/stubs*.h written by glibc_headers.py; generic/ + <arch>/ + [omit] by majority vote",
         "version gates: features.h __GLIBC_MINOR__ set per target by ksys; glibc_headers.GATES"]
     c.prov["glibc/src"] = [f"glibc-2.32, glibc-2.33, glibc-{newest} source files the crt compiles read "
@@ -2165,7 +2171,7 @@ def build_runtimes_recipe(c: Ctx) -> None:
                            headers=getattr(c, "runtimes_headers", None))
     c.prov["runtimes-recipe"] = [
         f"Scripts/runtimes_recipe.py: CMake configure of each family recipe ([builtins], [runtimes_cmake], "
-        f"quirks) for the bundled targets, runtimes REVISION {rev}, kcc {tree / 'bin' / 'kcc'}; "
+        f"quirks) for the bundled targets, runtimes REVISION {rev}, kcc {shown(tree / 'bin' / 'kcc')}; "
         "ninja -t compdb + build.ninja archive edges, normalised and deduplicated; generated headers "
         "(__config_site, module.modulemap, libcxx.imp) copied from the configure"]
 
@@ -2193,7 +2199,7 @@ def build_runtimes_template(c: Ctx) -> None:
     extra = sorted(set(derived) - set(tomllib.loads((c.share / "runtimes-recipe" / "index.toml").read_text())["targets"]))
     c.prov["runtimes-template"] = [
         "Scripts/runtimes_template.py over runtimes-recipe/" + "".join(
-            f" + {os.path.relpath(x, ROOT) if x.is_relative_to(ROOT) else x}" for x in c.template_recipes)
+            f" + {shown(x)}" for x in c.template_recipes)
         + f" ({head.strip() or f'{len(derived)} targets'}; every one re-instantiated and compared IDENTICAL)",
         "targets with no shipped table, derived from the extra CMake tables: " + (", ".join(extra) or "none"),
         "build/ and headers/ per family: the runtimes-recipe trees of that family"]

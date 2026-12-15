@@ -6,8 +6,7 @@ and fill the checksums into the release notes.
     python3 Scripts/dist.py 0.3.3 --dry-run             # print the plan (preflight reads only), run nothing
     python3 Scripts/dist.py 0.3.3 --targets x86_64-linux-musl,i686-windows-gnu
     python3 Scripts/dist.py 0.3.3 --resume              # skip what a stamp says was done at this commit
-    python3 Scripts/dist.py 0.3.3 --bump                # first: set the version in build.py and
-                                                        # Scripts/install-release, one signed commit
+    python3 Scripts/dist.py 0.3.3 --bump                # first: set the version in build.py, one signed commit
     python3 Scripts/dist.py --rehearse build/rehearse1 --targets aarch64-linux-musl   # real steps, one target,
                                                         # all under build/rehearse1, no lock, no dist/
     python3 Scripts/dist.py --self-check                # unit checks of the notes fill and the stamps
@@ -166,27 +165,18 @@ def archive_name(t: str, ver: str) -> str:
     return f"kairo-{ver}-{t}{pkg.archive_suffix(t)}"
 
 
-BUMP_PATTERNS = [(r"^VERSION_DEFAULT=%s$", "VERSION_DEFAULT=%s", re.M), (r"\(default: %s\)", "(default: %s)", 0),
-                 (r"else \{ '%s' \}", "else { '%s' }", 0)]
-
-
 def bump(ver: str) -> None:
     cur = build_version()
     if not cur:
         die("build.py has no KAIRO_VERSION line")
-    py_step(f"set KAIRO_VERSION and Scripts/install-release's defaults {cur} -> {ver}")
-    py_step(f'git commit -S -m "[Build] Version {ver}" -- build.py Scripts/install-release')
+    py_step(f"set KAIRO_VERSION {cur} -> {ver}")
+    py_step(f'git commit -S -m "[Build] Version {ver}" -- build.py')
     if DRY or cur == ver:
         return
     b = ROOT / "build.py"
     b.write_text(re.sub(r'^KAIRO_VERSION = "[^"]+"', f'KAIRO_VERSION = "{ver}"', b.read_text(), count=1, flags=re.M))
-    ir = ROOT / "Scripts" / "install-release"
-    t = ir.read_text()
-    for pat, new, fl in BUMP_PATTERNS:
-        t = re.sub(pat % re.escape(cur), lambda m: new % ver, t, flags=fl)
-    ir.write_text(t)
     if subprocess.run(["git", "-C", str(ROOT), "commit", "-S", "-q", "-m", f"[Build] Version {ver}", "--",
-                       "build.py", "Scripts/install-release"]).returncode:
+                       "build.py"]).returncode:
         die("the version commit failed (signing key?)")
     say(f"committed {git('log', '-1', '--format=%h %s')}")
 
@@ -332,6 +322,20 @@ def component_ld_preflight(ctx: dict, check) -> None:
               f"no clang for {', '.join(miss)} in --llvm-mingw / $LLVM_MINGW ({ctx['llvm_mingw']})")
 
 
+def share_preflight(share: Path, triple: str, check) -> None:
+    """Stages the share the way an archive does (registry hashes, links, one license dir per input)
+    and runs the license collection over it, so a missing input or license fails before any build."""
+    (ROOT / "build").mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=ROOT / "build", prefix="dist-preflight-") as d:
+        try:
+            pkg.stage_share_tree(Path(d), share, overlays=False)
+        except SystemExit:
+            return check("share staging", False, "see the line above")
+        check("share staging", True)
+        errs = pkg.collect_licenses.collect(Path(d), triple)
+        check("share licenses", not errs, "; ".join(errs))
+
+
 def preflight(a, ctx: dict) -> list[str]:
     ver, targets = ctx["ver"], ctx["targets"]
     bad: list[str] = []
@@ -348,13 +352,10 @@ def preflight(a, ctx: dict) -> list[str]:
     else:
         want_branch = "release/" + ".".join(ver.split(".")[:2]) + ".x"
         check("branch", git("branch", "--show-current") == want_branch, f"on {git('branch', '--show-current')!r}, want {want_branch}")
-        ir = (ROOT / "Scripts" / "install-release").read_text()
         if a.bump:
             check("version strings", True, info=f"--bump sets {ver} (build.py says {build_version()})")
         else:
-            check("version strings", build_version() == ver and f"VERSION_DEFAULT={ver}" in ir,
-                  f"build.py says {build_version()!r}, install-release default {'matches' if f'VERSION_DEFAULT={ver}' in ir else 'differs'}"
-                  f" (run with --bump)")
+            check("version strings", build_version() == ver, f"build.py says {build_version()!r} (run with --bump)")
         dirty = git("status", "--porcelain", "--untracked-files=no", "--ignore-submodules=all", "--", ".", ":!Compiler/Spec")
         check("tracked tree clean", not dirty, dirty.replace("\n", "; ")[:200])
     untracked = git("ls-files", "--others", "--exclude-standard", "--", "Lib/builtin", "Lib/std", "Lib/rt")
@@ -374,6 +375,8 @@ def preflight(a, ctx: dict) -> list[str]:
             check("share LLVM version", True)
         except SystemExit:
             check("share LLVM version", False, "see the line above")
+        else:
+            share_preflight(share, targets[0], check)
     try:
         check("llvm-objcopy", True, info=pkg.objcopy())
     except SystemExit:
@@ -650,7 +653,9 @@ def self_check() -> int:
     with tempfile.TemporaryDirectory(dir=ROOT / "build", prefix="dist-selfcheck-") as d:
         d = Path(d)
         scratch = d / "RELEASE_NOTES.md"
-        scratch.write_text(real.read_text() if real.is_file() else notes)
+        # a dist run leaves the filled table in the real notes: start from the notes without it
+        base = real.read_text() if real.is_file() else notes
+        scratch.write_text(re.sub(f"(## Downloads and checksums\n\n)?{re.escape(BEGIN)}.*?{re.escape(END)}\n*", "", base, flags=re.S))
         orig = scratch.read_text()
         for _ in range(2):
             scratch.write_text(fill_notes(scratch.read_text(), table))
@@ -691,6 +696,23 @@ def self_check() -> int:
             continue
         raise AssertionError(f"{bad} accepted as a rehearsal directory")
     assert vkey("0.3.10") > vkey("0.3.2")
+    with tempfile.TemporaryDirectory(dir=ROOT / "build", prefix="dist-selfcheck-") as d:
+        # a share whose registry names an input that is not there fails in staging, naming it
+        share = Path(d) / "share"
+        share.mkdir()
+        (share / "registry.toml").write_text('[inputs]\n"edk2" = "0"\n[licenses]\n"edk2" = "BSD-2-Clause"\n')
+        saved = pkg.stage_runtimes, pkg.check_share_version
+        pkg.check_share_version = lambda s: None
+        def fake_runtimes(dst):
+            (dst / "share" / "kairo" / "runtimes").mkdir(parents=True)
+            (dst / "share" / "kairo" / "runtimes" / "REVISION").write_text("x")
+        pkg.stage_runtimes = fake_runtimes
+        seen = []
+        try:
+            share_preflight(share, "x86_64-linux-musl", lambda n, ok, detail="": seen.append((n, ok)))
+        finally:
+            pkg.stage_runtimes, pkg.check_share_version = saved
+        assert seen == [("share staging", False)], seen
     v = "installed version: kairo-0.3.3\ntarget triple:     x86_64-unknown-linux-gnu\n"
     assert reports_version(v, "0.3.3") and not reports_version(v.replace("0.3.3", "0.3.3+dev.20261214"), "0.3.3")
     import kcc_rust_linker
@@ -712,7 +734,7 @@ def main() -> int:
     ap.add_argument("--dry-run", action="store_true", help="print every command in order with its lane; run nothing, take no lock")
     ap.add_argument("--resume", action="store_true", help="keep a build or an archive whose stamp names this commit")
     ap.add_argument("--jobs", type=int, default=0, help="builds at once (default: from RAM and CPUs, at most %d)" % LANES_CAP)
-    ap.add_argument("--bump", action="store_true", help="first set the version in build.py and Scripts/install-release (one signed commit)")
+    ap.add_argument("--bump", action="store_true", help="first set the version in build.py (one signed commit)")
     ap.add_argument("--prev", help="the previous release, for llvm-symbolizer and the file lists (default: newest dist/<x.y.z> below)")
     ap.add_argument("--seed", type=Path, default=ROOT / "build" / "seed-ci" / "bin" / "kairo")
     ap.add_argument("--share", type=Path, help="the ksys input tree to ship (default: package_release's)")

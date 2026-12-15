@@ -724,6 +724,23 @@ def check_banned(dst: Path) -> None:
                 rel = str((Path(d) / n).relative_to(dst))
                 if any(b in rel for b in BANNED_PATH_PARTS):
                     die(f"{rel} looks like Apple/MSVC content and must never be in an archive")
+    check_local_paths(dst)
+
+
+LOCAL_PATH = re.compile(r"(?<![\w.~-])/(?:mnt|home|Users)/[\w.-]+")
+TEXT_SUFFIXES = {".toml", ".txt", ".md", ".json", ".tsv", ".cfg"}
+
+
+def check_local_paths(dst: Path) -> None:
+    """A packaged text file (provenance, index and recipe tables, notes) must not carry an absolute
+    path of the machine that built it. shortcut: matches /mnt, /home and /Users only, other roots pass."""
+    for d, _, files in os.walk(dst):
+        for n in files:
+            f = Path(d) / n
+            if f.suffix in TEXT_SUFFIXES and not f.is_symlink():
+                m = LOCAL_PATH.search(f.read_text(errors="replace"))
+                if m:
+                    die(f"{f.relative_to(dst)} holds the absolute path {m.group(0)}...; packaged text carries repo-relative paths")
 
 
 def check_names(names, what: str) -> None:

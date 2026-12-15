@@ -18,14 +18,18 @@ set "x\" <# " "$@"
 # Both halves download kairo-<ver>-<triple>.{tar.xz,zip} and SHA256SUMS, verify the archive
 # BEFORE unpacking, never need root, and install per user:
 #
-#   KAIRO_VERSION    version to install            (default: 0.3.3)
+#   KAIRO_VERSION    version to install            (default: the latest release)
 #   KAIRO_PREFIX     sh: install prefix            (default: $HOME/.local; tree in
 #                       $KAIRO_PREFIX/share/kairo/<ver>, tools linked into $KAIRO_PREFIX/bin)
 #                    PowerShell: install root      (default: %LOCALAPPDATA%\Kairo; tree in
 #                       <root>\<ver>, <root>\<ver>\bin added to the user Path)
 #   KAIRO_BASE_URL   where archive + SHA256SUMS live
-#                    (default: https://github.com/kairolang/kairo/releases/download/v<version>;
+#                    (default: https://github.com/kairolang/kairo/releases/latest/download, or
+#                     with KAIRO_VERSION https://github.com/kairolang/kairo/releases/download/v<version>;
 #                     a file:// URL works, for testing a local dist/ directory)
+#                    The version that gets installed is the one in the archive's name
+#                    (kairo-<version>-<triple>), which is what kairo --version prints, so a
+#                    release tagged v0.3.3-patch.1 that holds kairo-0.3.3-* archives installs as 0.3.3.
 #   KAIRO_TRIPLE     override the detected target (e.g. armv7-windows-gnu, or a musl build
 #                    on a glibc host)
 #   KAIRO_NO_SYSROOT=1  skip the sysroot step below
@@ -47,7 +51,6 @@ set "x\" <# " "$@"
 # SDK or a failure prints the command to run later. Every other target's sysroot is built on
 # demand by ksys, the first time --target names it, and cached.
 
-VERSION_DEFAULT=0.3.3
 BUILD_CMD='python3 build.py --release kairo kcc kld kfmt kals'
 
 say() { printf 'kairo-install: %s\n' "$*"; }
@@ -215,13 +218,24 @@ cleanup() {
 fetch_sums() { # dest
     fetch "$BASE/SHA256SUMS" "$1" 2>/dev/null && return 0
     case "$BASE" in
-        https://github.com/*/releases/download/*) ;;
+        https://github.com/*/releases/download/*)
+            api=$(printf '%s\n' "$BASE" | sed 's|^https://github.com/\(.*\)/releases/download/\(.*\)$|https://api.github.com/repos/\1/releases/tags/\2|') ;;
+        https://github.com/*/releases/latest/download)
+            api=$(printf '%s\n' "$BASE" | sed 's|^https://github.com/\(.*\)/releases/latest/download$|https://api.github.com/repos/\1/releases/latest|') ;;
         *) return 1 ;;
     esac
-    api=$(printf '%s\n' "$BASE" | sed 's|^https://github.com/\(.*\)/releases/download/\(.*\)$|https://api.github.com/repos/\1/releases/tags/\2|')
     fetch "$api" "$1.json" || return 1
     awk -F'"' '$2 == "name" { n = $4 } $2 == "digest" && $4 ~ /^sha256:/ { print substr($4, 8) "  " n }' "$1.json" > "$1"
     [ -s "$1" ]
+}
+
+# The archive a release lists for one target: kairo-<version>-<triple>.<ext>, the first match.
+pick_archive() { # sums triple ext
+    awk -v suf="-$2.$3" '
+        { f = $2; n = length(suf); l = length(f)
+          if (l > 6 + n && substr(f, 1, 6) == "kairo-" && substr(f, l - n + 1) == suf) {
+              v = substr(f, 7, l - 6 - n)
+              if (v ~ /^[0-9][0-9.]*$/) { print f; exit } } }' "$1"
 }
 
 sha256_of() {
@@ -312,9 +326,14 @@ main() {
     done
     [ -z "$ARCHIVE_SHA" ] || [ -n "$ARCHIVE_SRC" ] || die "--sha256 only applies with --archive"
 
-    VERSION="${KAIRO_VERSION:-$VERSION_DEFAULT}"
+    # Without KAIRO_VERSION the latest release is installed, whatever its tag; the version is
+    # read from the archive name in its SHA256SUMS (see pick_archive).
+    VERSION="${KAIRO_VERSION:-}"
     PREFIX="${KAIRO_PREFIX:-$HOME/.local}"
-    BASE="${KAIRO_BASE_URL:-https://github.com/kairolang/kairo/releases/download/v$VERSION}"
+    if [ -n "${KAIRO_BASE_URL:-}" ]; then BASE=$KAIRO_BASE_URL
+    elif [ -n "$VERSION" ]; then BASE="https://github.com/kairolang/kairo/releases/download/v$VERSION"
+    else BASE="https://github.com/kairolang/kairo/releases/latest/download"
+    fi
 
     # An assignment from $(...) keeps the substitution's status, so a die inside detect_triple stops us.
     if [ -n "$ARCHIVE_SRC" ]; then
@@ -338,8 +357,12 @@ main() {
             *apple-macosx*|*windows*) EXT=zip ;;
             *) EXT=tar.xz ;;
         esac
-        NAME="kairo-$VERSION-$TRIPLE"
-        ARCHIVE="$NAME.$EXT"
+        NAME=
+        ARCHIVE=
+        if [ -n "$VERSION" ]; then
+            NAME="kairo-$VERSION-$TRIPLE"
+            ARCHIVE="$NAME.$EXT"
+        fi
     fi
 
     TMP=$(mktemp -d "${TMPDIR:-/tmp}/kairo-install.XXXXXX") || die "could not create a temp directory"
@@ -347,7 +370,8 @@ main() {
     trap cleanup EXIT
     trap 'exit 130' INT TERM
 
-    say "installing Kairo $VERSION for $TRIPLE"
+    if [ -n "$VERSION" ]; then say "installing Kairo $VERSION for $TRIPLE"
+    else say "installing the latest Kairo release for $TRIPLE"; fi
     ARCHIVE_PATH="$TMP/$ARCHIVE"
     if [ -n "$ARCHIVE_SRC" ]; then
         case "$ARCHIVE_SRC" in
@@ -368,11 +392,24 @@ main() {
         fi
     else
         fetch_sums "$TMP/SHA256SUMS" || die "could not get the checksums for this release ($BASE/SHA256SUMS)"
-        want=$(awk -v f="$ARCHIVE" '$2 == f { print $1 }' "$TMP/SHA256SUMS")
+        want=
+        [ -z "$ARCHIVE" ] || want=$(awk -v f="$ARCHIVE" '$2 == f { print $1 }' "$TMP/SHA256SUMS")
         if [ -z "$want" ]; then
-            avail=$(sed -n -e "s/^[0-9a-fA-F]*  kairo-$VERSION-\\(.*\\)\\.tar\\.xz\$/\\1/p" \
-                           -e "s/^[0-9a-fA-F]*  kairo-$VERSION-\\(.*\\)\\.zip\$/\\1/p" "$TMP/SHA256SUMS" | tr '\n' ' ')
-            die "no archive for $TRIPLE in this release ($ARCHIVE is not listed in SHA256SUMS).
+            found=$(pick_archive "$TMP/SHA256SUMS" "$TRIPLE" "$EXT")
+            if [ -n "$found" ]; then
+                ARCHIVE=$found
+                NAME=${ARCHIVE%."$EXT"}
+                VERSION=${NAME#kairo-}
+                VERSION=${VERSION%"-$TRIPLE"}
+                want=$(awk -v f="$ARCHIVE" '$2 == f { print $1 }' "$TMP/SHA256SUMS")
+                ARCHIVE_PATH="$TMP/$ARCHIVE"
+                say "found Kairo $VERSION"
+            fi
+        fi
+        if [ -z "$want" ]; then
+            avail=$(sed -n -e 's/^[0-9a-fA-F]*  kairo-[0-9][0-9.]*-\(.*\)\.tar\.xz$/\1/p' \
+                           -e 's/^[0-9a-fA-F]*  kairo-[0-9][0-9.]*-\(.*\)\.zip$/\1/p' "$TMP/SHA256SUMS" | tr '\n' ' ')
+            die "no archive for $TRIPLE in this release (kairo-<version>-$TRIPLE.$EXT is not listed in SHA256SUMS).
       available: ${avail:-none}
       to build it yourself:  $BUILD_CMD
       (KAIRO_TRIPLE=<triple> overrides detection)"
@@ -572,7 +609,7 @@ function Install-Kairo {
     $archiveSrc = if ($KairoArchiveArg) { $KairoArchiveArg } else { $env:KAIRO_ARCHIVE }
     $archiveSha = if ($KairoSha256Arg) { $KairoSha256Arg } else { $env:KAIRO_SHA256 }
     if ($archiveSha -and -not $archiveSrc) { throw '-Sha256 only applies with -Archive' }
-    $ver = if ($env:KAIRO_VERSION) { $env:KAIRO_VERSION } else { '0.3.3' }
+    $ver = $env:KAIRO_VERSION   # empty: the latest release, its version read from SHA256SUMS below
     $buildCmd = 'python3 build.py --release kairo kcc kld kfmt kals'
     # $IsWindows only exists in pwsh 6+; Windows PowerShell 5.1 is Windows by definition.
     $onWindows = ($PSVersionTable.PSVersion.Major -lt 6) -or [bool]$IsWindows
@@ -620,17 +657,18 @@ function Install-Kairo {
         }
         $ext = if ($triple -match 'windows|apple-macosx') { 'zip' } else { 'tar.xz' }
         if ($ext -ne 'zip') { throw "$triple is a .tar.xz build, which PowerShell cannot unpack; use the sh installer for it" }
-        $name = "kairo-$ver-$triple"
-        $archive = "$name.$ext"
-        $base = if ($env:KAIRO_BASE_URL) { $env:KAIRO_BASE_URL.TrimEnd('/') } else { "https://github.com/kairolang/kairo/releases/download/v$ver" }
+        $name = $null; $archive = $null
+        if ($ver) { $name = "kairo-$ver-$triple"; $archive = "$name.$ext" }
+        $base = if ($env:KAIRO_BASE_URL) { $env:KAIRO_BASE_URL.TrimEnd('/') } elseif ($ver) { "https://github.com/kairolang/kairo/releases/download/v$ver" } else { 'https://github.com/kairolang/kairo/releases/latest/download' }
     }
 
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ("kairo-install-" + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $tmp | Out-Null
     $stage = $null
     try {
-        Write-Host "kairo-install: installing Kairo $ver for $triple"
-        $zip = Join-Path $tmp $archive
+        if ($ver) { Write-Host "kairo-install: installing Kairo $ver for $triple" } else { Write-Host "kairo-install: installing the latest Kairo release for $triple" }
+        $zip = $null
+        if ($archive) { $zip = Join-Path $tmp $archive }
         if ($archiveSrc) {
             if ($archiveSrc -match '^(https?|file)://') {
                 Write-Host "kairo-install: downloading $archiveSrc"
@@ -649,9 +687,11 @@ function Install-Kairo {
             $sums = Join-Path $tmp 'SHA256SUMS'
             try { Get-Remote "$base/SHA256SUMS" $sums } catch {
                 $why = $_.Exception.Message
-                if ($base -notmatch '^https://github\.com/(.+)/releases/download/(.+)$') { throw "could not download $base/SHA256SUMS : $why" }
+                if ($base -match '^https://github\.com/(.+)/releases/download/(.+)$') { $api = "https://api.github.com/repos/$($Matches[1])/releases/tags/$($Matches[2])" }
+                elseif ($base -match '^https://github\.com/(.+)/releases/latest/download$') { $api = "https://api.github.com/repos/$($Matches[1])/releases/latest" }
+                else { throw "could not download $base/SHA256SUMS : $why" }
                 try {
-                    $rel = Invoke-RestMethod -UseBasicParsing -Uri "https://api.github.com/repos/$($Matches[1])/releases/tags/$($Matches[2])"
+                    $rel = Invoke-RestMethod -UseBasicParsing -Uri $api
                     $lines = @($rel.assets | Where-Object { $_.digest -like 'sha256:*' } | ForEach-Object { $_.digest.Substring(7) + '  ' + $_.name })
                 } catch { throw "could not download $base/SHA256SUMS ($why) or the release's asset digests: $($_.Exception.Message)" }
                 if (-not $lines.Count) { throw "could not download $base/SHA256SUMS : $why" }
@@ -659,15 +699,27 @@ function Install-Kairo {
             }
             $want = $null
             $avail = @()
+            $found = $null; $foundHash = $null; $foundVer = $null
             foreach ($line in (Get-Content -LiteralPath (Join-Path $tmp 'SHA256SUMS'))) {
                 if ($line -match '^([0-9a-fA-F]{64})\s+\*?(.+?)\s*$') {
-                    if ($Matches[2] -eq $archive) { $want = $Matches[1] }
-                    if ($Matches[2] -match "^kairo-$([regex]::Escape($ver))-(.+)\.(tar\.xz|zip)$") { $avail += $Matches[1] }
+                    $hash = $Matches[1]; $file = $Matches[2]
+                    if ($archive -and $file -eq $archive) { $want = $hash }
+                    if ($file -match '^kairo-(\d[\d.]*)-(.+)\.(tar\.xz|zip)$') {
+                        $avail += $Matches[2]
+                        # the release's own archive for this target; its version is the compiler's, which a tag like v0.3.3-patch.1 does not change
+                        if ((-not $found) -and $Matches[2] -eq $triple -and $Matches[3] -eq $ext) { $found = $file; $foundHash = $hash; $foundVer = $Matches[1] }
+                    }
                 }
+            }
+            if ((-not $want) -and $found) {
+                $archive = $found; $want = $foundHash; $ver = $foundVer
+                $name = $archive.Substring(0, $archive.Length - $ext.Length - 1)
+                $zip = Join-Path $tmp $archive
+                Write-Host "kairo-install: found Kairo $ver"
             }
             if (-not $want) {
                 $list = if ($avail.Count) { $avail -join ' ' } else { 'none' }
-                throw "no archive for $triple in this release ($archive is not listed in SHA256SUMS).`n  available: $list`n  to build it yourself:  $buildCmd`n  (set KAIRO_TRIPLE=<triple> to override detection)"
+                throw "no archive for $triple in this release (kairo-<version>-$triple.$ext is not listed in SHA256SUMS).`n  available: $list`n  to build it yourself:  $buildCmd`n  (set KAIRO_TRIPLE=<triple> to override detection)"
             }
             Write-Host "kairo-install: downloading $archive"
             try { Get-RemoteProgress "$base/$archive" $zip "Downloading Kairo $ver" } catch { throw "could not download $base/$archive : $($_.Exception.Message)" }

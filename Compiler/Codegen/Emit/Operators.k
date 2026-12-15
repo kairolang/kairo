@@ -503,8 +503,8 @@ extend EmitIR {
         if !n->no_wrap
             && negnot
             && !neg_of_lit
-            && self._wraps(n->type_)
-            && self._wraps(n->operand->type_) {
+            && self._wraps_bits(n->type_)
+            && self._wraps_bits(n->operand->type_) {
             var ts = self._spell._type(Speller::strip_ref(n->type_))
             var u  = self._spell.wrap_carrier(n->type_)
             self._sc(n->range, ts)
@@ -609,10 +609,9 @@ extend EmitIR {
         }
 
         var shift = k == TokenKind::OpLessLess || k == TokenKind::OpGreaterGreater
-        var ints = if (shift) => (self._wraps_shift(n->type_) && self._wraps_shift(n->lhs->type_))
-                   else => (self._wraps(n->type_)
-                       && self._wraps(n->lhs->type_)
-                       && self._wraps(n->rhs->type_))
+        var ints = self._wraps_bits(n->type_)
+            && self._wraps_bits(n->lhs->type_)
+            && (shift || self._wraps_bits(n->rhs->type_))
         if n->no_wrap && ints && shift {
             // A count proven in [0, W) (SHIFT spec §4): no mask. A constant
             // count past the width is Sema's error, so reaching here with
@@ -965,11 +964,11 @@ extend EmitIR {
                 )
             }
 
-            var ck     = self._compound_op(n->op_token.kind)
+            var ck     = self._compound_op(n->op_token.kind, n->lhs->type_)
             var cshift = ck == TokenKind::OpLessLess || ck == TokenKind::OpGreaterGreater
             if ck != TokenKind::TkUnknown
-                && (if (cshift) => (self._wraps_shift(n->lhs->type_))
-                    else => (self._wraps(n->lhs->type_) && self._wraps(n->rhs->type_))) {
+                && self._wraps_bits(n->lhs->type_)
+                && (cshift || self._wraps_bits(n->rhs->type_)) {
                 self._compound_form(n, ck)
                 return
             }
