@@ -5448,6 +5448,7 @@ sema/panic/wide_payload_warning.k	panic.sets	panic.lowering,null.layout
 sema/pattern/alt_binders.k	match.patterns	-
 sema/pattern/constant_table.k	match.patterns	match.lowering
 sema/pattern/dead_arms.k	match.patterns	-
+sema/pattern/dead_arms_by_head.k	match.patterns	-
 sema/pattern/decision_tree.k	match.lowering	match.patterns
 sema/pattern/enum_cast.k	conv.casts	enum.plain
 sema/pattern/exhaustive_adt.k	match.patterns	enum.adt
@@ -5510,6 +5511,12 @@ sema/redecl_merge/parity/signature/generic-pack-decl-def.k	resolve.redecl	packs,
 sema/redecl_merge/parity/signature/member-no-redecl.k	resolve.redecl	class.out-of-line
 sema/redecl_merge/parity/signature/member-same-sig.k	resolve.redecl	class.out-of-line
 sema/redecl_merge/parity/signature/top-level-const.k	resolve.redecl	sema.const
+sema/scaling/eval_chain.k	eval.constants	-
+sema/scaling/match_payload_arms.k	match.patterns	enum.adt,match.lowering
+sema/scaling/match_range_arms.k	match.patterns	match.lowering
+sema/scaling/match_tuple_arms.k	match.patterns	match.lowering
+sema/scaling/match_variant_names.k	match.patterns	enum.adt
+sema/scaling/narrow_tests.k	null.narrowing	flow.control
 sema/scenarios/01_bind_shadow.k	resolve.names	stmt.bindings,iter.for-loops
 sema/scenarios/02_generic_self.k	resolve.members	generics.instantiation,resolve.types
 sema/scenarios/03_spec_explicit.k	generics.specialization	extend,resolve.members

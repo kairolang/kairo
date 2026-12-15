@@ -60,6 +60,8 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+ffi "c++" import "llvm/ADT/DenseMap.h"
+ffi "c++" import "llvm/ADT/DenseSet.h"
 ffi "c++" import "vector"
 
 import AST::ASTSupport::FrozenList
@@ -2228,19 +2230,21 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
     /// ICE. So is an eval binding whose value reaches itself through the eval
     /// fns and bindings it reads.
 
-    /// Every needs record computed, flattened, in the order computed; and
-    /// the items whose rows are in it.
-    priv var _nd_done: [*Decl]
-    priv var _nd:      [EvalNeedRow]
+    /// Every needs record computed, flattened, in the order computed, so an
+    /// item's rows are one run; and, by item, where its run starts.
+    priv var _nd:    [EvalNeedRow]
+    priv var _nd_at: llvm::DenseMap<u64, u64>
 
-    priv fn _needs_of(self, item: *Decl) {
-        for var i: usize = 0; i < self._nd_done.size(); ++i {
-            if self._nd_done[i] == item {
-                return
-            }
+    /// The start of `item`'s run in _nd, which lasts while the key is `item`.
+    priv fn _needs_of(self, item: *Decl) -> usize {
+        var key = (item as usize as u64)
+        var it  = self._nd_at.find(key)
+        if it != self._nd_at.end() {
+            return it->second as usize
         }
 
-        self._nd_done.push(item)
+        var start = self._nd.size()
+        self._nd_at[key] = start as u64
         var n    = EvalNeeds(&self.tu)
         var *dc? = item->semantic_dc
         if dc != &null && dc->is_type_scope() && dc->dc_kind != DeclContextKind::Extension {
@@ -2296,20 +2300,30 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
             row.at   = n.at[i]
             self._nd.push(row)
         }
+
+        return start
     }
 
     /// `seeds` and every item they read, transitively, into `out`.
+    /// `out` is empty on entry.
     priv fn _closure(self, seeds: *[*Decl], out: *[*Decl]) {
+        var have = llvm::DenseSet<u64>()
         for var i: usize = 0; i < seeds->size(); ++i {
-            self._add_once(&*out, (*seeds)[i])
+            if have.insert((*seeds)[i] as usize as u64).second {
+                out->push((*seeds)[i])
+            }
         }
 
         for var k: usize = 0; k < out->size(); ++k {
             var *it = (*out)[k]
-            self._needs_of(it)
-            for var i: usize = 0; i < self._nd.size(); ++i {
-                if self._nd[i].key == it && self._nd[i].kind == EvalNeedKind::Item {
-                    self._add_once(&*out, self._nd[i].val)
+            for var i = self._needs_of(it); i < self._nd.size() && self._nd[i].key == it; ++i {
+                if self._nd[i].kind != EvalNeedKind::Item {
+                    continue
+                }
+
+                var *v = unwrap!(self._nd[i].val)
+                if have.insert(v as usize as u64).second {
+                    out->push(v)
                 }
             }
         }
@@ -2446,8 +2460,8 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         var cl: [*Decl]
         self._closure(&seeds, &cl)
         for var k: usize = 0; k < cl.size(); ++k {
-            for var i: usize = 0; i < self._nd.size(); ++i {
-                if self._nd[i].key == cl[k] && self._nd[i].kind == EvalNeedKind::Record {
+            for var i = self._needs_of(cl[k]); i < self._nd.size() && self._nd[i].key == cl[k]; ++i {
+                if self._nd[i].kind == EvalNeedKind::Record {
                     self._add_once(&*out, self._nd[i].val)
                 }
             }
@@ -2660,8 +2674,8 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         self._closure(seeds, &cl)
         // The first item needing r, or a record that reaches r.
         for var k: usize = 0; k < cl.size(); ++k {
-            for var i: usize = 0; i < self._nd.size(); ++i {
-                if self._nd[i].key != cl[k] || self._nd[i].kind != EvalNeedKind::Record {
+            for var i = self._needs_of(cl[k]); i < self._nd.size() && self._nd[i].key == cl[k]; ++i {
+                if self._nd[i].kind != EvalNeedKind::Record {
                     continue
                 }
 

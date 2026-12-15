@@ -96,6 +96,7 @@ import Sema::Check::PatternSpace::{
     DomainKind,
     PatRow,
     PatternSpace,
+    merge_rows,
     sort_unique_keys,
 }
 import Sema::SemaContext::{
@@ -371,23 +372,163 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
     /// # dead rows
 
     /// Row i is dead when it is not useful against the unguarded rows
-    /// before it. The general matrix: O(rows^2) specializations.
-    priv fn _dead_rows(self, const rows: [PatRow]) -> [u8] {
-        var dead: [u8]
+    /// before it. Only those whose head can share a value with one of row
+    /// i's are handed to the matrix, which drops every other one at its
+    /// first step (PatternSpace::covers): a match of n variants, or of n
+    /// disjoint ranges, asks each row about a few rows and not about all.
+    priv fn _dead_rows(self, const rows0: [PatRow]) -> [u8] {
+        var rows            = self._open_records(rows0)
+        var heads: [[Ctor]]
+        var flat:  [Ctor]
         for var i: usize = 0; i < rows.size(); ++i {
-            var before: [PatRow]
-            for var k: usize = 0; k < i; ++k {
-                if !(rows)[k].guarded {
-                    before.push((rows)[k].copy())
+            var hs: [Ctor]
+            if rows[i].cols.size() > 0 {
+                var alts: [*AstPattern?]
+                self._flat_alts(rows[i].cols[0], &alts)
+                for var k: usize = 0; k < alts.size(); ++k {
+                    hs.push(self._ps.ctor_of(alts[k]))
+                    flat.push(self._ps.ctor_of(alts[k]))
                 }
             }
 
-            var q = (rows)[i].cols.copy()
+            heads.push(hs)
+        }
+
+        // The unguarded rows passed so far: all of them, those any head can
+        // meet, those of each constant, those of each integer segment.
+        var segs = self._ps.int_segments(flat, 0, u64::MAX)
+        var all:    [u64]
+        var loose:  [u64]
+        var slot:   llvm::StringMap<u32>
+        var by_key: [[u64]]
+        var by_seg: [[u64]]
+        for var k: usize = 0; k < segs.size(); ++k {
+            by_seg.push([])
+        }
+
+        var dead: [u8]
+        for var i: usize = 0; i < rows.size(); ++i {
+            var *hs  = &heads[i]
+            var near = loose.copy()
+            var wide = hs->size() == 0
+            for var k: usize = 0; k < hs->size() && !wide; ++k {
+                var *h = &(*hs)[k]
+                if h->kind == CtorKind::Wild || h->kind == CtorKind::Record {
+                    wide = true
+                } else if h->kind == CtorKind::Int {
+                    // Past the count of all, the list is the longer way.
+                    var s = self._ps.first_segment(segs, h->lo)
+                    while s < segs.size() && segs[s].hi <= h->hi && near.size() <= all.size() {
+                        near.append(by_seg[s].copy())
+                        s += 1
+                    }
+
+                    wide = near.size() > all.size()
+                } else {
+                    var it = slot.find(kairo::sref(self._flat_key(*h)))
+                    if it != slot.end() {
+                        near.append(by_key[it->second as usize].copy())
+                    }
+                }
+            }
+
+            if wide {
+                near = all.copy()
+            }
+
+            sort_unique_keys(&near)
+            var before: [PatRow]
+            for var k: usize = 0; k < near.size(); ++k {
+                before.push(rows[near[k] as usize].copy())
+            }
+
+            var q = rows[i].cols.copy()
             var u = self._useful(&before, &q, true, false)
             dead.push((!u.useful) as u8)
+            if rows[i].guarded {
+                continue
+            }
+
+            all.push(i as u64)
+            var any_wide = hs->size() == 0
+            for var k: usize = 0; k < hs->size(); ++k {
+                var *h = &(*hs)[k]
+                if h->kind == CtorKind::Wild || h->kind == CtorKind::Record {
+                    any_wide = true
+                } else if h->kind == CtorKind::Int {
+                    var s = self._ps.first_segment(segs, h->lo)
+                    while s < segs.size() && segs[s].hi <= h->hi {
+                        by_seg[s].push(i as u64)
+                        s += 1
+                    }
+                } else {
+                    var key = self._flat_key(*h)
+                    if slot.find(kairo::sref(key)) == slot.end() {
+                        slot.try_emplace(kairo::sref(key), by_key.size() as u32)
+                        by_key.push([])
+                    }
+
+                    by_key[slot.find(kairo::sref(key))->second as usize].push(
+                        i as u64,
+                    )
+                }
+            }
+
+            if any_wide {
+                loose.push(i as u64)
+            }
         }
 
         return dead
+    }
+
+    /// `rows` with a leading record column replaced by its fields, as long as
+    /// there is one: a record has one constructor, so the rows mean the same,
+    /// and the column _dead_rows tells rows apart by is a tuple's element.
+    priv fn _open_records(self, const rows0: [PatRow]) -> [PatRow] {
+        var rows: [PatRow]
+        for var i: usize = 0; i < rows0.size(); ++i {
+            rows.push((rows0)[i].copy())
+        }
+
+        while true {
+            var d    = Domain{}
+            var seen = false
+            for var i: usize = 0; i < rows.size(); ++i {
+                if rows[i].cols.size() == 0 {
+                    return rows
+                }
+
+                var *p? = rows[i].cols[0]
+                if self._ps.is_wild(p) {
+                    continue
+                }
+
+                if unwrap!(p)->kind == PatternKind::AlternationPattern || unwrap!(p)->type_ == &null {
+                    return rows
+                }
+
+                d    = self._ps.domain_of(unwrap!(p)->type_)
+                seen = true
+                var c = self._ps.ctor_of(p)
+                if d.kind != DomainKind::Record
+                    || c.kind != CtorKind::Record
+                    || c.arity != d.arity {
+                    return rows
+                }
+            }
+
+            if !seen {
+                return rows
+            }
+
+            var c = Ctor{}
+            c.kind  = CtorKind::Record
+            c.arity = d.arity
+            rows    = self._ps.specialize(rows, c)
+        }
+
+        return rows
     }
 
     /// A `default` row (no pattern) over an `@open` enum is never dead: the
@@ -772,10 +913,14 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
             var d = self._ps.domain_of(unwrap!(qh)->type_)
             var c = self._ps.ctor_of(qh)
             if c.kind == CtorKind::Int {
-                var segs = self._ps.int_segments(rows, c.lo, c.hi)
+                var heads = self._ps.head_ctors(rows)
+                var segs  = self._ps.int_segments(heads, c.lo, c.hi)
+                var by    = self._ps.rows_by_segment(heads, segs)
+                var wilds = self._wild_rows(heads)
                 for var k: usize = 0; k < segs.size(); ++k {
+                    var some = self._rows_at(rows, merge_rows(by[k], wilds))
                     var r = self._useful_ctor(
-                        &rows,
+                        &some,
                         *q,
                         segs[k],
                         d,
@@ -799,30 +944,27 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
         // and the default matrix decides.
         var d       = self._ps.head_domain(rows)
         var missing = "_"
+        var heads   = self._ps.head_ctors(rows)
+        var wilds   = self._wild_rows(heads)
 
         match d.kind {
             case DomainKind::ClosedEnum {
-                var n          = (d.nctors as usize) // a pack-expanded variant counts once per element.
-                var seen: [u8]
+                var n           = (d.nctors as usize) // a pack-expanded variant counts once per element.
+                var by: [[u32]] // each variant's rows, ascending.
                 for var k: usize = 0; k < n; ++k {
-                    seen.push(0)
+                    by.push([])
                 }
 
-                for var i: usize = 0; i < rows.size(); ++i {
-                    var *h? = rows[i].cols[0]
-                    if self._ps.is_wild(h) {
-                        continue
-                    }
-
-                    var hc = self._ps.ctor_of(h)
-                    if hc.kind == CtorKind::Variant && (hc.index as usize) < n {
-                        seen[hc.index as usize] = 1
+                for var i: usize = 0; i < heads.size(); ++i {
+                    var *hc = &heads[i]
+                    if hc->kind == CtorKind::Variant && (hc->index as usize) < n {
+                        by[hc->index as usize].push(i as u32)
                     }
                 }
 
                 var first_missing: i32 = -1
                 for var k: usize = 0; k < n; ++k {
-                    if seen[k] == 0 && first_missing < 0 {
+                    if by[k].size() == 0 && first_missing < 0 {
                         first_missing = (k as i32)
                     }
                 }
@@ -833,7 +975,8 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
                         c.kind  = CtorKind::Variant
                         c.index = (k as u32)
                         c.arity = (unwrap!(adt_variant_at(d.en, k))->payload.size() as u32)
-                        var r = self._useful_ctor(&rows, *q, c, d, closed, want)
+                        var some = self._rows_at(rows, merge_rows(by[k], wilds))
+                        var r = self._useful_ctor(&some, *q, c, d, closed, want)
 
                         if r.useful {
                             return r
@@ -853,18 +996,12 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
             } case DomainKind::Bool {
                 var saw_f = false
                 var saw_t = false
-                for var i: usize = 0; i < rows.size(); ++i {
-                    var *h? = rows[i].cols[0]
-                    if self._ps.is_wild(h) {
+                for var i: usize = 0; i < heads.size(); ++i {
+                    if heads[i].kind != CtorKind::Bool {
                         continue
                     }
 
-                    var hc = self._ps.ctor_of(h)
-                    if hc.kind != CtorKind::Bool {
-                        continue
-                    }
-
-                    if hc.lo == (1 as u64) {
+                    if heads[i].lo == (1 as u64) {
                         saw_t = true
                     } else {
                         saw_f = true
@@ -889,18 +1026,20 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
 
                 missing = if (!saw_t) => ("true") else => "false"
             } case DomainKind::Int {
-                var segs      = self._ps.int_segments(rows, 0, d.max_key)
+                var segs      = self._ps.int_segments(heads, 0, d.max_key)
+                var by        = self._ps.rows_by_segment(heads, segs)
                 var hole: i32 = -1
                 for var k: usize = 0; k < segs.size(); ++k {
-                    if !self._segment_covered(rows, segs[k]) && hole < 0 {
+                    if by[k].size() == 0 && hole < 0 {
                         hole = (k as i32)
                     }
                 }
 
                 if hole < 0 {
                     for var k: usize = 0; k < segs.size(); ++k {
+                        var some = self._rows_at(rows, merge_rows(by[k], wilds))
                         var r = self._useful_ctor(
-                            &rows,
+                            &some,
                             *q,
                             segs[k],
                             d,
@@ -988,20 +1127,25 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
         return r
     }
 
-    /// Some Int head of column 0 contains segment `s`.
-    priv fn _segment_covered(self, const rows: [PatRow], const s: Ctor) -> bool {
-        for var i: usize = 0; i < rows.size(); ++i {
-            var *h? = (rows)[i].cols[0]
-            if self._ps.is_wild(h) {
-                continue
-            }
-
-            var hc = self._ps.ctor_of(h)
-            if hc.kind == CtorKind::Int && hc.lo <= s.lo && s.hi <= hc.hi {
-                return true
+    /// The wildcards of a column, by row, ascending.
+    priv fn _wild_rows(self, const heads: [Ctor]) -> [u32] {
+        var out: [u32]
+        for var i: usize = 0; i < heads.size(); ++i {
+            if (heads)[i].kind == CtorKind::Wild {
+                out.push(i as u32)
             }
         }
 
-        return false
+        return out
+    }
+
+    /// The rows `at` names, in its order.
+    priv fn _rows_at(self, const rows: [PatRow], const at: [u32]) -> [PatRow] {
+        var out: [PatRow]
+        for var i: usize = 0; i < at.size(); ++i {
+            out.push((rows)[(at)[i] as usize].copy())
+        }
+
+        return out
     }
 }

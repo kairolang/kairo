@@ -608,9 +608,12 @@ pub fn null_join_state(a: Nullness, b: Nullness) -> Nullness {
     return Nullness::Maybe
 }
 
-/// The index of `place`'s fact in `env`, or -1.
-pub fn null_env_find(env: *NullEnv, place: *[*Decl]) -> i64 {
-    for var i: usize = 0; i < env->facts.size(); ++i {
+/// The index of `place`'s fact in `env`, or -1. A place has one fact, so
+/// where the search starts (`from`, wrapping round) changes only its cost.
+pub fn null_env_find(env: *NullEnv, place: *[*Decl], from: usize = 0) -> i64 {
+    var n = env->facts.size()
+    for var k: usize = 0; k < n; ++k {
+        var i = (from + k) % n
         if null_place_eq(&env->facts[i].place, place) {
             return i as i64
         }
@@ -671,6 +674,8 @@ pub fn null_env_weaken_under(env:    *NullEnv,
 
 /// The env at a merge of `a` and `b`. A dead side contributes nothing. A
 /// place proven on one side only is Maybe after; a Maybe keeps its note.
+/// Both sides hold what they share in one order, so each search starts after
+/// the last hit: from the front, n tests in a row cost n^3.
 pub fn null_env_join(a: *NullEnv, b: *NullEnv) -> NullEnv {
     if a->dead {
         return (*b).copy()
@@ -680,10 +685,11 @@ pub fn null_env_join(a: *NullEnv, b: *NullEnv) -> NullEnv {
         return (*a).copy()
     }
 
-    var out = NullEnv{}
+    var out         = NullEnv{}
+    var next: usize = 0
     for var i: usize = 0; i < a->facts.size(); ++i {
         var fa = a->facts[i].copy()
-        var j  = null_env_find(b, &fa.place)
+        var j  = null_env_find(b, &fa.place, next)
         if j < 0 {
             if fa.state == Nullness::Maybe {
                 out.facts.push(fa)
@@ -691,6 +697,8 @@ pub fn null_env_join(a: *NullEnv, b: *NullEnv) -> NullEnv {
 
             continue
         }
+
+        next = (j as usize) + 1
 
         var fb = b->facts[j as usize].copy()
         var st = null_join_state(fa.state, fb.state)
@@ -712,13 +720,16 @@ pub fn null_env_join(a: *NullEnv, b: *NullEnv) -> NullEnv {
         out.facts.push(m)
     }
 
+    next = 0
     for var i: usize = 0; i < b->facts.size(); ++i {
-        var fb = b->facts[i].copy()
-        if fb.state != Nullness::Maybe {
+        if b->facts[i].state != Nullness::Maybe {
             continue
         }
 
-        if null_env_find(a, &fb.place) >= 0 {
+        var fb = b->facts[i].copy()
+        var j  = null_env_find(a, &fb.place, next)
+        if j >= 0 {
+            next = (j as usize) + 1
             continue
         }
 

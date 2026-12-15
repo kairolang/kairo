@@ -1917,7 +1917,7 @@ pub class <T: type> ControlTyping {
             return t
         }
 
-        var idx = self._variant_index(unwrap!(en), self.dyn()->tu.decl_name(v))
+        var idx: i32 = self.dyn()->tu.variant_named(unwrap!(en), self.dyn()->tu.decl_name(v))
         if idx < 0 {
             return t
         }
@@ -1968,7 +1968,7 @@ pub class <T: type> ControlTyping {
 
         var idx: i32 = -1
         if en != &null {
-            idx = self._variant_index(unwrap!(en), self.dyn()->tu.decl_name(v))
+            idx = self.dyn()->tu.variant_named(unwrap!(en), self.dyn()->tu.decl_name(v))
         }
 
         if idx < 0 {
@@ -2026,7 +2026,7 @@ pub class <T: type> ControlTyping {
             return &null
         }
 
-        var idx = self._variant_index(unwrap!(en), nm)
+        var idx: i32 = self.dyn()->tu.variant_named(unwrap!(en), nm.copy())
         if idx < 0 {
             self._type_fields_unknown(n->fields)
             self.dyn()->fail(
@@ -2411,18 +2411,6 @@ pub class <T: type> ControlTyping {
         kairo::std::ice_fail(
             "ControlTyping: a variant construction written as neither an initializer nor a name",
         )
-    }
-
-    /// The position of the variant named `name` in `en`, or -1.
-    priv fn _variant_index(self, en: *EnumDecl, const name: string) -> i32 {
-        for var i: usize = 0; i < en->variants.size(); ++i {
-            var *v = en->variants[i]
-            if !is_null_addr(v) && self.dyn()->tu.decl_name(v) == name {
-                return i as i32
-            }
-        }
-
-        return -1
     }
 
     /// Every field value typed with nothing expected: the construction failed

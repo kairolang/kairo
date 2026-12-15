@@ -117,6 +117,24 @@ pub fn sort_unique_keys(v: *[u64]) {
     v->dedup()
 }
 
+/// Row lists `a` and `b`, both ascending, merged.
+pub fn merge_rows(const a: [u32], const b: [u32]) -> [u32] {
+    var out: [u32]
+    var i:   usize = 0
+    var j:   usize = 0
+    while i < a.size() || j < b.size() {
+        if j >= b.size() || i < a.size() && (a)[i] < (b)[j] {
+            out.push((a)[i])
+            i += 1
+        } else {
+            out.push((b)[j])
+            j += 1
+        }
+    }
+
+    return out
+}
+
 /// What a column ranges over. See the file header.
 pub enum DomainKind derives u8 {
     Unknown = 0,
@@ -888,27 +906,33 @@ pub class PatternSpace {
 
     /// # integer segments
 
-    /// Cut [lo, hi] at every boundary of the Int heads in column 0, so each
-    /// segment is either inside or outside each head's range.
-    fn int_segments(self, const rows: [PatRow], lo: u64, hi: u64) -> [Ctor] {
-        var cuts: [u64] // segment starts, beyond `lo`
+    /// The constructor of every row's column 0, `Wild` for a wildcard.
+    pub fn head_ctors(self, const rows: [PatRow]) -> [Ctor] {
+        var out: [Ctor]
         for var i: usize = 0; i < rows.size(); ++i {
-            var *h? = (rows)[i].cols[0]
-            if self.is_wild(h) {
+            out.push(self.ctor_of((rows)[i].cols[0]))
+        }
+
+        return out
+    }
+
+    /// Cut [lo, hi] at every boundary of the Int heads of `heads` (one
+    /// column's), so each segment is either inside or outside each head's
+    /// range.
+    pub fn int_segments(self, const heads: [Ctor], lo: u64, hi: u64) -> [Ctor] {
+        var cuts: [u64] // segment starts, beyond `lo`
+        for var i: usize = 0; i < heads.size(); ++i {
+            var *c = &(heads)[i]
+            if c->kind != CtorKind::Int {
                 continue
             }
 
-            var c = self.ctor_of(h)
-            if c.kind != CtorKind::Int {
-                continue
+            if c->lo > lo && c->lo <= hi {
+                cuts.push(c->lo)
             }
 
-            if c.lo > lo && c.lo <= hi {
-                cuts.push(c.lo)
-            }
-
-            if c.hi >= lo && c.hi < hi {
-                cuts.push(c.hi + (1 as u64))
+            if c->hi >= lo && c->hi < hi {
+                cuts.push(c->hi + (1 as u64))
             }
         }
 
@@ -930,6 +954,48 @@ pub class PatternSpace {
         return out
     }
 
+    /// The first of `segs` (int_segments' cut, ascending) that starts at
+    /// `lo` or above, or their count. A head of the cut covers the run from
+    /// there to the last segment ending at or under its `hi`.
+    pub fn first_segment(self, const segs: [Ctor], lo: u64) -> usize {
+        var a: usize = 0
+        var b        = segs.size()
+        while a < b {
+            var mid = a + (b - a) / 2
+            if (segs)[mid].lo < lo {
+                a = mid + 1
+            } else {
+                b = mid
+            }
+        }
+
+        return a
+    }
+
+    /// Per segment of `segs`, the rows whose Int head contains it, ascending.
+    /// Each head is placed on its own run, never asked of every segment: a
+    /// match of n ranges has 2n + 1 of them.
+    pub fn rows_by_segment(self, const heads: [Ctor], const segs: [Ctor]) -> [[u32]] {
+        var out: [[u32]]
+        for var k: usize = 0; k < segs.size(); ++k {
+            out.push([])
+        }
+
+        for var i: usize = 0; i < heads.size(); ++i {
+            var *h = &(heads)[i]
+            if h->kind != CtorKind::Int {
+                continue
+            }
+
+            var k = self.first_segment(segs, h->lo)
+            while k < segs.size() && (segs)[k].hi <= h->hi {
+                out[k].push(i as u32)
+                k += 1
+            }
+        }
+
+        return out
+    }
 
     /// # rendering
 

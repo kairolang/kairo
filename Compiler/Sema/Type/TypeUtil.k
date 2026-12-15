@@ -3498,6 +3498,43 @@ pub class TypeUtil {
         )
     }
 
+    /// The position in `en`'s variant list of the variant named `name`, or
+    /// -1. The enum's own table answers: a match names every variant, and a
+    /// scan per arm is n^2 spellings. The scan is for a variant the table
+    /// does not hold (an imported enum's) and for a name that is none.
+    pub fn variant_named(self, en: *Declarations::EnumDecl, const name: string) -> i32 {
+        var *dc? = NameLookup::context_of(en)
+        if dc != &null {
+            var imm = self.sc->imm_table()->intern_ident_copy(name)
+            var cell = self.sc->lookup.in_context(
+                dc,
+                DeclName::ident(imm),
+                name,
+            )
+
+            if cell.found() {
+                var *v? = dyn_cast_if_present<Declarations::EnumVariantDecl>(
+                    cell.first(),
+                )
+
+                if v != &null
+                    && (v->index as usize) < en->variants.size()
+                    && en->variants[v->index as usize] == v {
+                    return v->index as i32
+                }
+            }
+        }
+
+        for var i: usize = 0; i < en->variants.size(); ++i {
+            var *v = en->variants[i]
+            if !is_null_addr(v) && self.decl_name(v) == name {
+                return i as i32
+            }
+        }
+
+        return -1
+    }
+
     /// lang_member's answer from an `extend` block, written by _ext_probe.
     priv var _ext_hit: *Decl? = null
 

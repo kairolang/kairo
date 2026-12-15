@@ -669,8 +669,8 @@ pub class <T: type> PatternTyping {
         var owner        = ""
 
         if is_dotted {
-            var nm:  string = self.dyn()->sc->ctx->get_spelling(dotted)
-            var *en?        = self._enum_of(st)
+            var nm: string     = self.dyn()->sc->ctx->get_spelling(dotted)
+            var en: *EnumDecl? = self._enum_of(st)
             if en == &null {
                 self.dyn()->sc->diag->report(
                     DiagID::SC123E,
@@ -682,12 +682,9 @@ pub class <T: type> PatternTyping {
                 return
             }
 
-            for var i: usize = 0; i < en->variants.size(); ++i {
-                var *v = en->variants[i]
-                if !is_null_addr(v) && self.dyn()->tu.decl_name(v) == nm {
-                    rd = v
-                    break
-                }
+            var at: i32 = self.dyn()->tu.variant_named(unwrap!(en), nm.copy())
+            if at >= 0 {
+                rd = unwrap!(en)->variants[at as usize]
             }
 
             if rd == &null {

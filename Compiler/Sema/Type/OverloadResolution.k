@@ -5012,14 +5012,8 @@ pub class OverloadResolution {
                     unwrap!(self.tu.pattern_of(self.tu.record_decl(et))),
                 )
 
-                for var i: usize = 0; i < en->variants.size(); ++i {
-                    var *v = en->variants[i]
-                    if !is_null_addr(v) && self.tu.decl_name(v) == a->lit_name {
-                        return ImplicitRank::Exact
-                    }
-                }
-
-                return ImplicitRank::None
+                return if (self.tu.variant_named(en, a->lit_name) >= 0) => (ImplicitRank::Exact)
+                       else => ImplicitRank::None
             } default {
                 return ImplicitRank::None
             }

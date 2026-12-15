@@ -151,6 +151,7 @@ import Sema::Check::PatternSpace::{
     Domain,
     DomainKind,
     PatternSpace,
+    merge_rows,
     sort_unique_keys,
 }
 import Sema::SemaContext::{
@@ -1018,24 +1019,6 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
         return self._specialize(sub, *occs, c)
     }
 
-    /// `a` and `b`, both ascending, merged.
-    priv fn _merge_idx(self, const a: [u32], const b: [u32]) -> [u32] {
-        var out: [u32]
-        var i:   usize = 0
-        var j:   usize = 0
-        while i < a.size() || j < b.size() {
-            if j >= b.size() || i < a.size() && (a)[i] < (b)[j] {
-                out.push((a)[i])
-                i += 1
-            } else {
-                out.push((b)[j])
-                j += 1
-            }
-        }
-
-        return out
-    }
-
     /// Rows whose head is a wildcard, head dropped.
     priv fn _defaults(self, const rows: [CRow], const occs: [u32]) -> [CRow] {
         var out: [CRow]
@@ -1173,7 +1156,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
             c.index = order[k]
             c.arity = (unwrap!(adt_variant_at(d.en, order[k] as usize))->payload.size() as u32)
             var sub   = self._sub_occs((*occs)[0], c, d)
-            var idx   = self._merge_idx(buckets[k], wilds)
+            var idx   = merge_rows(buckets[k], wilds)
             var srows = self._specialize_idx(*rows, occs, c, idx)
             var socc  = self._with_sub(*occs, sub)
             var e     = DEdge{}
@@ -1260,16 +1243,28 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
             return self._switch_points(rows, occs, d)
         }
 
-        var segs = self._int_segments(*rows, d.max_key)
+        var heads: [Ctor]
+        var wilds: [u32]
+        for var i: usize = 0; i < rows->size(); ++i {
+            var *h? = (*rows)[i].cols[0]
+            heads.push(self._ps.ctor_of(h))
+            if self._ps.is_wild(h) {
+                wilds.push(i as u32)
+            }
+        }
+
+        var segs = self._ps.int_segments(heads, 0, d.max_key)
+        var by   = self._ps.rows_by_segment(heads, segs)
 
         // Which Int heads survive each segment; merge neighbours that agree.
         var kids:     [DEdge]
+        var kidb:     [usize]         // the segment each edge starts at, whose rows it compiles.
         var any_hole          = false
         var prev_set: [u32]
         var have_prev         = false
         var i:        usize   = 0
         while i < segs.size() {
-            var set = self._covering_rows(*rows, segs[i])
+            var set = by[i].copy()
             if set.size() == 0 {
                 any_hole  = true
                 have_prev = false
@@ -1289,6 +1284,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
             e.hi   = segs[i].hi
             e.pat  = (*rows)[set[0] as usize].cols[0]
             kids.push(e)
+            kidb.push(i)
             prev_set  = set
             have_prev = true
             i += 1
@@ -1299,7 +1295,8 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
             c.kind = CtorKind::Int
             c.lo   = kids[k].lo
             c.hi   = kids[k].lo // a key inside the edge: containment is all-or-nothing per segment.
-            var srows = self._specialize(*rows, *occs, c)
+            var idx   = merge_rows(by[kidb[k]], wilds)
+            var srows = self._specialize_idx(*rows, occs, c, idx)
             var socc  = self._rest(*occs)
             kids[k].child = self._build(&srows, &socc)
         }
@@ -1408,7 +1405,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
             c.kind = CtorKind::Int
             c.lo   = kids[k].lo
             c.hi   = kids[k].lo
-            var idx   = self._merge_idx(buckets[kidb[k] as usize], wilds)
+            var idx   = merge_rows(buckets[kidb[k] as usize], wilds)
             var srows = self._specialize_idx(*rows, occs, c, idx)
             var socc  = self._rest(*occs)
             kids[k].child = self._build(&srows, &socc)
@@ -1422,65 +1419,6 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
         }
 
         return self._switch_node((*occs)[0], kids, other, false)
-    }
-
-    /// PatternSpace::int_segments over CRow, across the whole key space.
-    priv fn _int_segments(self, const rows: [CRow], max_key: u64) -> [Ctor] {
-        var cuts: [u64]
-        for var i: usize = 0; i < rows.size(); ++i {
-            var *h? = (rows)[i].cols[0]
-            if self._ps.is_wild(h) {
-                continue
-            }
-
-            var c = self._ps.ctor_of(h)
-            if c.kind != CtorKind::Int {
-                continue
-            }
-
-            if c.lo > (0 as u64) {
-                cuts.push(c.lo)
-            }
-
-            if c.hi < max_key {
-                cuts.push(c.hi + (1 as u64))
-            }
-        }
-
-        sort_unique_keys(&cuts)
-        var out:   [Ctor]
-        var start: u64    = 0
-        for var i: usize = 0; i <= cuts.size(); ++i {
-            var end = if (i < cuts.size()) => (cuts[i] - (1 as u64)) else => max_key
-            var c = Ctor{}
-            c.kind = CtorKind::Int
-            c.lo   = start
-            c.hi   = end
-            out.push(c)
-            if i < cuts.size() {
-                start = cuts[i]
-            }
-        }
-
-        return out
-    }
-
-    /// Rows whose Int head contains segment `s`, by index.
-    priv fn _covering_rows(self, const rows: [CRow], const s: Ctor) -> [u32] {
-        var out: [u32]
-        for var i: usize = 0; i < rows.size(); ++i {
-            var *h? = (rows)[i].cols[0]
-            if self._ps.is_wild(h) {
-                continue
-            }
-
-            var hc = self._ps.ctor_of(h)
-            if hc.kind == CtorKind::Int && hc.lo <= s.lo && s.hi <= hc.hi {
-                out.push(i as u32)
-            }
-        }
-
-        return out
     }
 
     /// Two segments lead to the same subtree when their surviving Int rows
@@ -1590,7 +1528,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
         var kids: [DEdge]
         for var k: usize = 0; k < heads.size(); ++k {
             var srows: [CRow]
-            var idx           = self._merge_idx(buckets[k], wilds)
+            var idx           = merge_rows(buckets[k], wilds)
             for var ii: usize = 0; ii < idx.size(); ++ii {
                 var *r  = &(*rows)[idx[ii] as usize]
                 var *h? = r->cols[0]
@@ -1659,6 +1597,11 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
         var t = self._build(&yes, occs)
         var f = self._build(&no, occs)
 
+        return self._test_node((*occs)[0], self._test_edge(hc, h, t), f)
+    }
+
+    /// The edge a test of head `h`, whose constructor is `hc`, takes to `t`.
+    priv fn _test_edge(self, const hc: Ctor, h: *AstPattern?, t: u32) -> DEdge {
         var e = DEdge{}
         e.kind  = hc.kind
         e.index = hc.index
@@ -1666,9 +1609,14 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
         e.hi    = hc.hi
         e.pat   = h
         e.child = t
+        return e
+    }
+
+    /// `occ` tested by the one edge `e`, `f` where it fails.
+    priv fn _test_node(self, occ: u32, e: DEdge, f: u32) -> u32 {
         var n = DNode{}
         n.kind  = DKind::Test
-        n.occ   = (*occs)[0]
+        n.occ   = occ
         n.edge0 = (self._edges.size() as u32)
         n.nedge = 1
         n.other = (f as i32)
@@ -1765,14 +1713,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
                 t = t - 1
                 var ft = fr->tests[t]
                 ft.edge.child = node
-                var n = DNode{}
-                n.kind  = DKind::Test
-                n.occ   = ft.occ
-                n.edge0 = (self._edges.size() as u32)
-                n.nedge = 1
-                n.other = (cont as i32)
-                self._edges.push(ft.edge)
-                node = self._push(n)
+                node          = self._test_node(ft.occ, ft.edge, cont)
             }
 
             cont = node
