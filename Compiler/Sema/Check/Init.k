@@ -422,7 +422,7 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
         var *pat? = decl_pattern(rd)
         var fs    = decl_fields(pat)
         for var i: usize = 0; i < fs.size(); ++i {
-            if Speller::memberwise_slots(fs[i]) != u64::MAX {
+            if !Speller::param_array_field(fs[i]) {
                 continue
             }
 

@@ -93,11 +93,14 @@ facing statement is allocators.mdx, "The global allocator ABI".
                  routed to it
     Frames sit in ScopeChunks of 16, linked by the chunk's own prev and next
     (the first chunk is the thread-local kairo_rt_scope_first_buf, alloc.h);
-    a frame has no link of its own. scope_top, per thread (a plain global
-    where there are no threads), points at the innermost open frame, or at the
-    retired list's base frame when no scope is open and a closed scope left
-    blocks out, else it is null. Adding, reordering, removing or retyping a
-    field breaks every object built against the old layout.
+    a frame has no link of its own. A chunk's ops points at the functions
+    that look a block's owner up (alloc_raw.k ScopeOps): opening a scope sets
+    it, so a program that opens none does not link them. scope_top, per
+    thread (a plain global where there are no threads), points at the
+    innermost open frame, or at the retired list's base frame when no scope is
+    open and a closed scope left blocks out, else it is null. Adding,
+    reordering, removing or retyping a field breaks every object built against
+    the old layout.
 
 Portability
 -----------

@@ -1,8 +1,8 @@
 // `as` to a C++ container copies each element, so it exists only for
 // elements that are `Copyable`; a move-only element type has `into_cxx()`
-// and no `as`. Sema does not check the bound of an extension member, so the
-// error is clang's, reported at the conversion in the library, with the
-// unmet `Copyable` in its note; it does not name `into_cxx`.
+// and no `as`. Sema checks the bound of the extension member at the cast, so
+// the error is SC162E at the use, with the unmet `Copyable` in its message;
+// it does not name `into_cxx`.
 
 ffi "c++" import "vector"
 ffi "c++" import "unordered_map"
@@ -42,9 +42,6 @@ fn main() -> i32 {
 // --- lit wiring ---
 // RUN: rm -rf %t.d
 // RUN: { %kairo %s -o %t.exe --cache-dir %t.d 2>&1 || true; } | %FileCheck %s
-// CHECK: cxx_containers.k:{{[0-9]+}}:{{[0-9]+}}: error [CL001E]: no matching function for call to '__kairo_op_as___std__vector_T_'
-// CHECK: note [I900N]: because '{{(::)?}}as_needs_copyable::Tok' does not satisfy 'Copyable_c'
-// CHECK: cxx_containers.k:{{[0-9]+}}:{{[0-9]+}}: error [CL001E]: no matching function for call to '__kairo_op_as___std__unordered_map_K__V_'
-// CHECK: note [I900N]: because '{{(::)?}}as_needs_copyable::Tok' does not satisfy 'Copyable_c'
-// CHECK: cxx_containers.k:{{[0-9]+}}:{{[0-9]+}}: error [CL001E]: no matching function for call to '__kairo_op_as___std__unordered_set_T_'
-// CHECK: note [I900N]: because '{{(::)?}}as_needs_copyable::Tok' does not satisfy 'Copyable_c'
+// CHECK: as_needs_copyable.k:36:13: error [SC162E]: 'Tok' does not conform to 'Copyable'
+// CHECK: as_needs_copyable.k:37:13: error [SC162E]: 'Tok' does not conform to 'Copyable'
+// CHECK: as_needs_copyable.k:38:13: error [SC162E]: 'Tok' does not conform to 'Copyable'

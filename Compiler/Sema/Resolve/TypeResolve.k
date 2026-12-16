@@ -1093,8 +1093,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             )
         }
 
-        self.dispatch_type(t)
-        var *c? = t->canonical
+        var *c? = self._vx_type(t)
         if t->is_poisoned() || c == &null {
             return self._vx_fail(
                 e,
@@ -1307,7 +1306,23 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             }
 
             // `[i32; three()]` is `[i32; 3]` where the walk computes it
-            var *vt? = dyn_cast_if_present<TypeExpr>(ValueSlot(self.sc).built(unwrap!(vx)))
+            var slot = ValueSlot(self.sc)
+            var *bv? = slot.built(unwrap!(vx))
+            if bv == &null {
+                var b = self.sc->diag->report(
+                    slot.diag(),
+                    unwrap!(n->size_expr)->range.start,
+                    f"an array length must be computed at compile time; this one is {slot.why}",
+                )
+
+                b.first(unwrap!(n->size_expr)->range)
+                slot.explain(&b)
+                b.emit()
+                n->poison()
+                return
+            }
+
+            var *vt? = dyn_cast_if_present<TypeExpr>(bv)
             if vt != &null && vt->is_exact() {
                 // Folded here where ConstEval stops (`/`, `%`): a number.
                 if vt->vneg {
@@ -1754,11 +1769,15 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         self._vx_fn         = &null
         self._vx_in_call    = 0
 
-        // an argument of a type a run body names is a value of its own
+        // an argument of a type a run body names is a value of its own, and
+        // the scope it is written in is already entered
         var running = self._running
+        var *home?  = self._vx_home
         self._running = false
+        self._vx_home = &null
         var *v? = self._vx(e0)
         self._running = running
+        self._vx_home = home
         return v
     }
 
@@ -2028,8 +2047,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             var *c        = cast<TypeCastExpr>(e)
             var t: *Type? = null
             if !is_null_addr(c->target) {
-                t = if (self._running) => (self._run_type(c->target))
-                    else => self.resolve(c->target)
+                t = self._vx_type(c->target)
             }
 
             var *ut? = if (t != &null) => (canon_unqual(t)) else => &null
@@ -2350,7 +2368,11 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// is not computed at compile time.
     prot fn _vx_default(self, f: *Declarations::FieldDecl, t: *Type?) -> *Type? {
         if f->init != &null {
-            return self._vx(f->init, t)
+            var *home? = self._vx_home
+            self._vx_home = f
+            var *v? = self._vx(f->init, t)
+            self._vx_home = home
+            return v
         }
 
         match f->init_fold {
@@ -2767,8 +2789,38 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// Bound while _vx_through reads an initializer: how deep, so `eval A =
     /// B` / `eval B = A` stops (the Decl node stands then).
     priv var _vx_through_depth: u32 = 0
+    /// The constant or field whose initializer the walk reads: what its types
+    /// name is that declaration's scope to say (_vx_type, _run_type).
+    prot var _vx_home: *Decl? = null
     /// Inside the arguments of a Call node: where a string is a value.
     priv var _vx_in_call: u32 = 0
+
+    /// The declaration whose scope what the walk reads is written in: that
+    /// constant or field, else the running body. Null for the user's own.
+    prot fn _vx_scope(self) -> *Decl? {
+        if self._vx_home != &null || !self._running || self._run.size() == 0 {
+            return self._vx_home
+        }
+
+        return self._run[self._run.size() - 1].d
+    }
+
+    /// Type `t` written in the value the walk reads, canonical or null: read in
+    /// the scope it is written in, never the user's. A name's id is its own
+    /// file's, so an imported `sizeof Two` looked up here finds any type, and
+    /// its number is wrong.
+    priv fn _vx_type(self, t: *Type) -> *Type? {
+        if self._running {
+            return self._run_type(t)
+        }
+
+        if self._vx_home != &null {
+            return self._demand(t, false, self._vx_home)
+        }
+
+        self.dispatch_type(t)
+        return t->canonical
+    }
 
     /// Starts a computed-value walk nested in the running one (an eval
     /// binding's initializer, a callee's generic value argument): the
@@ -2826,10 +2878,13 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             scope = self._enter_decl_scope(d)
         }
 
-        var saved = self._vx_enter()
+        var saved  = self._vx_enter()
+        var *home? = self._vx_home
+        self._vx_home = d
         self._vx_through_depth += 1
         var *iv? = self._vx(init)
         self._vx_through_depth -= 1
+        self._vx_home = home
         self._vx_leave(&saved)
         if own {
             self._leave_decl_scope(&scope)
@@ -3011,6 +3066,16 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
     }
 
+    /// The node of argument `x`, whose operators have a value already: what
+    /// it fails on is no failure.
+    priv fn _vx_node_of(self, x: *Expr) -> *Type? {
+        var saved = self._vx_enter()
+        self._vx_in_call = 1
+        var *n? = self._vx(x)
+        self._vx_leave(&saved)
+        return n
+    }
+
     /// Argument `a`, an operator over values, computed as a body computes it
     /// where `want` is the parameter's type: `1 / 2` of an f64 is 0.5, and
     /// `~0` is an i32. Null for any other argument, for one over a generic
@@ -3025,17 +3090,18 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return &null
         }
 
+        // its own budget, as a value of its own has (ValueBuilding::build)
         self._run_types.clear()
-        if self.sc->building_values.size() == 0 {
-            unwrap!(self.sc->value_oracle)->steps = 0
-        }
-
+        var *o    = unwrap!(self.sc->value_oracle)
+        var steps = o->steps
+        o->steps = 0
         var held  = self._run_hold()
         var saved = self._vx_enter()
         self._running = true
         var *v? = self._run_arg(unwrap!(e), want)
         self._vx_leave(&saved)
         self._run_resume(&held)
+        o->steps = steps
         return if (v != &null && !v->is_dependent()) => (v) else => &null
     }
 
@@ -3067,12 +3133,10 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             }
 
             self._vx_in_call += 1
-            var *a? = self._vx_typed(x, want)
-            if a == &null {
-                a = self._vx(x)
-            }
-
+            var *t? = self._vx_typed(x, want)
+            var *a? = if (t != &null) => (self._vx_node_of(x)) else => self._vx(x)
             self._vx_in_call -= 1
+            a = if (a != &null) => (slot.argument(unwrap!(a), t, want)) else => t
             if a == &null {
                 return false
             }
@@ -3272,11 +3336,20 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// in a computed value, each in a nested walk (_vx_enter): a value one
     /// that does not fold is a computed value of its own.
     priv fn _vx_resolve_args(self, gargs: *FrozenList<ChainType::GenericArg>) {
+        // an argument is read in the scope it is written in: read here, a name
+        // that scope sees is R021E
+        var *home? = self._vx_scope()
+
         for var i: usize = 0; i < gargs->size(); ++i {
             var *a = gargs->get(i)
             if a->name == &null && !is_null_addr(a->ty) {
                 var saved = self._vx_enter()
-                self.resolve(a->ty)
+                if home != &null {
+                    self._demand(a->ty, false, home)
+                } else {
+                    self.resolve(a->ty)
+                }
+
                 self._vx_leave(&saved)
             }
         }
@@ -3655,6 +3728,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// _run_fail's: the first failure, and one that only an instance decides.
     prot var _run_bad:  bool = false
     prot var _run_open: bool = false
+    /// The first failure is one for any evaluator (BuiltValue::wrong).
+    prot var _run_wrong: bool = false
     /// The failure is a type this phase has not resolved yet.
     prot var _run_early: bool = false
     /// RunFrame::types of an argument that is not in a body.
@@ -7372,8 +7447,9 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return t->canonical
         }
 
-        var saved        = self._enter_decl_scope(unwrap!(primary))
-        var arg:  *Type? = null
+        var saved = self._enter_decl_scope(unwrap!(primary))
+        self._run_ltypes(unwrap!(primary))
+        var arg: *Type? = null
         if value {
             arg = t
         }
@@ -9305,7 +9381,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
     /// The name a type declaration written at statement scope is found
     /// by; u32::MAX for any other kind.
-    priv fn _local_type_imm(self, d: *Decl) -> u32 {
+    prot fn _local_type_imm(self, d: *Decl) -> u32 {
         if !(isa<Declarations::ClassDecl>(d)
             || isa<Declarations::StructDecl>(d)
             || isa<Declarations::UnionDecl>(d)

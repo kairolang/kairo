@@ -874,6 +874,7 @@ pub class CanonicalTypeStore {
         te->vdecl    = &null
         te->vty      = &null
         te->vbytes   = &null
+        te->settled  = &null
         te->vops.from_raw(unsafe (&null as unsafe *(*Type)), 0)
         te->type_flags = FlagSet<Type::TypeFlags, u8>()
         te->init_annotations(&self._arena)
@@ -966,6 +967,7 @@ pub class CanonicalTypeStore {
         te->vdecl    = decl
         te->vty      = ty
         te->vbytes   = &null
+        te->settled  = &null
         if n > 0 {
             var unsafe **buf = self._alloc_array<*Type>(n)
             for var i: usize = 0; i < n; ++i {
@@ -993,6 +995,20 @@ pub class CanonicalTypeStore {
 
         self._insert(h, unsafe (t as *TypeExpr))
         return unsafe (t as *TypeExpr)
+    }
+
+    /// What names computed value `e` in a type: `x`, the value found for it or
+    /// `e` itself, or what an earlier ask settled on. How far a value is
+    /// computed depends on when it is asked (a type not resolved yet, a body
+    /// another module lowered), and `[i32; f(3)]` must be one type in every
+    /// file of the build.
+    pub fn settle(self, e: *TypeExpr, x: *Type) -> *Type {
+        var lock = kairo::std::LockGuard(self._mu)
+        if e->settled == &null {
+            e->settled = x
+        }
+
+        return unwrap!(e->settled)
     }
 
     /// A value kept as bytes, keyed on them: two values with the same bytes
@@ -1056,8 +1072,9 @@ pub class CanonicalTypeStore {
             buf[i] = (bytes)[i]
         }
 
-        buf[n]     = (0)
-        te->vbytes = unsafe (buf as kairo::std::ConstPtr<u8>)
+        buf[n]      = (0)
+        te->vbytes  = unsafe (buf as kairo::std::ConstPtr<u8>)
+        te->settled = &null
         te->vops.from_raw(unsafe (&null as unsafe *(*Type)), 0)
         te->type_flags = FlagSet<Type::TypeFlags, u8>()
         te->init_annotations(&self._arena)
@@ -2225,6 +2242,13 @@ pub class CanonicalTypeStore {
         for var it = self._table.begin(); it != self._table.end(); ++it {
             for var k: usize = 0; k < it->second.size(); ++k {
                 all.push_back(it->second[k])
+            }
+        }
+
+        // a body that changed gives another value: its users are read again
+        for var i: usize = 0; i < all.size(); ++i {
+            if isa<TypeExpr>(all[i]) {
+                cast<TypeExpr>(all[i])->settled = &null
             }
         }
 

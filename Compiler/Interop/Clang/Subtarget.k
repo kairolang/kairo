@@ -705,10 +705,12 @@ pub fn expand_target_text(const text: string, const triple: string) -> [string] 
     }
 
     // The x86 levels count from the x86-64 baseline, which an x86-64 build
-    // always has and a 32-bit x86 build may lack.
+    // always has and a 32-bit x86 build may lack. Not cmov or cx8: clang's
+    // target attribute refuses both and then drops the whole attribute, and
+    // every level without them lacks sse too, so a call still needs unsafe.
     var tt = llvm::Triple(llvm::Triple::normalize(kairo::sref(triple)))
     if fam == TargetFamily::X86 && tt.getArch() == llvm::Triple::ArchType::x86 {
-        for var n in _words("cmov cx8 fxsr mmx sse sse2 x87") {
+        for var n in _words("fxsr mmx sse sse2 x87") {
             if !(n in out) {
                 out.push(n.copy())
             }

@@ -50,9 +50,9 @@ fn main() -> i32 { return 0 }
 // LEVEL-SAME: -std=c++20
 // LEVEL-NOT: -std=c++23
 
-// /Fo naming a directory is refused rather than ignored.
-// RUN: { cd %t.d && %kcc --driver-mode=cl --target=x86_64-pc-windows-msvc -Xkairo --freestanding /c a.c /Foout/ 2>&1 || true; } | %FileCheck %s --check-prefix=FODIR
-// FODIR: kcc: error: clang-cl option '/Fo' names a directory; kcc needs the output file's name
+// /Fe naming a directory is refused rather than ignored.
+// RUN: { cd %t.d && %kcc --driver-mode=cl --target=x86_64-pc-windows-msvc -Xkairo --freestanding /c a.c /Feout/ 2>&1 || true; } | %FileCheck %s --check-prefix=FODIR
+// FODIR: kcc: error: clang-cl option '/Fe' names a directory; kcc needs the output file's name
 
 // Outside clang-cl mode a clang-cl word is not an option: it is an input,
 // and the last --driver-mode decides.

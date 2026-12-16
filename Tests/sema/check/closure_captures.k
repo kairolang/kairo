@@ -4,8 +4,8 @@
 // fix-it that captures it: `||` becomes `|x|`, a named list gets `, x`.
 // `self` cannot be written in a list; `||` refuses it too, and the fix-it
 // removes the `||`. A MOVE value captured by copy is moved into the
-// closure, so a later read of it is use-after-move (SC052E). A generic
-// closure is not compiled yet (SC116E). The `ok_*` functions have none.
+// closure, so a later read of it is use-after-move (SC052E). The `ok_*`
+// functions have none.
 
 class Handle {
     pub var id: i32 = 0
@@ -56,11 +56,6 @@ fn bad_moved_named() -> i32 {
     return f() + h.id
 }
 
-fn bad_generic() -> i32 {
-    var id = fn <T>(v: T) -> T { return v }
-    return 0
-}
-
 fn ok_lists(a: i32) -> i32 {
     var b = 2
     var c = 3
@@ -101,5 +96,4 @@ fn ok_moved_copyable() -> i32 {
 // CHECK: closure_captures.k:56:18: error [SC052E]: 'h' is used after being moved
 // CHECK-NEXT: closure_captures.k:55:19: note [{{.*}}]: 'h' was moved here, into the closure that captures it
 // CHECK-NOT: {{warning|error}}
-// CHECK: closure_captures.k:60:14: error [SC116E]: a generic closure is not yet supported
 // CHECK-NOT: {{warning|error}}

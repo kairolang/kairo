@@ -1060,6 +1060,10 @@ pub class TypeExpr derives Type {
     pub var vops:     FrozenList<*Type>
     /// ValueOp::Str and Float only: the bytes (vmag of them), owned by the store.
     pub var vbytes: kairo::std::ConstPtr<u8> = &null
+    /// What names this value in a type, the number it computes to or the node
+    /// itself; null until something asks (CanonicalTypeStore::settle), and
+    /// again once a file is read anew (sweep).
+    pub var settled: *Type? = null
 
     /// A canonical exact integer (value_arg), the only value Sema itself
     /// reads.
@@ -1143,6 +1147,7 @@ pub class TypeExpr derives Type {
         node->vty      = &null
         node->vops     = create_empty_frozen_list<*Type>()
         node->vbytes   = &null
+        node->settled  = &null
         return node
     }
 

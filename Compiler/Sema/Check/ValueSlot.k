@@ -175,7 +175,7 @@ pub class ValueSlot {
     /// `P { x: 1, y: 2 }`, one node for one value. `v` itself when it is no
     /// such call, and while a generic parameter decides what the call gives.
     /// Null (`miss`, `why`) when it gives no value at compile time. An eval
-    /// fn's call is its value too (_computed), and never null.
+    /// fn's call is its value too (_computed).
     pub fn built(self, v: *Type) -> *Type? {
         var *e? = dyn_cast<TypeExpr>(v)
         if e == &null || !e->is_value || self.sc->value_oracle == &null {
@@ -214,19 +214,113 @@ pub class ValueSlot {
     /// value the walk computes: `three()` is `3`, so `[i32; three()]` is
     /// `[i32; 3]` and `B<three()>` is `B<3>`. What the walk leaves short of a
     /// value (a body it cannot run, a size the backend decides, a generic
-    /// parameter) keeps its form, which is then its identity: never a guess.
-    priv fn _computed(self, e: *TypeExpr) -> *Type {
-        if e->is_dependent() || !ValueSlot::_defers(e, false) {
+    /// parameter) keeps its form, which is then its identity: never a guess,
+    /// and one answer for the build (CanonicalTypeStore::settle). Null when
+    /// nothing can compute it (BuiltValue::wrong).
+    priv fn _computed(self, e: *TypeExpr) -> *Type? {
+        if e->is_dependent() {
+            return e
+        }
+
+        if self.divides_by_zero(e) {
+            return self._miss(
+                SlotMiss::Run,
+                f"{self.tu.str(e)}, which divides by zero",
+            )
+        }
+
+        if !ValueSlot::_defers(e, false) {
             return e
         }
 
         var out = BuiltValue()
         var *x? = unwrap!(self.sc->value_oracle)->build(e, &out)
-        if x == &null || unwrap!(x)->is_dependent() || ValueSlot::_defers(unwrap!(x), true) {
-            return e
+        if x == &null && out.wrong {
+            self.run_at  = out.at
+            self.run_why = out.why.copy()
+            return self._miss(
+                SlotMiss::Run,
+                f"{self.tu.str(e)}, which has no value at compile time: {out.why}",
+            )
         }
 
-        return unwrap!(x)
+        return self._settled(e, x)
+    }
+
+    /// What names `e` in a type once the walk gave `x` for it, null for
+    /// nothing: the first answer in the build.
+    priv fn _settled(self, e: *TypeExpr, x: *Type?) -> *Type {
+        var whole = x != &null
+            && !unwrap!(x)->is_dependent()
+            && !ValueSlot::_defers(unwrap!(x), true)
+        return self.sc->types->settle(e, if whole => (unwrap!(x)) else => e)
+    }
+
+    /// Argument `n` of a call for a parameter of type `want`, whose operators
+    /// were computed to `x`, null when that failed: a call that keeps its form
+    /// is named by its arguments, so each has one form too.
+    pub fn argument(self, n: *Type, x: *Type?, want: *Type?) -> *Type {
+        var *w? = canon_unqual(want)
+        if n->is_dependent() || w == &null || !ValueSlot::_defers(n, false) {
+            return if (x != &null) => (unwrap!(x)) else => n
+        }
+
+        // keyed by the type too, which decides what the operators give:
+        // `f() / 2` of an f64. A node of its own, no argument is a `(` cast
+        var ops: [*Type]
+        ops.push(n)
+        var *k = self.sc->types->value_expr(
+            ValueOp::Cast,
+            TokenKind::OpLParen,
+            &null,
+            unsafe &ops,
+            w,
+        )
+
+        return self.sc->types->settle(
+            cast<TypeExpr>(k),
+            if (x != &null) => (unwrap!(x)) else => n,
+        )
+    }
+
+    /// `v` is an integer division or remainder by zero, or its operators have
+    /// one in them: no value, whatever computes it. One beside `&&` or `||`
+    /// may never be reached, and what a cast or a call makes a float of is
+    /// one: infinity is a value.
+    pub fn divides_by_zero(self, v: *Type) -> bool {
+        var *e? = dyn_cast<TypeExpr>(v)
+        if e == &null || !e->is_value || self.tu.is_float(e->vty) {
+            return false
+        }
+
+        if e->vop != ValueOp::Binary && e->vop != ValueOp::Unary && e->vop != ValueOp::Cast {
+            return false
+        }
+
+        if e->vop == ValueOp::Binary
+            && (e->vtok == TokenKind::OpSlash || e->vtok == TokenKind::OpPercent) {
+            var *by? = dyn_cast<TypeExpr>(e->vops[1])
+            var *of? = dyn_cast<TypeExpr>(e->vops[0])
+            if by != &null
+                && by->is_exact()
+                && by->vmag == 0
+                && !(of != &null && of->is_float())
+                && !self.tu.is_float(self.type_of(e->vops[0])) {
+                return true
+            }
+        }
+
+        if e->vtok == TokenKind::OpAmpAmp || e->vtok == TokenKind::OpPipePipe {
+            return false
+        }
+
+        for var i: usize = 0; i < e->vops.size(); ++i {
+            if self.divides_by_zero(e->vops[i]) {
+                return true
+            }
+        }
+
+        return false
     }
 
     /// `v` holds a node the value walk computes, an eval fn's call or an eval

@@ -44,7 +44,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR-LABEL: CODEGEN C++: {{.*}}generic_call_extent.k
 // IR-DAG:  ::generic_call_extent::sz<{{[^>]*}}>()]
-// IR-DAG:  ::generic_call_extent::scaled<3>()]
+// IR-DAG:  signed int c[6] =
 // IR-DAG:  ::generic_call_extent::sz2<{{[^>]*}}>(1)]
 
 // No call of an eval fn here is spelled without its generic arguments,

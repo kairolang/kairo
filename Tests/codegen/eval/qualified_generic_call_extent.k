@@ -68,8 +68,8 @@ fn main() -> i32 {
 // RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR-LABEL: CODEGEN C++: {{.*}}qualified_generic_call_extent.k
 // IR-DAG:  ::qualified_generic_call_extent::Box<{{[^>]*}}>::sz()]
-// IR-DAG:  ::qualified_generic_call_extent::W< ::qualified_generic_call_extent::Cfg{{.*}}>::get()]
-// IR-DAG:  ::qualified_generic_call_extent::width( ::qualified_generic_call_extent::Pick<{{[^>]*}}>(2))]
+// IR-DAG:  signed int d[3] =
+// IR-DAG:  signed int f[16] =
 
 // No static eval call is spelled through the bare class template.
 // RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=BARE

@@ -1880,7 +1880,7 @@ extend EmitIR {
                 continue
             }
 
-            if n == u64::MAX {
+            if Speller::param_array_field(fd) {
                 self._ice(
                     e->range,
                     "EmitIR: braces on a struct with a constructor and an array field sized by a value parameter; InitCheck refuses them",

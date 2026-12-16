@@ -307,6 +307,9 @@ pub class BuiltValue {
     pub var depends: bool = false
     /// A type it needs is not resolved yet: asked later it may have one.
     pub var early: bool = false
+    /// It has none anywhere: the body divides by zero, reads past an array, or
+    /// reaches a failed assertion or a panic.
+    pub var wrong: bool = false
     /// The statement or expression evaluation stopped at, and why.
     pub var at:  SourceRange = SourceRange::invalid()
     pub var why: string

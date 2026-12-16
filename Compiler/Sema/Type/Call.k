@@ -4747,12 +4747,14 @@ pub class <T: type> CallTyping {
     }
 
     /// `T(args)` on a generic parameter. Typed as T when one of T's bounds
-    /// promises a constructor of that arity (decl_is_ctor_requirement):
-    /// every instance's `X(args)` then exists, ConformanceChecking having
-    /// found it, so `var t = T()` has a type to carry into `t.m()`. The
-    /// arguments are a call of those requirements, Self as T, so one that
-    /// none takes is an error here, as at any call. Any other `T(args)` stays
-    /// unknown, as it always was: clang decides it per instance.
+    /// promises a constructor that takes the arguments
+    /// (decl_is_ctor_requirement): every instance's `X(args)` then exists,
+    /// ConformanceChecking having found it, so `var t = T()` has a type to
+    /// carry into `t.m()`. The arguments are a call of every constructor
+    /// requirements of the bounds, Self as T, so a count or a type none takes
+    /// is an error here, as at any call. A T whose bounds promise no
+    /// constructor at all stays unknown, as it always was: clang decides it
+    /// per instance.
     priv fn _param_ctor_call(self, n: *CallExpr, gp: *GenericParamDecl) -> *Type? {
         var t: *Type? = self.dyn()->sc->types->generic_param(
             NameLookup::representative(gp->owner),
@@ -4760,11 +4762,9 @@ pub class <T: type> CallTyping {
             gp->is_pack,
         )
 
-        // The same question an associated type's `T::Node(args)` asks
-        // (_assoc_ctor_call), of the same bound list.
         var cands = Substitution(self.dyn()->sc).bound_ctor_requirements(
             unwrap!(t),
-            n->args.size(),
+            usize::MAX,
         )
 
         if cands.size() == 0 {

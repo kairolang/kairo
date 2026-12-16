@@ -210,8 +210,10 @@ pub class EvalNeeds derives RecursiveASTVisitor<EvalNeeds> {
     pub var items: [*Decl]
     pub var recs:  [*Decl]
     /// Parallel to recs: where the body needs it, for the note.
-    pub var  at:  [SourceRange]
-    priv var _tu: *TypeUtil?    = null
+    pub var at: [SourceRange]
+    /// The types a value in a type measures: `B` of `[u8; sizeof B]`.
+    pub var  measured: [*Type]
+    priv var _tu:      *TypeUtil? = null
 
     fn EvalNeeds(self, tu: *TypeUtil) {
         self._tu = tu
@@ -352,6 +354,7 @@ pub class EvalNeeds derives RecursiveASTVisitor<EvalNeeds> {
         }
 
         if v->vop == ValueOp::SizeOf || v->vop == ValueOp::AlignOf {
+            self.measured.push(v->vops[0])
             self.rec_type(v->vops[0], r)
         }
 
@@ -2250,7 +2253,9 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
     }
 
     /// The items computed values in `t` name (a declaration's type).
-    priv fn _type_items(self, t: *Type?, out: *[*Decl]) {
+    /// `sized`: the records the values in `t` measure, each complete first
+    /// too.
+    priv fn _type_items(self, t: *Type?, out: *[*Decl], sized: *[*Decl]) {
         var n = EvalNeeds(&self.tu)
         n.rec_type(t, SourceRange::invalid())
         if t != &null && t->canonical != &null {
@@ -2259,6 +2264,15 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
         for var i: usize = 0; i < n.items.size(); ++i {
             self._add_once(&*out, n.items[i])
+        }
+
+        var m = EvalNeeds(&self.tu)
+        for var i: usize = 0; i < n.measured.size(); ++i {
+            m.rec_type(n.measured[i], SourceRange::invalid())
+        }
+
+        for var i: usize = 0; i < m.recs.size(); ++i {
+            self._add_once(&*sized, m.recs[i])
         }
     }
 
@@ -2330,8 +2344,15 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         var ws: [SourceRange]
         self._member_types(r, &ts, &ws)
         var seeds: [*Decl]
+        var sized: [*Decl]
         for var i: usize = 0; i < ts.size(); ++i {
-            self._type_items(ts[i], &seeds)
+            self._type_items(ts[i], &seeds, &sized)
+        }
+
+        for var i: usize = 0; i < sized.size(); ++i {
+            if sized[i] != r {
+                self._add_once(&*out, sized[i])
+            }
         }
 
         // Method signatures name their types; only fields and bases lay
@@ -2512,13 +2533,15 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         self._member_types(r, &ts, &ws)
         for var t: usize = 0; t < ts.size(); ++t {
             var seeds: [*Decl]
-            self._type_items(ts[t], &seeds)
+            var sized: [*Decl]
+            self._type_items(ts[t], &seeds, &sized)
             if self._check_seeds(
                 r,
                 &seeds,
                 ws[t],
                 "this type has a value C++ computes",
-            ) {
+            )
+                || self._check_sized(r, &sized, ws[t]) {
                 return
             }
         }
@@ -2604,6 +2627,41 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
                 self._report_cycle(r, at, cl[k], via, self._nd[i].at, what)
                 return true
             }
+        }
+
+        return false
+    }
+
+    /// Whether a record the type at `at` measures (`sized`) is `r` or needs
+    /// `r` complete; reported when it does. By value alone is
+    /// TypeCycleCheck's.
+    priv fn _check_sized(self, r: *Decl, sized: *[*Decl], at: SourceRange) -> bool {
+        for var i: usize = 0; i < sized->size(); ++i {
+            var *d            = (*sized)[i]
+            var seen: [*Decl]
+            seen.push(r)
+            if d != r && !self._rec_reaches_from(d, r, &seen) {
+                continue
+            }
+
+            var rn  = self.tu.decl_name(r)
+            var dn  = self.tu.decl_name(d)
+            var why = if (d == r) => "" else => f", and '{dn}' needs '{rn}' complete"
+            var b = self.sc->diag->report(
+                DiagID::SC195E,
+                at.start,
+                f"this type reads the size of '{dn}'{why}; inside its own definition '{rn}' is not complete yet, so no order of the declarations can compute it",
+            )
+
+            b.first(at)
+            b.note(
+                DiagCode(DiagID::SC195N),
+                d->range.start,
+                named_declared_here(dn),
+            )->child_first(d->range)
+
+            b.emit()
+            return true
         }
 
         return false

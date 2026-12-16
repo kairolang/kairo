@@ -46,7 +46,10 @@ import AST::DeclFacts::{
     peel_ref,
 }
 import AST::ExprFacts::strip_parens
-import AST::LangItems::tuple_field_name
+import AST::LangItems::{
+    LowerTargets,
+    tuple_field_name,
+}
 import AST::Node::Base::{
     AstPattern,
     Decl,
@@ -148,6 +151,7 @@ import Sema::Check::ValueSlot::{
 }
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::NameLookup
+import Sema::Resolve::NameResolution::LocalScope
 import Sema::Resolve::TypeResolve::TypeResolution
 import Sema::SemaContext::SemaContext
 import Sema::Type::Conversion::{
@@ -202,6 +206,7 @@ pub class RunFrame {
     /// The function, or the constant whose initializer is read.
     pub var d:    *Decl?   = null
     pub var inst: *Type?   = null ///< the record its type parameters are read through.
+    pub var home: *Decl?   = null ///< _vx_home where it was called.
     pub var args: [*Type]         ///< its own generic arguments.
     pub var vars: [RunVar]
     pub var ret:  *Type?   = null
@@ -210,6 +215,8 @@ pub class RunFrame {
     /// The type of the object `self` is a part of: a method of a base runs on
     /// the base's part, and `self`'s own type does not say what overrides.
     pub var whole: *Type? = null
+    /// The types its blocks declare, the innermost block last.
+    pub var ltypes: [LocalScope]
     /// _run_static's answers: an expression has one type in one body.
     pub var types: llvm::DenseMap<u64, unsafe *Type>
 
@@ -241,10 +248,11 @@ pub class RunCall {
 
 /// The walk's outcome so far, kept aside while something else is tried.
 pub class RunHeld {
-    pub var bad:  bool        = false
-    pub var open: bool        = false
-    pub var at:   SourceRange = SourceRange::invalid()
-    pub var why:  string
+    pub var bad:   bool        = false
+    pub var open:  bool        = false
+    pub var wrong: bool        = false
+    pub var at:    SourceRange = SourceRange::invalid()
+    pub var why:   string
 
     pub fn RunHeld(self) { }
 }
@@ -268,14 +276,18 @@ extend TypeResolution {
         out->at      = self._run_at
         out->why     = self._run_why.copy()
         out->early   = self._run_early
+        out->wrong   = self._run_bad && self._run_wrong
         return r
     }
 
-    prot fn _run_fail(self, at: SourceRange, const why: string) -> *Type? {
+    /// The walk stops at `at`. `wrong`: nothing else can compute it either
+    /// (BuiltValue::wrong).
+    prot fn _run_fail(self, at: SourceRange, const why: string, wrong: bool = false) -> *Type? {
         if !self._run_bad && !self._run_open {
-            self._run_bad = true
-            self._run_at  = at
-            self._run_why = why.copy()
+            self._run_bad   = true
+            self._run_wrong = wrong
+            self._run_at    = at
+            self._run_why   = why.copy()
         }
 
         return &null
@@ -341,13 +353,16 @@ extend TypeResolution {
 
         o->depth += 1
         var fr = RunFrame()
-        fr.d    = d
-        fr.inst = inst
+        fr.d          = d
+        fr.inst       = inst
+        fr.home       = self._vx_home
+        self._vx_home = &null
         self._run.push(fr)
         return true
     }
 
     priv fn _run_leave(self) {
+        self._vx_home = self._run_top()->home
         self._run.pop()
         unwrap!(self.sc->value_oracle)->depth -= 1
     }
@@ -394,9 +409,10 @@ extend TypeResolution {
             return &null
         }
 
-        var *c? = t->canonical
-        if c == &null && self._run.size() > 0 && !t->is_poisoned() {
-            c = self._demand(t, false, self._run_top()->d)
+        var *c?    = t->canonical
+        var *home? = self._vx_scope()
+        if c == &null && home != &null && !t->is_poisoned() {
+            c = self._demand(t, false, home)
         } else if c == &null && !t->is_poisoned() {
             c = self.resolve(t)
         }
@@ -415,6 +431,7 @@ extend TypeResolution {
         var h = RunHeld()
         h.bad          = self._run_bad
         h.open         = self._run_open
+        h.wrong        = self._run_wrong
         h.at           = self._run_at
         h.why          = self._run_why.copy()
         self._run_bad  = false
@@ -423,10 +440,11 @@ extend TypeResolution {
     }
 
     prot fn _run_resume(self, h: *RunHeld, keep: bool = false) {
-        self._run_bad  = h->bad
-        self._run_open = h->open || keep && self._run_open && !h->bad
-        self._run_at   = h->at
-        self._run_why  = h->why.copy()
+        self._run_bad   = h->bad
+        self._run_open  = h->open || keep && self._run_open && !h->bad
+        self._run_wrong = h->wrong
+        self._run_at    = h->at
+        self._run_why   = h->why.copy()
     }
 
     /// Resolves what a value of record type `t` is read by: its bases, and
@@ -594,7 +612,15 @@ extend TypeResolution {
             && e->vop != ValueOp::Str
             && !e->is_float()
             && !isa_and_present<Declarations::EnumVariantDecl>(e->vdecl) {
-            return self._run_fail(at, "this has no value at compile time")
+            return if (ValueSlot(self.sc).divides_by_zero(v)) => (self._run_fail(
+                       at,
+                       "this divides by zero",
+                       true,
+                   ))
+                   else => self._run_fail(
+                       at,
+                       "this has no value at compile time",
+                   )
         }
 
         return v
@@ -619,8 +645,10 @@ extend TypeResolution {
             ty   = fd->type_
         }
 
+        // lowering leaves a field's initializer folded or in a thunk
+        var moved = init == &null && fd != &null && fd->init_fold != Declarations::FieldFold::None
         // an `eval for` binding: each copy has its own
-        if init == &null {
+        if init == &null && !moved {
             self._run_open = !self._run_bad
             return &null
         }
@@ -630,7 +658,11 @@ extend TypeResolution {
         }
 
         var *w? = if (ty != &null) => (self._run_type(ty)) else => self._run_static(init, &null)
-        var *v? = if (ty == &null || w != &null) => (self._run_expr(init, w)) else => &null
+        var v: *Type? = null
+        if ty == &null || w != &null {
+            v = if moved => (self._vx_default(unwrap!(fd), w)) else => self._run_expr(init, w)
+        }
+
         v = if (v != &null) => (self._run_fit(at, unwrap!(v), w)) else => &null
 
         self._run_leave()
@@ -674,7 +706,8 @@ extend TypeResolution {
                     whole: *Type?) -> *Type? {
         var *f = self._run_body_of(f0)
         var nm = self.sc->ctx->get_spelling(f->name)
-        if !f->is_eval() {
+        // a default lowering moved out of a parameter list is a call of its own
+        if !f->is_eval() && !LowerTargets::is_default_thunk(nm) {
             return self._run_fail(at, f"'{nm}' is not an 'eval' function")
         }
 
@@ -2511,7 +2544,11 @@ extend TypeResolution {
             var slot = ValueSlot(self.sc)
             var *v?  = slot.element(unwrap!(o), unwrap!(i))
             if v == &null {
-                return self._run_fail(e->range, f"this is {slot.why}")
+                return self._run_fail(
+                    e->range,
+                    f"this is {slot.why}",
+                    slot.miss == SlotMiss::Range,
+                )
             }
 
             return self._run_known(e->range, unwrap!(v))
@@ -3941,8 +3978,35 @@ extend TypeResolution {
         return usize::MAX
     }
 
-    /// Runs the statements of `c`, the first `count` of them.
+    /// The types the running bodies declare, as `d` sees them: they are in no
+    /// table. The innermost body sees its own, and what is declared inside a
+    /// body (a local struct, its methods) those of every body around it.
+    prot fn _run_ltypes(self, d: *Decl) {
+        var n               = self._run.size()
+        var owners: [*Decl]
+        var inside          = NameLookup::scope_owners(d->semantic_dc, &owners)
+        if n == 0 || !inside && self._run[n - 1].d != d {
+            return
+        }
+
+        self.ltypes.clear()
+        for var i: usize = if inside => 0 else => n - 1; i < n; ++i {
+            for var k: usize = 0; k < self._run[i].ltypes.size(); ++k {
+                self.ltypes.push(self._run[i].ltypes[k].copy())
+            }
+        }
+    }
+
+    /// Runs the statements of `c`, the first `count` of them, in a scope of
+    /// its own.
     priv fn _run_block(self, c: *CompoundStmt, count: usize = usize::MAX) -> RunFlow {
+        self._run_top()->ltypes.push(LocalScope())
+        var fl = self._run_stmts(c, count)
+        self._run_top()->ltypes.pop()
+        return fl
+    }
+
+    priv fn _run_stmts(self, c: *CompoundStmt, count: usize) -> RunFlow {
         var i = if (self._run_seek) => (self._run_label(c)) else => 0
         while i < c->body.size() && i < count {
             var *s = c->body[i]
@@ -4078,14 +4142,14 @@ extend TypeResolution {
                      else => cast<StaticAssertStmt>(s)->condition
             var on = self._run_truth(c)
             if on == 0 {
-                self._run_fail(s->range, "this assertion fails")
+                self._run_fail(s->range, "this assertion fails", true)
             }
 
             return if (on == 1) => RunFlow::Next else => RunFlow::Stop
         }
 
         if isa<PanicStmt>(s) {
-            self._run_fail(s->range, "a panic is reached")
+            self._run_fail(s->range, "a panic is reached", true)
             return RunFlow::Stop
         }
 
@@ -4144,7 +4208,13 @@ extend TypeResolution {
     }
 
     priv fn _run_decl(self, s: *Stmt, d: *Decl) -> RunFlow {
-        // a type the body declares: its names say what it is
+        // a type the body declares: what is below it names it
+        var imm = self._local_type_imm(d)
+        var *fr = self._run_top()
+        if imm != u32::MAX && fr->ltypes.size() > 0 {
+            fr->ltypes[fr->ltypes.size() - 1].declare(imm, d)
+        }
+
         if isa<Declarations::TypeAliasDecl>(d) {
             return if (self._run_type(
                        cast<Declarations::TypeAliasDecl>(d)->aliased,
@@ -4519,21 +4589,23 @@ pub class ValueBuilding derives ValueOracle {
             }
         }
 
-        if sc->building_values.size() == 0 {
-            self.steps = 0
-        }
-
+        // A value asked for while another runs has the whole budget, and the
+        // outer one pays nothing for it: what is left there, or that it ran
+        // before, must not decide whether either has a value.
+        var steps = self.steps
+        self.steps = 0
         sc->building_values.push(v)
         var *r? = TypeResolution(sc).build_value(v, out)
         sc->building_values.pop()
+        self.steps = steps
         if r != &null {
             sc->built_values.try_emplace(
                 key,
                 unsafe (unwrap!(r) as unsafe *Type),
             )
         } else if !out->depends && !out->early && sc->building_values.size() == 0 {
-            // only the outermost: what is left of the limits is the call's
-            // that runs a nested one
+            // only the outermost: the depth a nested one has left, and the
+            // values that run around it, are the outer call's
             var m = BuiltValue()
             m.at  = out->at
             m.why = out->why.copy()

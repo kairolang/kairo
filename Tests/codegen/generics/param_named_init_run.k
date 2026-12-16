@@ -17,6 +17,28 @@ pub class Counter {
 
 pub struct Plain { pub var n: i32 = 7 }
 
+// The reference's shape: a file-local `Default` that requires a constructor
+// (the builtin one asks for a static `make_default` and grants none). `T{}`
+// and `T()` build the same value through it.
+pub interface Default {
+    fn Default(self)
+}
+
+pub class Config impl Default {
+    pub var timeout: i32 = 0
+    pub fn Config(self) {
+        self.timeout = 30
+    }
+}
+
+pub fn <T impl Default> braces() -> T {
+    return T{}
+}
+
+pub fn <T impl Default> call() -> T {
+    return T()
+}
+
 pub fn <T impl Defaultable> fresh(like: T) -> T {
     return T{}
 }
@@ -30,8 +52,10 @@ fn main() -> i32 {
     var a = fresh(Counter())
     var p = fresh(Plain())
     var h = held(Counter())
-    // 9 + 7 + 9
-    return a.n + p.n + h.n
+    var b = braces<Config>()
+    var c = call<Config>()
+    // 9 + 7 + 9 + 30 + 30
+    return a.n + p.n + h.n + b.timeout + c.timeout
 }
 
 // --- lit wiring -----------------------------------------------------------
@@ -48,4 +72,4 @@ fn main() -> i32 {
 // RUN: rm -f %t.exe
 // RUN: rm -rf %t.d
 // RUN: %kairo %s -o %t.exe --cache-dir %t.d
-// RUN: %t.exe; test $? -eq 25
+// RUN: %t.exe; test $? -eq 85

@@ -3867,6 +3867,14 @@ pub class SequenceCheck derives RecursiveASTVisitor<SequenceCheck> {
         return n == &null || n->is_poisoned()
     }
 
+    /// The values in a type are constants: they run in the compiler, where no
+    /// order shows, and SequenceLowering leaves them as written. Only the
+    /// length of a runtime array runs with the program.
+    fn visit_type(self, t: *Type) -> bool {
+        var *fa? = dyn_cast<FixedArrayType>(t)
+        return fa != &null && fa->runtime_extent
+    }
+
     priv fn _fail(self, n: *Expr, const what: string, k: u32) {
         codegen_ice(
             self.sc->ctx,

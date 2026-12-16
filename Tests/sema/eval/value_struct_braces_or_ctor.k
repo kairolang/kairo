@@ -13,7 +13,7 @@ struct Plain {
 }
 
 struct Box {
-    pub var p: P
+    pub var p: P = P(0, 0)
 }
 
 class <eval V: P> G { }

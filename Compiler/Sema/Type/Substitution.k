@@ -1947,9 +1947,9 @@ pub class Substitution {
         return self.bound_ctor_requirements(t, arity).size() > 0
     }
 
-    /// The constructor requirements of `arity` arguments that the bounds of
-    /// dependent head `t` declare. A body's `t(args)` is a call of them, Self
-    /// as `t` (CallTyping::_param_ctor_call).
+    /// The constructor requirements of `arity` arguments (`usize::MAX`: of
+    /// any count) that the bounds of dependent head `t` declare. A body's
+    /// `t(args)` is a call of them, Self as `t` (CallTyping::_param_ctor_call).
     fn bound_ctor_requirements(self, t: *Type, arity: usize) -> [*Decl] {
         var out: [*Decl]
         var bs           = self.bound_ifaces(t)
@@ -1997,7 +1997,7 @@ pub class Substitution {
                     }
                 }
 
-                if n == arity {
+                if arity == usize::MAX || n == arity {
                     out.push(m)
                 }
             }

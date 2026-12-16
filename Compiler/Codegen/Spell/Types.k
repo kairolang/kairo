@@ -951,7 +951,8 @@ extend Speller {
     /// `v`, a value of struct, tuple or class `t` with a value per base and field in
     /// declaration order, in the order the class stores its fields. Through
     /// the memberwise constructor where the class declares one, as EmitIR::
-    /// _init: it takes an array leaf by leaf.
+    /// _init: it takes an array leaf by leaf, or as one value where its length
+    /// is a value parameter's.
     priv fn _record_value(self,
                           v:     *TypeExpr,
                           t:     *RecordType,
@@ -996,7 +997,8 @@ extend Speller {
                 || stored[i]->is_static()
                 || stored[i]->is_eval()
                 || f == fields.size()
-                || at >= v->vops.size() {
+                || at >= v->vops.size()
+                || built && Speller::memberwise_slots(stored[i]) == 0 {
                 continue
             }
 
@@ -1004,34 +1006,74 @@ extend Speller {
                 s += ", "
             }
 
-            s += if (built) => (self._leaves(v->vops[at], subst, scope))
-                 else => self._list_part(v->vops[at], subst, scope)
+            if !built {
+                s += self._list_part(v->vops[at], subst, scope)
+                continue
+            }
+
+            // the pattern's type: a `T` that is an array is one value
+            var *ft?            = canon_unqual(unwrap!(stored[i]->type_)->canonical)
+            var parts: [string]
+            self._leaves(v->vops[at], ft, subst, scope, &parts)
+            var text = ""
+            for var j: usize = 0; j < parts.size(); ++j {
+                text += (if (j > 0) => (", ") else => "") + parts[j]
+            }
+
+            if !Speller::param_array_field(stored[i]) {
+                s += text
+            } else if parts.size() == 0 {
+                s += "typename " + ty + "::" + LowerTargets::memberwise_zero() + "{}"
+            } else {
+                // the element's type, as deep in the value's as the field's
+                var *l? = dyn_cast<TypeExpr>(v->vops[at])
+                var *e? = if (l != &null) => (canon_unqual(l->vty)) else => &null
+                while isa_and_present<FixedArrayType>(ft) && isa_and_present<FixedArrayType>(e) {
+                    e  = canon_unqual(cast<FixedArrayType>(unwrap!(e))->element)
+                    ft = canon_unqual(cast<FixedArrayType>(unwrap!(ft))->element)
+                }
+
+                s += "typename " + ty + "::template " + LowerTargets::memberwise_elems() + "<" + self.type_specifier(
+                    e,
+                    subst,
+                    scope,
+                ) + f", {parts.size()}>" + "{{" + text + "}}"
+            }
         }
 
         return ty + "{" + s + "}"
     }
 
-    /// The elements of array value `o`, row by row, after commas; any other
-    /// value as it is.
-    priv fn _leaves(self, o: *Type, subst: *InstanceEntry?, scope: *Decl?) -> string {
-        var *l? = dyn_cast<TypeExpr>(o)
-        if l == &null
-            || !l->is_value
-            || l->vop != ValueOp::List
-            || !isa_and_present<FixedArrayType>(canon_unqual(l->vty)) {
-            return self._list_part(o, subst, scope)
+    /// Adds to `out` the values value `o` of a field declared `ft` is built
+    /// from: an array's elements row by row, as deep as `ft` is one, else `o`.
+    /// An array that is a `T`'s is whole, its record.
+    priv fn _leaves(self,
+                    o:     *Type,
+                    ft:    *Type?,
+                    subst: *InstanceEntry?,
+                    scope: *Decl?,
+                    out:   *[string]) {
+        var *l?  = dyn_cast<TypeExpr>(o)
+        var list = l != &null && l->is_value && l->vop == ValueOp::List
+        var *a?  = dyn_cast_if_present<FixedArrayType>(ft)
+        if l == &null || !list || a == &null {
+            out->push(
+                if list => self._list_value(unwrap!(l), subst, scope)
+                else => self._operand(o, subst, scope),
+            )
+
+            return
         }
 
-        var s = ""
         for var i: usize = 0; i < l->vops.size(); ++i {
-            s += (if (i > 0) => (", ") else => "") + self._leaves(
+            self._leaves(
                 l->vops[i],
+                canon_unqual(a->element),
                 subst,
                 scope,
+                &*out,
             )
         }
-
-        return s
     }
 
     /// Value `o` read by the expression around it, where an array's record

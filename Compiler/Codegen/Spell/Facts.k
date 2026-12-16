@@ -1417,13 +1417,22 @@ extend Speller {
         return Speller::param_extent(canon_unqual(a->element))
     }
 
+    /// Field `f` is an array whose length is a value parameter's: the
+    /// memberwise constructor takes its elements as one value
+    /// (LowerTargets::memberwise_elems).
+    pub static fn param_array_field(f: *Declarations::FieldDecl?) -> bool {
+        return f != &null
+            && f->type_ != &null
+            && Speller::param_extent(canon_unqual(unwrap!(f->type_)->canonical))
+    }
+
     /// How many values a struct's memberwise constructor takes for field
     /// `f` (InterfaceEmitter::_memberwise_ctor), in the order the record
     /// stores its fields: none for a static field or an anonymous union,
     /// which braces do not build; an array's leaves, row-major (no C++
     /// function returns an array, so each leaf is its own value); one for
-    /// anything else. u64::MAX when an array's length is a value
-    /// parameter's, known per instance only: InitCheck refuses braces then.
+    /// anything else, and for an array whose length is a value parameter's
+    /// (param_array_field), known per instance only.
     pub static fn memberwise_slots(f: *Declarations::FieldDecl?) -> u64 {
         if f == &null || f->is_static() || f->is_anonymous_union {
             return 0
@@ -1435,7 +1444,7 @@ extend Speller {
 
         var *t? = canon_unqual(unwrap!(f->type_)->canonical)
         if Speller::param_extent(t) {
-            return u64::MAX
+            return 1
         }
 
         var n:  u64 = 1

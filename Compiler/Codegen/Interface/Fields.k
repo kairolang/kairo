@@ -272,6 +272,11 @@ extend InterfaceEmitter {
     /// the same text in every TU. A class that can be a generic value argument
     /// has it too (_is_eval_value), one value per base before the fields'.
     ///
+    /// An array field whose length is a value parameter has no fixed number of
+    /// leaves: its slot takes them as one value (LowerTargets::
+    /// memberwise_elems), and the constructor delegates to one that also has
+    /// an index pack per such field.
+    ///
     ///   struct __kairo_mw {}; struct __kairo_mz {};
     ///   template <class __kairo_m0> constexpr P(__kairo_mw, __kairo_m0&& __kairo_v0) noexcept
     ///       : x([&]<class __kairo_t = signed int>() -> __kairo_t {
@@ -303,6 +308,13 @@ extend InterfaceEmitter {
             k += 1
         }
 
+        // For the fields of param_array_field: the functors, the packs, the
+        // parameters that deduce them and the arguments that make them.
+        var sz     = LowerTargets::cxx_size_t()
+        var picks  = ""
+        var packs  = ""
+        var seqs   = ""
+        var made   = ""
         var fields = DeclFacts::decl_stored_fields(d)
         for var i: usize = 0; i < fields.size(); ++i {
             var *f = fields[i]
@@ -311,21 +323,16 @@ extend InterfaceEmitter {
                 continue
             }
 
-            // No slot count to take values by: InitCheck refuses braces
-            // on such a struct, so none calls this.
-            if n == u64::MAX {
-                self._cg->out()->spell(
-                    at,
-                    "struct " + mw + " {}; struct " + mz + " {};",
-                )
-
-                return
-            }
-
             var leaf: *Type? = canon_unqual(unwrap!(f->type_)->canonical)
             var arr          = isa_and_present<FixedArrayType>(leaf)
+            var len          = ""
             while isa_and_present<FixedArrayType>(leaf) {
-                leaf = canon_unqual(cast<FixedArrayType>(unwrap!(leaf))->element)
+                var *fa = cast<FixedArrayType>(unwrap!(leaf))
+                len += (if (len.size() == 0) => ("(") else => " * (") + self._spell->array_extent(
+                    fa,
+                ) + ")"
+
+                leaf = canon_unqual(fa->element)
             }
 
             var lt = if (arr) => (self._spell->_type(leaf, &null, d))
@@ -339,7 +346,27 @@ extend InterfaceEmitter {
 
             // the wrapper evaluates the slot itself, at its value's address
             var wrapped = zst_field_form(f) == ZstFieldForm::Wrapped
-            var vals    = ""
+            if Speller::param_array_field(f) {
+                var ix = f"__kairo_i{k}"
+                var pk = LowerTargets::memberwise_pick(k)
+                var el = pk.copy() + "<" + lt + f", __remove_cvref(__kairo_m{k})>" + "{" + f"__kairo_v{k}, {ix}" + "}"
+                el = if (wrapped) => ("::" + LowerTargets::later() + "(" + el + ")")
+                     else => el + "()"
+                hd += (if (k == 0) => ("template <class ") else => ", class ") + f"__kairo_m{k}"
+                ps += f", __kairo_m{k}&& __kairo_v{k}"
+                packs += ", " + sz + "... " + ix
+                seqs += ", " + LowerTargets::memberwise_index() + "<" + sz + ", " + ix + "...>"
+                made += ", " + LowerTargets::make_index_seq() + "<" + LowerTargets::memberwise_index() + ", " + sz + ", " + len + ">{}"
+                // no initializer fills such an array, so its default is the zero
+                picks += "template <class __kairo_t, class __kairo_m> struct " + pk + " { __kairo_m& v; " + sz + " i; constexpr __kairo_t operator()() const { if constexpr (__is_same(__kairo_m, " + mw + ") || __is_same(__kairo_m, " + mz + ")) { " + zero + " } else { return static_cast<__kairo_t&&>(v.v[i]); } } }; "
+                ini += (if (ini.size() == 0) => (" : ") else => ", ") + self._spell->leaf(
+                    f,
+                ) + "{" + el + "...}"
+                k += 1
+                continue
+            }
+
+            var vals = ""
             for var j: u64 = 0; j < n; ++j {
                 var m = f"__kairo_m{k}"
                 var v = f"__kairo_v{k}"
@@ -375,15 +402,28 @@ extend InterfaceEmitter {
             ini += if (arr) => ("{" + vals + "}") else => "(" + vals + ")"
         }
 
+        var name = self._spell->leaf(d)
+        var tags = "struct " + mw + " {}; struct " + mz + " {}; "
+        if packs.size() > 0 {
+            var fwd = ""
+            for var i: u64 = 0; i < k; ++i {
+                fwd += f", static_cast<__kairo_m{i}&&>(__kairo_v{i})"
+            }
+
+            tags += "template <class __kairo_t, __kairo_t...> struct " + LowerTargets::memberwise_index() + " {}; "
+            tags += "template <class __kairo_t, " + sz + " __kairo_n> struct " + LowerTargets::memberwise_elems() + " { __kairo_t v[__kairo_n]; }; "
+            tags += picks
+            tags += hd.copy() + packs + "> constexpr " + name + "(" + mw + ps + seqs + ") noexcept" + ini + " {} "
+            ini = " : " + name + "(" + mw + "{}" + fwd + made + ")"
+        }
+
         if k > 0 {
             hd += "> "
         }
 
         self._cg->out()->spell(
             at,
-            "struct " + mw + " {}; struct " + mz + " {}; " + hd + "constexpr " + self._spell->leaf(
-                d,
-            ) + "(" + mw + ps + ") noexcept" + ini + " {}",
+            tags + hd + "constexpr " + name + "(" + mw + ps + ") noexcept" + ini + " {}",
         )
     }
 

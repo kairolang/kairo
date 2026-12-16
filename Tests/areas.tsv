@@ -40,6 +40,7 @@ alloc/mi_threads.k	alloc.heap	alloc.global,cxx.headers
 alloc/perf.k	alloc.heap	alloc.scoped,storage.globals
 alloc/scope_closed_free.k	alloc.scoped	alloc.heap
 alloc/scope_closed_threads.k	alloc.scoped	alloc.heap
+alloc/scope_code_not_linked.k	alloc.scoped	alloc.heap
 alloc/scope_deep.k	alloc.scoped	-
 alloc/scope_hash_map.k	alloc.scoped	lib.map-set
 alloc/scope_vector.k	alloc.scoped	lib.vector
@@ -1591,6 +1592,7 @@ codegen/eval/eval_local_reads_later_fn_run.k	eval.constants	generics.instantiati
 codegen/eval/eval_split_ctor.k	eval.constants	life.init,life.special-members
 codegen/eval/eval_strings.k	eval.constants	strings.literals,lib.string
 codegen/eval/extension_fn_in_constant_run.k	eval.constants	resolve.members,ops.overloading
+codegen/eval/field_default_measured_type.k	eval.constants	resolve.names
 codegen/eval/field_extent.k	eval.constants	class.out-of-line,arrays
 codegen/eval/field_initializer.k	eval.constants	storage.globals,class.out-of-line
 codegen/eval/float_routines_without_lanes.k	eval.constants	types.lanes,generics.unbounded
@@ -1611,12 +1613,15 @@ codegen/eval/if_impl_per_instance_reject.k	resolve.members	eval.if,iface.conform
 codegen/eval/if_impl_primitive_alone.k	eval.if	iface.conformance,generics.instantiation
 codegen/eval/if_positions.k	eval.if	class.out-of-line,stmt.bindings,eval.constants
 codegen/eval/if_wide_literal.k	eval.if	eval.constants,expr.literals
+codegen/eval/imported_measured_type/use.k	eval.constants	generics.instantiation,resolve.names
 codegen/eval/inherited_static_const_run.k	eval.constants	resolve.members,generics.instantiation,arrays
 codegen/eval/interface_constexpr/use.k	eval.constants	iface.witnesses,cxx.view
 codegen/eval/lane_value_params_run.k	eval.constants	types.lanes,generics.instantiation
 codegen/eval/late_fold_extent.k	eval.if	resolve.types,arrays,generics.instantiation,layout.records,resolve.redecl
 codegen/eval/late_fold_holder.k	eval.if	layout.records,eval.constants
 codegen/eval/late_fold_pin.k	eval.if	eval.constants,build.infra
+codegen/eval/length_from_module/use.k	eval.constants	arrays,generics.instantiation
+codegen/eval/length_local_types_run.k	eval.constants	arrays,resolve.names
 codegen/eval/long_strings/use.k	eval.constants	strings.literals,cxx.view
 codegen/eval/name_list_args_run.k	eval.constants	arrays,tuples,generics.instantiation
 codegen/eval/nested_generic_call_extent.k	eval.constants	arrays,generics.instantiation,resolve.types
@@ -1634,7 +1639,11 @@ codegen/eval/self_generic_call_extent.k	eval.constants	arrays,generics.instantia
 codegen/eval/sizeof_value_args_run.k	eval.constants	expr.type-queries,arrays,generics.instantiation
 codegen/eval/struct_arg_defaults/use.k	eval.constants	generics.instantiation
 codegen/eval/type_trait_intrinsics.k	eval.if	intrinsics,expr.type-queries
+codegen/eval/type_value_two_calls_run.k	eval.constants	arrays,generics.instantiation,lower.sequencing
 codegen/eval/typeof_decl_scope_run.k	eval.if	expr.type-queries,eval.constants
+codegen/eval/unset_field_param_array_run.k	eval.constants	generics.instantiation
+codegen/eval/value_arg_array_fields_run.k	eval.constants	generics.instantiation
+codegen/eval/value_arg_array_from_module/use.k	eval.constants	generics.instantiation
 codegen/eval/value_generics.k	eval.constants	generics.instantiation,arrays
 codegen/eval/value_param_default.k	eval.constants	generics.instantiation,parse.types
 codegen/eval/value_param_order_run.k	eval.constants	generics.instantiation
@@ -1928,6 +1937,7 @@ codegen/generics/method_explicit_args_reject.k	expr.overloads	expr.calls,generic
 codegen/generics/module_block_bounds_run.k	iface.conformance	mod.import-forms,requires
 codegen/generics/nullable_param_arg_run.k	expr.overloads	null.operators,generics.instantiation,lib.vector,lib.map-set
 codegen/generics/pack_slice_dependent.k	packs	generics.instantiation
+codegen/generics/param_ctor_args_duck_run.k	generics.unbounded	expr.calls,generics.instantiation
 codegen/generics/param_named_init_duck_run.k	generics.unbounded	generics.instantiation
 codegen/generics/param_named_init_run.k	generics.instantiation	iface.witnesses,generics.unbounded
 codegen/generics/partial_const_instance_reach.k	generics.specialization	cxx.templates,sema.const
@@ -3011,6 +3021,8 @@ codegen/zst/generic_run.k	layout.zst	generics.instantiation
 codegen/zst/literal_in_place_run.k	layout.zst	expr.literals,life.special-members
 codegen/zst/literal_uncopyable_run.k	layout.zst	expr.literals,move.copy
 codegen/zst/member_lifecycle_run.k	layout.zst	life.special-members
+codegen/zst/next_field_ctor_order_msvc_run.k	layout.zst	cxx.view
+codegen/zst/next_field_ctor_order_run.k	layout.zst	cxx.view
 codegen/zst/next_field_ok_run.k	layout.zst	generics.instantiation,attrs
 codegen/zst/next_field_stamp_run.k	layout.zst	generics.instantiation,attrs
 codegen/zst/nullable_run.k	layout.zst	null.operators,lib.vector,generics.instantiation
@@ -3251,6 +3263,7 @@ os/legacy/overflow_handler_run.k	os.raw	sys.gen,target.freestanding,attrs.handle
 os/legacy/prelude16_run.k	os.raw	target.freestanding,alloc.global
 os/legacy/prelude_run.k	os.raw	target.freestanding,alloc.global,link.elf
 os/legacy/raw_image_start.k	os.raw	link.elf,target.freestanding
+os/legacy/scope16_run.k	os.raw	target.freestanding,alloc.scoped
 os/legacy/targets.k	os.raw	target.freestanding,drv.target
 os/legacy/threads16_main_wait_run.k	os.raw	sys.gen,target.freestanding
 os/legacy/threads16_run.k	os.raw	sys.gen,target.freestanding,alloc.global
@@ -4025,6 +4038,7 @@ sema/check/bodiless_near_miss_definition.k	resolve.redecl	expr.overloads,ptr.kin
 sema/check/bodyless_generic_spec_use.k	generics.specialization	eval.constants,generics.instantiation
 sema/check/bound_ctor_args.k	iface.conformance	expr.calls,generics.instantiation
 sema/check/bound_ctor_args_checked.k	iface.conformance	expr.calls,generics.instantiation
+sema/check/bound_ctor_count_errors.k	iface.conformance	expr.calls,generics.instantiation
 sema/check/bounded_operand_defers.k	ops.overloading	ops.builtin,iface.conformance
 sema/check/brace_init_transfer_ctor.k	life.init	life.special-members
 sema/check/brace_init_transfer_ctor_accept.k	life.init	life.special-members
@@ -4602,6 +4616,9 @@ sema/eval/eval_call_extent_size_eval_reject.k	eval.constants	arrays,expr.calls
 sema/eval/eval_call_extent_size_reject.k	eval.constants	arrays,expr.calls
 sema/eval/eval_class_errors.k	eval.constants	sema.unsupported
 sema/eval/eval_fn_arg_value_messages.k	eval.constants	arrays,expr.overloads
+sema/eval/eval_fn_length_body_scope.k	eval.constants	arrays,resolve.names
+sema/eval/eval_fn_length_nested_budget.k	eval.constants	arrays
+sema/eval/eval_fn_length_no_value_errors.k	eval.constants	arrays
 sema/eval/eval_fn_length_redefinition.k	eval.constants	arrays,resolve.redecl
 sema/eval/eval_for_errors.k	eval.if	eval.constants,sema.unsupported
 sema/eval/eval_if_errors.k	eval.if	eval.constants
@@ -4640,6 +4657,7 @@ sema/eval/late_fold_siblings.k	eval.if	resolve.redecl,resolve.names
 sema/eval/late_fold_siblings_same_branch.k	resolve.redecl	eval.if
 sema/eval/late_fold_type_in_branch.k	eval.if	resolve.types
 sema/eval/late_fold_untaken.k	eval.if	resolve.names,types.cycles
+sema/eval/length_import_cycle/a.k	eval.constants	arrays,types.cycles
 sema/eval/name_list_arg_errors.k	eval.constants	arrays,tuples,generics.instantiation
 sema/eval/name_list_fit_errors.k	eval.constants	arrays,tuples,generics.instantiation
 sema/eval/nested_generic_construct_no_list.k	eval.constants	arrays,generics.instantiation,resolve.types
@@ -4652,6 +4670,7 @@ sema/eval/qualified_call_path_not_generic.k	eval.constants	arrays,generics.insta
 sema/eval/qualified_member_extent_identity.k	eval.constants	arrays,generics.instantiation
 sema/eval/requires_runtime.k	requires	eval.constants
 sema/eval/scalar_value_param_errors.k	eval.constants	generics.instantiation
+sema/eval/size_cycle_errors.k	eval.constants	types.cycles
 sema/eval/sizeof_value_arg_errors.k	eval.constants	expr.type-queries
 sema/eval/sizeof_value_fit_errors.k	eval.constants	expr.type-queries,generics.instantiation
 sema/eval/undefined_function_use.k	eval.constants	class.out-of-line,generics.instantiation,attrs

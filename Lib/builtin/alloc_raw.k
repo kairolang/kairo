@@ -357,6 +357,30 @@ pub struct ScopeChunk {
     var base:   usize              // depth of frames[0]
     var prev:   unsafe *ScopeChunk
     var next:   unsafe *ScopeChunk
+    var ops:    unsafe *ScopeOps   // always &SCOPE_OPS
+}
+
+/// What the out-of-line scope arms (free_scoped and the like) run: everything
+/// that looks a block's owner up, the retired frames included. They reach it
+/// only through a chunk's `ops`, which opening a scope sets, so a program that
+/// opens none does not link it: 16-bit code has 64 KiB for all of its code.
+/// Never call one of these by name outside this table's functions.
+pub struct ScopeOps {
+    var free:         unsafe fn(unsafe *u8, usize, usize)
+    var owner:        unsafe fn(unsafe *u8) -> unsafe *ScopeFrame
+    var alloc_zeroed: unsafe fn(usize, usize) -> unsafe *u8
+    var alloc_like:   unsafe fn(unsafe *u8, usize, usize) -> unsafe *u8
+    var resize:       unsafe fn(unsafe *u8, usize, usize, usize) -> bool
+    var realloc:      unsafe fn(unsafe *u8, usize, usize, usize) -> unsafe *u8
+}
+
+static SCOPE_OPS: ScopeOps = ScopeOps {
+    free:         owned_free,
+    owner:        owned_by,
+    alloc_zeroed: owned_alloc_zeroed,
+    alloc_like:   owned_alloc_like,
+    resize:       owned_resize,
+    realloc:      owned_realloc,
 }
 
 /// The thread's retired frames: closed scopes whose blocks are still out.
@@ -431,6 +455,7 @@ fn scope_grow(c: unsafe *ScopeChunk) -> unsafe *ScopeChunk {
             n->span[0] = ~0usize
             n->prev    = c
             n->next    = &null
+            n->ops     = c->ops
             c->next    = n
         }
 
@@ -493,6 +518,12 @@ inline fn owner_of(ptr: unsafe *u8) -> unsafe *ScopeFrame {
     }
 
     return owner_scan(ptr)
+}
+
+/// SCOPE_OPS.owner: owner_of, out of line.
+@no_inline
+fn owned_by(ptr: unsafe *u8) -> unsafe *ScopeFrame {
+    return owner_of(ptr)
 }
 
 /// True when [lo, hi) overlaps no open scope's range, except the same
@@ -834,6 +865,7 @@ prot inline fn scope_push(alloc:   unsafe fn(usize, usize) -> unsafe *u8,
             scope_chunk = c
             c->lo[0]    = 0
             c->span[0]  = ~0usize
+            c->ops      = unsafe &SCOPE_OPS
         } else {
             // O(1) when the new range lies outside everything open; the scan
             // only runs when it falls inside the bounding box.
@@ -1132,6 +1164,14 @@ pub inline fn free_raw(ptr: unsafe *u8, size: usize, align: usize) {
 /// free_raw's slow path: a scope is open, so find the block's owner.
 @cold_path @no_inline
 fn free_scoped(ptr: unsafe *u8, size: usize, align: usize) {
+    unsafe {
+        scope_chunk->ops->free(ptr, size, align)
+    }
+}
+
+/// SCOPE_OPS.free.
+@no_inline
+fn owned_free(ptr: unsafe *u8, size: usize, align: usize) {
     var unsafe *f = scope_top
     unsafe {
         if ptr >= f->lo && ptr < f->hi {
@@ -1151,7 +1191,7 @@ fn free_scoped(ptr: unsafe *u8, size: usize, align: usize) {
     free_below(ptr, size, align)
 }
 
-/// free_scoped's slowest path: the block is inside the bounding box but not
+/// owned_free's slowest path: the block is inside the bounding box but not
 /// the top frame's, so scan the frames below and the retired ones.
 @cold_path @no_inline
 fn free_below(ptr: unsafe *u8, size: usize, align: usize) {
@@ -1196,7 +1236,9 @@ pub fn resize_raw(ptr: unsafe *u8, old_size: usize, new_size: usize, align: usiz
 
     var f: unsafe *ScopeFrame = &null
     if scope_top != &null {
-        f = owner_of(ptr)
+        unsafe {
+            f = scope_chunk->ops->owner(ptr)
+        }
     }
 
     if f == &null {
@@ -1255,6 +1297,14 @@ prot inline fn alloc_zeroed_raw(size: usize, align: usize) -> unsafe *u8 {
 
 @cold_path @no_inline
 fn alloc_zeroed_scoped(size: usize, align: usize) -> unsafe *u8 {
+    unsafe {
+        return scope_chunk->ops->alloc_zeroed(size, align)
+    }
+}
+
+/// SCOPE_OPS.alloc_zeroed.
+@no_inline
+fn owned_alloc_zeroed(size: usize, align: usize) -> unsafe *u8 {
     var unsafe *f            = scope_top
     var        p: unsafe *u8 = &null
     unsafe {
@@ -1282,6 +1332,14 @@ prot inline fn alloc_like_raw(like: unsafe *u8, size: usize, align: usize) -> un
 
 @cold_path @no_inline
 fn alloc_like_scoped(like: unsafe *u8, size: usize, align: usize) -> unsafe *u8 {
+    unsafe {
+        return scope_chunk->ops->alloc_like(like, size, align)
+    }
+}
+
+/// SCOPE_OPS.alloc_like.
+@no_inline
+fn owned_alloc_like(like: unsafe *u8, size: usize, align: usize) -> unsafe *u8 {
     var unsafe *f = owner_of(like)
     if f == &null {
         return Global::alloc(size, align)
@@ -1330,6 +1388,14 @@ prot inline fn resize_in_place_raw(ptr:      unsafe *u8,
 
 @cold_path @no_inline
 fn resize_in_place_scoped(ptr: unsafe *u8, old_size: usize, new_size: usize, align: usize) -> bool {
+    unsafe {
+        return scope_chunk->ops->resize(ptr, old_size, new_size, align)
+    }
+}
+
+/// SCOPE_OPS.resize.
+@no_inline
+fn owned_resize(ptr: unsafe *u8, old_size: usize, new_size: usize, align: usize) -> bool {
     var unsafe *f = owner_of(ptr)
     if f == &null {
         return Global::resize(ptr, old_size, new_size, align)
@@ -1356,6 +1422,14 @@ prot inline fn realloc_raw(ptr:      unsafe *u8,
 
 @cold_path @no_inline
 fn realloc_scoped(ptr: unsafe *u8, old_size: usize, new_size: usize, align: usize) -> unsafe *u8 {
+    unsafe {
+        return scope_chunk->ops->realloc(ptr, old_size, new_size, align)
+    }
+}
+
+/// SCOPE_OPS.realloc.
+@no_inline
+fn owned_realloc(ptr: unsafe *u8, old_size: usize, new_size: usize, align: usize) -> unsafe *u8 {
     var unsafe *f = owner_of(ptr)
     if f == &null {
         return Global::realloc(ptr, old_size, new_size, align)

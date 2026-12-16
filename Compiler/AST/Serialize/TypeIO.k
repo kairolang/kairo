@@ -353,6 +353,7 @@ fn io_type_expr(ar: *ASTArchive, n: *Types::TypeExpr) {
         ar->sema_none<Type>(n->vty, "TypeExpr::vty")
         ar->sema_zero(n->vops.size() as u64, "TypeExpr::vops")
         ar->sema_is(n->vbytes == &null, "TypeExpr::vbytes")
+        ar->sema_none<Type>(n->settled, "TypeExpr::settled")
     }
 }
 

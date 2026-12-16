@@ -49,10 +49,10 @@ fn main() -> i32 {
 // IR-NEXT:     public: signed int data[(N + 1)] {
 // IR-NEXT:     };
 // IR:      ::computed_extent::Buf<(M * 2)> b =
-// IR:      signed int c[ ::computed_extent::twice(3)] =
-// IR:      signed int d[( ::computed_extent::HALF + 1)] =
+// IR:      signed int c[6] =
+// IR:      signed int d[5] =
 // IR:      signed int a[(i + 1)]
-// IR:      ::computed_extent::Buf< ::computed_extent::twice(1)> e =
+// IR:      ::computed_extent::Buf<2> e =
 // No explicit instantiation over a computed value: Buf<2> has its own.
 // IR:      template class{{ ?}}::computed_extent::Buf<2>;
 // IR-NOT:  template class{{.*}}twice

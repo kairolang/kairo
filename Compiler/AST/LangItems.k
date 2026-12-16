@@ -4237,6 +4237,11 @@ pub class LowerTargets {
         return "__kairo_default_" + fn_name + "_" + param
     }
 
+    /// `name` is a default_thunk's.
+    pub static fn is_default_thunk(const name: string) -> bool {
+        return name.starts_with("__kairo_default_")
+    }
+
     /// # `where` dispatch (writer: WhereDispatchLowering)
 
     /// `__kairo_where_<fn>_<k>`: the body of the k-th member, in source
@@ -4980,6 +4985,23 @@ pub class LowerTargets {
     /// leaves out: value-initialized, as a braced list leaves it.
     pub static fn memberwise_zero() -> string {
         return "__kairo_mz"
+    }
+
+    /// The memberwise constructor's value for an array field whose length is
+    /// a value parameter: `template <class E, size_t N> struct __kairo_mh`,
+    /// the elements as one value, since a list of them has no fixed length.
+    pub static fn memberwise_elems() -> string {
+        return "__kairo_mh"
+    }
+
+    /// The index pack such a field's elements are unpacked by.
+    pub static fn memberwise_index() -> string {
+        return "__kairo_ms"
+    }
+
+    /// The functor that gives one element of slot `k`, or its default.
+    pub static fn memberwise_pick(k: u64) -> string {
+        return f"__kairo_mg{k}"
     }
 
     /// A record that may leave a field unset (DeclFacts::record_keeps_unset)
