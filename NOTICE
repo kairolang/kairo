@@ -43,7 +43,7 @@ mingw-w64 (C runtime, headers and import libraries for *-windows-gnu targets)
 wasi-libc (C library for wasm32-wasi)
   Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT. Source: Lib/libc/wasi
 
-FreeBSD and NetBSD libc and start files (*-unknown-freebsd, *-unknown-netbsd)
+FreeBSD and NetBSD libc and start files (*-unknown-freebsd,*-unknown-netbsd)
   Copyright (c) 1992-2025 The FreeBSD Project; The NetBSD Foundation, Inc.;
   The Regents of the University of California; and the holders named in each
   file.
@@ -78,7 +78,7 @@ GNU C Library start files and libc_nonshared.a (*-linux-gnu targets)
                         crti.o, crtn.o on riscv32, riscv64 and loongarch64
     sysdeps/powerpc/powerpc32/ppc-mcount.S
                         dropped, not replaced: libc_nonshared.a on powerpc
-                        (32-bit) has no _mcount, so -pg profiling does not
+                        (32-bit) has no_mcount, so -pg profiling does not
                         link there
   Scripts/audit_glibc_exception.py checks every .c and .S source the shipped
   compile tables name (headers such as sysdep.h are read by those compiles
@@ -116,7 +116,7 @@ FreeBSD 14.4 and NetBSD 10.1 base headers and libraries (BSD sysroots)
 
 The sysroot generator (Linker/Sysroot/, Scripts/ship_sysroot_inputs.py and
 related maintainer scripts) follows designs from the Zig project
-(https://ziglang.org, https://codeberg.org/ziglang/zig): glibc stub shared
+(<https://ziglang.org>, <https://codeberg.org/ziglang/zig>): glibc stub shared
 objects generated from abilist data with version gating, the
 majority-vote deduplication of per-target libc headers into a generic tree
 plus per-target overrides, and libc start files compiled from a shipped
@@ -128,6 +128,6 @@ their own license terms.
 
 scripts/msvc-sysroot can build a windows-msvc sysroot on your machine. After
 you accept Microsoft's license it downloads the xwin tool (MIT OR Apache-2.0,
-https://github.com/Jake-Shadle/xwin; pinned to 0.10.0 and checked against a
+<https://github.com/Jake-Shadle/xwin>; pinned to 0.10.0 and checked against a
 sha256), and xwin downloads Microsoft's MSVC CRT and Windows SDK packages.
 Neither xwin nor those packages is distributed with Kairo.
