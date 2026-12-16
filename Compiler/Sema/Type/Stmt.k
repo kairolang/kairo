@@ -2147,6 +2147,10 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             self.dyn()->flow.diverge()
         }
 
+        if t == &null {
+            self.dyn()->reject_non_value(n->expr)
+        }
+
         // An attributed statement (`@note` NL `p`) was written to be there.
         if t != &null && !n->has_attribute() && self._discards_pure_value(n->expr) {
             // `x = a` NEWLINE `+ b` is two statements (a newline ends one),
@@ -2368,6 +2372,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                         n->range.start,
                         f"'return' with a value of type '{self.dyn()->tu.str(t)}' in a function returning 'void'",
                     ).first(n->range)->emit()
+                } else if t == &null {
+                    self.dyn()->reject_non_value(unwrap!(n->value))
                 }
 
                 return n
@@ -3594,6 +3600,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             n->iter_kind = Statements::IterKind::Pack
             n->iter_elem = canon_unqual(unwrap!(pk->type_)->canonical)
             elem = n->iter_elem
+        } else if it == &null && !n->is_eval {
+            self.dyn()->reject_non_value(unwrap!(n->iterable))
         }
 
         self._by_value_abstract(n, elem)

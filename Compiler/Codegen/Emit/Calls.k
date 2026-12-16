@@ -118,6 +118,7 @@ import Codegen::Plan::EmitPlan::{
     plan_agree_swap,
     plan_scope_fns,
     plan_under_duck,
+    plan_untyped_op,
 }
 import Codegen::Spell::Spell::Speller
 import Location::SourceRange::SourceRange
@@ -246,9 +247,9 @@ extend EmitIR {
         if dset.size() > 0 {
             // Under `<T: type>` the overload only the instance picks may be
             // a Kairo function that panics, as a duck member call's may.
-            var dw = self._cur_fn != &null && plan_under_duck(self._cur_fn)
-            if dw {
-                self._nopanic_open(n->range)
+            var dw = self._nopanic_kind(n)
+            if dw != 0 {
+                self._nopanic_open(n->range, dw == 2)
             }
 
             var wa = self._written_targs(n->callee)
@@ -260,7 +261,7 @@ extend EmitIR {
             self._cg->out()->synth_at_end(n->callee->range, clang::tok::l_paren)
             self._args(n, &null, true, &null)
             self._cg->out()->synth_at_end(n->range, clang::tok::r_paren)
-            if dw {
+            if dw != 0 {
                 self._nopanic_close(n->range)
             }
 
@@ -386,15 +387,13 @@ extend EmitIR {
                     self._arg_dep_step = dch->steps.get(dch->steps.size() - 1)
                 }
 
-                // A C++ member left to each instance cannot return a
-                // Kairo panic result; only a duck body's callee can.
-                var nw = self._cur_fn != &null && plan_under_duck(self._cur_fn)
-                if nw {
-                    self._nopanic_open(n->range)
+                var nw = self._nopanic_kind(n)
+                if nw != 0 {
+                    self._nopanic_open(n->range, nw == 2)
                 }
 
                 if self._dep_ext_call(n) {
-                    if nw {
+                    if nw != 0 {
                         self._nopanic_close(n->range)
                     }
 
@@ -410,7 +409,7 @@ extend EmitIR {
 
                 self._args(n, &null, true, &null)
                 self._cg->out()->synth_at_end(n->range, clang::tok::r_paren)
-                if nw {
+                if nw != 0 {
                     self._nopanic_close(n->range)
                 }
 
@@ -1158,11 +1157,50 @@ extend EmitIR {
     /// site's first byte would walk on into the site's own and take the `.`
     /// clang places a member-access error on. Only the `,` sits on the
     /// site's first byte: it is the expression a failed instance is "requested" at.
-    prot fn _nopanic_open(self, at: SourceRange) {
+    prot fn _nopanic_open(self, at: SourceRange, untyped: bool = false) {
+        var tag = if (untyped) => (LowerTargets::nopanic_untyped_call())
+                  else => LowerTargets::nopanic_call()
         self._cg->out()->unanchored(true)
-        self._cg->out()->spell(at, "(::" + LowerTargets::nopanic_call() + "()")
+        self._cg->out()->spell(at, "(::" + tag + "()")
         self._cg->out()->unanchored(false)
         self._cg->out()->synth_at_start(at, clang::tok::comma)
+    }
+
+    /// Who must refuse call `n`, whose callee only an instance knows, where
+    /// that callee panics: 1 a duck body's check, 2 the untyped call's
+    /// (LowerTargets::nopanic_untyped_call), 0 nobody. A member of a typed
+    /// receiver is the C++ record's own, which returns no panic result.
+    priv fn _nopanic_kind(self, n: *CallExpr) -> u8 {
+        if self._cur_fn != &null && plan_under_duck(self._cur_fn) {
+            return 1
+        }
+
+        if n->type_ != &null {
+            return 0
+        }
+
+        var *ch? = dyn_cast<ChainExpr>(n->callee)
+        if ch == &null || ch->steps.size() == 0 {
+            return 2
+        }
+
+        var k      = ch->steps.get(ch->steps.size() - 1)->access_kind
+        var member = k == ChainExpr::AccessKind::Dot || k == ChainExpr::AccessKind::Arrow
+        return if (member && ch->receiver_type() != &null) => (0) else => 2
+    }
+
+    /// As _nopanic_kind for operator `e`; `duck`: its operand is a duck
+    /// parameter's.
+    prot fn _nopanic_op_kind(self, e: *Expr, duck: bool) -> u8 {
+        if duck {
+            return 1
+        }
+
+        if self._cur_fn != &null && plan_under_duck(self._cur_fn) {
+            return 0
+        }
+
+        return if (plan_untyped_op(e)) => (2) else => 0
     }
 
     /// As _nopanic_open for a construction of `ty`: the check names the
@@ -1374,13 +1412,17 @@ extend EmitIR {
     /// one arm of _dep_ext_call and written unanchored: the witness's member
     /// with `recv` in front where `*recv` is the bounded type and the call is
     /// well-formed. Each ends in `else`, for the next try.
-    /// shortcut: a requirement with parameters of its own is not deduced from
-    /// these arguments and falls through; spell them once the call has them.
     priv fn _bound_tries(self, n: *CallExpr, const recv: string) {
         var s = ""
         for var i: usize = 0; i < n->dep_req.size(); ++i {
-            var *r   = n->dep_req.get(i)
-            var call = self._witness_member(r->iface, r->self_, r->req, "")
+            var *r = n->dep_req.get(i)
+            var call = self._witness_member(
+                r->iface,
+                r->self_,
+                r->req,
+                self._bound_targs(r->req),
+            )
+
             call += "(" + recv + ", static_cast<decltype(__kairo_a)&&>(__kairo_a)...)"
             var me = self._spell.type_specifier(r->self_)
             s += "if constexpr (requires { requires __is_same(__remove_cvref(decltype(*" + recv + ")), __remove_cvref(" + me + ")); "
@@ -1388,6 +1430,47 @@ extend EmitIR {
         }
 
         self._cg->out()->spell(n->range, s)
+    }
+
+    /// The type parameters requirement `f` declares, `<...>`, each read off
+    /// the argument for a parameter typed as it alone: the witness's `v: V`
+    /// is `__kairo_param<V>`, which deduces nothing. "" where `f` has none.
+    /// shortcut: "" too where one is named only inside a type (`v: [V]`),
+    /// and the call falls through; deduce it there once Sema types the call.
+    priv fn _bound_targs(self, f: *FunctionDecl) -> string {
+        var s = ""
+        for var i: usize = 0; i < f->generic_params.size(); ++i {
+            var at: usize = 0
+            var hit       = false
+            for var k: usize = 0; k < f->params.size() && !hit; ++k {
+                var *p = f->params[k]
+                if p->is_self {
+                    continue
+                }
+
+                var *g? = if (p->type_ != &null) => (dyn_cast_if_present<GenericParamType>(
+                              canon_unqual(unwrap!(p->type_)->canonical),
+                          ))
+                          else => &null
+                hit = g != &null
+                    && !g->is_pack
+                    && g->param_index as usize == i
+                    && g->owner == f->generic_params[i]->owner
+                if !hit {
+                    at += 1
+                }
+            }
+
+            if !hit {
+                return ""
+            }
+
+            s += if (i == 0) => ("<") else => ", "
+            s += "__remove_cvref("
+            s += LowerTargets::clang_pack_element() + f"<{at}, decltype(__kairo_a)...>)"
+        }
+
+        return if (s.size() > 0) => (s + ">") else => s
     }
 
     /// One arm of _dep_ext_call, written unanchored: `obj` `sep` `nm` if

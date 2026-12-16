@@ -130,6 +130,7 @@ import AST::Node::Casting::{
 import AST::Node::Declarations
 import AST::Node::Expressions::{
     AlignOfExpr,
+    AssignOperatorExpr,
     BinaryOperatorExpr,
     CallExpr,
     ClosureExpr,
@@ -143,6 +144,7 @@ import AST::Node::Expressions::{
     TupleLiteralExpr,
     TypeCastExpr,
     TypeTraitExpr,
+    UnaryOperatorExpr,
     raw_ordered,
 }
 import AST::Node::PrimaryExpressions::{
@@ -197,6 +199,7 @@ import Codegen::Spell::Spell::{
 import Location::SourceRange::SourceRange
 import Support::NullAddr::is_null_addr
 import Support::NullAddr::unset_ptr
+import Token::TokenKind::TokenKind
 import std::io
 
 /// A module's header carries what another module may name. `priv` is out by
@@ -1190,6 +1193,10 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
             self.needs_index_check = true
         }
 
+        if plan_untyped_op(e) {
+            self.needs_nopanic = true // EmitIR::_nopanic_op_kind
+        }
+
         if e->type_ != &null {
             self._admit_type(e->type_, PlanNeed::Complete)
         }
@@ -1337,6 +1344,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
                 // is the class the member is then read from.
                 var *dc = cast<CallExpr>(e)
                 if e->type_ == &null {
+                    self.needs_nopanic = true // EmitIR::_nopanic_kind
                     self._duck_result(callee_decl(dc))
                 }
 
@@ -2053,6 +2061,34 @@ pub class LayoutSpine {
             } default {
                 return false
             }
+        }
+    }
+}
+
+/// `e` is an operator on a value nothing types before the instance
+/// (`w.get() + 1` on a C++ template's result), so only the instance knows
+/// whether it is a user operator that panics. Not `&`, not plain `=`.
+pub fn plan_untyped_op(e: *Expr) -> bool {
+    match e->kind {
+        case ExprKind::UnaryOperatorExpr {
+            var *u = cast<UnaryOperatorExpr>(e)
+            return !u->is_mode_marker
+                && !u->materialize
+                && !u->deferred
+                && u->op_token.kind != TokenKind::OpAmp
+                && u->operand->type_ == &null
+        } case ExprKind::BinaryOperatorExpr {
+            var *b = cast<BinaryOperatorExpr>(e)
+            return b->type_cmp_lhs == &null && (b->lhs->type_ == &null || b->rhs->type_ == &null)
+        } case ExprKind::AssignOperatorExpr {
+            var *a = cast<AssignOperatorExpr>(e)
+            return a->op_token.kind != TokenKind::OpEqual
+                && (a->lhs->type_ == &null || a->rhs->type_ == &null)
+        } case ExprKind::SubscriptExpr {
+            var *s = cast<SubscriptExpr>(e)
+            return s->base->type_ == &null || s->index->type_ == &null
+        } default {
+            return false
         }
     }
 }

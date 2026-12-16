@@ -809,6 +809,7 @@ pub class <T: type> ControlTyping {
 
         if scrutinee == &null
             || scrutinee->is_poisoned()
+            || self.dyn()->reject_non_value(unwrap!(scrutinee))
             || !scrutinee->is_instantiation_dependent() {
             return st
         }

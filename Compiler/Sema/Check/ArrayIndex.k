@@ -86,6 +86,7 @@ import AST::Context::InstantiationRegistry::{
     InstanceLatch,
     SiteGuard,
 }
+import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::{
     decl_is_generic,
     decl_type_owner,
@@ -121,6 +122,7 @@ import AST::Node::Casting::{
 }
 import AST::Node::Declarations::{
     ClassDecl,
+    FieldDecl,
     FunctionDecl,
     IntConst,
     StructDecl,
@@ -140,6 +142,7 @@ import AST::Node::Expressions::{
     UnaryOperatorExpr,
 }
 import AST::Node::PrimaryExpressions::{
+    ChainExpr,
     FormatHole,
     NamedIdentExpr,
     StringLiteralExpr,
@@ -173,6 +176,13 @@ import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
 import Sema::Check::Conformance::ConformanceChecking
 import Sema::Check::ConstEval::ConstEval
+import Sema::Check::EffectPropagation::{
+    PanicKnown,
+    panic_in_duck,
+    panic_set_of_fn,
+    pset_add,
+    pset_names,
+}
 import Sema::Check::Move::Scans::BinderWriteScan
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::NameLookup
@@ -196,6 +206,7 @@ import Sema::Type::LaneRules::{
     lane_query_kind,
 }
 import Sema::Type::OverloadResolution::OverloadResolution
+import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
 import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
@@ -1066,6 +1077,32 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
         return true
     }
 
+    /// `n` calls a member of a value nothing types here: whether it panics is
+    /// the instance's to say. A duck body's calls are C++'s to refuse
+    /// (LowerTargets::nopanic_call).
+    priv fn _untyped_call(self, n: *CallExpr) {
+        var *ch? = dyn_cast<ChainExpr>(n->callee)
+        if n->type_ != &null || ch == &null || ch->steps.size() == 0 {
+            return
+        }
+
+        var *st = ch->steps.get(ch->steps.size() - 1)
+        var *o? = self._generic_owner()
+        if st->resolved_decl != &null
+            || st->name == &null
+            || ch->receiver_type() != &null
+            || o == &null
+            || panic_in_duck(unwrap!(o)) {
+            return
+        }
+
+        var x = ExtentLiteral()
+        x.owner        = o
+        x.at           = n->range
+        x.untyped_call = n
+        self._record(&x, n as usize as u64)
+    }
+
     /// A lane form whose lane rules wait for the instance: its type
     /// argument, written or the first argument's that a type parameter
     /// fixes, and the call are recorded for ExtentInstanceCheck.
@@ -1074,6 +1111,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
             return true
         }
 
+        self._untyped_call(n)
         var k = lane_query_kind(n)
         if k == LaneFormKind::Unknown || k == LaneFormKind::IsVector || k == LaneFormKind::IsMask {
             return true
@@ -1447,7 +1485,14 @@ pub class ExtentInstanceCheck {
                 // which has only the branch taken, refuses a hole or a lane
                 // form itself, so it is left to it.
                 var out = cc.site_ruled_out(lit->site, &d)
-                if out == 1 || out < 0 && (lit->hole || lit->lane_form != 0) {
+                if out == 1
+                    || out < 0 && (lit->hole || lit->lane_form != 0 || lit->untyped_call != &null) {
+                    continue
+                }
+
+                if lit->untyped_call != &null {
+                    ml.index_extensions()
+                    self._untyped_panic(&cc, &ml, &d, e, lit)
                     continue
                 }
 
@@ -1505,6 +1550,229 @@ pub class ExtentInstanceCheck {
                 self._report_holes(&cc, e, &holes)
             }
         }
+    }
+
+    /// SC221E at the untyped member call `lit` records, where the method it
+    /// is in the instance `e` (substitution `d`) panics: the body typed no
+    /// value, so no handler was checked for it. Where Kairo cannot name the
+    /// method the backend form refuses a panic result itself
+    /// (LowerTargets::nopanic_untyped_call).
+    priv fn _untyped_panic(self,
+                           cc:  *ConformanceChecking,
+                           ml:  *MemberLookup,
+                           d:   *Deduction,
+                           e:   *InstanceEntry,
+                           lit: *ExtentLiteral) {
+        var *n             = cast<CallExpr>(unwrap!(lit->untyped_call))
+        var fs:    [*Decl]
+        var *recv?         = self._site_callees(ml, d, n, &fs, 0)
+        if recv == &null {
+            return
+        }
+
+        var set: [*Type]
+        for var i: usize = 0; i < fs.size(); ++i {
+            var s: [*Type]
+            var k = panic_set_of_fn(
+                &self._tu,
+                dyn_cast<FunctionDecl>(fs[i]),
+                &s,
+            )
+
+            if k != PanicKnown::Set || s.size() == 0 {
+                return
+            }
+
+            for var j: usize = 0; j < s.size(); ++j {
+                pset_add(&self._tu, &set, s[j])
+            }
+        }
+
+        var inst = cc->inst_name(e)
+        var nm   = self._tu.decl_name(fs[0])
+        var rs   = self._tu.str(recv)
+        var b = self.sc->diag->report(
+            DiagID::SC221E,
+            lit->at.start,
+            f"unhandled panic: in '{inst}' this calls '{nm}' of '{rs}', which may panic with {pset_names(&self._tu, &set)}, and the value it is called on has no type in the generic body, so no handler was checked; give it one first, as in 'var v: T = ...'",
+        )
+
+        b.first(lit->at, f"may panic in '{inst}'")
+        if e->use_at.start.is_valid() {
+            b.note(
+                DiagCode(DiagID::SC221N),
+                e->use_at.start,
+                f"'{inst}' is instantiated here",
+            )->child_first(e->use_at)
+        }
+
+        cc->chain_notes(&b, e)
+        b.emit()
+    }
+
+    /// What member call `n` may call in the instance `d` binds, into `out`,
+    /// and the type it is called on; null where that is not known here.
+    priv fn _site_callees(self,
+                          ml:    *MemberLookup,
+                          d:     *Deduction,
+                          n:     *CallExpr,
+                          out:   *[*Decl],
+                          depth: u32) -> *Type? {
+        var *ch? = dyn_cast<ChainExpr>(n->callee)
+        if ch == &null || ch->steps.size() == 0 {
+            return &null
+        }
+
+        var *r? = self._site_members(ml, d, unwrap!(ch), ch->steps.size(), out, depth)
+        for var i: usize = 0; i < out->size(); ++i {
+            if !isa<FunctionDecl>((*out)[i]) {
+                return &null
+            }
+        }
+
+        return r
+    }
+
+    /// The members step `k` (counted from 1) of `ch` names in the instance
+    /// `d` binds, and the type they are read from, as `.` and `->` read it.
+    priv fn _site_members(self,
+                          ml:    *MemberLookup,
+                          d:     *Deduction,
+                          ch:    *ChainExpr,
+                          k:     usize,
+                          out:   *[*Decl],
+                          depth: u32) -> *Type? {
+        var *st = ch->steps.get(k - 1)
+        if st->name == &null
+            || (st->access_kind != ChainExpr::AccessKind::Dot
+                && st->access_kind != ChainExpr::AccessKind::Arrow) {
+            return &null
+        }
+
+        var *t? = self._site_chain(ml, d, ch, k - 1, depth)
+        var *r? = canon_unqual(ml->peel_ref(t))
+        if r != &null && isa<PointerType>(r) {
+            r = canon_unqual(ml->peel_ref(self._tu.pointee(r)))
+        } else if st->access_kind == ChainExpr::AccessKind::Arrow {
+            r = canon_unqual(
+                ml->peel_ref(Substitution(self.sc).arrow_target(t, ml)),
+            )
+        }
+
+        var *imms? = self.sc->ctx->get_imm_table()
+        if r == &null || r->is_dependent() || r->is_instantiation_dependent() || imms == &null {
+            return &null
+        }
+
+        // the body may be another file's: its own table spells the name
+        var nm = ch->ctx->get_spelling(unwrap!(st->name)->name)
+        if !ml->lookup(r, DeclName::ident(unwrap!(imms)->intern_ident_copy(nm)), out) {
+            return &null
+        }
+
+        return r
+    }
+
+    /// The type of `ch` after its first `k` steps in the instance `d` binds.
+    priv fn _site_chain(self,
+                        ml:    *MemberLookup,
+                        d:     *Deduction,
+                        ch:    *ChainExpr,
+                        k:     usize,
+                        depth: u32) -> *Type? {
+        if k == 0 {
+            return self._site_type(ml, d, ch->base, depth + 1)
+        }
+
+        var *t? = ch->steps.get(k - 1)->resolved_type
+        if t != &null {
+            return d->substitute(
+                if (t->canonical != &null) => (t->canonical) else => t,
+            )
+        }
+
+        var ms: [*Decl]
+        var *r?         = self._site_members(ml, d, ch, k, &ms, depth)
+        if r == &null || ms.size() != 1 {
+            return &null
+        }
+
+        var *f? = dyn_cast<FieldDecl>(ms[0])
+        return if (f != &null) => (self._read_through(r, f->type_)) else => &null
+    }
+
+    /// The type of `e` in the instance `d` binds: its own where the body
+    /// typed it, else an untyped local's initializer's, a field's, or the one
+    /// result every overload of a member call has. Null: not known here.
+    priv fn _site_type(self, ml: *MemberLookup, d: *Deduction, e_in: *Expr?, depth: u32) -> *Type? {
+        var *e? = self._tu.strip_parens(e_in)
+        if e == &null || e->is_poisoned() || depth > 32 {
+            return &null
+        }
+
+        var *t? = e->type_
+        if t != &null {
+            return d->substitute(
+                if (t->canonical != &null) => (t->canonical) else => t,
+            )
+        }
+
+        var *id? = dyn_cast<NamedIdentExpr>(e)
+        if id != &null {
+            var *v? = dyn_cast_if_present<VariableDecl>(id->resolved_decl)
+            return if (v != &null && v->type_ == &null) => (self._site_type(
+                       ml,
+                       d,
+                       v->init,
+                       depth + 1,
+                   ))
+                   else => &null
+        }
+
+        var *ch? = dyn_cast<ChainExpr>(e)
+        if ch != &null {
+            return self._site_chain(ml, d, unwrap!(ch), ch->steps.size(), depth)
+        }
+
+        var *c? = dyn_cast<CallExpr>(e)
+        if c == &null {
+            return &null
+        }
+
+        var fs:  [*Decl]
+        var *r?          = self._site_callees(ml, d, unwrap!(c), &fs, depth)
+        var out: *Type?  = null
+        for var i: usize = 0; r != &null && i < fs.size(); ++i {
+            var *x? = canon_unqual(
+                ml->peel_ref(
+                    self._read_through(
+                        r,
+                        cast<FunctionDecl>(fs[i])->return_type,
+                    ),
+                ),
+            )
+
+            if x == &null || out != &null && out != x {
+                return &null
+            }
+
+            out = x
+        }
+
+        return out
+    }
+
+    /// `t`, a member's type as its record declares it, read through `r`.
+    priv fn _read_through(self, r: *Type?, t: *Type?) -> *Type? {
+        if t == &null {
+            return &null
+        }
+
+        var d = Deduction(self.sc, &null)
+        d.bind_from_record(r)
+        return d.substitute(
+            if (t->canonical != &null) => (t->canonical) else => t,
+        )
     }
 
     /// SC470E at the divisor `lit` records: `sizeof` of a type that is `x`,

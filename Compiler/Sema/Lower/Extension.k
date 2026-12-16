@@ -456,7 +456,8 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
                     var *f? = dyn_cast<FunctionDecl>(r->decl)
                     if f != &null {
                         // a panicking one returns a panic result, which a
-                        // call with no type has nothing to handle with
+                        // call with no type has nothing to handle with: the
+                        // instance's own method is judged (ExtentInstanceCheck)
                         if f->is_method()
                             && !f->is_operator
                             && !f->is_panic()

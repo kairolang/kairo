@@ -1484,6 +1484,21 @@ extend InterfaceEmitter {
             "template <class T> constexpr T operator,(" + tg + ", T&& v) noexcept { " + "static_assert(!" + ip + "<T>::value, \"a call through a '<T: type>' parameter that may panic is not yet supported (C++-checked generics)\"); " + "return static_cast<T&&>(v); }",
         )
 
+        // only for a panic result: any other takes the builtin comma, which
+        // neither moves a `T&&` nor ends a prvalue's elision. SFINAE, not
+        // `requires`: a header is plain C++17 too
+        var uc = LowerTargets::nopanic_untyped_call()
+        self._cg->out()->spell(at, "struct " + uc + "_t {};")
+        self._cg->out()->spell(
+            at,
+            "constexpr " + uc + "_t " + uc + "() noexcept { return {}; }",
+        )
+
+        self._cg->out()->spell(
+            at,
+            "template <class T, char (*)[" + ip + "<T>::value ? 1 : -1] = nullptr> constexpr T operator,(" + uc + "_t, T&& v) noexcept { " + "static_assert(!" + ip + "<T>::value, \"this call may panic here, and nothing handles the error: its value has no type in the generic body; give it one first, as in 'var v: T = ...'\"); " + "return static_cast<T&&>(v); }",
+        )
+
         self._cg->out()->brk()
         if header {
             self._cg->out()->directive(at, "#endif")

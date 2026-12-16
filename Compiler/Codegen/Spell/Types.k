@@ -1462,7 +1462,7 @@ extend Speller {
             )
         }
 
-        if Speller::spec_const_ref(p, of) {
+        if Speller::spec_const_ref(p, of) || Speller::_spec_array(p, of) {
             return self._spec_ref(p, "", subst, scope)
         }
 
@@ -1919,6 +1919,10 @@ extend Speller {
             return self._join(self.rta_view(unwrap!(ra), p->is_const, subst, scope), name)
         }
 
+        if Speller::_spec_array(p, of) {
+            return self._spec_ref(p, name, subst, scope)
+        }
+
         if !p->is_pack && c != &null && unwrap!(canon_unqual(c))->kind == TypeKind::FixedArrayType {
             if p->mode == ParamMode::Value && !p->is_const {
                 self._ice(
@@ -2086,14 +2090,52 @@ extend Speller {
     /// specialization's own type, a scalar or a pointer, does not.
     static fn spec_const_ref(p:  *Declarations::ParamDecl,
                              of: *Declarations::FunctionDecl?) -> bool {
+        if !p->is_const || p->mode != ParamMode::Value {
+            return false
+        }
+
+        var *q? = Speller::_primary_param(p, of)
+        if q == &null {
+            return false
+        }
+
+        var pass = Speller::decl_param_pass(
+            unwrap!(q),
+            dyn_cast_if_present<Declarations::FunctionDecl>(
+                DeclFacts::decl_instantiated_from(of),
+            ),
+        )
+
+        return pass == ParamPass::TypeParamRef || pass == ParamPass::ConstRef
+    }
+
+    /// `p`, a parameter of explicit function specialization `of`, is a fixed
+    /// array where its primary writes a bare type parameter (`@inout x: U`):
+    /// U is bound to the array's record, so a reference to that is the type.
+    priv static fn _spec_array(p:  *Declarations::ParamDecl,
+                               of: *Declarations::FunctionDecl?) -> bool {
+        if p->type_ == &null || !Speller::is_array_record(p->type_) {
+            return false
+        }
+
+        var *q? = Speller::_primary_param(p, of)
+        return q != &null
+            && q->type_ != &null
+            && isa_and_present<GenericParamType>(
+                canon_unqual(unwrap!(q->type_)->canonical),
+            )
+    }
+
+    /// The parameter of the primary that `p` of explicit function
+    /// specialization `of` stands for, null for any other function's.
+    priv static fn _primary_param(p:  *Declarations::ParamDecl,
+                                  of: *Declarations::FunctionDecl?) -> *Declarations::ParamDecl? {
         if of == &null
-            || !p->is_const
             || p->is_self
             || p->is_pack
-            || p->mode != ParamMode::Value
             || of->member_spec_of != &null
             || DeclFacts::decl_spec_kind(of) != Declarations::SpecKind::Explicit {
-            return false
+            return &null
         }
 
         var *prim? = dyn_cast_if_present<Declarations::FunctionDecl>(
@@ -2102,12 +2144,11 @@ extend Speller {
 
         for var i: usize = 0; prim != &null && i < of->params.size() && i < prim->params.size(); ++i {
             if of->params[i] == p {
-                var pass = Speller::decl_param_pass(prim->params[i], prim)
-                return pass == ParamPass::TypeParamRef || pass == ParamPass::ConstRef
+                return prim->params[i]
             }
         }
 
-        return false
+        return &null
     }
 
     /// The pass of `f`'s parameter `p` as param_decl spells it.
@@ -2233,7 +2274,8 @@ extend Speller {
         return self.decl(t, name, subst, scope)
     }
 
-    /// `p` declared as `name`, the reference spec_const_ref says it is.
+    /// `p` declared as `name`, the reference spec_const_ref or _spec_array
+    /// says it is.
     priv fn _spec_ref(self,
                       p:          *Declarations::ParamDecl,
                       const name: string,
@@ -2241,6 +2283,17 @@ extend Speller {
                       scope:      *Decl?) -> string {
         var is_const = p->type_ != &null && canon_has_const(unwrap!(p->type_)->canonical)
         var sigil    = if (is_const) => ("&") else => "const&"
+        if p->mode != ParamMode::Value {
+            sigil = if (p->mode == ParamMode::Move) => ("&&") else => "&"
+        }
+
+        if Speller::is_array_record(p->type_) {
+            return self._join(
+                self.type_specifier(p->type_, subst, scope) + " " + sigil,
+                name,
+            )
+        }
+
         return self.decl(
             p->type_,
             self._ref_declarator(sigil, name),

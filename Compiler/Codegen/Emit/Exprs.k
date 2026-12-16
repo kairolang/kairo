@@ -295,35 +295,39 @@ extend EmitIR {
                 self._cg->out()->spell(e->range, ")")
             } case ExprKind::UnaryOperatorExpr {
                 var *un = cast<UnaryOperatorExpr>(e)
-                var uw  = self._duck_unary(un)
-                if uw {
-                    self._nopanic_open(e->range)
+                var uw  = self._nopanic_op_kind(e, self._duck_unary(un))
+                if uw != 0 {
+                    self._nopanic_open(e->range, uw == 2)
                 }
 
                 self._unary(un)
-                if uw {
+                if uw != 0 {
                     self._nopanic_close(e->range)
                 }
             } case ExprKind::BinaryOperatorExpr {
                 var *bn = cast<BinaryOperatorExpr>(e)
-                var bw = self._duck_operand(bn->lhs) || self._duck_operand(bn->rhs)
-                if bw {
-                    self._nopanic_open(e->range)
+                var bw = self._nopanic_op_kind(
+                    e,
+                    self._duck_operand(bn->lhs) || self._duck_operand(bn->rhs),
+                )
+
+                if bw != 0 {
+                    self._nopanic_open(e->range, bw == 2)
                 }
 
                 self._binary(bn)
-                if bw {
+                if bw != 0 {
                     self._nopanic_close(e->range)
                 }
             } case ExprKind::AssignOperatorExpr {
                 var *an = cast<AssignOperatorExpr>(e)
-                var aw  = self._duck_compound(an)
-                if aw {
-                    self._nopanic_open(e->range)
+                var aw  = self._nopanic_op_kind(e, self._duck_compound(an))
+                if aw != 0 {
+                    self._nopanic_open(e->range, aw == 2)
                 }
 
                 self._assign(an)
-                if aw {
+                if aw != 0 {
                     self._nopanic_close(e->range)
                 }
             } case ExprKind::TypeCastExpr {
@@ -376,7 +380,15 @@ extend EmitIR {
             } case ExprKind::UnsafeExpr {
                 self.emit(cast<UnsafeExpr>(e)->operand)
             } case ExprKind::SubscriptExpr {
+                var sw = self._nopanic_op_kind(e, false)
+                if sw != 0 {
+                    self._nopanic_open(e->range, sw == 2)
+                }
+
                 self._subscript(cast<SubscriptExpr>(e))
+                if sw != 0 {
+                    self._nopanic_close(e->range)
+                }
             } case ExprKind::NamedArgExpr {
                 self._ice(
                     e->range,

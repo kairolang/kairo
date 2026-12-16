@@ -534,6 +534,10 @@ pub class ExtentLiteral {
     /// `sizeof` of a type only an instance knows, `type_` (`64 / sizeof T`):
     /// a division by zero where that type is zero-sized.
     pub var div: *Expr? = null
+    /// A member call on a value nothing types before the instance
+    /// (`w.get().m()` on a C++ template over U): SC221E at an instance
+    /// whose `m` panics.
+    pub var untyped_call: *Expr? = null
 
     pub fn ExtentLiteral(self) { }
 }
@@ -1200,7 +1204,7 @@ pub class InstantiationRegistry {
             self._frozen_write("add_extent_literal")
         }
 
-        if x.owner == &null || x.type_ == &null {
+        if x.owner == &null || x.type_ == &null && x.untyped_call == &null {
             return
         }
 

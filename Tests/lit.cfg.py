@@ -53,7 +53,7 @@ def _usable_bash():
 
 # The format gives every test its own object store (lit-tools/store_format.py).
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lit-tools"))
-from store_format import PerTestStore as _PerTestStore
+from lib_snapshot import SnapshotStore as _SnapshotStore, snapshot as _snapshot_lib
 
 _bash = _usable_bash()
 if _bash:
@@ -63,14 +63,14 @@ if _bash:
     # do not take the keyword. The suite's RUN lines need a real shell
     # (`$?`, `{ ...; }`), so force it where that is how it is asked for.
     try:
-        config.test_format = _PerTestStore(execute_external=True)
+        config.test_format = _SnapshotStore(execute_external=True)
     except ValueError:
-        config.test_format = _PerTestStore(execute_external=True,
-                                           force_execute_external=True)
+        config.test_format = _SnapshotStore(execute_external=True,
+                                            force_execute_external=True)
     config.available_features.add("shell")
 else:
     lit_config.note("no usable bash; using lit's internal shell")
-    config.test_format = _PerTestStore(execute_external=False)
+    config.test_format = _SnapshotStore(execute_external=False)
 
 # An MSYS bash (Git's, MSYS2's) rewrites any argument that looks like a POSIX
 # path before handing it to a native program: `--sysroot=/nonexistent` reaches
@@ -294,6 +294,15 @@ def _kairo_has_flag(name):
         return False
     return ("--" + name) in out.stdout + out.stderr
 
+# The run reads one snapshot of Lib/{builtin,std,rt}, made here (lit evaluates this
+# file once, in its main process), so a commit that edits the library while tests
+# run cannot change a header under a precompiled header (lit-tools/lib_snapshot.py).
+# Lib/os, and a test that names the live Lib/builtin, Lib/std or Lib/rt itself (an input,
+# a link, a copy), read the live tree (SnapshotStore); so do the %overlay_builtins trees.
+_live_lib = os.path.normpath(os.path.join(config.test_source_root, "..", "Lib"))
+_lib = _snapshot_lib(_live_lib, os.path.join(config.test_exec_root, "Output", "lit-lib"))
+config.test_format.use_snapshot(_sh(_lib), _sh(_live_lib))
+
 def _clang_roots(with_builtins=True, with_std=True):
     sysroot = lit_config.params.get("sysroot", "")
     # A sysroot that does not exist is not an error to kairo (no system
@@ -310,8 +319,7 @@ def _clang_roots(with_builtins=True, with_std=True):
     # there, so the suite points at the source tree directly. Without this
     # every lang item is unbound and `string` does not resolve -- which looks
     # like a sema bug rather than a missing flag.
-    builtins = os.path.normpath(
-        os.path.join(config.test_source_root, "..", "Lib", "builtin"))
+    builtins = os.path.join(_lib, "builtin")
     # The flag names the builtin tree ITSELF (the directory holding module.k),
     # not its parent -- the driver registers it as a search root named
     # `builtin`, and `import builtin` resolves through that name.
@@ -321,8 +329,7 @@ def _clang_roots(with_builtins=True, with_std=True):
     # <resource-dir>/std, nothing in the build copies Lib/std there. The
     # driver registers it under the ROOT NAME `kairo::std`, so bare `std` in a
     # test is the prelude alias for it and `cxx::std` is C++'s.
-    stdlib = os.path.normpath(
-        os.path.join(config.test_source_root, "..", "Lib", "std"))
+    stdlib = os.path.join(_lib, "std")
     if with_std and os.path.isdir(stdlib):
         roots += " --std-dir=%s" % _sh(stdlib)
     # The os library, the same again: the checkout's Lib/os, registered
@@ -333,6 +340,18 @@ def _clang_roots(with_builtins=True, with_std=True):
         os.path.join(config.test_source_root, "..", "Lib", "os"))
     if os.path.isdir(oslib) and _kairo_has_flag("os-dir"):
         roots += " --os-dir=%s" % _sh(oslib)
+    # The sys library: Lib/sys is Scripts/sys_gen.py's input, so the run reads
+    # the generated tree, beside the snapshot's Lib and not inside it (a test
+    # that SnapshotStore gives the live Lib keeps this one). A test's own
+    # --sys-dir comes later on its RUN line and wins.
+    syslib = os.path.join(_live_lib, "sys")
+    if os.path.isdir(syslib) and _kairo_has_flag("sys-dir"):
+        from sys_gen import generate_tree
+        gen = os.path.join(os.path.dirname(_lib) if _lib != _live_lib
+                           else os.path.join(config.test_exec_root, "Output", "lit-lib"), "sys")
+        generate_tree(syslib, oslib, gen)
+        config.test_format.sys_dir = "--sys-dir=%s" % _sh(gen)
+        roots += " " + config.test_format.sys_dir
     return roots
 
 kairo_roots = _clang_roots()

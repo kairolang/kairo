@@ -404,6 +404,17 @@ pub class ChainExpr derives Expr {
         return ExprKind::ChainExpr
     }
 
+    /// The type of what the last step is read from; null where nothing
+    /// typed it (a C++ template's result in a generic body).
+    pub fn receiver_type(self) -> *Type? {
+        if self.steps.size() > 1 {
+            return self.steps.get(self.steps.size() - 2)->resolved_type
+        }
+
+        var *b? = self.base
+        return if (b != &null) => (b->type_) else => &null
+    }
+
     /// true if the chain has no base (global-root path `::foo`).
     pub fn is_global_root(self) -> bool {
         return self.base == &null && !self.steps.is_empty()

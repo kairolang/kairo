@@ -5160,6 +5160,14 @@ pub class LowerTargets {
         return "__kairo_nopanic"
     }
 
+    /// The same check on a call or an operator in a checked generic that
+    /// nothing types before the instance (`w.get().m()` on a C++ template),
+    /// where ExtentInstanceCheck could not name the callee. A result that is
+    /// no panic result goes through the builtin comma, as it came.
+    pub static fn nopanic_untyped_call() -> string {
+        return "__kairo_nopanic_u"
+    }
+
     pub static fn nopanic_tag() -> string {
         return "__kairo_nopanic_t"
     }

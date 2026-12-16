@@ -1952,6 +1952,7 @@ codegen/generics/duck_fixed_callee_narrowed_run.k	generics.unbounded	null.narrow
 codegen/generics/duck_null_argument.k	generics.unbounded	ptr.kinds,expr.calls
 codegen/generics/duck_view_members.k	generics.unbounded	conv.user,extend,resolve.members,expr.calls,cg.plan,lib.slice
 codegen/generics/extension_bounds_conditional_run.k	extend	iface.conformance,expr.overloads
+codegen/generics/fn_spec_array_param.k	generics.specialization	params.passing
 codegen/generics/fn_spec_beside_call.k	generics.specialization	mod.import-forms
 codegen/generics/fn_spec_const_param.k	generics.specialization	params.passing
 codegen/generics/fn_spec_finally_run.k	generics.specialization	finally,expr.overloads
@@ -3045,7 +3046,10 @@ codegen/witness/header_declared/main.k	cxx.view	iface.witnesses,interop.include-
 codegen/witness/header_declared_derives/main.k	cxx.view	iface.witnesses,iface.conformance,iface.composition
 codegen/witness/importer_rows/assoc_clause.k	iface.witnesses	mod.import-forms,generics.instantiation,extend
 codegen/witness/importer_rows/assoc_clause_unmet.k	iface.witnesses	mod.import-forms,diag.registry
+codegen/witness/importer_rows/cxx_template_generic_member.k	iface.witnesses	mod.import-forms,generics.instantiation,extend
 codegen/witness/importer_rows/cxx_template_member.k	iface.witnesses	mod.import-forms,generics.instantiation,extend
+codegen/witness/importer_rows/cxx_template_panics.k	iface.witnesses	generics.instantiation
+codegen/witness/importer_rows/cxx_template_untyped_value.k	iface.witnesses	generics.instantiation
 codegen/witness/inherited.k	iface.witnesses	iface.conformance
 codegen/witness/lone_literal/main.k	iface.witnesses	extend
 codegen/witness/member_template_three_modules/use_free.k	iface.witnesses	mod.import-forms,generics.instantiation,extend
@@ -4620,6 +4624,7 @@ sema/check/tuple_eq_generic_bound.k	tuples	iface.conformance,generics.instantiat
 sema/check/tuple_no_default.k	life.init	tuples,generics.instantiation,life.special-members,stmt.bindings
 sema/check/tuple_nullable_element_conversion.k	tuples	conv.primitive,null.operators
 sema/check/type_as_condition.k	expr.control	sema.core
+sema/check/type_as_match_operand.k	expr.control	sema.core
 sema/check/undestroyable_unnamed_param.k	life.special-members	life.destruction
 sema/check/undestroyable_unsafe_prefix.k	life.special-members	alloc.create,expr.overloads
 sema/check/undestroyable_values.k	life.special-members	life.destruction,cxx.types,generics.instantiation
