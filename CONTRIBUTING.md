@@ -162,7 +162,7 @@ Forks must not use the Kairo name; see `TRADEMARKS`.
 
 ## Security
 
-Do not open public issues for vulnerabilities. Report them as described in `SECURITY`.
+Do not open public issues for vulnerabilities. Report them as described in `SECURITY.md`.
 
 ---
 

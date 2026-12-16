@@ -168,6 +168,6 @@ documentation:
           - '**/*.md'
           - '**/README'
           - '**/README.txt'
-          - 'CONTRIBUTING'
-          - 'SECURITY'
+          - 'CONTRIBUTING.md'
+          - 'SECURITY.md'
           - 'TRADEMARKS'

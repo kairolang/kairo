@@ -86,7 +86,7 @@ description = "The documentation, the specification, or a README"
 [[label]]
 name = "security"
 color = "ee0701"
-description = "Hardening; report a vulnerability privately, as SECURITY describes"
+description = "Hardening; report a vulnerability privately, as SECURITY.md describes"
 
 [[label]]
 name = "internal"

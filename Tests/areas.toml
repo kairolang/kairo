@@ -62,7 +62,7 @@
 no_tests = [
   "*.md", "**/*.md", "**/*.mdx", "**/README", "**/README.txt",
   "Docs/**", "Compiler/Spec/**", "Assets/**", "LICENSES/**",
-  "LICENSE", "NOTICE", "CONTRIBUTING", "SECURITY", "TRADEMARKS",
+  "LICENSE", "NOTICE", "CONTRIBUTING.md", "SECURITY.md", "TRADEMARKS",
   ".clang-format", ".clang-tidy", ".clangd", ".vscode/**", "compile_flags.txt",
   ".github/ISSUE_TEMPLATE/**", ".github/labels.toml", ".github/labeler.yml",
   ".github/workflows/ci-command.yml", ".github/workflows/label-issue.yml",

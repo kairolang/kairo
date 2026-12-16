@@ -40,6 +40,6 @@ One paragraph. What this PR changes and why.
 
 ## Checklist
 
-- [ ] I have the right to submit this change under the licenses in [CONTRIBUTING](https://github.com/kairolang/kairo/blob/main/CONTRIBUTING)
+- [ ] I have the right to submit this change under the licenses in [CONTRIBUTING.md](https://github.com/kairolang/kairo/blob/main/CONTRIBUTING.md)
 - [ ] Any substantial AI assistance is noted in the summary ([AI policy](https://github.com/kairolang/kairo/blob/main/AI_POLICY.md))
 - [ ] No `TODO` / `FIXME` left in the diff that should be tracked as an issue instead
