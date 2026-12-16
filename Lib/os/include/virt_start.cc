@@ -4,7 +4,8 @@
  *   virt board, between the image's own start (Linker/API/Flavor/Image.k,
  *   --image=virt: FP on, the stack, the call) and main:
  *
- *     1. the trap vectors (armrv_trap.h, through virt_rt.c);
+ *     1. the float environment (float_env.h) and the trap vectors
+ *        (armrv_trap.h, through virt_rt.c);
  *     2. the heap: StaticHeap gets the memory nodes of the device tree, cut
  *        to what lies above the image, minus the tree itself. The tree is
  *        the one the loader passes (x0 on aarch64 from a loader that passes
@@ -34,6 +35,7 @@
 #include <stdint.h>
 
 #include "fdt_hz.h"
+#include "float_env.h"
 #include "start_tls.h"
 
 extern "C" {
@@ -123,6 +125,7 @@ void heap_from(uintptr_t fdt) {
 /* a0, a1: x0 and x1 on aarch64, a0 (the hart) and a1 on riscv64, as the
  * loader left them. */
 extern "C" [[noreturn]] void os_virt_start(uintptr_t a0, uintptr_t a1) noexcept {
+    os_float_env_default();
     os_trap_install();
 #if defined(__aarch64__)
     (void)a1;

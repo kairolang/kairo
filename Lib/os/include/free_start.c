@@ -4,7 +4,8 @@
  *   runtime would do before main, on a target where neither runs.
  *
  *     1. the vector units (vector_units.h), on 32-bit x86 before any
- *        compiled code;
+ *        compiled code, then with no OS the float environment
+ *        (float_env.h: what an OS gives a process);
  *     2. with no OS, the fault vectors, so a fault reaches the crash
  *        handler or a @signal_handler (x86_rt.c, armrv_trap.h), and the
  *        crash's default output: the serial port with no OS on x86, the
@@ -45,6 +46,7 @@
 #include <stdint.h>
 #include <string.h> /* strlen, only where the no-OS runtime has it */
 
+#include "float_env.h"
 #include "vector_units.h"
 
 /* What sets the main thread's register: 0 nobody (an x86 OS), 1 this
@@ -103,6 +105,7 @@ void os_trap_install(void);
 /* The thread-local storage, the constructors, then main. */
 static int os_free_run(int argc, char **argv, char **envp) {
 #if !defined(OS_TLS_HOSTED)
+    os_float_env_default();
 #if defined(__x86_64__) || defined(__i386__)
     os_x86_faults_install();
 #else

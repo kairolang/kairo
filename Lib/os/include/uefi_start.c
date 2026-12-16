@@ -11,6 +11,7 @@
  *   efi_main (uefi_main.c's, which calls main, when the program defines
  *   main instead) with the same arguments and returns its status to
  *   firmware, with the firmware's thread register and vectors put back.
+ *   The float environment is set first (float_env.h).
  *   Static destructors do not run: firmware reclaims the image.
  *
  *   Linked when the entry is the default. Under --freestanding there is no
@@ -41,6 +42,7 @@ void   os_uefi_enter(void *image, void *system_table); /* uefi_rt.c */
 
 #ifdef __KAIRO_SYSTEM_STATIC_HEAP__
 #include "start_tls.h"
+#include "float_env.h"
 #include "vector_units.h"
 
 void           os_uefi_vectors(int on);
@@ -57,6 +59,7 @@ void     os_thread_set_counter_hz(uint64_t hz);
 
 size_t os_uefi_start(void *image, void *system_table) {
     os_vector_units_on();
+    os_float_env_default();
     os_uefi_enter(image, system_table);
     kairo_static_heap_set_grow(os_uefi_more);
 #if defined(__riscv)

@@ -3333,6 +3333,7 @@ os/darwin/x86_64.k	os.raw	cxx.macro-const,ffi.declarations
 os/deep_path_rejected.k	os.raw	mod.import-forms
 os/exit_never_returns.k	os.raw	ffi.declarations
 os/ffi_alias_hidden.k	os.raw	resolve.visibility,ffi.declarations
+os/float_env_default_run.k	os.raw	target.freestanding,link.elf
 os/freebsd/aarch64.k	os.raw	cxx.macro-const,ffi.declarations
 os/freebsd/x86_64.k	os.raw	cxx.macro-const,ffi.declarations
 os/gen_oracle_verdicts.k	os.raw	cxx.macro-const
@@ -3350,6 +3351,7 @@ os/legacy/fault_run.k	os.raw	target.freestanding,attrs.handlers
 os/legacy/flat16_layout.k	os.raw	link.elf,target.freestanding,sys.gen
 os/legacy/flat16_nmi_mask.k	os.raw	link.elf,target.freestanding
 os/legacy/flat_image.k	os.raw	link.elf,target.freestanding
+os/legacy/float_env_run.k	os.raw	target.freestanding,link.elf
 os/legacy/freestanding_crash_run.k	os.raw	target.freestanding,attrs.handlers,panic.crash
 os/legacy/freestanding_handler_run.k	os.raw	target.freestanding,attrs.handlers
 os/legacy/freestanding_own_memory_run.k	os.raw	target.freestanding,panic.crash
@@ -3474,6 +3476,7 @@ os/uefi/fault_fw_armrv_uefi.k	os.raw	target.uefi,attrs.handlers
 os/uefi/fault_fw_loongarch64_uefi.k	os.raw	sys.gen,target.uefi,panic.crash
 os/uefi/fault_x86_64.k	os.raw	target.uefi,attrs.handlers
 os/uefi/fdt_hz_blobs.k	os.raw	target.uefi,target.freestanding
+os/uefi/float_env_uefi.k	os.raw	target.uefi,target.freestanding
 os/uefi/freestanding_crash_loongarch64.k	os.raw	target.uefi,target.freestanding,attrs.handlers
 os/uefi/freestanding_crash_riscv64.k	os.raw	target.uefi,target.freestanding,attrs.handlers
 os/uefi/freestanding_crash_x86_64.k	os.raw	target.uefi,target.freestanding,attrs.handlers
@@ -3531,6 +3534,7 @@ os/uefi/tls_free_uefi.k	os.raw	target.uefi,target.freestanding
 os/uefi/tls_riscv64.k	os.raw	target.uefi
 os/uefi/tls_x86_64.k	os.raw	target.uefi
 os/virt/f128_run.k	types.primitives	target.freestanding,os.raw
+os/virt/float_env_run.k	os.raw	target.freestanding,link.elf
 os/virt/overflow_handler_run.k	os.raw	sys.gen,target.freestanding,attrs.handlers,panic.crash
 os/virt/prelude_run.k	os.raw	target.freestanding,alloc.global,link.elf
 os/virt/targets.k	os.raw	target.freestanding,drv.target

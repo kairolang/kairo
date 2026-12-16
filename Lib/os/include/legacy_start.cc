@@ -6,7 +6,8 @@
  *     0. on 32-bit x86, SSE on (CR0.EM clear, CR0.MP, CR4.OSFXSR and
  *        OSXMMEXCPT set): the prelude's f16 and bf16 have the program
  *        built with SSE2, and an SSE instruction faults until this ran;
- *     1. the fault vectors (x86_rt.c), in protected and long mode;
+ *     1. the float environment (float_env.h) and the fault vectors
+ *        (x86_rt.c), in protected and long mode;
  *     2. the heap: StaticHeap gets the usable ranges of the memory map,
  *        each cut to what lies above the image and below what the code can
  *        address. The map is the one a stage in real mode collected:
@@ -40,6 +41,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "float_env.h"
 #include "legacy.hh"
 #include "start_tls.h"
 #include "vector_units.h"
@@ -296,6 +298,7 @@ extern "C" int os_legacy_start(uint32_t magic, uint32_t info) noexcept { return 
 #endif
 
 extern "C" int os_legacy_start_c(uint32_t magic, uint32_t info) noexcept {
+    os_float_env_default();
     os_x86_faults_install();
 #if defined(__kairo_env_code16__)
     (void)magic;

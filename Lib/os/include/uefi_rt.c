@@ -682,6 +682,7 @@ void __main(void) {}
 #define OS_TLS_TEMPLATE
 #define OS_TLS_WEAK_BOUNDS
 #include "start_tls.h"
+#include "float_env.h"
 #include "vector_units.h"
 
 size_t efi_main(void *image, void *system_table);
@@ -696,11 +697,12 @@ extern unsigned char __kairo_tls_block_end[] __attribute__((weak));
 void os_thread_boot_undo(void) { os_tls_main_undo(); }
 
 /* Firmware's arguments in, efi_main's status out: the vector units, the
- * table and the vectors, the main thread's thread-local storage (on COFF in
+ * float environment, the table and the vectors, the main thread's thread-local storage (on COFF in
  * this frame, which outlives efi_main), the static constructors, efi_main,
  * then the firmware's register and vectors back. */
 size_t os_uefi_free_start(void *image, void *system_table) {
     os_vector_units_on();
+    os_float_env_default();
     os_uefi_enter(image, system_table);
     os_tls_image(&os_tls);
     const char *why = 0;
