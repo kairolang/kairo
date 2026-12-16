@@ -668,7 +668,7 @@ fn io_field_decl(ar: *ASTArchive, n: *Declarations::FieldDecl) {
         ar->sema_false(n->fold_pin_neg, "FieldDecl::fold_pin_neg")
         ar->sema_zero(n->fold_pin_mag, "FieldDecl::fold_pin_mag")
         ar->sema_false(n->is_bitfield, "FieldDecl::is_bitfield")
-        ar->sema_false(n->pack_capped, "FieldDecl::pack_capped")
+        ar->sema_zero(n->pack_align as u64, "FieldDecl::pack_align")
         ar->sema_zero(
             n->cxx_alias_spellings.size() as u64,
             "FieldDecl::cxx_alias_spellings",
@@ -769,6 +769,7 @@ fn io_class_decl(ar: *ASTArchive, n: *Declarations::ClassDecl) {
 
         ar->sema_zero(n->ffi_usings.size() as u64, "ClassDecl::ffi_usings")
         ar->sema_false(n->formats_self, "ClassDecl::formats_self")
+        ar->sema_false(n->pack_vptr, "ClassDecl::pack_vptr")
         ar->sema_zero(n->stored.size() as u64, "ClassDecl::stored")
         ar->sema_zero(n->order_state as u64, "ClassDecl::order_state")
     }

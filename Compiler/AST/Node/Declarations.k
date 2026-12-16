@@ -1498,6 +1498,12 @@ pub enum FieldFold derives u8 {
     Elems,
 }
 
+/// FieldDecl::pack_align of a field whose alignment a generic argument
+/// decides: the C++ declaration asks its type.
+pub fn pack_align_by_type() -> u32 {
+    return u32::MAX
+}
+
 ///
 ///  FieldDecl
 ///  Class/struct/union member: var/const/static/eval, optionally `mutable`.
@@ -1525,10 +1531,12 @@ pub class FieldDecl derives Decl {
     /// it, so a place written through it is re-read through its object
     /// instead (EmitIR's compound forms, SequenceLowering).
     pub var is_bitfield: bool = false
-    /// The owning record's `@pack(N)` caps this field: its own alignment is
-    /// above N (EnumLayoutQuery::stamp_pack_caps, once every type is laid
-    /// out). The C++ field carries the cap (AttrFacts::pack_cap_attr).
-    pub var pack_capped: bool = false
+    /// The alignment the owning record's `@pack(N)` gives this field's C++
+    /// declaration (AttrFacts::pack_cap_attr), 0 for none: its own alignment
+    /// is N or less and the backend's already. pack_align_by_type() where a
+    /// generic argument decides. One writer, EnumLayoutQuery::stamp_pack_caps,
+    /// once every type is laid out.
+    pub var pack_align: u32 = 0
     /// An imported field's header spellings where Kairo's spelling of a C
     /// integer alias names another C type (`UINTN` is `unsigned long long`,
     /// Kairo's u64 `unsigned long` on riscv64), for EmitIR's casts. Empty
@@ -1843,6 +1851,10 @@ pub class ClassDecl
     /// well_known, hence a flag. One writer:
     /// NameResolution::_spell_builtin_as.
     pub var formats_self: bool = false
+    /// `@pack(N)` caps this class's own vtable pointer, whose alignment is
+    /// above N (AttrFacts::record_attr). One writer:
+    /// EnumLayoutQuery::stamp_pack_caps.
+    pub var pack_vptr: bool = false
     /// As StructDecl::stored and StructDecl::order_state.
     pub var stored:      FrozenList<*FieldDecl>
     pub var order_state: u8                     = 0
@@ -1869,6 +1881,7 @@ pub class ClassDecl
         node->implicit_transfer = ImplicitTransfer::None
         node->destructive       = DestructiveFact::Unset
         node->formats_self      = false
+        node->pack_vptr         = false
         node->stored            = create_empty_frozen_list<*FieldDecl>()
         node->order_state       = 0
         return unsafe (node as *ClassDecl)
@@ -1893,6 +1906,7 @@ pub class ClassDecl
         node->implicit_transfer = ImplicitTransfer::None
         node->destructive       = DestructiveFact::Unset
         node->formats_self      = false
+        node->pack_vptr         = false
         node->stored            = create_empty_frozen_list<*FieldDecl>()
         node->order_state       = 0
         return unsafe (node as *ClassDecl)

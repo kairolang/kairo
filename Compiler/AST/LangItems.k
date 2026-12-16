@@ -198,6 +198,11 @@ pub enum WellKnownType derives u8 {
     /// that may panic returns and a variable of it holds; the pack is its
     /// panic set (Compiler/Spec/Panic.md#generators).
     PanicYield,
+    /// `struct ArraySizeError { have, need }`: what an array built from a
+    /// value of another length raises (ArrayConvert).
+    ArraySizeError,
+    /// `fn <T impl Copyable> copy(x) -> T`: one element copied (ArrayConvert).
+    CopyFn,
     /// `struct __builtin_unsafe_t` (module.k): the type of the parameter
     /// the backend form of an unsafe constructor with a safe twin takes
     /// last (FunctionDecl::unsafe_ctor_tag), and of the value every call
@@ -335,6 +340,10 @@ pub fn to_string(k: WellKnownType) -> string {
             return "longdouble"
         } case WellKnownType::PanicYield {
             return "PanicYield"
+        } case WellKnownType::ArraySizeError {
+            return "ArraySizeError"
+        } case WellKnownType::CopyFn {
+            return "copy"
         } case WellKnownType::UnsafeTag {
             return "__builtin_unsafe_t"
         } case WellKnownType::COUNT {

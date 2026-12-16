@@ -2438,7 +2438,11 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     /// `'f' may panic with` / `this 'panic' raises` / `this call may panic with`.
     priv fn _site_what(self, s: *PanicSite) -> string {
         if s->raise != &null {
-            return "this 'panic' raises"
+            // ArrayConvert's test is at the array's own range, value and
+            // all; a written one starts at its 'panic'
+            var *v = unwrap!(s->raise)->payload
+            return if (v->range.start == s->range.start) => ("this array's length test raises")
+                   else => "this 'panic' raises"
         }
 
         if s->callee != &null && isa_and_present<Declarations::FunctionDecl>(s->callee) {

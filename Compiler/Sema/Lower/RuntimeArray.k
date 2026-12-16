@@ -583,12 +583,12 @@ pub class RuntimeArrayLowering derives ASTWriter<RuntimeArrayLowering> {
         var *cols? = runtime_rows_extent(v)
         var *fill? = dyn_cast_if_present<ListLiteralExpr>(v->init)
         var fixed  = v->storage == StorageClass::Static || v->is_thread
-        if v->init != &null && (fixed || fill == &null || fill->repeat_count == &null)
+        if v->init != &null && (fixed || fill == &null)
             || cols != &null && (fixed || fill != &null) {
             codegen_ice(
                 self.sc->ctx,
                 v->range,
-                "RuntimeArrayLowering: an array built by an initializer other than '[x; n]', or filled rows or rows outside a frame; FeatureGate keeps them out",
+                "RuntimeArrayLowering: an array built by an initializer other than a list, or filled rows or rows outside a frame; FeatureGate keeps them out",
             )
         }
 
@@ -706,14 +706,25 @@ pub class RuntimeArrayLowering derives ASTWriter<RuntimeArrayLowering> {
         self._own(v, ra, self._rta(at, h, args, el, ra))
         out.push(s)
         if fill != &null {
-            out.push(self._fill(v, at, unwrap!(fill)->elements[0], el))
+            if fill->repeat_count != &null {
+                out.push(self._fill(v, at, unwrap!(fill)->elements[0], el))
+            } else {
+                for var i: usize = 0; i < fill->elements.size(); ++i {
+                    self._build_next(v, at, fill->elements[i], el, &out)
+                }
+            }
         }
 
         return out
     }
 
-    /// `while more(a) { ::new (next(a)) T(x); step(a) }`.
-    priv fn _fill(self, v: *VariableDecl, at: SourceRange, x: *Expr, el: *Type) -> *Stmt {
+    /// `::new (next(a)) T(x); step(a)`, pushed on `out`.
+    priv fn _build_next(self,
+                        v:          *VariableDecl,
+                        at:         SourceRange,
+                        x:          *Expr,
+                        el:         *Type,
+                        @inout out: [*Stmt]) {
         var *void_t? = self.sc->builtin(BuiltinKind::Void)
         var *put = CxxNewExpr::create_in_storage(
             self.sc->ctx,
@@ -738,9 +749,14 @@ pub class RuntimeArrayLowering derives ASTWriter<RuntimeArrayLowering> {
             void_t,
         )
 
+        out.push(ExpressionStmt::create(self.sc->ctx, at, put))
+        out.push(ExpressionStmt::create(self.sc->ctx, at, step))
+    }
+
+    /// `while more(a) { _build_next }`.
+    priv fn _fill(self, v: *VariableDecl, at: SourceRange, x: *Expr, el: *Type) -> *Stmt {
         var body: [*Stmt]
-        body.push(ExpressionStmt::create(self.sc->ctx, at, put))
-        body.push(ExpressionStmt::create(self.sc->ctx, at, step))
+        self._build_next(v, at, x, el, &body)
         var *w = WhileLoopStmt::create(
             self.sc->ctx,
             at,

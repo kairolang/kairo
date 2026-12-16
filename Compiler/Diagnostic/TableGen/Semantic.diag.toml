@@ -1950,9 +1950,13 @@ group = "literals"
     a runtime array, `[T; n]` with a run-time `n`, is copied neither by an initializer nor by
     an assignment.
 
+    `x as [T; n]` and `x.to_arr()` build a new array from the elements of `x`, which takes a
+    `T` that is `Copyable`.
+
     ## how to fix
 
-    initialize from a list literal, or view the source through a slice or a pointer.
+    initialize from a list literal, copy with `x as [T; n]`, or view the source through a slice
+    or a pointer.
     """
 
 [SC084]
@@ -10340,8 +10344,16 @@ group = "attributes"
     compiler works out that layout itself, so `sizeof`, `alignof` and `offsetof` give the
     sizes and offsets the program has, on every target. It cannot do that for every record:
 
-    - `@pack(N)` with N above 1 on a generic record, a class with a base or a virtual method,
-      or a record with a field whose alignment is not known where the record is declared;
+    - `@pack(N)` with N above 1 on a class with a base aligned above N, a virtual base or a
+      base whose alignment is not known where the class is declared: a base keeps its own
+      alignment;
+    - `@pack(N)` with N above 1 and below the size of a pointer on a class with more than one
+      base that has the first virtual method of its line;
+    - `@pack(N)` with N above 1 on a generic record or a class with a base or a virtual method,
+      when a field is a `@bitfield`;
+    - `@pack(N)` with N above 1 on a record with a field whose alignment is not known where the
+      record is declared. A field whose type depends on a generic parameter is capped in each
+      instance;
     - `@bitfield(N)` in a record that also has a zero-sized field, or one of a generic
       parameter's type, which an instance may make zero-sized;
     - `@bitfield(N)` in an `@pack(M)` record when the field's type is aligned above M: the two
@@ -10351,8 +10363,8 @@ group = "attributes"
 
     ```kairo
     @pack(2)
-    struct <T> Box {                // error: '@pack(2)' cannot cap the members of a generic record
-        var v: T
+    class Derived derives Base {    // error: '@pack(2)' cannot cap the base 'Base', which is aligned to 8
+        var v: u8                   //        when Base holds a 'u64'
     }
 
     @pack(2)
@@ -10363,8 +10375,8 @@ group = "attributes"
 
     ## how to fix
 
-    use `@packed`, a field type aligned to M or less in an `@pack(M)` record, or move the
-    capped fields into a struct of their own that is not generic and has no base.
+    give the base `@pack(N)` too, use a field type aligned to M or less in an `@pack(M)` record,
+    or move the capped fields into a struct of their own that has no base.
     """
 
 [SC480]

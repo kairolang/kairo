@@ -812,6 +812,11 @@ pub class ExprTyper
             } case ExprKind::CallExpr {
                 // Any call may write any global (Compiler/Spec/Nullables.md#globals). After the
                 // call: its own arguments were read before it ran.
+                if self.reject_array_value(e) {
+                    return &null
+                }
+
+                self.place_array_args(cast<Expressions::CallExpr>(e))
                 var *ct? = self.type_call(
                     cast<Expressions::CallExpr>(e),
                     expected,
@@ -984,6 +989,10 @@ pub class ExprTyper
                     expected,
                 )
             } case ExprKind::TypeCastExpr {
+                if self.reject_array_value(e) {
+                    return &null
+                }
+
                 return self.type_cast(
                     cast<Expressions::TypeCastExpr>(e),
                     expected,

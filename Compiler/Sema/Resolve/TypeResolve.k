@@ -8213,6 +8213,20 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         return r
     }
 
+    /// `x as [T; n]` takes a run-time length: it builds the array a
+    /// declaration holds (StmtTyping::_build_array), and is an error where
+    /// it stands for a value (CastTyping).
+    fn traverse_type_cast_expr(self, n: *TypeCastExpr) -> *TypeCastExpr {
+        var mark = self._rt_push(n->target)
+        var *r = RecursiveASTVisitor<TypeResolution>::traverse_type_cast_expr(
+            self,
+            n,
+        )
+
+        self._rt_pop(mark)
+        return r
+    }
+
     fn traverse_param_decl(self, n: *Declarations::ParamDecl) -> *Declarations::ParamDecl {
         if is_null_addr(n) {
             return n

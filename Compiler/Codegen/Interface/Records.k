@@ -562,7 +562,14 @@ extend InterfaceEmitter {
             // `@align(N)` on the field: GNU `aligned` leads its declaration;
             // so does the cap of the record's `@pack(N)` Sema marked it with.
             fs += AttrFacts::decl_align_attr(f)
-            fs += AttrFacts::pack_cap_attr(f, d)
+            if f->pack_align != 0 {
+                fs += AttrFacts::pack_cap_attr(
+                    f,
+                    d,
+                    self._spell->_type(f->type_, &null, d),
+                )
+            }
+
             // the alignment ZstLowering stamped on a field past zero-sized
             // ones, whose members do not move it
             if f->zst_next_align != 0 {

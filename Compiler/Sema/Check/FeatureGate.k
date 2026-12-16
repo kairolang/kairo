@@ -1023,16 +1023,13 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
 
         self._no_interface_type(n, n->type_)
         // lowered: any variable default-initialised; a local var/const built
-        // from `[x; n]` with its type inferred
-        var *ra?     = runtime_array_of(n->type_)
-        var *l?      = dyn_cast_if_present<ListLiteralExpr>(n->init)
-        var local    = !is_global_storage(n)
-        var inferred = n->type_ != &null && !unwrap!(n->type_)->range.is_valid()
+        // from a list, whose length StmtTyping tests against a written one
+        var *ra?  = runtime_array_of(n->type_)
+        var *l?   = dyn_cast_if_present<ListLiteralExpr>(n->init)
+        var local = !is_global_storage(n)
         if ra != &null
             && local
             && l != &null
-            && l->repeat_count != &null
-            && inferred
             && runtime_array_of(unwrap!(ra)->element) == &null {
             self._rta_fill = l
             return true

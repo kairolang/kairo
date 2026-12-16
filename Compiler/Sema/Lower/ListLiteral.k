@@ -381,12 +381,9 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             return out
         }
 
-        // `[x; n]` building a runtime array local, or an array local of a
-        // length only the instance knows: a fill loop (RuntimeArrayLowering),
-        // the element once per element
-        if n->repeat_count != &null
-            && isa<FixedArrayType>(c)
-            && (cast<FixedArrayType>(c)->runtime_extent || n->repeat_extent) {
+        // a runtime array local, or `[x; n]` building an array local in a
+        // loop: RuntimeArrayLowering builds each element where it ends up
+        if isa<FixedArrayType>(c) && (cast<FixedArrayType>(c)->runtime_extent || n->repeat_extent) {
             return out
         }
 

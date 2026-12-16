@@ -186,6 +186,7 @@ import AST::EnumNiche::{
 import AST::Kind::DeclKind::to_string
 import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::{
+    LangAttrs,
     LowerTargets,
     WellKnownType,
     to_string,
@@ -1919,18 +1920,38 @@ pub class EnumLayoutQuery {
         return plan
     }
 
-    /// Marks each field of the record `d` whose own alignment is above
-    /// `d`'s `@pack(N)`, N above 1 (FieldDecl::pack_capped): the C++ field
-    /// carries the cap (AttrFacts::pack_cap_attr), and every other field
-    /// is already aligned to N or less. A field whose alignment is not
-    /// known here could not be capped: SC477E, never a record laid out
-    /// without its cap. AttributeCheck calls it past every TU's typing,
-    /// and has refused the records whose members are not all their own
-    /// fields (a base, a vtable) and the generic ones.
+    /// Stamps what `d`'s `@pack(N)`, N above 1, caps: each field with the
+    /// alignment its C++ declaration states (FieldDecl::pack_align), and the
+    /// class whose own vtable pointer it caps (ClassDecl::pack_vptr). The
+    /// result is the layout `#pragma pack(N)` gives on both C++ ABIs. What
+    /// no attribute caps is SC477E, never a record laid out without its cap:
+    /// a base above N and the rest of _pack_shape_why, a field whose alignment is not known
+    /// here. A field a generic argument sizes asks the backend per instance.
+    /// AttributeCheck calls it past every TU's typing.
     pub fn stamp_pack_caps(self, d: *Decl) {
         var n = AttrFacts::pack_of(d)
-        if n < 2 {
+        if n < 2 || decl_is_instance(d) {
             return
+        }
+
+        var vptr = false
+        var why  = self._pack_shape_why(d, n, &vptr)
+        if !why.is_empty() {
+            var *e = unwrap!(AttrFacts::find(d, LangAttrs::pack()))
+            var b = self.sc->diag->report(
+                DiagID::SC477E,
+                e->range.start,
+                f"'@pack({n})' cannot cap {why}",
+            )
+
+            b.first(e->range)
+            b.note(d->range.start, "the record is declared here")
+            b.emit()
+            return
+        }
+
+        if vptr {
+            cast<Declarations::ClassDecl>(d)->pack_vptr = true
         }
 
         var fields = decl_fields(d)
@@ -1940,9 +1961,18 @@ pub class EnumLayoutQuery {
                 continue
             }
 
+            var *t? = f->type_
+            if t != &null
+                && unwrap!(t)->canonical != &null
+                && (unwrap!(unwrap!(t)->canonical)->is_dependent() || unwrap!(unwrap!(t)->canonical)->is_instantiation_dependent())
+                && !isa_and_present<PointerType>(canon_unqual(unwrap!(t)->canonical)) {
+                f->pack_align = Declarations::pack_align_by_type()
+                continue
+            }
+
             var fs: u64 = 0
             var fa: u64 = 0
-            if f->is_anonymous_union || !self.size_of(f->type_, &fs, &fa) {
+            if f->is_anonymous_union || !self.size_of(t, &fs, &fa) {
                 var nm = self.sc->ctx->get_spelling(f->name)
                 var b = self.sc->diag->report(
                     DiagID::SC477E,
@@ -1956,10 +1986,148 @@ pub class EnumLayoutQuery {
                 continue
             }
 
+            // in a `packed` class every field states its alignment
             if fa > n {
-                f->pack_capped = true
+                f->pack_align = n as u32
+            } else if vptr {
+                f->pack_align = fa as u32
             }
         }
+    }
+
+    /// What in the record `d` besides its plain fields `@pack(n)` cannot cap,
+    /// or "". No C++ attribute lowers a base, so each must be aligned to `n`
+    /// or less. `vptr`: `d` has a vtable pointer of its own aligned above
+    /// `n`, which `packed` on the class lowers; that moves a second base on
+    /// the Microsoft ABI, so there may be none. A bit-field under the pragma
+    /// crosses a storage unit on Itanium, and no attribute says so.
+    priv fn _pack_shape_why(self, d: *Decl, n: u64, vptr: *bool) -> string {
+        var *cd?  = dyn_cast<Declarations::ClassDecl>(d)
+        var bases = if (cd != &null) => (unwrap!(cd)->derives_list.size()) else => 0
+        if AttrFacts::has_bitfield(d)
+            && (bases > 0
+                || self._twin_own_virtual(d)
+                || decl_generic_params(d).size() > 0
+                || self._in_generic(d)) {
+            return "the '@bitfield' fields of a generic record or a class with a base or a virtual method: '#pragma pack' lets a bit-field cross its storage unit, and no attribute does"
+        }
+
+        if cd == &null {
+            return ""
+        }
+
+        for var i: usize = 0; i < bases; ++i {
+            var *e = unwrap!(cd)->derives_list.get(i)
+            var bn = self.tu.str(e->base)
+            if e->is_virtual {
+                return f"the virtual base '{bn}', which the Microsoft ABI places by its own alignment"
+            }
+
+            var ba: u64 = 0
+            if !self._class_align(e->base, &ba) {
+                return f"the base '{bn}': its alignment is not known where the record is declared"
+            }
+
+            if ba > n {
+                return f"the base '{bn}', which is aligned to {ba}: a base keeps its own alignment"
+            }
+        }
+
+        var ps: u64 = 0
+        var pa: u64 = 0
+        if !self._twin_own_virtual(d)
+            || !self.size_of(self.sc->builtin(BuiltinKind::USize), &ps, &pa)
+            || pa <= n {
+            return ""
+        }
+
+        if bases > 1 {
+            return f"the vtable pointer, which is aligned to {pa}, of a class with more than one base"
+        }
+
+        *vptr = true
+        return ""
+    }
+
+    /// The alignment of `t` as a base: size_of's, or that of a Kairo class
+    /// size_of does not lay out because it has a base or a virtual method.
+    /// False when a part's is not known, and with a virtual base anywhere,
+    /// whose place depends on more than alignments.
+    priv fn _class_align(self, t: *Type?, al: *u64, depth: u32 = 0) -> bool {
+        var s: u64 = 0
+        if self.size_of(t, &s, al) {
+            return true
+        }
+
+        if t == &null {
+            return false
+        }
+
+        var *d?  = NameLookup::representative(self.tu.record_decl(unwrap!(t)->canonical))
+        var *cd? = dyn_cast_if_present<Declarations::ClassDecl>(d)
+        if cd == &null
+            || depth > 64
+            || decl_is_imported(cd)
+            || decl_is_instance(cd)
+            || decl_generic_params(cd).size() > 0
+            || AttrFacts::is_packed(cd) {
+            return false
+        }
+
+        var a: u64 = 1
+        if self._twin_own_virtual(unwrap!(cd)) && !self.size_of(self.sc->builtin(BuiltinKind::USize), &s, &a) {
+            return false
+        }
+
+        var fields = decl_fields(cd)
+        for var i: usize = 0; i < fields.size(); ++i {
+            var *f = fields[i]
+            if is_null_addr(f) || f->is_static() {
+                continue
+            }
+
+            var fa: u64 = 0
+            if f->is_anonymous_union || !self.size_of(f->type_, &s, &fa) {
+                return false
+            }
+
+            if fa > a {
+                a = fa
+            }
+        }
+
+        // the class's own cap, then what `@align` raises past it
+        var cap = AttrFacts::pack_of(cd)
+        if cap != 0 && a > cap {
+            a = cap
+        }
+
+        for var i: usize = 0; i < fields.size(); ++i {
+            if !is_null_addr(fields[i])
+                && !fields[i]->is_static()
+                && AttrFacts::align_of(fields[i]) > a {
+                a = AttrFacts::align_of(fields[i])
+            }
+        }
+
+        if AttrFacts::align_of(cd) > a {
+            a = AttrFacts::align_of(cd)
+        }
+
+        for var i: usize = 0; i < unwrap!(cd)->derives_list.size(); ++i {
+            var *e      = unwrap!(cd)->derives_list.get(i)
+            var ba: u64 = 0
+            if e->is_virtual || !self._class_align(e->base, &ba, depth + 1) {
+                return false
+            }
+
+            if ba > a {
+                a = ba
+            }
+        }
+
+        *al = a
+        return true
     }
 
     /// `plan` for a record that keeps its declared order: the order
@@ -3480,9 +3648,14 @@ pub class EnumLayoutQuery {
                 widest = a
             }
 
-            if i >= p && fs > 8 {
+            if i >= p && fs > 8 && !self._library_error(a) {
                 self._warn_wide_payload(e->formed_at, a, fs)
             }
+        }
+
+        // nor when the library's own error type is what makes it wide
+        if self._library_error(widest) {
+            return true
         }
 
         var ts  = self.tu.str(t)
@@ -3501,6 +3674,14 @@ pub class EnumLayoutQuery {
         b.first(e->formed_at, "every payload at most 8 bytes keeps it at 16")
         b.emit()
         return true
+    }
+
+    /// `t` is ArraySizeError: a program cannot make it smaller.
+    priv fn _library_error(self, t: *Type?) -> bool {
+        var *d? = self.tu.record_decl(t)
+        return d != &null
+            && !is_null_addr(self.sc->well_known)
+            && d == self.sc->well_known->get(WellKnownType::ArraySizeError)
     }
 
     /// SC482W: the error type `a` of a panic set formed at `at` is `size`

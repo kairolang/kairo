@@ -116,7 +116,6 @@ import AST::DeclFacts::{
     decl_has_ffi_linkage,
     decl_is_free_fn,
     decl_is_imported,
-    decl_is_instance,
     decl_pattern,
     decl_type_owner,
     peel_ref,
@@ -204,7 +203,6 @@ import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import AST::ZeroSized::{
     ZstFieldForm,
     ZstVerdict,
-    decl_methods_have_vtable,
     zst_field_form,
     zst_verdict,
 }
@@ -753,11 +751,9 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     }
 
     /// `@pack(N)`: on a class, struct or union; N a power of two. `@pack(1)`
-    /// is `@packed`, so it takes `@packed`'s rules. Above 1 each member
-    /// whose alignment is above N carries the cap in its C++ declaration
-    /// (EnumLayoutQuery::stamp_pack_caps), so the record must be one whose
-    /// members are all written in it, with alignments Kairo knows: no
-    /// generic parameter, no base, no virtual method (SC477E).
+    /// is `@packed`, so it takes `@packed`'s rules. Above 1 what it caps, and
+    /// what it cannot (SC477E), is EnumLayoutQuery::stamp_pack_caps's, past
+    /// typing.
     priv fn _check_pack(self, d: *Decl, e: *AnnotationEntry) {
         var nm = LangAttrs::pack()
         if !self._is_record(d) {
@@ -787,56 +783,6 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
 
             return
         }
-
-        // `@pack(1)` is `@packed`: with `@align` it means packed members in
-        // an aligned record, as `@packed @align(N)` does.
-        if n == 1 {
-            return
-        }
-
-        var why = self._pack_shape_why(d)
-        if why.is_empty() {
-            return
-        }
-
-        var b = self.sc->diag->report(
-            DiagID::SC477E,
-            e->range.start,
-            f"'{LangAttrs::at(nm)}({n})' cannot cap the members of {why}; only '{LangAttrs::at(nm)}(1)', which is '{LangAttrs::at(LangAttrs::packed())}', can",
-        )
-
-        b.first(e->range)
-        b.note(d->range.start, "the record is declared here")
-        b.emit()
-    }
-
-    /// Why record `d` cannot carry `@pack(N)` above 1, or "": the cap goes on
-    /// each member's C++ declaration, and these have a member it cannot be
-    /// written on (a base, the vtable pointer, a field of a parameter's type).
-    priv fn _pack_shape_why(self, d: *Decl) -> string {
-        if decl_generic_params(d).size() > 0 || decl_is_instance(d) {
-            return "a generic record"
-        }
-
-        var *o? = decl_type_owner(d)
-        while o != &null {
-            if decl_generic_params(o).size() > 0 || decl_is_instance(o) {
-                return "a record inside a generic record"
-            }
-
-            o = decl_type_owner(o)
-        }
-
-        var *cd? = dyn_cast<ClassDecl>(d)
-        if cd != &null && cd->derives_list.size() > 0 {
-            return "a class with a base"
-        }
-
-        if cd != &null && decl_methods_have_vtable(cd->methods) {
-            return "a class with a virtual method"
-        }
-
-        return ""
     }
 
     /// The builtin type a `@bitfield` field of type `t` is stored as: an
@@ -2442,8 +2388,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
 
             // Past every TU's typing, so each field's alignment is known;
             // before codegen and `--emit-headers`, which spell the caps.
-            // A record _check_pack refused (SC477E) is not capped again.
-            if self._is_record(n) && self._pack_shape_why(n).is_empty() {
+            if self._is_record(n) {
                 EnumLayoutQuery(self.sc).stamp_pack_caps(n)
             }
 

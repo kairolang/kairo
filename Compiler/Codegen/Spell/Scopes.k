@@ -243,7 +243,10 @@ extend Speller {
             if ov {
                 var k = if (f->zst_offset_known) => (pd.copy() + f"({f->zst_offset})")
                         else => "::" + LowerTargets::zst_align_up() + "(" + (if (first) => ("0")
-                                                                             else => prev) + ", alignof(decltype(" + nm + ")))"
+                                                                             else => prev) + ", " + AttrFacts::capped_align(
+                            "decltype(" + nm + ")",
+                            owner,
+                        ) + ")"
                 out += "static constexpr ::" + pd + " " + zk + "(" + zi + "<" + f"{i}" + ">) noexcept { return " + k + " - " + cxx + "; } "
             }
 

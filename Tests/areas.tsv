@@ -1153,6 +1153,8 @@ codegen/arms/never_arm_forms.k	expr.control	closures
 codegen/arms/never_arm_reject.k	expr.control	-
 codegen/arms/values.k	expr.control	-
 codegen/arms/values_pending.k	expr.control	match.patterns
+codegen/arrays/array_conversion_negative_fail.k	arrays	lib.slice
+codegen/arrays/array_conversion_run.k	arrays	lib.slice,lib.vector
 codegen/arrays/array_record_containers_run.k	arrays	lib.vector,lib.map-set,lib.slice
 codegen/arrays/array_record_ffi_assign_run.k	ffi.declarations	arrays,ptr.kinds
 codegen/arrays/array_record_ffi_const_reject.k	cxx.types	arrays,ptr.kinds,sema.const
@@ -1166,6 +1168,7 @@ codegen/arrays/array_record_generic_run.k	arrays	generics.instantiation,expr.lit
 codegen/arrays/array_record_import/main.k	arrays	mod.import-forms,generics.instantiation,ptr.kinds
 codegen/arrays/array_record_pointer_run.k	ptr.kinds	arrays,lib.vector
 codegen/arrays/array_record_tuple_enum_run.k	arrays	tuples,enum.adt,null.operators
+codegen/arrays/array_size_error_run.k	arrays	expr.literals
 codegen/arrays/array_to_generic_slice_param_run.k	arrays	lib.slice,generics.instantiation
 codegen/arrays/dependent_extent_members_run.k	arrays	lib.slice,eval.constants,generics.instantiation
 codegen/arrays/dependent_extent_view_run.k	arrays	lib.slice,generics.instantiation,move.check,ops.overloading
@@ -2172,6 +2175,8 @@ codegen/layout_bitfield_mingw.k	layout.records	attrs,target.windows
 codegen/layout_bitfield_msvc_run.k	layout.records	attrs,target.windows
 codegen/layout_bitfield_run.k	layout.records	attrs
 codegen/layout_pack_run.k	layout.records	attrs
+codegen/layout_pack_shapes.k	layout.records	attrs,generics.instantiation,class.virtual,cxx.view
+codegen/layout_pack_shapes_windows.k	layout.records	attrs,generics.instantiation,class.virtual,cxx.view,target.windows
 codegen/lifecycle/construct_at_moves_once_run.k	life.special-members	intrinsics,lib.vector,move.check
 codegen/lifecycle/construct_at_user_move_run.k	life.special-members	intrinsics,move.check
 codegen/lifecycle/delayed_init.k	life.init	finally,life.destruction,move.check,stmt.bindings
@@ -4097,6 +4102,7 @@ sema/check/always_inline_misplaced_expr.k	attrs.inline	attrs,parse.expr
 sema/check/always_inline_redecl.k	attrs.inline	resolve.redecl
 sema/check/always_inline_target.k	attrs.inline	attrs.target
 sema/check/arena_class_owning_returns.k	alloc.scoped	alloc.create,class.out-of-line
+sema/check/array_conversion_errors.k	arrays	sema.unsupported,expr.literals
 sema/check/array_field_initializer_errors.k	move.copy	arrays,life.init
 sema/check/array_field_initializer_generic_errors.k	move.copy	arrays,life.init,generics.instantiation
 sema/check/array_index_constant_oob.k	arrays	sema.core
@@ -4442,6 +4448,7 @@ sema/check/layout_pack_address_generic.k	attrs	layout.records,generics.instantia
 sema/check/layout_pack_bitfield_misuse.k	attrs	layout.records
 sema/check/layout_pack_receiver.k	attrs	layout.records
 sema/check/layout_pack_receiver_ops.k	attrs	layout.records
+sema/check/layout_pack_shapes_misuse.k	attrs	layout.records,class.virtual
 sema/check/lifecycle_facts.k	life.special-members	move.copy,move.check
 sema/check/lifecycle_instance_move.k	move.check	generics.instantiation,move.copy
 sema/check/lifecycle_instance_rules.k	life.special-members	generics.instantiation,class.virtual

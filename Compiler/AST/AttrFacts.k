@@ -60,8 +60,10 @@ import AST::Node::Casting::{
     isa,
 }
 import AST::Node::Declarations::{
+    ClassDecl,
     FieldDecl,
     FunctionDecl,
+    pack_align_by_type,
 }
 import AST::Node::PrimaryExpressions::{
     IntegerLiteralExpr,
@@ -568,14 +570,23 @@ pub class AttrFacts {
     /// memory whatever the attribute says, so clang drops it there from
     /// every record that holds a move-only `@relocatable` one, with a
     /// warning per record. The record is relocatable on those targets by
-    /// its marker alone (LowerTargets::relocatable_marker).
+    /// its marker alone (LowerTargets::relocatable_marker). A class whose
+    /// own vtable pointer `@pack(N)` caps (ClassDecl::pack_vptr) is `packed,
+    /// aligned(N)`: `packed` takes the pointer to 1, and its fields, each
+    /// stamped with its alignment, to theirs.
     pub static fn record_attr(d: *Decl, ms_abi: bool) -> string {
         var list: string = ""
-        if AttrFacts::is_packed(d) {
+        var n            = AttrFacts::align_of(d)
+        var *cd?         = dyn_cast<ClassDecl>(d)
+        var vptr         = cd != &null && unwrap!(cd)->pack_vptr
+        if vptr && AttrFacts::pack_of(d) > n {
+            n = AttrFacts::pack_of(d)
+        }
+
+        if vptr || AttrFacts::is_packed(d) {
             list = "packed"
         }
 
-        var n = AttrFacts::align_of(d)
         if n != 0 {
             if !list.is_empty() {
                 list += ", "
@@ -610,17 +621,33 @@ pub class AttrFacts {
         return f"__attribute__((aligned({n}))) "
     }
 
-    /// The C++ attribute that caps field `f` of record `owner` at
-    /// `owner`'s `@pack(N)`, with its trailing space, or "". Only a field
-    /// Sema marked (FieldDecl::pack_capped: its own alignment is above N): `packed` takes it to 1 and `aligned(N)` back up to N, the
-    /// alignment `#pragma pack(N)` gives it, on both C++ ABIs.
-    pub static fn pack_cap_attr(f: *FieldDecl, owner: *Decl) -> string {
-        var n = AttrFacts::pack_of(owner)
-        if !f->pack_capped || n < 2 {
+    /// The C++ attribute that gives field `f` of record `owner`, its type
+    /// spelled `ty`, the alignment `owner`'s `@pack(N)` leaves it, with its
+    /// trailing space, or "" where Sema stamped none (FieldDecl::pack_align):
+    /// `packed` takes the field to 1 and `aligned` back up, the alignment
+    /// `#pragma pack(N)` gives it on both C++ ABIs.
+    pub static fn pack_cap_attr(f: *FieldDecl, owner: *Decl, const ty: string) -> string {
+        if f->pack_align == 0 {
             return ""
         }
 
+        var n = if (f->pack_align == pack_align_by_type()) => (AttrFacts::capped_align(
+                    ty,
+                    owner,
+                ))
+                else => f"{f->pack_align}"
         return f"__attribute__((packed, aligned({n}))) "
+    }
+
+    /// The C++ `alignof(ty)`, at most the cap `owner` puts on its members.
+    pub static fn capped_align(const ty: string, owner: *Decl?) -> string {
+        var a = "alignof(" + ty + ")"
+        var n = AttrFacts::member_cap(owner)
+        if n == 0 {
+            return a
+        }
+
+        return f"({a} < {n} ? {a} : {n})"
     }
 
     /// ` : N` after field `f`'s declarator for its `@bitfield(N)`, or "".

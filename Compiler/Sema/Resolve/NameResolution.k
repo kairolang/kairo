@@ -895,6 +895,8 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         self._bind_lang(root, WellKnownType::PanicRaise)
         self._bind_lang(root, WellKnownType::PanicCatch)
         self._bind_lang(root, WellKnownType::AssertFail)
+        self._bind_lang(root, WellKnownType::ArraySizeError)
+        self._bind_lang(root, WellKnownType::CopyFn)
         self._bind_lang(root, WellKnownType::Pow)
         self._bind_lang(root, WellKnownType::FmtBuf)
         self._bind_lang(root, WellKnownType::Byte)

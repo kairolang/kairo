@@ -48,6 +48,5 @@ class Base { pub var x: u64 }
 // CHECK: layout_pack_bitfield_misuse.k:19:5: error [SC474E]: '@bitfield' needs a field of integer, 'bool' or plain enum type, not 'BadN'
 // CHECK: layout_pack_bitfield_misuse.k:20:18: error [SC476E]: '@align' cannot be combined with '@bitfield' on one field
 // CHECK: layout_pack_bitfield_misuse.k:26:9: error [SC476E]: '@pack' cannot be combined with '@packed' on one record
-// CHECK: layout_pack_bitfield_misuse.k:30:1: error [SC477E]: '@pack(2)' cannot cap the members of a generic record; only '@pack(1)', which is '@packed', can
 // CHECK: layout_pack_bitfield_misuse.k:32:30: error [SC477E]: '@bitfield' is not supported on a field of an '@pack(2)' record: 'u32' is aligned to 4, above 2; use a type aligned to 2 or less, or '@packed'
-// CHECK: layout_pack_bitfield_misuse.k:35:1: error [SC477E]: '@pack(2)' cannot cap the members of a class with a base; only '@pack(1)', which is '@packed', can
+// CHECK: layout_pack_bitfield_misuse.k:35:1: error [SC477E]: '@pack(2)' cannot cap the base 'Base', which is aligned to 8: a base keeps its own alignment

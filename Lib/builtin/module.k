@@ -49,6 +49,7 @@ pub import containers::vector::*
 pub import coro::future::*
 pub import coro::generator::*
 pub import coro::suspend::*
+pub import errors::array_size_error::*
 pub import errors::assert_fail::*
 pub import errors::crash::*
 pub import errors::panic_catch::*

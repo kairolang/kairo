@@ -1047,7 +1047,8 @@ pub class <T: type> CallTyping {
                 continue
             }
 
-            if self._rt_length_mismatch(args, r, &view, a, p) {
+            if self.dyn()->reject_array_arg(a->expr, pt)
+                || self._rt_length_mismatch(args, r, &view, a, p) {
                 unwrap!(a->expr)->poison()
                 continue
             }

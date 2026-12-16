@@ -44,6 +44,7 @@ import AST::DeclFacts::{
     decl_is_ctor,
     decl_is_imported,
     decl_is_instance,
+    is_global_storage,
     param_is_type_pack,
     peel_ref,
     place_has_const_root,
@@ -56,6 +57,7 @@ import AST::ExprFacts::{
     callee_decl,
     expr_instance_typed,
     runtime_array_of,
+    strip_parens,
     subscript_of,
 }
 import AST::Kind::ExprKind::ExprKind
@@ -68,6 +70,7 @@ import AST::LangItems::{
 import AST::Node::Base::{
     Decl,
     Expr,
+    Stmt,
     Type,
 }
 import AST::Node::CanonicalNodes::{
@@ -105,8 +108,10 @@ import AST::Node::Expressions::{
     CallExpr,
     ClosureExpr,
     ConstraintExpr,
+    ListLiteralExpr,
     RangeExpr,
     SubscriptExpr,
+    TypeCastExpr,
     UnaryOperatorExpr,
 }
 import AST::Node::PrimaryExpressions::{
@@ -132,6 +137,7 @@ import AST::Node::Types::{
 import AST::OperatorFacts::OperatorFacts
 import AST::ParamMode::ParamMode
 import AST::RuntimeShape::length_field_named
+import AST::Visitor::ASTWriter::ListBuilder
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Code::DiagCode
 import Diagnostic::DiagBuilder::DiagBuilder
@@ -143,7 +149,9 @@ import Sema::Check::ClassLifecycle::{
     cannot_copy,
     copy_only_move_failure,
     copy_only_record,
+    moves_on_pass,
 }
+import Sema::Check::Conformance::ConformanceChecking
 import Sema::Check::ConstEval::ConstEval
 import Sema::Check::EffectPropagation::panic_in_generic
 import Sema::Check::FfiRefReturn::check_ref_return_value
@@ -151,6 +159,15 @@ import Sema::Expand::ScopedAllocator::ScopedAllocatorExpand
 import Sema::Lower::LowerSynth::LowerSynth
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::Resolve::ResolutionState::ResolveState
+import Sema::SemaContext::SemaContext
+import Sema::Type::ArrayConvert::{
+    ArrayConvert,
+    is_size_of,
+    same_read,
+    to_array_call,
+    to_array_cast,
+    to_array_name,
+}
 import Sema::Type::Conversion::ImplicitRank
 import Sema::Type::Member::{
     SUB_BIND,
@@ -2017,6 +2034,645 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
     }
 
+    /// The statements that go ahead of the one being typed: what an array
+    /// conversion or a run-time length's test stands for (ArrayConvert).
+    /// Already typed; type_block_stmts places them.
+    prot var _lead: [*Stmt]
+    /// How many arrays took statements of their own, for their names.
+    prot var _arrays: usize = 0
+    /// _build_array gave a fixed array the repeat literal of a conversion.
+    prot var _array_loop: bool = false
+    /// The call that is all of the statement being typed (_whole_call), and
+    /// the locals its converted arguments were built in.
+    prot var _whole:       *CallExpr? = null
+    prot var _array_temps: [*Decl]
+
+    /// `n`, declared `declared`, as the array its initializer builds:
+    /// `x as [T; e]` and `x.to_arr()` become a repeat literal that copies
+    /// `x`, and a list for a run-time length gets the test of the two
+    /// lengths (ArrayConvert). Any other initializer is left alone. False
+    /// when it was reported.
+    priv fn _build_array(self, n: *VariableDecl, @inout declared: *Type?) -> bool {
+        var sc:   *SemaContext   = self.dyn()->sc
+        var call: *CallExpr?     = to_array_call(sc, n->init)
+        var as_:  *TypeCastExpr? = to_array_cast(n->init)
+        if call == &null && as_ == &null {
+            return self._counted_list(n, declared)
+        }
+
+        var at = unwrap!(n->init)->range
+        // `[1, 2, 3] as [T; e]` is that literal in a `[T; e]`
+        if as_ != &null && isa_and_present<ListLiteralExpr>(strip_parens(as_->operand)) {
+            self.type_runtime_extents(as_->target)
+            if declared == &null {
+                n->type_ = as_->target
+                declared = as_->target->canonical
+            } else if canon_unqual(declared) != canon_unqual(
+                as_->target->canonical,
+            )
+                || runtime_array_of(declared) != &null
+                    && !self._same_extent(n->type_, as_->target) {
+                return self._array_gate(
+                    at,
+                    "a list literal converted to one array type and declared another",
+                )
+            }
+
+            n->init = as_->operand
+            return self._counted_list(n, declared)
+        }
+
+        var conv: ArrayConvert = ArrayConvert(sc, at, self._arrays)
+        var x:    *Expr        = conv.source(call, as_)
+        var inner: *CallExpr? = if (as_ != &null) => (to_array_call(sc, x)) else => &null
+        if inner != &null { // `s.to_arr() as [T; e]` copies `s` once
+            x = conv.receiver(unwrap!(inner))
+        }
+
+        var st: *Type? = self.dyn()->type_of(x, &null)
+        if x->is_poisoned() {
+            return false
+        }
+
+        if st == &null {
+            return self._array_gate(
+                at,
+                "converting a value only the instance can type to an array",
+            )
+        }
+
+        var seq:  *Type?           = canon_unqual(self.dyn()->tu.as_value(unwrap!(st)))
+        var from: *FixedArrayType? = dyn_cast_if_present<FixedArrayType>(seq)
+        var el:   *Type?           = self._sequence_elem(seq)
+        // no sequence, or a member the program declares itself: typed as
+        // written
+        if el == &null || (call != &null || inner != &null) && self._declares_to_array(unwrap!(seq)) {
+            return true
+        }
+
+        var to: *FixedArrayType? = if (as_ != &null) => (dyn_cast_if_present<FixedArrayType>(
+                                       as_->target->canonical,
+                                   ))
+                                   else => from
+        if to == &null {
+            to = runtime_array_of(sc->types->runtime_array(el))
+        }
+
+        var ts = self.dyn()->tu.str(unwrap!(to))
+        if canon_unqual(unwrap!(to)->element) != el {
+            self.dyn()->fail(
+                n->init,
+                DiagID::SC027E,
+                f"no conversion from '{self.dyn()->tu.str(seq)}' to '{ts}': the elements are copied as they are",
+            )
+
+            return false
+        }
+
+        if from != &null
+            && from->has_number()
+            && to->has_number()
+            && from->size_bits != to->size_bits {
+            return self._array_error(
+                at,
+                f"'{self.dyn()->tu.str(from)}' cannot become '{ts}': the lengths differ",
+            )
+        }
+
+        var want: *FixedArrayType? = dyn_cast_if_present<FixedArrayType>(
+            canon_unqual(declared),
+        )
+
+        if declared != &null && want != to {
+            if want == &null {
+                return self._not_in_place(at)
+            }
+
+            // `[T; 3]` for a `[T; n]`, the reverse, or another element
+            unwrap!(n->init)->type_ = to
+            if !self.dyn()->reject_array_copy(unwrap!(n->init), declared, n->type_) {
+                return true
+            }
+
+            return false
+        }
+
+        var runtime = to->runtime_extent
+        var dt: *FixedArrayType? = dyn_cast_if_present<FixedArrayType>(n->type_)
+        var dx: *Expr? = if (runtime && declared != &null && dt != &null) => (dt->size_expr)
+                         else => &null
+        if dx != &null && as_ == &null {
+            var src = sc->ctx->sm->get_text(at)
+            var tn  = sc->ctx->sm->get_text(unwrap!(n->type_)->range)
+            return self._array_error(
+                at,
+                f"'{src}' has the length of what it copies; a declared length takes 'as': write '{src} as {tn}'",
+            )
+        }
+
+        if is_global_storage(n) {
+            return self._array_gate(
+                at,
+                "converting to an array in a global, 'static' or 'thread' variable",
+            )
+        }
+
+        var copy: *Decl? = null
+        if !self._array_elem_copy(at, unwrap!(el), &copy) {
+            return false
+        }
+
+        // the source, read through one view; a temporary vector is kept
+        var x0: *Expr = x
+        if self.dyn()->tu.is_vector_like(seq) && !x->is_lvalue() {
+            x = conv.use(conv.bind("arrown", seq, x))
+        }
+
+        var src: *VariableDecl = conv.bind(
+            "arrsrc",
+            self.dyn()->tu.slice_of(sc->types->qualified(unwrap!(el), QUAL_CONST)),
+            x,
+        )
+
+        // the source's own length, unless the array's is another value
+        var count: *Expr = if (to->has_number()) => (conv.number(
+                               to->size_bits as u64,
+                           ))
+                           else => conv.size(src)
+        if as_ != &null && (runtime || from != to) {
+            self.type_runtime_extents(as_->target)
+            var wt: *FixedArrayType? = dyn_cast_if_present<FixedArrayType>(
+                as_->target,
+            )
+
+            var ext: *Expr? = if (wt != &null) => (wt->size_expr) else => &null
+            if !to->has_number() && ext == &null {
+                return self._array_gate(
+                    at,
+                    "converting to an array type named through another name",
+                )
+            }
+
+            var proven = runtime && is_size_of(sc, ext, x0)
+            if !proven && from != &null && from->has_number() && runtime {
+                var want_n: u64 = 0
+                if self._known_length(ext, &want_n) {
+                    proven = want_n == from->size_bits as u64
+                    if !proven {
+                        return self._array_error(
+                            at,
+                            f"'{self.dyn()->tu.str(from)}' cannot become '{sc->ctx->sm->get_text(as_->target->range)}': the lengths differ",
+                        )
+                    }
+                }
+            }
+
+            if !proven {
+                var need: *VariableDecl? = null
+                if runtime {
+                    need = conv.length(unwrap!(ext))
+                } else if !to->has_number() {
+                    need = conv.bind(
+                        "arrlen",
+                        sc->builtin(BuiltinKind::USize),
+                        unwrap!(ext),
+                    )
+                }
+
+                if !self._array_check(&conv, src, need, to->size_bits as u64) {
+                    return false
+                }
+            }
+
+            if dx != &null && !same_read(sc, dx, ext) {
+                var also: *VariableDecl = conv.length(unwrap!(dx))
+                if !self._array_check(&conv, src, also, 0) {
+                    return false
+                }
+            }
+        }
+
+        if dx != &null {
+            unwrap!(dt)->size_expr = conv.size(src)
+        }
+
+        n->init = conv.elements(src, copy, count)
+        if declared == &null && !runtime {
+            n->type_ = to
+            declared = to
+        }
+
+        self._place_lead(&conv)
+        self._array_loop = !runtime
+        if dx != &null {
+            self.type_runtime_extents(n->type_)
+        }
+
+        return true
+    }
+
+    /// `var a: [T; e] = [..]` with a run-time `e`: the count against `e`,
+    /// tested before an element is built. No test when the list is `[x; e]`.
+    priv fn _counted_list(self, n: *VariableDecl, declared: *Type?) -> bool {
+        var l: *ListLiteralExpr? = dyn_cast_if_present<ListLiteralExpr>(
+            strip_parens(n->init),
+        )
+
+        var ra: *FixedArrayType? = runtime_array_of(declared)
+        var t:  *FixedArrayType? = dyn_cast_if_present<FixedArrayType>(n->type_)
+        if l == &null
+            || l->is_poisoned()
+            || ra == &null
+            || t == &null
+            || t->size_expr == &null
+            || runtime_array_of(ra->element) != &null
+            || is_global_storage(n) {
+            return true // FeatureGate's, where it has no lowering
+        }
+
+        n->init = l
+        var have_n = l->elements.size() as u64
+        var known  = true
+        if l->repeat_count != &null {
+            var ct: *Type? = self.dyn()->type_of(l->repeat_count, &null)
+            if unwrap!(l->repeat_count)->is_poisoned() {
+                return false
+            }
+
+            if same_read(self.dyn()->sc, l->repeat_count, t->size_expr)
+                || !self.dyn()->tu.is_integer(ct) { // SC407E, from the literal
+                return true
+            }
+
+            known = self._known_length(l->repeat_count, &have_n)
+        }
+
+        var need_n: u64 = 0
+        if known && self._known_length(t->size_expr, &need_n) {
+            if have_n == need_n {
+                return true
+            }
+
+            self.dyn()->fail(
+                l,
+                DiagID::SC079E,
+                f"'{self.dyn()->sc->ctx->sm->get_text(t->range)}' needs {need_n} elements; the list has {have_n}",
+            )
+
+            return false
+        }
+
+        var conv: ArrayConvert = ArrayConvert(
+            self.dyn()->sc,
+            l->range,
+            self._arrays,
+        )
+
+        var need: *VariableDecl = conv.length(unwrap!(t->size_expr))
+        t->size_expr = conv.use(need)
+        var have: *VariableDecl? = null
+        if l->repeat_count != &null {
+            self._arrays += 1
+            var more: ArrayConvert = ArrayConvert(
+                self.dyn()->sc,
+                l->range,
+                self._arrays,
+            )
+
+            have = more.length(unwrap!(l->repeat_count))
+            conv.lead.push(more.lead[0])
+            l->repeat_count = more.use(unwrap!(have))
+        }
+
+        if !self._array_check(&conv, have, need, l->elements.size() as u64) {
+            return false
+        }
+
+        self._place_lead(&conv)
+        self.type_runtime_extents(n->type_)
+        return true
+    }
+
+    /// The value of length `e`, when it is a constant (a `const` name with a
+    /// constant initializer is one).
+    priv fn _known_length(self, e: *Expr?, @inout out: u64) -> bool {
+        if e == &null {
+            return false
+        }
+
+        var sc: *SemaContext = self.dyn()->sc
+        var ce               = ConstEval(sc)
+        var c                = ce.eval_int(e)
+        if !c.ok || c.overflow || c.neg {
+            return false
+        }
+
+        out = c.mag
+        return true
+    }
+
+    /// Runtime arrays `a` and `b`, as written, have the same length.
+    priv fn _same_extent(self, a: *Type?, b: *Type?) -> bool {
+        var x: *FixedArrayType? = dyn_cast_if_present<FixedArrayType>(a)
+        var y: *FixedArrayType? = dyn_cast_if_present<FixedArrayType>(b)
+        return x != &null && y != &null && same_read(self.dyn()->sc, x->size_expr, y->size_expr)
+    }
+
+    /// The test of `have` elements against `need`: a view's `size()`, a
+    /// count's variable, or `n` for the one that is null.
+    priv fn _array_check(self,
+                         conv: *ArrayConvert,
+                         have: *VariableDecl?,
+                         need: *VariableDecl?,
+                         n:    u64) -> bool {
+        var d: *Decl? = self.dyn()->sc->well_known->get(
+            WellKnownType::ArraySizeError,
+        )
+
+        if d == &null {
+            return self._array_gate(
+                conv->at(),
+                "a length tested at run time without the builtin library's 'ArraySizeError'",
+            )
+        }
+
+        conv->check(
+            unwrap!(d),
+            self._array_length(conv, have, n),
+            self._array_length(conv, have, n),
+            self._array_length(conv, need, n),
+            self._array_length(conv, need, n),
+        )
+
+        return true
+    }
+
+    priv fn _array_length(self, conv: *ArrayConvert, v: *VariableDecl?, n: u64) -> *Expr {
+        if v == &null {
+            return conv->number(n)
+        }
+
+        return if (self.dyn()->tu.is_slice(v->type_)) => (conv->size(unwrap!(v))) else => conv->use(unwrap!(v))
+    }
+
+    /// Types what `conv` minted and leaves it for type_block_stmts.
+    priv fn _place_lead(self, conv: *ArrayConvert) {
+        self._arrays += 1
+        for var i: usize = 0; i < conv->lead.size(); ++i {
+            self.dyn()->dispatch_stmt(conv->lead[i]) // discard
+            self._lead.push(conv->lead[i])
+        }
+    }
+
+    /// How an element `el` is copied: as a plain read when its type copies
+    /// implicitly (`copy` stays null), else through builtin's `copy`, whose
+    /// bound asks a type parameter for Copyable. False: SC083E.
+    priv fn _array_elem_copy(self, at: SourceRange, el: *Type, @inout copy: *Decl?) -> bool {
+        var sc: *SemaContext = self.dyn()->sc
+        if !el->is_dependent() && !el->is_instantiation_dependent() {
+            var *id?          = sc->well_known->get(WellKnownType::Copyable)
+            var none: [*Type]
+            if isa<FixedArrayType>(el)
+                || id != &null
+                    && !self._conforms(
+                        el,
+                        sc->types->record(
+                            NameLookup::representative(id),
+                            unsafe &none,
+                        ),
+                    ) {
+                var b = sc->diag->report(
+                    DiagID::SC083E,
+                    at.start,
+                    f"'{self.dyn()->tu.str(el)}' is not Copyable; an array built from a sequence copies its elements",
+                )
+
+                b.first(at)
+                b.emit()
+                return false
+            }
+
+            if !moves_on_pass(sc, el) {
+                return true
+            }
+        }
+
+        copy = sc->well_known->get(WellKnownType::CopyFn)
+        return copy != &null
+            || self._array_gate(
+                at,
+                "copying elements without the builtin library's 'copy'",
+            )
+    }
+
+    priv fn _conforms(self, t: *Type, iface: *Type?) -> bool {
+        var sc:   *SemaContext = self.dyn()->sc
+        var *row?              = ConformanceChecking(sc).conforms(t, iface)
+        return row != &null && row->ok
+    }
+
+    /// The element of `t`, a slice, a vector or an array, with no `const`;
+    /// null for any other type.
+    priv fn _sequence_elem(self, t: *Type?) -> *Type? {
+        var *tu = &self.dyn()->tu
+        if t == &null
+            || !tu->is_slice(t) && !tu->is_vector_like(t) && !isa<FixedArrayType>(unwrap!(t)) {
+            return &null
+        }
+
+        return canon_unqual(tu->container_elem(t))
+    }
+
+    /// An `extend` gives `t`, or the view an array is read through, a
+    /// `to_arr` of its own.
+    priv fn _declares_to_array(self, t: *Type) -> bool {
+        var name = DeclName::ident(
+            self.dyn()->sc->imm_table()->intern_ident_copy(to_array_name()),
+        )
+
+        var view:  *Type?  = self.dyn()->tu.array_view(t)
+        var found: [*Decl]
+        self.dyn()->ml.lookup(
+            if (view != &null) => (view) else => t,
+            name,
+            &found,
+        )
+
+        return found.size() > 0
+    }
+
+    /// `e`, in a place that takes a value, builds an array: SC001E, and
+    /// true. ExprTyper asks before it types a call or a cast as itself;
+    /// the one that is an array's initializer never gets here.
+    fn reject_array_value(self, e: *Expr) -> bool {
+        var call: *CallExpr?     = to_array_call(self.dyn()->sc, e)
+        var as_:  *TypeCastExpr? = to_array_cast(e)
+        if call == &null && as_ == &null {
+            return false
+        }
+
+        var conv: ArrayConvert = ArrayConvert(
+            self.dyn()->sc,
+            e->range,
+            self._arrays,
+        )
+
+        var x: *Expr = conv.source(call, as_)
+        if as_ != &null && to_array_call(self.dyn()->sc, x) != &null {
+            self._not_in_place(e->range)
+            e->poison()
+            return true
+        }
+
+        // a literal takes a fixed array's type from the cast
+        var to: *Type? = null
+        if as_ != &null {
+            to = as_->target->canonical
+        }
+
+        if as_ != &null
+            && runtime_array_of(to) == &null
+            && isa_and_present<ListLiteralExpr>(strip_parens(x)) {
+            return false
+        }
+
+        var st: *Type? = self.dyn()->type_of(x, to)
+        if x->is_poisoned() {
+            e->poison()
+            return true
+        }
+
+        if st == &null {
+            return false
+        }
+
+        var seq: *Type? = canon_unqual(self.dyn()->tu.as_value(unwrap!(st)))
+        // `a as [i32; 3]` with `a` one already: a redundant cast
+        if self._sequence_elem(seq) == &null
+            || call != &null && self._declares_to_array(unwrap!(seq))
+            || as_ != &null && seq == to && runtime_array_of(to) == &null {
+            return false
+        }
+
+        self._not_in_place(e->range)
+        e->poison()
+        return true
+    }
+
+    priv fn _not_in_place(self, at: SourceRange) -> bool {
+        return self._array_error(
+            at,
+            f"'{self.dyn()->sc->ctx->sm->get_text(at)}' builds an array in place; it can only initialise an array declaration",
+        )
+    }
+
+    priv fn _array_error(self, at: SourceRange, const msg: string) -> bool {
+        self.dyn()->sc->diag->report(DiagID::SC001E, at.start, msg.copy()).first(
+            at,
+        )->emit()
+        return false
+    }
+
+    priv fn _array_gate(self, at: SourceRange, const what: string, const how: string = "") -> bool {
+        var b = self.dyn()->sc->diag->report(
+            DiagID::SC116E,
+            at.start,
+            f"{what} is not yet supported",
+        )
+
+        b.first(at)
+        if how != "" {
+            b.note(how.copy())
+        }
+
+        b.emit()
+        return false
+    }
+
+    /// Records `e`, all of a statement's expression, when it is a call, or
+    /// `x = f(..)` to a plain place: one of the call's arguments may be a
+    /// converted array (place_array_args).
+    priv fn _whole_call(self, e: *Expr?) {
+        var x: *Expr? = strip_parens(e)
+        var asn: *AssignOperatorExpr? = dyn_cast_if_present<AssignOperatorExpr>(
+            x,
+        )
+
+        if asn != &null && asn->op_token.kind == TokenKind::OpEqual && LowerSynth::pure(asn->lhs) {
+            x = strip_parens(asn->rhs)
+        }
+
+        self._whole = dyn_cast_if_present<CallExpr>(x)
+    }
+
+    /// `f(s as [T; n])` and `f(s.to_arr())`: the array is a local built
+    /// ahead of the statement, when the call is the whole of it and nothing
+    /// that runs before the argument has an effect the order would show.
+    fn place_array_args(self, n: *CallExpr) {
+        var sc:   *SemaContext = self.dyn()->sc
+        var whole              = self._whole == n
+        var quiet              = LowerSynth::pure(n->callee)
+        self._whole = &null
+        for var i: usize = 0; i < n->args.size(); ++i {
+            var a: *Expr = n->args[i]
+            if is_null_addr(a) {
+                continue
+            }
+
+            if to_array_call(sc, a) == &null && to_array_cast(a) == &null
+                || isa_and_present<ListLiteralExpr>(
+                    strip_parens(
+                        if (to_array_cast(a) != &null) => (unwrap!(to_array_cast(a))->operand) else => a,
+                    ),
+                ) {
+                quiet = quiet && LowerSynth::pure(a)
+                continue
+            }
+
+            if !whole || !quiet {
+                self._array_gate(
+                    a->range,
+                    "converting to an array in an argument of a call that is part of a larger expression, or after an argument with an effect,",
+                    "build the array in a 'const' ahead of the statement and pass that",
+                )
+
+                a->poison()
+                continue
+            }
+
+            var conv: ArrayConvert = ArrayConvert(sc, a->range, self._arrays)
+            self._arrays += 1
+            var v: *VariableDecl = conv.bind("arrarg", &null, a)
+            self.dyn()->dispatch_stmt(conv.lead[0])
+            if unwrap!(v->init)->is_poisoned() {
+                a->poison()
+                continue
+            }
+
+            self._lead.push(conv.lead[0])
+            self._array_temps.push(v)
+            *n->args.get(i) = conv.use(v)
+        }
+    }
+
+    /// `e` is a converted argument's local (place_array_args), given to a
+    /// parameter of type `t`, which is no array: SC001E, and true.
+    fn reject_array_arg(self, e: *Expr?, t: *Type?) -> bool {
+        var *id? = dyn_cast_if_present<NamedIdentExpr>(e)
+        if id == &null || t == &null || isa_and_present<FixedArrayType>(canon_unqual(t)) {
+            return false
+        }
+
+        for var i: usize = 0; i < self._array_temps.size(); ++i {
+            if id->resolved_decl == self._array_temps[i] {
+                self._not_in_place(id->range)
+                return true
+            }
+        }
+
+        return false
+    }
+
     fn traverse_variable_decl(self, n: *VariableDecl) -> *VariableDecl {
         if is_null_addr(n) {
             return n
@@ -2077,10 +2733,29 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return n
         }
 
+        if !self._build_array(n, &declared) {
+            unwrap!(n->init)->poison()
+            self._release_local(n, framed, false)
+            return n
+        }
+
+        // a converted array is filled in a loop, whatever its length
+        var *fill? = dyn_cast_if_present<ListLiteralExpr>(n->init)
+        var loops  = self._array_loop
+        self._array_loop = false
         self._mark_range_binding(n, declared)
+        if !is_global_storage(n) {
+            self._whole_call(n->init)
+        }
+
         self.dyn()->push_null_target(unwrap!(n->init), n->type_, n)
         var t: *Type? = self.dyn()->type_of(n->init, declared)
         self.dyn()->pop_null_target()
+        if loops && fill != &null {
+            fill->repeat_known  = false
+            fill->repeat_extent = true
+        }
+
         self.dyn()->mark_list_storage(unwrap!(n->init))
         self._reject_array_copy(
             n,
@@ -2142,6 +2817,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         self._mark_store(n->expr)
+        self._whole_call(n->expr)
         var t: *Type? = self.dyn()->type_of(n->expr, &null)
         if t != &null && self.dyn()->tu.is_never(t) { // a `-> !` call ends the path.
             self.dyn()->flow.diverge()
@@ -2339,6 +3015,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             owner = unwrap!(fn_of)
         }
 
+        self._whole_call(n->value)
         self.dyn()->push_null_target(unwrap!(n->value), rw, owner)
         var t: *Type? = self.dyn()->type_of(n->value, fr->declared)
         self.dyn()->pop_null_target()
@@ -4873,7 +5550,13 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// so it is typed from the state the rest may leave (finally_enter),
     /// and the statements after it continue from the state before it
     /// (finally_leave). The caller ends the block (flow.block_leave).
+    ///
+    /// The statements a statement needs ahead of it (_lead) join the block
+    /// once all are typed: in front of a declaration, else in a block of
+    /// their own around the statement, so they end with it.
     fn type_block_stmts(self, n: *Statements::CompoundStmt, count: usize) {
+        var lead: [*Stmt]
+        var from: [usize]
         for var i: usize = 0; i < count; i++ {
             if self.stop {
                 break
@@ -4881,7 +5564,17 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
             var *s = *n->body.get(i)
             if !isa<Statements::FinallyStmt>(s) {
+                var mark = self._lead.size()
                 self.dyn()->dispatch_stmt(s) // discard
+                for var k: usize = mark; k < self._lead.size(); ++k {
+                    lead.push(self._lead[k])
+                    from.push(i)
+                }
+
+                while self._lead.size() > mark {
+                    self._lead.pop()
+                }
+
                 continue
             }
 
@@ -4893,6 +5586,37 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                 here,
             )
         }
+
+        if lead.size() == 0 {
+            return
+        }
+
+        var *ctx        = self.dyn()->sc->ctx
+        var synth       = LowerSynth(self.dyn()->sc)
+        var out         = ListBuilder<*Stmt>(ctx)
+        var k:    usize = 0
+        for var i: usize = 0; i < n->body.size(); ++i {
+            var *s           = *n->body.get(i)
+            var own: [*Stmt]
+            while k < lead.size() && from[k] == i {
+                own.push(lead[k])
+                k += 1
+            }
+
+            if own.size() > 0 && !isa<Statements::DeclStmt>(s) {
+                own.push(s)
+                out.push(synth.block(s->range, own))
+                continue
+            }
+
+            for var j: usize = 0; j < own.size(); ++j {
+                out.push(own[j])
+            }
+
+            out.push(s)
+        }
+
+        out.freeze_into(&n->body)
     }
 
     /// SC296E: `inline "asm"` outside an unsafe context. Nothing checks what

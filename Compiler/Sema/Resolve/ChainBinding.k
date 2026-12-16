@@ -153,6 +153,7 @@ import Sema::SemaContext::{
     SemaPhase,
 }
 import Sema::Type::ArgumentDeduction::Deduction
+import Sema::Type::ArrayConvert::to_array_name
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::{
     TypeUtil,
@@ -1482,6 +1483,24 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                 return r
             }
 
+            // `to_arr()` is an array's initializer, not a member: the typer
+            // builds it, or reports it anywhere else
+            if !self._from_typer && spelled == to_array_name() && self._sequence(ty) {
+                self._record(
+                    loc,
+                    MemberOutcome::NeedsInference,
+                    &null,
+                    0,
+                    a.decl,
+                )
+
+                self.n_inference += 1
+                var r = Anchor()
+                r.kind = AnchorKind::NeedsInference
+                r.decl = a.decl
+                return r
+            }
+
             var tn = self._type_name_str(ty)
             if self._fixed_size_miss(ty, name) {
                 self._err_fixed_size(at, ty, spelled, tn)
@@ -1509,6 +1528,12 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         }
 
         return self._commit(st, loc, &cands, owner, &null, ty)
+    }
+
+    /// `ty` is a slice, a vector or an array.
+    priv fn _sequence(self, ty: *Type) -> bool {
+        var tu = TypeUtil(self.sc)
+        return tu.is_slice(ty) || tu.is_vector_like(ty) || tu.element_of(ty) != &null
     }
 
     /// The object a `.` / `->` step on `a` reads is const: `a`'s own cv,
