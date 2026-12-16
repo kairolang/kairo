@@ -88,6 +88,7 @@ import AST::DeclFacts::{
     decl_pattern,
     decl_requires_clause,
     misplaced_pack,
+    param_type_pack_param,
     visibility_decl,
 }
 import AST::ExprFacts::{
@@ -3762,13 +3763,14 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             var bad: *Type? = null
             var elem        = self._is_pack_element(site, prim)
             if isa<PackExpansionExpr>(site) {
-                bad = self._reuse_pack_element(
-                    e,
-                    cast<PackExpansionExpr>(site),
-                    prim,
-                )
+                bad = self._reuse_pack_element(cast<PackExpansionExpr>(site), d)
             } else if elem {
-                bad = self._uncopyable_pack_arg(e, prim)
+                bad = self._uncopyable_pack_elem(
+                    d,
+                    dyn_cast_if_present<GenericParamType>(
+                        canon_unqual(site->type_),
+                    ),
+                )
             } else if site->type_ != &null {
                 var *t? = d->substitute(canon_unqual(site->type_))
                 if t != &null && !t->is_dependent() && !t->is_instantiation_dependent() {
@@ -3916,18 +3918,10 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
     }
 
-    /// The first element of the pack `x` expands that cannot be copied
-    /// at instance `e`, or null. Only a pack parameter of `prim`'s own
-    /// (`...xs: T`, its one trailing variadic): its elements are `e`'s
-    /// arguments from the type pack's position on (instance args are flat).
-    priv fn _reuse_pack_element(self,
-                                e:    *InstanceEntry,
-                                x:    *PackExpansionExpr,
-                                prim: *Decl?) -> *Type? {
-        if prim == &null {
-            return &null
-        }
-
+    /// The first element of the pack `x` expands that cannot be copied at
+    /// the instance `d` binds, or null: the generic function's own pack, or
+    /// its class's in a method.
+    priv fn _reuse_pack_element(self, x: *PackExpansionExpr, d: *Deduction) -> *Type? {
         var *opd? = self.tu.strip_parens(x->operand)
         if opd == &null || !isa<NamedIdentExpr>(opd) {
             return &null
@@ -3937,11 +3931,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             cast<NamedIdentExpr>(opd)->resolved_decl,
         )
 
-        if pd == &null || !pd->is_pack {
-            return &null
-        }
-
-        return self._uncopyable_pack_arg(e, prim)
+        return self._uncopyable_pack_elem(d, param_type_pack_param(pd))
     }
 
     /// The position in an instance's arguments of generic function
@@ -4047,17 +4037,21 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             )
     }
 
-    /// The first element of generic function `prim`'s type pack that
-    /// cannot be copied at instance `e`, or null. Its elements are `e`'s
-    /// arguments from the pack's position on (instance args are flat).
-    priv fn _uncopyable_pack_arg(self, e: *InstanceEntry, prim: *Decl?) -> *Type? {
-        var k = self._pack_arg_start(prim)
-        if k == usize::MAX {
+    /// The first element `d` gives type pack `g` that cannot be copied, or
+    /// null.
+    priv fn _uncopyable_pack_elem(self, d: *Deduction, g: *GenericParamType?) -> *Type? {
+        var els: [*Type]
+        if g == &null
+            || !d->pack_elems(
+                NameLookup::representative(g->owner),
+                g->param_index,
+                &els,
+            ) {
             return &null
         }
 
-        for var j: usize = k; j < e->args.size(); ++j {
-            var *a = e->args[j]
+        for var j: usize = 0; j < els.size(); ++j {
+            var *a = els[j]
             if is_null_addr(a) || a->is_dependent() {
                 continue
             }

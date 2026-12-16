@@ -1554,6 +1554,10 @@ pub class Conversion {
     /// conversion are still one answer here (a rank is asked many times per
     /// call); implicit_ops lists them for the site that accepts one.
     fn implicit_op(self, from: *Type, to: *Type?) -> *FunctionDecl? {
+        if to == &null {
+            return &null
+        }
+
         var all: [*FunctionDecl]
         self.implicit_ops(from, to, &all, true)
         return if (all.size() > 0) => (all[0]) else => &null
@@ -1561,11 +1565,12 @@ pub class Conversion {
 
     /// Every `@implicit op as` that takes `from` to exactly `to`, in
     /// lookup order: the type's own members, then the extensions this TU
-    /// sees, then the bases'. `first` stops at one.
+    /// sees, then the bases'. `first` stops at one. A null `to` lists
+    /// every one `from` has, whatever it yields.
     fn implicit_ops(self, from: *Type, to: *Type?, out: *[*FunctionDecl], first: bool = false) {
         var *fu? = canon_unqual(from)
         var *tq? = canon_unqual(to)
-        if fu == &null || tq == &null {
+        if fu == &null || (to != &null && tq == &null) {
             return
         }
 
@@ -1586,7 +1591,7 @@ pub class Conversion {
                 continue
             }
 
-            if self.conversion_yields(f, fu, tq) {
+            if to == &null || self.conversion_yields(f, fu, tq) {
                 out->push(f)
                 if first {
                     return

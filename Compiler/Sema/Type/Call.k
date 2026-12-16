@@ -73,6 +73,7 @@ import AST::DeclFacts::{
     decl_is_imported,
     decl_requires_clause,
     is_global_storage,
+    pack_pattern,
     param_type_pack_param,
     peel_ref,
 }
@@ -691,11 +692,13 @@ pub class <T: type> CallTyping {
     /// with no bound receiver. With `keep_unbound` a parameter the receiver
     /// does not bind (`f`'s own, an interface's reached through a bound)
     /// stays as declared; without it the result is null, so a type
-    /// returned then is one the receiver decided.
+    /// returned then is one the receiver decided. `elem` is the argument's
+    /// place in the run `p` takes, when `p` is a pack.
     priv fn _receiver_slot(self,
                            f:            *FunctionDecl,
                            r:            *OvlResult,
                            p:            *ParamDecl,
+                           elem:         usize,
                            keep_unbound: bool) -> *Type? {
         if r->receiver == &null || !r->receiver_bound || p->type_ == &null {
             return &null
@@ -710,6 +713,21 @@ pub class <T: type> CallTyping {
             unsafe (f as *Decl),
             dyn_cast_if_present<RecordType>(canon_unqual(r->receiver)),
         )
+
+        // The receiver's own pack: `elem` is its element there, or the pack
+        // that covers it (`P<i32, E...>`), whose length no one knows yet.
+        var els: [*Type]
+        var *g?          = param_type_pack_param(p)
+        if g != &null && rs.pack_elems(g->owner, g->param_index, &els) {
+            for var i: usize = 0; i < els.size() && i <= elem; ++i {
+                var *pat? = pack_pattern(els[i])
+                if pat != &null {
+                    return pat
+                }
+            }
+
+            return if elem < els.size() => els[elem] else => &null
+        }
 
         return rs.substitute(unwrap!(p->type_)->canonical)
     }
@@ -903,10 +921,21 @@ pub class <T: type> CallTyping {
             view.push(params[i])
         }
 
+        var elem: usize = 0 // the next argument of the pack's run is element `elem`.
         for var i: usize = 0; i < args->size(); ++i {
             var *a = &(*args)[i]
             var pi = if (i < r->arg_to_param.size()) => (r->arg_to_param[i]) else => ARG_PACK_TAIL
-            var p: *ParamDecl? = null
+            var p:     *ParamDecl? = null
+            var known: *Type?      = null
+            var at                 = elem
+            if pi == ARG_PACK_TAIL {
+                if at < r->pack_elems.size() {
+                    known = r->pack_elems[at]
+                }
+
+                elem += 1
+            }
+
             if pi != ARG_PACK_TAIL {
                 if pi < view.size() {
                     p = view[pi]
@@ -923,9 +952,11 @@ pub class <T: type> CallTyping {
             }
 
             // C's `...` tail takes a literal as its static bytes, `const
-            // char *` (printf("%s", "x")). Any other string is a C++
-            // class, which C's varargs cannot carry: clang would reject it
-            // in the generated C++, so it is said here, with the edit.
+            // char *` (printf("%s", "x")). Any other value it cannot carry
+            // (a class with a destructor or a transfer of its own) is said
+            // here, with the edit, before the backend rejects the call. A
+            // `string` keeps its own edit: its bytes are two calls away and
+            // no conversion of its own reaches them.
             if pi == ARG_C_VARARG && f->ffi_c_variadic {
                 var sl: *StringLiteralExpr? = self.dyn()->tu.c_string_literal(
                     a->expr,
@@ -954,6 +985,13 @@ pub class <T: type> CallTyping {
                     unwrap!(a->expr)->poison()
                     continue
                 }
+
+                if a->ty != &null
+                    && !unwrap!(a->expr)->is_poisoned()
+                    && self.dyn()->reject_c_vararg_value(unwrap!(a->expr), a->ty, a->range) {
+                    unwrap!(a->expr)->poison()
+                    continue
+                }
             }
 
             if p == &null || p->type_ == &null {
@@ -969,7 +1007,9 @@ pub class <T: type> CallTyping {
             // takes whatever type the cast gave it, so `f(x as u64)` is not
             // redundant against the u64 it deduced: without the cast T is u32.
             var slot_deduced = pt != &null && (pt->is_dependent() || pt->in_generic_owner())
-            if slot_deduced {
+            if known != &null { // a pack element the call wrote or the receiver decided.
+                pt = known
+            } else if slot_deduced {
                 pt = r->ded.substitute(pt)
             }
 
@@ -1112,7 +1152,7 @@ pub class <T: type> CallTyping {
                 self._check_concrete_into_param(
                     a,
                     pt,
-                    self._receiver_slot(f, r, p, false),
+                    self._receiver_slot(f, r, p, at, false),
                 )
 
                 continue
@@ -1142,7 +1182,7 @@ pub class <T: type> CallTyping {
             if self._check_concrete_into_param(
                 a,
                 pt,
-                self._receiver_slot(f, r, p, false),
+                self._receiver_slot(f, r, p, at, false),
             ) {
                 continue
             }
@@ -1161,7 +1201,7 @@ pub class <T: type> CallTyping {
                     // parameters were deduced from the arguments, and
                     // `put(v: T)` given a `U?` reads back as `U?`.
                     var *want? = pt
-                    var *w?    = self._receiver_slot(f, r, p, true)
+                    var *w?    = self._receiver_slot(f, r, p, at, true)
                     if w != &null {
                         want = w
                     }
@@ -1182,7 +1222,7 @@ pub class <T: type> CallTyping {
                     // what the slot is. Resolution did not ask it: it assumes
                     // a dependent record's constructor takes anything, and
                     // reads `put(v: V)` on a `Bag<T>` as a `U` given one.
-                    var *own? = self._receiver_slot(f, r, p, false)
+                    var *own? = self._receiver_slot(f, r, p, at, false)
                     if self.dyn()->tu.op_checked_head(
                         self.dyn()->tu.strip_nullable(own),
                     ) != &null {
@@ -1878,15 +1918,24 @@ pub class <T: type> CallTyping {
     /// return, not an @inout: OperatorTyping reaches this through dyn(),
     /// which the backend binds, and an @inout argument there is an address.
     fn frozen_dep_args(self, r: *OvlResult) -> FrozenList<*Type> {
+        if r->instance != &null {
+            return create_empty_frozen_list<*Type>()
+        }
+
+        return self._frozen_types(r->dep_args)
+    }
+
+    /// `xs` copied into the context's arena, for a node to keep.
+    priv fn _frozen_types(self, const xs: [*Type]) -> FrozenList<*Type> {
         var out = create_empty_frozen_list<*Type>()
-        if r->instance != &null || r->dep_args.size() == 0 {
+        var n   = xs.size()
+        if n == 0 {
             return out
         }
 
-        var n   = r->dep_args.size()
         var arr = self.dyn()->sc->ctx->alloc_array<*Type>(n)
         for var i: usize = 0; i < n; ++i {
-            arr[i] = r->dep_args[i]
+            arr[i] = xs[i]
         }
 
         out.from_raw(arr, n)
@@ -4377,7 +4426,8 @@ pub class <T: type> CallTyping {
         }
 
         n->arg_map.from_buf(map.data(), map.size(), self.dyn()->sc->ctx)
-        n->pack_len = (pack_n as u32)
+        n->pack_len   = (pack_n as u32)
+        n->pack_elems = self._frozen_types(r->pack_elems)
     }
 
     /// An object of an abstract class, one with a pure virtual method

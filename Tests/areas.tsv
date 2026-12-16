@@ -849,6 +849,7 @@ cli/kcc/kcc_nostdlib_c_link.k	tools.kcc	drv.link,link.core
 cli/kcc/kcc_nostdlib_exe_entry.k	tools.kcc	drv.link,link.core
 cli/kcc/kcc_nostdlib_sdk_link.k	tools.kcc	drv.link,link.core
 cli/kcc/kcc_ns_collision.k	cxx.names	interop.include-k,cxx.calls
+cli/kcc/kcc_ns_collision_separate_runs.k	cxx.names	interop.include-k,cxx.calls
 cli/kcc/kcc_null_host.k	cxx.view	null.operators,cxx.args
 cli/kcc/kcc_nullable_host.k	cxx.view	null.operators,cxx.args
 cli/kcc/kcc_outputs.k	tools.kcc	drv.pipeline
@@ -2532,6 +2533,7 @@ codegen/packs/ctor_from_pack.k	packs	expr.calls,generics.instantiation
 codegen/packs/ctor_from_pack_reject.k	packs	expr.calls,generics.instantiation,diag.registry
 codegen/packs/empty_pack_for.k	packs	iter.for-loops,expr.control
 codegen/packs/empty_pack_instance_run.k	packs	generics.instantiation,parse.types,parse.disambiguation
+codegen/packs/fixed_elements_reread_run.k	packs	move.check,expr.calls
 codegen/packs/forward_collection_literal_param_run.k	packs	expr.literals,expr.overloads
 codegen/packs/forward_range_literal_param_run.k	packs	expr.literals,expr.overloads
 codegen/packs/forwarding.k	packs	move.check,lower.sequencing
@@ -2542,12 +2544,15 @@ codegen/packs/functions.k	packs	expr.calls,expr.default-args
 codegen/packs/functions_run.k	packs	expr.calls,iter.for-loops
 codegen/packs/generic_slice_pack_deduce_run.k	packs	expr.overloads,generics.instantiation
 codegen/packs/generic_slice_pack_forward_run.k	packs	expr.overloads,generics.instantiation
+codegen/packs/inferred_elements_run.k	packs	expr.calls,generics.instantiation
+codegen/packs/inherited_member_run.k	packs	life.special-members,expr.calls
 codegen/packs/pack_element_copy_run.k	packs	move.copy,params.passing
 codegen/packs/pack_element_record_run.k	packs	generics.instantiation,iter.for-loops
 codegen/packs/pack_whole_in_for_run.k	packs	generics.instantiation,iter.for-loops
 codegen/packs/primitive_bound_run.k	packs	iface.conformance,generics.instantiation
 codegen/packs/variadic_enum.k	packs	enum.adt,life.special-members
 codegen/packs/variadic_enum_move_only.k	packs	enum.adt,move.check
+codegen/packs/written_elements_run.k	packs	expr.overloads,expr.calls
 codegen/panic/builtin_one_cxx_type.k	panic.lowering	panic.sets,cxx.types
 codegen/panic/cold_return_slot.k	panic.lowering	attrs.inline,cg.core
 codegen/panic/conformer.k	panic.lowering	iface.conformance,panic.sets
@@ -4087,6 +4092,7 @@ sema/check/callconv_virtual_mismatch.k	callconv	class.virtual
 sema/check/cast_narrowed_nullable.k	conv.casts	null.narrowing
 sema/check/class_allocator_errors.k	alloc.create	class.virtual
 sema/check/class_base_edge.k	class.virtual	types.cycles,iface.composition
+sema/check/class_pack_own_body_call.k	expr.calls	packs,generics.instantiation
 sema/check/closure_captures.k	closures	move.check
 sema/check/closure_default_call_arity.k	expr.calls	expr.default-args,closures
 sema/check/closure_default_rebound.k	expr.default-args	expr.calls,closures
@@ -4435,6 +4441,7 @@ sema/check/pack_param_mode.k	packs	params.modes
 sema/check/pack_pattern_alone.k	packs	sema.unsupported
 sema/check/pack_pattern_params.k	packs	sema.unsupported
 sema/check/pack_pattern_type_args.k	packs	sema.unsupported,generics.specialization
+sema/check/pack_written_errors.k	packs	expr.overloads
 sema/check/panic_type_errors.k	panic.sets	sema.unsupported
 sema/check/param_base_abstract.k	class.virtual	class.crtp
 sema/check/param_base_access.k	resolve.visibility	class.crtp
@@ -4849,6 +4856,8 @@ sema/ffi/builtins/typing_errors.k	intrinsics	sema.core
 sema/ffi/c_char_errors.k	cxx.types	conv.primitive,cxx.calls
 sema/ffi/c_string_literal_errors.k	cxx.args	cxx.calls,cxx.types
 sema/ffi/c_string_literal_template_member.k	cxx.args	cxx.templates
+sema/ffi/c_vararg_class_errors.k	cxx.args	cxx.calls,life.special-members,lib.string
+sema/ffi/c_vararg_class_fixed.k	cxx.args	cxx.calls,lib.string
 sema/ffi/c_wchar_errors.k	cxx.types	expr.literals,conv.primitive
 sema/ffi/capturing_closure_raw_fn_arg.k	closures	cxx.calls,expr.overloads
 sema/ffi/capturing_closure_raw_fn_arg_accept.k	closures	cxx.calls
@@ -5545,6 +5554,7 @@ sema/move_check/binder_borrows_generic_return.k	move.copy	generics.instantiation
 sema/move_check/binder_borrows_move_only.k	sema.const	move.copy,expr.overloads
 sema/move_check/binder_copy_readonly_pointer_note.k	move.copy	iter.for-loops,ptr.kinds
 sema/move_check/borrow_and_move_distinct_places_run.k	move.check	expr.calls
+sema/move_check/class_pack_reread.k	move.check	packs,generics.instantiation
 sema/move_check/closure_local_moves_reject.k	move.check	closures,null.operators,move.copy
 sema/move_check/closure_local_moves_run.k	move.check	closures,null.operators,move.copy
 sema/move_check/closure_move_capture_copy.k	move.copy	closures,move.check

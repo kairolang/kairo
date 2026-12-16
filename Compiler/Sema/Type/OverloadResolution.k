@@ -82,12 +82,14 @@ import AST::DeclFacts::{
     decl_is_imported,
     decl_spec_kind,
     forwarding_param,
+    pack_pattern,
     param_is_type_pack,
     param_type_pack_param,
     returns_forwarded,
 }
 import AST::ExprFacts::{
     array_length_kinds_differ,
+    needs_parens_before_postfix,
     strip_parens,
 }
 import AST::LangItems::{
@@ -132,7 +134,6 @@ import AST::Node::Declarations::{
     VariableDecl,
 }
 import AST::Node::Expressions::{
-    AssignOperatorExpr,
     BinaryOperatorExpr,
     ClosureExpr,
     IfExpr,
@@ -648,6 +649,10 @@ pub class Candidate {
     pub var arg_to_param: [usize]
     /// per arg: how it was judged (ArgJudgment), one entry per argument.
     pub var judged: [ArgJudgment]
+    /// The type pack's elements when they were known before any argument was
+    /// ranked: written in the call, or the receiver's. Empty when the
+    /// arguments deduce them.
+    pub var pack_elems: [*Type]
     /// The argument whose conversion rejected this candidate (the one its
     /// "candidate not viable" note names), or usize::MAX.
     pub var fail_arg: usize = usize::MAX
@@ -732,7 +737,9 @@ pub class OvlResult {
     pub var outcome:      OvlOutcome     = OvlOutcome::Empty
     pub var decl:         *FunctionDecl? = null
     pub var arg_to_param: [usize]
-    pub var via_free:     bool           = false ///< winner came from the free list: arg_to_param indexes fargs.
+    /// Copied off the winner; see Candidate.
+    pub var pack_elems: [*Type]
+    pub var via_free:   bool    = false ///< winner came from the free list: arg_to_param indexes fargs.
     /// The receiver was bound to the winner's `self`, which then matched no
     /// argument: arg_to_param indexes the params AFTER `self`.
     /// finish_call_args reads this rather than guessing.
@@ -1500,6 +1507,7 @@ pub class OverloadResolution {
         out.overloaded     = cs.size() > 1
         out.type_rival     = self._type_rival(cs, w)
         out.arg_to_param   = w->arg_to_param.copy()
+        out.pack_elems     = w->pack_elems.copy()
         out.via_free       = w->free
         out.receiver_bound = has_receiver && !w->free
         // `cs` dies at the return below and nothing reads `w->ded` before it.
@@ -3413,10 +3421,11 @@ pub class OverloadResolution {
 
             // `isa<A, B>(x)` against `template <typename... To, typename From>`:
             // the pack takes every written argument from here and the
-            // parameters after it deduce, as clang does. A pack that ALSO
-            // types a function parameter would have the written elements
-            // extended by the arguments' (push_pack appends), which nothing
-            // checks yet, so that stays rejected.
+            // parameters after it deduce, as clang does. One that also types
+            // a Kairo parameter has its arguments ranked against the written
+            // elements (_judge). An imported one would have them extended by
+            // the arguments' (push_pack appends), which nothing checks yet,
+            // so that stays rejected.
             if gp->is_pack {
                 var in_params = false
                 for var k: usize = 0; k < unwrap!(c->f)->params.size(); ++k {
@@ -3425,7 +3434,7 @@ pub class OverloadResolution {
                     }
                 }
 
-                if in_params || gp->is_const_param {
+                if in_params && unwrap!(c->f)->is_imported() || gp->is_const_param {
                     c->reject()
                     var pn = self.sc->ctx->get_spelling(gp->name)
                     c->reason = f"'{pn}' is a type pack, deduced from the arguments; it cannot be written as a generic argument yet"
@@ -3633,6 +3642,26 @@ pub class OverloadResolution {
         if rq == 2 {
             c->recv_bind = RefBind::RRef
         }
+    }
+
+    /// The elements of type pack `g` are bound before any argument is ranked:
+    /// into `c->pack_elems`, and true. False when the arguments deduce them,
+    /// or when an element is itself a pack (`Row<T...>` in Row's own body),
+    /// whose length only the instance knows.
+    priv fn _known_pack(self, c: *Candidate, g: *GenericParamType) -> bool {
+        var els: [*Type]
+        if !c->ded.pack_elems(g->owner, g->param_index, &els) {
+            return false
+        }
+
+        for var i: usize = 0; i < els.size(); ++i {
+            if is_null_addr(els[i]) || pack_pattern(els[i]) != &null {
+                return false
+            }
+        }
+
+        c->pack_elems = std::move(els)
+        return true
     }
 
     priv fn _judge(self,
@@ -3861,6 +3890,20 @@ pub class OverloadResolution {
             return
         }
 
+        // 2b. A type pack whose elements are known already, written in the
+        //     call (`count<i32, i64>(a, b)`) or the receiver's
+        //     (`Row<i32, i64>::make(a, b)`), takes one argument for each, and
+        //     argument k is ranked against element k as against any
+        //     parameter's type.
+        if pack_at != usize::MAX && !unwrap!(f)->is_imported() {
+            var *kg? = param_type_pack_param(params[pack_at])
+            if kg != &null && self._known_pack(c, unwrap!(kg)) && pack_n != c->pack_elems.size() {
+                c->reject()
+                c->reason = f"'{self.tu.param_name(params[pack_at])}' takes {c->pack_elems.size()} argument(s), one for each type given for its pack, and {pack_n} were passed"
+                return
+            }
+        }
+
         // 3. missing parameters need defaults. A parameter WITHOUT a default is
         //    allowed to follow one with a default, so an unfilled slot here is
         //    never implied by the slots around it. The default is looked for
@@ -4014,6 +4057,13 @@ pub class OverloadResolution {
             }
 
             pt = c->ded.through_receiver(c->f, canon_unqual(receiver), pt) // `other: Self` is `other: <receiver>`.
+            // An element known before the arguments is a parameter's type like
+            // any other: nothing is deduced from the argument.
+            var elem = pi == ARG_PACK_TAIL && c->pack_elems.size() > 0
+            if elem {
+                pt = canon_unqual(c->pack_elems[i - pack_lo])
+            }
+
             if pt != &null && !c->defer && pt->is_dependent() && self._non_deduced(pt) {
                 var *sp? = c->ded.substitute(pt)
                 if sp != &null && !sp->is_dependent() {
@@ -4027,7 +4077,7 @@ pub class OverloadResolution {
             // pattern, and binding its parameters from an argument would
             // decide what only the instance knows.
             if c->defer {
-                if pt != &null {
+                if pt != &null && !elem {
                     pt = c->ded.member_through(canon_unqual(receiver), pt)
                 }
 
@@ -4146,7 +4196,13 @@ pub class OverloadResolution {
                                             )) => (ExactFit::Natural)
                                         else => ExactFit::Alias
             } else {
-                r = self._rank_arg(c, ra, rt, pi == ARG_PACK_TAIL, mode)
+                r = self._rank_arg(
+                    c,
+                    ra,
+                    rt,
+                    pi == ARG_PACK_TAIL && !elem,
+                    mode,
+                )
             }
 
             if r == ImplicitRank::None
@@ -4299,7 +4355,7 @@ pub class OverloadResolution {
                     c->fix_at    = a->range.end
                     c->fix_open  = a->range.start
                     c->fix_text  = f" as {tn}"
-                    if self._needs_parens_for_as(a->expr) {
+                    if needs_parens_before_postfix(a->expr, false) {
                         c->fix_text  = ")" + c->fix_text
                         c->fix_paren = true
                         c->fix_open  = a->range.start
@@ -4319,7 +4375,7 @@ pub class OverloadResolution {
                     c->fix_at   = a->range.end
                     c->fix_open = a->range.start
                     c->fix_text = f" as {tn}"
-                    if self._needs_parens_for_as(a->expr) {
+                    if needs_parens_before_postfix(a->expr, false) {
                         c->fix_text  = ")" + c->fix_text
                         c->fix_paren = true
                     }
@@ -6079,16 +6135,6 @@ pub class OverloadResolution {
         }
 
         return ""
-    }
-
-    /// `e` binds looser than a postfix `as`, so a cast appended to it
-    /// needs parentheses around it.
-    priv fn _needs_parens_for_as(self, e: *Expr?) -> bool {
-        if e == &null {
-            return false
-        }
-
-        return isa<BinaryOperatorExpr>(e) || isa<AssignOperatorExpr>(e) || isa<RangeExpr>(e)
     }
 
     /// A `fn` value (`a`: a closure or a variable of `fn` type) offered to

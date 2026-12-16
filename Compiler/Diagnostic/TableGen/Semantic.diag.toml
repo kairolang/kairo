@@ -5299,18 +5299,27 @@ group = "attributes"
     """
 
 [SC245]
-brief = "'string' passed through C's '...'"
+brief = "value C's '...' cannot carry"
 group = "ffi"
 
     [SC245.E]
     explain = """
-    # 'string' passed through C's '...'
+    # value C's '...' cannot carry
 
-    pass its bytes as a C string with '.c_str().c_ptr()'.
+    the variadic tail of a C function takes a value as its bytes, with no
+    parameter type to convert it to. a class with a destructor or a
+    transfer constructor of its own, a container, a 'fn' value that may
+    hold a closure, and a nullable, tuple or enum holding one cannot be
+    passed that way. a struct whose fields are plain values can.
 
     ## how to fix
 
-    call '.c_str().c_ptr()': 'c_str()' gives the NUL-terminated string, 'c_ptr()' its pointer.
+    pass a pointer or a field instead. a class with one '@implicit op as'
+    to a pointer names the way: its method that returns that pointer
+    ('.c_ptr()' on a 'CStr'), or the conversion written out,
+    '(x as *const T)'. a 'string' passes its bytes with
+    '.c_str().c_ptr()': 'c_str()' gives the NUL-terminated string,
+    'c_ptr()' its pointer.
     """
 
 [SC246]

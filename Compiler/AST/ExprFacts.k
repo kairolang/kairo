@@ -63,9 +63,12 @@ import AST::Node::Expressions::{
     ImplicitBoundaryCastExpr,
     ListLiteralExpr,
     ParenExpr,
+    RangeExpr,
     StmtExpr,
     SubscriptExpr,
+    TypeCastExpr,
     TypeOfExpr,
+    UnaryOperatorExpr,
     UnsafeExpr,
 }
 import AST::Node::PrimaryExpressions::{
@@ -94,6 +97,31 @@ pub fn strip_parens(e: *Expr?) -> *Expr? {
     }
 
     return x
+}
+
+/// `e` binds looser than a postfix form appended to it, so an edit that
+/// appends one wraps `e` in parentheses: `as` after a binary operator, an
+/// assignment, a range or an `if` expression (whose `else` would take the
+/// cast); a member call (`member`) after those and after a prefix
+/// operator, a cast or `unsafe`.
+pub fn needs_parens_before_postfix(e: *Expr?, member: bool) -> bool {
+    if e == &null {
+        return false
+    }
+
+    if isa<BinaryOperatorExpr>(e)
+        || isa<AssignOperatorExpr>(e)
+        || isa<RangeExpr>(e)
+        || isa<IfExpr>(e) {
+        return true
+    }
+
+    if !member {
+        return false
+    }
+
+    var *u? = dyn_cast_if_present<UnaryOperatorExpr>(e)
+    return (u != &null && u->is_prefix()) || isa<TypeCastExpr>(e) || isa<UnsafeExpr>(e)
 }
 
 /// One side of a `typeof` comparison without its parentheses and its

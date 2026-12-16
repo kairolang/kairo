@@ -93,8 +93,10 @@ import AST::Node::Types::{
     FunctionPointerType,
     GenericParamType,
     NullableType,
+    PackExpansionType,
     PointerType,
     TupleType,
+    VariadicPackType,
 }
 import AST::OperatorFacts::OperatorFacts
 import AST::ParamMode::ParamMode
@@ -2659,6 +2661,26 @@ pub fn param_type_pack_param(p: *Declarations::ParamDecl?) -> *GenericParamType?
     }
 
     return g
+}
+
+/// The type every element an entry `t` of a type-argument list stands for has,
+/// where that is more than one: the pack `T` itself (`Row<T...>` in Row's own
+/// body), or the pattern an expansion repeats. Null for a single type.
+pub fn pack_pattern(t: *Type?) -> *Type? {
+    var *c? = canon_unqual(t)
+    if c == &null {
+        return &null
+    }
+
+    if isa<PackExpansionType>(c) {
+        return canon_unqual(cast<PackExpansionType>(c)->pattern)
+    }
+
+    if isa<VariadicPackType>(c) {
+        return cast<VariadicPackType>(c)->param
+    }
+
+    return if isa<GenericParamType>(c) && cast<GenericParamType>(c)->is_pack => c else => &null
 }
 
 /// `...xs: T` with T a TYPE pack (`fn <...T> f(...xs: T)`): a C++

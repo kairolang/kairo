@@ -89,10 +89,14 @@ import AST::DeclFacts::{
     decl_extension_of,
     decl_has_no_instance,
     decl_is_imported,
+    decl_methods,
     decl_name_tok,
     peel_ref,
 }
-import AST::ExprFacts::runtime_array_of
+import AST::ExprFacts::{
+    needs_parens_before_postfix,
+    runtime_array_of,
+}
 import AST::Kind::DeclKind::{
     DeclKind,
     to_string,
@@ -163,6 +167,7 @@ import AST::Node::Types::{
     ChainType,
     FunctionPointerType,
     NullableType,
+    OpaqueFFIType,
 }
 import AST::OperatorFacts::OperatorFacts
 import AST::ParamMode::ParamMode
@@ -178,6 +183,10 @@ import Sema::Check::CaptureAnalysis::{
     closure_declares,
     copies_script_var,
     script_top_var,
+}
+import Sema::Check::ClassLifecycle::{
+    LifecycleTri,
+    lifecycle_of,
 }
 import Sema::Check::EffectPropagation::{
     canonical_set,
@@ -2915,6 +2924,148 @@ pub class ExprTyper
         }
 
         self.report_ambiguous_conversion(e->range, fu, tv, &all)
+    }
+
+    /// A value C's `...` cannot carry: one the backend cannot copy as its
+    /// bytes (not trivially copyable, or not trivially destroyed). Reported
+    /// with the way the type offers to a pointer: its one `@implicit op as`
+    /// to a pointer, spelled through the one public no-argument const method
+    /// returning the same pointee when there is one, else as the cast. A
+    /// dependent type has no answer before its instance.
+    fn reject_c_vararg_value(self, e: *Expr, ty: *Type?, at: SourceRange) -> bool {
+        var *t? = canon_unqual(self.tu.as_value(ty))
+        if t == &null || t->is_dependent() || t->is_instantiation_dependent() {
+            return false
+        }
+
+        // the facts of a type kept as C++ text are a guess on the safe side,
+        // so the backend judges it
+        if isa<OpaqueFFIType>(t) {
+            return false
+        }
+
+        var f = lifecycle_of(self.sc)->facts_of_type(t)
+        if f.trivially_copyable != LifecycleTri::No && f.trivial_dtor != LifecycleTri::No {
+            return false
+        }
+
+        var tn                   = self.tu.str(t)
+        var conv: *FunctionDecl? = self._sole_pointer_conv(unwrap!(self.tu.as_value(ty)))
+        var get: *FunctionDecl? = if (conv != &null) => (self._pointer_getter(unwrap!(t), unwrap!(conv))) else => &null
+        var hint: string = "pass one of its fields or a pointer to it"
+        if get != &null {
+            hint = f"pass its pointer with '.{self.tu.decl_name(unwrap!(get))}()'"
+        } else if conv != &null {
+            hint = f"pass its pointer with 'as {self.tu.str(unwrap!(conv)->return_type)}'"
+        }
+
+        var b = self.sc->diag->report(
+            DiagID::SC245E,
+            at.start,
+            f"a '{tn}' cannot pass through C's '...'; {hint}",
+        )
+
+        b.first(at)
+        if conv != &null {
+            var wrap         = needs_parens_before_postfix(e, get != &null)
+            var open: string = if (wrap) => ("(") else => ""
+            var shut: string = if (wrap) => (")") else => ""
+            if get != &null {
+                if wrap {
+                    b.insert(at.start, open, "parenthesize the argument")
+                }
+
+                b.insert(
+                    at.end,
+                    shut + f".{self.tu.decl_name(unwrap!(get))}()",
+                    "pass the pointer the class gives",
+                )
+            } else {
+                b.insert(at.start, "(" + open, "convert the argument")
+                b.insert(
+                    at.end,
+                    shut + f" as {self.tu.str(unwrap!(conv)->return_type)})",
+                    "pass the pointer the class converts to",
+                )
+            }
+        }
+
+        // The containers and the tuple are the language's own records:
+        // their declaration says nothing the message does not.
+        var *d? = self.tu.record_decl(t)
+        if d != &null
+            && !self.tu.is_vector_like(t)
+            && !self.tu.is_map_like(t)
+            && !self.tu.is_set_like(t)
+            && !self.tu.is_tuple(t) {
+            b.note(
+                unwrap!(d)->range.start,
+                named_declared_here(self.tu.decl_name(unwrap!(d))),
+            )->child_first(decl_name_tok(d).range)
+        }
+
+        b.emit()
+        return true
+    }
+
+    /// The one `@implicit op as` of `t` whose result is a pointer, or null
+    /// when there is none or more than one. A result that depends on a
+    /// generic parameter is left out: no pointer type can be spelled for it.
+    priv fn _sole_pointer_conv(self, t: *Type) -> *FunctionDecl? {
+        var all: [*FunctionDecl]
+        self.conv.implicit_ops(t, &null, &all)
+        var one: *FunctionDecl? = null
+        var n:   usize          = 0
+        for var i: usize = 0; i < all.size(); ++i {
+            var *rt? = all[i]->return_type
+            if rt == &null || rt->canonical == &null || unwrap!(rt->canonical)->is_dependent() {
+                continue
+            }
+
+            if self.tu.pointee(rt->canonical) != &null {
+                one = all[i]
+                ++n
+            }
+        }
+
+        return if (n == 1) => (one) else => &null
+    }
+
+    /// The one public no-argument const method of `t` (not an operator,
+    /// not generic) that returns a pointer to what `conv`'s pointer points
+    /// at, cv aside; null when there is none or more than one.
+    priv fn _pointer_getter(self, t: *Type, conv: *FunctionDecl) -> *FunctionDecl? {
+        var *want? = canon_unqual(self.tu.pointee(unwrap!(conv->return_type)->canonical))
+        var ms                  = decl_methods(self.tu.record_decl(t))
+        var one: *FunctionDecl? = null
+        var n:   usize          = 0
+        for var i: usize = 0; i < ms.size(); ++i {
+            var *m? = ms[i]
+            if m == &null
+                || m->is_poisoned()
+                || m->is_operator
+                || !m->is_public()
+                || !m->is_const()
+                || m->generic_params.size() > 0
+                || m->return_type == &null
+                || unwrap!(m->return_type)->canonical == &null {
+                continue
+            }
+
+            var args: usize = 0
+            for var k: usize = 0; k < m->params.size(); ++k {
+                if !is_null_addr(m->params[k]) && !m->params[k]->is_self {
+                    ++args
+                }
+            }
+
+            if args == 0 && canon_unqual(self.tu.pointee(unwrap!(m->return_type)->canonical)) == want {
+                one = m
+                ++n
+            }
+        }
+
+        return if (n == 1) => (one) else => &null
     }
 
     /// The registered instance of `f`, an `op as` of a generic extension

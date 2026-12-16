@@ -1833,8 +1833,8 @@ extend EmitIR {
         var params = self._call_params(f, bound)
         // A type pack's run (CallLowering leaves it one argument per
         // element): every argument from the pack's slot to the surplus is the
-        // pack's, and goes as written. The instance's elements ARE those
-        // arguments' types (CallTyping), so there is nothing to convert to.
+        // pack's (_pack_arg). A deduced pack's elements ARE those arguments'
+        // types (CallTyping), so only a written one converts.
         var pk         = usize::MAX
         var run: usize = 0
         for var i: usize = 0; i < params.size(); ++i {
@@ -1863,7 +1863,7 @@ extend EmitIR {
             }
 
             if pk != usize::MAX && i >= pk && i < pk + run {
-                self._pack_arg(a, params[pk], inst, i - pk)
+                self._pack_arg(n, a, params[pk], inst, i - pk)
                 continue
             }
 
@@ -2028,36 +2028,80 @@ extend EmitIR {
     /// A prvalue, a moved MOVE value (CopyMoveLowering's xvalue cast) and an
     /// expansion bind as they are, so they reach the last layer without a
     /// copy. With no instance (a dependent call) C++ deduces each element,
-    /// and an lvalue binds as `E&`.
-    priv fn _pack_arg(self, a: *Expr, p: *ParamDecl, inst: *InstanceEntry?, k: usize) {
-        if !Speller::forwarding_pack(p) || !a->is_lvalue() || isa<PackExpansionExpr>(a) {
-            self.emit(a)
+    /// and an lvalue binds as `E&`. Elements the arguments did not deduce
+    /// (CallExpr::pack_elems) are the parameter's types with or without an
+    /// instance, and the argument converts to its own.
+    priv fn _pack_arg(self,
+                      n:    *CallExpr,
+                      a:    *Expr,
+                      p:    *ParamDecl,
+                      inst: *InstanceEntry?,
+                      k:    usize) {
+        var els:  [*Type]
+        var known         = k < n->pack_elems.size()
+        if known {
+            for var i: usize = 0; i < n->pack_elems.size(); ++i {
+                els.push(n->pack_elems[i])
+            }
+        } else {
+            self._spell.subst_pack(param_type_pack_param(p), inst, &els)
+        }
+
+        if isa<PackExpansionExpr>(a) {
+            self._pack_expansion(
+                cast<PackExpansionExpr>(a),
+                Speller::forwarding_pack(p) && self._pack_fixed(n, p),
+            )
+
             return
         }
 
-        var els: [*Type]
-        if !self._spell.subst_pack(param_type_pack_param(p), inst, &els) || k >= els.size() {
+        if k >= els.size() {
             self.emit(a)
             return
         }
 
         var *e? = canon_unqual(els[k])
-        if e == &null
-            || isa<CXXLValueRefType>(e)
-            || isa<CXXRValueRefType>(e)
-            || e->kind == TypeKind::FixedArrayType {
-            self.emit(a)
-            return
+        var exact = Speller::forwarding_pack(p)
+            && a->is_lvalue()
+            && e != &null
+            && !isa<CXXLValueRefType>(e)
+            && !isa<CXXRValueRefType>(e)
+            && e->kind != TypeKind::FixedArrayType
+        if exact {
+            var rr = if (p->mode == ParamMode::Move) => ("&&") else => ""
+            self._cg->out()->spell(
+                a->range,
+                "static_cast<" + self._spell._type(els[k]) + rr + ">(",
+            )
         }
 
-        var rr = if (p->mode == ParamMode::Move) => ("&&") else => ""
-        self._cg->out()->spell(
-            a->range,
-            "static_cast<" + self._spell._type(els[k]) + rr + ">(",
-        )
+        if known && canon_unqual(a->type_) != e {
+            self._value(a, els[k])
+        } else {
+            self.emit(a)
+        }
 
-        self.emit(a)
-        self._cg->out()->spell(a->range, ")")
+        if exact {
+            self._cg->out()->spell(a->range, ")")
+        }
+    }
+
+    /// C++ does not deduce the elements of `p`, the pack call `n` fills: they
+    /// are the callee's class's (`self.add(xs...)`, `P<E...>(xs...)`), or
+    /// written in the call (`add<E...>(xs...)`).
+    priv fn _pack_fixed(self, n: *CallExpr, p: *ParamDecl) -> bool {
+        var *g? = param_type_pack_param(p)
+        if g == &null {
+            return false
+        }
+
+        if !isa_and_present<FunctionDecl>(g->owner) {
+            return true
+        }
+
+        var *gl? = self._written_list(n->callee)
+        return gl != &null && gl->size() > g->param_index as usize
     }
 
     /// `f` is the function `p` is a parameter of, null when the callee is

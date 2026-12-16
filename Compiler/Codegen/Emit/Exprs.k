@@ -21,7 +21,10 @@ ffi "c++" import "Native/Shims.hh"
 ffi "c++" import "clang/Basic/TokenKinds.h"
 ffi "c++" import "vector"
 
-import AST::DeclFacts::decl_pattern
+import AST::DeclFacts::{
+    decl_pattern,
+    param_type_pack_param,
+}
 import AST::ExprFacts::{
     checked_array_index,
     construction_of,
@@ -115,9 +118,9 @@ import AST::Node::PrimaryExpressions::{
 }
 import AST::Node::Types::{
     FunctionPointerType,
-    GenericParamType,
     PointerType,
 }
+import AST::ParamMode::ParamMode
 import Codegen::Emit::Calls
 import Codegen::Emit::Convert
 import Codegen::Emit::Decls
@@ -558,8 +561,11 @@ extend EmitIR {
     /// move; a reference element collapses to its own kind. A `const` or
     /// `@inout` pack goes on as it is, and so does an expansion the pack is
     /// read again after (`reread`, MoveCheck): forwarding it would
-    /// hand that later read moved-from elements.
-    priv fn _pack_expansion(self, n: *PackExpansionExpr) {
+    /// hand that later read moved-from elements. With `copies` the callee's
+    /// `E&&` is fixed and binds no lvalue (EmitIR::_pack_fixed), so a const
+    /// pack and one read again go as `static_cast<T>(xs)...`, a copy of each
+    /// element.
+    prot fn _pack_expansion(self, n: *PackExpansionExpr, copies: bool = false) {
         var *opnd = n->operand
         while !is_null_addr(opnd) && isa<ParenExpr>(opnd) {
             opnd = cast<ParenExpr>(opnd)->inner
@@ -572,14 +578,13 @@ extend EmitIR {
             )
         }
 
-        if Speller::forwarding_pack(p) && !n->reread {
-            var *g = cast<GenericParamType>(
-                unwrap!(canon_unqual(unwrap!(unwrap!(p)->type_)->canonical)),
-            )
-
+        var moves = Speller::forwarding_pack(p) && !n->reread
+        var *g?   = param_type_pack_param(p)
+        if g != &null && (moves || copies && unwrap!(p)->mode != ParamMode::Inout) {
             self._cg->out()->spell(
                 n->range,
-                "static_cast<" + self._spell.pack_param_name(g) + "&&>(",
+                "static_cast<" + self._spell.pack_param_name(unwrap!(g)) + (if (moves) => ("&&>(")
+                                                                            else => ">("),
             )
 
             self.emit(n->operand)

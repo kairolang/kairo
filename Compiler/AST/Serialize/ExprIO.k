@@ -478,6 +478,7 @@ fn io_call_expr(ar: *ASTArchive, n: *Expressions::CallExpr) {
         // Everything CallTyping selects and the lowerings read.
         ar->sema_zero(n->arg_map.size() as u64, "CallExpr::arg_map")
         ar->sema_zero(n->pack_len as u64, "CallExpr::pack_len")
+        ar->sema_zero(n->pack_elems.size() as u64, "CallExpr::pack_elems")
         ar->sema_is(n->instance == &null, "CallExpr::instance")
         ar->sema_none<Decl>(n->ctor_decl, "CallExpr::ctor_decl")
         ar->sema_none<Decl>(n->functor_op, "CallExpr::functor_op")

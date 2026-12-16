@@ -122,6 +122,13 @@ pub class CallExpr derives Expr {
     pub var arg_map:  FrozenList<i32>
     pub var pack_len: u32             = 0
 
+    /// A type pack's elements when the arguments did not deduce them:
+    /// written (`count<i32, i64>(a, b)`) or the receiver's
+    /// (`Row<i32, i64>::make(a, b)`). Argument k of the run converts to
+    /// element k. Empty for a deduced pack. Written by CallTyping with
+    /// `arg_map`.
+    pub var pack_elems: FrozenList<*Type>
+
     /// A generic callee's registry entry: written by CallTyping at Selected, copied by
     /// OperatorLowering onto the calls it mints. EmitIR spells the instance's
     /// arguments explicitly from it: clang deducing them from the emitted
@@ -283,6 +290,7 @@ pub class CallExpr derives Expr {
         node->witness_self  = &null
         node->witness_row   = &null
         node->dep_args      = create_empty_frozen_list<*Type>()
+        node->pack_elems    = create_empty_frozen_list<*Type>()
         node->dep_ext       = create_empty_frozen_list<*Decl>()
         node->safe_result   = &null
         node->recv_last     = false
@@ -307,6 +315,7 @@ pub class CallExpr derives Expr {
         node->witness_self  = &null
         node->witness_row   = &null
         node->dep_args      = create_empty_frozen_list<*Type>()
+        node->pack_elems    = create_empty_frozen_list<*Type>()
         node->dep_ext       = create_empty_frozen_list<*Decl>()
         node->recv_last     = false
         node->recv_reads    = false
