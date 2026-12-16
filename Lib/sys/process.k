@@ -499,10 +499,13 @@ eval if defined!(__linux__) {
             while *(a->cands + i) != &null {
                 const r = linux_sys::execve(*(a->cands + i), a->argv, a->envp)
                 code = (-r) as i32
-                if code == posix_errno::EACCES {
-                    denied = true
-                } else if code != posix_errno::ENOENT && code != posix_errno::ENOTDIR {
-                    break
+                match code {
+                    case posix_errno::EACCES {
+                        denied = true
+                    } case posix_errno::ENOENT, posix_errno::ENOTDIR { }
+                    default {
+                        break
+                    }
                 }
 
                 ++i
