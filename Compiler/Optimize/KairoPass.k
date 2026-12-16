@@ -63,6 +63,7 @@ pub fn pass_point_name(p: PassPoint) -> string {
 /// builds a fresh one, since TUs are compiled on several threads at once
 /// and a pass keeps per-run state in its fields.
 pub interface KairoPass {
+    fn KairoPass(self)
     /// The name --disable-kairo-pass and --print-kairo-passes use.
     static fn pass_name() -> string
     /// Where in the pipeline the pass runs.

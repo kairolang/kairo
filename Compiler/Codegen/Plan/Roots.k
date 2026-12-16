@@ -436,8 +436,9 @@ extend EmitPlan {
             return
         }
 
-        // A conditional block's scope is its own (Speller::ext_scope_name):
-        // one target in one namespace can have several structs.
+        // A conditional block's scope is its own, and so is an instance's or
+        // a partial target's (Speller::ext_scope_name): one record in one
+        // namespace can have several structs.
         if self._spell.ext_scope_name(x) != self._scopes[k].name {
             return
         }

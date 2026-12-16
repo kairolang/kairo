@@ -8,7 +8,7 @@ pub class Counter {
 
 // A generic record's default: its thunk is a template body, compiled by
 // every TU that builds an instance.
-pub class <T> Holder {
-    pub var v: T = T()
+pub class <T impl Default> Holder {
+    pub var v: T = T::make_default()
     pub var tag: i32 = 7
 }

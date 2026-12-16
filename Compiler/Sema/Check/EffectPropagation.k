@@ -933,7 +933,7 @@ pub fn panic_call_set(tu:   *TypeUtil,
 
 /// `t` read through `f`'s call `c` (panic_call_set's bindings): a
 /// callee's dependent panic result as this call receives it, or null when
-/// a parameter it names is not bound here.
+/// a parameter it names is not bound here. A requirement's `Self` is `recv`.
 pub fn panic_call_type(tu:   *TypeUtil,
                        f:    *Declarations::FunctionDecl,
                        c:    *CallExpr,
@@ -948,7 +948,17 @@ pub fn panic_call_type(tu:   *TypeUtil,
         return &null
     }
 
-    return d.substitute(t)
+    var *x? = d.substitute(t)
+    // Self before the interface's parameters: in a generic interface it is
+    // `I<E>`, which they would turn into an instance that is not Self. What
+    // `recv` names is the caller's, and stays.
+    var *s? = d.through_receiver(f, recv, t)
+    if x == &null || s == t {
+        return x
+    }
+
+    d.keep_unbound = true
+    return d.substitute(s)
 }
 
 /// How deeply `t` nests types (a record's arguments, a pointee): the

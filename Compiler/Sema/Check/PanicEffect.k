@@ -93,7 +93,6 @@ import AST::Context::InstantiationRegistry::{
     InstanceLatch,
 }
 import AST::DeclFacts::{
-    decl_generic_params,
     decl_is_ctor,
     decl_is_imported,
 }
@@ -1017,22 +1016,10 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         // `Self` has no C++ type (I003E). Its value reads `Self` as each
         // conformer (PanicLowering::_result_of) and, through a bound, as the
         // call's receiver or a static's own call type
-        // (PanicLowering::_self_at_call). Two forms have no such reading and
-        // are reported at the declaration, which every conformer and call
-        // goes through: a set that names `Self`, and a result that names it
-        // in a generic interface, where `Self` is `I<T...>` over its own
-        // parameters and the substitution at a row or a call makes it an
-        // instance that no longer reads as `Self`.
-        var self_gated = self._set_names_self(f)
-        var *dc?       = f->semantic_dc
-        if !self_gated
-            && dc != &null
-            && decl_generic_params(dc->owner_decl()).size() > 0
-            && f->return_type != &null {
-            self_gated = self._names_self(unwrap!(f->return_type)->canonical, 0)
-        }
-
-        if self._in_interface(f) && self_gated {
+        // (PanicLowering::_self_at_call). A set that names `Self` has no
+        // such reading and is reported at the declaration, which every
+        // conformer and call goes through.
+        if self._in_interface(f) && self._set_names_self(f) {
             var b = self.sc->diag->report(
                 DiagID::SC116E,
                 at.start,

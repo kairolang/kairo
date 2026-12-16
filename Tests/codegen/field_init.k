@@ -54,8 +54,8 @@ struct S {
     var b: i32
 }
 
-class <T> G {
-    pub var v: T = T()
+class <T impl Default> G {
+    pub var v: T = T::make_default()
     pub var n: i32 = 9
 }
 

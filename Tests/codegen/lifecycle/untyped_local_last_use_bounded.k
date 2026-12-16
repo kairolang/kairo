@@ -1,4 +1,4 @@
-// In a `<T>` body, `T(v)` with no bound that promises a constructor has no
+// In a `<T: type>` body, `T(v)` has no
 // type until the instance, and neither has the local it initializes. Its
 // last use by value moves at an instance that cannot copy it; the local is
 // a generic one, so its moved-from object is still destroyed. At an
@@ -30,24 +30,24 @@ fn plain(x: M) { var y = x }
 
 fn <U> gen(x: U) { var y = x }
 
-fn <T> to_generic(v: i32) {
+fn <T: type> to_generic(v: i32) {
     var t = T(v)
     gen(t)
 }
 
-fn <T> to_plain(v: i32) {
+fn <T: type> to_plain(v: i32) {
     var t = T(v)
     plain(t)
 }
 
-fn <T> in_loop(n: i32) {
+fn <T: type> in_loop(n: i32) {
     for var i = 0; i < n; ++i {
         var t = T(i)
         plain(t)
     }
 }
 
-fn <T> made(v: i32) -> T {
+fn <T: type> made(v: i32) -> T {
     var t = T(v)
     return t
 }
@@ -72,7 +72,7 @@ fn main() -> i32 {
 // REQUIRES: clang
 // RUN: rm -f %t.exe
 // RUN: rm -rf %t.d
-// RUN: %kairo %s -o %t.exe --cache-dir %t.d
+// RUN: %kairo -fduck-generics %s -o %t.exe --cache-dir %t.d
 // RUN: %t.exe | %FileCheck %s --match-full-lines
 
 // CHECK:      dtor 1

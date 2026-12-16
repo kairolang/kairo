@@ -606,8 +606,9 @@ extend Speller {
         return ty + " " + name
     }
 
-    /// `r`'s arguments are exactly `iface`'s own parameters, in order.
-    priv fn _own_args(self, r: *RecordType, iface: *Decl?) -> bool {
+    /// `r`'s arguments are exactly `iface`'s own parameters, in order (an
+    /// interface's, or an extension block's, Speller::_ext_instance_suffix).
+    prot fn _own_args(self, r: *RecordType, iface: *Decl?) -> bool {
         var gps = DeclFacts::decl_generic_params(iface)
         if gps.size() != r->args.size() {
             return false

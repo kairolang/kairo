@@ -440,20 +440,30 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         var row:  *ConformanceRow? = null
         var *req?                  = self._requirement_of(f, &row)
         if req != &null {
-            var *qr? = self._through(
-                f->range,
-                self._result_of(req),
-                if (row != &null) => (row->iface) else => &null,
-            )
+            var *qr? = self._result_of(req)
 
             // The requirement's `Self` is this conformer: `Panic<Add, E>` met
             // by N is `Panic<N, E>`, what the witness names for
             // `__kairo_Self`. It is the Self of the interface that declares
-            // the requirement, which a composed interface's row is not.
+            // the requirement, which a composed interface's row is not. Read
+            // before the interface's arguments: a generic interface's Self is
+            // `I<E>`, which they would turn into an instance that is not Self.
             if qr != &null && row != &null {
-                var sub  = Substitution(self.sc)
-                var *sq? = sub.replace_self(qr, self._iface_of(req), unwrap!(row)->conformer)
-                if sq != qr {
+                var d = Deduction(self.sc, &null)
+                var *sq? = d.replace_self(
+                    qr,
+                    self._iface_of(req),
+                    unwrap!(row)->conformer,
+                    true,
+                )
+
+                if panic_dep(sq) {
+                    d.keep_unbound = true // a generic conformer's own parameters
+                    d.bind_from_record(d.declaring_instance(req, unwrap!(row)->iface))
+                    sq = d.substitute(sq)
+                }
+
+                if sq != &null && sq != qr {
                     qr = self._formed(f->range, sq)
                 }
             }

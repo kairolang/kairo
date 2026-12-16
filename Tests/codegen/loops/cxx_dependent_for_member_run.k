@@ -5,13 +5,13 @@
 ffi "c++" import "unordered_map"
 ffi "c++" import "vector"
 
-fn <K, V> make() -> cxx::std::unordered_map<K, V> {
+fn <K impl Default, V impl Default> make() -> cxx::std::unordered_map<K, V> {
     var out = cxx::std::unordered_map<K, V>()
-    out.insert(cxx::std::pair<K, V>(K(), V()))
+    out.insert(cxx::std::pair<K, V>(K::make_default(), V::make_default()))
     return out
 }
 
-fn <K, V> over_call() -> i64 {
+fn <K impl Default, V impl Default> over_call() -> i64 {
     var n: i64 = 0
     for p in make<K, V>() {
         n += p.second as i64 + 1
@@ -20,7 +20,7 @@ fn <K, V> over_call() -> i64 {
     return n
 }
 
-fn <K, V> over_local() -> i64 {
+fn <K impl Default, V impl Default> over_local() -> i64 {
     var n: i64 = 0
     var m      = make<K, V>()
     for p in m {
@@ -43,7 +43,7 @@ fn <K, V> nested(v: cxx::std::vector<cxx::std::pair<K, cxx::std::pair<K, V>>>) -
     return n
 }
 
-fn <K, V> kept(v: cxx::std::vector<cxx::std::pair<K, V>>) -> i64 {
+fn <K, V impl Default> kept(v: cxx::std::vector<cxx::std::pair<K, V>>) -> i64 {
     var n: i64 = 0
     for p in v {
         var s = p.second
@@ -51,7 +51,7 @@ fn <K, V> kept(v: cxx::std::vector<cxx::std::pair<K, V>>) -> i64 {
     }
 
     for *p in v {
-        p->second = V()
+        p->second = V::make_default()
     }
 
     for p in v {

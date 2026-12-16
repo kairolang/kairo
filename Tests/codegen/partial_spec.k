@@ -86,9 +86,10 @@ fn main() -> i32 {
 // CXX: {{ ?}}::{{.*}}::Store<P *> same() const noexcept;
 // CXX: template<class P> class Store<const P *> {
 // CXX: template<> class Store<bool> {
-// One extension scope holds every specialization's blocks.
-// CXX: struct __kairo_ext_Store {
+// Each specialization's blocks have a struct of their own.
+// CXX: struct __kairo_ext_Store__of_bool {
 // CXX-NEXT: static bool on(const{{ ?}}::{{.*}}::Store<bool> * self) noexcept;
+// CXX: struct __kairo_ext_Store__of_{{[A-Za-z0-9_]+}}_p {
 // CXX-NEXT: template<class P> static P read(const{{ ?}}::{{.*}}::Store<P *> * self) noexcept;
 // A partial's members are templates over ITS parameters; an explicit
 // spec's are ordinary members with no `template <>` (C++ [temp.expl.spec]).

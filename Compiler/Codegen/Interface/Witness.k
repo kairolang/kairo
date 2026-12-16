@@ -422,18 +422,24 @@ pub class EmitWitness {
         )
     }
 
-    /// `m`'s return type as _member_sig spells it, Self read as `self_s`.
+    /// `m`'s return type as _member_sig spells it, Self read as `self_s`;
+    /// with `value`, what a panicking `m` returns when it does not panic.
     priv fn _member_ret(self,
                         m:            *FunctionDecl?,
                         subst:        *InstanceEntry?,
-                        const self_s: string) -> string {
+                        const self_s: string,
+                        value:        bool = false) -> string {
         var *saved_i? = self._spell->self_iface
         var saved_s   = self._spell->self_spelling.copy()
         if self_s.size() > 0 {
             self._self_as(unwrap!(m), self_s)
         }
 
-        var r = self._ret(unwrap!(m), subst)
+        var r = if (value && unwrap!(m)->return_type != &null) => (self._spell->_type(
+                    unwrap!(m)->return_type,
+                    subst,
+                ))
+                else => self._ret(unwrap!(m), subst)
         self._spell->self_iface    = saved_i
         self._spell->self_spelling = saved_s.copy()
         return r
@@ -618,11 +624,7 @@ pub class EmitWitness {
             // operator the first one forwards to is.
             var ng = self._native_gate(m, me)
             if ng.size() > 0 {
-                self._native_member(
-                    m,
-                    decl + " requires " + ng,
-                    self._member_ret(m, subs[i], me),
-                )
+                self._native_member(m, decl + " requires " + ng, subs[i], me)
             }
         }
 
@@ -963,11 +965,8 @@ pub class EmitWitness {
                 self._native_member(
                     m,
                     decl,
-                    self._member_ret(
-                        m,
-                        if (subs[i] != &null) => (subs[i]) else => subst,
-                        x,
-                    ),
+                    if (subs[i] != &null) => (subs[i]) else => subst,
+                    x,
                 )
 
                 continue
@@ -1017,12 +1016,7 @@ pub class EmitWitness {
                     msub,
                     x,
                 ) {
-                var nx = if (self._cg->opts.unwind) => ("") else => " noexcept"
-                call = "::" + LowerTargets::panic_call_as() + "<" + self._member_ret(
-                    m,
-                    msub,
-                    x,
-                ) + ">([&]()" + nx + " { return " + call + "; })"
+                call = self._panic_as(self._member_ret(m, msub, x)) + call + "; })"
             }
 
             self._cg->out()->spell(
@@ -1456,11 +1450,32 @@ pub class EmitWitness {
             ) == Speller::rep(owner)
     }
 
+    /// `::__kairo_pcall<R>([&]() { return `: a call that may return less than
+    /// the panic result `ret` (a smaller set's, a plain value) as `ret`. The
+    /// caller closes it with `; })`.
+    priv fn _panic_as(self, const ret: string) -> string {
+        var nx = if (self._cg->opts.unwind) => ("") else => " noexcept"
+        return "::" + LowerTargets::panic_call_as() + "<" + ret + ">([&]()" + nx + " { return "
+    }
+
     /// `decl { return <the builtin operator>; }` for operator requirement
-    /// `m`, its receiver and operand as the member declares them.
-    priv fn _native_member(self, m: *FunctionDecl, const decl: string, const ret: string) {
-        var at = Speller::at(m)
-        self._cg->out()->spell(at, decl.copy() + " { return ")
+    /// `m`, its receiver and operand as the member declares them. The
+    /// operator never panics: a panicking `m` returns its value as Ok.
+    priv fn _native_member(self,
+                           m:            *FunctionDecl,
+                           const decl:   string,
+                           subst:        *InstanceEntry?,
+                           const self_s: string) {
+        var at     = Speller::at(m)
+        var panics = m->panic_result != &null
+        self._cg->out()->spell(
+            at,
+            decl.copy() + " { return " + (if (panics) => (self._panic_as(
+                                              self._member_ret(m, subst, self_s),
+                                          ))
+                                          else => ""),
+        )
+
         WrapForms::witness_op(
             self._cg->out(),
             at,
@@ -1468,10 +1483,10 @@ pub class EmitWitness {
             OperatorFacts::arity(m),
             LowerTargets::witness_receiver_name(),
             self._forward(m),
-            ret,
+            self._member_ret(m, subst, self_s, panics),
         )
 
-        self._cg->out()->spell(at, "; }")
+        self._cg->out()->spell(at, if (panics) => ("; }); }") else => "; }")
     }
 
     /// The call of member `name` (already carrying any `template` keyword

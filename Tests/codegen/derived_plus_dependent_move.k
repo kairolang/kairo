@@ -18,7 +18,7 @@ class M {
     }
 }
 
-fn <T> sum(const t: T) -> T {
+fn <T: type> sum(const t: T) -> T {
     return T(40) + t
 }
 
@@ -29,5 +29,5 @@ fn main() -> i32 {
 
 // --- lit wiring ---
 // RUN: rm -f %t.exe
-// RUN: %kairo %s -o %t.exe
+// RUN: %kairo -fduck-generics %s -o %t.exe
 // RUN: %t.exe; test $? -eq 42

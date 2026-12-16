@@ -7,7 +7,7 @@ static_assert(sizeof(store::Store<int*>) == sizeof(int*));
 static_assert(sizeof(store::Store<bool>) == 1);
 static_assert(sizeof(store::Store<long>) == sizeof(long));
 int probe(const store::Store<int*>& s, const store::Store<bool>& b) {
-    return s.tag() + b.tag() + (store::__kairo_ext_Store::read(&s) > 0);
+    return s.tag() + b.tag() + (store::__kairo_ext_Store__of__u_ukairo_uft0_p::read(&s) > 0);
 }
 #ifdef WRONG
 int wrong(const store::Store<int*>& s) { return s.value; }

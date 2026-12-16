@@ -91,10 +91,11 @@ extend EmitPlan {
     }
 
     /// The extension scope a record-targeted extension belongs to, keyed by
-    /// TEMPLATE: the primary's layout decl for every form of it. One struct
-    /// per name (ext_scope_name spells the primary), so `extend <> Store<bool>`
-    /// and `extend <P> Store<*P>` join `extend <T> Store<T>`'s scope, each
-    /// member over its own receiver, rather than three structs named alike.
+    /// TEMPLATE: the primary's layout decl for every form of it, so the
+    /// record befriends every form's struct (friend_scopes_of). The structs
+    /// themselves are told apart by name: `extend <> Store<bool>` and
+    /// `extend <P> Store<*P>` each have one beside `extend <T> Store<T>`'s
+    /// (Speller::ext_scope_name), or their statics would be C++ overloads.
     fn _scope_key(self, d: *Decl?) -> *Decl? {
         var *r? = Speller::rep(d)
         if r == &null {

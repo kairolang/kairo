@@ -33,7 +33,10 @@ import AST::LangItems::{
     entry_point_name,
     std_root_spelling,
 }
-import AST::Node::Base::Decl
+import AST::Node::Base::{
+    Decl,
+    Type,
+}
 import AST::Node::CanonicalNodes::{
     BuiltinType,
     LaneVectorType,
@@ -73,7 +76,11 @@ import Codegen::Spell::Types
 import Location::SourceRange::SourceRange
 import Preprocessor::PreprocessorSymbolTable::PreprocessorSymbolTable
 import Resolution::ModulePath::cxx_segment_of
-import Support::Ascii::is_ident_char
+import Support::Ascii::{
+    is_digit,
+    is_ident_char,
+    is_ident_start,
+}
 import Support::NullAddr::is_null_addr
 
 extend Speller {
@@ -798,7 +805,9 @@ extend Speller {
     /// interface's file can target two modules' `Point`s, and one struct per
     /// leaf would hold both or be defined twice. A generic record is named
     /// by its primary, a builtin by its Kairo spelling (`__kairo_ext_i32`).
-    /// Deterministic, and a function of the source tree alone (invariant 9a).
+    /// A block of one instance or a partial target has its own struct
+    /// (_ext_instance_suffix). Deterministic, and a function of the source
+    /// tree alone (invariant 9a).
     ///
     /// A conditional block (ExtensionDecl::gate) is in a scope of its own,
     /// `__kairo_ext_<X>__if__<paths>`: it is defined only in the
@@ -861,8 +870,9 @@ extend Speller {
             DeclFacts::decl_pattern(Speller::rep(cast<RecordType>(unwrap!(c))->decl)),
         )
 
+        var inst = self._ext_instance_suffix(unwrap!(x), cast<RecordType>(unwrap!(c)))
         if DeclFacts::decl_is_imported(prim) {
-            return s + Speller::_path_ident(DeclFacts::decl_cxx_spelling(prim))
+            return s + Speller::_path_ident(DeclFacts::decl_cxx_spelling(prim)) + inst
         }
 
         var tns  = self.ns_segments(prim)
@@ -887,7 +897,141 @@ extend Speller {
             s += "__"
         }
 
-        return s + self.leaf(prim)
+        return s + self.leaf(prim) + inst
+    }
+
+    /// "" when `x`'s target is its record over x's own parameters in order
+    /// (`extend Point`, `extend <K> Box<K>`): those members serve every
+    /// instance, from the record's one struct. Any other target
+    /// (`Box<i32>`, `Box<*X>`, `Pair<B, A>`, `L<i32>::P`) gets a struct of
+    /// its own: a static has no receiver, so two instances' statics in one
+    /// struct are C++ overloads, and clang would pick between them by the
+    /// argument, not the one Kairo's call resolved to. The suffix is
+    /// `__of_` and the target's arguments (`Box<i32>`'s struct is
+    /// `__kairo_ext_Box__of_signed_sint`), or for a member of an instance
+    /// `__at_`, the instance, `::` and the arguments.
+    priv fn _ext_instance_suffix(self, x: *Declarations::ExtensionDecl, r: *RecordType) -> string {
+        if r->outer == &null
+            && !Speller::is_record_spec(r->decl)
+            && self._own_args(r, Speller::rep(x)) {
+            return ""
+        }
+
+        var t = self._scope_args_text(r, x)
+        if r->outer != &null {
+            return "__at_" + Speller::_ident_of_spelling(t)
+        }
+
+        return "__of_" + Speller::_ident_of_spelling(t[1..t.size() - 1].copy())
+    }
+
+    /// `r`'s template arguments as C++ spells them (args_str, `<signed
+    /// int>`; a specialization's own, spec_suffix, when `r` names it with
+    /// none), behind `outer::` for a member of an instance, and the same
+    /// text wherever a scope's name is asked for: the declaration, a call,
+    /// a header and every TU must name one struct. So the modes that change
+    /// a type's text by where it is written are off (may_alias, a hidden
+    /// local's `auto`, a header's lane spelling), and `x`'s own parameters
+    /// are spelled by position (`__kairo_ft0`), so two blocks of one partial
+    /// target agree. The arguments alone: an interface target (`extend
+    /// I<i32>`) has no C++ type to spell.
+    priv fn _scope_args_text(self, r: *RecordType, x: *Declarations::ExtensionDecl) -> string {
+        var ma = false
+        if !is_null_addr(self._cg) {
+            ma                  = self._cg->may_alias
+            self._cg->may_alias = false
+        }
+
+        var ah   = self.auto_hidden
+        var il   = self.inline_lanes
+        var *rn? = self.rename_tparams
+        self.auto_hidden    = false
+        self.inline_lanes   = false
+        self.rename_tparams = x
+        var v: [*Type]
+        for var i: usize = 0; i < r->args.size(); ++i {
+            v.push(r->args[i])
+        }
+
+        var out = if (v.size() > 0) => (self.args_str(v)) else => self.spec_suffix(r->decl)
+        if out.size() == 0 {
+            out = "<>"
+        }
+
+        if r->outer != &null {
+            out = self._type(r->outer) + "::" + out
+        }
+
+        self.auto_hidden    = ah
+        self.inline_lanes   = il
+        self.rename_tparams = rn
+        if !is_null_addr(self._cg) {
+            self._cg->may_alias = ma
+        }
+
+        return out
+    }
+
+    /// `sp`, a C++ type's spelling, as one identifier: a leading `::`
+    /// dropped, a space dropped unless it parts two identifier bytes,
+    /// letters and digits kept, every other byte `_` and one more (`::`
+    /// `__`, `_` `_u`, space `_s`, `<` `_l`, `>` `_g`, `,` `_c`, `*` `_p`,
+    /// `&` `_r`, anything else `_x` and two hex digits): `signed int *` is
+    /// `signed_sint_p`. A prefix code over the tokens, so two types never
+    /// give one name, which _path_ident does not promise (`int*` and
+    /// `int&` are both `int_` there): two instances sharing a struct is
+    /// the wrong call again, silently.
+    static fn _ident_of_spelling(const sp: string) -> string {
+        var hex       = "0123456789ABCDEF"
+        var out       = ""
+        var i:  usize = 0
+        if sp.size() >= 2 && sp.data()[0] == (':' as u8) && sp.data()[1] == (':' as u8) {
+            i = 2
+        }
+
+        while i < sp.size() {
+            var ch = sp.data()[i]
+            i += 1
+            if ch == (' ' as u8)
+                && !(i >= 2
+                    && is_ident_char(sp.data()[i - 2])
+                    && i < sp.size()
+                    && is_ident_char(sp.data()[i])) {
+                continue
+            }
+
+            if is_digit(ch) || (is_ident_start(ch) && ch != ('_' as u8)) {
+                out.push(ch)
+                continue
+            }
+
+            out += "_"
+            if ch == (':' as u8) && i < sp.size() && sp.data()[i] == (':' as u8) {
+                out += "_"
+                i += 1
+            } else if ch == ('_' as u8) {
+                out += "u"
+            } else if ch == (' ' as u8) {
+                out += "s"
+            } else if ch == ('<' as u8) {
+                out += "l"
+            } else if ch == ('>' as u8) {
+                out += "g"
+            } else if ch == (',' as u8) {
+                out += "c"
+            } else if ch == ('*' as u8) {
+                out += "p"
+            } else if ch == ('&' as u8) {
+                out += "r"
+            } else {
+                var b = ((ch) as u32)
+                out += "x"
+                out.push(hex.data()[(b >> 4) as usize])
+                out.push(hex.data()[(b & 15) as usize])
+            }
+        }
+
+        return out
     }
 
     /// `::ns::Point` as `ns__Point`: `::` becomes `__`, the leading one is

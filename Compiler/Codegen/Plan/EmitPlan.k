@@ -229,7 +229,8 @@ pub enum PlanMode derives u8 {
 
 /// `struct N::__kairo_ext_X`: every extension member of target X declared in
 /// namespace N, as one struct of static members (Compiler/Spec/Generics.md#partial-selection). One per
-/// (N, X); every extend block in that scope contributes. Always COMPLETE:
+/// (N, X) and per instance or partial target of a generic X
+/// (Speller::ext_scope_name); every extend block of that scope contributes. Always COMPLETE:
 /// all its blocks, priv members included, so its text is the same in every
 /// TU and header that carries it (invariant 11).
 pub class ExtScope {
@@ -238,8 +239,8 @@ pub class ExtScope {
     /// The target's layout decl for a record (a generic one's primary), or
     /// null for a builtin, which is keyed by `target_ty` instead.
     pub var target: *Decl? = null
-    /// The record target's TEMPLATE (EmitPlan::_scope_key): what scopes are
-    /// matched on, so every specialization's extensions share one struct.
+    /// The record target's TEMPLATE (EmitPlan::_scope_key): what a scope's
+    /// record is matched on; the name tells one instance's struct from another's.
     pub var key:       *Decl? = null
     pub var target_ty: *Type? = null
     /// The first extend block in source order: where the scope sits.

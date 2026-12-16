@@ -29,7 +29,7 @@ class C {
     fn op finally(self) { println(f"copy dtor {self.v}") }
 }
 
-class <U> Wrap {
+class <U: type> Wrap {
     pub var m: U
     pub fn Wrap(self, v: i32) { self.m = U(v) }
     @move
@@ -110,9 +110,9 @@ fn main() -> i32 {
 // REQUIRES: clang
 // RUN: rm -rf %t.d %t.o2.d
 // RUN: rm -f %t.exe %t.o2.exe
-// RUN: %kairo %s -o %t.exe --cache-dir %t.d
+// RUN: %kairo -fduck-generics %s -o %t.exe --cache-dir %t.d
 // RUN: %t.exe | %FileCheck %s --match-full-lines
-// RUN: %kairo %s -O2 -o %t.o2.exe --cache-dir %t.o2.d
+// RUN: %kairo -fduck-generics %s -O2 -o %t.o2.exe --cache-dir %t.o2.d
 // RUN: %t.o2.exe | %FileCheck %s --match-full-lines
 // CHECK:      dtor 1
 // CHECK-NEXT: -- plain temporary

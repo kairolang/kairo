@@ -6,7 +6,11 @@
 // and only a move of it is refused. non_transfer_generic_holds.k has the
 // refused ones.
 
-class Pin {
+interface Make {
+    fn Make(self)
+}
+
+class Pin impl Make {
     pub var n: i32 = 0
     fn Pin(self) { }
     @copy
@@ -23,7 +27,7 @@ fn <T> look(const x: T) -> i32 {
     return 0
 }
 
-fn <T> local_t(p: *T) -> i32 {
+fn <T impl Make> local_t(p: *T) -> i32 {
     var t: T = T()
     var w: T
     return 0
@@ -40,11 +44,11 @@ class <T> Box {
     }
 }
 
-class <T> Holder {
+class <T impl Make> Holder {
     pub var v: T = T()
 }
 
-class <T> Outer {
+class <T impl Make> Outer {
     pub var h: Holder<T> = Holder<T>()
 }
 

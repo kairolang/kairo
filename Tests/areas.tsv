@@ -830,6 +830,7 @@ cli/kcc/kcc_host_gcc_libdir.k	drv.target	link.core,tools.kcc
 cli/kcc/kcc_host_header_named_root.k	cxx.headers	tools.kcc,drv.target
 cli/kcc/kcc_include_bitint_wide.k	cxx.types	cxx.view,types.primitives,tools.kcc
 cli/kcc/kcc_include_order.k	tools.kcc	cxx.headers,interop.include-k
+cli/kcc/kcc_instance_extension_statics.k	extend	cxx.view,tools.kcc,interop.include-k,generics.specialization
 cli/kcc/kcc_interface_kinds.k	cxx.view	interop.include-k,cxx.types
 cli/kcc/kcc_jobs_kairo_cc1_when_compiled.k	tools.kcc	interop.include-k
 cli/kcc/kcc_kairo_heap_link.k	alloc.heap	drv.link,link.elf
@@ -1727,6 +1728,9 @@ codegen/extensions/generic_pattern_err.k	extend	expr.overloads
 codegen/extensions/inherit.k	extend	class.virtual,resolve.members
 codegen/extensions/inherited_bound_crossfile/main.k	extend	generics.instantiation,iface.conformance,mod.import-forms
 codegen/extensions/inherited_bound_run.k	extend	iface.conformance,generics.instantiation
+codegen/extensions/instance_statics_clash_run.k	extend	generics.specialization,generics.instantiation
+codegen/extensions/instance_statics_run.k	extend	generics.instantiation,expr.overloads
+codegen/extensions/instance_statics_xfile/main.k	extend	generics.instantiation,mod.import-forms
 codegen/extensions/module_scopes.k	extend	resolve.visibility,mod.import-forms
 codegen/extensions/nested.k	extend	resolve.members,resolve.visibility
 codegen/extensions/nullable_operators_run.k	extend	null.operators,ops.overloading
@@ -2635,6 +2639,8 @@ codegen/panic/order.k	lower.sequencing	panic.lowering
 codegen/panic/plain_enum_not_moved.k	enum.plain	panic.lowering
 codegen/panic/register_cliff.k	panic.lowering	null.layout,cg.options
 codegen/panic/register_cliff_builtin.k	null.layout	panic.lowering,lib.num
+codegen/panic/requirement_native_operator.k	panic.lowering	iface.witnesses,ops.overloading
+codegen/panic/requirement_self_generic.k	panic.lowering	iface.conformance,iface.witnesses,generics.instantiation
 codegen/panic/requirement_self_method.k	panic.lowering	iface.conformance,iface.witnesses,ops.overloading
 codegen/panic/return_local_move.k	panic.lowering	life.destruction,move.check
 codegen/panic/site_link_interface_pch.k	panic.lowering	cg.pch
@@ -4527,6 +4533,7 @@ sema/check/param_base_instances.k	class.crtp	generics.instantiation,iface.confor
 sema/check/param_base_rules.k	class.crtp	class.virtual,life.special-members
 sema/check/param_const_addr_read.k	params.passing	sema.const
 sema/check/param_const_fixit_out_of_line.k	params.passing	class.out-of-line
+sema/check/param_ctor_unbounded_errors.k	generics.unbounded	expr.calls,iface.conformance
 sema/check/param_never_mutated_loop.k	params.passing	flow.control
 sema/check/pointer_into_temporary.k	generators	lib.slice,life.destruction
 sema/check/pointer_offset_constant_oob.k	arrays	ptr.kinds
@@ -5906,6 +5913,7 @@ sema/pattern/unmatched_flag.k	drv.cli	match.lowering
 sema/pattern/void_arms.k	stmt.bindings	expr.control
 sema/pattern/xmod/compass.k	mod.import-forms	enum.plain
 sema/pattern/xmod/main.k	match.patterns	mod.import-forms
+sema/redecl_merge/extension_instance_static_twice.k	resolve.redecl	extend,generics.specialization
 sema/redecl_merge/extension_member_twice.k	resolve.redecl	extend
 sema/redecl_merge/extension_member_twice_ok.k	extend	resolve.redecl
 sema/redecl_merge/generic_decl_def_errors.k	resolve.redecl	generics.instantiation

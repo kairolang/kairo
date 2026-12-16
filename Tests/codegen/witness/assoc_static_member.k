@@ -46,7 +46,7 @@ extend Seven impl Kit {
     type Made = Zero
 }
 
-class <N> Wrap impl Make, Kit {
+class <N: type> Wrap impl Make, Kit {
     type Made = Zero
     pub var n: N
     fn Wrap(self, n: N) { self.n = n }
@@ -60,7 +60,7 @@ class S impl Store {
     fn S(self) { }
 }
 
-class <N> G impl Store {
+class <N: type> G impl Store {
     type Item = Wrap<N>
     fn G(self) { }
 }
@@ -79,13 +79,13 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
+// RUN: { %kairo -fduck-generics %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: {{error|warning}}
 
-// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo -fduck-generics %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: Make_witness<typename{{ ?}}::{{.*}}Store_witness<T>::Item>::make();
 
 // REQUIRES: clang
 // RUN: rm -rf %t.d
-// RUN: %kairo %s -o %t.exe --cache-dir %t.d
+// RUN: %kairo -fduck-generics %s -o %t.exe --cache-dir %t.d
 // RUN: %t.exe; test $? -eq 52

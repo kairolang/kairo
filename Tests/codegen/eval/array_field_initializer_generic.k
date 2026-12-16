@@ -4,8 +4,8 @@
 // reached through an instance or a nested scope rather than a plain class:
 // every default is lowered and the program runs.
 
-class <T> G {
-    pub var a: [T; 2] = [T(), T()]
+class <T impl Default> G {
+    pub var a: [T; 2] = [T::make_default(), T::make_default()]
 }
 
 class <eval N: usize> V {

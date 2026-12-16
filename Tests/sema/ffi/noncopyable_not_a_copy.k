@@ -1,6 +1,6 @@
 // SI1 follow-up: binding a non-copyable imported record to a reference
 // is not a copy. Only a by-value transfer of an lvalue is.
-// RUN: { %kairo --type-check-only %s 2>&1 || true; } | %FileCheck %s --allow-empty
+// RUN: { %kairo -fduck-generics --type-check-only %s 2>&1 || true; } | %FileCheck %s --allow-empty
 // CHECK-NOT: error
 
 ffi "c++" import "inputs/si1_noncopy.h"
@@ -11,7 +11,7 @@ fn use_const(const s: Stream) -> i32 { return s.w }
 fn use_inout(@inout s: Stream) -> i32 { return s.w }
 fn use_move(@move h: NCH) -> i32 { return h.n }
 
-fn <T, ...U> make(...args: U) -> T { return T(args...) }
+fn <T: type, ...U> make(...args: U) -> T { return T(args...) }
 
 fn main() -> i32 {
     var k = Sink(&getstream())              // C++ ctor taking Stream&

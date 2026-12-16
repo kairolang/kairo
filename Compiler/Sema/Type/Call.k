@@ -4967,8 +4967,8 @@ pub class <T: type> CallTyping {
     /// carry into `t.m()`. The arguments are a call of every constructor
     /// requirements of the bounds, Self as T, so a count or a type none takes
     /// is an error here, as at any call. A T whose bounds promise no
-    /// constructor at all stays unknown, as it always was: clang decides it
-    /// per instance.
+    /// constructor at all is the bound error `T{}` is (ControlTyping::
+    /// _param_init); a `: type` T stays unknown, the backend's per instance.
     priv fn _param_ctor_call(self, n: *CallExpr, gp: *GenericParamDecl) -> *Type? {
         var t: *Type? = self.dyn()->sc->types->generic_param(
             NameLookup::representative(gp->owner),
@@ -4983,7 +4983,22 @@ pub class <T: type> CallTyping {
 
         if cands.size() == 0 {
             self._type_args_blind(n)
-            self.dyn()->mark_unknown(n)
+            var cp: *GenericParamDecl? = self.dyn()->tu.op_checked_param(t)
+            if cp == &null {
+                self.dyn()->mark_unknown(n)
+                return &null
+            }
+
+            var ts = self.dyn()->tu.str(unwrap!(t))
+            var what = if (n->args.size() == 0) => ("a constructor taking no arguments")
+                       else => "a constructor taking these arguments"
+            self.dyn()->needs_bound(
+                n,
+                unwrap!(cp),
+                Substitution(self.dyn()->sc).bound_scopes(unwrap!(t)).size() > 0,
+                f"building '{ts}' needs a bound that declares {what}",
+            )
+
             return &null
         }
 

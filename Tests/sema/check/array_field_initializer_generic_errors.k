@@ -3,10 +3,10 @@
 // an initializer that copies an array is SC083E, both reported once at the
 // pattern, before any instance is lowered.
 
-class <T> A {
+class <T impl Default> A {
     eval E: [i32; 2] = [1, 2]
     // DIAG: array_field_initializer_generic_errors.k:[[@LINE-1]]:24: error [SC116E]: an initializer on an eval array-typed field is not yet supported
-    pub var a: [T; 2] = if true => [T(), T()] else => [T(), T()]
+    pub var a: [T; 2] = if true => [T::make_default(), T::make_default()] else => [T::make_default(), T::make_default()]
     // DIAG: array_field_initializer_generic_errors.k:[[@LINE-1]]:25: error [SC083E]: an array is not copyable
 }
 
