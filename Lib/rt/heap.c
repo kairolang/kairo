@@ -20,6 +20,8 @@
 #include <string.h>
 
 #if KAIRO_RT_HEAP_LARGE
+#include <pthread.h>
+#include <sched.h>
 #include <sys/mman.h>
 #endif
 
@@ -162,9 +164,22 @@ static unsigned char **live_blocks;
 static size_t          live_n, live_cap;
 static _Bool           live_busy;
 
+/* The lock is held across a mremap and a whole debug scan: a waiter yields
+ * its core after a few hundred spins instead of burning it. */
 static void live_lock(void) {
     while (__atomic_test_and_set(&live_busy, __ATOMIC_ACQUIRE)) {
-        while (__atomic_load_n(&live_busy, __ATOMIC_RELAXED)) {}
+        for (unsigned spins = 0; __atomic_load_n(&live_busy, __ATOMIC_RELAXED); ++spins) {
+            if (spins >= 256) {
+                sched_yield();
+                spins = 0;
+            }
+#if defined(__x86_64__) || defined(__i386__)
+            __builtin_ia32_pause();
+#elif defined(__aarch64__) || defined(__ARM_ARCH_6K__) || defined(__ARM_ARCH_6KZ__) \
+    || (defined(__arm__) && __ARM_ARCH >= 7)
+            __asm__ __volatile__("yield"); // a hint from ARMv6K on; plain ARMv6 spins without it
+#endif
+        }
     }
 }
 static void live_unlock(void) { __atomic_clear(&live_busy, __ATOMIC_RELEASE); }
@@ -187,8 +202,17 @@ static int live_grow(void) {
     return 1;
 }
 
+/* A child forked while another thread held the lock gets only the forking
+ * thread, so no holder: free the lock or its first large block hangs. */
+static void live_fork_child(void) { __atomic_clear(&live_busy, __ATOMIC_RELAXED); }
+
 static unsigned char *live_add(unsigned char *ptr) {
+    static _Bool atfork_set;
     live_lock();
+    if (!atfork_set) {
+        atfork_set = 1;
+        (void)pthread_atfork(NULL, NULL, live_fork_child);
+    }
     if (live_n < live_cap || live_grow()) {
         slot_set(ptr, live_n);
         live_blocks[live_n++] = ptr;

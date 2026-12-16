@@ -371,7 +371,9 @@ inline bool heap_holder_visit(void *block, size_t block_size, void *arg) {
 ///          their arenas' block records), which are not holders. A
 ///          live check's self-check after it frees replaced trees
 ///          (KAIRO_LIVE_DEBUG): anything it reports is a pointer that
-///          dangles.
+///          dangles, except one limit: a mapped block reused from the
+///          runtime's cache can be up to twice its length, and stale words
+///          from an earlier block in that tail can be reported too.
 inline ::std::string heap_scan_report(const AddrRanges &dead, const AddrRanges &own, const AddrRanges &where, size_t max, size_t &total) {
     total = 0;
 #if defined(__ELF__)

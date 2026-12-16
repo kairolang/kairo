@@ -62,9 +62,9 @@ fn main() -> i32 {
 // RUN: rm -rf %t.d %t.exe
 // RUN: %kairo %s -o %t.exe --cache-dir %t.d -I %S/../../Compiler --ffi-include %S/../../Lib/llvm-runtimes/llvm/include --ffi-include %llvm_gen_include --cxx-define LLVM_DISABLE_ABI_BREAKING_CHECKS_ENFORCING=1
 // RUN: %t.exe | %FileCheck %s
-// CHECK: 1 words point into a freed tree
-// CHECK-NEXT: {{^}}  the heap: block {{0x[0-9a-f]+}} of {{[0-9]+}} B, word at +{{248000|248008}} -> {{0x[0-9a-f]+}} in the tree
+// CHECK: , 1 words point into a freed tree
+// CHECK-NEXT: {{^}}  the heap: block 0x{{[0-9a-f]+}}010 of {{[0-9]+}} B, word at +{{248000|248008}} -> {{0x[0-9a-f]+}} in the tree
 // CHECK-NEXT: {{^}}      held by the heap: block {{0x[0-9a-f]+}} of {{[0-9]+}} B, word at +0
 // CHECK: total 1
-// CHECK: 0 words point into a freed tree
+// CHECK: , 0 words point into a freed tree
 // CHECK: after free 0
