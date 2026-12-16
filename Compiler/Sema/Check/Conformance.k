@@ -849,7 +849,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// element is. The row is recorded here, and OperatorLowering hands it
     /// to the call it makes (CallExpr::witness_row).
     priv fn _check_tuple_eq(self, b: *BinaryOperatorExpr) {
-        if b->lhs == &null || b->lhs->type_ == &null {
+        if is_null_addr(b->lhs) || b->lhs->type_ == &null {
             return
         }
 
@@ -871,10 +871,13 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     }
 
     /// The instance of the generic operator operator node `e` resolved
-    /// to (OperatorTyping::_record, MemberTyping), or null.
+    /// to (OperatorTyping::_record, MemberTyping, CastTyping's `op as`
+    /// of a generic extension), or null.
     priv fn _op_instance(self, e: *Expr) -> *InstanceEntry? {
         match e->kind {
-            case ExprKind::BinaryOperatorExpr {
+            case ExprKind::TypeCastExpr {
+                return cast<TypeCastExpr>(e)->op_instance
+            } case ExprKind::BinaryOperatorExpr {
                 return cast<BinaryOperatorExpr>(e)->op_instance
             } case ExprKind::UnaryOperatorExpr {
                 return cast<UnaryOperatorExpr>(e)->op_instance
@@ -6901,7 +6904,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                            d:     *Deduction,
                            b:     *BinaryOperatorExpr,
                            depth: u32 = 0) {
-        if b->lhs == &null || depth > 32 {
+        if is_null_addr(b->lhs) || depth > 32 {
             return
         }
 
@@ -7663,7 +7666,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// `d` binds the body's parameters, or null: `b` compares no tuple they
     /// type, or one that stays dependent.
     priv fn _dependent_tuple(self, b: *BinaryOperatorExpr, d: *Deduction) -> *Type? {
-        if b->lhs == &null {
+        if is_null_addr(b->lhs) {
             return &null
         }
 
@@ -9758,7 +9761,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 }
 
                 req     = f
-                rsrc    = if (srcs[i] != &null) => (srcs[i]) else => row->iface
+                rsrc    = srcs[i]
                 missing = self._req_name(req)
                 break
             }

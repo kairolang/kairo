@@ -1339,7 +1339,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
         for var i: usize = 0; i < n->params.size(); ++i {
             var *p = n->params[i]
-            if p == &null || p->is_self || p->type_ == &null || p->mode != ParamMode::Move {
+            if is_null_addr(p) || p->is_self || p->type_ == &null || p->mode != ParamMode::Move {
                 continue
             }
 

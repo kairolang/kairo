@@ -280,7 +280,12 @@ pub fn cxx_lref_inout(f: *FunctionDecl?, p: *ParamDecl?, marked: bool) -> bool {
 /// as a reference to an opaque alias. Such a return type has no Kairo shape
 /// even after Kairo's deduction (substitution leaves the opaque referee
 /// alone), so clang's specialization supplies it (_clang_substitute).
-pub fn has_opaque_ffi(t: *Type?) -> bool {
+///
+/// `deep` also looks into an instance's arguments: `make_pair`'s
+/// `pair<typename __unwrap_ref_decay<T1>::type, ...>` imports as a pair of
+/// opaques, which only clang's substitution can turn into `pair<i32, i32>`.
+/// Off for a parameter, where an opaque argument is the type as written.
+pub fn has_opaque_ffi(t: *Type?, deep: bool = false) -> bool {
     var *c? = canon_unqual(t)
     if c == &null {
         return false
@@ -291,15 +296,24 @@ pub fn has_opaque_ffi(t: *Type?) -> bool {
     }
 
     if isa<CXXLValueRefType>(c) {
-        return has_opaque_ffi(cast<CXXLValueRefType>(c)->referee)
+        return has_opaque_ffi(cast<CXXLValueRefType>(c)->referee, deep)
     }
 
     if isa<CXXRValueRefType>(c) {
-        return has_opaque_ffi(cast<CXXRValueRefType>(c)->referee)
+        return has_opaque_ffi(cast<CXXRValueRefType>(c)->referee, deep)
     }
 
     if isa<PointerType>(c) {
-        return has_opaque_ffi(cast<PointerType>(c)->pointee)
+        return has_opaque_ffi(cast<PointerType>(c)->pointee, deep)
+    }
+
+    if deep && isa<RecordType>(c) {
+        var *r = cast<RecordType>(c)
+        for var i: usize = 0; i < r->args.size(); ++i {
+            if has_opaque_ffi(r->args[i], true) {
+                return true
+            }
+        }
     }
 
     return false
@@ -725,7 +739,12 @@ pub class OvlResult {
     pub var receiver_bound: bool = false
     /// The call had more than one candidate. A cast on an argument may be what
     /// picked the winner, so the redundant-cast lint (SC031W) stays quiet.
-    pub var overloaded: bool      = false
+    pub var overloaded: bool = false
+    /// Another candidate takes a different type than the winner at some
+    /// parameter, so the backend ranks the set again from the call as
+    /// written: an integer literal is an int to it, and ties every other
+    /// integer, `bool` and pointer parameter (IntegerLiteralExpr::cxx_exact).
+    pub var type_rival: bool      = false
     pub var ded:        Deduction
     /// The type the call was made THROUGH, stripped of nullable and pointer:
     /// `obj.m(x)`'s `obj`. Filled by the caller after resolution, alongside
@@ -1454,6 +1473,7 @@ pub class OverloadResolution {
         out.outcome        = OvlOutcome::Selected
         out.decl           = w->f
         out.overloaded     = cs.size() > 1
+        out.type_rival     = self._type_rival(cs, w)
         out.arg_to_param   = w->arg_to_param.copy()
         out.via_free       = w->free
         out.receiver_bound = has_receiver && !w->free
@@ -1962,6 +1982,41 @@ pub class OverloadResolution {
         }
 
         return canon_unqual(c)
+    }
+
+    /// Another candidate of `cs` takes a different type than the winner `w`
+    /// at some parameter. The const and non-const `op []` take the same
+    /// types, and leave the backend nothing to tie on an argument.
+    priv fn _type_rival(self, const cs: [Candidate], w: *Candidate) -> bool {
+        var *wf? = w->f
+        if wf == &null {
+            return false
+        }
+
+        for var i: usize = 0; i < cs.size(); ++i {
+            var *rf? = cs[i].f
+            if rf == &null || rf == wf {
+                continue
+            }
+
+            for var k: usize = 0; k < wf->params.size() && k < rf->params.size(); ++k {
+                var *wp = wf->params[k]
+                var *rp = rf->params[k]
+                if is_null_addr(wp) || is_null_addr(rp) || wp->is_self || rp->is_self {
+                    continue
+                }
+
+                if wp->type_ == &null || rp->type_ == &null {
+                    return true
+                }
+
+                if canon_unqual(unwrap!(wp->type_)->canonical) != canon_unqual(unwrap!(rp->type_)->canonical) {
+                    return true
+                }
+            }
+        }
+
+        return false
     }
 
     /// defer mode: whether `winners` leave the choice to the instance. A tie
@@ -3197,10 +3252,12 @@ pub class OverloadResolution {
         var why = ""
         // The specialization's return type is wanted only where Kairo's
         // import of it is opaque: a return type that IS the SFINAE
-        // (`enable_if_t<cond, int>`, `-> decltype(...)`) has no Kairo shape.
+        // (`enable_if_t<cond, int>`, `-> decltype(...)`) has no Kairo shape,
+        // and neither has an instance argument spelled through a trait
+        // (`make_pair`'s `pair<typename __unwrap_ref_decay<T1>::type, ...>`).
         var want_ret = unwrap!(f)->return_type != &null
             && unwrap!(unwrap!(f)->return_type)->canonical != &null
-            && has_opaque_ffi(unwrap!(unwrap!(f)->return_type)->canonical)
+            && has_opaque_ffi(unwrap!(unwrap!(f)->return_type)->canonical, true)
         // So is one Kairo's deduction cannot finish: a parameter only
         // clang deduces (from a derived-class argument, `out << s` on an
         // ofstream against `basic_ostream<C, T>& operator<<(basic_ostream<C,
@@ -3852,9 +3909,9 @@ pub class OverloadResolution {
         // non-deducing whenever a typed argument deduces that parameter: it
         // waits for them, then takes the type they bound (`add(u, 2)` and
         // `add(2, u)` with `u: usize` are both T := usize), as it takes a
-        // concrete parameter's. Pack elements keep their order: each one is
-        // the next element pushed. An imported template deduces as C++ does,
-        // from the literal too.
+        // concrete parameter's. A type pack's elements keep their order: each
+        // one is the next element pushed. An imported template deduces as C++
+        // does, from the literal too.
         var order: [usize]
         var lits:  [usize]
         var later: [usize]
@@ -3873,7 +3930,7 @@ pub class OverloadResolution {
                 && self._non_deduced(unwrap!(pd->type_)->canonical) {
                 later.push(i)
             } else if pd != &null
-                && pj != ARG_PACK_TAIL
+                && (pj != ARG_PACK_TAIL || !param_is_type_pack(pd))
                 && (*args)[i].lit != LitKind::None
                 && !unwrap!(f)->is_imported()
                 && pd->type_ != &null
@@ -4622,10 +4679,20 @@ pub class OverloadResolution {
             return r
         }
 
+        // A pack over one dependent type (`fn <T> f(...xs: T)`, T no type
+        // pack) is a run of T's: each element deduces as a lone `x: T`
+        // does, so it ranks below as one. An imported pack keeps its own
+        // rules (C++ deduces `Args&&...` per element, here).
+        var one_type = false
+        if is_pack && !cxx && unwrap!(pt)->is_dependent() {
+            var *tp? = dyn_cast_if_present<GenericParamType>(pt)
+            one_type = tp == &null || !tp->is_pack
+        }
+
         // Pack element: the param's canonical is the pack's generic param
         // (VariadicPackType shares it). Bind nothing: a pack is one slot
         // with many types, and the registry does not model that yet. Accept.
-        if is_pack {
+        if is_pack && !one_type {
             // A type pack's element is the argument's own type, by value (a
             // literal its default): that is the instance's element, and what
             // C++'s `T... xs` deduces from the same argument.

@@ -1295,7 +1295,7 @@ pub class EmitWitness {
     priv fn _native_in(self, row: *ConformanceRow, t: *Type?, m: *FunctionDecl) -> bool {
         for var i: usize = 0; i < row->bound_rows.size(); ++i {
             var *br = row->bound_rows[i]
-            if br == &null || canon_unqual(br->conformer) != canon_unqual(t) {
+            if canon_unqual(br->conformer) != canon_unqual(t) {
                 continue
             }
 
@@ -1329,8 +1329,7 @@ pub class EmitWitness {
             var nested = false
             for var k: usize = 0; k < row->bound_rows.size(); ++k {
                 var *br = row->bound_rows[k]
-                if br != &null
-                    && canon_unqual(br->conformer) == canon_unqual(rt->args[i])
+                if canon_unqual(br->conformer) == canon_unqual(rt->args[i])
                     && self._tuple_decl(br) != &null {
                     nested = self._tuple_constexpr(br, m, depth + 1)
                 }
@@ -1358,7 +1357,7 @@ pub class EmitWitness {
         var arg     = "" // `op ==`'s other operand, or `hash`'s Hasher.
         for var i: usize = 0; i < m->params.size(); ++i {
             var *p = m->params[i]
-            if p != &null && !p->is_self {
+            if !is_null_addr(p) && !p->is_self {
                 arg = self._pname(m, p)
             }
         }

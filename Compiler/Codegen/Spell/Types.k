@@ -697,8 +697,7 @@ extend Speller {
                 // (`[*[i32; 2]]`) and anywhere else, so `&a` converts at
                 // the address-of (EmitIR::_unary) and nowhere later.
                 var *pe = cast<PointerType>(unwrap!(t))->pointee
-                if pe != &null
-                    && pe->canonical != &null
+                if pe->canonical != &null
                     && isa_and_present<FixedArrayType>(
                         canon_unqual(pe->canonical),
                     ) {
@@ -815,6 +814,11 @@ extend Speller {
                     name,
                 )
             } case TypeKind::GenericParamType {
+                var pe = self.pack_elem(t)
+                if pe.size() > 0 {
+                    return self._join(pe, name)
+                }
+
                 return self._join(
                     self._gparam(cast<GenericParamType>(unwrap!(t)), subst),
                     name,
@@ -2225,15 +2229,28 @@ extend Speller {
         return k
     }
 
+    /// A pack argument from `whole_pack_from` on is spelled expanded
+    /// (`T...`) even inside the `for` over that pack; before it, it is one
+    /// element (pack_start, pack_elem).
     fn args_str(self,
-                const args: [*Type],
-                subst:      *InstanceEntry? = null,
-                scope:      *Decl? = null,
-                raw_arrays: bool = false) -> string {
+                const args:      [*Type],
+                subst:           *InstanceEntry? = null,
+                scope:           *Decl? = null,
+                raw_arrays:      bool = false,
+                whole_pack_from: usize = 0) -> string {
         var s = "<"
         for var i: usize = 0; i < args.size(); ++i {
             if i > 0 {
                 s += ", "
+            }
+
+            var *g? = dyn_cast_if_present<GenericParamType>(
+                (args)[i]->canonical,
+            )
+
+            if g != &null && unwrap!(g)->is_pack && i >= whole_pack_from {
+                s += self._gparam(unwrap!(g), subst)
+                continue
             }
 
             // An imported C++ template's argument is the header's own type

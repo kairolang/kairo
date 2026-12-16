@@ -191,6 +191,7 @@ builtins/inline_slice.k	lib.slice	cg.options,lib.bounds
 builtins/inline_string.k	lib.string	cg.options
 builtins/inline_vector.k	lib.vector	cg.options,lib.bounds
 builtins/interop/abi_registers_x86_64.k	cxx.args	params.passing,lib.string,lib.vector,cg.target-cpu
+builtins/interop/as_move_only_rejected_by_sema.k	cxx.std-containers	iface.conformance,lib.map-set,conv.user
 builtins/interop/as_needs_copyable.k	cxx.std-containers	iface.conformance,lib.map-set,diag.registry,diag.rendering
 builtins/interop/as_witness_alone_run.k	cxx.std-containers	lib.map-set,move.copy
 builtins/interop/codegen_x86_64.k	cxx.std-containers	cg.options,lib.string,lib.vector
@@ -780,6 +781,8 @@ cli/kcc/kcc_box_generics.k	cxx.templates	cxx.view,cxx.args,tools.kcc
 cli/kcc/kcc_builtin_operator_bound.k	cxx.templates	iface.conformance,ops.builtin,ops.overloading
 cli/kcc/kcc_byte_string_host.k	strings.literals	cxx.view,tools.kcc
 cli/kcc/kcc_catch_cxx_exception.k	cxx.exceptions	panic.try-catch,tools.kcc
+cli/kcc/kcc_clang_cl_fo_directory.k	tools.kcc	drv.cli,target.windows,cxx.native-inputs
+cli/kcc/kcc_clang_cl_link_options.k	tools.kcc	drv.cli,drv.link,link.coff,target.windows
 cli/kcc/kcc_clang_cl_mode.k	tools.kcc	drv.cli,target.windows,cxx.native-inputs
 cli/kcc/kcc_compiler_probes.k	tools.kcc	drv.info
 cli/kcc/kcc_concept_bound.k	cxx.view	iface.conformance,interop.include-k
@@ -979,6 +982,7 @@ cli/linker/wasm_stack_size.k	link.wasm	drv.link
 cli/linker/wasm_threads.k	link.wasm	target.wasm
 cli/linker/xlinker_arg.k	link.core	drv.cli
 cli/linker/z_noexecstack.k	link.elf	-
+cli/migration/no_dead_null_compare.k	build.infra	ptr.kinds,null.operators
 cli/migration/no_inline_cpp.k	build.infra	-
 cli/parse/bool_values.k	drv.cli	-
 cli/parse/define_forms.k	drv.cli	pp.options,pp.macros
@@ -1388,6 +1392,7 @@ codegen/cxx_alloc_ops_imported_virtual_base.k	class.virtual	cxx.view
 codegen/cxx_fn_template_arg.k	cxx.calls	cxx.templates,ops.overloading,expr.calls
 codegen/cxx_fn_template_arg_import.k	cxx.calls	cxx.templates,mod.import-forms
 codegen/cxx_forwarding_lvalue.k	cxx.calls	cxx.templates,cxx.ref-returns,move.check
+codegen/cxx_make_pair_result_run.k	cxx.templates	cxx.types,cxx.std-containers
 codegen/cxx_new_nested_array_run.k	cxx.args	arrays,alloc.create
 codegen/cxx_new_type_param_run.k	cxx.args	generics.instantiation,alloc.create
 codegen/cxx_new_type_param_unbounded.k	cxx.args	generics.instantiation,alloc.create
@@ -2475,6 +2480,7 @@ codegen/operators/untyped_literal_operands_wide_run.k	ops.semantics	expr.literal
 codegen/opt4_run.k	cg.options	drv.caches,link.elf,opt.pipeline
 codegen/opt4_virtual_run.k	opt.devirt	cg.options,class.virtual,enum.adt,link.elf
 codegen/opt_level.k	cg.options	opt.pipeline,drv.cli
+codegen/overload_int_literal_vs_bool_run.k	expr.overloads	ops.subscript,expr.literals,cxx.calls
 codegen/packs/bound_conversions.k	packs	iface.conformance,conv.user
 codegen/packs/classes.k	packs	layout.records,class.virtual
 codegen/packs/ctor_from_pack.k	packs	expr.calls,generics.instantiation
@@ -2489,7 +2495,11 @@ codegen/packs/forwarding_mixed.k	packs	move.check,expr.calls
 codegen/packs/forwarding_reread.k	packs	move.check,iter.for-loops
 codegen/packs/functions.k	packs	expr.calls,expr.default-args
 codegen/packs/functions_run.k	packs	expr.calls,iter.for-loops
+codegen/packs/generic_slice_pack_deduce_run.k	packs	expr.overloads,generics.instantiation
+codegen/packs/generic_slice_pack_forward_run.k	packs	expr.overloads,generics.instantiation
 codegen/packs/pack_element_copy_run.k	packs	move.copy,params.passing
+codegen/packs/pack_element_record_run.k	packs	generics.instantiation,iter.for-loops
+codegen/packs/pack_whole_in_for_run.k	packs	generics.instantiation,iter.for-loops
 codegen/packs/primitive_bound_run.k	packs	iface.conformance,generics.instantiation
 codegen/packs/variadic_enum.k	packs	enum.adt,life.special-members
 codegen/packs/variadic_enum_move_only.k	packs	enum.adt,move.check
@@ -3087,6 +3097,7 @@ formatter/closure_head_colon.k	tools.kfmt	closures
 formatter/comments.k	tools.kfmt	parse.comments
 formatter/comments_after_closure_in_body.k	tools.kfmt	closures,parse.comments
 formatter/const_addr.k	tools.kfmt	parse.expr
+formatter/container_type_head_extend.k	tools.kfmt	extend,parse.expr
 formatter/crlf.k	tools.kfmt	source.locations
 formatter/empty_arg_list_chain.k	tools.kfmt	parse.expr,packs
 formatter/eval_assert.k	tools.kfmt	eval.constants,parse.stmt
@@ -4153,6 +4164,7 @@ sema/check/extend_unextendable_target.k	extend	ptr.kinds
 sema/check/extend_union_target.k	extend	class.unions
 sema/check/extension_bound_unmet.k	iface.conformance	extend
 sema/check/extension_bounds_conditional.k	expr.overloads	extend
+sema/check/extension_op_as_bound_unmet.k	iface.conformance	extend,conv.user
 sema/check/feature_gate_destructure.k	sema.unsupported	tuples
 sema/check/feature_gate_eval_stmt.k	sema.unsupported	eval.if
 sema/check/feature_gate_iter.k	iter.for-loops	lib.vector
@@ -4216,6 +4228,7 @@ sema/check/generic_record_bounds_forwarded.k	resolve.members	iface.conformance,g
 sema/check/generic_result_deduced_const_note.k	sema.const	generics.instantiation,expr.overloads,arrays
 sema/check/generic_reuse_move.k	move.check	generics.instantiation,move.copy
 sema/check/generic_slice_ops_unbounded.k	iface.conformance	lib.slice,lib.vector,ops.overloading
+sema/check/generic_slice_pack_deduce_reject.k	expr.overloads	packs,generics.instantiation
 sema/check/generic_uninit_local.k	life.init	iface.conformance,generics.unbounded
 sema/check/global_allocator_conformance.k	alloc.global	iface.conformance
 sema/check/global_allocator_private_fn.k	alloc.global	resolve.visibility
@@ -4782,6 +4795,8 @@ sema/ffi/cxx_body_moves/variadic_args.k	cxx.move-walk	move.check,cxx.args
 sema/ffi/cxx_body_moves/virtual_and_pointer_calls.k	cxx.move-walk	move.check,cxx.calls
 sema/ffi/cxx_bool_ref_condition.k	cxx.types	expr.control,cxx.args
 sema/ffi/cxx_byvalue_subscript_write.k	cxx.calls	ops.subscript,cxx.ref-returns,ops.builtin,sema.const
+sema/ffi/cxx_call_through_ref.k	cxx.calls	expr.calls,ops.overloading
+sema/ffi/cxx_call_through_ref_errors.k	expr.calls	cxx.calls,expr.overloads
 sema/ffi/cxx_compare_result_type.k	ops.overloading	ops.semantics
 sema/ffi/cxx_compare_result_type_errors.k	ops.overloading	ops.semantics
 sema/ffi/cxx_const_dependent_receiver_ok.k	cxx.templates	expr.calls,cxx.calls
@@ -4989,6 +5004,8 @@ sema/ffi/macro_const/values_msvc.k	cxx.macro-const	target.windows,expr.literals,
 sema/ffi/macro_const/views_a.k	cxx.macro-const	cxx.headers,drv.caches
 sema/ffi/macro_const/views_undef.k	cxx.macro-const	cxx.headers,drv.caches
 sema/ffi/macro_const/visibility.k	cxx.macro-const	cxx.headers,pp.macros
+sema/ffi/make_pair_result_type.k	cxx.templates	cxx.types,lib.map-set,cxx.std-containers
+sema/ffi/make_pair_result_type_reject.k	cxx.templates	cxx.types,conv.primitive
 sema/ffi/make_shared_other_set/main.k	cxx.templates	expr.overloads,cxx.headers
 sema/ffi/make_unique_incomplete_arg/main.k	cxx.templates	expr.overloads,cxx.headers
 sema/ffi/make_unique_kairo_class/main.k	cxx.templates	expr.overloads,cxx.args

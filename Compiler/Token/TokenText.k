@@ -42,7 +42,10 @@ import Location::SourceManager::SourceManager
 import Location::SourceRange::SourceRange
 import Macro::Sentinel::MacroSentinel
 import Support::Ascii::is_illegal_ascii
-import Support::NullAddr::unset_ptr
+import Support::NullAddr::{
+    is_null_addr,
+    unset_ptr,
+}
 import Token::Token::Token
 import Token::TokenCacheManager::TokenCacheManager
 import Token::TokenKind::{
@@ -185,7 +188,7 @@ pub class TokenText {
     /// resolves a token to its spelled text.
     pub static fn resolve(tok: Token, tcm: *TokenCacheManager) -> TokenText {
         eval if !defined!(NDEBUG) {
-            if !(tcm != &null) {
+            if is_null_addr(tcm) {
                 kairo::std::ice_fail(
                     r"TokenCacheManager is null in TokenText::resolve",
                 )
@@ -197,7 +200,7 @@ pub class TokenText {
         var *sm   = u.sm
 
         eval if !defined!(NDEBUG) {
-            if !(sm != &null) {
+            if is_null_addr(sm) {
                 kairo::std::ice_fail(
                     r"SourceManager is null in TokenText::resolve",
                 )
@@ -366,7 +369,7 @@ pub class TokenText {
     /// becomes the correct path once expansion can synthesize tokens.
     pub static fn spelling(tok: Token, tcm: *TokenCacheManager) -> string {
         eval if !defined!(NDEBUG) {
-            if !(tcm != &null) {
+            if is_null_addr(tcm) {
                 kairo::std::ice_fail(
                     r"TokenCacheManager is null in TokenText::spelling",
                 )
@@ -386,7 +389,7 @@ pub class TokenText {
     /// raw source slice for a RANGE (not a token).
     pub static fn from_range(range: SourceRange, sm: *SourceManager) -> TokenText {
         eval if !defined!(NDEBUG) {
-            if !(sm != &null) {
+            if is_null_addr(sm) {
                 kairo::std::ice_fail(
                     r"SourceManager is null in TokenText::from_range",
                 )

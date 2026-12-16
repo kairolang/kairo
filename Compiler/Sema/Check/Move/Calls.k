@@ -35,6 +35,7 @@ ffi "c++" import "vector"
 import AST::DeclFacts::{
     decl_is_cxx_handoff,
     param_is_plain_value,
+    peel_ref,
     type_may_be_destructive,
 }
 import AST::ExprFacts::{
@@ -128,7 +129,9 @@ extend MoveCheck {
 
         var fp: *FunctionPointerType? = null
         if f == &null && !is_null_addr(n->callee) && n->callee->type_ != &null {
-            var *t? = canon_unqual(self._tu.strip_nullable(n->callee->type_))
+            var *t? = canon_unqual(
+                self._tu.strip_nullable(peel_ref(n->callee->type_)),
+            )
 
             if t != &null && isa<FunctionPointerType>(t) {
                 fp = cast<FunctionPointerType>(t)

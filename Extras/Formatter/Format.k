@@ -3903,31 +3903,16 @@ pub class Formatter {
     /// class/struct/union/interface/extend/enum/module/`pub { }`/ffi block.
     /// `typebody`: a body rule 7.5 may keep on one line.
     priv fn _aggregate(self, st: u32, en: u32, els: *[Elem], typebody: bool) -> Doc {
-        var n          = self.toks.size()
-        var o          = n
-        var depth: i32 = 0
-        for var i = self._lb(st); i < n; ++i {
-            var t = self.toks[i]
-            if t.start >= en {
-                break
-            }
-
-            if t.kind == TokenKind::OpLParen || t.kind == TokenKind::OpLSquare {
-                depth += 1
-            }
-
-            if t.kind == TokenKind::OpRParen || t.kind == TokenKind::OpRSquare {
-                depth -= 1
-            }
-
-            if t.kind == TokenKind::OpLBrace && depth == 0 {
-                o = i
-                break
-            }
+        var n = self.toks.size()
+        var c = self._sig_before(en)
+        if self._kind_at(c) != TokenKind::OpRBrace {
+            return self._v(st, en) // forward declaration
         }
 
-        var c = self._sig_before(en)
-        if o >= n || self._kind_at(c) != TokenKind::OpRBrace || o >= c {
+        // The body opens at the `{` matching the closing `}`, not at the first
+        // `{` of the head: a set or map target holds its own (`extend <T> {T} {`).
+        var o = self._match_open(c, TokenKind::OpLBrace, TokenKind::OpRBrace)
+        if o >= n || o >= c || self.toks[o].start < st {
             return self._v(st, en) // forward declaration
         }
 
@@ -4495,18 +4480,22 @@ pub class Formatter {
         return e
     }
 
-    /// The `(` matching the `)` at token `j`, or toks.size().
-    priv fn _match_open(self, j: usize) -> usize {
+    /// The `open` matching the `close` at token `j` (`(` and `)` by default),
+    /// or toks.size().
+    priv fn _match_open(self,
+                        j:     usize,
+                        open:  TokenKind = TokenKind::OpLParen,
+                        close: TokenKind = TokenKind::OpRParen) -> usize {
         var depth: i32 = 0
         var k          = j + 1
         while k > 0 {
             k -= 1
             var t = self.toks[k].kind
-            if t == TokenKind::OpRParen {
+            if t == close {
                 depth += 1
             }
 
-            if t == TokenKind::OpLParen {
+            if t == open {
                 depth -= 1
                 if depth == 0 {
                     return k

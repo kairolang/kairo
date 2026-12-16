@@ -2400,7 +2400,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             var f: *Declarations::FieldDecl? = null
             var fs                           = decl_fields(rec)
             for var j: usize = 0; j < fs.size(); ++j {
-                if fs[j] != &null && !fs[j]->is_static() && decl_name(fs[j], self.ctx) == nm {
+                if !is_null_addr(fs[j]) && !fs[j]->is_static() && decl_name(fs[j], self.ctx) == nm {
                     f = fs[j]
                 }
             }

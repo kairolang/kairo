@@ -713,6 +713,7 @@ extend Speller {
                     subst,
                     scope,
                     true,
+                    Speller::pack_start(d),
                 )
             }
 
@@ -747,7 +748,13 @@ extend Speller {
 
             return self._record_name(
                 unwrap!(e)->primary,
-                self.args_str(unwrap!(e)->args, subst, scope),
+                self.args_str(
+                    unwrap!(e)->args,
+                    subst,
+                    scope,
+                    false,
+                    Speller::pack_start(unwrap!(e)->primary),
+                ),
                 scope,
             )
         }
@@ -759,7 +766,13 @@ extend Speller {
                 v.push(r->args[i])
             }
 
-            targs = self.args_str(v, subst, scope)
+            targs = self.args_str(
+                v,
+                subst,
+                scope,
+                false,
+                Speller::pack_start(d),
+            )
         }
 
         // `L<i32>::P`: the member of the enclosing instance, spelled
@@ -935,6 +948,38 @@ extend Speller {
         }
 
         return self.tparam_name(gps[g->param_index as usize], owner)
+    }
+
+    /// The type pack `t` inside the open `for x in xs` over it is one
+    /// element, `__remove_cvref(decltype(x))`. "" when no such loop is
+    /// open. Not `T...`: the loop body is the lambda the fold calls per
+    /// element, so a `T...` in it expands to every element at once (a
+    /// record that takes one argument there is clang's "too many template
+    /// arguments").
+    fn pack_elem(self, t: *Type?) -> string {
+        var k = self.pe_gp.size()
+        while k > 0 {
+            k -= 1
+            if t != &null && self.pe_gp[k] == t {
+                return "__remove_cvref(decltype(" + self.pe_name[k] + "))"
+            }
+        }
+
+        return ""
+    }
+
+    /// The index of `d`'s type pack in its argument list, which is where
+    /// a pack argument is the whole pack (`Seq<T...>`) and not one element
+    /// of it (`Box<T>`); `d`'s parameter count when it has none.
+    static fn pack_start(d: *Decl?) -> usize {
+        var gps = DeclFacts::decl_generic_params(d)
+        for var j: usize = 0; j < gps.size(); ++j {
+            if gps[j]->is_pack {
+                return j
+            }
+        }
+
+        return gps.size()
     }
 
     /// `sigil` goes between an unsubstituted pack's name and its `...`

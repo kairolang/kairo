@@ -337,11 +337,6 @@ pub class EmitIR {
     /// callee's deducing overload, whose by-value parameters take an
     /// ordinary argument and hand nothing over.
     prot var _deduced_args: bool = false
-    /// The type packs whose `for x in xs` bodies are open, innermost last,
-    /// with each one's binding name: a pack element's witness Self
-    /// (_witness_member).
-    prot var _pe_gp:   [*Type]
-    prot var _pe_name: [string]
     /// Eval generator iterables in the function, for unique names.
     prot var _ef_gens: usize = 0
     /// BodyMark bits by decl address (never a reserved key): the compile-time

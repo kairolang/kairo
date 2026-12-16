@@ -1242,7 +1242,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
             return true
         }
 
-        if n->lhs != &null
+        if !is_null_addr(n->lhs)
             && self.tu.is_tuple_requirement(f)
             && self.tu.compares_in_eval(n->lhs->type_) {
             return true
@@ -1264,7 +1264,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
     priv fn _left_to_instances(self,
                                n: *Expressions::BinaryOperatorExpr,
                                f: *Declarations::FunctionDecl) -> bool {
-        if self._ctx_fn == 0 || self._fns.size() == 0 || n->lhs == &null {
+        if self._ctx_fn == 0 || self._fns.size() == 0 || is_null_addr(n->lhs) {
             return false
         }
 

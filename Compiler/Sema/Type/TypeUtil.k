@@ -3100,7 +3100,7 @@ pub class TypeUtil {
     }
 
     priv fn _hash_iface(self) -> *Declarations::InterfaceDecl? {
-        if self.sc->well_known == &null {
+        if is_null_addr(self.sc->well_known) {
             return &null
         }
 
@@ -3141,7 +3141,7 @@ pub class TypeUtil {
 
             var others: usize = 0
             for var k: usize = 0; k < f->params.size(); ++k {
-                if f->params[k] != &null && !f->params[k]->is_self {
+                if !is_null_addr(f->params[k]) && !f->params[k]->is_self {
                     others += 1
                 }
             }

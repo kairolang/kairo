@@ -138,6 +138,7 @@ import Sema::SemaContext::{
 import Sema::Type::LaneRules::as_lane
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import Token::TokenKind::TokenKind
 
@@ -868,7 +869,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
             } case ExprKind::SubscriptExpr {
                 // a lane is no object: `v[i].m()` gets the lane's value, materialized
                 var *sub = cast<SubscriptExpr>(e)
-                if sub->base != &null && as_lane(sub->base->type_) != &null {
+                if !is_null_addr(sub->base) && as_lane(sub->base->type_) != &null {
                     return false
                 }
 

@@ -212,6 +212,9 @@ extend EmitIR {
     /// suffix is a declaration (`1u8` is a u8 wherever it stands), and C++
     /// re-reads a bare `1` as an int: an overload set, a deduced template
     /// argument or `auto` then picks a different entity than Sema did.
+    /// So is a literal Sema marked cxx_exact, an argument of an overloaded
+    /// call: `m[0]` over `op [] (usize)` and `op [] (bool)` is ambiguous to
+    /// clang, where Kairo admits no integer to the `bool`.
     ///
     /// The others borrow their bytes unless C++ cannot read them: a `_`
     /// separator (a user-defined-literal suffix to clang), the `0o` prefix
@@ -316,7 +319,7 @@ extend EmitIR {
         }
 
         // A Kairo suffix (`0xFFu8`).
-        var suffixed = d->has_flag(Immediate::IntFlags::HasSuffix) || is_byte
+        var suffixed = d->has_flag(Immediate::IntFlags::HasSuffix) || is_byte || n->cxx_exact
         if suffixed && n->type_ != &null {
             self._cg->out()->spell(
                 t.range,
@@ -535,11 +538,12 @@ extend EmitIR {
         return f"(static_cast<{self._spell._type(ty)}>({v}))"
     }
 
-    /// `-L` for an integer literal L that is suffixed or 2^63 or more: the
-    /// negated value itself, exactly typed, instead of a negation C++ does
-    /// in its own type. `-128i8` negated after the cast is the int 128, and
-    /// initializing an i8 with it is a constant-conversion warning; the i64
-    /// and i128 minimums overflow outright. Null when `n` is not that.
+    /// `-L` for an integer literal L that is suffixed, cxx_exact or 2^63 or
+    /// more: the negated value itself, exactly typed, instead of a negation
+    /// C++ does in its own type. `-128i8` negated after the cast is the int
+    /// 128, and initializing an i8 with it is a constant-conversion warning;
+    /// the i64 and i128 minimums overflow outright. Null when `n` is not
+    /// that.
     prot fn _negated_int_lit(self, n: *UnaryOperatorExpr) -> *IntegerLiteralExpr? {
         if !n->is_prefix() || n->op_token.kind != TokenKind::OpMinus {
             return &null
@@ -572,6 +576,7 @@ extend EmitIR {
         // a C macro use is exactly typed with no suffix flag, and a negative
         // one is `(-L)` around its magnitude: INT_MIN's is 2^31 at int
         if lit->has_suffix()
+            || lit->cxx_exact
             || lit->foreign != u32::MAX
             || lit->is_big()
             || lit->get_value_hi() != 0

@@ -406,7 +406,7 @@ pub class FieldOrderLint {
                  else => f"union '{self.sc->ctx->get_spelling(ud->name)}'"
         for var i: usize = 0; i < ud->fields.size(); ++i {
             var *f = ud->fields[i]
-            if f == &null || f->is_static() || f->is_eval() || f->type_ == &null {
+            if is_null_addr(f) || f->is_static() || f->is_eval() || f->type_ == &null {
                 continue
             }
 

@@ -485,6 +485,11 @@ pub class IntegerLiteralExpr derives Expr {
     /// The C type is an integer alias (is_int_alias): the tiebreak that
     /// picks `long` over `long long` for a C `long` value.
     pub var c_alias: bool = false
+    /// Sema's: the literal is an argument of an overloaded call and goes to
+    /// the backend exactly typed, as a suffixed one does. C++ reads a bare
+    /// `0` as an int, which ties with a `bool` overload (and a pointer one)
+    /// that Kairo never admits it to. Not copied: a fresh copy is untyped.
+    pub var cxx_exact: bool = false
 
     pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
@@ -505,6 +510,7 @@ pub class IntegerLiteralExpr derives Expr {
         node->foreign     = u32::MAX
         node->c_rank      = 255
         node->c_alias     = false
+        node->cxx_exact   = false
         node->init_annotations(&ctx->ast_alloc)
         return node
     }

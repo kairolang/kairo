@@ -36,6 +36,7 @@ import AST::DeclFacts::{
     param_is_plain_value,
     param_is_type_pack,
     param_type_pack_param,
+    peel_ref,
 }
 import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::{
@@ -161,7 +162,6 @@ extend EmitIR {
             )
 
             var arr = pt != &null
-                && pt->pointee != &null
                 && pt->pointee->canonical != &null
                 && isa_and_present<FixedArrayType>(
                     canon_unqual(pt->pointee->canonical),
@@ -1663,22 +1663,13 @@ extend EmitIR {
 
         // A pack element (`for x in xs` over `...xs: T`) as Self is the
         // element's own type, read off the binding _pack_for opened
-        // (`__remove_cvref(decltype(x))`). Not `T...`, the type speller's
-        // expansion, and not a bare `T` either: the fold would expand that
-        // in step with `xs`, but clang refuses an unexpanded pack in a
+        // (Speller::pack_elem). Not `T...`, the type speller's expansion,
+        // and not a bare `T` either: the fold would expand that in step
+        // with `xs`, but clang refuses an unexpanded pack in a
         // declaration's initializer, which a statement-expression lowering
-        // of the call puts it in.
-        var subj = ""
-        var *mc? = canon_unqual(me)
-        var k    = self._pe_gp.size()
-        while k > 0 {
-            k -= 1
-            if mc != &null && self._pe_gp[k] == mc {
-                subj = "__remove_cvref(decltype(" + self._pe_name[k] + "))"
-                break
-            }
-        }
-
+        // of the call puts it in. Unqualified: the Self of a `const T`
+        // element is the element.
+        var subj = self._spell.pack_elem(canon_unqual(me))
         if subj.size() == 0 {
             subj = self._spell.type_specifier(me)
         }
@@ -2491,7 +2482,8 @@ extend EmitIR {
             return &null
         }
 
-        var *t? = canon_unqual(c->type_)
+        // A C++ subscript is a `T&` (`v[0](3)`): the value is its referee.
+        var *t? = canon_unqual(peel_ref(c->type_))
         if t == &null || !isa<FunctionPointerType>(t) {
             return &null
         }

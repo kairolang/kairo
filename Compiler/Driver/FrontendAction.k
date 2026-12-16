@@ -7259,7 +7259,7 @@ priv fn _eval_ifs_declare_specs(tu: *TranslationUnit) -> bool {
 
     for var i: usize = 0; i < prog->items.size(); ++i {
         var *item = prog->items.get(i)
-        if item != &null
+        if !is_null_addr(item)
             && item->get_kind() == TopLevelKind::Stmt
             && _eval_if_declares_specs(item->as_stmt()) {
             return true
@@ -7288,7 +7288,7 @@ priv fn _eval_branch_declares_specs(s: *Stmt?) -> bool {
     for var i: usize = 0; i < b->body.size(); ++i {
         var *ds? = dyn_cast_if_present<DeclStmt>(b->body[i])
         if ds != &null {
-            if ds->decl != &null && _decl_declares_specs(ds->decl) {
+            if !is_null_addr(ds->decl) && _decl_declares_specs(ds->decl) {
                 return true
             }
         } else if _eval_if_declares_specs(b->body[i]) {

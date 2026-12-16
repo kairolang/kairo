@@ -47,7 +47,10 @@ ffi "c++" import "vector"
 import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::LangItems::entry_point_name
 import AST::Mixin::Annotation::VisibilityKind
-import AST::Node::Base::Decl
+import AST::Node::Base::{
+    Decl,
+    Type,
+}
 import AST::Node::Declarations
 import Codegen::CodegenContext::CodegenContext
 import Codegen::CodegenICE::codegen_ice
@@ -238,6 +241,11 @@ pub class Speller {
     /// spells there as that element, LowerTargets::adt_pack_elem(). Null
     /// everywhere else.
     pub var pack_alias: *Declarations::GenericParamDecl? = null
+    /// The type packs whose `for x in xs` bodies EmitIR has open, innermost
+    /// last, with each one's binding name: in there the pack's type is one
+    /// element's, `__remove_cvref(decltype(x))` (pack_elem).
+    pub var pe_gp:   [*Type]
+    pub var pe_name: [string]
     /// While InterfaceEmitter writes the payload structs of an ADT whose
     /// layout holds a `void` argument as an empty struct (EnumDecl::
     /// adt_void_unit, the Panic lang item): that enum, whose own non-pack

@@ -3004,7 +3004,7 @@ pub class <T: type> OperatorTyping {
         }
 
         for var i: usize = 0; i < cands.size(); ++i {
-            if cands[i] == &null || decl_extension_of(cands[i]) != &null {
+            if decl_extension_of(cands[i]) != &null {
                 return false
             }
         }

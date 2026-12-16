@@ -262,6 +262,7 @@ fn io_integer_literal_expr(ar: *ASTArchive, n: *IntegerLiteralExpr) {
         ar->sema_is(n->pinned_kind == 255, "IntegerLiteralExpr::pinned_kind")
         ar->sema_is(n->c_rank == 255, "IntegerLiteralExpr::c_rank")
         ar->sema_is(!n->c_alias, "IntegerLiteralExpr::c_alias")
+        ar->sema_is(!n->cxx_exact, "IntegerLiteralExpr::cxx_exact")
         if has && !ar->reading() {
             ar->sema_is(
                 n->imm == unwrap!(ar->ctx->get_payload_table(n->token))->get<Immediate::IntData>(

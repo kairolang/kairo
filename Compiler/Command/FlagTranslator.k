@@ -182,7 +182,7 @@ pub enum RevShape derives u8 {
     Flag,     ///< no value: kairo words verbatim
     Value,    ///< one value: kairo prefix + value (prefix ending in '=' joins)
     ValueSep, ///< one value: kairo flag, then the value as its own word
-    Commas,   ///< -Wl,a,b: one kairo word per comma piece
+    Commas,   ///< -Wl,a,b: one kairo word per comma piece; /link a b: one per word
     LdPair,   ///< a linker option and its value (-framework X): both to the link, as two words
 }
 
@@ -413,6 +413,9 @@ priv fn _fx_reverse_rows() -> [RevRow] {
     _fx_row(&r, "-unwindlib=", "--unwindlib=", RevShape::Value)
     _fx_row(&r, "-Wl,", "--ld-flags=", RevShape::Commas)
     _fx_row(&r, "-Xlinker", "--ld-flags=", RevShape::Value)
+    // clang-cl's /link holds every word after it as a linker option; only
+    // clang-cl's table has it, so a plain clang line never matches.
+    _fx_row(&r, "/link", "--ld-flags=", RevShape::Commas)
     // Apple frameworks: clang hands them to ld64; as unknown words they would
     // reach only the compile, and a link needing CoreServices (clang's DirectoryWatcher)
     // would fail on every FSEvents symbol.
@@ -2137,8 +2140,10 @@ pub class FlagTranslator {
     ///   and a clang-cl option that is an alias of a clang one (`/c`,
     ///   `/I`, `/D`) translates as that option. The clang-cl options
     ///   that name what kairo decides itself become kairo words: `/Fo`
-    ///   and `/Fe` the output, `/Tc` `/Tp` `/TC` `/TP` an input's
-    ///   language. The rest stay clang words, in the user's spelling.
+    ///   and `/Fe` the output (`/Fo<dir>/` the directory objects are kept
+    ///   in, named <stem>.obj as clang-cl names them), `/Tc` `/Tp` `/TC` `/TP`
+    ///   an input's language, `/link` and the words after it the link's.
+    ///   The rest stay clang words, in the user's spelling.
     ///
     /// ### Returns
     /// false when clang's table reports a missing value, or a clang-cl
@@ -2255,7 +2260,16 @@ pub class FlagTranslator {
                 // The object (/Fo) and the executable (/Fe) are kairo's -o.
                 if pname == "/Fo" || pname == "/Fe" {
                     var last = if (v.is_empty()) => (0 as u8) else => v.data()[v.size() - 1]
-                    if v.is_empty() || last == ('/' as u8) || last == ('\\' as u8) {
+                    var dir = last == ('/' as u8) || last == ('\\' as u8)
+                    // /Fo<dir>/ puts each object at <dir>/<stem>.obj: kairo's
+                    // directory for kept objects, which it creates.
+                    if pname == "/Fo" && dir {
+                        kairo_out.push("--cache-dir=" + v)
+                        ++it
+                        continue
+                    }
+
+                    if v.is_empty() || dir {
                         (error) = f"clang-cl option '{pname}' names a directory; kcc needs the output file's name"
                         return false
                     }

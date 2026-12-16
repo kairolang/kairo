@@ -3110,10 +3110,7 @@ pub class PPWalker {
                     unsafe &inv->parent_chain,
                 )
 
-                if args[k] != &null {
-                    @destroy args[k]
-                }
-
+                @destroy args[k]
                 args[k] = ex
             }
         }

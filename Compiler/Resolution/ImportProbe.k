@@ -1594,9 +1594,7 @@ pub class ImportResolver {
             }
         } else {
             for var i: usize = 0; i < self._roots.size(); ++i {
-                if self._roots[i] != &null {
-                    roots.push(self._roots[i])
-                }
+                roots.push(self._roots[i])
             }
         }
 

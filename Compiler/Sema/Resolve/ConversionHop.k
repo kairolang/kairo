@@ -70,6 +70,7 @@ import AST::OperatorFacts::OperatorFacts
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::SemaContext::SemaContext
 import Sema::Type::ArgumentDeduction::Deduction
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 /// The answer for one receiver type and one member name.
@@ -178,7 +179,7 @@ pub class ConversionHop {
     /// file scope or in a module, as its Self (`Buf<T>`), in the graph's
     /// file order. An imported C++ file has none.
     pub static fn owners(sc: *SemaContext, out: *[*Type]) {
-        if sc->g == &null {
+        if is_null_addr(sc->g) {
             return
         }
 

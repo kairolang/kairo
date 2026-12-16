@@ -688,7 +688,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         eval if !defined!(NDEBUG) {
-            if !(self.sc->types != &null) {
+            if is_null_addr(self.sc->types) {
                 kairo::std::ice_fail(
                     r"TypeResolution: canonical store not wired",
                 )

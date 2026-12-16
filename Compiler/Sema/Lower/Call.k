@@ -171,6 +171,7 @@ import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
 }
+import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
 import Support::NullAddr::is_null_addr
 import Token::Token::Token
@@ -911,7 +912,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
                             out.push(vals[s->index + k])
                         }
                     } else {
-                        out.push(self._pack(n, s, vals))
+                        out.push(self._pack(n, f, s, vals))
                     }
                 }
             }
@@ -1123,13 +1124,19 @@ pub class CallLowering derives ASTWriter<CallLowering> {
     }
 
     /// The pack run as a `Slice<E>` literal; ListLiteralLowering builds it.
-    priv fn _pack(self, n: *CallExpr, s: *PlanSlot, const vals: [*Expr]) -> *Expr {
+    priv fn _pack(self,
+                  n:          *CallExpr,
+                  f:          *FunctionDecl,
+                  s:          *PlanSlot,
+                  const vals: [*Expr]) -> *Expr {
         var *pt? = self._pack_type(unwrap!(s->param))
         if pt == &null {
             kairo::std::ice_fail(
                 "CallLowering: a one-type pack over a dependent element (`...xs: U`, U not a pack); not lowered yet",
             )
         }
+
+        pt = self._pack_at(n, f, unwrap!(s->param), unwrap!(pt))
 
         var *lit = ListLiteralExpr::create(self.ctx, n->range)
         var b    = self.list_builder<*Expr>()
@@ -1144,6 +1151,36 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         lit->slice_ctor     = self._slice()
         lit->owner_ctor     = &null
         return lit
+    }
+
+    /// `pt`, the slice of a generic function's `...xs: T` (`Slice<T>`, T the
+    /// callee's own), at this call: the element T is what the call's instance
+    /// binds, or in a generic body the arguments it still names. `pt` as it is
+    /// when the call binds none.
+    priv fn _pack_at(self, n: *CallExpr, f: *FunctionDecl, p: *ParamDecl, pt: *Type) -> *Type {
+        if !pt->is_dependent() {
+            return pt
+        }
+
+        var args: [*Type]
+        var *ie?          = n->instance
+        if ie != &null {
+            args = ie->args.copy()
+        } else {
+            for var k: usize = 0; k < n->dep_args.size(); ++k {
+                args.push(n->dep_args[k])
+            }
+        }
+
+        if args.size() == 0 {
+            return pt
+        }
+
+        var sub = Substitution(self.sc)
+        sub.bind_instance_args(f, args, true)
+        var *el? = sub.substitute(canon_unqual(unwrap!(p->type_)->canonical))
+        var *sl? = self.tu.slice_of(el)
+        return if (sl != &null) => unwrap!(sl) else => pt
     }
 
     priv fn _slice(self) -> *Decl {

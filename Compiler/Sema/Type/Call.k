@@ -802,6 +802,33 @@ pub class <T: type> CallTyping {
         b.emit()
     }
 
+    /// The integer literal `e` (`0`, `(0)`, `-1`) as the argument of a call
+    /// with a type rival (OvlResult::type_rival) goes to the backend exactly
+    /// typed (IntegerLiteralExpr::cxx_exact). A bare `0` is an int to C++,
+    /// which ties `usize` and `bool` overloads for it, though Kairo admits
+    /// no integer to a `bool`. An `i32` is an int already.
+    /// shortcut: folded literal arithmetic (`1 + 2`) stays an int, not
+    /// pinned; pin the folded value if one ever ties.
+    priv fn _pin_int_literal(self, e: *Expr?) {
+        var *x? = strip_parens(e)
+        var *u? = dyn_cast_if_present<UnaryOperatorExpr>(x)
+        if u != &null && u->is_prefix() && u->op_token.kind == TokenKind::OpMinus {
+            x = strip_parens(u->operand)
+        }
+
+        var *lit? = dyn_cast_if_present<IntegerLiteralExpr>(x)
+        if lit == &null || lit->type_ == &null {
+            return
+        }
+
+        if !self.dyn()->tu.is_integer(lit->type_)
+            || self.dyn()->tu.kind_of(lit->type_) == BuiltinKind::I32 {
+            return
+        }
+
+        lit->cxx_exact = true
+    }
+
     /// The type parameter `p` of the selected `f` takes in the call `r`
     /// resolved: `Self` and the receiver's and the call's generic arguments
     /// substituted, as finish_call_args reads each argument's slot. Null
@@ -1049,6 +1076,12 @@ pub class <T: type> CallTyping {
                 self.dyn()->push_null_target(unwrap!(a->expr), p->type_, p)
                 self.dyn()->type_of(a->expr, et)
                 self.dyn()->pop_null_target()
+                // The backend picks among the overloads again, and for a
+                // bare literal it picks as C++ does.
+                if a->lit == LitKind::Int && r->type_rival && !f->is_imported() {
+                    self._pin_int_literal(a->expr)
+                }
+
                 self._check_concrete_into_param(
                     a,
                     pt,
@@ -1544,8 +1577,9 @@ pub class <T: type> CallTyping {
 
         // An imported template whose declared return type IS its SFINAE
         // (`enable_if_t<cond, int>`, `-> decltype(...)`) imports opaque;
-        // clang's specialization has the real one (_clang_substitute).
-        if r->cxx_ret != &null && has_opaque_ffi(rt) {
+        // clang's specialization has the real one (_clang_substitute); so
+        // does an instance argument that imports opaque (`make_pair`).
+        if r->cxx_ret != &null && has_opaque_ffi(rt, true) {
             rt = r->cxx_ret
         }
 
@@ -4743,7 +4777,8 @@ pub class <T: type> CallTyping {
         return true
     }
 
-    /// Call through a function-pointer-typed value.
+    /// Call through a function-pointer-typed value, or a C++ reference to
+    /// one (`v[0](3)` on a `vector` of function pointers).
     priv fn _call_through(self, n: *CallExpr, t: *Type?) -> *Type? {
         if t == &null {
             self._type_args_blind(n)
@@ -4755,6 +4790,11 @@ pub class <T: type> CallTyping {
 
             return &null
         }
+
+        // C++ subscript or accessor gives a `T&`, the callable (or function
+        // object) is its referee; cv stays so a const object picks the const
+        // operator()
+        t = peel_ref(t)
 
         // A nullable callable proven non-null here is called through its
         // value (Compiler/Spec/Nullables.md#narrowed-reads); one that is not is the nullness error.
