@@ -9,7 +9,8 @@
  *   least KAIRO_RT_HEAP_LARGE_MIN bytes at no more than
  *   KAIRO_RT_HEAP_LARGE_ALIGN alignment may sit in an anonymous mapping of
  *   its own, outside mimalloc, behind a header of 16 bytes (or of its
- *   alignment, when that is more) that records the mapping's length. A
+ *   alignment, when that is more) that records the mapping's length and
+ *   the block's slot on a list of the mapped blocks in use. A
  *   fresh allocation reuses a cached mapping, else maps at or above a
  *   threshold that rises the way glibc's mmap threshold does (rt/heap.c),
  *   else is mimalloc's. A mimalloc block that realloc grows past its usable
@@ -32,7 +33,8 @@
  *       KAIRO_RT_HEAP_CACHE_SLOTS mappings of KAIRO_RT_HEAP_CACHE_MAX bytes
  *       and a header page each.
  *
- *   Nothing outside a mapped block records which heap holds it: every
+ *   That list is only for walking the heap (kairo_rt_heap_visit_mapped);
+ *   nothing outside a mapped block records which heap holds it: every
  *   free, resize and realloc gets the size and alignment the block was last
  *   made with (alloc.k's contract), and mimalloc's page map decides.
  *   A block smaller than KAIRO_RT_HEAP_LARGE_MIN is always mimalloc's: a
@@ -105,6 +107,13 @@ void kairo_rt_heap_large_free(unsigned char *ptr, size_t size) KAIRO_RT_NOEXCEPT
  * nothing changed). */
 KAIRO_RT_BOOL kairo_rt_heap_resize(unsigned char *ptr, size_t old_size, size_t new_size, size_t align) KAIRO_RT_NOEXCEPT;
 unsigned char *kairo_rt_heap_realloc(unsigned char *ptr, size_t old_size, size_t new_size, size_t align) KAIRO_RT_NOEXCEPT;
+
+/* Calls visit on every mapped block in use, with the bytes from the block's
+ * start to its mapping's end, until it returns false; nothing where no block
+ * is mapped. A heap walk's other half beside mimalloc's (a debug scan): the
+ * blocks cannot be freed, moved or shrunk while it runs, so visit must not
+ * allocate, free or resize a large block. */
+void kairo_rt_heap_visit_mapped(KAIRO_RT_BOOL (*visit)(void *block, size_t size, void *arg), void *arg) KAIRO_RT_NOEXCEPT;
 
 #if defined(__KAIRO_SYSTEM_STATIC_HEAP__) && !defined(__kairo_env_code16__)
 /* Where the os layer supplies the runtime, StaticHeap is mimalloc's page

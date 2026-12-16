@@ -32,6 +32,7 @@ alloc/generic_arg_complete_reject.k	iface.conformance	generics.instantiation
 alloc/large_blocks.k	alloc.heap	alloc.global
 alloc/large_cache_bound.k	alloc.heap	-
 alloc/large_grow_resident.k	alloc.heap	-
+alloc/large_live_scan.k	alloc.heap	incr.sema,cxx.headers
 alloc/large_realloc_c_block.k	alloc.heap	alloc.global
 alloc/large_regrow_resident.k	alloc.heap	-
 alloc/large_resize_in_place.k	alloc.heap	alloc.global

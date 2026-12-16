@@ -120,6 +120,9 @@ __attribute__((weak)) bool mi_heap_visit_blocks(struct mi_heap_s *heap,
                                                                 size_t,
                                                                 void *),
                                                 void *arg);
+// Lib/rt/heap.h: the large blocks the runtime maps outside mimalloc. Weak
+// for the same reason; a runtime without it walks mimalloc's blocks only.
+__attribute__((weak)) void kairo_rt_heap_visit_mapped(bool (*visit)(void *block, size_t size, void *arg), void *arg) noexcept;
 #endif
 }
 
@@ -253,15 +256,30 @@ struct HeapScan {
 };
 
 #if defined(__ELF__)
-inline bool heap_scan_visit(const struct mi_heap_s *,
-                            const struct kairo_mi_heap_area *,
-                            void  *block,
-                            size_t block_size,
-                            void  *arg) {
-    if (block == nullptr) {
-        return true;
-    }
+/// One block in use and its size; false stops the walk.
+using HeapBlockVisit = bool (*)(void *block, size_t size, void *arg);
 
+struct HeapVisit {
+    HeapBlockVisit visit;
+    void          *arg;
+};
+
+inline bool heap_visit_mi(const struct mi_heap_s *, const struct kairo_mi_heap_area *, void *block, size_t size, void *arg) {
+    auto *v = static_cast<HeapVisit *>(arg);
+    return block == nullptr || v->visit(block, size, v->arg);
+}
+
+/// Every heap block in use, mimalloc's and then the runtime's mapped ones
+/// (a vector or string of 128 KiB or more on Linux is one), until \p visit
+/// returns false. Caller checks mi_heap_visit_blocks is linked.
+inline void heap_visit_blocks(HeapBlockVisit visit, void *arg) {
+    HeapVisit v{visit, arg};
+    if (mi_heap_visit_blocks(mi_heap_main(), true, &heap_visit_mi, &v) && kairo_rt_heap_visit_mapped != nullptr) {
+        kairo_rt_heap_visit_mapped(visit, arg);
+    }
+}
+
+inline bool heap_scan_visit(void *block, size_t block_size, void *arg) {
     auto *s = static_cast<HeapScan *>(arg);
     // A dead tree's own block (kept by the arena recycler, or poisoned) is
     // not a holder; nor are this scan's tables.
@@ -317,13 +335,9 @@ struct HeapHolder {
 };
 
 #if defined(__ELF__)
-inline bool heap_holder_visit(const struct mi_heap_s *,
-                              const struct kairo_mi_heap_area *,
-                              void  *block,
-                              size_t block_size,
-                              void  *arg) {
+inline bool heap_holder_visit(void *block, size_t block_size, void *arg) {
     auto *s = static_cast<HeapHolder *>(arg);
-    if (block == nullptr || (uintptr_t)block == s->skip) {
+    if ((uintptr_t)block == s->skip) {
         return true;
     }
 
@@ -377,7 +391,7 @@ inline ::std::string heap_scan_report(const AddrRanges &dead, const AddrRanges &
     scan.skip[1] = dead.ranges.data();
     scan.skip[2] = where.ranges.data();
     scan.skip[3] = own.ranges.data();
-    mi_heap_visit_blocks(mi_heap_main(), true, &heap_scan_visit, &scan);
+    heap_visit_blocks(&heap_scan_visit, &scan);
     total = scan.total;
     char          buf[512];
     ::std::string out;
@@ -406,7 +420,7 @@ inline ::std::string heap_scan_report(const AddrRanges &dead, const AddrRanges &
         uintptr_t lo = h.block, hi = h.block + h.size;
         for (int up = 0; up < HEAP_SCAN_CHAIN_DEPTH; ++up) {
             HeapHolder hh{lo, hi, lo};
-            mi_heap_visit_blocks(mi_heap_main(), true, &heap_holder_visit, &hh);
+            heap_visit_blocks(&heap_holder_visit, &hh);
             if (hh.block == 0) {
                 break;
             }

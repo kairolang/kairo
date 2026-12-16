@@ -112,7 +112,9 @@ static unsigned char *mi_side_realloc(unsigned char *ptr, size_t old_size, size_
 /* A mapped block's layout: the mapping starts on a page, the block starts
  * hdr_len(align) bytes into it (at least 16, and a multiple of the
  * alignment, which the mapping's page start then gives), and the two words
- * just below the block hold that offset and the mapping's length. The
+ * just below the block hold its slot in the live list (below) and the
+ * mapping's length with that offset / 16 in its low 12 bits, which a length
+ * of whole 4096-byte pages leaves zero (the offset is at most 4096). The
  * length is the mapping's own, which may be up to twice what the block's
  * size needs: a block that takes a longer cached mapping keeps all of it,
  * so growing into it costs neither a system call nor a page fault. */
@@ -129,21 +131,81 @@ static size_t map_len(size_t size, size_t hdr) {
     return (size + hdr + (KAIRO_RT_HEAP_LARGE_ALIGN - 1)) & ~(KAIRO_RT_HEAP_LARGE_ALIGN - 1);
 }
 
+#define KAIRO_RT_HEAP_PAGE_BITS (KAIRO_RT_HEAP_LARGE_ALIGN - 1)
+
+/* Sets the offset and length word; the slot word is the live list's. */
 static unsigned char *hdr_set(unsigned char *base, size_t hdr, size_t len) {
-    unsigned char *ptr = base + hdr;
-    memcpy(ptr - 16, &hdr, sizeof hdr);
-    memcpy(ptr - 8, &len, sizeof len);
+    unsigned char *ptr  = base + hdr;
+    size_t         word = len | (hdr >> 4);
+    memcpy(ptr - 8, &word, sizeof word);
     return ptr;
 }
-static size_t hdr_of(const unsigned char *ptr) {
-    size_t hdr;
-    memcpy(&hdr, ptr - 16, sizeof hdr);
-    return hdr;
+static size_t hdr_word(const unsigned char *ptr) {
+    size_t word;
+    memcpy(&word, ptr - 8, sizeof word);
+    return word;
 }
-static size_t len_of(const unsigned char *ptr) {
-    size_t len;
-    memcpy(&len, ptr - 8, sizeof len);
-    return len;
+static size_t hdr_of(const unsigned char *ptr) { return (hdr_word(ptr) & KAIRO_RT_HEAP_PAGE_BITS) << 4; }
+static size_t len_of(const unsigned char *ptr) { return hdr_word(ptr) & ~KAIRO_RT_HEAP_PAGE_BITS; }
+
+/* The live list: every mapped block handed out and not freed, so a heap
+ * walk (kairo_rt_heap_visit_mapped) reads them beside mimalloc's blocks.
+ * A dense array in a mapping of its own (never a block of the heap it
+ * lists), each block's slot in the word at ptr - 16, so adding, removing
+ * (the last entry moves into the hole) and moving a block are O(1). One
+ * spin lock guards it, held across a mremap that moves or shrinks a listed
+ * block, so a walk never reads a mapping that is gone or a stale length.
+ * A block the list had no room for (its own mmap failed) gets slot
+ * LIVE_NONE and is still a correct block, only not walked. */
+#define LIVE_NONE SIZE_MAX
+static unsigned char **live_blocks;
+static size_t          live_n, live_cap;
+static _Bool           live_busy;
+
+static void live_lock(void) {
+    while (__atomic_test_and_set(&live_busy, __ATOMIC_ACQUIRE)) {
+        while (__atomic_load_n(&live_busy, __ATOMIC_RELAXED)) {}
+    }
+}
+static void live_unlock(void) { __atomic_clear(&live_busy, __ATOMIC_RELEASE); }
+
+static void slot_set(unsigned char *ptr, size_t i) { memcpy(ptr - 16, &i, sizeof i); }
+static size_t slot_of(const unsigned char *ptr) {
+    size_t i;
+    memcpy(&i, ptr - 16, sizeof i);
+    return i;
+}
+
+/* Under the lock. */
+static int live_grow(void) {
+    size_t cap = live_cap == 0 ? KAIRO_RT_HEAP_LARGE_ALIGN / sizeof *live_blocks : live_cap * 2;
+    void  *p   = live_cap == 0 ? mmap(NULL, cap * sizeof *live_blocks, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0)
+                               : mremap(live_blocks, live_cap * sizeof *live_blocks, cap * sizeof *live_blocks, MREMAP_MAYMOVE);
+    if (p == MAP_FAILED) { return 0; }
+    live_blocks = (unsigned char **)p;
+    live_cap    = cap;
+    return 1;
+}
+
+static unsigned char *live_add(unsigned char *ptr) {
+    live_lock();
+    if (live_n < live_cap || live_grow()) {
+        slot_set(ptr, live_n);
+        live_blocks[live_n++] = ptr;
+    } else {
+        slot_set(ptr, LIVE_NONE);
+    }
+    live_unlock();
+    return ptr;
+}
+
+/* Under the lock. */
+static void live_remove(const unsigned char *ptr) {
+    size_t i = slot_of(ptr);
+    if (i == LIVE_NONE) { return; }
+    unsigned char *last = live_blocks[--live_n];
+    live_blocks[i]      = last;
+    slot_set(last, i);
 }
 
 /* A large-sized block is a mapping of ours unless mimalloc's page map holds
@@ -247,11 +309,11 @@ static unsigned char *map_block(size_t size, size_t align, int zeroed, int fresh
     if (!zeroed) {
         size_t         have;
         unsigned char *c = cache_take(len, &have);
-        if (c != NULL) { return hdr_set(c, hdr, have); }
+        if (c != NULL) { return live_add(hdr_set(c, hdr, have)); }
     }
     if (fresh_ok) {
         void *p = mmap(NULL, len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-        if (p != MAP_FAILED) { return hdr_set((unsigned char *)p, hdr, len); }
+        if (p != MAP_FAILED) { return live_add(hdr_set((unsigned char *)p, hdr, len)); }
     }
     return mi_side_alloc(size, align, zeroed);
 }
@@ -269,6 +331,9 @@ void kairo_rt_heap_large_free(unsigned char *ptr, size_t size) {
     }
     size_t         len  = len_of(ptr);
     unsigned char *base = ptr - hdr_of(ptr);
+    live_lock();
+    live_remove(ptr);
+    live_unlock();
     if (cache_put(base, len)) { return; }
     munmap(base, len);
     raise_threshold(&fresh_min, len);
@@ -284,12 +349,28 @@ static _Bool mapped_resize(unsigned char *ptr, size_t old_size, size_t new_size)
     size_t hdr = hdr_of(ptr), len = len_of(ptr), need = map_len(new_size, hdr);
     if (need == 0) { return 0; }
     if (need <= len && (new_size >= old_size || need > len / 2)) { return 1; }
-    if (mremap(ptr - hdr, len, need, 0) == MAP_FAILED) { return need < len; }
-    hdr_set(ptr - hdr, hdr, need);
-    return 1;
+    live_lock();
+    _Bool done = mremap(ptr - hdr, len, need, 0) != MAP_FAILED;
+    if (done) { hdr_set(ptr - hdr, hdr, need); }
+    live_unlock();
+    return done || need < len;
 }
 
 #endif /* KAIRO_RT_HEAP_LARGE */
+
+void kairo_rt_heap_visit_mapped(KAIRO_RT_BOOL (*visit)(void *block, size_t size, void *arg), void *arg) {
+#if KAIRO_RT_HEAP_LARGE
+    live_lock();
+    for (size_t i = 0; i < live_n; ++i) {
+        unsigned char *p = live_blocks[i];
+        if (!visit(p, len_of(p) - hdr_of(p), arg)) { break; }
+    }
+    live_unlock();
+#else
+    (void)visit;
+    (void)arg;
+#endif
+}
 
 _Bool kairo_rt_heap_resize(unsigned char *ptr, size_t old_size, size_t new_size, size_t align) {
 #if KAIRO_RT_HEAP_LARGE
@@ -311,8 +392,13 @@ unsigned char *kairo_rt_heap_realloc(unsigned char *ptr, size_t old_size, size_t
         /* mremap moves page table entries rather than bytes: no copy. */
         size_t hdr = hdr_of(ptr), len = len_of(ptr), need = map_len(new_size, hdr);
         if (need == 0) { return NULL; }
-        void *q = mremap(ptr - hdr, len, need, MREMAP_MAYMOVE);
-        return q == MAP_FAILED ? NULL : hdr_set((unsigned char *)q, hdr, need);
+        live_lock();
+        void          *q = mremap(ptr - hdr, len, need, MREMAP_MAYMOVE);
+        unsigned char *r = q == MAP_FAILED ? NULL : hdr_set((unsigned char *)q, hdr, need);
+        /* the slot word moved with the block */
+        if (r != NULL && slot_of(r) != LIVE_NONE) { live_blocks[slot_of(r)] = r; }
+        live_unlock();
+        return r;
     }
     if (!old_mapped && new_large) {
         /* mimalloc's block stays mimalloc's unless it grows past both its
