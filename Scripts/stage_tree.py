@@ -10,6 +10,7 @@
 #                 builtin       Lib/builtin, the builtin module tree
 #                 std           Lib/std, the standard library tree
 #                 os            Lib/os, the os library tree (when present)
+#                 sys           Scripts/sys_gen.py's output for Lib/sys (Lib/sys is the generator's input)
 #                 rt            Lib/rt, the runtime sources
 #   <tree>/share/kairo/templates/ Extras/Templates, the projects `kairo --init`
 #                 copies (Driver/CompilerInit.k finds them beside bin/)
@@ -164,8 +165,11 @@ COMPONENT_LD_ROOT = Path(getenv("KAIRO_WASM_COMPONENT_LD_ROOT", str(BUILD_DIR / 
 
 LIB_TREES = ["builtin", "std", "rt"]
 # Library roots the compiler looks for in lib/ and does not require: staged
-# when the checkout has them.
-LIB_TREES_IF_PRESENT = ["os"]
+# when the checkout has them (package_release.py requires both).
+LIB_TREES_IF_PRESENT = ["os", "sys"]
+# lib/sys is not a copy of Lib/sys: that is the generator's input. It is generated straight into the
+# tree, never into the source tree, in debug trees too (an edit to Lib/sys shows at the next stage).
+GENERATED_LIB_TREES = ["sys"]
 
 
 # ---------------------------------------------------------------------------
@@ -375,6 +379,16 @@ def write_if_changed(path: Path, text: str) -> None:
     path.write_text(text, newline="")
 
 
+def stage_sys(dst: Path) -> int:
+    """Generates the sys library into dst (the generator needs Lib/os beside Lib/sys); returns the file count."""
+    from sys_gen import generate_tree  # Scripts/, beside this file
+    if not (LIB_SRC / "os").is_dir():
+        die(f"{LIB_SRC / 'os'} is missing (the sys library is generated from it)")
+    if dst.is_symlink():
+        dst.unlink()  # a debug-style link from before
+    return len(generate_tree(LIB_SRC / "sys", LIB_SRC / "os", dst, maps=False))
+
+
 def stage_tree(tree: Path, link_lib: bool) -> None:
     if not (tree / "bin").is_dir():
         log(f"skip {tree}: no bin/ (not built)")
@@ -401,6 +415,9 @@ def stage_tree(tree: Path, link_lib: bool) -> None:
                 die(f"{src} is missing")
             if dst.is_symlink() or dst.exists():
                 remove(dst)  # staged from a checkout that had it
+            continue
+        if name in GENERATED_LIB_TREES:
+            log(f"{tree.name}: lib/{name} ({stage_sys(dst)} files generated from Lib/{name})")
             continue
         if link_lib:
             rel = os.path.relpath(src, lib)

@@ -112,12 +112,15 @@ def tree_files(sys_dir: Path, os_dir: Path, init_priority=True):
     return files, g
 
 
-def generate_tree(sys_dir, os_dir, out_dir, init_priority=True):
+def generate_tree(sys_dir, os_dir, out_dir, init_priority=True, maps=True):
     """Write the generated tree into `out_dir`; a file whose text did not change is left alone, and a file the
     tree no longer has is removed. Returns the paths of the tree. This is the prebuild step's entry point.
+    Without `maps` the line maps (`*.k.map`, read by no tool of the toolchain) are not written, as in a staged tree.
     Without `init_priority` a `once` value's global has no `@init_priority(300)`, for a compiler that lacks
     the attribute (the CI seed); it then initializes at the libraries' default priority."""
     files, _ = tree_files(sys_dir, os_dir, init_priority)
+    if not maps:
+        files = {rel: text for rel, text in files.items() if not rel.endswith(".k.map")}
     out_dir = Path(out_dir)
     for rel, text in files.items():
         p = out_dir / rel

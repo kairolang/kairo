@@ -4,7 +4,7 @@
     python3 Scripts/smoke_release.py build/ship/fresh [--scratch DIR]
 
 Environment is only PATH=<tree>/bin:/usr/bin:/bin (no KAIRO_* variables). Cases: Kairo
-hello, C and C++ hello through kcc, the README's mixed packet.k/main.cpp, cross links (no
+hello, a program importing sys::env (lib/sys found beside lib/std, no flag), C and C++ hello through kcc, the README's mixed packet.k/main.cpp, cross links (no
 run), a llvm-ar static library, the Apple refusal, and (with strace) a check that nothing
 execs clang or ld.lld. Prints a table; exit 1 if any case other than the documented
 Apple one fails.
@@ -31,6 +31,10 @@ def main() -> int:
     env = {"PATH": f"{tree}/bin:/usr/bin:/bin", "HOME": str(sc)}
     readme = (ROOT / "README.md").read_text()
     (sc / "hello.k").write_text('import std::io\n\nfn main() -> i32 {\n    io::println("Hello from Kairo")\n    return 0\n}\n')
+    # reads PATH, which the smoke environment sets
+    (sc / "sysenv.k").write_text('import std::io\nimport sys::env\nimport sys::os_str::*\n\nfn main() -> i32 {\n'
+                                 '    if env::get(OsStr::of("PATH")) == null { return 1 }\n'
+                                 '    io::println("sys ok")\n    return 0\n}\n')
     (sc / "h.c").write_text('#include <stdio.h>\nint main(void){ puts("hello c"); return 0; }\n')
     (sc / "h.cc").write_text('#include <iostream>\nint main(){ std::cout << "hello c++\\n"; return 0; }\n')
     (sc / "lib.c").write_text("int add(int a,int b){return a+b;}\n")
@@ -49,6 +53,8 @@ def main() -> int:
 
     r = run(["kairo", "hello.k", "-o", "hello"]); o = run(["./hello"]) if r.returncode == 0 else r
     case("1 kairo hello", r.returncode == 0 and "Hello from Kairo" in o.stdout, r.stderr or o.stderr)
+    r = run(["kairo", "sysenv.k", "-o", "sysenv"]); o = run(["./sysenv"]) if r.returncode == 0 else r
+    case("1b kairo import sys::env", r.returncode == 0 and "sys ok" in o.stdout, r.stderr or o.stderr)
     r = run(["kcc", "-x", "c", "h.c", "-o", "hc"]); o = run(["./hc"]) if r.returncode == 0 else r
     case("2a kcc C hello", r.returncode == 0 and "hello c" in o.stdout, r.stderr)
     r = run(["kcc", "h.cc", "-o", "hcc"]); o = run(["./hcc"]) if r.returncode == 0 else r
