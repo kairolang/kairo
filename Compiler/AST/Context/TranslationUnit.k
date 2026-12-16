@@ -391,6 +391,10 @@ pub class TranslationUnit derives DeclContext {
     /// Resolved import edges, in declaration order. One writer: the PP walk
     /// (FileImportIndex). Readers: parser disambig fallback + ImportResolution.
     pub var import_edges: ArenaList<ImportEdge>
+    /// Some Kairo import here has an edge to more than one file: it names a
+    /// module several files pin. Where false, resolved_fid is all an import
+    /// names and nothing walks the edges for it (import_fids).
+    pub var shares_module: bool = false
 
     /// Unknown macros and compile_* diagnostics in undecided `eval if`
     /// branches, in source order. One writer: the PP walk. One reader:
@@ -644,6 +648,20 @@ pub class TranslationUnit derives DeclContext {
     pub fn foreign_macro_poisoned(self, idx: u32) -> bool {
         return (idx as usize) >= self.foreign_macro_uses.size()
             || self.foreign_macro_uses.get(idx as usize)->state == ForeignMacroState::Poisoned
+    }
+
+    /// Appends the edges of the Kairo import `id`: its file `target`, then
+    /// `extras`, the other files of a module several files pin.
+    pub fn add_import_edges(self, id: *ImportDecl, target: u32, const extras: [u32]) {
+        var edge = ImportEdge{}
+        edge.target_fid = target
+        edge.decl       = id
+        self.import_edges.push(edge)
+        for const *more in extras {
+            edge.target_fid = *more
+            self.import_edges.push(edge)
+            self.shares_module = true
+        }
     }
 
     pub fn rewind_to_preprocessed(self) {

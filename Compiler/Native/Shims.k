@@ -61,6 +61,13 @@ pub inline fn purity_unproven_call() -> *kairo::std::Atomic<u64> {
     return &n
 }
 
+/// Inferred levels that stand without the attribute, as the function can
+/// crash (FnPurityCheck::settle).
+pub inline fn purity_can_crash() -> *kairo::std::Atomic<u64> {
+    static n: kairo::std::Atomic<u64> = kairo::std::Atomic<u64>(0)
+    return &n
+}
+
 /// Header sets re-parsed after HeaderSet::release_unused.
 pub inline fn header_set_revivals() -> *kairo::std::Atomic<u64> {
     static n: kairo::std::Atomic<u64> = kairo::std::Atomic<u64>(0)

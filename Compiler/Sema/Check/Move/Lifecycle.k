@@ -806,13 +806,8 @@ extend MoveCheck {
         var msg = f"'{mp.shown}' is used before it is set"
         if !path_within(path, mp.path) {
             // the read holds the field: name it from the read's place
-            var rel = ""
             var from = if (path.size() == 0) => (0 as usize) else => path.size() + 1
-            for var k: usize = from; k < mp.path.size(); ++k {
-                rel.push(mp.path.data()[k])
-            }
-
-            msg = f"'{read}' is used before its field '{rel}' is set"
+            msg = f"'{read}' is used before its field '{mp.path[from..]}' is set"
         }
 
         var b = self.sc->diag->report(DiagID::SC179E, n->range.start, msg)

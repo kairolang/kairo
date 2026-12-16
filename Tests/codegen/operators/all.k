@@ -238,7 +238,7 @@ fn main() -> i32 {
 // CXX-DAG: __kairo_iter(
 // CXX-DAG: __kairo_pow(
 // CXX-DAG: __kairo_await(
-// CXX-DAG: {{^ *}}__attribute__((pure)) signed int& operator[](
+// CXX-DAG: {{^ *}}signed int& operator[](
 // CXX-DAG: const signed int& operator[]({{.*}}) const noexcept;
 // CXX-DAG: signed int* operator->() noexcept;
 // CXX-DAG: void operator+=(::all::Compound o) noexcept;

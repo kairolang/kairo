@@ -87,6 +87,7 @@ import AST::ExprFacts::{
     checked_array_index,
     runtime_array_extent,
     runtime_array_of,
+    runtime_param_extent,
     runtime_rows_extent,
     runtime_size_base,
 }
@@ -224,13 +225,9 @@ pub class RuntimeArrayLowering derives ASTWriter<RuntimeArrayLowering> {
     priv fn _param_checks(self, params: *FrozenList<*ParamDecl>, b: *CompoundStmt?) {
         var checks: [*Stmt]
         for var i: usize = 0; i < params->size(); ++i {
-            var *p = (*params)[i]
-            if is_null_addr(p) {
-                continue
-            }
-
-            var *ty? = dyn_cast_if_present<FixedArrayType>(p->type_)
-            if ty == &null || !ty->runtime_extent || ty->size_expr == &null {
+            var *p    = (*params)[i]
+            var *ext? = runtime_param_extent(p)
+            if ext == &null {
                 continue
             }
 
@@ -250,7 +247,7 @@ pub class RuntimeArrayLowering derives ASTWriter<RuntimeArrayLowering> {
                 PreambleHelper::RtaArg,
                 [
                     self._count(at, use),
-                    self._length(unwrap!(ty->size_expr)),
+                    self._length(unwrap!(ext)),
                     text,
                 ],
                 &null,

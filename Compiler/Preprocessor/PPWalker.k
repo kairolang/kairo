@@ -26,7 +26,6 @@ import AST::Context::TranslationUnit::{
     DeferredMacroError,
     ForeignMacroState,
     ForeignMacroUse,
-    ImportEdge,
     TranslationUnit,
 }
 import AST::LangItems::{
@@ -633,18 +632,12 @@ pub class PPWalker {
         id->file_seg_count = 1
         self._tu->imports.push(id)
 
-        var edge = ImportEdge{}
-        edge.target_fid = target
-        edge.decl       = id
-        self._tu->import_edges.push(edge)
+        var others: [u32]
         if extras != &null {
-            for const *more in *unwrap!(extras) {
-                var e2 = ImportEdge{}
-                e2.target_fid = *more
-                e2.decl       = id
-                self._tu->import_edges.push(e2)
-            }
+            others = unwrap!(extras)->copy()
         }
+
+        self._tu->add_import_edges(id, target, others)
     }
 
     // Not transferable: it owns its output, sources and tracker and is addressed by the parsers it drives; a copy would free them twice.
@@ -2336,18 +2329,11 @@ pub class PPWalker {
                 ).first(id->range)->emit()
             }
 
-            var edge = ImportEdge{}
-            edge.target_fid = target_fid
-            edge.decl       = id
-            self._tu->import_edges.push(edge)
-
-            // a pinned module's other files: one decl, an edge to each
-            for *more in self._imports->extra_fids {
-                var e2 = ImportEdge{}
-                e2.target_fid = *more
-                e2.decl       = id
-                self._tu->import_edges.push(e2)
-            }
+            self._tu->add_import_edges(
+                id,
+                target_fid,
+                self._imports->extra_fids,
+            )
         }
 
         self._skip_semicolon()

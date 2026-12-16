@@ -1329,7 +1329,8 @@ extend Speller {
         // -finfer-purity's verdict (FnPurityCheck::settle) is spelled like a
         // written promise; it is stamped on every link, so each head agrees.
         // Either attribute is `willreturn` to clang, so it is spelled only
-        // on a function whose termination is proven. Never under
+        // on a function proven to return, a crash included: one inside a
+        // call that clang drops or moves would be dropped with it. Never under
         // --fp-model=strict: float code reads the rounding mode and sets the
         // exception flags, which neither attribute lets it do.
         var inferred = f->inferred_purity

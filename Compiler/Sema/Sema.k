@@ -38,6 +38,7 @@ import AST::Context::DepLog::DepLogScope
 import AST::Context::GlobalDisambigTable::GlobalDisambigTable
 import Driver::TUStage::TUStage
 import Native::Shims::{
+    purity_can_crash,
     purity_inferred_const,
     purity_inferred_pure,
     purity_unproven_call,
@@ -1410,6 +1411,7 @@ pub class Sema {
             purity_inferred_pure()->fetch_add(pi.n_pure as u64)
             purity_unproven_loop()->fetch_add(pi.n_lost_loop as u64)
             purity_unproven_call()->fetch_add(pi.n_lost_call as u64)
+            purity_can_crash()->fetch_add(pi.n_crash as u64)
         }
 
         // A by-value COPY record parameter the body never mutates is passed

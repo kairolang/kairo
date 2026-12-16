@@ -45,7 +45,10 @@ import AST::Node::Casting::{
 }
 import AST::Node::Declarations
 import AST::Node::Expressions::ConstraintExpr
-import AST::Node::Types::NullableType
+import AST::Node::Types::{
+    GenericParamType,
+    NullableType,
+}
 import AST::ParamMode::ParamMode
 import Codegen::Interface::Witness::{
     EmitWitness,
@@ -237,14 +240,24 @@ extend EmitPlan {
             self._witness_add_dep(k, owners[i])
         }
 
-        var ms = ew.members(cast<Declarations::InterfaceDecl>(unwrap!(iface)))
+        // Each at the arguments its member is spelled with: a generic
+        // interface's `-> V` returns the row's own type by value.
+        var *at_row?                   = ew._subst_of(row->iface)
+        var subs:    [*InstanceEntry?]
+        var ms = ew.members_with(
+            cast<Declarations::InterfaceDecl>(unwrap!(iface)),
+            &subs,
+            row,
+        )
+
         for var i: usize = 0; i < ms.size(); ++i {
             var *m? = ms[i]
             if m == &null || m->is_poisoned() {
                 continue
             }
 
-            self._witness_sig(k, m)
+            var *sub? = if (subs[i] != &null) => (subs[i]) else => at_row
+            self._witness_sig(k, m, sub)
         }
 
         for var i: usize = 0; i < row->witnesses.size(); ++i {
@@ -277,7 +290,8 @@ extend EmitPlan {
             // records are complete first.
             if DeclFacts::decl_is_requirement(w) {
                 if i < ms.size() && ms[i] != &null {
-                    self._native_witness_params(k, unwrap!(ms[i]))
+                    var *sub? = if (subs[i] != &null) => (subs[i]) else => at_row
+                    self._native_witness_params(k, unwrap!(ms[i]), sub)
                 }
 
                 continue
@@ -470,15 +484,20 @@ extend EmitPlan {
         }
     }
 
-    /// Requirement `f`'s by-value records, as a forwarder's are.
-    priv fn _witness_sig(self, k: usize, f: *Declarations::FunctionDecl) {
-        self._witness_dep(k, f->return_type)
+    /// Requirement `f`'s by-value records, as a forwarder's are. `subst` is
+    /// the interface instance a specialization spells `f` through; null for
+    /// a primary, whose parameters stay parameters.
+    priv fn _witness_sig(self,
+                         k:     usize,
+                         f:     *Declarations::FunctionDecl,
+                         subst: *InstanceEntry? = null) {
+        self._witness_dep(k, f->return_type, subst)
         if f->panic_result != &null {
-            self._witness_dep(k, f->panic_result)
+            self._witness_dep(k, f->panic_result, subst)
         }
 
         if f->panic_gen != &null {
-            self._witness_dep(k, f->panic_gen)
+            self._witness_dep(k, f->panic_gen, subst)
         }
 
         for var j: usize = 0; j < f->params.size(); ++j {
@@ -494,18 +513,21 @@ extend EmitPlan {
                 continue
             }
 
-            self._witness_dep(k, p->type_)
+            self._witness_dep(k, p->type_, subst)
         }
     }
 
     /// The by-reference parameters of requirement `f`, which a native
     /// witness's inline body calls members of: Complete dependencies of
     /// witness `k` (_witness_sig declares them only).
-    priv fn _native_witness_params(self, k: usize, f: *Declarations::FunctionDecl) {
+    priv fn _native_witness_params(self,
+                                   k:     usize,
+                                   f:     *Declarations::FunctionDecl,
+                                   subst: *InstanceEntry?) {
         for var j: usize = 0; j < f->params.size(); ++j {
             var *p = f->params[j]
             if !is_null_addr(p) && !p->is_self && p->mode != ParamMode::Value {
-                self._witness_dep(k, p->type_)
+                self._witness_dep(k, p->type_, subst)
             }
         }
     }
@@ -513,8 +535,10 @@ extend EmitPlan {
     /// What a by-value `t` needs defined (_value_decls) is a Complete
     /// dependency of witness `k`. An interface (the requirement's own `Self`)
     /// is spelled as Self, never laid out; an imported record is the header's.
-    /// `T?` is its record to C++ (NullableTypeLowering), held by value.
-    priv fn _witness_dep(self, k: usize, t: *Type?) {
+    /// `T?` is its record to C++ (NullableTypeLowering), held by value. A
+    /// parameter `subst` binds is its argument; the argument is written in
+    /// the row's terms, so it is not substituted again.
+    priv fn _witness_dep(self, k: usize, t: *Type?, subst: *InstanceEntry? = null) {
         if t == &null || t->canonical == &null {
             return
         }
@@ -522,8 +546,16 @@ extend EmitPlan {
         var *c? = canon_unqual(t->canonical)
         if isa_and_present<NullableType>(c) {
             self._admit_type(t, PlanNeed::Complete)
-            self._witness_dep(k, self._nullable_record(unwrap!(c)))
+            self._witness_dep(k, self._nullable_record(unwrap!(c)), subst)
             return
+        }
+
+        if isa_and_present<GenericParamType>(c) {
+            var *arg? = self._spell.subst_for(cast<GenericParamType>(unwrap!(c)), subst)
+            if arg != &null {
+                self._witness_dep(k, arg)
+                return
+            }
         }
 
         var d: *Decl? = null
@@ -560,7 +592,7 @@ extend EmitPlan {
             self._witness_add_dep(k, self._outermost_type(d))
             var *r = cast<RecordType>(unwrap!(c))
             for var i: usize = 0; i < r->args.size(); ++i {
-                self._witness_dep(k, r->args[i])
+                self._witness_dep(k, r->args[i], subst)
             }
 
             return

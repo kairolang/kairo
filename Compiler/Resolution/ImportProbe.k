@@ -43,6 +43,7 @@ import Resolution::FileExtensions::{
     FileCategory,
     FileExtensions,
 }
+import Resolution::ModulePath::cxx_segment_of
 import Resolution::SearchRoot::{
     SearchRoot,
     module_dir_at_or_above,
@@ -204,6 +205,10 @@ pub class ModuleIdentityCollision {
     }
 }
 
+/// shortcut: how much of a search dir deeper_pin reads for its hint; a pinned
+/// file past it is not named, raise it if a real project is bigger.
+const PIN_HINT_LIMIT: usize = 2000
+
 /// resolves qualified module paths and file names against a set of
 /// indexed search roots
 ///
@@ -282,13 +287,14 @@ pub class ImportResolver {
 
     /// A file's own pin (not a module.k's), by the file's name; an empty vec
     /// is a cached NO (_own_pin).
-    priv var _file_pins: llvm::StringMap<[string]>
+    priv var _file_pins: {string: [string]}
 
     /// Per root, the files whose own pin names each module path, keyed by
     /// the root's real dir, a newline and the path (_pinned_in); a root is
-    /// indexed at most once (_pin_indexed).
-    priv var _root_pins:   llvm::StringMap<[string]>
+    /// indexed at most once (_pin_indexed) until forget_answers.
+    priv var _root_pins:   {string: [string]}
     priv var _pin_indexed: llvm::StringSet<llvm::MallocAllocator>
+    priv var _pin_dirs:    [string] ///< every directory the index listed (pin_dirs)
 
     /// Module path, a newline and a pinned file's stem -> that file's real
     /// path: two pinned files of one name would write one header
@@ -519,6 +525,7 @@ pub class ImportResolver {
                     prior->name       = copy_strings(nm)
                     prior->spelling   = copy_strings(sp)
                     prior->discovered = false
+                    prior->toolchain  = true
                 }
 
                 continue
@@ -528,7 +535,8 @@ pub class ImportResolver {
             // stays an UNNAMED search dir, as the cwd is, never its
             // basename, which made every `-I .../include` the same root.
             var pinned = false
-            if nm.size() == 0 {
+            var named  = nm.size() > 0
+            if !named {
                 nm     = self._pin_of_dir(p->full_path())
                 pinned = nm.size() > 0
                 sp     = copy_strings(nm)
@@ -543,6 +551,7 @@ pub class ImportResolver {
                 includes[i].origin,
             )
 
+            r->toolchain = named
             // A pinned -I dir is a library like a pinned subdirectory, and
             // reached the same way: by its declared name only. Left
             // undiscovered, the last-resort probe of every root found its
@@ -977,7 +986,10 @@ pub class ImportResolver {
                     }
 
                     // the files pinned to the library's own name join its module.k
-                    self._add_pins(r, &eh, r->name)
+                    if !r->toolchain {
+                        self._add_pins(r, &eh, r->name)
+                    }
+
                     if eh.found {
                         root_hit  = true
                         root_path = eh.path.copy()
@@ -1047,10 +1059,22 @@ pub class ImportResolver {
                     continue
                 }
 
-                var h = self._probe_root(r, segments)
+                // a file both dirs reach (`-I src` under the cwd) is no twin
+                var h = self._probe_pinned(r, segments)
                 if h.found && h.path.full_path() != root_path.full_path() {
-                    other_hit  = true
-                    other_path = h.path
+                    h.pin_set.push(h.path.full_path())
+                }
+
+                for *p in h.pin_set {
+                    if *p != root_path.full_path() && !(*p in out.pin_set) {
+                        other_hit = true
+                        other_path = Path::from_known(
+                            *p,
+                            FileType::regular_file,
+                        )
+
+                        break
+                    }
                 }
             }
         }
@@ -1114,11 +1138,20 @@ pub class ImportResolver {
         return out
     }
 
-    /// Forgets every memoized answer (_rel_memo, _in_memo, _module_dirs),
-    /// so the next ones look at the files as they are now. For re-walking a file in place
+    /// Forgets every memoized answer (_rel_memo, _in_memo, _module_dirs) and
+    /// the files' own pins with their index, so the next ones look at the
+    /// files as they are now. For re-walking a file in place
     /// (PreProcessor::preprocess_one): a file or module.k made since the
     /// first answer may change one, as it does for a resolver with no memo.
     pub fn forget_answers(self) {
+        {
+            var lock = kairo::std::LockGuard(self._mu)
+            self._file_pins.clear()
+            self._root_pins.clear()
+            self._pin_indexed.clear()
+            self._pin_dirs.clear()
+        }
+
         var wlock = kairo::std::UniqueLock(self._memo_mu)
         self._rel_memo.clear()
         self._in_memo.clear()
@@ -1487,7 +1520,7 @@ pub class ImportResolver {
     /// (header_path_of), so two files pinning `key` with one stem would
     /// write one header: R018E, once per pair.
     priv fn _claim_pin_stem(self, const key: string, const spelled: string, const real: string) {
-        var skey = key.copy() + "\n" + Path::stem_of(spelled)
+        var skey = key.copy() + "\n" + cxx_segment_of(Path::stem_of(spelled))
         if !self._pin_stems.contains(kairo::sref(skey)) {
             self._pin_stems[kairo::sref(skey)] = spelled.copy()
             return
@@ -1530,8 +1563,9 @@ pub class ImportResolver {
     /// name: the pin is then not its module path (ModulePinCheck reports
     /// it). Cached per file name.
     priv fn _own_pin(self, const file: string) -> [string] {
-        if self._file_pins.contains(kairo::sref(file)) {
-            return copy_strings(self._file_pins[kairo::sref(file)])
+        var *known? = self._file_pins.get(file)
+        if known != null {
+            return copy_strings(*unwrap!(known))
         }
 
         var pin: [string]
@@ -1542,7 +1576,7 @@ pub class ImportResolver {
             }
         }
 
-        self._file_pins[kairo::sref(file)] = copy_strings(pin)
+        self._file_pins[file] = copy_strings(pin)
         return pin
     }
 
@@ -1933,7 +1967,7 @@ pub class ImportResolver {
     /// probe names: the root's name followed by `segments`.
     priv fn _probe_pinned(self, root: *SearchRoot?, const segments: [string]) -> Self::RootHit {
         var h = self._probe_root(root, segments)
-        if root == &null {
+        if root == &null || root->toolchain {
             return h
         }
 
@@ -1987,28 +2021,29 @@ pub class ImportResolver {
             return none
         }
 
-        var rk = root->real_dir.copy()
+        // one directory can be a search dir and a library: two indexes
+        var plain = root->name.size() == 0
+        var rk    = self._name_str(root->name) + "\n" + root->real_dir
         if !self._pin_indexed.contains(kairo::sref(rk)) {
             self._pin_indexed.insert(kairo::sref(rk))
-            var depth: usize = 1
-            if root->name.size() > 0 {
-                depth = usize::MAX
-            }
-
-            self._index_pins(rk, root->root, depth)
+            self._index_pins(
+                rk,
+                root->root,
+                if (plain) => (1 as usize) else => usize::MAX,
+                plain,
+            )
         }
 
-        var slot = rk.copy() + "\n" + self._name_str(key)
-        if !self._root_pins.contains(kairo::sref(slot)) {
-            return none
-        }
-
-        return copy_strings(self._root_pins[kairo::sref(slot)])
+        var slot    = rk.copy() + "\n" + self._name_str(key)
+        var *files? = self._root_pins.get(slot)
+        return if (files != null) => (copy_strings(*unwrap!(files))) else => none
     }
 
     /// _pinned_in's walk of `dir`, `depth` directory levels below it. A
     /// directory reached twice (a symlink to an ancestor) is walked once.
-    priv fn _index_pins(self, const rk: string, dir: *DirEntry?, depth: usize) {
+    /// `plain` is an unnamed search dir, which never answers for a library's
+    /// file: it would give the part of the module this shallow walk reaches.
+    priv fn _index_pins(self, const rk: string, dir: *DirEntry?, depth: usize, plain: bool) {
         if dir == &null || !dir->is_dir || !dir->fs_path? {
             return
         }
@@ -2019,6 +2054,7 @@ pub class ImportResolver {
         }
 
         self._pin_indexed.insert(kairo::sref(seen))
+        self._pin_dirs.push(unwrap!(dir->fs_path).full_path())
         dir->ensure_scanned()
         for child in dir->sorted_children() {
             if is_null_addr(child) {
@@ -2027,7 +2063,7 @@ pub class ImportResolver {
 
             if child->is_dir {
                 if depth > 0 {
-                    self._index_pins(rk, child, depth - 1)
+                    self._index_pins(rk, child, depth - 1, plain)
                 }
 
                 continue
@@ -2038,7 +2074,8 @@ pub class ImportResolver {
             }
 
             var path = unwrap!(child->file_path).full_path()
-            if self._own_pin(path).size() == 0 {
+            if self._own_pin(path).size() == 0
+                || plain && self._library_of(Path::parent_of(path)).found {
                 continue
             }
 
@@ -2046,14 +2083,122 @@ pub class ImportResolver {
                 self.canonical_module_path(unwrap!(child->file_path)),
             )
 
-            var files: [string]
-            if self._root_pins.contains(kairo::sref(slot)) {
-                files = copy_strings(self._root_pins[kairo::sref(slot)])
+            self._root_pins.get_or_default(slot)->push(path)
+        }
+    }
+
+    /// The files that pin the module path `segments` in a toolchain library
+    /// (SearchRoot::toolchain). Asked once no file answers any prefix of the
+    /// import, so an ordinary build never reads the libraries' trees for it.
+    pub fn resolve_library_pin(self, const segments: [string]) -> ModuleResolution {
+        var lock = kairo::std::LockGuard(self._mu)
+        var out  = ModuleResolution{}
+        for r in self._roots {
+            if !r->toolchain || !root_name_matches(r->spelling, segments) {
+                continue
             }
 
-            files.push(path)
-            self._root_pins[kairo::sref(slot)] = files
+            var key = copy_strings(r->name)
+            for var i: usize = r->spelling.size(); i < segments.size(); ++i {
+                key.push(segments[i].copy())
+            }
+
+            var h = Self::RootHit{}
+            self._add_pins(r, &h, key)
+            if !h.found {
+                continue
+            }
+
+            out.found  = true
+            out.path   = h.path.copy()
+            out.origin = ModuleOrigin::Root
+            self._take_file_dir(&out, h)
+            return self._finish(out, segments)
         }
+
+        return out
+    }
+
+    /// For a plain import no file answers: a file that pins a prefix of
+    /// `segments` deeper under an unnamed search dir than the index looks
+    /// (_pinned_in), or "". Nearest first, over at most PIN_HINT_LIMIT files
+    /// and as many directories.
+    pub fn deeper_pin(self, const segments: [string]) -> string {
+        var lock         = kairo::std::LockGuard(self._mu)
+        var seen         = llvm::StringSet<llvm::MallocAllocator>()
+        var files: usize = 0
+        for r in self._roots {
+            if r->name.size() > 0 || r->root == &null {
+                continue
+            }
+
+            var queue: [*DirEntry]
+            queue.push(unwrap!(r->root))
+            for var at: usize = 0; at < queue.size(); ++at {
+                var *dir = queue[at]
+                if !dir->fs_path? {
+                    continue
+                }
+
+                var real = self._real(unwrap!(dir->fs_path).full_path())
+                if seen.contains(kairo::sref(real)) {
+                    continue
+                }
+
+                seen.insert(kairo::sref(real))
+                dir->ensure_scanned()
+                for child in dir->sorted_children() {
+                    if child->is_dir {
+                        if queue.size() < PIN_HINT_LIMIT {
+                            queue.push(child)
+                        }
+
+                        continue
+                    }
+
+                    if child->category != FileCategory::KairoSource || !child->file_path? {
+                        continue
+                    }
+
+                    files += 1
+                    if files > PIN_HINT_LIMIT {
+                        return ""
+                    }
+
+                    var path = unwrap!(child->file_path).full_path()
+                    if pin_names_library(path) {
+                        continue
+                    }
+
+                    var pin = read_module_pin_in(self._sm, path.copy())
+                    if pin.size() > 0 && root_name_matches(pin, segments) {
+                        return path
+                    }
+                }
+            }
+        }
+
+        return ""
+    }
+
+    /// The files read for a pin: every module.k probed for one, and every
+    /// file the index looked at. An edit of any can change what an import
+    /// means, whether or not the graph holds it.
+    pub fn pin_inputs(self) -> [string] {
+        var lock = kairo::std::LockGuard(self._mu)
+        var out  = copy_strings(self._pin_files)
+        for *file in self._file_pins.keys() {
+            out.push(file->copy())
+        }
+
+        out.sort()
+        return out
+    }
+
+    /// The directories the pin index listed, in walk order.
+    pub fn pin_dirs(self) -> [string] {
+        var lock = kairo::std::LockGuard(self._mu)
+        return copy_strings(self._pin_dirs)
     }
 
     /// One root, one probe, so every place is resolved by identical rules:

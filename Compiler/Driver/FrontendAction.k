@@ -208,6 +208,7 @@ import Native::ObjCache::objcache_hash128_bytes
 import Native::Shims::{
     header_set_late_uses,
     header_set_revivals,
+    purity_can_crash,
     purity_inferred_const,
     purity_inferred_pure,
     purity_unproven_call,
@@ -6612,6 +6613,10 @@ pub class FrontendAction {
 
         io::eprintln(
             f"[stats] purity not proven to return: loop {purity_unproven_loop()->load()}, call {purity_unproven_call()->load()}",
+        )
+
+        io::eprintln(
+            f"[stats] purity kept from the optimizer, the function can crash: {purity_can_crash()->load()}",
         )
     }
 }

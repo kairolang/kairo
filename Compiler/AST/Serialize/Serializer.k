@@ -282,6 +282,13 @@ fn io_tu(ar: *ASTArchive, tu: *TranslationUnit) {
         ar->decl<ImportDecl>(&e.decl)
         if ar->reading() {
             tu->import_edges.push(e)
+            var *of? = e.decl
+            if i > 0
+                && of != &null
+                && of == tu->import_edges.get(i - 1)->decl
+                && !of->has_ffi_linkage() {
+                tu->shares_module = true
+            }
         }
     }
 

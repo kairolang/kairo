@@ -1783,7 +1783,7 @@ pub class EmitWitness {
     /// _iface_subst, or for a DEPENDENT instance (a generic row's
     /// `Container<E>`, which has no registry entry) _dep_subst: its
     /// arguments are the row's own parameters, spelled by name.
-    priv fn _subst_of(self, iface: *Type?) -> *InstanceEntry? {
+    fn _subst_of(self, iface: *Type?) -> *InstanceEntry? {
         if iface == &null || !isa_and_present<RecordType>(canon_unqual(iface)) {
             return &null
         }

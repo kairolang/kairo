@@ -28,6 +28,7 @@ import Resolution::ImportProbe::{
     ImportResolver,
     ModuleResolution,
 }
+import Support::Ascii::copy_strings
 import Support::FileIO::FileSystem::FileType
 import Support::FileIO::Path::Path
 
@@ -179,35 +180,64 @@ priv fn _import_place_greedy(res:            *ImportResolver,
             rr = res->resolve_module_rel(try_segs, from_dir, has_from)
         }
 
-        if rr.found {
-            if diag != &null {
-                _report_ambiguous_place(diag, at, try_segs, rr)
-            }
+        if rr.found && diag != &null {
+            _report_ambiguous_place(diag, at, try_segs, rr)
+        }
 
-            var fid = sm->load_file(rr.path)
-            if fid != (u32::MAX as FileID) {
-                out.found     = true
-                out.fid       = fid
-                out.seg_count = try_len
-                out.canonical = rr.canonical
-                for *p in rr.pin_set {
-                    var more = sm->load_file(
-                        Path::from_known(*p, FileType::regular_file),
-                    )
+        if _load_place(sm, rr, try_len, &out) {
+            return out
+        }
 
-                    if more != (u32::MAX as FileID) && more != fid {
-                        out.extra_fids.push(more)
-                    }
-                }
+        try_len -= 1
+    }
 
-                return out
-            }
+    // Only now the toolchain libraries' pinned files: finding them reads the
+    // library's whole tree.
+    try_len = segs.size()
+    while !in_dir && try_len > 0 {
+        var try_segs: [string]
+        for var i: usize = 0; i < try_len; ++i {
+            try_segs.push(segs[i].copy())
+        }
+
+        if _load_place(sm, res->resolve_library_pin(try_segs), try_len, &out) {
+            return out
         }
 
         try_len -= 1
     }
 
     return out
+}
+
+/// Loads the files `rr` found into `out`, for an import whose first
+/// `seg_count` segments it answers; false when there is none to load.
+priv fn _load_place(sm:        *SourceManager,
+                    const rr:  ModuleResolution,
+                    seg_count: usize,
+                    out:       *ImportPlace) -> bool {
+    if !rr.found {
+        return false
+    }
+
+    var fid = sm->load_file(rr.path)
+    if fid == (u32::MAX as FileID) {
+        return false
+    }
+
+    out->found     = true
+    out->fid       = fid
+    out->seg_count = seg_count
+    out->canonical = copy_strings(rr.canonical)
+    for const *p in rr.pin_set {
+        var more = sm->load_file(Path::from_known(*p, FileType::regular_file))
+
+        if more != (u32::MAX as FileID) && more != fid {
+            out->extra_fids.push(more)
+        }
+    }
+
+    return true
 }
 
 priv fn _report_ambiguous_place(diag:           *DiagEngine,

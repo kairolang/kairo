@@ -3985,6 +3985,13 @@ pub class LowerTargets {
         return "__kairo_bind_t"
     }
 
+    /// binder_type for a `case var x` binder that takes its payload where its
+    /// instance cannot copy it (VariableDecl::borrow_inst, moves_payload):
+    /// `T` where it can, `T&&` where it cannot.
+    pub static fn take_type() -> string {
+        return "__kairo_take_t"
+    }
+
     /// `template <bool B, class T> decltype(auto) __kairo_move_to(T&& v)`:
     /// the argument `move(x)` is to a member whose overload the instance
     /// picks (TypeCastExpr::taker), `x` itself when that member takes a

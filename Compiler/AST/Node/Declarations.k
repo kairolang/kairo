@@ -391,6 +391,7 @@ pub enum PurityProof derives u8 {
     Unproven = 0, ///< not proven to return: no C++ purity attribute.
     Proven,       ///< every path returns: no unbounded loop, no call cycle, every callee proven.
     Pending,      ///< in the proof of its own TU, not decided yet; never read outside it.
+    Crashes,      ///< every path returns or crashes: the level stands, no C++ purity attribute.
 }
 
 /// Which layout lang item a function is. The values are the encoding of
@@ -997,7 +998,8 @@ pub class FunctionDecl
     /// inferred-const function keeps its by-value parameters), and the
     /// callers' own inference (a callee counts as a promise once decided).
     pub var inferred_purity: u8 = 0
-    /// Whether the function's termination is proven, as a PurityProof.
+    /// Whether the function is proven to return, and without a crash, as a
+    /// PurityProof.
     /// `[[gnu::const]]` and `[[gnu::pure]]` are `willreturn` to clang, so
     /// the attribute is spelled only on a Proven function, written promise
     /// or inferred. Writer: FnPurityCheck::settle, on every link of the

@@ -1093,6 +1093,12 @@ pub class InterfaceEmitter {
             self._cg->out()->brk()
             self._cg->out()->spell(
                 self._tu_at(),
+                "template <class T> using " + LowerTargets::take_type() + " = __type_pack_element<" + cp + "<T> ? 0 : 1, T, T&&>;",
+            )
+
+            self._cg->out()->brk()
+            self._cg->out()->spell(
+                self._tu_at(),
                 "template <class T, class R, class C> requires (!__is_rvalue_reference(R)) void " + LowerTargets::takes_rvalue() + "(R (C::*)(T&&)) noexcept;",
             )
 

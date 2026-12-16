@@ -62,6 +62,11 @@ pub class SearchRoot {
     /// the whole build.
     pub var discovered: bool = false
 
+    /// One of the driver's explicitly named roots (builtin, kairo::std). Its
+    /// tree is not read for files that pin their own path until no file
+    /// answers an import of it (ImportResolver::resolve_library_pin).
+    pub var toolchain: bool = false
+
     /// `base_path` with its symlinks resolved, for asking whether two roots
     /// are ONE directory: a vendored `b/geolink -> a/geometry` and an `-I
     /// a/geometry` must be one library, not an R018E between two spellings
@@ -103,6 +108,7 @@ pub class SearchRoot {
         self.name       = std::move(other.name)
         self.spelling   = std::move(other.spelling)
         self.discovered = other.discovered
+        self.toolchain  = other.toolchain
         self.real_dir   = std::move(other.real_dir)
         self.origin     = std::move(other.origin)
         other.root      = &null
@@ -385,7 +391,7 @@ pub fn read_module_pin_bytes(data: kairo::std::ConstPtr<u8>, size: usize) -> [st
 /// when it holds one (a language server's open document), else from the
 /// disk. `sm` may be null.
 pub fn read_module_pin_in(sm: *SourceManager?, file: string) -> [string] {
-    if sm != null {
+    if sm != null && sm->has_overlays() {
         var data: kairo::std::ConstPtr<u8> = &null
         var size: usize                    = 0
         if sm->overlay_bytes(Path(file), &data, &size) {

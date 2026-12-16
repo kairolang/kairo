@@ -2817,6 +2817,7 @@ codegen/panic/generators_stored.k	panic.lowering	generators,iter.for-loops,panic
 codegen/panic/generators_virtual.k	panic.lowering	generators,class.virtual,panic.try-catch
 codegen/panic/generators_widen.k	panic.lowering	generators,panic.try-catch
 codegen/panic/generic_extension_result.k	panic.lowering	extend,generics.instantiation
+codegen/panic/generic_return_moves_run.k	panic.lowering	move.check
 codegen/panic/generics.k	panic.sets	generics.instantiation,panic.lowering,iface.conformance
 codegen/panic/generics_tu.k	generics.instantiation	panic.lowering,cg.plan
 codegen/panic/lang_item.k	panic.sets	panic.lowering,null.layout
@@ -2868,6 +2869,9 @@ codegen/purity/const_fn_const_pack.k	purity	packs
 codegen/purity/const_fn_const_record_read_rejected.k	purity	params.passing
 codegen/purity/const_fn_record_param.k	purity	params.passing
 codegen/purity/const_fn_type_pack.k	purity	packs
+codegen/purity/crash_attribute.k	purity	ops.semantics,arrays
+codegen/purity/crash_import.k	purity	mod.import-forms
+codegen/purity/crash_not_dropped_run.k	purity	ops.semantics,arrays
 codegen/purity/infer_cxx_ref_field.k	purity	cxx.types
 codegen/purity/infer_foreign_callee.k	purity	cxx.calls
 codegen/purity/infer_foreign_const_rejects.k	purity	cxx.calls
@@ -3279,6 +3283,7 @@ codegen/witness/eq_from_spaceship_run.k	iface.witnesses	ops.overloading,iface.co
 codegen/witness/extension.k	iface.witnesses	extend
 codegen/witness/generic_extension.k	iface.witnesses	extend,generics.instantiation
 codegen/witness/generic_iface.k	iface.witnesses	generics.instantiation
+codegen/witness/generic_iface_late_type_run.k	iface.witnesses	iface.conformance,extend,generics.instantiation
 codegen/witness/generic_operator.k	iface.witnesses	ops.subscript,ops.overloading
 codegen/witness/generic_record.k	iface.witnesses	iface.conformance,generics.instantiation
 codegen/witness/generic_requirement.k	iface.witnesses	generics.instantiation
@@ -4590,6 +4595,7 @@ sema/check/delayed_init_never_set_warning.k	life.init	move.check,stmt.bindings
 sema/check/delayed_init_script.k	life.init	move.check,stmt.bindings
 sema/check/delayed_init_unset_base_field.k	life.init	move.check,life.special-members,generics.instantiation
 sema/check/delayed_init_unset_field.k	life.init	move.check,stmt.bindings,ptr.kinds
+sema/check/delayed_init_unset_field_utf8.k	life.init	move.check,stmt.bindings,ptr.kinds
 sema/check/delayed_init_unset_field_whole.k	life.init	move.check,stmt.bindings,ptr.kinds
 sema/check/deleted_transfer.k	move.copy	life.special-members
 sema/check/dependent_nullable_unproven.k	null.narrowing	iface.assoc-types,generics.unbounded
@@ -5848,9 +5854,15 @@ sema/imports/module_pins_dup/main.k	mod.paths	-
 sema/imports/module_pins_late.k	mod.paths	-
 sema/imports/module_pins_shared.k	mod.paths	mod.import-forms,cxx.view
 sema/imports/module_pins_shared_anchored.k	mod.paths	mod.import-forms
+sema/imports/module_pins_shared_blocks.k	mod.paths	mod.import-forms
+sema/imports/module_pins_shared_blocks_errors.k	mod.paths	mod.import-forms,resolve.redecl
+sema/imports/module_pins_shared_deep.k	mod.paths	-
 sema/imports/module_pins_shared_errors.k	mod.paths	resolve.redecl
+sema/imports/module_pins_shared_incremental.k	mod.paths	-
 sema/imports/module_pins_shared_names.k	mod.paths	cxx.view
 sema/imports/module_pins_shared_qualified.k	mod.paths	mod.import-forms
+sema/imports/module_pins_shared_replay.k	mod.paths	incr.sema
+sema/imports/module_pins_shared_roots.k	mod.paths	-
 sema/imports/module_pins_shared_same_signature.k	mod.paths	resolve.redecl
 sema/imports/module_pins_shared_where.k	mod.paths	resolve.redecl
 sema/imports/module_pins_symlink.k	mod.paths	-

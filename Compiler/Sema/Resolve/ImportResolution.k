@@ -478,19 +478,33 @@ pub class ImportResolution {
         self._check_set_redefinitions(id, fids)
         var start = (id->file_seg_count as usize)
         if start < id->path_segments.size() {
-            var first = self.sc->ctx->get_spelling(id->path_segments[start])
-            for *f in self._declaring(fids, first) {
-                var s = self._src(*f)
-                if s.tu != &null {
-                    self._fold_symbol_path(
-                        id,
-                        overlay,
-                        unwrap!(s.tu),
-                        unwrap!(s.syms),
-                        unwrap!(s.imms),
-                        *f,
-                    )
+            var path: [Token]
+            for var i: usize = start; i < id->path_segments.size(); ++i {
+                path.push(id->path_segments[i])
+            }
+
+            var from = self._declaring(
+                fids,
+                path,
+                id->is_wildcard || id->has_items,
+            )
+
+            var take = self._items_by_file(id, from, path)
+            for var k: usize = 0; k < from.size(); ++k {
+                var s = self._src(from[k])
+                if s.tu == &null || (id->has_items && take[k].is_empty()) {
+                    continue
                 }
+
+                self._fold_symbol_path(
+                    id,
+                    overlay,
+                    unwrap!(s.tu),
+                    unwrap!(s.syms),
+                    unwrap!(s.imms),
+                    from[k],
+                    const &take[k],
+                )
             }
 
             return
@@ -509,10 +523,12 @@ pub class ImportResolution {
                         from.push(*f)
                     }
                 } else {
-                    from = self._declaring(
-                        fids,
-                        self.sc->ctx->get_spelling(it.sub_path[0]),
-                    )
+                    var path: [Token]
+                    for var i: usize = 0; i < it.sub_path.size(); ++i {
+                        path.push(it.sub_path[i])
+                    }
+
+                    from = self._declaring(fids, path, false)
                 }
 
                 for *f in from {
@@ -550,24 +566,112 @@ pub class ImportResolution {
         }
     }
 
-    /// The files of `fids` that declare `name` at top level or re-export
-    /// it; the first file alone when none does, so the miss is reported once.
-    priv fn _declaring(self, const fids: [u32], const name: string) -> [u32] {
-        var out: [u32]
-        for const *f in fids {
-            var s = self._src(*f)
-            if s.tu == &null {
-                continue
-            }
-
-            if SymbolTable::lookup_foreign(s.syms, s.imms, name) != &null
-                || self._reexported_cell(s.tu, unwrap!(s.imms), name) != &null {
-                out.push(*f)
+    /// The files of `fids` in which `path`, the names written after the
+    /// module, leads to a declaration; with `enter`, to a scope this file may
+    /// take names from. When none does, the one file whose walk gets furthest,
+    /// so the miss is reported once, at the name that is missing.
+    priv fn _declaring(self, const fids: [u32], const path: [Token], enter: bool) -> [u32] {
+        var out:  [u32]
+        var need        = path.size() + (if (enter) => (1) else => 0)
+        var best: usize = 0
+        var at:   usize = 0
+        for var i: usize = 0; i < fids.size(); ++i {
+            var n = self._reach(fids[i], path, enter)
+            if n == need {
+                out.push(fids[i])
+            } else if n > best {
+                best = n
+                at   = i
             }
         }
 
         if out.size() == 0 && fids.size() > 0 {
-            out.push(fids[0])
+            out.push(fids[at])
+        }
+
+        return out
+    }
+
+    /// The names of `path` the file `fid` answers, by the walk that folds
+    /// them (_walk_segment) with nothing reported; one more when `enter` and
+    /// the scope the whole path names is visible here.
+    priv fn _reach(self, fid: u32, const path: [Token], enter: bool) -> usize {
+        var s = self._src(fid)
+        if s.tu == &null {
+            return 0
+        }
+
+        var cell: *OverloadCell? = null
+        for var i: usize = 0; i < path.size(); ++i {
+            cell = self._walk_segment(
+                cell,
+                "",
+                SourceRange::invalid(),
+                false,
+                unwrap!(s.syms),
+                unwrap!(s.imms),
+                self.sc->ctx->get_spelling(path[i]),
+                path[i].range,
+                unwrap!(s.tu),
+                true,
+            )
+
+            if cell == &null {
+                return i
+            }
+        }
+
+        if enter
+            && cell != &null
+            && self._step_visible(unwrap!(cell), "", SourceRange::invalid(), true) {
+            return path.size() + 1
+        }
+
+        return path.size()
+    }
+
+    /// For each file of `from`, which all hold the scope `path` names, the
+    /// items of `id`'s braces it declares there. An item that names no
+    /// declaration (`mac!`) goes to the first file.
+    priv fn _items_by_file(self,
+                           id:         *ImportDecl,
+                           const from: [u32],
+                           const path: [Token]) -> [[usize]] {
+        var out: [[usize]]
+        for var k: usize = 0; k < from.size(); ++k {
+            out.push(Vector<usize>())
+        }
+
+        for var j: usize = 0; j < id->items.size(); ++j {
+            var it = id->items[j]
+            if it.is_wildcard {
+                for var k: usize = 0; k < from.size(); ++k {
+                    out[k].push(j)
+                }
+
+                continue
+            }
+
+            if it.sub_path.size() == 0 || it.is_macro {
+                out[0].push(j)
+                continue
+            }
+
+            var full: [Token]
+            for const *seg in path {
+                full.push(*seg)
+            }
+
+            for var i: usize = 0; i < it.sub_path.size(); ++i {
+                full.push(it.sub_path[i])
+            }
+
+            var owners = self._declaring(from, full, false)
+            for var k: usize = 0; k < from.size(); ++k {
+                if from[k] in owners {
+                    out[k].push(j)
+                }
+            }
         }
 
         return out
@@ -576,72 +680,110 @@ pub class ImportResolution {
     /// Two files of one pinned module declaring one name share one
     /// namespace, so it is one entity defined twice: R029E at `id`, with a
     /// note at each. Functions may overload across the files, so only two
-    /// of one signature that both have a body are reported; module blocks
-    /// are one namespace reopened.
+    /// of one signature that both have a body are reported. Module blocks are
+    /// one namespace reopened, so the rule holds for the names in them.
     priv fn _check_set_redefinitions(self, id: *ImportDecl, const fids: [u32]) {
         for var a: usize = 0; a < fids.size(); ++a {
-            var sa = self._src(fids[a])
-            if sa.tu == &null {
+            for var b: usize = a + 1; b < fids.size(); ++b {
+                var sa = self._src(fids[a])
+                var sb = self._src(fids[b])
+                if sa.tu != &null && sb.tu != &null {
+                    self._check_redefined(
+                        id,
+                        self._module_display_name(id),
+                        fids[a],
+                        unwrap!(sa.syms),
+                        unwrap!(sb.syms),
+                        unwrap!(sb.imms),
+                    )
+                }
+            }
+        }
+    }
+
+    /// _check_set_redefinitions for one scope, `where_`: `a` is its table in
+    /// the file `fid`, `b` and `b_imms` are another file's.
+    priv fn _check_redefined(self,
+                             id:           *ImportDecl,
+                             const where_: string,
+                             fid:          u32,
+                             a:            *SymbolTable,
+                             b:            *SymbolTable,
+                             b_imms:       *ImmediateTable) {
+        var rows: [SymbolTable::Entry]
+        a->collect_entries(&rows)
+        for var r: usize = 0; r < rows.size(); ++r {
+            if rows[r].name.kind != DeclNameKind::Identifier || is_null_addr(rows[r].cell) {
                 continue
             }
 
-            var rows: [SymbolTable::Entry]
-            unwrap!(sa.syms)->collect_entries(&rows)
-            for var r: usize = 0; r < rows.size(); ++r {
-                if rows[r].name.kind != DeclNameKind::Identifier || is_null_addr(rows[r].cell) {
-                    continue
-                }
+            var nm      = rows[r].name.describe(self.sc->g->get_context(fid))
+            var *other? = SymbolTable::lookup_foreign(b, b_imms, nm)
+            if other == &null || other->size() == 0 || rows[r].cell->size() == 0 {
+                continue
+            }
 
-                var nm = rows[r].name.describe(self.sc->g->get_context(fids[a]))
-                for var b: usize = a + 1; b < fids.size(); ++b {
-                    var sb = self._src(fids[b])
-                    var *other? = SymbolTable::lookup_foreign(
-                        sb.syms,
-                        sb.imms,
-                        nm,
-                    )
-
-                    if other == &null || other->size() == 0 || rows[r].cell->size() == 0 {
-                        continue
-                    }
-
-                    var *da? = rows[r].cell->get(0)
-                    var *db? = other->get(0)
-                    if self._may_share(rows[r].cell, unwrap!(other)) {
-                        // overloads may span the files; one signature defined in both may not
-                        var twice = self._defined_twice(rows[r].cell, unwrap!(other))
-                        if twice.size() == 0 {
+            var *da? = rows[r].cell->get(0)
+            var *db? = other->get(0)
+            if self._is_module_cell(rows[r].cell) && self._is_module_cell(unwrap!(other)) {
+                for var i: usize = 0; i < rows[r].cell->size(); ++i {
+                    for var j: usize = 0; j < other->size(); ++j {
+                        var *ma? = NameLookup::context_of(rows[r].cell->get(i))
+                        var *mb? = NameLookup::context_of(other->get(j))
+                        if ma == &null
+                            || mb == &null
+                            || ma->dc_symbols == &null
+                            || mb->dc_symbols == &null {
                             continue
                         }
 
-                        da = twice[0]
-                        db = twice[1]
+                        self._check_redefined(
+                            id,
+                            f"{where_}::{nm}",
+                            fid,
+                            unwrap!(ma->dc_symbols),
+                            unwrap!(mb->dc_symbols),
+                            b_imms,
+                        )
                     }
-
-                    if da == &null || db == &null {
-                        continue
-                    }
-
-                    var m = self.sc->diag->report(
-                        DiagID::R029E,
-                        id->range.start,
-                        f"'{nm}' is defined in two files of module '{self._module_display_name(id)}', which share one namespace",
-                    )
-
-                    m.first(id->range)
-                    m.note(
-                        DiagCode(DiagID::R029N),
-                        da->range.start,
-                        f"'{nm}' is defined here",
-                    )->child_first(da->range)
-
-                    m.note(DiagCode(DiagID::R029N), db->range.start, "and here")->child_first(
-                        db->range,
-                    )
-
-                    m.emit()
                 }
+
+                continue
             }
+
+            if self._is_function_cell(rows[r].cell) && self._is_function_cell(other) {
+                // overloads may span the files; one signature defined in both may not
+                var twice = self._defined_twice(rows[r].cell, unwrap!(other))
+                if twice.size() == 0 {
+                    continue
+                }
+
+                da = twice[0]
+                db = twice[1]
+            }
+
+            if da == &null || db == &null {
+                continue
+            }
+
+            var m = self.sc->diag->report(
+                DiagID::R029E,
+                id->range.start,
+                f"'{nm}' is defined in two files of module '{where_}', which share one namespace",
+            )
+
+            m.first(id->range)
+            m.note(
+                DiagCode(DiagID::R029N),
+                da->range.start,
+                f"'{nm}' is defined here",
+            )->child_first(da->range)
+
+            m.note(DiagCode(DiagID::R029N), db->range.start, "and here")->child_first(
+                db->range,
+            )
+
+            m.emit()
         }
     }
 
@@ -665,28 +807,6 @@ pub class ImportResolution {
         }
 
         return out
-    }
-
-    /// Two cells of one name in two files of a module can stand together:
-    /// both all functions, or both all module blocks.
-    priv fn _may_share(self, a: *OverloadCell, b: *OverloadCell) -> bool {
-        if self._is_function_cell(a) && self._is_function_cell(b) {
-            return true
-        }
-
-        for var i: usize = 0; i < a->size(); ++i {
-            if !isa_and_present<ModuleDecl>(a->get(i)) {
-                return false
-            }
-        }
-
-        for var i: usize = 0; i < b->size(); ++i {
-            if !isa_and_present<ModuleDecl>(b->get(i)) {
-                return false
-            }
-        }
-
-        return true
     }
 
     /// Fold every target the SOURCE TU re-exports (its own pub/prot imports)
@@ -799,13 +919,16 @@ pub class ImportResolution {
     ///
     /// Aliases are NOT expanded here: expansion is T's job and T has not run
     /// for this TU, so an alias as an INTERMEDIATE segment is an error.
+    ///
+    /// `only`: the brace items to take from this file, by index; null is all.
     priv fn _fold_symbol_path(self,
                               id:       *ImportDecl,
                               overlay:  *ImportOverlay,
                               src_tu:   *TranslationUnit,
                               src_syms: *SymbolTable,
                               src_imms: *ImmediateTable,
-                              fid:      u32) {
+                              fid:      u32,
+                              only:     *const [usize]? = null) {
         var start = (id->file_seg_count as usize)
         if start == 0 {
             return
@@ -881,6 +1004,7 @@ pub class ImportResolution {
                     fid,
                     src_tu,
                     cell,
+                    only,
                 )
             }
 
@@ -914,7 +1038,8 @@ pub class ImportResolution {
     ///
     /// Returns null after reporting. R015E is the sole home for every miss
     /// on this path (Compiler/Spec/Imports.md#import-resolution), R047E for
-    /// a step `prev` (spelled at `prev_at`) this file cannot see.
+    /// a step `prev` (spelled at `prev_at`) this file cannot see. `quiet`
+    /// returns the same null with no report (_reach).
     priv fn _walk_segment(self,
                           prev:            *OverloadCell?,
                           const prev_name: string,
@@ -924,7 +1049,8 @@ pub class ImportResolution {
                           src_imms:        *ImmediateTable,
                           const name:      string,
                           at:              SourceRange,
-                          src_tu:          *TranslationUnit) -> *OverloadCell? {
+                          src_tu:          *TranslationUnit,
+                          quiet:           bool = false) -> *OverloadCell? {
         var disp = if (prev_is_module) => (f"module '{prev_name}'") else => f"'{prev_name}'"
         var cell: *OverloadCell? = null
         if prev == &null {
@@ -936,6 +1062,10 @@ pub class ImportResolution {
             }
 
             if isa<TypeAliasDecl>(d) {
+                if quiet {
+                    return &null
+                }
+
                 // FIXME(diag-table)
                 self.sc->diag->report(
                     DiagID::R015E,
@@ -948,6 +1078,10 @@ pub class ImportResolution {
             var *dc? = NameLookup::context_of(NameLookup::representative(d))
 
             if dc == &null {
+                if quiet {
+                    return &null
+                }
+
                 // FIXME(diag-table)
                 self.sc->diag->report(
                     DiagID::R015E,
@@ -957,7 +1091,7 @@ pub class ImportResolution {
                 return &null
             }
 
-            if !self._step_visible(prev, prev_name, prev_at) {
+            if !self._step_visible(prev, prev_name, prev_at, quiet) {
                 return &null
             }
 
@@ -983,6 +1117,10 @@ pub class ImportResolution {
             // its surface (two walls). They live in its overlay, not its
             // table. DAG order guarantees the overlay is complete.
             cell = self._reexported_cell(src_tu, src_imms, name)
+        }
+
+        if cell == &null && quiet {
+            return &null
         }
 
         if cell == &null {
@@ -1085,8 +1223,13 @@ pub class ImportResolution {
                             src_imms: *ImmediateTable,
                             fid:      u32,
                             src_tu:   *TranslationUnit,
-                            block:    *OverloadCell?) {
+                            block:    *OverloadCell?,
+                            only:     *const [usize]? = null) {
         for var j: usize = 0; j < id->items.size(); ++j {
+            if only != &null && !(j in *unwrap!(only)) {
+                continue
+            }
+
             self._fold_item(
                 id,
                 j,
@@ -2678,12 +2821,21 @@ pub class ImportResolution {
     /// a::cache::f`, the block of `import a::cache::*`), is visible from this
     /// file; else R047E at the step. A `pub` member doesn't lift its scope:
     /// a `priv` block, or a `prot` one outside its module, hides all of it.
-    priv fn _step_visible(self, cell: *OverloadCell, const name: string, at: SourceRange) -> bool {
+    /// `quiet` answers with no report.
+    priv fn _step_visible(self,
+                          cell:       *OverloadCell,
+                          const name: string,
+                          at:         SourceRange,
+                          quiet:      bool = false) -> bool {
         var t = OverlayTarget{}
         t.vis  = self._cell_vis(cell)
         t.decl = cell->get(0)
         if overlay_target_visible(&t, self.sc->tu) || overlay_target_tu(&t) == self.sc->tu {
             return true
+        }
+
+        if quiet {
+            return false
         }
 
         report_not_visible(
@@ -2789,7 +2941,7 @@ pub const QUALIFIED_USES_SILENT: usize = 3
 pub fn import_fids(tu: *TranslationUnit?, id: *ImportDecl) -> [u32] {
     var out: [u32]
     out.push(id->resolved_fid)
-    if tu == &null {
+    if tu == &null || !tu->shares_module {
         return out
     }
 

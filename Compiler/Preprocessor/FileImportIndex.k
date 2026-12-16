@@ -1014,6 +1014,15 @@ pub class FileImportIndex {
 
         b.first(id->range)
         self._suggest_path(&b, id, segs)
+        if id->import_kind == ImportKind::Native {
+            var deep = self._res->deeper_pin(segs)
+            if !deep.is_empty() {
+                b.note(
+                    f"'{deep}' pins this module path, but files that pin a path are looked for only in a search directory and its immediate subdirectories; pass '-I {Path::parent_of(deep)}'",
+                )
+            }
+        }
+
         b.emit()
     }
 

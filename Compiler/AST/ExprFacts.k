@@ -453,6 +453,17 @@ pub fn runtime_array_extent(n: *VariableDecl) -> *Expr? {
     return &null
 }
 
+/// The extent parameter `p: [T; n]` writes, which its argument's length is
+/// checked against at entry; null for any other parameter.
+pub fn runtime_param_extent(p: *ParamDecl?) -> *Expr? {
+    if p == &null || is_null_addr(p) {
+        return &null
+    }
+
+    var *ty? = dyn_cast_if_present<FixedArrayType>(p->type_)
+    return if (ty == &null || !ty->runtime_extent) => &null else => ty->size_expr
+}
+
 /// The extent of the rows of runtime array local `n`, `n` in `[[T; n]; m]`,
 /// as its declared type writes it; null when its element is no runtime
 /// array.

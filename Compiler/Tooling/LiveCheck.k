@@ -64,6 +64,10 @@ import Driver::TUStage::TUStage
 import Native::GlobalRecycler::GlobalRecycler
 import Resolution::ImportProbe::ImportResolver
 import Resolution::ModulePath::ModulePath
+import Resolution::SearchRoot::{
+    read_module_pin,
+    read_module_pin_bytes,
+}
 import Support::Ascii::copy_strings
 import Support::FileIO::Path::Path
 import Support::NullAddr::is_null_addr
@@ -405,6 +409,10 @@ pub class LiveCheck {
 
         if unwrap!(self._ci)->is_foreign_fid(fid) {
             return "a C or C++ header"
+        }
+
+        if self._pin_moved(unwrap!(ctx), path) {
+            return "the file's module path changed"
         }
 
         // The refresh set: the file and every file that imports it,
@@ -1246,6 +1254,38 @@ pub class LiveCheck {
         self.why     = f"{self.rechecked.size()} of {self.files} files, {self.pending} pending"
         self._count()
         return !self._q.is_empty()
+    }
+
+    /// Whether the text `path` is re-checked from (_reread) pins another
+    /// module path than `ctx`'s tree: the file is then another module, which
+    /// other files import.
+    priv fn _pin_moved(self, ctx: *ASTContext, const path: string) -> bool {
+        var k             = self._slot(path)
+        var now: [string]
+        if k != usize::MAX && self._ov[k].next != &null {
+            var unsafe *text = self._ov[k].next
+            now = read_module_pin_bytes(
+                unsafe (text->data() as unsafe *const u8),
+                text->size(),
+            )
+        } else if k == usize::MAX || self._ov[k].gone || self._ov[k].disk {
+            now = read_module_pin(path.copy())
+        } else {
+            return false
+        }
+
+        var *was = &unwrap!(ctx->tu)->pin_segments
+        if was->size() != now.size() {
+            return true
+        }
+
+        for var i: usize = 0; i < now.size(); ++i {
+            if ctx->get_spelling(*was->get(i)) != now[i] {
+                return true
+            }
+        }
+
+        return false
     }
 
     priv fn _slot(self, const path: string) -> usize {

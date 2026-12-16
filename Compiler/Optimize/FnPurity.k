@@ -103,6 +103,27 @@
 ///     its Kairo promise and its checks, and only the attribute is left
 ///     out.
 ///
+///   \par Crashes (settle)
+///     A crash is a way not to return: under either attribute clang deletes
+///     it with an unused call, or moves it past a print. So a function whose
+///     body can crash, or calls one that can, is PurityProof::Crashes and
+///     gets no attribute (_crashes has the callers):
+///
+///       an integer `/` or `%`   unless the divisor is a constant other
+///                               than zero (_nonzero). `MIN / -1` wraps.
+///       a checked index         into a fixed array, a runtime array or a
+///                               lane vector, where no pass proved it in
+///                               range (checked_array_index).
+///       a runtime array         the length check of a parameter, the size
+///                               check of a local and of `sizeof [T; n]`.
+///
+///     Every other crash is a call of a `-> !` function on the lowered tree,
+///     so its caller is unproven already. What the program must not do
+///     (index a pointer past its object, a false `@assume`) is no crash.
+///     An eval fn runs only at compile time. The level stays, inferred ones
+///     too: the result is still a function of the inputs, and a `const` or
+///     `@pure` function in another file may call this one.
+///
 ///   \par Speculation (settle)
 ///     A proven function is also `speculatable` (FunctionDecl::speculatable)
 ///     when a call of it may be evaluated on arguments the program never
@@ -111,9 +132,9 @@
 ///     ends the scan (Lib/std/iter.k). The promise and the proof leave open
 ///     three things such a call must not do, so the Prove walk records each:
 ///
-///       stop the program   an integer `/` or `%` whose divisor is not a
-///                          nonzero literal, an index the language does not
-///                          check through an operator (a fixed array, a
+///       stop the program   every crash above, an integer `/` or `%` whose
+///                          divisor is not a nonzero literal, an index that
+///                          is no operator's call (a fixed array, a
 ///                          pointer), an `unsafe` block or expression, a
 ///                          call of anything but a speculatable function, an
 ///                          eval fn or an intrinsic that holds for every
@@ -174,7 +195,13 @@ import AST::DeclFacts::{
     type_may_be_destructive,
     value_param_rule,
 }
-import AST::ExprFacts::callee_decl
+import AST::ExprFacts::{
+    callee_decl,
+    checked_array_index,
+    checked_lane_index,
+    runtime_array_of,
+    runtime_param_extent,
+}
 import AST::Kind::ExprKind::ExprKind
 import AST::Kind::StmtKind::StmtKind
 import AST::Kind::TypeKind::TypeKind
@@ -234,6 +261,7 @@ import AST::Node::Statements::{
     RuntimeAssertStmt,
     WhileLoopStmt,
 }
+import AST::Node::Types::TypeOfType
 import AST::ParamMode::ParamMode
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Registry::DiagID
@@ -246,6 +274,7 @@ import Sema::Check::ClassLifecycle::{
     LifecycleTri,
     lifecycle_of,
 }
+import Sema::Check::ConstEval::ConstEval
 import Sema::Check::FfiRefReturn::is_cxx_ref_canonical
 import Sema::Foreign::ForeignInstantiate::ForeignInstantiate
 import Sema::Resolve::MemberLookup::MemberLookup
@@ -253,6 +282,7 @@ import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
 }
+import Sema::Type::LaneRules::as_lane
 import Sema::Type::TypeUtil::TypeUtil
 import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
@@ -296,13 +326,18 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// arguments do not reach, or loop. The function is not speculatable
     /// (header, "Speculation").
     priv var _traps: bool = false
+    /// The Prove walk met something that can crash on the arguments the
+    /// function was given (header, "Crashes"). Set through _crashes alone.
+    priv var _crash: bool = false
     /// Inferred levels kept, and the inferred levels the termination proof
     /// took away, by the reason it failed first: a loop in the function's
     /// own body, or a call (a callee not proven, or a call cycle).
+    /// n_crash: the kept ones that get no attribute, as the function can crash.
     pub var n_const:     usize = 0
     pub var n_pure:      usize = 0
     pub var n_lost_loop: usize = 0
     pub var n_lost_call: usize = 0
+    pub var n_crash:     usize = 0
     /// _settled's answer per callee file: 1 settled, 2 not.
     priv var _settled_fid: llvm::DenseMap<u64, u8>
     /// Errors the Check walk has reported. _target_reported: the
@@ -528,8 +563,9 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// The termination proof (header, "Termination"). One Prove walk per
     /// function with a level records whether its own body is bounded and
     /// which callees it waits on; then a least fixpoint: a function is
-    /// proven once every callee it waits on is. Whatever is still Pending
-    /// sits on a call cycle or waits on one, and is not proven.
+    /// proven once every callee it waits on is, or Crashes when it or one of
+    /// them can crash. Whatever is still Pending sits on a call cycle or
+    /// waits on one, and is not proven.
     priv fn _prove(self) {
         var fns:    [*FunctionDecl]
         var levels: [PurityLevel]
@@ -566,9 +602,10 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         // range [dep_lo[i], dep_lo[i + 1]) of _deps.
         var why:    [u8]
         var dep_lo: [usize]
-        // Per function: its own body can stop the program (header,
-        // "Speculation").
-        var traps: [bool]
+        // Per function: its own body can stop the program on some values
+        // (header, "Speculation"), and on the ones it is given ("Crashes").
+        var traps:   [bool]
+        var crashes: [bool]
         self._deps.clear()
         self._walk = PurityWalk::Prove
         for var i: usize = 0; i < fns.size(); ++i {
@@ -580,8 +617,16 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             self._unbounded = false
             self._bad_call  = false
             self._traps     = f->is_unsafe()
+            self._crash     = false
+            for var j: usize = 0; j < f->params.size(); ++j {
+                if runtime_param_extent(f->params[j]) != &null {
+                    self._crashes()
+                }
+            }
+
             self._walk_body(f)
             traps.push(self._traps)
+            crashes.push(self._crash)
             var w: u8 = 0
             if self._unbounded {
                 w = 1
@@ -619,9 +664,13 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
                 var all = true
                 // Every callee it waited on is decided by now: speculatable
                 // or not for good.
-                var spec = !traps[i]
+                var spec  = !traps[i]
+                var crash = crashes[i]
                 for var k = dep_lo[i]; k < dep_lo[i + 1]; ++k {
-                    if self._proof_of(self._deps[k]) != PurityProof::Proven {
+                    var p = self._proof_of(self._deps[k])
+                    if p == PurityProof::Crashes {
+                        crash = true
+                    } else if p != PurityProof::Proven {
                         all = false
                         break
                     }
@@ -632,7 +681,11 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
                 }
 
                 if all {
-                    self._mark(f, PurityProof::Proven)
+                    self._mark(
+                        f,
+                        if (crash) => (PurityProof::Crashes) else => PurityProof::Proven,
+                    )
+
                     self._speculate(f, spec)
                     self._wake(f, &due)
                     changed = true
@@ -643,6 +696,14 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         for var i: usize = 0; i < fns.size(); ++i {
             var *f = fns[i]
             if f->purity_proof == (PurityProof::Proven as u8) {
+                continue
+            }
+
+            if f->purity_proof == (PurityProof::Crashes as u8) {
+                if !self._written(f) {
+                    self.n_crash += 1
+                }
+
                 continue
             }
 
@@ -810,8 +871,8 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
 
     /// The Prove walk reached a call of `f`: an eval fn, a side-effect-free
     /// intrinsic, a proven function and a C/C++ function clang calls const
-    /// or pure return; a Pending one is waited on; anything else leaves the
-    /// caller unproven.
+    /// or pure return; one that can crash makes the caller one; a Pending one
+    /// is waited on; anything else leaves the caller unproven.
     priv fn _edge(self, f: *FunctionDecl) {
         var unsafe *c = f->canonical_decl()
         if f->is_eval() || c != &null && c->is_eval() {
@@ -832,6 +893,11 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
                 self._traps = true
             }
 
+            return
+        }
+
+        if p == PurityProof::Crashes {
+            self._crashes()
             return
         }
 
@@ -892,13 +958,20 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         }
     }
 
+    /// The Prove walk reached something that can crash on the arguments the
+    /// function was given (header, "Crashes"), so on others too.
+    priv fn _crashes(self) {
+        self._crash = true
+        self._traps = true
+    }
+
     /// The Prove walk reached `a / b` or `a % b` (or the assigning form)
-    /// with no user operator: a zero divisor stops the program, so the
-    /// function is speculatable only when `b` is a literal other than zero
-    /// or the operands are floats.
+    /// with no user operator: a zero divisor crashes. Nothing does on
+    /// floats, the only lanes that divide included. The function is
+    /// speculatable only when `b` is a literal other than zero.
     priv fn _divides(self, lhs: *Expr, rhs: *Expr) {
         var *t? = self._expr_type(lhs)
-        if t != &null && self._tu.is_float(t) {
+        if t != &null && (self._tu.is_float(t) || as_lane(t) != &null) {
             return
         }
 
@@ -911,7 +984,32 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             }
         }
 
-        self._traps = true
+        if self._nonzero(r) {
+            self._traps = true
+        } else {
+            self._crashes()
+        }
+    }
+
+    /// The divisor `e` is known not to be zero at compile time: a constant
+    /// ConstEval folds, or `sizeof` / `alignof` of a type, whose zero is
+    /// SC470E in every instance (ArrayIndexCheck). A runtime array's size is
+    /// read when the program runs.
+    priv fn _nonzero(self, e: *Expr?) -> bool {
+        if e == &null {
+            return false
+        }
+
+        if isa<Expressions::AlignOfExpr>(e) {
+            return true
+        }
+
+        if isa<Expressions::SizeOfExpr>(e) {
+            return runtime_array_of(cast<Expressions::SizeOfExpr>(e)->type_arg) == &null
+        }
+
+        var c = ConstEval(self.sc).eval_int(e)
+        return c.ok && !c.overflow && c.mag != 0
     }
 
     /// A number, a `bool` or a `char`: a value that holds no pointer.
@@ -1528,9 +1626,14 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             return true
         }
 
-        // An index into a fixed array or through a pointer is not checked.
+        // Through a pointer the index is not checked: past the object it is
+        // undefined, no crash. Into an array or a lane vector it is, unless a
+        // pass proved it in range, and the check is the one codegen spells.
         if self._walk == PurityWalk::Prove {
             self._traps = true
+            if checked_array_index(n) != &null || checked_lane_index(n) != &null {
+                self._crashes()
+            }
         }
 
         self._volatile(n->range, n, "read")
@@ -1724,6 +1827,19 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
 
         self._made(n, n->range)
         self._arg_copies(n, f)
+        return true
+    }
+
+    /// `sizeof [T; n]` checks `n` as a declaration does; `sizeof a` reads the
+    /// length of an array that exists.
+    fn visit_size_of_expr(self, n: *Expressions::SizeOfExpr) -> bool {
+        if self._level != PurityLevel::None
+            && !is_null_addr(n)
+            && runtime_array_of(n->type_arg) != &null
+            && !isa_and_present<TypeOfType>(n->type_arg) {
+            self._crashes()
+        }
+
         return true
     }
 
@@ -2012,6 +2128,11 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         var *t? = n->type_
         if t == &null && n->init != &null {
             t = self._expr_type(n->init)
+        }
+
+        // the length may be negative or more than there is memory for
+        if runtime_array_of(t) != &null {
+            self._crashes()
         }
 
         if t != &null && self._owns(t) {

@@ -47,6 +47,7 @@ import Driver::CacheFormat::{
 import Driver::ObjectCache::ObjectCache
 import Native::ObjCache::objcache_file_hash
 import Native::Shims::kairo_version
+import Resolution::SearchRoot::read_module_pin
 import Sema::Incremental::Plan::PlanModule
 import Support::Ascii::{
     find,
@@ -170,6 +171,8 @@ pub class ModuleRecords {
     pub var hdr_files: [string]             ///< every header-set file path
     pub var sources:   [SourceRead]         ///< every SourceManager file
     pub var roots:     [string]             ///< the import search roots
+    pub var pins:      [string]             ///< files read for a `module a::b` pin (pin_inputs)
+    pub var pin_dirs:  [string]             ///< directories listed for pins (pin_dirs)
     pub var objects:   [string]
     pub var pthread:   bool         = false
     pub var diag:      string       = ""
@@ -360,7 +363,10 @@ pub class ModuleRecords {
         var missed       = false
         for var i: usize = 0; i < self._lines.size(); ++i {
             var l = self._lines[i].copy()
-            if l.starts_with("file ") || l.starts_with("exe ") || l.starts_with("obj ") {
+            if l.starts_with("file ")
+                || l.starts_with("exe ")
+                || l.starts_with("obj ")
+                || l.starts_with("pin ") {
                 var why = self._check_file(i)
                 if !why.is_empty() {
                     if !missed {
@@ -515,6 +521,18 @@ pub class ModuleRecords {
             if p.ends_with(".k") {
                 self._dirs_of(p, &dirs, &dir_list)
             }
+        }
+
+        // A file the graph does not hold joins it by gaining a pin.
+        for *p in self.pins {
+            if !seen.contains(kairo::sref(*p)) {
+                seen.insert(kairo::sref(*p))
+                m += self._file_line("pin", *p, ModuleRecords::_pin_hash(*p))
+            }
+        }
+
+        for *d in self.pin_dirs {
+            ModuleRecords::_add_dir(*d, &dirs, &dir_list)
         }
 
         dir_list.sort()
@@ -733,6 +751,11 @@ pub class ModuleRecords {
             return ""
         }
 
+        // Only the pin of this file is an input.
+        if kind == "pin" && (self.paranoid || smt == 0 || smt != mt || ssz != sz) {
+            return if (ModuleRecords::_pin_hash(p) == sh) => ("") else => "pin changed: " + p
+        }
+
         if !ok {
             return (if (kind == "exe") => ("compiler changed: ") else => "removed: ") + p
         }
@@ -840,6 +863,16 @@ pub class ModuleRecords {
         var s = ""
         for *n in names {
             s += n->copy() + "\n"
+        }
+
+        return ObjectCache::hash(s)
+    }
+
+    /// The hash of the module path `p` pins, "" for none.
+    priv static fn _pin_hash(const p: string) -> string {
+        var s = ""
+        for *seg in read_module_pin(p.copy()) {
+            s += seg->copy() + "\n"
         }
 
         return ObjectCache::hash(s)

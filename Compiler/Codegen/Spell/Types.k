@@ -83,6 +83,7 @@ import Codegen::Spell::Facts
 import Codegen::Spell::Records
 import Codegen::Spell::Scopes
 import Codegen::Spell::Spell::Speller
+import Support::Ascii::has_at
 import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 import Token::TokenText::TokenText
@@ -1730,23 +1731,12 @@ extend Speller {
         // `template <` then the head's own parameters, after the pack.
         var head = self.template_head(f)
         var open = "template <"
-        if head.size() <= open.size() {
+        if head.size() <= open.size() || !has_at(head, 0, open) {
             return ""
         }
 
         var dd = LowerTargets::deduce_pack()
-        var s  = open.copy() + "class... " + dd + ", "
-        for var i: usize = 0; i < head.size(); ++i {
-            if i < open.size() {
-                if head.data()[i] != open.data()[i] {
-                    return ""
-                }
-
-                continue
-            }
-
-            s.push(head.data()[i])
-        }
+        var s  = open.copy() + "class... " + dd + ", " + head[open.size()..]
 
         if !body && f->is_noreturn {
             s += "[[noreturn]] "

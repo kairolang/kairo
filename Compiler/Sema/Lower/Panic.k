@@ -117,6 +117,7 @@ import AST::ExprFacts::{
 import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::WellKnownType
 import AST::Node::Base::{
+    AstPattern,
     Decl,
     Expr,
     Stmt,
@@ -148,6 +149,7 @@ import AST::Node::Declarations::{
     VariableDecl,
 }
 import AST::Node::Expressions
+import AST::Node::Patterns::BindingPattern
 import AST::Node::PrimaryExpressions::{
     ChainExpr,
     NamedIdentExpr,
@@ -181,6 +183,7 @@ import AST::Visitor::ASTWriter::{
 }
 import Location::SourceRange::SourceRange
 import Optimize::EnumLayout::EnumLayoutQuery
+import Sema::Check::ClassLifecycle::instance_decides
 import Sema::Check::ControlFlowAnalysis::leaves_or_suspends
 import Sema::Check::EffectPropagation::{
     PanicKnown,
@@ -940,6 +943,18 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         }
 
         return ASTWriter<PanicLowering>::transform_variable_decl(self, n)
+    }
+
+    /// A binder that takes its payload at the instances that cannot copy it
+    /// is the body's own at every instance: a copy, or the payload its match
+    /// gives up. MoveCheck casts no `return` of it.
+    fn transform_binding_pattern(self, n: *BindingPattern) -> *AstPattern {
+        var *vd? = dyn_cast_if_present<VariableDecl>(n->decl)
+        if self._b.fn_r != &null && vd != &null && vd->borrow_inst && vd->moves_payload {
+            self._b.locals.push(unwrap!(vd))
+        }
+
+        return ASTWriter<PanicLowering>::transform_binding_pattern(self, n)
     }
 
     /// # return and panic (§4.2)
@@ -2981,7 +2996,9 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
 
     /// A local or by-value parameter named whole, moved: it is the value's
     /// last use (a `return` or a `panic` leaves), which C++ would move from
-    /// on its own in a plain `return x`. Anything else as it is.
+    /// on its own in a plain `return x`. So is one whose category the
+    /// instance decides: the cast copies where that instance only copies.
+    /// Anything else as it is.
     priv fn _moved_local(self, v: *Expr) -> *Expr {
         var *e? = self.tu.strip_parens(v)
         if e == &null || !isa<NamedIdentExpr>(e) || e->type_ == &null {
@@ -2989,7 +3006,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         }
 
         var *c? = canon_unqual(e->type_)
-        if !self.synth.is_class_value(c) {
+        if !self.synth.is_class_value(c) && !instance_decides(self.sc, c) {
             return v
         }
 
@@ -3004,6 +3021,8 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             if !self._is_own_local(vd)
                 || is_global_storage(vd)
                 || vd->raw_slot
+                || vd->snap_inst
+                || (vd->borrow_inst && !vd->moves_payload)
                 || vd->is_const()
                 || vd->is_eval() {
                 return v

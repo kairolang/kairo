@@ -1725,7 +1725,10 @@ pub class CompilerInstance {
             )
         }
 
-        self.incr.roots   = unwrap!(self._imp)->root_dirs()
+        self.incr.roots    = unwrap!(self._imp)->root_dirs()
+        self.incr.pins     = unwrap!(self._imp)->pin_inputs()
+        self.incr.pin_dirs = unwrap!(self._imp)->pin_dirs()
+
         self.incr.objects = objs
         self.incr.pthread = pth
         self.incr.diag    = text.copy()

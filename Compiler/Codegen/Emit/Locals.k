@@ -972,15 +972,17 @@ extend EmitIR {
         // (VariableDecl::borrow_inst, snap_inst): a copy or a reference to
         // const, per instance.
         if (n->borrow_inst || n->snap_inst) && n->init != &null && n->type_ != &null {
-            self._cg->out()->spell(
-                n->name.range,
-                "::" + LowerTargets::binder_type() + "<" + self._spell._type(
-                    n->type_,
-                ) + ">",
-            )
-
+            // A binder that takes its payload (moves_payload) copies where it
+            // can, and elsewhere is an rvalue reference to the payload, which
+            // `return x` moves.
+            var takes = n->borrow_inst && n->moves_payload
+            var alias = if (takes) => (LowerTargets::take_type())
+                        else => (LowerTargets::binder_type())
+            var t = "::" + alias + "<" + self._spell._type(n->type_) + ">"
+            self._cg->out()->spell(n->name.range, t.copy())
             self._local_ref(n, n->name)
-            self._cg->out()->spell(n->name.range, " = (")
+            var open = if (takes) => (" = static_cast<" + t + ">(") else => (string(" = ("))
+            self._cg->out()->spell(n->name.range, open)
             self.emit(unwrap!(n->init))
             self._cg->out()->spell(n->name.range, ")")
             return

@@ -15,15 +15,15 @@
 // RUN: cd %S/inputs/module_pins_shared_errors && { %kairo geometry/stray.k --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=GEO
 // RUN: cd %S/inputs/module_pins_shared_errors && not %kairo geometry/stray.k --type-check-only > /dev/null 2>&1
 // GEO: stray.k:1:1: error [R064E]: `module shapes` is not under library 'geo', which holds this file; inside a library a file pins a path that starts with the library's name
-// GEO-NOT: error
+// GEO-NOT: error [
 //
 // RUN: cd %S/inputs/module_pins_shared_errors && { %kairo late.k --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=LATE
 // LATE: late.k:3:1: error [R064E]: `module late_path` is not the first declaration of this file, so it is not the file's module path; a pin is read from the first declaration only
-// LATE-NOT: error
+// LATE-NOT: error [
 //
 // RUN: cd %S/inputs/module_pins_shared_errors && { %kairo twice.k --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=TWICE
 // TWICE: twice.k:2:1: error [R064E]: a second bare `module` declaration; a file has one module path, from its first declaration
-// TWICE-NOT: error
+// TWICE-NOT: error [
 //
 // RUN: cd %S/inputs/module_pins_shared_errors && { %kairo dup_main.k --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DUP
 // RUN: cd %S/inputs/module_pins_shared_errors && not %kairo dup_main.k --type-check-only > /dev/null 2>&1

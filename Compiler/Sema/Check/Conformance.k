@@ -220,6 +220,7 @@ import Sema::Type::TypeUtil::{
     conjuncts,
     constraint_conjuncts,
 }
+import Support::Ascii::utf8_floor
 import Support::NullAddr::is_null_addr
 import Support::Tuning::CLAUSE_NORMAL_MAX
 import Token::TokenKind::TokenKind
@@ -539,12 +540,7 @@ fn _shortened(const s: string) -> string {
         return s.copy()
     }
 
-    var out = ""
-    for var i: usize = 0; i < 1000; ++i {
-        out.push(s.data()[i])
-    }
-
-    return out + "..."
+    return s[0..utf8_floor(s, 1000)] + "..."
 }
 
 pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {

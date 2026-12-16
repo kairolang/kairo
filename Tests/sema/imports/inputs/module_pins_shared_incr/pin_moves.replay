@@ -1,0 +1,6 @@
+step body
+replace first.k:::return 1:::return 2
+step pin_moves
+replace first.k:::module part:::module other
+step pin_back
+replace first.k:::module other:::module part

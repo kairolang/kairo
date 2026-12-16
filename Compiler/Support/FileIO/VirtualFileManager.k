@@ -95,13 +95,16 @@ pub class VirtualFileManager {
     /// symlink) and the builtin root's real `module.k` are two files: the
     /// library loads twice (S040E on every macro), and a class reached both
     /// ways is two types. Never iterated, never counted.
-    priv var _by_real:       llvm::StringMap<u32>
-    priv var _staged:        llvm::StringMap<u32> ///< absolute path -> slot of a staged buffer (stage_overlay)
-    priv var _staged_data:   [kairo::std::ConstPtr<u8>]
-    priv var _staged_size:   [u64]
+    priv var _by_real:     llvm::StringMap<u32>
+    priv var _staged:      llvm::StringMap<u32> ///< absolute path -> slot of a staged buffer (stage_overlay)
+    priv var _staged_data: [kairo::std::ConstPtr<u8>]
+    priv var _staged_size: [u64]
+    /// A buffer has stood for a file on disk (stage_overlay, bind_path,
+    /// replace_bytes); never cleared. False in a compile from the disk.
+    priv var _overlaid:      bool        = false
     priv var _diag:          *DiagEngine
-    priv var _global_offset: u64                        = 0
-    priv var _next_fid:      u32                        = 0
+    priv var _global_offset: u64         = 0
+    priv var _next_fid:      u32         = 0
 
     /// The phase the _segments invariant above is about, made checkable:
     /// how many preprocessor walks are running (Preprocessor brackets
@@ -483,9 +486,16 @@ pub class VirtualFileManager {
     /// disk for existence.
     pub fn stage_overlay(self, const path: Path, data: kairo::std::ConstPtr<u8>, size: usize) {
         var abs_full = Path(path.full_path()).full_path()
+        self._overlaid                      = true
         self._staged[kairo::sref(abs_full)] = (self._staged_data.size() as u32)
         self._staged_data.push(data)
         self._staged_size.push(size as u64)
+    }
+
+    /// Some path may have an unsaved buffer. False answers overlay_bytes for
+    /// every path without resolving one, several system calls each.
+    pub fn has_overlays(self) -> bool {
+        return self._overlaid
     }
 
     /// The bytes of an unsaved buffer standing for `path`: its caller-owned
@@ -877,6 +887,7 @@ pub class VirtualFileManager {
     pub fn bind_path(self, const path: Path, fid: u32) {
         var abs_full = Path(path.full_path()).full_path()
         self._by_path[kairo::sref(abs_full)] = fid
+        self._overlaid                       = true
     }
 
     /// Registered files. Distinct paths mapped, not passes run.
@@ -1024,6 +1035,8 @@ pub class VirtualFileManager {
         if seg == &null {
             return false
         }
+
+        self._overlaid = true
 
         // What the segment holds of the global space today: its
         // reservation, or (a virtual segment never re-mapped) its size and
