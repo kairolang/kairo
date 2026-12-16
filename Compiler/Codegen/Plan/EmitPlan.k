@@ -2066,6 +2066,27 @@ pub class LayoutSpine {
     }
 }
 
+/// `x` has no type before the instance because a C++ template's result is in
+/// it. Not a `null`, which takes its type from the other operand, and not a
+/// call of a function by its name: that one is bound, so its panic set is
+/// known whatever its pack holds (`n + count(...xs)`).
+fn plan_untyped_operand(x: *Expr) -> bool {
+    if x->type_ != &null {
+        return false
+    }
+
+    match x->kind {
+        case ExprKind::NullLiteralExpr {
+            return false
+        } case ExprKind::CallExpr {
+            var *c = cast<CallExpr>(x)
+            return !(isa<NamedIdentExpr>(c->callee) && callee_decl(c) != &null)
+        } default {
+            return true
+        }
+    }
+}
+
 /// `e` is an operator on a value nothing types before the instance
 /// (`w.get() + 1` on a C++ template's result), so only the instance knows
 /// whether it is a user operator that panics. Not `&`, not plain `=`.
@@ -2077,17 +2098,18 @@ pub fn plan_untyped_op(e: *Expr) -> bool {
                 && !u->materialize
                 && !u->deferred
                 && u->op_token.kind != TokenKind::OpAmp
-                && u->operand->type_ == &null
+                && plan_untyped_operand(u->operand)
         } case ExprKind::BinaryOperatorExpr {
             var *b = cast<BinaryOperatorExpr>(e)
-            return b->type_cmp_lhs == &null && (b->lhs->type_ == &null || b->rhs->type_ == &null)
+            return b->type_cmp_lhs == &null
+                && (plan_untyped_operand(b->lhs) || plan_untyped_operand(b->rhs))
         } case ExprKind::AssignOperatorExpr {
             var *a = cast<AssignOperatorExpr>(e)
             return a->op_token.kind != TokenKind::OpEqual
-                && (a->lhs->type_ == &null || a->rhs->type_ == &null)
+                && (plan_untyped_operand(a->lhs) || plan_untyped_operand(a->rhs))
         } case ExprKind::SubscriptExpr {
             var *s = cast<SubscriptExpr>(e)
-            return s->base->type_ == &null || s->index->type_ == &null
+            return plan_untyped_operand(s->base) || plan_untyped_operand(s->index)
         } default {
             return false
         }
