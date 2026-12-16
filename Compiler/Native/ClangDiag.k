@@ -20,6 +20,8 @@ ffi "c++" import "clang/AST/DeclTemplate.h"
 ffi "c++" import "clang/Basic/Diagnostic.h"
 ffi "c++" import "Native/Types.hh"
 
+import Support::Ascii::find
+
 /// Why a record can be copied only from a non-const lvalue: `rec` is the
 /// record a diagnostic named, `ctor` the user-declared copy constructor
 /// (`X(X&)`, C++ of a Kairo `@copy fn X(self, other: Self)`) that forces it,
@@ -500,6 +502,34 @@ pub fn clang_record_copies_itself(rd:              unsafe *const clang::CXXRecor
     }
 
     return false
+}
+
+/// The record clang's text says a copy of it is deleted: X of "call to
+/// implicitly-deleted copy constructor of 'X'" or "call to deleted
+/// constructor of 'X'", also inside a candidate note's substitution
+/// failure. "" for none.
+pub fn clang_deleted_copy_of(const msg: string) -> string {
+    var key = "deleted copy constructor of '"
+    var p   = find(msg, key, 0)
+    if p == usize::MAX {
+        key = "call to deleted constructor of '"
+        p   = find(msg, key, 0)
+    }
+
+    if p == usize::MAX {
+        return ""
+    }
+
+    var a = p + key.size()
+    var e = find(msg, "'", a)
+    return if (e != usize::MAX && e > a) => (msg[a..e].copy()) else => ""
+}
+
+/// `said`, a record as clang's text names it, is the one whose qualified
+/// name is `qual`. A specialization is named with its arguments,
+/// `ns::Box<int>`.
+pub fn clang_names_record(const said: string, const qual: string) -> bool {
+    return said == qual || said.starts_with(f"{qual}<")
 }
 
 /// The index of the first parameter of `fd` that takes `rd` by value or by

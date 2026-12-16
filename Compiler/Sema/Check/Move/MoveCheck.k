@@ -254,6 +254,10 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// Operands being walked that C++ never evaluates (`typeof e`): a move
     /// there is not made, so none of the local's moves may disarm.
     prot var _uneval: usize = 0
+
+    /// Inside the operand of a `typeof e` type: a call there is compiled as
+    /// a declaration only, so no C++ body copies its argument (Callees.k).
+    prot var _in_typeof: bool = false
     /// The tuple literal that is the scrutinee of the match being walked.
     prot var _unbuilt_tuple: *Expr? = null
     /// The operand its parent reads only in place, set just before the
@@ -540,12 +544,15 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
     /// The operand of a written `typeof e` type.
     fn traverse_type_of_type(self, n: *Types::TypeOfType) -> *Types::TypeOfType {
+        const outer = self._in_typeof
+        self._in_typeof = true
         self._uneval += 1
         var before = self._st.copy()
         RecursiveASTVisitor<MoveCheck>::traverse_type_of_type(self, n)
         // Read but never run, like `typeof e` (Exprs.k): no move in it happens.
         self._st = before
         self._uneval -= 1
+        self._in_typeof = outer
         return n
     }
 

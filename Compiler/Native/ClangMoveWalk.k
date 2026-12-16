@@ -54,7 +54,7 @@
 ///   answers wait on it.
 ///
 ///   Instantiation: a template instance's body is instantiated on demand
-///   with diagnostics suppressed; an error during it makes that callee
+///   with its errors filed, not printed (CxxBodyFaults); one makes that callee
 ///   Unknown. The caller holds ForeignInstantiate's lock and then the
 ///   owning HeaderSet's sema_lock() (clang::Sema is single-threaded).
 ///
@@ -86,6 +86,8 @@ ffi "c++" import "llvm/ADT/SmallVector.h"
 ffi "c++" import "llvm/Support/FileSystem.h"
 ffi "c++" import "llvm/Support/Path.h"
 ffi "c++" import "string"
+
+import Native::ClangDiag::clang_deleted_copy_of
 
 /// The root list's element.
 type RootPath = string
@@ -177,7 +179,16 @@ pub class CxxLibRoots {
         }
 
         var unsafe *first = fd->getFirstDecl()
-        var        loc    = sm.getExpansionLoc(first->getLocation())
+        return self.library_at(sm, first->getLocation(), first->isExternC())
+    }
+
+    /// library_of for a declaration at `at`: 2 is answered only for
+    /// `extern_c`.
+    pub fn library_at(const self,
+                      const sm: clang::SourceManager,
+                      at:       clang::SourceLocation,
+                      extern_c: bool) -> u8 {
+        var loc = sm.getExpansionLoc(at)
         if !loc.isValid() {
             return 0
         }
@@ -201,7 +212,7 @@ pub class CxxLibRoots {
             return 1
         }
 
-        if first->isExternC() && Self::under(self.c, llvm::StringRef(path)) {
+        if extern_c && Self::under(self.c, llvm::StringRef(path)) {
             return 2
         }
 
@@ -225,7 +236,7 @@ pub class CxxLibRoots {
 
 /// One (function, parameter) the walk answers: a key of the cache and of
 /// the stack of pairs being answered.
-class CxxMoveKey impl Hash {
+pub class CxxMoveKey impl Hash {
     pub var fd:  unsafe *const clang::FunctionDecl = &null
     pub var idx: i32                               = 0
 
@@ -239,13 +250,200 @@ class CxxMoveKey impl Hash {
     }
 }
 
+/// What clang reported while it instantiated one function's body, kept
+/// because it reports a body once: whoever asks for it first (a move
+/// question, a copy question, another TU) gets the errors, and the next to
+/// ask finds a body with none.
+pub class CxxBodyFault {
+    pub var copied:   string = "" ///< the record whose deleted copy constructor is called, as clang names it.
+    pub var assigned: string = "" ///< the record whose deleted copy assignment is called.
+    pub var other:    bool   = false ///< an error about anything else, or about a second record.
+}
+
+/// Every body instantiate_body found errors in.
+pub class CxxBodyFaults {
+    /// By the innermost function whose instantiation holds the error.
+    pub var at: {usize: CxxBodyFault}
+    /// Functions whose instantiation a copy question ran and saw fail, until
+    /// the move walk asks for them: it takes such a body as Unknown
+    /// whichever question came first.
+    pub var failed: llvm::DenseSet<unsafe *const clang::FunctionDecl>
+
+    /// The fault of `fd`, or null.
+    pub fn of(const self, fd: unsafe *const clang::FunctionDecl) -> *const CxxBodyFault? {
+        return self.at.get(unsafe (fd as usize))
+    }
+}
+
+/// Files the errors of one instantiation in `faults`, and prints nothing.
+class CxxFaultClient derives clang::DiagnosticConsumer {
+    pub var  S:      unsafe *clang::Sema               = &null
+    pub var  faults: *CxxBodyFaults
+    pub var  root:   unsafe *const clang::FunctionDecl = &null ///< blamed for an error outside every function.
+    priv var _in:    usize                             = 0 ///< the function the error being collected is in; 0 for none open.
+    priv var _open:  bool                              = false ///< the error collected so far is of no known kind.
+
+    fn CxxFaultClient(self,
+                      s:    unsafe *clang::Sema,
+                      f:    *CxxBodyFaults,
+                      root: unsafe *const clang::FunctionDecl) {
+        self.S      = s
+        self.faults = f
+        self.root   = root
+    }
+
+    // clang holds it as its client for the whole instantiation.
+    @copy fn CxxFaultClient(self, const other: Self) = delete
+
+    override fn HandleDiagnostic(self,
+                                 lvl:        clang::DiagnosticsEngine::Level,
+                                 const info: clang::Diagnostic) {
+        const error = lvl == clang::DiagnosticsEngine::Error
+            || lvl == clang::DiagnosticsEngine::Fatal
+        if error {
+            self.close()
+            self._in   = self.innermost()
+            self._open = true
+        } else if lvl != clang::DiagnosticsEngine::Note {
+            self.close()
+        }
+
+        if !self._open {
+            return
+        }
+
+        var buf: llvm::SmallString<256>
+        info.FormatDiagnostic(&buf)
+        var msg  = string(buf.str().str())
+        var said = clang_deleted_copy_of(msg)
+        if !said.is_empty() {
+            self.file(said, false)
+            return
+        }
+
+        var head = "object of type '"
+        if error && msg.starts_with(head) && "its copy assignment operator is " in msg {
+            var n: usize = head.size()
+            while n < msg.size() && msg.data()[n] != ('\x27' as u8) {
+                n += 1
+            }
+
+            self.file(msg.subslice(head.size(), n - head.size()), true)
+        }
+    }
+
+    /// The open error is the copy (or copy assignment) of `rec`.
+    priv fn file(self, const rec: string, assign: bool) {
+        self._open = false
+        var *f   = self.fault()
+        var *had = if assign => (&f->assigned) else => &f->copied
+        if had->is_empty() {
+            *had = rec.copy()
+        } else if *had != rec {
+            f->other = true
+        }
+    }
+
+    /// An error whose kind no note gave is an unrelated one.
+    fn close(self) {
+        if self._open {
+            self._open          = false
+            self.fault()->other = true
+        }
+    }
+
+    priv fn fault(self) -> *CxxBodyFault {
+        return self.faults->at.get_or_insert(self._in, CxxBodyFault())
+    }
+
+    priv fn innermost(self) -> usize {
+        var i: usize = self.S->CodeSynthesisContexts.size()
+        while i > 0 {
+            i -= 1
+            var *c = &self.S->CodeSynthesisContexts[i]
+            if c->Kind != clang::Sema::CodeSynthesisContext::TemplateInstantiation
+                || c->Entity == &null {
+                continue
+            }
+
+            var unsafe *fd = llvm::dyn_cast<clang::FunctionDecl>(c->Entity)
+            if fd != &null {
+                return unsafe ((fd as unsafe *const clang::FunctionDecl) as usize)
+            }
+        }
+
+        return unsafe (self.root as usize)
+    }
+}
+
+/// The definition of `fd`, instantiating a template instance's body when
+/// it has none yet; null when there is none to read. `failed` when this call
+/// instantiated it and that had errors, which are filed in `faults` and not
+/// printed. PRE: the owning set's sema_lock() held.
+pub fn cxx_body_of(S:             unsafe *clang::Sema,
+                   faults:        *CxxBodyFaults,
+                   fd:            unsafe *const clang::FunctionDecl,
+                   @inout failed: bool) -> unsafe *const clang::FunctionDecl {
+    var def: unsafe *const clang::FunctionDecl = &null
+    failed = false
+    if fd->hasBody(&def) && def != &null && def->getBody() != &null {
+        return def
+    }
+
+    var unsafe *mfd = unsafe (fd as unsafe *clang::FunctionDecl)
+    if mfd->getTemplateInstantiationPattern() == &null {
+        return &null
+    }
+
+    var        *de    = &S->getDiagnostics()
+    const      was    = de->getSuppressAllDiagnostics()
+    var        client = CxxFaultClient(S, faults, fd)
+    var unsafe *prev  = de->getClient()
+    de->setClient(unsafe &client, false)
+    de->setSuppressAllDiagnostics(false)
+    var trap = clang::DiagnosticErrorTrap(&*de)
+    S->InstantiateFunctionDefinition(
+        mfd->getLocation(),
+        mfd,
+        false,
+        false,
+        false,
+    )
+
+    client.close()
+    de->setSuppressAllDiagnostics(was)
+    de->setClient(prev, false)
+    failed = trap.hasErrorOccurred()
+    def    = &null
+    if fd->hasBody(&def) && def != &null && def->getBody() != &null {
+        return def
+    }
+
+    return &null
+}
+
+/// `s` is an operand nothing evaluates (`noexcept(T(std::move(p)))`,
+/// `sizeof`, a `requires`): its calls run nothing, and no body is
+/// instantiated for them.
+pub fn cxx_unevaluated(s: unsafe *const clang::Stmt) -> bool {
+    if llvm::isa<clang::CXXNoexceptExpr>(s)
+        || llvm::isa<clang::UnaryExprOrTypeTraitExpr>(s)
+        || llvm::isa<clang::RequiresExpr>(s) {
+        return true
+    }
+
+    var unsafe *t = llvm::dyn_cast<clang::CXXTypeidExpr>(s)
+    return t != &null && !t->isPotentiallyEvaluated()
+}
+
 /// The cache: (function, parameter) -> answer, for one build. Keys are
 /// clang decls of sets that stay pinned for the build (HeaderSet::ast()
 /// pins a set it is asked of), so a key never outlives its decl.
 pub class CxxMoveCache {
-    pub var done:         {CxxMoveKey: CxxMoveAnswer}
-    pub var queries:      u32                         = 0
-    pub var instantiated: u32                         = 0
+    pub var done:    {CxxMoveKey: CxxMoveAnswer}
+    pub var copied:  {CxxMoveKey: bool}              ///< CxxCopyWalk's answers.
+    pub var faults:  CxxBodyFaults
+    pub var queries: u32                         = 0
 }
 
 pub class CxxMoveWalk {
@@ -392,46 +590,16 @@ pub class CxxMoveWalk {
         return a
     }
 
-    /// The definition of `fd`, instantiating a template instance's body
-    /// when it has none yet; null when there is none to read.
+    /// cxx_body_of, with a body whose instantiation failed read as none.
     priv fn body_of(self,
                     fd:            unsafe *const clang::FunctionDecl,
                     @inout failed: bool) -> unsafe *const clang::FunctionDecl {
-        failed = false
-        var def: unsafe *const clang::FunctionDecl = &null
-        if fd->hasBody(&def) && def != &null && def->getBody() != &null {
-            return def
-        }
-
-        var unsafe *mfd = unsafe (fd as unsafe *clang::FunctionDecl)
-        if mfd->getTemplateInstantiationPattern() == &null {
-            return &null
-        }
-
-        const was = self.S->getDiagnostics().getSuppressAllDiagnostics()
-        self.S->getDiagnostics().setSuppressAllDiagnostics(true)
-        var trap = clang::DiagnosticErrorTrap(&self.S->getDiagnostics())
-        self.S->InstantiateFunctionDefinition(
-            mfd->getLocation(),
-            mfd,
-            false,
-            false,
-            false,
-        )
-
-        self.S->getDiagnostics().setSuppressAllDiagnostics(was)
-        self.C->instantiated += 1
-        if trap.hasErrorOccurred() {
+        var unsafe *def = cxx_body_of(self.S, &self.C->faults, fd, &failed)
+        if self.C->faults.failed.erase(fd) {
             failed = true
-            return &null
         }
 
-        def = &null
-        if fd->hasBody(&def) && def != &null && def->getBody() != &null {
-            return def
-        }
-
-        return &null
+        return if failed => &null else => def
     }
 
     priv fn compute(self,
@@ -1223,18 +1391,8 @@ pub class CxxMoveWalk {
             return
         }
 
-        // Unevaluated operands (`noexcept(T(std::move(p)))`, `sizeof`) run nothing.
-        if llvm::isa<clang::CXXNoexceptExpr>(s)
-            || llvm::isa<clang::UnaryExprOrTypeTraitExpr>(s)
-            || llvm::isa<clang::RequiresExpr>(s) {
+        if cxx_unevaluated(s) {
             return
-        }
-
-        var unsafe *t = llvm::dyn_cast<clang::CXXTypeidExpr>(s)
-        if t != &null {
-            if !t->isPotentiallyEvaluated() {
-                return
-            }
         }
 
         self.aliases(&b, s)

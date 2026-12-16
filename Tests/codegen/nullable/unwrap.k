@@ -65,7 +65,7 @@ fn main() -> i32 {
 // DIAG-NOT: {{error|warning}}
 
 // RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
-// CXX:      return(*({
+// CXX:      return static_cast<T &&>((*({
 // CXX-NEXT:     if(t.is_null()) {
 // CXX-NEXT:         ::builtin::errors::crash::unwrap_failed({{.*}}"unwrap!(t) on null at {{.*}}unwrap.k:27:35"{{.*}}, {{[0-9]+}});
 // CXX:      ::builtin::Null<signed int> __kairo_unwrap0 ={{ ?}}::{{.*}}find(7);

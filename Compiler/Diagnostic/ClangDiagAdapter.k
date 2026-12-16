@@ -31,7 +31,10 @@ import Diagnostic::Code::{
     take_instance_diag,
 }
 import Diagnostic::DiagBuilder::DiagBuilder
-import Diagnostic::NoteText::type_declared_here
+import Diagnostic::NoteText::{
+    cxx_body_copies,
+    type_declared_here,
+}
 import Diagnostic::Registry::{
     Diag,
     DiagID,
@@ -47,10 +50,12 @@ import Native::ClangDiag::{
     CopyDeletedBy,
     CopyFault,
     clang_ctor_source,
+    clang_deleted_copy_of,
     clang_diag_copy_fault,
     clang_diag_function,
     clang_diag_mutable_copy,
     clang_diag_names_namespace,
+    clang_names_record,
     clang_param_of_record,
     clang_record_copies_itself,
 }
@@ -167,9 +172,7 @@ pub class ClangDiagGroup {
             return false
         }
 
-        // A specialization is named with its arguments, `ns::Box<int>`.
-        return self.nocopy_said == self.nocopy_qual
-            || self.nocopy_said.starts_with(f"{self.nocopy_qual}<")
+        return clang_names_record(self.nocopy_said, self.nocopy_qual)
     }
 }
 
@@ -1577,10 +1580,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
 
         var cat = self._g.notes[ai].callee_at
         if cat.is_valid() {
-            b->note(
-                cat.start,
-                "the C++ function is declared here: it takes the argument by reference, and its body copies it",
-            )->child_first(cat)
+            b->note(cat.start, cxx_body_copies())->child_first(cat)
         }
 
         if self._g.nocopy_at.is_valid() {
@@ -1755,27 +1755,6 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
 
     priv static fn _is_space(c: u8) -> bool {
         return c == (' ' as u8) || c == ('\t' as u8) || c == ('\n' as u8) || c == ('\r' as u8)
-    }
-
-    /// The record clang's text says a copy of it is deleted: X of "call to
-    /// implicitly-deleted copy constructor of 'X'" or "call to deleted
-    /// constructor of 'X'", also inside a candidate note's substitution
-    /// failure. "" for none.
-    priv static fn _deleted_copy_of(const msg: string) -> string {
-        var key = "deleted copy constructor of '"
-        var p   = find(msg, key, 0)
-        if p == usize::MAX {
-            key = "call to deleted constructor of '"
-            p   = find(msg, key, 0)
-        }
-
-        if p == usize::MAX {
-            return ""
-        }
-
-        var a = p + key.size()
-        var e = find(msg, "'", a)
-        return if (e != usize::MAX && e > a) => (msg[a..e].copy()) else => ""
     }
 
     /// The first Kairo record of the group whose copy from a const object
@@ -1976,7 +1955,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
         }
 
         if self._g.nocopy_said.is_empty() {
-            self._g.nocopy_said = ClangDiagAdapter::_deleted_copy_of(msg)
+            self._g.nocopy_said = clang_deleted_copy_of(msg)
         }
 
         if !info.hasSourceManager() {

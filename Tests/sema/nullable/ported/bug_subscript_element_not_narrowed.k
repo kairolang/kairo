@@ -1,4 +1,3 @@
-// XFAIL: *
 // A nullable reached through a subscript is not tracked: a check on it does
 // not narrow it, "and the compiler says so" (nullables.mdx, Narrowing, "What
 // makes it maybe null again"). For `items[i].cache` the compiler says so
@@ -13,4 +12,4 @@ fn element(xs: [i32?], i: usize) -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only --cmax-errors=0 2>&1 || true; } | %FileCheck %s --implicit-check-not='error [' --implicit-check-not='warning ['
-// CHECK: bug_subscript_element_not_narrowed.k:10:{{[0-9]+}}: error [SC265E]
+// CHECK: bug_subscript_element_not_narrowed.k:9:{{[0-9]+}}: error [SC265E]

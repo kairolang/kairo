@@ -142,15 +142,17 @@ extend MoveCheck {
             return
         }
 
+        // `unwrap!(x)` takes the payload out of `x`, as in _mark.
+        var *src = unwrap!(self._unwrapped(x))
+
         // A const place is copied at every instance; one that cannot copy
         // the value is told so there (_instance_copy).
-        if self._const_place(x) || self._const_root(e) || place_has_const_root(x) {
+        if self._const_place(x) || self._const_root(src) || place_has_const_root(src) {
             self._instance_copy(e)
             return
         }
 
-        var *src = unwrap!(self._unwrapped(x))
-        var pl   = self._place(src)
+        var pl = self._place(src)
         // `*f()`, `(p + i)->f`: what a pointer no binding names points at.
         if pl.d == &null && self._unnamed_pointee(src) {
             self.sc->instance_move_sites.insert(e as usize as u64)
@@ -158,13 +160,6 @@ extend MoveCheck {
         }
 
         if pl.d == &null || !pl.whole || pl.elem {
-            return
-        }
-
-        // shortcut: `unwrap!(x)` of a place with no pointer in it copies at
-        // every instance, so one that cannot copy fails in the backend; drop
-        // this once the payload of a local's `T?` is tracked here
-        if src != x && !pl.has_ptr {
             return
         }
 
@@ -197,7 +192,7 @@ extend MoveCheck {
             return
         }
 
-        self._pend_last_use(e, unwrap!(d), pl, real)
+        self._pend_last_use(e, unwrap!(d), pl, real && src == x)
     }
 
     /// `e`, a place rooted at no tracked binding, is what a pointer points

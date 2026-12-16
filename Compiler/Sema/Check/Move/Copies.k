@@ -55,8 +55,12 @@ import AST::Node::Declarations::{
     VariableDecl,
 }
 import AST::Node::Types::CXXLValueRefType
-import Diagnostic::NoteText::type_declared_here
+import Diagnostic::NoteText::{
+    cxx_body_copies,
+    type_declared_here,
+}
 import Diagnostic::Registry::DiagID
+import Location::SourceRange::SourceRange
 import Sema::Check::ClassLifecycle::{
     ClassLifecycle,
     LifecycleFacts,
@@ -352,13 +356,15 @@ extend MoveCheck {
     /// With `offer`, a place whose type copies itself gets the `.copy()`
     /// fix-it (_offer_copy). `bb`: the borrowing binder `e` reads, which
     /// gets its own note (BinderBorrow). `later`: a read of `e` after the
-    /// copy, which is why it cannot be a move.
+    /// copy, which is why it cannot be a move. `cxx`: the C++ function whose
+    /// body makes the copy.
     prot fn _no_copy(self,
                      e:         *Expr,
                      const why: string,
                      offer:     bool                 = true,
                      bb:        *VariableDecl? = null,
-                     later:     *Expr?         = null) -> bool {
+                     later:     *Expr?         = null,
+                     cxx:       SourceRange    = SourceRange::invalid()) -> bool {
         var tf         = LifecycleFacts()
         var rd: *Decl? = null
         // a `T?` copies and moves as its T does (moves_on_pass)
@@ -390,6 +396,10 @@ extend MoveCheck {
 
         if bb != &null {
             note_borrowed_binder(self.sc, &b, bb)
+        }
+
+        if cxx.is_valid() {
+            b.note(cxx.start, cxx_body_copies())->child_first(cxx)
         }
 
         if later != &null {

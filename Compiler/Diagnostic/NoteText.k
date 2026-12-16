@@ -35,3 +35,9 @@ pub fn type_declared_here() -> string {
 pub fn previously_declared_here() -> string {
     return "previously declared here"
 }
+
+/// The note at a C++ function whose body copies a Kairo value it was given
+/// by reference (SC182E).
+pub fn cxx_body_copies() -> string {
+    return "the C++ function is declared here: it takes the argument by reference, and its body copies it"
+}

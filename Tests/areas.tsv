@@ -2418,6 +2418,7 @@ codegen/nullable/triple_eq.k	null.operators	ops.builtin,ops.overloading
 codegen/nullable/triple_eq_generic.k	iface.conformance	null.operators,generics.unbounded,resolve.members
 codegen/nullable/tuple_elements.k	null.operators	tuples,conv.primitive
 codegen/nullable/unwrap.k	null.operators	panic.crash
+codegen/nullable/unwrap_generic_move_only_run.k	null.operators	move.check,move.copy,generics.instantiation
 codegen/nullable/unwrap_through_pointer_run.k	null.operators	move.check,generics.instantiation
 codegen/nullable/value.k	null.operators	life.destruction,life.init,parse.types
 codegen/nullable/vector_of_nullable_string_only_use.k	null.operators	cg.plan,lib.vector,lib.string
@@ -5019,7 +5020,9 @@ sema/ffi/cxx_ref_return_impl.k	cxx.ref-returns	cxx.calls,class.virtual
 sema/ffi/cxx_template_errors/borrowed_copy_by_value.k	move.check	cxx.templates,cxx.args
 sema/ffi/cxx_template_errors/borrowed_copy_fixit.k	move.check	cxx.std-containers,cxx.args,diag.rendering
 sema/ffi/cxx_template_errors/borrowed_copy_no_copy_method.k	move.check	cxx.std-containers,cxx.args
+sema/ffi/cxx_template_errors/borrowed_copy_not_certain.k	move.check	cxx.templates,cxx.std-containers,cxx.args
 sema/ffi/cxx_template_errors/borrowed_copy_template.k	move.check	cxx.templates,cxx.args,diag.rendering
+sema/ffi/cxx_template_errors/borrowed_copy_type_check.k	move.check	cxx.templates,cxx.std-containers,cxx.args
 sema/ffi/cxx_template_errors/define_member_template.k	cxx.templates	sema.unsupported,ffi.declarations,resolve.names
 sema/ffi/cxx_template_errors/define_template_member.k	cxx.templates	sema.unsupported,resolve.redecl,ffi.declarations
 sema/ffi/cxx_template_errors/define_template_static.k	cxx.templates	sema.unsupported,ffi.declarations
@@ -5728,7 +5731,10 @@ sema/move_check/ported/reinitialization.k	move.check	life.init,life.destruction
 sema/move_check/ported/straight_line.k	move.check	expr.calls,tuples,arrays,life.init
 sema/move_check/return_const_move_only.k	move.copy	sema.const,move.check,lib.vector
 sema/move_check/typeof_operand_moves_nothing_run.k	move.check	expr.type-queries,move.copy
+sema/move_check/unwrap_generic_moves_payload.k	move.check	null.operators,generics.instantiation
 sema/move_check/unwrap_moves_nullable_payload.k	move.check	null.operators
+sema/move_check/unwrap_moves_nullable_payload.k	move.check	null.operators
+sema/move_check/unwrap_receiver_moves_payload.k	move.check	null.operators
 sema/move_check/unwrap_through_pointer.k	move.check	null.operators
 sema/move_check/use_after_ctor_cast.k	move.check	conv.casts,null.narrowing
 sema/move_check/use_after_move_copy_hint.k	move.check	move.copy,diag.rendering
@@ -5787,6 +5793,7 @@ sema/nullable/safe_access_types.k	null.operators	expr.calls
 sema/nullable/safe_call_args_narrowing.k	null.narrowing	null.operators,expr.calls
 sema/nullable/safe_fn_field_nullable_reject.k	expr.calls	null.operators
 sema/nullable/shorthand.k	stmt.bindings	null.operators,expr.literals,null.narrowing
+sema/nullable/subscript_element_value_read.k	null.narrowing	ops.subscript
 sema/nullable/triple_eq_errors.k	null.operators	ops.builtin
 sema/nullable/tuple_element_rejects.k	tuples	conv.primitive,null.operators
 sema/nullable/unwrap.k	null.operators	null.narrowing

@@ -332,7 +332,8 @@ extend MoveCheck {
             return out
         }
 
-        out = self._place(c->base)
+        // `unwrap!(x).f` is `x`'s storage as `x.f` is.
+        out = self._place(self._unwrapped(c->base))
         if out.d == &null || !out.whole {
             return MovePlace()
         }

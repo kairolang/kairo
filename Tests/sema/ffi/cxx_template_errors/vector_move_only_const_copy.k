@@ -34,7 +34,7 @@ fn main() -> i32 {
 // (push_back): the borrow type-checks, and the copy the template body cannot
 // make is one error at each Kairo call, none in the C++ headers.
 // RUN: rm -rf %t.d
-// RUN: %kairo %s --type-check-only
+// RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
 // RUN: { %kairo %s -o %t.exe --cache-dir %t.d 2>&1 || true; } | %FileCheck %s --implicit-check-not="error [" --implicit-check-not="in instantiation of"
 //
 // CHECK-DAG: vector_move_only_const_copy.k:16:17: error [SC182E]: cannot copy a value of type 'string': it declares a move constructor and no copy constructor

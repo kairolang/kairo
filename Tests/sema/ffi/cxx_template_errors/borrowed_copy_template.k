@@ -45,9 +45,9 @@ fn main() -> i32 {
 // A borrowed value of a Kairo record that cannot be copied, handed to a C++
 // template's `const T&` that its body copies: SC182E at the argument, with
 // the `.copy()` fix-it only for a record that has a `copy` method, and a note
-// at the template. Type checking does not see into the C++ body, so it passes.
+// at the template. Type checking reads the C++ body and reports the same.
 // RUN: rm -rf %t.d
-// RUN: %kairo %s --type-check-only
+// RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error [" --implicit-check-not="fix-it:"
 // RUN: { %kairo %s -o %t.exe --cache-dir %t.d 2>&1 || true; } | %FileCheck %s --implicit-check-not="error [" --implicit-check-not="in instantiation of" --implicit-check-not="fix-it:"
 //
 // CHECK-DAG: borrowed_copy_template.k:26:22: error [SC182E]: cannot copy a value of type 'string': it declares a move constructor and no copy constructor

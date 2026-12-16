@@ -4274,7 +4274,18 @@ pub class NullnessFlow {
 
         var it = self._reads.find(x as usize as u64)
         if it == self._reads.end() {
-            return NULL_READ_NONE
+            // `xs[i]` of a `[T?]` is no place: say why no check narrows it,
+            // as `xs[i].cache` does (refuse_unplaced).
+            if !must
+                || !isa<Expressions::SubscriptExpr>(x)
+                || self.narrowed_type(x->type_) == &null {
+                return NULL_READ_NONE
+            }
+
+            self._refuse_through(x->range, "a subscript")
+            x->poison()
+            self._poison_parens(e, x)
+            return NULL_READ_REFUSED
         }
 
         var f    = self._read_list[((it->second) as usize)]
@@ -4313,13 +4324,17 @@ pub class NullnessFlow {
         }
 
         self._refuse(x, f)
+        self._poison_parens(e, x)
+        return NULL_READ_REFUSED
+    }
+
+    /// The parentheses of `e` down to `x` are poisoned with it.
+    priv fn _poison_parens(self, e: *Expr?, x: *Expr) {
         var *p? = e
         while p != &null && p != x && isa<Expressions::ParenExpr>(p) {
             p->poison()
             p = cast<Expressions::ParenExpr>(p)->inner
         }
-
-        return NULL_READ_REFUSED
     }
 
     /// A `.` / `->` step `i` of `c` reads the value before it, which is
@@ -4398,7 +4413,13 @@ pub class NullnessFlow {
         }
 
         var end = if (i == 0) => (unwrap!(c->base)->range.end) else => c->steps.get(i - 1)->range.end
-        var r    = SourceRange(c->range.start, end)
+        self._refuse_through(SourceRange(c->range.start, end), what)
+        c->poison()
+        return true
+    }
+
+    /// The SC265E for the nullable written at `r`, which goes through `what`.
+    priv fn _refuse_through(self, r: SourceRange, what: string) {
         var text = self.sc->ctx->get_spelling(r)
         var b = self.sc->diag->report(
             DiagID::SC265E,
@@ -4408,8 +4429,6 @@ pub class NullnessFlow {
 
         b.first(r)
         b.emit()
-        c->poison()
-        return true
     }
 
     /// ## the access errors (4.2)

@@ -48,8 +48,7 @@ fn main() -> i32 {
 // DIAG: {{.*}}:20:5: error [SC063E]: no matching overload for call to 'push_back'
 // DIAG-NEXT: {{.*}}/vector.h:{{[0-9]+}}:3: note [I900N]: candidate not viable: cannot convert argument of type 'string' to parameter '__x' of type 'const *Node?&'
 // DIAG-NEXT: {{.*}}/vector.h:{{[0-9]+}}:3: note [I900N]: candidate not viable: cannot convert argument of type 'string' to parameter '__x' of type '*Node?&&'
-// DIAG: {{.*}}:24:12: error [SC063E]: no matching overload for call to 'take'
-// DIAG-NEXT: {{.*}}:17:1: note [I900N]: candidate not viable: cannot convert argument of type '*Node?&' to parameter 'p' of type '*Node'
+// DIAG: {{.*}}:24:17: error [SC265E]: 'v[0]' is nullable and no check narrows it: it goes through a subscript, which a null check does not follow; copy it to a local ('var c = v[0]') and check that
 // DIAG: {{.*}}:29:12: error [SC265E]: 'p' may be null here; check it with 'if p?' first
 // DIAG-NEXT: {{.*}}:28:5: note [I900N]: 'p' is given a value that may be null here
 // DIAG: {{.*}}:34:12: error [SC265E]: 'x' may be null here; check it with 'if x?' first

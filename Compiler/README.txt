@@ -213,7 +213,8 @@ Compiler/
                     ClangPurity, ClangEnableIf (a C++ function's enable_if
                     conditions, for overload resolution), ClangMoveWalk
                     (whether a C++ function's body moves out of a reference
-                    parameter, for MoveCheck), and
+                    parameter, for MoveCheck), ClangCopyWalk (whether it
+                    copies a record that has no copy), and
                     the plain parts of Shims and Types. C++ (.hh), for what
                     Kairo cannot spell: Prelude, Types, SmallFunction, Shims,
                     TokenArray, Placement, AddrRanges, Log, the rest of

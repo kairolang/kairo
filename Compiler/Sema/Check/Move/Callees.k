@@ -27,9 +27,13 @@
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
-import AST::DeclFacts::decl_name
+import AST::DeclFacts::{
+    decl_is_imported,
+    decl_name,
+}
 import AST::LangItems::LangAttrs
 import AST::Node::Base::{
+    Decl,
     Expr,
     Type,
 }
@@ -48,8 +52,12 @@ import AST::Node::Declarations::{
 }
 import AST::Node::Expressions
 import Location::SourceRange::SourceRange
-import Sema::Check::ClassLifecycle::moves_on_pass
+import Sema::Check::ClassLifecycle::{
+    LifecycleFacts,
+    moves_on_pass,
+}
 import Sema::Check::Move::Args
+import Sema::Check::Move::Copies
 import Sema::Check::Move::Frames::CallMarks
 import Sema::Check::Move::Marks
 import Sema::Check::Move::MoveCheck::MoveCheck
@@ -103,8 +111,11 @@ extend MoveCheck {
                          is_ctor:  bool,
                          const ps: [*ParamDecl],
                          const es: [*Expr]) {
-        if f->clang_decl != &null && !f->is_implicit && !is_ctor && !self._st.dead {
-            self._call_cxx(n, f, ps, es)
+        if f->clang_decl != &null && !f->is_implicit && !self._st.dead {
+            // What a body that does not compile does to its arguments says nothing.
+            if !self._cxx_copies(n, f, ps, es) && !is_ctor {
+                self._call_cxx(n, f, ps, es)
+            }
         }
 
         if f->clang_decl != &null || f->is_implicit || is_ctor || self._st.dead {
@@ -276,20 +287,92 @@ extend MoveCheck {
                 continue
             }
 
-            // The clang index: the parameters before p, the receiver not counted.
-            var idx: i32 = 0
-            for var q: usize = 0; q < f->params.size(); ++q {
-                if f->params[q] == p {
-                    break
-                }
+            self._cxx_verdict(
+                n,
+                f,
+                name,
+                pl,
+                MoveCheck::_clang_index(f, p) as i32,
+            )
+        }
+    }
 
-                if !is_null_addr(f->params[q]) && !f->params[q]->is_self {
+    /// `p`'s place among the parameters of the C++ `f`, as clang counts
+    /// them: the receiver is none.
+    priv static fn _clang_index(f: *FunctionDecl, p: *ParamDecl) -> u32 {
+        var idx: u32 = 0
+        for var q: usize = 0; q < f->params.size(); ++q {
+            if f->params[q] == p {
+                break
+            }
+
+            if !is_null_addr(f->params[q]) && !f->params[q]->is_self {
+                idx += 1
+            }
+        }
+
+        return idx
+    }
+
+    /// SC182E at each argument of the C++ call `n` to `f` whose type cannot
+    /// be copied and that `f`'s body copies out of a `const T&`
+    /// (ForeignInstantiate::cxx_copies). Where the body does not tell,
+    /// nothing is said here and the backend reports the copy if there is one.
+    /// True when an argument was reported.
+    priv fn _cxx_copies(self,
+                        n:        *Expressions::CallExpr,
+                        f:        *FunctionDecl,
+                        const ps: [*ParamDecl],
+                        const es: [*Expr]) -> bool {
+        var said = false
+        if self.sc->foreign == &null || self._in_typeof {
+            return false
+        }
+
+        for var a: usize = 0; a < ps.size(); ++a {
+            var *p         = ps[a]
+            var *e         = es[a]
+            var tf         = LifecycleFacts()
+            var rd: *Decl? = null
+            if p->is_self
+                || e->is_poisoned()
+                || self._uncopyable_facts(e->type_, &tf, &rd) == &null {
+                continue
+            }
+
+            if rd == &null || decl_is_imported(rd) {
+                continue
+            }
+
+            // A pack's arguments follow it one by one.
+            var idx = MoveCheck::_clang_index(f, p)
+            for var k: usize = 0; k < a; ++k {
+                if ps[k] == p {
                     idx += 1
                 }
             }
 
-            self._cxx_verdict(n, f, name, pl, idx)
+            var at = SourceRange::invalid()
+            if !unwrap!(self.sc->foreign)->cxx_copies(
+                f,
+                n->cxx_spec,
+                n->cxx_spec_set,
+                idx,
+                self._tu.as_value(e->type_),
+                self.sc->ctx->fid as i64,
+                &at,
+            ) {
+                continue
+            }
+
+            said |= self._no_copy(
+                e,
+                f"'{self._tu.decl_name(f)}' copies this argument in C++: a value passed by reference is borrowed, never moved, so the copy needs a copy constructor",
+                cxx: at,
+            )
         }
+
+        return said
     }
 
     /// What the C++ call `n` to `f` does to `pl`, reached through clang

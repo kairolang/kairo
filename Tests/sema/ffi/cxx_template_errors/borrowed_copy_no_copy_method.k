@@ -25,10 +25,10 @@ fn main() -> i32 {
 // --- lit wiring ---
 // A borrowed value of a Kairo record with no copy and no `copy` method,
 // handed to push_back's `const T&`: SC182E at the argument, with no fix-it,
-// a note at the C++ function and one at the record. Type checking does not
-// see into the C++ body, so it passes.
+// a note at the C++ function and one at the record. Type checking reads the
+// C++ body and reports the same.
 // RUN: rm -rf %t.d
-// RUN: %kairo %s --type-check-only
+// RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error [" --implicit-check-not="fix-it:"
 // RUN: { %kairo %s -o %t.exe --cache-dir %t.d 2>&1 || true; } | %FileCheck %s --implicit-check-not="error [" --implicit-check-not="in instantiation of" --implicit-check-not="fix-it:"
 //
 // CHECK: borrowed_copy_no_copy_method.k:16:17: error [SC182E]: cannot copy a value of type 'Mv': it declares a move constructor and no copy constructor

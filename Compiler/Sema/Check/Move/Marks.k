@@ -72,11 +72,11 @@ extend MoveCheck {
     /// `e`, or the binding it is a part of (`x`, `x.f`, `x[i]`, through
     /// any steps), has its address taken: see _addr.
     prot fn _mark_addr(self, e: *Expr) {
-        var *x? = self._tu.strip_parens(e)
+        var *x? = self._unwrapped(e)
         while x != &null {
             if isa<Expressions::UnaryOperatorExpr>(x)
                 && cast<Expressions::UnaryOperatorExpr>(x)->is_mode_marker {
-                x = self._tu.strip_parens(
+                x = self._unwrapped(
                     cast<Expressions::UnaryOperatorExpr>(x)->operand,
                 )
 
@@ -84,14 +84,12 @@ extend MoveCheck {
             }
 
             if isa<ChainExpr>(x) {
-                x = self._tu.strip_parens(cast<ChainExpr>(x)->base)
+                x = self._unwrapped(cast<ChainExpr>(x)->base)
                 continue
             }
 
             if isa<Expressions::SubscriptExpr>(x) {
-                x = self._tu.strip_parens(
-                    cast<Expressions::SubscriptExpr>(x)->base,
-                )
+                x = self._unwrapped(cast<Expressions::SubscriptExpr>(x)->base)
 
                 continue
             }

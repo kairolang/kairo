@@ -113,6 +113,7 @@ import Diagnostic::ClangDiagAdapter::ClangDiagAdapter
 import Interop::Clang::ClangBackend::ClangBackend
 import Interop::Clang::HeaderSet::HeaderSet
 import Location::SourceRange::SourceRange
+import Native::ClangCopyWalk::CxxCopyWalk
 import Native::ClangEnableIf::{
     EnableIfState,
     clang_enable_if,
@@ -1369,6 +1370,99 @@ pub class ForeignInstantiate {
         return clang_enable_if(cd, &why)
     }
 
+    /// Fills `_lib` from `hs`'s backend, once. Under `_mu`.
+    priv fn _read_lib(self, hs: unsafe *HeaderSet) {
+        if self._lib.ready || hs->backend() == &null {
+            return
+        }
+
+        for *d in unwrap!(hs->backend())->library_roots(true) {
+            self._lib.add(true, kairo::sref(*d))
+        }
+
+        for *d in unwrap!(hs->backend())->library_roots(false) {
+            self._lib.add(false, kairo::sref(*d))
+        }
+
+        self._lib.ready = true
+    }
+
+    /// Does the C++ function `f` certainly copy the argument of type `arg`,
+    /// a Kairo record that cannot be copied, that its parameter `idx` takes
+    /// by `const T&`? False when its body does not tell
+    /// (Native/ClangCopyWalk.k). `at` receives where the function is
+    /// declared; `spec`, `spec_set` and the locks are cxx_moves_out's, and
+    /// `fid` is the calling TU.
+    fn cxx_copies(self,
+                  f:         *Decl,
+                  spec:      unsafe *void,
+                  spec_set:  unsafe *void,
+                  idx:       u32,
+                  arg:       *Type?,
+                  fid:       i64,
+                  @inout at: SourceRange) -> bool {
+        var unsafe *cd = unsafe (decl_clang(f) as unsafe *clang::Decl)
+        var unsafe *hs = unsafe (decl_origin_set(f) as unsafe *HeaderSet)
+        if spec != &null {
+            cd = unsafe (spec as unsafe *clang::Decl)
+            hs = unsafe (spec_set as unsafe *HeaderSet)
+        }
+
+        if cd == &null || hs == &null || !hs->alive() || hs->ast() == &null || hs->sema() == &null {
+            return false
+        }
+
+        var unsafe *fd = llvm::dyn_cast<clang::FunctionDecl>(cd)
+        if fd == &null || fd->isDependentContext() || fd->getDescribedFunctionTemplate() != &null {
+            return false
+        }
+
+        var        lock  = kairo::std::LockGuard(self._mu)
+        var        slock = kairo::std::LockGuard(*hs->sema_lock())
+        var unsafe *rec  = CxxCopyWalk::borrowed(fd, idx)
+        if rec == &null {
+            return false
+        }
+
+        // The argument is that record, not one that converts to it.
+        var tx = TypeExport(hs->ast(), hs->sema(), unsafe (hs as unsafe *void))
+
+        tx.reg       = self._reg
+        tx.psym      = self.psym
+        tx.instances = self._instances
+        tx.home_fid  = fid
+        var q = tx.to_clang(arg)
+        if q.isNull() || q->getAsCXXRecordDecl() == &null {
+            return false
+        }
+
+        if q->getAsCXXRecordDecl()->getCanonicalDecl() != rec->getCanonicalDecl() {
+            return false
+        }
+
+        self._read_lib(hs)
+        var walk = CxxCopyWalk(
+            hs->sema(),
+            &self._moves,
+            CXX_MOVE_DEPTH,
+            const &self._lib,
+        )
+
+        if !walk.copies(fd, idx, rec) {
+            return false
+        }
+
+        at = hs->token_range(
+            hs->csm(),
+            self._hindex->ksm(),
+            unsafe &hs->ast()->getLangOpts(),
+            fd->getLocation(),
+            fd->getLocation(),
+        )
+
+        return true
+    }
+
     /// C++ declares a deduction guide for the imported class template `d`.
     /// True as well when its declaration is no longer there to ask. Under
     /// the set lock, for decl_purity's reason.
@@ -1447,18 +1541,7 @@ pub class ForeignInstantiate {
             return v
         }
 
-        if !self._lib.ready && hs->backend() != &null {
-            for *d in unwrap!(hs->backend())->library_roots(true) {
-                self._lib.add(true, kairo::sref(*d))
-            }
-
-            for *d in unwrap!(hs->backend())->library_roots(false) {
-                self._lib.add(false, kairo::sref(*d))
-            }
-
-            self._lib.ready = true
-        }
-
+        self._read_lib(hs)
         var walk = CxxMoveWalk(
             csema,
             &self._moves,
