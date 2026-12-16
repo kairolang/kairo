@@ -1340,6 +1340,10 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
                     self._duck_result(callee_decl(dc))
                 }
 
+                for var i: usize = 0; i < dc->dep_req.size(); ++i {
+                    self._admit_use(dc->dep_req.get(i)->req)
+                }
+
                 for var i: usize = 0; i < dc->dep_ext.size(); ++i {
                     self._admit_use(dc->dep_ext[i])
                     if e->type_ == &null {

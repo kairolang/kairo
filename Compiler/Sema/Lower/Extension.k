@@ -107,9 +107,11 @@ import AST::Node::Declarations::{
     GenericParamDecl,
     InterfaceDecl,
     ParamDecl,
+    TypeAliasDecl,
     VariableDecl,
 }
 import AST::Node::Expressions::{
+    BoundReq,
     CallExpr,
     CastMode,
     ListLiteralExpr,
@@ -158,6 +160,8 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     /// The records a dependent receiver may convert from
     /// (ConversionHop::owners), walked with _ml.
     priv var _hop_owners: [*Type]
+    /// The function whose body is walked (_bound_reqs reads its scope).
+    priv var _fn: *FunctionDecl? = null
 
     fn ExtensionLowering(self, sc: *SemaContext) {
         self.sc    = sc
@@ -183,7 +187,10 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     /// a body's `requires` clause adds to them (TypeUtil::body_clauses).
     fn transform_function_decl(self, n: *FunctionDecl) -> [*Decl] {
         var saved = self.tu.enter_body(n)
+        var *was? = self._fn
+        self._fn = n
         var out = ASTWriter<ExtensionLowering>::transform_function_decl(self, n)
+        self._fn = was
         self.tu.leave_body(saved)
         return out
     }
@@ -342,6 +349,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
             return
         }
 
+        self._bound_reqs(n, self.sc->ctx->get_spelling(unwrap!(st->name)->name))
         if self._dep_ext_memo.get(imm) == null {
             if !self._ml_ready {
                 self._ml       = MemberLookup(self.sc)
@@ -382,6 +390,101 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
         }
 
         out.freeze_into(&n->dep_ext)
+    }
+
+    /// The requirements named `nm` that the bounds in scope grant, onto the
+    /// call (CallExpr::dep_req). The subjects are the type parameters the
+    /// body sees, what its clauses constrain (`J::Item impl I`) and the
+    /// associated types their bounds declare.
+    priv fn _bound_reqs(self, n: *CallExpr, const nm: string) {
+        var ts: [*Type]
+        var *d?         = (self._fn as *Decl?)
+        for var k: u32 = 0; d != &null && k < 64; ++k {
+            var gps = decl_generic_params(d)
+            for var i: usize = 0; i < gps.size(); ++i {
+                var *gp = gps[i]
+                if !is_null_addr(gp) && !gp->is_pack && !gp->is_const_param && gp->owner != &null {
+                    var *home? = NameLookup::representative(gp->owner)
+                    var *t? = self.sc->types->generic_param(
+                        home,
+                        gp->index,
+                        false,
+                    )
+
+                    if t != &null {
+                        ts.push(t)
+                    }
+                }
+            }
+
+            d = if (d->lexical_dc != &null) => (unwrap!(d->lexical_dc)->owner_decl()) else => &null
+        }
+
+        for var i: usize = 0; i < self.sc->clause_bounds.size(); ++i {
+            var *ch? = dyn_cast_if_present<ChainExpr>(
+                self.tu.strip_parens(self.sc->clause_bounds[i]->lhs),
+            )
+
+            if ch != &null && ch->steps.size() > 0 {
+                var *a? = ch->steps.get(ch->steps.size() - 1)->resolved_type
+                if a != &null && isa_and_present<AssocType>(canon_unqual(a)) {
+                    ts.push(unwrap!(canon_unqual(a)))
+                }
+            }
+        }
+
+        var out = self.list_builder<BoundReq>()
+        var any = false
+        var sub = Substitution(self.sc)
+        // the cap ends `type Item impl Src`, which grants itself for ever
+        for var i: usize = 0; i < ts.size() && i < 64; ++i {
+            var *t = ts[i]
+            var bs = sub.bound_ifaces(t)
+            for var j: usize = 0; j < bs.size(); ++j {
+                var *id? = dyn_cast_if_present<InterfaceDecl>(
+                    NameLookup::representative(
+                        self.tu.pattern_of(self.tu.record_decl(bs[j])),
+                    ),
+                )
+
+                if id == &null {
+                    continue
+                }
+
+                for var k: usize = 0; k < id->requirements.size(); ++k {
+                    var *r  = id->requirements.get(k)
+                    var *f? = dyn_cast<FunctionDecl>(r->decl)
+                    if f != &null {
+                        // a panicking one returns a panic result, which a
+                        // call with no type has nothing to handle with
+                        if f->is_method()
+                            && !f->is_operator
+                            && !f->is_panic()
+                            && self.tu.decl_name(f) == nm {
+                            out.push(BoundReq{self_: t, iface: bs[j], req: unwrap!(f)})
+                            any = true
+                        }
+
+                        continue
+                    }
+
+                    var *ta? = dyn_cast<TypeAliasDecl>(r->decl)
+                    var *ai? = sub.declaring_iface_of(bs[j], r)
+                    if ta == &null || ai == &null || ta->generic_params.size() > 0 {
+                        continue
+                    }
+
+                    var *at? = canon_unqual(sub.assoc_type(t, unwrap!(ai), ta))
+                    if isa_and_present<AssocType>(at) && !(unwrap!(at) in ts) {
+                        ts.push(unwrap!(at))
+                    }
+                }
+            }
+        }
+
+        if any {
+            out.freeze_into(&n->dep_req)
+        }
     }
 
     /// `Foo::m(a, x)`: `self` is argument zero already, as the object.

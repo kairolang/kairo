@@ -1732,8 +1732,11 @@ pub class <T: type> OperatorTyping {
         // `self.line_of(a) == self.line_of(b)` with `a` from a duck call:
         // the calls stay the instance's (propagate would mark this unknown
         // too), but a sole member callee declares its result, and a
-        // comparison of two builtins is bool whatever the instance is.
-        // Anything short of that defers with no error: the instance decides.
+        // comparison of two builtins is bool whatever the instance is, or
+        // the usual SC033E when the two builtins do not unify, as in a body
+        // with no type parameter, unless a side is an untyped literal, which
+        // takes the other's type. Anything short of that defers with no
+        // error: the instance decides.
         if (self._is_equality(k) || self._is_relational(k))
             && (lt == &null || rt == &null)
             && !n->lhs->is_poisoned()
@@ -1746,7 +1749,8 @@ pub class <T: type> OperatorTyping {
                     k,
                     unwrap!(dl),
                     unwrap!(dr),
-                    false,
+                    !self.dyn()->is_untyped_literal(n->lhs)
+                        && !self.dyn()->is_untyped_literal(n->rhs),
                 )
 
                 if cmp != &null {

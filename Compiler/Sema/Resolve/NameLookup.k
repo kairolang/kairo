@@ -265,11 +265,21 @@ pub class NameLookup {
             }
         }
 
-        var dc: *DeclContext? = from
+        // A function specialization names nothing by itself: a call means its
+        // primary, which this file may have from an import. A scope holding
+        // nothing else answers only when no outer one has the name.
+        var specs               = SemaLookupResult::not_found()
+        var dc:   *DeclContext? = from
         while dc != &null {
             var r = self.in_context(dc, name)
             if r.found() {
-                return r
+                if !NameLookup::only_fn_specs(r.cell) {
+                    return r
+                }
+
+                if !specs.found() {
+                    specs = r
+                }
             }
 
             // A module is its whole ring: a name declared in an earlier
@@ -287,7 +297,7 @@ pub class NameLookup {
                     }
 
                     var rr = self.in_context(scopes[i], name)
-                    if rr.found() {
+                    if rr.found() && !NameLookup::only_fn_specs(rr.cell) {
                         return rr
                     }
                 }
@@ -315,7 +325,23 @@ pub class NameLookup {
             }
         }
 
-        return SemaLookupResult::not_found()
+        return specs
+    }
+
+    /// Every entry of `cell` is a function specialization.
+    static fn only_fn_specs(cell: *OverloadCell?) -> bool {
+        if cell == &null || cell->size() == 0 {
+            return false
+        }
+
+        for var i: usize = 0; i < cell->size(); ++i {
+            var *d? = cell->get(i)
+            if d == &null || !isa<FunctionDecl>(d) || !cast<FunctionDecl>(d)->is_specialization() {
+                return false
+            }
+        }
+
+        return true
     }
 
     /// unqualified() for an identifier met while walking a body: `imm` in

@@ -4118,6 +4118,17 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 var *b   = bounds[i]
                 var *gp? = self._param_named(b, prim)
                 if gp == &null {
+                    // `requires J::Item impl I`: the body calls through that
+                    // witness too, and an importer has it from this row only
+                    var *ax? = self._assoc_bound_arg(b, prim, e)
+                    var *ai? = self._bound_iface(b, prim, e)
+                    if ax != &null
+                        && ai != &null
+                        && !ai->is_dependent()
+                        && !self._take_bound_row(ax, ai, b, at, chain, rows) {
+                        ok = false
+                    }
+
                     continue
                 }
 

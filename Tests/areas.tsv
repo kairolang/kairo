@@ -1952,6 +1952,7 @@ codegen/generics/duck_fixed_callee_narrowed_run.k	generics.unbounded	null.narrow
 codegen/generics/duck_null_argument.k	generics.unbounded	ptr.kinds,expr.calls
 codegen/generics/duck_view_members.k	generics.unbounded	conv.user,extend,resolve.members,expr.calls,cg.plan,lib.slice
 codegen/generics/extension_bounds_conditional_run.k	extend	iface.conformance,expr.overloads
+codegen/generics/fn_spec_beside_call.k	generics.specialization	mod.import-forms
 codegen/generics/fn_spec_finally_run.k	generics.specialization	finally,expr.overloads
 codegen/generics/fn_spec_member_run.k	generics.specialization	class.out-of-line,extend
 codegen/generics/fn_spec_other_module.k	generics.specialization	mod.import-forms
@@ -3039,6 +3040,9 @@ codegen/witness/generic_requirement.k	iface.witnesses	generics.instantiation
 codegen/witness/header/main.k	cxx.view	iface.witnesses,interop.include-k
 codegen/witness/header_declared/main.k	cxx.view	iface.witnesses,interop.include-k
 codegen/witness/header_declared_derives/main.k	cxx.view	iface.witnesses,iface.conformance,iface.composition
+codegen/witness/importer_rows/assoc_clause.k	iface.witnesses	mod.import-forms,generics.instantiation,extend
+codegen/witness/importer_rows/assoc_clause_unmet.k	iface.witnesses	mod.import-forms,diag.registry
+codegen/witness/importer_rows/cxx_template_member.k	iface.witnesses	mod.import-forms,generics.instantiation,extend
 codegen/witness/inherited.k	iface.witnesses	iface.conformance
 codegen/witness/lone_literal/main.k	iface.witnesses	extend
 codegen/witness/member_template_three_modules/use_free.k	iface.witnesses	mod.import-forms,generics.instantiation,extend
@@ -3165,6 +3169,7 @@ driver/null_checks_kept.k	cg.options	ptr.kinds
 driver/pkg_config_missing_program.k	drv.target	drv.cli
 driver/print_clang_args.k	drv.info	cg.options
 driver/run_lines_no_early_exit_grep.k	build.infra	-
+driver/sema_fuzz_cross.k	build.infra	drv.pipeline
 driver/sema_fuzz_script.k	build.infra	drv.pipeline
 driver/source_rewritten_during_build.k	source.locations	drv.pipeline
 driver/stdio_lf_newlines.k	drv.pipeline	diag.rendering
@@ -5790,6 +5795,7 @@ sema/operators/context_typed_left_operand_errors.k	expr.literals	ops.builtin,res
 sema/operators/cxx_enum_adl_equality.k	cxx.calls	ops.overloading,ops.builtin
 sema/operators/dotted_operand_duck_param.k	generics.unbounded	ops.builtin,expr.literals
 sema/operators/dotted_operand_unbounded_param_errors.k	generics.unbounded	ops.builtin,expr.literals
+sema/operators/duck_compare_builtin_mismatch.k	generics.unbounded	ops.builtin
 sema/operators/ext_op_as_ambiguous.k	conv.user	extend
 sema/operators/ext_op_as_ambiguous_files/ambiguous.k	conv.user	extend,mod.import-forms
 sema/operators/ext_op_as_rules.k	conv.user	ops.overloading,extend

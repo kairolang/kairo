@@ -1249,7 +1249,7 @@ extend EmitIR {
     /// lambda is instantiated, and errors in the branch not taken. False,
     /// with nothing written, for any other call.
     priv fn _dep_ext_call(self, n: *CallExpr) -> bool {
-        if n->dep_ext.size() == 0 || self._dependent_arg_member(n) {
+        if n->dep_ext.size() == 0 && n->dep_req.size() == 0 || self._dependent_arg_member(n) {
             return false
         }
 
@@ -1307,7 +1307,7 @@ extend EmitIR {
             }
         }
 
-        if qs.is_empty() && hops.is_empty() {
+        if qs.is_empty() && hops.is_empty() && n->dep_req.size() == 0 {
             return false
         }
 
@@ -1323,6 +1323,12 @@ extend EmitIR {
             "([](auto&& __kairo_r) { return [&]<class __kairo_R = decltype(__kairo_r)>(auto&&... __kairo_a) -> decltype(auto) { if constexpr (__is_pointer(__remove_cvref(__kairo_R))) { ",
         )
 
+        // A pointer is the bound type itself, or is read through by `.`.
+        if !arrow {
+            self._bound_tries(n, "__builtin_addressof(" + lv + ")")
+        }
+
+        self._bound_tries(n, lv)
         self._dep_ext_tries(
             n,
             last,
@@ -1337,6 +1343,7 @@ extend EmitIR {
         )
 
         self._cg->out()->spell(n->range, " } else { ")
+        self._bound_tries(n, obj)
         self._dep_ext_tries(
             n,
             last,
@@ -1361,6 +1368,26 @@ extend EmitIR {
         self._cg->out()->spell(n->range, "))")
         self._cg->out()->unanchored(false)
         return true
+    }
+
+    /// The requirements a bound in scope grants (CallExpr::dep_req), ahead of
+    /// one arm of _dep_ext_call and written unanchored: the witness's member
+    /// with `recv` in front where `*recv` is the bounded type and the call is
+    /// well-formed. Each ends in `else`, for the next try.
+    /// shortcut: a requirement with parameters of its own is not deduced from
+    /// these arguments and falls through; spell them once the call has them.
+    priv fn _bound_tries(self, n: *CallExpr, const recv: string) {
+        var s = ""
+        for var i: usize = 0; i < n->dep_req.size(); ++i {
+            var *r   = n->dep_req.get(i)
+            var call = self._witness_member(r->iface, r->self_, r->req, "")
+            call += "(" + recv + ", static_cast<decltype(__kairo_a)&&>(__kairo_a)...)"
+            var me = self._spell.type_specifier(r->self_)
+            s += "if constexpr (requires { requires __is_same(__remove_cvref(decltype(*" + recv + ")), __remove_cvref(" + me + ")); "
+            s += call.copy() + "; }) { return " + call + "; } else "
+        }
+
+        self._cg->out()->spell(n->range, s)
     }
 
     /// One arm of _dep_ext_call, written unanchored: `obj` `sep` `nm` if

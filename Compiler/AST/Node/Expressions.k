@@ -89,6 +89,14 @@ pub enum FinalizeKind derives u8 {
     NoEffect,  ///< the local is trivially destroyed: nothing runs (SC305W).
 }
 
+/// Requirement `req` of `iface`, as a bound on the dependent type `self_`
+/// grants it (CallExpr::dep_req).
+pub struct BoundReq {
+    pub var self_: *Type         = unset_ptr<Type>()
+    pub var iface: *Type         = unset_ptr<Type>()
+    pub var req:   *FunctionDecl = unset_ptr<FunctionDecl>()
+}
+
 ///
 ///  CallExpr
 ///  expr(args) function call, method call, constructor call.
@@ -250,6 +258,14 @@ pub class CallExpr derives Expr {
     /// call.
     pub var dep_ext: FrozenList<*Decl>
 
+    /// The same call's requirements of that name that the bounds in scope
+    /// grant: in `<U impl I>`, `w.get().m()` on a C++ template over U is I's
+    /// `m` in the instances whose receiver is a U, whichever file the
+    /// conformance is written in. Tried before the receiver's own member, as
+    /// a call on a value typed U binds. Written by ExtensionLowering; EmitPlan
+    /// admits each one.
+    pub var dep_req: FrozenList<BoundReq>
+
     /// `x?.f(args)` (Compiler/Spec/Nullables.md#safe-access): the call's OWN result `R`, while the
     /// node is typed what the whole expression is (`R?`, or `R` when it is
     /// already nullable; `void` for a `void` or `-> !` method). Written by
@@ -292,6 +308,7 @@ pub class CallExpr derives Expr {
         node->dep_args      = create_empty_frozen_list<*Type>()
         node->pack_elems    = create_empty_frozen_list<*Type>()
         node->dep_ext       = create_empty_frozen_list<*Decl>()
+        node->dep_req       = create_empty_frozen_list<BoundReq>()
         node->safe_result   = &null
         node->recv_last     = false
         node->recv_reads    = false
@@ -317,6 +334,7 @@ pub class CallExpr derives Expr {
         node->dep_args      = create_empty_frozen_list<*Type>()
         node->pack_elems    = create_empty_frozen_list<*Type>()
         node->dep_ext       = create_empty_frozen_list<*Decl>()
+        node->dep_req       = create_empty_frozen_list<BoundReq>()
         node->recv_last     = false
         node->recv_reads    = false
         node->finalize      = FinalizeKind::None

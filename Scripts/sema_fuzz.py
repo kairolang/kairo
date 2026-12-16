@@ -85,6 +85,8 @@ Usage:
   Scripts/sema_fuzz.py --out DIR --seeds-only
   Scripts/sema_fuzz.py --repro FILE [--as NAME] [-I DIR] [-- FLAGS]
   Scripts/sema_fuzz.py --out DIR --mutations param_name --filter interface
+  Scripts/sema_fuzz.py --out DIR --cross --seed N --iterations COUNT   # feature-crossing programs
+  Scripts/sema_fuzz.py --cross-emit DIR --seed N --iterations COUNT   # write them, run nothing
 """
 from __future__ import annotations
 
@@ -1441,6 +1443,688 @@ class SeedCache:
             tmp.replace(self.path)
 
 
+# --- Feature-crossing generator ------------------------------------------------
+#
+# --cross writes small valid programs that combine two to four features each:
+# generic functions and classes, `extend` blocks, `impl` bounds, f-strings,
+# `T?` with narrowing, `??` and `unwrap!`, move-only values, `fn op finally`,
+# `eval` value parameters, closures, tuples, slices, fixed arrays, `panic`
+# functions, enums, vectors, maps, associated types, and a class and a template
+# from a C++ header. Every generic call is written twice, in two programs that
+# must behave alike: arguments inferred (`f(x)`) and arguments written
+# (`f<T>(x)`). A program returns an exit code the generator computes while it
+# writes it.
+#
+# Oracles, per program pair:
+#   crash      a signal, an exit code other than 0 or 1 from the compiler, or an I-code
+#   backend    --type-check-only is clean, the build is not (a CL or C code, or clang)
+#   verdict    one form type-checks and the other does not
+#   reject     both forms fail to type-check (the generator writes only valid programs,
+#              so this is a compiler bug or a generator bug)
+#   twin-exit  the two forms build and exit differently
+#   wrong-exit both forms exit with another code than the generator computed
+#   hang       the compiler ran past --timeout
+#
+# Findings are bucketed by oracle and by the first error's code and message with
+# names and numbers removed; a bucket keeps its smallest program.
+
+
+@dataclasses.dataclass
+class XType:
+    name: str
+    mk: "callable"  # (k, written) -> expression building a fresh value
+    val: "callable"  # k -> what sc() returns for mk(k)
+    copy: bool
+    ext: str | None  # body of `fn sc(const self) -> i32`; None: not an `impl Sc`
+    pre: tuple = ()  # prelude declarations this type needs
+    ordered: bool = False  # has `<`
+    eq: bool = False  # has `==`
+    key: bool = False  # a Copyable map key
+    add: bool = False  # impl Add
+    shown: int | None = None  # length of f"{x}" for mk(k) when it has no k-dependence
+
+
+_VEC = "fn mkv(k: i32) -> [i32] { var v: [i32] = [k, 1]; return v }\n"
+_PT = ("class Pt {\n    pub var x: i32\n    pub var y: i32\n"
+       "    pub fn Pt(self, x: i32, y: i32) { self.x = x; self.y = y }\n}\n")
+_OWN = ("class Own {\n    pub var id: i32\n    pub fn Own(self, id: i32) { self.id = id }\n"
+        "    @move\n    pub fn Own(self, other: Self) { self.id = other.id; other.id = -1 }\n}\n")
+_PLAIN = "class Plain { pub fn Plain(self) { } }\n"
+_V2 = ("class V2 {\n    pub var x: i32\n    pub fn V2(self, x: i32) { self.x = x }\n"
+       "    pub fn op + (const self, const o: Self) -> Self { return V2(self.x + o.x) }\n}\n"
+       "extend V2 impl Add { }\n")
+_WRAP = ("class <U> W {\n    pub var v: U\n    pub fn W(self, v: U) { self.v = v }\n}\n"
+         "extend <U impl Sc> W<U> impl Sc { fn sc(const self) -> i32 { return self.v.sc() + 1 } }\n")
+_CXX_H = """#pragma once
+class CxxBox {
+public:
+    int v;
+    CxxBox(int v) : v(v) {}
+    int get() const { return v; }
+};
+template <class T> struct CxxW {
+    T v;
+    CxxW(T v) : v(v) {}
+    T get() const { return v; }
+};
+"""
+_CXX_IMPORT = 'ffi "c++" import "cross_cxx.h"\n'
+
+XTYPES = [
+    XType("i32", lambda k, w: str(k), lambda k: k, True, "self", ordered=True, eq=True, key=True, add=True),
+    XType("i64", lambda k, w: f"{k} as i64", lambda k: k, True, "self as i32", ordered=True, eq=True, key=True, add=True),
+    XType("u8", lambda k, w: f"{k} as u8", lambda k: k, True, "self", ordered=True, eq=True, key=True),
+    XType("bool", lambda k, w: "true" if k % 2 else "false", lambda k: k % 2, True,
+          "if self { return 1 }\n    return 0", eq=True),
+    XType("f64", lambda k, w: f"{k}.0", lambda k: k, True, "self as i32", ordered=True, eq=True, add=True),
+    XType("V2", lambda k, w: f"V2({k})", lambda k: k, True, "self.x", (_V2,), add=True),
+    XType("string", lambda k, w: '"' + "a" * k + '"', lambda k: k, False, "self.size() as i32", ordered=True, eq=True),
+    XType("[i32]", lambda k, w: f"mkv({k})", lambda k: k, False, "self[0]", (_VEC,), eq=True),
+    XType("Pt", lambda k, w: f"Pt({k}, 1)", lambda k: k, True, "self.x", (_PT,)),
+    XType("Own", lambda k, w: f"Own({k})", lambda k: k, False, "self.id", (_OWN,)),
+    XType("CxxBox", lambda k, w: f"CxxBox({k})", lambda k: k, True, "self.get()", (_CXX_IMPORT,)),
+    XType("CxxW<i32>", lambda k, w: f"CxxW<i32>({k})", lambda k: k, True, "self.get()", (_CXX_IMPORT,)),
+]
+_WEIGHT = [4, 2, 2, 1, 2, 2, 4, 3, 3, 4, 2, 2]
+# Takes no `impl Sc`: only a template that tests the bound picks it.
+PLAIN_TYPE = XType("Plain", lambda k, w: "Plain()", lambda k: 40, True, None, (_PLAIN,))
+
+
+def wrapped(t: XType) -> XType:
+    """W<t>: a generic class whose `impl Sc` comes from a generic `extend`."""
+    return XType(f"W<{t.name}>", lambda k, w: f"W<{t.name}>({t.mk(k, w)})" if w else f"W({t.mk(k, w)})",
+                 lambda k: t.val(k) + 1, t.copy, None, t.pre + (_WRAP,))
+
+
+class Gen:
+    """One program: the types and declarations it needs and its snippets."""
+
+    def __init__(self, rng: random.Random):
+        self.rng = rng
+        self.used: dict[str, XType] = {}
+
+    def ty(self, plain: bool = False, want=None) -> XType:
+        if plain:
+            t = PLAIN_TYPE
+        else:
+            pool = [(t, w) for t, w in zip(XTYPES, _WEIGHT) if want is None or want(t)]
+            t = self.rng.choices([t for t, _ in pool], [w for _, w in pool])[0]
+            if want is None:
+                for _ in range(2):
+                    if self.rng.random() < 0.2:
+                        self.used[t.name] = t
+                        t = wrapped(t)
+        self.used[t.name] = t
+        return t
+
+    def k(self) -> int:
+        return self.rng.randint(1, 9)
+
+    def pick(self, *opts):
+        return self.rng.choice(opts)
+
+
+def _call(name: str, targs: list[str], args: str, w: bool, partial: bool = False) -> str:
+    if partial and len(targs) > 1:
+        targs = targs[:1]  # the rest is inferred
+    return f"{name}<{', '.join(targs)}>({args})" if w and targs else f"{name}({args})"
+
+
+# A snippet is (declarations, body(written) -> lines of a function returning i32, value).
+
+
+def s_bound(g: Gen, n: int):
+    t, k, c = g.ty(), g.k(), g.k()
+    form = g.pick("fstr", "fspec", "plain")
+    if form == "fstr":
+        decls = f'fn <U impl Sc> run{n}(const x: U) -> i32 {{ var s = f"{{x.sc()}}-{c}"; return s.size() as i32 }}\n'
+        val = len(str(t.val(k))) + 1 + len(str(c))
+    elif form == "fspec":
+        decls = f'fn <U impl Sc> run{n}(const x: U) -> i32 {{ var s = f"[{{x.sc():>5}}]"; return s.size() as i32 }}\n'
+        val = 7
+    else:
+        decls = f"fn <U impl Sc> run{n}(const x: U) -> i32 {{ return x.sc() + {c} }}\n"
+        val = t.val(k) + c
+    if g.pick(0, 1):
+        return decls, lambda w: [f"var a{n} = {t.mk(k, w)}", f"v += {_call(f'run{n}', [t.name], f'a{n}', w)}"], val
+    return decls, lambda w: [f"v += {_call(f'run{n}', [t.name], t.mk(k, w), w)}"], val
+
+
+def s_consume(g: Gen, n: int):
+    t, k, c = g.ty(), g.k(), g.k()
+    decls = f"fn <U impl Sc> eat{n}(x: U) -> i32 {{ var y = x; return y.sc() + {c} }}\n"
+    return decls, lambda w: [f"v += {_call(f'eat{n}', [t.name], t.mk(k, w), w)}"], t.val(k) + c
+
+
+def s_nullable(g: Gen, n: int):
+    t, k1, k2 = g.ty(), g.k(), g.k()
+    some = g.pick(True, False)
+    form = g.pick("narrow", "coalesce", "early", "unwrap")
+    if form == "narrow":
+        decls = f"fn <U impl Sc> nn{n}(p: U?, d: U) -> i32 {{ if p? {{ return p.sc() }}\n    return d.sc() + 50 }}\n"
+    elif form == "coalesce":
+        decls = f"fn <U impl Sc> nn{n}(p: U?, d: U) -> i32 {{ var r = p ?? d\n    return r.sc() }}\n"
+    elif form == "early":
+        decls = f"fn <U impl Sc> nn{n}(p: U?, d: U) -> i32 {{ if p == null {{ return d.sc() + 50 }}\n    return p.sc() }}\n"
+    else:
+        some = True
+        decls = f"fn <U impl Sc> nn{n}(p: U?, d: U) -> i32 {{ return unwrap!(p).sc() }}\n"
+    val = t.val(k1) if some else t.val(k2) + (0 if form == "coalesce" else 50)
+    return decls, lambda w: [f"var p{n}: {t.name}? = {t.mk(k1, w) if some else 'null'}",
+                             f"v += {_call(f'nn{n}', [t.name], f'p{n}, {t.mk(k2, w)}', w)}"], val
+
+
+def s_gclass(g: Gen, n: int):
+    t, k, c = g.ty(), g.k(), g.k()
+    decls = (f"class <U> Box{n} {{\n    pub var v: U\n    pub fn Box{n}(self, v: U) {{ self.v = v }}\n}}\n"
+             f"extend <U impl Sc> Box{n}<U> {{ pub fn total(const self) -> i32 = self.v.sc() + {c} }}\n"
+             f"fn <U impl Sc> tot{n}(const b: Box{n}<U>) -> i32 {{ return b.total() }}\n")
+    return decls, lambda w: [f"var b{n} = {_call(f'Box{n}', [t.name], t.mk(k, w), w)}",
+                             f"v += b{n}.total() + {_call(f'tot{n}', [t.name], f'b{n}', w)}"], 2 * (t.val(k) + c)
+
+
+def s_pair(g: Gen, n: int):
+    a, b, k1, k2 = g.ty(), g.ty(), g.k(), g.k()
+    decls = (f"class <A, B> Pair{n} {{\n    pub var a: A\n    pub var b: B\n"
+             f"    pub fn Pair{n}(self, a: A, b: B) {{ self.a = a; self.b = b }}\n}}\n"
+             f"fn <A impl Sc, B impl Sc> psum{n}(const p: Pair{n}<A, B>) -> i32 {{ return p.a.sc() + p.b.sc() }}\n")
+    return decls, lambda w: [f"var q{n} = {_call(f'Pair{n}', [a.name, b.name], f'{a.mk(k1, w)}, {b.mk(k2, w)}', w)}",
+                             f"v += {_call(f'psum{n}', [a.name, b.name], f'q{n}', w)}"], a.val(k1) + b.val(k2)
+
+
+def s_finally(g: Gen, n: int):
+    t1, t2, k1, k2, c = g.ty(), g.ty(), g.k(), g.k(), g.k()
+    f1, f2 = g.pick(True, False), g.pick(True, False)
+    decls = (f"var fin{n}: i32 = 0\n"
+             f"class G{n} {{\n    pub fn G{n}(self) {{ }}\n    @move fn G{n}(self, other: Self) = default\n"
+             f"    fn op finally(self) {{ fin{n} += 1 }}\n}}\n"
+             f"class E{n} {{\n    pub var code: i32\n    pub fn E{n}(self, code: i32) {{ self.code = code }}\n}}\n"
+             f"fn <U impl Sc> may{n}(x: U, fail: bool) panic(E{n}) -> i32 {{\n    var g = G{n}()\n"
+             f"    if fail {{ panic E{n}({c}) }}\n    return x.sc()\n}}\n")
+
+    def body(w):
+        lines = []
+        for t, k, f in ((t1, k1, f1), (t2, k2, f2)):
+            lines.append(f"try {{ v += {_call(f'may{n}', [t.name], f'{t.mk(k, w)}, {str(f).lower()}', w)} }} "
+                         f"catch e: E{n} {{ v += e.code }}")
+        lines.append(f"v += fin{n}")
+        return lines
+    val = (c if f1 else t1.val(k1)) + (c if f2 else t2.val(k2)) + 2
+    return decls, body, val
+
+
+def s_array(g: Gen, n: int):
+    t, m = g.ty(), g.pick(2, 3, 4)
+    ks = [g.k() for _ in range(m)]
+    decls = (f"fn <U impl Sc, eval M: usize> sum{n}(const a: [U; M]) -> i32 {{\n    var t = 0\n"
+             f"    for i in 0..M {{ t += a[i].sc() }}\n    return t\n}}\n")
+    rep = t.copy and g.pick(0, 1)
+    val = m * t.val(ks[0]) if rep else sum(t.val(k) for k in ks)
+
+    def body(w):
+        lit = f"[{t.mk(ks[0], w)}; {m}]" if rep else "[" + ", ".join(t.mk(k, w) for k in ks) + "]"
+        return [f"var a{n} = {lit}", f"v += {_call(f'sum{n}', [t.name, str(m)], f'a{n}', w)}"]
+    return decls, body, val
+
+
+def s_closure(g: Gen, n: int):
+    t, k, c = g.ty(), g.k(), g.k()
+    decls = f"fn <U> app{n}(x: U, f: fn(U) -> i32) -> i32 {{ return f(x) }}\n"
+    cl = f"fn (z: {t.name}) -> i32 {{ return z.sc() + cap{n} }}"
+    return decls, lambda w: [f"var cap{n} = {c}", f"v += {_call(f'app{n}', [t.name], f'{t.mk(k, w)}, {cl}', w)}"], t.val(k) + c
+
+
+def s_tuple(g: Gen, n: int):
+    a, b, k1, k2 = g.ty(), g.ty(), g.k(), g.k()
+    decls = f"fn <A impl Sc, B impl Sc> sw{n}(t: (A, B)) -> (B, A) {{ return (t.1, t.0) }}\n"
+    return decls, lambda w: [f"var r{n} = {_call(f'sw{n}', [a.name, b.name], f'({a.mk(k1, w)}, {b.mk(k2, w)})', w)}",
+                             f"v += r{n}.0.sc() * 2 + r{n}.1.sc()"], b.val(k2) * 2 + a.val(k1)
+
+
+def s_slice(g: Gen, n: int):
+    t, k1, k2 = g.ty(), g.k(), g.k()
+    decls = f"fn <U impl Sc> head{n}(xs: [U;]) -> i32 {{ return xs[0].sc() + xs.size() as i32 }}\n"
+    return decls, lambda w: [f"var s{n} = [{t.mk(k1, w)}, {t.mk(k2, w)}]",
+                             f"v += {_call(f'head{n}', [t.name], f's{n}', w)}"], t.val(k1) + 2
+
+
+def s_select(g: Gen, n: int):
+    plain = g.pick(True, False)
+    t, k, c, d = g.ty(plain), g.k(), g.k(), g.k()
+    decls = (f"fn <U> say{n}(const x: U) -> i32 requires U impl Sc {{ return x.sc() + {c} }}\n"
+             f"fn <U> say{n}(const x: U) -> i32 requires !(U impl Sc) {{ return {d} }}\n")
+    return decls, lambda w: [f"v += {_call(f'say{n}', [t.name], t.mk(k, w), w)}"], d if plain else t.val(k) + c
+
+
+def s_spec(g: Gen, n: int):
+    t, k, c, d = g.ty(), g.k(), g.k(), g.k()
+    st = g.ty(want=lambda x: x.name != "i32" or g.rng.random() < 0.1)
+    decls = (f"fn <U> sp{n}(const x: U) -> i32 {{ return {c} }}\n//MAIN\n"
+             f"fn <> sp{n}<{st.name}>(const x: {st.name}) -> i32 {{ return {d} }}\n")
+    return decls, lambda w: [f"v += {_call(f'sp{n}', [t.name], t.mk(k, w), w)}"], d if t.name == st.name else c
+
+
+def s_holder(g: Gen, n: int):
+    t, k = g.ty(), g.k()
+    decls = (f"var cnt{n}: i32 = 0\nclass <U> Holder{n} {{\n    pub var v: U\n"
+             f"    pub fn Holder{n}(self, v: U) {{ self.v = v }}\n"
+             f"    @move fn Holder{n}(self, other: Self) = default\n    fn op finally(self) {{ cnt{n} += 1 }}\n}}\n"
+             f"fn <U impl Sc> hold{n}(x: U) -> i32 {{\n    var h = Holder{n}<U>(x)\n    return h.v.sc()\n}}\n")
+    return decls, lambda w: [f"v += {_call(f'hold{n}', [t.name], t.mk(k, w), w)} + cnt{n}"], t.val(k) + 1
+
+
+def s_cxxgen(g: Gen, n: int):
+    inner = g.pick(("i32", "{}"), ("i64", "{} as i64"), ("u8", "{} as u8"))
+    k, c = g.k(), g.k()
+    g.used["CxxW<i32>"] = next(t for t in XTYPES if t.name == "CxxW<i32>")  # brings the header import
+    for t in XTYPES:
+        if t.name == inner[0]:
+            g.used[t.name] = t
+    decls = f"fn <U impl Sc> cw{n}(const w: CxxW<U>) -> i32 {{ return w.get().sc() + {c} }}\n"
+    return decls, lambda w: [f"var w{n} = CxxW<{inner[0]}>({inner[1].format(k)})",
+                             f"v += {_call(f'cw{n}', [inner[0]], f'w{n}', w)}"], k + c
+
+
+def s_enum(g: Gen, n: int):
+    t, k, some = g.ty(), g.k(), g.pick(True, False)
+    decls = (f"enum <U> Opt{n} {{ Has {{ v: U }}, Empty }}\n"
+             f"fn <U impl Sc> en{n}(x: U, some: bool) -> i32 {{\n    var o = Opt{n}<U>::Empty\n"
+             f"    if some {{ o = Opt{n}<U>::Has {{ v: x }} }}\n    return match o {{\n"
+             f"        case .Has(const v) => v.sc()\n        case .Empty => 9\n    }}\n}}\n")
+    return decls, lambda w: [f"v += {_call(f'en{n}', [t.name], f'{t.mk(k, w)}, {str(some).lower()}', w)}"], \
+        t.val(k) if some else 9
+
+
+def s_vec(g: Gen, n: int):
+    t, k1, k2 = g.ty(), g.k(), g.k()
+    decls = (f"fn <U impl Sc> gather{n}(a: U, b: U) -> [U] {{\n    var r: [U] = []\n    r.push(a)\n    r.push(b)\n"
+             f"    return r\n}}\n")
+    return decls, lambda w: [f"var g{n} = {_call(f'gather{n}', [t.name], f'{t.mk(k1, w)}, {t.mk(k2, w)}', w)}",
+                             f"var t{n} = 0", f"for x in g{n} {{ t{n} += x.sc() }}",
+                             f"v += t{n} + g{n}[1].sc() + g{n}.size() as i32"], t.val(k1) + 2 * t.val(k2) + 2
+
+
+def s_map(g: Gen, n: int):
+    kt = g.ty(want=lambda x: x.key or x.name == "string")
+    vt, kk, kv = g.ty(), g.k(), g.k()
+    decls = (f"fn <K impl Hash, V impl Sc> tbl{n}(k: K, v: V) -> i32 {{\n"
+             f"    var m: {{K: V}}\n    m.insert_new(k, v)\n    var s = 0\n"
+             f"    for (kk, vv) in m {{ s += vv.sc() }}\n    return s + m.size() as i32\n}}\n")
+    return decls, lambda w: [f"v += {_call(f'tbl{n}', [kt.name, vt.name], f'{kt.mk(kk, w)}, {vt.mk(kv, w)}', w)}"], \
+        1 + vt.val(kv)
+
+
+def s_order(g: Gen, n: int):
+    t, k1, k2 = g.ty(want=lambda x: x.ordered), g.k(), g.k()
+    decls = (f"fn <U impl Ord> mx{n}(a: U, b: U) -> U requires U impl Sc {{\n    if a < b {{ return b }}\n"
+             f"    return a\n}}\n")
+    return decls, lambda w: [f"v += {_call(f'mx{n}', [t.name], f'{t.mk(k1, w)}, {t.mk(k2, w)}', w)}.sc()"], \
+        max(t.val(k1), t.val(k2))
+
+
+def s_equal(g: Gen, n: int):
+    t, k1, k2 = g.ty(want=lambda x: x.eq), g.k(), g.k()
+    decls = f"fn <U impl Eq> same{n}(const a: U, const b: U) -> i32 {{\n    if a == b {{ return 1 }}\n    return 0\n}}\n"
+    return decls, lambda w: [f"v += {_call(f'same{n}', [t.name], f'{t.mk(k1, w)}, {t.mk(k2, w)}', w)}"], \
+        1 if t.val(k1) == t.val(k2) else 0
+
+
+def s_pointer(g: Gen, n: int):
+    t, k = g.ty(), g.k()
+    decls = f"fn <U impl Sc> via{n}(p: *U) -> i32 {{ return p->sc() }}\n"
+    return decls, lambda w: [f"var o{n} = {t.mk(k, w)}", f"v += {_call(f'via{n}', [t.name], f'&o{n}', w)}"], t.val(k)
+
+
+def s_method(g: Gen, n: int):
+    t, k, c = g.ty(), g.k(), g.k()
+    form = g.pick("prim", "class", "static")
+    if form == "prim":
+        decls = f"extend i32 {{ fn <U impl Sc> add{n}(const self, const u: U) -> i32 {{ return self + u.sc() }} }}\n"
+        return decls, lambda w: [f"var r{n}: i32 = {c}",
+                                 f"v += r{n}.{_call(f'add{n}', [t.name], t.mk(k, w), w)}"], c + t.val(k)
+    if form == "class":
+        decls = (f"class Acc{n} {{\n    pub var t: i32\n    pub fn Acc{n}(self) {{ self.t = 0 }}\n"
+                 f"    pub fn <U impl Sc> feed(self, const u: U) {{ self.t += u.sc() }}\n}}\n")
+        return decls, lambda w: [f"var ac{n} = Acc{n}()", f"ac{n}.{_call('feed', [t.name], t.mk(k, w), w)}",
+                                 f"ac{n}.{_call('feed', [t.name], t.mk(k, w), w)}", f"v += ac{n}.t"], 2 * t.val(k)
+    decls = f"class <A> K{n} {{ pub static fn <V impl Sc> make(const u: V) -> i32 {{ return u.sc() + {c} }} }}\n"
+    return decls, lambda w: [f"v += {_call(f'K{n}<i32>::make', [t.name], t.mk(k, w), w)}"], t.val(k) + c
+
+
+def s_assoc(g: Gen, n: int):
+    t, k, cnt = g.ty(), g.k(), g.pick(0, 1, 3)
+    decls = (f"interface Src{n} {{ type Item\n    fn next(self) -> Self::Item? }}\n"
+             f"class Tk{n} {{\n    var left: i32\n    pub fn Tk{n}(self, n: i32) {{ self.left = n }}\n}}\n"
+             f"extend Tk{n} impl Src{n} {{ type Item = {t.name}\n    fn next(self) -> {t.name}? {{\n"
+             f"        if self.left == 0 {{ return null }}\n        self.left -= 1\n        return {t.mk(k, False)}\n    }}\n}}\n"
+             f"fn <J impl Src{n}> drain{n}(it: J) -> i32 requires J::Item impl Sc {{\n    var s = 0\n"
+             f"    var x = it.next()\n    while x? {{ s += x.sc(); x = it.next() }}\n    return s\n}}\n")
+    return decls, lambda w: [f"v += {_call(f'drain{n}', [f'Tk{n}'], f'Tk{n}({cnt})', w)}"], cnt * t.val(k)
+
+
+def s_two(g: Gen, n: int):
+    a, b, k1, k2, c = g.ty(), g.ty(), g.k(), g.k(), g.k()
+    part, form = g.pick(False, True), g.pick("plain", "default", "named")
+    if form == "plain":
+        decls = f"fn <A impl Sc, B impl Sc> two{n}(a: A, b: B) -> i32 {{ return a.sc() * 2 + b.sc() }}\n"
+        args, val = (lambda w: f"{a.mk(k1, w)}, {b.mk(k2, w)}"), a.val(k1) * 2 + b.val(k2)
+    elif form == "default":
+        decls = (f"fn <A impl Sc, B impl Sc> two{n}(a: A, b: B, c: i32 = {c}) -> i32 "
+                 f"{{ return a.sc() * 2 + b.sc() + c }}\n")
+        args, val = (lambda w: f"{a.mk(k1, w)}, {b.mk(k2, w)}"), a.val(k1) * 2 + b.val(k2) + c
+    else:
+        decls = f"fn <A impl Sc, B impl Sc> two{n}(a: A, b: B) -> i32 {{ return a.sc() * 2 + b.sc() }}\n"
+        args, val = (lambda w: f"b: {b.mk(k2, w)}, a: {a.mk(k1, w)}"), a.val(k1) * 2 + b.val(k2)
+    return decls, lambda w: [f"v += {_call(f'two{n}', [a.name, b.name], args(w), w, part)}"], val
+
+
+def s_operator(g: Gen, n: int):
+    t, k1, k2 = g.ty(want=lambda x: x.add), g.k(), g.k()
+    decls = f"fn <T impl Add> plus{n}(a: T, b: T) -> T {{ return a + b }}\n"
+    return decls, lambda w: [f"v += {_call(f'plus{n}', [t.name], f'{t.mk(k1, w)}, {t.mk(k2, w)}', w)}.sc()"], \
+        t.val(k1) + t.val(k2)
+
+
+def s_generator(g: Gen, n: int):
+    t, k1, k2 = g.ty(), g.k(), g.k()
+    decls = f"fn <U impl Sc> gen{n}(a: U, b: U) -> yield i32 {{ yield a.sc(); yield b.sc() }}\n"
+    return decls, lambda w: [f"for x in {_call(f'gen{n}', [t.name], f'{t.mk(k1, w)}, {t.mk(k2, w)}', w)} {{ v += x }}"], \
+        t.val(k1) + t.val(k2)
+
+
+def s_scope(g: Gen, n: int):
+    t, k = g.ty(), g.k()
+    skip, stop = g.pick(0, 1, 2), g.pick(3, 4, 9)
+    decls = (f"var fin{n}: i32 = 0\nclass G{n} {{\n    pub fn G{n}(self) {{ }}\n"
+             f"    @move fn G{n}(self, other: Self) = default\n    fn op finally(self) {{ fin{n} += 1 }}\n}}\n"
+             f"fn <U impl Sc> loop{n}(a: U) -> i32 {{\n    var t = 0\n    for i in 0..5 {{\n        var g = G{n}()\n"
+             f"        if i == {skip} {{ continue }}\n        if i == {stop} {{ break }}\n        t += a.sc()\n    }}\n"
+             f"    return t\n}}\n")
+    ran = min(stop, 5)
+    guards = ran + 1 if stop < 5 else 5
+    return decls, lambda w: [f"v += {_call(f'loop{n}', [t.name], t.mk(k, w), w)}", f"v += fin{n}"], \
+        t.val(k) * (ran - (1 if skip < ran else 0)) + guards
+
+
+def s_safe(g: Gen, n: int):
+    t, k, d, some = g.ty(), g.k(), g.k(), g.pick(True, False)
+    decls = f"fn <U impl Sc> opt{n}(p: U?) -> i32 {{ return p?.sc() ?? {d} }}\n"
+    return decls, lambda w: [f"var o{n}: {t.name}? = {t.mk(k, w) if some else 'null'}",
+                             f"v += {_call(f'opt{n}', [t.name], f'o{n}', w)}"], t.val(k) if some else d
+
+
+def s_branch(g: Gen, n: int):
+    t, k, f = g.ty(), g.k(), g.pick(True, False)
+    decls = (f"fn <U impl Sc> cond{n}(a: U, f: bool) -> i32 {{\n    var r = 0\n"
+             f"    if f {{ var b = a\n        r = b.sc() }} else {{ r = 1 }}\n    return r\n}}\n")
+    return decls, lambda w: [f"v += {_call(f'cond{n}', [t.name], f'{t.mk(k, w)}, {str(f).lower()}', w)}"], \
+        t.val(k) if f else 1
+
+
+def s_pack(g: Gen, n: int):
+    ts, ks = [g.ty() for _ in range(g.pick(1, 2, 3))], [g.k() for _ in range(3)]
+    decls = (f"fn <...T impl Sc> total{n}(...xs: T) -> i32 {{\n    var s = 0\n    for x in xs {{ s += x.sc() }}\n    return s\n}}\n"
+             f"fn <...T impl Sc> fwd{n}(...xs: T) -> i32 = total{n}(xs...)\n")
+    return decls, lambda w: [f"v += {_call(f'fwd{n}', [t.name for t in ts], ', '.join(t.mk(k, w) for t, k in zip(ts, ks)), w)}"], \
+        sum(t.val(k) for t, k in zip(ts, ks))
+
+
+def s_init(g: Gen, n: int):
+    t, k, c = g.ty(), g.k(), g.k()
+    decls = f"struct <T> Cell{n} {{ var a: T\n    var n: i32 }}\n"
+    return decls, lambda w: [f"var c{n} = Cell{n}{'<' + t.name + '>' if w else ''} {{ n: {c}, a: {t.mk(k, w)} }}",
+                             f"v += c{n}.n + c{n}.a.sc()"], c + t.val(k)
+
+
+def s_partial(g: Gen, n: int):
+    t = g.ty()
+    cs = [g.k() for _ in range(4)]
+    decls = (f"class <T> Info{n} {{ pub fn Info{n}(self) {{ }}\n    pub fn v(self) -> i32 {{ return {cs[0]} }} }}\n"
+             f"class <P> Info{n}<*P> {{ pub fn Info{n}(self) {{ }}\n    pub fn v(self) -> i32 {{ return {cs[1]} }} }}\n"
+             f"class <P> Info{n}<[P]> {{ pub fn Info{n}(self) {{ }}\n    pub fn v(self) -> i32 {{ return {cs[2]} }} }}\n"
+             f"class <P> Info{n}<(P, P)> {{ pub fn Info{n}(self) {{ }}\n    pub fn v(self) -> i32 {{ return {cs[3]} }} }}\n")
+    return decls, lambda w: [f"v += Info{n}<{t.name}>().v() + Info{n}<*{t.name}>().v() + Info{n}<[{t.name}]>().v()"
+                             f" + Info{n}<({t.name}, {t.name})>().v()"], sum(cs) - (cs[0] - cs[2] if t.name == "[i32]" else 0)
+
+
+def s_format(g: Gen, n: int):
+    t, k = g.ty(want=lambda x: x.name in ("i32", "i64", "u8", "bool", "string")), g.k()
+    shown = {"i32": 1, "i64": 1, "u8": 1, "bool": 4 if k % 2 else 5, "string": k}[t.name]
+    decls = f'fn <U impl Sc> show{n}(const x: U) -> i32 {{ var s = f"<{{x}}>"; return s.size() as i32 }}\n'
+    return decls, lambda w: [f"v += {_call(f'show{n}', [t.name], t.mk(k, w), w)}"], shown + 2
+
+
+def s_nested(g: Gen, n: int):
+    t, k, c = g.ty(), g.k(), g.k()
+    decls = (f"fn <U impl Sc> inner{n}(const x: U) -> i32 {{ return x.sc() + {c} }}\n"
+             f"fn <U impl Sc> outer{n}(const x: U, w: bool) -> i32 {{\n"
+             f"    return inner{n}(x) + inner{n}<U>(x)\n}}\n")
+    # the body of `outer` is the same in both forms; only the call from the test differs
+    return decls, lambda w: [f"var x{n} = {t.mk(k, w)}", f"v += {_call(f'outer{n}', [t.name], f'x{n}, true', w)}"], \
+        2 * (t.val(k) + c)
+
+
+def s_inout(g: Gen, n: int):
+    t, k1, k2 = g.ty(want=lambda x: x.copy), g.k(), g.k()
+    decls = f"fn <U impl Sc> swap{n}(@inout a: U, @inout b: U) {{ var t = a; a = b; b = t }}\n"
+    return decls, lambda w: [f"var a{n} = {t.mk(k1, w)}", f"var b{n} = {t.mk(k2, w)}",
+                             f"{_call(f'swap{n}', [t.name], f'&a{n}, &b{n}', w)}",
+                             f"v += a{n}.sc() * 2 + b{n}.sc()"], t.val(k2) * 2 + t.val(k1)
+
+
+def s_derives(g: Gen, n: int):
+    c1, c2, c3 = g.k(), g.k(), g.k()
+    leaf = g.pick(True, False)
+    decls = (f"class Base{n} {{\n    pub fn Base{n}(self) {{ }}\n    pub virtual fn val(const self) -> i32 {{ return {c1} }}\n}}\n"
+             f"class Der{n} derives Base{n} {{\n    pub fn Der{n}(self) {{ }}\n    override fn val(const self) -> i32 {{ return {c2} }}\n}}\n"
+             f"class Odd{n} {{ pub fn Odd{n}(self) {{ }} }}\n"
+             f"fn <U> kind{n}(const x: U) -> i32 requires U derives Base{n} {{ return {c3} + x.val() }}\n"
+             f"fn <U> kind{n}(const x: U) -> i32 requires !(U derives Base{n}) {{ return 1 }}\n")
+    ty = g.pick(f"Base{n}", f"Der{n}", f"Odd{n}")
+    val = {f"Base{n}": c3 + c1, f"Der{n}": c3 + c2, f"Odd{n}": 1}[ty]
+    return decls, lambda w: [f"var d{n} = {ty}()", f"v += {_call(f'kind{n}', [ty], f'd{n}', w)}"], val
+
+
+def s_eqclass(g: Gen, n: int):
+    t, k1, k2 = g.ty(want=lambda x: x.eq), g.k(), g.k()
+    decls = (f"class <T> Cell{n} {{\n    pub var v: T\n    pub fn Cell{n}(self, v: T) {{ self.v = v }}\n}}\n"
+             f"extend <T impl Eq> Cell{n}<T> impl Eq {{\n    fn op == (const self, const o: Self) -> bool {{ return self.v == o.v }}\n}}\n"
+             f"fn <T impl Eq> same{n}(const a: T, const b: T) -> i32 {{\n    if a == b {{ return 1 }}\n    return 0\n}}\n")
+    return decls, lambda w: [f"var a{n} = {_call(f'Cell{n}', [t.name], t.mk(k1, w), w)}",
+                             f"var b{n} = {_call(f'Cell{n}', [t.name], t.mk(k2, w), w)}",
+                             f"v += {_call(f'same{n}', [f'Cell{n}<{t.name}>'], f'a{n}, b{n}', w)}"], \
+        1 if t.val(k1) == t.val(k2) else 0
+
+
+SNIPPETS = [s_bound, s_consume, s_nullable, s_gclass, s_pair, s_finally, s_array, s_closure, s_tuple, s_slice,
+            s_select, s_spec, s_holder, s_cxxgen, s_enum, s_vec, s_map, s_order, s_equal, s_pointer, s_method,
+            s_assoc, s_two, s_operator, s_generator, s_scope, s_safe, s_branch, s_pack, s_init, s_partial, s_format, s_nested, s_inout, s_derives, s_eqclass]
+
+
+@dataclasses.dataclass
+class XProg:
+    names: list[str]
+    inferred: str
+    written: str
+    expected: int
+    lib: str = ""  # declarations kept in module cross_lib, when the program has one
+
+
+def gen_program(seed: int, only: list[str] | None = None) -> XProg:
+    rng = random.Random(seed)
+    g = Gen(rng)
+    pool = [f for f in SNIPPETS if not only or f.__name__[2:] in only]
+    snips, names = [], []
+    for n in range(rng.choice((2, 2, 3, 3, 4))):
+        f = rng.choice(pool)
+        names.append(f.__name__[2:])
+        snips.append(f(g, n))
+    # the header import first; the wrapper class after the interface its `extend` names
+    seen: list[str] = []
+    for t in sorted(g.used.values(), key=lambda t: t.name.count("<")):
+        seen += [d for d in t.pre if d not in seen]
+    pre = "".join(d for d in seen if d not in (_WRAP, _CXX_IMPORT))
+    if _CXX_IMPORT in seen:
+        pre = _CXX_IMPORT + pre
+    sc = "interface Sc { fn sc(const self) -> i32 }\n"
+    exts = "".join(f"extend {t.name} impl Sc {{ fn sc(const self) -> i32 {{ {t.ext if 'return' in t.ext else 'return ' + t.ext} }} }}\n"
+                   for t in g.used.values() if t.ext)
+    head = pre + sc + (_WRAP if _WRAP in seen else "")
+    after = [rng.random() < 0.3 for _ in snips]  # declared below the code that uses them
+    # a quarter of the programs keep their declarations in a module of their own
+    lib = ""
+    if rng.random() < 0.4:
+        # the module keeps the declarations; its importer may bring the `impl Sc` extensions and a
+        # specialization of a generic function of the module
+        mine = rng.random() < 0.5
+        parts = [d.split("//MAIN\n") + [""] for d, _, _ in snips]
+        lib = re.sub(r"^(fn|class|struct|enum|interface|var) ", r"pub \1 ",
+                     head + ("" if mine else exts) + "".join(p[0] for p in parts), flags=re.M)
+        after = [True] * len(snips)
+        head = ("ffi \"c++\" import \"cross_cxx.h\"\n" if _CXX_IMPORT in seen else "") + "import cross_lib::*\n"
+        head += exts if mine else ""
+        snips = [(p[1], b, v) for p, (_, b, v) in zip(parts, snips)]
+    else:
+        head += exts
+        snips = [(d.replace("//MAIN\n", ""), b, v) for d, b, v in snips]
+    out = []
+    for w in (False, True):
+        text = head + "".join(d for (d, _, _), late in zip(snips, after) if not late)
+        for i, (_, body, _) in enumerate(snips):
+            text += f"fn t{i}() -> i32 {{\n    var v = 0\n" + "".join(f"    {l}\n" for l in body(w)) + "    return v\n}\n"
+        text += "".join(d for (d, _, _), late in zip(snips, after) if late)
+        text += "fn main() -> i32 { return " + " + ".join(f"t{i}()" for i in range(len(snips))) + " }\n"
+        out.append(text)
+    return XProg(names, out[0], out[1], sum(v for _, _, v in snips) % 256, lib)
+
+
+def cross_header(p: XProg) -> bool:
+    return _CXX_IMPORT in p.inferred or _CXX_IMPORT in p.lib
+
+
+def classify_pair(runner: Runner, p: XProg, d: str, cache: str) -> tuple[list[Finding], dict]:
+    """Type-check, build and run both forms of a program in directory d."""
+    d_ = Path(d)
+    (d_ / "inferred.k").write_text(p.inferred)
+    (d_ / "written.k").write_text(p.written)
+    if cross_header(p):
+        (d_ / "cross_cxx.h").write_text(_CXX_H)
+    if p.lib:
+        (d_ / "cross_lib.k").write_text(p.lib)
+    base = [str(runner.kairo), "--error-format=basic", "--threads=1", "--cmax-errors=0"] + runner.extra
+    forms = ("inferred", "written")
+    fs: list[Finding] = []
+    st = {"tc_clean": 0, "built": 0, "ran": 0}
+    tcs = {f: runner.run(base + ["--type-check-only", f"{f}.k"], d) for f in forms}
+    for f in forms:
+        fs += _basic_checks(tcs[f], "tc", {"crash", "hang", "ice"})
+    if fs or any(tcs[f].rc not in (0, 1) for f in forms):
+        return fs, st
+    ok = {f: tcs[f].clean() for f in forms}
+    if ok["inferred"] != ok["written"]:
+        bad = tcs["written" if ok["inferred"] else "inferred"]
+        sig, detail = accept_signature(bad)
+        fs.append(Finding("verdict", f"only {'written' if ok['inferred'] else 'inferred'} fails: {sig}", detail))
+        return fs, st
+    if not all(ok.values()):
+        sigs = sorted({accept_signature(tcs[f])[0] for f in forms})
+        fs.append(Finding("reject", " | ".join(sigs), accept_signature(tcs["inferred"])[1]))
+        return fs, st
+    st["tc_clean"] = 1
+    builds = {f: runner.run(base + [f"{f}.k", "-o", f"{f}.exe", f"--cache-dir={cache}"], d) for f in forms}
+    for f in forms:
+        fs += _basic_checks(builds[f], "build", {"crash", "hang", "ice"})
+        if not fs and not builds[f].clean():
+            sig, detail = accept_signature(builds[f])
+            fs.append(Finding("backend", sig, detail))
+    if fs:
+        return fs, st
+    st["built"] = 1
+    runs = {f: runner.run([str(d_ / f"{f}.exe")], d) for f in forms}
+    st["ran"] = 1
+    rcs = {f: runs[f].rc for f in forms}
+    if rcs["inferred"] != rcs["written"]:
+        fs.append(Finding("twin-exit", f"inferred={rcs['inferred']} written={rcs['written']}",
+                          f"inferred exits {rcs['inferred']}, written exits {rcs['written']}, expected {p.expected}"))
+    elif rcs["inferred"] != p.expected:
+        fs.append(Finding("wrong-exit", f"exit {rcs['inferred']} for features {'+'.join(sorted(p.names))}",
+                          f"both exit {rcs['inferred']}, expected {p.expected}"))
+    return fs, st
+
+
+def run_cross(a, runner: Runner, out: Path, only: list[str]) -> int:
+    root = out / "cross"
+    root.mkdir(parents=True, exist_ok=True)
+    count = a.iterations or 100
+    base_seed = a.seed if a.seed is not None else random.randrange(1 << 30)
+    print(f"kairo   {runner.kairo}\ncross   {count} programs from --seed {base_seed}\nout     {root}\n"
+          f"jobs    {a.jobs}", flush=True)
+    lock = threading.Lock()
+    stats = {"programs": 0, "tc_clean": 0, "built": 0, "ran": 0, "findings": 0}
+    per: dict[str, int] = {}
+    buckets: dict[tuple[str, str], dict] = {}
+    local = threading.local()
+    stop = threading.Event()
+    t0 = time.monotonic()
+
+    def one(i: int) -> None:
+        if stop.is_set() or (a.time and time.monotonic() - t0 > a.time):
+            return
+        seed = base_seed * 100003 + i
+        p = gen_program(seed, only)
+        if not hasattr(local, "cache"):
+            local.cache = str(root / ".cache" / f"w{threading.get_ident()}")
+        runner.work.mkdir(parents=True, exist_ok=True)
+        d = tempfile.mkdtemp(prefix="x-", dir=runner.work)
+        try:
+            fs, st = classify_pair(runner, p, d, local.cache)
+            with lock:
+                stats["programs"] += 1
+                for k, v in st.items():
+                    stats[k] += v
+                if stats["programs"] % 100 == 0:
+                    print(f"{stats['programs']} programs, {len(buckets)} bucket(s), {time.monotonic() - t0:.0f}s", flush=True)
+                for f in fs:
+                    stats["findings"] += 1
+                    per[f.oracle] = per.get(f.oracle, 0) + 1
+                    key = (f.oracle, f.signature)
+                    size = p.inferred.count("\n")
+                    b = buckets.get(key)
+                    if b is None:
+                        print(f"\nNEW [{f.oracle}] {f.signature}  (seed {seed}, {'+'.join(p.names)})", flush=True)
+                        b = buckets[key] = {"n": 0, "size": 1 << 30}
+                    b["n"] += 1
+                    if size < b["size"]:
+                        b["size"] = size
+                        bd = root / f.oracle / hashlib.sha1(f.signature.encode()).hexdigest()[:10]
+                        bd.mkdir(parents=True, exist_ok=True)
+                        for name in ("inferred.k", "written.k", "cross_lib.k", "cross_cxx.h"):
+                            if (Path(d) / name).is_file():
+                                shutil.copy(Path(d) / name, bd / name)
+                        (bd / "signature.txt").write_text(f.signature)
+                        (bd / "README").write_text(f"{f.oracle}: {f.detail}\nseed {seed}, features {'+'.join(p.names)}\n")
+                        b["dir"] = str(bd)
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+    signal.signal(signal.SIGINT, lambda *_: stop.set())
+    with cf.ThreadPoolExecutor(max_workers=a.jobs) as ex:
+        list(ex.map(one, range(count)))
+    for (o, sig), b in sorted(buckets.items()):
+        (Path(b["dir"]) / "count").write_text(f"{b['n']}\n")
+    el = time.monotonic() - t0
+    shutil.rmtree(runner.work, ignore_errors=True)
+    summary = {"seed": base_seed, "wall_s": round(el, 1), **stats, "per_oracle": per,
+               "buckets": {f"{o}: {s}": {"n": b["n"], "dir": b["dir"]} for (o, s), b in buckets.items()}}
+    (root / "runs").mkdir(exist_ok=True)
+    (root / "runs" / f"{time.strftime('%Y%m%d-%H%M%S')}-{base_seed}.json").write_text(json.dumps(summary, indent=1))
+    print(f"\n{stats['programs']} programs in {el:.0f}s: {stats['tc_clean']} type-check clean in both forms, "
+          f"{stats['built']} built, {stats['ran']} ran; rerun with --seed {base_seed}")
+    print("hits per oracle: " + (", ".join(f"{k}: {v}" for k, v in sorted(per.items())) or "none"))
+    print(f"{len(buckets)} bucket(s)")
+    return 1 if buckets else 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--kairo", help="compiler binary (default: build/<triple>/release/bin/kairo)")
@@ -1462,11 +2146,28 @@ def main() -> int:
     ap.add_argument("--min-budget", type=int, default=300, help="max evaluations per minimization")
     ap.add_argument("--seeds-only", action="store_true", help="run each seed once, unmutated, and stop")
     ap.add_argument("--no-cache", action="store_true", help="run seeds even if clean under this binary")
+    ap.add_argument("--cross", action="store_true",
+                    help="write programs that combine features, each in an inferred and a written form; "
+                         "--iterations is the program count")
+    ap.add_argument("--cross-emit", metavar="DIR", help="with --cross: write the programs to DIR and stop")
+    ap.add_argument("--features", default="", help="with --cross: comma-separated snippet names (default: all)")
     ap.add_argument("--repro", metavar="FILE", help="classify one file and exit")
     ap.add_argument("--as", dest="as_name", help="with --repro: compile the file under this name")
     ap.add_argument("-I", dest="incdir", help="with --repro: the seed directory (sibling imports)")
     ap.add_argument("kairo_args", nargs="*", help="extra compiler flags, after --")
     a = ap.parse_args()
+    only = [f for f in a.features.split(",") if f]
+    if a.cross_emit:
+        Path(a.cross_emit).mkdir(parents=True, exist_ok=True)
+        for i in range(a.iterations or 10):
+            p = gen_program((a.seed or 0) * 100003 + i, only)
+            (Path(a.cross_emit) / f"p{i}_inferred.k").write_text(p.inferred)
+            (Path(a.cross_emit) / f"p{i}_written.k").write_text(p.written)
+            if p.lib:
+                (Path(a.cross_emit) / f"p{i}_lib.k").write_text(p.lib)
+            print(f"p{i}: exit {p.expected}  {'+'.join(p.names)}")
+        Path(a.cross_emit, "cross_cxx.h").write_text(_CXX_H)
+        return 0
 
     oracles = {o for o in a.oracles.split(",") if o}
     bad = oracles - set(ALL_ORACLES)
@@ -1486,6 +2187,9 @@ def main() -> int:
         if not kp.is_file():
             sys.exit(f"sema_fuzz: no language server at {kp}")
         kals = KalsPool(kp, a.timeout, runner.work)
+
+    if a.cross:
+        return run_cross(a, runner, out, only)
 
     if a.repro:
         p = Path(a.repro).resolve()
