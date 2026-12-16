@@ -63,6 +63,7 @@ NOT_AST = {
     "FloatLayout": "a builtin type's description, not a node",
     "BuiltinInfo": "a builtin type's description, not a node",
     "LaneShape": "lane_shape_of's answer about a spelling, not a node",
+    "BoundReq": "CallExpr::dep_req, written by ExtensionLowering",
     "ExtensionGate": "Sema's fact about a conditional extension (ExtensionDecl::gate), not a node",
 }
 

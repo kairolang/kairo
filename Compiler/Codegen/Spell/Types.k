@@ -1462,6 +1462,10 @@ extend Speller {
             )
         }
 
+        if Speller::spec_const_ref(p, of) {
+            return self._spec_ref(p, "", subst, scope)
+        }
+
         return self._param_type(
             p->type_,
             p->mode,
@@ -1949,6 +1953,10 @@ extend Speller {
             return s
         }
 
+        if Speller::spec_const_ref(p, of) {
+            return self._spec_ref(p, name, subst, scope)
+        }
+
         return self._param_type(
             p->type_,
             p->mode,
@@ -2072,6 +2080,36 @@ extend Speller {
         return ParamPass::Value
     }
 
+    /// `p`, a parameter of explicit function specialization `of`, is the
+    /// `const&` its primary declares (`const x: U`, of any `U`): C++ matches
+    /// the two signatures exactly, so the primary's decides and the
+    /// specialization's own type, a scalar or a pointer, does not.
+    static fn spec_const_ref(p:  *Declarations::ParamDecl,
+                             of: *Declarations::FunctionDecl?) -> bool {
+        if of == &null
+            || !p->is_const
+            || p->is_self
+            || p->is_pack
+            || p->mode != ParamMode::Value
+            || of->member_spec_of != &null
+            || DeclFacts::decl_spec_kind(of) != Declarations::SpecKind::Explicit {
+            return false
+        }
+
+        var *prim? = dyn_cast_if_present<Declarations::FunctionDecl>(
+            DeclFacts::decl_instantiated_from(of),
+        )
+
+        for var i: usize = 0; prim != &null && i < of->params.size() && i < prim->params.size(); ++i {
+            if of->params[i] == p {
+                var pass = Speller::decl_param_pass(prim->params[i], prim)
+                return pass == ParamPass::TypeParamRef || pass == ParamPass::ConstRef
+            }
+        }
+
+        return false
+    }
+
     /// The pass of `f`'s parameter `p` as param_decl spells it.
     pub static fn decl_param_pass(p:  *Declarations::ParamDecl,
                                   of: *Declarations::FunctionDecl? = null) -> ParamPass {
@@ -2086,6 +2124,10 @@ extend Speller {
 
         if c != &null && unwrap!(canon_unqual(c))->kind == TypeKind::FixedArrayType {
             return if (p->is_const) => (ParamPass::ConstRef) else => ParamPass::Ref
+        }
+
+        if Speller::spec_const_ref(p, of) {
+            return ParamPass::ConstRef
         }
 
         return Speller::param_pass(
@@ -2189,6 +2231,22 @@ extend Speller {
         }
 
         return self.decl(t, name, subst, scope)
+    }
+
+    /// `p` declared as `name`, the reference spec_const_ref says it is.
+    priv fn _spec_ref(self,
+                      p:          *Declarations::ParamDecl,
+                      const name: string,
+                      subst:      *InstanceEntry?,
+                      scope:      *Decl?) -> string {
+        var is_const = p->type_ != &null && canon_has_const(unwrap!(p->type_)->canonical)
+        var sigil    = if (is_const) => ("&") else => "const&"
+        return self.decl(
+            p->type_,
+            self._ref_declarator(sigil, name),
+            subst,
+            scope,
+        )
     }
 
     /// `t name` for a binding declared `const` (`const p: *T`, a parameter,

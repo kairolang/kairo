@@ -1953,6 +1953,7 @@ codegen/generics/duck_null_argument.k	generics.unbounded	ptr.kinds,expr.calls
 codegen/generics/duck_view_members.k	generics.unbounded	conv.user,extend,resolve.members,expr.calls,cg.plan,lib.slice
 codegen/generics/extension_bounds_conditional_run.k	extend	iface.conformance,expr.overloads
 codegen/generics/fn_spec_beside_call.k	generics.specialization	mod.import-forms
+codegen/generics/fn_spec_const_param.k	generics.specialization	params.passing
 codegen/generics/fn_spec_finally_run.k	generics.specialization	finally,expr.overloads
 codegen/generics/fn_spec_member_run.k	generics.specialization	class.out-of-line,extend
 codegen/generics/fn_spec_other_module.k	generics.specialization	mod.import-forms
@@ -1968,6 +1969,7 @@ codegen/generics/fstring_deferred_short_floats.k	fmt.fstrings	generics.unbounded
 codegen/generics/fstring_deferred_wide.k	fmt.fstrings	generics.unbounded,lib.fmt,types.primitives
 codegen/generics/fstring_deferred_wide_targets.k	fmt.fstrings	generics.unbounded,lib.fmt,types.primitives
 codegen/generics/generic_body_into_nullable_run.k	null.operators	generics.instantiation,expr.calls,eval.if,lib.map-set
+codegen/generics/generic_body_may_convert.k	generics.unbounded	generics.instantiation,eval.constants
 codegen/generics/generic_class_member_mul_overflow.k	intrinsics	generics.instantiation
 codegen/generics/generic_construct_at_binding_typed.k	generics.instantiation	intrinsics,sema.core
 codegen/generics/generic_fn_target_deduce_run.k	generics.instantiation	closures,expr.calls
@@ -3018,6 +3020,7 @@ codegen/witness/bound_derived_sum.k	iface.witnesses	ops.overloading
 codegen/witness/bound_ops.k	iface.witnesses	ops.overloading,iface.conformance
 codegen/witness/bound_through_static_member.k	iface.witnesses	iface.conformance,generics.instantiation
 codegen/witness/builtin.k	iface.witnesses	iface.conformance
+codegen/witness/by_value_param_run.k	iface.witnesses	iface.conformance
 codegen/witness/composed.k	iface.composition	iface.witnesses
 codegen/witness/composed_dependent_leaf.k	iface.composition	iface.witnesses,generics.instantiation
 codegen/witness/composed_generic_leaf.k	iface.composition	iface.witnesses
@@ -4133,6 +4136,7 @@ sema/check/brace_init_transfer_ctor.k	life.init	life.special-members
 sema/check/brace_init_transfer_ctor_accept.k	life.init	life.special-members
 sema/check/builtin_operator_bounds_unmet.k	iface.conformance	ops.overloading,iface.composition
 sema/check/by_value_abstract_or_forward.k	class.virtual	types.cycles
+sema/check/by_value_param_meets_const.k	iface.conformance	-
 sema/check/call_deleted_overload.k	life.special-members	expr.overloads
 sema/check/callconv_boundary.k	callconv	cxx.view
 sema/check/callconv_fn_type.k	callconv	conv.primitive
@@ -4340,13 +4344,16 @@ sema/check/generator_escape_ok.k	generators	iter.for-loops
 sema/check/generator_outlives.k	generators	life.destruction,iter.for-loops
 sema/check/generic_array_copy_body.k	move.copy	generics.instantiation,arrays
 sema/check/generic_array_ops_unbounded.k	iface.conformance	arrays,lib.slice,ops.overloading
+sema/check/generic_body_never_converts.k	generics.unbounded	expr.calls,expr.overloads
 sema/check/generic_body_rejections.k	iface.conformance	generics.instantiation,sema.const,expr.overloads
 sema/check/generic_closure_gates.k	sema.unsupported	closures,generics.unbounded
 sema/check/generic_ctor_conversion_bounds.k	iface.conformance	conv.user,generics.unbounded,resolve.members
+sema/check/generic_ctor_default.k	life.special-members	-
 sema/check/generic_deref_of_pointer_has_type.k	sema.core	ptr.kinds,generics.instantiation
 sema/check/generic_deref_of_pointer_has_type_reject.k	ops.builtin	ptr.kinds,generics.unbounded
 sema/check/generic_fn_value_bounds.k	iface.conformance	generics.instantiation,expr.overloads
 sema/check/generic_instance_no_default.k	life.init	life.special-members,generics.instantiation,stmt.bindings
+sema/check/generic_member_no_slot.k	class.virtual	-
 sema/check/generic_overload_no_viable.k	expr.overloads	generics.instantiation,expr.calls
 sema/check/generic_plain_enum.k	enum.plain	generics.specialization
 sema/check/generic_record_bounds_forwarded.k	resolve.members	iface.conformance,generics.instantiation
@@ -4370,6 +4377,7 @@ sema/check/handler_required_defined.k	attrs.handlers	target.freestanding
 sema/check/handler_signature.k	attrs.handlers	attrs
 sema/check/if_expr_move_const_arm.k	move.copy	expr.control,move.check
 sema/check/if_expr_move_field_arm.k	move.copy	expr.control,move.check,ptr.kinds
+sema/check/impl_clause_names_class.k	iface.conformance	-
 sema/check/impl_declared_assoc_generic.k	iface.assoc-types	iface.conformance,generics.instantiation
 sema/check/impl_declared_generic_copyable.k	iface.conformance	move.copy,generics.instantiation
 sema/check/impl_declared_holds.k	iface.conformance	iface.assoc-types,generics.instantiation
@@ -4377,6 +4385,8 @@ sema/check/impl_declared_missing.k	iface.conformance	-
 sema/check/impl_declared_missing_index_assign.k	iface.conformance	-
 sema/check/impl_declared_other_file.k	iface.conformance	mod.import-forms
 sema/check/impl_declared_redeclared.k	iface.conformance	resolve.redecl
+sema/check/impl_names_class.k	iface.conformance	-
+sema/check/impl_names_class_xmodule/main.k	iface.conformance	mod.import-forms
 sema/check/implicit_conv_err.k	conv.user	attrs
 sema/check/implicit_default_ctor_cxx_field.k	life.special-members	cxx.types,stmt.bindings
 sema/check/implicit_default_ctor_errors.k	life.special-members	life.init,stmt.bindings
@@ -4609,6 +4619,7 @@ sema/check/tuple_eq_eval.k	tuples	eval.constants
 sema/check/tuple_eq_generic_bound.k	tuples	iface.conformance,generics.instantiation
 sema/check/tuple_no_default.k	life.init	tuples,generics.instantiation,life.special-members,stmt.bindings
 sema/check/tuple_nullable_element_conversion.k	tuples	conv.primitive,null.operators
+sema/check/type_as_condition.k	expr.control	sema.core
 sema/check/undestroyable_unnamed_param.k	life.special-members	life.destruction
 sema/check/undestroyable_unsafe_prefix.k	life.special-members	alloc.create,expr.overloads
 sema/check/undestroyable_values.k	life.special-members	life.destruction,cxx.types,generics.instantiation

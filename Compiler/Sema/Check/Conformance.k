@@ -88,6 +88,7 @@ import AST::DeclFacts::{
     decl_pattern,
     decl_requires_clause,
     misplaced_pack,
+    param_is_plain_value,
     param_type_pack_param,
     visibility_decl,
 }
@@ -2471,6 +2472,17 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         var *idecl? = self._iface_decl(iface)
         if idecl == &null {
+            if !decl_is_instance(by)
+                && !decl_is_imported(by)
+                && !edge->base->is_poisoned()
+                && self._reports_clause(by, iface) {
+                self.sc->diag->report(
+                    DiagID::SC166E,
+                    edge->range.start,
+                    f"'{self.tu.str(iface)}' is not an interface; an 'impl' clause names interfaces",
+                ).first(edge->range)->emit()
+            }
+
             return
         }
 
@@ -2653,6 +2665,10 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
             var *m? = dyn_cast<Declarations::FunctionDecl>(rq)
             if m == &null {
+                continue
+            }
+
+            if !dep && self._note_by_value(&d, x, src, unwrap!(m)) {
                 continue
             }
 
@@ -7706,6 +7722,11 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// (_rival_for), or null.
     priv var _rival:     *Decl? = null
     priv var _rival_for: *Decl? = null
+    /// The by-value parameter that alone kept the member _signature_matches
+    /// refused last from meeting a `const` one: its type cannot be copied.
+    priv var _lost_param: *Declarations::ParamDecl? = null
+    /// Its type at the conformer.
+    priv var _lost_type: *Type? = null
     // The extension-visible set (imports, and what they re-export) lives on
     // SemaContext (sees_extension_file): member and operator lookup filter
     // by the same set.
@@ -9350,6 +9371,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return false
         }
 
+        var lost: *Declarations::ParamDecl? = null
         for var i: usize = 0; i < f->params.size(); ++i {
             var *fp = f->params[i]
             var *mp = m->params[i]
@@ -9378,20 +9400,40 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                      && Conversion(self.sc).array_views_as(unwrap!(mt), ct)) {
                 return false
             }
+
+            // A call through the bound lends a `const` argument, which a
+            // by-value parameter takes as a copy: nothing else can fill it.
+            if mp->is_const
+                && param_is_plain_value(fp)
+                && ct != &null
+                && !ct->is_dependent()
+                && !isa<FixedArrayType>(ct)
+                && !self._is_copy_type(ct) {
+                lost            = fp
+                self._lost_type = ct
+            }
         }
 
-        if ret != &null {
-            return self._as_candidate(f->return_type, f, fh) == self._canon(ret)
+        var *want? = if (ret != &null) => (self._canon(ret))
+                     else => self._as_conformer(
+                         m->return_type,
+                         x,
+                         iface,
+                         idecl,
+                         m,
+                         f,
+                     )
+
+        if self._as_candidate(f->return_type, f, fh) != want {
+            return false
         }
 
-        return self._as_candidate(f->return_type, f, fh) == self._as_conformer(
-            m->return_type,
-            x,
-            iface,
-            idecl,
-            m,
-            f,
-        )
+        if lost != &null {
+            self._lost_param = lost
+            return false
+        }
+
+        return true
     }
 
     /// Candidate `f`'s type `t` as reached through `x`: a generic
@@ -9723,6 +9765,12 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                     iface: *Type?,
                     row:   *ConformanceRow?,
                     e:     *InstanceEntry? = null) {
+        // A bound that names no interface is SC166E where it is written,
+        // which may be another file.
+        if row == &null && iface != &null && self._iface_decl(iface) == &null {
+            return
+        }
+
         var xs                                    = self.tu.str(x)
         var is                                    = self.tu.str(iface)
         var missing                               = ""
@@ -10038,6 +10086,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             if copy_req {
                 self._note_not_copyable(&d, at, x, xs, is)
             } else {
+                self._note_by_value(&d, x, rsrc, unwrap!(req))
                 self._note_view_gate(&d, x, xs, unwrap!(req))
                 self.ml.note_unapplied_extension(&d, x, self._name_of(unwrap!(req)), missing)
             }
@@ -10083,6 +10132,43 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         d.emit()
+    }
+
+    /// Requirement `m` of `src` is missed by `x` only because the member
+    /// takes by value what the requirement passes `const`, and the type
+    /// cannot be copied: the note at that parameter, with the edit. False
+    /// when that is not why.
+    priv fn _note_by_value(self,
+                           d:   *DiagBuilder,
+                           x:   *Type,
+                           src: *Type?,
+                           m:   *Declarations::FunctionDecl) -> bool {
+        if src == &null {
+            return false
+        }
+
+        self._lost_param = &null
+        self._implementation(x, src, self._iface_decl(src), m)
+        var *p? = self._lost_param
+        if p == &null {
+            return false
+        }
+
+        var pn = self.tu.decl_name(p)
+        var ts = self.tu.str(self._lost_type)
+        d->note(
+            p->range.start,
+            f"'{pn}' is taken by value here, but the requirement passes it 'const', and '{ts}' cannot be copied: write 'const {pn}'",
+        )->child_first(p->range)
+        if !decl_is_imported(p) && p->name.range.start.is_valid() {
+            d->insert(
+                p->name.range.start,
+                "const ",
+                f"take '{pn}' as the requirement passes it",
+            )
+        }
+
+        return true
     }
 
     /// Why `x` does not meet the Copyable lang item, on `d`: it has a

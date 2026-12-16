@@ -242,7 +242,9 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
 
         for var i: usize = 0; i < cd->methods.size(); ++i {
             var *m = cd->methods[i]
-            if is_null_addr(m) || m->is_poisoned() {
+            // A method with generic parameters takes no slot, so it overrides
+            // nothing (_dispatch_without_slot reports the keyword on it).
+            if is_null_addr(m) || m->is_poisoned() || m->generic_params.size() > 0 {
                 continue
             }
 
@@ -619,7 +621,7 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
 
     /// `virtual` / `override` where no vtable slot exists: on a method an
     /// extension declares (never virtual, overrides nothing: extends.mdx),
-    /// or on a function no record owns. Left alone the keyword would have
+    /// on one with generic parameters, or on a function no record owns. Left alone the keyword would have
     /// no effect. `static` on a free function is not checked here.
     priv fn _dispatch_without_slot(self, n: *FunctionDecl) {
         if n->abi != AbiKind::Virtual && n->abi != AbiKind::Override {
@@ -636,6 +638,16 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
                 n,
                 "a method declared in an extension",
                 self._tu.extended_record(ext),
+            )
+
+            return
+        }
+
+        if n->generic_params.size() > 0 {
+            self._report_dispatch_without_slot(
+                n,
+                "a method with generic parameters of its own",
+                &null,
             )
 
             return

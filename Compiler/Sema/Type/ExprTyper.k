@@ -3290,6 +3290,18 @@ pub class ExprTyper
         b.emit()
     }
 
+    /// The bounds in force decide what converts in the statement being typed.
+    /// Not inside an `eval if`, whose branch an instance may never take and
+    /// whose condition may say what a parameter is.
+    fn bounds_decide(self) -> bool {
+        return self.eval_conds.size() == 0 && !self.sc->diag->is_suppressed()
+    }
+
+    /// Conversion::never_converts where the bounds decide.
+    fn never_converts(self, from: *Type?, to: *Type?) -> bool {
+        return self.bounds_decide() && self.conv.never_converts(from, to)
+    }
+
     /// Implicit-convert check at a use site. Diagnoses and poisons `e` on
     /// failure; silent on unknown / already poisoned.
     fn check_convertible(self, e: *Expr?, to: *Type?) -> bool {
@@ -3317,7 +3329,8 @@ pub class ExprTyper
         // __builtin_is_same` of the declaration equates them; otherwise no
         // instance decides the conversion, and it is judged below as any
         // other. A concrete value into a checked parameter is judged below
-        // too (concrete_into_param). Every other dependent target is C++'s
+        // too (concrete_into_param), and so are two types no bound makes one
+        // (Conversion::never_converts). Every other dependent target is C++'s
         // to judge per instance. A `T?` takes null or what its `T` takes, so
         // it is judged as that `T` is.
         var *head?  = self.tu.strip_nullable(to)
@@ -3346,7 +3359,7 @@ pub class ExprTyper
             into  = &null
         }
 
-        if to->is_dependent() && !rigid && into == &null {
+        if to->is_dependent() && !rigid && into == &null && !self.never_converts(from, to) {
             // `return t` from a `T?` into a `T` in a generic body: the same
             // read of the value as below, decidable before instantiation.
             var *din? = self.flow.narrowed_type(from)

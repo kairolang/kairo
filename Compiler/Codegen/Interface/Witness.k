@@ -96,6 +96,7 @@ import AST::Node::Base::{
     Type,
 }
 import AST::Node::CanonicalNodes::{
+    BuiltinType,
     RecordType,
     canon_unqual,
 }
@@ -742,12 +743,12 @@ pub class EmitWitness {
                     args += ", "
                 }
 
-                // A by-value parameter that may be a `T&&`
-                // (Speller::value_param_form) is forwarded as the witness
-                // forwards it: the clause then asks for the move its call
-                // makes, where the bare name is an lvalue no `T&&` binds
-                // and a destructive class cannot copy.
-                if param_is_plain_value(q) && Speller::value_param_form(q->type_) != 0 {
+                // A by-value parameter is forwarded as the witness forwards
+                // it: the clause then asks for the move its call makes, where
+                // the bare name is an lvalue no `T&&` binds and a MOVE type
+                // cannot copy. A builtin copies either way.
+                if param_is_plain_value(q)
+                    && !isa_and_present<BuiltinType>(canon_unqual(unwrap!(q->type_)->canonical)) {
                     args += "static_cast<decltype(" + a + ")&&>(" + a + ")"
                 } else {
                     args += a

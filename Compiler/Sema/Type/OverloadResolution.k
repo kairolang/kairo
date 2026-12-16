@@ -808,10 +808,12 @@ pub class OvlCallScope {
     priv var _recv_cat:    Expr::ValueCategory
     priv var _call_expr:   *Expr?
     priv var _infer:       *Decl?
+    priv var _bounds:      bool
 
     fn OvlCallScope(self, ovl: *OverloadResolution) {
         self._ovl         = ovl
         self._call_expr   = ovl->call_expr
+        self._bounds      = ovl->bounds_decide
         self._infer       = ovl->infer_record
         self._call_syntax = ovl->call_syntax
         self._explicit    = ovl->explicit_args.copy()
@@ -827,14 +829,16 @@ pub class OvlCallScope {
     fn own_call(self) {
         var eargs: *[*Type] = &self._ovl->explicit_args
         eargs->clear()
-        self._ovl->recv_cat     = Expr::ValueCategory::LValue
-        self._ovl->call_expr    = &null
-        self._ovl->infer_record = &null
+        self._ovl->recv_cat      = Expr::ValueCategory::LValue
+        self._ovl->call_expr     = &null
+        self._ovl->bounds_decide = false
+        self._ovl->infer_record  = &null
     }
 
     fn op finally (self) {
         self._ovl->infer_record  = self._infer
         self._ovl->call_expr     = self._call_expr
+        self._ovl->bounds_decide = self._bounds
         self._ovl->call_syntax   = self._call_syntax
         self._ovl->explicit_args = self._explicit.copy()
         self._ovl->recv_cat      = self._recv_cat
@@ -859,6 +863,10 @@ pub class OverloadResolution {
     /// implicit call. Set by CallTyping and MemberTyping around their
     /// resolution only.
     pub var call_expr: *Expr? = null
+    /// defer mode only: an argument no bound converts to a dependent
+    /// parameter (Conversion::never_converts) rejects the candidate. Set by
+    /// CallTyping around a constructor's resolution only.
+    pub var bounds_decide: bool = false
     /// The operand of the innermost `unsafe e` prefix being typed, null
     /// outside one or when the operand is parenthesized. The call or
     /// subscript that IS this node is prefixed: it ranks on the unsafe axis
@@ -3039,6 +3047,26 @@ pub class OverloadResolution {
         return false
     }
 
+    /// Argument `a` converts to `pt`, what parameter `p` of a dependent
+    /// record is, in no instance the bounds describe (bounds_decide).
+    priv fn _bounds_refuse(self, a: *ArgInfo, p: *ParamDecl, pt: *Type?) -> bool {
+        if !self.bounds_decide
+            || self.conv == &null
+            || a->marked
+            || a->dependent
+            || p->is_self
+            || p->mode == ParamMode::Inout {
+            return false
+        }
+
+        var *from? = a->ty
+        if a->lit == LitKind::Int || a->lit == LitKind::Float {
+            from = self.tu.builtin(BuiltinKind::I32)
+        }
+
+        return unwrap!(self.conv)->never_converts(from, pt)
+    }
+
     priv fn _any_dependent(self, args: unsafe *[ArgInfo]) -> bool {
         if args == &null {
             return false
@@ -4095,6 +4123,14 @@ pub class OverloadResolution {
                                 || unwrap!(p->type_)->is_instantiation_dependent())) {
                         c->reject()
                         c->reason = "parameter type is unresolved"
+                        return
+                    }
+
+                    if pi != ARG_PACK_TAIL && self._bounds_refuse(a, p, pt) {
+                        var got = if (a->ty != &null) => (self.tu.str(a->ty)) else => "<literal>"
+                        c->fail_arg = i
+                        c->reject()
+                        c->reason = f"cannot convert argument of type '{got}' to parameter '{self.tu.param_name(p)}' of type '{self.tu.str_apart(pt, a->ty)}'"
                         return
                     }
 

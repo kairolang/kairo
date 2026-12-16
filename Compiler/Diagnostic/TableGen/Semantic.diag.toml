@@ -2562,6 +2562,7 @@ group = "lifecycle"
     fn X(self, other: Self, k: i32 = 0) { }       // error: C++ still reads it as a copy constructor
     @move fn X(self, @move other: Self) { }       // error: the parameter is written bare
     @move fn X(self, const other: Self) { }       // error: a move leaves its source empty
+    @move fn <T> X(self, other: Self) { }         // error: C++ never transfers through a generic one
     ```
 
     the marker is what the lifecycle rules key on (one transfer constructor per class, `@move` makes
@@ -3903,18 +3904,28 @@ group = "interfaces"
     """
 
 [SC166]
-brief = "'derives' names something that is not an interface"
+brief = "a clause names something that is not an interface"
 group = "interfaces"
 
     [SC166.E]
     explain = """
-    # 'derives' names something that is not an interface
+    # a clause names something that is not an interface
 
-    a 'derives' clause composes interfaces.
+    the `derives` clause of an interface composes interfaces, the `impl` clause of a type names the
+    interfaces it conforms to, and `T impl I`, in a bound, a `requires` clause or a condition, asks
+    whether `T` has what interface `I` requires.
+
+    ```kairo
+    class Base { }
+
+    fn <T impl Base> a(x: T) { }       // error: 'Base' is a class
+    fn <T derives Base> b(x: T) { }    // ok: T is a class that derives Base
+    class C impl Base { }              // error; write 'class C derives Base'
+    ```
 
     ## how to fix
 
-    name an interface.
+    name an interface. to ask for a class that derives a class, write `derives`.
     """
 
 [SC167]
@@ -8039,7 +8050,8 @@ group = "classes"
 
     only a method declared in the body of a class takes a slot in its dispatch table. a free
     function, and a method declared in an extension, is never virtual and overrides nothing, so
-    `virtual` and `override` mean nothing on it.
+    `virtual` and `override` mean nothing on it. a method with generic parameters of its own is one
+    method for each argument list, and a slot holds one, so it is never virtual either.
 
     ```kairo
     virtual fn h() { }               // error: a free function
@@ -8047,11 +8059,16 @@ group = "classes"
     extend Shape {
         virtual fn area(self) -> f64 { return 0.0 }   // error: in an extension
     }
+
+    class Sink {
+        virtual fn <T> put(self, x: T) { }            // error: generic parameters of its own
+    }
     ```
 
     ## how to fix
 
-    remove `virtual` or `override`, or move the method into the class's own body.
+    remove `virtual` or `override`, move the method into the class's own body, or take the type
+    parameter on the class instead of the method.
     """
 
 [SC376]

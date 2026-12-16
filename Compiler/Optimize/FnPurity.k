@@ -164,6 +164,7 @@ import AST::DeclFacts::{
     decl_in_generic_scope,
     decl_is_imported,
     decl_is_requirement,
+    decl_spec_kind,
     fn_keeps_value_params,
     is_global_storage,
     names_global_storage,
@@ -212,6 +213,7 @@ import AST::Node::Declarations::{
     ParamOwner,
     PurityLevel,
     PurityProof,
+    SpecKind,
     TransferKind,
     VariableDecl,
 }
@@ -2079,6 +2081,12 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         // a `const` pack is `const T...`, by value
         if !p->is_const || p->is_pack || p->type_ == &null {
             return false
+        }
+
+        // A specialization's is a reference wherever its primary's is
+        // (Speller::spec_const_ref).
+        if decl_spec_kind(self._f) == SpecKind::Explicit {
+            return true
         }
 
         var *c? = unwrap!(p->type_)->canonical

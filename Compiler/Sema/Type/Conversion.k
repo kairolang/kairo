@@ -78,7 +78,11 @@ import AST::Node::Casting::{
     isa,
     isa_and_present,
 }
-import AST::Node::Declarations::FunctionDecl
+import AST::Node::Declarations::{
+    ClassDecl,
+    FunctionDecl,
+    InterfaceDecl,
+}
 import AST::Node::Expressions
 import AST::Node::PrimaryExpressions::NamedIdentExpr
 import AST::Node::Types::{
@@ -1059,6 +1063,146 @@ pub class Conversion {
         }
 
         return c != &null && isa<GenericParamType>(c) && !cast<GenericParamType>(c)->is_pack
+    }
+
+    /// Whether nothing the body being typed knows converts a `from` to a
+    /// `to`, one of them dependent: a `T` it knows only by its bounds, or a
+    /// number, is no Kairo record; two records are not one type when they
+    /// are different ones, or one at arguments _apart tells apart. A
+    /// `: type` parameter, a C++ record and a class that derives anything
+    /// stay each instance's question.
+    fn never_converts(self, from_in: *Type?, to_in: *Type?) -> bool {
+        var *to?   = canon_unqual(self.unified(self.tu.as_value(to_in)))
+        var *from? = canon_unqual(self.unified(self.tu.as_value(from_in)))
+        if self.tu.nullable_inner(to) != &null {
+            to   = canon_unqual(self.tu.strip_nullable(to))
+            from = canon_unqual(self.tu.strip_nullable(from))
+        }
+
+        if from == &null
+            || to == &null
+            || !(from->is_dependent() || to->is_dependent())
+            || self._is_interface(to) {
+            return false
+        }
+
+        if self.implicit(from, to) != ImplicitRank::None {
+            return false
+        }
+
+        var *gp? = self.tu.checked_param(from)
+        var bare = gp != &null
+            && !gp->is_pack
+            && !gp->is_const_param
+            && !decl_is_imported(gp->owner)
+        if bare && !to->is_dependent() && self.tu.kind_of(to) != BuiltinKind::COUNT {
+            return true
+        }
+
+        var *fp? = self.tu.pointee(from)
+        var *tp? = self.tu.pointee(to)
+        if fp != &null && tp != &null {
+            return self._apart(fp, tp)
+        }
+
+        if !isa<RecordType>(to) || decl_is_imported(cast<RecordType>(to)->decl) {
+            return false
+        }
+
+        if bare || self.tu.kind_of(from) != BuiltinKind::COUNT {
+            return true
+        }
+
+        if !isa<RecordType>(from) || decl_is_imported(cast<RecordType>(from)->decl) {
+            return false
+        }
+
+        if cast<RecordType>(from)->decl == cast<RecordType>(to)->decl {
+            return self._apart(from, to)
+        }
+
+        // A slice's and a vector's views are conversions of their own.
+        if self.tu.is_slice(to) {
+            return false
+        }
+
+        var *cd? = dyn_cast_if_present<ClassDecl>(
+            NameLookup::representative(cast<RecordType>(from)->decl),
+        )
+
+        return cd == &null || cd->derives_list.size() == 0
+    }
+
+    /// `t` is the Self of an interface, as a requirement called through a
+    /// bound names it (`a.cmp(b)`): the parameter bounded by it.
+    priv fn _is_interface(self, t: *Type) -> bool {
+        return isa<RecordType>(t) && isa_and_present<InterfaceDecl>(cast<RecordType>(t)->decl)
+    }
+
+    /// Type arguments (or pointees) `a` and `b` are two types to the body
+    /// being typed: one is a parameter checked against its bounds and the
+    /// other a concrete type or another parameter, or both are one record
+    /// or pointer over two such types. Unsure is false.
+    priv fn _apart(self, a_in: *Type?, b_in: *Type?) -> bool {
+        var *a? = canon_unqual(self.unified(a_in))
+        var *b? = canon_unqual(self.unified(b_in))
+        if a == &null
+            || b == &null
+            || self.tu.same_unqual(a, b)
+            || self._is_interface(a)
+            || self._is_interface(b) {
+            return false
+        }
+
+        // One with a `derives` bound may be, or point to, what the other is.
+        var *ga? = self.tu.checked_param(a)
+        var *gb? = self.tu.checked_param(b)
+        if ga != &null && (ga->is_pack || ga->is_const_param || decl_is_imported(ga->owner))
+            || gb != &null && (gb->is_pack || gb->is_const_param || decl_is_imported(gb->owner)) {
+            return false
+        }
+
+        if ga != &null && gb != &null {
+            return true
+        }
+
+        if ga != &null {
+            return !b->is_dependent() && !b->is_instantiation_dependent()
+        }
+
+        if gb != &null {
+            return !a->is_dependent() && !a->is_instantiation_dependent()
+        }
+
+        var *ia? = self.tu.nullable_inner(a)
+        var *ib? = self.tu.nullable_inner(b)
+        if ia != &null && ib != &null {
+            return self._apart(ia, ib)
+        }
+
+        var *pa? = self.tu.pointee(a)
+        var *pb? = self.tu.pointee(b)
+        if pa != &null && pb != &null {
+            return self._apart(pa, pb)
+        }
+
+        if !isa<RecordType>(a) || !isa<RecordType>(b) {
+            return false
+        }
+
+        var *ra = cast<RecordType>(a)
+        var *rb = cast<RecordType>(b)
+        if ra->decl != rb->decl || ra->args.size() != rb->args.size() {
+            return false
+        }
+
+        for var i: usize = 0; i < ra->args.size(); ++i {
+            if self._apart(ra->args[i], rb->args[i]) {
+                return true
+            }
+        }
+
+        return self._apart(ra->outer, rb->outer)
     }
 
     /// The equalities `f`'s body may rely on, appended to `out` as

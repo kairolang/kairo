@@ -661,7 +661,9 @@ pub class <T: type> CallTyping {
     /// receiver's own arguments bind (_receiver_slot): resolution deduces
     /// a dependent receiver's record parameters from the arguments, so
     /// `self.put(5)` in `class <T> Cell` reaches here with `pt` i32 and
-    /// only `rpt` says T. A `T?` slot is judged as its `T`. True after
+    /// only `rpt` says T. A `T?` slot is judged as its `T`. So is an
+    /// argument no instance of the receiver's slot takes, `other: Self` of a
+    /// `Box<T>` given a `Box<i8>` (Conversion::never_converts). True after
     /// checking.
     priv fn _check_concrete_into_param(self, a: *ArgInfo, pt: *Type?, rpt: *Type?) -> bool {
         if a->marked || a->expr == &null || unwrap!(a->expr)->type_ == &null {
@@ -677,7 +679,8 @@ pub class <T: type> CallTyping {
             if self.dyn()->tu.concrete_into_param(
                 from,
                 self.dyn()->tu.strip_nullable(rpt),
-            ) == &null {
+            ) == &null
+                && !self.dyn()->never_converts(from, rpt) {
                 return false
             }
 
@@ -4604,7 +4607,8 @@ pub class <T: type> CallTyping {
         var r = OvlResult()
         if dep {
             var _ctx = OvlCallScope(&self.dyn()->ovl)
-            self.dyn()->ovl.call_expr = n
+            self.dyn()->ovl.call_expr     = n
+            self.dyn()->ovl.bounds_decide = self.dyn()->bounds_decide()
             r = self.dyn()->ovl.resolve_deferred(
                 &cands,
                 &args,

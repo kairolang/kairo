@@ -2389,6 +2389,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             }
 
             if self._tu.decl_name(m) != dn { // not a constructor.
+                self._refuse_default(m)
                 continue
             }
 
@@ -2411,7 +2412,15 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 }
             }
 
-            if selfp == &null || at == usize::MAX {
+            if selfp == &null {
+                continue
+            }
+
+            if at == usize::MAX {
+                if m->generic_params.size() > 0 {
+                    self._refuse_default(m)
+                }
+
                 continue
             }
 
@@ -2432,6 +2441,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             if canon_unqual(unwrap!(p->type_)->canonical) != canon_unqual(
                 unwrap!(selfp->type_)->canonical,
             ) {
+                self._refuse_default(m)
                 continue
             }
 
@@ -2454,6 +2464,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             }
 
             if !tail_defaulted {
+                self._refuse_default(m)
                 continue
             }
 
@@ -2468,6 +2479,19 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                              LangAttrs::transfer_copy(),
                          ))
                          else => LangAttrs::at(LangAttrs::transfer_move())
+            // C++ never copies or moves through a constructor template, so
+            // the class would transfer through the implicit one instead.
+            if m->generic_params.size() > 0 {
+                self.sc->diag->report(
+                    DiagID::SC110E,
+                    m->range.start,
+                    f"a '{marker}' constructor cannot have generic parameters of its own; nothing is transferred through a generic one",
+                ).first(m->range)->emit()
+                m->poison()
+                self.n_errored += 1
+                continue
+            }
+
             if p->mode != ParamMode::Value || p->default_val != &null || tail {
                 var b = self.sc->diag->report(
                     DiagID::SC110E,
@@ -2507,6 +2531,22 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 p->mode = ParamMode::Move
             }
         }
+    }
+
+    /// `= default` on `m`, a method or a constructor the compiler has no
+    /// body for.
+    priv fn _refuse_default(self, m: *FunctionDecl) {
+        if m->body_kind != FnBodyKind::Default || m->is_implicit || m->adt_role != AdtRole::None {
+            return
+        }
+
+        self.sc->diag->report(
+            DiagID::SC001E,
+            m->range.start,
+            f"'{self._tu.decl_name(m)}' cannot be '= default'; only a constructor with no parameters, a '@copy' or '@move' constructor and 'op finally' have a default, and none of them is generic",
+        ).first(m->range)->emit()
+        m->poison()
+        self.n_errored += 1
     }
 
     /// A constructor of transfer shape with no `@copy` / `@move`. C++ would

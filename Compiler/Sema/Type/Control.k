@@ -200,7 +200,11 @@ pub class <T: type> ControlTyping {
         )
 
         if t == &null {
-            return !e->is_poisoned()
+            // `T()` is no `bool` either: no fix-it.
+            var *bt? = self.dyn()->tu.builtin(BuiltinKind::Bool)
+            return !self.dyn()->reject_callable_value(e, bt)
+                && !self.dyn()->reject_type_value(e, false)
+                && !e->is_poisoned()
         }
 
         if self.dyn()->tu.is_bool(t) {
@@ -1836,10 +1840,14 @@ pub class <T: type> ControlTyping {
             }
 
             // A dependent value into a concrete field is the instance's
-            // question, asked again once T is known. Into a dependent one it
+            // question, asked again once T is known, unless the bounds
+            // already refuse it. Into a dependent one it
             // is judged as any initializer is (check_convertible).
             var *vt? = unwrap!(f->value)->type_
-            if vt != &null && vt->is_dependent() && (ft == &null || !ft->is_dependent()) {
+            if vt != &null
+                && vt->is_dependent()
+                && (ft == &null || !ft->is_dependent())
+                && !self.dyn()->never_converts(vt, ft) {
                 continue
             }
 
@@ -2325,7 +2333,10 @@ pub class <T: type> ControlTyping {
 
             // A dependent value into a concrete field: as for a record.
             var *vt? = unwrap!(f->value)->type_
-            if vt != &null && vt->is_dependent() && (ft == &null || !ft->is_dependent()) {
+            if vt != &null
+                && vt->is_dependent()
+                && (ft == &null || !ft->is_dependent())
+                && !self.dyn()->never_converts(vt, ft) {
                 continue
             }
 

@@ -8141,6 +8141,54 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         return r
     }
 
+    /// `T impl X`, in a bound, a `requires` clause or a condition, tests X's
+    /// requirements, which only an interface has (SC166E otherwise).
+    /// Poisoned, so a clause walked again is reported once.
+    fn traverse_constraint_expr(self, n: *ConstraintExpr) -> *ConstraintExpr {
+        var *r = RecursiveASTVisitor<TypeResolution>::traverse_constraint_expr(
+            self,
+            n,
+        )
+
+        if n->is_poisoned()
+            || n->is_derives()
+            || is_null_addr(n->rhs)
+            || n->rhs->is_poisoned()
+            || n->rhs->canonical == &null {
+            return r
+        }
+
+        var *c?  = canon_unqual(n->rhs->canonical)
+        var *rt? = dyn_cast_if_present<RecordType>(c)
+        var *d? = if (rt != &null) => (NameLookup::representative(
+                      decl_pattern(rt->decl),
+                  ))
+                  else => &null
+        if isa_and_present<Declarations::InterfaceDecl>(d) {
+            return r
+        }
+
+        var ts = TypeUtil(self.sc).str(c)
+        var b = self.sc->diag->report(
+            DiagID::SC166E,
+            n->rhs->range.start,
+            f"'{ts}' is not an interface; 'impl' tests conformance to an interface",
+        )
+
+        b.first(n->rhs->range)
+        if isa_and_present<Declarations::ClassDecl>(d) {
+            b.note(
+                n->rhs->range.start,
+                f"'derives {ts}' asks for a class that derives '{ts}'",
+            )
+        }
+
+        b.emit()
+        n->rhs->poison()
+        n->poison()
+        return r
+    }
+
     /// `sizeof [T; n]` takes a run-time length (its value is `n * sizeof T`);
     /// `alignof [T; n]` too, never evaluating it.
     fn traverse_size_of_expr(self, n: *SizeOfExpr) -> *SizeOfExpr {
