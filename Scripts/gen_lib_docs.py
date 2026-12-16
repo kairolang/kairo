@@ -64,11 +64,12 @@ CORE_AREAS = OrderedDict([
     ("ranges-ordering", ("Ranges and ordering", "Range types and the Ordering enum.")),
     ("memory-allocation", ("Memory and allocation", "Allocator interfaces, scopes and raw allocation.")),
     ("errors-panics", ("Errors and panics", "Panic results, crash and assertion support.")),
+    ("interfaces", ("Core interfaces", "The comparison, copy, iteration and operator interfaces of the prelude.")),
     ("coroutines", ("Coroutines", "Generators, futures and suspension.")),
     ("intrinsics", ("Intrinsics", "Compiler builtins (`__builtin_*`) and target information.")),
+    ("cxx-interop", ("C++ conversions", "Conversions from Kairo strings and containers to C++ standard types.")),
     ("macros", ("Macros", "Macros declared in the builtin library.")),
     ("prelude", ("Prelude", "What every file sees without an import.")),
-    ("other", ("Other", "Core declarations not placed in another area.")),
 ])
 
 CORE_FILE_AREA = {
@@ -83,10 +84,22 @@ CORE_FILE_AREA = {
     "base/intrinsics.k": "intrinsics",
     "base/ordering.k": "ranges-ordering",
     "base/range.k": "ranges-ordering",
+    "base/cmp.k": "interfaces",
+    "base/copy.k": "interfaces",
+    "base/iter.k": "interfaces",
+    "base/ops.k": "interfaces",
+    "base/prim.k": "numbers",
+    "ctypes.k": "numbers",
+    "base/static_heap.k": "memory-allocation",
+    "string/pattern.k": "string",
+    "interop/cxx_string.k": "cxx-interop",
+    "interop/cxx_containers.k": "cxx-interop",
 }
+# temporary deprecated forwarders, not documented
+CORE_EXCLUDE = {"compat.k"}
 CORE_DIR_AREA = {
     "containers": "containers", "num": "numbers", "fmt": "formatting",
-    "errors": "errors-panics", "coro": "coroutines",
+    "errors": "errors-panics", "coro": "coroutines", "string": "string",
 }
 
 # (file relative to the library root, name) of `priv` items documented because
@@ -1243,7 +1256,10 @@ def core_area(kind, rel):
     if rel in CORE_FILE_AREA:
         return CORE_FILE_AREA[rel]
     d = rel.split("/")[0] if "/" in rel else ""
-    return CORE_DIR_AREA.get(d, "other")
+    if d not in CORE_DIR_AREA:
+        sys.exit("gen_lib_docs: Lib/builtin/%s has no area: add it to CORE_FILE_AREA or CORE_DIR_AREA "
+                 "(or CORE_EXCLUDE)" % rel)
+    return CORE_DIR_AREA[d]
 
 
 def page_intro(files):
@@ -1320,7 +1336,7 @@ def main():
     lib = Path(a.lib)
     out_root = Path(a.docs) / "library"
 
-    core_files = read_lib(lib, "builtin")
+    core_files = [f for f in read_lib(lib, "builtin") if f.rel not in CORE_EXCLUDE]
     std_files = read_lib(lib, "std")
     os_files = read_lib(lib, "os", True)
     sys_files, sys_tiers = read_sys(lib) if (lib / "sys").is_dir() else ([], None)
