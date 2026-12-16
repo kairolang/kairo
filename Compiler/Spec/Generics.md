@@ -35,7 +35,9 @@ The rules below apply to a checked `T`: a bare type parameter with no `derives` 
 
 A generic ADT at dependent arguments is not opaque: a `match` on `Rep<T>` resolves against the variants of `Rep` and is checked for exhaustiveness. `==` on two values of one such instance, whose enum declares no `op ==` and no `op <=>`, compares the variants. A pack-expanded variant at a dependent type is SC116E.
 
-`T{}`, `T()` and `var x: T` on a plain parameter with no constructor bound are accepted with no check.
+`T()` and `var x: T` on a plain parameter with no constructor bound are accepted with no check. `T{}` on a checked parameter is typed `T` through a constructor requirement with no parameters; without one it is R051E (R025E for the builtin `Default`), and a field list is SC088E. `T(args)` on a parameter is checked against the constructor requirements of its bounds, with `Self` as `T`: arguments that no requirement takes are SC063E at the construction. A `: type` parameter's `T{}` is typed `T` and left to the instance.
+
+A generic class constructed with no argument list infers its arguments as a generic function call does: each constructor's parameters deduce the class's, a default fills an argument none gives, and `Stack()` with nothing to deduce `T` from is an error naming `T`. Inside the class's own body the bare name is the current instance. A nested generic record and a generic alias are not inferred.
 
 A literal never takes a checked type parameter's type: written into one, or passed where the callee's parameter is bound to one (deduced from another argument, given as an explicit argument, or by a recursive call), it is an error at the literal (SC028E).
 
@@ -154,7 +156,7 @@ Of two equivalent patterns, the one with a `requires` clause is more specialized
 
 ## Instances
 
-An instance becomes live when the tree names it at a use; its bounds are then checked. Each other TU that uses the instance checks them once more against its own imports, and an instance that failed is not checked again. An instance formed only by substitution, for example into a losing overload candidate, is never live: its bounds are never checked and its body is never walked. The body of each live instance is walked for the instances it reaches in turn, which become live one hop below, until a walk makes nothing new live. An `eval if` left in a generic body contributes only its conditions: its branches are not walked.
+An instance becomes live when the tree names it at a use; its bounds are then checked. Each other TU that uses the instance checks them once more against its own imports, and an instance that failed is not checked again. An instance formed only by substitution, for example into a losing overload candidate, is never live: its bounds are never checked and its body is never walked. The body of each live instance is walked for the instances it reaches in turn, which become live one hop below, until a walk makes nothing new live. An `eval if` left in a generic body contributes only its conditions: its branches are not walked. The conformances its conditions test, and those tested by the generics a decided branch names, are established for the instance, so a condition holds exactly where a bound would.
 
 The depth of that chain is limited by `--cmax-generic-depth` (default 128, minimum 1). Past it, SC160E "instantiation depth exceeds N" names the first three and the last three instances of the chain at the use of the root, with a note at the use in the deepest body and a note naming the flag. It is reported once per root. Polymorphic recursion through a pointer, such as `*L<Wrap<T>>` inside `L<T>`, hits this error.
 

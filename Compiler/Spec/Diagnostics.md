@@ -100,6 +100,10 @@ Any other value is U021E. In the pretty format a primary label is drawn as `^^^`
 
 Color is off under `--no-color`, when `NO_COLOR` is set, and when the stream is not a terminal. `--diag-absolute-paths` prints absolute paths. `--diag-show-context` and `--cmax-diag-context-lines` control the source context of the pretty format. Codes are always printed; `--diag-show-ids` is accepted and changes nothing.
 
+### Source location directives
+
+A `@line(N)` directive gives the next source line the number N, and `@file("path")` names the file, for every location the compiler reports or embeds (diagnostics, `line!`, `file!`, panic sites, debug information), until the next directive or the end of the file. Module paths, imports and edits use the file itself.
+
 ## Backend diagnostics
 
 A diagnostic of the backend ([Codegen.md](Codegen.md#model)) is reported through the same engine, with a Kairo code and, where there is one, a Kairo location.

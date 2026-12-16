@@ -249,7 +249,7 @@ A Kairo function's `*T` parameter is a `T*` that must not be null. Under `-fnonn
 
 ### Allocation from C++
 
-In a header and in an included `.k`, every class, struct and ADT enum carries class-scope `operator new` and `operator delete`, with the array, aligned, `nothrow` and placement forms, bound to the global allocator of the program. `new MyKairoType()` and `delete p`, with `p` a pointer to the type of the object itself, therefore pair with `@create` and `@destroy` in C++, and a global `operator new` that C++ code overrides never reaches a Kairo object. A class with a virtual destructor frees through its own `operator delete` when C++ deletes it, through a base pointer or not. Memory that must follow the allocator of C++ uses `@cxx::new` and `@cxx::delete` ([Ownership.md](Ownership.md)).
+In a header and in an included `.k`, every class, struct and ADT enum carries class-scope `operator new` and `operator delete`, with the array, aligned, `nothrow` and placement forms, bound to the global allocator of the program. `new MyKairoType()` and `delete p`, with `p` a pointer to the type of the object itself, therefore pair with `@create` and `@destroy` in C++, and a global `operator new` that C++ code overrides never reaches a Kairo object. A class with a virtual destructor frees through its own `operator delete` when C++ deletes it, through a base pointer or not. Memory that must follow the allocator of C++ uses `@cxx::new` and `@cxx::delete` ([Ownership.md](Ownership.md)). `@cxx::new` and `@cxx::delete` of a Kairo record use the same allocator, so each pairs with the C++ expression: `@cxx::new` with a C++ `delete`, a C++ `new` with `@cxx::delete`, arrays included. A record declared in a function, nested in a generic type, or nested as `priv` or `prot` stays on the heap of C++ and is freed only by `@cxx::delete`.
 
 ### The global allocator
 
@@ -308,6 +308,8 @@ Kairo code never throws ([Panic.md](Panic.md)). A function with a panic set retu
 | `::builtin::site(p)` | where the error was raised: a file, a line and a column |
 
 `::builtin::value_or_throw(p)` converts a result into an exception on the C++ side: it returns the value, or throws `::builtin::panic_error<E>` for the error type that the result holds. `panic_error<E>` derives from `::builtin::panic_error_base`, which derives from `std::exception`, and its `error` member holds the Kairo error value. `what()` is the message of the error's `op panic`, where it has one, followed by its type and location, as in `-1 is out of range [RangeError at app.k:59:9]`. These three exist only where the C++ is compiled with exceptions.
+
+A Kairo record with an iteration `op in` has `begin()`, `end()`, `iterator` and `const_iterator` in C++, so a C++ range `for` walks its `op in`; `*it` is the element when `op in` yields `*T`, `end()` returns a sentinel, and the iterator is an input iterator that owns the generator. A record with `c_ptr()` and `size()` has `data()`. A record's own public `begin` and `end` methods are `_begin` and `_end` in C++, with a warning.
 
 ### ABI
 

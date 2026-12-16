@@ -42,7 +42,7 @@ A tuple's `==` and `!=` are evaluable where every element is a primitive or a po
 
 A float operation in an eval context gives the IEEE 754 result with round-to-nearest-even and exact subnormals, for every float that an eval context takes (`f16`, `bf16`, `f32`, `f64`, `f80`, `f128`). No operation is refused for its value: an invalid operation (`0.0 / 0.0`, `inf - inf`, `0.0 * inf`) is a NaN, a zero divisor gives an infinity, and a NaN operand gives a NaN. Which NaN is not specified. Eval never contracts a multiply and an add, so a contractible expression can differ from run time by one rounding where the function has a fused multiply-add. `--fp-model=fast` and `@float_mode(fast)` do not change eval.
 
-Lane vectors and masks are eval values: an `eval` binding or field, an `eval fn` parameter, local and result, the operand of `eval e`, and the operands of a `requires` predicate or an `eval if` condition (which must still end in a `bool`). A lane read is eval-able, and so are a lane write and compound assignment on a local of an `eval fn`, every lane operator, `as`, and every `__builtin_simd_` form. Each gives, lane for lane, the bits run time gives on every target and CPU level, with two exceptions: the bits of a computed NaN, and the contraction above. Moves, select, shuffle, lookup, unary `-` and `abs` keep a NaN's bits. A constant lane index out of range is SC291E; a variable one out of range while an `eval fn` runs is an error at the call that started the evaluation, as for a fixed array. An f-string, a lane hole included, is SC116E, and so is a lane vector or mask as the type of a generic value parameter.
+Lane vectors and masks are eval values: an `eval` binding or field, an `eval fn` parameter, local and result, the operand of `eval e`, and the operands of a `requires` predicate or an `eval if` condition (which must still end in a `bool`). A lane read is eval-able, and so are a lane write and compound assignment on a local of an `eval fn`, every lane operator, `as`, and every `__builtin_simd_` form. Each gives, lane for lane, the bits run time gives on every target and CPU level, with two exceptions: the bits of a computed NaN, and the contraction above. Moves, select, shuffle, lookup, unary `-` and `abs` keep a NaN's bits. A constant lane index out of range is SC291E; a variable one out of range while an `eval fn` runs is an error at the call that started the evaluation, as for a fixed array. An f-string, a lane hole included, is SC116E.
 
 In a declaration-scope `eval if`, `sizeof` and `alignof` of a lane vector or mask, and the lane queries of a concrete type (`__builtin_simd_is_vector`, `__builtin_simd_is_mask`, `__builtin_simd_lane_count`), are type facts and are answered by Sema. A query on a type parameter there is SC132E.
 
@@ -52,7 +52,7 @@ A value parameter is written `<eval N: T>`, as in `fn <eval N: i32>` and `class 
 
 A loop over an array whose length is an eval call or expression over no generic parameter iterates by the array's run-time length; one over a generic parameter is SC116E.
 
-The type of a value parameter is an integer, a plain enum, or a structural eval class ([Eval classes](#eval-classes)). A class that is not structural is SC183E, and any other type, such as `bool`, a float, a lane vector or a mask, is SC116E. A default for a value parameter, `<eval N: usize = 4>`, does not parse. A value parameter used as a type is R023E.
+The type of a value parameter is an integer, `bool`, `char`, `byte`, a float from f16 to f128, a plain enum, a lane vector or mask, a structural eval class ([Eval classes](#eval-classes)), or a struct, tuple or fixed array of such types. It may name an earlier parameter of the same list: `<T, eval V: T>`, `<eval N: usize, eval A: [u8; N]>`. A class that is not structural is SC183E, and any other type, such as a `string`, a pointer, a nullable or an enum with payloads, is SC116E. An argument is converted to its parameter's type where the list is written: a value the type cannot hold is SC193E, and one of another kind SC028E. Two arguments with one value name one instance, however they are written. The value of a float is its bits, so 0.0 and -0.0 are two values, and every NaN computed in an argument is one. A struct that declares an `eval` constructor is given by a call of it; braces are SC192E. A value parameter takes a default, `<eval N: usize = 4>`, which may name an earlier parameter. A value parameter used as a type is R023E.
 
 An array whose extent is a value parameter, `[u8; N]` or `[u8; N + 1]`, views as a slice with that expression as its length: in the generic body it slices, passes to a `[const T;]` parameter and returns as a slice.
 
@@ -60,7 +60,11 @@ An array whose extent is a value parameter, `[u8; N]` or `[u8; N + 1]`, views as
 
 The identity of a computed extent or value argument is structural: `[i32; f(3)]` is the same type as `[i32; f(3)]`, and not the same type as `[i32; 3]`, even when `f(3)` is 3. After substitution a value whose operands are all values folds, so `[T; N + 1]` in `Buf<3>` is `[T; 4]`. A computed extent or argument is a non-deduced context.
 
+A length or value argument that calls an `eval` fn, or an `eval` binding computed by one, is its value: `[i32; three()]` is `[i32; 3]` and `B<three()>` is `B<3>`, so overloads that differ only that way are R029E. One the compiler cannot compute keeps its form, which is its identity.
+
 A computed call keeps the explicit generic arguments of its callee name, and they take precedence over deduction from its value arguments. Two calls to one eval function are the same value only when both their generic arguments and their value arguments are the same: `[i32; sz<i32>()]` and `[i32; sz<i64>()]` are different types.
+
+Integer arithmetic in a value argument, an extent and an `eval if` condition wraps at the type of its operands, as at run time. An expression over literals only is exact, and its value must fit where it stands.
 
 - A call of a function that is not `eval` in an extent or an argument is SC192E, with a fix-it that adds `eval`. A `const` name there is SC192E too, since a `const` is not evaluated at compile time.
 - An extent or an argument that is negative or too wide is SC193E.
@@ -134,6 +138,8 @@ eval if !defined!(HAVE_FOO) {
 ### Deferred conditions
 
 `sizeof`, `alignof`, `is_trivially_copyable!(T)` and `is_trivially_destructible!(T)` need resolved types, which the first fold does not have. Each declaration-scope condition therefore folds at once, is an error at once, or is deferred. A failure anywhere is reported at once. `false && <fact>`, `<fact> && false`, `true || <fact>` and `<fact> || true` still fold at once. Anything else that touches a type fact, directly or through the initializer of an `eval` constant, waits, and so does a condition that names a constant only a deferred branch declares.
+
+A primitive limit a type lacks (`bool::MAX`) is reported only where its branch is kept. Out-of-line definitions in a deferred branch are matched to their declarations after the branch is kept, and a bound use in a `typeof` branch is left to the instance.
 
 Until a deferred `eval if` is decided, name resolution and type resolution see every branch. Two declarations in different branches of one deferred `eval if` never coexist, so they are neither a redefinition nor one entity. A deferred branch may not declare a type (SC231E). A `sizeof`, `alignof` or triviality fact of a type parameter in a declaration-scope condition is SC132E, and the note SC132N names the `requires`-selected partial specialization to write in its place. A value parameter or a `typeof` of a type parameter there is SC230E.
 

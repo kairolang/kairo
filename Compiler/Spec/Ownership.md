@@ -54,6 +54,8 @@ A value moves on a pass when its type is a record of category MOVE. One answer s
 
 The language has no move operator: the type decides that a transfer moves. `std::move(x)` is an ordinary generic function whose parameter is `@move`. Its argument leaves the place moved-from for every `T`, a COPY class and a primitive included; for a COPY class the result is made by its copy constructor.
 
+`__builtin_construct_at<T>(ptr, std::move(x))` is one transfer: `x` reaches the constructor as the moved object itself, with no intermediate temporary.
+
 | Case | Behaviour |
 |---|---|
 | a `@move` parameter | the argument moves, whatever its type. The type must be movable (SC051E, with the reason; `std::move` of a NON_TRANSFER value is that error). A const place cannot be the argument (SC301E), a COPY value and a primitive included. |
@@ -273,7 +275,7 @@ The destructor is `fn op finally(self)`; `fn op delete(self)` is S090E, with a f
 | `@cxx::new T(args)`, `@cxx::new [T; n]` | C++ allocation, for memory that crosses into C++; the result is an `unsafe *T` |
 | `@cxx::delete p`, `@cxx::delete [] p` | frees memory that C++ allocated |
 
-An attribute takes no generic arguments: `@create<T>(args)` and `@destroy<T>(p)` are SC364E, with fix-its to `@create T(args)` and `@destroy(p)`. The `@cxx::` forms are not routed through the allocator. Pairing `@create` with `@cxx::delete`, or `@cxx::new` with `@destroy`, is the caller's error. How C++ code allocates a Kairo type is specified in [Interop.md](Interop.md).
+An attribute takes no generic arguments: `@create<T>(args)` and `@destroy<T>(p)` are SC364E, with fix-its to `@create T(args)` and `@destroy(p)`. The `@cxx::` forms do not follow the allocator scope. Pairing `@create` with `@cxx::delete`, or `@cxx::new` with `@destroy`, is the caller's error. How C++ code allocates a Kairo type is specified in [Interop.md](Interop.md).
 
 ## Move-only types
 

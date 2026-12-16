@@ -63,7 +63,7 @@ A set literal and a map literal in argument position are deferred in the same wa
 
 ### Dotted variants and variant construction
 
-`.V` and `.V { .. }` take their enum from the expected type, as a `.V` pattern takes it from the scrutinee; a reference, constness and a nullable are looked through. With no expected type, with one that is not an enum, or with an enum that has no variant `V`, the form is SC123E. Against a bare generic parameter it is unknown, with no diagnostic. In argument position `.V` is deferred as a literal is: it is Exact against a parameter whose enum has that variant and matches nothing otherwise. A dependent parameter deduces nothing from it, so `f(.A)` against `fn <T> f(x: T)` has no viable candidate.
+`.V` and `.V { .. }` take their enum from the expected type, as a `.V` pattern takes it from the scrutinee; a reference, constness and a nullable are looked through. With no expected type, with one that is not an enum, or with an enum that has no variant `V`, the form is SC123E. Against a bare generic parameter it is unknown, with no diagnostic of its own; as an operand of an operator on a checked parameter that has no bound at all it is R051E, the error `t == u` gets, and a `: type` parameter leaves it to the instance. In argument position `.V` is deferred as a literal is: it is Exact against a parameter whose enum has that variant and matches nothing otherwise. A dependent parameter deduces nothing from it, so `f(.A)` against `fn <T> f(x: T)` has no viable candidate.
 
 A variant construction is checked field by field: every field of the payload must be given exactly once. A variant of an ADT with no payload that is named as a value, as in `Opt::None`, is a construction too.
 
@@ -236,7 +236,7 @@ The written target is the type of the result. A cast to the type the source alre
 7. A plain enum and its exact underlying type: a value cast.
 8. `[T; N] as [T;]`: the array view.
 9. A named function as a `fn` value.
-10. An `op as` of the source that yields the target, a member or one of an extension the TU sees. A member and an extension, or two extensions, that yield the target are SC340E.
+10. An `op as` of the source that yields the target, a member or one of an extension the TU sees. A member and an extension, or two extensions, that yield the target are SC340E. An `op as` that yields an `unsafe *X` serves `as unsafe *X` and needs no `unsafe` block; a source that is neither a pointer nor an integer and has no such `op as` is SC026E.
 11. A slice to a vector that the previous case did not take is SC027E.
 12. A converting constructor of the target, one with one parameter.
 
@@ -405,7 +405,7 @@ The diagnostics of overload resolution are: no viable candidate, with a bounded 
 
 Operator syntax never selects an unsafe operator, in any scope: with no safe candidate viable it is SC001E naming the explicit form. `unsafe a.op+(b)`, and `a.op+(b)` in unsafe scope, follow the rules above. Declaring an unsafe operator is warned (SC001W), with a note at a safe namesake. A derived method hides a base method only on its own side of the axis, and an override is unsafe exactly when the method it overrides is.
 
-Two declarations that differ only in `unsafe` are not a redeclaration. A constructor, an `op as`, a split subscript and a declaration in a different `extend` block of the same type keep one backend name, so the pair is R052E. An unsafe `ffi` export beside a safe function of its name is an error with a note at the safe one: the export keeps its name, so a C++ caller could not tell the two apart. Functions imported from C and C++ are never unsafe overloads.
+Two declarations that differ only in `unsafe` are not a redeclaration. A constructor, an `op as` and a declaration in a generic `extend` block keep one backend name, so the pair is R052E. A safe and an unsafe method with the same parameters may be declared in different non-generic `extend` blocks of one type. An unsafe `ffi` export beside a safe function of its name is an error with a note at the safe one: the export keeps its name, so a C++ caller could not tell the two apart. Functions imported from C and C++ are never unsafe overloads.
 
 A subscript ranks on the unsafe axis as a call does. The prefix written directly on a subscript selects the unsafe forms of the form its use takes (read, place or setter), and the safe ones when the type declares none. A subscript without the prefix selects only safe forms; outside an unsafe context one with only unsafe forms is SC001E, with the note at the declaration and no fix-it when the place form exists only as an unsafe overload and the use is soft (an address, a receiver, a setter store with a safe read form). An `unsafe` prefix written on a subscript that is assigned, updated, has its address taken or is a receiver denotes the place the subscript denotes; `unsafe (v[i])` selects nothing and is not assignable. Any other operator selects only safe operators by operator syntax.
 
