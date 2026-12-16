@@ -10598,7 +10598,7 @@ group = "attributes"
     explain = """
     # address of a field aligned less than its type
 
-    a field of a `@packed` or `@pack(N)` record is aligned to the record's cap (1 for `@packed`), or to the field's own `@align`, which can be less than its type needs. a reference states the alignment of its type, and the code the backend makes from it, a vector load at `-O0` or a wider access at `-O2`, relies on that. `&s.f`, `const &s.f` and passing the field as an `@inout` argument (`g(&s.f)`) make such a reference, and so does an element of a fixed array field, and a field of a record that is itself such a field. `unsafe &s.f` and `offsetof s.f` give a raw pointer, which states nothing and stays.
+    a field of a `@packed` or `@pack(N)` record is aligned to the record's cap (1 for `@packed`), or to the field's own `@align`, which can be less than its type needs. a reference states the alignment of its type, and the code the backend makes from it, a vector load at `-O0` or a wider access at `-O2`, relies on that. `&s.f`, `const &s.f` and passing the field as an `@inout` argument (`g(&s.f)`) make such a reference, and so does an element of a fixed array field, and a field of a record that is itself such a field. a method called on the field (`s.f.m()`, `const self` too) and an operator whose `self` is the field (a member operator, or an extension one that is not `const self`) take it as `self`, which is the same reference. `unsafe &s.f` and `offsetof s.f` give a raw pointer, which states nothing and stays.
 
     ```kairo
     @packed struct P {
@@ -10608,14 +10608,19 @@ group = "attributes"
 
     fn bump(@inout x: u64) { x += 1 }
 
+    extend u64 {
+        fn twice(self) { self *= 2 }
+    }
+
     fn main() -> i32 {
         var p = P { a: 1, v: 2 }
         bump(&p.v)                  // error: 'v' is aligned to 1 in the '@packed' record 'P', but 'u64' needs 8
+        p.v.twice()                 // error: 'twice' takes it by reference as 'self'
         return 0
     }
     ```
 
     ## how to fix
 
-    copy the value into a local, work on the local, and store it back: `var v = p.v; bump(&v); p.v = v`. reading and assigning the field (`p.v += 1`) need no reference. where a raw pointer is meant, write `unsafe &p.v`. a type no wider than the cap, such as `u8` in a `@packed` record, has an address.
+    copy the value into a local, work on the local, and store it back: `var v = p.v; bump(&v); p.v = v`, or `var v = p.v; v.twice(); p.v = v`. reading and assigning the field (`p.v += 1`) need no reference. where a raw pointer is meant, write `unsafe &p.v`. a type no wider than the cap, such as `u8` in a `@packed` record, has an address.
     """

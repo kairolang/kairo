@@ -77,6 +77,7 @@ import Optimize::PassRegistry::{
     debug_names_pass,
     kairo_pass_runs,
 }
+import Support::Ascii::string_from_ref
 import std
 
 /// Where a hook gets a .k file's tokens: the driver, which owns the
@@ -482,6 +483,22 @@ pub class KairoIncludeHook {
     }
 }
 
+/// The name a C/C++ input's LLVM module gets: its path under the
+/// -fmacro-prefix-map entries (--remap-path-prefix, -ffile-prefix-map). Clang
+/// writes the path as given, and thin LTO names a promoted local after a hash
+/// that covers it, so one source in two directories gave other symbol names.
+/// As given when the run names no output: clang derives the output's path
+/// from it.
+fn host_module_name(@inout ci: clang::CompilerInstance, in_file: llvm::StringRef) -> string {
+    if ci.getFrontendOpts().OutputFile.empty() {
+        return string_from_ref(in_file)
+    }
+
+    var buf = llvm::SmallString<256>(in_file)
+    ci.getLangOpts().remapPathPrefix(&buf)
+    return string_from_ref(buf.str())
+}
+
 /// # Host actions: one per cc1 action a C/C++ input runs (see header)
 
 pub class KairoHostObj derives clang::EmitObjAction {
@@ -500,8 +517,13 @@ pub class KairoHostObj derives clang::EmitObjAction {
     override fn CreateASTConsumer(self,
                                   @inout ci: clang::CompilerInstance,
                                   in_file:   llvm::StringRef) -> cxx::std::unique_ptr<clang::ASTConsumer> {
+        var name = host_module_name(&ci, in_file)
         return kairo::sema_agree_wrap(
-            clang::EmitObjAction::CreateASTConsumer(self, &ci, in_file),
+            clang::EmitObjAction::CreateASTConsumer(
+                self,
+                &ci,
+                kairo::sref(name),
+            ),
             host_agree_table(self.hook.source),
         )
     }
@@ -523,8 +545,13 @@ pub class KairoHostAsm derives clang::EmitAssemblyAction {
     override fn CreateASTConsumer(self,
                                   @inout ci: clang::CompilerInstance,
                                   in_file:   llvm::StringRef) -> cxx::std::unique_ptr<clang::ASTConsumer> {
+        var name = host_module_name(&ci, in_file)
         return kairo::sema_agree_wrap(
-            clang::EmitAssemblyAction::CreateASTConsumer(self, &ci, in_file),
+            clang::EmitAssemblyAction::CreateASTConsumer(
+                self,
+                &ci,
+                kairo::sref(name),
+            ),
             host_agree_table(self.hook.source),
         )
     }
@@ -546,8 +573,13 @@ pub class KairoHostLLVM derives clang::EmitLLVMAction {
     override fn CreateASTConsumer(self,
                                   @inout ci: clang::CompilerInstance,
                                   in_file:   llvm::StringRef) -> cxx::std::unique_ptr<clang::ASTConsumer> {
+        var name = host_module_name(&ci, in_file)
         return kairo::sema_agree_wrap(
-            clang::EmitLLVMAction::CreateASTConsumer(self, &ci, in_file),
+            clang::EmitLLVMAction::CreateASTConsumer(
+                self,
+                &ci,
+                kairo::sref(name),
+            ),
             host_agree_table(self.hook.source),
         )
     }
@@ -569,8 +601,9 @@ pub class KairoHostBC derives clang::EmitBCAction {
     override fn CreateASTConsumer(self,
                                   @inout ci: clang::CompilerInstance,
                                   in_file:   llvm::StringRef) -> cxx::std::unique_ptr<clang::ASTConsumer> {
+        var name = host_module_name(&ci, in_file)
         return kairo::sema_agree_wrap(
-            clang::EmitBCAction::CreateASTConsumer(self, &ci, in_file),
+            clang::EmitBCAction::CreateASTConsumer(self, &ci, kairo::sref(name)),
             host_agree_table(self.hook.source),
         )
     }

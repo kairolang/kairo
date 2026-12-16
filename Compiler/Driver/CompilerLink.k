@@ -61,8 +61,10 @@ import Driver::Progress::{
     progress_finish,
 }
 import Support::Ascii::find
+import Support::FileIO::AtomicFile::now_ns
 import Support::FileIO::Path::Path
 import Support::TimeReport::TimeRegion
+import Support::Tuning::CACHE_PARTIAL_MAX_AGE_NS
 import Token::Token::Token
 import Token::TokenKind::TokenKind
 import std::env
@@ -76,8 +78,12 @@ extend CompilerInstance {
     /// -o is always ONE output file: the executable or library when
     /// this run links, the single object under -c. Objects go to
     /// --cache-dir (kept); without it, a linking run uses a temp dir
-    /// it removes afterwards (`<output>.kobj` under --save-temps),
-    /// and a -c run uses the directory of -o, else the working directory.
+    /// it removes afterwards (`<output>.kobj` under --save-temps).
+    /// A run that does not link leaves the objects of the Kairo files
+    /// the command line names, in the working directory (-o names the
+    /// one object); the library's, the runtime's and an import's that
+    /// the command line does not name go to spill_dir() and are removed
+    /// (`<output>.kobj`, kept, under --save-temps).
     /// -o naming a directory is an error: that is --cache-dir's job.
     ///
     /// ### Returns
@@ -88,6 +94,7 @@ extend CompilerInstance {
         self._link_out    = ""
         self._obj_dir     = lk->cache_dir.copy()
         self._obj_tmp     = false
+        self._scratch_ok  = false
         self._emit_beside = false
         self._obj_listed  = true
 
@@ -262,15 +269,19 @@ extend CompilerInstance {
 
         var links = self.invocation()->plans_link() && linkable
         if !links {
-            // The objects of what -o's file imports, the library and the
-            // runtime go beside it, not into the working directory. A -o
-            // that is no regular file (/dev/null) has no directory of its own.
+            // Without --cache-dir only what the command line names is left
+            // behind; builtin, std, the runtime and an import it does not name
+            // are link inputs nobody can use (a link takes the library from
+            // --kairo-lib, an import from its own run), so spill_dir() holds
+            // them. Nothing to spill when no TU is written, or only the
+            // command line's own is (inputs scope).
             if self._obj_dir.is_empty() {
-                self._obj_dir = "."
-                var beside = Path::parent_of(out)
-                if !beside.is_empty() && (!LinkFS::exists(out) || LinkFS::is_file(out)) {
-                    self._obj_dir = beside
-                }
+                self._scratch_ok = !lk->save_temps
+                    && !lk->inputs_only()
+                    && !fe->stops_before_codegen()
+                    && (self._kairo_inputs > 0 || self._source_inputs > 0)
+                self._obj_dir = if (lk->save_temps && !out.is_empty()) => (out.copy() + ".kobj")
+                                else => "."
             }
 
             // -o names this run's one output. Checked here, once, with every
@@ -372,6 +383,80 @@ extend CompilerInstance {
     /// Where objects go. Always a directory, always set after _plan_outputs.
     fn object_dir(self) -> string {
         return self._obj_dir.copy()
+    }
+
+    /// Where the objects this run does not leave are written: a temp dir made at
+    /// first use and removed when execute ends (_remove_scratch), for a run
+    /// that does not link and has no --cache-dir (_plan_outputs); else
+    /// object_dir(). Called on the driver thread only.
+    fn spill_dir(self) -> string {
+        if !self._scratch_ok {
+            return self.object_dir()
+        }
+
+        if self._scratch.is_empty() {
+            self._scratch = LinkFS::temp_dir("kairo-obj")
+            if self._scratch.is_empty() {
+                // The objects stay in object_dir().
+                self._scratch_ok = false
+                self._diag->report(
+                    DiagID::L004F,
+                    "cannot create a temporary directory for object files",
+                ).emit()
+                return self.object_dir()
+            }
+
+            self._sweep_stale_scratch()
+        }
+
+        return self._scratch.copy()
+    }
+
+    /// A run killed before execute ended (a signal, an abort) leaves its
+    /// spill_dir() in the temp directory: the next run that makes one
+    /// removes those a day old, as the cache sweeps do a partial store.
+    priv fn _sweep_stale_scratch(self) {
+        var base = Path::parent_of(self._scratch)
+        var now  = now_ns()
+        for *name in LinkFS::list_dir(base) {
+            if !name->starts_with("kairo-obj-") {
+                continue
+            }
+
+            var p    = base.copy() + "/" + *name
+            var last = LinkFS::mtime(p)
+            if last != 0 && now > last && now - last > CACHE_PARTIAL_MAX_AGE_NS {
+                LinkFS::remove_tree(p)
+            }
+        }
+    }
+
+    /// True when this run leaves the object of the Kairo file `path` in
+    /// object_dir(): every file of a run with no spill_dir(), else the
+    /// Kairo files the command line names (not one found through an
+    /// include), told apart by identity, not spelling.
+    fn keeps_object_of(self, const path: string) -> bool {
+        if !self._scratch_ok {
+            return true
+        }
+
+        var real = Path::real_path_of(path.copy())
+        for *k in self._inputs {
+            if k->cls == InputClass::Kairo
+                && !k->discovered
+                && Path::real_path_of(k->path.copy()) == real {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    priv fn _remove_scratch(self) {
+        if !self._scratch.is_empty() {
+            LinkFS::remove_tree(self._scratch)
+            self._scratch = ""
+        }
     }
 
     /// Where the object cache keeps its store: --cache-dir, else

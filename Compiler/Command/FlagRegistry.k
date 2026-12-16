@@ -1238,7 +1238,7 @@ pub fn register_kairo_flags(cmd: *Command) {
         "emit-scope",
         "",
         "emit-scope",
-        "which Kairo files a run writes objects for: graph (every one it reaches; the default) or inputs (the command line's own, as clang -c; kcc's -c)",
+        "which Kairo files a run compiles: graph (every one it reaches; the default; a run that does not link and has no --cache-dir leaves only the command line's own objects) or inputs (the command line's own, as clang -c; kcc's -c)",
         "graph",
     )
 

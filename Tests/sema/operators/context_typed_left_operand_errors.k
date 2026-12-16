@@ -9,8 +9,8 @@
 //
 // A generic right operand is no type a literal can take: the literal keeps
 // its default and the operator follows the bound rules a `t` on the right
-// always had (refused on a bounds-checked parameter). A `.V`
-// typed against an unbounded `T` is unknown, as `t == .V` is.
+// always had (refused on a bounds-checked parameter): `.V == t` and
+// `t == .V` on an unbounded `T` are refused the same way (R051E).
 
 enum Dir { North, South }
 enum Lvl { Lo, Hi }
@@ -42,6 +42,10 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --implicit-check-not="error [" --implicit-check-not="warning ["
 // DIAG: {{.*}}:18:33: error [R051E]: '==' on 'T' needs a bound that declares 'op =='
 // DIAG-NEXT: {{.*}}:18:5: note [R051N]: 'T' is declared with no bound
+// DIAG: {{.*}}:19:33: error [R051E]: '==' on 'T' needs a bound that declares 'op =='
+// DIAG-NEXT: {{.*}}:19:5: note [R051N]: 'T' is declared with no bound
+// DIAG: {{.*}}:20:34: error [R051E]: '==' on 'T' needs a bound that declares 'op =='
+// DIAG-NEXT: {{.*}}:20:5: note [R051N]: 'T' is declared with no bound
 // DIAG: {{.*}}:26:15: error [SC075E]: literal '300' does not fit in 'u8'
 // DIAG: {{.*}}:27:18: error [SC075E]: literal '256' does not fit in 'u8'
 // DIAG: {{.*}}:28:17: error [SC075E]: literal '-1' does not fit in 'u8'

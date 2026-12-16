@@ -4054,7 +4054,14 @@ pub class FrontendAction {
                     rel = self._ci->kairo_object_stem(rel.copy())
                 }
 
-                stem     = obj_dir.copy() + "/" + rel
+                // A run that leaves only the command line's own objects
+                // (CompilerInstance::spill_dir) writes the others elsewhere.
+                var tu_dir = obj_dir.copy()
+                if !self._ci->keeps_object_of(self._ci->sm()->get_filename(fid)) {
+                    tu_dir = self._ci->spill_dir()
+                }
+
+                stem     = tu_dir + "/" + rel
                 obj_stem = stem.copy()
                 // Two TUs can map to one object name: a pathless `builtin.k`
                 // outside every search dir is named by its stem, as the builtin

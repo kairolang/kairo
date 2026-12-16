@@ -49,6 +49,7 @@ ffi "c++" import "clang/AST/PrettyPrinter.h"
 ffi "c++" import "clang/AST/QualTypeNames.h"
 ffi "c++" import "llvm/ADT/StringMap.h"
 ffi "c++" import "clang/AST/Type.h"
+ffi "c++" import "clang/Basic/TargetInfo.h"
 ffi "c++" import "Native/ClangCompat.hh" // USRGeneration.h, anonymous_tags_plain
 ffi "c++" import "llvm/ADT/APSInt.h"
 ffi "c++" import "llvm/ADT/DenseMap.h"
@@ -1633,12 +1634,20 @@ pub class TypeImport {
     }
 
     /// `qt` is a function type Kairo spells otherwise: a parameter or the
-    /// result is an alias (`DWORD (*)(LPVOID)`). C++ then converts no Kairo
-    /// function pointer to it.
+    /// result is an alias (`DWORD (*)(LPVOID)`), or it is `noexcept`, which
+    /// a raw `unsafe fn` never says. C++ then converts no Kairo function
+    /// pointer to it.
     priv fn _is_alias_fn(self, qt: clang::QualType) -> bool {
         var unsafe *f = qt->getAs<clang::FunctionProtoType>()
         if f == &null || qt->isDependentType() {
             return false
+        }
+
+        var es = f->getExceptionSpecType()
+        if es == clang::EST_BasicNoexcept
+            || es == clang::EST_NoexceptTrue
+            || es == clang::EST_DynamicNone {
+            return true
         }
 
         if self.spelled_otherwise(f->getReturnType()) {

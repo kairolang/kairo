@@ -324,7 +324,11 @@ extend EmitIR {
             if dc.size() > 0 {
                 self._cg->out()->spell(n->callee->range, dc)
             } else {
+                var nx = self._raw_call_open(n->callee, fv)
                 self.emit(n->callee)
+                if nx {
+                    self._cg->out()->spell(n->callee->range, ")")
+                }
             }
 
             // A generic closure's local is its generic lambda
@@ -2503,6 +2507,37 @@ extend EmitIR {
         }
 
         return cast<FunctionPointerType>(t)
+    }
+
+    /// Opens the noexcept cast of `c`, the raw `unsafe fn` a call goes
+    /// through; true when the caller closes it. An optimized build makes a
+    /// plain call: what is behind an `unsafe fn` must not throw, and a throw
+    /// is undefined behavior, as a false `@assume` is. An unoptimized one
+    /// keeps C++'s own call of a pointer that may throw, an invoke whose
+    /// landing pad terminates. So does a body a constant expression may run,
+    /// since a reinterpret_cast is no constant; -funwind lets the throw
+    /// through.
+    priv fn _raw_call_open(self, c: *Expr, f: *FunctionPointerType) -> bool {
+        if !f->is_raw
+            || f->is_unprototyped
+            || self._cg->opts.check_assume
+            || self._cg->opts.unwind
+            || self._in_eval() {
+            return false
+        }
+
+        // A convention is no part of a mangled name, so two instances of
+        // the helper would be one function: the type is spelled instead.
+        self._cg->out()->spell(
+            c->range,
+            if (f->call_conv != 0) => ("reinterpret_cast<" + self._spell.raw_fn_type(
+                f,
+                " noexcept",
+            ) + ">(")
+            else => "::" + LowerTargets::raw_call() + "(",
+        )
+
+        return true
     }
 
     /// True when `f` is `fn(...) -> !`.

@@ -305,6 +305,11 @@ pub class CompilerInstance {
     pub var  ending:   bool   = false
     prot var _obj_dir: string = ""    ///< where objects go; always set by _plan_outputs
     prot var _obj_tmp: bool   = false ///< _obj_dir is a temp dir this run owns and removes
+    /// A run that does not link and has no --cache-dir leaves only the objects
+    /// of the files the command line names (_plan_outputs); the others go to
+    /// spill_dir(), made at first use and removed when execute ends.
+    prot var _scratch_ok: bool   = false
+    prot var _scratch:    string = ""
     /// A linking run whose --emit lists more than the object: the entry
     /// TUs' outputs are the user's, so they go beside the executable rather
     /// than into a temp _obj_dir (emit_beside).
@@ -1687,6 +1692,10 @@ pub class CompilerInstance {
 
         finally {
             kairo::std::clear_ice_flush_hook()
+        }
+
+        finally {
+            self._remove_scratch()
         }
 
         var result = BatchResult()

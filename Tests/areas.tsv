@@ -516,6 +516,7 @@ cli/codegen/pic_level.k	cg.options	drv.target
 cli/codegen/pic_level_base.k	cg.options	drv.cli
 cli/codegen/profile.k	cg.options	drv.cli
 cli/codegen/remap_path_prefix.k	cg.options	-
+cli/codegen/remap_path_prefix_cxx_lto.k	cg.options	source.locations,drv.caches
 cli/codegen/remap_path_prefix_library.k	cg.options	source.locations,panic.sets,drv.caches
 cli/codegen/remap_path_prefix_panic.k	cg.options	source.locations,panic.sets,null.operators,pp.macros
 cli/codegen/remap_path_prefix_todo.k	cg.options	panic.crash,source.locations,pp.macros
@@ -581,7 +582,9 @@ cli/driver/case_dir_beside_file.k	mod.paths	drv.target,drv.caches
 cli/driver/case_pair_files.k	mod.paths	drv.target
 cli/driver/clean_run_stderr_empty.k	drv.pipeline	drv.info,alloc.heap
 cli/driver/cmax_threads.k	drv.pipeline	drv.info,cg.backend
+cli/driver/compile_only_leaves_named_objects.k	drv.pipeline	drv.link
 cli/driver/compile_only_output.k	drv.pipeline	drv.caches
+cli/driver/compile_only_spill_dir_stale.k	drv.pipeline	drv.link
 cli/driver/cwd_removed.k	drv.pipeline	drv.cli
 cli/driver/cxx_define_redefined_once.k	diag.clang	drv.caches,drv.link
 cli/driver/cxx_macro_order/no_ffi.k	drv.cli	pp.options,eval.if
@@ -673,7 +676,6 @@ cli/driver/no_cache_lit_param.k	drv.caches	drv.cli
 cli/driver/no_cache_verbose.k	drv.caches	drv.cli
 cli/driver/no_oslib_no_syslib.k	mod.prelude	mod.paths,os.raw
 cli/driver/no_stdlib.k	mod.prelude	mod.paths
-cli/driver/object_beside_output.k	drv.pipeline	drv.link
 cli/driver/object_cache_cap.k	drv.caches	-
 cli/driver/object_cache_cap_other_compiler.k	drv.caches	-
 cli/driver/object_store_cold_key.k	drv.caches	-
@@ -1296,6 +1298,8 @@ codegen/closures/ptr_capture_declared_type.k	closures	extend,resolve.members
 codegen/closures/raw_fn.k	closures	ptr.kinds
 codegen/closures/raw_fn_alias.k	closures	cxx.types,cxx.args
 codegen/closures/raw_fn_call_regs.k	closures	cg.options,ptr.kinds
+codegen/closures/raw_fn_cxx_host.k	closures	interop.include-k,cxx.view
+codegen/closures/raw_fn_imported.k	closures	cxx.types,cxx.args
 codegen/closures/raw_fn_noexcept.k	closures	cxx.exceptions,panic.sets
 codegen/closures/raw_fn_null.k	closures	ptr.kinds
 codegen/closures/raw_fn_reject.k	conv.casts	closures,cxx.args
@@ -1689,6 +1693,8 @@ codegen/extensions/generic_base_receiver_run.k	resolve.members	generics.instanti
 codegen/extensions/generic_pattern.k	extend	generics.instantiation,resolve.members
 codegen/extensions/generic_pattern_err.k	extend	expr.overloads
 codegen/extensions/inherit.k	extend	class.virtual,resolve.members
+codegen/extensions/inherited_bound_crossfile/main.k	extend	generics.instantiation,iface.conformance,mod.import-forms
+codegen/extensions/inherited_bound_run.k	extend	iface.conformance,generics.instantiation
 codegen/extensions/module_scopes.k	extend	resolve.visibility,mod.import-forms
 codegen/extensions/nested.k	extend	resolve.members,resolve.visibility
 codegen/extensions/nullable_operators_run.k	extend	null.operators,ops.overloading
@@ -2100,6 +2106,7 @@ codegen/lanes/values.k	types.lanes	null.layout,generics.instantiation,layout.rec
 codegen/layout_attrs.k	layout.records	attrs
 codegen/layout_attrs_heap.k	alloc.create	attrs,layout.records
 codegen/layout_bitfield_generic_derived_run.k	layout.records	attrs,generics.instantiation,class.virtual
+codegen/layout_bitfield_generic_derived_windows_run.k	layout.records	attrs,generics.instantiation,class.virtual,target.windows
 codegen/layout_bitfield_headers.k	layout.records	attrs,cxx.view
 codegen/layout_bitfield_mingw.k	layout.records	attrs,target.windows
 codegen/layout_bitfield_msvc_run.k	layout.records	attrs,target.windows
@@ -4198,6 +4205,8 @@ sema/check/extend_unextendable_target.k	extend	ptr.kinds
 sema/check/extend_union_target.k	extend	class.unions
 sema/check/extension_bound_unmet.k	iface.conformance	extend
 sema/check/extension_bounds_conditional.k	expr.overloads	extend
+sema/check/extension_inherited_bound_unmet_use.k	extend	iface.conformance
+sema/check/extension_inherits_target_bounds.k	extend	iface.conformance,generics.unbounded,resolve.members
 sema/check/extension_op_as_bound_unmet.k	iface.conformance	extend,conv.user
 sema/check/feature_gate_destructure.k	sema.unsupported	tuples
 sema/check/feature_gate_eval_stmt.k	sema.unsupported	eval.if
@@ -4323,6 +4332,8 @@ sema/check/layout_declared_misuse.k	attrs	layout.records,diag.rendering
 sema/check/layout_pack_address.k	attrs	layout.records
 sema/check/layout_pack_address_generic.k	attrs	layout.records,generics.instantiation
 sema/check/layout_pack_bitfield_misuse.k	attrs	layout.records
+sema/check/layout_pack_receiver.k	attrs	layout.records
+sema/check/layout_pack_receiver_ops.k	attrs	layout.records
 sema/check/lifecycle_facts.k	life.special-members	move.copy,move.check
 sema/check/lifecycle_instance_move.k	move.check	generics.instantiation,move.copy
 sema/check/lifecycle_instance_rules.k	life.special-members	generics.instantiation,class.virtual
@@ -5665,6 +5676,8 @@ sema/operators/const_overload.k	resolve.redecl	ops.overloading,sema.const
 sema/operators/context_typed_left_operand.k	ops.builtin	expr.literals
 sema/operators/context_typed_left_operand_errors.k	expr.literals	ops.builtin,resolve.members
 sema/operators/cxx_enum_adl_equality.k	cxx.calls	ops.overloading,ops.builtin
+sema/operators/dotted_operand_duck_param.k	generics.unbounded	ops.builtin,expr.literals
+sema/operators/dotted_operand_unbounded_param_errors.k	generics.unbounded	ops.builtin,expr.literals
 sema/operators/ext_op_as_ambiguous.k	conv.user	extend
 sema/operators/ext_op_as_ambiguous_files/ambiguous.k	conv.user	extend,mod.import-forms
 sema/operators/ext_op_as_rules.k	conv.user	ops.overloading,extend

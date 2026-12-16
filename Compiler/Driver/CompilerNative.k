@@ -237,7 +237,7 @@ extend CompilerInstance {
         // it the runtime cache slot, is the same every run.
         var base = self._rt_cache_dir()
         if base.is_empty() {
-            base = self.object_dir() + "/kairo"
+            base = self.spill_dir() + "/kairo"
         }
 
         var own  = LinkText::join(base, "asan-include")
@@ -280,7 +280,7 @@ extend CompilerInstance {
             return false
         }
 
-        var dir = self.object_dir()
+        var dir = self.spill_dir()
         var n   = runtime.size()
         // The vendored mimalloc's headers, for rt/mimalloc.c alone: rt/alloc.h
         // declares the mi_* entry points it calls itself, so neither Kairo

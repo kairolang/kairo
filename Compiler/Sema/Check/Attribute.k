@@ -31,7 +31,9 @@
 ///                                 (_undefined_use), a `@bitfield` field's
 ///                                 address (SC475E), and the address of a
 ///                                 field of a `@packed` or `@pack(N)` record
-///                                 that is aligned less than its type (SC497E).
+///                                 that is aligned less than its type, taken
+///                                 by `&`, `@inout`, or as the `self` of a
+///                                 method or operator (SC497E).
 ///
 ///     The rules. The name is read as written (LangAttrs is the list of
 ///     known names, LangAttrs::known):
@@ -2839,6 +2841,10 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
                     )
                 }
             }
+
+            if m != &null && m->is_method() {
+                self._packed_method(n, i, unwrap!(m))
+            }
         }
 
         return true
@@ -2872,6 +2878,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         if self._mode == 2 && n->resolved_op != &null {
             self._use(n->resolved_op, n->op_token.range)
             self._bitfield_operand(n->resolved_op, n->lhs)
+            self._packed_operand(n->resolved_op, n->lhs, n->op_token.range)
         }
 
         return true
@@ -2881,6 +2888,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         if self._mode == 2 && n->resolved_op != &null {
             self._use(n->resolved_op, n->op_token.range)
             self._bitfield_operand(n->resolved_op, n->lhs)
+            self._packed_operand(n->resolved_op, n->lhs, n->op_token.range)
         }
 
         return true
@@ -2890,6 +2898,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         if self._mode == 2 && n->resolved_op != &null {
             self._use(n->resolved_op, n->op_token.range)
             self._bitfield_operand(n->resolved_op, n->operand)
+            self._packed_operand(n->resolved_op, n->operand, n->op_token.range)
         }
 
         // `&x`, `const &x`, `unsafe &x`, an `@inout` argument's marker and
@@ -2995,33 +3004,105 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
 
         var pc = PlaceCap{}
         self._place_cap(n->operand, &pc)
-        if pc.by == &null {
+        self._packed_reference(&pc, n->operand->type_, n->range, null, n->range)
+    }
+
+    /// SC497E when `ty`, the type of the place `pc` was collected over, needs
+    /// more alignment than the place has, and a reference to it is made:
+    /// `&x` (no `callee`), or `x` as the `self` of `callee`, a method or an
+    /// operator, named at `call`. `recv` is the place's expression.
+    priv fn _packed_reference(self,
+                              pc:     *PlaceCap,
+                              ty:     *Type?,
+                              recv:   SourceRange,
+                              callee: *Decl?,
+                              call:   SourceRange) {
+        if pc->by == &null {
             return
         }
 
         var size: u64 = 0
         var need: u64 = 0
         var q         = EnumLayoutQuery(self.sc)
-        if !q.size_of(n->operand->type_, &size, &need) || need <= pc.cap {
+        if !q.size_of(ty, &size, &need) || need <= pc->cap {
             return
         }
 
-        var *fd  = unwrap!(pc.by)
+        var *fd  = unwrap!(pc->by)
         var attr = LangAttrs::at(LangAttrs::packed())
-        if !AttrFacts::is_packed(pc.owner) {
-            attr = f"{LangAttrs::at(LangAttrs::pack())}({AttrFacts::pack_of(pc.owner)})"
+        if !AttrFacts::is_packed(pc->owner) {
+            attr = f"{LangAttrs::at(LangAttrs::pack())}({AttrFacts::pack_of(pc->owner)})"
         }
 
-        var nm = self._tu.decl_name(fd)
+        var nm  = self._tu.decl_name(fd)
+        var cn  = self._tu.decl_name(callee)
+        var how = "a reference to it would claim an alignment it does not have"
+        if callee != &null {
+            how = f"'{cn}' takes it by reference as 'self', which would claim an alignment it does not have"
+        }
+
         var b = self.sc->diag->report(
             DiagID::SC497E,
-            n->range.start,
-            f"'{nm}' is aligned to {pc.cap} in the '{attr}' record '{self._tu.decl_name(pc.owner)}', but '{self._tu.str(n->operand->type_)}' needs {need}: a reference to it would claim an alignment it does not have",
+            recv.start,
+            f"'{nm}' is aligned to {pc->cap} in the '{attr}' record '{self._tu.decl_name(pc->owner)}', but '{self._tu.str(ty)}' needs {need}: {how}",
         )
 
-        b.first(n->range)
+        b.first(recv)
         b.note(fd->name.range.start, f"'{nm}' is declared here")
+        if callee != &null {
+            b.note(
+                call.start,
+                f"copy '{nm}' into a local, call '{cn}' on the local and store it back",
+            )
+        }
+
         b.emit()
+    }
+
+    /// SC497E when the method `m`, step `i` of `ch`, is called on a place
+    /// aligned less than its type: `self`, `const self` too, is that place
+    /// by reference.
+    priv fn _packed_method(self, ch: *ChainExpr, i: usize, m: *FunctionDecl) {
+        var *st  = ch->steps.get(i)
+        var *bs? = ch->base
+        // a `::` step is no receiver's; one an `@implicit op as` converts
+        // first (hop_conv, hop_type) is called on a temporary
+        if bs == &null
+            || st->access_kind == ChainExpr::AccessKind::ColonColon
+            || st->hop_conv != &null
+            || st->hop_type != &null {
+            return
+        }
+
+        var pc = PlaceCap{}
+        self._chain_cap(ch, i + 1, &pc)
+        var rt: *Type? = unwrap!(bs)->type_
+        var rr         = unwrap!(bs)->range
+        if i > 0 {
+            var *rs = ch->steps.get(i - 1)
+            rt = rs->resolved_type
+            rr = rr | rs->range
+        }
+
+        self._packed_reference(&pc, rt, rr, m, st->name_range())
+    }
+
+    /// SC497E when the user operator `o` takes `x`, written at `call`, as
+    /// `self` by reference: a member operator always, an extension one when
+    /// it is not `const self`, which reads a copy (_bitfield_operand).
+    priv fn _packed_operand(self, o: *Decl?, x: *Expr?, call: SourceRange) {
+        var *f? = dyn_cast_if_present<FunctionDecl>(o)
+        if x == &null || f == &null || !f->is_method() {
+            return
+        }
+
+        if decl_extension_of(f) != &null && !f->mutates_receiver() {
+            return
+        }
+
+        var pc = PlaceCap{}
+        self._place_cap(x, &pc)
+        self._packed_reference(&pc, unwrap!(x)->type_, unwrap!(x)->range, f, call)
     }
 
     /// The lowest alignment the place `e` names is capped at, and the field
@@ -3031,17 +3112,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         var *x?  = self._tu.strip_parens(e)
         var *ch? = dyn_cast_if_present<ChainExpr>(x)
         if ch != &null {
-            self._place_cap(ch->base, pc)
-            for var i: usize = 0; i < ch->steps.size(); ++i {
-                var *st = ch->steps.get(i)
-                if st->access_kind == ChainExpr::AccessKind::Arrow
-                    || st->access_kind == ChainExpr::AccessKind::QuestionArrow {
-                    *pc = PlaceCap{}
-                }
-
-                self._field_cap(st->resolved_decl, pc)
-            }
-
+            self._chain_cap(ch, ch->steps.size(), pc)
             return
         }
 
@@ -3057,6 +3128,20 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             if bt != &null && isa_and_present<FixedArrayType>(canon_unqual(unwrap!(bt)->canonical)) {
                 self._place_cap(sub->base, pc)
             }
+        }
+    }
+
+    /// `_place_cap` of `ch`'s base and its first `n` steps.
+    priv fn _chain_cap(self, ch: *ChainExpr, n: usize, pc: *PlaceCap) {
+        self._place_cap(ch->base, pc)
+        for var i: usize = 0; i < n; ++i {
+            var *st = ch->steps.get(i)
+            if st->access_kind == ChainExpr::AccessKind::Arrow
+                || st->access_kind == ChainExpr::AccessKind::QuestionArrow {
+                *pc = PlaceCap{}
+            }
+
+            self._field_cap(st->resolved_decl, pc)
         }
     }
 
@@ -3103,10 +3188,9 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             && n->resolved_op != &null
             && !is_null_addr(n->base)
             && !n->base->range.is_invalid() {
-            self._use(
-                n->resolved_op,
-                SourceRange::from_bounds(n->base->range.end, 1 as u32),
-            )
+            var at = SourceRange::from_bounds(n->base->range.end, 1 as u32)
+            self._use(n->resolved_op, at)
+            self._packed_operand(n->resolved_op, n->base, at)
         }
 
         return true
@@ -3116,6 +3200,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     fn visit_type_cast_expr(self, n: *TypeCastExpr) -> bool {
         if self._mode == 2 && n->resolved_op != &null {
             self._use(n->resolved_op, n->range)
+            self._packed_operand(n->resolved_op, n->operand, n->range)
         }
 
         return true

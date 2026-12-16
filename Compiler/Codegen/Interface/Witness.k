@@ -1567,7 +1567,7 @@ pub class EmitWitness {
         s += ")"
         // A Kairo frame, noexcept as the conformer's own function is: a
         // static thunk's address goes into an `unsafe fn` (ScopeFrame's
-        // A::alloc), whose pointer type is noexcept.
+        // A::alloc), which an optimized build calls as noexcept.
         if !self._cg->opts.unwind {
             s += " noexcept"
         }

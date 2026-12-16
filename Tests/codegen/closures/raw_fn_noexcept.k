@@ -1,8 +1,11 @@
-// Kairo function-pointer types are noexcept in C++: every Kairo function is,
-// so a call through one is a plain call, not an invoke whose landing pad
-// calls __clang_call_terminate. A raw `unsafe fn` is `__kairo_raw_fn<R(A...)
-// noexcept>`; a `fn` value's plain pointer is `R (*)(A...) noexcept`. A call
-// through either kind typed `-> !` is followed by __builtin_unreachable().
+// A call through a Kairo function pointer is a plain call in an optimized
+// build, not an invoke whose landing pad calls __clang_call_terminate: every
+// Kairo function is noexcept, and what is behind a raw `unsafe fn` must not
+// throw. The raw pointer's type is the plain `__kairo_raw_fn<R(A...)>` and
+// the call casts it to noexcept; a `fn` value's plain pointer is `R
+// (*)(A...) noexcept`. At -O0 a call through a raw one keeps the landing pad,
+// so a C++ exception that leaves it terminates there. A call through either
+// kind typed `-> !` is followed by __builtin_unreachable().
 
 static halt: unsafe fn(i32) -> ! = stop
 
@@ -25,8 +28,8 @@ fn main() -> i32 { return through_raw(twice, 21) as i32 - 42 }
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: using __ptr = R(*)(A ...) noexcept;
-// CXX: ::__kairo_raw_fn<void(signed int) noexcept> halt
-// CXX: through_raw( ::__kairo_raw_fn<decltype(sizeof(0))(decltype(sizeof(0))) noexcept> f
+// CXX: ::__kairo_raw_fn<void(signed int)> halt
+// CXX: through_raw( ::__kairo_raw_fn<decltype(sizeof(0))(decltype(sizeof(0)))> f
 // CXX: void never_raw(signed int code) noexcept {
 // CXX: ( ::{{.*}}::halt(code), __builtin_unreachable());
 // REQUIRES: clang, llvm-objdump, run-x86_64-linux-musl
@@ -39,3 +42,10 @@ fn main() -> i32 { return through_raw(twice, 21) as i32 - 42 }
 // ASM-NOT: __clang_call_terminate
 // ASM: jmpq *%rax
 // ASM-NOT: __clang_call_terminate
+// RUN: %kairo %s --target=x86_64-linux-musl -O0 -o %t.d/a0 --cache-dir %t.d/o0
+// RUN: %t.d/a0
+// RUN: %objdump -d --no-show-raw-insn %t.d/a0 | awk '/through_raw.*>:/,/^$/' > %t.d/a0.asm
+// RUN: %FileCheck %s --check-prefix=PAD < %t.d/a0.asm
+// PAD: through_raw
+// PAD: callq *%
+// PAD: __clang_call_terminate

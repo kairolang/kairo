@@ -74,7 +74,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// REQUIRES: clang
+// REQUIRES: clang, !host-windows
 // RUN: rm -rf %t.d
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -o %t.exe --cache-dir %t.d

@@ -440,6 +440,14 @@ pub class <T: type> OperatorTyping {
         return k == TokenKind::OpExclaimEqual || k == TokenKind::KwNotEq
     }
 
+    /// An operator that is the left operand's own. `??` and `===` take the
+    /// nullable and `in` is the right operand's, so they are not.
+    priv fn _is_own_op(self, k: TokenKind) -> bool {
+        return k != TokenKind::OpQuestionQuestion
+            && k != TokenKind::OpEqualEqualEqual
+            && k != TokenKind::KwIn
+    }
+
     priv fn _is_relational(self, k: TokenKind) -> bool {
         return k == TokenKind::OpLess
             || k == TokenKind::OpGreater
@@ -560,6 +568,36 @@ pub class <T: type> OperatorTyping {
         )
 
         return true
+    }
+
+    /// `.V == t` and `t == .V` where `t` is a checked parameter that has no
+    /// bound at all. The `.V` has no enum to resolve against and stays
+    /// unknown, but the operator on `t` is refused whatever the other operand
+    /// is, as it is for `t == u` (_refuse_checked). A parameter with bounds is
+    /// left alone: they decide which operators it has. True after reporting.
+    priv fn _refuse_dotted_operand(self,
+                                   n:  *BinaryOperatorExpr,
+                                   k:  TokenKind,
+                                   lt: *Type?,
+                                   rt: *Type?) -> bool {
+        if !self._is_own_op(k) || (lt == &null) == (rt == &null) {
+            return false
+        }
+
+        var untyped = if (lt == &null) => (n->lhs) else => n->rhs
+        if untyped->is_poisoned() || !self.dyn()->is_context_typed(untyped) {
+            return false
+        }
+
+        var ot: *Type? = self.dyn()->tu.as_value(
+            if (lt == &null) => (rt) else => lt,
+        )
+
+        if self.dyn()->tu.op_checked_head(ot) == &null || self._bounded(ot) {
+            return false
+        }
+
+        return self._refuse_checked(n, k, unwrap!(ot), unwrap!(ot))
     }
 
     /// Each element `ps` (TypeUtil::tuple_params) of tuple `t` is Eq by its
@@ -1717,6 +1755,10 @@ pub class <T: type> OperatorTyping {
             }
         }
 
+        if self._refuse_dotted_operand(n, k, lt, rt) {
+            return &null
+        }
+
         if self.dyn()->propagate(n, n->lhs) || self.dyn()->propagate(n, n->rhs) {
             return &null
         }
@@ -1952,9 +1994,7 @@ pub class <T: type> OperatorTyping {
             }
         }
 
-        var own_op = k != TokenKind::OpQuestionQuestion
-            && k != TokenKind::OpEqualEqualEqual
-            && k != TokenKind::KwIn
+        var own_op  = self._is_own_op(k)
         var bounded = own_op && self._bounded(lt)
         // `[T; 4]` declares no operator: its slice view's apply, found below
         // as on a concrete array (_operand_array_view). Deferred, the backend

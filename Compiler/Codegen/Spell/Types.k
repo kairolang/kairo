@@ -784,23 +784,15 @@ extend Speller {
                 }
 
                 // `unsafe fn(A) -> R` is the plain `R(*)(A)`: one word,
-                // called directly, what a C callee or field holds.
-                // A convention leads the signature: inside a type-id clang takes
-                // `__attribute__((preserve_most)) R(A)`, not a trailing one.
-                // `noexcept` unless -funwind: every Kairo function is, so the
-                // indirect call (`f->alloc(...)`) is a call, not an invoke
-                // whose landing pad calls __clang_call_terminate. An imported
-                // C++ function that is not noexcept does not convert to it.
+                // called directly, what a C callee or field holds. Never
+                // `noexcept`: that is part of the type and of every mangled
+                // name holding it, and a C++ caller's ordinary function or
+                // an imported pointer would not convert to it, least of all
+                // inside another type (`Null<...>`, `handler**`). The call
+                // adds it (EmitIR::_raw_call_open).
                 if f->is_raw {
-                    var nx = ""
-                    if is_null_addr(self._cg) || !self._cg->opts.unwind {
-                        nx = " noexcept"
-                    }
-
                     return self._join(
-                        "::" + LowerTargets::raw_fn() + "<" + Speller::call_conv_attr(
-                            f->call_conv,
-                        ) + self.fn_signature(f, subst, scope) + nx + ">",
+                        self.raw_fn_type(f, "", subst, scope),
                         name,
                     )
                 }
@@ -1355,6 +1347,20 @@ extend Speller {
         }
 
         return "::" + LowerTargets::lane_vec() + args
+    }
+
+    /// The pointer type of the raw `f`, `::__kairo_raw_fn<R(A...)>`, `nx` the
+    /// exception specification after its signature. A convention leads the
+    /// signature: inside a type-id clang takes
+    /// `__attribute__((preserve_most)) R(A)`, not a trailing one.
+    fn raw_fn_type(self,
+                   f:        *FunctionPointerType,
+                   const nx: string,
+                   subst:    *InstanceEntry? = null,
+                   scope:    *Decl? = null) -> string {
+        return "::" + LowerTargets::raw_fn() + "<" + Speller::call_conv_attr(
+            f->call_conv,
+        ) + self.fn_signature(f, subst, scope) + nx + ">"
     }
 
     /// `R(A...)`, the function type a `fn(A) -> R` value wraps: each

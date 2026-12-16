@@ -859,6 +859,30 @@ extend InterfaceEmitter {
         )
 
         self._cg->out()->brk()
+        // A call through one, optimized: the same pointer typed noexcept, so
+        // the call needs no landing pad. Deduced from the pointer, whose type
+        // may be a C header's own spelling. A variadic type matches no
+        // specialization and is called as it is. Always written: the header
+        // guard is shared by headers built at different -O levels.
+        var rt = LowerTargets::raw_call_type()
+        self._cg->out()->spell(
+            at,
+            "template <class S> struct " + rt + " { using t = S; };",
+        )
+
+        self._cg->out()->brk()
+        self._cg->out()->spell(
+            at,
+            "template <class R, class... A> struct " + rt + "<R(A...)> { using t = R(A...) noexcept; };",
+        )
+
+        self._cg->out()->brk()
+        self._cg->out()->spell(
+            at,
+            "template <class S> " + LowerTargets::attr_always_inline() + "inline typename " + rt + "<S>::t* " + LowerTargets::raw_call() + "(S* f) noexcept { return reinterpret_cast<typename " + rt + "<S>::t*>(f); }",
+        )
+
+        self._cg->out()->brk()
         // The call path is a Kairo frame: noexcept unless -funwind, as the
         // closures it holds are.
         var nx = (if (self._cg->opts.unwind) => ("") else => " noexcept")

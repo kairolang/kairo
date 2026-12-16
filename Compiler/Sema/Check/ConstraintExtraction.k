@@ -52,19 +52,34 @@ ffi "c++" import "vector"
 
 import AST::ASTSupport::FrozenList
 import AST::Context::DeclContext::DeclContext
-import AST::DeclFacts::scope_decls
+import AST::DeclFacts::{
+    decl_generic_params,
+    decl_requires_clause,
+    scope_decls,
+}
 import AST::Kind::DeclKind::DeclKind
 import AST::Kind::ExprKind::ExprKind
 import AST::Node::Base::{
     Decl,
     Expr,
+    Type,
 }
-import AST::Node::Casting::cast
+import AST::Node::CanonicalNodes::{
+    RecordType,
+    canon_unqual,
+}
+import AST::Node::Casting::{
+    cast,
+    dyn_cast,
+    dyn_cast_if_present,
+    isa_and_present,
+}
 import AST::Node::Declarations::{
     ClassDecl,
     EnumDecl,
     ExtensionDecl,
     FunctionDecl,
+    GenericParamDecl,
     InterfaceDecl,
     StructDecl,
     TypeAliasDecl,
@@ -74,13 +89,20 @@ import AST::Node::Expressions::{
     BinaryOperatorExpr,
     ConstraintExpr,
 }
+import AST::Node::PrimaryExpressions::NamedIdentExpr
 import AST::Node::Program::TopLevelKind
+import AST::Node::Types::GenericParamType
 import Diagnostic::Registry::DiagID
 import Sema::Check::ConstraintSet::ConstraintSet
+import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
 }
+import Sema::Type::ArgumentDeduction::Deduction
+import Sema::Type::TypeUtil::constraint_conjuncts
+import Support::NullAddr::is_null_addr
+import Token::Token::Token
 import Token::TokenKind::TokenKind
 
 pub class ConstraintExtraction {
@@ -198,13 +220,15 @@ pub class ConstraintExtraction {
 
     /// Partition a requires clause into a ConstraintSet, recording it if it
     /// carried anything. `is_alias` gates the meaningless-conformance error.
+    /// An extension's set also holds the bounds its target class puts on
+    /// its parameters (_inherit_target_bounds), so it is filed with no
+    /// clause of its own too.
     priv fn _extract(self, owner: *Decl, req: *Expr?, is_alias: bool) {
-        if req == &null {
-            return
-        }
-
         var _set = ConstraintSet(owner)
         self._collect(req, &_set, is_alias)
+        if owner->kind == DeclKind::ExtensionDecl {
+            self._inherit_target_bounds(cast<ExtensionDecl>(owner), &_set)
+        }
 
         if !_set.is_empty() {
             self.sets.push(_set.copy())
@@ -212,6 +236,107 @@ pub class ConstraintExtraction {
             // `x.draw()` on an `x: T` can ask what T's declaration promised
             // without re-walking anyone's requires clause.
             self.sc->bounds[owner as usize as u64] = _set
+        }
+    }
+
+    /// `extend <K> Box<K>` of `class <T impl Loud> Box` applies only to
+    /// instances whose K conforms, so K carries Loud in the extension as if
+    /// written `extend <K impl Loud>`. Each `impl` / `derives` conjunct of
+    /// the class's own clause whose parameter the target binds to a bare
+    /// parameter of the extension is filed under the extension, its bound
+    /// read at the target's arguments (`Cmp<T>` is `Cmp<K>`). A parameter
+    /// the target binds to anything else (`Box<*X>`, `Box<i32>`) gives
+    /// nothing, and neither does a partial specialization's clause, which
+    /// selects the partial and bounds no use of the type. Filed here only:
+    /// the extension's own clause, which a call's instance is checked
+    /// against, stays what was written, so a use on an instance that does
+    /// not conform is the class's error alone.
+    priv fn _inherit_target_bounds(self, ext: *ExtensionDecl, out: *ConstraintSet) {
+        var rec: *Type? = null
+        if ext->target != &null {
+            rec = canon_unqual(unwrap!(ext->target)->canonical)
+        }
+
+        if !isa_and_present<RecordType>(rec) {
+            return
+        }
+
+        var ded = Deduction(self.sc, &null)
+        var *d? = ded.tu.record_decl(rec)
+        if d == &null {
+            return
+        }
+
+        var pat: *Decl? = NameLookup::representative(ded.tu.pattern_of(d))
+        if pat == &null {
+            return
+        }
+
+        ded.bind_own(rec)
+        var ed: *Decl             = ext
+        var gps                   = decl_generic_params(ed)
+        var cs: [*ConstraintExpr]
+        constraint_conjuncts(decl_requires_clause(pat), &cs)
+        for var i: usize = 0; i < cs.size(); ++i {
+            var *k                   = cs[i]
+            var id: *NamedIdentExpr? = dyn_cast<NamedIdentExpr>(k->lhs)
+            if id == &null || is_null_addr(k->rhs) || k->rhs->canonical == &null {
+                continue
+            }
+
+            var *gp? = dyn_cast_if_present<GenericParamDecl>(id->resolved_decl)
+            if gp == &null || gp->is_pack {
+                continue
+            }
+
+            var *g? = dyn_cast_if_present<GenericParamType>(
+                canon_unqual(ded.lookup(pat, gp->index)),
+            )
+
+            if g == &null
+                || NameLookup::representative(g->owner) != NameLookup::representative(
+                    ed,
+                )
+                || g->param_index as usize >= gps.size() {
+                continue
+            }
+
+            var *own = gps[g->param_index as usize]
+            if is_null_addr(own) || own->is_pack {
+                continue
+            }
+
+            var rhs: *Type? = canon_unqual(k->rhs->canonical)
+            if unwrap!(rhs)->is_dependent() {
+                rhs = canon_unqual(ded.substitute(rhs))
+                if rhs == &null {
+                    continue
+                }
+            }
+
+            // A canonical is its own canonical, so readers of `rhs->canonical`
+            // see the substituted bound; notes point at the class's conjunct.
+            var *lhs = NamedIdentExpr::create(
+                self.sc->ctx,
+                own->name.range,
+                own->name,
+            )
+
+            lhs->resolved_decl = own
+            var how = if (k->is_derives()) => (TokenKind::KwDerives) else => (TokenKind::KwImpl)
+            var *c = ConstraintExpr::create(
+                self.sc->ctx,
+                k->range,
+                lhs,
+                unwrap!(rhs),
+                Token(k->range, how),
+            )
+
+            if c->is_derives() {
+                out->derives_constraints.push(c)
+            } else {
+                out->impl_constraints.push(c)
+            }
         }
     }
 

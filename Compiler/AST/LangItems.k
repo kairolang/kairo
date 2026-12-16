@@ -5597,6 +5597,17 @@ pub class LowerTargets {
         return "__kairo_raw_fn"
     }
 
+    /// `__kairo_raw_call(f)`: the raw function pointer `f` as the noexcept
+    /// pointer an optimized build calls it through (EmitIR::_raw_call_open).
+    pub static fn raw_call() -> string {
+        return "__kairo_raw_call"
+    }
+
+    /// The trait raw_call reads the noexcept function type from.
+    pub static fn raw_call_type() -> string {
+        return "__kairo_raw_nx"
+    }
+
     /// # const fields in a constructor (writers: InterfaceEmitter, EmitIR)
 
     /// The preamble helpers: `__kairo_slot<T>`, a value S_pre fills that does
