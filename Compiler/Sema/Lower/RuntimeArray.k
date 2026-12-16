@@ -35,6 +35,20 @@
 ///                            an inline buffer, built where C++ initializes
 ///                            the variable
 ///
+///     A fixed array `var a: [T; N] = [x; N]` with N the instance's has no
+///     number of elements to spell, so a loop fills it too. A number is
+///     stored, in an array left unset, which works at compile time as well:
+///
+///       var a: [T; N]
+///       { var i = 0; while i < N { a[i] = x; ++i } }
+///
+///     Any other T is built in frame storage of N elements, under the owner
+///     above, and `a` is a reference to them as a `[T; N]`:
+///
+///       frame sto: N * sizeof T bytes for a T
+///       var own = own_raw<T>(true, sto, N), filled as above
+///       ref a: [T; N] = *(sto as *[T; N])
+///
 ///     An array the header of a `for` declares is several statements: they go
 ///     ahead of the loop, in a block that ends with it.
 ///
@@ -83,20 +97,28 @@ import AST::Node::Base::{
     Stmt,
     Type,
 }
-import AST::Node::CanonicalNodes::BuiltinKind
+import AST::Node::CanonicalNodes::{
+    BuiltinKind,
+    canon_unqual,
+}
 import AST::Node::Casting::{
+    cast,
     dyn_cast,
     dyn_cast_if_present,
 }
 import AST::Node::Declarations::{
     FunctionDecl,
+    LocalDtor,
     ParamDecl,
     StorageClass,
     VariableDecl,
 }
 import AST::Node::Expressions::{
     AlignOfExpr,
+    AssignOperatorExpr,
+    BinaryOperatorExpr,
     CallExpr,
+    CastMode,
     ClosureExpr,
     CxxNewExpr,
     ListLiteralExpr,
@@ -125,7 +147,9 @@ import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
 }
+import Sema::Type::TypeUtil::TypeUtil
 import Support::NullAddr::is_null_addr
+import Token::TokenKind::TokenKind
 
 pub class RuntimeArrayLowering derives ASTWriter<RuntimeArrayLowering> {
     pub var  sc:    *SemaContext
@@ -287,6 +311,136 @@ pub class RuntimeArrayLowering derives ASTWriter<RuntimeArrayLowering> {
         return out
     }
 
+    /// The `[x; N]` that builds `v`, a fixed array of a length only the
+    /// instance knows, or null.
+    priv fn _filled(self, v: *VariableDecl) -> *ListLiteralExpr? {
+        var *l? = dyn_cast_if_present<ListLiteralExpr>(v->init)
+        return if (l != &null && l->repeat_extent) => (l) else => &null
+    }
+
+    /// `s`, the declaration of `v` from `l` (_filled), as the array and the
+    /// loop that fills it.
+    priv fn _fill_fixed(self, s: *DeclStmt, v: *VariableDecl, l: *ListLiteralExpr) -> [*Stmt] {
+        var at    = v->name.range
+        var *usz? = self.sc->builtin(BuiltinKind::USize)
+        var *arr  = cast<FixedArrayType>(unwrap!(canon_unqual(unwrap!(v->type_)->canonical)))
+        var *el   = arr->element
+        var *x    = l->elements[0]
+        var *num = self.synth.cast_to(
+            at,
+            unwrap!(l->repeat_count),
+            usz,
+            CastMode::Default,
+        )
+
+        var out: [*Stmt]
+        // written after its declaration, and Sema has refused every write
+        // the program makes to a `const`
+        v->storage = StorageClass::Var
+        if TypeUtil(self.sc).built_by_store(el) {
+            v->init        = &null
+            v->init_elided = true
+            var *i = self.synth.counter(at)
+            var *slot = SubscriptExpr::create(
+                self.sc->ctx,
+                at,
+                self._use(v, at),
+                self._use(i, at),
+            )
+
+            slot->type_          = el
+            slot->value_category = Expr::ValueCategory::LValue
+            slot->in_bounds      = true
+            var *put = AssignOperatorExpr::create(
+                self.sc->ctx,
+                at,
+                slot,
+                x,
+                self.synth.punct(at, TokenKind::OpEqual),
+            )
+
+            put->type_          = el
+            put->value_category = Expr::ValueCategory::LValue
+            out.push(s)
+            out.push(
+                self.synth.count_loop(
+                    at,
+                    i,
+                    num,
+                    ExpressionStmt::create(self.sc->ctx, at, put),
+                ),
+            )
+
+            return out
+        }
+
+        var *len  = self._const(at, "rtlen", usz, num, &out)
+        var *each = SizeOfExpr::create(self.sc->ctx, at, el)
+        each->type_          = usz
+        each->value_category = Expr::ValueCategory::RValue
+        var *room = BinaryOperatorExpr::create(
+            self.sc->ctx,
+            at,
+            self._use(len, at),
+            each,
+            self.synth.punct(at, TokenKind::OpStar),
+        )
+
+        room->type_          = usz
+        room->value_category = Expr::ValueCategory::RValue
+        var *sto = self._frame(at, el, room, &out)
+        var *ra? = self.sc->types->runtime_array(el)
+        var *own = self.synth.local(
+            at,
+            "rtown",
+            ra,
+            self._rta(
+                at,
+                PreambleHelper::RtaOwnRaw,
+                [self.synth.bool_literal(at, true), self._use(sto, at), self._use(len, at)],
+                el,
+                ra,
+            ),
+        )
+
+        own->auto_copy = true
+        out.push(DeclStmt::create(self.sc->ctx, at, own))
+        out.push(self._fill(own, at, x, el))
+        v->dtor_mode = LocalDtor::Scope
+        v->place_ref = true
+        v->init = self.synth.deref(
+            at,
+            self.synth.cast_to(
+                at,
+                self._use(sto, at),
+                self.sc->types->pointer(arr, true),
+                CastMode::Unsafe,
+            ),
+            arr,
+        )
+
+        out.push(s)
+        return out
+    }
+
+    /// `frame __kairo_rtstoK: room bytes for el`, pushed on `out`.
+    priv fn _frame(self,
+                   at:         SourceRange,
+                   el:         *Type,
+                   room:       *Expr,
+                   @inout out: [*Stmt]) -> *VariableDecl {
+        var *sto = self.synth.local(
+            at,
+            "rtsto",
+            self.sc->types->pointer(self.sc->builtin(BuiltinKind::U8), true),
+            room,
+        )
+
+        sto->frame_for = el
+        out.push(DeclStmt::create(self.sc->ctx, at, sto))
+        return sto
+    }
+
     /// # reads and type queries
 
     /// `a[i]`, `i` not proven in range: `checked(a)[i]`.
@@ -399,22 +553,29 @@ pub class RuntimeArrayLowering derives ASTWriter<RuntimeArrayLowering> {
 
     /// # what a declaration is built from
 
-    /// The runtime array local `s` declares with its extent, or null. A
-    /// file's own `var` is a statement too, and a global: in no body.
+    /// The local `s` declares that this pass builds, a runtime array with its
+    /// extent or a _filled one, or null. A file's own `var` is a statement
+    /// too, and a global: in no body.
     priv fn _declares(self, s: *DeclStmt?) -> *VariableDecl? {
         if s == &null || is_null_addr(s->decl) || (self._fn == &null && self._closure == &null) {
             return &null
         }
 
         var *v? = dyn_cast<VariableDecl>(s->decl)
-        return if (v != &null && runtime_array_extent(unwrap!(v)) != &null) => (v) else => &null
+        return if (v != &null
+                   && (runtime_array_extent(unwrap!(v)) != &null || self._filled(unwrap!(v)) != &null)) => (v)
+               else => &null
     }
 
-    /// `s`, the declaration of runtime array `v` in a body, as the statements
+    /// `s`, the declaration of array `v` (_declares) in a body, as the statements
     /// it stands for; `s` stays the owner's.
     priv fn _local(self, s: *DeclStmt, v: *VariableDecl) -> [*Stmt] {
         v->type_ = self.transform_type(v->type_)
         v->init  = self.transform_expr(v->init)
+        var *known? = self._filled(v)
+        if known != &null {
+            return self._fill_fixed(s, v, unwrap!(known))
+        }
 
         var at     = v->name.range
         var *ra    = unwrap!(runtime_array_of(v->type_))
@@ -510,10 +671,9 @@ pub class RuntimeArrayLowering derives ASTWriter<RuntimeArrayLowering> {
             }
 
             room.push(self._use(len, at))
-            var *sto = self.synth.local(
+            var *sto = self._frame(
                 at,
-                "rtsto",
-                self.sc->types->pointer(self.sc->builtin(BuiltinKind::U8), true),
+                el,
                 self._rta(
                     at,
                     if (folded) => (PreambleHelper::RtaFoldRoom) else => PreambleHelper::RtaRoom,
@@ -521,10 +681,9 @@ pub class RuntimeArrayLowering derives ASTWriter<RuntimeArrayLowering> {
                     el,
                     usize_t,
                 ),
+                &out,
             )
 
-            sto->frame_for = el
-            out.push(DeclStmt::create(self.sc->ctx, at, sto))
             args.push(self._use(st, at))
             args.push(self._use(sto, at))
         }

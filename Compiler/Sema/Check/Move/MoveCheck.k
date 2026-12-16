@@ -110,6 +110,7 @@ import AST::Node::Patterns::{
 }
 import AST::Node::Program::TopLevelKind
 import AST::Node::Statements
+import AST::Node::Types
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Location::SourceLocation::SourceLocation
 import Optimize::LocalDisposition::LocalEnds
@@ -535,6 +536,17 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// Exprs.k, _walk_expr.
     fn dispatch_expr(self, en: *Expr?) -> *Expr? {
         return self._walk_expr(en)
+    }
+
+    /// The operand of a written `typeof e` type.
+    fn traverse_type_of_type(self, n: *Types::TypeOfType) -> *Types::TypeOfType {
+        self._uneval += 1
+        var before = self._st.copy()
+        RecursiveASTVisitor<MoveCheck>::traverse_type_of_type(self, n)
+        // Read but never run, like `typeof e` (Exprs.k): no move in it happens.
+        self._st = before
+        self._uneval -= 1
+        return n
     }
 
     /// Inits.k, _walk_variable.

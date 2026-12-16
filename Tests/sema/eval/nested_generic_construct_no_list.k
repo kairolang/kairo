@@ -46,6 +46,6 @@ fn main() -> i32 {
 // `Outer<i32>::Dg(4)` on line 37 takes the default of its one parameter.
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --type-check-only 2>&1 || true; } > %t.out
-// RUN: %FileCheck %s --input-file=%t.out --check-prefix=COUNT
+// RUN: %kairo %s --type-check-only > %t.out 2>&1
+// RUN: %FileCheck %s --input-file=%t.out --check-prefix=COUNT --allow-empty
 // COUNT-NOT: error [

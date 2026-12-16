@@ -1772,12 +1772,12 @@ extend EmitIR {
     }
 
     /// A dependent call (no instance) of `f`, whose own `T` C++ cannot
-    /// deduce (Speller::call_names_own_args), with every argument of
+    /// deduce (Speller::call_names_own_args, array_not_deduced), with every argument of
     /// `callee` deduced by Sema (CallExpr::dep_args): spelled from those.
     priv fn _spells_dep_args(self, n: *CallExpr, f: *FunctionDecl?, callee: *Decl?) -> bool {
         if n->instance != &null
             || n->dep_args.size() == 0
-            || !Speller::call_names_own_args(f)
+            || !(Speller::call_names_own_args(f) || Speller::array_not_deduced(f))
             || Speller::template_params(callee).size() != n->dep_args.size() {
             return false
         }

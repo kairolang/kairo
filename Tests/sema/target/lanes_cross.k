@@ -1,6 +1,6 @@
 // RUN: %if sysroot-s390x-linux-musl %{ { %kairo %s --type-check-only --target s390x-linux-musl 2>&1 || true; } | %FileCheck %s --check-prefix=S390 --implicit-check-not=error %}
 // RUN: %if sysroot-powerpc-linux-musl %{ { %kairo %s --type-check-only --target powerpc-linux-musl --mcpu baseline 2>&1 || true; } | %FileCheck %s --check-prefix=PPC32 --implicit-check-not=error %}
-// RUN: %if sysroot-powerpc64-linux-musl %{ { %kairo %s --type-check-only --target powerpc64-linux-musl --mcpu baseline 2>&1 || true; } | %FileCheck %s --check-prefix=PPC64 --implicit-check-not=error %}
+// RUN: %if sysroot-powerpc64-linux-musl %{ { %kairo %s --type-check-only --target powerpc64-linux-musl --mcpu baseline 2>&1 || true; } | %FileCheck %s --check-prefix=PPC64 --implicit-check-not=error --allow-empty %}
 //
 // A 128-bit lane vector passes by value between two functions of one file
 // only when both have the feature its by-value form depends on: `vector` on

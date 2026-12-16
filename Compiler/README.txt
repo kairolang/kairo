@@ -221,7 +221,8 @@ Compiler/
                     (clang's -cc1as entry point), ClangSemaAgree,
                     ClangCompat.hh and LlvmCompat.hh (the clang and LLVM
                     APIs spelled differently in the releases the tree builds
-                    against), UnmappedFS (the file system clang reads
+                    against), ClangFloat128.hh (__float128 on an x86 target
+                    with no OS), UnmappedFS (the file system clang reads
                     through: files are read, never mapped), DebugLines.hh
                     (the line queries tokens are placed by under debug info,
                     and the line note that gives a TU's helpers line 0), and

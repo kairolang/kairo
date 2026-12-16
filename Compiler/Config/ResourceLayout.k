@@ -90,13 +90,29 @@ pub class ResourceLayout {
         ]
     }
 
-    /// Whether `name`, a bare_builtins_sources() entry, compiles only with
-    /// SSE2: the f16 and bf16 conversions use types x86 has only with it, and
-    /// on x86-64 with hard floats (`x86_64`) a conversion that returns an f32
-    /// or f64 returns it in an SSE register. Without SSE2 no code can call one
-    /// of them either.
+    /// What f128 calls: its arithmetic, comparison and conversions. The C
+    /// library's toolchain brings them where there is an OS; every target
+    /// without one takes them from here. The two `xf` files are f80's.
+    pub static fn quad_float_sources() -> [string] {
+        return [
+            "addtf3.c",      "subtf3.c",      "multf3.c",      "divtf3.c",      "comparetf2.c",
+            "extendhftf2.c", "extendsftf2.c", "extenddftf2.c", "extendxftf2.c", "trunctfhf2.c",
+            "trunctfbf2.c",  "trunctfsf2.c",  "trunctfdf2.c",  "trunctfxf2.c",  "fixtfsi.c",
+            "fixtfdi.c",     "fixtfti.c",     "fixunstfsi.c",  "fixunstfdi.c",  "fixunstfti.c",
+            "floatsitf.c",   "floatditf.c",   "floattitf.c",   "floatunsitf.c", "floatunditf.c",
+            "floatuntitf.c",
+        ]
+    }
+
+    /// Whether `name`, a bare_builtins_sources() or quad_float_sources()
+    /// entry, compiles only with SSE2: the f16 and bf16 conversions use types
+    /// x86 has only with it, and on x86-64 with hard floats (`x86_64`) an
+    /// f128 and a conversion's f32 or f64 result travel in an SSE register.
+    /// Without SSE2 no code can call one of them either.
     pub static fn bare_builtin_needs_sse2(const name: string, x86_64: bool) -> bool {
-        return "hf" in name || "bf" in name || (x86_64 && name.starts_with("float"))
+        return "hf" in name
+            || "bf" in name
+            || (x86_64 && (name.starts_with("float") || "tf" in name))
     }
 
     /// What the runtime of a CompilerInvocation::soft_float compile takes

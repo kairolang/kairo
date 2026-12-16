@@ -470,6 +470,7 @@ cli/codegen/debug_prefix_map.k	cg.options	tools.kcc
 cli/codegen/dwarf_version.k	cg.options	tools.kcc
 cli/codegen/embed_source.k	cg.options	tools.kcc
 cli/codegen/exceptions.k	cg.options	cxx.exceptions,tools.kcc
+cli/codegen/f128_link_targets.k	types.primitives	target.freestanding,drv.target
 cli/codegen/fast_math.k	cg.options	tools.kcc
 cli/codegen/fmerge_functions.k	cg.options	tools.kcc
 cli/codegen/fno_inline.k	cg.options	tools.kcc
@@ -1190,7 +1191,9 @@ codegen/arrays/index_runtime_write_fail.k	arrays	lib.bounds,lower.sequencing
 codegen/arrays/index_signed_negative_fail.k	arrays	lib.bounds,panic.crash
 codegen/arrays/optional_chain_members_run.k	arrays	lib.slice,null.operators,eval.constants
 codegen/arrays/repeat_const_run.k	arrays	expr.literals,lib.vector,layout.records
+codegen/arrays/repeat_copyable_param_run.k	arrays	expr.literals,generics.instantiation,move.copy
 codegen/arrays/repeat_count_computed_run.k	arrays	eval.constants,expr.literals
+codegen/arrays/repeat_count_generic_run.k	arrays	expr.literals,eval.constants,lib.vector
 codegen/arrays/runtime_2d_bounds_fail.k	arrays	panic.crash,lib.bounds
 codegen/arrays/runtime_2d_run.k	arrays	iter.for-loops,params.passing
 codegen/arrays/runtime_array_element_drops_run.k	arrays	expr.literals,life.destruction
@@ -1604,6 +1607,7 @@ codegen/eval/eval_call_ctor_operands_run.k	eval.constants	lower.sequencing,exten
 codegen/eval/eval_class.k	eval.constants	life.special-members,life.init
 codegen/eval/eval_expr.k	eval.constants	sema.unsupported
 codegen/eval/eval_fn_arg_is_value_run.k	eval.constants	arrays,generics.instantiation
+codegen/eval/eval_fn_ord_bound_value_run.k	eval.constants	generics.instantiation,arrays
 codegen/eval/eval_for.k	eval.if	flow.control,eval.constants,iter.for-loops
 codegen/eval/eval_for_bound_extension.k	eval.if	extend,eval.constants,expr.calls
 codegen/eval/eval_for_bound_extension_reject.k	eval.constants	eval.if,extend
@@ -1976,6 +1980,7 @@ codegen/generics/infer_class_ctor_run.k	generics.instantiation	expr.overloads,pa
 codegen/generics/infer_cxx_class_members_run.k	cxx.templates	expr.overloads,generics.instantiation
 codegen/generics/infer_cxx_templates_run.k	cxx.templates	expr.overloads,cxx.calls,cxx.ref-returns
 codegen/generics/infer_generic_args_run.k	expr.overloads	generics.instantiation,closures,enum.adt
+codegen/generics/infer_length_in_generic_body_run.k	expr.overloads	arrays,eval.constants
 codegen/generics/infer_library_calls_run.k	expr.overloads	lib.string,lib.vector,lib.slice
 codegen/generics/infer_move_and_const_run.k	move.check	generics.instantiation,sema.const,life.special-members
 codegen/generics/infer_nested_class_param_run.k	expr.overloads	generics.instantiation,resolve.types
@@ -2106,6 +2111,7 @@ codegen/iter/push_form_order_run.k	generators	iter.for-loops,life.destruction,fl
 codegen/iter/range.k	iter.for-loops	flow.control,conv.primitive
 codegen/iter/range_open_err.k	parse.expr	iter.for-loops
 codegen/iter/range_value.k	iter.for-loops	lower.sequencing,lib.iter
+codegen/iter/temporary_field_iterable_run.k	iter.for-loops	life.destruction,arrays
 codegen/iter/user.k	iter.for-loops	generators
 codegen/iter/user_begin_end.k	iter.for-loops	generators,cxx.view
 codegen/iter/user_begin_end_err.k	iter.for-loops	resolve.members
@@ -3311,6 +3317,7 @@ os/legacy/boot_sector_library.k	os.raw	drv.cli,target.freestanding
 os/legacy/crash_heap_hold_run.k	os.raw	sys.gen,target.freestanding,panic.crash
 os/legacy/crash_run.k	os.raw	target.freestanding,panic.crash
 os/legacy/e820_run.k	os.raw	target.freestanding
+os/legacy/f128_run.k	types.primitives	target.freestanding,os.raw
 os/legacy/fault_run.k	os.raw	target.freestanding,attrs.handlers
 os/legacy/flat16_layout.k	os.raw	link.elf,target.freestanding,sys.gen
 os/legacy/flat16_nmi_mask.k	os.raw	link.elf,target.freestanding
@@ -3432,6 +3439,7 @@ os/uefi/crash_ebs_armrv_uefi.k	os.raw	target.uefi,attrs.handlers
 os/uefi/crash_ebs_loongarch64_uefi.k	os.raw	sys.gen,target.uefi,panic.crash
 os/uefi/crash_x86_64.k	os.raw	target.uefi
 os/uefi/exit_boot_services_x86_64.k	os.raw	target.uefi,alloc.global
+os/uefi/f128_uefi.k	types.primitives	target.uefi,os.raw
 os/uefi/fault_armrv_uefi.k	os.raw	target.uefi,attrs.handlers
 os/uefi/fault_fw_armrv_uefi.k	os.raw	target.uefi,attrs.handlers
 os/uefi/fault_fw_loongarch64_uefi.k	os.raw	sys.gen,target.uefi,panic.crash
@@ -3493,6 +3501,7 @@ os/uefi/tls_aarch64.k	os.raw	target.uefi
 os/uefi/tls_free_uefi.k	os.raw	target.uefi,target.freestanding
 os/uefi/tls_riscv64.k	os.raw	target.uefi
 os/uefi/tls_x86_64.k	os.raw	target.uefi
+os/virt/f128_run.k	types.primitives	target.freestanding,os.raw
 os/virt/overflow_handler_run.k	os.raw	sys.gen,target.freestanding,attrs.handlers,panic.crash
 os/virt/prelude_run.k	os.raw	target.freestanding,alloc.global,link.elf
 os/virt/targets.k	os.raw	target.freestanding,drv.target
@@ -4133,6 +4142,7 @@ sema/check/cast_narrowed_nullable.k	conv.casts	null.narrowing
 sema/check/class_allocator_errors.k	alloc.create	class.virtual
 sema/check/class_base_edge.k	class.virtual	types.cycles,iface.composition
 sema/check/class_pack_own_body_call.k	expr.calls	packs,generics.instantiation
+sema/check/closure_capture_array_move_only_errors.k	closures	arrays,move.check
 sema/check/closure_captures.k	closures	move.check
 sema/check/closure_default_call_arity.k	expr.calls	expr.default-args,closures
 sema/check/closure_default_rebound.k	expr.default-args	expr.calls,closures
@@ -4372,6 +4382,7 @@ sema/check/in_without_op_in.k	ops.builtin	ops.overloading,iter.for-loops
 sema/check/infer_bound_errors.k	expr.overloads	generics.instantiation,requires,iface.conformance
 sema/check/infer_cannot_deduce_errors.k	expr.overloads	generics.instantiation,expr.default-args
 sema/check/infer_failure_notes.k	expr.overloads	generics.instantiation,closures
+sema/check/infer_length_in_generic_body_errors.k	expr.overloads	arrays
 sema/check/infer_ownership_errors.k	move.check	generics.instantiation,sema.const,eval.constants
 sema/check/inherited_static_priv.k	resolve.visibility	resolve.members,generics.instantiation
 sema/check/init_priority_errors.k	attrs	storage.globals
@@ -4514,6 +4525,7 @@ sema/check/record_field_no_default.k	life.init	life.special-members,stmt.binding
 sema/check/rejected_packed_attr_no_effect.k	attrs	layout.records
 sema/check/rejected_relocatable_attr_no_effect.k	layout.relocatable	attrs
 sema/check/repeat_count_computed_errors.k	arrays	eval.constants
+sema/check/repeat_count_generic_errors.k	arrays	sema.unsupported,expr.literals
 sema/check/repeat_sizeof_errors.k	arrays	expr.type-queries,sema.unsupported
 sema/check/requires_clause_grants.k	requires	iface.conformance,class.crtp
 sema/check/requires_clause_grants_errors.k	requires	resolve.members,iface.conformance
@@ -5694,6 +5706,7 @@ sema/move_check/ported/patterns_and_binders.k	move.check	match.patterns,iter.for
 sema/move_check/ported/reinitialization.k	move.check	life.init,life.destruction
 sema/move_check/ported/straight_line.k	move.check	expr.calls,tuples,arrays,life.init
 sema/move_check/return_const_move_only.k	move.copy	sema.const,move.check,lib.vector
+sema/move_check/typeof_operand_moves_nothing_run.k	move.check	expr.type-queries,move.copy
 sema/move_check/unwrap_moves_nullable_payload.k	move.check	null.operators
 sema/move_check/unwrap_through_pointer.k	move.check	null.operators
 sema/move_check/use_after_ctor_cast.k	move.check	conv.casts,null.narrowing

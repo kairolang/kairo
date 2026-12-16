@@ -284,7 +284,7 @@ RUNTIMES_KEEP = {"libcxx/utils"}
 # The driver compiles these compiler-rt/lib/builtins files into a program's runtime
 # itself (a bare-metal target, and soft float on any): their lists, read from here.
 RESOURCE_LAYOUT = ROOT / "Compiler" / "Config" / "ResourceLayout.k"
-RUNTIME_BUILTINS_FNS = ("bare_builtins_sources", "soft_float_sources")
+RUNTIME_BUILTINS_FNS = ("bare_builtins_sources", "quad_float_sources", "soft_float_sources")
 RUNTIMES_REV_PATHS = ["compiler-rt", "libunwind", "libcxxabi", "libcxx", "runtimes", "llvm/cmake", "cmake",
                       "libc/shared", "libc/hdr", "libc/include", "libc/src/__support"]
 

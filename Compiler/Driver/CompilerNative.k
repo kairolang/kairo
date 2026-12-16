@@ -342,6 +342,12 @@ extend CompilerInstance {
             extra.push("-fno-builtin")
         }
 
+        // compiler-rt's f16 conversions take a real f16: without the word
+        // its encoding comes in an integer register, where no call puts it.
+        if self._os_runtime() {
+            extra.push("-DCOMPILER_RT_HAS_FLOAT16")
+        }
+
         // The stack the program is built for: the start code raises the main
         // thread's limit to it (start_hosted.cc).
         var stack_def = self._stack_size_define()
@@ -1174,15 +1180,18 @@ extend CompilerInstance {
                 continue
             }
 
-            // Of Lib/rt an os-layer target takes the formatter, which is plain
-            // C, and the heap: mimalloc over the os layer's pages, the large
-            // block helpers and the global allocator's default. The crash
-            // path is the os root's (the target's own file). 16-bit code keeps
-            // StaticHeap and nolibc_rt.c's defaults: its code has one 64 KiB
-            // segment, and mimalloc's would take much of it.
+            // Of Lib/rt an os-layer target takes the formatter and f128's
+            // sqrt and fma, which are plain C, and the heap: mimalloc over
+            // the os layer's pages, the large block helpers and the global
+            // allocator's default. The crash path is the os root's (the
+            // target's own file). 16-bit code keeps StaticHeap and
+            // nolibc_rt.c's defaults: its code has one 64 KiB segment, and
+            // mimalloc's would take much of it.
             if !inc.is_empty() {
                 var heap = stem == "mimalloc" || stem == "heap" || stem == "global_alloc"
-                if !stem.starts_with("fmt_") && (!heap || self._x86_code16()) {
+                if !stem.starts_with("fmt_")
+                    && stem != "libm_f128"
+                    && (!heap || self._x86_code16()) {
                     continue
                 }
             }
@@ -1272,11 +1281,13 @@ extend CompilerInstance {
             feat = join_words(feat, *w)
         }
 
-        return "sse2" in subtarget_features(
-            self._effective_triple(),
-            if (tg->mcpu.is_empty()) => (tg->march.copy()) else => tg->mcpu.copy(),
-            feat,
-        )
+        var cpu = if (tg->mcpu.is_empty()) => (tg->march.copy()) else => tg->mcpu.copy()
+        if cpu.is_empty() && tg->is_uefi() {
+            // clang's 32-bit default, which the table's generic CPU is below
+            cpu = "pentium4"
+        }
+
+        return "sse2" in subtarget_features(self._effective_triple(), cpu, feat)
     }
 
     /// The compiler-rt sources the runtime compiles, by full path: the helpers
@@ -1284,12 +1295,13 @@ extend CompilerInstance {
     /// floats are soft on every target, since a sysroot's archive takes an f32
     /// or f64 in an SSE register. With hard floats only with the builtin
     /// library: 32-bit code without it has no SSE2 (_bare_metal_defaults), and
-    /// the bf16 helpers do not compile without it.
+    /// the bf16 helpers do not compile without it. UEFI's archive has the
+    /// integer ones and none of f16's or f128's, so it takes only those.
     prot fn _builtins_sources(self) -> [string] {
         var out: [string]
         var *inv          = self.invocation()
         var soft          = inv->soft_float()
-        if !soft && !(self._bare_metal() && self._os_runtime()) {
+        if !soft && !self._os_runtime() {
             return out
         }
 
@@ -1298,8 +1310,22 @@ extend CompilerInstance {
             return out
         }
 
-        var sse2 = !inv->target.is_x86 || self._bare_sse2()
+        var sse2            = !inv->target.is_x86 || self._bare_sse2()
+        var names: [string]
         for *name in ResourceLayout::bare_builtins_sources() {
+            if soft || self._bare_metal() || "hf" in *name {
+                names.push(name->copy())
+            }
+        }
+
+        for *name in ResourceLayout::quad_float_sources() {
+            // soft float has no f80
+            if !soft || !("xf" in *name) {
+                names.push(name->copy())
+            }
+        }
+
+        for *name in names {
             if sse2
                 || !ResourceLayout::bare_builtin_needs_sse2(
                     *name,
@@ -1313,9 +1339,39 @@ extend CompilerInstance {
             for *name in ResourceLayout::soft_float_sources() {
                 out.push(Path::join_str(crt, name->copy()))
             }
+        } else {
+            // the rounding mode f128's arithmetic follows, read from the FPU
+            out.push(
+                Path::join_str(
+                    Path::join_str(crt, self._fp_mode_dir()),
+                    "fp_mode.c",
+                ),
+            )
         }
 
         return out
+    }
+
+    /// compiler-rt's directory of the target's own fp_mode.c, "" for the
+    /// one that always rounds to nearest.
+    priv fn _fp_mode_dir(self) -> string {
+        var tt = llvm::Triple(
+            llvm::Triple::normalize(kairo::sref(self._effective_triple())),
+        )
+
+        if tt.isX86() {
+            return "i386"
+        }
+
+        if tt.isAArch64() {
+            return "aarch64"
+        }
+
+        if tt.isRISCV() {
+            return "riscv"
+        }
+
+        return if tt.isLoongArch() => "loongarch" else => ""
     }
 
     priv fn _push_builtins(self, out: *[InputKind]) {

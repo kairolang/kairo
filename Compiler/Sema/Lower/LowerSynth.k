@@ -121,6 +121,7 @@ import AST::Node::Statements::{
     ConditionalStmt,
     DeclStmt,
     ExpressionStmt,
+    WhileLoopStmt,
 }
 import AST::Node::Types::{
     CXXLValueRefType,
@@ -598,6 +599,54 @@ pub class LowerSynth {
 
         lb.freeze_into(&blk->body)
         return blk
+    }
+
+    /// `var i: usize = 0`, the counter of a count_loop.
+    fn counter(self, at: SourceRange) -> *VariableDecl {
+        var *usz? = self.sc->builtin(BuiltinKind::USize)
+        return self.local(
+            at,
+            "rep",
+            usz,
+            self.cast_to(
+                at,
+                self.int_literal(at, 0, BuiltinKind::USize),
+                usz,
+                CastMode::Default,
+            ),
+        )
+    }
+
+    /// `{ var i = 0; while i < count { once; ++i } }`, `i` from counter()
+    /// and `count` a usize with no effect.
+    fn count_loop(self, at: SourceRange, i: *VariableDecl, count: *Expr, once: *Stmt) -> *Stmt {
+        var body: [*Stmt]
+        body.push(once)
+        body.push(
+            ExpressionStmt::create(
+                self.sc->ctx,
+                at,
+                self.pre_inc(self.use_of(i, at, Expr::ValueCategory::LValue)),
+            ),
+        )
+
+        var *w = WhileLoopStmt::create(
+            self.sc->ctx,
+            at,
+            self.bool_binary(
+                at,
+                self.use_of(i, at, Expr::ValueCategory::LValue),
+                count,
+                TokenKind::OpLess,
+            ),
+            self.block(at, body),
+        )
+
+        w->bounded = true
+        var outer: [*Stmt]
+        outer.push(DeclStmt::create(self.sc->ctx, at, i))
+        outer.push(w)
+        return self.block(at, outer)
     }
 
     /// What a call of `f` yields, read from the decl: `!` for a function

@@ -23,6 +23,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+ffi "c++" import "Native/ClangFloat128.hh"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "clang/Basic/Diagnostic.h"
 ffi "c++" import "clang/Basic/TargetInfo.h"
@@ -74,6 +75,7 @@ pub fn setup_target(ci: unsafe *clang::CompilerInstance) -> bool {
         return false
     }
 
+    kairo::supply_float128(&ci->getTarget())
     ci->getTarget().adjust(&ci->getDiagnostics(), &ci->getLangOpts(), &null)
     return true
 }

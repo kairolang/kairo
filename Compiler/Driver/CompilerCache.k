@@ -198,7 +198,8 @@ extend CompilerInstance {
             var names = LinkFS::list_dir(crt)
             names.sort()
             for *name in names {
-                if LinkText::ends_with(name->copy(), ".h") {
+                if LinkText::ends_with(name->copy(), ".h")
+                    || LinkText::ends_with(name->copy(), ".inc") {
                     out += CompilerInstance::_rt_stamp(crt.copy() + "/" + *name)
                 }
             }

@@ -343,6 +343,12 @@ pub class ValueOracle {
         return false
     }
 
+    /// `e` computes `extent`, the value node of an array's length
+    /// (FixedArrayType::extent_param), whatever the instance.
+    pub virtual fn is_length(self, e: *Expr, extent: *Type) -> bool {
+        return false
+    }
+
     /// Everything the size of record `t` is read from is known, resolved now
     /// when the walk has not reached it. False: its size is not known here.
     pub virtual fn laid_out(self, t: *Type) -> bool {
@@ -502,9 +508,12 @@ pub class SiteGuard {
 /// A division by `sizeof` of a type parameter (`div`) is the fourth:
 /// it divides by zero at an instance where that type is zero-sized.
 pub class ExtentLiteral {
-    pub var owner: *Decl?      = null ///< representative of the generic whose instances bind the extent.
-    pub var type_: *Type?      = null ///< the literal's canonical type at the pattern; a hole's value type, qualifiers kept.
-    pub var count: usize       = 0 ///< the literal's elements; 0 for a hole.
+    pub var owner: *Decl? = null ///< representative of the generic whose instances bind the extent.
+    pub var type_: *Type? = null ///< the literal's canonical type at the pattern; a hole's value type, qualifiers kept.
+    pub var count: usize  = 0 ///< the literal's elements; 0 for a hole.
+    /// `[x; N]` as `[T; N]` (ListLiteralExpr::repeat_extent): as many
+    /// elements as the array has, whatever N is.
+    pub var fills: bool        = false
     pub var at:    SourceRange
     /// The node its SiteGuards are filed under.
     pub var site: u64  = 0

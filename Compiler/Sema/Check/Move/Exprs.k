@@ -85,7 +85,13 @@ extend MoveCheck {
             || e->kind == ExprKind::SpawnExpr
             || e->kind == ExprKind::ThreadExpr {
             self._uneval += 1
-            var *uo? = RecursiveASTVisitor<MoveCheck>::dispatch_expr(self, e)
+            var before = self._st.copy()
+            var *uo?   = RecursiveASTVisitor<MoveCheck>::dispatch_expr(self, e)
+
+            // The operand is read, but never run: no move in it happens.
+            if e->kind == ExprKind::TypeOfExpr {
+                self._st = before
+            }
 
             self._uneval -= 1
             return uo

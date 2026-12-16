@@ -511,6 +511,9 @@ pub class ListLiteralExpr derives Expr {
     /// (`repeat_known`): the list has that many elements, all `elements[0]`.
     pub var repeat_n:     u64  = 0
     pub var repeat_known: bool = false
+    /// The count is the length of the `[T; N]` it builds, which only an
+    /// instance knows: RuntimeArrayLowering fills the array in a loop.
+    pub var repeat_extent: bool = false
 
     /// Written by X (LiteralTyping / StmtTyping), read by ListLiteralLowering.
     /// The TARGET is `type_` itself: `[T; N]`, Slice or Vector.
@@ -520,14 +523,15 @@ pub class ListLiteralExpr derives Expr {
 
     pub static fn create(ctx: *ASTContext, range: SourceRange) -> *ListLiteralExpr {
         var *node = unsafe (ctx->alloc<ListLiteralExpr>() as *ListLiteralExpr)
-        node->kind         = ExprKind::ListLiteralExpr
-        node->range        = range
-        node->storage      = ListStorage::FullExpr
-        node->slice_ctor   = &null
-        node->owner_ctor   = &null
-        node->repeat_count = &null
-        node->repeat_n     = 0
-        node->repeat_known = false
+        node->kind          = ExprKind::ListLiteralExpr
+        node->range         = range
+        node->storage       = ListStorage::FullExpr
+        node->slice_ctor    = &null
+        node->owner_ctor    = &null
+        node->repeat_count  = &null
+        node->repeat_n      = 0
+        node->repeat_known  = false
+        node->repeat_extent = false
         node->init_annotations(&ctx->ast_alloc)
         return node
     }

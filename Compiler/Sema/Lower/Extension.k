@@ -79,6 +79,7 @@ import AST::DeclFacts::{
     decl_generic_params,
 }
 import AST::Kind::ExprKind::ExprKind
+import AST::LangItems::WellKnownType
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -111,6 +112,7 @@ import AST::Node::Declarations::{
 import AST::Node::Expressions::{
     CallExpr,
     CastMode,
+    ListLiteralExpr,
     SubscriptExpr,
     UnaryOperatorExpr,
     UnsafeExpr,
@@ -204,6 +206,53 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
         }
 
         return self._one_stmt(n)
+    }
+
+    fn transform_list_literal_expr(self, n: *ListLiteralExpr) -> *Expr {
+        self._repeat_copy(n)
+        return ASTWriter<ExtensionLowering>::transform_list_literal_expr(
+            self,
+            n,
+        )
+    }
+
+    /// `[x; n]` of a place whose type is a parameter bounded by Copyable:
+    /// each element is `x.copy()`, written here so the walk below gives it
+    /// the bound's witness. An instance's copy constructor may be deleted
+    /// (`string`), which the place copied as it stands would reach.
+    priv fn _repeat_copy(self, n: *ListLiteralExpr) {
+        if n->repeat_count == &null || n->elements.size() != 1 || n->is_poisoned() {
+            return
+        }
+
+        var *x  = n->elements[0]
+        var *t? = canon_unqual(x->type_)
+        if t == &null || !x->is_lvalue() || !isa<GenericParamType>(t) {
+            return
+        }
+
+        var *cd? = self.sc->well_known->get(WellKnownType::Copyable)
+        var *m?  = self.tu.lang_member(WellKnownType::Copyable, "copy")
+        if cd == &null || m == &null {
+            return
+        }
+
+        var bound = false
+        var home  = NameLookup::representative(cd)
+        var bs    = Substitution(self.sc).bound_ifaces(t)
+        for var i: usize = 0; i < bs.size(); ++i {
+            var *r? = dyn_cast_if_present<RecordType>(canon_unqual(bs[i]))
+            bound = bound || r != &null && NameLookup::representative(r->decl) == home
+        }
+
+        if !bound {
+            return
+        }
+
+        var none = self.list_builder<*Expr>()
+        var els  = self.list_builder<*Expr>()
+        els.push(self.synth.member_call(x->range, x, m, &none, x->type_))
+        els.freeze_into(&n->elements)
     }
 
     fn transform_call_expr(self, n: *CallExpr) -> *Expr {

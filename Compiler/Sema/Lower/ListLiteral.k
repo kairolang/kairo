@@ -66,7 +66,8 @@
 ///   \par Postcondition
 ///     No ListLiteralExpr, SetLiteralExpr or MapLiteralExpr reaches codegen,
 ///     poisoned ones excepted (the gate stops those), and a `[x; n]` that
-///     builds a runtime array local, RuntimeArrayLowering's to fill. A set
+///     builds a runtime array local or an array local of a length only the
+///     instance knows, RuntimeArrayLowering's to fill. A set
 ///     literal is `HashSet(<its elements as a slice>)` and a map literal
 ///     `HashMap(<its entries as a slice of (K, V) tuples>)`, through the
 ///     same backing as a vector's; empty, each is the default constructor.
@@ -91,6 +92,7 @@ import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::DeclFacts::decl_extension_of
 import AST::Kind::ExprKind::to_string
 import AST::LangItems::{
+    PreambleHelper,
     WellKnownType,
     to_string,
 }
@@ -133,7 +135,6 @@ import AST::Node::Statements::{
     CompoundStmt,
     DeclStmt,
     IndexedForStmt,
-    WhileLoopStmt,
 }
 import AST::Node::Types::FixedArrayType
 import AST::Visitor::ASTWriter::{
@@ -380,11 +381,12 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             return out
         }
 
-        // `[x; n]` building a runtime array local: a fill loop over the
-        // owner (RuntimeArrayLowering), the element once per element
+        // `[x; n]` building a runtime array local, or an array local of a
+        // length only the instance knows: a fill loop (RuntimeArrayLowering),
+        // the element once per element
         if n->repeat_count != &null
             && isa<FixedArrayType>(c)
-            && cast<FixedArrayType>(c)->runtime_extent {
+            && (cast<FixedArrayType>(c)->runtime_extent || n->repeat_extent) {
             return out
         }
 
@@ -718,16 +720,32 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
         var *rl?   = dyn_cast_if_present<ListLiteralExpr>(n)
         var reps   = rl != &null && unwrap!(rl)->repeat_count != &null
         var count  = if (reps) => (unwrap!(rl)->repeat_n) else => (vals.size() as u64)
+        // a count Sema has no number for is read once, ahead of the elements
+        var held: *VariableDecl? = null
+        if reps && !unwrap!(rl)->repeat_known {
+            var *usz? = self.sc->builtin(BuiltinKind::USize)
+            var *num  = unwrap!(unwrap!(rl)->repeat_count)
+            held = self.synth.local(
+                num->range,
+                "count",
+                usz,
+                self.synth.preamble_call(
+                    num->range,
+                    PreambleHelper::RtaLen,
+                    [num],
+                    &null,
+                    usz,
+                    Expr::ValueCategory::RValue,
+                ),
+            )
+
+            out->push(DeclStmt::create(self.ctx, num->range, unwrap!(held)))
+        }
+
         if lb.reserve != &null {
             var args = self.list_builder<*Expr>()
             self._receiver_first(n->range, unwrap!(vd), lb.reserve, &args)
-            args.push(
-                self._cast(
-                    n->range,
-                    self.synth.int_literal(n->range, count, BuiltinKind::USize),
-                    self.sc->builtin(BuiltinKind::USize),
-                ),
-            )
+            args.push(self._amount(n->range, held, count))
 
             out->push(
                 self._expr_stmt(
@@ -743,7 +761,16 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
         }
 
         if reps {
-            out->push(self._repeat_add(n->range, lb, unwrap!(vd), vals[0], count))
+            out->push(
+                self._repeat_add(
+                    n->range,
+                    lb,
+                    unwrap!(vd),
+                    vals[0],
+                    self._amount(n->range, held, count),
+                ),
+            )
+
             return
         }
 
@@ -791,67 +818,40 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
         }
     }
 
-    /// `{ var i = 0; while i < count { vd.add(x); ++i } }`: `[x; count]`
-    /// into a container, `x` built anew for every element. One node for
-    /// `x`, never `count` of them.
+    /// `[x; count]` into a container: one `vd.add(x)` in a count_loop, `x`
+    /// built anew for every element. One node for `x`, never `count` of them.
     priv fn _repeat_add(self,
                         at:    SourceRange,
                         lb:    LiteralBuild,
                         vd:    *VariableDecl,
                         x:     *Expr,
-                        count: u64) -> *Stmt {
-        var *usz? = self.sc->builtin(BuiltinKind::USize)
-        var *i = self.synth.local(
-            at,
-            "rep",
-            usz,
-            self._cast(
-                at,
-                self.synth.int_literal(at, 0, BuiltinKind::USize),
-                usz,
-            ),
-        )
-
+                        count: *Expr) -> *Stmt {
         var args = self.list_builder<*Expr>()
         self._receiver_first(x->range, vd, lb.add, &args)
         args.push(x)
-        var body = self.list_builder<*Stmt>()
-        body.push(
+        return self.synth.count_loop(
+            at,
+            self.synth.counter(at),
+            count,
             self._expr_stmt(
                 self._built_call(x->range, vd, lb.add, self._add_inst, &args),
             ),
         )
+    }
 
-        body.push(
-            self._expr_stmt(
-                self.synth.pre_inc(
-                    self.synth.use_of(i, at, Expr::ValueCategory::LValue),
-                ),
-            ),
-        )
-
-        var *cond = self.synth.bool_binary(
-            at,
-            self.synth.use_of(i, at, Expr::ValueCategory::LValue),
-            self._cast(
-                at,
-                self.synth.int_literal(at, count, BuiltinKind::USize),
-                usz,
-            ),
-            TokenKind::OpLess,
-        )
-
-        var *blk = CompoundStmt::create(self.ctx, at)
-        body.freeze_into(&blk->body)
-        var *w = WhileLoopStmt::create(self.ctx, at, cond, blk)
-        w->bounded = true
-
-        var outer = self.list_builder<*Stmt>()
-        outer.push(DeclStmt::create(self.ctx, at, i))
-        outer.push(w)
-        var *wrap = CompoundStmt::create(self.ctx, at)
-        outer.freeze_into(&wrap->body)
-        return wrap
+    /// The elements a literal has, a usize: `held`, a count read once, else
+    /// the number `count`.
+    priv fn _amount(self, at: SourceRange, held: *VariableDecl?, count: u64) -> *Expr {
+        return if (held != &null) => (self.synth.use_of(
+                   unwrap!(held),
+                   at,
+                   Expr::ValueCategory::LValue,
+               ))
+               else => self._cast(
+                   at,
+                   self.synth.int_literal(at, count, BuiltinKind::USize),
+                   self.sc->builtin(BuiltinKind::USize),
+               )
     }
 
     /// The instances of the build's `reserve` and add when LiteralTyping

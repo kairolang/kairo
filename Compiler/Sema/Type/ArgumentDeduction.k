@@ -508,8 +508,14 @@ pub class Deduction derives Substitution {
                 }
 
                 // `[T; N]` against `[i32; 3]` deduces the value parameter
-                // N := 3 (Compiler/Spec/Eval.md#generic-value-parameters).
-                if pa->extent_param != &null && aa->extent_param == &null {
+                // N := 3 (Compiler/Spec/Eval.md#generic-value-parameters). In a
+                // generic body against `[i32; K]` it is N := K, K itself
+                // the instance's, as `f<K>(a)` would write it.
+                var *pn? = dyn_cast_if_present<GenericParamType>(
+                    pa->extent_param,
+                )
+
+                if pa->extent_param != &null && (aa->extent_param == &null || pn != &null) {
                     // A computed extent (`[T; N + 1]`) is a non-deduced
                     // context, as in C++: it binds nothing here; N comes
                     // from another argument, and the substituted parameter
@@ -520,20 +526,19 @@ pub class Deduction derives Substitution {
                         )
                     }
 
-                    var *g? = dyn_cast_if_present<GenericParamType>(
-                        pa->extent_param,
-                    )
-
-                    if g == &null || g->owner == &null {
+                    if pn == &null || pn->owner == &null {
                         return ImplicitRank::None
                     }
 
-                    var *v = self.sc->types->value_arg(
-                        false,
-                        aa->size_bits as u64,
-                    )
+                    var *v? = aa->extent_param
+                    if v == &null {
+                        v = self.sc->types->value_arg(
+                            false,
+                            aa->size_bits as u64,
+                        )
+                    }
 
-                    if !self.bind(g->owner, g->param_index, v) {
+                    if !self.bind(pn->owner, pn->param_index, v) {
                         return ImplicitRank::None
                     }
 

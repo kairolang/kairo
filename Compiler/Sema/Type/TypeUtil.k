@@ -565,6 +565,12 @@ pub class TypeUtil {
         return builtin_info(k)->is_float()
     }
 
+    /// An element of type `t` is a number or `bool`: trivial to build and
+    /// to destroy, so a store builds one in storage left unset.
+    fn built_by_store(self, t: *Type?) -> bool {
+        return self.is_integer(t) || self.is_float(t) || self.is_bool(t)
+    }
+
     fn is_numeric(self, t: *Type) -> bool {
         return self.is_integer(t) || self.is_float(t)
     }

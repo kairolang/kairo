@@ -60,6 +60,7 @@ ffi "c++" import "clang/Lex/Preprocessor.h"
 ffi "c++" import "clang/Lex/PPCallbacks.h"
 ffi "c++" import "clang/Lex/Token.h"
 ffi "c++" import "clang/AST/ASTConsumer.h"
+ffi "c++" import "Native/ClangFloat128.hh"
 ffi "c++" import "Native/ClangSemaAgree.hh"
 ffi "c++" import "memory"
 ffi "c++" import "llvm/ADT/ArrayRef.h"
@@ -501,7 +502,7 @@ fn host_module_name(@inout ci: clang::CompilerInstance, in_file: llvm::StringRef
 
 /// # Host actions: one per cc1 action a C/C++ input runs (see header)
 
-pub class KairoHostObj derives clang::EmitObjAction {
+pub class KairoHostObj derives kairo::Float128Action<clang::EmitObjAction> {
     pub var hook: KairoIncludeHook
     override fn BeginSourceFileAction(self, @inout ci: clang::CompilerInstance) -> bool {
         if !clang::EmitObjAction::BeginSourceFileAction(self, &ci) {
@@ -529,7 +530,7 @@ pub class KairoHostObj derives clang::EmitObjAction {
     }
 }
 
-pub class KairoHostAsm derives clang::EmitAssemblyAction {
+pub class KairoHostAsm derives kairo::Float128Action<clang::EmitAssemblyAction> {
     pub var hook: KairoIncludeHook
     override fn BeginSourceFileAction(self, @inout ci: clang::CompilerInstance) -> bool {
         if !clang::EmitAssemblyAction::BeginSourceFileAction(self, &ci) {
@@ -557,7 +558,7 @@ pub class KairoHostAsm derives clang::EmitAssemblyAction {
     }
 }
 
-pub class KairoHostLLVM derives clang::EmitLLVMAction {
+pub class KairoHostLLVM derives kairo::Float128Action<clang::EmitLLVMAction> {
     pub var hook: KairoIncludeHook
     override fn BeginSourceFileAction(self, @inout ci: clang::CompilerInstance) -> bool {
         if !clang::EmitLLVMAction::BeginSourceFileAction(self, &ci) {
@@ -585,7 +586,7 @@ pub class KairoHostLLVM derives clang::EmitLLVMAction {
     }
 }
 
-pub class KairoHostBC derives clang::EmitBCAction {
+pub class KairoHostBC derives kairo::Float128Action<clang::EmitBCAction> {
     pub var hook: KairoIncludeHook
     override fn BeginSourceFileAction(self, @inout ci: clang::CompilerInstance) -> bool {
         if !clang::EmitBCAction::BeginSourceFileAction(self, &ci) {
@@ -609,7 +610,7 @@ pub class KairoHostBC derives clang::EmitBCAction {
     }
 }
 
-pub class KairoHostSyntax derives clang::SyntaxOnlyAction {
+pub class KairoHostSyntax derives kairo::Float128Action<clang::SyntaxOnlyAction> {
     pub var hook: KairoIncludeHook
     override fn BeginSourceFileAction(self, @inout ci: clang::CompilerInstance) -> bool {
         if !clang::SyntaxOnlyAction::BeginSourceFileAction(self, &ci) {
@@ -632,7 +633,7 @@ pub class KairoHostSyntax derives clang::SyntaxOnlyAction {
     }
 }
 
-pub class KairoHostPreprocess derives clang::PrintPreprocessedAction {
+pub class KairoHostPreprocess derives kairo::Float128Action<clang::PrintPreprocessedAction> {
     pub var hook: KairoIncludeHook
     override fn BeginSourceFileAction(self, @inout ci: clang::CompilerInstance) -> bool {
         if !clang::PrintPreprocessedAction::BeginSourceFileAction(self, &ci) {
@@ -644,7 +645,7 @@ pub class KairoHostPreprocess derives clang::PrintPreprocessedAction {
     }
 }
 
-pub class KairoHostPCH derives clang::GeneratePCHAction {
+pub class KairoHostPCH derives kairo::Float128Action<clang::GeneratePCHAction> {
     pub var hook: KairoIncludeHook
     override fn BeginSourceFileAction(self, @inout ci: clang::CompilerInstance) -> bool {
         if !clang::GeneratePCHAction::BeginSourceFileAction(self, &ci) {

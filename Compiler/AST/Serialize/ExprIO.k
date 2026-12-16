@@ -534,6 +534,7 @@ fn io_list_literal_expr(ar: *ASTArchive, n: *Expressions::ListLiteralExpr) {
         ar->sema_none<Decl>(n->owner_ctor, "ListLiteralExpr::owner_ctor")
         ar->sema_zero(n->repeat_n, "ListLiteralExpr::repeat_n")
         ar->sema_false(n->repeat_known, "ListLiteralExpr::repeat_known")
+        ar->sema_false(n->repeat_extent, "ListLiteralExpr::repeat_extent")
     }
 }
 

@@ -74,7 +74,10 @@ import AST::Node::Base::{
     Decl,
     Type,
 }
-import AST::Node::CanonicalNodes::canon_has_const
+import AST::Node::CanonicalNodes::{
+    canon_has_const,
+    canon_unqual,
+}
 import AST::Node::Casting::{
     cast,
     dyn_cast,
@@ -94,6 +97,7 @@ import AST::Node::Expressions::{
 }
 import AST::Node::PrimaryExpressions::NamedIdentExpr
 import AST::Node::Statements::DeclStmt
+import AST::Node::Types::FixedArrayType
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
@@ -102,7 +106,10 @@ import Sema::Check::CaptureAnalysis::{
     copies_script_var,
     script_top_var,
 }
-import Sema::Check::ClassLifecycle::moves_on_pass
+import Sema::Check::ClassLifecycle::{
+    cannot_copy,
+    moves_on_pass,
+}
 import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
@@ -367,6 +374,11 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
                 mode = CaptureMode::Copy
             }
 
+            if mode == CaptureMode::Copy && !vp && self._array_of_move_only(d) {
+                self._array_captured(d, at_use)
+                continue
+            }
+
             var h = ClosureExpr::Held()
             h.decl      = d
             h.mode      = mode
@@ -437,17 +449,9 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
     /// A MOVE value captured by copy is moved in (ownership.md): unless the
     /// binding is const, which cannot be moved from (MoveCheck::_const_place).
     priv fn _moves(self, d: *Decl) -> bool {
-        var t:       *Type? = null
-        var is_const        = false
-        var *p?             = dyn_cast<ParamDecl>(d)
-        if p != &null {
-            t        = if (p->is_pack && p->pack_type != &null) => (p->pack_type) else => p->type_
-            is_const = p->is_const
-        } else {
-            var *v = cast<VariableDecl>(d)
-            t        = v->type_
-            is_const = v->is_const()
-        }
+        var *t? = self._held_type(d)
+        var *p? = dyn_cast<ParamDecl>(d)
+        var is_const = if (p != &null) => (p->is_const) else => cast<VariableDecl>(d)->is_const()
 
         if t == &null || t->canonical == &null || is_const {
             return false
@@ -458,6 +462,58 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
         }
 
         return moves_on_pass(self.sc, t->canonical)
+    }
+
+    /// The declared type of the local or parameter `d`.
+    priv fn _held_type(self, d: *Decl) -> *Type? {
+        var *p? = dyn_cast<ParamDecl>(d)
+        if p != &null {
+            return if (p->is_pack && p->pack_type != &null) => (p->pack_type) else => p->type_
+        }
+
+        return cast<VariableDecl>(d)->type_
+    }
+
+    /// `d` is a fixed array whose elements cannot be copied. The array is no
+    /// MOVE value to move in (_moves), and copying it copies each element.
+    priv fn _array_of_move_only(self, d: *Decl) -> bool {
+        var *t? = self._held_type(d)
+        if t == &null || t->canonical == &null {
+            return false
+        }
+
+        var *e? = canon_unqual(t->canonical)
+        if e == &null || !isa<FixedArrayType>(e) {
+            return false
+        }
+
+        while e != &null && isa<FixedArrayType>(e) {
+            e = canon_unqual(cast<FixedArrayType>(e)->element)
+        }
+
+        return moves_on_pass(self.sc, e) || cannot_copy(self.sc, e)
+    }
+
+    /// SC083E at the use of the array `d` a closure captures by copy.
+    priv fn _array_captured(self, d: *Decl, at_use: *NamedIdentExpr) {
+        var nm = self._tu.decl_name(d)
+        var b = self.sc->diag->report(
+            DiagID::SC083E,
+            at_use->range.start,
+            f"an array is not copyable; '{nm}' holds elements that cannot be copied into the closure, capture it by pointer",
+        )
+
+        b.first(at_use->range)
+        var at = self._name_range(d)
+        if at.is_valid() {
+            b.note(at.start, f"'{nm}' is declared here, outside the closure")->child_first(
+                at,
+            )
+        }
+
+        b.emit()
+        at_use->poison()
+        self.n_errored += 1
     }
 
     /// The nearest enclosing closure that captures `d` holds it by pointer,

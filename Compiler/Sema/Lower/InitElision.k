@@ -178,8 +178,7 @@ pub class InitElision derives RecursiveASTVisitor<InitElision> {
             return false
         }
 
-        var *el = unwrap!(a)->element
-        if !self._tu.is_integer(el) && !self._tu.is_float(el) && !self._tu.is_bool(el) {
+        if !self._tu.built_by_store(unwrap!(a)->element) {
             return false
         }
 

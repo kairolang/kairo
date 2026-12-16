@@ -76,6 +76,7 @@ ffi "c++" import "llvm/Support/VirtualFileSystem.h"
 ffi "c++" import "llvm/Support/raw_ostream.h"
 ffi "c++" import "llvm/TargetParser/Triple.h"
 ffi "c++" import "Native/Log.hh"
+ffi "c++" import "Native/ClangFloat128.hh"
 ffi "c++" import "Native/LlvmCompat.hh" // feature_key
 ffi "c++" import "Native/UnmappedFS.hh" // unmapped_real_fs
 ffi "c++" import "vector"
@@ -771,10 +772,10 @@ pub class ClangBackend {
 
                 if ci->hasTarget() {
                     if lto_bitcode(inv.get()) {
-                        var act = clang::EmitBCAction()
+                        var act = kairo::Float128Action<clang::EmitBCAction>()
                         ok = ci->ExecuteAction(&act) && ci->getDiagnostics().getNumErrors() == 0
                     } else {
-                        var act = clang::EmitObjAction()
+                        var act = kairo::Float128Action<clang::EmitObjAction>()
                         ok = ci->ExecuteAction(&act) && ci->getDiagnostics().getNumErrors() == 0
                     }
                 }

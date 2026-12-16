@@ -4810,6 +4810,10 @@ pub class ValueBuilding derives ValueOracle {
         return TypeResolution(unwrap!(self._sc)).length_of(e, out)
     }
 
+    pub override fn is_length(self, e: *Expr, extent: *Type) -> bool {
+        return TypeResolution(unwrap!(self._sc)).is_length(e, extent)
+    }
+
     pub override fn build(self, v: *TypeExpr, out: *BuiltValue) -> *Type? {
         var *sc = unwrap!(self._sc)
         var key = v as usize as u64

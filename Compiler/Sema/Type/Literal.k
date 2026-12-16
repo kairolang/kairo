@@ -1460,6 +1460,12 @@ pub class <T: type> LiteralTyping {
         if ex != &null
             && isa<FixedArrayType>(ex)
             && (cast<FixedArrayType>(ex)->runtime_extent || run_count) {
+            var *len?               = cast<FixedArrayType>(ex)->extent_param
+            var calc: *ValueOracle? = self.dyn()->sc->value_oracle
+            n->repeat_extent = run_count
+                && len != &null
+                && calc != &null
+                && calc->is_length(unwrap!(n->repeat_count), unwrap!(len))
             return ex
         }
 

@@ -40,7 +40,8 @@
 ///     The iterable is evaluated once. An array lvalue that is pure is indexed
 ///     in place (re-reading a pure path changes nothing); an impure one is
 ///     reached through a pointer bound once; an array prvalue (a list literal)
-///     is bound to a local. A Slice is copied: it is a view, the copy is two
+///     is bound to a local, and a field of a temporary is read in it (_held).
+///     A Slice is copied: it is a view, the copy is two
 ///     words, and the copy drops a `const` the binding may carry. A prvalue
 ///     receiver of `op in` is bound to a local first: the generator holds its
 ///     address for the whole loop. A C++ range is reached through its
@@ -856,9 +857,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             self._header(pa, n->iterable)
             base = self._deref(self._use(pa, at), arr)
         } else {
-            var *seq = self._local(pre, at, "seq", arr, n->iterable)
-            self._header(seq, n->iterable)
-            base = self._use(seq, at)
+            base = self._use(self._held(pre, at, unwrap!(n->iterable)), at)
         }
 
         // An eval-call extent, or a run-time one, has no number here: count
@@ -1064,16 +1063,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         } else {
             var recv: *Expr = unwrap!(n->iterable)
             if !recv->is_lvalue() {
-                var *tmp = self._local(
-                    pre,
-                    at,
-                    "seq",
-                    canon_unqual(recv->type_),
-                    recv,
-                )
-
-                self._header(tmp, recv)
-                recv = self._use(tmp, at)
+                recv = self._use(self._held(pre, at, recv), at)
             }
 
             // `op in (const self)` chosen for a mutable object (a loop with
@@ -1219,8 +1209,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             itv->auto_copy  = true
             endv->auto_copy = true
         } else {
-            rng = self._local(pre, at, "seq", canon_unqual(obj), n->iterable)
-            self._header(rng, n->iterable)
+            rng = self._held(pre, at, unwrap!(n->iterable))
         }
 
         itv->init = self._cxx_call(
@@ -1661,6 +1650,25 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         var *vd = self.synth.local(at, hint, ty, init)
         pre->push(DeclStmt::create(self.ctx, at, vd))
 
+        return vd
+    }
+
+    /// The local that holds `src`, an iterable that is a value, for the
+    /// whole loop. A field of a temporary (`make().xs`) is read where it
+    /// is, the temporary kept to the end of the loop (_header): an array
+    /// has no copy, and a move-only field is not the loop's to take.
+    priv fn _held(self, pre: *ListBuilder<*Stmt>, at: SourceRange, src: *Expr) -> *VariableDecl {
+        var *vd = self._local(
+            pre,
+            at,
+            "seq",
+            canon_unqual(peel_ref(src->type_)),
+            src,
+        )
+
+        vd->place_ref = src->value_category == Expr::ValueCategory::XValue
+            && isa_and_present<ChainExpr>(self.tu.strip_parens(src))
+        self._header(vd, src)
         return vd
     }
 

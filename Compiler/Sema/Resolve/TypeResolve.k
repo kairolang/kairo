@@ -1192,6 +1192,13 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         return self._counted(self._value_expr(e), out)
     }
 
+    /// ValueOracle::is_length: value nodes are interned, so one expression
+    /// is one node.
+    pub fn is_length(self, e: *Expr, extent: *Type) -> bool {
+        var *v? = self._value_expr(e)
+        return v != &null && unwrap!(v) == extent
+    }
+
     /// `[T; N]` has an identity only once N is a known constant. A literal,
     /// or anything ConstEval folds: an `eval` name, arithmetic over those
     /// (Compiler/Spec/Eval.md#what-sema-folds: an extent is type identity, so Sema computes it). A

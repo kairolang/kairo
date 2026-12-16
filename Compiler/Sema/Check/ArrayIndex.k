@@ -1284,6 +1284,11 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
             return true
         }
 
+        // FeatureGate refuses any other count only an instance knows
+        if n->repeat_count != &null && !n->repeat_known && !n->repeat_extent {
+            return true
+        }
+
         var *o? = self._generic_owner()
         if o == &null {
             return true
@@ -1293,6 +1298,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
         x.owner = o
         x.type_ = a
         x.count = n->length()
+        x.fills = n->repeat_extent
         x.at    = n->range
         self._record(&x, n as usize as u64)
         return true
@@ -1485,7 +1491,7 @@ pub class ExtentInstanceCheck {
                     continue
                 }
 
-                if self._tu.list_extent_error(a, lit->count) != "" {
+                if self._extent_error(unwrap!(a), lit) != "" {
                     bad.push(lit)
                     bad_at.push(a)
                 }
@@ -1796,6 +1802,14 @@ pub class ExtentInstanceCheck {
         b.emit()
     }
 
+    /// TypeUtil::list_extent_error for `lit` as the array `a`.
+    priv fn _extent_error(self, a: *FixedArrayType, lit: *ExtentLiteral) -> string {
+        return self._tu.list_extent_error(
+            a,
+            if (lit->fills) => (a->size_bits as usize) else => lit->count,
+        )
+    }
+
     /// One SC079E per instance, at its use: every bad literal of the body
     /// sits at that one use, and the engine drops a second report with the
     /// same code, place and text, so each literal is a note of the one
@@ -1811,7 +1825,7 @@ pub class ExtentInstanceCheck {
         var b = self.sc->diag->report(
             DiagID::SC079E,
             at.start,
-            self._tu.list_extent_error((*a)[0], first->count),
+            self._extent_error((*a)[0], first),
         )
 
         b.first(at, f"'{inst}' is instantiated here")
@@ -1823,7 +1837,7 @@ pub class ExtentInstanceCheck {
             var *l = (*lit)[i]
             b.note(
                 l->at.start,
-                f"this literal too: {self._tu.list_extent_error((*a)[i], l->count)}",
+                f"this literal too: {self._extent_error((*a)[i], l)}",
             )->child_first(l->at)
         }
 

@@ -295,8 +295,11 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
     /// Inside an interface's own declaration: its requirements' signatures
     /// name the interface as `Self`, the conformer.
     priv var _in_iface: u32 = 0
-    /// The `[x; n]` a runtime-array local is built from: lowered.
+    /// The `[x; n]` a runtime-array local, or an array local of a length
+    /// only the instance knows, is built from: lowered.
     priv var _rta_fill: *ListLiteralExpr? = null
+    /// Inside a function that may run at compile time.
+    priv var _in_eval: bool = false
     /// Inside a generic value argument or an array length, which
     /// TypeResolution computes: nothing types or emits a literal there.
     priv var _in_value: u32 = 0
@@ -331,8 +334,9 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
         self.run(tu)
     }
 
-    /// `[x; n]` builds a fixed array, a slice or a vector with a constant
-    /// count, and a runtime array local with a run-time one; not a lane
+    /// `[x; n]` builds a fixed array or a slice with a constant count, a
+    /// vector with any, a runtime array local with a run-time one, and an
+    /// array local whose own length is the count (_fills_local); not a lane
     /// vector (whose literal the lane emitter spells element by element),
     /// and a run-time count into anything else needs the length check
     /// that throws.
@@ -346,7 +350,7 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
 
         var *c?  = canon_unqual(n->type_)
         var lane = c != &null && c->kind == TypeKind::LaneVectorType
-        if n->repeat_known && c != &null && !lane {
+        if c != &null && !lane && (n->repeat_known || TypeUtil(self.sc).is_vector_like(c)) {
             return true
         }
 
@@ -1034,12 +1038,50 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
             return true
         }
 
+        if l != &null && l->repeat_extent && local && self._fills_local(n) {
+            self._rta_fill = l
+        }
+
         // rows (`[[T; n]; m]`) only in a frame's own storage
         var rows = local && n->storage != StorageClass::Static && !n->is_thread
         // an initializer already rejected is the one error
         var done = n->init == &null || unwrap!(n->init)->is_poisoned()
         self._no_runtime_array(n->type_, ra != &null && done, rows)
         return true
+    }
+
+    /// Local `n`, `[T; N]` built from `[x; N]` with N the instance's, can be
+    /// filled by RuntimeArrayLowering: plain stores for a number, else
+    /// elements built in frame storage of its own, which no compile-time
+    /// evaluation has and no attribute on the local reaches. Not an array of
+    /// arrays: an array is built by no expression.
+    priv fn _fills_local(self, n: *VariableDecl) -> bool {
+        if n->storage == StorageClass::Eval || n->type_ == &null {
+            return false
+        }
+
+        var *a? = dyn_cast_if_present<FixedArrayType>(canon_unqual(unwrap!(n->type_)->canonical))
+        if a == &null {
+            return false
+        }
+
+        var *el = unwrap!(a)->element
+        return TypeUtil(self.sc).built_by_store(el)
+            || !self._in_eval
+                && !n->has_attribute()
+                && !isa_and_present<FixedArrayType>(canon_unqual(el))
+    }
+
+    fn traverse_function_decl(self, n: *FunctionDecl) -> *FunctionDecl {
+        var outer = self._in_eval
+        self._in_eval = outer || n->is_eval() || n->is_constexpr()
+        var *out = RecursiveASTVisitor<FeatureGateCheck>::traverse_function_decl(
+            self,
+            n,
+        )
+
+        self._in_eval = outer
+        return out
     }
 
     fn visit_param_decl(self, n: *ParamDecl) -> bool {

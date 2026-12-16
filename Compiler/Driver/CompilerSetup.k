@@ -26,6 +26,7 @@ ffi "c++" import "clang/Basic/Diagnostic.h"
 ffi "c++" import "clang/Basic/DiagnosticIDs.h"
 ffi "c++" import "clang/Basic/DiagnosticOptions.h"
 ffi "c++" import "clang/Basic/TargetInfo.h"
+ffi "c++" import "Native/ClangFloat128.hh"
 ffi "c++" import "clang/Basic/TargetOptions.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "Native/Log.hh"
@@ -2464,6 +2465,8 @@ extend CompilerInstance {
             t->long_bits = if (tt.isOSWindows() || t->pointer_width != 64) => (32) else => 64
             return
         }
+
+        kairo::supply_float128(&*ti)
 
         // CanonicalTypes spells i64/u64 from this. Any other answer than
         // `long` is `long long`: no target clang knows makes int64_t an `int`.

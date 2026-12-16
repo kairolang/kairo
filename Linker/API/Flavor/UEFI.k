@@ -138,6 +138,15 @@ pub class UEFIArgs {
                 argv.push(f"/map:{o->map_file}")
             }
 
+            // compiler-rt's f128 comparison gives each pair of results one
+            // function and names the others as aliases of it, which its
+            // sources leave out of UEFI objects.
+            var us = if machine == "x86" => "_" else => ""
+            for *of in ["eq", "ne", "lt"] {
+                argv.push(f"/alternatename:{us}__{*of}tf2={us}__letf2")
+            }
+
+            argv.push(f"/alternatename:{us}__gttf2={us}__getf2")
             argv.push(f"/out:{job.output}")
             for const *d in o->lib_dirs {
                 argv.push(f"/libpath:{*d}")

@@ -1550,6 +1550,59 @@ extend Speller {
         return false
     }
 
+    /// A parameter of `f` is, or holds, an array C++ deduces nothing from:
+    /// one that may be zero-sized is `__kairo_za<E, N, raw>` (_zst_array),
+    /// a member of a template its arguments cannot be read back from.
+    static fn array_not_deduced(f: *Declarations::FunctionDecl?) -> bool {
+        if f == &null || f->generic_params.size() == 0 || DeclFacts::decl_is_imported(f) {
+            return false
+        }
+
+        for var i: usize = 0; i < f->params.size(); ++i {
+            var *p = f->params[i]
+            if !is_null_addr(p) && Speller::_holds_open_array(p->type_) {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// `t` names an array of zst_array_form decided per instance.
+    priv static fn _holds_open_array(t: *Type?) -> bool {
+        if t == &null {
+            return false
+        }
+
+        var *c = if (t->canonical != &null) => (unwrap!(t->canonical)) else => unwrap!(t)
+        if !c->is_dependent() && !c->is_instantiation_dependent() {
+            return false
+        }
+
+        match c->kind {
+            case TypeKind::QualifiedType {
+                return Speller::_holds_open_array(cast<QualifiedType>(c)->inner)
+            } case TypeKind::PointerType {
+                return Speller::_holds_open_array(cast<PointerType>(c)->pointee)
+            } case TypeKind::NullableType {
+                return Speller::_holds_open_array(cast<NullableType>(c)->inner)
+            } case TypeKind::FixedArrayType {
+                return zst_array_form(c)
+            } case TypeKind::RecordType {
+                var *r = cast<RecordType>(c)
+                for var i: usize = 0; i < r->args.size(); ++i {
+                    if Speller::_holds_open_array(*r->args.get(i)) {
+                        return true
+                    }
+                }
+
+                return false
+            } default {
+                return false
+            }
+        }
+    }
+
     /// The overloads C++ can deduce of a generic function whose own `T` is
     /// `::__kairo_param<T>` (call_names_own_args), none for any other.
     /// Kairo names `f`'s arguments at every call it can; C++ code, a call

@@ -46,6 +46,7 @@ ffi "c++" import "clang/Lex/PreprocessorOptions.h"
 ffi "c++" import "llvm/Support/MemoryBuffer.h"
 ffi "c++" import "Native/Log.hh"
 ffi "c++" import "Native/ClangSemaAgree.hh"
+ffi "c++" import "Native/ClangFloat128.hh"
 ffi "c++" import "Native/ClangHeaderDefs.hh"
 ffi "c++" import "Native/ClangCNoUnwind.hh"
 ffi "c++" import "Native/ClangLineScan.hh"
@@ -517,7 +518,7 @@ fn codegen_consumer(inner: cxx::std::unique_ptr<clang::ASTConsumer>,
 /// One action per EmitKind, each a clang CodeGenAction subclass that swaps
 /// clang's lexer output for the injected stream. One instance per TU run,
 /// stack-scoped in Backend.
-pub class KairoEmitObj derives clang::EmitObjAction {
+pub class KairoEmitObj derives kairo::Float128Action<clang::EmitObjAction> {
     pub var inj: KairoInject
     override fn BeginSourceFileAction(self, @inout ci: clang::CompilerInstance) -> bool {
         if !clang::EmitObjAction::BeginSourceFileAction(self, &ci) {
@@ -537,7 +538,7 @@ pub class KairoEmitObj derives clang::EmitObjAction {
     }
 }
 
-pub class KairoEmitAsm derives clang::EmitAssemblyAction {
+pub class KairoEmitAsm derives kairo::Float128Action<clang::EmitAssemblyAction> {
     pub var inj: KairoInject
     override fn BeginSourceFileAction(self, @inout ci: clang::CompilerInstance) -> bool {
         if !clang::EmitAssemblyAction::BeginSourceFileAction(self, &ci) {
@@ -557,7 +558,7 @@ pub class KairoEmitAsm derives clang::EmitAssemblyAction {
     }
 }
 
-pub class KairoEmitLLVMIR derives clang::EmitLLVMAction {
+pub class KairoEmitLLVMIR derives kairo::Float128Action<clang::EmitLLVMAction> {
     pub var inj: KairoInject
     override fn BeginSourceFileAction(self, @inout ci: clang::CompilerInstance) -> bool {
         if !clang::EmitLLVMAction::BeginSourceFileAction(self, &ci) {
@@ -577,7 +578,7 @@ pub class KairoEmitLLVMIR derives clang::EmitLLVMAction {
     }
 }
 
-pub class KairoEmitLLVMBC derives clang::EmitBCAction {
+pub class KairoEmitLLVMBC derives kairo::Float128Action<clang::EmitBCAction> {
     pub var inj: KairoInject
     override fn BeginSourceFileAction(self, @inout ci: clang::CompilerInstance) -> bool {
         if !clang::EmitBCAction::BeginSourceFileAction(self, &ci) {
