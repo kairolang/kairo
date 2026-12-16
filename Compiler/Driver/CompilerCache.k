@@ -638,6 +638,7 @@ extend CompilerInstance {
 
         var saved_dir  = self._obj_dir.copy()
         var saved_objs = self._native_objs.size()
+        var saved_lazy = self._lib_lazy.size()
         self._obj_dir = tmp.copy()
         finally {
             self._obj_dir = saved_dir.copy()
@@ -690,6 +691,17 @@ extend CompilerInstance {
 
         while self._native_objs.size() > saved_objs {
             self._native_objs.pop()
+        }
+
+        // the runtime's lazy objects (stack_limit, uefi_main) are the
+        // library's too: every library member is linked lazily, and tmp's
+        // paths must not reach this run's link
+        for var i: usize = saved_lazy; i < self._lib_lazy.size(); ++i {
+            objs.push(self._lib_lazy[i].copy())
+        }
+
+        while self._lib_lazy.size() > saved_lazy {
+            self._lib_lazy.pop()
         }
 
         var man = ""

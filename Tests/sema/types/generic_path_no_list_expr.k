@@ -57,26 +57,25 @@ fn main() -> i32 {
 
 // A generic record or alias named with no generic argument list before a
 // `::` in an expression names no instance, and neither does a generic
-// record named through an instance (`Outer<i32>::Gin(4)`): R032E, as in a
-// type position (`var g: Box`), in a computed value's path too. Inside a
-// body of the record's own (the class, an `extend` of it) the bare name
-// is the current instance, as `Self` is there (lines 13, 14 and 20). A
-// name through an instance takes its list there as well (lines 37 and 38,
-// in Gin's own body: `Outer` is the current Outer, an instance).
+// record named through an instance before a `::` (`Outer<i32>::Gin::sz()`):
+// R032E, as in a type position (`var g: Box`), in a computed value's path
+// too. Inside a body of the record's own (the class, an `extend` of it) the
+// bare name is the current instance, as `Self` is there (lines 13, 14 and
+// 20). A construction through an instance infers the class's arguments, as
+// any construction does: `Outer<i32>::Gin(4)` is `Outer<i32>::Gin<i32>(4)`
+// (lines 37 and 52), in Gin's own body too.
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } > %t.out
 // RUN: %FileCheck %s --input-file=%t.out --implicit-check-not="error ["
-// CHECK-DAG: generic_path_no_list_expr.k:37:{{[0-9]+}}: error [R032E]: 'Gin' requires at least 1 generic argument(s), but 0 were given
 // CHECK-DAG: generic_path_no_list_expr.k:38:{{[0-9]+}}: error [R032E]: 'Gin' requires at least 1 generic argument(s), but 0 were given
 // CHECK-DAG: generic_path_no_list_expr.k:46:12: error [R032E]: 'Box' requires at least 1 generic argument(s), but 0 were given
 // CHECK-DAG: generic_path_no_list_expr.k:50:30: error [R032E]: 'Box' requires at least 1 generic argument(s), but 0 were given
 // CHECK-DAG: generic_path_no_list_expr.k:51:{{[0-9]+}}: error [R032E]: 'Gin' requires at least 1 generic argument(s), but 0 were given
-// CHECK-DAG: generic_path_no_list_expr.k:52:{{[0-9]+}}: error [R032E]: 'Gin' requires at least 1 generic argument(s), but 0 were given
 // CHECK-DAG: generic_path_no_list_expr.k:53:30: error [R032E]: 'BoxOf' requires at least 1 generic argument(s), but 0 were given
 // CHECK-DAG: note [R032N]: declared here
 
-// Exactly those seven: a second report of any of them fails here.
+// Exactly those five: a second report of any of them fails here.
 // RUN: %FileCheck %s --input-file=%t.out --check-prefix=COUNT
-// COUNT-COUNT-7: error [
+// COUNT-COUNT-5: error [
 // COUNT-NOT: error [

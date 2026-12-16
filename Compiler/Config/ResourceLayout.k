@@ -141,6 +141,17 @@ pub class ResourceLayout {
         return "start_hosted"
     }
 
+    /// A runtime array's stack slot, its hooks and the fit check's cold path
+    /// (rt/stack_limit.c): every link with Kairo objects takes it, lazily
+    /// (CompilerInstance::_runtime_sources).
+    pub static fn stack_limit_source() -> string {
+        return "stack_limit.c"
+    }
+
+    pub static fn stack_limit_stem() -> string {
+        return "stack_limit"
+    }
+
     /// Defined on the heap source's compile under --heaplib=libc: mimalloc
     /// then leaves malloc and operator new to the C and C++ libraries.
     pub static fn rt_libc_heap_macro() -> string {

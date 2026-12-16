@@ -415,7 +415,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// NameResolution::_ool_lexical; handed to NameLookup::unqualified_in_body.
     priv var _ool_lexical: *DeclContext?  = null
     var      frames:       [GenericFrame]
-    priv var _selfs:       [*Type]
+    prot var _selfs:       [*Type]
     /// The local-type stack: one frame per brace scope, holding the type
     /// decls written at statement scope. They sit in no table and are not
     /// generic params, so no other lookup source finds them.
@@ -3018,16 +3018,19 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     prot fn _vx_made(self, call: *CallExpr, rec: *Decl?, bad: *bool) -> *Type? {
         var *e?  = strip_parens(call->callee)
         var *ch? = dyn_cast_if_present<ChainExpr>(e)
-        if ch != &null {
-            return self._vx_path_type(unwrap!(ch), ch->steps.size() + 1, false, bad)
+        var *t? = if (ch != &null) => (self._vx_path_type(unwrap!(ch), ch->steps.size() + 1, false, bad, true))
+                   else => self._vx_written_record(
+                       rec,
+                       &cast<NamedIdentExpr>(unwrap!(e))->generic_args,
+                       call->callee->range,
+                       bad,
+                   )
+
+        if *bad {
+            return &null
         }
 
-        return self._vx_written_record(
-            rec,
-            &cast<NamedIdentExpr>(unwrap!(e))->generic_args,
-            call->callee->range,
-            bad,
-        )
+        return self._vx_inferred(call, rec, t, bad)
     }
 
     /// The constructor of `rec`, read through `inst`, that `call` selects,
@@ -3376,7 +3379,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// path, which a type position never reads as a generic record or
     /// alias without its list: nothing written is checked as an empty
     /// list (R032E unless every parameter has a default).
-    priv fn _vx_written_record(self,
+    prot fn _vx_written_record(self,
                                d:      *Decl?,
                                gargs:  *FrozenList<ChainType::GenericArg>,
                                range:  SourceRange,
@@ -3545,7 +3548,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                           ch:          *ChainExpr,
                           names:       usize,
                           last_listed: bool,
-                          bad:         *bool) -> *Type? {
+                          bad:         *bool,
+                          made:        bool = false) -> *Type? {
         *bad = false
         var through: [*Type]
         var recv:    *Type?  = null
@@ -3582,10 +3586,14 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 }
             }
 
+            // `made`: the last name is a construction's class, a seed its
+            // arguments are inferred into through an instance too
+            // (_vx_inferred).
+            var seed = made && k + 1 == names && gargs->size() == 0
             var listed = GenericArgs::bare_path_listed(
                 k + 1 < names,
                 last_listed,
-                in_inst,
+                in_inst && !seed,
             )
 
             var t: *Type? = null
@@ -3639,10 +3647,17 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 t = self.sc->types->record(rd, unsafe &none)
             }
 
+            if t == &null
+                && seed
+                && GenericArgs::is_record_decl(rd)
+                && decl_generic_params(rd).size() > 0 {
+                t = GenericArgs::own_pattern(self.sc, rd)
+            }
+
             // As a type position keeps it: unread when substitution fails.
             recv = t
             if recv != &null && through.size() > 0 {
-                var *sub? = self._read_through(through, d, recv)
+                var *sub? = self._read_through(through, d, recv, seed)
                 if sub != &null {
                     recv = sub
                 }
@@ -5559,8 +5574,13 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// (`extend <T> Wrap<Box<T>> { type U = T }`) is over the extension's
     /// parameters, bound by matching its target against the instance it
     /// was found in, the last one; one that does not match reads nothing.
-    priv fn _read_through(self, const through: [*Type], member: *Decl?, t: *Type?) -> *Type? {
+    priv fn _read_through(self,
+                          const through: [*Type],
+                          member:        *Decl?,
+                          t:             *Type?,
+                          keep:          bool = false) -> *Type? {
         var ded = Deduction(self.sc, &null)
+        ded.keep_unbound = keep // a seed's own parameters, left to infer
         for var i: usize = 0; i < through.size(); ++i {
             ded.bind_own(through[i])
         }

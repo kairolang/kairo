@@ -1220,6 +1220,10 @@ codegen/arrays/runtime_scoped_allocator_run.k	arrays	alloc.scoped
 codegen/arrays/runtime_scoped_oom_run.k	arrays	alloc.scoped,attrs.handlers
 codegen/arrays/runtime_sizeof_run.k	arrays	expr.type-queries
 codegen/arrays/runtime_sizeof_type_run.k	arrays	expr.type-queries,panic.crash
+codegen/arrays/runtime_stack_rt_run.k	arrays	os.raw,drv.link
+codegen/arrays/runtime_stack_rt_shared_run.k	arrays	os.raw,drv.link
+codegen/arrays/runtime_stack_rt_symbols.k	arrays	cg.backend,drv.link
+codegen/arrays/runtime_stack_rt_tiers.k	arrays	os.raw,drv.link
 codegen/arrays/runtime_thread_run.k	arrays	ffi.declarations
 codegen/arrays/runtime_ubsan_run.k	arrays	cg.options
 codegen/arrays/runtime_zst_run.k	arrays	layout.records
@@ -1877,8 +1881,10 @@ codegen/generic_body_diag_line.k	source.locations	generics.unbounded,diag.clang,
 codegen/generic_ctor_call.k	generics.instantiation	life.special-members,expr.calls
 codegen/generic_ctor_infer_defaults_run.k	expr.overloads	generics.instantiation,resolve.types
 codegen/generic_ctor_infer_forms_run.k	expr.overloads	generics.instantiation,resolve.types
+codegen/generic_ctor_infer_instance_arg_run.k	expr.overloads	generics.instantiation,resolve.types
 codegen/generic_ctor_infer_ordering_run.k	expr.overloads	generics.instantiation
 codegen/generic_ctor_infer_run.k	expr.overloads	generics.instantiation,resolve.types
+codegen/generic_ctor_infer_spellings_run.k	expr.overloads	generics.instantiation,resolve.types
 codegen/generic_ctor_overload.k	expr.overloads	generics.instantiation,life.init
 codegen/generic_fn_instance_initializer.k	generics.instantiation	closures,sema.core
 codegen/generic_nested_deduce.k	generics.instantiation	expr.overloads,resolve.members,cxx.view
@@ -3150,6 +3156,7 @@ formatter/ffi_ref_return.k	tools.kfmt	cxx.ref-returns
 formatter/ffi_single_decl.k	tools.kfmt	ffi.declarations
 formatter/final_extend.k	tools.kfmt	extend
 formatter/fn_expr_body_paren.k	tools.kfmt	parse.expr
+formatter/head_brace_initializer.k	tools.kfmt	parse.disambiguation,parse.stmt
 formatter/if_expr.k	tools.kfmt	parse.expr.control
 formatter/import_header_comment.k	tools.kfmt	mod.import-forms
 formatter/import_lead_comment_first.k	tools.kfmt	mod.import-forms
@@ -3480,6 +3487,10 @@ parser/disambiguation/generic_sync_at_eof.k	parse.recovery	parse.disambiguation,
 parser/disambiguation/generic_sync_at_eof_reject.k	parse.recovery	parse.disambiguation,parse.expr
 parser/disambiguation/generic_sync_deep_nesting.k	parse.recovery	parse.disambiguation,parse.expr
 parser/disambiguation/generic_value_less.k	parse.disambiguation	generics.instantiation,eval.constants
+parser/disambiguation/head_brace_body_reading.k	parse.disambiguation	parse.stmt,parse.expr.control
+parser/disambiguation/head_brace_generic_unknown.k	parse.disambiguation	parse.stmt
+parser/disambiguation/head_brace_initializer.k	parse.disambiguation	parse.stmt,parse.expr.control
+parser/disambiguation/head_brace_recovery.k	parse.disambiguation	parse.recovery,parse.stmt
 parser/disambiguation/import_handle_generic/main.k	parse.disambiguation	mod.import-forms,resolve.names
 parser/disambiguation/member_logical_pair_compares.k	parse.disambiguation	parse.expr
 parser/disambiguation/member_logical_pair_deref_vector.k	parse.disambiguation	parse.expr,cxx.std-containers
@@ -5948,6 +5959,7 @@ sema/types/generic_alias_application.k	resolve.types	generics.instantiation,reso
 sema/types/generic_arg_typeof.k	expr.type-queries	generics.instantiation
 sema/types/generic_ctor_infer_bound_errors.k	expr.overloads	generics.instantiation,iface.conformance
 sema/types/generic_ctor_infer_errors.k	expr.overloads	generics.instantiation,resolve.types
+sema/types/generic_ctor_infer_spellings_errors.k	expr.overloads	generics.instantiation,iface.conformance
 sema/types/generic_default_dependent.k	resolve.types	generics.instantiation,generics.specialization
 sema/types/generic_instance_member_type_paths.k	resolve.members	resolve.types,mod.paths
 sema/types/generic_path_no_list_expr.k	generics.instantiation	resolve.members,resolve.types,expr.calls
@@ -6235,6 +6247,7 @@ sys/win_poll_file_run.k	sys.gen	os.raw
 sys/win_tty_run.k	sys.gen	os.raw
 sys/windows_wine_fs_run.k	sys.gen	os.raw
 sys/windows_wine_run.k	sys.gen	os.raw
+test	primary	secondary
 unit/arena_cleanups.k	compiler.base	tooling.api
 unit/arena_heap_owners.k	compiler.base	tooling.api,ast.core
 unit/arena_list.k	compiler.base	tooling.api

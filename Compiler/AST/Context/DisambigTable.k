@@ -66,7 +66,7 @@ pub class DisambigEntry {
     pub var is_foreign:     bool            = false ///< True if introduced via import.
     pub var extended:       bool            = false ///< True if this is an extended impl of an existing type, not a new declaration.
 
-    fn is_type(self) -> bool {
+    pub fn is_type(self) -> bool {
         match self.kind {
             case DisambigKind::ClassType {
                 return true
@@ -86,7 +86,7 @@ pub class DisambigEntry {
         }
     }
 
-    fn is_value(self) -> bool {
+    pub fn is_value(self) -> bool {
         return self.kind == DisambigKind::Function || self.kind == DisambigKind::Variable
     }
 
@@ -237,7 +237,7 @@ pub class LookupResult {
         return self.found() && (*self.entries)[0].is_value()
     }
 
-    static fn not_found() -> LookupResult {
+    pub static fn not_found() -> LookupResult {
         var r = LookupResult{}
         r.entries = &null
         r.node    = &null

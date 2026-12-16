@@ -1533,6 +1533,16 @@ pub fn canonical_operator_kind(k: TokenKind) -> TokenKind {
     return if (sub != TokenKind::TkUnknown) => sub else => k
 }
 
+/// What a label may stand before: a loop (`outer: for`, `l: eval for`).
+/// Any other `name:` in a block is no statement, which is also what lets
+/// a head read `P { name: v }` as an initializer.
+pub fn opens_labeled_loop(kind: TokenKind) -> bool {
+    return kind == TokenKind::KwWhile
+        || kind == TokenKind::KwLoop
+        || kind == TokenKind::KwFor
+        || kind == TokenKind::KwEval
+}
+
 pub fn is_unary_operator(kind: TokenKind) -> bool {
     match kind {
         case TokenKind::KwNot,      TokenKind::OpQuestion,   TokenKind::KwAwait,

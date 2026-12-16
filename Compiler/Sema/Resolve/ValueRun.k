@@ -42,6 +42,7 @@ import AST::Context::SymbolTable::{
 }
 import AST::DeclFacts::{
     decl_generic_params,
+    decl_is_imported,
     decl_methods,
     peel_ref,
 }
@@ -134,6 +135,7 @@ import AST::Node::Statements::{
 }
 import AST::Node::Types::{
     CXXLValueRefType,
+    ChainType,
     FixedArrayType,
     GenericParamType,
     TypeExpr,
@@ -149,6 +151,7 @@ import Sema::Check::ValueSlot::{
     SlotMiss,
     ValueSlot,
 }
+import Sema::Resolve::GenericArgs::GenericArgs
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::Resolve::NameResolution::LocalScope
@@ -1312,6 +1315,25 @@ extend TypeResolution {
         }
 
         var infos: [ArgInfo]
+        if !self._run_infos(call, skip, &infos) {
+            return false
+        }
+
+        var nm = TypeUtil(self.sc).decl_name((*cands)[0])
+        return self._run_resolve(
+            call->range,
+            &infos,
+            cands,
+            nm,
+            method,
+            recv,
+            c,
+        )
+    }
+
+    /// The arguments of `call` from `skip` on, as overload resolution reads
+    /// them, pushed to `infos`. False, reported, when one has no type here.
+    priv fn _run_infos(self, call: *CallExpr, skip: usize, infos: *[ArgInfo]) -> bool {
         for var i: usize = skip; i < call->args.size(); ++i {
             var *v? = named_call_arg_value(call->args[i])
             var *x  = if (v != &null) => (unwrap!(v)) else => call->args[i]
@@ -1349,19 +1371,10 @@ extend TypeResolution {
                 }
             }
 
-            infos.push(a.copy())
+            infos->push(a.copy())
         }
 
-        var nm = TypeUtil(self.sc).decl_name((*cands)[0])
-        return self._run_resolve(
-            call->range,
-            &infos,
-            cands,
-            nm,
-            method,
-            recv,
-            c,
-        )
+        return true
     }
 
     /// Overload resolution of `infos` over `cands`, reporting nothing of its
@@ -1374,15 +1387,7 @@ extend TypeResolution {
                          method:   bool,
                          recv:     *Type?,
                          c:        *RunCall) -> bool {
-        for var i: usize = 0; i < cands->size(); ++i {
-            var *f? = dyn_cast<Declarations::FunctionDecl>((*cands)[i])
-            for var k: usize = 0; f != &null && k < f->params.size(); ++k {
-                if !is_null_addr(f->params[k]) && !f->params[k]->is_self {
-                    self._demand(f->params[k]->type_, false, f)
-                }
-            }
-        }
-
+        self._run_demand_params(cands)
         if !self._run_step(at, 16 * (cands->size() as u64)) {
             return false
         }
@@ -1425,6 +1430,109 @@ extend TypeResolution {
         }
 
         return true
+    }
+
+    /// The parameter types of each of `cands`, resolved for overload
+    /// resolution to read.
+    priv fn _run_demand_params(self, cands: *[*Decl]) {
+        for var i: usize = 0; i < cands->size(); ++i {
+            var *f? = dyn_cast<Declarations::FunctionDecl>((*cands)[i])
+            for var k: usize = 0; f != &null && k < f->params.size(); ++k {
+                if !is_null_addr(f->params[k]) && !f->params[k]->is_self {
+                    self._demand(f->params[k]->type_, false, f)
+                }
+            }
+        }
+    }
+
+    /// The instance construction `call` of record `rec` builds in a
+    /// computed value when its class is a seed (`Outer<i32>::Gin` through
+    /// an instance, `Box` with no list outside its own body): its arguments
+    /// inferred as an ordinary construction infers them
+    /// (OverloadResolution::infer_construction), else as if its list were
+    /// complete. `t` is what the callee's names say (_vx_made); returned
+    /// as it is when it is no seed. `bad` as _vx_made's.
+    prot fn _vx_inferred(self, call: *CallExpr, rec: *Decl?, t: *Type?, bad: *bool) -> *Type? {
+        var *rep? = NameLookup::representative(rec)
+        if !GenericArgs::is_record_decl(rep)
+            || decl_generic_params(rep).size() == 0
+            || decl_is_imported(rep) {
+            return t
+        }
+
+        var *seed? = t
+        if seed == &null && isa_and_present<NamedIdentExpr>(strip_parens(call->callee)) {
+            var *id = cast<NamedIdentExpr>(unwrap!(strip_parens(call->callee)))
+            if id->has_arg_list() || GenericArgs::own_instance(rep, self._selfs) != &null {
+                return t
+            }
+
+            seed = GenericArgs::own_pattern(self.sc, rep)
+        }
+
+        var *rt? = dyn_cast_if_present<RecordType>(canon_unqual(seed))
+        if rt == &null {
+            return t
+        }
+
+        var open = false
+        for var i: usize = 0; i < rt->args.size(); ++i {
+            open = open || GenericArgs::is_own_param(rt->args[i], rep, i)
+        }
+
+        if !open {
+            return t
+        }
+
+        var all: [*Declarations::FunctionDecl]
+        self._vx_ctors(rep, call->args.size(), &all, true)
+        var cands: [*Decl]
+        for var i: usize = 0; i < all.size(); ++i {
+            cands.push(all[i])
+        }
+
+        var infos: [ArgInfo]
+        if cands.size() == 0 || !self._run_infos(call, 0, &infos) {
+            return t
+        }
+
+        self._run_demand_params(&cands)
+        var conv   = Conversion(self.sc)
+        var ovl    = OverloadResolution(self.sc, &conv)
+        var listed = false
+        self.sc->diag->push_suppress()
+        var *made? = ovl.infer_construction(
+            unsafe (&cands as unsafe *[*Decl]),
+            unsafe (&infos as unsafe *[ArgInfo]),
+            unwrap!(seed),
+            unwrap!(rep),
+            call->range,
+            TypeUtil(self.sc).decl_name(rep),
+            &listed,
+        )
+
+        self.sc->diag->pop_suppress()
+        if !listed {
+            return made
+        }
+
+        var none = FrozenList<ChainType::GenericArg>()
+        var *full? = self._vx_written_record(
+            rep,
+            &none,
+            call->callee->range,
+            bad,
+            true,
+        )
+
+        if full == &null || rt->outer == &null {
+            return full
+        }
+
+        var sd = Substitution(self.sc)
+        sd.bind_from_record(rt->outer)
+        var *sub? = sd.substitute(full)
+        return if (sub != &null) => (sub) else => full
     }
 
     /// What `call` calls, to `c`. False, reported, when that is not known here.

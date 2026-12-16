@@ -1038,8 +1038,9 @@ extend InterfaceEmitter {
             && !self._cg->opts.crash_handler
     }
 
-    /// Runtime arrays: the stack slot and its two weak
-    /// hooks, the fit check, the heap path, the owner and the view. Needs
+    /// Runtime arrays: the declarations of the stack slot and the fit
+    /// check's cold path (rt/stack_limit.c defines both, and the two hooks),
+    /// the fit check, the heap path, the owner and the view. Needs
     /// _index_check_helpers (`__kairo_ix`, the crash entries) and
     /// _cxx_alloc_helpers ahead (the global allocator's path, for a builtin
     /// tree without alloc_raw).
@@ -1061,9 +1062,7 @@ extend InterfaceEmitter {
             s->directive(at, "#define " + LowerTargets::rta_guard())
         }
 
-        var budget = self._cg->opts.stack_budget
-        var cap    = self._cg->opts.rta_cap()
-        var margin = self._cg->opts.rta_margin()
+        var cap = self._cg->opts.rta_cap()
 
         var pn  = LowerTargets::placement_tag()
         var low = LowerTargets::stack_low()
@@ -1076,25 +1075,17 @@ extend InterfaceEmitter {
         self._placement_block()
         var lines: [string]
 
-        // the slot: unset is all ones, so the hot path fails closed; in an
-        // executable its offset is a link-time constant (local-exec)
+        // the slot, rt/stack_limit.c's: unset is all ones, so the hot path
+        // fails closed. constinit, so a thread-local read is the bare TLS
+        // access with no wrapper call; in an executable its offset is a
+        // link-time constant (local-exec)
         var tm = if (self._cg->opts.freestanding) => ("") else => self._spell->program_tls_model()
         lines.push(
-            "inline constinit " + tl + up + " " + low + tm + " = ~static_cast<" + up + ">(0);",
+            "extern \"C\" { extern constinit " + tl + up + " " + low + tm + "; }",
         )
 
         lines.push(
-            "extern \"C\" [[gnu::weak]] bool " + LowerTargets::stack_query() + "(" + up + "* low) noexcept { (void)low; return false; }",
-        )
-
-        if self._cg->opts.elf {
-            lines.push(
-                "extern \"C\" { [[gnu::weak]] extern char " + LowerTargets::stack_floor() + "[]; }",
-            )
-        }
-
-        lines.push(
-            "extern \"C\" inline void " + LowerTargets::stack_set() + "(" + up + " low) noexcept { " + low + " = low; }",
+            "extern \"C\" [[gnu::cold]] bool " + LowerTargets::stack_slow() + "(" + z + " len, " + z + " size) noexcept;",
         )
 
         // "<t0>[-]<x><t1><y><t2>": y is printed only when t1 is not empty
@@ -1102,19 +1093,11 @@ extend InterfaceEmitter {
             lead + "const char* t0, " + z + " x, bool neg, const char* t1, " + z + " y, const char* t2) noexcept { " + die + " }",
         )
 
-        // every byte count of a runtime array, overflow-checked
+        // every byte count of a runtime array, overflow-checked. The cold
+        // path in rt/stack_limit.c calls it by its C name, so every object
+        // with this block emits it
         lines.push(
-            "inline " + z + " " + LowerTargets::rta_bytes() + "(" + z + " len, " + z + " size) noexcept { " + z + " bytes; if (__builtin_mul_overflow(len, size, &bytes)) ::__kairo_rta_die(\"array of \", len, false, \" elements of \", size, \" bytes does not fit in memory\"); return bytes; }",
-        )
-
-        var floor = if (self._cg->opts.elf) => ("else if (" + LowerTargets::stack_floor() + ") { lo = reinterpret_cast<" + up + ">(" + LowerTargets::stack_floor() + "); } ")
-                    else => ""
-        // the stack budget caps what a hook reports: from the
-        // first query's frame, the closest this side has to the stack's top
-        var cap_lo = if (budget > 0) => (f"if (sp > {budget}u && lo < sp - {budget}u) lo = sp - {budget}u; ")
-                     else => ""
-        lines.push(
-            "[[gnu::cold, gnu::noinline]] inline bool " + LowerTargets::stack_slow() + "(" + z + " len, " + z + " size) noexcept { " + z + " bytes = ::" + LowerTargets::rta_bytes() + "(len, size); if (bytes == 0) return true; " + up + " sp = reinterpret_cast<" + up + ">(__builtin_frame_address(0)); if (" + low + " == ~static_cast<" + up + ">(0)) { " + up + " lo = 0; if (::" + LowerTargets::stack_query() + "(&lo)) { } " + floor + "else { " + low + " = ~static_cast<" + up + ">(0) - 1; return false; } " + cap_lo + low + " = lo + " + f"{margin}" + "u; } return bytes <= " + f"{cap}" + "u && bytes <= sp && sp - bytes >= " + low + "; }",
+            "extern \"C\" [[gnu::used]] inline " + z + " " + LowerTargets::rta_bytes() + "(" + z + " len, " + z + " size) noexcept { " + z + " bytes; if (__builtin_mul_overflow(len, size, &bytes)) ::__kairo_rta_die(\"array of \", len, false, \" elements of \", size, \" bytes does not fit in memory\"); return bytes; }",
         )
 
         lines.push(

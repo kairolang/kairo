@@ -3994,7 +3994,8 @@ pub class LowerTargets {
 
     /// The fit check's cold path, `__kairo_stack_slow(len, size)`: the
     /// overflow check of `len * size`, the slot's first setting, and both
-    /// tests again.
+    /// tests again. rt/stack_limit.c defines it, with the slot and hooks
+    /// below.
     pub static fn stack_slow() -> string {
         return "__kairo_stack_slow"
     }
@@ -4051,7 +4052,7 @@ pub class LowerTargets {
         return "__kairo_stack_low"
     }
 
-    /// Hook 1: a weak function the preamble defines returning false; a
+    /// Hook 1: a weak function rt/stack_limit.c defines returning false; a
     /// strong definition anywhere in the program replaces it.
     pub static fn stack_query() -> string {
         return "__kairo_stack_query"
@@ -6079,6 +6080,24 @@ pub class LowerTargets {
     /// stack and no --stack-size is given.
     pub static fn stack_size_macro() -> string {
         return "__KAIRO_STACK_SIZE__"
+    }
+
+    /// Defined for the runtime's C sources as a runtime array's cap and
+    /// margin in bytes (LinkerOptions::rta_cap, rta_margin): rt/stack_limit.c's
+    /// cold path tests what the fit check the Kairo objects inline tests.
+    pub static fn rta_cap_macro() -> string {
+        return "__KAIRO_RTA_CAP__"
+    }
+
+    pub static fn rta_margin_macro() -> string {
+        return "__KAIRO_RTA_MARGIN__"
+    }
+
+    /// Defined for the runtime's C sources under --freestanding, which runs
+    /// one thread with no TLS: rt/stack_limit.c's slot is a plain global, as
+    /// the Kairo objects declare it.
+    pub static fn rta_plain_slot_macro() -> string {
+        return "__KAIRO_RTA_PLAIN_SLOT__"
     }
 
     /// Defined for the runtime's C sources of a program that defines handler

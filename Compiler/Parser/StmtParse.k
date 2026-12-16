@@ -87,7 +87,10 @@ import Parser::Shared::StringOperand::{
 import Support::FlagSet::FlagSet
 import Support::NullAddr::is_null_addr
 import Token::Token::Token
-import Token::TokenKind::TokenKind
+import Token::TokenKind::{
+    TokenKind,
+    opens_labeled_loop,
+}
 import std::c_char
 
 /// the body form of one match arm; parser-local. The AST records it
@@ -2895,13 +2898,9 @@ pub class <T: type> StmtParse {
         self.dyn()->advance()                 // consume identifier
         self.dyn()->advance(T::SkipNL::After) // consume `:`
 
-        var k = self.dyn()->resolve_kind_deep(self.dyn()->current_ptr())
-        var is_loop = k == TokenKind::KwWhile
-            || k == TokenKind::KwLoop
-            || k == TokenKind::KwFor
-            || k == TokenKind::KwEval // `label: eval for ...`
-
-        if !is_loop {
+        if !opens_labeled_loop(
+            self.dyn()->resolve_kind_deep(self.dyn()->current_ptr()),
+        ) {
             self.dyn()->diag->report(
                 DiagID::S059E,
                 start_range.start,

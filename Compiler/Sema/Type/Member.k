@@ -1066,6 +1066,11 @@ pub class <T: type> MemberTyping {
                             ) {
                             var sd = Deduction(self.dyn()->sc, &null)
                             sd.bind_from_record(canon_unqual(outer_t))
+                            // a construction's seed keeps its own parameters
+                            // to infer (CallTyping::construction_seed)
+                            var head: *Expr? = self.dyn()->ctor_head
+                            var me:   *Expr  = n
+                            sd.keep_unbound = is_last && head == me
                             var *sub? = sd.substitute(cur_type)
                             if sub != &null {
                                 cur_type = sub

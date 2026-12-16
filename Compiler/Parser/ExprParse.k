@@ -122,6 +122,7 @@ import Token::TokenKind::{
     is_builtin,
     is_literal,
     is_unary_operator,
+    opens_labeled_loop,
     token_kind_to_readable_string,
 }
 import Token::TokenSpan::TokenSpan
@@ -464,7 +465,7 @@ pub class <T: type> ExprParse {
             //    inside brackets.
             if self.dyn()->nl_depth == 0 && self.dyn()->ig_kind() == TokenKind::TkNewLine {
                 var nk = self.dyn()->peek_past_nl_kind()
-                if !is_unary_operator(nk) && self._infix_precedence(nk) != Self::Precedence::None {
+                if self._infix_only(nk) {
                     self.dyn()->advance(T::SkipNL::Only)
                     continue
                 }
@@ -875,6 +876,12 @@ pub class <T: type> ExprParse {
         }
 
         return Self::Precedence::None
+    }
+
+    /// an infix operator that cannot also open a statement: `* bar` after
+    /// a newline is a statement dereferencing `bar`, `== bar` is not.
+    priv fn _infix_only(self, k: TokenKind) -> bool {
+        return !is_unary_operator(k) && self._infix_precedence(k) != Self::Precedence::None
     }
 
     /// returns true if the token is an assignment operator.
@@ -2669,20 +2676,20 @@ pub class <T: type> ExprParse {
 
             /// ### named initializer:  Path '{' field (',' field)* '}'
             if self.dyn()->check(TokenKind::OpLBrace) {
-                // Suppressed in condition/scrutinee/iterable positions, where a
-                // trailing `{` is the block of the enclosing construct, not an
-                // initializer. The statement parser relies on us leaving `{` alone.
-                var suppressed = stop.has(Self::ExprStopKind::NoStructLiteral)
-                if suppressed {
-                    break // hand the `{` back to the caller (it's a block opener)
-                }
-
                 // Only a *type path* can be initialized. Reject `foo() { }`,
                 // `(a + b) { }`, `arr[i] { }` the base must be a name or a
                 // qualified/generic path, never a call/subscript/operator result.
                 base = self._flush_chain(base, &chain_steps, chain_start)
                 if !self._is_initializable_path(base) {
                     break // not a named-init; let the caller see the `{`
+                }
+
+                // In a head (if / while / for / match / where ...) the `{` is
+                // the body, handed back to the caller, unless the braces can
+                // only be this path's initializer.
+                if stop.has(Self::ExprStopKind::NoStructLiteral)
+                    && !self._head_brace_opens_init(base) {
+                    break
                 }
 
                 base = self._parse_named_initializer(base, stop)
@@ -4193,7 +4200,7 @@ pub class <T: type> ExprParse {
     /// head, `is_dotted` set and `has_braces` saying which was written.
     /// Where NoStructLiteral holds the `{` is left for the caller, as
     /// the postfix loop leaves it after a path: in `if x == .A { }`
-    /// it is the block.
+    /// it is the block, and in `if x == .A { v: 1 } {` the payload.
     ///
     /// precondition: current token is `.`
     priv fn _parse_dotted_variant(self, stop: Self::ExprStop) -> *Expr {
@@ -4216,8 +4223,9 @@ pub class <T: type> ExprParse {
         self.dyn()->advance() // consume the variant name
         var head_range = dot_range | name.range
 
-        var suppressed = stop.has(Self::ExprStopKind::NoStructLiteral)
-        var braces = !suppressed && self.dyn()->check(TokenKind::OpLBrace)
+        var braces = self.dyn()->check(TokenKind::OpLBrace)
+            && (!stop.has(Self::ExprStopKind::NoStructLiteral)
+                || self._head_brace_opens_init(&null))
         var e: *Expr? = null
         if braces {
             e = self._parse_init_braces(&null, head_range)
@@ -5380,6 +5388,115 @@ pub class <T: type> ExprParse {
             // a call. We let sema do the deep check; syntactically, a chain
             // ending in a type-ish step is admissible.
             return true
+        }
+
+        return false
+    }
+
+    /// In a head (NoStructLiteral: if / while / for / match / where ...),
+    /// whether the `{` at the cursor after the path `base` (null for `.V`)
+    /// opens its initializer instead of the body. The body wins wherever it
+    /// can parse. Reads the braces' first tokens and the token after their
+    /// closer:
+    ///   `{ name: v`, no loop after the `:`   a block cannot start so (a
+    ///       label stands only before a loop, S059E), so the initializer
+    ///       when the token after the `}` goes on with the head; else the
+    ///       body, which keeps S059E and swallows nothing after it.
+    ///   `{ }`   an empty body too. The initializer when no statement can
+    ///       start at the next token; when that is `{`, both parse and what
+    ///       the path names decides (_names_type).
+    ///   anything else   the body.
+    /// Newlines are skipped: the head reads across them (nl_push).
+    priv fn _head_brace_opens_init(self, base: *Expr?) -> bool {
+        if base != &null && !self._is_type_path(unwrap!(base)) {
+            return false
+        }
+
+        var open  = self.dyn()->c_idx
+        var first = self.dyn()->past_nl(open + 1)
+        var k     = self.dyn()->kind_at(first)
+        if k == TokenKind::OpRBrace {
+            var after = self.dyn()->kind_at(self.dyn()->past_nl(first + 1))
+            if after == TokenKind::OpLBrace {
+                return self._names_type(base)
+            }
+
+            return self._carries_head_on(after)
+        }
+
+        if k != TokenKind::LitIdentifier
+            || self.dyn()->kind_at(first + 1) != TokenKind::OpColon
+            || opens_labeled_loop(
+                self.dyn()->kind_at(self.dyn()->past_nl(first + 2)),
+            ) {
+            return false
+        }
+
+        // only reached by text that is S059E as a block
+        var close = self.dyn()->closer_of(open)
+        var after = self.dyn()->kind_at(self.dyn()->past_nl(close + 1))
+        return after == TokenKind::OpLBrace || self._carries_head_on(after)
+    }
+
+    /// a token that goes on with an expression and starts no statement that
+    /// can stand: `=>`, member access, an infix-only operator. `.x` would
+    /// start a dotted variant, which has no type to come from as a statement.
+    priv fn _carries_head_on(self, k: TokenKind) -> bool {
+        return k == TokenKind::OpFatArrow
+            || k == TokenKind::OpDot
+            || k == TokenKind::OpArrow
+            || k == TokenKind::OpQuestionDot
+            || k == TokenKind::OpQuestionArrow
+            || self._infix_only(k)
+    }
+
+    /// a name or a `::` path, generic arguments allowed: what can name a
+    /// type. `a.b` and `p->q` are values; their `{` in a head is the body.
+    priv fn _is_type_path(self, e: *Expr) -> bool {
+        if !isa<ChainExpr>(e) {
+            return isa<NamedIdentExpr>(e)
+        }
+
+        var *ce = cast<ChainExpr>(e)
+        if ce->base != &null && !isa_and_present<NamedIdentExpr>(ce->base) {
+            return false
+        }
+
+        for var i: usize = 0; i < ce->steps.size(); ++i {
+            var *st = ce->steps.get(i)
+            if st->access_kind != ChainExpr::AccessKind::ColonColon
+                || st->target != ChainExpr::StepTarget::Name {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    /// whether the path `base` names a type, for `T { } {` in a head, where
+    /// the initializer and an empty body both parse (_type_verdict). A name
+    /// the parser does not know (the builtin prelude, bound only in Sema; a
+    /// re-export; ffi; any qualified path) counts as a type when generic
+    /// arguments are written: `Vector<i32>` without its call is never a
+    /// condition, an iterable or a subject. `.V` (null) is no type.
+    priv fn _names_type(self, base: *Expr?) -> bool {
+        if isa_and_present<NamedIdentExpr>(base) {
+            var *ni = cast_present<NamedIdentExpr>(base)
+            if ni->name.kind == TokenKind::BiSelf {
+                return true
+            }
+
+            var v = self._type_verdict(ni->name)
+            if v != Self::NameVerdict::Unknown {
+                return v == Self::NameVerdict::Type
+            }
+
+            return ni->has_arg_list()
+        }
+
+        if isa_and_present<ChainExpr>(base) {
+            var *ce = cast_present<ChainExpr>(base)
+            return !ce->steps.is_empty() && ce->steps.get(ce->steps.size() - 1)->has_arg_list()
         }
 
         return false
@@ -6905,7 +7022,7 @@ pub class <T: type> ExprParse {
         }
 
         // hoisted miss: fall back to imported generics (unqualified surface).
-        return self._import_generic_fallback(tok)
+        return self._import_fallback(tok, Self::ImportProbe::Generic)
     }
 
     /// `Self` is the enclosing type WITH its arguments; `Self<T>` is never
@@ -6970,17 +7087,9 @@ pub class <T: type> ExprParse {
 
         // 2. hoisted table: the enclosing named modules, innermost first,
         //    then the file's root; the first level that has the name decides.
-        var levels: llvm::SmallVector<*DisambigNode, 4>
-        self._enclosing_scopes(&levels)
-        for var i: usize = 0; i < levels.size(); ++i {
-            var hr: LookupResult = self.dyn()->ctx->hoisted->lookup_tok_in(
-                levels[i],
-                tok,
-            )
-
-            if hr.found() {
-                return self._entries_verdict(hr)
-            }
+        var hr: LookupResult = self._hoisted_lookup(tok)
+        if hr.found() {
+            return self._entries_verdict(hr)
         }
 
         // 3. hoisted miss: consult imported generics. A positive hit is
@@ -6988,7 +7097,7 @@ pub class <T: type> ExprParse {
         //    commit `<` as generic args. A miss preserves the tentative path
         //    (also the correct home for unqualified imported generics whose
         //    genericity we cannot prove here).
-        if self._import_generic_fallback(tok) {
+        if self._import_fallback(tok, Self::ImportProbe::Generic) {
             return Self::GenericVerdict::Generic
         }
 
@@ -7017,6 +7126,78 @@ pub class <T: type> ExprParse {
         }
 
         return Self::GenericVerdict::Unknown
+    }
+
+    /// the first table level that has `tok`: each enclosing named module,
+    /// innermost first, then the root (_enclosing_scopes). Not found when
+    /// none has it.
+    priv fn _hoisted_lookup(self, tok: Token) -> LookupResult {
+        var levels: llvm::SmallVector<*DisambigNode, 4>
+        self._enclosing_scopes(&levels)
+        for var i: usize = 0; i < levels.size(); ++i {
+            var hr: LookupResult = self.dyn()->ctx->hoisted->lookup_tok_in(
+                levels[i],
+                tok,
+            )
+
+            if hr.found() {
+                return hr
+            }
+        }
+
+        return LookupResult::not_found()
+    }
+
+    /// what a name is, as far as the parser can tell.
+    enum NameVerdict derives u8 {
+        Type,    ///< a type parameter, or every entry a type
+        Value,   ///< a local binding, or every entry a variable or function
+        Unknown, ///< no table has it, or its entries disagree
+    }
+
+    /// Type or Value when every entry of one table level agrees.
+    priv static fn _entries_kind(hr: LookupResult) -> Self::NameVerdict {
+        var types  = true
+        var values = true
+        for var i: usize = 0; i < hr.entries->size(); ++i {
+            types  = types && (*hr.entries)[i].is_type()
+            values = values && (*hr.entries)[i].is_value()
+        }
+
+        if types {
+            return Self::NameVerdict::Type
+        }
+
+        return if (values) => Self::NameVerdict::Value else => Self::NameVerdict::Unknown
+    }
+
+    /// what the head-position name `tok` is, in _generic_verdict's order:
+    /// the lexical scope (a type parameter is a type, any other binding a
+    /// value), the first table level that has it, then the imports.
+    priv fn _type_verdict(self, tok: Token) -> Self::NameVerdict {
+        var b0: *LocalBinding? = self.dyn()->scope.lookup(
+            self.dyn()->ctx->get_spelling(tok),
+        )
+
+        if b0 != &null {
+            var *b = unwrap!(b0)
+            return if (b->is_tparam) => Self::NameVerdict::Type else => Self::NameVerdict::Value
+        }
+
+        var hr: LookupResult = self._hoisted_lookup(tok)
+        if hr.found() {
+            return Self::_entries_kind(hr)
+        }
+
+        if self._import_fallback(tok, Self::ImportProbe::Type) {
+            return Self::NameVerdict::Type
+        }
+
+        if self._import_fallback(tok, Self::ImportProbe::Value) {
+            return Self::NameVerdict::Value
+        }
+
+        return Self::NameVerdict::Unknown
     }
 
     /// `<` after `qual::name`. A qualifier with a table node (this file's,
@@ -7304,12 +7485,13 @@ pub class <T: type> ExprParse {
         return id
     }
 
-    /// lazy import-edge fallback for unqualified generic disambiguation.
+    /// lazy import-edge fallback for unqualified generic disambiguation,
+    /// and for whether a name is a type or a value (`want`).
     ///
     /// On a hoisted-table MISS, walk this fid's import edges (written
     /// by the PP in declaration order, Compiler/Spec/Pipeline.md #2 lazy-not-merge)
-    /// and ask each edge's SOURCE fid whether the probed name is a
-    /// generic. Full mode only the index barrier (CompilerInstance
+    /// and ask each edge's SOURCE fid whether the probed name is `want`.
+    /// Full mode only the index barrier (CompilerInstance
     /// wait_group(5)) guarantees every imported fid is already indexed
     /// in the GlobalDisambigTable, so `lookup_in(fid, name)` is safe.
     ///
@@ -7327,7 +7509,7 @@ pub class <T: type> ExprParse {
     ///          full resolution. Collisions are ImportResolution's problem, not
     ///          the parser's (Compiler/Spec/Pipeline.md #2, lazy-not-merge bullet). NO merge
     ///          of disambig tables, ever.
-    priv fn _import_generic_fallback(self, tok: Token) -> bool {
+    priv fn _import_fallback(self, tok: Token, want: Self::ImportProbe) -> bool {
         var gs: *GlobalDisambigTable? = self._import_index()
         if gs == &null {
             return false
@@ -7346,7 +7528,7 @@ pub class <T: type> ExprParse {
 
             /// ## wildcard edge: probe unmapped
             if id->is_wildcard {
-                if self._src_name_is_generic(unwrap!(gs), fid, probe) {
+                if self._src_name_is(unwrap!(gs), fid, probe, want) {
                     return true
                 }
 
@@ -7358,7 +7540,7 @@ pub class <T: type> ExprParse {
                 for var j: usize = 0; j < id->items.size(); ++j {
                     var it = id->items[j]
                     if it.is_wildcard {
-                        if self._src_name_is_generic(unwrap!(gs), fid, probe) {
+                        if self._src_name_is(unwrap!(gs), fid, probe, want) {
                             return true
                         }
 
@@ -7376,10 +7558,11 @@ pub class <T: type> ExprParse {
                     }
 
                     // matched the alias/name the user wrote: resolve the ORIGINAL.
-                    if self._src_name_is_generic(
+                    if self._src_name_is(
                         unwrap!(gs),
                         fid,
                         self.dyn()->ctx->get_spelling(orig_tok),
+                        want,
                     ) {
                         return true
                     }
@@ -7394,17 +7577,33 @@ pub class <T: type> ExprParse {
         return false
     }
 
-    /// cross-file "is this name a generic in fid?" boolean.
-    /// Reads `is_generic()` off the source fid's frozen DisambigEntry: a
-    /// pure name-domain bool, no cross-TU imm hazard (the source table
-    /// interns the string itself).
-    priv inline fn _src_name_is_generic(self,
-                                        gs:         *GlobalDisambigTable,
-                                        fid:        u32,
-                                        const name: string) -> bool {
+    /// what _import_fallback asks of a source file's entries for a name.
+    enum ImportProbe derives u8 {
+        Generic, ///< any entry is generic
+        Type,    ///< every entry is a type
+        Value,   ///< every entry is a variable or a function
+    }
+
+    /// cross-file "is this name `want` in fid?" boolean.
+    /// Reads the source fid's frozen DisambigEntry: a pure name-domain
+    /// bool, no cross-TU imm hazard (the source table interns the string
+    /// itself).
+    priv inline fn _src_name_is(self,
+                                gs:         *GlobalDisambigTable,
+                                fid:        u32,
+                                const name: string,
+                                want:       Self::ImportProbe) -> bool {
         var lr = gs->lookup_in(fid, name)
         if !lr.found() {
             return false
+        }
+
+        if want == Self::ImportProbe::Type {
+            return Self::_entries_kind(lr) == Self::NameVerdict::Type
+        }
+
+        if want == Self::ImportProbe::Value {
+            return Self::_entries_kind(lr) == Self::NameVerdict::Value
         }
 
         for var i: usize = 0; i < lr.entries->size(); ++i {

@@ -191,9 +191,8 @@ pub class Deduction derives Substitution {
 
     /// `owner`'s deduced arguments, appended to `out` in parameter order,
     /// a type pack flat (its elements, as InstanceEntry::args keeps them);
-    /// false on an unbound or still-dependent binding. `open`: a dependent
-    /// binding is an argument too (`Box(u)` in `fn <U>` is `Box<U>`).
-    fn bound_args(self, owner: *Decl, @inout out: [*Type], open: bool = false) -> bool {
+    /// false on an unbound or still-dependent binding.
+    fn bound_args(self, owner: *Decl, @inout out: [*Type]) -> bool {
         var gps = self.tu.generic_params_of(owner)
         for var i: usize = 0; i < gps.size(); ++i {
             var *gp = gps[i]
@@ -208,7 +207,7 @@ pub class Deduction derives Substitution {
                 }
 
                 for var k: usize = 0; k < els.size(); ++k {
-                    if els[k]->is_open_arg() && !open {
+                    if els[k]->is_open_arg() {
                         return false
                     }
 
@@ -221,7 +220,7 @@ pub class Deduction derives Substitution {
             // `push` on `[Op]` in L<T>'s body binds T := Op, which is L<T>::Op
             // there: a dependent call (dep_args), as through `[T]`.
             var *b? = self.lookup(owner, gp->index)
-            if b == &null || b->is_open_arg() && !open {
+            if b == &null || b->is_open_arg() {
                 return false
             }
 

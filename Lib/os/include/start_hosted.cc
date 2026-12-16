@@ -33,11 +33,11 @@
  *   when asked for.
  *
  *   The file also holds the stack-limit hook of runtime arrays,
- *   __kairo_stack_query, on Linux, macOS and Windows. Every Kairo
- *   object carries a weak one that answers "unknown", which sends every
- *   runtime array to the heap. This one is weak too and wins because this object is
- *   the link's first; a program's own strong definition still wins over
- *   both. It reports the lowest address the calling thread's stack can
+ *   __kairo_stack_query, on Linux, macOS and Windows. The runtime's
+ *   rt/stack_limit.c carries a weak one that answers "unknown", which sends
+ *   every runtime array to the heap. This one is weak too and wins because
+ *   this object is the link's first and stack_limit's links lazily, after it;
+ *   a program's own strong definition still wins over both. It reports the lowest address the calling thread's stack can
  *   reach. The compiler's side caps that at the stack budget, adds its
  *   margin and keeps the answer in a thread-local slot, so it asks once per
  *   thread and nothing is cached here. Images with no OS do not link this
@@ -224,7 +224,7 @@ extern "C" __attribute__((weak)) bool __kairo_stack_query(uintptr_t *low) noexce
 
 #elif defined(_WIN32)
 
-// Every Kairo object that uses a runtime array carries the weak default too:
+// rt/stack_limit.c carries the weak default too:
 // lld-link keeps the first of two weak definitions in MinGW mode, and with
 // -lld-allow-duplicate-weak, which the toolchain passes, for MSVC.
 extern "C" __declspec(dllimport) void __stdcall GetCurrentThreadStackLimits(uintptr_t *, uintptr_t *) noexcept;

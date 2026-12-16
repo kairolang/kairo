@@ -120,25 +120,9 @@ pub class GenericArgs {
                    given:    usize,
                    written:  bool,
                    site:     SourceRange) -> bool {
-        var total           = gps.size()
-        var required: usize = 0
-        var has_pack        = false
-        for var i: usize = 0; i < total; ++i {
-            var *gp = gps[i]
-            if is_null_addr(gp) {
-                continue
-            }
-
-            if gp->is_pack {
-                has_pack = true
-                continue
-            }
-
-            if gp->default_type == &null {
-                required += 1
-            }
-        }
-
+        var total    = gps.size()
+        var has_pack = false
+        var required = GenericArgs::required_args(gps, &has_pack)
         if !written && given == 0 && total == 0 {
             return true
         }
@@ -407,6 +391,63 @@ pub class GenericArgs {
         }
 
         return pos
+    }
+
+    /// How many of `gps` a list has to give: those with no default and no
+    /// pack. `has_pack` set when one is a pack.
+    static fn required_args(gps: FrozenList<*GenericParamDecl>, has_pack: *bool) -> usize {
+        var required: usize = 0
+        for var i: usize = 0; i < gps.size(); ++i {
+            var *gp = gps[i]
+            if is_null_addr(gp) {
+                continue
+            }
+
+            if gp->is_pack {
+                *has_pack = true
+                continue
+            }
+
+            if gp->default_type == &null {
+                required += 1
+            }
+        }
+
+        return required
+    }
+
+    /// A list of `given` arguments, or none, on generic `d` (a record or an
+    /// alias) leaves a parameter with no default unfilled. A construction
+    /// infers the rest from its arguments (CallTyping::construction_seed);
+    /// anywhere else it is R032E.
+    static fn leaves_required(d: *Decl?, given: usize) -> bool {
+        var gps      = decl_generic_params(NameLookup::representative(d))
+        var has_pack = false
+        return gps.size() > 0 && given < GenericArgs::required_args(gps, &has_pack)
+    }
+
+    /// Generic record `rep` over its own parameters, the type its body
+    /// names itself by: a construction's seed with every argument left to
+    /// infer.
+    static fn own_pattern(sc: *SemaContext, rep: *Decl?) -> *Type? {
+        var gps          = decl_generic_params(rep)
+        var own: [*Type]
+        for var i: usize = 0; i < gps.size(); ++i {
+            own.push(unwrap!(sc->types->generic_param(rep, gps[i]->index, gps[i]->is_pack)))
+        }
+
+        return sc->types->record(rep, unsafe &own)
+    }
+
+    /// `t` is `rep`'s own parameter `i`, as `rep`'s body names it: in a
+    /// construction's seed, a parameter of the record still to infer.
+    static fn is_own_param(t: *Type?, rep: *Decl?, i: usize) -> bool {
+        var *g? = dyn_cast_if_present<GenericParamType>(canon_unqual(t))
+        return g != &null
+            && g->param_index == i as u32
+            && NameLookup::representative(g->owner) == NameLookup::representative(
+                rep,
+            )
     }
 
     static fn is_record_decl(d: *Decl?) -> bool {

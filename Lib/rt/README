@@ -13,7 +13,9 @@ Flat, one file per function family, the way compiler-rt's lib/builtins is.
 The driver compiles EVERY .c/.cc/.cpp directly in this directory
 (CompilerInstance::_runtime_sources enumerates it, sorted), so a new
 source file is picked up with no driver change; a header or this README
-is never compiled. Each object is <cache>/kairo/<stem>.o, so stems must be
+is never compiled. stack_limit.c is the one file the driver names: it is
+compiled on every tier, with no OS and under the bare flags too, and
+linked lazily. Each object is <cache>/kairo/<stem>.o, so stems must be
 unique, and a subdirectory is NOT searched.
 
     crash.h            public: kairo_rt_crash (+ _exit, signal), the crash path
@@ -42,6 +44,14 @@ unique, and a subdirectory is NOT searched.
     fmt_float.c          the kairo_rt_fmt_<format> entry points
     libm_f128.c        sqrtf128 and fmaf128, weak, where the C library has no
                        *f128 functions; binary128 in integer arithmetic
+    stack_limit.c      a runtime array's stack limit: the slot
+                       __kairo_stack_low, the weak hook __kairo_stack_query,
+                       the linker script's __kairo_stack_floor,
+                       __kairo_stack_set and the fit check's cold path
+                       __kairo_stack_slow. No header: the compiler declares
+                       what a Kairo object calls, and the cold path calls the
+                       object's __kairo_rta_bytes. Compiled to nothing unless
+                       the driver passes __KAIRO_RTA_CAP__
 
 Headers
 -------
@@ -62,7 +72,8 @@ Everything with external linkage is kairo_rt_*: these objects link into
 user programs, so an unprefixed name would collide with the user's. The
 exceptions are kairo_global_* (global_alloc.h), an ABI the compiler writes
 strong definitions of, and libm_f128.c's sqrtf128 / fmaf128, the C
-library's own names, defined weakly and only where it has none. A
+library's own names, defined weakly and only where it has none, and
+stack_limit.c's __kairo_stack_*, an ABI the os layer and programs bind. A
 helper one file calls in another is kairo_rt_<area>_<name>_ (the trailing
 underscore marks it internal: declared in <area>_impl.h, never in a public
 header); a helper used in one file stays `static`.

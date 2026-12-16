@@ -2822,7 +2822,10 @@ pub class <T: type> CallTyping {
             }
 
             if self.dyn()->tu.is_type_decl(d) {
+                var head: *Expr? = self.dyn()->ctor_head
+                self.dyn()->ctor_head = callee
                 var rec: *Type? = self.dyn()->denoted_type(callee)
+                self.dyn()->ctor_head = head
                 if rec == &null {
                     // `type G = T::Guard; G(x)`: an alias of a nested type of a
                     // `: type` parameter has no type until an instance names
@@ -2904,7 +2907,10 @@ pub class <T: type> CallTyping {
                 self.dyn()->mark_subscript_use(unwrap!(ce->base), SUB_RECV)
             }
 
+            var head: *Expr? = self.dyn()->ctor_head
+            self.dyn()->ctor_head = callee
             self.dyn()->type_of(callee, &null)
+            self.dyn()->ctor_head = head
             if !ce->has_optional_chaining() {
                 return self._chain_call(n, ce, callee)
             }
@@ -4643,65 +4649,133 @@ pub class <T: type> CallTyping {
         }
     }
 
-    /// The record construction `n` makes, its callee denoting `rec`. A
-    /// generic record named with no list denotes its pattern
-    /// (ExprTyper::type_from_type_decl). In a body of its own (the class, an
-    /// `extend` of it, a member of either) it stays that, the current
-    /// instance there, as for a name on a path (GenericArgs::own_instance);
-    /// anywhere else the construction infers the arguments
-    /// (_infer_record). `rec` itself for any other type; null, `n`
-    /// poisoned, when nothing is inferred.
+    /// The record construction `n` makes, its callee denoting `rec`: `rec`
+    /// itself, or the instance it infers when its callee names a generic
+    /// record or alias with no list or a short one (construction_seed).
+    /// Null, `n` poisoned, when nothing is inferred.
     priv fn _construction_type(self, n: *CallExpr, rec: *Type) -> *Type? {
-        var rt: *RecordType? = dyn_cast_if_present<RecordType>(rec)
-        if rt == &null {
+        var owner: *Decl? = null
+        var gargs         = FrozenList<ChainType::GenericArg>()
+        if !self.construction_seed(n->callee, rec, &owner, &gargs) {
             return rec
+        }
+
+        return self._infer_record(n, rec, unwrap!(owner), gargs)
+    }
+
+    /// Whether `rec`, what construction head `head` denotes, is a seed: a
+    /// generic Kairo record written with its arguments left to infer from
+    /// the construction (CLASSINFER). `Box` with no list, `P<i64>` short of
+    /// `class <T, U> P`, `Outer<i32>::Gin` through an instance, an alias of
+    /// one of them (`B3` of `type <T> B3 = Box<T>`, whose body is the
+    /// seed). `owner` is set to the declaration whose parameters are
+    /// inferred, the record or the alias; `gargs` to the list written on
+    /// the head. A bare name in a body of the record's own, with no
+    /// instance before it, is the current instance there, as on a path
+    /// (GenericArgs::own_instance), and no seed. An imported class
+    /// template is clang's to deduce, as C++ does.
+    fn construction_seed(self,
+                         head:  *Expr?,
+                         rec:   *Type?,
+                         owner: *(*Decl?),
+                         gargs: *FrozenList<ChainType::GenericArg>) -> bool {
+        var rt: *RecordType? = dyn_cast_if_present<RecordType>(
+            canon_unqual(rec),
+        )
+
+        if rt == &null || head == &null {
+            return false
         }
 
         var rep: *Decl? = NameLookup::representative(rt->decl)
-        var gps         = decl_generic_params(rep)
-        // An imported class template's is clang's to deduce, as C++ does.
-        if rt->decl != rep
-            || rt->outer != &null
-            || gps.size() == 0
-            || rt->args.size() != gps.size()
-            || !GenericArgs::is_record_decl(rep)
+        if !GenericArgs::is_record_decl(rep)
+            || decl_generic_params(rep).size() == 0
             || decl_is_imported(rep) {
-            return rec
+            return false
         }
 
-        for var i: usize = 0; i < gps.size(); ++i {
-            var g: *GenericParamType? = dyn_cast_if_present<GenericParamType>(
-                canon_unqual(rt->args[i]),
-            )
+        var e:     *Expr?           = self.dyn()->tu.strip_parens(head)
+        var id:    *NamedIdentExpr? = dyn_cast_if_present<NamedIdentExpr>(e)
+        var ce:    *ChainExpr?      = dyn_cast_if_present<ChainExpr>(e)
+        var hd:    *Decl?           = null
+        var listed                  = false
+        if id != &null {
+            hd     = id->resolved_decl
+            *gargs = id->generic_args
+            listed = id->has_arg_list()
+        } else if ce != &null && ce->steps.size() > 0 {
+            var *st = ce->steps.get(ce->steps.size() - 1)
+            hd     = st->resolved_decl
+            *gargs = st->generic_args
+            listed = st->has_arg_list()
+        }
 
-            if g == &null || g->owner != rep || g->param_index != i as u32 {
-                return rec
+        var hrep: *Decl? = NameLookup::representative(hd)
+        if hrep == &null || listed && !GenericArgs::leaves_required(hrep, gargs->size()) {
+            return false
+        }
+
+        var ta: *TypeAliasDecl? = dyn_cast_if_present<TypeAliasDecl>(hrep)
+        if ta != &null {
+            if ta->is_associated || ta->generic_params.size() == 0 {
+                return false
+            }
+
+            *owner = hrep
+            return true
+        }
+
+        if hrep != rep {
+            return false
+        }
+
+        var open = false
+        for var i: usize = 0; i < rt->args.size(); ++i {
+            open = open || GenericArgs::is_own_param(rt->args[i], rep, i)
+        }
+
+        if !open {
+            return false
+        }
+
+        if !listed && rt->outer == &null {
+            var own: *Type? = self.dyn()->own_instance(rep, *gargs, unwrap!(e), unwrap!(e)->range)
+            if own != &null {
+                return false
             }
         }
 
-        var none        = FrozenList<ChainType::GenericArg>()
-        var own: *Type? = self.dyn()->own_instance(rep, none, n, n->range)
-        if own != &null {
-            return rec
-        }
-
-        return self._infer_record(n, unwrap!(rep))
+        *owner = hrep
+        return true
     }
 
     /// `Box(4)` for `class <T> Box { fn Box(self, v: T) }` is `Box<i32>(4)`,
-    /// and `Box(u)` in `fn <U>` is `Box<U>(u)`: the record's arguments are
-    /// inferred by the rule a generic function call has. Each constructor
-    /// of the primary is a candidate ([over.match.class.deduct]: a partial
-    /// specialization's take no part), its parameters deduce the record's,
-    /// a default fills one no argument gives, and overload resolution picks
-    /// one. Where nothing can be deduced (no constructor declared, an
-    /// argument only an instance types), the name reads as if `<>` were
-    /// written: R032E unless every parameter has a default.
-    priv fn _infer_record(self, n: *CallExpr, rep: *Decl) -> *Type? {
+    /// and `Box(u)` in `fn <U>` is `Box<U>(u)`: seed `seed`'s open
+    /// arguments are inferred by the rule a generic function call has
+    /// (OverloadResolution::infer_construction), the primary's
+    /// constructors the candidates ([over.match.class.deduct]: a partial
+    /// specialization's take no part). With no constructor declared, or an
+    /// argument only an instance types, the head reads as if its list were
+    /// complete (listed_construction).
+    priv fn _infer_record(self,
+                          n:     *CallExpr,
+                          seed:  *Type,
+                          owner: *Decl,
+                          gargs: FrozenList<ChainType::GenericArg>) -> *Type? {
+        var rep: *Decl? = NameLookup::representative(
+            self.dyn()->tu.record_decl(seed),
+        )
+
         var cands: [*Decl]
         self._ctors_of(rep, &cands)
         if cands.size() == 0 {
-            return self._listed_record(n, rep)
+            return self.listed_construction(
+                n,
+                n->callee->range,
+                seed,
+                owner,
+                gargs,
+            )
         }
 
         var args: [ArgInfo]
@@ -4711,48 +4785,67 @@ pub class <T: type> CallTyping {
         }
 
         var _ctx = OvlCallScope(&self.dyn()->ovl)
-        self.dyn()->ovl.call_syntax  = true
-        self.dyn()->ovl.call_expr    = n
-        self.dyn()->ovl.infer_record = rep
-        var r = OvlResult()
-        r = self.dyn()->ovl.resolve(
+        self.dyn()->ovl.call_syntax = true
+        self.dyn()->ovl.call_expr   = n
+        var listed = false
+        var t: *Type? = self.dyn()->ovl.infer_construction(
             &cands,
             &args,
-            true,
+            seed,
+            owner,
             n->range,
-            self.dyn()->tu.decl_name(rep),
+            self.dyn()->tu.decl_name(owner),
+            &listed,
         )
 
-        if r.outcome == OvlOutcome::Dependent || r.outcome == OvlOutcome::Deferred {
-            return self._listed_record(n, rep)
+        if listed {
+            return self.listed_construction(
+                n,
+                n->callee->range,
+                seed,
+                owner,
+                gargs,
+            )
         }
 
-        if r.outcome != OvlOutcome::Selected {
+        if t == &null {
             self.dyn()->poison_only(n)
-            return &null
         }
-
-        var targs: [*Type]
-        if !r.ded.bound_args(rep, &targs, true) {
-            return self._listed_record(n, rep) // a pack no argument opened: `Tup()` is `Tup<>`
-        }
-
-        return self.dyn()->record_at(rep, unsafe &targs, false)
-    }
-
-    /// `rep` named in construction `n` as if `<>` were written: its
-    /// defaulted instance, or R032E (null, `n` poisoned).
-    priv fn _listed_record(self, n: *CallExpr, rep: *Decl) -> *Type? {
-        var none = FrozenList<ChainType::GenericArg>()
-        var t: *Type? = self.dyn()->type_from_type_decl(
-            rep,
-            none,
-            true,
-            n,
-            n->callee->range,
-        )
 
         return t
+    }
+
+    /// A construction `n` whose arguments are not inferred here, its head
+    /// at `site` written as `gargs` on `owner`: read as if that list were
+    /// complete, the defaults filling the rest, through the instance a
+    /// nested class is named through. R032E (null, `n` poisoned) when a
+    /// parameter has none.
+    fn listed_construction(self,
+                           n:     *Expr,
+                           site:  SourceRange,
+                           seed:  *Type,
+                           owner: *Decl,
+                           gargs: FrozenList<ChainType::GenericArg>) -> *Type? {
+        var t: *Type? = self.dyn()->type_from_type_decl(
+            owner,
+            gargs,
+            true,
+            n,
+            site,
+        )
+
+        var rt: *RecordType? = dyn_cast_if_present<RecordType>(
+            canon_unqual(seed),
+        )
+
+        if t == &null || rt == &null || rt->outer == &null {
+            return t
+        }
+
+        var sd = Deduction(self.dyn()->sc, &null)
+        sd.bind_from_record(rt->outer)
+        var sub: *Type? = sd.substitute(t)
+        return if (sub != &null) => (sub) else => t
     }
 
     /// `T(args)` on a generic parameter. Typed as T when one of T's bounds

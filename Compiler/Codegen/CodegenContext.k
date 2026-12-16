@@ -30,6 +30,7 @@ import AST::Context::TranslationUnit::TranslationUnit
 import AST::LangItems::HandlerKind
 import AST::VisibilityFacts::is_library_tu
 import Codegen::Sink::EmitSink::EmitSink
+import Config::Linker::LinkerOptions
 import Config::Target::ObjectFormat
 import Preprocessor::PreprocessorSymbolTable::PreprocessorSymbolTable
 import Support::NullAddr::is_null_addr
@@ -135,24 +136,10 @@ pub class EmitOptions {
 
     fn EmitOptions(self) { }
 
-    /// A runtime array's cap, the most bytes one takes on the stack: 256
-    /// KiB, or a quarter of a stack below 1 MiB the build knows.
+    /// A runtime array's cap, the most bytes one takes on the stack
+    /// (LinkerOptions::rta_cap).
     fn rta_cap(const self) -> u64 {
-        if self.stack_budget > 0 && self.stack_budget < ((1 as u64) << 20) {
-            return self.stack_budget / 4
-        }
-
-        return (256 as u64) << 10
-    }
-
-    /// The room a runtime array leaves below it: 64 KiB, or an eighth of a
-    /// stack below 1 MiB.
-    fn rta_margin(const self) -> u64 {
-        if self.stack_budget > 0 && self.stack_budget < ((1 as u64) << 20) {
-            return self.stack_budget / 8
-        }
-
-        return (64 as u64) << 10
+        return LinkerOptions::rta_cap(self.stack_budget)
     }
 }
 

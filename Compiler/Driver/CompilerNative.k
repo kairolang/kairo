@@ -44,6 +44,7 @@ import Config::LibraryRoots::{
     OS_ROOT,
     library_roots,
 }
+import Config::Linker::LinkerOptions
 import Config::ResourceLayout::ResourceLayout
 import Diagnostic::Engine::DiagEngine
 import Diagnostic::Registry::DiagID
@@ -128,8 +129,13 @@ extend CompilerInstance {
     /// before the C library is searched.
     prot fn _link_heap_only(self) -> bool {
         var before = self._native_objs.size()
+        var lazy   = self._lib_lazy.size()
         if !self._compile_runtime() {
             return false
+        }
+
+        while self._lib_lazy.size() > lazy {
+            self._lib_lazy.pop()
         }
 
         var heap: [string]
@@ -158,8 +164,10 @@ extend CompilerInstance {
         }
 
         self._rt_prestart_tried = true
+        // the bare flags' runtime is known after code generation
         var *fe_rt = &self.invocation()->frontend
         if self._kairo_inputs == 0
+            || self._bare_runtime()
             || fe_rt->stops_before_codegen()
             || !fe_rt->emit_obj
             || self.invocation()->linker.inputs_only()
@@ -339,6 +347,22 @@ extend CompilerInstance {
         var stack_def = self._stack_size_define()
         if !stack_def.is_empty() {
             extra.push("-D" + stack_def)
+        }
+
+        // rt/stack_limit.c's cold path tests what the fit check the Kairo
+        // objects inline tests: the same cap and margin, and a plain slot
+        // where they declare one (--freestanding, no TLS)
+        var budget = self.invocation()->stack_size_macro_value() as u64
+        extra.push(
+            f"-D{LowerTargets::rta_cap_macro()}={LinkerOptions::rta_cap(budget)}",
+        )
+
+        extra.push(
+            f"-D{LowerTargets::rta_margin_macro()}={LinkerOptions::rta_margin(budget)}",
+        )
+
+        if self.invocation()->lang.freestanding {
+            extra.push("-D" + LowerTargets::rta_plain_slot_macro())
         }
 
         // The handlers the runtime's C calls itself; settled before the batch
@@ -523,9 +547,13 @@ extend CompilerInstance {
             }
 
             // uefi_main's efi_main joins only when the program has none;
-            // the rest of a UEFI runtime links whole, --freestanding too
+            // the rest of a UEFI runtime links whole, --freestanding too.
+            // stack_limit joins only for an object with a runtime array: its
+            // cold path calls that object's __kairo_rta_bytes, which a
+            // program with none does not define.
             var stem = Path::stem_of(self._rt_objs[i])
-            if stem == "uefi_main" || (lazy && !uefi) {
+            var lazy_one = stem == "uefi_main" || stem == ResourceLayout::stack_limit_stem()
+            if lazy_one || (lazy && !uefi) {
                 self._lib_lazy.push(self._rt_objs[i].copy())
             } else {
                 self._native_objs.push(self._rt_objs[i].copy())
@@ -959,8 +987,16 @@ extend CompilerInstance {
     /// runtime_linked).
     ///
     /// With neither the builtin library nor the os layer in the build (the
-    /// bare flags, --no-builtins --no-oslib ...) nothing calls into a
-    /// runtime, and none is compiled, whatever roots the command line names.
+    /// bare flags, _bare_runtime) nothing calls into a runtime but a runtime
+    /// array, and none is compiled, whatever roots the command line names,
+    /// except rt/stack_limit.c when an object of the run has a runtime array.
+    ///
+    /// rt/stack_limit.c (_stack_limit_source) is header-free and compiled on
+    /// every tier: a runtime array is the same feature on each, and every
+    /// object that has one names its slot and cold path. Under the bare flags
+    /// only for such an object (runtime_array_objects, known after code
+    /// generation, so that tier starts no runtime early: prestart_runtime);
+    /// its push is the one place that tier's handling would change.
     /// Soft floats still take their helpers (_builtins_sources).
     prot fn _runtime_sources(self) -> [InputKind] {
         var out: [InputKind]
@@ -970,6 +1006,13 @@ extend CompilerInstance {
         var tt = llvm::Triple(
             llvm::Triple::normalize(kairo::sref(self._effective_triple())),
         )
+
+        var bare  = self._bare_runtime()
+        var stack = self._stack_limit_source()
+        if !stack.is_empty()
+            && (!bare || self.runtime_array_objects || self._links_native_objects()) {
+            out.push(classify_input(stack, ""))
+        }
 
         // An x86_64 Multiboot image enters in 32-bit code that maps memory
         // and enters long mode (ImageScript): the script's entry is in this
@@ -986,7 +1029,7 @@ extend CompilerInstance {
         // leaving the os layer in: with builtin in the build its runtime
         // still needs the nolibc headers and the os runtime
         // (_os_include_dir).
-        if inv->pp.no_builtins && !inv->pp.searches_root(OS_ROOT) {
+        if bare {
             self._push_builtins(&out)
             return out
         }
@@ -1125,6 +1168,12 @@ extend CompilerInstance {
                 "",
             )
 
+            // pushed above, on every tier
+            var stem = Path(k.path).stem()
+            if stem == ResourceLayout::stack_limit_stem() {
+                continue
+            }
+
             // Of Lib/rt an os-layer target takes the formatter, which is plain
             // C, and the heap: mimalloc over the os layer's pages, the large
             // block helpers and the global allocator's default. The crash
@@ -1132,7 +1181,6 @@ extend CompilerInstance {
             // StaticHeap and nolibc_rt.c's defaults: its code has one 64 KiB
             // segment, and mimalloc's would take much of it.
             if !inc.is_empty() {
-                var stem = Path(k.path).stem()
                 var heap = stem == "mimalloc" || stem == "heap" || stem == "global_alloc"
                 if !stem.starts_with("fmt_") && (!heap || self._x86_code16()) {
                     continue
@@ -1355,6 +1403,57 @@ extend CompilerInstance {
         }
 
         return cands
+    }
+
+    /// The bare flags: neither the builtin library nor the os layer in the
+    /// build (_runtime_sources).
+    prot fn _bare_runtime(self) -> bool {
+        var *inv = self.invocation()
+        return inv->pp.no_builtins && !inv->pp.searches_root(OS_ROOT)
+    }
+
+    /// True when the command line gives objects or archives to link. Under
+    /// the bare flags no plan says whether they hold a runtime array, and
+    /// stack_limit.o joins lazily, so such a run takes it (_runtime_sources).
+    prot fn _links_native_objects(self) -> bool {
+        for *k in self._inputs {
+            if k->cls == InputClass::LinkInput {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// A link of objects alone under the bare flags: no Kairo source starts
+    /// the runtime, yet an object a bare `kairo -c` wrote with a runtime
+    /// array references stack_limit.o. --kairo-lib builds it into the
+    /// library instead.
+    prot fn _bare_object_link(self) -> bool {
+        return self._bare_runtime()
+            && !self._link_out.is_empty()
+            && self._links_native_objects()
+            && !self._links_kairo_lib()
+    }
+
+    /// <runtime root>/rt/stack_limit.c, "" when the root or the file is
+    /// missing (_runtime_sources).
+    prot fn _stack_limit_source(self) -> string {
+        var rroot = self._runtime_root()
+        if rroot.is_empty() {
+            return ""
+        }
+
+        var p = Path::join_str(
+            Path::join_str(rroot, ResourceLayout::rt_subdir()),
+            ResourceLayout::stack_limit_source(),
+        )
+
+        if !LinkFS::is_file(p) {
+            return ""
+        }
+
+        return p
     }
 
     /// The os layer's runtime is linked whole (_runtime_sources): an

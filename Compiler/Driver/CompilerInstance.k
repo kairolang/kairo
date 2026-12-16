@@ -333,6 +333,11 @@ pub class CompilerInstance {
     /// on what other files' headers borrow from it and on which headers
     /// include each other (FrontendAction).
     pub var header_graph: [u32]
+    /// An object of this run has a runtime array: some TU's plan says so,
+    /// a reused object's included, since its key's fill made the plan
+    /// (FrontendAction). Under the bare flags the runtime is
+    /// rt/stack_limit.c alone, and only then (_runtime_sources).
+    pub var runtime_array_objects: bool = false
     /// The sysroot generator refused (or failed) for this --target
     /// (_sysroot_from_generator): the run exits 2 (3 on a failed build)
     /// rather than 1, as `ksys ensure` would (Compiler/Spec/SysRoot.md 8).
@@ -1850,7 +1855,8 @@ pub class CompilerInstance {
 
         // C/C++ inputs follow the run's action (_compile_sources); the
         // runtime compiles to objects, and only when Kairo objects were
-        // emitted, since an --emit without obj asks for none.
+        // emitted, since an --emit without obj asks for none, or for a bare
+        // link of objects alone (_bare_object_link).
         if !result.aborted && self._diag->error_count() == 0 {
             var _t = TimeRegion("NativeCompile")
             if !self._compile_sources(natives) {
@@ -1859,7 +1865,7 @@ pub class CompilerInstance {
 
             var *fe_rt = &self.invocation()->frontend
             if !result.aborted
-                && kairo_inputs > 0
+                && (kairo_inputs > 0 || self._bare_object_link())
                 && !fe_rt->stops_before_codegen()
                 && fe_rt->emit_obj
                 && !self.invocation()->linker.inputs_only() {

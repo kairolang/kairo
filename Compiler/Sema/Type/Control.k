@@ -45,7 +45,10 @@ import AST::ASTSupport::{
     FrozenList,
     create_empty_frozen_list,
 }
-import AST::Context::DeclContext::DeclContextKind
+import AST::Context::DeclContext::{
+    DeclContext,
+    DeclContextKind,
+}
 import AST::Context::SymbolTable::DeclName
 import AST::ExprFacts::{
     construction_of,
@@ -114,6 +117,7 @@ import AST::Node::Statements::{
 import AST::Node::Types::{
     CXXLValueRefType,
     CXXRValueRefType,
+    ChainType,
     FixedArrayType,
     TypeOfType,
 }
@@ -1576,8 +1580,23 @@ pub class <T: type> ControlTyping {
 
         // A head, not a value: a variant it names is the one this initializer
         // builds, not a construction of its own.
+        var head: *Expr? = self.dyn()->ctor_head
+        self.dyn()->ctor_head = n->type_expr
         self.type_head(n->type_expr)
+        self.dyn()->ctor_head = head
         var rec: *Type? = self.dyn()->denoted_type(n->type_expr)
+        if rec != &null {
+            rec = self._braced_type(n, unwrap!(rec))
+            if rec == &null {
+                for var i: usize = 0; i < n->fields.size(); ++i {
+                    self.dyn()->type_of(n->fields.get(i)->value, &null)
+                }
+
+                self.dyn()->poison_only(n)
+                return &null
+            }
+        }
+
         if rec == &null {
             if unwrap!(n->type_expr)->is_poisoned() {
                 self.dyn()->poison_only(n)
@@ -1611,6 +1630,66 @@ pub class <T: type> ControlTyping {
         }
 
         return self._init_fields(n, unwrap!(rec), n->fields)
+    }
+
+    /// The record braces `n` build, their head denoting `rec`: `rec`
+    /// itself, or, when the head names a generic record or alias with no
+    /// list or a short one (CallTyping::construction_seed), the instance
+    /// its fields infer. Each written field is an argument at the field's
+    /// declared type (OverloadResolution::infer_fields): `Bx { v: 4 }` of
+    /// `struct <T> Bx` is a Bx<i32>. A field the record lacks, or given
+    /// twice, is _init_fields' to report. Null when nothing is inferred
+    /// (reported).
+    priv fn _braced_type(self, n: *Expressions::NamedInitializerExpr, rec: *Type) -> *Type? {
+        var owner: *Decl? = null
+        var gargs         = FrozenList<ChainType::GenericArg>()
+        if !self.dyn()->construction_seed(n->type_expr, rec, &owner, &gargs) {
+            return rec
+        }
+
+        var rep: *Decl? = NameLookup::representative(
+            self.dyn()->tu.record_decl(rec),
+        )
+
+        var dc              = NameLookup::context_of(rep)
+        var fts:  [*Type?]
+        var args: [ArgInfo]
+        for var i: usize = 0; i < n->fields.size(); ++i {
+            var *f              = n->fields.get(i)
+            var fd: *FieldDecl? = self._field_named(dc, f)
+            if fd == &null || fd->type_ == &null {
+                return rec
+            }
+
+            fts.push(unwrap!(fd->type_)->canonical)
+            args.push(self.dyn()->arg_info(unwrap!(f->value)))
+        }
+
+        var listed        = false
+        var t:     *Type? = self.dyn()->ovl.infer_fields(&fts, &args, rec, unwrap!(owner), &listed)
+        if listed {
+            return self.dyn()->listed_construction(n, unwrap!(n->type_expr)->range, rec, unwrap!(owner), gargs)
+        }
+
+        return t
+    }
+
+    /// The field `f` of an initializer names in `dc`, a record's table; null
+    /// when it names none.
+    priv fn _field_named(self, dc: *DeclContext?, f: *Expressions::InitField) -> *FieldDecl? {
+        var spelled = self.dyn()->sc->ctx->get_spelling(f->name)
+        var imm     = self.dyn()->sc->ctx->get_ident_imm(f->name)
+        var cell = self.dyn()->sc->lookup.in_context(
+            dc,
+            DeclName::ident(imm),
+            spelled,
+        )
+
+        if !cell.found() {
+            return &null
+        }
+
+        return dyn_cast_if_present<FieldDecl>(cell.first())
     }
 
     /// `{ .x: 1, .y: 2 }`: the type comes from context.
@@ -1692,19 +1771,9 @@ pub class <T: type> ControlTyping {
         var dc = NameLookup::context_of(body)
         var ok = true
         for var i: usize = 0; i < fields.size(); ++i {
-            var *f      = fields.get(i)
-            var spelled = self.dyn()->sc->ctx->get_spelling(f->name)
-            var imm     = self.dyn()->sc->ctx->get_ident_imm(f->name)
-            var cell = self.dyn()->sc->lookup.in_context(
-                dc,
-                DeclName::ident(imm),
-                spelled,
-            )
-
-            var fd: *FieldDecl? = null
-            if cell.found() {
-                fd = dyn_cast_if_present<FieldDecl>(cell.first())
-            }
+            var *f                  = fields.get(i)
+            var spelled             = self.dyn()->sc->ctx->get_spelling(f->name)
+            var fd:     *FieldDecl? = self._field_named(dc, f)
 
             // Bound below, once the field is known to be given here first:
             // an earlier check's answer does not stand in for this one's.

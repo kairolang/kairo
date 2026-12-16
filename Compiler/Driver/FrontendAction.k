@@ -5162,6 +5162,12 @@ pub class FrontendAction {
         }
 
         for var j: *CodegenJob? in jobs {
+            if j != &null && j->plan != &null && unwrap!(j->plan)->needs_runtime_array {
+                self._ci->runtime_array_objects = true
+            }
+        }
+
+        for var j: *CodegenJob? in jobs {
             if j != &null {
                 @destroy j
             }

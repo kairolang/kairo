@@ -180,6 +180,28 @@ pub class LinkerOptions {
         return LinkerOptions::default_stack_size(t)
     }
 
+    /// A runtime array's cap, the most bytes one takes on the stack: 256
+    /// KiB, or a quarter of a stack below 1 MiB the build knows. `budget`
+    /// is stack_budget's value, 0 for none. The fit check the compiler
+    /// writes and the cold path in rt/stack_limit.c both test it.
+    pub static fn rta_cap(budget: u64) -> u64 {
+        if budget > 0 && budget < ((1 as u64) << 20) {
+            return budget / 4
+        }
+
+        return (256 as u64) << 10
+    }
+
+    /// The room a runtime array leaves below it: 64 KiB, or an eighth of a
+    /// stack below 1 MiB. Only the cold path reads it.
+    pub static fn rta_margin(budget: u64) -> u64 {
+        if budget > 0 && budget < ((1 as u64) << 20) {
+            return budget / 8
+        }
+
+        return (64 as u64) << 10
+    }
+
     /// What the link reserves for the main thread's stack, in bytes; 0 asks
     /// for no flag. stack_budget, except that --stack-size=0 is the linker's
     /// own default, and Mach-O gets no flag unless --stack-size gives one: the

@@ -4889,8 +4889,15 @@ pub class ASTParse
             return false
         }
 
+        var close = self.closer_of(self.c_idx)
+        return close + 1 < self.span.size() && self.kind_at(close + 1) == kind
+    }
+
+    /// index of the closer matching the opener at `open`, brackets of
+    /// every kind counted together; the span's size when it never closes.
+    pub fn closer_of(self, open: usize) -> usize {
         var depth: i64 = 0
-        for var i: usize = self.c_idx; i < self.span.size(); ++i {
+        for var i: usize = open; i < self.span.size(); ++i {
             var k = self.resolve_kind_shallow(self.span.get(i))
             if k == TokenKind::OpLBrace || k == TokenKind::OpLParen || k == TokenKind::OpLSquare {
                 depth += 1
@@ -4899,13 +4906,41 @@ pub class ASTParse
                 || k == TokenKind::OpRSquare {
                 depth -= 1
                 if depth == 0 {
-                    return i + 1 < self.span.size()
-                        && self.resolve_kind_shallow(self.span.get(i + 1)) == kind
+                    return i
                 }
             }
         }
 
-        return false
+        return self.span.size()
+    }
+
+    /// shallow kind of the token at `i`, TkEof past the end.
+    pub fn kind_at(self, i: usize) -> TokenKind {
+        if i >= self.span.size() {
+            return TokenKind::TkEof
+        }
+
+        return self.resolve_kind_shallow(self.span.get(i))
+    }
+
+    /// index of the first token at or after `i` that is not a newline
+    /// or a comment; the span's size when there is none.
+    pub fn past_nl(self, i: usize) -> usize {
+        var j = i
+        while j < self.span.size() {
+            var k = self.resolve_kind_shallow(self.span.get(j))
+            // --preserve-comments leaves AtComment tokens in the stream; a
+            // comment line between `a` and a leading `||`/`.` must not hide the
+            // continuation token, or the same file parses differently with the
+            // flag on.
+            if k != TokenKind::TkNewLine && k != TokenKind::AtComment {
+                return j
+            }
+
+            ++j
+        }
+
+        return j
     }
 
     /// whether the token just consumed is the one the TEXT pairs with
@@ -4946,21 +4981,6 @@ pub class ASTParse
             return TokenKind::TkEof
         }
 
-        var i = self.c_idx
-        while i < self.span.size() {
-            var *t = self.span.get(i)
-            var k  = self.resolve_kind_shallow(t)
-            // --preserve-comments leaves AtComment tokens in the stream; a
-            // comment line between `a` and a leading `||`/`.` must not hide the
-            // continuation token, or the same file parses differently with the
-            // flag on.
-            if k != TokenKind::TkNewLine && k != TokenKind::AtComment {
-                return k
-            }
-
-            ++i
-        }
-
-        return TokenKind::TkEof
+        return self.kind_at(self.past_nl(self.c_idx))
     }
 }

@@ -778,6 +778,14 @@ pub class OvlResult {
     fn OvlResult(self) { }
 }
 
+/// The construction an infer_construction encloses, put back when it ends.
+pub class InferHeld {
+    pub var record: *Decl? = null
+    pub var seed:   *Type? = null
+    pub var owner:  *Decl? = null
+    fn InferHeld(self) { }
+}
+
 /// The ambient context one resolution reads (call_syntax,
 /// explicit_args, recv_cat, which CallTyping sets for one call),
 /// put back as it was when the scope ends, however it ends. Every
@@ -883,13 +891,19 @@ pub class OverloadResolution {
     /// reads (_judge_receiver). LValue is what every other caller means,
     /// unless CallTyping sets it around one resolve.
     pub var recv_cat: Expr::ValueCategory = Expr::ValueCategory::LValue
-    /// The generic record whose arguments the call infers (`Box(4)` of
-    /// `class <T> Box`, CallTyping::_infer_record): its constructors are
-    /// judged with the record's parameters deduced from the arguments, as a
-    /// generic function's own are, and one no argument deduces and no
-    /// default fills makes the candidate not viable. Null on every other
-    /// call; CallTyping sets and clears it around one resolve.
+    /// The generic record whose arguments the construction being resolved
+    /// infers (`Box(4)` of `class <T> Box`, infer_construction): its
+    /// constructors are judged with the record's parameters deduced from
+    /// the arguments, as a generic function's own are. Null on every other
+    /// call. `infer_seed` is the record as the construction writes it (a
+    /// short list's arguments, an alias's body, the instance a nested
+    /// class is named through), `infer_owner` the declaration whose
+    /// parameters are inferred: the record, or the alias the construction
+    /// names. One of them that no argument deduces and no default fills
+    /// makes the candidate not viable.
     pub var infer_record: *Decl? = null
+    pub var infer_seed:   *Type? = null
+    pub var infer_owner:  *Decl? = null
 
     fn OverloadResolution(self) {
         self.conv = &null
@@ -3704,6 +3718,10 @@ pub class OverloadResolution {
             }
         }
 
+        if self.infer_record != &null {
+            self._seed_inferred(c)
+        }
+
         var nparams = params.size()
         // The pack is wherever it is MARKED, not the last slot: a keyword-only
         // tail sits after it, and treating the last parameter as the pack gave
@@ -3945,10 +3963,7 @@ pub class OverloadResolution {
                 later.push(i)
             } else if pd != &null
                 && (pj != ARG_PACK_TAIL || !param_is_type_pack(pd))
-                && (*args)[i].lit != LitKind::None
-                && !unwrap!(f)->is_imported()
-                && pd->type_ != &null
-                && unwrap!(pd->type_)->is_dependent() {
+                && self._lit_waits(&(*args)[i], pd->type_, unwrap!(f)->is_imported()) {
                 lits.push(i)
             } else {
                 order.push(i)
@@ -4516,24 +4531,188 @@ pub class OverloadResolution {
             self._values_held(c, unwrap!(ext))
         }
 
-        var *rec? = self.infer_record
-        if rec == &null || !c->viable() {
+        if self.infer_record != &null && c->viable() {
+            self._inferred_gap(c)
+        }
+    }
+
+    /// An untyped literal at a Kairo callee's dependent parameter `pt`
+    /// waits for the typed arguments, then takes the type they bound
+    /// (_judge's order).
+    priv fn _lit_waits(self, a: *ArgInfo, pt: *Type?, imported: bool) -> bool {
+        return a->lit != LitKind::None && !imported && pt != &null && unwrap!(pt)->is_dependent()
+    }
+
+    /// A construction inferring its record's arguments: what its seed
+    /// writes (infer_seed) binds the record's parameters before any
+    /// argument is ranked, as written generic arguments do. A parameter
+    /// the seed leaves as the record's own is left to the arguments; the
+    /// instance a nested class is named through binds its owners'.
+    priv fn _seed_inferred(self, c: *Candidate) {
+        var *rt? = dyn_cast_if_present<RecordType>(
+            canon_unqual(self.infer_seed),
+        )
+
+        if rt == &null {
             return
         }
 
-        var ga = GenericArgs(self.sc)
+        var *rep? = self.infer_record
+        var gps   = decl_generic_params(rep)
+        for var i: usize = 0; i < rt->args.size() && i < gps.size(); ++i {
+            var *gp = gps[i]
+            if is_null_addr(gp) || gp->is_pack || GenericArgs::is_own_param(rt->args[i], rep, i) {
+                continue
+            }
+
+            c->ded.bind(rep, gp->index, rt->args[i])
+            c->ded.seeded = true
+        }
+
+        if rt->outer != &null {
+            c->ded.bind_from_record(rt->outer)
+            c->ded.seeded = true
+        }
+    }
+
+    /// Of a construction inferring its record's arguments: each parameter
+    /// of infer_owner that no argument deduced takes its default, as a
+    /// written list that stops before it does; one still unbound rejects
+    /// `c`, naming it. False when `c` is not viable after.
+    priv fn _inferred_gap(self, c: *Candidate) -> bool {
+        var *owner? = self.infer_owner
+        var ga      = GenericArgs(self.sc)
         ga.report = false
-        ga.fill_defaults(unwrap!(rec), &c->ded)
-        var *gp? = c->ded.first_unbound(rec)
+        ga.fill_defaults(unwrap!(owner), &c->ded)
+        var *gp? = c->ded.first_unbound(owner)
         if gp != &null {
             c->reject()
             var pn = self.sc->ctx->get_spelling(unwrap!(gp)->name)
-            var rn = self.tu.decl_name(rec)
+            var rn = self.tu.decl_name(owner)
             c->reason = f"could not deduce '{pn}' of '{rn}' from the arguments; write it, '{rn}<...>'"
-            return
+            return false
         }
 
-        self._values_held(c, unwrap!(rec))
+        return self._values_held(c, unwrap!(owner))
+    }
+
+    /// The instance a construction of a generic record infers, by the rule
+    /// a generic function call has: each of `cands`, the record's
+    /// constructors, is a candidate whose parameters deduce the record's
+    /// (_judge, seeded by _seed_inferred, completed by _inferred_gap), and
+    /// the overload rules pick one. `seed` is the record as written (its
+    /// unwritten parameters its own, or `owner`'s when `owner` is the alias
+    /// the construction names); the result is `seed` at what the winner
+    /// deduced. Null when no candidate is chosen (reported); with `listed`
+    /// set when nothing can be deduced here, an argument only an instance
+    /// types, and the construction reads as if its list were complete.
+    pub fn infer_construction(self,
+                              cands:      unsafe *[*Decl],
+                              args:       unsafe *[ArgInfo],
+                              seed:       *Type,
+                              owner:      *Decl,
+                              at:         SourceRange,
+                              const name: string,
+                              listed:     *bool) -> *Type? {
+        *listed = false
+        var held = self._infer_enter(seed, owner)
+        var r    = OvlResult()
+        r = self.resolve(cands, args, true, at, name)
+        self._infer_leave(&held)
+        if r.outcome == OvlOutcome::Dependent || r.outcome == OvlOutcome::Deferred {
+            *listed = true
+            return &null
+        }
+
+        if r.outcome != OvlOutcome::Selected {
+            return &null
+        }
+
+        return self._inferred_type(&r.ded, seed, listed)
+    }
+
+    /// infer_construction for braces, `Bx { v: 4 }`: each written field is
+    /// an argument at that field's declared type `fields[i]`, ranked as a
+    /// generic call ranks an argument (_rank_arg, a literal after the typed
+    /// ones). Null with `listed` set when a value contradicts another or a
+    /// parameter is left: the braces then read as if the list were
+    /// complete, as a call does.
+    pub fn infer_fields(self,
+                        fields: unsafe *[*Type?],
+                        args:   unsafe *[ArgInfo],
+                        seed:   *Type,
+                        owner:  *Decl,
+                        listed: *bool) -> *Type? {
+        *listed = true
+        var held = self._infer_enter(seed, owner)
+        var c    = Candidate()
+        c.ded = Deduction(self.sc, self.conv)
+        self._seed_inferred(&c)
+        var order: [usize]
+        var lits:  [usize]
+        for var i: usize = 0; i < args->size(); ++i {
+            if self._lit_waits(&(*args)[i], (*fields)[i], false) {
+                lits.push(i)
+            } else {
+                order.push(i)
+            }
+        }
+
+        for var i: usize = 0; i < lits.size(); ++i {
+            order.push(lits[i])
+        }
+
+        for var oi: usize = 0; oi < order.size() && c.viable(); ++oi {
+            var i    = order[oi]
+            var *pt? = canon_unqual((*fields)[i])
+            if pt == &null || !pt->is_dependent() || (*args)[i].dependent {
+                continue
+            }
+
+            if self._rank_arg(&c, &(*args)[i], pt, false, ParamMode::Value) == ImplicitRank::None {
+                c.reject()
+            }
+        }
+
+        var ok = c.viable() && self._inferred_gap(&c)
+        self._infer_leave(&held)
+        if !ok {
+            return &null
+        }
+
+        *listed = false
+        return self._inferred_type(&c.ded, seed, listed)
+    }
+
+    /// `seed` at the arguments `ded` deduced; null with `listed` set when
+    /// it cannot be formed (a pack no argument opened: `Tup()` is `Tup<>`).
+    priv fn _inferred_type(self, ded: *Deduction, seed: *Type, listed: *bool) -> *Type? {
+        var *t? = ded->substitute(seed)
+        if t == &null {
+            *listed = true
+        }
+
+        return t
+    }
+
+    priv fn _infer_enter(self, seed: *Type, owner: *Decl) -> InferHeld {
+        var h = InferHeld()
+        h.record = self.infer_record
+        h.seed   = self.infer_seed
+        h.owner  = self.infer_owner
+        self.infer_record = NameLookup::representative(
+            self.tu.record_decl(seed),
+        )
+
+        self.infer_seed  = seed
+        self.infer_owner = owner
+        return h
+    }
+
+    priv fn _infer_leave(self, h: *InferHeld) {
+        self.infer_record = h->record
+        self.infer_seed   = h->seed
+        self.infer_owner  = h->owner
     }
 
     /// Each value deduced for a parameter of `owner` is one its type holds:

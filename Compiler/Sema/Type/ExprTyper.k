@@ -380,8 +380,13 @@ pub class ExprTyper
     pub var tu:   TypeUtil
     pub var conv: Conversion
     pub var ovl:  OverloadResolution
-    pub var ml:   MemberLookup
-    pub var cb:   ChainBinding
+    /// The head of the construction being typed (`Box` of `Box(4)`, `Bx` of
+    /// `Bx { v: 4 }`): a generic record or alias named there with no list,
+    /// or a short one, is the seed its arguments are inferred into
+    /// (CallTyping::construction_seed). Null elsewhere.
+    pub var ctor_head: *Expr?       = null
+    pub var ml:        MemberLookup
+    pub var cb:        ChainBinding
     /// The nullness analysis (Compiler/Spec/Nullables.md#nullness-analysis): the mixins report into it
     /// and ask it at each use; it owns every fact.
     pub var flow: NullnessFlow
@@ -1518,8 +1523,26 @@ pub class ExprTyper
             // position. Returning the body bare made the call construct the
             // PATTERN (`Box<T>`), a dependent type in non-generic code: the
             // constructor went unselected and `&null` had no pointer type.
-            var gps = td->generic_params
-            var ga  = GenericArgs(self.sc)
+            var gps                   = td->generic_params
+            var ga                    = GenericArgs(self.sc)
+            var written_args: [*Type]
+            if self._short_head(d, gargs, at, &written_args) {
+                // the seed of a construction that infers the rest
+                // (CallTyping::construction_seed): the alias's unwritten
+                // parameters stay its own
+                var sd = Deduction(self.sc, &null)
+                sd.keep_unbound = true
+                for var i: usize = 0; i < written_args.size(); ++i {
+                    sd.bind(
+                        NameLookup::representative(d),
+                        gps[i]->index,
+                        written_args[i],
+                    )
+                }
+
+                return sd.substitute(body)
+            }
+
             if !ga.check_arity(
                 d,
                 self.tu.decl_name(d),
@@ -1564,10 +1587,24 @@ pub class ExprTyper
             return if (applied != &null) => (applied) else => body
         }
 
-        var *rep?         = NameLookup::representative(d)
-        var gps           = self.tu.generic_params_of(rep)
-        var args: [*Type]
-        var dep           = false
+        var *rep?                 = NameLookup::representative(d)
+        var gps                   = self.tu.generic_params_of(rep)
+        var args:         [*Type]
+        var dep                   = false
+        var written_args: [*Type]
+        if written && self._short_head(rep, gargs, at, &written_args) {
+            // the seed of a construction that infers the rest
+            // (CallTyping::construction_seed): `P<i64>` of `class <T, U> P`
+            // is P<i64, U>, U still P's own
+            for var i: usize = written_args.size(); i < gps.size(); ++i {
+                written_args.push(
+                    unwrap!(self.sc->types->generic_param(rep, gps[i]->index, gps[i]->is_pack)),
+                )
+            }
+
+            return self.sc->types->record(rep, unsafe &written_args)
+        }
+
         if written {
             var ga = GenericArgs(self.sc)
             if !ga.check_arity(
@@ -1636,6 +1673,34 @@ pub class ExprTyper
         return self.sc->types->record(inst, args)
     }
 
+    /// `at` is the head of the construction being typed (ctor_head) and
+    /// `gargs`, positional and resolved, leave a parameter of `d` with no
+    /// default unfilled: the written arguments, to `out`. False for any
+    /// other list, which is checked as written.
+    priv fn _short_head(self,
+                        d:     *Decl?,
+                        gargs: FrozenList<ChainType::GenericArg>,
+                        at:    *Expr,
+                        out:   *[*Type]) -> bool {
+        if at != self.ctor_head || !GenericArgs::leaves_required(d, gargs.size()) {
+            return false
+        }
+
+        for var i: usize = 0; i < gargs.size(); ++i {
+            var *g = gargs.get(i)
+            if is_null_addr(g->ty)
+                || g->ty->is_poisoned()
+                || g->name_range.is_valid()
+                || g->ty->canonical == &null {
+                return false
+            }
+
+            out->push(unwrap!(g->ty->canonical))
+        }
+
+        return true
+    }
+
     /// The type `d`, a type decl named on a `::` path in an expression,
     /// denotes; `written`: a list was written. With none, a generic record
     /// or alias of one where GenericArgs::bare_path_listed() holds (`Box`
@@ -1653,9 +1718,15 @@ pub class ExprTyper
                            in_inst:  bool,
                            at:       *Expr,
                            site:     SourceRange) -> *Type? {
+        // The last name of a construction's head is inferred through an
+        // instance too (`Outer<i32>::Gin(4)`, CallTyping::construction_seed).
         var listed = written
         if !written
-            && GenericArgs::bare_path_listed(not_last, false, in_inst)
+            && GenericArgs::bare_path_listed(
+                not_last,
+                false,
+                in_inst && at != self.ctor_head,
+            )
             && self.needs_list(d) {
             if !in_inst {
                 var *own? = self.own_instance(d, gargs, at, site)
