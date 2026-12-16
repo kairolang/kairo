@@ -82,7 +82,7 @@ pub class SourceLocation {
     /// ### Returns
     /// true if `id != 0`.
     pub fn is_valid(const self) -> bool {
-        return self.id != 0 && self.id != 0xFFFFFFFF
+        return self.id != 0 && self.id != u32::MAX
     }
 
     /// checks if location is invalid.
@@ -90,7 +90,7 @@ pub class SourceLocation {
     /// ### Returns
     /// true if `id == 0`.
     fn is_invalid(const self) -> bool {
-        return self.id == 0 || self.id == 0xFFFFFFFF
+        return self.id == 0 || self.id == u32::MAX
     }
 
     pub static fn invalid() -> SourceLocation {

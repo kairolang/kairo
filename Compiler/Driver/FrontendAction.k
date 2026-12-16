@@ -3611,9 +3611,9 @@ pub class FrontendAction {
                 continue
             }
 
-            var lc = sm->get_line_col(u->at.start)
+            var lc = sm->reported(u->at.start)
             io::println(
-                f"{sm->get_filename(u->at.start)}:{lc.line}:{lc.column}: unchecked assumption: {u->text}",
+                f"{lc.path}:{lc.line}:{lc.column}: unchecked assumption: {u->text}",
             )
         }
     }

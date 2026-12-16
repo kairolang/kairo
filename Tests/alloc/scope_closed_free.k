@@ -139,12 +139,12 @@ class Bump {
 // pointer outlives the scope on purpose.
 @set_scoped_allocator(Slots)
 fn slots_block(n: usize) -> usize {
-    return addr(alloc_raw(n, 8))
+    return addr(@alloc(size: n, align: 8))
 }
 
 @set_scoped_allocator(Bump)
 fn bump_block(n: usize) -> usize {
-    return addr(alloc_raw(n, 8))
+    return addr(@alloc(size: n, align: 8))
 }
 
 fn addr(p: unsafe *u8) -> usize {
@@ -167,7 +167,7 @@ fn from_bump(n: usize) -> unsafe *u8 {
 
 // No attribute: called from a scope, it allocates from the caller's.
 fn helper(n: usize) -> unsafe *u8 {
-    return alloc_raw(n, 8)
+    return @alloc(size: n, align: 8)
 }
 
 // f opens Slots and calls helper and from_bump: helper's block is Slots',
@@ -182,7 +182,7 @@ fn f() -> usize {
     check(in_half(0, mine), "helper allocates from its caller's scope")
     check(in_half(1, theirs), "from_bump allocates from its own scope")
     var before = b_frees
-    free_raw(theirs, 32, 8)
+    @free(size: 32, align: 8) theirs
     check(
         b_frees == before + 1,
         "a block of a closed inner scope reaches it while an outer scope is open",
@@ -198,7 +198,7 @@ fn main() -> i32 {
     // the next Slots allocation takes the slot back.
     var unsafe *p = from_slots(24)
     check(in_half(0, p) && s_allocs == 1, "the block came from Slots")
-    free_raw(p, 24, 8)
+    @free(size: 24, align: 8) p
     check(
         s_frees == 1,
         "a block freed after its scope closed reaches its allocator's free",
@@ -206,13 +206,13 @@ fn main() -> i32 {
 
     var unsafe *q = from_slots(40)
     check(q == p, "Slots' free did its work: the slot was reused")
-    free_raw(q, 40, 8)
+    @free(size: 40, align: 8) q
     check(s_frees == 2, "the second block reached Slots too")
 
     // A no-op free is still called.
     var unsafe *r = from_bump(48)
     check(in_half(1, r) && b_allocs == 1, "the block came from Bump")
-    free_raw(r, 48, 8)
+    @free(size: 48, align: 8) r
     check(
         b_frees == 1,
         "a no-op free is called for a block freed after its scope closed",
@@ -221,13 +221,13 @@ fn main() -> i32 {
     // Nested: f calls helper (f's allocator) and from_bump (its own).
     var sf = s_frees
     var bf = b_frees
-    free_raw(ptr(f()), 16, 8)
+    @free(size: 16, align: 8) (ptr(f()))
     check(
         s_frees == sf + 1,
         "the block helper made under f's scope goes back to Slots",
     )
 
-    free_raw(ptr(nested_bump), 24, 8)
+    @free(size: 24, align: 8) (ptr(nested_bump))
     check(
         b_frees == bf + 2,
         "a block of a scope nested in a closed one goes back to it",
@@ -241,7 +241,7 @@ fn main() -> i32 {
     }
 
     var        ba = b_allocs
-    var unsafe *h = resize_raw(g, 16, 256, 8)
+    var unsafe *h = @resize(size: 16, new_size: 256, align: 8) g
     check(
         h != &null && in_half(1, h),
         "a resize after the scope closed stays with Bump",
@@ -256,14 +256,14 @@ fn main() -> i32 {
     }
 
     var bf2 = b_frees
-    free_raw(h, 256, 8)
+    @free(size: 256, align: 8) h
     check(b_frees == bf2 + 1, "the resized block is freed to Bump")
     var unsafe *k  = from_slots(8)
     var        sr  = s_reallocs
-    var unsafe *k2 = resize_raw(k, 8, 64, 8)
+    var unsafe *k2 = @resize(size: 8, new_size: 64, align: 8) k
     check(k2 == k && s_reallocs == sr, "Slots resized the block in place")
     var sf2 = s_frees
-    free_raw(k2, 64, 8)
+    @free(size: 64, align: 8) k2
     check(s_frees == sf2 + 1, "the resized Slots block is freed to Slots")
 
     // Opened again: the new scope takes over the block left by the last
@@ -277,7 +277,7 @@ fn main() -> i32 {
     )
 
     lanes()
-    plain_free(alloc_raw(24, 8))
+    plain_free(@alloc(size: 24, align: 8))
 
     // Every scoped block is back: global blocks never reach either allocator.
     var sa  = s_allocs
@@ -285,13 +285,13 @@ fn main() -> i32 {
     var bb  = b_allocs
     var bfr = b_frees
     for var i = 0; i < 1000; i += 1 {
-        var unsafe *x = alloc_raw(((i % 50) * 16 + 8) as usize, 8)
+        var unsafe *x = @alloc(size: ((i % 50) * 16 + 8) as usize, align: 8)
         check(
             !in_half(0, x) && !in_half(1, x),
             "with no scope open blocks are global",
         )
 
-        free_raw(x, ((i % 50) * 16 + 8) as usize, 8)
+        @free(size: ((i % 50) * 16 + 8) as usize, align: 8) x
     }
 
     check(
@@ -305,7 +305,7 @@ fn main() -> i32 {
 
 @set_scoped_allocator(Slots)
 fn from_slots_and_free(o: unsafe *u8) {
-    free_raw(o, 8, 8)
+    @free(size: 8, align: 8) o
 }
 
 // One allocator over eight lanes: range() follows `lane`, so each scope is a
@@ -359,7 +359,7 @@ class Lanes {
 
 @set_scoped_allocator(Lanes)
 fn lane_block() -> usize {
-    return addr(alloc_raw(16, 8))
+    return addr(@alloc(size: 16, align: 8))
 }
 
 fn lanes() {
@@ -380,7 +380,7 @@ fn lanes() {
     for var k: usize = 0; k < 8; k += 1 {
         var j = (k * 5 + 1) % 8
         if j != 3 {
-            free_raw(ptr(blocks[j]), 16, 8)
+            @free(size: 16, align: 8) (ptr(blocks[j]))
         }
     }
 
@@ -391,14 +391,14 @@ fn lanes() {
 
 @set_scoped_allocator(Lanes)
 fn from_lane_and_free(b: usize) {
-    free_raw(ptr(b), 16, 8)
+    @free(size: 16, align: 8) (ptr(b))
 }
 
 // With no scope open, free_raw is one test of the scope stack and the
 // global heap's free.
 @no_inline
 fn plain_free(p: unsafe *u8) {
-    free_raw(p, 24, 8)
+    @free(size: 24, align: 8) p
 }
 
 // --- lit wiring -----------------------------------------------------------

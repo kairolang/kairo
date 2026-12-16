@@ -412,7 +412,10 @@ pub class Lexer {
     }
 
     /// begin streaming a fid. imm table live immediately after this returns.
-    pub fn open(self, fid: u32) -> bool {
+    ///
+    /// `quiet`: a side lex of a file the parse lexes too. It leaves the UTF-8
+    /// check, which takes the load lock and reports, to that one.
+    pub fn open(self, fid: u32, quiet: bool = false) -> bool {
         if self._state != Self::StreamState::Closed {
             kairo::Logger::error(
                 kairo::Logger::Stage::Lexer,
@@ -437,11 +440,13 @@ pub class Lexer {
             return false
         }
 
-        self._sm->wait_for_line_index(fid)
+        if !quiet {
+            self._sm->wait_for_line_index(fid)
 
-        // Invalid bytes are reported here, once, as S072E; lexing continues
-        // regardless so the user still sees the errors after them.
-        self._sm->validate_utf8(fid)
+            // Invalid bytes are reported here, once, as S072E; lexing continues
+            // regardless so the user still sees the errors after them.
+            self._sm->validate_utf8(fid)
+        }
 
         if self.file_data() == &null {
             kairo::Logger::error(

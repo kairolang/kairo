@@ -5522,6 +5522,12 @@ pub class <T: type> CallTyping {
                 continue
             }
 
+            // An array for a runtime-array parameter, as a declared function
+            // takes it: the callee checks the length.
+            if self.dyn()->conv.binds_runtime_param(a->type_, pt) {
+                continue
+            }
+
             if !self.dyn()->check_convertible(a, pt) {
                 bad = true
             }

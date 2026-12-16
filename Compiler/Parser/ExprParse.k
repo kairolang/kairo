@@ -1266,6 +1266,13 @@ pub class <T: type> ExprParse {
     priv fn _parse_attributed_expr(self, stop: Self::ExprStop) -> *Expr? {
         var at_range = self.dyn()->current_ptr()->range
 
+        if self.dyn()->_line_mark_ahead() {
+            return Expressions::AttributedExpr::create_error(
+                self.dyn()->ctx,
+                self.dyn()->take_line_mark(false),
+            )
+        }
+
         // `f(@inout x)` / `f(@move x)`: a parameter mode written at a call.
         // A mistake, not an attribute waiting for a meaning
         // (functions-parameter-modes.mdx: the call site writes `&x` / `x`),

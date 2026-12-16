@@ -856,6 +856,7 @@ cli/kcc/kcc_outputs.k	tools.kcc	drv.pipeline
 cli/kcc/kcc_panic_cxx_view.k	cxx.view	panic.lowering,panic.sets
 cli/kcc/kcc_panic_remap_two_roots.k	panic.sets	cg.options,source.locations,cxx.view,tools.kcc
 cli/kcc/kcc_panic_shared_lib.k	cxx.view	panic.lowering,tools.kcc
+cli/kcc/kcc_panic_site_line_mark.k	panic.sets	source.locations
 cli/kcc/kcc_panic_sites_coff.k	panic.lowering	tools.kcc,cxx.view
 cli/kcc/kcc_panic_two_headers.k	cxx.view	panic.lowering,tools.kcc
 cli/kcc/kcc_panic_two_includes.k	interop.include-k	panic.lowering,cxx.templates
@@ -1197,6 +1198,8 @@ codegen/arrays/runtime_closure_ubsan_run.k	arrays	cg.options
 codegen/arrays/runtime_destroy_order_run.k	arrays	life.destruction
 codegen/arrays/runtime_fit_check_asm.k	arrays	cg.backend
 codegen/arrays/runtime_fn_value_const_param_run.k	arrays	params.passing,closures
+codegen/arrays/runtime_fn_value_fixed_arg_fail.k	arrays	params.passing,closures
+codegen/arrays/runtime_fn_value_fixed_arg_run.k	arrays	params.passing,closures
 codegen/arrays/runtime_for_header_run.k	arrays	iter.for-loops,life.destruction
 codegen/arrays/runtime_generator_run.k	arrays	alloc.heap,life.destruction
 codegen/arrays/runtime_global_allocator_run.k	arrays	alloc.global,attrs.handlers
@@ -1221,6 +1224,7 @@ codegen/arrays/runtime_scoped_allocator_run.k	arrays	alloc.scoped
 codegen/arrays/runtime_scoped_oom_run.k	arrays	alloc.scoped,attrs.handlers
 codegen/arrays/runtime_sizeof_run.k	arrays	expr.type-queries
 codegen/arrays/runtime_sizeof_type_run.k	arrays	expr.type-queries,panic.crash
+codegen/arrays/runtime_stack_rt_mingw.k	arrays	drv.link
 codegen/arrays/runtime_stack_rt_run.k	arrays	os.raw,drv.link
 codegen/arrays/runtime_stack_rt_shared_run.k	arrays	os.raw,drv.link
 codegen/arrays/runtime_stack_rt_symbols.k	arrays	cg.backend,drv.link
@@ -3104,6 +3108,7 @@ debugger/kairo_names_gdb.k	dbg.info	cg.options
 debugger/kairo_names_lldb.k	dbg.info	cg.options
 debugger/kairo_names_local_records.k	dbg.info	cg.options
 debugger/launcher_bad_override.k	tools.debugger	
+debugger/line_mark.k	cg.options	source.locations,dbg.info
 debugger/lldb_formatters.k	tools.debugger	cg.options
 debugger/same_name_records/app.k	dbg.info	cg.options
 debugger/same_name_records/values_gdb.k	dbg.info	cg.options
@@ -3186,6 +3191,7 @@ formatter/import_lead_comment_first.k	tools.kfmt	mod.import-forms
 formatter/import_many_names.k	tools.kfmt	mod.import-forms
 formatter/imports.k	tools.kfmt	mod.import-forms
 formatter/imports_module.k	tools.kfmt	mod.paths
+formatter/line_mark.k	tools.kfmt	source.locations
 formatter/lists.k	tools.kfmt	expr.literals
 formatter/literals.k	tools.kfmt	lex.literals
 formatter/logical.k	tools.kfmt	parse.expr
@@ -3269,6 +3275,9 @@ lexer/utf8/truncated_3byte.k	lex.utf8	parse.recovery
 lexer/utf8/valid_multibyte.k	lex.utf8	strings.literals
 location/get_text_utf8.k	source.locations	strings.literals
 location/get_text_utf8_reject.k	source.locations	strings.literals
+location/line_mark_diagnostics.k	source.locations	diag.rendering,parse.decl
+location/line_mark_errors.k	source.locations	parse.decl,attrs
+location/line_mark_run.k	source.locations	pp.macros,panic.lowering
 os/area_import.k	os.raw	mod.import-forms
 os/containment_run.k	os.raw	eval.if,mod.import-forms
 os/darwin/arm64.k	os.raw	cxx.macro-const,ffi.declarations
@@ -5137,6 +5146,7 @@ sema/ffi/make_unique_incomplete_arg/main.k	cxx.templates	expr.overloads,cxx.head
 sema/ffi/make_unique_kairo_class/main.k	cxx.templates	expr.overloads,cxx.args
 sema/ffi/map_class_field.k	cxx.templates	cxx.std-containers,cxx.types
 sema/ffi/map_class_field_reject.k	cxx.std-containers	cxx.templates,expr.overloads
+sema/ffi/member_miss_alias_name.k	cxx.types	diag.rendering,expr.overloads
 sema/ffi/member_miss_type_name.k	resolve.members	cxx.types
 sema/ffi/member_miss_type_name_call.k	resolve.members	cxx.types
 sema/ffi/member_miss_type_name_reject.k	resolve.members	cxx.types
@@ -5199,6 +5209,7 @@ sema/ffi/plain_arg_other_set/main.k	cxx.templates	cxx.headers
 sema/ffi/plain_int_overload_twins.k	cxx.calls	expr.overloads,cxx.types
 sema/ffi/pointer_compare_no_operator.k	ptr.kinds	ops.builtin,cxx.calls
 sema/ffi/pointer_compare_no_operator_reject.k	ops.builtin	ptr.kinds,expr.overloads
+sema/ffi/preferred_alias_range_for.k	cxx.types	diag.rendering
 sema/ffi/preferred_name_alias.k	cxx.templates	diag.rendering,cxx.types
 sema/ffi/range_for_facade_iterator.k	cxx.calls	ops.overloading,cxx.types
 sema/ffi/receiver_cv_rank.k	expr.overloads	cxx.calls

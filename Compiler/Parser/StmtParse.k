@@ -228,6 +228,12 @@ pub class <T: type> StmtParse {
                 continue
             }
 
+            // `@line(N)` / `@file("path")`: no statement, and the last line
+            // of a block may be one
+            if self.dyn()->skip_line_marks() {
+                continue
+            }
+
             var before        = self.dyn()->c_idx
             var s:     *Stmt? = self.parse_stmt()
             if s == &null {

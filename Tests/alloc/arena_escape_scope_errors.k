@@ -141,35 +141,35 @@ fn main() -> i32 { return 0 }
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only --cmax-errors=0 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
-// CHECK: arena_escape_scope_errors.k:38:12: error [SC368E]: 'string' owns memory, and this value of it is returned from the allocator scope; the scope allocates it, and frees it when it closes
+// CHECK: arena_escape_scope_errors.k:38:12: error [SC368E]: 'string' owns memory, and this value of it is returned from the allocator scope; its memory comes from the scope's allocator, which may reuse it once the scope closes
 // CHECK: arena_escape_scope_errors.k:35:1: note [SC368N]: the allocator scope opens here
-// CHECK: arena_escape_scope_errors.k:43:12: error [SC368E]: 'string' owns memory, and this value of it is returned from the allocator scope; the scope allocates it, and frees it when it closes
+// CHECK: arena_escape_scope_errors.k:43:12: error [SC368E]: 'string' owns memory, and this value of it is returned from the allocator scope; its memory comes from the scope's allocator, which may reuse it once the scope closes
 // CHECK: arena_escape_scope_errors.k:41:1: note [SC368N]: the allocator scope opens here
-// CHECK: arena_escape_scope_errors.k:49:15: error [SC368E]: 'Oops' owns memory, and this value of it is raised out of the allocator scope; the scope allocates it, and frees it when it closes
+// CHECK: arena_escape_scope_errors.k:49:15: error [SC368E]: 'Oops' owns memory, and this value of it is raised out of the allocator scope; its memory comes from the scope's allocator, which may reuse it once the scope closes
 // CHECK: arena_escape_scope_errors.k:46:1: note [SC368N]: the allocator scope opens here
-// CHECK: arena_escape_scope_errors.k:57:12: error [SC368E]: 'string' owns memory, and this value of it is stored to the static variable 'kept'; the scope allocates it, and frees it when it closes
+// CHECK: arena_escape_scope_errors.k:57:12: error [SC368E]: 'string' owns memory, and this value of it is stored to the static variable 'kept'; its memory comes from the scope's allocator, which may reuse it once the scope closes
 // CHECK: arena_escape_scope_errors.k:54:1: note [SC368N]: the allocator scope opens here
-// CHECK: arena_escape_scope_errors.k:63:12: error [SC368E]: 'string' owns memory, and this value of it is stored through the parameter 'out', which outlives the allocator scope; the scope allocates it, and frees it when it closes
+// CHECK: arena_escape_scope_errors.k:63:12: error [SC368E]: 'string' owns memory, and this value of it is stored through the parameter 'out', which outlives the allocator scope; its memory comes from the scope's allocator, which may reuse it once the scope closes
 // CHECK: arena_escape_scope_errors.k:60:1: note [SC368N]: the allocator scope opens here
-// CHECK: arena_escape_scope_errors.k:69:27: error [SC368E]: 'string' owns memory, and this value of it initializes the static variable 'once'; the scope allocates it, and frees it when it closes
+// CHECK: arena_escape_scope_errors.k:69:27: error [SC368E]: 'string' owns memory, and this value of it initializes the static variable 'once'; its memory comes from the scope's allocator, which may reuse it once the scope closes
 // CHECK: arena_escape_scope_errors.k:66:1: note [SC368N]: the allocator scope opens here
-// CHECK: arena_escape_scope_errors.k:77:17: error [SC368E]: 'string' owns memory, and this value of it is stored to 'outer', which is declared outside the allocator scope; the scope allocates it, and frees it when it closes
+// CHECK: arena_escape_scope_errors.k:77:17: error [SC368E]: 'string' owns memory, and this value of it is stored to 'outer', which is declared outside the allocator scope; its memory comes from the scope's allocator, which may reuse it once the scope closes
 // CHECK: arena_escape_scope_errors.k:75:5: note [SC368N]: the allocator scope opens here
-// CHECK: arena_escape_scope_errors.k:87:17: error [SC368E]: 'string' owns memory, and this value of it is stored to 'outer', which is declared outside the allocator scope; the scope allocates it, and frees it when it closes
+// CHECK: arena_escape_scope_errors.k:87:17: error [SC368E]: 'string' owns memory, and this value of it is stored to 'outer', which is declared outside the allocator scope; its memory comes from the scope's allocator, which may reuse it once the scope closes
 // CHECK: arena_escape_scope_errors.k:85:5: note [SC368N]: the allocator scope opens here
-// CHECK: arena_escape_scope_errors.k:96:13: error [SC368E]: 'string' owns memory, and this value of it is stored to 'early', which is declared outside the allocator scope; the scope allocates it, and frees it when it closes
+// CHECK: arena_escape_scope_errors.k:96:13: error [SC368E]: 'string' owns memory, and this value of it is stored to 'early', which is declared outside the allocator scope; its memory comes from the scope's allocator, which may reuse it once the scope closes
 // CHECK: arena_escape_scope_errors.k:94:5: note [SC368N]: the allocator scope opens here
-// CHECK: arena_escape_scope_errors.k:97:12: error [SC368E]: 'string' owns memory, and this value of it is returned from the allocator scope; the scope allocates it, and frees it when it closes
+// CHECK: arena_escape_scope_errors.k:97:12: error [SC368E]: 'string' owns memory, and this value of it is returned from the allocator scope; its memory comes from the scope's allocator, which may reuse it once the scope closes
 // CHECK: arena_escape_scope_errors.k:94:5: note [SC368N]: the allocator scope opens here
-// CHECK: arena_escape_scope_errors.k:103:12: error [SC368E]: 'string' owns memory, and this value of it is returned from the allocator scope; the scope allocates it, and frees it when it closes
+// CHECK: arena_escape_scope_errors.k:103:12: error [SC368E]: 'string' owns memory, and this value of it is returned from the allocator scope; its memory comes from the scope's allocator, which may reuse it once the scope closes
 // CHECK: arena_escape_scope_errors.k:100:1: note [SC368N]: the allocator scope opens here
-// CHECK: arena_escape_scope_errors.k:109:12: error [SC368E]: '(string, i32)' owns memory, and this value of it is returned from the allocator scope; the scope allocates it, and frees it when it closes
+// CHECK: arena_escape_scope_errors.k:109:12: error [SC368E]: '(string, i32)' owns memory, and this value of it is returned from the allocator scope; its memory comes from the scope's allocator, which may reuse it once the scope closes
 // CHECK: arena_escape_scope_errors.k:106:1: note [SC368N]: the allocator scope opens here
-// CHECK: arena_escape_scope_errors.k:116:12: error [SC368E]: '[string]' owns memory, and this value of it is returned from the allocator scope; the scope allocates it, and frees it when it closes
+// CHECK: arena_escape_scope_errors.k:116:12: error [SC368E]: '[string]' owns memory, and this value of it is returned from the allocator scope; its memory comes from the scope's allocator, which may reuse it once the scope closes
 // CHECK: arena_escape_scope_errors.k:112:1: note [SC368N]: the allocator scope opens here
-// CHECK: arena_escape_scope_errors.k:122:12: error [SC368E]: 'Shape' owns memory, and this value of it is returned from the allocator scope; the scope allocates it, and frees it when it closes
+// CHECK: arena_escape_scope_errors.k:122:12: error [SC368E]: 'Shape' owns memory, and this value of it is returned from the allocator scope; its memory comes from the scope's allocator, which may reuse it once the scope closes
 // CHECK: arena_escape_scope_errors.k:119:1: note [SC368N]: the allocator scope opens here
-// CHECK: arena_escape_scope_errors.k:127:13: error [SC368E]: 'string' owns memory, and this value of it is returned from the allocator scope; the scope allocates it, and frees it when it closes
+// CHECK: arena_escape_scope_errors.k:127:13: error [SC368E]: 'string' owns memory, and this value of it is returned from the allocator scope; its memory comes from the scope's allocator, which may reuse it once the scope closes
 // CHECK: arena_escape_scope_errors.k:125:1: note [SC368N]: the allocator scope opens here
-// CHECK: arena_escape_scope_errors.k:132:13: error [SC368E]: 'string' owns memory, and this value of it is stored to the static variable 'kept'; the scope allocates it, and frees it when it closes
+// CHECK: arena_escape_scope_errors.k:132:13: error [SC368E]: 'string' owns memory, and this value of it is stored to the static variable 'kept'; its memory comes from the scope's allocator, which may reuse it once the scope closes
 // CHECK: arena_escape_scope_errors.k:130:1: note [SC368N]: the allocator scope opens here

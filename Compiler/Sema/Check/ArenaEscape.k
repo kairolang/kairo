@@ -6,14 +6,16 @@
 ///   \detail
 ///     A scope (`@set_scoped_allocator(A)` on a function or block, or a
 ///     hand-written `__builtin_set_scoped_allocator<A>`) serves every allocation made while
-///     it is open, and closing it frees them all. A method of a
+///     it is open. A block still out when it closes goes on being grown and
+///     freed by the scope's allocator, but closing lets that allocator use
+///     the memory again (`A::leave`). A method of a
 ///     `@set_scoped_allocator(A)` class or struct allocates from the
 ///     object's arena, which is freed with the object (Lib/builtin/base/
 ///     alloc.k). A string, a container, or any value whose destructor frees
-///     memory, built in either and kept past it, is destroyed later with its
-///     blocks already gone, or frees and grows them with the arena closed,
-///     where the global allocator gets a block it never served. Each of these
-///     is an error:
+///     memory, built in either and kept past it, holds blocks that another
+///     allocation may overwrite, or frees and grows an arena's with the arena
+///     closed, where the global allocator gets a block it never served. Each
+///     of these is an error:
 ///
 ///       an owning value returned, or raised with `panic`, while a scope or
 ///         an arena is open: the value is built (copied or moved) before the
@@ -51,9 +53,9 @@
 ///         method is one of these: the scope, not the object's arena,
 ///         serves the growth, whatever allocator it names. An empty
 ///         container takes its first block from the scope in effect, and
-///         would point into freed memory after the scope. `v = w` needs no
-///         rule of its own: the store rule above reports an owning value
-///         stored to an outer local.
+///         would point into memory the allocator may reuse after the scope.
+///         `v = w` needs no rule of its own: the store rule above reports an
+///         owning value stored to an outer local.
 ///
 ///     A pointer local stands for what its initializer points at
 ///     (`var p = &l.items`, `var p = out`); one assigned after it is
@@ -761,7 +763,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
         var b = self.sc->diag->report(
             DiagID::SC368E,
             at.start,
-            f"'{tn}' owns memory, and {how} {on} inside an allocator scope that {noun} outlives; a block allocated there comes from the scope, which frees it when it closes",
+            f"'{tn}' owns memory, and {how} {on} inside an allocator scope that {noun} outlives; a block allocated there comes from the scope's allocator, which may reuse its memory once the scope closes",
         )
 
         b.first(at)
@@ -1245,7 +1247,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
             var rn = self._tu.decl_name(top.record)
             msg = msg + f"; a method of '{rn}' allocates it in the object's arena, which nothing outside the object can grow or free"
         } else {
-            msg = msg + "; the scope allocates it, and frees it when it closes"
+            msg = msg + "; its memory comes from the scope's allocator, which may reuse it once the scope closes"
         }
 
         var b = self.sc->diag->report(

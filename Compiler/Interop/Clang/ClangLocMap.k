@@ -255,9 +255,28 @@ pub class ClangLocMap {
                 }
             }
 
-            self._sloc.push(
-                self._csm->getLocForStartOfFile(cfid).getRawEncoding(),
-            )
+            var start = self._csm->getLocForStartOfFile(cfid)
+            self._sloc.push(start.getRawEncoding())
+
+            // The debug info and clang's own line macros then say what
+            // SourceManager::reported says. No offset changes.
+            var *marks? = files[i].marks
+            if marks != &null {
+                for const *m in *marks {
+                    var name = if m->path.is_empty() => (-1 as i32)
+                               else => self._csm->getLineTableFilenameID(
+                                   kairo::sref(m->path),
+                               ) as i32
+                    self._csm->AddLineNote(
+                        start.getLocWithOffset(m->at as i32),
+                        m->next as u32,
+                        name,
+                        false,
+                        false,
+                        clang::SrcMgr::C_User,
+                    )
+                }
+            }
 
             self._kbase.push(files[i].base)
             self._ksize.push(files[i].view.size)

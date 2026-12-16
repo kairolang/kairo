@@ -200,12 +200,14 @@ pub class BasicDiagConsumer derives DiagConsumer {
         }
 
         var sm:      *SourceManager = self._sm
-        var loc_info                = sm->get_line_col(loc)
-        var filename                = self.display_path(sm->get_filename(loc))
+        var loc_info                = sm->reported(loc)
+        var filename                = self.display_path(loc_info.path)
         return f"{filename}:{loc_info.line}:{loc_info.column}: "
     }
 
     /// One `fix-it:` line per ranged edit of `diag`; see the class comment.
+    /// The place is the one in the file itself, whatever a `@line` says: a
+    /// tool applies the edit there.
     priv fn render_fixits(self, diag: *Diagnostic) -> string {
         if self._sm == null {
             return ""
@@ -241,8 +243,8 @@ pub class BasicDiagConsumer derives DiagConsumer {
         var col:  u32    = 0
         if diag->has_loc && self._sm != null {
             var sm: *SourceManager = self._sm
-            var li                 = sm->get_line_col(diag->loc)
-            file = self.display_path(sm->get_filename(diag->loc))
+            var li                 = sm->reported(diag->loc)
+            file = self.display_path(li.path)
             line = (li.line as u32)
             col  = (li.column as u32)
         }

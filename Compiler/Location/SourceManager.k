@@ -11,6 +11,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+ffi "c" import "string.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "llvm/Support/FormatVariadic.h"
 ffi "c++" import "Native/Log.hh"
@@ -19,6 +20,11 @@ ffi "c++" import "string"
 import Diagnostic::Engine::DiagEngine
 import Diagnostic::Registry::DiagID
 import Location::FullSourceLocation::FullSourceLocation
+import Location::LineMark::{
+    LineMark,
+    LineMarkForm,
+    ReportedLoc,
+}
 import Location::SourceFile::SourceFile
 import Location::SourceLineTable::SourceLineTable
 import Location::SourceLocation::SourceLocation
@@ -47,9 +53,10 @@ pub struct SizedFid {
 
 /// One loaded fid as SourceManager::loaded_files copies it.
 pub struct LoadedFile {
-    pub var path: string                             ///< get_filename's answer
-    pub var view: VirtualFileManager::FileHandle     ///< the bytes; null data when it has none
-    pub var base: u32                            = 0 ///< raw loc of byte 0; 0 when view is null
+    pub var path:  string ///< get_filename's answer
+    pub var view:  VirtualFileManager::FileHandle ///< the bytes; null data when it has none
+    pub var base:  u32                            = 0 ///< raw loc of byte 0; 0 when view is null
+    pub var marks: *const [LineMark]?             = null ///< its line directives; null for nearly every file
 }
 
 /// FIXME: change the use of string paths in get_line_col to Path objects.
@@ -95,6 +102,12 @@ pub class SourceManager {
     priv var  _load_mu:    kairo::std::Mutex    ///< mutex for synchronizing file loads
     priv var  _diag:       *DiagEngine          ///< diagnostic engine for reporting errors
     priv var  _path_maps:  [string]             ///< --remap-path-prefix entries, `old=new`
+    priv var  _marks_mu:   kairo::std::Mutex    ///< held while a file's line directives are read
+
+    /// Reads a file's line directives (Lexer::LineMarks::read_line_marks).
+    /// Handed in by the driver: the lexer imports this module.
+    priv var _read_marks: fn(*SourceManager, FileID, *[LineMark])
+    priv var _has_reader: bool                                    = false
 
     /// constructs a new SourceManager with pool and vfile manager.
     ///
@@ -636,7 +649,12 @@ pub class SourceManager {
             }
 
             out.push(
-                LoadedFile { path: self.get_filename(fid), view: view, base: base },
+                LoadedFile {
+                    path:  self.get_filename(fid),
+                    view:  view,
+                    base:  base,
+                    marks: self.line_marks(fid),
+                },
             )
         }
 
@@ -860,6 +878,149 @@ pub class SourceManager {
         return self.get_filename((res.fid as u32))
     }
 
+    pub fn set_line_mark_reader(self, read: fn(*SourceManager, FileID, *[LineMark])) {
+        self._read_marks = read
+        self._has_reader = true
+    }
+
+    /// `fid`'s SourceFile when it has line directives, else null. The first
+    /// call for a Kairo file reads them; a file whose bytes hold no `@line`
+    /// and no `@file` is not lexed for it. They are a fact of the bytes, so a
+    /// tree that came from a cache is reported as a parsed one is.
+    priv fn _marked_file(self, fid: FileID) -> *SourceFile? {
+        if (fid as usize) >= self._files.size() || self._files[fid as usize] == &null {
+            return &null
+        }
+
+        var *f = unsafe (self._files[fid as usize] as *SourceFile)
+        if f->marks_read.load(kairo::std::MemoryOrder::acquire) == 0 {
+            var lock = kairo::std::LockGuard(self._marks_mu)
+            if f->marks_read.load(kairo::std::MemoryOrder::acquire) == 0 {
+                if self._has_reader
+                    && f->path.extension() == ".k"
+                    && SourceManager::_may_have_marks(f->buffer->bytes()) {
+                    self._read_marks(&self, fid, &f->marks)
+                }
+
+                f->marks_read.store(1, kairo::std::MemoryOrder::release)
+            }
+        }
+
+        if f->marks.is_empty() {
+            return &null
+        }
+
+        return f
+    }
+
+    priv static fn _may_have_marks(bytes: MemoryBuffer) -> bool {
+        var unsafe *p   = (bytes.data() as unsafe *const u8)
+        var unsafe *end = p + bytes.size()
+        while p < end {
+            const unsafe *hit = memchr(p, '@' as i32, (end - p) as usize)
+            if hit == &null {
+                return false
+            }
+
+            p = unsafe (hit as unsafe *const u8) + 1
+            if end - p < 4 {
+                return false
+            }
+
+            // `line` or `file`
+            if (p[0] == ('l' as u8) || p[0] == ('f' as u8))
+                && p[1] == ('i' as u8)
+                && (p[2] == ('n' as u8) || p[2] == ('l' as u8))
+                && p[3] == ('e' as u8) {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// The line directive whose region `loc` is in, null before the first one
+    /// of its file. A directive's own line is in the region before it.
+    pub fn line_mark(self, loc: SourceLocation) -> *const LineMark? {
+        if !loc.is_valid() {
+            return &null
+        }
+
+        var res      = self.resolve(loc)
+        var *marked? = self._marked_file(res.fid as FileID)
+        if marked == &null {
+            return &null
+        }
+
+        var *marks       = &marked->marks
+        var lo:    usize = 0
+        var hi:    usize = marks->size()
+        while lo < hi {
+            var mid = (lo + hi) / 2
+            if ((*marks)[mid].from as usize) <= res.offset {
+                lo = mid + 1
+            } else {
+                hi = mid
+            }
+        }
+
+        if lo == 0 {
+            return &null
+        }
+
+        return &(*marks)[lo - 1]
+    }
+
+    /// `fid`'s line directives in file order, null when it has none.
+    pub fn line_marks(self, fid: FileID) -> *const [LineMark]? {
+        var *marked? = self._marked_file(fid)
+        if marked == &null {
+            return &null
+        }
+
+        return &marked->marks
+    }
+
+    /// The form of the line directive whose `@` is at `loc`; NotAlone for an
+    /// `@` the file does not hold as written text.
+    pub fn line_mark_form(self, loc: SourceLocation) -> LineMarkForm {
+        var res      = self.resolve(loc)
+        var *marked? = self._marked_file(res.fid as FileID)
+        if marked != &null {
+            for *m in marked->marks {
+                if (m->at as usize) == res.offset {
+                    return m->form
+                }
+            }
+        }
+
+        return LineMarkForm::NotAlone
+    }
+
+    /// Where `loc` is reported: its file, line and column after the `@line`
+    /// and `@file` directives above it. Every diagnostic, `line!`, `file!`,
+    /// panic site and crash message asks here; everything that finds text
+    /// (a snippet, an edit, the language server) uses get_line_col.
+    pub fn reported(self, loc: SourceLocation) -> ReportedLoc {
+        var lc  = self.get_line_col(loc)
+        var out = ReportedLoc()
+        out.path   = self.get_filename(loc)
+        out.line   = lc.line
+        out.column = lc.column
+        out.actual = lc.line
+        var *m? = self.line_mark(loc)
+        if m != &null && lc.line > m->line {
+            out.line  = m->next + (lc.line - m->line - 1)
+            out.first = m->next
+            if !m->path.is_empty() {
+                out.path  = m->path.copy()
+                out.named = true
+            }
+        }
+
+        return out
+    }
+
     /// The `--remap-path-prefix` entries program_filename applies. Set once
     /// by the driver before any file is read; read-only after, so the
     /// worker threads read it unlocked.
@@ -868,23 +1029,21 @@ pub class SourceManager {
     }
 
     /// The file name a compiled program embeds for `loc` (a panic site,
-    /// a crash message, `file!`): get_filename after the path remap, the
+    /// a crash message, `file!`): the reported file after the path remap, the
     /// same name clang's `__FILE__` gives a C or C++ input. Equal to
-    /// get_filename when no remap is set.
-    pub fn program_filename(self, file_id: FileID) -> string {
-        return Path::remap_prefix(self.get_filename(file_id), self._path_maps)
-    }
-
+    /// get_filename when no remap and no `@file` is set.
     pub fn program_filename(self, loc: SourceLocation) -> string {
-        var res = self.resolve(loc)
-        return self.program_filename((res.fid as u32))
+        var *m? = self.line_mark(loc)
+        var name = if m != &null && !m->path.is_empty() => m->path.copy()
+                   else => self.get_filename(loc)
+        return Path::remap_prefix(name, self._path_maps)
     }
 
     /// `file:line:col` of `loc` as a compiled program embeds it in a crash
     /// message (unwrap!, todo!(), the asserting casts, assert): the file
     /// through program_filename, so --remap-path-prefix applies.
     pub fn program_location(self, loc: SourceLocation) -> string {
-        var lc = self.get_line_col(loc)
+        var lc = self.reported(loc)
         return f"{self.program_filename(loc)}:{lc.line}:{lc.column}"
     }
 
@@ -903,8 +1062,7 @@ pub class SourceManager {
     }
 
     /// resolves a raw pointer back to file id + offset.
-    fn resolve_ptr(self, ptr: kairo::std::ConstPtr<u8>)
-        -> VirtualFileManager::SegmentResolve {
+    fn resolve_ptr(self, ptr: kairo::std::ConstPtr<u8>) -> VirtualFileManager::SegmentResolve {
         return self._vfile_mgr->resolve_ptr(unsafe (ptr as unsafe *u8))
     }
 

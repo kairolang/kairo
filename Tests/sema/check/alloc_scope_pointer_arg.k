@@ -66,12 +66,12 @@ fn main() -> i32 { return 0 }
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only --cmax-errors=0 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
-// CHECK: alloc_scope_pointer_arg.k:35:10: error [SC368E]: '[i32]' owns memory, and the parameter 'v' of 'fill', a pointer to a value that is not 'const', is given a pointer to the value the parameter 'v' points at inside an allocator scope that the value the parameter 'v' points at outlives; a block allocated there comes from the scope, which frees it when it closes
+// CHECK: alloc_scope_pointer_arg.k:35:10: error [SC368E]: '[i32]' owns memory, and the parameter 'v' of 'fill', a pointer to a value that is not 'const', is given a pointer to the value the parameter 'v' points at inside an allocator scope that the value the parameter 'v' points at outlives; a block allocated there comes from the scope's allocator, which may reuse its memory once the scope closes
 // CHECK: alloc_scope_pointer_arg.k:34:14: note [SC368N]: the parameter 'v' is declared here; the value it points at was made before the allocator scope opened
 // CHECK: alloc_scope_pointer_arg.k:33:1: note [SC368N]: the allocator scope opens here
-// CHECK: alloc_scope_pointer_arg.k:41:14: error [SC368E]: '[i32]' owns memory, and the parameter 'v' of 'fill', a pointer to a value that is not 'const', is given a pointer to 'outer' inside an allocator scope that 'outer' outlives; a block allocated there comes from the scope, which frees it when it closes
+// CHECK: alloc_scope_pointer_arg.k:41:14: error [SC368E]: '[i32]' owns memory, and the parameter 'v' of 'fill', a pointer to a value that is not 'const', is given a pointer to 'outer' inside an allocator scope that 'outer' outlives; a block allocated there comes from the scope's allocator, which may reuse its memory once the scope closes
 // CHECK: alloc_scope_pointer_arg.k:39:5: note [SC368N]: 'outer' is declared here, outside the allocator scope
 // CHECK: alloc_scope_pointer_arg.k:40:5: note [SC368N]: the allocator scope opens here
-// CHECK: alloc_scope_pointer_arg.k:47:10: error [SC368E]: '[i32]' owns memory, and the parameter 'v' of 'fill', a pointer to a value that is not 'const', is given a pointer to the static variable 'seen' inside an allocator scope that the static variable 'seen' outlives; a block allocated there comes from the scope, which frees it when it closes
+// CHECK: alloc_scope_pointer_arg.k:47:10: error [SC368E]: '[i32]' owns memory, and the parameter 'v' of 'fill', a pointer to a value that is not 'const', is given a pointer to the static variable 'seen' inside an allocator scope that the static variable 'seen' outlives; a block allocated there comes from the scope's allocator, which may reuse its memory once the scope closes
 // CHECK: alloc_scope_pointer_arg.k:23:1: note [SC368N]: the static variable 'seen' is declared here, outside the allocator scope
 // CHECK: alloc_scope_pointer_arg.k:45:1: note [SC368N]: the allocator scope opens here

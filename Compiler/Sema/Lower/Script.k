@@ -1211,7 +1211,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
     priv fn _abort_unless(self, at: SourceRange, g: usize, #test: *Expr) -> *Stmt {
         var *v    = self._deferred[g]
         var name  = self.tu.decl_name(v)
-        var full  = self.ctx->sm->get_line_col(v->range.start)
+        var full  = self.ctx->sm->reported(v->range.start)
         var file  = self.ctx->sm->program_filename(v->range.start)
         var text  = f"script variable '{name}' used before its line ran ({file}:{full.line})"
         var *call = self.synth.crash_call(at, text, "ScriptLowering")

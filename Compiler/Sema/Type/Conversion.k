@@ -2159,7 +2159,7 @@ pub class Conversion {
 
         var *su? = canon_unqual(src)
         var *ru? = canon_unqual(referee)
-        if self.tu.same_unqual(su, ru) {
+        if self.tu.same_unqual(su, ru) || self.binds_runtime_param(su, ru) {
             return RefRel::Same
         }
 

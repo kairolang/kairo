@@ -654,11 +654,11 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
     /// # boxes
 
     priv fn _min64(self) -> i64 {
-        return (-9223372036854775807 as i64) - (1 as i64)
+        return i64::MIN
     }
 
     priv fn _max64(self) -> i64 {
-        return 9223372036854775807
+        return i64::MAX
     }
 
     /// Each parameter's range, then each guard's box over it.
@@ -929,7 +929,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
             return false
         }
 
-        var top = (9223372036854775807 as u64)
+        var top = (i64::MAX as u64)
         if c.neg {
             if c.mag > top + (1 as u64) {
                 return false

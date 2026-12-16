@@ -1170,7 +1170,22 @@ extend CompilerInstance {
             job.lazy_objects.push(obj->copy())
         }
 
+        // MinGW's driver takes lazy objects only as an archive. The Kairo
+        // library comes with one, which holds the runtime's own lazy objects
+        // (stack_limit); without the library they get one here.
         job.lazy_archive = self._lib_archive.copy()
+        if mingw && job.lazy_archive.is_empty() && job.lazy_objects.size() > 0 {
+            var ar = Path::join_str(self.object_dir(), "libkairo-lazy.a")
+            if !LinkFS::write_archive(ar, job.lazy_objects) {
+                self._diag->report(
+                    DiagID::L007E,
+                    f"cannot write the runtime's archive {ar}",
+                ).emit()
+                return
+            }
+
+            job.lazy_archive = ar.copy()
+        }
 
         // Emission is synchronous (ExecuteAction closes the output through
         // clearOutputFiles before returning), so a missing object here is a

@@ -731,7 +731,7 @@ pub class EmitIR {
         var *sm = self._cg->ctx->sm
         for var i: usize = 0; i < tu->panic_sites.size(); ++i {
             var r   = tu->panic_sites[i]
-            var lc  = sm->get_line_col(r.at)
+            var lc  = sm->reported(r.at)
             var lit = Speller::c_string(sm->program_filename(r.at))
             self._cg->out()->spell(
                 at,

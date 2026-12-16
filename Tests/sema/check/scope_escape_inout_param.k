@@ -42,4 +42,4 @@ fn main() -> i32 { return 0 }
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error [" --implicit-check-not="warning ["
 // CHECK: scope_escape_inout_param.k:27:15: warning [SC225W]: a pointer from the allocator scope is stored to the parameter 'out', which outlives the scope; it dangles once the scope closes
-// CHECK-NEXT: scope_escape_inout_param.k:25:5: note [I900N]: the scope is opened here, and closing it at the end of this block frees everything allocated in it
+// CHECK-NEXT: scope_escape_inout_param.k:25:5: note [I900N]: the scope is opened here; it closes at the end of this block, and its allocator may then reuse the memory of everything allocated in it

@@ -1401,7 +1401,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         if isa<IntegerLiteralExpr>(e) {
             var *il = cast<IntegerLiteralExpr>(e)
-            if il->get_value_hi() != 0 || il->get_value_lo() > (9223372036854775807 as u64) {
+            if il->get_value_hi() != 0 || il->get_value_lo() > (i64::MAX as u64) {
                 return out
             }
 

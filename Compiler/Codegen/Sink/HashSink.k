@@ -262,6 +262,14 @@ pub class HashSink derives EmitSink {
             self._starts.push(self._line_starts(fid as u32))
             self._last.push(0 as u32)
             named = "=" + self._sm->get_filename(fid as u32)
+            // the debug info's lines and files follow the line directives,
+            // which no token of the stream holds
+            var *marks? = self._sm->line_marks(fid as u32)
+            if marks != &null {
+                for const *m in *marks {
+                    named += f"|{m->line}>{m->next} {m->path}"
+                }
+            }
         }
 
         var ix  = (self._fid_ix[fid] as usize)

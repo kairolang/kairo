@@ -14,18 +14,18 @@
 import Token::TokenKind::TokenKind
 
 pub enum MacroSentinel derives u32 {
-    NoParent    = ((-1) as i32 as u32),
-    Todo        = ((-2) as i32 as u32),
-    Unreachable = ((-3) as i32 as u32),
-    Include     = ((-4) as i32 as u32),
-    EmbedStr    = ((-5) as i32 as u32),
-    Embed       = ((-6) as i32 as u32),
-    Poison      = ((-7) as i32 as u32),
-    UnreachableUnchecked = ((-8) as i32 as u32),
-    Crash       = ((-9) as i32 as u32),
+    NoParent             = u32::MAX,
+    Todo                 = u32::MAX - 1,
+    Unreachable          = u32::MAX - 2,
+    Include              = u32::MAX - 3,
+    EmbedStr             = u32::MAX - 4,
+    Embed                = u32::MAX - 5,
+    Poison               = u32::MAX - 6,
+    UnreachableUnchecked = u32::MAX - 7,
+    Crash                = u32::MAX - 8,
 
     /// any imm >= Threshold is a sentinel, not an imm table index
-    Threshold   = ((-16) as i32 as u32),
+    Threshold = u32::MAX - 15,
 }
 
 /// a poisoned macro use (`kind`/`imm` of a resolved token): the preprocessor

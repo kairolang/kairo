@@ -4217,8 +4217,7 @@ pub class PPWalker {
     priv fn _builtin_file(self, invoke: *Self::InvocationInfo) -> *(TokenBuffer<512>) {
         var *out = @create TokenBuffer<512>()
 
-        var loc      = self._sm->get_full_loc(invoke->name.range.start)
-        var filename = self._sm->program_filename((loc.file_id as u32))
+        var filename = self._sm->program_filename(invoke->name.range.start)
 
         out->append(self._string_token(filename, invoke->name.range))
         return out
@@ -4226,7 +4225,7 @@ pub class PPWalker {
 
     priv fn _builtin_line(self, invoke: *Self::InvocationInfo) -> *(TokenBuffer<512>) {
         var *out = @create TokenBuffer<512>()
-        var loc  = self._sm->get_full_loc(invoke->name.range.start)
+        var loc  = self._sm->reported(invoke->name.range.start)
 
         out->append(self.make_int_token(loc.line as u64, invoke->name.range))
 

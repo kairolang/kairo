@@ -1425,6 +1425,18 @@ pub class LangAttrs {
         return "set_file_target"
     }
 
+    /// `@line(N)` and `@file("path")`: the line and the file reported for
+    /// what follows (SourceManager::reported). Directives, not attributes:
+    /// ASTParse::take_line_mark consumes them. Lexer::LineMarks, below this
+    /// module, spells the two words itself.
+    pub static fn line() -> string {
+        return "line"
+    }
+
+    pub static fn file() -> string {
+        return "file"
+    }
+
     /// The calling conventions (FunctionDecl::call_conv), stamped by
     /// ASTParse::apply_annotations_to_decl; at most one per function. The
     /// words and their codes are the ABI note's (Linker::API::LinkABI),
@@ -1744,6 +1756,10 @@ pub class LangAttrs {
                 return LangAttrs::bitfield()
             } case 46 {
                 return LangAttrs::overlap()
+            } case 47 {
+                return LangAttrs::line()
+            } case 48 {
+                return LangAttrs::file()
             } default {
                 return ""
             }
@@ -1834,6 +1850,14 @@ pub class LangAttrs {
 
         if word == LangAttrs::unavailable() {
             return "unavailable(reason)"
+        }
+
+        if word == LangAttrs::line() {
+            return "line(N)"
+        }
+
+        if word == LangAttrs::file() {
+            return "file(path)"
         }
 
         return word.copy()
@@ -1962,6 +1986,10 @@ pub class LangAttrs {
 
         if word == LangAttrs::set_global_allocator() {
             return "file"
+        }
+
+        if word == LangAttrs::line() || word == LangAttrs::file() {
+            return "file stmt"
         }
 
         if word == LangAttrs::set_scoped_allocator() {
@@ -2132,6 +2160,14 @@ pub class LangAttrs {
 
         if word == LangAttrs::resize_in_place() {
             return "Grow or shrink a block of bytes in place; false when it cannot"
+        }
+
+        if word == LangAttrs::line() {
+            return "The next line is reported as line N; a line of its own"
+        }
+
+        if word == LangAttrs::file() {
+            return "The lines after it are reported in this file; a line of its own"
         }
 
         if word == LangAttrs::set_global_allocator() {

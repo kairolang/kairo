@@ -204,6 +204,7 @@ import Interop::Clang::HeaderSet::{
     HEADER_BUILD_GROUP,
 }
 import Interop::Clang::HeaderSetCache::HeaderSetCache
+import Lexer::LineMarks::read_line_marks
 import Location::SourceLocation::SourceLocation
 import Location::SourceManager::SourceManager
 import Native::ObjCache::objcache_hash128_bytes
@@ -535,6 +536,7 @@ pub class CompilerInstance {
         )
 
         self._sm->set_path_remap(self.invocation()->codegen.remap_path_prefix)
+        self._sm->set_line_mark_reader(read_line_marks)
 
         self._tcm = @create TokenCacheManager(
             self._sm,

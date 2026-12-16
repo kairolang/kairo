@@ -15,6 +15,7 @@ ffi "c" import "stdio.h"
 ffi "c" import "stdlib.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "llvm/Support/FileSystem.h"
+ffi "c++" import "llvm/Support/MemoryBuffer.h"
 ffi "c++" import "llvm/Support/raw_ostream.h"
 ffi "c++" import "Native/Shims.hh"
 ffi "c++" import "system_error"
@@ -30,6 +31,7 @@ import Diagnostic::Severity::{
     DiagSeverity,
     diag_severity_name,
 }
+import Location::LineMark::ReportedLoc
 import Location::SourceLocation::SourceLocation
 import Location::SourceManager::SourceManager
 import Location::SourceRange::SourceRange
@@ -97,8 +99,76 @@ pub struct DiagGroup {
     pub var key:      DiagGroupKey
     pub var diags:    [*Diagnostic]
     pub var filename: string
-    pub var line_num: u32
+    pub var line_num: u32 ///< the reported line; key.line is the file's own
     pub var col_num:  u32 ///< 1-based column of the group's first diagnostic (the header's :col)
+}
+
+/// The source lines around one reported location, by reported number: the
+/// file a `@file` names when it can be read and reaches that line, else the
+/// text of the file itself, whose lines start at `first` there.
+pub class SnippetLines {
+    pub var fid:    u32      = 0
+    pub var line:   u32      = 0     ///< the reported line
+    pub var actual: u32      = 0     ///< that line in the file itself
+    pub var first:  u32      = 1     ///< the lowest number there is text for
+    pub var path:   string   = ""    ///< the file the text is from
+    pub var named:  bool     = false ///< the text is the named file's
+    pub var text:   [string]         ///< the named file's lines, up to `line`
+
+    pub fn SnippetLines(self, sm: *SourceManager, loc: SourceLocation) {
+        var at = sm->reported(loc)
+        self.fid    = sm->get_fid(loc)
+        self.line   = at.line as u32
+        self.actual = at.actual as u32
+        self.first  = at.first as u32
+        self.path   = sm->get_filename(loc)
+        if at.named && self._read(at) {
+            self.first = 1
+            self.path  = at.path.copy()
+            self.named = true
+        }
+    }
+
+    priv fn _read(self, const at: ReportedLoc) -> bool {
+        // IsText, RequiresNullTerminator: both false
+        var buf = llvm::MemoryBuffer::getFile(
+            llvm::Twine(kairo::sref(at.path)),
+            false,
+            false,
+        )
+
+        if buf.getError().value() != 0 {
+            return false
+        }
+
+        var unsafe *p       = unsafe (buf.get()->getBufferStart() as unsafe *const u8)
+        var        n        = buf.get()->getBufferSize()
+        var        i: usize = 0
+        while i < n && self.text.size() < at.line {
+            var ln = ""
+            while i < n && p[i] != ('\n' as u8) {
+                ln.push(p[i])
+                i += 1
+            }
+
+            if ln.ends_with("\r") {
+                ln = ln.subslice(0, ln.size() - 1)
+            }
+
+            i += 1
+            self.text.push(ln)
+        }
+
+        return self.text.size() == at.line
+    }
+
+    pub fn at(self, sm: *SourceManager, n: u32) -> string {
+        if self.named {
+            return self.text[(n - 1) as usize].copy()
+        }
+
+        return sm->get_line_text(self.fid, self.actual - (self.line - n))
+    }
 }
 
 /// ANSI-colored diagnostic consumer with same-line coalescing.
@@ -343,11 +413,11 @@ pub class PrettyDiagConsumer derives DiagConsumer {
                 continue
             }
 
-            var loc_info              = sm->get_line_col(diag->loc)
+            var loc_info              = sm->reported(diag->loc)
             var res                   = sm->resolve(diag->loc)
             var key:     DiagGroupKey
             key.file_id = (res.fid as u32)
-            key.line    = (loc_info.line as u32)
+            key.line    = (loc_info.actual as u32)
 
             var found: isize = -1
             for var j: usize = 0; j < groups.size(); ++j {
@@ -362,7 +432,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
             } else {
                 var g: DiagGroup
                 g.key      = key
-                g.filename = self.display_path(sm->get_filename(diag->loc))
+                g.filename = self.display_path(loc_info.path)
                 g.line_num = (loc_info.line as u32)
                 g.col_num  = (loc_info.column as u32)
                 g.diags.push(diag)
@@ -489,14 +559,9 @@ pub class PrettyDiagConsumer derives DiagConsumer {
                       else => sev_name.copy()
 
         // Context window properties
-        var ctx_after: u32 = 0
-        var first_line = self._context_start(
-            sm,
-            group.key.file_id,
-            group.line_num,
-        )
-
-        var last_line          = group.line_num + ctx_after
+        var src                = SnippetLines(sm, group.diags[0]->loc)
+        var first_line         = self._context_start(sm, &src)
+        var last_line          = group.line_num
         var max_num_len: usize = f"{last_line}".size()
 
         // Calculate unified indentation padding so gutter pipe aligns below '@'
@@ -522,7 +587,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
                     nd,
                     sm,
                     group.key.file_id,
-                    group.line_num as usize,
+                    group.key.line as usize,
                 ) {
                     out += "  " + self.code_prefix(
                         nd->code,
@@ -553,9 +618,8 @@ pub class PrettyDiagConsumer derives DiagConsumer {
 
         /// ## Build caret spans
 
-        var *first_diag = group.diags[0]
-        var line_text   = sm->get_full_line(first_diag->loc)
-        var lang        = self.snippet_lang(group.filename.copy())
+        var line_text = src.at(sm, group.line_num)
+        var lang      = self.snippet_lang(src.path.copy())
 
         var spans: [CaretSpan]
 
@@ -582,7 +646,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
                     label->range.start,
                     sm,
                     group.key.file_id,
-                    group.line_num as usize,
+                    group.key.line as usize,
                 ) {
                     continue
                 }
@@ -629,10 +693,11 @@ pub class PrettyDiagConsumer derives DiagConsumer {
         // (removed span struck red, inserted text green, rest syntax-
         // highlighted) and the caret row carries '-'/'+' change markers at the
         // edit columns. Caret, label-message rows, and every other line render
-        // exactly as they would without a fix-it.
+        // exactly as they would without a fix-it. The edit is one to the file
+        // itself, so it is not drawn on a named file's line.
         var has_primary_fix: bool    = false
         var primary_fix:     *FixIt? = null
-        for var di: usize = 0; di < group.diags.size(); ++di {
+        for var di: usize = 0; !src.named && di < group.diags.size(); ++di {
             var *dg = group.diags[di]
             for var fj: usize = 0; fj < dg->fixits.size(); ++fj {
                 var *pf = &dg->fixits[fj]
@@ -641,7 +706,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
                         pf->range.start,
                         sm,
                         group.key.file_id,
-                        group.line_num as usize,
+                        group.key.line as usize,
                     ) {
                     primary_fix     = &*pf
                     has_primary_fix = true
@@ -727,7 +792,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
         var conn_gutter = f"{string((' ' as u8), left_pad)} {pipe} "
 
         for var ln: u32 = first_line; ln <= last_line; ++ln {
-            var text    = sm->get_line_text(group.key.file_id, ln)
+            var text    = src.at(sm, ln)
             var num_str = f"{ln}"
             var npad    = string(' ' as u8, left_pad - num_str.size())
             var prefix  = f"{npad}{line_col_esc}{num_str} {pipe} {reset_esc}"
@@ -909,8 +974,8 @@ pub class PrettyDiagConsumer derives DiagConsumer {
         }
 
         var sm:      *SourceManager = self._sm
-        var loc_info                = sm->get_line_col(diag->loc)
-        var filename = self.display_path(sm->get_filename(diag->loc))
+        var loc_info                = sm->reported(diag->loc)
+        var filename                = self.display_path(loc_info.path)
 
         // Find the maximum line width in the target labels to calculate padding
         var max_num_len              = f"{loc_info.line}".size()
@@ -920,7 +985,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
         if diag->labels.size() > 0 {
             for var i: usize = 0; i < diag->labels.size(); ++i {
                 temp_labels.push(diag->labels[i].copy())
-                var l_line = sm->get_line_col(diag->labels[i].range.start).line
+                var l_line = sm->reported(diag->labels[i].range.start).line
                 var l_len  = f"{l_line}".size()
                 if l_len > max_num_len {
                     max_num_len = l_len
@@ -1044,14 +1109,14 @@ pub class PrettyDiagConsumer derives DiagConsumer {
                 continue
             }
 
-            var start_lc  = sm->get_line_col(label->range.start)
-            var line_text = sm->get_full_line(label->range.start)
+            var src       = SnippetLines(sm, label->range.start)
+            var line_text = src.at(sm, src.line)
 
             var glyph_col = if color => (if (label->style == DiagLabel::Style::Primary) => (sev_col.copy())
                                          else => self.dim.copy())
                             else => ""
 
-            var line_num_str = f"{start_lc.line}"
+            var line_num_str = f"{src.line}"
             var pad_count    = left_pad - line_num_str.size()
             var num_pad      = string(' ' as u8, pad_count)
             var line_col     = if (color) => (f"{self.bold}{self.white}") else => ""
@@ -1060,16 +1125,10 @@ pub class PrettyDiagConsumer derives DiagConsumer {
             var prefix_vis = f"{indent}{num_pad}{line_col}{line_num_str} {pipe} {reset_col}"
 
             /// ### leading context window (same policy as render_group)
-            var fid  = sm->resolve(label->range.start).fid
-            var lang = self.snippet_lang(sm->get_filename(label->range.start))
-            var first_line = self._context_start(
-                sm,
-                fid as u32,
-                start_lc.line as u32,
-            )
-
-            for var ln: u32 = first_line; (ln as usize) < start_lc.line; ++ln {
-                var t       = sm->get_line_text((fid as u32), ln)
+            var lang       = self.snippet_lang(src.path.copy())
+            var first_line = self._context_start(sm, &src)
+            for var ln: u32 = first_line; ln < src.line; ++ln {
+                var t       = src.at(sm, ln)
                 var num_str = f"{ln}"
                 var npad    = string(' ' as u8, left_pad - num_str.size())
                 out += f"{indent}{npad}{line_col}{num_str} {pipe} {reset_col}" + renderer.highlight_snippet(
@@ -1123,12 +1182,17 @@ pub class PrettyDiagConsumer derives DiagConsumer {
         return out
     }
 
-    /// The first line shown above `line` of file `fid`: the context
-    /// window's start (ctx_before), past any blank lines at its top.
-    priv fn _context_start(self, sm: *SourceManager, fid: u32, line: u32) -> u32 {
+    /// The first line shown above `src.line`: the context window's start
+    /// (ctx_before), past any blank lines at its top.
+    priv fn _context_start(self, sm: *SourceManager, src: *SnippetLines) -> u32 {
+        var line       = src->line
         var ctx_before = self.ctx_before()
         var first      = if (line > ctx_before) => (line - ctx_before) else => 1
-        while first < line && self.is_line_blank(sm->get_line_text(fid, first)) {
+        if first < src->first {
+            first = src->first
+        }
+
+        while first < line && self.is_line_blank(src->at(sm, first)) {
             first += 1
         }
 

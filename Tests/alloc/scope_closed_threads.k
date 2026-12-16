@@ -138,12 +138,12 @@ class Part1 {
 
 @set_scoped_allocator(Part0)
 fn make0(n: usize) -> usize {
-    return addr(alloc_raw(n, 8))
+    return addr(@alloc(size: n, align: 8))
 }
 
 @set_scoped_allocator(Part1)
 fn make1(n: usize) -> usize {
-    return addr(alloc_raw(n, 8))
+    return addr(@alloc(size: n, align: 8))
 }
 
 fn work(k: usize) {
@@ -158,12 +158,12 @@ fn work(k: usize) {
         }
 
         // Global blocks made and freed while this thread has a retired frame.
-        var unsafe *g = alloc_raw(40, 8)
+        var unsafe *g = @alloc(size: 40, align: 8)
         if in_part(0, g) || in_part(1, g) {
             failed[k] += 1
         }
 
-        var unsafe *q = resize_raw(p, 24, 96, 8)
+        var unsafe *q = @resize(size: 24, new_size: 96, align: 8) p
         if !in_part(k, q) {
             failed[k] += 1
         }
@@ -174,8 +174,8 @@ fn work(k: usize) {
             }
         }
 
-        free_raw(g, 40, 8)
-        free_raw(q, 96, 8)
+        @free(size: 40, align: 8) g
+        @free(size: 96, align: 8) q
     }
 }
 
@@ -192,12 +192,12 @@ fn worker(arg: unsafe *void) -> unsafe *void {
 fn churn(arg: unsafe *void) -> unsafe *void {
     for var i = 0; i < ROUNDS * 4; i += 1 {
         var        n  = ((i % 60) * 16 + 8) as usize
-        var unsafe *g = alloc_raw(n, 8)
+        var unsafe *g = @alloc(size: n, align: 8)
         if in_part(0, g) || in_part(1, g) {
             failed[2] += 1
         }
 
-        free_raw(g, n, 8)
+        @free(size: n, align: 8) g
     }
 
     return &null

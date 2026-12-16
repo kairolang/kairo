@@ -4964,11 +4964,25 @@ group = "memory"
     explain = """
     # allocator-scope pointer escapes
 
-    a pointer from the allocator scope dangles once the scope closes.
+    a pointer from the allocator scope dangles once the scope closes. the block
+    it points at can still be freed, and the free goes to the allocator that
+    made it, but closing the scope lets that allocator use the memory again, so
+    the next allocation may overwrite what the pointer reads.
+
+    ```kairo
+    @set_scoped_allocator(Arena)
+    fn first() -> *Node {
+        var *n = @create Node(1)
+        return n                 // warning: the arena may reuse *n
+    }
+    ```
+
+    a by-value parameter is the function's own copy, so storing the pointer to
+    it is not reported.
 
     ## how to fix
 
-    copy the data out first.
+    copy the data out first, or allocate the block before the scope opens.
     """
 
 [SC226]
@@ -7777,12 +7791,14 @@ group = "allocation"
     A string, a container, or any value whose destructor frees memory holds
     blocks from the allocator in effect where it was built. Inside a
     `@set_scoped_allocator(A)` function or block (or after a hand-written
-    `__builtin_set_scoped_allocator<A>`) that is the scope, which frees every block when it
-    closes. Inside a method of a `@set_scoped_allocator(A)` class or struct it
-    is the object's arena, which is freed with the object and is open only
-    while one of the object's methods runs. A value that leaves either would
-    later be freed or grown with its blocks gone or by the wrong allocator, so
-    these are errors:
+    `__builtin_set_scoped_allocator<A>`) that is the scope's allocator. A block still in use
+    when the scope closes goes on being grown and freed by that allocator, but
+    closing the scope lets the allocator use the memory again, so a value that
+    still holds the block can find it overwritten. Inside a method of a
+    `@set_scoped_allocator(A)` class or struct it is the object's arena, which
+    is freed with the object and is open only while one of the object's methods
+    runs: outside them its blocks would be grown or freed by the wrong
+    allocator. So these are errors:
 
     - returning such a value, or raising it with `panic`, while a scope or an
       arena is open;
@@ -7804,8 +7820,8 @@ group = "allocation"
       through an operator that is not `const`, or passing it to an `@inout`
       parameter or, by pointer, to a parameter that points at a value that is
       not `const`. An empty container takes its first block from the scope in
-      effect, so the value would point into the scope's memory once the
-      scope closes.
+      effect, so the value would keep memory that the scope's allocator may
+      reuse once the scope closes.
 
     A use of an arena class's field from outside its methods is fine when the
     innermost scope serves the allocator the class declares and the object
@@ -7823,7 +7839,7 @@ group = "allocation"
     @set_scoped_allocator(Arena)
     fn build(n: i32) -> string {
         var s = f"{n} items"
-        return s                     // error: freed when the scope closes
+        return s                     // error: the arena may reuse its memory
     }
 
     @set_scoped_allocator(Arena)

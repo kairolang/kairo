@@ -71,10 +71,10 @@ fn main() -> i32 { return 0 }
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error [" --implicit-check-not="warning ["
 // CHECK: scoped_allocator_escape.k:31:12: warning [SC225W]: a pointer from the allocator scope is returned from the function; it dangles once the scope closes
-// CHECK: scoped_allocator_escape.k:29:1: note [I900N]: the scope is opened here, and closing it at the end of this block frees everything allocated in it
+// CHECK: scoped_allocator_escape.k:29:1: note [I900N]: the scope is opened here; it closes at the end of this block, and its allocator may then reuse the memory of everything allocated in it
 // CHECK: scoped_allocator_escape.k:37:12: warning [SC225W]: a pointer from the allocator scope is returned from the function; it dangles once the scope closes
-// CHECK: scoped_allocator_escape.k:34:1: note [I900N]: the scope is opened here, and closing it at the end of this block frees everything allocated in it
+// CHECK: scoped_allocator_escape.k:34:1: note [I900N]: the scope is opened here; it closes at the end of this block, and its allocator may then reuse the memory of everything allocated in it
 // CHECK: scoped_allocator_escape.k:43:12: warning [SC225W]: a pointer from the allocator scope is stored to the static variable 'kept'; it dangles once the scope closes
-// CHECK: scoped_allocator_escape.k:40:1: note [I900N]: the scope is opened here, and closing it at the end of this block frees everything allocated in it
+// CHECK: scoped_allocator_escape.k:40:1: note [I900N]: the scope is opened here; it closes at the end of this block, and its allocator may then reuse the memory of everything allocated in it
 // CHECK: scoped_allocator_escape.k:50:17: warning [SC225W]: a pointer from the allocator scope is stored to 'outer', which is declared outside the scope's block; it dangles once the scope closes
-// CHECK: scoped_allocator_escape.k:48:5: note [I900N]: the scope is opened here, and closing it at the end of this block frees everything allocated in it
+// CHECK: scoped_allocator_escape.k:48:5: note [I900N]: the scope is opened here; it closes at the end of this block, and its allocator may then reuse the memory of everything allocated in it

@@ -114,9 +114,9 @@ fn main() -> i32 { return 0 }
 // CHECK: arena_escape_alias_errors.k:26:1: note [SC368N]: each 'Log' allocates in an arena of its own from here
 // CHECK: arena_escape_alias_errors.k:53:6: error [SC368E]: the field 'text' of 'Log' holds memory from the object's arena, which is open only in the methods of 'Log': here it is assigned to
 // CHECK: arena_escape_alias_errors.k:26:1: note [SC368N]: each 'Log' allocates in an arena of its own from here
-// CHECK: arena_escape_alias_errors.k:64:14: error [SC368E]: 'string' owns memory, and this value of it is stored to 'outer', which is declared outside the allocator scope; the scope allocates it, and frees it when it closes
+// CHECK: arena_escape_alias_errors.k:64:14: error [SC368E]: 'string' owns memory, and this value of it is stored to 'outer', which is declared outside the allocator scope; its memory comes from the scope's allocator, which may reuse it once the scope closes
 // CHECK: arena_escape_alias_errors.k:62:5: note [SC368N]: the allocator scope opens here
-// CHECK: arena_escape_alias_errors.k:72:10: error [SC368E]: 'string' owns memory, and this value of it is stored through the parameter 'out', which outlives the allocator scope; the scope allocates it, and frees it when it closes
+// CHECK: arena_escape_alias_errors.k:72:10: error [SC368E]: 'string' owns memory, and this value of it is stored through the parameter 'out', which outlives the allocator scope; its memory comes from the scope's allocator, which may reuse it once the scope closes
 // CHECK: arena_escape_alias_errors.k:69:1: note [SC368N]: the allocator scope opens here
 // CHECK: arena_escape_alias_errors.k:97:13: error [SC368E]: the field 'p' of 'Holder' holds memory from the object's arena, which is open only in the methods of 'Holder': here a part of it is moved out
 // CHECK: fix-it:"{{.*}}arena_escape_alias_errors.k":{97:18-97:18}:".copy()"

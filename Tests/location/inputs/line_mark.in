@@ -1,0 +1,7 @@
+// the generator's input
+func first
+    body missing_one
+
+func second
+    body missing_two + 1
+end

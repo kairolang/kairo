@@ -13,6 +13,7 @@
 
 ffi "c++" import "Native/Types.hh"
 
+import Location::LineMark::LineMark
 import Memory::MappedFileBuffer::MappedFileBuffer
 import Support::FileIO::Path::Path
 
@@ -49,6 +50,11 @@ pub class SourceFile {
     /// same buffer would report them twice.
     pub var utf8_checked: bool = false
     pub var utf8_valid:   bool = true
+
+    /// The file's `@line` / `@file` directives, in file order; written once by
+    /// SourceManager::line_mark, which sets `marks_read` after, read-only then.
+    pub var marks:      [LineMark]
+    pub var marks_read: kairo::std::Atomic<u32> = kairo::std::Atomic<u32>(0)
 
     /// constructs a `SourceFile` from an existing mapped buffer.
     ///

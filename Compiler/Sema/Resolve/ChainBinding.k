@@ -3200,6 +3200,11 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         }
 
         if isa<RecordType>(t) {
+            var al = TypeUtil(self.sc).imported_alias(t)
+            if !al.is_empty() {
+                return al
+            }
+
             // A clang-backed record is named the way the C++ header spells it
             // (`basic<int>`, `ns::Foo`); its bare Kairo name drops the template
             // arguments and the namespace, which is what the user needs to

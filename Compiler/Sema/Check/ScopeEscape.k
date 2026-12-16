@@ -5,16 +5,19 @@
 ///
 ///   \detail
 ///     `var s = __builtin_set_scoped_allocator<A>()` routes every allocation in the rest of
-///     its block to A, and closing the scope gives all of it back at once
-///     (Lib/builtin/base/alloc.k). A pointer from it that is still reachable
-///     after the block dangles. This pass warns when one visibly gets out:
+///     its block to A, and closing the scope hands A its memory back to use
+///     again (`A::leave`, Lib/builtin/alloc_raw.k). A block still out then
+///     is freed through A, but what it holds may be overwritten, so a
+///     pointer to it that is still reachable after the block dangles. This
+///     pass warns when one visibly gets out:
 ///
 ///       returned from the function;
 ///       stored to a static or `thread` variable (or used to initialize a
 ///         static local);
 ///       stored to a variable declared outside the scope's block, or
 ///         through a pointer, field or index whose base is one (or a
-///         parameter, `self` included).
+///         parameter, `self` included). A by-value parameter named
+///         whole is the function's own copy: a store to it is not one.
 ///
 ///     "From the scope" is direct only: a local initialized (or assigned,
 ///     inside the block) by `@create` / `@try_create` or a call of
@@ -471,7 +474,7 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
         if guard != &null {
             b.note(
                 guard->range.start,
-                "the scope is opened here, and closing it at the end of this block frees everything allocated in it",
+                "the scope is opened here; it closes at the end of this block, and its allocator may then reuse the memory of everything allocated in it",
             )->child_first(guard->range)
         }
 

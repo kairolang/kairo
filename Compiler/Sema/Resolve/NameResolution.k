@@ -4239,7 +4239,6 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// name keeps R047E.
     priv fn _retired_alloc_callee(self, n: *NamedIdentExpr, h: NameHit) -> bool {
         return self._callee == n
-            && self.sc->well_known != &null
             && self.sc->well_known->retired_alloc_fn_of(
                 NameLookup::representative(self._hit_decl(h)),
             ) != AllocFn::COUNT

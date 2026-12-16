@@ -42,46 +42,48 @@ pub fn clang_preferred_alias(spec: unsafe *const void) -> string {
         return ""
     }
 
-    // the first declaration may have no attribute: each one takes those of
-    // the ones before it
-    pat = pat->getMostRecentDecl()
-
+    // each redeclaration takes the attributes of the ones before it, but a
+    // later one that is not the last may still be the only one that holds
+    // the attribute (a header that redeclares the template after its
+    // definition): every one of the chain is read
     var unsafe *cctx = unsafe &sd->getASTContext()
     var        want  = (cctx->getCanonicalTagType(sd)).getAsOpaquePtr()
-    for a in pat->specific_attrs<clang::PreferredNameAttr>() {
-        var qt = a->getTypedefType()
-        if qt.getCanonicalType().getAsOpaquePtr() != want {
-            continue
-        }
-
-        var unsafe *tt = qt.getTypePtr()->getAs<clang::TypedefType>()
-        if tt == &null {
-            continue
-        }
-
-        var unsafe *td = tt->getDecl()
-        var        nm  = td->getName()
-        var out = string::from_bytes_unchecked(
-            unsafe ((nm.data() as unsafe *const u8) as *const u8),
-            nm.size(),
-        )
-
-        var unsafe *dc = td->getDeclContext()
-        while dc != &null {
-            var unsafe *ns = llvm::dyn_cast<clang::NamespaceDecl>(dc)
-            if ns != &null && !ns->isInline() && !ns->isAnonymousNamespace() {
-                var s = ns->getName()
-                out = string::from_bytes_unchecked(
-                    unsafe ((s.data() as unsafe *const u8) as *const u8),
-                    s.size(),
-                ) + "::" + out
+    for var unsafe *rd = pat->getMostRecentDecl(); rd != &null; rd = rd->getPreviousDecl() {
+        for a in rd->specific_attrs<clang::PreferredNameAttr>() {
+            var qt = a->getTypedefType()
+            if qt.getCanonicalType().getAsOpaquePtr() != want {
+                continue
             }
 
-            dc = dc->getParent()
-        }
+            var unsafe *tt = qt.getTypePtr()->getAs<clang::TypedefType>()
+            if tt == &null {
+                continue
+            }
 
-        if out.starts_with("std::") {
-            return out
+            var unsafe *td = tt->getDecl()
+            var        nm  = td->getName()
+            var out = string::from_bytes_unchecked(
+                unsafe ((nm.data() as unsafe *const u8) as *const u8),
+                nm.size(),
+            )
+
+            var unsafe *dc = td->getDeclContext()
+            while dc != &null {
+                var unsafe *ns = llvm::dyn_cast<clang::NamespaceDecl>(dc)
+                if ns != &null && !ns->isInline() && !ns->isAnonymousNamespace() {
+                    var s = ns->getName()
+                    out = string::from_bytes_unchecked(
+                        unsafe ((s.data() as unsafe *const u8) as *const u8),
+                        s.size(),
+                    ) + "::" + out
+                }
+
+                dc = dc->getParent()
+            }
+
+            if out.starts_with("std::") {
+                return out
+            }
         }
     }
 

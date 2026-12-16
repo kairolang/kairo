@@ -132,6 +132,8 @@ import Lexer::Immediate::{
     Immediate,
     ImmediateTable,
 }
+import Lexer::LineMarks::max_line_mark
+import Location::LineMark::LineMarkForm
 import Location::SourceLocation::SourceLocation
 import Location::SourceRange::SourceRange
 import Macro::Sentinel::{
@@ -3348,6 +3350,12 @@ pub class ASTParse
             first = false
         }
 
+        // the preprocessor, which reads the level first, sees a line
+        // directive above it as the file's first item
+        if self.ctx->sm->line_mark(at.start) != &null {
+            first = false
+        }
+
         for var i: usize = 0; i < self.tu->imports.size(); ++i {
             var **slot = self.tu->imports.at(i)
             if !is_null_addr(slot) && at.start > (*slot)->range.start {
@@ -3582,6 +3590,96 @@ pub class ASTParse
         }
     }
 
+    /// true at `@line` or `@file`, a line directive. Both words are the
+    /// directives' alone, argument list or not.
+    pub fn _line_mark_ahead(self) -> bool {
+        if !self.check(TokenKind::OpAt) || !self.check_peek(TokenKind::LitIdentifier) {
+            return false
+        }
+
+        var sp = self.ctx->get_spelling(self.peek())
+        return sp == LangAttrs::line() || sp == LangAttrs::file()
+    }
+
+    /// Consumes the line directive at the cursor and reports one that is
+    /// malformed, or that stands where no declaration or statement can start
+    /// (`placed` false). It leaves nothing in the tree: what it sets is read
+    /// off the file's bytes (Lexer::LineMarks), and so is its verdict.
+    pub fn take_line_mark(self, placed: bool) -> SourceRange {
+        var whole    = self.current_ptr()->range
+        var expanded = self.current_ptr()->kind == TokenKind::TkMacroExpand
+        self.advance() // `@`
+        var word = self.ctx->get_spelling(self.current())
+        whole = whole | self.current_ptr()->range
+        self.advance() // the word
+        if self.check(TokenKind::OpLParen) {
+            var depth: u32 = 0
+            while !self.is_eof()
+                && !self.check(TokenKind::OpLBrace)
+                && !self.check(TokenKind::OpRBrace) {
+                if self.check(TokenKind::OpLParen) {
+                    depth += 1
+                } else if self.check(TokenKind::OpRParen) {
+                    depth -= 1
+                }
+
+                whole = whole | self.current_ptr()->range
+                self.advance_raw()
+                if depth == 0 {
+                    break
+                }
+            }
+        }
+
+        if self.mode != Self::ParseMode::Full {
+            return whole
+        }
+
+        var an = LangAttrs::quoted(word)
+        if expanded {
+            self.diag->report(
+                DiagID::SC143E,
+                whole.start,
+                f"{an} comes from a macro, whose expansion has no lines of its own to number",
+            ).first(whole)->emit()
+            return whole
+        }
+
+        var form = self.ctx->sm->line_mark_form(whole.start)
+        if form == LineMarkForm::BadValue {
+            var want = if word == LangAttrs::line() => f"one line number, an integer literal from 1 to {max_line_mark()}"
+                       else => "one path, a plain string literal that is not empty"
+            self.diag->report(DiagID::SC144E, whole.start, f"{an} takes {want}").first(
+                whole,
+            )->emit()
+        } else if form == LineMarkForm::NotAlone || !placed {
+            self.diag->report(
+                DiagID::SC143E,
+                whole.start,
+                f"{an} stands on a line of its own, where a declaration or a statement can start",
+            ).first(whole)->emit()
+        }
+
+        return whole
+    }
+
+    /// Takes the line directives at the cursor and the line ends after them,
+    /// so a body may end in one. False when there was none.
+    pub fn skip_line_marks(self) -> bool {
+        if !self._line_mark_ahead() {
+            return false
+        }
+
+        while self._line_mark_ahead() {
+            self.take_line_mark(true)
+            while !self.is_eof() && self._is_terminator_tok(self._current) {
+                self.advance_raw()
+            }
+        }
+
+        return true
+    }
+
     /// true at `@assume (`: the free-standing `@assume(cond)`
     /// statement (StmtParse::_parse_assume), which takes no part in
     /// the attribute buffer. The guard rolls back unconditionally.
@@ -3659,6 +3757,14 @@ pub class ASTParse
                     self.advance_raw()
                 }
 
+                continue
+            }
+
+            // between attributes, or a doc comment, and what they are on;
+            // in a bracket it is a parameter's or a type's, not a line's
+            if resolved.kind == TokenKind::OpAt && self._line_mark_ahead() {
+                self.take_line_mark(self.nl_depth == 0)
+                self._skip_nl_fwd()
                 continue
             }
 

@@ -4288,6 +4288,24 @@ pub class TypeUtil {
         return s
     }
 
+    /// An imported specialization its library names (libc++'s
+    /// preferred_name) is written as that alias's path, as clang prints it:
+    /// `cxx::std::string_view`. "" for any other type.
+    pub fn imported_alias(self, t: *Type?) -> string {
+        if t == &null || !isa<RecordType>(t) {
+            return ""
+        }
+
+        var *r = cast<RecordType>(t)
+        if r->args.size() == 0
+            || self.sc->foreign == &null
+            || !decl_is_imported(decl_instantiated_from(r->decl)) {
+            return ""
+        }
+
+        return unwrap!(self.sc->foreign)->preferred_alias(r->decl)
+    }
+
     pub fn str(self, t: *Type?) -> string {
         if t == &null {
             return "<unknown>"
@@ -4355,15 +4373,9 @@ pub class TypeUtil {
                 }
 
                 var *r = cast<RecordType>(t)
-                // An imported specialization its library names (libc++'s
-                // preferred_name) prints as that alias's path, as clang
-                // prints it: `cxx::std::string_view`. Keys and emitted
-                // text use str_plain.
-                if !self._plain
-                    && r->args.size() > 0
-                    && self.sc->foreign != &null
-                    && decl_is_imported(decl_instantiated_from(r->decl)) {
-                    var al = unwrap!(self.sc->foreign)->preferred_alias(r->decl)
+                // Keys and emitted text use str_plain.
+                if !self._plain {
+                    var al = self.imported_alias(t)
                     if !al.is_empty() {
                         return al
                     }
