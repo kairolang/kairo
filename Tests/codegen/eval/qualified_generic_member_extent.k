@@ -4,13 +4,15 @@
 // lengths. The same holds through an alias of an instance (`B4::K`),
 // through a generic alias (`BB<i16>::K`, `BB<i64>::sz()`), and for
 // `Box<T>::K` in a generic body (one length per instance). A generic
-// alias heads an ordinary call path the same way (`BB<i64>::sz()`).
+// alias heads an ordinary call path the same way (`BB<i64>::sz()`). `sz`
+// reads a nullable, which Sema does not compute: its call stays a call.
 
 class <T> Box {
     eval K: usize = sizeof(T)
 
     eval static fn sz() -> usize {
-        return sizeof(T)
+        var m: usize? = sizeof(T)
+        return m ?? 0
     }
 }
 

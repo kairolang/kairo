@@ -15,7 +15,7 @@ fn u8_keys(const m: {u8: i32}) -> i32 { return 0 }
 fn u8_set(const s: {u8}) -> i32 { return 0 }
 fn pick(const m: {i32: i32}) -> i32 { return 0 }
 fn pick(const m: {i64: i64}) -> i32 { return 0 }
-fn <K, V> key_of(const m: {K: V}) -> K? { return null }
+fn <K impl Hash, V> key_of(const m: {K: V}) -> K? { return null }
 
 fn ret() -> {i64: f64} {
     return {1: 10}

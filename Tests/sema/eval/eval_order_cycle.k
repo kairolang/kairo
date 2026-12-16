@@ -13,7 +13,7 @@ eval fn right_size() -> usize { return sizeof Right }
 
 class Own {
     pub var a: [i32; Own::k()]
-    eval fn k() -> usize { return 3 }
+    eval fn k() -> usize { var m: usize? = 3  return m ?? 0 }
 }
 
 eval A: i32 = B + 1

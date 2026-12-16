@@ -41,7 +41,7 @@ fn main() -> i32 {
 // The place is evaluated first, bound once (SequenceLowering).
 // CXX: auto && __kairo_ord0 =(v.__kairo_op_set(i));
 // CXX-NEXT: (__kairo_ord0 = static_cast<signed int>(static_cast<unsigned int>(v.__kairo_op_get(i)) + static_cast<unsigned int>(1)));
-// CXX: char32_t b = s.operator[](1);
+// CXX: char32_t b = s.operator[]((static_cast<decltype(sizeof(0))>(1)));
 
 // REQUIRES: clang
 // RUN: %kairo %s -o %t/a.exe --cache-dir %t/cache

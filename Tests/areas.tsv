@@ -1613,6 +1613,9 @@ codegen/eval/if_impl_per_instance_reject.k	resolve.members	eval.if,iface.conform
 codegen/eval/if_impl_primitive_alone.k	eval.if	iface.conformance,generics.instantiation
 codegen/eval/if_positions.k	eval.if	class.out-of-line,stmt.bindings,eval.constants
 codegen/eval/if_wide_literal.k	eval.if	eval.constants,expr.literals
+codegen/eval/imported_field_default_scope/use.k	eval.constants	generics.instantiation,resolve.names
+codegen/eval/imported_measured_scope/use.k	eval.constants	generics.instantiation
+codegen/eval/imported_measured_scope/use_type_first.k	eval.constants	generics.instantiation
 codegen/eval/imported_measured_type/use.k	eval.constants	generics.instantiation,resolve.names
 codegen/eval/inherited_static_const_run.k	eval.constants	resolve.members,generics.instantiation,arrays
 codegen/eval/interface_constexpr/use.k	eval.constants	iface.witnesses,cxx.view
@@ -1860,6 +1863,9 @@ codegen/generator_const_self_tuple.k	generators	tuples
 codegen/generic_base_member.k	resolve.members	class.virtual,generics.instantiation
 codegen/generic_body_diag_line.k	source.locations	generics.unbounded,diag.clang,diag.registry
 codegen/generic_ctor_call.k	generics.instantiation	life.special-members,expr.calls
+codegen/generic_ctor_infer_defaults_run.k	expr.overloads	generics.instantiation,resolve.types
+codegen/generic_ctor_infer_forms_run.k	expr.overloads	generics.instantiation,resolve.types
+codegen/generic_ctor_infer_ordering_run.k	expr.overloads	generics.instantiation
 codegen/generic_ctor_infer_run.k	expr.overloads	generics.instantiation,resolve.types
 codegen/generic_ctor_overload.k	expr.overloads	generics.instantiation,life.init
 codegen/generic_fn_instance_initializer.k	generics.instantiation	closures,sema.core
@@ -4616,6 +4622,7 @@ sema/eval/eval_call_extent_size_eval_reject.k	eval.constants	arrays,expr.calls
 sema/eval/eval_call_extent_size_reject.k	eval.constants	arrays,expr.calls
 sema/eval/eval_class_errors.k	eval.constants	sema.unsupported
 sema/eval/eval_fn_arg_value_messages.k	eval.constants	arrays,expr.overloads
+sema/eval/eval_fn_argument_no_value_errors.k	eval.constants	generics.instantiation
 sema/eval/eval_fn_length_body_scope.k	eval.constants	arrays,resolve.names
 sema/eval/eval_fn_length_nested_budget.k	eval.constants	arrays
 sema/eval/eval_fn_length_no_value_errors.k	eval.constants	arrays
@@ -4961,6 +4968,7 @@ sema/ffi/foreign_alias_identity_reject.k	cxx.types	expr.overloads,cxx.calls
 sema/ffi/fstream_members_run.k	cxx.calls	cxx.templates,cxx.std-containers,cxx.headers
 sema/ffi/function_ref_ctor.k	cxx.templates	cxx.types,cxx.calls
 sema/ffi/function_type_template_arg.k	cxx.types	cxx.templates
+sema/ffi/functor_call_element_run.k	cxx.calls	expr.calls,ops.overloading
 sema/ffi/generic_fn_container_member.k	generics.instantiation	cxx.templates,cxx.std-containers
 sema/ffi/generic_fn_container_member_bad.k	resolve.members	cxx.templates,generics.instantiation
 sema/ffi/generic_fn_container_member_inst.k	cxx.templates	generics.instantiation,cxx.calls,diag.registry,diag.rendering
@@ -5906,6 +5914,7 @@ sema/types/float_widening_table.k	conv.primitive	types.primitives
 sema/types/forward_body_notes.k	resolve.members	types.cycles,generics.specialization
 sema/types/generic_alias_application.k	resolve.types	generics.instantiation,resolve.members
 sema/types/generic_arg_typeof.k	expr.type-queries	generics.instantiation
+sema/types/generic_ctor_infer_bound_errors.k	expr.overloads	generics.instantiation,iface.conformance
 sema/types/generic_ctor_infer_errors.k	expr.overloads	generics.instantiation,resolve.types
 sema/types/generic_default_dependent.k	resolve.types	generics.instantiation,generics.specialization
 sema/types/generic_instance_member_type_paths.k	resolve.members	resolve.types,mod.paths

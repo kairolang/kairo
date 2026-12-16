@@ -11,7 +11,7 @@ import lib::*
 eval fn quad(x: usize) -> usize { return twice(twice(x)) }   // reads lib's twice
 eval HALF = twice(2)                     // an eval binding C++ computes
 eval FROM_FN = through()                 // reads LATE only through an eval fn
-eval fn through() -> usize { return LATE }
+eval fn through() -> usize { var m: usize? = LATE  return m ?? 0 }
 eval LATE: usize = 5
 
 pub struct Pt {
@@ -22,7 +22,7 @@ pub struct Pt {
         self.y = y
     }
 }
-eval fn area(p: Pt) -> usize { return (p.x * p.y) as usize }  // needs Pt complete
+eval fn area(p: Pt) -> usize { return twice((p.x * p.y) as usize) / 2 }  // needs Pt complete
 
 class <eval N: usize> Buf {
     pub var data: [i32; N]
@@ -70,10 +70,10 @@ fn main() -> i32 {
 // IR-LABEL: CODEGEN C++: {{.*}}use.k
 // IR:      consteval decltype(sizeof(0)) twice(decltype(sizeof(0)) x) noexcept;
 // IR:      inline constexpr decltype(sizeof(0)) const LATE = 5;
-// IR:      inline constexpr decltype(sizeof(0)) const FROM_FN = ::use::through();
 // IR:      struct Pt {
 // IR:      consteval Pt::Pt(signed int x, signed int y) noexcept {
 // IR:      consteval decltype(sizeof(0)) area( ::use::Pt p) noexcept {
+// IR:      inline constexpr decltype(sizeof(0)) const FROM_FN = ::use::through();
 // IR:      consteval decltype(sizeof(0)) twice(decltype(sizeof(0)) x) noexcept {
 // IR:      inline constexpr decltype(sizeof(0)) const HALF = ::lib::twice(2);
 // IR:      class Table {
@@ -91,7 +91,12 @@ fn main() -> i32 {
 // IR-NEXT:     signed int e[ ::use::area( ::use::Pt(2, 2))] {
 // IR-NEXT:     };
 // IR-NEXT:     {{\[\[}}no_unique_address{{\]\]}}::__kairo_m< ::use::Buf< ::lib::twice(1)>, 5, Holder> buf;
-// IR-NEXT:     {{\[\[}}no_unique_address{{\]\]}}::__kairo_zf< ::use::Grid< ::use::Pt(2, 3)>, 6, Holder> g;
+// IR-NEXT:     {{\[\[}}no_unique_address{{\]\]}}::__kairo_zf< ::use::Grid< ::use::Pt {
+// IR-NEXT:     typename::use::Pt::__kairo_mw {
+// IR-NEXT:     }
+// IR-NEXT:     , 2, 3
+// IR-NEXT:     }
+// IR-NEXT:     >, 6, Holder> g;
 // IR:      signed int first(const signed int(& a)[ ::lib::twice(3)]) noexcept;
 // IR:      extern signed int GLOBAL[ ::lib::twice(1)];
 

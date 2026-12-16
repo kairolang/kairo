@@ -163,18 +163,12 @@ pub class Deduction derives Substitution {
     /// callee reached codegen unbound. In order, so a default naming an
     /// earlier parameter reads its binding; a default still dependent after
     /// that, and every value parameter (`enable_if_t<...> = 0`), stays
-    /// clang's to fill (is_complete). `kairo`: a Kairo record's defaulted
-    /// type parameter too, which a construction that infers the record's
-    /// arguments takes as C++'s deduction guides do (`Vec(1)` of `class <T,
-    /// A = Heap> Vec` is `Vec<i32, Heap>`).
-    fn fill_ffi_defaults(self, owner: *Decl?, kairo: bool = false) {
+    /// clang's to fill (is_complete).
+    fn fill_ffi_defaults(self, owner: *Decl?) {
         var gps = self.tu.generic_params_of(owner)
         for var i: usize = 0; i < gps.size(); ++i {
             var *gp = gps[i]
-            if is_null_addr(gp)
-                || gp->is_pack
-                || gp->is_const_param
-                || !(gp->ffi_has_default || kairo) {
+            if is_null_addr(gp) || gp->is_pack || gp->is_const_param || !gp->ffi_has_default {
                 continue
             }
 

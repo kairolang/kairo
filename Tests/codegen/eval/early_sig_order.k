@@ -1,10 +1,11 @@
 // An early eval fn whose own signature computes from another early item
 // (`f`'s parameter is `[usize; g(1)]`) is declared only once that item is
 // defined: C++ evaluates `g(1)` where `f` is declared. `h`, written first,
-// calls `f`, so it is defined after `g` too, past `f`'s declaration.
+// calls `f`, so it is defined after `g` too, past `f`'s declaration. `g` reads
+// a nullable, which Sema does not compute: its calls stay calls.
 eval fn h(n: usize) -> usize { var a: [usize; g(1)]  a[0] = 0  a[1] = 4  return f(n, a) }
 eval fn f(n: usize, const a: [usize; g(1)]) -> usize { return n + a[1] }
-eval fn g(n: usize) -> usize { return n + 1 }
+eval fn g(n: usize) -> usize { var m: usize? = n + 1  return m ?? 0 }
 struct S { var d: [i32; h(2)] }
 fn main() -> i32 {
     var s = S()

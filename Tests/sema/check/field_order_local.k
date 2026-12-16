@@ -16,7 +16,7 @@ struct Al0 { var z: [u64; 0] }
 
 fn locals() -> i32 {
     // CHECK-DAG: field_order_local.k:[[@LINE+1]]:12: warning [OPT003W]: 'Wasteful' is 24 bytes; ordered by alignment it would be 16
-    struct Wasteful { var a: u8; var b: u64; var c: Keep }
+    struct Wasteful { var a: Keep; var b: u64; var c: Keep }
     struct Packed { var a: u8; var b: u64; var c: u8 }
 
     // CHECK-DAG: field_order_local.k:[[@LINE+1]]:38: error [SC397E]: field 'a' of 'Plain' is not trivial

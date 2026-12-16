@@ -40,7 +40,12 @@ fn main() -> i32 {
 // IR:      struct Pt {
 // IR:      template< ::{{([A-Za-z_]+::)*}}class_value_fwd_decl::Pt P> class Widget;
 // IR:      struct Holder {
-// IR-NEXT:     ::{{([A-Za-z_]+::)*}}class_value_fwd_decl::Widget< ::{{([A-Za-z_]+::)*}}class_value_fwd_decl::Pt(2, 3)> * w
+// IR-NEXT:     ::{{([A-Za-z_]+::)*}}class_value_fwd_decl::Widget< ::{{([A-Za-z_]+::)*}}class_value_fwd_decl::Pt {
+// IR-NEXT:     typename::{{([A-Za-z_]+::)*}}class_value_fwd_decl::Pt::__kairo_mw {
+// IR-NEXT:     }
+// IR-NEXT:     , 2, 3
+// IR-NEXT:     }
+// IR-NEXT:     > * w
 
 // REQUIRES: clang
 // RUN: rm -rf %t.d

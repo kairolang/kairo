@@ -42,8 +42,8 @@ fn main() -> i32 {
     // CHECK-DAG: :[[#@LINE+2]]:{{[0-9]+}}: error [SC192E]: {{.*}}Even(3), which its constructor does not compute at compile time: this assertion fails
     // CHECK-DAG: :13:9: note [SC192N]: this assertion fails
     var b = E<Even(3)>()
-    // CHECK-DAG: :[[#@LINE+2]]:{{[0-9]+}}: error [SC192E]: {{.*}}Part(1, 0), which its constructor does not compute at compile time: this has no value at compile time
-    // CHECK-DAG: :20:{{[0-9]+}}: note [SC192N]:
+    // CHECK-DAG: :[[#@LINE+2]]:{{[0-9]+}}: error [SC192E]: {{.*}}Part(1, 0), which its constructor does not compute at compile time: this divides by zero
+    // CHECK-DAG: :20:{{[0-9]+}}: note [SC192N]: this divides by zero
     var c = D<Part(1, 0)>()
     half<2>()
     // CHECK-DAG: :[[#@LINE+1]]:{{[0-9]+}}: error [SC192E]: 'V' is a value parameter of type 'Even', and this argument is Even(3), which its constructor does not compute at compile time: this assertion fails

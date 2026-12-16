@@ -40,7 +40,7 @@ fn main() -> i32 {
 // DIAG-NEXT: fix-it:"{{.*}}":{19:34-19:34}:" as unsafe *const c_char"
 // DIAG-NEXT: {{.*}}/c_char_errors.h:4:1: note [I900N]: candidate not viable: cannot convert argument of type 'unsafe *i8' to parameter 's' of type 'unsafe *const c_char'; a C string is '*const c_char' (std::c_char), which no byte or i8 pointer converts to
 // DIAG: {{.*}}:23:21: error [SC075E]: literal '200' does not fit in 'c_char' on every target: only 0 through 127 do, whether C's char is signed or not
-// DIAG: {{.*}}:24:22: error [SC075E]: literal '1' does not fit in 'c_char' on every target: only 0 through 127 do, whether C's char is signed or not
+// DIAG: {{.*}}:24:22: error [SC075E]: literal '-1' does not fit in 'c_char' on every target: only 0 through 127 do, whether C's char is signed or not
 // DIAG: {{.*}}:26:13: error [SC067E]: arithmetic requires numeric operands, not 'c_char' and 'c_char'
 // DIAG: {{.*}}:27:17: error [SC028E]: cannot convert 'c_char' to 'i8'; the conversion may lose value and needs an explicit 'as'
 // END-GENERATED-CHECKS(DIAG)

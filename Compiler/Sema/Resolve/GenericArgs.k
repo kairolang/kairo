@@ -451,6 +451,82 @@ pub class GenericArgs {
         return &null
     }
 
+    /// The default of `primary`'s parameter `gp`, the parameters before it
+    /// being `out`, as a value or type `gp` takes. Null when it is not one,
+    /// and with `open` set when it names a parameter not placed yet (a later
+    /// one) or has no canonical.
+    ///
+    /// A default naming the primary's own params (`class A = allocator<T>`,
+    /// `<K, V = K>`) is dependent on THEM. Every param before this one is
+    /// placed, so they are substituted in: `std::vector<i32>` would be keyed
+    /// as `vector<i32, allocator<T>>` and `Pair<i32>` as `Pair<i32, K>`,
+    /// dependent types with no instance behind them. A FOREIGN result that is
+    /// still dependent names an unplaced param. A Kairo one may be dependent
+    /// through its ARGUMENTS (`Pair<U>` in a generic body is `Pair<U, U>`),
+    /// which is a real answer; only an unbound param (null) is not.
+    priv fn default_arg(self,
+                        primary: *Decl?,
+                        gp:      *GenericParamDecl,
+                        out:     *[*Type],
+                        open:    *bool) -> *Type? {
+        var *dc?    = unwrap!(gp->default_type)->canonical
+        var *c?     = NameLookup::ctx_of(primary)
+        var foreign = c != &null && c != self.sc->ctx
+        if dc != &null && dc->is_dependent() {
+            var ded   = Deduction(self.sc, &null)
+            var *rep? = NameLookup::representative(primary)
+            for var j: usize = 0; j < out->size(); ++j {
+                ded.bind(rep, j as u32, (*out)[j])
+            }
+
+            dc = ded.substitute(dc)
+            if dc != &null && foreign && dc->is_dependent() {
+                dc = &null
+            }
+        }
+
+        if dc == &null {
+            *open = !unwrap!(gp->default_type)->is_poisoned()
+            return &null
+        }
+
+        return self.slot_value(
+            primary,
+            gp,
+            unwrap!(dc),
+            out,
+            unwrap!(gp->default_type)->range,
+        )
+    }
+
+    /// Binds in `ded` every parameter of record `rec` that no argument
+    /// deduced and a default fills, as a written list that stops before it
+    /// does (collect): `Vec(1)` of `class <T, A = Heap> Vec` is
+    /// `Vec<i32, Heap>`.
+    fn fill_defaults(self, rec: *Decl, ded: *Deduction) {
+        var gps             = decl_generic_params(rec)
+        var placed: [*Type]
+        for var i: usize = 0; i < gps.size(); ++i {
+            var *gp = gps[i]
+            if is_null_addr(gp) || gp->is_pack {
+                return
+            }
+
+            var *t?  = ded->lookup(rec, gp->index)
+            var open = false
+            if t == &null && gp->default_type != &null {
+                t = self.default_arg(rec, gp, &placed, &open)
+                ded->bind(rec, gp->index, t)
+            }
+
+            if t == &null {
+                return
+            }
+
+            placed.push(unwrap!(t))
+        }
+    }
+
     /// Positional + named `gargs` into parameter order, defaults filled,
     /// pack tail gathered. Out: one canonical per NON-pack param slot, then
     /// the pack's args flat (the store keys on the whole vector; a pack of
@@ -573,8 +649,6 @@ pub class GenericArgs {
         }
 
         // defaults + emit
-        var *c?     = NameLookup::ctx_of(primary)
-        var foreign = c != &null && c != self.sc->ctx
         for var i: usize = 0; i < total; ++i {
             var *gp = gps[i]
             if is_null_addr(gp) {
@@ -598,57 +672,17 @@ pub class GenericArgs {
                     return false
                 }
 
-                var *dc? = unwrap!(gp->default_type)->canonical
-                // A default naming the primary's own params (`class A =
-                // allocator<T>`, `<K, V = K>`) is dependent on THEM. Every
-                // param before this one is already placed, so substitute
-                // them in: without it `std::vector<i32>` keyed as
-                // `vector<i32, allocator<T>>` and `Pair<i32>` as
-                // `Pair<i32, K>`, dependent types with no instance behind
-                // them, and C++ was handed a `K` nothing declares.
-                //
-                // A FOREIGN result that is still dependent names an unplaced
-                // param. A Kairo one may be dependent through its ARGUMENTS
-                // (`Pair<U>` in a generic body is `Pair<U, U>`), which is a
-                // real answer; only an unbound param (null) is not.
-                if dc != &null && dc->is_dependent() {
-                    var ded   = Deduction(self.sc, &null)
-                    var *rep? = NameLookup::representative(primary)
-                    for var j: usize = 0; j < out->size(); ++j {
-                        ded.bind(rep, j as u32, (*out)[j])
-                    }
-
-                    var *sub? = ded.substitute(dc)
-                    if sub != &null && (!foreign || !sub->is_dependent()) {
-                        dc = sub
-                    } else {
-                        dc = &null
-                    } // still names an unplaced param: the stand-in below.
-                }
-
-                if dc == &null {
-                    if unwrap!(gp->default_type)->is_poisoned() {
-                        return false
-                    }
-
-                    // A default substitution cannot place (it names a
-                    // later param, or has no canonical): stand in with the
-                    // param itself, instantiation-dependent.
+                var open = false
+                var *dc? = self.default_arg(primary, gp, out, &open)
+                if open {
+                    // stand in with the param itself, instantiation-dependent
                     self.inst_dependent = true
-                    out->push(
-                        unwrap!(self.sc->types->generic_param(primary, gp->index, false)),
+                    dc = self.sc->types->generic_param(
+                        primary,
+                        gp->index,
+                        false,
                     )
-
-                    continue
                 }
-
-                dc = self.slot_value(
-                    primary,
-                    gp,
-                    unwrap!(dc),
-                    out,
-                    unwrap!(gp->default_type)->range,
-                )
 
                 if dc == &null {
                     return false

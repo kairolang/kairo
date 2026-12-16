@@ -1748,7 +1748,8 @@ pub class OverloadResolution {
         }
     }
 
-    /// [temp.func.order]: of `winners`, all generic and tied, the one more
+    /// [temp.func.order]: of `winners`, all generic and tied (a constructor
+    /// whose record is inferred is generic over the record's parameters), the one more
     /// specialized than each of the others, or `winners` unchanged. Only
     /// candidates of one kind are ordered (all members or all free), over the
     /// parameters the call's arguments landed on; a pack or C `...` slot
@@ -1758,7 +1759,8 @@ pub class OverloadResolution {
         var *first = &(*cs)[(((winners)[0]))]
         for var i: usize = 0; i < winners.size(); ++i {
             var *c = &(*cs)[(((winners)[i]))]
-            if !(c->generic || self._of_generic_extension(c->f)) || c->free != first->free {
+            if !(c->generic || self._of_generic_extension(c->f) || self.infer_record != &null)
+                || c->free != first->free {
                 return winners.copy()
             }
         }
@@ -4518,7 +4520,9 @@ pub class OverloadResolution {
             return
         }
 
-        c->ded.fill_ffi_defaults(rec, true)
+        var ga = GenericArgs(self.sc)
+        ga.report = false
+        ga.fill_defaults(unwrap!(rec), &c->ded)
         var *gp? = c->ded.first_unbound(rec)
         if gp != &null {
             c->reject()

@@ -59,7 +59,7 @@ fn main() -> i32 {
         return 8
     }
 
-    struct Loc { var x: u8; var a: [u64; 0]; var y: Keep }
+    @layout(declared) struct Loc { var x: u8; var a: [u64; 0]; var y: Keep }
     var l = Loc { x: 1 }
     if off(l, &l.y as usize) != (offsetof Loc.y) || (offsetof Loc.y) != 8 {
         return 9

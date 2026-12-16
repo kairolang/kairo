@@ -7,11 +7,12 @@
 // A callee's generic value argument that is itself computed
 // (`scaled<N + 1>()`) inside an eval call's arguments leaves the outer
 // call's other arguments as they were: its string argument still counts
-// as one.
+// as one. `sz2` reads a nullable, which Sema does not compute: its call
+// stays a call.
 
 eval fn <T> sz() -> usize { return sizeof(T) }
 eval fn <eval K: usize> scaled() -> usize { return K * 2 }
-eval fn <T> sz2(x: T) -> usize { return sizeof(T) }
+eval fn <T> sz2(x: T) -> usize { var m: usize? = sizeof(T)  return m ?? 0 }
 eval fn g(n: usize, s: string) -> usize { return n }
 
 type A4 = [i32; sz<i32>()]

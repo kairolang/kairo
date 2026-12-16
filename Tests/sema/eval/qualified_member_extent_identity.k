@@ -19,4 +19,4 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
 // CHECK: qualified_member_extent_identity.k:16:{{[0-9]+}}: error [SC063E]: no matching overload for call to 'take'
-// CHECK: cannot convert argument of type '*[i32; {{.*}}Box<i16>::K]' to parameter 'p' of type '*[i32; {{.*}}Box<i64>::K]'
+// CHECK: cannot convert argument of type '*[i32; 2]' to parameter 'p' of type '*[i32; 8]'

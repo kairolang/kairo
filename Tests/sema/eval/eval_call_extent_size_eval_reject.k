@@ -1,9 +1,9 @@
-// In an eval context `a.size()` on a fixed array whose length is an eval
-// call is the slice view's run-time call: Sema does not know the length as
-// a number, so the eval context's rules apply to the call and to `a`.
+// `a.size()` of a fixed array whose length is an eval call Sema does not compute
+// is the slice view's run-time call: the length is no number there, so an eval
+// context's rules apply to the call and to `a`.
 
 eval fn three() -> usize {
-    return 3
+    var m: usize? = 3  return m ?? 0 // a nullable: the call stays a call
 }
 
 fn main() -> i32 {

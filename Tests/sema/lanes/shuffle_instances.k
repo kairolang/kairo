@@ -5,7 +5,7 @@
 // that makes the instance; an argument computed by an `eval fn` is the not-constant error.
 
 eval fn nine() -> i32 {
-    return 9
+    var m: i32? = 9  return m ?? 0 // a nullable: the call stays a call
 }
 
 fn <eval I: i32> pick(a: __builtin_f32x4) -> __builtin_f32x4 {

@@ -89,4 +89,4 @@ fn lits() {
 // E: char_integer_implicit.k:66:{{.*}}error [SC075E]: literal '0xD800'
 // E: char_integer_implicit.k:67:{{.*}}error [SC075E]: literal '0xDFFF'
 // E: char_integer_implicit.k:68:{{.*}}error [SC075E]: literal '0x110000'
-// E: char_integer_implicit.k:69:{{.*}}error [SC075E]: literal '1'
+// E: char_integer_implicit.k:69:{{.*}}error [SC075E]: literal '-1'

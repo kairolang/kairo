@@ -1859,6 +1859,12 @@ pub class <T: type> MemberTyping {
         self._settle_walk(iterable, self._takes_self(w))
     }
 
+    /// `x[i](a)`: as settle_receiver_subscript, for the function object's
+    /// `op ()` `w` (CallExpr::functor_op). Null is a `fn` value: a read.
+    fn settle_object_subscript(self, callee: *Expr, w: *Decl?) {
+        self._settle_walk(callee, self._takes_self(w))
+    }
+
     /// `w` is a method taking a mutable `self`. Null (no method was
     /// chosen: a `fn` value called through a field, an error) is a read.
     priv fn _takes_self(self, w: *Decl?) -> bool {

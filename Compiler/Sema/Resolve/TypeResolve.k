@@ -2418,6 +2418,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     }
 
     /// The expression default thunk `d` returns (FieldInit::_thunk) as a value.
+    /// Its types are read in the thunk's scope, the one the default is
+    /// written in (_vx_type).
     prot fn _vx_thunk(self, d: *Decl?, want: *Type? = null) -> *Type? {
         var *f? = dyn_cast_if_present<Declarations::FunctionDecl>(d)
         var *b? = if (f != &null) => (f->body_block) else => &null
@@ -2425,7 +2427,11 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return &null
         }
 
-        return self._vx(cast<ReturnStmt>(b->body[0])->value, want)
+        var *home? = self._vx_home
+        self._vx_home = d
+        var *v? = self._vx(cast<ReturnStmt>(b->body[0])->value, want)
+        self._vx_home = home
+        return v
     }
 
     /// The value a field of type `t` with no initializer has: 0, and for an

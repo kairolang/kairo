@@ -44,8 +44,8 @@ fn main() -> i32 {
 // DIAG-NEXT: {{.*}}:18:5: note [R051N]: 'T' is declared with no bound
 // DIAG: {{.*}}:26:15: error [SC075E]: literal '300' does not fit in 'u8'
 // DIAG: {{.*}}:27:18: error [SC075E]: literal '256' does not fit in 'u8'
-// DIAG: {{.*}}:28:17: error [SC075E]: literal '1' does not fit in 'u8'
-// DIAG: {{.*}}:29:18: error [SC075E]: literal '129' does not fit in 'i8'
+// DIAG: {{.*}}:28:17: error [SC075E]: literal '-1' does not fit in 'u8'
+// DIAG: {{.*}}:29:18: error [SC075E]: literal '-129' does not fit in 'i8'
 // DIAG: {{.*}}:30:22: error [SC075E]: literal '300' does not fit in 'u8'
 // DIAG: {{.*}}:31:17: error [SC123E]: 'Dir' has no variant named 'Up'
 // DIAG: {{.*}}:32:17: error [SC123E]: 'Dir' has no variant named 'Lo'

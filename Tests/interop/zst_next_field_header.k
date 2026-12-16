@@ -8,7 +8,7 @@ pub class Keep {
     fn op finally(self) { }
 }
 
-pub struct NR { pub var x: u8; pub var pad: [u64; 0]; pub var y: Keep }
+@layout(declared) pub struct NR { pub var x: u8; pub var pad: [u64; 0]; pub var y: Keep }
 pub struct <T> G { pub var x: u8; pub var z: [T; 0]; pub var y: u8 }
 pub struct Holder { pub var n: NR; pub var g: G<u64>; pub var h: G<u8> }
 

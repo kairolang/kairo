@@ -34,6 +34,6 @@ fn main() -> i32 {
 
 // --- lit wiring ---
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s
-// CHECK: {{.*}}:26:38: error [SC028E]: cannot convert 'Widget<Config(1, "a\x09bA\xc3\xa9A\x5c")>' to 'Widget<Config(1, "zz")>'
-// CHECK-NEXT: {{.*}}:28:39: error [SC028E]: cannot convert 'Widget<Config(2, "c\x5cn")>' to 'Widget<Config(2, "c\x0a")>'
-// CHECK-NEXT: {{.*}}:31:43: error [SC028E]: cannot convert 'Widget<Config(3, "oneBtwo\x5cthree")>' to 'Widget<Config(3, "oneBtwo")>'
+// CHECK: {{.*}}:26:38: error [SC028E]: cannot convert 'Widget<Config { size: 1, label: "a\x09bA\xc3\xa9A\x5c" }>' to 'Widget<Config { size: 1, label: "zz" }>'
+// CHECK-NEXT: {{.*}}:28:39: error [SC028E]: cannot convert 'Widget<Config { size: 2, label: "c\x5cn" }>' to 'Widget<Config { size: 2, label: "c\x0a" }>'
+// CHECK-NEXT: {{.*}}:31:43: error [SC028E]: cannot convert 'Widget<Config { size: 3, label: "oneBtwo\x5cthree" }>' to 'Widget<Config { size: 3, label: "oneBtwo" }>'

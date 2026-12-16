@@ -2936,14 +2936,29 @@ pub class <T: type> CallTyping {
             return r
         }
 
-        /// ## anything else: a fn-pointer value
+        /// ## anything else: a fn-pointer value, or a function object, which
+        /// is its `op ()`'s receiver: `x[i](a)` settles as `x[i].m(a)` does
+        self.dyn()->mark_subscript_use(callee, SUB_RECV)
         var t: *Type? = self.dyn()->type_of(callee, &null)
         if callee->is_poisoned() {
             self.dyn()->poison_only(n)
             return &null
         }
 
-        return self._call_through(n, t)
+        if !self._is_object(t) {
+            self.dyn()->settle_object_subscript(callee, &null)
+            return self._call_through(n, callee->type_)
+        }
+
+        var *r? = self._call_through(n, t)
+        self.dyn()->settle_object_subscript(callee, n->functor_op)
+        return r
+    }
+
+    /// `t` is a class type, or a C++ reference to one: a call through it is
+    /// its `op ()`'s, with the value as the receiver.
+    priv fn _is_object(self, t: *Type?) -> bool {
+        return isa_and_present<RecordType>(canon_unqual(peel_ref(t)))
     }
 
     /// A call whose callee is the chain `ce` (`callee`), just typed.
@@ -2965,7 +2980,12 @@ pub class <T: type> CallTyping {
 
         var info:   *ChainInfo = unwrap!(info_or)
         var ccands: *[*Decl]   = &info->callable_cands
-        if ccands->size() == 0 {
+        var object = ccands->size() == 0
+            && !info->last_is_type
+            && !info->unknown
+            && self._is_object(callee->type_)
+
+        if ccands->size() == 0 && !object {
             self.dyn()->settle_receiver_subscript(ce, &null)
         }
 
@@ -3083,7 +3103,12 @@ pub class <T: type> CallTyping {
             }
         }
 
-        return self._call_through(n, callee->type_)
+        var *r? = self._call_through(n, callee->type_)
+        if object {
+            self.dyn()->settle_receiver_subscript(ce, n->functor_op)
+        }
+
+        return r
     }
 
     /// ## a class's own allocator

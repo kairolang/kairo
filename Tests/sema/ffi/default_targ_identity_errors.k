@@ -13,7 +13,7 @@ fn main() -> i32 {
     var r = take(make_other())
 
     // CHECK: default_targ_identity_errors.k:[[@LINE+3]]:13: error [SC063E]: no matching overload for call to 'runtime'
-    // CHECK-NEXT: note [I900N]: candidate not viable: cannot convert argument of type 'std::basic_string_view<c_char, std::char_traits<c_char>>' to parameter '__arg0' of type 'fmtx::basic_string_view<c_char>'
+    // CHECK-NEXT: note [I900N]: candidate not viable: cannot convert argument of type 'cxx::std::string_view' to parameter '__arg0' of type 'fmtx::basic_string_view<c_char>'
     var s = cxx::std::basic_string_view<__builtin_c_char>()
     var t = fmtx::runtime(s)
 

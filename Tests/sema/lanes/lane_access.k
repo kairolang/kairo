@@ -11,7 +11,7 @@ fn idx_i8x16(v_i8x16: __builtin_i8x16) {
     var b = v_i8x16[15]
     // CHECK: lane_access.k:[[@LINE+1]]:21: error [SC291E]: index 16 is out of range for '__builtin_i8x16', which has 16 lanes
     var c = v_i8x16[16]
-    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_i8x16[-1]
 }
 
@@ -20,7 +20,7 @@ fn idx_i8x32(v_i8x32: __builtin_i8x32) {
     var b = v_i8x32[31]
     // CHECK: lane_access.k:[[@LINE+1]]:21: error [SC291E]: index 32 is out of range for '__builtin_i8x32', which has 32 lanes
     var c = v_i8x32[32]
-    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_i8x32[-1]
 }
 
@@ -29,7 +29,7 @@ fn idx_i8x64(v_i8x64: __builtin_i8x64) {
     var b = v_i8x64[63]
     // CHECK: lane_access.k:[[@LINE+1]]:21: error [SC291E]: index 64 is out of range for '__builtin_i8x64', which has 64 lanes
     var c = v_i8x64[64]
-    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_i8x64[-1]
 }
 
@@ -38,7 +38,7 @@ fn idx_u8x16(v_u8x16: __builtin_u8x16) {
     var b = v_u8x16[15]
     // CHECK: lane_access.k:[[@LINE+1]]:21: error [SC291E]: index 16 is out of range for '__builtin_u8x16', which has 16 lanes
     var c = v_u8x16[16]
-    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_u8x16[-1]
 }
 
@@ -47,7 +47,7 @@ fn idx_u8x32(v_u8x32: __builtin_u8x32) {
     var b = v_u8x32[31]
     // CHECK: lane_access.k:[[@LINE+1]]:21: error [SC291E]: index 32 is out of range for '__builtin_u8x32', which has 32 lanes
     var c = v_u8x32[32]
-    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_u8x32[-1]
 }
 
@@ -56,7 +56,7 @@ fn idx_u8x64(v_u8x64: __builtin_u8x64) {
     var b = v_u8x64[63]
     // CHECK: lane_access.k:[[@LINE+1]]:21: error [SC291E]: index 64 is out of range for '__builtin_u8x64', which has 64 lanes
     var c = v_u8x64[64]
-    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_u8x64[-1]
 }
 
@@ -65,7 +65,7 @@ fn idx_i16x8(v_i16x8: __builtin_i16x8) {
     var b = v_i16x8[7]
     // CHECK: lane_access.k:[[@LINE+1]]:21: error [SC291E]: index 8 is out of range for '__builtin_i16x8', which has 8 lanes
     var c = v_i16x8[8]
-    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_i16x8[-1]
 }
 
@@ -74,7 +74,7 @@ fn idx_i16x16(v_i16x16: __builtin_i16x16) {
     var b = v_i16x16[15]
     // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC291E]: index 16 is out of range for '__builtin_i16x16', which has 16 lanes
     var c = v_i16x16[16]
-    // CHECK: lane_access.k:[[@LINE+1]]:23: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:23: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_i16x16[-1]
 }
 
@@ -83,7 +83,7 @@ fn idx_i16x32(v_i16x32: __builtin_i16x32) {
     var b = v_i16x32[31]
     // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC291E]: index 32 is out of range for '__builtin_i16x32', which has 32 lanes
     var c = v_i16x32[32]
-    // CHECK: lane_access.k:[[@LINE+1]]:23: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:23: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_i16x32[-1]
 }
 
@@ -92,7 +92,7 @@ fn idx_u16x8(v_u16x8: __builtin_u16x8) {
     var b = v_u16x8[7]
     // CHECK: lane_access.k:[[@LINE+1]]:21: error [SC291E]: index 8 is out of range for '__builtin_u16x8', which has 8 lanes
     var c = v_u16x8[8]
-    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_u16x8[-1]
 }
 
@@ -101,7 +101,7 @@ fn idx_u16x16(v_u16x16: __builtin_u16x16) {
     var b = v_u16x16[15]
     // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC291E]: index 16 is out of range for '__builtin_u16x16', which has 16 lanes
     var c = v_u16x16[16]
-    // CHECK: lane_access.k:[[@LINE+1]]:23: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:23: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_u16x16[-1]
 }
 
@@ -110,7 +110,7 @@ fn idx_u16x32(v_u16x32: __builtin_u16x32) {
     var b = v_u16x32[31]
     // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC291E]: index 32 is out of range for '__builtin_u16x32', which has 32 lanes
     var c = v_u16x32[32]
-    // CHECK: lane_access.k:[[@LINE+1]]:23: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:23: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_u16x32[-1]
 }
 
@@ -119,7 +119,7 @@ fn idx_i32x4(v_i32x4: __builtin_i32x4) {
     var b = v_i32x4[3]
     // CHECK: lane_access.k:[[@LINE+1]]:21: error [SC291E]: index 4 is out of range for '__builtin_i32x4', which has 4 lanes
     var c = v_i32x4[4]
-    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_i32x4[-1]
 }
 
@@ -128,7 +128,7 @@ fn idx_i32x8(v_i32x8: __builtin_i32x8) {
     var b = v_i32x8[7]
     // CHECK: lane_access.k:[[@LINE+1]]:21: error [SC291E]: index 8 is out of range for '__builtin_i32x8', which has 8 lanes
     var c = v_i32x8[8]
-    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_i32x8[-1]
 }
 
@@ -137,7 +137,7 @@ fn idx_i32x16(v_i32x16: __builtin_i32x16) {
     var b = v_i32x16[15]
     // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC291E]: index 16 is out of range for '__builtin_i32x16', which has 16 lanes
     var c = v_i32x16[16]
-    // CHECK: lane_access.k:[[@LINE+1]]:23: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:23: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_i32x16[-1]
 }
 
@@ -146,7 +146,7 @@ fn idx_u32x4(v_u32x4: __builtin_u32x4) {
     var b = v_u32x4[3]
     // CHECK: lane_access.k:[[@LINE+1]]:21: error [SC291E]: index 4 is out of range for '__builtin_u32x4', which has 4 lanes
     var c = v_u32x4[4]
-    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_u32x4[-1]
 }
 
@@ -155,7 +155,7 @@ fn idx_u32x8(v_u32x8: __builtin_u32x8) {
     var b = v_u32x8[7]
     // CHECK: lane_access.k:[[@LINE+1]]:21: error [SC291E]: index 8 is out of range for '__builtin_u32x8', which has 8 lanes
     var c = v_u32x8[8]
-    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_u32x8[-1]
 }
 
@@ -164,7 +164,7 @@ fn idx_u32x16(v_u32x16: __builtin_u32x16) {
     var b = v_u32x16[15]
     // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC291E]: index 16 is out of range for '__builtin_u32x16', which has 16 lanes
     var c = v_u32x16[16]
-    // CHECK: lane_access.k:[[@LINE+1]]:23: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:23: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_u32x16[-1]
 }
 
@@ -173,7 +173,7 @@ fn idx_i64x2(v_i64x2: __builtin_i64x2) {
     var b = v_i64x2[1]
     // CHECK: lane_access.k:[[@LINE+1]]:21: error [SC291E]: index 2 is out of range for '__builtin_i64x2', which has 2 lanes
     var c = v_i64x2[2]
-    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_i64x2[-1]
 }
 
@@ -182,7 +182,7 @@ fn idx_i64x4(v_i64x4: __builtin_i64x4) {
     var b = v_i64x4[3]
     // CHECK: lane_access.k:[[@LINE+1]]:21: error [SC291E]: index 4 is out of range for '__builtin_i64x4', which has 4 lanes
     var c = v_i64x4[4]
-    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_i64x4[-1]
 }
 
@@ -191,7 +191,7 @@ fn idx_i64x8(v_i64x8: __builtin_i64x8) {
     var b = v_i64x8[7]
     // CHECK: lane_access.k:[[@LINE+1]]:21: error [SC291E]: index 8 is out of range for '__builtin_i64x8', which has 8 lanes
     var c = v_i64x8[8]
-    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_i64x8[-1]
 }
 
@@ -200,7 +200,7 @@ fn idx_u64x2(v_u64x2: __builtin_u64x2) {
     var b = v_u64x2[1]
     // CHECK: lane_access.k:[[@LINE+1]]:21: error [SC291E]: index 2 is out of range for '__builtin_u64x2', which has 2 lanes
     var c = v_u64x2[2]
-    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_u64x2[-1]
 }
 
@@ -209,7 +209,7 @@ fn idx_u64x4(v_u64x4: __builtin_u64x4) {
     var b = v_u64x4[3]
     // CHECK: lane_access.k:[[@LINE+1]]:21: error [SC291E]: index 4 is out of range for '__builtin_u64x4', which has 4 lanes
     var c = v_u64x4[4]
-    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_u64x4[-1]
 }
 
@@ -218,7 +218,7 @@ fn idx_u64x8(v_u64x8: __builtin_u64x8) {
     var b = v_u64x8[7]
     // CHECK: lane_access.k:[[@LINE+1]]:21: error [SC291E]: index 8 is out of range for '__builtin_u64x8', which has 8 lanes
     var c = v_u64x8[8]
-    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_u64x8[-1]
 }
 
@@ -227,7 +227,7 @@ fn idx_f32x4(v_f32x4: __builtin_f32x4) {
     var b = v_f32x4[3]
     // CHECK: lane_access.k:[[@LINE+1]]:21: error [SC291E]: index 4 is out of range for '__builtin_f32x4', which has 4 lanes
     var c = v_f32x4[4]
-    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_f32x4[-1]
 }
 
@@ -236,7 +236,7 @@ fn idx_f32x8(v_f32x8: __builtin_f32x8) {
     var b = v_f32x8[7]
     // CHECK: lane_access.k:[[@LINE+1]]:21: error [SC291E]: index 8 is out of range for '__builtin_f32x8', which has 8 lanes
     var c = v_f32x8[8]
-    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_f32x8[-1]
 }
 
@@ -245,7 +245,7 @@ fn idx_f32x16(v_f32x16: __builtin_f32x16) {
     var b = v_f32x16[15]
     // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC291E]: index 16 is out of range for '__builtin_f32x16', which has 16 lanes
     var c = v_f32x16[16]
-    // CHECK: lane_access.k:[[@LINE+1]]:23: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:23: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_f32x16[-1]
 }
 
@@ -254,7 +254,7 @@ fn idx_f64x2(v_f64x2: __builtin_f64x2) {
     var b = v_f64x2[1]
     // CHECK: lane_access.k:[[@LINE+1]]:21: error [SC291E]: index 2 is out of range for '__builtin_f64x2', which has 2 lanes
     var c = v_f64x2[2]
-    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_f64x2[-1]
 }
 
@@ -263,7 +263,7 @@ fn idx_f64x4(v_f64x4: __builtin_f64x4) {
     var b = v_f64x4[3]
     // CHECK: lane_access.k:[[@LINE+1]]:21: error [SC291E]: index 4 is out of range for '__builtin_f64x4', which has 4 lanes
     var c = v_f64x4[4]
-    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_f64x4[-1]
 }
 
@@ -272,7 +272,7 @@ fn idx_f64x8(v_f64x8: __builtin_f64x8) {
     var b = v_f64x8[7]
     // CHECK: lane_access.k:[[@LINE+1]]:21: error [SC291E]: index 8 is out of range for '__builtin_f64x8', which has 8 lanes
     var c = v_f64x8[8]
-    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_f64x8[-1]
 }
 
@@ -281,7 +281,7 @@ fn idx_m8x16(v_m8x16: __builtin_m8x16) {
     var b = v_m8x16[15]
     // CHECK: lane_access.k:[[@LINE+1]]:21: error [SC291E]: index 16 is out of range for '__builtin_m8x16', which has 16 lanes
     var c = v_m8x16[16]
-    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_m8x16[-1]
 }
 
@@ -290,7 +290,7 @@ fn idx_m8x32(v_m8x32: __builtin_m8x32) {
     var b = v_m8x32[31]
     // CHECK: lane_access.k:[[@LINE+1]]:21: error [SC291E]: index 32 is out of range for '__builtin_m8x32', which has 32 lanes
     var c = v_m8x32[32]
-    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_m8x32[-1]
 }
 
@@ -299,7 +299,7 @@ fn idx_m8x64(v_m8x64: __builtin_m8x64) {
     var b = v_m8x64[63]
     // CHECK: lane_access.k:[[@LINE+1]]:21: error [SC291E]: index 64 is out of range for '__builtin_m8x64', which has 64 lanes
     var c = v_m8x64[64]
-    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_m8x64[-1]
 }
 
@@ -308,7 +308,7 @@ fn idx_m16x8(v_m16x8: __builtin_m16x8) {
     var b = v_m16x8[7]
     // CHECK: lane_access.k:[[@LINE+1]]:21: error [SC291E]: index 8 is out of range for '__builtin_m16x8', which has 8 lanes
     var c = v_m16x8[8]
-    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_m16x8[-1]
 }
 
@@ -317,7 +317,7 @@ fn idx_m16x16(v_m16x16: __builtin_m16x16) {
     var b = v_m16x16[15]
     // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC291E]: index 16 is out of range for '__builtin_m16x16', which has 16 lanes
     var c = v_m16x16[16]
-    // CHECK: lane_access.k:[[@LINE+1]]:23: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:23: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_m16x16[-1]
 }
 
@@ -326,7 +326,7 @@ fn idx_m16x32(v_m16x32: __builtin_m16x32) {
     var b = v_m16x32[31]
     // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC291E]: index 32 is out of range for '__builtin_m16x32', which has 32 lanes
     var c = v_m16x32[32]
-    // CHECK: lane_access.k:[[@LINE+1]]:23: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:23: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_m16x32[-1]
 }
 
@@ -335,7 +335,7 @@ fn idx_m32x4(v_m32x4: __builtin_m32x4) {
     var b = v_m32x4[3]
     // CHECK: lane_access.k:[[@LINE+1]]:21: error [SC291E]: index 4 is out of range for '__builtin_m32x4', which has 4 lanes
     var c = v_m32x4[4]
-    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_m32x4[-1]
 }
 
@@ -344,7 +344,7 @@ fn idx_m32x8(v_m32x8: __builtin_m32x8) {
     var b = v_m32x8[7]
     // CHECK: lane_access.k:[[@LINE+1]]:21: error [SC291E]: index 8 is out of range for '__builtin_m32x8', which has 8 lanes
     var c = v_m32x8[8]
-    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_m32x8[-1]
 }
 
@@ -353,7 +353,7 @@ fn idx_m32x16(v_m32x16: __builtin_m32x16) {
     var b = v_m32x16[15]
     // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC291E]: index 16 is out of range for '__builtin_m32x16', which has 16 lanes
     var c = v_m32x16[16]
-    // CHECK: lane_access.k:[[@LINE+1]]:23: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:23: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_m32x16[-1]
 }
 
@@ -362,7 +362,7 @@ fn idx_m64x2(v_m64x2: __builtin_m64x2) {
     var b = v_m64x2[1]
     // CHECK: lane_access.k:[[@LINE+1]]:21: error [SC291E]: index 2 is out of range for '__builtin_m64x2', which has 2 lanes
     var c = v_m64x2[2]
-    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_m64x2[-1]
 }
 
@@ -371,7 +371,7 @@ fn idx_m64x4(v_m64x4: __builtin_m64x4) {
     var b = v_m64x4[3]
     // CHECK: lane_access.k:[[@LINE+1]]:21: error [SC291E]: index 4 is out of range for '__builtin_m64x4', which has 4 lanes
     var c = v_m64x4[4]
-    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_m64x4[-1]
 }
 
@@ -380,7 +380,7 @@ fn idx_m64x8(v_m64x8: __builtin_m64x8) {
     var b = v_m64x8[7]
     // CHECK: lane_access.k:[[@LINE+1]]:21: error [SC291E]: index 8 is out of range for '__builtin_m64x8', which has 8 lanes
     var c = v_m64x8[8]
-    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '1' does not fit in 'usize'
+    // CHECK: lane_access.k:[[@LINE+1]]:22: error [SC075E]: literal '-1' does not fit in 'usize'
     var d = v_m64x8[-1]
 }
 

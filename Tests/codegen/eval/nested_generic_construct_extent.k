@@ -5,7 +5,8 @@
 // non-generic class nested in a generic one (`Outer<i64>::Inner(2)`) is
 // read through the outer instance the same way. Each constructor folds
 // both instances' parameters into its value, so a lost or swapped
-// argument changes a length.
+// argument changes a length. `wide` and `inner_wide` read a nullable, which
+// Sema does not compute: their calls stay calls.
 
 class <T> Outer {
     class <U> Gin {
@@ -24,7 +25,8 @@ class <T> Outer {
 }
 
 eval fn wide(g: Outer<i32>::Gin<i64>) -> usize {
-    return g.n
+    var m: usize? = g.n
+    return m ?? 0
 }
 
 eval fn small(g: Outer<i16>::Gin<i8>) -> usize {
@@ -32,7 +34,8 @@ eval fn small(g: Outer<i16>::Gin<i8>) -> usize {
 }
 
 eval fn inner_wide(g: Outer<i64>::Inner) -> usize {
-    return g.n
+    var m: usize? = g.n
+    return m ?? 0
 }
 
 eval fn inner_small(g: Outer<i16>::Inner) -> usize {
