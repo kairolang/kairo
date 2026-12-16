@@ -41,8 +41,10 @@ import AST::Context::SymbolTable::{
     OverloadCell,
 }
 import AST::DeclFacts::{
+    decl_fields,
     decl_generic_params,
     decl_is_imported,
+    decl_is_instance,
     decl_methods,
     peel_ref,
 }
@@ -144,6 +146,7 @@ import AST::Node::Types::{
 import AST::OperatorFacts::OperatorFacts
 import AST::ParamMode::ParamMode
 import AST::Visitor::RecursiveASTVisitor::named_call_arg_value
+import AST::ZeroSized::plain_enum_zero_sized
 import Location::SourceRange::SourceRange
 import Sema::Check::ConstEval::ConstEval
 import Sema::Check::ValueSlot::{
@@ -479,6 +482,86 @@ extend TypeResolution {
         for var i: usize = 0; i < bases.size(); ++i {
             self._run_ready(bases[i], depth + 1)
         }
+    }
+
+    /// ValueOracle::laid_out, for a walk that is new: the types of record
+    /// `t`'s stored fields and of the records they hold are resolved, or
+    /// plain enum `t` has its word. False leaves the size unread: an import
+    /// cycle's file or an undecided `eval if` holds a part of it, it has no
+    /// body, or it is read from itself.
+    pub fn laid_out(self, t: *Type?) -> bool {
+        var *c? = canon_unqual(t)
+        while isa_and_present<FixedArrayType>(c) {
+            c = canon_unqual(cast<FixedArrayType>(unwrap!(c))->element)
+        }
+
+        if !isa_and_present<RecordType>(c) {
+            return c != &null
+        }
+
+        var *d? = NameLookup::representative(cast<RecordType>(unwrap!(c))->decl)
+        if d == &null || decl_is_imported(d) || decl_is_instance(d) || self.sc->only_forward(d) {
+            return false
+        }
+
+        // the number is read from this body
+        var unsafe *deps = dep_log_current()
+        if deps != &null {
+            deps->body(d as usize as u64)
+        }
+
+        var *en? = dyn_cast<Declarations::EnumDecl>(d)
+        if en != &null {
+            return self._enum_word_known(unwrap!(en))
+        }
+
+        for var i: usize = 0; i < self.sc->measuring.size(); ++i {
+            if self.sc->measuring[i] == d {
+                return false
+            }
+        }
+
+        if self.sc->eval_branches.pending_in(NameLookup::context_of(d)) {
+            return false
+        }
+
+        self.sc->measuring.push(unwrap!(d))
+        var ok     = true
+        var fields = decl_fields(d)
+        for var i: usize = 0; ok && i < fields.size(); ++i {
+            var *f = fields[i]
+            if is_null_addr(f) || f->is_static() {
+                continue
+            }
+
+            var *ft? = self._demand(f->type_, false, d)
+            ok = ft != &null && !unwrap!(f->type_)->waits_for_fold() && self.laid_out(ft)
+        }
+
+        self.sc->measuring.pop()
+        return ok
+    }
+
+    /// Plain enum `en`'s word is picked, here when the walk has not reached
+    /// the enum.
+    /// shortcut: one with a written discriminant and no `derives` has none
+    /// until its values are typed, so its size stays a form in a type; needs
+    /// the discriminants computed in type resolution
+    priv fn _enum_word_known(self, en: *Declarations::EnumDecl) -> bool {
+        if en->is_adt {
+            return false
+        }
+
+        if en->underlying != &null {
+            return self._demand(en->underlying, false, en) != &null
+        }
+
+        if en->backing == &null && !self._foreign(en) {
+            self._merge_enum_open(en)
+            self._pick_enum_backing(en)
+        }
+
+        return en->backing != &null || plain_enum_zero_sized(en)
     }
 
     /// `t` is a type operators over it are computed at: a number, `bool`,
@@ -4672,6 +4755,10 @@ pub class ValueBuilding derives ValueOracle {
 
     pub fn bind(self, sc: *SemaContext) {
         self._sc = sc
+    }
+
+    pub override fn laid_out(self, t: *Type) -> bool {
+        return TypeResolution(unwrap!(self._sc)).laid_out(t)
     }
 
     pub override fn build(self, v: *TypeExpr, out: *BuiltValue) -> *Type? {

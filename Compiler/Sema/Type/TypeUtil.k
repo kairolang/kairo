@@ -99,6 +99,8 @@ import AST::Node::Expressions::{
     ConstraintExpr,
     ListLiteralExpr,
     TypeOfExpr,
+    TypeTraitExpr,
+    TypeTraitKind,
     UnaryOperatorExpr,
 }
 import AST::Node::PrimaryExpressions::{
@@ -3263,17 +3265,34 @@ pub class TypeUtil {
         return self.slice_of(elem)
     }
 
+    /// The type `typeof e` names when `e` has type `t`: the declared type of
+    /// the operand, as `var y = e` would infer it. The binding's own
+    /// top-level const and a C++ reference are not part of it (`const x: i32`
+    /// is an `i32`); a const behind a pointer or inside an element or a
+    /// generic argument stays. The one rule every reader of a `typeof`
+    /// operand's type asks: the expression form, the type form and the
+    /// comparison before typing.
+    pub fn typeof_operand_type(self, t: *Type?) -> *Type? {
+        return self.object_of(t)
+    }
+
     /// The canonical type one side of a `typeof` comparison names, from what
     /// name and type resolution wrote: a primitive, a type parameter, the
-    /// name of a type with no argument list, or `typeof x` of a parameter
-    /// that is not const. For a reader that runs before the comparison is
-    /// typed (BinaryOperatorExpr::type_cmp_lhs is the typer's answer); null
-    /// for a side only typing can name.
+    /// name of a type with no argument list, a type written out (`i32?`), or
+    /// `typeof x` of a parameter. For a reader that runs before the
+    /// comparison is typed (BinaryOperatorExpr::type_cmp_lhs is the typer's
+    /// answer); null for a side only typing can name.
     fn typeof_side_type(self, side: *Expr?) -> *Type? {
         var *e?  = ExprFacts::typeof_side(side)
         var *to? = dyn_cast_if_present<TypeOfExpr>(e)
         if to != &null {
             e = self.strip_parens(to->operand)
+        }
+
+        // `typeof T == i32?`: the type is written out, resolution has its canonical.
+        var *tt? = dyn_cast_if_present<TypeTraitExpr>(e)
+        if to == &null && tt != &null && tt->fact == TypeTraitKind::Itself {
+            return if (tt->type_arg->is_poisoned()) => (&null) else => (tt->type_arg->canonical)
         }
 
         var *id? = dyn_cast_if_present<NamedIdentExpr>(e)
@@ -3288,7 +3307,11 @@ pub class TypeUtil {
         var *d? = id->resolved_decl
         var *p? = dyn_cast_if_present<Declarations::ParamDecl>(d)
         if p != &null {
-            return if (to != &null && !p->is_const) => (self.param_value_type(p)) else => &null
+            if to == &null {
+                return &null
+            }
+
+            return self.typeof_operand_type(self.param_value_type(p))
         }
 
         var *gp? = dyn_cast_if_present<Declarations::GenericParamDecl>(d)

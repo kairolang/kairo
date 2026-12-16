@@ -250,6 +250,36 @@ extend InterfaceEmitter {
                 self._ice(self._at(d), "InterfaceEmitter: not a type decl")
             }
         }
+
+        self._size_assert(d)
+    }
+
+    /// A type of this file took its number from `d`'s size (TranslationUnit::
+    /// size_pins): another layout fails the build. A zero-sized record has
+    /// bytes of C++'s own, so its size is not compared.
+    priv fn _size_assert(self, d: *Decl) {
+        var *tu? = self._cg->tu
+        if tu == &null {
+            return
+        }
+
+        var unsafe *pin = unwrap!(tu)->size_pin(d)
+        if pin == &null {
+            return
+        }
+
+        var nm = self._spell->leaf(d)
+        var s  = "static_assert(alignof(" + nm + ") == " + f"{pin->align}"
+        if pin->size != 0 {
+            s += " && sizeof(" + nm + ") == " + f"{pin->size}"
+        }
+
+        self._cg->out()->spell(
+            self._at(d),
+            s + ", \"Kairo read another size of '" + nm + "' in a type\");",
+        )
+
+        self._cg->out()->brk()
     }
 
     /// The definition, body-less (invariant 12): bases, nested types,

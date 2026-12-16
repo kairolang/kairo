@@ -2175,6 +2175,14 @@ pub class EnumLayoutQuery {
         return ch->steps.size() > 0
     }
 
+    /// size_of for a size that names a type (`Buf<sizeof P>`): only what
+    /// _stable_size answers, so every file gets the one number.
+    pub fn declared_size(self, t: *Type?, size: *u64, align: *u64) -> bool {
+        var quiet          = false
+        var stack: [*Decl]
+        return self._stable_size(t, size, align, &quiet, &stack)
+    }
+
     /// The size and alignment of a value of type `t` as its declaration
     /// alone gives them, and `quiet`: whether such a value is plain bytes
     /// that building by default runs no code for (Declarations::

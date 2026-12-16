@@ -319,8 +319,9 @@ pub class BuiltValue {
 
 /// Runs an `eval` constructor written in a generic value argument, which
 /// an instance is named by the fields of, and an eval fn called in one or in
-/// an array length, which is its value. The registry and the checks hold
-/// value nodes only; the bodies are Sema's to read.
+/// an array length, which is its value, and resolves a record a `sizeof` in
+/// one measures. The registry and the checks hold value nodes only; the
+/// bodies are Sema's to read.
 pub class ValueOracle {
     /// Calls running, and the statements, calls and element writes of the
     /// outermost one.
@@ -334,6 +335,12 @@ pub class ValueOracle {
     pub virtual fn build(self, v: *TypeExpr, out: *BuiltValue) -> *Type? {
         out->depends = true
         return &null
+    }
+
+    /// Everything the size of record `t` is read from is known, resolved now
+    /// when the walk has not reached it. False: its size is not known here.
+    pub virtual fn laid_out(self, t: *Type) -> bool {
+        return false
     }
 }
 

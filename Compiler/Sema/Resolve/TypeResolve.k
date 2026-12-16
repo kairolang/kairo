@@ -8763,7 +8763,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// TU's T already ran, so its Type nodes are READ, never dispatched:
     /// re-dispatching consults a per-TU memo that says "unresolved", re-runs
     /// lookups from the wrong TU, and reports foreign errors into this sink.
-    priv fn _foreign(self, d: *Decl?) -> bool {
+    prot fn _foreign(self, d: *Decl?) -> bool {
         var *c? = NameLookup::ctx_of(d)
         return c != &null && c != self.sc->ctx
     }
@@ -9203,7 +9203,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// declaration `@open enum E derives u8` and the definition are one
     /// enum, and whichever decl a reader reaches must answer alike. Every
     /// link is visited, so the last visit leaves the whole ring agreed.
-    priv fn _merge_enum_open(self, n: *Declarations::EnumDecl) {
+    prot fn _merge_enum_open(self, n: *Declarations::EnumDecl) {
         var links: [*Decl]
         NameLookup::collect_chain(n, &links)
         var any = false
@@ -9260,7 +9260,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// discriminant (its values are its positions). A closed one with a
     /// discriminant waits for its values (StmtTyping::enum_backing).
     /// After _merge_enum_open: a forward `@open` opens the definition.
-    priv fn _pick_enum_backing(self, n: *Declarations::EnumDecl) {
+    prot fn _pick_enum_backing(self, n: *Declarations::EnumDecl) {
         if n->is_adt || n->underlying != &null || !n->is_this_definition || n->is_imported() {
             return
         }

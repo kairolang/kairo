@@ -35,7 +35,11 @@ import AST::Context::DisambigTable::{
 }
 import AST::Context::GlobalDisambigTable::GlobalDisambigTable
 import AST::Context::TranslationUnit::TranslationUnit
-import AST::ExprFacts::construction_of
+import AST::ExprFacts::{
+    construction_of,
+    typeof_side,
+}
+import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::{
     LangAttrs,
     LangIntrinsics,
@@ -588,7 +592,11 @@ pub class <T: type> ExprParse {
             var op_tok = self.dyn()->current()
             self.dyn()->advance(T::SkipNL::After) // consume operator
 
-            var rhs: *Expr? = self._parse_cast_expr(stop)
+            var rhs: *Expr? = self._parse_typeof_rhs_type(lhs, op_tok.kind)
+            if rhs == &null {
+                rhs = self._parse_cast_expr(stop)
+            }
+
             if rhs == &null {
                 self.dyn()->diag->report(
                     DiagID::S052E,
@@ -2339,6 +2347,62 @@ pub class <T: type> ExprParse {
             self.dyn()->ctx,
             kw_range | self.dyn()->prev().range,
             unwrap!(operand),
+        )
+    }
+
+    /// The right side of `typeof A ==` / `!=` written as a type that is no
+    /// name: `i32?`, `[i32]`, `*T`, `(i32, bool)`, `fn(i32) -> i32`. It is held
+    /// as a TypeTraitExpr that stands for the type, as the right side of an
+    /// `as` is read as one. A name (a path, generic arguments and a
+    /// primitive included) and `typeof B` stay the expression they have
+    /// always been, so `typeof A == B` keeps its meaning.
+    ///
+    /// `lhs` is the left operand and `kind` the operator just consumed; null,
+    /// with nothing consumed, when this is not a typeof comparison or the
+    /// right side is no such type.
+    priv fn _parse_typeof_rhs_type(self, lhs: *Expr, kind: TokenKind) -> *Expr? {
+        if kind != TokenKind::OpEqualEqual
+            && kind != TokenKind::OpExclaimEqual
+            && kind != TokenKind::KwNotEq {
+            return &null
+        }
+
+        if !isa_and_present<Expressions::TypeOfExpr>(typeof_side(lhs)) {
+            return &null
+        }
+
+        // a completion at the cursor asks for an expression, as it always did
+        if self.dyn()->check(TokenKind::TkCodeComplete) {
+            return &null
+        }
+
+        type ASTTentativeGuard = T::TentativeGuard
+
+        var probe        = ASTTentativeGuard(self.dyn())
+        var start        = self.dyn()->current_ptr()->range
+        var ty:   *Type? = self.dyn()->parse_operand_type()
+        if ty == &null || is_recovery(unwrap!(ty)) {
+            return &null
+        }
+
+        var k = unwrap!(ty)->kind
+        if k != TypeKind::PointerType
+            && k != TypeKind::NullableType
+            && k != TypeKind::TupleType
+            && k != TypeKind::FixedArrayType
+            && k != TypeKind::VectorType
+            && k != TypeKind::MapType
+            && k != TypeKind::SetType
+            && k != TypeKind::FunctionPointerType {
+            return &null
+        }
+
+        probe.commit()
+        return Expressions::TypeTraitExpr::create(
+            self.dyn()->ctx,
+            start | self.dyn()->prev().range,
+            Expressions::TypeTraitKind::Itself,
+            unwrap!(ty),
         )
     }
 

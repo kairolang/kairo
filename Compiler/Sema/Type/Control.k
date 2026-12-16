@@ -2559,13 +2559,27 @@ pub class <T: type> ControlTyping {
             return &null
         }
 
+        // The right side of `typeof A == i32?`: no fact, a type-denoting
+        // node like `typeof T`, which the comparison reads (OperatorTyping).
+        if n->fact == Expressions::TypeTraitKind::Itself {
+            var c: *Type? = n->type_arg->canonical
+            if c == &null {
+                self.dyn()->mark_unknown(n)
+                return &null
+            }
+
+            self.dyn()->note_type_expr(n, c)
+            return &null
+        }
+
         return self.dyn()->tu.builtin(BuiltinKind::Bool)
     }
 
     /// `typeof x` in expression position yields a TypeInfo value; the docs
     /// route that through the reflection library. Until it exists the
-    /// operand is typed, `resolved_type` is written, and the expression is
-    /// a type-denoting head (usable as `typeof(x)::Foo` or a ctor).
+    /// operand is typed, `resolved_type` is written (the operand's declared
+    /// type, TypeUtil::typeof_operand_type), and the expression is a
+    /// type-denoting head (usable as `typeof(x)::Foo` or a ctor).
     fn type_typeof(self, n: *Expressions::TypeOfExpr, expected: *Type?) -> *Type? {
         var t: *Type? = self.dyn()->type_of(n->operand, &null)
         if t == &null {
@@ -2591,8 +2605,9 @@ pub class <T: type> ControlTyping {
             return &null
         }
 
-        n->resolved_type = t
-        self.dyn()->note_type_expr(n, t)
+        var ot: *Type? = self.dyn()->tu.typeof_operand_type(t)
+        n->resolved_type = ot
+        self.dyn()->note_type_expr(n, ot)
         return &null
     }
 

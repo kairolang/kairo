@@ -961,6 +961,12 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
             return
         }
 
+        if isa<Expressions::TypeTraitExpr>(e)
+            && cast<Expressions::TypeTraitExpr>(e)->fact == Expressions::TypeTraitKind::Itself {
+            self.src_type(cast<Expressions::TypeTraitExpr>(e)->type_arg)
+            return
+        }
+
         if isa<Expressions::TypeTraitExpr>(e) {
             self._builtin_type(
                 Expressions::type_trait_spelling(
@@ -4130,11 +4136,13 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
         if isa<Expressions::TypeTraitExpr>(e) {
             self._head("TypeTraitExpr", is_last)
-            self.p.put(
-                " " + Expressions::type_trait_spelling(
-                    cast<Expressions::TypeTraitExpr>(e)->fact,
-                ) + "!",
-            )
+            if cast<Expressions::TypeTraitExpr>(e)->fact != Expressions::TypeTraitKind::Itself {
+                self.p.put(
+                    " " + Expressions::type_trait_spelling(
+                        cast<Expressions::TypeTraitExpr>(e)->fact,
+                    ) + "!",
+                )
+            }
 
             self._inline_type(cast<Expressions::TypeTraitExpr>(e)->type_arg)
             self.p.newline()

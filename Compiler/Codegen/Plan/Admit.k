@@ -488,14 +488,42 @@ extend EmitPlan {
         }
     }
 
-    /// The array records the value parameters of `d` have as types, which its
-    /// head spells (Speller::template_head).
-    fn _note_value_arrays(self, d: *Decl?) {
+    /// The preamble types the value parameters of `d` have, which its head
+    /// spells (Speller::template_head) even when nothing instantiates it: the
+    /// array record and the lane helpers.
+    fn _note_value_types(self, d: *Decl?) {
         var gps = DeclFacts::decl_generic_params(d)
         for var i: usize = 0; i < gps.size(); ++i {
             if !is_null_addr(gps[i]) && gps[i]->is_const_param {
                 self._note_array_record(gps[i]->value_type)
+                self._note_lanes(gps[i]->value_type)
             }
+        }
+    }
+
+    /// `t` has a lane vector or mask in its spelling, an array's element and
+    /// a record's arguments included.
+    fn _note_lanes(self, t: *Type?) {
+        if t == &null || self.needs_lanes {
+            return
+        }
+
+        var *c? = t->canonical
+        if c == &null {
+            c = t
+        }
+
+        match c->kind {
+            case TypeKind::LaneVectorType {
+                self.needs_lanes = true
+            } case TypeKind::FixedArrayType {
+                self._note_lanes(cast<FixedArrayType>(c)->element)
+            } case TypeKind::RecordType {
+                var *r = cast<RecordType>(c)
+                for var i: usize = 0; i < r->args.size(); ++i {
+                    self._note_lanes(*r->args.get(i))
+                }
+            } default { }
         }
     }
 
@@ -780,7 +808,7 @@ extend EmitPlan {
         // A bounded record's head carries its concepts, and even its tier-0
         // forward declaration is a head: at any strength.
         self._witness_bounds(d)
-        self._note_value_arrays(d)
+        self._note_value_types(d)
         // So is a value parameter's class (Compiler/Spec/Eval.md#eval-classes): C++ needs it complete
         // at the forward declaration too (InterfaceEmitter::_vp_fwd_decls).
         var vgps = DeclFacts::decl_generic_params(d)
@@ -828,7 +856,7 @@ extend EmitPlan {
 
     fn _expand_fn(self, n: *Declarations::FunctionDecl) {
         self._witness_bounds(n)
-        self._note_value_arrays(n)
+        self._note_value_types(n)
         self._admit_default_returns(n)
         for var i: usize = 0; i < n->params.size(); ++i {
             var *p = *n->params.get(i)
@@ -1007,7 +1035,7 @@ extend EmitPlan {
     /// either order, not a tier-1 cycle.
     priv fn _expand_member_sig(self, n: *Declarations::FunctionDecl) {
         self._witness_bounds(n) // a bounded member template's head.
-        self._note_value_arrays(n)
+        self._note_value_types(n)
         self._admit_default_returns(n)
         for var i: usize = 0; i < n->params.size(); ++i {
             var *p = *n->params.get(i)

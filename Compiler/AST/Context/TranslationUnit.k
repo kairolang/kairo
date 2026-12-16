@@ -314,6 +314,14 @@ pub struct HeaderName {
     pub var cell: *OverloadCell    = unset_ptr<OverloadCell>()
 }
 
+/// The size and alignment Sema read for record or plain enum `d` in a type
+/// of one file (`[u8; sizeof P]`), where C++ gets the number alone.
+pub struct SizePin {
+    pub var d:     *Decl
+    pub var size:  u64
+    pub var align: u64
+}
+
 /// Root of a parsed file's AST. Derives DeclContext so it participates in
 /// name lookup like any other scope.
 pub class TranslationUnit derives DeclContext {
@@ -446,6 +454,11 @@ pub class TranslationUnit derives DeclContext {
     /// that holds the record. rewind_to_preprocessed empties it.
     pub var hoisted_locals:      [*Decl]
     pub var hoisted_locals_done: bool    = false
+
+    /// The records this TU's types read the size of: codegen asserts each
+    /// number after the record. Written by ConstEval::value_node through
+    /// pin_size; rewind_to_preprocessed empties it.
+    pub var size_pins: [SizePin]
 
     /// Compiler/Spec/Panic.md#site-ids: this TU's panic sites, in registration order, ids
     /// unique within the TU. One writer, PanicSites::site_id (Sema); one
@@ -677,5 +690,23 @@ pub class TranslationUnit derives DeclContext {
         self.cxx_escaping_done = false
         self.hoisted_locals.clear()
         self.hoisted_locals_done = false
+        self.size_pins.clear()
+    }
+
+    /// `d`'s pin, or null when no type of this TU read its size.
+    pub fn size_pin(self, d: *Decl) -> unsafe *SizePin {
+        for var i: usize = 0; i < self.size_pins.size(); ++i {
+            if self.size_pins[i].d == d {
+                return unsafe &self.size_pins[i]
+            }
+        }
+
+        return &null
+    }
+
+    pub fn pin_size(self, d: *Decl, size: u64, align: u64) {
+        if self.size_pin(d) == &null {
+            self.size_pins.push(SizePin { d: d, size: size, align: align })
+        }
     }
 }

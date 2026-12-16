@@ -407,6 +407,8 @@ fn io_tu(ar: *ASTArchive, tu: *TranslationUnit) {
             "TranslationUnit::cxx_escaping_done",
         )
 
+        ar->sema_zero(tu->size_pins.size() as u64, "TranslationUnit::size_pins")
+
         ar->sema_zero(
             tu->panic_sites.size() as u64,
             "TranslationUnit::panic_sites",

@@ -31,4 +31,3 @@ fn main() -> i32 {
 // CHECK-NEXT: size_cycle_errors.k:6:{{[0-9]+}}: note [SC195N]: 'B' is declared here
 // CHECK: size_cycle_errors.k:6:23: error [SC195E]: this type reads the size of 'A', and 'A' needs 'B' complete
 // CHECK: size_cycle_errors.k:8:27: error [SC195E]: this type reads the size of 'Outer', and 'Outer' needs 'Inner' complete
-// CHECK: size_cycle_errors.k:13:{{[0-9]+}}: error [SC195E]: this type reads the size of 'Holds', and 'Holds' needs 'Sig' complete

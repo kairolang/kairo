@@ -547,8 +547,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     }
 
     /// A written `typeof e`: the type of `e` as `var y = e` would
-    /// infer it (a copy: top-level cv and a C++ reference dropped), with the
-    /// cv written on the typeof itself. T cannot do this: it runs before
+    /// infer it (TypeUtil::typeof_operand_type), with the cv written on the
+    /// typeof itself. T cannot do this: it runs before
     /// any expression has a type, so the node leaves T with no canonical
     /// and is filled here, where the declaration it types is typed (the
     /// walk, or a use that demands the variable first). Only a variable's
@@ -612,7 +612,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return &null
         }
 
-        var c: *Type? = self._cxx_referee(canon_unqual(et))
+        var c: *Type? = self.dyn()->tu.typeof_operand_type(et)
         var q: u8     = 0
         if t->is_const() {
             q = q | QUAL_CONST

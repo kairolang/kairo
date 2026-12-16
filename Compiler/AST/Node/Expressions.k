@@ -2045,11 +2045,14 @@ pub class AlignOfExpr derives Expr {
 /// an oracle for exist (ClassLifecycle's two triviality bits), so the
 /// late `eval if` fold can answer every one of them before C++ does, and C++
 /// computes each with the clang builtin of the same name. None is the
-/// parser's "this name is not one".
+/// parser's "this name is not one". Itself is no fact: the node stands for
+/// its type, the right side of `typeof A == T` when T is written as a type
+/// that is no name (`i32?`, `[i32]`, `*T`, `(i32, bool)`, `fn(i32) -> i32`).
 pub enum TypeTraitKind derives u8 {
     None = 0,
     TriviallyCopyable,
     TriviallyDestructible,
+    Itself,
 }
 
 /// The fact the intrinsic `name` spells (without its `!`), or None.
@@ -2093,7 +2096,7 @@ pub fn type_trait_cxx(k: TypeTraitKind) -> string {
 
 ///
 ///  TypeTraitExpr
-///  is_trivially_copyable!(T) | is_trivially_destructible!(T)
+///  is_trivially_copyable!(T) | is_trivially_destructible!(T) | T
 ///
 pub class TypeTraitExpr derives Expr {
     pub var fact:     TypeTraitKind = TypeTraitKind::None

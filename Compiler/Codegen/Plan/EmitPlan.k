@@ -707,6 +707,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
 
         if self._mode == PlanMode::Preamble {
             self._collect_uses()
+            self._collect_size_pins()
         }
 
         // To a fixed point: closing can make a record Complete whose inline

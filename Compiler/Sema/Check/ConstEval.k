@@ -483,12 +483,35 @@ pub class ConstEval {
         }
 
         if vk == ValueOp::SizeOf || vk == ValueOp::AlignOf {
-            var size:  u64 = 0
-            var align: u64 = 0
+            var size:  u64    = 0
+            var align: u64    = 0
+            var v:     *Type? = null
             if self._measure((*ops)[0], &size, &align) {
-                return self.sc->types->value_arg(
+                v = self.sc->types->value_arg(
                     false,
                     if (vk == ValueOp::SizeOf) => (size) else => align,
+                )
+            }
+
+            if !ConstEval::_measures_record((*ops)[0]) {
+                if v != &null {
+                    return unwrap!(v)
+                }
+            } else if !(*ops)[0]->is_dependent() {
+                // in an import cycle the first ask can come before the
+                // record's file resolved its fields: one answer for the build
+                var *n = self.sc->types->value_expr(
+                    vk,
+                    tok,
+                    decl,
+                    ops,
+                    &null,
+                    nexp,
+                )
+
+                return self.sc->types->settle(
+                    cast<TypeExpr>(n),
+                    if (v != &null) => (unwrap!(v)) else => n,
                 )
             }
         }
@@ -570,25 +593,53 @@ pub class ConstEval {
         return self.sc->types->value_expr(vk, tok, decl, ops, kept, nexp)
     }
 
-    /// The size and alignment of a builtin, a pointer, a lane vector or an array
-    /// of those, as EnumLayoutQuery answers it. Never a record's, which it
-    /// answers only once the record is resolved: `Buf<sizeof P>` would be one
-    /// type above P and another below it.
-    /// shortcut: so `Buf<sizeof P>` is not `Buf<8>`; needs record layout before
-    /// types have identity
-    priv fn _measure(self, t: *Type, size: *u64, align: *u64) -> bool {
+    /// What an array of any depth holds, unqualified.
+    priv static fn _element(t: *Type) -> *Type? {
         var *c? = canon_unqual(t)
         while isa_and_present<FixedArrayType>(c) {
             c = canon_unqual(cast<FixedArrayType>(unwrap!(c))->element)
         }
 
-        if !isa_and_present<BuiltinType>(c)
-            && !isa_and_present<PointerType>(c)
-            && !isa_and_present<LaneVectorType>(c) {
+        return c
+    }
+
+    priv static fn _measures_record(t: *Type) -> bool {
+        return isa_and_present<RecordType>(ConstEval::_element(t))
+    }
+
+    /// The size and alignment of a builtin, a pointer, a lane vector, a plain
+    /// record or enum (EnumLayoutQuery::declared_size) or an array of those.
+    /// A record's is pinned in this file (TranslationUnit::pin_size), since
+    /// C++ is given the number alone.
+    /// shortcut: a generic instance, a class with a base, an enum with
+    /// payloads and a C++ type keep the form, `Buf<sizeof P>` is not `Buf<8>`
+    /// for them; needs their layouts in type resolution
+    priv fn _measure(self, t: *Type, size: *u64, align: *u64) -> bool {
+        var *c? = ConstEval::_element(t)
+        if !isa_and_present<RecordType>(c) {
+            return (isa_and_present<BuiltinType>(c)
+                || isa_and_present<PointerType>(c)
+                || isa_and_present<LaneVectorType>(c))
+                && EnumLayoutQuery(self.sc).size_of(t, size, align)
+        }
+
+        var q       = EnumLayoutQuery(self.sc)
+        var rs: u64 = 0
+        var ra: u64 = 0
+        if t->is_dependent()
+            || self.sc->value_oracle == &null
+            || !unwrap!(self.sc->value_oracle)->laid_out(unwrap!(c))
+            || !q.declared_size(c, &rs, &ra)
+            || !q.declared_size(t, size, align) {
             return false
         }
 
-        return EnumLayoutQuery(self.sc).size_of(t, size, align)
+        var *d? = NameLookup::representative(cast<RecordType>(unwrap!(c))->decl)
+        if d != &null && self.sc->tu != &null {
+            unwrap!(self.sc->tu)->pin_size(unwrap!(d), rs, ra)
+        }
+
+        return true
     }
 
     /// The integer type expression `e0` computes at, read off the names and

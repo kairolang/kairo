@@ -42,8 +42,8 @@ fn main() -> i32 {
     var f = own("a")
     var a = Row<i32, i64>()
     // CHECK: class_pack_reread.k:[[@LINE+3]]:{{[0-9]+}}: error [SC052E]: 'xs' is used after being moved in 'Row<i32, string>': 'string' cannot be copied, so the transfer moves it
-    // CHECK-NEXT: class_pack_reread.k:24:{{[0-9]+}}: note [{{[A-Z0-9]+}}]: 'xs' was moved here, as a 'string'
-    // CHECK-NEXT: class_pack_reread.k:24:{{[0-9]+}}: note [{{[A-Z0-9]+}}]: and used again here
+    // CHECK-NEXT: class_pack_reread.k:25:{{[0-9]+}}: note [{{[A-Z0-9]+}}]: 'xs' was moved here, as a 'string'
+    // CHECK-NEXT: class_pack_reread.k:25:{{[0-9]+}}: note [{{[A-Z0-9]+}}]: and used again here
     var b = Row<i32, string>()
     // the key is no element of the pack
     var n = Keyed<string, i32>::looped(1)

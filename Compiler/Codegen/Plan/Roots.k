@@ -222,6 +222,20 @@ extend EmitPlan {
         }
     }
 
+    /// The records this TU's types took a size from (TranslationUnit::
+    /// size_pins), which only the number names: complete here for its assert.
+    priv fn _collect_size_pins(self) {
+        var *pins = &unwrap!(self._cg->tu)->size_pins
+        for var i: usize = 0; i < pins->size(); ++i {
+            var *d = (*pins)[i].d
+            var *o = self._outermost_type(d)
+            self._admit(d, PlanNeed::Complete)
+            if o != d {
+                self._admit(o, PlanNeed::Complete)
+            }
+        }
+    }
+
     priv fn _collect_own_globals(self) {
         var *prog = unwrap!(unwrap!(self._cg->tu)->program)
         for var i: usize = 0; i < prog->items.size(); ++i {

@@ -670,6 +670,9 @@ pub class SemaContext {
     pub var unbuilt_values:  llvm::DenseMap<u64, u64>
     pub var unbuilt_why:     [BuiltValue]
     pub var building_values: [*Type]
+    /// The records whose size is being read, outermost first
+    /// (ValueOracle::laid_out): one met again needs its own size.
+    pub var measuring: [*Decl]
     /// A conformance can be tested in this TU: its types are resolved and
     /// its interfaces composed (set by Sema after ConstraintExtraction).
     /// Before that the requirement lists are not final, so a conjunct a
