@@ -118,6 +118,15 @@ pub class LangOptions {
     /// defines (`@crash_handler`, `@oom_handler`, `@signal_handler`). The
     /// driver's, from its runtime source list; true until it says otherwise.
     pub var runtime_linked: bool = true
+    /// The image enters at an --entry of the program's own on a target with
+    /// no OS or on UEFI, with the os layer's runtime in the link: the start
+    /// code that keeps the system table and installs the fault vectors is
+    /// not (CompilerInstance::_own_entry).
+    pub var own_entry: bool = false
+    /// The runtime's crash default writes nothing in such an image: UEFI on
+    /// aarch64 and loongarch64 find their console through the system table
+    /// or the firmware's tables, which only the start code keeps.
+    pub var crash_silent: bool = false
 
     /// # compiler test hooks (Compiler/Spec/Panic.md#type-ids)
 

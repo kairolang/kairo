@@ -1756,6 +1756,9 @@ pub class CompilerInstance {
         }
 
         self.invocation()->lang.runtime_linked = rt_n > 0
+        self.invocation()->lang.own_entry      = rt_n > 0 && self._own_entry()
+        self.invocation()->lang.crash_silent = self.invocation()->lang.own_entry
+            && self._crash_silent()
         if !self._link_out.is_empty() && self._links_kairo_lib() {
             if !self._kairo_lib() {
                 result.aborted = true

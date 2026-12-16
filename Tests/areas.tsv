@@ -4398,9 +4398,11 @@ sema/check/handler_container_reach.k	attrs.handlers	target.freestanding,lib.vect
 sema/check/handler_default_warn.k	attrs.handlers	target.freestanding
 sema/check/handler_opaque.k	attrs.handlers	attrs
 sema/check/handler_os_layer.k	attrs.handlers	target.freestanding
+sema/check/handler_own_entry.k	attrs.handlers	target.freestanding,target.uefi
 sema/check/handler_required.k	attrs.handlers	target.freestanding
 sema/check/handler_required_defined.k	attrs.handlers	target.freestanding
 sema/check/handler_signature.k	attrs.handlers	attrs
+sema/check/handler_uefi_entry.k	attrs.handlers	target.freestanding,target.uefi
 sema/check/if_expr_move_const_arm.k	move.copy	expr.control,move.check
 sema/check/if_expr_move_field_arm.k	move.copy	expr.control,move.check,ptr.kinds
 sema/check/impl_clause_names_class.k	iface.conformance	-

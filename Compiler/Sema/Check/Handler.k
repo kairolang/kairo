@@ -105,6 +105,7 @@ import AST::LangItems::{
     LangAttrs,
     LowerTargets,
     entry_point_name,
+    uefi_entry_name,
 }
 import AST::Node::Base::{
     Decl,
@@ -612,8 +613,9 @@ pub class HandlerCheck derives RecursiveASTVisitor<HandlerCheck> {
     pub var  sc:  *SemaContext
     priv var _tu: TypeUtil
     /// The file's handlers, and its entry point when it defines one.
-    priv var _handlers: [*FunctionDecl]
-    priv var _entry:    *FunctionDecl?  = null
+    priv var _handlers:        [*FunctionDecl]
+    priv var _entry:           *FunctionDecl?  = null
+    priv var _entry_rank_seen: i32             = 0
 
     fn HandlerCheck(self, sc: *SemaContext) {
         self.sc  = sc
@@ -636,6 +638,48 @@ pub class HandlerCheck derives RecursiveASTVisitor<HandlerCheck> {
         if self._entry != &null && o->no_os && o->whole_program {
             self._check_entry(unwrap!(self._entry))
         }
+
+        if o->own_entry && o->whole_program {
+            for var i: usize = 0; i < self._handlers.size(); ++i {
+                if AttrFacts::handler_of(self._handlers[i]) == HandlerKind::Signal {
+                    self._never_runs(self._handlers[i])
+                }
+            }
+        }
+    }
+
+    /// How far a free function `nm` is the program's entry: 3 the --entry of
+    /// an image with its own (SemaOptions::entry), 2 main, 1 efi_main on UEFI,
+    /// 0 neither. The highest one in the file is the entry that is checked.
+    priv fn _entry_rank(self, nm: string) -> i32 {
+        var *o = &self.sc->opts
+        if o->own_entry && nm == o->entry {
+            return 3
+        }
+
+        if nm == entry_point_name() {
+            return 2
+        }
+
+        if o->uefi && nm == uefi_entry_name() {
+            return 1
+        }
+
+        return 0
+    }
+
+    /// Fault vectors come from the os layer's start code, which an --entry
+    /// of the program's own skips. A program that installs them itself
+    /// silences this with `@no_warn(SC001W)`.
+    priv fn _never_runs(self, f: *FunctionDecl) {
+        var b = self.sc->diag->report(
+            DiagID::SC001W,
+            f->name.range.start,
+            "this '@signal_handler' never runs: the image enters at its own --entry, which installs no fault vectors",
+        )
+
+        b.first(f->name.range)
+        b.emit()
     }
 
     /// Collects; a body is walked from its handler or the entry point.
@@ -646,8 +690,12 @@ pub class HandlerCheck derives RecursiveASTVisitor<HandlerCheck> {
 
         if AttrFacts::handler_of(n) != HandlerKind::COUNT {
             self._handlers.push(n)
-        } else if decl_is_free_fn(n) && self._tu.decl_name(n) == entry_point_name() {
-            self._entry = n
+        } else if decl_is_free_fn(n) {
+            var rank = self._entry_rank(self._tu.decl_name(n))
+            if rank > self._entry_rank_seen {
+                self._entry_rank_seen = rank
+                self._entry           = n
+            }
         }
 
         return false

@@ -304,6 +304,15 @@ pub class SemaOptions {
     /// (LangOptions::runtime_linked): on a target with no operating
     /// system, the default a program that defines no handler gets.
     pub var runtime_ends: bool = true
+    /// The image enters at an --entry of the program's own, past the os
+    /// layer's start code (LangOptions::own_entry): no fault vector is
+    /// installed, so a `@signal_handler` never runs. `entry` is the --entry,
+    /// which HandlerCheck reads in place of main.
+    pub var own_entry: bool   = false
+    pub var entry:     string = ""
+    /// The target is UEFI: its raw entry efi_main is a program's entry
+    /// like main.
+    pub var uefi: bool = false
     /// This run builds a program, or checks one, not an object for a later
     /// link (-c): what the whole program needs is judged here.
     pub var whole_program: bool = true
@@ -348,7 +357,10 @@ pub class SemaOptions {
         self.handlers_set          = ci->pp.handlers_set
         self.handlers_scanned      = ci->pp.handlers_scanned
         self.no_os                 = !hosted
-        self.runtime_ends          = ci->lang.runtime_linked
+        self.runtime_ends          = ci->lang.runtime_linked && !ci->lang.crash_silent
+        self.own_entry             = ci->lang.own_entry
+        self.entry                 = ci->linker.entry.copy()
+        self.uefi                  = ci->target.is_uefi()
         self.whole_program         = !ci->linker.compile_only
         self.no_fp                 = ci->lang.no_fp
         self.no_ffi                = ci->lang.no_ffi

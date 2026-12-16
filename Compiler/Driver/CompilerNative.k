@@ -1598,6 +1598,30 @@ extend CompilerInstance {
         return tt.isOSLinux() && tt.isX86()
     }
 
+    /// The image enters at an --entry of the program's own, so the os
+    /// layer's start code is not in the link: no system table, no fault
+    /// vectors (uefi_start.c, free_start.c, legacy_start.cc, virt_start.cc).
+    /// Only UEFI and a machine with no OS have such start code.
+    prot fn _own_entry(self) -> bool {
+        var *inv = self.invocation()
+        return inv->linker.entry_set
+            && inv->linker.entry != "os_free_start"
+            && inv->linker.entry != "os_uefi_start"
+            && (inv->target.is_uefi() || self._bare_metal())
+    }
+
+    /// An own-entry image whose crash default has no console: on UEFI
+    /// aarch64 and loongarch64 the UART comes from the tables the start code
+    /// keeps (x86 has its serial port, riscv64 the SBI console).
+    prot fn _crash_silent(self) -> bool {
+        var tt = llvm::Triple(
+            llvm::Triple::normalize(kairo::sref(self._effective_triple())),
+        )
+
+        return self.invocation()->target.is_uefi()
+            && (tt.getArch() == llvm::Triple::aarch64 || tt.getArch() == llvm::Triple::loongarch64)
+    }
+
     /// --freestanding, as kairo or kcc (-ffreestanding) spells it.
     prot fn _freestanding(self) -> bool {
         var *inv = self.invocation()

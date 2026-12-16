@@ -403,6 +403,13 @@ pub fn entry_point_name() -> string {
     return "main"
 }
 
+/// The raw entry of a UEFI program (Lib/os/include/uefi_main.c calls main for
+/// a program that defines none): where a program that starts there is
+/// checked, as one that starts at main is.
+pub fn uefi_entry_name() -> string {
+    return "efi_main"
+}
+
 /// Tuples exist up to this arity. Not a lang item: `(A, B)` is the record
 /// `Tuple2<A, B>` that TupleRecords MINTS on first use (one per arity per
 /// build, no source file behind it), and a written tuple wider than this
