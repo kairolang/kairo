@@ -1018,6 +1018,14 @@ pub fn generator_elem(f: *FunctionDecl?) -> *Type? {
     return r->args[0]
 }
 
+/// Generator `f` yields an element's address (`-> yield *T`, safe or
+/// unsafe), read off its declaration as StmtTyping's binder rule is: a
+/// `for x` over it reads the element. A `-> yield T` over `T = *P` yields
+/// values.
+pub fn generator_yields_address(f: *FunctionDecl?) -> bool {
+    return isa_and_present<PointerType>(canon_unqual(generator_elem(f)))
+}
+
 /// A parameter the push form takes exactly as the coroutine does: by
 /// reference (`@inout`, `@move`, a `const` record or type parameter), or a
 /// pointer or a builtin value. A record taken by value is not one: the

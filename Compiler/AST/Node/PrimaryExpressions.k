@@ -490,6 +490,10 @@ pub class IntegerLiteralExpr derives Expr {
     /// `0` as an int, which ties with a `bool` overload (and a pointer one)
     /// that Kairo never admits it to. Not copied: a fresh copy is untyped.
     pub var cxx_exact: bool = false
+    /// Typed at f256 / f512: the encoding of its value, a u256 / u512
+    /// literal the typer mints (LowerSynth::wide_float_bits), which EmitIR
+    /// spells as `F256::from_bits(...)`. Null at any other type.
+    pub var wide_bits: *IntegerLiteralExpr? = null
 
     pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
@@ -804,6 +808,8 @@ pub class FloatingLiteralExpr derives Expr {
     /// or 0: `f32::MAX`, `f64::NAN`. EmitIR spells it from the limit, since
     /// no source digits exist and INFINITY / NAN have none at all.
     pub var limit: u8 = 0
+    /// As IntegerLiteralExpr::wide_bits: the f256 / f512 encoding.
+    pub var wide_bits: *IntegerLiteralExpr? = null
 
     pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,

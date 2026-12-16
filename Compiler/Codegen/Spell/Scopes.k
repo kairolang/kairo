@@ -53,6 +53,7 @@ import AST::Node::Types::{
     FixedArrayType,
     NullableType,
 }
+import AST::OperatorFacts::OperatorFacts
 import AST::ZeroSized::{
     ZstVerdict,
     zst_verdict,
@@ -320,6 +321,12 @@ extend Speller {
 
         if f != &null && DeclFacts::decl_unsafe_named_apart(f) {
             return LowerTargets::unsafe_overload(nm)
+        }
+
+        // the record's `op in` gives C++ its `begin()` / `end()`
+        // (InterfaceEmitter::_protocol_members): its own pair steps aside
+        if f != &null && OperatorFacts::cxx_range_renamed(f) {
+            return LowerTargets::cxx_renamed(nm)
         }
 
         // A member specialization is named apart from every other member of

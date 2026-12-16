@@ -115,6 +115,7 @@ import Sema::Check::ClassLifecycle::{
 }
 import Sema::Check::ConstEval::ConstEval
 import Sema::Foreign::MacroConst::Report::report_foreign_use
+import Sema::Lower::LowerSynth::LowerSynth
 import Sema::Resolve::NameLookup::SemaLookupResult
 import Sema::SemaContext::LiteralCalls
 import Sema::Type::Conversion::{
@@ -706,6 +707,7 @@ pub class <T: type> LiteralTyping {
         var text = float_number_text(self.dyn()->sc->ctx, n)
         var uk   = untyped_float_kind(self.dyn()->sc->ctx, text)
         self._warn_rounded(n, text, n->get_source_text(), uk)
+        LowerSynth(self.dyn()->sc).wide_float_bits(n, text, uk)
         return self.dyn()->tu.builtin(uk)
     }
 
@@ -723,7 +725,8 @@ pub class <T: type> LiteralTyping {
     /// P003E at `n` when the target has no `k`, SC075E at `n` (written `src`)
     /// when `text` rounds to an infinity at `k`.
     /// One that fits is still reported when it does not keep its value
-    /// (_warn_rounded).
+    /// (_warn_rounded), and at f256 / f512 it keeps its encoding
+    /// (LowerSynth::wide_float_bits).
     priv fn _float_fits(self,
                         n:          *Expr,
                         const text: string,
@@ -744,6 +747,7 @@ pub class <T: type> LiteralTyping {
         }
 
         self._warn_rounded(n, text, src, k)
+        LowerSynth(self.dyn()->sc).wide_float_bits(n, text, k)
         return true
     }
 

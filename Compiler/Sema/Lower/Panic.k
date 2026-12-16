@@ -445,15 +445,16 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
                 if (row != &null) => (row->iface) else => &null,
             )
 
-            // A static requirement's `Self` (PanicEffectChecking admits no
-            // other) is this conformer: `Panic<FromStr, E>` met by i32 is
-            // `Panic<i32, E>`, what the witness names for `__kairo_Self`.
-            if qr != &null && row != &null && !req->is_method() {
-                var sub = Substitution(self.sc)
-                qr = self._formed(
-                    f->range,
-                    sub.replace_self(qr, unwrap!(row)->iface_decl, unwrap!(row)->conformer),
-                )
+            // The requirement's `Self` is this conformer: `Panic<Add, E>` met
+            // by N is `Panic<N, E>`, what the witness names for
+            // `__kairo_Self`. It is the Self of the interface that declares
+            // the requirement, which a composed interface's row is not.
+            if qr != &null && row != &null {
+                var sub  = Substitution(self.sc)
+                var *sq? = sub.replace_self(qr, self._iface_of(req), unwrap!(row)->conformer)
+                if sq != qr {
+                    qr = self._formed(f->range, sq)
+                }
             }
 
             if qr != &null {
@@ -602,6 +603,22 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         }
 
         return &null
+    }
+
+    /// The interface that declares requirement `f`, whose `Self` its
+    /// signature names; null when `f` is no requirement.
+    priv fn _iface_of(self, f: *FunctionDecl?) -> *Decl? {
+        if f == &null {
+            return &null
+        }
+
+        var *dc? = unwrap!(f)->semantic_dc
+        if dc == &null || dc->owner_decl() == &null {
+            return &null
+        }
+
+        var *o? = NameLookup::representative(dc->owner_decl())
+        return if (isa_and_present<InterfaceDecl>(o)) => (o) else => &null
     }
 
     /// `r` read through record `at` (a base `B<i32>`, an interface
@@ -1623,7 +1640,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             rc = self._formed(c->range, x)
         }
 
-        rc = self._self_at_call(c, f, rc)
+        rc = self._self_at_call(c, f, rc, recv)
         self._dep(rc)
         var set: [*Type]
         r.call  = c
@@ -1632,21 +1649,34 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         return r
     }
 
-    /// A call of a static requirement whose value names `Self`
-    /// (`T::try_from_str(s)` through `T impl FromStr`): its result over the
-    /// call's own type, which reads `Self` as the type the call is made
-    /// through, and the requirement's set. `rc` for any other call.
-    priv fn _self_at_call(self, c: *Expressions::CallExpr, f: *FunctionDecl, rc: *Type?) -> *Type? {
-        if f->is_method() || c->type_ == &null || self.q.panic_adt(rc) == &null {
+    /// A call of a requirement whose value names `Self`: its result with
+    /// `Self` read as the type the call is made through. A method's is its
+    /// receiver `recv` (`a.add(b)` and `a + b` through `T impl Add`, and the
+    /// `a = a + b` that `a += b` makes, whose call is typed as the
+    /// requirement's own result); a static's (`T::try_from_str(s)` through
+    /// `T impl FromStr`) is the call's own type, over the requirement's
+    /// set. `rc` for any other call.
+    priv fn _self_at_call(self,
+                          c:    *Expressions::CallExpr,
+                          f:    *FunctionDecl,
+                          rc:   *Type?,
+                          recv: *Type?) -> *Type? {
+        var *iface? = self._iface_of(f)
+        if iface == &null || self.q.panic_adt(rc) == &null {
             return rc
         }
 
-        var *dc? = f->semantic_dc
-        if dc == &null
-            || dc->owner_decl() == &null
-            || !isa_and_present<InterfaceDecl>(
-                NameLookup::representative(dc->owner_decl()),
-            ) {
+        if f->is_method() {
+            if recv == &null {
+                return rc
+            }
+
+            var sub = Substitution(self.sc)
+            var *r? = sub.replace_self(rc, iface, recv)
+            return if (r != rc) => (self._formed(c->range, r)) else => rc
+        }
+
+        if c->type_ == &null {
             return rc
         }
 

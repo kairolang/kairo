@@ -1306,7 +1306,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 return
             }
 
-            var *vt? = dyn_cast<TypeExpr>(vx)
+            // `[i32; three()]` is `[i32; 3]` where the walk computes it
+            var *vt? = dyn_cast_if_present<TypeExpr>(ValueSlot(self.sc).built(unwrap!(vx)))
             if vt != &null && vt->is_exact() {
                 // Folded here where ConstEval stops (`/`, `%`): a number.
                 if vt->vneg {

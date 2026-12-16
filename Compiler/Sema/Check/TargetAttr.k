@@ -106,7 +106,10 @@ import AST::Node::PrimaryExpressions::{
     NamedIdentExpr,
     StringLiteralExpr,
 }
-import AST::Node::Statements::UnsafeBlockStmt
+import AST::Node::Statements::{
+    ExpressionStmt,
+    UnsafeBlockStmt,
+}
 import AST::ParamMode::ParamMode
 import AST::VisibilityFacts::decl_in_library
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
@@ -262,6 +265,16 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
             self._lifecycle_use(unwrap!(v->type_)->canonical, v->range)
         }
 
+        if !v->is_poisoned()
+            && !v->is_eval()
+            && (self._fns.is_empty() || v->storage == StorageClass::Static)
+            && v->type_ != &null
+            && self._declared_here(v) {
+            var who = if (v->storage == StorageClass::Static) => ("the code that destroys a static")
+                      else => "the code that destroys a global"
+            self._lifecycle_use(unwrap!(v->type_)->canonical, v->range, who, true)
+        }
+
         if !v->is_poisoned() && (!self._fns.is_empty() || self._declared_here(v)) {
             self._lv8_type(v->type_, v->range)
         }
@@ -312,8 +325,14 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
     /// The implicit-call feature error for a value of type `t` the code here holds at `at`: it is
     /// destroyed, and copied or moved in, by the record's written
     /// `op finally` and `@copy` / `@move` constructors, which are functions
-    /// of the record's file and carry its line's features.
-    priv fn _lifecycle_use(self, t: *Type?, at: SourceRange) {
+    /// of the record's file and carry its line's features. `who` names the
+    /// code that runs them when it is not the function here (a holding
+    /// record's, a global's); `dtor_only` for a value only destroyed here.
+    priv fn _lifecycle_use(self,
+                           t:         *Type?,
+                           at:        SourceRange,
+                           const who: string = "",
+                           dtor_only: bool   = false) {
         var *rd? = self._tu.record_decl(t)
         if rd == &null || decl_is_imported(rd) {
             return
@@ -321,9 +340,9 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
 
         var name = self._tu.decl_name(rd)
         if isa<ClassDecl>(rd) {
-            self._lifecycle_in(&cast<ClassDecl>(unwrap!(rd))->methods, name, at)
+            self._lifecycle_in(&cast<ClassDecl>(unwrap!(rd))->methods, name, at, who, dtor_only)
         } else if isa<StructDecl>(rd) {
-            self._lifecycle_in(&cast<StructDecl>(unwrap!(rd))->methods, name, at)
+            self._lifecycle_in(&cast<StructDecl>(unwrap!(rd))->methods, name, at, who, dtor_only)
         }
     }
 
@@ -332,8 +351,11 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
     priv fn _lifecycle_in(self,
                           methods:    *FrozenList<*FunctionDecl>,
                           const name: string,
-                          at:         SourceRange) {
-        for var pass: u32 = 0; pass < 2; ++pass {
+                          at:         SourceRange,
+                          const who:  string,
+                          dtor_only:  bool) {
+        var passes: u32 = if (dtor_only) => (1) else => 2
+        for var pass: u32 = 0; pass < passes; ++pass {
             for var i: usize = 0; i < methods->size(); ++i {
                 var *m = (*methods)[i]
                 if is_null_addr(m) || m->body_kind == FnBodyKind::Delete {
@@ -358,16 +380,38 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
                     what = f"the '@move' constructor of '{name}'"
                 }
 
-                self._implicit(m, at, what)
+                self._implicit(m, at, what, who)
                 return
             }
         }
     }
 
-    /// A class's `static`: the same as a global.
+    /// A class's `static`: the same as a global. Any other field is
+    /// destroyed, copied and moved by its record's lifecycle code, built
+    /// at this file's level.
     fn visit_field_decl(self, f: *FieldDecl) -> bool {
         if !f->is_poisoned() && self._declared_here(f) {
             self._lv8_type(f->type_, f->range)
+        }
+
+        if !f->is_poisoned() && f->type_ != &null && self._declared_here(f) {
+            var *t? = unwrap!(f->type_)->canonical
+            if f->storage == StorageClass::Static {
+                self._lifecycle_use(
+                    t,
+                    f->range,
+                    "the code that destroys a static",
+                    true,
+                )
+            } else {
+                var holder = "its record"
+                var *dc?   = f->semantic_dc
+                if dc != &null && unwrap!(dc)->owner_decl() != &null {
+                    holder = "'" + self._tu.decl_name(unwrap!(dc)->owner_decl()) + "'"
+                }
+
+                self._lifecycle_use(t, f->range, holder)
+            }
         }
 
         if !self._has_line
@@ -1079,7 +1123,13 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
 
     /// The implicit-call feature error when `d` reached by an implicit call (`what`) needs
     /// features the code here lacks.
-    priv fn _implicit(self, d: *FunctionDecl, at: SourceRange, const what: string) {
+    /// `holder` names the code that makes the call when it is not the
+    /// function here: it holds the value, so the fix is in what it holds.
+    priv fn _implicit(self,
+                      d:            *FunctionDecl,
+                      at:           SourceRange,
+                      const what:   string,
+                      const holder: string = "") {
         var need = self._need(d)
         if need.is_empty() {
             return
@@ -1088,6 +1138,10 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
         var *c?   = self._caller()
         var named = self._named_need(d, need)
         var who = if (self._at_file_scope()) => (self._file_scope_who()) else => self._name(c)
+        if !holder.is_empty() {
+            who = holder.copy()
+        }
+
         var b = self.sc->diag->report(
             DiagID::SC433E,
             at.start,
@@ -1098,6 +1152,10 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
         b.note(d->range.start, f"built with {quoted_list(named)} here")
         var fix = if (c != &null) => (f"add '@target(\"{self._joined(named)}\")' to {who}, or call a named function inside 'unsafe'")
                   else => "call a named function inside 'unsafe' from a function instead"
+        if !holder.is_empty() {
+            fix = "hold a pointer instead, or declare the type in a file without '@set_file_target'"
+        }
+
         b.note(at.start, fix)
         b.emit()
     }
@@ -1160,7 +1218,30 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
         return true
     }
 
+    /// A call's result that a chain reads from or a statement drops is a
+    /// temporary the code here destroys.
+    priv fn _temporary(self, e: *Expr?) {
+        var *x? = strip_parens(e)
+        while x != &null && isa<UnsafeExpr>(x) {
+            x = strip_parens(cast<UnsafeExpr>(x)->operand)
+        }
+
+        var *call? = dyn_cast_if_present<CallExpr>(x)
+        // a constructor's own error covers a constructed temporary
+        if call == &null || unwrap!(call)->is_poisoned() || unwrap!(call)->ctor_decl != &null || unwrap!(call)->type_ == &null {
+            return
+        }
+
+        self._lifecycle_use(unwrap!(unwrap!(call)->type_)->canonical, unwrap!(call)->range, "", true)
+    }
+
+    fn visit_expression_stmt(self, n: *ExpressionStmt) -> bool {
+        self._temporary(n->expr)
+        return true
+    }
+
     fn visit_chain_expr(self, n: *ChainExpr) -> bool {
+        self._temporary(n->base)
         if self._is_callee(n) || n->steps.size() == 0 {
             return true
         }

@@ -93,6 +93,7 @@ import AST::Context::InstantiationRegistry::{
     InstanceLatch,
 }
 import AST::DeclFacts::{
+    decl_generic_params,
     decl_is_ctor,
     decl_is_imported,
 }
@@ -141,6 +142,7 @@ import AST::Node::Types::{
     CXXLValueRefType,
     CXXRValueRefType,
     FunctionPointerType,
+    NullableType,
     PointerType,
 }
 import AST::OperatorFacts::OperatorFacts
@@ -1011,17 +1013,23 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
             return
         }
 
-        // A requirement's panic result is spelled outside the witness (its
-        // conformers return it, PanicLowering::_result_of), where `Self` has
-        // no C++ type: codegen stops on the interface (I003E). Reported at
-        // the declaration, which every conformer and every call through a
-        // bound (operator form or method form) goes through. A static
-        // requirement whose value alone names `Self` is the exception: each
-        // conformer's result reads `Self` as the conformer, and each call
-        // through a bound as the call's own type (PanicLowering::_call).
-        var self_gated = self._result_names_self(f)
-        if !f->is_method() {
-            self_gated = self._set_names_self(f)
+        // A requirement's panic result is spelled outside the witness, where
+        // `Self` has no C++ type (I003E). Its value reads `Self` as each
+        // conformer (PanicLowering::_result_of) and, through a bound, as the
+        // call's receiver or a static's own call type
+        // (PanicLowering::_self_at_call). Two forms have no such reading and
+        // are reported at the declaration, which every conformer and call
+        // goes through: a set that names `Self`, and a result that names it
+        // in a generic interface, where `Self` is `I<T...>` over its own
+        // parameters and the substitution at a row or a call makes it an
+        // instance that no longer reads as `Self`.
+        var self_gated = self._set_names_self(f)
+        var *dc?       = f->semantic_dc
+        if !self_gated
+            && dc != &null
+            && decl_generic_params(dc->owner_decl()).size() > 0
+            && f->return_type != &null {
+            self_gated = self._names_self(unwrap!(f->return_type)->canonical, 0)
         }
 
         if self._in_interface(f) && self_gated {
@@ -1391,16 +1399,8 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         self._subset(w, sup, through, verb, what)
     }
 
-    /// `f`'s result or a type in its declared set names `Self` (the type,
-    /// a pointer to it, an argument of a record).
-    priv fn _result_names_self(self, f: *Declarations::FunctionDecl) -> bool {
-        if f->return_type != &null && self._names_self(unwrap!(f->return_type)->canonical, 0) {
-            return true
-        }
-
-        return self._set_names_self(f)
-    }
-
+    /// A type in `f`'s declared set names `Self` (the type, a pointer to
+    /// it, a nullable, an argument of a record).
     priv fn _set_names_self(self, f: *Declarations::FunctionDecl) -> bool {
         for var i: usize = 0; i < f->panic_set.size(); ++i {
             var *t = f->panic_set[i]
@@ -1428,6 +1428,10 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
 
         if c->kind == TypeKind::PointerType {
             return self._names_self(cast<PointerType>(c)->pointee, depth + 1)
+        }
+
+        if c->kind == TypeKind::NullableType {
+            return self._names_self(cast<NullableType>(c)->inner, depth + 1)
         }
 
         if c->kind != TypeKind::RecordType {

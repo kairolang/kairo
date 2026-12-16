@@ -39,6 +39,7 @@ import AST::AttrFacts::AttrFacts
 import AST::DeclFacts::{
     decl_generic_params,
     decl_is_imported,
+    peel_ref,
 }
 import AST::ExprFacts::{
     bitcast_callee,
@@ -69,6 +70,8 @@ import AST::Node::Declarations::{
     VariableDecl,
 }
 import AST::Node::Expressions::{
+    AssignOperatorExpr,
+    BinaryOperatorExpr,
     CallExpr,
     ClosureExpr,
     LANE_PATH_FMA,
@@ -81,6 +84,7 @@ import AST::Node::Expressions::{
     UnsafeExpr,
 }
 import AST::Node::Types::FunctionPointerType
+import AST::OperatorFacts::OperatorFacts
 import AST::ParamMode::ParamMode
 import AST::VisibilityFacts::{
     decl_in_library,
@@ -120,6 +124,7 @@ import Sema::Type::TargetFeatures::{
 }
 import Sema::Type::TypeUtil::TypeUtil
 import Support::NullAddr::is_null_addr
+import Token::TokenKind::TokenKind
 
 /// One by-value occurrence of a lane type in a signature: a parameter or
 /// the result whose type `ty` is a lane type or holds the `held` ones.
@@ -486,6 +491,10 @@ pub class LaneLevelCheck derives RecursiveASTVisitor<LaneLevelCheck> {
             || k == LaneFormKind::ReduceMin
             || k == LaneFormKind::ReduceMax
         var lookup = k == LaneFormKind::Lookup
+        if k == LaneFormKind::ReduceAdd || k == LaneFormKind::ReduceMul {
+            return if (fits && self._scalar_lanes(wide)) => (LANE_PATH_SCALAR) else => 0
+        }
+
         if (!fma && !sqrt && !minmax && !lookup) || !fits {
             return 0
         }
@@ -565,6 +574,59 @@ pub class LaneLevelCheck derives RecursiveASTVisitor<LaneLevelCheck> {
         // it may call `fminimumf`, which no C library this ships has.
         var inline_mm = fam == TargetFamily::X86 || a64 || risc || fam == TargetFamily::Wasm
         return if (inline_mm) => (LANE_PATH_MINMAX) else => 0
+    }
+
+    /// Float lane arithmetic of `f64` lanes when `wide`, else `f32`, runs per
+    /// lane on the scalar unit: the vector unit of the function the walk is
+    /// in flushes subnormals, and the backend keeps per-lane code on the
+    /// scalar unit. Only 32-bit ARM with
+    /// `neon` (its `f32` lanes): PowerPC and MIPS fold per-lane float code
+    /// back onto Altivec and MSA.
+    priv fn _scalar_lanes(self, wide: bool) -> bool {
+        var w = target_words(self.sc)
+        if !w.ok {
+            return false
+        }
+
+        var *fs = self._fn_features()
+        var fam = target_family(w.triple)
+        return fam == TargetFamily::Arm && !("soft-float" in *fs) && !ieee_lane_unit(fam, fs, wide)
+    }
+
+    /// Operator `k` on an operand of type `t` is a float lane `+ - * /` or
+    /// comparison that runs per lane on the scalar unit (_scalar_lanes).
+    priv fn _scalar_op(self, t: *Type?, k: TokenKind) -> bool {
+        var arith = k == TokenKind::OpPlus
+            || k == TokenKind::OpMinus
+            || k == TokenKind::OpStar
+            || k == TokenKind::OpSlash
+        if (!arith && !OperatorFacts::is_comparison(k)) || t == &null {
+            return false
+        }
+
+        // through a reference, as EmitIR finds the lane operand
+        var *v? = as_lane(peel_ref(canon_unqual(unwrap!(t)->canonical)))
+        return v != &null && v->is_float_lanes() && self._scalar_lanes(v->lane == BuiltinKind::F64)
+    }
+
+    fn visit_binary_operator_expr(self, n: *BinaryOperatorExpr) -> bool {
+        if !n->is_poisoned() && !is_null_addr(n->lhs) {
+            n->lane_scalar = self._scalar_op(n->lhs->type_, n->op_token.kind)
+        }
+
+        return true
+    }
+
+    fn visit_assign_operator_expr(self, n: *AssignOperatorExpr) -> bool {
+        var k = n->op_token.kind
+        if !n->is_poisoned() && !is_null_addr(n->lhs) && k != TokenKind::OpEqual {
+            n->lane_scalar = self._scalar_op(
+                n->lhs->type_,
+                OperatorFacts::compound_base(k),
+            )
+        }
+
+        return true
     }
 
     fn visit_call_expr(self, n: *CallExpr) -> bool {

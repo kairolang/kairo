@@ -33,6 +33,9 @@
 ///     - `@implicit` goes on an `op as` (a member's or an extension's) and
 ///       nowhere else; it opens the conversion to Conversion::implicit's
 ///       user rung.
+///     - A record whose iteration `op in` gives C++ its `begin()` /
+///       `end()` exports its own public `begin` / `end` as `_begin` /
+///       `_end`, with a warning (OperatorFacts::cxx_range_renamed).
 ///
 ///   Phase: CHECK, after T (canonical return types), before X.
 ///
@@ -58,11 +61,16 @@ import AST::Context::SymbolTable::{
 import AST::DeclFacts::{
     decl_bases,
     decl_is_imported,
+    decl_name,
+    decl_name_tok,
     decl_pattern,
     decl_safe_namesake_of,
     derives_comparisons,
 }
-import AST::LangItems::LangAttrs
+import AST::LangItems::{
+    LangAttrs,
+    LowerTargets,
+}
 import AST::Mixin::Annotation::VisibilityKind
 import AST::Node::Base::{
     Decl,
@@ -92,7 +100,10 @@ import AST::Node::Program::TopLevelKind
 import AST::Node::Statements::IterYield
 import AST::OperatorFacts::OperatorFacts
 import AST::ParamMode::ParamMode
-import AST::VisibilityFacts::visibility_word
+import AST::VisibilityFacts::{
+    default_visibility_of,
+    visibility_word,
+}
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
@@ -184,6 +195,10 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
         }
 
         if !f->is_operator {
+            if !f->is_out_of_line() && !decl_is_imported(f) && OperatorFacts::cxx_range_renamed(f) {
+                self._cxx_range_renamed(f)
+            }
+
             return true
         }
 
@@ -760,6 +775,49 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
 
         b.emit()
         s->poison()
+    }
+
+    /// A public `begin` / `end` of a record whose `op in` gives C++ its
+    /// `begin()` / `end()` (OperatorFacts::cxx_range_renamed): C++ code
+    /// that called it by its name reaches it as `_begin` / `_end`. A
+    /// private one is renamed as quietly as C++ cannot call it.
+    priv fn _cxx_range_renamed(self, f: *FunctionDecl) {
+        var vis = f->visibility
+        if vis == VisibilityKind::None {
+            vis = default_visibility_of(f)
+        }
+
+        if vis != VisibilityKind::Public {
+            return
+        }
+
+        var nm  = decl_name(f)
+        var cxx = LowerTargets::cxx_renamed(nm)
+        var at  = decl_name_tok(f).range
+        if !at.is_valid() {
+            at = f->range
+        }
+
+        var b = self.sc->diag->report(
+            DiagID::SC001W,
+            at.start,
+            f"'{nm}' is exported to C++ as '{cxx}': this type's 'op in' gives C++ code its 'begin()' and 'end()'",
+        )
+
+        b.first(at)
+        if f->visibility_range().is_valid() {
+            b.fix(f->visibility_range(), "priv", f"make '{nm}' private")
+        } else {
+            b.insert(f->range.start, "priv ", f"make '{nm}' private")
+        }
+
+        b.note(DiagCode(DiagID::SC001N), at.start, f"or rename '{nm}'")->child_fix(
+            at,
+            cxx,
+            f"rename '{nm}' to '{cxx}'",
+        )
+
+        b.emit()
     }
 
     /// A type's `op in (self)` and `op in (const self)` yield one form: a

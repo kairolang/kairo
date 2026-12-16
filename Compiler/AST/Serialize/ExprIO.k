@@ -263,6 +263,11 @@ fn io_integer_literal_expr(ar: *ASTArchive, n: *IntegerLiteralExpr) {
         ar->sema_is(n->c_rank == 255, "IntegerLiteralExpr::c_rank")
         ar->sema_is(!n->c_alias, "IntegerLiteralExpr::c_alias")
         ar->sema_is(!n->cxx_exact, "IntegerLiteralExpr::cxx_exact")
+        ar->sema_none<IntegerLiteralExpr>(
+            n->wide_bits,
+            "IntegerLiteralExpr::wide_bits",
+        )
+
         if has && !ar->reading() {
             ar->sema_is(
                 n->imm == unwrap!(ar->ctx->get_payload_table(n->token))->get<Immediate::IntData>(
@@ -290,6 +295,11 @@ fn io_floating_literal_expr(ar: *ASTArchive, n: *FloatingLiteralExpr) {
     eval if !defined!(NDEBUG) {
         ar->sema_is(n->pinned_kind == 255, "FloatingLiteralExpr::pinned_kind")
         ar->sema_zero(n->limit as u64, "FloatingLiteralExpr::limit")
+        ar->sema_none<IntegerLiteralExpr>(
+            n->wide_bits,
+            "FloatingLiteralExpr::wide_bits",
+        )
+
         if has && !ar->reading() {
             ar->sema_is(
                 n->imm == unwrap!(ar->ctx->get_payload_table(n->token))->get<Immediate::FloatData>(
@@ -672,6 +682,7 @@ fn io_binary_operator_expr(ar: *ASTArchive, top: *Expressions::BinaryOperatorExp
 
             ar->sema_none<Type>(n->cmp_type, "BinaryOperatorExpr::cmp_type")
             ar->sema_false(n->nullable_eq, "BinaryOperatorExpr::nullable_eq")
+            ar->sema_false(n->lane_scalar, "BinaryOperatorExpr::lane_scalar")
         }
     }
 }
@@ -688,6 +699,7 @@ fn io_assign_operator_expr(ar: *ASTArchive, n: *Expressions::AssignOperatorExpr)
         ar->sema_false(n->ci_init, "AssignOperatorExpr::ci_init")
         ar->sema_false(n->no_wrap, "AssignOperatorExpr::no_wrap")
         ar->sema_zero(n->remake as u64, "AssignOperatorExpr::remake")
+        ar->sema_false(n->lane_scalar, "AssignOperatorExpr::lane_scalar")
     }
 }
 

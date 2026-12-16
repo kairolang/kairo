@@ -959,6 +959,7 @@ pub class InterfaceEmitter {
             )
 
             self._cg->out()->brk()
+            self._gen_iter_helper()
             if header {
                 self._cg->out()->directive(self._tu_at(), "#endif")
             }
@@ -2385,6 +2386,39 @@ pub class InterfaceEmitter {
     ///     variables private and the rest public, so nothing Kairo-made
     ///     outside the record's friends loses access to it.
     ///     Not an operator: C++ probes those (VisibilityFacts::is_operator_fn).
+    /// What a record's C++ `begin()` returns over its iteration `op in`
+    /// (Functions.k _protocol_members): an input iterator that owns the
+    /// generator `G` and resumes it once per step, and the sentinel
+    /// `end()` returns. Generic over `G`, so it names nothing the TU may
+    /// not have declared yet; `D` (the generator yields the element's
+    /// address) picks `**current()` over `*current()`, as a Kairo `for x`
+    /// reads it. With the push-form helpers: a record with an `op in`
+    /// declares a generator.
+    priv fn _gen_iter_helper(self) {
+        var gi = LowerTargets::gen_iter()
+        var ge = "::" + LowerTargets::gen_end()
+        self._cg->out()->spell(
+            self._tu_at(),
+            "struct " + LowerTargets::gen_end() + " {};",
+        )
+
+        self._cg->out()->brk()
+        var t = "template <class G, bool D> struct " + gi + " { "
+        t += "using __y = __remove_pointer(decltype(static_cast<G*>(nullptr)->current())); "
+        t += "using __e = __type_pack_element<D, __y, __remove_pointer(__y)>; "
+        t += "using value_type = __remove_cv(__e); using reference = __e&; "
+        t += "using difference_type = decltype(static_cast<char*>(nullptr) - static_cast<char*>(nullptr)); "
+        t += "mutable G __g; bool __live; "
+        t += "explicit " + gi + "(G&& g) noexcept : __g(static_cast<G&&>(g)), __live(__g.resume()) {} "
+        t += "reference operator*() const noexcept { if constexpr (D) { return **__g.current(); } else { return *__g.current(); } } "
+        t += gi.copy() + "& operator++() noexcept { __live = __g.resume(); return *this; } "
+        t += "void operator++(int) noexcept { __live = __g.resume(); } "
+        t += "friend bool operator==(const " + gi + "& i, " + ge + ") noexcept { return !i.__live; } "
+        t += "friend bool operator!=(const " + gi + "& i, " + ge + ") noexcept { return i.__live; } };"
+        self._cg->out()->spell(self._tu_at(), t)
+        self._cg->out()->brk()
+    }
+
     prot fn _cxx_vis(self, d: *Decl?) -> u8 {
         var v = self._spell->written_vis(d)
         if d == &null || d->is_implicit || v != vis_none() {

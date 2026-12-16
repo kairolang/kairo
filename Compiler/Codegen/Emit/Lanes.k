@@ -140,10 +140,20 @@ extend EmitIR {
         return (v->is_float_lanes() || v->is_signed_lanes()) && self._in_eval()
     }
 
-    /// `::__kairo_l<form><<code>>(` a `, ` b `)`: an eval form of two operands.
-    priv fn _eval_call(self, at: SourceRange, const form: string, code: i32, a: fn(), b: fn()) {
+    /// `::__kairo_l<form><<code>>(` a `, ` b `)`: an eval form of two
+    /// operands, and the run-time form too where `scalar` (lane_scalar):
+    /// `<code, 2>`, the `f32` lanes' path per lane on the scalar unit
+    /// (_path_arg's layout).
+    priv fn _eval_call(self,
+                       at:         SourceRange,
+                       const form: string,
+                       code:       i32,
+                       scalar:     bool,
+                       a:          fn(),
+                       b:          fn()) {
         var *s = self._cg->out()
-        s->spell(at, "::" + LowerTargets::lane_helper(form) + f"<{code}>(")
+        var p  = if (scalar) => (", 2") else => ""
+        s->spell(at, "::" + LowerTargets::lane_helper(form) + f"<{code}{p}>(")
         a()
         s->spell(at, ", ")
         b()
@@ -228,11 +238,12 @@ extend EmitIR {
                 Speller::lane_spelling(unwrap!(m), false) + "{(" + Speller::lane_spelling(unwrap!(m), true) + ")(",
             )
 
-            if v->is_float_lanes() && self._in_eval() {
+            if v->is_float_lanes() && (self._in_eval() || n->lane_scalar) {
                 self._eval_call(
                     at,
                     "vcmp",
                     self._eval_cmp(k),
+                    n->lane_scalar,
                     fn () { self.emit(n->lhs) },
                     fn () { self.emit(n->rhs) },
                 )
@@ -248,13 +259,15 @@ extend EmitIR {
 
         // A float lane operator in an eval context: lane by lane on the
         // routines, so no lane is refused for its value; a signed
-        // lane's `+ - *` wraps there as at run time.
+        // lane's `+ - *` wraps there as at run time. Per lane on the
+        // scalar unit (lane_scalar), the run-time form is lane by lane too.
         var eop = Speller::eval_op(k)
-        if eop >= 0 && self._eval_lanes(unwrap!(v)) {
+        if eop >= 0 && (self._eval_lanes(unwrap!(v)) || n->lane_scalar) {
             self._eval_call(
                 at,
                 "vop",
                 eop,
+                n->lane_scalar,
                 fn () { self.emit(n->lhs) },
                 fn () { self.emit(n->rhs) },
             )
@@ -588,6 +601,7 @@ extend EmitIR {
                             n->range,
                             "fop",
                             eop,
+                            false,
                             fn () {
                                 self._cg->out()->spell(n->range, "static_cast<" + builtin_info(pv->lane)->cxx + ">(")
                                 old()
@@ -616,12 +630,13 @@ extend EmitIR {
         var mask = v->is_mask
         var sh   = base == TokenKind::OpLessLess || base == TokenKind::OpGreaterGreater
         var vop  = Speller::eval_op(base)
-        if vop >= 0 && self._eval_lanes(unwrap!(v)) {
+        if vop >= 0 && (self._eval_lanes(unwrap!(v)) || n->lane_scalar) {
             self._cg->out()->spell(n->range, "(")
             self._eval_call(
                 n->range,
                 "vopa",
                 vop,
+                n->lane_scalar,
                 fn () { self.emit(n->lhs) },
                 fn () { self.emit(n->rhs) },
             )
@@ -815,9 +830,11 @@ extend EmitIR {
                 helper = "swizzle"
             }
         } else if form.starts_with("reduce_") {
-            var ro = _reduce_op(form.subslice(7, form.size() - 7))
+            // add and mul take the scalar unit's path, min and max theirs
+            var ro   = _reduce_op(form.subslice(7, form.size() - 7))
+            var flag = if (ro <= 1) => (LANE_PATH_SCALAR) else => LANE_PATH_MINMAX
             helper = "red"
-            targs  = f"<{ro}, {_path_arg(n, LANE_PATH_MINMAX)}>"
+            targs  = f"<{ro}, {_path_arg(n, flag)}>"
             ret    = false
         }
 
@@ -927,7 +944,8 @@ extend EmitIR {
 /// The path template argument of form call `n` whose instruction is
 /// `flag`: two bits per float width, `f32` low, `f64` above (0 the
 /// software path, 1 the vector instruction, 2 per lane on the scalar
-/// unit); the helper reads the pair of its lane type.
+/// unit; for LANE_PATH_SCALAR alone, 0 is the vector operator); the
+/// helper reads the pair of its lane type.
 priv fn _path_arg(n: *CallExpr, flag: u8) -> u32 {
     return _path_code(n->lane_path, flag) | (_path_code(n->lane_path_f64, flag) << 2)
 }

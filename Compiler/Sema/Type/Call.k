@@ -161,10 +161,14 @@ import AST::Node::Types::{
     FunctionPointerType,
     GenericParamType,
     PackExpansionType,
+    TypeOfType,
     VariadicPackType,
 }
 import AST::ParamMode::ParamMode
-import AST::Visitor::RecursiveASTVisitor::named_call_arg_value
+import AST::Visitor::RecursiveASTVisitor::{
+    RecursiveASTVisitor,
+    named_call_arg_value,
+}
 import Diagnostic::Code::DiagCode
 import Diagnostic::NoteText::{
     named_declared_here,
@@ -265,6 +269,27 @@ pub fn const_addr_arg(e: *Expr) -> *UnaryOperatorExpr? {
     }
 
     return u
+}
+
+/// The generic record instances a written type names, nested ones included
+/// (`*Bare<U>`, `[Bare<U>]`, `Outer<Bare<U>>`), each by the node that names
+/// it. A `typeof e` names no record: `e`'s own type was checked where it was
+/// written.
+pub class RecordTypeScan derives RecursiveASTVisitor<RecordTypeScan> {
+    pub var found: [*Type]
+    fn RecordTypeScan(self) { }
+
+    fn visit_type(self, t: *Type) -> bool {
+        if is_null_addr(t) || isa<TypeOfType>(t) {
+            return true
+        }
+
+        if isa_and_present<RecordType>(canon_unqual(t->canonical)) {
+            self.found.push(t)
+        }
+
+        return true
+    }
 }
 
 // TODO(DUCK-GENERIC): T uses chain_info, check_convertible, conv, ded_scratch, denoted_type, dotted_variant_shape, fail, finish, flow, fn_return_type, lint_cast_into_slot, list_literal_shape, ... (25). Stage 0 was duck-typed; bound it or keep `: type`.
@@ -1783,7 +1808,8 @@ pub class <T: type> CallTyping {
             return true
         }
 
-        return self._forwarded_clause_ok(n, fd, req, &r->ded)
+        var at = if (n != &null) => (unwrap!(n)->range) else => SourceRange::invalid()
+        return self._forwarded_clause_ok(at, n != &null, fd, req, &r->ded)
     }
 
     /// The bounds of the generic record `rec` a generic body constructs
@@ -1792,8 +1818,9 @@ pub class <T: type> CallTyping {
     /// (check_forwarded_bounds): an argument that is a bounds-checked
     /// parameter of the caller needs its bounds to grant the record's. A
     /// concrete argument is ConformanceChecking's, at the instance. False on
-    /// the first bound not granted, reported at `at`.
-    fn check_record_bounds(self, at: *Expr, rec: *Type?) -> bool {
+    /// the first bound not granted, reported at `at`. A type that names the
+    /// record is an instance of it too (check_type_bounds).
+    fn check_record_bounds(self, at: SourceRange, rec: *Type?) -> bool {
         if rec == &null || !rec->is_dependent() {
             return true
         }
@@ -1815,10 +1842,31 @@ pub class <T: type> CallTyping {
         ded.bind_own(rec)
         return self._forwarded_clause_ok(
             at,
+            true,
             unwrap!(pat),
             decl_requires_clause(pat),
             &ded,
         )
+    }
+
+    /// check_record_bounds for each generic record the written type `t`
+    /// names (`var b: Bare<U>`, a parameter, result or field type, `*Bare<U>`
+    /// and the other nested forms): a type is an instance of the record
+    /// wherever it is named, and a generic body is checked once, against its
+    /// own bounds (generics.mdx). Each is reported where it is written.
+    fn check_type_bounds(self, t: *Type?) {
+        if t == &null || unwrap!(t)->is_poisoned() {
+            return
+        }
+
+        var scan = RecordTypeScan()
+        scan.dispatch_type(t)
+        for var i: usize = 0; i < scan.found.size(); ++i {
+            var *x = scan.found[i]
+            if x->range.is_valid() {
+                self.check_record_bounds(x->range, canon_unqual(x->canonical))
+            }
+        }
     }
 
     /// A dependent call's deduced arguments (OvlResult::dep_args, filled by
@@ -1859,7 +1907,8 @@ pub class <T: type> CallTyping {
         var ed:      *Decl  = ext
         var subject: *Decl? = f
         return self._forwarded_clause_ok(
-            at,
+            if (at != &null) => (unwrap!(at)->range) else => SourceRange::invalid(),
+            at != &null,
             ed,
             decl_requires_clause(ed),
             ded,
@@ -1868,14 +1917,15 @@ pub class <T: type> CallTyping {
     }
 
     /// The shared rule of check_forwarded_bounds and check_record_bounds:
-    /// each `impl` conjunct of `owner`'s clause `req` whose parameter
-    /// `ded` binds to a bounds-checked parameter of the caller (keyed by
-    /// `owner`), then any other conjunct ConformanceChecking finds no
-    /// bound grants (a disjunction of conformances). Reported at `at`
-    /// unless it is null, naming `subject` when given (an extension's
-    /// member: the extension itself has no name to show), else `owner`.
+    /// each `impl` or `derives` conjunct of `owner`'s clause `req` whose
+    /// parameter `ded` binds to a bounds-checked parameter of the caller
+    /// (keyed by `owner`), then any other conjunct ConformanceChecking finds
+    /// no bound grants (a disjunction of conformances). Reported at `at`
+    /// when `report`, naming `subject` when given (an extension's member:
+    /// the extension itself has no name to show), else `owner`.
     priv fn _forwarded_clause_ok(self,
-                                 at:      *Expr?,
+                                 at:      SourceRange,
+                                 report:  bool,
                                  owner:   *Decl,
                                  req:     *Expr?,
                                  ded:     *Deduction,
@@ -1889,11 +1939,7 @@ pub class <T: type> CallTyping {
         var cs: [*ConstraintExpr]
         constraint_conjuncts(req, &cs)
         for var i: usize = 0; i < cs.size(); ++i {
-            var *k = cs[i]
-            if k->is_derives() {
-                continue
-            }
-
+            var *k                   = cs[i]
             var id: *NamedIdentExpr? = dyn_cast<NamedIdentExpr>(k->lhs)
             if id == &null || is_null_addr(k->rhs) || k->rhs->canonical == &null {
                 continue
@@ -1940,14 +1986,14 @@ pub class <T: type> CallTyping {
                     continue
                 }
 
-                if self._param_meets(x, iface) {
+                if self._param_meets(x, iface, k->is_derives()) {
                     continue
                 }
 
-                if at != &null {
+                if report {
                     var none = llvm::SmallVector<*ConstraintExpr, 8>()
                     self._report_forwarded(
-                        unwrap!(at),
+                        at,
                         named,
                         k,
                         unwrap!(cgp),
@@ -1982,8 +2028,8 @@ pub class <T: type> CallTyping {
             return true
         }
 
-        if at != &null {
-            self._report_ungranted(unwrap!(at), named, unwrap!(part), unwrap!(cgp), ot)
+        if report {
+            self._report_ungranted(at, named, unwrap!(part), unwrap!(cgp), ot)
         }
 
         return false
@@ -2274,7 +2320,7 @@ pub class <T: type> CallTyping {
         }
 
         self._report_forwarded(
-            n,
+            n->range,
             unsafe (fs[0] as *Decl),
             unmet[0],
             unwrap!(cgp),
@@ -2418,10 +2464,12 @@ pub class <T: type> CallTyping {
     /// Whether the caller's parameter type `x` promises `iface` through
     /// its bounds: the interface itself (at any arguments: a dependent
     /// mismatch is the instance's), or one deriving it. A `derives` bound is
-    /// taken on trust: whether the base conforms is not read here.
-    fn _param_meets(self, x: *Type?, iface: *Type?) -> bool {
+    /// taken on trust: whether the base conforms is not read here. With
+    /// `base`, `iface` is a base class and only `x`'s `derives` bounds
+    /// promise it, the same way: the class, or one deriving it.
+    fn _param_meets(self, x: *Type?, iface: *Type?, base: bool = false) -> bool {
         var bbs: [*Type] = self.dyn()->tu.bound_bases(unwrap!(x))
-        if bbs.size() > 0 {
+        if !base && bbs.size() > 0 {
             return true
         }
 
@@ -2430,8 +2478,8 @@ pub class <T: type> CallTyping {
             return true
         }
 
-        var bis:  [*Type] = self.dyn()->tu.bound_ifaces(unwrap!(x))
-        var subst         = Substitution(self.dyn()->sc)
+        var bis: [*Type] = if (base) => (self.dyn()->tu.bound_bases(unwrap!(x))) else => (self.dyn()->tu.bound_ifaces(unwrap!(x)))
+        var subst = Substitution(self.dyn()->sc)
         for var i: usize = 0; i < bis.size(); ++i {
             var *bi? = canon_unqual(bis[i])
             if bi == &null {
@@ -2461,9 +2509,9 @@ pub class <T: type> CallTyping {
     /// `fixit`), R025E when it has bounds and none is `iface`:
     /// ExprTyper::needs_bound's split, for a call instead of an operator.
     /// `more` are the unmet bounds of the set's other candidates, one note
-    /// each.
+    /// each. A `derives` bound `k` names the base class `iface` the same way.
     priv fn _report_forwarded(self,
-                              at:    *Expr,
+                              at:    SourceRange,
                               owner: *Decl,
                               k:     *ConstraintExpr,
                               cgp:   *GenericParamDecl,
@@ -2476,17 +2524,21 @@ pub class <T: type> CallTyping {
         var is            = self.dyn()->tu.str(iface)
         var x             = cgp->range
         var bis:  [*Type] = self.dyn()->tu.bound_ifaces(xt)
+        var bbs:  [*Type] = self.dyn()->tu.bound_bases(unwrap!(xt))
 
-        var bounded = bis.size() > 0
-        var msg     = f"'{fname}' needs '{pname}' to implement '{is}'"
+        var bounded = bis.size() > 0 || bbs.size() > 0
+        var kw      = if (k->is_derives()) => ("derives") else => ("impl")
+        var verb    = if (k->is_derives()) => ("derive") else => ("implement")
+        var by  = if (k->is_derives()) => ("a class") else => ("an interface")
+        var msg = f"'{fname}' needs '{pname}' to {verb} '{is}'"
         if bounded {
             var b = self.dyn()->sc->diag->report(
                 DiagID::R025E,
-                at->range.start,
+                at.start,
                 f"{msg}; none of the bounds of '{pname}' does",
             )
 
-            b.first(at->range)
+            b.first(at)
             b.note(k->range.start, "required by this bound")->child_first(
                 k->range,
             )
@@ -2499,17 +2551,17 @@ pub class <T: type> CallTyping {
 
             b.note(
                 x.start,
-                f"'{pname}' is declared here; bound it 'impl {is}' too, or by an interface that derives it",
+                f"'{pname}' is declared here; bound it '{kw} {is}' too, or by {by} that derives it",
             )->child_first(x)
             b.emit()
         } else {
             var b = self.dyn()->sc->diag->report(
                 DiagID::R051E,
-                at->range.start,
+                at.start,
                 msg.copy(),
             )
 
-            b.first(at->range)
+            b.first(at)
             b.note(k->range.start, "required by this bound")->child_first(
                 k->range,
             )
@@ -2523,7 +2575,7 @@ pub class <T: type> CallTyping {
             self.dyn()->no_bound_note(&b, cgp)
 
             if fixit {
-                b.insert(x.end, f" impl {is}", f"bound '{pname}' by '{is}'")
+                b.insert(x.end, f" {kw} {is}", f"bound '{pname}' by '{is}'")
             }
 
             b.emit()
@@ -2536,7 +2588,7 @@ pub class <T: type> CallTyping {
     /// bounds grant none of the conjunct's operands. No fix-it: which bound
     /// to add is the author's choice.
     priv fn _report_ungranted(self,
-                              at:    *Expr,
+                              at:    SourceRange,
                               owner: *Decl,
                               part:  *Expr,
                               cgp:   *GenericParamDecl,
@@ -2551,11 +2603,11 @@ pub class <T: type> CallTyping {
         if bounded {
             var b = self.dyn()->sc->diag->report(
                 DiagID::R025E,
-                at->range.start,
+                at.start,
                 f"{msg}; none of the bounds of '{pname}' grants it",
             )
 
-            b.first(at->range)
+            b.first(at)
             b.note(part->range.start, "required by this part of the clause")->child_first(
                 part->range,
             )
@@ -2568,11 +2620,11 @@ pub class <T: type> CallTyping {
         } else {
             var b = self.dyn()->sc->diag->report(
                 DiagID::R051E,
-                at->range.start,
+                at.start,
                 msg.copy(),
             )
 
-            b.first(at->range)
+            b.first(at)
             b.note(part->range.start, "required by this part of the clause")->child_first(
                 part->range,
             )
@@ -4404,6 +4456,15 @@ pub class <T: type> CallTyping {
             return &null
         }
 
+        var built: *Type? = self._construction_type(n, unwrap!(rec))
+        if built == &null {
+            return &null
+        }
+
+        if built != rec {
+            return self._ctor_call(n, built)
+        }
+
         if !dep && self.reject_abstract(n, d, rec) {
             self._type_args_blind(n)
             return &null
@@ -4412,7 +4473,7 @@ pub class <T: type> CallTyping {
         // Before the constructor is chosen: a dependent argument may leave
         // that choice to the instance, and an implicit constructor has
         // none to choose.
-        if dep && !self.check_record_bounds(n, rec) {
+        if dep && !self.check_record_bounds(n->range, rec) {
             self._type_args_blind(n)
             self.dyn()->poison_only(n)
             return &null
@@ -4434,24 +4495,8 @@ pub class <T: type> CallTyping {
             body = self.dyn()->tu.pattern_of(d)
         }
 
-        var dc:    *DeclContext? = NameLookup::context_of(body)
         var cands: [*Decl]
-        if dc != &null {
-            var scope: *DeclContext = dc
-            var cell: SemaLookupResult = self.dyn()->sc->lookup.in_context(
-                scope,
-                DeclName::ctor(),
-            )
-
-            if cell.found() {
-                var ocell: *OverloadCell = unwrap!(cell.cell)
-                for var i: usize = 0; i < ocell->size(); ++i {
-                    var cand: *Decl? = ocell->get(i)
-                    cands.push(unwrap!(cand))
-                }
-            }
-        }
-
+        self._ctors_of(body, &cands)
         if cands.size() == 0 {
             if n->args.size() == 0 {
                 // The implicit default constructor, which exists only when
@@ -4565,17 +4610,148 @@ pub class <T: type> CallTyping {
         return rec
     }
 
+    /// The constructors declared in record body `body`, appended to `out`.
+    priv fn _ctors_of(self, body: *Decl?, @inout out: [*Decl]) {
+        var dc: *DeclContext? = NameLookup::context_of(body)
+        if dc == &null {
+            return
+        }
+
+        var scope: *DeclContext = dc
+        var cell: SemaLookupResult = self.dyn()->sc->lookup.in_context(
+            scope,
+            DeclName::ctor(),
+        )
+
+        if cell.found() {
+            var ocell: *OverloadCell = unwrap!(cell.cell)
+            for var i: usize = 0; i < ocell->size(); ++i {
+                var cand: *Decl? = ocell->get(i)
+                out.push(unwrap!(cand))
+            }
+        }
+    }
+
+    /// The record construction `n` makes, its callee denoting `rec`. A
+    /// generic record named with no list denotes its pattern
+    /// (ExprTyper::type_from_type_decl). In a body of its own (the class, an
+    /// `extend` of it, a member of either) it stays that, the current
+    /// instance there, as for a name on a path (GenericArgs::own_instance);
+    /// anywhere else the construction infers the arguments
+    /// (_infer_record). `rec` itself for any other type; null, `n`
+    /// poisoned, when nothing is inferred.
+    priv fn _construction_type(self, n: *CallExpr, rec: *Type) -> *Type? {
+        var rt: *RecordType? = dyn_cast_if_present<RecordType>(rec)
+        if rt == &null {
+            return rec
+        }
+
+        var rep: *Decl? = NameLookup::representative(rt->decl)
+        var gps         = decl_generic_params(rep)
+        // An imported class template's is clang's to deduce, as C++ does.
+        if rt->decl != rep
+            || rt->outer != &null
+            || gps.size() == 0
+            || rt->args.size() != gps.size()
+            || !GenericArgs::is_record_decl(rep)
+            || decl_is_imported(rep) {
+            return rec
+        }
+
+        for var i: usize = 0; i < gps.size(); ++i {
+            var g: *GenericParamType? = dyn_cast_if_present<GenericParamType>(
+                canon_unqual(rt->args[i]),
+            )
+
+            if g == &null || g->owner != rep || g->param_index != i as u32 {
+                return rec
+            }
+        }
+
+        var none        = FrozenList<ChainType::GenericArg>()
+        var own: *Type? = self.dyn()->own_instance(rep, none, n, n->range)
+        if own != &null {
+            return rec
+        }
+
+        return self._infer_record(n, unwrap!(rep))
+    }
+
+    /// `Box(4)` for `class <T> Box { fn Box(self, v: T) }` is `Box<i32>(4)`,
+    /// and `Box(u)` in `fn <U>` is `Box<U>(u)`: the record's arguments are
+    /// inferred by the rule a generic function call has. Each constructor
+    /// of the primary is a candidate ([over.match.class.deduct]: a partial
+    /// specialization's take no part), its parameters deduce the record's,
+    /// a default fills one no argument gives, and overload resolution picks
+    /// one. Where nothing can be deduced (no constructor declared, an
+    /// argument only an instance types), the name reads as if `<>` were
+    /// written: R032E unless every parameter has a default.
+    priv fn _infer_record(self, n: *CallExpr, rep: *Decl) -> *Type? {
+        var cands: [*Decl]
+        self._ctors_of(rep, &cands)
+        if cands.size() == 0 {
+            return self._listed_record(n, rep)
+        }
+
+        var args: [ArgInfo]
+        if !self.build_args(n->args, &args) {
+            self.dyn()->poison_only(n)
+            return &null
+        }
+
+        var _ctx = OvlCallScope(&self.dyn()->ovl)
+        self.dyn()->ovl.call_syntax  = true
+        self.dyn()->ovl.call_expr    = n
+        self.dyn()->ovl.infer_record = rep
+        var r = OvlResult()
+        r = self.dyn()->ovl.resolve(
+            &cands,
+            &args,
+            true,
+            n->range,
+            self.dyn()->tu.decl_name(rep),
+        )
+
+        if r.outcome == OvlOutcome::Dependent || r.outcome == OvlOutcome::Deferred {
+            return self._listed_record(n, rep)
+        }
+
+        if r.outcome != OvlOutcome::Selected {
+            self.dyn()->poison_only(n)
+            return &null
+        }
+
+        var targs: [*Type]
+        if !r.ded.bound_args(rep, &targs, true) {
+            return self._listed_record(n, rep) // a pack no argument opened: `Tup()` is `Tup<>`
+        }
+
+        return self.dyn()->record_at(rep, unsafe &targs, false)
+    }
+
+    /// `rep` named in construction `n` as if `<>` were written: its
+    /// defaulted instance, or R032E (null, `n` poisoned).
+    priv fn _listed_record(self, n: *CallExpr, rep: *Decl) -> *Type? {
+        var none = FrozenList<ChainType::GenericArg>()
+        var t: *Type? = self.dyn()->type_from_type_decl(
+            rep,
+            none,
+            true,
+            n,
+            n->callee->range,
+        )
+
+        return t
+    }
+
     /// `T(args)` on a generic parameter. Typed as T when one of T's bounds
     /// promises a constructor of that arity (decl_is_ctor_requirement):
     /// every instance's `X(args)` then exists, ConformanceChecking having
-    /// found it, so `var t = T()` has a type to carry into `t.m()`. Any
-    /// other `T(args)` stays unknown, as it always was: clang decides it
-    /// per instance, so a bound only ever adds a type, never accepts a
-    /// call that was rejected. The arguments are not checked against the
-    /// requirement: a conformer's constructor is matched exactly, so the
-    /// C++ `T(args)` reaches it or fails at the concept.
+    /// found it, so `var t = T()` has a type to carry into `t.m()`. The
+    /// arguments are a call of those requirements, Self as T, so one that
+    /// none takes is an error here, as at any call. Any other `T(args)` stays
+    /// unknown, as it always was: clang decides it per instance.
     priv fn _param_ctor_call(self, n: *CallExpr, gp: *GenericParamDecl) -> *Type? {
-        self._type_args_blind(n)
         var t: *Type? = self.dyn()->sc->types->generic_param(
             NameLookup::representative(gp->owner),
             gp->index,
@@ -4584,13 +4760,59 @@ pub class <T: type> CallTyping {
 
         // The same question an associated type's `T::Node(args)` asks
         // (_assoc_ctor_call), of the same bound list.
-        if Substitution(self.dyn()->sc).bounds_construct(unwrap!(t), n->args.size()) {
-            n->value_category = Expr::ValueCategory::RValue
-            return t
+        var cands = Substitution(self.dyn()->sc).bound_ctor_requirements(
+            unwrap!(t),
+            n->args.size(),
+        )
+
+        if cands.size() == 0 {
+            self._type_args_blind(n)
+            self.dyn()->mark_unknown(n)
+            return &null
         }
 
-        self.dyn()->mark_unknown(n)
-        return &null
+        var taken = self._ctor_requirement_takes(n, unwrap!(t), &cands)
+
+        self._type_args_blind(n)
+        if !taken {
+            self.dyn()->poison_only(n)
+            return &null
+        }
+
+        n->value_category = Expr::ValueCategory::RValue
+        return t
+    }
+
+    /// Whether some requirement of `cands` takes the arguments of `n`, a
+    /// construction of `t`, ranked as a call's are with `t` as the object
+    /// (`Self` reads as `t`). Nothing of the ranking is kept: the arguments
+    /// stay typed as written, for the instance to bind. False after the
+    /// call's own error, or when an argument already has one.
+    priv fn _ctor_requirement_takes(self, n: *CallExpr, t: *Type, cands: *[*Decl]) -> bool {
+        var args: [ArgInfo]
+        if !self.build_args(n->args, &args) || !self.narrow_args(cands, &args, true, t) {
+            return false
+        }
+
+        var _ctx = OvlCallScope(&self.dyn()->ovl)
+        self.dyn()->ovl.call_syntax = true
+        self.dyn()->ovl.call_expr   = n
+        // Two bounds asking for one shape are no tie, so only "none takes
+        // them" is reported, as resolve() words it.
+        if self.dyn()->ovl.any_viable(cands, &args, true, &null, &null, t) {
+            return true
+        }
+
+        self.dyn()->ovl.resolve(
+            cands,
+            &args,
+            true,
+            n->range,
+            self.dyn()->tu.head_spelling(t),
+            t,
+        )
+
+        return false
     }
 
     priv fn _assoc_ctor_call(self, n: *CallExpr, rec: *Type) -> *Type? {

@@ -197,6 +197,7 @@ builtins/interop/as_witness_alone_run.k	cxx.std-containers	lib.map-set,move.copy
 builtins/interop/codegen_x86_64.k	cxx.std-containers	cg.options,lib.string,lib.vector
 builtins/interop/cxx_string_from_literal_run.k	cxx.std-containers	lib.string,cxx.args
 builtins/interop/emitted_header_cxx.k	cxx.view	lib.string,lib.vector
+builtins/interop/emitted_header_range_for.k	cxx.view	iter.for-loops
 builtins/interop/emitted_headers_all.k	cxx.view	build.infra,lib.root
 builtins/interop/generic_cxx_container_run.k	cxx.std-containers	generics.instantiation,cxx.templates,lib.map-set
 builtins/interop/header_absent.k	cxx.headers	cxx.std-containers,lib.string
@@ -854,6 +855,7 @@ cli/kcc/kcc_plain_enum_width.k	cxx.view	enum.plain,null.layout,tools.kcc
 cli/kcc/kcc_preprocessor.k	interop.include-k	pp.macros,pp.options,diag.registry
 cli/kcc/kcc_print_triple_probes.k	tools.kcc	drv.target
 cli/kcc/kcc_pure_cxx_no_runtime.k	tools.kcc	drv.link,link.elf
+cli/kcc/kcc_range_for_op_in.k	interop.include-k	cxx.view,iter.for-loops,tools.kcc
 cli/kcc/kcc_relative_host.k	mod.paths	interop.include-k,tools.kcc
 cli/kcc/kcc_runtime_own_flags.k	tools.kcc	alloc.heap,cxx.native-inputs,drv.link
 cli/kcc/kcc_sanitize_kairo_tu.k	tools.kcc	cg.options
@@ -1576,6 +1578,7 @@ codegen/eval/eval_assert_type_body_fail.k	eval.constants	layout.records,diag.reg
 codegen/eval/eval_call_ctor_operands_run.k	eval.constants	lower.sequencing,extend
 codegen/eval/eval_class.k	eval.constants	life.special-members,life.init
 codegen/eval/eval_expr.k	eval.constants	sema.unsupported
+codegen/eval/eval_fn_arg_is_value_run.k	eval.constants	arrays,generics.instantiation
 codegen/eval/eval_for.k	eval.if	flow.control,eval.constants,iter.for-loops
 codegen/eval/eval_for_bound_extension.k	eval.if	extend,eval.constants,expr.calls
 codegen/eval/eval_for_bound_extension_reject.k	eval.constants	eval.if,extend
@@ -1685,6 +1688,8 @@ codegen/extensions/sequence.k	lower.sequencing	extend,expr.calls
 codegen/extensions/statics.k	extend	resolve.members
 codegen/f256_format.k	lib.num	fmt.fstrings,lib.fmt
 codegen/f256_limits.k	lib.num	types.primitives
+codegen/f256_literal_constant.k	expr.literals	lib.num,lower.core
+codegen/f256_literal_contexts.k	expr.literals	lib.num,lower.core
 codegen/f256_literals.k	lib.num	expr.literals,lex.literals
 codegen/f256_ops.k	lib.num	ops.semantics,conv.primitive
 codegen/f512_ops.k	lib.num	ops.semantics,conv.primitive
@@ -1845,6 +1850,7 @@ codegen/generator_const_self_tuple.k	generators	tuples
 codegen/generic_base_member.k	resolve.members	class.virtual,generics.instantiation
 codegen/generic_body_diag_line.k	source.locations	generics.unbounded,diag.clang,diag.registry
 codegen/generic_ctor_call.k	generics.instantiation	life.special-members,expr.calls
+codegen/generic_ctor_infer_run.k	expr.overloads	generics.instantiation,resolve.types
 codegen/generic_ctor_overload.k	expr.overloads	generics.instantiation,life.init
 codegen/generic_fn_instance_initializer.k	generics.instantiation	closures,sema.core
 codegen/generic_nested_deduce.k	generics.instantiation	expr.overloads,resolve.members,cxx.view
@@ -2066,7 +2072,10 @@ codegen/lanes/run_ops.k	types.lanes	ops.builtin,conv.casts,ops.subscript
 codegen/lanes/run_value_forms.k	types.lanes	intrinsics,cg.target-cpu
 codegen/lanes/run_value_forms_cross.k	types.lanes	intrinsics
 codegen/lanes/run_widths.k	types.lanes	ops.builtin,conv.casts,ops.subscript
+codegen/lanes/scalar_unit_arm.k	types.lanes	ops.builtin,cg.target-cpu
 codegen/lanes/shuffle_generic.k	types.lanes	generics.instantiation,eval.constants
+codegen/lanes/shuffle_generic_cross.k	types.lanes	generics.instantiation,intrinsics
+codegen/lanes/subnormal_lanes_run.k	types.lanes	ops.builtin,intrinsics
 codegen/lanes/value_form_link.k	types.lanes	link.core
 codegen/lanes/value_form_paths.k	types.lanes	cg.target-cpu,attrs.target
 codegen/lanes/value_form_paths_generic.k	types.lanes	generics.instantiation,cg.target-cpu
@@ -2540,6 +2549,7 @@ codegen/panic/order.k	lower.sequencing	panic.lowering
 codegen/panic/plain_enum_not_moved.k	enum.plain	panic.lowering
 codegen/panic/register_cliff.k	panic.lowering	null.layout,cg.options
 codegen/panic/register_cliff_builtin.k	null.layout	panic.lowering,lib.num
+codegen/panic/requirement_self_method.k	panic.lowering	iface.conformance,iface.witnesses,ops.overloading
 codegen/panic/return_local_move.k	panic.lowering	life.destruction,move.check
 codegen/panic/site_link_interface_pch.k	panic.lowering	cg.pch
 codegen/panic/stmt_expr_tail_call.k	panic.lowering	expr.control,panic.try-catch,alloc.create
@@ -4013,6 +4023,7 @@ sema/check/base_no_implicit_default.k	life.init	life.special-members,stmt.bindin
 sema/check/bodiless_near_miss_definition.k	resolve.redecl	expr.overloads,ptr.kinds
 sema/check/bodyless_generic_spec_use.k	generics.specialization	eval.constants,generics.instantiation
 sema/check/bound_ctor_args.k	iface.conformance	expr.calls,generics.instantiation
+sema/check/bound_ctor_args_checked.k	iface.conformance	expr.calls,generics.instantiation
 sema/check/bounded_operand_defers.k	ops.overloading	ops.builtin,iface.conformance
 sema/check/brace_init_transfer_ctor.k	life.init	life.special-members
 sema/check/brace_init_transfer_ctor_accept.k	life.init	life.special-members
@@ -4128,6 +4139,7 @@ sema/check/dependent_nullable_unproven.k	null.narrowing	iface.assoc-types,generi
 sema/check/derived_assign_rules.k	ops.overloading	life.special-members,move.check
 sema/check/derives_bound_operators_refused.k	resolve.members	generics.unbounded,ops.overloading
 sema/check/derives_bound_unmet.k	iface.conformance	class.virtual
+sema/check/derives_bounds_forwarded.k	iface.conformance	generics.unbounded,class.virtual
 sema/check/destroy_through_plain_base.k	life.special-members	life.destruction
 sema/check/destructure_array_part.k	move.copy	arrays,stmt.bindings
 sema/check/destructure_binders_uncopyable.k	move.check	iter.for-loops
@@ -4142,6 +4154,7 @@ sema/check/enum_discriminant_err.k	enum.plain	eval.constants
 sema/check/enum_duplicate_value.k	enum.plain	-
 sema/check/enum_no_zero_default.k	enum.plain	life.init,move.check
 sema/check/eq_from_spaceship_reject.k	iface.conformance	ops.overloading
+sema/check/eval_call_run_time_argument.k	eval.constants	expr.calls
 sema/check/eval_destructor.k	eval.constants	life.special-members
 sema/check/eval_if_impl_forms.k	eval.if	iface.conformance
 sema/check/eval_if_typeof_dependent.k	eval.if	generics.instantiation
@@ -4225,6 +4238,7 @@ sema/check/generic_instance_no_default.k	life.init	life.special-members,generics
 sema/check/generic_overload_no_viable.k	expr.overloads	generics.instantiation,expr.calls
 sema/check/generic_plain_enum.k	enum.plain	generics.specialization
 sema/check/generic_record_bounds_forwarded.k	resolve.members	iface.conformance,generics.instantiation
+sema/check/generic_record_bounds_type_positions.k	resolve.members	iface.conformance,generics.instantiation,generics.unbounded
 sema/check/generic_result_deduced_const_note.k	sema.const	generics.instantiation,expr.overloads,arrays
 sema/check/generic_reuse_move.k	move.check	generics.instantiation,move.copy
 sema/check/generic_slice_ops_unbounded.k	iface.conformance	lib.slice,lib.vector,ops.overloading
@@ -4295,6 +4309,7 @@ sema/check/local_decl_outer_generic.k	sema.unsupported	generics.instantiation
 sema/check/local_fn_captures.k	closures	class.out-of-line
 sema/check/loop_exit_in_expr_arm.k	flow.control	expr.control
 sema/check/loop_run_time_length_no_builtins.k	iter.for-loops	arrays
+sema/check/main_shape.k	script	params.passing,generics.unbounded
 sema/check/match_const_pattern_no_op_eq.k	match.patterns	ops.builtin,ops.overloading
 sema/check/member_requires_call.k	requires	resolve.members,generics.instantiation
 sema/check/member_requires_generic_caller.k	requires	resolve.members,iface.conformance
@@ -4344,6 +4359,7 @@ sema/check/op_in_binder_fixits.k	iter.for-loops	diag.rendering,ops.overloading
 sema/check/op_in_binder_rule.k	iter.for-loops	ops.overloading,sema.const
 sema/check/op_in_const_binder.k	iter.for-loops	ops.overloading,sema.const
 sema/check/op_in_copy_lint_readonly.k	iter.for-loops	ops.overloading,sema.const
+sema/check/op_in_cxx_begin_renamed.k	iter.for-loops	cxx.view,ops.overloading
 sema/check/op_in_redeclared_yield.k	resolve.redecl	iter.for-loops,ops.overloading
 sema/check/op_in_tuple_yield.k	iter.for-loops	tuples,match.patterns
 sema/check/op_in_yield_forms_agree.k	iter.for-loops	ops.overloading
@@ -4582,6 +4598,8 @@ sema/eval/dependent_value_param_errors.k	eval.constants	generics.instantiation,e
 sema/eval/eval_call_extent_size_eval_reject.k	eval.constants	arrays,expr.calls
 sema/eval/eval_call_extent_size_reject.k	eval.constants	arrays,expr.calls
 sema/eval/eval_class_errors.k	eval.constants	sema.unsupported
+sema/eval/eval_fn_arg_value_messages.k	eval.constants	arrays,expr.overloads
+sema/eval/eval_fn_length_redefinition.k	eval.constants	arrays,resolve.redecl
 sema/eval/eval_for_errors.k	eval.if	eval.constants,sema.unsupported
 sema/eval/eval_if_errors.k	eval.if	eval.constants
 sema/eval/eval_if_extension_untaken.k	eval.if	extend,resolve.members
@@ -4899,6 +4917,7 @@ sema/ffi/failed_shared_set/failed_set_macros.k	cxx.headers	eval.if,pp.macros,drv
 sema/ffi/failed_shared_set/guarded_list.k	cxx.headers	eval.if,drv.info
 sema/ffi/failed_shared_set/macro_clash.k	cxx.headers	drv.info
 sema/ffi/failed_shared_set/missing_header.k	cxx.headers	diag.clang,drv.info
+sema/ffi/ffi_c_generic_function.k	ffi.declarations	attrs,cxx.types
 sema/ffi/ffi_empty_language.k	ffi.declarations	cxx.headers
 sema/ffi/ffi_import_unknown_language.k	cxx.headers	ffi.declarations
 sema/ffi/ffi_ref_return_body.k	cxx.ref-returns	-
@@ -5672,6 +5691,7 @@ sema/panic/pub_lint.k	panic.sets	-
 sema/panic/raw_fn_effect_exact.k	panic.sets	ptr.kinds,conv.casts
 sema/panic/required_sets.k	panic.sets	iface.conformance,class.virtual
 sema/panic/requirement_self.k	sema.unsupported	iface.conformance
+sema/panic/requirement_self_generic_gated.k	sema.unsupported	iface.conformance,panic.sets
 sema/panic/requirement_self_set_gated.k	sema.unsupported	iface.conformance
 sema/panic/requirement_self_static.k	iface.conformance	panic.sets,sema.unsupported
 sema/panic/script.k	panic.sets	script
@@ -5815,7 +5835,9 @@ sema/target/layout/mac_locals.k	attrs.target	types.lanes
 sema/target/layout/s390x_locals.k	attrs.target	types.lanes
 sema/target/layout/transitive.k	attrs.target	types.lanes
 sema/target/layout/z.k	attrs.target	types.lanes
+sema/target/level_baseline_i686.k	attrs.target	cg.target-cpu
 sema/target/levels_table.k	attrs.target	cg.target-cpu
+sema/target/lifecycle/held_values.k	attrs.target	attrs
 sema/target/lifecycle/main.k	attrs.target	attrs
 sema/target/lime1.k	attrs.target	cg.target-cpu
 sema/target/line_fn_value.k	attrs.target	types.lanes
@@ -5860,6 +5882,7 @@ sema/types/float_widening_table.k	conv.primitive	types.primitives
 sema/types/forward_body_notes.k	resolve.members	types.cycles,generics.specialization
 sema/types/generic_alias_application.k	resolve.types	generics.instantiation,resolve.members
 sema/types/generic_arg_typeof.k	expr.type-queries	generics.instantiation
+sema/types/generic_ctor_infer_errors.k	expr.overloads	generics.instantiation,resolve.types
 sema/types/generic_default_dependent.k	resolve.types	generics.instantiation,generics.specialization
 sema/types/generic_instance_member_type_paths.k	resolve.members	resolve.types,mod.paths
 sema/types/generic_path_no_list_expr.k	generics.instantiation	resolve.members,resolve.types,expr.calls

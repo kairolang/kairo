@@ -825,15 +825,15 @@ extend InterfaceEmitter {
         )
 
         lines.push(
-            "template <int OP, class V> @FWD@@LR@<V> @vop@(const V& a, const V& b) noexcept { if consteval { using T = __remove_cv(__typeof__(a[0])); V r{}; for (int i = 0; i < (int)(sizeof(V) / sizeof(T)); ++i) { if constexpr (__is_floating_point(T)) { r[i] = ::@fop@<OP>((T)a[i], (T)b[i]); } else { using U = typename @ui@<sizeof(T)>::U; using W = __typeof__((U)0 + 0u); W x = (W)(U)a[i], y = (W)(U)b[i]; r[i] = (T)(U)(OP == 0 ? x + y : OP == 1 ? x - y : x * y); } } return {r}; } if constexpr (OP == 0) { return {a + b}; } else if constexpr (OP == 1) { return {a - b}; } else if constexpr (OP == 2) { return {a * b}; } else { return {a / b}; } }",
+            "template <int OP, int P = 0, class V> @FWD@@LR@<V> @vop@(const V& a, const V& b) noexcept { if consteval { using T = __remove_cv(__typeof__(a[0])); V r{}; for (int i = 0; i < (int)(sizeof(V) / sizeof(T)); ++i) { if constexpr (__is_floating_point(T)) { r[i] = ::@fop@<OP>((T)a[i], (T)b[i]); } else { using U = typename @ui@<sizeof(T)>::U; using W = __typeof__((U)0 + 0u); W x = (W)(U)a[i], y = (W)(U)b[i]; r[i] = (T)(U)(OP == 0 ? x + y : OP == 1 ? x - y : x * y); } } return {r}; } if constexpr (((P @SHR@ (sizeof(a[0]) == 8 ? 2 : 0)) & 3) == 2) { using T = __remove_cv(__typeof__(a[0])); V r{}; for (int i = 0; i < (int)(sizeof(V) / sizeof(T)); ++i) { T x = a[i], y = b[i]; ::@keep@(x); ::@keep@(y); r[i] = OP == 0 ? x + y : OP == 1 ? x - y : OP == 2 ? x * y : x / y; } return {r}; } if constexpr (OP == 0) { return {a + b}; } else if constexpr (OP == 1) { return {a - b}; } else if constexpr (OP == 2) { return {a * b}; } else { return {a / b}; } }",
         )
 
         lines.push(
-            "template <int OP, class V> @FWD@V& @vopa@(V& a, const V& b) noexcept { a = ::@vop@<OP>(a, b).v; return a; }",
+            "template <int OP, int P = 0, class V> @FWD@V& @vopa@(V& a, const V& b) noexcept { a = ::@vop@<OP, P>(a, b).v; return a; }",
         )
 
         lines.push(
-            "template <int OP, class V> @FWD@auto @vcmp@(const V& a, const V& b) noexcept { using R = __typeof__(a < b); if consteval { using T = __remove_cv(__typeof__(a[0])); R r{}; for (int i = 0; i < (int)(sizeof(V) / sizeof(T)); ++i) { r[i] = ::@fcmp@<OP>((T)a[i], (T)b[i]) ? -1 : 0; } return r; } if constexpr (OP == 0) { return (R)(a == b); } else if constexpr (OP == 1) { return (R)(a != b); } else if constexpr (OP == 2) { return (R)(a < b); } else if constexpr (OP == 3) { return (R)(a <= b); } else if constexpr (OP == 4) { return (R)(a > b); } else { return (R)(a >= b); } }",
+            "template <int OP, int P = 0, class V> @FWD@auto @vcmp@(const V& a, const V& b) noexcept { using R = __typeof__(a < b); if consteval { using T = __remove_cv(__typeof__(a[0])); R r{}; for (int i = 0; i < (int)(sizeof(V) / sizeof(T)); ++i) { r[i] = ::@fcmp@<OP>((T)a[i], (T)b[i]) ? -1 : 0; } return r; } if constexpr (((P @SHR@ (sizeof(a[0]) == 8 ? 2 : 0)) & 3) == 2) { using T = __remove_cv(__typeof__(a[0])); R r{}; for (int i = 0; i < (int)(sizeof(V) / sizeof(T)); ++i) { T x = a[i], y = b[i]; ::@keep@(x); ::@keep@(y); r[i] = (OP == 0 ? x == y : OP == 1 ? x != y : OP == 2 ? x < y : OP == 3 ? x <= y : OP == 4 ? x > y : x >= y) ? -1 : 0; } return r; } if constexpr (OP == 0) { return (R)(a == b); } else if constexpr (OP == 1) { return (R)(a != b); } else if constexpr (OP == 2) { return (R)(a < b); } else if constexpr (OP == 3) { return (R)(a <= b); } else if constexpr (OP == 4) { return (R)(a > b); } else { return (R)(a >= b); } }",
         )
 
         lines.push(
@@ -871,7 +871,7 @@ extend InterfaceEmitter {
         )
 
         lines.push(
-            "template <int OP, int P, class V, int... I> @FWD@auto @tree@(const V& v, @seq@<int, I...>) noexcept { using T = __remove_cv(__typeof__(v[0])); auto lo = __builtin_shufflevector(v, v, I...); auto hi = __builtin_shufflevector(v, v, (I + (int)sizeof...(I))...); __typeof__(lo) r; if constexpr (OP == 0) { r = ::@vop@<0>(lo, hi).v; } else if constexpr (OP == 1) { r = ::@vop@<2>(lo, hi).v; } else if constexpr (OP == 2) { r = ::@min@<P>(lo, hi).v; } else { r = ::@max@<P>(lo, hi).v; } if constexpr (sizeof...(I) == 1) { return (T)r[0]; } else { return ::@tree@<OP, P>(r, __make_integer_seq<@seq@, int, (int)sizeof...(I) / 2>{}); } }",
+            "template <int OP, int P, class V, int... I> @FWD@auto @tree@(const V& v, @seq@<int, I...>) noexcept { using T = __remove_cv(__typeof__(v[0])); auto lo = __builtin_shufflevector(v, v, I...); auto hi = __builtin_shufflevector(v, v, (I + (int)sizeof...(I))...); __typeof__(lo) r; if constexpr (OP == 0) { r = ::@vop@<0, P>(lo, hi).v; } else if constexpr (OP == 1) { r = ::@vop@<2, P>(lo, hi).v; } else if constexpr (OP == 2) { r = ::@min@<P>(lo, hi).v; } else { r = ::@max@<P>(lo, hi).v; } if constexpr (sizeof...(I) == 1) { return (T)r[0]; } else { return ::@tree@<OP, P>(r, __make_integer_seq<@seq@, int, (int)sizeof...(I) / 2>{}); } }",
         )
 
         lines.push(
@@ -882,6 +882,32 @@ extend InterfaceEmitter {
             "template <class V, class X> @FWD@@LR@<V> @lookup@(const V& t, const X& idx) noexcept { using T = __remove_cv(__typeof__(t[0])); constexpr int N = (int)(sizeof(V) / sizeof(T)); using U = typename @ui@<sizeof(T)>::U; V r{}; for (int i = 0; i < N; ++i) { U k = (U)idx[i]; r[i] = k < (U)N ? (T)t[k] : (T)0; } return {r}; }",
         )
 
+        // Per lane on the scalar unit (vop, vcmp at P's code 2): each lane
+        // operand goes through an empty asm on the scalar float register,
+        // so the backend no longer sees a lane of a vector; at -O2 it folds
+        // extracted lanes' scalar adds back onto 32-bit ARM Advanced SIMD,
+        // which flushes subnormals. Only 32-bit ARM selects the path;
+        // elsewhere keep is empty.
+        var fam = target_family(self._cg->opts.target_triple)
+        var keep_arm = "template <class T> @FWD@void @keep@(T& x) noexcept { __asm__(\"\" : \"+t\"(x)); }"
+        var keep_none = "template <class T> @FWD@void @keep@(T&) noexcept {}"
+        if header {
+            s->directive(at, "#if defined(__arm__)")
+            self._spell_shifts(at, keep_arm)
+            s->brk()
+            s->directive(at, "#else")
+            self._spell_shifts(at, keep_none)
+            s->brk()
+            s->directive(at, "#endif")
+        } else {
+            self._spell_shifts(
+                at,
+                if (fam == TargetFamily::Arm) => (keep_arm) else => keep_none,
+            )
+
+            s->brk()
+        }
+
         for var i: usize = 0; i < lines.size(); ++i {
             self._spell_shifts(at, lines[i])
             s->brk()
@@ -891,7 +917,6 @@ extend InterfaceEmitter {
         // function the form is written in, which lane_path checked. Only
         // the compile's architecture has one; a header has all three, each
         // under its architecture's macro.
-        var fam = target_family(self._cg->opts.target_triple)
         var guards = [
             "defined(__x86_64__) || defined(__i386__)",
             "defined(__aarch64__)",

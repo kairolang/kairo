@@ -791,10 +791,12 @@ pub class OvlCallScope {
     priv var _explicit:    [*Type]
     priv var _recv_cat:    Expr::ValueCategory
     priv var _call_expr:   *Expr?
+    priv var _infer:       *Decl?
 
     fn OvlCallScope(self, ovl: *OverloadResolution) {
         self._ovl         = ovl
         self._call_expr   = ovl->call_expr
+        self._infer       = ovl->infer_record
         self._call_syntax = ovl->call_syntax
         self._explicit    = ovl->explicit_args.copy()
         self._recv_cat    = ovl->recv_cat
@@ -809,11 +811,13 @@ pub class OvlCallScope {
     fn own_call(self) {
         var eargs: *[*Type] = &self._ovl->explicit_args
         eargs->clear()
-        self._ovl->recv_cat  = Expr::ValueCategory::LValue
-        self._ovl->call_expr = &null
+        self._ovl->recv_cat     = Expr::ValueCategory::LValue
+        self._ovl->call_expr    = &null
+        self._ovl->infer_record = &null
     }
 
     fn op finally (self) {
+        self._ovl->infer_record  = self._infer
         self._ovl->call_expr     = self._call_expr
         self._ovl->call_syntax   = self._call_syntax
         self._ovl->explicit_args = self._explicit.copy()
@@ -879,6 +883,13 @@ pub class OverloadResolution {
     /// reads (_judge_receiver). LValue is what every other caller means,
     /// unless CallTyping sets it around one resolve.
     pub var recv_cat: Expr::ValueCategory = Expr::ValueCategory::LValue
+    /// The generic record whose arguments the call infers (`Box(4)` of
+    /// `class <T> Box`, CallTyping::_infer_record): its constructors are
+    /// judged with the record's parameters deduced from the arguments, as a
+    /// generic function's own are, and one no argument deduces and no
+    /// default fills makes the candidate not viable. Null on every other
+    /// call; CallTyping sets and clears it around one resolve.
+    pub var infer_record: *Decl? = null
 
     fn OverloadResolution(self) {
         self.conv = &null
@@ -4501,6 +4512,23 @@ pub class OverloadResolution {
         if ext != &null && !decl_is_imported(unwrap!(ext)) {
             self._values_held(c, unwrap!(ext))
         }
+
+        var *rec? = self.infer_record
+        if rec == &null || !c->viable() {
+            return
+        }
+
+        c->ded.fill_ffi_defaults(rec, true)
+        var *gp? = c->ded.first_unbound(rec)
+        if gp != &null {
+            c->reject()
+            var pn = self.sc->ctx->get_spelling(unwrap!(gp)->name)
+            var rn = self.tu.decl_name(rec)
+            c->reason = f"could not deduce '{pn}' of '{rn}' from the arguments; write it, '{rn}<...>'"
+            return
+        }
+
+        self._values_held(c, unwrap!(rec))
     }
 
     /// Each value deduced for a parameter of `owner` is one its type holds:

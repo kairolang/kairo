@@ -42,6 +42,7 @@ import AST::Kind::StmtKind::to_string
 import AST::Kind::TypeKind::to_string
 import AST::LangItems::{
     HandlerKind,
+    LangMembers,
     LowerTargets,
     to_string,
 }
@@ -89,7 +90,10 @@ import Codegen::Emit::Exprs
 import Codegen::Emit::Locals
 import Codegen::Emit::Push
 import Codegen::Emit::Stmts
-import Codegen::Plan::Visitors::EarlyNeeds
+import Codegen::Plan::Visitors::{
+    EarlyNeeds,
+    generator_yields_address,
+}
 import Codegen::Spell::Spell::Speller
 import Diagnostic::Code::DiagCode
 import Diagnostic::NoteText::declared_here
@@ -798,6 +802,7 @@ extend EmitIR {
         self._req_in_head = false
         self._eval_field_def(m, owner, at)
         self._subscript_forwarder_def(m, owner, at)
+        self._protocol_member_def(m, owner, at)
         self._close_ns(m->range, wrap)
         self._deducing_def(
             m,
@@ -1067,6 +1072,45 @@ extend EmitIR {
         self._cg->out()->spell(
             at,
             head + " { return " + self._spell.leaf(m) + "(" + args + "); }",
+        )
+    }
+
+    /// The C++ protocol member over `m` (InterfaceEmitter::
+    /// _protocol_members declares it): `begin()` over an iteration
+    /// `op in` (Speller::range_begin_of), `data()` over a `c_ptr`
+    /// (Speller::data_forwarded). Placed as _subscript_forwarder_def
+    /// places its forwarder: beside `m`'s definition, where the generator
+    /// type `begin()` keeps is complete.
+    priv fn _protocol_member_def(self, m: *FunctionDecl, owner: *Decl?, at: SourceRange) {
+        var begin = self._spell.range_begin_of(m)
+        if !begin && !self._spell.data_forwarded(m) {
+            return
+        }
+
+        var head = self._spell.owner_template_head(owner)
+        if m->is_inline() || self._templated_inline(head) {
+            head += "inline "
+        }
+
+        var cq   = if (m->is_const()) => (" const") else => ""
+        var tail = "()" + cq + " noexcept { return "
+        var q    = self._spell.owner_qual(owner) + "::"
+        var call = "this->" + self._spell.leaf(m) + "()"
+        if begin {
+            var it = self._spell.range_iter_type(m, generator_yields_address(m))
+            self._cg->out()->spell(
+                at,
+                head + it + " " + q + LangMembers::cxx_begin() + tail + it + "(" + call + "); }",
+            )
+
+            return
+        }
+
+        self._cg->out()->spell(
+            at,
+            head + self._spell.declared_return(
+                m,
+            ) + " " + q + LangMembers::cxx_data() + tail + call + "; }",
         )
     }
 

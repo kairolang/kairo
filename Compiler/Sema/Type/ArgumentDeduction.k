@@ -61,6 +61,7 @@ import AST::Node::Casting::{
 import AST::Node::Declarations::{
     ExtensionDecl,
     FunctionDecl,
+    GenericParamDecl,
     InterfaceDecl,
 }
 import AST::Node::Types::{
@@ -162,12 +163,18 @@ pub class Deduction derives Substitution {
     /// callee reached codegen unbound. In order, so a default naming an
     /// earlier parameter reads its binding; a default still dependent after
     /// that, and every value parameter (`enable_if_t<...> = 0`), stays
-    /// clang's to fill (is_complete).
-    fn fill_ffi_defaults(self, owner: *Decl?) {
+    /// clang's to fill (is_complete). `kairo`: a Kairo record's defaulted
+    /// type parameter too, which a construction that infers the record's
+    /// arguments takes as C++'s deduction guides do (`Vec(1)` of `class <T,
+    /// A = Heap> Vec` is `Vec<i32, Heap>`).
+    fn fill_ffi_defaults(self, owner: *Decl?, kairo: bool = false) {
         var gps = self.tu.generic_params_of(owner)
         for var i: usize = 0; i < gps.size(); ++i {
             var *gp = gps[i]
-            if is_null_addr(gp) || gp->is_pack || gp->is_const_param || !gp->ffi_has_default {
+            if is_null_addr(gp)
+                || gp->is_pack
+                || gp->is_const_param
+                || !(gp->ffi_has_default || kairo) {
                 continue
             }
 
@@ -190,8 +197,9 @@ pub class Deduction derives Substitution {
 
     /// `owner`'s deduced arguments, appended to `out` in parameter order,
     /// a type pack flat (its elements, as InstanceEntry::args keeps them);
-    /// false on an unbound or still-dependent binding.
-    fn bound_args(self, owner: *Decl, @inout out: [*Type]) -> bool {
+    /// false on an unbound or still-dependent binding. `open`: a dependent
+    /// binding is an argument too (`Box(u)` in `fn <U>` is `Box<U>`).
+    fn bound_args(self, owner: *Decl, @inout out: [*Type], open: bool = false) -> bool {
         var gps = self.tu.generic_params_of(owner)
         for var i: usize = 0; i < gps.size(); ++i {
             var *gp = gps[i]
@@ -206,7 +214,7 @@ pub class Deduction derives Substitution {
                 }
 
                 for var k: usize = 0; k < els.size(); ++k {
-                    if els[k]->is_open_arg() {
+                    if els[k]->is_open_arg() && !open {
                         return false
                     }
 
@@ -219,7 +227,7 @@ pub class Deduction derives Substitution {
             // `push` on `[Op]` in L<T>'s body binds T := Op, which is L<T>::Op
             // there: a dependent call (dep_args), as through `[T]`.
             var *b? = self.lookup(owner, gp->index)
-            if b == &null || b->is_open_arg() {
+            if b == &null || b->is_open_arg() && !open {
                 return false
             }
 
@@ -231,6 +239,12 @@ pub class Deduction derives Substitution {
 
     /// Every param of `owner` has a binding.
     fn is_complete(self, owner: *Decl?) -> bool {
+        return self.first_unbound(owner) == &null
+    }
+
+    /// The first param of `owner` with no binding, null when every one has
+    /// one (is_complete).
+    fn first_unbound(self, owner: *Decl?) -> *GenericParamDecl? {
         var gps = self.tu.generic_params_of(owner)
         for var i: usize = 0; i < gps.size(); ++i {
             var *gp = gps[i]
@@ -250,11 +264,11 @@ pub class Deduction derives Substitution {
                     continue
                 }
 
-                return false
+                return gp
             }
         }
 
-        return true
+        return &null
     }
 
     /// unify() for argument `arg` of a call to `f` at parameter `param`, with

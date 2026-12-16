@@ -246,7 +246,7 @@ extend EmitIR {
             }
 
             var digits = "0x" + hex[z..hex.size()].copy()
-            self._float_text_at(t.range, n->type_, fk, &digits)
+            self._float_text_at(t.range, n->type_, fk, &digits, n->wide_bits)
             return
         }
 
@@ -596,7 +596,7 @@ extend EmitIR {
     ///
     ///   f16 `f16`, f32 `f`, f64 none, f80 `L`, f128 `Q`
     ///   bf16 has no literal suffix: its value, rounded here (_bf16_lit).
-    ///   f256 / f512 are library classes: their parser (_wide_float_lit).
+    ///   f256 / f512 are library classes: their encoding (_wide_float_lit).
     ///   f8* are library classes too: their encoding, rounded here (_f8_lit).
     ///
     /// An unsuffixed f64 literal with no separator keeps its own bytes.
@@ -692,7 +692,7 @@ extend EmitIR {
             return
         }
 
-        self._float_text_at(t.range, n->type_, k, &digits)
+        self._float_text_at(t.range, n->type_, k, &digits, n->wide_bits)
     }
 
     /// `v` as a hex float of the float type `ty`: an integer mantissa and a
@@ -745,7 +745,7 @@ extend EmitIR {
             self._cg->out()->spell(at, "(-")
         }
 
-        self._float_text_at(at, ty, k, &digits)
+        self._float_text_at(at, ty, k, &digits, &null)
         if neg {
             self._cg->out()->spell(at, ")")
         }
@@ -755,8 +755,13 @@ extend EmitIR {
     /// for an integer literal typed at a float) spelled as a literal of the
     /// float `k`, so it is rounded once, at that type: with the C++ suffix
     /// of `k`, or through the bf16 / wide / f8 forms below. COUNT and f64
-    /// take no suffix.
-    priv fn _float_text_at(self, at: SourceRange, ty: *Type?, k: BuiltinKind, digits: *string) {
+    /// take no suffix. `wide` is the literal's f256 / f512 encoding (wide_bits).
+    priv fn _float_text_at(self,
+                           at:     SourceRange,
+                           ty:     *Type?,
+                           k:      BuiltinKind,
+                           digits: *string,
+                           wide:   *IntegerLiteralExpr?) {
         match k {
             case BuiltinKind::F16 {
                 *digits += "f16"
@@ -770,10 +775,10 @@ extend EmitIR {
                 self._bf16_lit(at, ty, digits)
                 return
             } case BuiltinKind::F256 {
-                self._wide_float_lit(at, ty, digits)
+                self._wide_float_lit(at, ty, k, wide)
                 return
             } case BuiltinKind::F512 {
-                self._wide_float_lit(at, ty, digits)
+                self._wide_float_lit(at, ty, k, wide)
                 return
             } case BuiltinKind::F8E4M3 {
                 self._f8_lit(at, ty, digits, false)
@@ -787,13 +792,25 @@ extend EmitIR {
         self._cg->out()->create_int(at, &*digits)
     }
 
-    /// An f256 / f512 literal: no C++ literal has the precision, so the
-    /// digits go to the class's parser, `F256::lit_("<digits>", n)`, which
-    /// rounds them once from the decimal (or hex) text, exactly as clang
-    /// rounds a `1.5Q`. A call at run time, not a constant.
-    priv fn _wide_float_lit(self, at: SourceRange, ty: *Type?, digits: *string) {
-        var text = self._spell.qualifier(ty) + "::lit_(\"" + *digits + "\", "
-        text += f"{digits->size()})"
+    /// An f256 / f512 literal: no C++ literal has the precision, so it is
+    /// the class built from the encoding the typer rounded its digits to
+    /// once (LowerSynth::wide_float_bits), `F256::from_bits(<u256>)`: a
+    /// constant, with no parse left for run time.
+    priv fn _wide_float_lit(self,
+                            at:   SourceRange,
+                            ty:   *Type?,
+                            k:    BuiltinKind,
+                            wide: *IntegerLiteralExpr?) {
+        var want = if (k == BuiltinKind::F512) => (BuiltinKind::U512) else => BuiltinKind::U256
+        if wide == &null || unwrap!(wide)->pinned_kind != (want as u8) {
+            self._ice(
+                at,
+                "EmitIR: an f256 / f512 literal reached codegen without its encoding at its width; ExprTyper gate failure",
+            )
+        }
+
+        var text = self._spell.qualifier(ty) + "::from_bits("
+        text += self._lit_text(unwrap!(wide), false) + ")"
         self._cg->out()->spell(at, text)
     }
 

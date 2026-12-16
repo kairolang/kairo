@@ -486,7 +486,7 @@ const LANE_PATH_TBL: u8 = 16 ///< aarch64 one-table byte lookup
 pub
 const LANE_PATH_SWIZZLE: u8 = 32 ///< wasm32 `simd128` byte swizzle
 pub
-const LANE_PATH_SCALAR: u8 = 64 ///< with FMA / SQRT: per lane on the scalar unit (the vector one flushes)
+const LANE_PATH_SCALAR: u8 = 64 ///< per lane on the scalar unit (the vector one flushes): with FMA / SQRT, or alone for reduce_add / reduce_mul
 
 ///
 ///  ListLiteralExpr
@@ -1176,6 +1176,11 @@ pub class BinaryOperatorExpr derives Expr {
     /// nulls and compares the two values only when neither is null. One
     /// writer: OperatorTyping.
     pub var nullable_eq: bool = false
+    /// A float lane `+ - * /` or comparison whose function's vector unit
+    /// flushes subnormals and whose scalar unit does not (32-bit ARM with
+    /// `neon`, `f32` lanes): EmitIR spells it per lane on the scalar unit.
+    /// One writer: LaneLevelCheck.
+    pub var lane_scalar: bool = false
 
     pub static fn create(ctx:      *ASTContext,
                          range:    SourceRange,
@@ -1200,6 +1205,7 @@ pub class BinaryOperatorExpr derives Expr {
         node->type_cmp_rhs = &null
         node->cmp_type     = &null
         node->nullable_eq  = false
+        node->lane_scalar  = false
         node->init_annotations(&ctx->ast_alloc)
         return node
     }
@@ -1220,6 +1226,7 @@ pub class BinaryOperatorExpr derives Expr {
         node->type_cmp_rhs  = &null
         node->cmp_type      = &null
         node->nullable_eq   = false
+        node->lane_scalar   = false
         node->init_annotations(&ctx->ast_alloc)
         return node
     }
@@ -1274,6 +1281,9 @@ pub class AssignOperatorExpr derives Expr {
     /// Written by MoveCheck; read by OperatorLowering (a construction runs
     /// no `op =`) and EmitIR. 0 on every other assignment.
     pub var remake: u8 = 0
+    /// `+= -= *= /=` on float lanes per lane on the scalar unit
+    /// (BinaryOperatorExpr::lane_scalar). One writer: LaneLevelCheck.
+    pub var lane_scalar: bool = false
 
     pub static fn create(ctx:      *ASTContext,
                          range:    SourceRange,

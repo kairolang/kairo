@@ -315,7 +315,8 @@ pub class BuiltValue {
 }
 
 /// Runs an `eval` constructor written in a generic value argument, which
-/// an instance is named by the fields of. The registry and the checks hold
+/// an instance is named by the fields of, and an eval fn called in one or in
+/// an array length, which is its value. The registry and the checks hold
 /// value nodes only; the bodies are Sema's to read.
 pub class ValueOracle {
     /// Calls running, and the statements, calls and element writes of the
@@ -325,8 +326,8 @@ pub class ValueOracle {
 
     pub fn ValueOracle(self) { }
 
-    /// Constructor call or object `v` with every part a value; null, with
-    /// `out` set, when it has none here.
+    /// Constructor call, object or eval fn call `v` with every part a value;
+    /// null, with `out` set, when it has none here.
     pub virtual fn build(self, v: *TypeExpr, out: *BuiltValue) -> *Type? {
         out->depends = true
         return &null

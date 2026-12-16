@@ -4396,6 +4396,13 @@ group = "eval"
 
     a type-level value, such as an array length or a generic argument, is computed at compile time, from 'eval' constants and functions.
 
+    so is every argument of an 'eval fn' called from run-time code: the call is replaced by its result, so an argument cannot read a parameter or a 'var'.
+
+    ```kairo
+    eval fn sq(x: i32) -> i32 { return x * x }
+    fn f(p: i32) -> i32 { return sq(p) }   // error: 'p' is a run-time value
+    ```
+
     ## how to fix
 
     use an 'eval' constant or function.

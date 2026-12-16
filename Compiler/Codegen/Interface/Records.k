@@ -669,6 +669,7 @@ extend InterfaceEmitter {
         }
 
         cur_access = self._subscript_forwarders(d, methods, cur_access, at)
+        cur_access = self._protocol_members(d, methods, cur_access, at)
 
         if is_class {
             cur_access = self._base_usings(

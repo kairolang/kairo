@@ -174,7 +174,8 @@ pub class ValueSlot {
     /// `v` with a constructor call in it run: `P(1, 2)` is the object
     /// `P { x: 1, y: 2 }`, one node for one value. `v` itself when it is no
     /// such call, and while a generic parameter decides what the call gives.
-    /// Null (`miss`, `why`) when it gives no value at compile time.
+    /// Null (`miss`, `why`) when it gives no value at compile time. An eval
+    /// fn's call is its value too (_computed), and never null.
     pub fn built(self, v: *Type) -> *Type? {
         var *e? = dyn_cast<TypeExpr>(v)
         if e == &null || !e->is_value || self.sc->value_oracle == &null {
@@ -188,7 +189,7 @@ pub class ValueSlot {
             && e->is_computed()
             && has_eval_ctor(self.sc, self.tu.record_decl(e->vty))
         if !call && !parts {
-            return v
+            return self._computed(unwrap!(e))
         }
 
         var out = BuiltValue()
@@ -207,6 +208,53 @@ pub class ValueSlot {
             SlotMiss::Run,
             f"{self.tu.str(v)}, which its constructor does not compute at compile time: {out.why}",
         )
+    }
+
+    /// `e`, a node that calls an eval fn or reads an eval binding, as the
+    /// value the walk computes: `three()` is `3`, so `[i32; three()]` is
+    /// `[i32; 3]` and `B<three()>` is `B<3>`. What the walk leaves short of a
+    /// value (a body it cannot run, a size the backend decides, a generic
+    /// parameter) keeps its form, which is then its identity: never a guess.
+    priv fn _computed(self, e: *TypeExpr) -> *Type {
+        if e->is_dependent() || !ValueSlot::_defers(e, false) {
+            return e
+        }
+
+        var out = BuiltValue()
+        var *x? = unwrap!(self.sc->value_oracle)->build(e, &out)
+        if x == &null || unwrap!(x)->is_dependent() || ValueSlot::_defers(unwrap!(x), true) {
+            return e
+        }
+
+        return unwrap!(x)
+    }
+
+    /// `v` holds a node the value walk computes, an eval fn's call or an eval
+    /// binding's read; with `sizes`, also one only the backend computes (a
+    /// size, an alignment, a lane count).
+    priv static fn _defers(v: *Type, sizes: bool) -> bool {
+        var *e? = dyn_cast<TypeExpr>(v)
+        if e == &null || !e->is_value {
+            return false
+        }
+
+        var k    = e->vop
+        var call = k == ValueOp::Call && isa_and_present<FunctionDecl>(e->vdecl)
+        var read = k == ValueOp::Decl
+            && (isa_and_present<VariableDecl>(e->vdecl) || isa_and_present<FieldDecl>(e->vdecl))
+        var size = sizes
+            && (k == ValueOp::SizeOf || k == ValueOp::AlignOf || k == ValueOp::LaneCount)
+        if call || read || size {
+            return true
+        }
+
+        for var i: usize = 0; i < e->vops.size(); ++i {
+            if ValueSlot::_defers(e->vops[i], sizes) {
+                return true
+            }
+        }
+
+        return false
     }
 
     /// `t` is a builtin type a generic value parameter may have.

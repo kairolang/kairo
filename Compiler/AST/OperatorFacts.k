@@ -31,8 +31,11 @@ import AST::Context::SymbolTable::DeclName
 import AST::Context::TranslationUnit::TranslationUnit
 import AST::DeclFacts::{
     dc_of,
+    decl_generic_params,
     decl_instantiated_from,
     decl_name,
+    decl_pattern,
+    decl_unsafe_named_apart,
     tu_of,
 }
 import AST::LangItems::{
@@ -932,6 +935,99 @@ pub class OperatorFacts {
         }
 
         return true
+    }
+
+    /// Iteration form `f` gives its record C++'s `begin()` / `end()`
+    /// (Compiler/Spec/Interop.md; IterLowering never calls them, a Kairo
+    /// `for` takes `op in`): a plain generator declared in the body of a
+    /// class, struct or union, not in an `extend` block (C++ sees an
+    /// extension's as a static of its scope, which a range `for` never
+    /// finds), with no generic parameter of its own.
+    pub static fn gives_cxx_range(f: *FunctionDecl?) -> bool {
+        if f == &null || f->is_poisoned() || !OperatorFacts::is_iteration(f) {
+            return false
+        }
+
+        if !f->is_generator || f->is_eval() || f->is_async() || f->is_panic() {
+            return false
+        }
+
+        if decl_unsafe_named_apart(f) || decl_generic_params(f).size() != 0 {
+            return false
+        }
+
+        return OperatorFacts::record_scope(f) != &null
+    }
+
+    /// The body of the class, struct or union `f` is a member of, read off
+    /// the record's pattern, so an instance's member answers as the
+    /// pattern's does; null for anything else, an `extend` block's member
+    /// included.
+    pub static fn record_scope(f: *FunctionDecl) -> *DeclContext? {
+        var *dc? = f->semantic_dc
+        if dc == &null || !dc->is_type_scope() {
+            dc = f->lexical_dc
+        }
+
+        if dc == &null {
+            return &null
+        }
+
+        var k = dc->dc_kind
+        if k != DeclContextKind::Class
+            && k != DeclContextKind::Struct
+            && k != DeclContextKind::Union {
+            return &null
+        }
+
+        var *p? = dc_of(decl_pattern(dc->owner_decl()))
+        return if (p != &null) => (p) else => dc
+    }
+
+    /// Record body `dc` declares an iteration form that gives_cxx_range.
+    pub static fn record_gives_cxx_range(dc: *DeclContext?) -> bool {
+        if dc == &null {
+            return false
+        }
+
+        var *cell? = dc->lookup_symbol(
+            DeclName::op_name(TokenKind::KwIn, TokenKind::TkUnknown),
+        )
+
+        if cell == &null {
+            return false
+        }
+
+        for var i: usize = 0; i < cell->size(); ++i {
+            if OperatorFacts::gives_cxx_range(
+                dyn_cast_if_present<FunctionDecl>(cell->get(i)),
+            ) {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// `f`, a function named `begin` or `end` in the body of a record whose
+    /// `op in` gives it C++'s pair (gives_cxx_range): the generated pair
+    /// takes the name, and C++ sees `f` as `_begin` / `_end`
+    /// (LowerTargets::cxx_renamed; Speller::leaf). A public one is warned
+    /// about (OperatorSignatureCheck).
+    pub static fn cxx_range_renamed(f: *FunctionDecl?) -> bool {
+        if f == &null || f->is_operator {
+            return false
+        }
+
+        // the cheap tests first: Speller::leaf asks for every function it spells
+        if !OperatorFacts::record_gives_cxx_range(
+            OperatorFacts::record_scope(f),
+        ) {
+            return false
+        }
+
+        var nm = decl_name(f)
+        return nm == LangMembers::cxx_begin() || nm == LangMembers::cxx_end()
     }
 
     /// `op []=`: a write form of the subscript, three tokens (`[` `]` `=`,

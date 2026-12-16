@@ -696,8 +696,8 @@ pub class Substitution {
 
     /// # substitute
 
-    /// Value `v` with a constructor call in it run (ValueSlot::built). One that
-    /// gives no value stays the call, which the instance check reports.
+    /// Value `v` with a constructor or eval fn call in it run (ValueSlot::built).
+    /// One that gives no value stays the call, which the instance check reports.
     priv fn _run_ctor(self, v: *Type) -> *Type {
         var *x? = ValueSlot(self.sc).built(v)
         return if (x != &null) => (unwrap!(x)) else => v
@@ -813,6 +813,8 @@ pub class Substitution {
                         return &null
                     }
 
+                    // `[i32; twice(N)]` under N := 3 is `[i32; 6]`
+                    x = self._run_ctor(unwrap!(x))
                     var *v? = dyn_cast<TypeExpr>(x)
                     if v != &null && v->is_exact() && !v->vneg {
                         return self.sc->types->array(e, v->vmag)
@@ -1942,7 +1944,15 @@ pub class Substitution {
     /// taking `arity` arguments: what lets a generic body build a value of
     /// it (`T()`, `T::Node{}`; interfaces.md, Generic Bodies).
     fn bounds_construct(self, t: *Type, arity: usize) -> bool {
-        var bs = self.bound_ifaces(t)
+        return self.bound_ctor_requirements(t, arity).size() > 0
+    }
+
+    /// The constructor requirements of `arity` arguments that the bounds of
+    /// dependent head `t` declare. A body's `t(args)` is a call of them, Self
+    /// as `t` (CallTyping::_param_ctor_call).
+    fn bound_ctor_requirements(self, t: *Type, arity: usize) -> [*Decl] {
+        var out: [*Decl]
+        var bs           = self.bound_ifaces(t)
         for var i: usize = 0; i < bs.size(); ++i {
             var *d? = self.tu.record_decl(bs[i])
             if d == &null {
@@ -1988,12 +1998,12 @@ pub class Substitution {
                 }
 
                 if n == arity {
-                    return true
+                    out.push(m)
                 }
             }
         }
 
-        return false
+        return out
     }
 
     /// The default an interface `x` EXPLICITLY declares gives requirement

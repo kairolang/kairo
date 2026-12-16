@@ -1596,11 +1596,6 @@ pub class ExprTyper
             }
 
             dep = ga.inst_dependent
-            for var i: usize = 0; i < args.size(); ++i {
-                if args[i]->is_open_arg() || args[i]->is_instantiation_dependent() {
-                    dep = true
-                }
-            }
         } else {
             for var i: usize = 0; i < gps.size(); ++i {
                 var *gp = gps[i]
@@ -1615,15 +1610,30 @@ pub class ExprTyper
             }
         }
 
-        // `Seq<>` has no args and is still an instance
-        if dep || gps.size() == 0 {
-            return self.sc->types->record(rep, unsafe &args)
+        return self.record_at(rep, unsafe &args, dep)
+    }
+
+    /// Record `rep` (a representative) at `args`, its parameters in order
+    /// and a pack flat: the registered instance, or the record over `args`
+    /// itself while `dep` or an argument no instance may be formed with
+    /// yet keeps it open.
+    fn record_at(self, rep: *Decl?, args: unsafe *[*Type], dep_in: bool) -> *Type? {
+        var dep = dep_in
+        for var i: usize = 0; i < args->size(); ++i {
+            if (*args)[i]->is_open_arg() || (*args)[i]->is_instantiation_dependent() {
+                dep = true
+            }
         }
 
-        var *e? = GenericArgs::instance(self.sc, rep, unsafe &args)
+        // `Seq<>` has no args and is still an instance
+        if dep || self.tu.generic_params_of(rep).size() == 0 {
+            return self.sc->types->record(rep, args)
+        }
+
+        var *e? = GenericArgs::instance(self.sc, rep, args)
 
         var *inst? = if (e != &null) => (e->decl) else => rep
-        return self.sc->types->record(inst, unsafe &args)
+        return self.sc->types->record(inst, args)
     }
 
     /// The type `d`, a type decl named on a `::` path in an expression,
@@ -1648,7 +1658,7 @@ pub class ExprTyper
             && GenericArgs::bare_path_listed(not_last, false, in_inst)
             && self.needs_list(d) {
             if !in_inst {
-                var *own? = self._own_instance(d, gargs, at, site)
+                var *own? = self.own_instance(d, gargs, at, site)
                 if own != &null {
                     return own
                 }
@@ -1690,11 +1700,11 @@ pub class ExprTyper
     /// an out-of-line member's class), as NameResolution binds `Self` and
     /// type_from_type_decl types it. A use outside any function (a field's
     /// initializer) lies in the record's range, where Self is the pattern.
-    priv fn _own_instance(self,
-                          d:     *Decl?,
-                          gargs: FrozenList<ChainType::GenericArg>,
-                          at:    *Expr,
-                          site:  SourceRange) -> *Type? {
+    fn own_instance(self,
+                    d:     *Decl?,
+                    gargs: FrozenList<ChainType::GenericArg>,
+                    at:    *Expr,
+                    site:  SourceRange) -> *Type? {
         var selfs: [*Type]
         for var i: usize = 0; i < self.frames.size(); ++i {
             var o: *Decl? = self.frames[i].fn_decl

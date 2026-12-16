@@ -459,6 +459,34 @@ pub class LangMembers {
         return "len"
     }
 
+    /// The members C++ code gets from a record's protocol members
+    /// (Compiler/Spec/Interop.md): `begin()` / `end()` and the two iterator
+    /// aliases over an iteration `op in`, `data()` over `c_ptr` /
+    /// `c_ptr_mutable` beside a `size`. No Kairo declaration names them.
+    pub static fn cxx_begin() -> string {
+        return "begin"
+    }
+
+    pub static fn cxx_end() -> string {
+        return "end"
+    }
+
+    pub static fn cxx_iterator(is_const: bool) -> string {
+        return if (is_const) => ("const_iterator") else => "iterator"
+    }
+
+    pub static fn cxx_data() -> string {
+        return "data"
+    }
+
+    pub static fn c_ptr(is_mutable: bool) -> string {
+        return if (is_mutable) => ("c_ptr_mutable") else => "c_ptr"
+    }
+
+    pub static fn size() -> string {
+        return "size"
+    }
+
     /// `fn fmt_put_(const self, b: *FmtBuf, spec: u64)` on the classes
     /// self_formatting_class names: what an f-string hole of one calls.
     pub static fn fmt_put_self() -> string {
@@ -3303,6 +3331,27 @@ pub class LowerTargets {
     /// The include guard around the two push-form helpers in a header.
     pub static fn gen_each_guard() -> string {
         return "__KAIRO_GEN_EACH"
+    }
+
+    /// `template <class G, bool D> struct __kairo_gen_iter`: the input
+    /// iterator a record's C++ `begin()` returns over its iteration `op in`,
+    /// holding the generator `G`; `D` when the generator yields the
+    /// element's address (`-> yield *T`), so `*it` is the element. Written
+    /// with the push-form helpers, under their guard.
+    pub static fn gen_iter() -> string {
+        return "__kairo_gen_iter"
+    }
+
+    /// The sentinel `end()` returns: the iterator is at the end once its
+    /// generator is done.
+    pub static fn gen_end() -> string {
+        return "__kairo_gen_end"
+    }
+
+    /// What C++ sees of a record's own `begin` / `end` member when an
+    /// `op in` gives the record C++'s (OperatorFacts::cxx_range_renamed).
+    pub static fn cxx_renamed(const name: string) -> string {
+        return "_" + name
     }
 
     /// `template <class T> struct __kairo_at`: the yielded value's address

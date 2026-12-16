@@ -1558,7 +1558,7 @@ pub class <T: type> ControlTyping {
             return &null
         }
 
-        if !self.dyn()->check_record_bounds(n, rec) {
+        if !self.dyn()->check_record_bounds(n->range, rec) {
             for var i: usize = 0; i < n->fields.size(); ++i {
                 self.dyn()->type_of(n->fields.get(i)->value, &null)
             }

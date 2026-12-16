@@ -130,6 +130,7 @@ import AST::ZeroSized::{
 }
 import Codegen::CodegenICE::codegen_ice
 import Codegen::Spell::Spell::Speller
+import Lexer::ImmBig::ImmBigInt
 import Lexer::Immediate::{
     ImmFloat,
     Immediate,
@@ -146,6 +147,8 @@ import Support::NullAddr::is_null_addr
 import Support::NullAddr::unset_ptr
 import Token::Token::Token
 import Token::TokenKind::TokenKind
+import num::f256_t::F256
+import num::f512_t::F512
 
 /// What LowerSynth::_field_order tells of an initializer's written fields
 /// against the order their record declares them in.
@@ -288,6 +291,61 @@ pub class LowerSynth {
         lit->type_          = ty
         lit->value_category = Expr::ValueCategory::RValue
         return lit
+    }
+
+    /// The literal `n` typed at the float `k`: at f256 / f512 its encoding
+    /// is minted on it (wide_bits), anything else clears that. `text` is its
+    /// number text (FloatData::number_text, or IntData::float_text for an
+    /// integer), rounded once by the library's own literal parser
+    /// (F256::lit_, F512::lit_), so the constant is bit for bit what a
+    /// parse of the digits at run time gives. The encoding is a u256 / u512
+    /// literal with its magnitude in `big`, as the lexer holds a literal
+    /// that long, so EmitIR spells it as any wide integer literal.
+    pub fn wide_float_bits(self, n: *Expr, const text: string, k: BuiltinKind) {
+        var w: *IntegerLiteralExpr? = null
+        if k == BuiltinKind::F256 || k == BuiltinKind::F512 {
+            var wide      = k == BuiltinKind::F512
+            var v:   u512 = 0
+            unsafe {
+                var *p = text.data() as unsafe *const __builtin_c_char as *const __builtin_c_char
+                v = if (wide) => (F512::lit_(p, text.size()).to_bits())
+                    else => (F256::lit_(p, text.size()).to_bits() as u512)
+            }
+
+            var uk          = if (wide) => (BuiltinKind::U512) else => BuiltinKind::U256
+            var bits: usize = if (wide) => (512 as usize) else => (256 as usize)
+            var *big        = @create ImmBigInt(bits)
+            for var i: usize = 0; i < bits / 64; ++i {
+                big->limbs[i] = (v >> ((i * 64) as u512)) as u64
+            }
+
+            var fl = FlagSet<Immediate::IntFlags, u8>(
+                Immediate::IntFlags::HasSuffix,
+            )
+
+            fl.set(Immediate::IntFlags::IsBig)
+            fl.set(Immediate::IntFlags::Unsigned)
+            var t = self.sc->imm_table()->int_token(
+                n->range,
+                big->limbs[0],
+                big->limbs[1],
+                bits as u16,
+                fl,
+                big,
+            )
+
+            var *lit = IntegerLiteralExpr::create(self.sc->ctx, n->range, t)
+            lit->pinned_kind    = uk as u8
+            lit->type_          = self.sc->builtin(uk)
+            lit->value_category = Expr::ValueCategory::RValue
+            w                   = lit
+        }
+
+        if isa<FloatingLiteralExpr>(n) {
+            cast<FloatingLiteralExpr>(n)->wide_bits = w
+        } else if isa<IntegerLiteralExpr>(n) {
+            cast<IntegerLiteralExpr>(n)->wide_bits = w
+        }
     }
 
     /// `true` / `false`, typed bool.

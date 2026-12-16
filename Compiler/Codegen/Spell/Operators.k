@@ -17,12 +17,18 @@ ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
 import AST::Context::ASTContext::ASTContext
-import AST::Context::DeclContext::DeclContextKind
+import AST::Context::DeclContext::{
+    DeclContext,
+    DeclContextKind,
+}
 import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts
 import AST::Kind::TypeKind::TypeKind
-import AST::LangItems::LowerTargets
+import AST::LangItems::{
+    LangMembers,
+    LowerTargets,
+}
 import AST::Node::Base::{
     Decl,
     Type,
@@ -36,6 +42,7 @@ import AST::Node::Casting::{
     dyn_cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations
 import AST::Node::Types::PointerType
@@ -353,6 +360,90 @@ extend Speller {
         }
 
         return true
+    }
+
+    /// Iteration form `f` gets C++'s `begin()` (OperatorFacts::
+    /// gives_cxx_range): InterfaceEmitter declares it with `end()` and an
+    /// iterator alias, EmitIR defines it beside `f`'s own definition. None
+    /// where the record declares a field or nested type named `begin` or
+    /// `end`: a method of that name is renamed out of the way
+    /// (OperatorFacts::cxx_range_renamed), a field is not.
+    fn range_begin_of(self, f: *Declarations::FunctionDecl?) -> bool {
+        if f == &null || !OperatorFacts::gives_cxx_range(f) {
+            return false
+        }
+
+        var *dc? = OperatorFacts::record_scope(f)
+        return !Speller::declares_named(dc, LangMembers::cxx_begin(), false)
+            && !Speller::declares_named(dc, LangMembers::cxx_end(), false)
+    }
+
+    /// The iterator `begin()` over iteration form `f` returns:
+    /// `::__kairo_gen_iter<G, D>`, `G` the generator `f` returns and `D`
+    /// whether it yields the element's address (generator_yields_address).
+    /// The declaration (in `scope`) and the definition spell it alike.
+    fn range_iter_type(self,
+                       f:          *Declarations::FunctionDecl,
+                       by_address: bool,
+                       scope:      *Decl? = null) -> string {
+        var d = if (by_address) => ("true") else => "false"
+        return "::" + LowerTargets::gen_iter() + "<" + self.declared_return(
+            f,
+            scope,
+        ) + ", " + d + ">"
+    }
+
+    /// `f` gets a C++ `data()` forwarder: a `c_ptr(const self)` (a `const`
+    /// one) or `c_ptr_mutable(self)` returning a pointer, in the body of a
+    /// record that also declares a `size(const self)` method and nothing
+    /// named `data`. The unsafe twin of either never gets one.
+    /// InterfaceEmitter declares it, EmitIR defines it beside `f`.
+    fn data_forwarded(self, f: *Declarations::FunctionDecl?) -> bool {
+        if f == &null
+            || f->is_poisoned()
+            || f->is_operator
+            || !f->is_method()
+            || DeclFacts::decl_unsafe_named_apart(f)
+            || self.template_head(f).size() > 0
+            || f->return_type == &null
+            || !isa_and_present<PointerType>(canon_unqual(unwrap!(f->return_type)->canonical)) {
+            return false
+        }
+
+        for var i: usize = 0; i < f->params.size(); ++i {
+            if !is_null_addr(f->params[i]) && !f->params[i]->is_self {
+                return false
+            }
+        }
+
+        var *dc? = OperatorFacts::record_scope(f)
+        if dc == &null || DeclFacts::decl_name(f) != LangMembers::c_ptr(!f->is_const()) {
+            return false
+        }
+
+        return Speller::declares_named(dc, LangMembers::size(), true)
+            && !Speller::declares_named(dc, LangMembers::cxx_data(), true)
+    }
+
+    /// Record body `dc` declares a member named `name`; a function counts
+    /// only with `fns`.
+    static fn declares_named(dc: *DeclContext?, const name: string, fns: bool) -> bool {
+        if dc == &null {
+            return false
+        }
+
+        for var i: usize = 0; i < dc->dc_decls.size(); ++i {
+            var *d = *dc->dc_decls.get(i)
+            if is_null_addr(d) || (!fns && isa<Declarations::FunctionDecl>(d)) {
+                continue
+            }
+
+            if DeclFacts::decl_name(d) == name {
+                return true
+            }
+        }
+
+        return false
     }
 
     /// The first operand's type after the receiver, unqualified.

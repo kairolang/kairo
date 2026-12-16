@@ -544,6 +544,9 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
     /// where the function's own locals and parameters are compile-time too.
     priv var _ctx:    u32 = 0
     priv var _ctx_fn: u32 = 0
+    /// run-time reads already reported against an eval call: `sq(sq(a))`
+    /// reports `a` once, at the outer call
+    priv var _arg_reported: [*Expr]
 
     fn EvalUsageChecking(self, sc: *SemaContext) {
         self.sc = sc
@@ -968,10 +971,10 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
     }
 
     /// "an 'f256' value" / "an 'f512' value" when `t` is one, else "". The
-    /// two are library classes whose every operation, literals included,
-    /// is a run-time call into num/softfloat.k: C++ has no
-    /// compile-time form of them, and clang would say so only about the
-    /// emitted text ("non-literal type").
+    /// two are library classes whose every operation is a run-time call
+    /// into num/softfloat.k, and a literal is the class built at run time
+    /// from its encoding (from_bits): C++ has no compile-time form of them,
+    /// and clang would say so only about the emitted text ("non-literal type").
     priv fn _wide_float(self, t: *Type?) -> string {
         if t == &null {
             return ""
@@ -1677,9 +1680,17 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         // An eval call from run-time code is an immediate invocation: C++
         // evaluates its arguments at compile time, strings included.
         if self._ctx == 0 && f != &null && f->is_eval() {
-            var m = ConstEvalStrings()
+            var m     = ConstEvalStrings()
+            var fname = self.tu.decl_name(f)
             for var i: usize = 0; i < n->args.size(); ++i {
                 m.dispatch_expr(n->args[i])
+                // an eval generator's arguments are its `eval for`'s (or SC190E's)
+                var bad: *Expr? = if (f->is_generator) => (&null)
+                                  else => self._first_runtime(n->args[i])
+                if bad != &null && self._run_time_var(unwrap!(bad)) && !(unwrap!(bad) in self._arg_reported) {
+                    self._arg_reported.push(unwrap!(bad))
+                    self._report_runtime(unwrap!(bad), f"an argument of eval function '{fname}'")
+                }
             }
         }
 
@@ -1803,6 +1814,11 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
             return
         }
 
+        self._report_runtime(unwrap!(bad), what)
+    }
+
+    /// SC192E at `bad`, the run-time part of what `what` names.
+    priv fn _report_runtime(self, bad: *Expr, const what: string) {
         var b = self.sc->diag->report(
             DiagID::SC192E,
             bad->range.start,
@@ -1825,6 +1841,30 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
     priv fn _eval_able(self, e: *Expr?) -> bool {
         return self._first_runtime(e) == &null
+    }
+
+    /// `bad` reads a parameter or a mutable variable, directly or as the
+    /// base of a member path. Only those are reported against an eval call
+    /// from run-time code: clang still folds a `const` local, an element or
+    /// field of an eval value, and an eval method on one.
+    priv fn _run_time_var(self, bad: *Expr) -> bool {
+        var *e? = self.tu.strip_parens(bad)
+        if e != &null && isa<ChainExpr>(e) {
+            e = self.tu.strip_parens(cast<ChainExpr>(e)->base)
+        }
+
+        var *ni? = dyn_cast_if_present<NamedIdentExpr>(e)
+        if ni == &null {
+            return false
+        }
+
+        var *d? = ni->resolved_decl
+        if isa_and_present<Declarations::ParamDecl>(d) {
+            return true
+        }
+
+        var *vd? = dyn_cast_if_present<Declarations::VariableDecl>(d)
+        return vd != &null && !vd->is_const() && !self._eval_decl(d)
     }
 
     /// The first sub-expression of `e0` that is not eval-able, or null.

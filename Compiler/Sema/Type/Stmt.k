@@ -77,6 +77,7 @@ import AST::Node::CanonicalNodes::{
     RecordType,
     canon_has_const,
     canon_unqual,
+    is_c_character,
 }
 import AST::Node::Casting::{
     cast,
@@ -1039,6 +1040,22 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             }
         }
 
+        // a generic record the signature names is an instance of it, under
+        // the bounds the body gets (a member's clause included); a
+        // synthesized function's types are checked where they were written.
+        if !n->is_implicit {
+            var saved: [*ConstraintExpr] = self.dyn()->tu.enter_body(n)
+            for var i: usize = 0; i < n->params.size(); ++i {
+                var *p = n->params[i]
+                if !is_null_addr(p) && !p->is_self {
+                    self.dyn()->check_type_bounds(p->type_)
+                }
+            }
+
+            self.dyn()->check_type_bounds(n->return_type)
+            self.dyn()->tu.leave_body(saved)
+        }
+
         // signature pieces first: defaults against their param types. A
         // default may not read another parameter or `self`, and may not be a
         // slice literal (its thunk would return a view of a dead array).
@@ -1193,6 +1210,10 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         n->has_yield    = false
         if n->is_generator {
             self._check_generator_kind(n)
+        }
+
+        if self._is_main(n) {
+            self._check_main_shape(n)
         }
 
         if n->requires_clause != &null {
@@ -1484,24 +1505,113 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         )->emit()
     }
 
-    /// A free function named `main` outside any type. Whether this TU is the
-    /// entry is codegen's question; a generator `main` is wrong in any TU.
+    /// A free function named `main` at file scope, which codegen spells as
+    /// the global `int main` in any TU (Speller::is_main); one in a
+    /// `module foo { }` block is the ordinary `foo::main`.
     priv fn _is_main(self, f: *FunctionDecl) -> bool {
         if f->is_operator || f->is_method() {
             return false
         }
 
         var *dc? = f->semantic_dc
-        if dc != &null && dc->is_type_scope() {
+        if dc == &null || !dc->is_translation_unit() {
             return false
         }
 
         return self.dyn()->tu.decl_name(f) == entry_point_name()
     }
 
+    /// `main` is C++'s `int main`, whose shape C++ fixes: not a template, a
+    /// result that converts to `int`, and at most `argc` (`i32`) then `argv`
+    /// and `envp` (pointers to pointers to `c_char`). Anything else would be
+    /// a backend error, so it is reported here, at the Kairo source.
+    priv fn _check_main_shape(self, n: *FunctionDecl) {
+        if n->generic_params.size() > 0 {
+            self._main_err(
+                n->generic_params[0]->range,
+                "'main' cannot be generic: it is the program's one entry point",
+            )
+
+            return
+        }
+
+        if n->return_type != &null && !n->is_generator && !n->is_noreturn {
+            var *rt? = unwrap!(n->return_type)->canonical
+            if !self._exit_status_type(rt) {
+                var ts = self.dyn()->tu.str(rt)
+                var at = if (unwrap!(n->return_type)->range.is_valid()) => (unwrap!(n->return_type)->range)
+                         else => n->name.range
+                self._main_err(
+                    at,
+                    f"'main' returns the program's exit status, a number; '{ts}' is not one",
+                )
+            }
+        }
+
+        if n->params.size() > 3 {
+            self._main_err(
+                n->params[3]->range,
+                "'main' takes at most three parameters: the argument count, the argument array and the environment",
+            )
+
+            return
+        }
+
+        for var i: usize = 0; i < n->params.size(); ++i {
+            var *p = n->params[i]
+            if is_null_addr(p) || p->type_ == &null {
+                continue
+            }
+
+            var *t? = unwrap!(p->type_)->canonical
+            if i == 0 {
+                if p->mode != ParamMode::Value || self.dyn()->tu.kind_of(t) != BuiltinKind::I32 {
+                    self._main_err(
+                        p->range,
+                        "the first parameter of 'main' is the argument count, an 'i32'",
+                    )
+                }
+
+                continue
+            }
+
+            var *inner? = self.dyn()->tu.pointee(self.dyn()->tu.pointee(t))
+            if p->mode != ParamMode::Value || self.dyn()->tu.kind_of(inner) != BuiltinKind::CChar {
+                var what = if (i == 1) => ("argument array") else => "environment"
+                self._main_err(
+                    p->range,
+                    f"parameter {i + 1} of 'main' is the {what}, an 'unsafe *unsafe *c_char'",
+                )
+            }
+        }
+    }
+
+    /// A result C++ converts to `main`'s `int`: none, a number, `bool` or
+    /// a character.
+    priv fn _exit_status_type(self, t: *Type?) -> bool {
+        var k = self.dyn()->tu.kind_of(t)
+        return self.dyn()->tu.is_void(t)
+            || self.dyn()->tu.is_never(t)
+            || self.dyn()->tu.is_integer(t)
+            || self.dyn()->tu.is_float(t)
+            || k == BuiltinKind::Bool
+            || k == BuiltinKind::Char
+            || is_c_character(k)
+    }
+
+    priv fn _main_err(self, at: SourceRange, const msg: string) {
+        self.dyn()->sc->diag->report(DiagID::SC001E, at.start, msg.copy()).first(
+            at,
+        )->emit()
+    }
+
     fn traverse_field_decl(self, n: *FieldDecl) -> *FieldDecl {
         if is_null_addr(n) {
             return n
+        }
+
+        if !n->is_implicit {
+            self.dyn()->check_type_bounds(n->type_)
         }
 
         // A field of an abstract class. One only ever forward-declared
@@ -1932,6 +2042,9 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             }
 
             declared = unwrap!(n->type_)->canonical
+            if !n->is_implicit {
+                self.dyn()->check_type_bounds(n->type_)
+            }
         }
 
         if n->init == &null {

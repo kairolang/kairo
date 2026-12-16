@@ -495,13 +495,27 @@ pub class FieldOrderLint {
     }
 
     /// SC394E for each parameter and the return of `ffi "c"` function `f`
-    /// that hands C a struct stored in another order than declared.
+    /// that hands C a struct stored in another order than declared; SC369E
+    /// when `f` is generic, since C has no template to declare.
     priv fn _check_ffi_c(self, f: *FunctionDecl) {
         if !f->is_ffi_c() || decl_is_imported(f) {
             return
         }
 
         var who = f"'ffi \"c\"' function '{decl_name(f)}'"
+        var gps = decl_generic_params(f)
+        if gps.size() > 0 {
+            var b = self.sc->diag->report(
+                DiagID::SC369E,
+                gps[0]->range.start,
+                f"{who} cannot be generic: a C function is one symbol, and a generic function is one per instance",
+            )
+
+            b.first(gps[0]->range)
+            b.emit()
+            return
+        }
+
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
             if !is_null_addr(p) {

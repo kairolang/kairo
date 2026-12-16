@@ -26,6 +26,7 @@ import AST::DeclFacts
 import AST::EnumNiche::adt_niche_payload_variant
 import AST::Kind::DeclKind::DeclKind
 import AST::LangItems::{
+    LangMembers,
     LowerTargets,
     hex32,
 }
@@ -53,6 +54,7 @@ import AST::Node::Types::{
     PointerType,
     TypeExpr,
 }
+import AST::OperatorFacts::OperatorFacts
 import Codegen::Interface::InterfaceEmitter::InterfaceEmitter
 import Codegen::Interface::Records
 import Codegen::Plan::EmitPlan::{
@@ -64,8 +66,12 @@ import Codegen::Plan::EmitPlan::{
 import Codegen::Plan::Visitors::{
     generator_elem,
     generator_push_form,
+    generator_yields_address,
 }
-import Codegen::Spell::Spell::Speller
+import Codegen::Spell::Spell::{
+    Speller,
+    vis_pub,
+}
 import Location::SourceRange::SourceRange
 import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
@@ -304,6 +310,76 @@ extend InterfaceEmitter {
             acc = self._access(acc, self._cxx_vis(m), false, at)
 
             self._cg->out()->spell(at, s)
+        }
+
+        return acc
+    }
+
+    /// The members C++ code ranges over and reads record `d` through
+    /// (Compiler/Spec/Interop.md), public and named by no Kairo
+    /// declaration: over each iteration `op in` (Speller::range_begin_of) a
+    /// `begin()` of its constness and an `iterator` / `const_iterator` alias
+    /// (unless `d` declares that name), and one `end()`; over a `c_ptr` /
+    /// `c_ptr_mutable` (Speller::data_forwarded) a `data()`. EmitIR defines
+    /// `begin()` and `data()` beside the member each calls; `end()` only
+    /// makes the sentinel, so it is defined here.
+    prot fn _protocol_members(self,
+                              d:          *Decl,
+                              methods:    FrozenList<*Declarations::FunctionDecl>,
+                              cur_access: u8,
+                              at:         SourceRange) -> u8 {
+        var acc  = cur_access
+        var ends = false
+        for var i: usize = 0; i < methods.size(); ++i {
+            var *m = methods[i]
+            if is_null_addr(m) {
+                continue
+            }
+
+            var cq = if (m->is_const()) => (" const") else => ""
+            if self._spell->range_begin_of(m) {
+                acc = self._access(acc, vis_pub(), false, at)
+                var it = self._spell->range_iter_type(
+                    m,
+                    generator_yields_address(m),
+                    d,
+                )
+
+                var alias = LangMembers::cxx_iterator(m->is_const())
+                if !Speller::declares_named(
+                    OperatorFacts::record_scope(m),
+                    alias,
+                    true,
+                ) {
+                    self._cg->out()->spell(
+                        at,
+                        "using " + alias + " = " + it + ";",
+                    )
+                }
+
+                self._cg->out()->spell(
+                    at,
+                    it + " " + LangMembers::cxx_begin() + "()" + cq + " noexcept;",
+                )
+
+                if !ends {
+                    self._cg->out()->spell(
+                        at,
+                        "::" + LowerTargets::gen_end() + " " + LangMembers::cxx_end() + "() const noexcept { return {}; }",
+                    )
+
+                    ends = true
+                }
+            } else if self._spell->data_forwarded(m) {
+                acc = self._access(acc, vis_pub(), false, at)
+                self._cg->out()->spell(
+                    at,
+                    self._spell->declared_return(
+                        m,
+                        d,
+                    ) + " " + LangMembers::cxx_data() + "()" + cq + " noexcept;",
+                )
+            }
         }
 
         return acc

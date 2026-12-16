@@ -698,9 +698,21 @@ pub fn expand_target_text(const text: string, const triple: string) -> [string] 
         return out
     }
 
-    var lv = find_target_level(target_family(triple), p.level)
+    var fam = target_family(triple)
+    var lv  = find_target_level(fam, p.level)
     if lv == null {
         return out
+    }
+
+    // The x86 levels count from the x86-64 baseline, which an x86-64 build
+    // always has and a 32-bit x86 build may lack.
+    var tt = llvm::Triple(llvm::Triple::normalize(kairo::sref(triple)))
+    if fam == TargetFamily::X86 && tt.getArch() == llvm::Triple::ArchType::x86 {
+        for var n in _words("cmov cx8 fxsr mmx sse sse2 x87") {
+            if !(n in out) {
+                out.push(n.copy())
+            }
+        }
     }
 
     for const *n in unwrap!(lv).adds {
