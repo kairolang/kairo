@@ -886,6 +886,12 @@ pub class FunctionDecl
     /// both fixed. The method's representative; written by RedeclMerge. A
     /// call never names it: the method's own C++ body dispatches to it.
     pub var member_spec_of: *FunctionDecl? = null
+    /// The generic closure this function stands for (ClosureExpr::
+    /// generic_owner): it owns the closure's generic parameters and is the
+    /// primary of each instance a call of the closure makes. In no scope's
+    /// table; nothing emits it, the closure is the lambda its instances are
+    /// of. Null on every other function. Written by TypeResolution.
+    pub var closure_of: *Expr? = null
     /// On a group's lead only: every member, in dispatch order, the lead
     /// included (WhereGuardCheck files them). The dispatcher's panic set is
     /// the union of theirs (Compiler/Spec/Panic.md#crashes-are-not-panics, where.mdx): EffectPropagation

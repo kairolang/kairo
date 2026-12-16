@@ -34,5 +34,5 @@ fn main() -> i32 {
 // --- lit wiring ---
 // RUN: { %kairo --type-check-only %s 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
 // CHECK-DAG: tuple_eq_generic_bound.k:10:12: error [R051E]: '==' on '(E, i32)' compares its elements, and 'E' needs a bound that grants 'Eq'
-// CHECK-DAG: tuple_eq_generic_bound.k:14:12: error [R025E]: '!=' on '(E, i32)' compares its elements, and 'E' needs a bound that grants 'Eq'; none of the bounds of 'E' does
+// CHECK-DAG: tuple_eq_generic_bound.k:14:12: error [R025E]: '!=' on '(i32, (E, i32))' compares its elements, and 'E' needs a bound that grants 'Eq'; none of the bounds of 'E' does
 // CHECK-DAG: tuple_eq_generic_bound.k:31:43: error [SC162E]: {{.*}}does not conform to 'Eq'

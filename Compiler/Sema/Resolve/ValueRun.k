@@ -43,6 +43,7 @@ import AST::Context::SymbolTable::{
 import AST::DeclFacts::{
     decl_generic_params,
     decl_methods,
+    peel_ref,
 }
 import AST::ExprFacts::strip_parens
 import AST::LangItems::tuple_field_name
@@ -80,6 +81,7 @@ import AST::Node::Expressions::{
     NamedInitializerExpr,
     RangeExpr,
     SizeOfExpr,
+    StmtExpr,
     SubscriptExpr,
     TupleLiteralExpr,
     TypeCastExpr,
@@ -128,6 +130,7 @@ import AST::Node::Statements::{
     WhileLoopStmt,
 }
 import AST::Node::Types::{
+    CXXLValueRefType,
     FixedArrayType,
     GenericParamType,
     TypeExpr,
@@ -186,6 +189,10 @@ pub class RunVar {
     pub var open:  bool     = false
     pub var parts: [*Type?]
     pub var bases: usize    = 0     ///< how many of `parts` are bases.
+    /// A reference local of a lowered body: the variable it names, and the
+    /// part of it. usize::MAX for a variable of its own.
+    pub var of:      usize   = usize::MAX
+    pub var of_path: [usize]
 
     pub fn RunVar(self) { }
 }
@@ -1843,7 +1850,7 @@ extend TypeResolution {
         var *e? = strip_parens(x)
         var ix  = self._run_var(e)
         if e == &null || ix != usize::MAX || !self._run_placed(e) {
-            return ix
+            return self._run_root(ix, path)
         }
 
         if isa<SubscriptExpr>(e) {
@@ -2384,21 +2391,40 @@ extend TypeResolution {
     }
 
     /// Declares `d` of the innermost frame, again in each turn of a loop.
-    priv fn _run_let(self, d: *Decl, t: *Type?, v: *Type?) {
-        var *fr = self._run_top()
-        for var i: usize = 0; i < fr->vars.size(); ++i {
-            if fr->vars[i].d == d {
-                fr->vars[i].t = t
-                fr->vars[i].v = v
-                return
-            }
-        }
-
+    priv fn _run_let(self, d: *Decl, t: *Type?, v: *Type?, of: *RunPlace? = null) {
         var x = RunVar()
         x.d = d
         x.t = t
         x.v = v
+        if of != &null {
+            x.of      = of->ix
+            x.of_path = of->path.copy()
+        }
+
+        var *fr = self._run_top()
+        for var i: usize = 0; i < fr->vars.size(); ++i {
+            if fr->vars[i].d == d {
+                fr->vars[i] = x
+                return
+            }
+        }
+
         fr->vars.push(x)
+    }
+
+    /// The variable `ix` is, or the one it refers to, that one's part
+    /// appended to `path`.
+    priv fn _run_root(self, ix: usize, path: *[usize]) -> usize {
+        if ix == usize::MAX || self._run_top()->vars[ix].of == usize::MAX {
+            return ix
+        }
+
+        var *x = &self._run_top()->vars[ix]
+        for var i: usize = 0; i < x->of_path.size(); ++i {
+            path->push(x->of_path[i])
+        }
+
+        return x->of
     }
 
     /// Operator `k` is a shift: of its left side's type.
@@ -2495,6 +2521,10 @@ extend TypeResolution {
             return self._run_invoke(cast<CallExpr>(e))
         }
 
+        if isa<StmtExpr>(e) {
+            return self._run_tail(cast<StmtExpr>(e), want)
+        }
+
         if isa<ChainExpr>(e) {
             var *ch = cast<ChainExpr>(e)
             return self._run_chain(ch, ch->steps.size())
@@ -2524,6 +2554,36 @@ extend TypeResolution {
         // `true`, `'a'`, a string, a size, braces
         var *v? = self._vx_node(e)
         return if (v != &null) => (self._run_value(e->range, unwrap!(v))) else => &null
+    }
+
+    /// `({ a; b; (v); })`, what another module's body has in place of a
+    /// `match` value or of operands with an order to keep: its statements,
+    /// then its last one's value. One that ends in no expression has none,
+    /// and null is then no failure.
+    priv fn _run_tail(self, se: *StmtExpr, want: *Type?) -> *Type? {
+        var n = se->body->body.size()
+        var *last? = if (n > 0
+                         && !is_null_addr(se->body->body[n - 1])) => (dyn_cast<ExpressionStmt>(
+                         se->body->body[n - 1],
+                     ))
+                     else => &null
+        var fl = self._run_block(
+            se->body,
+            if (last != &null) => (n - 1) else => n,
+        )
+
+        if fl == RunFlow::Stop {
+            return &null
+        }
+
+        if fl != RunFlow::Next {
+            return self._run_fail(
+                se->range,
+                "a jump out of this is not run at compile time",
+            )
+        }
+
+        return if (last != &null) => (self._run_expr(last->expr, want)) else => &null
     }
 
     /// Number literal `e`, negated under `neg`, at its type `t`.
@@ -2670,7 +2730,7 @@ extend TypeResolution {
     priv fn _run_cast(self, c: *TypeCastExpr) -> *Type? {
         var tu = TypeUtil(self.sc)
         var *t? = if (!is_null_addr(c->target)) => (canon_unqual(
-                      self._run_type(c->target),
+                      peel_ref(self._run_type(c->target)),
                   ))
                   else => &null
         if t == &null || c->resolved_op != &null || c->resolved_ctor != &null {
@@ -3214,8 +3274,8 @@ extend TypeResolution {
         var *e? = strip_parens(e0)
         var ix  = self._run_var(e)
         if ix != usize::MAX {
-            p->ix = ix
             p->t  = self._run_top()->vars[ix].t
+            p->ix = self._run_root(ix, &p->path)
             return true
         }
 
@@ -3881,9 +3941,10 @@ extend TypeResolution {
         return usize::MAX
     }
 
-    priv fn _run_block(self, c: *CompoundStmt) -> RunFlow {
+    /// Runs the statements of `c`, the first `count` of them.
+    priv fn _run_block(self, c: *CompoundStmt, count: usize = usize::MAX) -> RunFlow {
         var i = if (self._run_seek) => (self._run_label(c)) else => 0
-        while i < c->body.size() {
+        while i < c->body.size() && i < count {
             var *s = c->body[i]
             if is_null_addr(s) {
                 i += 1
@@ -4107,7 +4168,24 @@ extend TypeResolution {
             return RunFlow::Stop
         }
 
-        var *t? = if (vd->type_ != &null) => (self._run_type(vd->type_)) else => &null
+        // A lowered body's reference local is the place it names: a copy of
+        // what is there would miss the stores made through either.
+        var *vt? = if (vd->type_ != &null) => (unwrap!(vd->type_)->canonical) else => &null
+        var lref = isa_and_present<CXXLValueRefType>(vt)
+        if (vd->place_ref || lref) && self._run_placed(vd->init) {
+            var p = RunPlace()
+            if !self._run_place(unwrap!(vd->init), &p) {
+                return RunFlow::Stop
+            }
+
+            self._run_let(d, p.t, &null, &p)
+            return RunFlow::Next
+        }
+
+        var *t? = if (vd->type_ != &null) => (canon_unqual(
+                      peel_ref(self._run_type(vd->type_)),
+                  ))
+                  else => &null
         if vd->type_ != &null && t == &null {
             return RunFlow::Stop
         }

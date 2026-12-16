@@ -484,6 +484,44 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         b.emit()
     }
 
+    /// `e`, the `@unwind` or `@no_unwind` `nm`, on a function `f` that a
+    /// header declares too: such a function has the header's exception
+    /// specification (StmtTyping::_stamp_no_unwind), so an attribute that
+    /// says otherwise would do nothing. An out-of-line definition is linked to
+    /// the header's declaration; an `ffi` function is not, and its
+    /// ffi_noexcept is set only where a header declares it `noexcept`.
+    priv fn _check_unwind_header(self, e: *AnnotationEntry, const nm: string, f: *FunctionDecl) {
+        var unsafe *head  = f->first_decl()
+        var        linked = decl_is_imported(unsafe (head as *FunctionDecl?))
+        var        sure   = if (linked) => (head->ffi_noexcept) else => f->ffi_noexcept
+        if sure == (nm == LangAttrs::no_unwind()) || (!linked && !sure) {
+            return
+        }
+
+        var an   = LangAttrs::quoted(nm)
+        var is   = if (sure) => ("is 'noexcept'") else => "is not 'noexcept'"
+        var rule = "a function that a header declares is 'noexcept' exactly when the header says so"
+        var b = self.sc->diag->report(
+            DiagID::SC267E,
+            e->range.start,
+            f"{an} contradicts the header's declaration of '{self._tu.decl_name(f)}', which {is}",
+        )
+
+        b.first(e->range)
+        if linked {
+            b.note(
+                DiagCode(DiagID::SC267N),
+                head->range.start,
+                "declared here; " + rule,
+            )->child_first(head->range)
+        } else {
+            b.note(e->range.start, rule)
+        }
+
+        b.remove(e->range, "remove " + an)
+        b.emit()
+    }
+
     /// Placement error of the file-scope target line: anywhere but the
     /// file's first item, which ASTParse takes, it is misplaced.
     priv fn _file_target_misplaced(self, e: *AnnotationEntry) {
@@ -2169,6 +2207,8 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
                     d->range,
                     "declaration",
                 )
+            } else {
+                self._check_unwind_header(e, nm, cast<FunctionDecl>(d))
             }
 
             return

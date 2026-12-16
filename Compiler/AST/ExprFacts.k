@@ -23,7 +23,10 @@
 /// ------------------------------------------------------------------------ ///
 
 import AST::ASTSupport::FrozenList
-import AST::DeclFacts::peel_ref
+import AST::DeclFacts::{
+    is_global_storage,
+    peel_ref,
+}
 import AST::Kind::ExprKind::ExprKind
 import AST::Node::Base::{
     Decl,
@@ -47,12 +50,14 @@ import AST::Node::Casting::{
 import AST::Node::Declarations::{
     FunctionDecl,
     ParamDecl,
+    StorageClass,
     VariableDecl,
 }
 import AST::Node::Expressions::{
     AssignOperatorExpr,
     BinaryOperatorExpr,
     CallExpr,
+    ClosureExpr,
     EvalExpr,
     IfExpr,
     ImplicitBoundaryCastExpr,
@@ -582,6 +587,46 @@ extend CalleeOpt impl FlagBit<u8> {
     inline fn bit(const self) -> u8 {
         return self as u8
     }
+}
+
+/// The generic closure `d` holds: `d` is a `var` or `const` of a function
+/// body with no written type, initialized with a closure that declares
+/// generic parameters, the one form a generic closure is kept and called in
+/// (closures.mdx, Generic Closures). Null for any other declaration.
+pub fn generic_closure_of(d: *Decl?) -> *ClosureExpr? {
+    var *v? = dyn_cast_if_present<VariableDecl>(d)
+    if v == &null
+        || v->init == &null
+        || (v->storage != StorageClass::Var && v->storage != StorageClass::Const)
+        || is_global_storage(v) {
+        return &null
+    }
+
+    // a written type is one `fn` signature, which a generic closure has not
+    if v->type_ != &null && unwrap!(v->type_)->range.is_valid() {
+        return &null
+    }
+
+    var *c? = dyn_cast_if_present<ClosureExpr>(strip_parens(v->init))
+    if c == &null || c->generic_params.size() == 0 {
+        return &null
+    }
+
+    return c
+}
+
+/// The generic closure `call` calls by its variable's name, or null.
+pub fn called_generic_closure(call: *CallExpr?) -> *ClosureExpr? {
+    if call == &null {
+        return &null
+    }
+
+    var *ni? = dyn_cast_if_present<NamedIdentExpr>(strip_parens(call->callee))
+    if ni == &null {
+        return &null
+    }
+
+    return generic_closure_of(ni->resolved_decl)
 }
 
 /// The declaration the callee expression `callee` names: through

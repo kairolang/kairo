@@ -321,7 +321,7 @@ import Token::TokenKind::{
 /// NOT in any symbol table (they come off the declaring node), so T
 /// keeps its own stack exactly as N keeps a locals stack.
 pub class GenericFrame {
-    pub var owner:  *Decl?                                      = null ///< the declaring decl; null for a closure.
+    pub var owner:  *Decl?                                      = null ///< the declaring decl; null for a closure with no generic parameters.
     pub var params: FrozenList<*Declarations::GenericParamDecl>
     pub var ctx:    *ASTContext?                                = null ///< where `params`' names live; null for this TU.
 
@@ -3383,9 +3383,12 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         for var i: usize = 0; i < ch->steps.size() && i < count; ++i {
             var *d?  = ce.scope_path(ch, i, true)
             var *td? = dyn_cast_if_present<Declarations::TypeAliasDecl>(d)
-            if td != &null && td->aliased != &null {
+            if td != &null && !td->is_associated {
+                // an alias may follow its use, as a class may
                 d = decl_pattern(
-                    ce.tu.record_decl(canon_unqual(unwrap!(td->aliased)->canonical)),
+                    ce.tu.record_decl(
+                        canon_unqual(self._expand_alias(td, ch->range)),
+                    ),
                 )
             }
 
@@ -8199,7 +8202,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return n
         }
 
-        self._push_frame(&null, n->generic_params)
+        self._push_frame(self._closure_owner(n), n->generic_params)
         var *out = RecursiveASTVisitor<TypeResolution>::traverse_closure_expr(
             self,
             n,
@@ -8207,6 +8210,45 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         self._pop_frame()
         return out
+    }
+
+    /// What a generic closure's parameters are uniqued on
+    /// (ClosureExpr::generic_owner), made on the first walk: a function in
+    /// no table that shares the closure's parameters, result and body, so
+    /// deduction, substitution, the instance registry and the speller read
+    /// them as a function template's. ControlTyping names it after the
+    /// variable it is stored in. Null for a closure with none.
+    priv fn _closure_owner(self, n: *ClosureExpr) -> *Decl? {
+        if n->generic_params.size() == 0 {
+            return &null
+        }
+
+        if n->generic_owner == &null {
+            var tok = Token()
+            tok.kind  = TokenKind::LitIdentifier
+            tok.range = SourceRange::from_bounds(n->range.start, 2 as u32)
+            tok.imm   = self.sc->imm_table()->intern_ident_copy("fn")
+            var *f = Declarations::FunctionDecl::create(
+                self.sc->ctx,
+                n->range,
+                tok,
+                self.cur_dc,
+            )
+
+            f->semantic_dc    = self.cur_dc
+            f->lexical_dc     = self.cur_dc
+            f->is_implicit    = true
+            f->generic_params = n->generic_params
+            f->params         = n->params
+            f->return_type    = n->return_type
+            f->body_kind      = n->body_kind
+            f->body_block     = n->body_block
+            f->body_expr      = n->body_expr
+            f->closure_of     = n
+            n->generic_owner  = f
+        }
+
+        return n->generic_owner
     }
 
     /// The header is done: the body's members are in scope from here on.
@@ -8703,8 +8745,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         // _type_of_decl), so stamping from the same value here is what makes
         // `param -> owner` and `canonical -> owner` the same answer, which is
         // what ChainBinding's bound lookup stands on. Guarded on null so a
-        // closure frame (owner null by construction) never clears a real
-        // owner and a re-entered frame is idempotent.
+        // closure's frame with no generic parameters (owner null) never
+        // clears a real owner and a re-entered frame is idempotent.
         if owner == &null {
             return
         }
@@ -8741,7 +8783,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// The owner walk skips Block and Lambda scopes rather than stopping at
     /// them: a statement-scope decl sits in a Block, and the function's
     /// params (`fn <T> f() { type A = *T }`) are past it. A closure's
-    /// generic params are not rebuilt (its frame has no owner decl).
+    /// generic params are not rebuilt (no scope is its generic_owner).
     ///
     /// A decl with no semantic dc (a statement-scope alias) keeps the whole
     /// current state: see the branch below for why that state is its own.

@@ -1651,10 +1651,17 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// `d`, a function or a type, is a member of a generic record at any
     /// depth (`Box<T>::f`, `Outer<T>::Gin<U>`, `Outer<T>::Inner::g<U>`); its
     /// own generic params aside. A member of an extension is not: its scope
-    /// struct is no template.
+    /// struct is no template. A generic closure's function
+    /// (FunctionDecl::closure_of) counts: its instances are the lambda's
+    /// call operator's, which the closure's own body instantiates.
     fn _member_of_template(self, d: *Decl?) -> bool {
         if d == &null || !(isa<Declarations::FunctionDecl>(d) || self._is_type_decl(unwrap!(d))) {
             return false
+        }
+
+        var *fd? = dyn_cast_if_present<Declarations::FunctionDecl>(d)
+        if fd != &null && fd->closure_of != &null {
+            return true
         }
 
         var *dc? = d->semantic_dc

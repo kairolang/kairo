@@ -76,6 +76,7 @@ import AST::Node::Types::{
     GenericParamType,
     PointerType,
 }
+import AST::OperatorFacts::OperatorFacts
 import Codegen::Emit::Calls
 import Codegen::Emit::Ctors
 import Codegen::Emit::Decls
@@ -1029,12 +1030,15 @@ extend EmitIR {
     /// write a keyword there, and the use token's own spelling (`__x23type`,
     /// Speller::ident_safe) names no member. A Kairo member keeps the
     /// spelling its declaration and every use share, unless its declaration
-    /// is named apart (an unsafe overload, DeclFacts::decl_unsafe_named_apart).
+    /// is named apart (an unsafe overload, DeclFacts::decl_unsafe_named_apart;
+    /// a `begin` / `end` an `op in` moves, OperatorFacts::cxx_range_renamed).
     prot fn _member_name(self, st: *ChainExpr::Step) {
         var t   = unwrap!(st->name)->name
         var *d? = st->resolved_decl
+        var *f? = dyn_cast_if_present<FunctionDecl>(d)
         if decl_named_by_header(d)
-            || decl_unsafe_named_apart(dyn_cast_if_present<FunctionDecl>(d)) {
+            || decl_unsafe_named_apart(f)
+            || OperatorFacts::cxx_range_renamed(f) {
             var nm = self._spell.leaf(d)
             if nm != "<?>" {
                 self._cg->out()->create_ident(t.range, nm)

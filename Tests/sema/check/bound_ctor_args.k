@@ -2,14 +2,6 @@
 // requirement of one of T's bounds (interfaces-requirements.mdx, Constructor
 // Requirements), so its arguments are checked against that requirement's
 // parameters, with Self as T, like any call: a `string` is not an `i32`.
-//
-// XFAIL: *
-// Waits on checking `T(args)` in a bounded body against the
-// bound's constructor requirement.
-// Today CallTyping::_param_ctor_call matches the ARITY only,
-// so `T("seven")` type-checks and clang decides it per instance. The error
-// code is not decided; the check below asks for an error at the call. When
-// it XPASSes, delete the XFAIL and pin the code and message.
 
 interface Sized {
     fn Sized(self, n: i32)
@@ -21,7 +13,7 @@ fn <T impl Sized> good() -> T {
 
 fn <T impl Sized> bad() -> T {
     return T("seven")
-// CHECK: bound_ctor_args.k:[[@LINE-1]]:{{[0-9]+}}: error [{{[A-Z]+[0-9]+}}E]:
+// CHECK: bound_ctor_args.k:[[@LINE-1]]:{{[0-9]+}}: error [SC063E]: no matching overload for call to 'T'
 }
 
 // --- lit wiring -----------------------------------------------------------

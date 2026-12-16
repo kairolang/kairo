@@ -134,7 +134,7 @@ fn fine(b: bool) {
 enum Late derives u8 { A = 3, B = 4 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
+// RUN: { %kairo %s --type-check-only --cmax-errors=0 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
 // CHECK: enum_no_zero_default.k:20:8: error [SC173E]: constructor of 'Empty' does not initialize field 'c', and 'Col' is an enum with no variant of value 0, so no variant is its default
 // CHECK: enum_no_zero_default.k:22:8: error [SC173E]: field 'c' is not initialized on every path through the constructor of 'Half', and 'Col' is an enum with no variant of value 0, so no variant is its default
 // CHECK: enum_no_zero_default.k:23:14: error [SC179E]: static field 'count' is declared without an initializer, and 'Col' is an enum with no variant of value 0, so no variant is its default; Kairo has no uninitialized variables

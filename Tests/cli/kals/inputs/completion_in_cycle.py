@@ -66,7 +66,9 @@ def session(args, asks):
             with open(os.path.join(root, name), "w") as f:
                 f.write(text)
         c = Client(sys.argv[2], root, env={"KALS_LIVE_CHECK": "1", "KAIRO_LIVE_DEBUG": "1"})
-        c.start(options={"indexCompletion": False})
+        # The diagnostics of each edit are a check of the whole cycle too: not
+        # until well after the list they would be counted with.
+        c.start(options={"indexCompletion": False, "debounceMs": 5000})
         c.open("main.k")
         c.open("left.k")
         print("settled:", "yes" if c.settle() else "no")

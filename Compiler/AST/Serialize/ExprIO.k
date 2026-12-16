@@ -964,6 +964,7 @@ fn io_closure_expr(ar: *ASTArchive, n: *Expressions::ClosureExpr) {
         )
 
         ar->sema_none<Type>(n->panic_result, "ClosureExpr::panic_result")
+        ar->sema_none<Decl>(n->generic_owner, "ClosureExpr::generic_owner")
         // ClosureCaptures' resolution of the capture list.
         ar->sema_zero(n->held.size() as u64, "ClosureExpr::held")
         ar->sema_false(n->caps_resolved, "ClosureExpr::caps_resolved")

@@ -24,8 +24,8 @@ ffi "c++" import "clang/AST/DeclTemplate.h"
 /// specialization or the typedef is not in `std`. `spec` is a
 /// clang::ClassTemplateSpecializationDecl the owning header set still holds.
 ///
-/// The caller holds that set's sema_lock(); go through
-/// ForeignInstantiate::preferred_alias, which takes it.
+/// The caller holds that set's sema_lock(), as an import does. A message
+/// reads ForeignInstantiate::preferred_alias.
 pub fn clang_preferred_alias(spec: unsafe *const void) -> string {
     if spec == &null {
         return ""
@@ -41,6 +41,10 @@ pub fn clang_preferred_alias(spec: unsafe *const void) -> string {
     if pat == &null {
         return ""
     }
+
+    // the first declaration may have no attribute: each one takes those of
+    // the ones before it
+    pat = pat->getMostRecentDecl()
 
     var unsafe *cctx = unsafe &sd->getASTContext()
     var        want  = (cctx->getCanonicalTagType(sd)).getAsOpaquePtr()

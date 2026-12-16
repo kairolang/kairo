@@ -39,7 +39,10 @@ fn main() -> i32 {
 // DIAG-NOT: {{error|warning}}
 // RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-NOT: internal compiler error
-// CXX: T{}
+// CXX: return T {
+// CXX-NEXT: };
+// CXX: T t = T {
+// CXX-NEXT: };
 
 // REQUIRES: clang
 // RUN: rm -f %t.exe

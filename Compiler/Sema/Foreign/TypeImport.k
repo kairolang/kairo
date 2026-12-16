@@ -89,6 +89,7 @@ import AST::Node::Types::{
     OpaqueFFIType,
     PointerType,
 }
+import Native::ClangPreferredName::clang_preferred_alias
 import Sema::Foreign::ForeignRegistry::ForeignRegistry
 import Sema::Resolve::NameLookup::NameLookup
 import Support::Ascii::utf8_floor
@@ -1082,7 +1083,15 @@ pub class TypeImport {
             }
 
             if e != &null && !is_null_addr(self.reg) && !alias_arg {
-                self.reg->note_spec(e->decl, unsafe (spec as unsafe *void))
+                if self.reg->note_spec(e->decl, unsafe (spec as unsafe *void)) {
+                    var al = clang_preferred_alias(
+                        unsafe (spec as unsafe *const void),
+                    )
+
+                    if !al.is_empty() {
+                        self.reg->note_alias(unwrap!(e->decl), al)
+                    }
+                }
             }
 
             var *inst? = if (e != &null) => (e->decl) else => rep

@@ -49,6 +49,7 @@ import AST::Context::DeclContext::DeclContextKind
 import AST::Context::SymbolTable::DeclName
 import AST::ExprFacts::{
     expr_instance_typed,
+    generic_closure_of,
     subscript_of,
 }
 import AST::Kind::DeclKind::to_string
@@ -88,6 +89,7 @@ import AST::Node::Declarations::{
     EnumVariantDecl,
     FieldDecl,
     FnModifier,
+    FunctionDecl,
     GenericParamDecl,
     ParamDecl,
     VariableDecl,
@@ -1352,6 +1354,21 @@ pub class <T: type> ControlTyping {
         var params: [*Type]
         var modes:  [ParamMode]
         var ok                  = true
+
+        // A generic closure is typed only as the initializer of the local it
+        // is called through: its `fn` type names its own parameters, which
+        // each call deduces (CallTyping::_closure_instance). Anywhere else it
+        // stays untyped, as FeatureGateCheck reports it.
+        var generic                = n->generic_params.size() > 0
+        var held:   *VariableDecl? = null
+        if generic {
+            held = self._generic_closure_var(n)
+            if held == &null {
+                self.dyn()->mark_unknown(n)
+                ok = false
+            }
+        }
+
         for var i: usize = 0; i < n->params.size(); ++i {
             var *p = n->params[i]
             if is_null_addr(p) {
@@ -1472,7 +1489,14 @@ pub class <T: type> ControlTyping {
         // `unsafe fn`, so it goes where a C function pointer is wanted, and
         // widens to a `fn` value anywhere else (Conversion's fn rung). A
         // `var` it initializes is a `fn` value (StmtTyping::_fn_value_decay).
-        var raw = self._captures_nothing(n)
+        // A generic one is neither: it is only ever called by its name.
+        var raw = !generic && self._captures_nothing(n)
+        if held != &null && n->generic_owner != &null {
+            var gf: *FunctionDecl = unwrap!(n->generic_owner)
+            gf->name        = unwrap!(held)->name
+            gf->return_type = n->return_type
+        }
+
         return self.dyn()->sc->types->func(
             &params,
             &modes,
@@ -1481,6 +1505,24 @@ pub class <T: type> ControlTyping {
             &pset,
             raw,
         )
+    }
+
+    /// The local whose initializer is being typed, when that initializer is
+    /// generic closure `n` (generic_closure_of): the one place `n` is typed.
+    /// Null anywhere else. The walk and a use's demand both type a local's
+    /// initializer as the innermost declaration in progress.
+    priv fn _generic_closure_var(self, n: *Expressions::ClosureExpr) -> *VariableDecl? {
+        var k: usize = self.dyn()->sc->rstate.stack.size()
+        if k == 0 {
+            return &null
+        }
+
+        var d: *Decl? = self.dyn()->sc->rstate.stack[k - 1].decl
+        if generic_closure_of(d) != n {
+            return &null
+        }
+
+        return dyn_cast_if_present<VariableDecl>(d)
     }
 
     /// `n`'s free bindings (FreeVarScan, the scan ClosureCaptures decides
@@ -1722,14 +1764,11 @@ pub class <T: type> ControlTyping {
                 continue
             }
 
-            // Either side dependent: whether `v: T` converts to `.x: T` is the
-            // instance's question, asked again once T is known.
+            // A dependent value into a concrete field is the instance's
+            // question, asked again once T is known. Into a dependent one it
+            // is judged as any initializer is (check_convertible).
             var *vt? = unwrap!(f->value)->type_
-            if ft != &null && ft->is_dependent() {
-                continue
-            }
-
-            if vt != &null && vt->is_dependent() {
+            if vt != &null && vt->is_dependent() && (ft == &null || !ft->is_dependent()) {
                 continue
             }
 
@@ -2210,13 +2249,9 @@ pub class <T: type> ControlTyping {
                 continue
             }
 
-            // Either side dependent: the instance's question, as for a record.
+            // A dependent value into a concrete field: as for a record.
             var *vt? = unwrap!(f->value)->type_
-            if ft != &null && ft->is_dependent() {
-                continue
-            }
-
-            if vt != &null && vt->is_dependent() {
+            if vt != &null && vt->is_dependent() && (ft == &null || !ft->is_dependent()) {
                 continue
             }
 

@@ -3,7 +3,7 @@
 // parameter whose length or element type the instance gives.
 struct Cfg {
     var sizes: [usize; 2]
-    var pair:  (usize, bool)
+    var pair:  (usize, bool) = (0, false)
     var inner: Step
 }
 

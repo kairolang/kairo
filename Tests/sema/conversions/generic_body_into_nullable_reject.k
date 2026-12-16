@@ -78,6 +78,15 @@ fn <T, U> same_null(a: U?) -> T? requires __builtin_is_same<T, U>() {
     return a
 }
 
+enum <T> Slot {
+    Full { v: T },
+    Empty,
+}
+
+fn <T, U> filled(a: U) {
+    var s = Slot<T>::Full { v: a }
+}
+
 fn main() -> i32 {
     return 0
 }
@@ -99,3 +108,4 @@ fn main() -> i32 {
 // CHECK: :47:12: error [SC028E]: cannot convert 'U' to 'T?'
 // CHECK: :52:12: error [SC028E]: cannot convert 'U' to 'T'{{$}}
 // CHECK: :53:12: error [SC028E]: cannot convert 'U' to 'T'{{$}}
+// CHECK: :87:32: error [SC028E]: cannot convert 'U' to 'T'{{$}}

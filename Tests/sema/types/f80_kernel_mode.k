@@ -1,11 +1,10 @@
 // --kernel-mode on x86-64 emits no x87 instruction, so f80 does not exist
-// there: the spelling that names one is P003E, the type, a literal's suffix and
-// a limit. i686 keeps x87 under --kernel-mode, and a normal build has f80.
+// there: the type and a literal's suffix are P003E (f80_kernel_mode_limit.k has
+// the limits). i686 keeps x87 under --kernel-mode, and a normal build has f80.
 
 eval if defined!(VALUES) {
     fn values() -> i32 {
         var a = 1.5f80
-        var b = f80::MAX
         return 0
     }
 } else {
@@ -17,12 +16,11 @@ fn main() -> i32 {
 }
 
 // TYPES-NOT: error
-// TYPES: f80_kernel_mode.k:12:16: error [P003E]: 'f80' needs x87, which --kernel-mode turns off
+// TYPES: f80_kernel_mode.k:11:16: error [P003E]: 'f80' needs x87, which --kernel-mode turns off
 // TYPES: note [I900N]: the effective target is 'x86_64-{{.*}}'; with --kernel-mode its f32 and f64 are computed in integer registers
 // TYPES: note [I900N]: use 'f64', or build without --kernel-mode; see --explain P003E
 // VALUES-NOT: error
-// VALUES-DAG: f80_kernel_mode.k:7:17: error [P003E]: 'f80' needs x87
-// VALUES-DAG: f80_kernel_mode.k:8:17: error [P003E]: 'f80' needs x87
+// VALUES: f80_kernel_mode.k:7:17: error [P003E]: 'f80' needs x87, which --kernel-mode turns off
 // HAVE-NOT: P003E
 
 // --- lit wiring -----------------------------------------------------------

@@ -26,4 +26,4 @@ fn apart(a: Two<[1, 2]>) { var b: Two<[2; 2]> = a }
 // CHECK-DAG: :11:{{[0-9]+}}: error [SC028E]: {{.*}}a list of 1, and a '[u8; 2]' has 2
 // CHECK-DAG: :12:{{[0-9]+}}: error [R060E]: 'A' is a generic value parameter; it takes a compile-time value, not a type
 // CHECK-DAG: :14:{{[0-9]+}}: error [SC193E]: {{.*}}300, which a 'u8' cannot hold
-// CHECK-DAG: :17:{{[0-9]+}}: error [SC028E]: cannot convert 'Two<[1, 2]>' to 'Two<[2, 2]>'
+// CHECK-DAG: :18:{{[0-9]+}}: error [SC028E]: cannot convert 'Two<[1, 2]>' to 'Two<[2, 2]>'

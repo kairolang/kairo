@@ -38,6 +38,7 @@ import AST::DeclFacts::{
     param_type_pack_param,
     peel_ref,
 }
+import AST::ExprFacts::called_generic_closure
 import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::{
     LowerTargets,
@@ -324,6 +325,19 @@ extend EmitIR {
                 self._cg->out()->spell(n->callee->range, dc)
             } else {
                 self.emit(n->callee)
+            }
+
+            // A generic closure's local is its generic lambda
+            // (_generic_closure_local): its parameters are passed as a
+            // generic function's are, which deduces none of them, so the
+            // call names its instance's arguments.
+            if n->instance != &null && called_generic_closure(n) != &null {
+                self._cg->out()->spell(
+                    n->callee->range,
+                    ".template operator()" + self._spell.args_str(
+                        unwrap!(n->instance)->args,
+                    ),
+                )
             }
 
             self._cg->out()->synth_at_end(n->callee->range, clang::tok::l_paren)

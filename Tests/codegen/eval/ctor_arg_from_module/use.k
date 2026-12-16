@@ -6,6 +6,12 @@ fn main() -> i32 {
     var a: lib::Board<lib::Cell(17, 10)>           = lib::here()
     var b: lib::Board<lib::Cell { row: 1, col: 3 }> = a
     var c: lib::Board<lib::Cell(18, 10)>           = b
+    var d: lib::Pick<lib::Mix { a: 17, b: 105 }>   = lib::Pick<lib::Mix(7)>()
+    var m                                          = lib::Mix(7)
+    if d.a() != m.a || d.b() != m.b {
+        return 1
+    }
+
     return c.at() + lib::Board<lib::Cell(2, 5)>().at() // 13 + 2
 }
 

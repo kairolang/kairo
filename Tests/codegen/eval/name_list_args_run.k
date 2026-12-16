@@ -49,9 +49,9 @@ class <T, eval R: Row<T>> Cells {
     fn last(const self) -> T { return R.cells[1] }
 }
 
-class <T> Hold {
-    var v: T
-    fn Hold(self, v: T) { self.v = v }
+class <T> Size {
+    fn Size(self) { }
+    fn get(const self) -> i32 { return sizeof T as i32 }
 }
 
 fn <eval N: usize, eval M: usize> span() -> Span<(N, M)> { return Span<(N, M)>() }
@@ -62,11 +62,7 @@ fn <eval C: Color> paint() -> i32 { return Paint<[C]>().green() }
 fn <eval A: [i32; 2]> keep() -> Keep<Box { data: A }> { return Keep<Box { data: A }>() }
 fn <eval A: [i32; 2]> deep() -> i32 { return Deep<Grid { rows: [A, A] }>().sum() }
 fn <T, eval A: [T; 2]> cells() -> T { return Cells<T, Row<T> { cells: A }>().last() }
-fn <T> pair(a: T, b: T) -> T {
-    var h = Hold<(T, T)>((a, b))
-    var l = Hold<[T; 2]>([a, b])
-    return h.v.0 + l.v[1]
-}
+fn <T> pair() -> i32 { return Size<(T, T)>().get() + Size<[T; 2]>().get() }
 
 fn main() -> i32 {
     // one type for equal values
@@ -84,8 +80,8 @@ fn main() -> i32 {
     r += paint<Color::Green>() + Paint<[Color::Red]>().green() // 1 + 0
     r += g.last() + deep<[3, 4]>()                             // 2 + 7
     r += cells<i32, [1, 5]>()                                  // 5
-    r += pair<i32>(1, 2)                                       // 3
-    return r                                                   // 109
+    r += pair<i32>()                                           // 8 + 8
+    return r                                                   // 122
 }
 
 // --- lit wiring -----------------------------------------------------------
@@ -96,4 +92,4 @@ fn main() -> i32 {
 // RUN: rm -rf %t.d
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -o %t.exe --cache-dir %t.d
-// RUN: %t.exe; test $? -eq 109
+// RUN: %t.exe; test $? -eq 122

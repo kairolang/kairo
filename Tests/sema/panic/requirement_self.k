@@ -1,12 +1,10 @@
-// A panicking interface requirement whose result names `Self`: its panic
-// result is spelled outside the witness (every conformer returns it), where
-// `Self` has no C++ type, and codegen stopped on the interface with an
-// internal error (I003E) -- for the declaration alone, a conformer, a call
-// through a bound in method form (`a.add(a)`), and since that case lowers
-// panicking operators, the operator form (`a + a`) too. It is SC116E at
-// the requirement, with a note at the result. A requirement whose result
-// is a concrete type works, operator form included
-// (Tests/codegen/panic/operators.k, `Gauge`).
+// A panicking interface requirement whose result names `Self`, in operator
+// form (`a + a`) and method form (`a.add(a)`), is accepted: each conformer
+// returns its own type and a call through a bound returns the bound's
+// (Tests/codegen/panic/requirement_self_method.k runs them). A requirement
+// whose result is a concrete type works too, operator form included
+// (Tests/codegen/panic/operators.k, `Gauge`). A generic interface's stays
+// SC116E (Tests/sema/panic/requirement_self_generic_gated.k).
 struct E { var c: i32 }
 
 interface Add {
@@ -33,8 +31,5 @@ fn <T impl Measure> plus_one(a: T) panic -> i32 { return a + 1 }
 fn main() -> i32 { return 0 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error [" --implicit-check-not="warning ["
-// CHECK: requirement_self.k:13:35: error [SC116E]: a panicking interface requirement whose result names 'Self' ('op +') is not yet supported
-// CHECK-NEXT: requirement_self.k:13:47: note [SC116N]: its result names 'Self' here
-// CHECK: requirement_self.k:16:33: error [SC116E]: a panicking interface requirement whose result names 'Self' ('add') is not yet supported
-// CHECK-NEXT: requirement_self.k:16:45: note [SC116N]: its result names 'Self' here
+// RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --allow-empty --implicit-check-not="error [" --implicit-check-not="warning ["
+// CHECK-NOT: error [

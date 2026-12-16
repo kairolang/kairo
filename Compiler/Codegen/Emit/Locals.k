@@ -933,6 +933,10 @@ extend EmitIR {
             return
         }
 
+        if self._generic_closure_local(n) {
+            return
+        }
+
         if n->dtor_mode != LocalDtor::Scope && self._union_local_decl(n, self._in_for_init) {
             return
         }

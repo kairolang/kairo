@@ -57,7 +57,7 @@ struct Table {
     var best: i32      = 0
     eval fn Table(self, step: i32) {
         for i in 0..4 {
-            self.rows[i] = (i as i32) * step
+            self.rows[i] = i * step
         }
 
         var at: usize = 0
@@ -115,7 +115,7 @@ struct Byte {
 
 class <eval B: Byte> Holds {
     fn Holds(self) { }
-    fn get(const self) -> i32 { return B.v as i32 }
+    fn get(const self) -> i32 { return B.v }
 }
 
 eval ORIGIN: P = P(1, 2)

@@ -86,7 +86,6 @@ import AST::DeclFacts::{
     decl_fill_failed,
     decl_foreign_fill,
     decl_instantiated_from,
-    decl_is_instance,
     decl_origin_fid,
     decl_origin_set,
     decl_publish_fill,
@@ -123,7 +122,6 @@ import Native::ClangMoveWalk::{
     CxxMoveCache,
     CxxMoveWalk,
 }
-import Native::ClangPreferredName::clang_preferred_alias
 import Native::ClangPurity::clang_decl_purity
 import Native::ClangTarget::clang_decl_target
 import Native::Thread::sema_mint_rank
@@ -1317,35 +1315,14 @@ pub class ForeignInstantiate {
         return clang_decl_purity(cd)
     }
 
-    /// The path under `cxx` that clang's own type printer would write for the
-    /// instance `shell`, from the preferred_name attribute of its template
+    /// The path that clang's own type printer would write for the instance
+    /// `shell`, from the preferred_name attribute of its template
     /// (`cxx::std::string_view` for `basic_string_view<char>`), "" when the
-    /// shell was not imported from a specialization the attribute names. Read
-    /// when a diagnostic prints the type; never an identity or a mangled name.
+    /// shell was not imported from a specialization the attribute names. For
+    /// a diagnostic that prints the type; never an identity or a mangled name.
     pub fn preferred_alias(self, shell: *Decl?) -> string {
-        if shell == &null || !decl_is_instance(shell) {
-            return ""
-        }
-
-        var unsafe *spec  = self._reg->spec_of(unwrap!(shell))
-        var        *prim? = decl_instantiated_from(shell)
-        var unsafe *hs    = unsafe (decl_origin_set(prim) as unsafe *HeaderSet)
-        if spec == &null || hs == &null || !hs->alive() {
-            return ""
-        }
-
-        var        slock = kairo::std::LockGuard(*hs->sema_lock())
-        var unsafe *sd   = unsafe (spec as unsafe *clang::ClassTemplateSpecializationDecl)
-        if unsafe &sd->getASTContext() != hs->ast() {
-            return ""
-        }
-
-        var p = clang_preferred_alias(spec)
-        if p.is_empty() {
-            return ""
-        }
-
-        return cxx_root_name() + "::" + p
+        var p = if (shell != &null) => (self._reg->alias_of(unwrap!(shell))) else => ""
+        return if (p.is_empty()) => (p) else => cxx_root_name() + "::" + p
     }
 
     /// The target attribute string the imported function `f` is declared

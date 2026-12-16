@@ -5644,18 +5644,21 @@ group = "declarations"
     """
 
 [SC267]
-brief = "'@unwind' and '@no_unwind' together"
+brief = "contradicting unwind attribute"
 group = "attributes"
 
     [SC267.E]
     explain = """
-    # '@unwind' and '@no_unwind' together
+    # contradicting unwind attribute
 
-    they contradict.
+    `@unwind` and `@no_unwind` on one function contradict. so does either on a
+    function that a C or C++ header declares, when the header says otherwise:
+    such a function is `noexcept` exactly when the header says so.
 
     ## how to fix
 
-    keep one.
+    keep one of the two. on a header's function, remove the attribute, or
+    change `noexcept` in the header.
     """
 
     [SC267.N]

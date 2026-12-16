@@ -653,11 +653,15 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     /// `Display_witness<typename Store_witness<T>::Item>`), and its bounds
     /// are Substitution::bound_ifaces', the one list every reader shares.
     priv fn _declaring_iface(self, me: *Type, f: *FunctionDecl?) -> *Type? {
-        // A dependent tuple's `==`: no bound is the tuple's own, the witness
-        // is the one of the interface that declares `f`, below.
-        if !isa<GenericParamType>(me) && !isa<AssocType>(me) && !self.tu.is_tuple(me) {
+        // A dependent tuple's `==`: no bound is the tuple's own, its witness
+        // is Eq's.
+        if self.tu.is_tuple(me) && self._has_requirement(self.tu.eq_iface(), f) {
+            return self.tu.eq_iface()
+        }
+
+        if !isa<GenericParamType>(me) && !isa<AssocType>(me) {
             kairo::std::ice_fail(
-                "ExtensionLowering: a requirement call on a receiver that is neither a bounded generic parameter, an associated type nor a tuple; witness Self must be dependent",
+                "ExtensionLowering: a requirement call on a receiver that is neither a bounded generic parameter nor an associated type; witness Self must be dependent",
             )
         }
 

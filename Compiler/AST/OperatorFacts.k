@@ -948,7 +948,13 @@ pub class OperatorFacts {
             return false
         }
 
-        if !f->is_generator || f->is_eval() || f->is_async() || f->is_panic() {
+        // the WRITTEN `-> yield T`, not is_generator: ExprTyper sets that,
+        // after OperatorSignatureCheck asks
+        if f->return_type == &null || !unwrap!(f->return_type)->is_yield() {
+            return false
+        }
+
+        if f->is_eval() || f->is_async() || f->is_panic() {
             return false
         }
 

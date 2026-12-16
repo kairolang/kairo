@@ -56,10 +56,11 @@
 ///       - a requirement called through the interface itself (`p->m()`
 ///         with `p: *Iface`, virtual interface dispatch): ExtensionLowering
 ///         renders requirement calls through a dependent Self only.
-///       - a generic closure, `fn <T>(x: T) -> T { ... }`. X types neither
-///         its parameters (no canonical for `T`) nor a call of it, so there
-///         is no signature for EmitIR to spell; a C++ generic lambda is the
-///         target once both are typed.
+///       - a generic closure, `fn <T>(x: T) -> T { ... }`, in any form but
+///         the initializer of a local `var` or `const` called through its
+///         name, with unbounded type parameters, in a function that is not
+///         generic (_generic_closure): X types it there alone, and each call
+///         names its instance of the C++ generic lambda EmitIR writes.
 ///       - a `fn`, class, struct, union or enum declared in a body that
 ///         names a generic parameter of a declaration around it (the
 ///         function's `T`, or its class's). Codegen emits a local
@@ -105,7 +106,9 @@ import AST::DeclFacts::{
     is_global_storage,
 }
 import AST::ExprFacts::{
+    called_generic_closure,
     expr_instance_typed,
+    generic_closure_of,
     runtime_array_of,
     runtime_size_base,
 }
@@ -133,6 +136,7 @@ import AST::Node::Declarations::{
     FieldDecl,
     FunctionDecl,
     GenericParamDecl,
+    GenericParamKindBound,
     InterfaceDecl,
     ParamDecl,
     StorageClass,
@@ -295,6 +299,19 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
     /// Inside a generic value argument or an array length, which
     /// TypeResolution computes: nothing types or emits a literal there.
     priv var _in_value: u32 = 0
+    /// The closures around the walk, innermost last, and how many of them
+    /// are generic.
+    priv var _closures:   [*ClosureExpr]
+    priv var _generic_in: u32            = 0
+    /// Each generic closure a local holds (generic_closure_of), that local,
+    /// and the closure around the local's declaration (null: none),
+    /// parallel. A use of the local is a call through its name, in that
+    /// closure: one inside another closure would capture the generic lambda.
+    priv var _gc_held:  [*ClosureExpr]
+    priv var _gc_vars:  [*Decl]
+    priv var _gc_homes: [*ClosureExpr?]
+    /// The callee names of calls through such a local, until visited.
+    priv var _gc_callees: [*NamedIdentExpr]
 
     fn FeatureGateCheck(self, sc: *SemaContext) {
         self.sc = sc
@@ -427,7 +444,11 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
     /// on this one; nothing builds the table yet. Reported at the
     /// member step; a `::` call keeps its own path.
     fn visit_call_expr(self, n: *CallExpr) -> bool {
-        var tu   = TypeUtil(self.sc)
+        var tu = TypeUtil(self.sc)
+        if called_generic_closure(n) != &null {
+            self._gc_callees.push(cast<NamedIdentExpr>(unwrap!(tu.strip_parens(n->callee))))
+        }
+
         var *ch? = dyn_cast_if_present<ChainExpr>(tu.strip_parens(n->callee))
         if ch == &null || ch->steps.size() == 0 {
             return true
@@ -515,15 +536,140 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
         return true
     }
 
-    fn visit_closure_expr(self, n: *ClosureExpr) -> bool {
-        if n->generic_params.size() > 0 {
-            self._gate(
-                SourceRange::from_bounds(n->range.start, 2 as u32),
-                "a generic closure",
-            )
+    fn traverse_closure_expr(self, n: *ClosureExpr) -> *ClosureExpr {
+        if is_null_addr(n) {
+            return n
         }
 
-        return true
+        var generic = n->generic_params.size() > 0
+        if generic {
+            self._generic_closure(n)
+            self._generic_in += 1
+        }
+
+        self._closures.push(n)
+        var *out = RecursiveASTVisitor<FeatureGateCheck>::traverse_closure_expr(
+            self,
+            n,
+        )
+
+        self._closures.pop()
+        if generic {
+            self._generic_in -= 1
+        }
+
+        return out
+    }
+
+    /// What a generic closure is compiled as (closures.mdx, Generic
+    /// Closures): the initializer of a local `var` or `const`, called
+    /// through its name, its parameters unbounded types, in a function that
+    /// is itself not generic. EmitIR writes it as a C++ generic lambda that
+    /// each call names its instance of.
+    priv fn _generic_closure(self, n: *ClosureExpr) {
+        var at = SourceRange::from_bounds(n->range.start, 2 as u32)
+        var vi = usize::MAX
+        for var i: usize = 0; i < self._gc_held.size(); ++i {
+            if self._gc_held[i] == n {
+                vi = i
+            }
+        }
+
+        if vi == usize::MAX {
+            self._gate(
+                at,
+                "a generic closure that is not the initializer of a local 'var' or 'const'",
+            )
+
+            return
+        }
+
+        if self._generic_in > 0 {
+            self._gate(at, "a generic closure inside another generic closure")
+            return
+        }
+
+        // the owner sits in the scope the closure is written in
+        var *dc? = if (n->generic_owner != &null) => (unwrap!(n->generic_owner)->semantic_dc)
+                   else => &null
+        while dc != &null {
+            var *o? = dc->dc_owner
+            if o != &null && decl_generic_params(o).size() > 0 {
+                self._gate(at, "a generic closure inside a generic declaration")
+                return
+            }
+
+            dc = dc->dc_parent
+        }
+
+        for var i: usize = 0; i < n->generic_params.size(); ++i {
+            var *gp = n->generic_params[i]
+            if is_null_addr(gp) {
+                continue
+            }
+
+            if gp->impl_bounds.size() > 0
+                || gp->derives_bounds.size() > 0
+                || gp->kind_bound != GenericParamKindBound::Any {
+                self._gate(
+                    gp->range,
+                    "a bound on a generic closure's parameter",
+                )
+            } else if gp->is_const_param {
+                self._gate(gp->range, "a value parameter of a generic closure")
+            } else if gp->is_pack {
+                self._gate(gp->range, "a pack parameter of a generic closure")
+            } else if gp->default_type != &null {
+                self._gate(
+                    gp->range,
+                    "a default for a generic closure's parameter",
+                )
+            }
+        }
+
+        if n->is_variadic {
+            self._gate(at, "a generic closure that takes a pack of arguments")
+        }
+    }
+
+    /// `n` names a local holding a generic closure: only as the callee of a
+    /// call through it, in the closure (or the function body) the local is
+    /// declared in.
+    priv fn _generic_closure_use(self, n: *NamedIdentExpr) {
+        var called = false
+        for var i: usize = 0; i < self._gc_callees.size(); ++i {
+            if self._gc_callees[i] == n {
+                self._gc_callees.swap_remove(i)
+                called = true
+                break
+            }
+        }
+
+        var nm = self.sc->ctx->get_spelling(n->name)
+        if !called {
+            self._gate(
+                n->range,
+                f"using the generic closure '{nm}' other than by calling it ('{nm}(...)')",
+            )
+
+            return
+        }
+
+        var here: *ClosureExpr? = null
+        if self._closures.size() > 0 {
+            here = self._closures[self._closures.size() - 1]
+        }
+
+        for var i: usize = 0; i < self._gc_vars.size(); ++i {
+            if self._gc_vars[i] == n->resolved_decl && self._gc_homes[i] != here {
+                self._gate(
+                    n->range,
+                    f"calling the generic closure '{nm}' inside another closure",
+                )
+
+                return
+            }
+        }
     }
 
     fn visit_attributed_expr(self, n: *AttributedExpr) -> bool {
@@ -858,6 +1004,18 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
     /// codegen would have to spell it. Through a pointer it is virtual
     /// interface dispatch, which is not compiled yet.
     fn visit_variable_decl(self, n: *VariableDecl) -> bool {
+        var *gc? = generic_closure_of(n)
+        if gc != &null {
+            var home: *ClosureExpr? = null
+            if self._closures.size() > 0 {
+                home = self._closures[self._closures.size() - 1]
+            }
+
+            self._gc_held.push(unwrap!(gc))
+            self._gc_vars.push(n)
+            self._gc_homes.push(home)
+        }
+
         self._no_interface_type(n, n->type_)
         // lowered: any variable default-initialised; a local var/const built
         // from `[x; n]` with its type inferred
@@ -965,6 +1123,10 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
     fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
         for var i: usize = 0; i < n->generic_args.size(); ++i {
             self._no_interface_type(&null, n->generic_args.get(i)->ty)
+        }
+
+        if generic_closure_of(n->resolved_decl) != &null {
+            self._generic_closure_use(n)
         }
 
         return true

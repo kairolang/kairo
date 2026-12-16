@@ -4255,8 +4255,8 @@ pub class TypeUtil {
     /// str() for a text that is compared, kept in a fact or written into
     /// generated code. A diagnostic's str() may name an imported
     /// specialization by the alias its library prefers
-    /// (ForeignInstantiate::preferred_alias), which depends on what the
-    /// header set holds at that moment; this spelling does not.
+    /// (ForeignInstantiate::preferred_alias), which it has only once a header
+    /// that names it is imported; this spelling does not change.
     pub fn str_plain(self, t: *Type?) -> string {
         var saved = self._plain
         self._plain = true

@@ -426,7 +426,8 @@ extend Speller {
     }
 
     /// Record body `dc` declares a member named `name`; a function counts
-    /// only with `fns`.
+    /// only with `fns`. A body's dc_decls holds its nested types; its
+    /// fields and methods are the record's own lists.
     static fn declares_named(dc: *DeclContext?, const name: string, fns: bool) -> bool {
         if dc == &null {
             return false
@@ -439,6 +440,20 @@ extend Speller {
             }
 
             if DeclFacts::decl_name(d) == name {
+                return true
+            }
+        }
+
+        var fields = DeclFacts::decl_fields(dc->owner_decl())
+        for var i: usize = 0; i < fields.size(); ++i {
+            if !is_null_addr(fields[i]) && DeclFacts::decl_name(fields[i]) == name {
+                return true
+            }
+        }
+
+        var methods = DeclFacts::decl_methods(dc->owner_decl())
+        for var i: usize = 0; fns && i < methods.size(); ++i {
+            if !is_null_addr(methods[i]) && DeclFacts::decl_name(methods[i]) == name {
                 return true
             }
         }

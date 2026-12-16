@@ -24,6 +24,7 @@ ffi "c++" import "vector"
 import AST::DeclFacts::decl_pattern
 import AST::ExprFacts::{
     checked_array_index,
+    generic_closure_of,
     if_of_lvalues,
     runtime_array_of,
 }
@@ -618,10 +619,14 @@ extend EmitIR {
             )
         }
 
-        if n->generic_params.size() > 0 {
+        // A generic closure is a generic lambda, only ever the bare
+        // initializer of its local (_generic_closure_local): its type names
+        // its own parameters, which no `fn` value can hold.
+        var generic = n->generic_params.size() > 0
+        if generic && (n->generic_owner == &null || n != self._dc_bare) {
             self._ice(
                 n->range,
-                "EmitIR: a generic closure; FeatureGateCheck rejects it",
+                "EmitIR: a generic closure outside its local's initializer; FeatureGateCheck rejects it",
             )
         }
 
@@ -641,7 +646,12 @@ extend EmitIR {
         }
 
         var caps = self._capture_list(n)
-        var head = "[" + caps + "]("
+        var head = "[" + caps + "]"
+        if generic {
+            head += self._spell.template_head(n->generic_owner, true)
+        }
+
+        head += "("
         for var i: usize = 0; i < n->params.size(); ++i {
             var *p = n->params[i]
             if i > 0 {
@@ -689,9 +699,14 @@ extend EmitIR {
 
         head += " -> " + ret
 
-        var wrap = "::" + LowerTargets::fn_value() + "<" + self._spell.fn_signature(
-            unwrap!(fp),
-        ) + ">"
+        var bare = n == self._dc_bare
+        var wrap = ""
+        if !generic {
+            wrap = "::" + LowerTargets::fn_value() + "<" + self._spell.fn_signature(
+                unwrap!(fp),
+            ) + ">"
+        }
+
         // A raw closure (it captures nothing: ControlTyping::type_closure)
         // is the function pointer `+[]` gives, with no `fn` value around it.
         if unwrap!(fp)->is_raw {
@@ -705,7 +720,6 @@ extend EmitIR {
             wrap = ""
         }
 
-        var bare = n == self._dc_bare
         if bare {
             self._dc_bare = &null
             self._cg->out()->spell(n->range, head)
@@ -831,6 +845,26 @@ extend EmitIR {
 
         self._dc_decl.push(n)
         self._dc_ctx.push(self._closure)
+        return true
+    }
+
+    /// `n` holds a generic closure (generic_closure_of): it is declared as
+    /// the generic lambda itself, `auto f = []<class T>(...) { ... }`, and
+    /// each call names its instance of the call operator (CallTyping's
+    /// CallExpr::instance). Nothing else names `f` (FeatureGateCheck), so no
+    /// `fn` value is made from it. Returns false for any other local;
+    /// nothing is written then.
+    prot fn _generic_closure_local(self, n: *VariableDecl) -> bool {
+        var *c? = generic_closure_of(n)
+        if c == &null {
+            return false
+        }
+
+        self._cg->out()->spell(n->name.range, "auto ")
+        self._local_ref(n, n->name)
+        self._cg->out()->spell(n->name.range, " = ")
+        self._dc_bare = c
+        self.emit(c)
         return true
     }
 

@@ -54,6 +54,7 @@ import AST::Node::Casting::{
 import AST::Node::Declarations::{
     FnBodyKind,
     FnModifier,
+    FunctionDecl,
     GenericParamDecl,
     PanicSetState,
     ParamDecl,
@@ -2975,6 +2976,11 @@ pub class ClosureExpr derives Expr {
     pub var caps_resolved: bool                   = false
     /// As on FunctionDecl: the closure is a C++ function of its own.
     pub var dynamic_frame: bool = false
+    /// A generic closure's parameters are uniqued on a decl like any
+    /// template's: this function (FunctionDecl::closure_of), made by
+    /// TypeResolution, which shares the closure's generic parameters,
+    /// parameters and result. Null when the closure is not generic.
+    pub var generic_owner: *FunctionDecl? = null
 
     pub static fn create(ctx: *ASTContext, range: SourceRange) -> *ClosureExpr {
         var *node = unsafe (ctx->alloc<ClosureExpr>() as *ClosureExpr)
@@ -2984,6 +2990,7 @@ pub class ClosureExpr derives Expr {
         node->body_block    = &null
         node->body_expr     = &null
         node->return_type   = &null
+        node->generic_owner = &null
         node->capture_range = SourceRange::invalid()
         node->caps_resolved = false
         node->init_annotations(&ctx->ast_alloc)

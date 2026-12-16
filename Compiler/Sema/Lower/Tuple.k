@@ -230,11 +230,14 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
             // generic's result) has no tuple type to bind a field in: the
             // instance knows it. Spelled as the field `_N` every tuple
             // record has (tuple_field_name), left unbound like any other
-            // dependent member step (EmitIR::_dependent_step); a step that is
-            // unbound with no dependence behind it is still a Sema gap.
+            // dependent member step (EmitIR::_dependent_step). So is one in a
+            // value argument or an array length (`Buf<PAIR.0>`): nothing
+            // types that expression, its value is in the type already. A
+            // typed step that is unbound with no dependence behind it is
+            // still a Sema gap.
             var nm_s: string
             if st->resolved_decl == &null {
-                if !n->is_instantiation_dependent() {
+                if n->type_ != &null && !n->is_instantiation_dependent() {
                     kairo::std::ice_fail(
                         "TupleLowering: a tuple index step with no field; MemberTyping binds it",
                     )

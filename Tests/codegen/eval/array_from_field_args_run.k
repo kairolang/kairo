@@ -3,7 +3,7 @@
 struct Cfg {
     var data: [i32; 2]
     var rows: [[i32; 2]; 2]
-    var pair: ([i32; 2], bool)
+    var pair: ([i32; 2], bool) = ([0, 0], false)
 }
 
 struct <T> Row { var cells: [T; 2] }
@@ -20,7 +20,7 @@ eval fn made(a: i32) -> Made { return Made(a) }
 
 eval CFG: Cfg             = Cfg { data: [1, 2], rows: [[3, 4], [5, 6]], pair: ([7, 8], true) }
 eval GRID: [[i32; 2]; 2]  = [[1, 2], [3, 9]]
-eval RUN: Made            = made(10)
+eval MADE: Made           = made(10)
 
 class <eval A: [i32; 2]> Table {
     fn Table(self) { }
@@ -59,8 +59,8 @@ fn main() -> i32 {
     var d: Table<[7, 8]> = Table<CFG.pair.0>()
     var r                = a.sum() + b.sum() + c.sum() + d.sum() // 3 + 3 + 12 + 15
     r += row<CFG>()                                              // 11 + 6
-    r += Table<RUN.data>().sum() + Table<made(1).data>().sum()   // 21 + 3
-    r += object<RUN>() + object<Made(4)>()                       // 11 + 5
+    r += Table<MADE.data>().sum() + Table<made(1).data>().sum()   // 21 + 3
+    r += object<MADE>() + object<Made(4)>()                       // 11 + 5
     r += picked<GRID, 0>()                                       // 3
     r += cells<i32, Row<i32> { cells: [1, 4] }>()                // 4
     r += any<CFG>()                                              // 1 + 2

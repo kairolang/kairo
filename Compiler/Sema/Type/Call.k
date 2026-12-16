@@ -77,6 +77,7 @@ import AST::DeclFacts::{
     peel_ref,
 }
 import AST::ExprFacts::{
+    called_generic_closure,
     const_lvalue,
     explicit_canon_args,
     if_of_lvalues,
@@ -136,6 +137,7 @@ import AST::Node::Expressions::{
     ListLiteralExpr,
     NamedArgExpr,
     PackExpansionExpr,
+    ParenExpr,
     SizeOfExpr,
     SubscriptExpr,
     TypeCastExpr,
@@ -4999,6 +5001,129 @@ pub class <T: type> CallTyping {
         return true
     }
 
+    /// Call `n` of generic closure `owner` (ClosureExpr::generic_owner,
+    /// closures.mdx Generic Closures), whose `fn` type is `fp`: its
+    /// parameters bound from the written generic arguments, the rest
+    /// deduced from each argument at a parameter that names them, as a
+    /// generic function's call deduces. A conflicting second binding is left
+    /// to the argument's conversion to report. The instance is registered,
+    /// so the body's uses are reached at its arguments (ConformanceChecking)
+    /// and EmitIR spells them on the call, and the callee is typed as the
+    /// instance: `fp` at those arguments, which is returned. Null after a
+    /// parameter no argument deduces, reported.
+    priv fn _closure_instance(self,
+                              n:     *CallExpr,
+                              fp:    *FunctionPointerType,
+                              owner: *FunctionDecl) -> *FunctionPointerType? {
+        var ded  = Deduction(self.dyn()->sc, &self.dyn()->conv)
+        var gps  = owner->generic_params
+        var name = self.dyn()->sc->ctx->get_spelling(owner->name)
+        var *ni? = dyn_cast_if_present<NamedIdentExpr>(strip_parens(n->callee))
+        if ni != &null && ni->has_arg_list() {
+            if ni->generic_args.size() > gps.size() {
+                GenericArgs(self.dyn()->sc).check_arity(
+                    owner,
+                    name,
+                    gps,
+                    ni->generic_args.size(),
+                    true,
+                    ni->range,
+                )
+
+                return &null
+            }
+
+            var eargs: [*Type]
+            if explicit_canon_args(&ni->generic_args, &eargs) {
+                for var i: usize = 0; i < eargs.size(); ++i {
+                    ded.bind(owner, i as u32, eargs[i])
+                }
+            }
+        }
+
+        for var i: usize = 0; i < n->args.size() && i < fp->params.size(); ++i {
+            var *a = n->args[i]
+            // a parameter the written arguments fixed (substitute is null
+            // while one it names is unbound) types its argument in the loop
+            // after, against that type
+            var *sp? = ded.substitute(fp->params[i])
+            if is_null_addr(a) || (sp != &null && !sp->is_dependent()) {
+                continue
+            }
+
+            // `&x` at an `@inout` parameter deduces from `x`.
+            var mo:     *Expr? = mode_marker_operand(a)
+            var target: *Expr  = if (mo != &null) => (unwrap!(mo)) else => a
+            var at:     *Type? = self.dyn()->type_of(target, &null)
+            if at != &null && !target->is_poisoned() {
+                ded.unify(fp->params[i], at, true)
+            }
+        }
+
+        for var i: usize = 0; i < gps.size(); ++i {
+            var *gp = gps[i]
+            if is_null_addr(gp) || ded.lookup(owner, gp->index) != &null {
+                continue
+            }
+
+            var tn = self.dyn()->sc->ctx->get_spelling(gp->name)
+            var b = self.dyn()->sc->diag->report(
+                DiagID::SC063E,
+                n->range.start,
+                f"cannot call '{name}': its generic parameter '{tn}' is not deduced from the arguments",
+            )
+
+            b.first(n->range)
+            b.note(gp->range.start, named_declared_here(tn))->child_first(
+                gp->range,
+            )
+
+            b.emit()
+            return &null
+        }
+
+        // In a generic body an argument's type may still be a parameter of
+        // the declaration around the closure, which no instance can name.
+        var targs: [*Type]
+        if !ded.bound_args(owner, &targs) {
+            var b = self.dyn()->sc->diag->report(
+                DiagID::SC116E,
+                n->range.start,
+                f"a call of generic closure '{name}' with an argument of a generic parameter's type is not yet supported",
+            )
+
+            b.first(n->range)
+            b.emit()
+            return &null
+        }
+
+        var *it? = dyn_cast_if_present<FunctionPointerType>(
+            canon_unqual(ded.substitute(fp)),
+        )
+
+        if it == &null {
+            self.dyn()->mark_unknown(n)
+            return &null
+        }
+
+        n->instance = self.dyn()->sc->instances->instance_for(
+            owner,
+            &targs,
+            self.dyn()->sc->ctx->fid,
+            self.dyn()->sc->ctx,
+        )
+
+        // through the parentheses of `(f)(x)` too
+        var *c? = n->callee
+        while c != &null {
+            unwrap!(c)->type_ = it
+            var *pe? = dyn_cast_if_present<ParenExpr>(c)
+            c = if (pe != &null) => (unwrap!(pe)->inner) else => &null
+        }
+
+        return it
+    }
+
     /// Call through a function-pointer-typed value, or a C++ reference to
     /// one (`v[0](3)` on a `vector` of function pointers).
     priv fn _call_through(self, n: *CallExpr, t: *Type?) -> *Type? {
@@ -5092,6 +5217,26 @@ pub class <T: type> CallTyping {
             )
 
             return &null
+        }
+
+        // A generic closure's own parameters are deduced from this call's
+        // arguments; the arguments are then typed against that instance of
+        // its signature, as through any `fn` value.
+        var *gc? = called_generic_closure(n)
+        if gc != &null && gc->generic_owner != &null {
+            var ifp: *FunctionPointerType? = self._closure_instance(
+                n,
+                fp,
+                unwrap!(gc->generic_owner),
+            )
+
+            if ifp == &null {
+                self._type_args_blind(n)
+                self.dyn()->poison_only(n)
+                return &null
+            }
+
+            fp = unwrap!(ifp)
         }
 
         var bad = false

@@ -43,10 +43,12 @@ pub class ForeignRegistry {
     /// StringMap, not a map over std::string: it owns the key bytes in the
     /// entry, hashes once, and is probed with the StringRef clang already
     /// hands back, so a lookup allocates nothing.
-    priv var _by_usr:  llvm::StringMap<*Decl>
-    priv var _mu:      kairo::std::SharedMutex
-    priv var _spec_of: llvm::DenseMap<*Decl, unsafe *void> ///< see note_spec().
-    priv var _ns_head: llvm::StringMap<*ModuleDecl>        ///< see link_namespace().
+    priv var _by_usr:   llvm::StringMap<*Decl>
+    priv var _mu:       kairo::std::SharedMutex
+    priv var _spec_of:  llvm::DenseMap<*Decl, unsafe *void> ///< see note_spec().
+    priv var _alias_of: llvm::DenseMap<*Decl, u32>          ///< into _aliases; see note_alias().
+    priv var _aliases:  [string]
+    priv var _ns_head:  llvm::StringMap<*ModuleDecl>        ///< see link_namespace().
     /// opaque type -> flat (ASTContext, QualType opaque ptr) pairs; see note_opaque_qt().
     priv var _opaque_qt: llvm::DenseMap<unsafe *void, [unsafe *void]>
 
@@ -242,14 +244,37 @@ pub class ForeignRegistry {
     /// one the header may not even allow (`basic_ostream<signed char,
     /// char_traits<char>>` trips libc++'s static_assert). First writer wins,
     /// as for put(). The decl belongs to one set's ASTContext; the reader
-    /// checks that before using it.
-    fn note_spec(self, shell: *Decl?, spec: unsafe *void) {
+    /// checks that before using it. True for the first writer.
+    fn note_spec(self, shell: *Decl?, spec: unsafe *void) -> bool {
         if shell == &null || spec == &null {
-            return
+            return false
         }
 
         var lock = kairo::std::LockGuard(self._mu)
-        self._spec_of.try_emplace(unwrap!(shell), spec) // first one wins
+        return self._spec_of.try_emplace(unwrap!(shell), spec).second // first one wins
+    }
+
+    /// The path under `cxx` of the alias the library prefers for the
+    /// specialization `shell` was imported from (clang_preferred_alias), as
+    /// messages name it. Kept from the import on: the header set is released
+    /// before the files that use the type through another file are checked,
+    /// and a type has one name in every message.
+    fn note_alias(self, shell: *Decl, path: string) {
+        var lock = kairo::std::LockGuard(self._mu)
+        if self._alias_of.try_emplace(shell, self._aliases.size() as u32).second {
+            self._aliases.push(path)
+        }
+    }
+
+    /// What note_alias kept for `shell`, "" for a type with no such alias.
+    fn alias_of(self, shell: *Decl) -> string {
+        var rlock = kairo::std::SharedLock(self._mu)
+        var it    = self._alias_of.find(unsafe (shell as unsafe *Decl))
+        if it == self._alias_of.end() {
+            return ""
+        }
+
+        return self._aliases[it->second as usize].copy()
     }
 
     fn spec_of(self, shell: *Decl) -> unsafe *void {

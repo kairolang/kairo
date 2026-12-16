@@ -1281,6 +1281,7 @@ codegen/closures/direct_local_call.k	closures	cg.core
 codegen/closures/fn_value_throwing_cxx.k	closures	cxx.exceptions,panic.lowering
 codegen/closures/generic.k	closures	sema.unsupported,generics.instantiation
 codegen/closures/generic_callable.k	expr.calls	generics.unbounded,closures
+codegen/closures/generic_calls.k	closures	generics.instantiation,generics.unbounded
 codegen/closures/global_const_init.k	closures	storage.globals,cg.plan
 codegen/closures/kcc_include.k	interop.include-k	closures,tools.kcc
 codegen/closures/move_capture_store_run.k	closures	move.copy,life.destruction
@@ -4230,6 +4231,7 @@ sema/check/generator_outlives.k	generators	life.destruction,iter.for-loops
 sema/check/generic_array_copy_body.k	move.copy	generics.instantiation,arrays
 sema/check/generic_array_ops_unbounded.k	iface.conformance	arrays,lib.slice,ops.overloading
 sema/check/generic_body_rejections.k	iface.conformance	generics.instantiation,sema.const,expr.overloads
+sema/check/generic_closure_gates.k	sema.unsupported	closures,generics.unbounded
 sema/check/generic_ctor_conversion_bounds.k	iface.conformance	conv.user,generics.unbounded,resolve.members
 sema/check/generic_deref_of_pointer_has_type.k	sema.core	ptr.kinds,generics.instantiation
 sema/check/generic_deref_of_pointer_has_type_reject.k	ops.builtin	ptr.kinds,generics.unbounded
@@ -4594,6 +4596,7 @@ sema/eval/computed_extent_identity.k	eval.constants	arrays,expr.overloads
 sema/eval/ctor_arg_limits.k	eval.constants	generics.instantiation
 sema/eval/ctor_arg_not_computed_errors.k	eval.constants	generics.instantiation
 sema/eval/ctor_arg_refused_errors.k	eval.constants	generics.instantiation
+sema/eval/ctor_arg_signature_errors.k	eval.constants	generics.instantiation
 sema/eval/dependent_value_param_errors.k	eval.constants	generics.instantiation,enum.plain
 sema/eval/eval_call_extent_size_eval_reject.k	eval.constants	arrays,expr.calls
 sema/eval/eval_call_extent_size_reject.k	eval.constants	arrays,expr.calls
@@ -5146,6 +5149,7 @@ sema/ffi/unique_ptr_array_alias.k	cxx.args	cxx.std-containers,cxx.templates
 sema/ffi/unnamed_enum_enumerator.k	cxx.types	cxx.names
 sema/ffi/unnamed_enum_scope.k	resolve.members	cxx.types
 sema/ffi/unscoped_enum_in_record.k	resolve.members	cxx.types,expr.calls
+sema/ffi/unwind_attr_header.k	ffi.declarations	cxx.exceptions,diag.rendering
 sema/ffi/using.k	cxx.types	resolve.types,cxx.headers
 sema/ffi/using_decl.k	resolve.names	cxx.headers,cxx.calls
 sema/ffi/usize_template_arg_darwin.k	cxx.types	cxx.templates,cxx.calls,drv.target
@@ -5865,6 +5869,7 @@ sema/types/empty_arg_list_errors.k	generics.instantiation	packs,parse.types,sema
 sema/types/empty_arg_list_expr_errors.k	generics.instantiation	packs,parse.disambiguation,expr.calls
 sema/types/enum_cast_into_any_int.k	enum.plain	conv.casts
 sema/types/f80_kernel_mode.k	types.primitives	expr.literals,cg.options
+sema/types/f80_kernel_mode_limit.k	types.primitives	expr.literals,cg.options
 sema/types/f80_target.k	types.primitives	target.windows,conv.primitive
 sema/types/f80_target_android.k	types.primitives	-
 sema/types/f80_target_msvc.k	types.primitives	target.windows

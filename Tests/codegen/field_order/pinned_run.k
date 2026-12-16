@@ -83,7 +83,7 @@ fn main() -> i32 {
 
     // Declared order is storage order in each of them.
     var p = P { a: 1, b: 2, c: 3 }
-    if ((&p.b as usize) - (&p.a as usize)) != 1 { return 20 }
+    if ((unsafe &p.b as usize) - (&p.a as usize)) != 1 { return 20 }
     if ((&p.c as usize) - (&p.a as usize)) != 9 { return 21 }
     var a = A16 { a: 1, b: 2, c: 3 }
     if ((&a.b as usize) - (&a.a as usize)) != 8 { return 22 }
