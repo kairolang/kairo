@@ -1055,7 +1055,7 @@ class DebugNamer {
         }
 
         var probe = LowerTargets::adt_payload_type("")
-        // `__kairo_<V>_t`, or `__kairo_t_<V>` for an escaped name: try both cuts.
+        // `__kairo_<V>_t`, or `__kairo_p_<V>` for an escaped name: try both cuts.
         var stem = LowerTargets::adt_payload_field("")
         if type_name.starts_with(stem) && type_name.size() > probe.size() {
             var v = type_name.subslice(

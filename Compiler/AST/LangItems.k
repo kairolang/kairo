@@ -4117,7 +4117,7 @@ pub class LowerTargets {
     }
 
     /// The include guard around the preamble helpers (`__kairo_array`,
-    /// `__kairo_tmp`, `__kairo_vt`, construct/destroy) in a header (writer:
+    /// `__kairo_tmp`, `__kairo_adt_variant`, construct/destroy) in a header (writer:
     /// InterfaceEmitter): one C++ TU may include several Kairo headers.
     pub static fn lower_helpers_guard() -> string {
         return "__KAIRO_LOWER_HELPERS"
@@ -4502,17 +4502,43 @@ pub class LowerTargets {
         return "__kairo_Tag"
     }
 
-    /// The payload member of variant `v`, and its type below. A few
-    /// variant names would collide with another member of the ADT record:
-    /// `Tag` with the tag enum `__kairo_Tag`, and a name ending in
-    /// `_t` with the payload type of the variant it extends (`A_t`'s field
-    /// is `A`'s type `__kairo_A_t`). Only those are escaped, to
-    /// `__kairo_f_<V>` / `__kairo_t_<V>`, so every other variant keeps the
-    /// `__kairo_<V>` spelling generated C++ and tests read. A name starting
-    /// with `f_` or `t_` is escaped too, so no escaped name can meet an
-    /// unescaped one.
+    /// A name the ADT record declares itself, spelled as C++ sees it: the
+    /// tag, its enum, the tag-only member of a prefix layout, the site slot,
+    /// the union alignment, a generic ADT's flags, the member functions and
+    /// the niche pair. A payload member must not be one of them.
+    pub static fn adt_record_member(const n: string) -> bool {
+        return n == LowerTargets::adt_tag_field()
+            || n == LowerTargets::adt_tag_type()
+            || n == LowerTargets::adt_tag_member()
+            || n == LowerTargets::adt_site_field()
+            || n == LowerTargets::adt_payload_offset()
+            || n == LowerTargets::adt_trivial_dtor()
+            || n == LowerTargets::adt_trivial_copy()
+            || n == LowerTargets::adt_destructible()
+            || n == LowerTargets::adt_copyable()
+            || n == LowerTargets::adt_movable()
+            || n == LowerTargets::adt_destroy()
+            || n == LowerTargets::adt_construct_from()
+            || n == LowerTargets::adt_which()
+            || n == LowerTargets::niche_count()
+            || n == LowerTargets::niche_test()
+    }
+
+    /// The payload member of variant `v`, and its type below. A variant
+    /// name would collide with another member of the ADT record when
+    /// `__kairo_<V>` is one the record declares (adt_record_member: `tag`,
+    /// `t`, `destroy`, `Tag`, ...), or when a name ending in `_t` meets the
+    /// payload type of the variant it extends (`A_t`'s field is `A`'s type
+    /// `__kairo_A_t`). Only those are escaped, to `__kairo_f_<V>` /
+    /// `__kairo_p_<V>`, so every other variant keeps the `__kairo_<V>`
+    /// spelling generated C++ and tests read. A name starting with `f_` or
+    /// `p_` is escaped too, so no escaped name can meet an unescaped one,
+    /// and no member the record declares starts with either.
     pub static fn adt_payload_escaped(const v: string) -> bool {
-        return v == "Tag" || v.ends_with("_t") || v.starts_with("f_") || v.starts_with("t_")
+        return v.ends_with("_t")
+            || v.starts_with("f_")
+            || v.starts_with("p_")
+            || LowerTargets::adt_record_member("__kairo_" + v)
     }
 
     pub static fn adt_payload_field(const v: string) -> string {
@@ -4525,14 +4551,14 @@ pub class LowerTargets {
 
     pub static fn adt_payload_type(const v: string) -> string {
         if LowerTargets::adt_payload_escaped(v) {
-            return "__kairo_t_" + v
+            return "__kairo_p_" + v
         }
 
         return "__kairo_" + v + "_t"
     }
 
     pub static fn adt_variant_tag() -> string {
-        return "__kairo_vt"
+        return "__kairo_adt_variant"
     }
 
     pub static fn adt_destroy() -> string {

@@ -589,7 +589,8 @@ group = "casts"
     a pointer converts to `usize` only, since that is the one integer guaranteed to hold an
     address. an integer never converts to a safe pointer; only a reinterpret can manufacture an
     address. a reinterpret to `unsafe *T` takes a pointer or an integer; any other source (a
-    struct, a float, a bool) holds no address to reinterpret.
+    struct, a float, a bool) holds no address to reinterpret. such a source converts only
+    through its own `op as` that yields exactly that pointer.
 
     ```kairo
     let a = p as u32;              // error
@@ -10577,4 +10578,34 @@ group = "functions"
     ## how to fix
 
     define the function in a file the program imports.
+    """
+
+[SC497]
+brief = "address of a field aligned less than its type"
+group = "attributes"
+
+    [SC497.E]
+    explain = """
+    # address of a field aligned less than its type
+
+    a field of a `@packed` or `@pack(N)` record is aligned to the record's cap (1 for `@packed`), or to the field's own `@align`, which can be less than its type needs. a reference states the alignment of its type, and the code the backend makes from it, a vector load at `-O0` or a wider access at `-O2`, relies on that. `&s.f`, `const &s.f` and passing the field as an `@inout` argument (`g(&s.f)`) make such a reference, and so does an element of a fixed array field, and a field of a record that is itself such a field. `unsafe &s.f` and `offsetof s.f` give a raw pointer, which states nothing and stays.
+
+    ```kairo
+    @packed struct P {
+        var a: u8
+        var v: u64
+    }
+
+    fn bump(@inout x: u64) { x += 1 }
+
+    fn main() -> i32 {
+        var p = P { a: 1, v: 2 }
+        bump(&p.v)                  // error: 'v' is aligned to 1 in the '@packed' record 'P', but 'u64' needs 8
+        return 0
+    }
+    ```
+
+    ## how to fix
+
+    copy the value into a local, work on the local, and store it back: `var v = p.v; bump(&v); p.v = v`. reading and assigning the field (`p.v += 1`) need no reference. where a raw pointer is meant, write `unsafe &p.v`. a type no wider than the cap, such as `u8` in a `@packed` record, has an address.
     """

@@ -106,11 +106,12 @@
 ///     set). A carrier's value, like a fresh `&x` or closure, has ESCAPED
 ///     until a consumer accounts for it (consumed): `*p`, `p->f`, `p()`
 ///     (call_value, which weakens what it carries), a copy into a local, a
-///     `*const` parameter, the `@inout` marker. Any other use (an argument,
-///     a field, a global, `return`, even `p?`) leaves it escaped, and then
-///     every call weakens what it carries (after_call). A write that is no
-///     place goes through _through: through a carrier it weakens what that
-///     carries, through anything else every escaped place. A closure body
+///     `*const` parameter, the `@inout` marker, a null test (`p?`,
+///     `p == null`). Any other use (an argument, a field, a global,
+///     `return`) leaves it escaped, and then every call weakens what it
+///     carries (after_call). A write that is no place goes through
+///     _through: through a carrier it weakens what that carries, through
+///     anything else every escaped place. A closure body
 ///     starts (_closure_entry) with its by-copy captures in the state they
 ///     had where it was made, less what the body assigns them (the copy
 ///     persists between calls); a by-pointer capture is the pointer there

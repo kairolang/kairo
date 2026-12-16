@@ -4,4 +4,4 @@
 // --- lit wiring ---
 // RUN: mkdir -p %t.d
 // RUN: python3 %S/gen_scaling.py finallys 3000 > %t.d/main.k
-// RUN: timeout 30 %kairo --type-check-only %t.d/main.k
+// RUN: ulimit -t 30; %kairo --type-check-only %t.d/main.k

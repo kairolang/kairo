@@ -211,12 +211,14 @@ import Sema::Check::ClassLifecycle::{
 }
 import Sema::Check::ConstEval::ConstEval
 import Sema::Expand::DeclaredQuery::DeclaredQuery
+import Sema::Expand::PrimitiveLimit::report_refused_limit
 import Sema::Foreign::MacroConst::Report::report_use
 import Sema::Lower::LowerSynth::LowerSynth
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::Resolve::TypeResolve::TypeResolution
 import Sema::SemaContext::{
     FoldWaitingType,
+    LimitRefusal,
     SemaContext,
 }
 import Sema::Type::LaneRules::{
@@ -266,18 +268,19 @@ fn fold_deferred(const v: FoldVal) -> bool {
     return v.kind == FoldKind::Deferred
 }
 
-/// The `{` of each branch of chain `n` but `kept`, where it is spelled.
-priv fn dropped_braces(n: *ConditionalStmt, kept: *CompoundStmt?) -> [SourceRange] {
+/// The `{` of each branch of chain `n` but `kept`, where it is spelled; with
+/// `extent`, the whole body of each such branch instead.
+priv fn dropped_branches(n: *ConditionalStmt, kept: *CompoundStmt?, extent: bool) -> [SourceRange] {
     var out: [SourceRange]
     var *c?                = n
     while c != &null {
         if c->then_ != kept {
-            out.push(c->then_brace)
+            out.push(if (extent) => (c->then_->range) else => c->then_brace)
         }
 
         var *next? = dyn_cast_if_present<ConditionalStmt>(c->else_)
         if next == &null && c->else_ != &null && c->else_ != kept {
-            out.push(c->else_brace)
+            out.push(if (extent) => (unwrap!(c->else_)->range) else => c->else_brace)
         }
 
         c = next
@@ -464,6 +467,9 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// Per folded `eval if`, the `{` of each branch it discarded
     /// (ConditionalStmt::then_brace), for a chain a macro made.
     priv var _dropped_braces: [[SourceRange]]
+    /// The same, the whole body of each discarded branch (a condition is
+    /// no part of one).
+    priv var _dropped_spans: [[SourceRange]]
     /// E only: the range of each `eval if` left to the late fold.
     priv var _waits_at: [SourceRange]
     /// E only: each of those in a generic body, where the late fold may
@@ -532,6 +538,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         }
 
         self._report_deferred_macros()
+        self._report_limit_refusals()
     }
 
     /// Each diagnostic the preprocessor left to Sema
@@ -566,6 +573,28 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         }
 
         self._place_foreign_unknowns()
+    }
+
+    /// Each limit PrimitiveLimitDesugar refused (sc->limit_refusals) that no
+    /// fold of this run discarded with its branch. One in an `eval if` that
+    /// waits for the late fold waits with it; the late fold keeps no waiting
+    /// list (`_waits_at` is E's), so it reports what is left.
+    priv fn _report_limit_refusals(self) {
+        var held: [LimitRefusal]
+        for *r in self.sc->limit_refusals {
+            if self._discarded(r->range.start, null, true) {
+                continue
+            }
+
+            if self._inside_waiting(r->range.start) {
+                held.push(*r)
+                continue
+            }
+
+            report_refused_limit(self.sc, r->range, r->b, r->k)
+        }
+
+        self.sc->limit_refusals = held
     }
 
     /// A bare `NAME!` of a file with an ffi import is a C macro use, and one
@@ -608,8 +637,8 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     }
 
     /// The late fold's half of _report_deferred_macros: each held
-    /// diagnostic that no late fold discarded. One the late fold could not
-    /// decide either (`if constexpr`) is in a kept branch.
+    /// diagnostic (and limit refusal) that no late fold discarded. One the
+    /// late fold could not decide either (`if constexpr`) is in a kept branch.
     priv fn _report_held_macros(self) {
         for var k: usize = 0; k < self.sc->held_macro_diags.size(); ++k {
             var i      = self.sc->held_macro_diags[k]
@@ -630,6 +659,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         }
 
         self.sc->held_foreign_uses.clear()
+        self._report_limit_refusals()
     }
 
     /// `at` is in a branch a fold of this run discarded. In a chain a macro
@@ -641,14 +671,31 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// twice gives both copies the same `{`, so a branch one copy dropped
     /// drops the other copy's diagnostics too; upgrade by naming a branch
     /// per expansion if that shape shows up.
-    priv fn _discarded(self, at: SourceLocation, branches: *[SourceRange]? = null) -> bool {
+    ///
+    /// `in_body`: only a discarded branch's body counts, not the condition
+    /// of a statement that folded (a limit refusal there is the condition's
+    /// own error).
+    priv fn _discarded(self,
+                       at:       SourceLocation,
+                       branches: *[SourceRange]? = null,
+                       in_body:  bool = false) -> bool {
         for var j: usize = 0; j < self._folded.size(); j += 2 {
             if !self._folded[j].contains(at) {
                 continue
             }
 
             if !(self._folded[j + 1].is_valid() && self._folded[j + 1].contains(at)) {
-                return true
+                if !in_body {
+                    return true
+                }
+
+                for *sp in self._dropped_spans[j / 2] {
+                    if sp->contains(at) {
+                        return true
+                    }
+                }
+
+                continue
             }
 
             for *d in self._dropped_braces[j / 2] {
@@ -985,6 +1032,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         // this fold is dropped: its branch was never decided.
         if self.sc->errored() {
             self.sc->held_macro_diags.clear()
+            self.sc->limit_refusals.clear()
             return
         }
 
@@ -1456,7 +1504,8 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             if (chosen != &null) => (chosen->range) else => SourceRange::invalid(),
         )
 
-        self._dropped_braces.push(dropped_braces(n, chosen))
+        self._dropped_braces.push(dropped_branches(n, chosen, false))
+        self._dropped_spans.push(dropped_branches(n, chosen, true))
 
         if self._late() {
             self.sc->eval_branches.retire(n)

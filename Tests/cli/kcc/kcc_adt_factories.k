@@ -1,7 +1,7 @@
 // A C++ host builds Kairo ADT enum variants through the factories the
 // C++-facing text gives each variant (`packet::Frame<int>::Burst(20, 4)`,
 // Compiler/Spec/Interop.md#constructing-adt-variants-from-c), not the
-// internal tag form `Frame<int>{::__kairo_vt<0>{}, 20, 4}`
+// internal tag form `Frame<int>{::__kairo_adt_variant<0>{}, 20, 4}`
 // (inputs/adt_factories): a generic enum at an instance the module
 // instantiated and at one it never names, payload and unit variants, a
 // non-generic enum with a string payload, and a niche-filled one.

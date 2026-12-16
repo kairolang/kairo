@@ -28,7 +28,11 @@
 ///     have (`f8e4m3::INFINITY`: the FN format has none; `bool::MAX`), f80
 ///     where the target has no x87 long double (the same P003E as spelling
 ///     it as a type). A name that is no limit at all (`i32::FOO`)
-///     is left alone for ChainBinding's "no member" error.
+///     is left alone for ChainBinding's "no member" error. In a file with
+///     an `eval if` the refusal is filed (SemaContext::limit_refusals) and
+///     EvalIfFolding reports it, unless its branch is discarded: an untaken
+///     branch may name what this target lacks (`f80::MAX` under
+///     `eval if defined!(__x86_64__)`). The node is poisoned either way.
 ///
 ///     A limit at the head of a longer chain (`f64::NAN.is_nan()`) is the
 ///     chain's base once minted, parenthesized, with the steps after it
@@ -86,7 +90,10 @@ import Diagnostic::Registry::DiagID
 import Lexer::ImmBig::ImmBigInt
 import Lexer::Immediate::Immediate
 import Location::SourceRange::SourceRange
-import Sema::SemaContext::SemaContext
+import Sema::SemaContext::{
+    LimitRefusal,
+    SemaContext,
+}
 import Sema::Type::TargetFeatures::has_float_format
 import Support::FlagSet::FlagSet
 import Support::NullAddr::is_null_addr
@@ -94,6 +101,71 @@ import Token::Token::Token
 import Token::TokenKind::{
     TokenKind,
     is_annotation,
+}
+
+/// Whether `b`'s `k` is a literal on this compile: the type has the limit,
+/// and f80 is there only where the target's long double is x87.
+priv fn has_literal(sc: *SemaContext, b: BuiltinKind, k: PrimLimit) -> bool {
+    if !PrimitiveLimits::exists(b, k) {
+        return false
+    }
+
+    return b != BuiltinKind::F80 || is_null_addr(sc->ctx) || sc->ctx->target_has_f80()
+}
+
+/// The note under "'T' has no 'X'": why the format lacks it.
+priv fn why_missing(b: BuiltinKind, k: PrimLimit) -> string {
+    if b == BuiltinKind::F8E4M3 && (k == PrimLimit::Infinity || k == PrimLimit::NegInfinity) {
+        return "f8e4m3 is the E4M3FN format: it has no infinity, and overflow saturates to 448"
+    }
+
+    if b == BuiltinKind::Byte {
+        return "a byte is not a number; it has only BITS"
+    }
+
+    if b == BuiltinKind::Bool {
+        return "bool has no numeric limits"
+    }
+
+    if PrimitiveLimits::is_float_limit(k) {
+        return f"'{PrimitiveLimits::name_of(k)}' is a float limit; integers have MIN, MAX and BITS"
+    }
+
+    return ""
+}
+
+/// The error for a limit `has_literal` refused, at its spelling.
+pub fn report_refused_limit(sc: *SemaContext, range: SourceRange, b: BuiltinKind, k: PrimLimit) {
+    if !PrimitiveLimits::exists(b, k) {
+        var sp   = builtin_info(b)->spelling.copy()
+        var name = PrimitiveLimits::name_of(k)
+        var why  = why_missing(b, k)
+        var d = sc->diag->report(
+            DiagID::R024E,
+            range.start,
+            f"'{sp}' has no '{name}'",
+        )
+
+        d.first(range)
+        if why != "" {
+            d.note(range.start, why)
+        }
+
+        d.emit()
+        return
+    }
+
+    // f80 where the target has no x87 long double.
+    if !has_float_format(sc, b, range) {
+        return
+    }
+
+    var *t = &sc->ctx->ci->target
+    sc->diag->report(
+        DiagID::P003E,
+        range.start,
+        f"'f80' is unavailable on '{t->describe()}': its 'long double' is {t->long_double_fmt_name}, not x87",
+    ).first(range)->note(range.start, "see --explain P003E")->emit()
 }
 
 pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
@@ -252,39 +324,20 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
         a->ty = TypeExpr::create(self.sc->ctx, ct->range, e)
     }
 
-    /// `b`'s `k` as the literal it is, or null after the error saying why
-    /// it has none.
+    /// `b`'s `k` as the literal it is, or null when it has none here (the
+    /// refusal is reported, or filed for EvalIfFolding to).
     priv fn _mint(self, range: SourceRange, b: BuiltinKind, k: PrimLimit) -> *Expr? {
-        var sp   = builtin_info(b)->spelling.copy()
-        var name = PrimitiveLimits::name_of(k)
-        if !PrimitiveLimits::exists(b, k) {
-            var why = self._why_missing(b, k)
-            var d = self.sc->diag->report(
-                DiagID::R024E,
-                range.start,
-                f"'{sp}' has no '{name}'",
-            )
-
-            d.first(range)
-            if why != "" {
-                d.note(range.start, why)
+        if !has_literal(self.sc, b, k) {
+            if unwrap!(self.sc->tu)->has_eval_if {
+                var r = LimitRefusal()
+                r.range = range
+                r.b     = b
+                r.k     = k
+                self.sc->limit_refusals.push(r)
+            } else {
+                report_refused_limit(self.sc, range, b, k)
             }
 
-            d.emit()
-            return &null
-        }
-
-        if b == BuiltinKind::F80 && !is_null_addr(self.sc->ctx) && !self.sc->ctx->target_has_f80() {
-            if !has_float_format(self.sc, b, range) {
-                return &null
-            }
-
-            var *t = &self.sc->ctx->ci->target
-            self.sc->diag->report(
-                DiagID::P003E,
-                range.start,
-                f"'f80' is unavailable on '{t->describe()}': its 'long double' is {t->long_double_fmt_name}, not x87",
-            ).first(range)->note(range.start, "see --explain P003E")->emit()
             return &null
         }
 
@@ -308,27 +361,6 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
             rk,
             PrimitiveLimits::int_value(b, k, width, storage),
         )
-    }
-
-    /// The note under "'T' has no 'X'": why the format lacks it.
-    priv fn _why_missing(self, b: BuiltinKind, k: PrimLimit) -> string {
-        if b == BuiltinKind::F8E4M3 && (k == PrimLimit::Infinity || k == PrimLimit::NegInfinity) {
-            return "f8e4m3 is the E4M3FN format: it has no infinity, and overflow saturates to 448"
-        }
-
-        if b == BuiltinKind::Byte {
-            return "a byte is not a number; it has only BITS"
-        }
-
-        if b == BuiltinKind::Bool {
-            return "bool has no numeric limits"
-        }
-
-        if PrimitiveLimits::is_float_limit(k) {
-            return f"'{PrimitiveLimits::name_of(k)}' is a float limit; integers have MIN, MAX and BITS"
-        }
-
-        return ""
     }
 
     priv fn _int(self, range: SourceRange, rk: BuiltinKind, v: PrimLimitInt) -> *Expr {

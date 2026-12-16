@@ -30,7 +30,7 @@ pub class IdentifierToken {
     }
 
     fn op == (const self, other: IdentifierToken) -> bool {
-        return self.token == other.token
+        return self.name == other.name
     }
 
     pub fn op != (const self, other: IdentifierToken) -> bool {

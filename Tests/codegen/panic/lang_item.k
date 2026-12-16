@@ -96,7 +96,7 @@ fn main() -> i32 {
 // CXX-NEXT: union alignas(__kairo_payload_offset) {
 // An element's tag is its id, and destroy / copy find the element by it.
 // The site slot takes the id a `panic` writes (PANIC.md §1.4).
-// CXX: template<unsigned int K, class F> Panic( ::__kairo_vt<1>, ::__kairo_vt<K>, unsigned int s, F && f) noexcept: __kairo_tag(static_cast<__kairo_Tag>( ::__kairo_type_id<__type_pack_element<K, E ...>>)), __kairo_site(s)
+// CXX: template<unsigned int K, class F> Panic( ::__kairo_adt_variant<1>, ::__kairo_adt_variant<K>, unsigned int s, F && f) noexcept: __kairo_tag(static_cast<__kairo_Tag>( ::__kairo_type_id<__type_pack_element<K, E ...>>)), __kairo_site(s)
 // CXX: (( ::__kairo_type_id<E> == static_cast<unsigned int>(__kairo_tag) ?(void)(i = k):(void) 0,++ k), ...);
 // CXX: static constexpr [[CXX_U64]] __kairo_niche_count = 0;
 // The user's TU: each element's id from Sema, before anything uses it.

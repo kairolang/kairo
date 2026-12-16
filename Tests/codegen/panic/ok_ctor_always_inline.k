@@ -43,7 +43,7 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
-// CXX: template<class F> {{.*}}always_inline{{.*}} constexpr Panic( ::__kairo_vt<0>, F && f) noexcept: __kairo_tag(__kairo_Tag::Ok)
+// CXX: template<class F> {{.*}}always_inline{{.*}} constexpr Panic( ::__kairo_adt_variant<0>, F && f) noexcept: __kairo_tag(__kairo_Tag::Ok)
 // CXX-LABEL: make(unsigned long x) noexcept {
 // CXX: ,[&]() {{.*}}always_inline{{.*}}noexcept->{{.*}}::__kairo_Ok_t {
 
@@ -52,7 +52,7 @@ fn main() -> i32 {
 // RUN: %kairo %s -O0 --emit llvm-ir -o %t.o0.ll
 // RUN: %FileCheck %s --check-prefix=O0 < %t.o0.ll
 // O0-LABEL: define {{.*}}@_ZN{{.*}}ok_ctor_always_inline4makeEm(
-// O0-NOT:   call {{.*}}__kairo_vtILj0EEOT_
+// O0-NOT:   call {{.*}}__kairo_adt_variantILj0EEOT_
 // O0-NOT:   call {{.*}}clEv
 // O0:       ret void
 // RUN: %kairo %s -O2 --emit llvm-ir -o %t.ll

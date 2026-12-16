@@ -3922,6 +3922,7 @@ pub class <T: type> OperatorTyping {
         if k == TokenKind::OpQuestion
             && n->is_postfix()
             && self.dyn()->tu.nullable_inner(ot) != &null {
+            self.dyn()->flow.consumed(n->operand) // the test reads null-ness and keeps no pointer.
             return self.dyn()->tu.builtin(BuiltinKind::Bool)
         }
 
@@ -4207,6 +4208,7 @@ pub class <T: type> OperatorTyping {
 
         var ov: *Type? = self.dyn()->tu.as_value(ot)
         if self.dyn()->tu.nullable_inner(ov) != &null {
+            self.dyn()->flow.consumed(other) // the test reads null-ness and keeps no pointer.
             var lt: *Type? = self.dyn()->type_of(lit, canon_unqual(ov))
             if self.dyn()->propagate(n, lit) || lt == &null {
                 return &null

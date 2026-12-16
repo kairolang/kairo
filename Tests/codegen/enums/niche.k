@@ -108,8 +108,8 @@ fn main() -> i32 {
 // CXX-NOT:   __kairo_tag
 // CXX:       __kairo_Some_t __kairo_Some;
 // CXX-NOT:   __kairo_tag
-// CXX:       Opt(::__kairo_vt<0>, T v) noexcept : __kairo_Some {
-// CXX:       Opt(::__kairo_vt<1>) noexcept : __kairo_Some {
+// CXX:       Opt(::__kairo_adt_variant<0>, T v) noexcept : __kairo_Some {
+// CXX:       Opt(::__kairo_adt_variant<1>) noexcept : __kairo_Some {
 // CXX-NEXT:  ::__kairo_niche<T>::pattern(0) }
 // CXX:       return::__kairo_niche<T>::test(__kairo_Some . v, 0) ? __kairo_Tag::None : __kairo_Tag::Some;
 // CXX:       static constexpr [[CXX_U64]] __kairo_niche_count =::__kairo_niche<T>::count - 1;
@@ -118,7 +118,7 @@ fn main() -> i32 {
 // CXX:       struct MaybeFoo {
 // CXX-NOT:   __kairo_tag
 // CXX:       __kairo_Has_t __kairo_Has;
-// CXX:       MaybeFoo(::__kairo_vt<1>) noexcept : __kairo_Has {
+// CXX:       MaybeFoo(::__kairo_adt_variant<1>) noexcept : __kairo_Has {
 // CXX-NEXT:  ::__kairo_niche<::{{.*}}::Foo*>::pattern(0) }
 // CXX:       static_assert(sizeof(MaybeFoo) == sizeof(MaybeFoo::__kairo_Has_t)&& __is_standard_layout(MaybeFoo));
 

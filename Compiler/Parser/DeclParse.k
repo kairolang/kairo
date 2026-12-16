@@ -7334,12 +7334,13 @@ pub class <T: type> DeclParse {
     // Closures
 
     /// Parses a complete closure signature with structured error recovery.
-    pub fn _parse_closure_sig(self) -> (FrozenList<*Declarations::ParamDecl>, FrozenList<*Declarations::GenericParamDecl>, FrozenList<ClosureExpr::Capture>, Declarations::FnModifier, *Type?, bool) {
+    pub fn _parse_closure_sig(self) -> (FrozenList<*Declarations::ParamDecl>, FrozenList<*Declarations::GenericParamDecl>, FrozenList<ClosureExpr::Capture>, Declarations::FnModifier, *Type?, bool, bool) {
         var gparams:            llvm::SmallVector<*Declarations::GenericParamDecl, 2>
         var params:             llvm::SmallVector<*Declarations::ParamDecl, 4>
         var captures:           llvm::SmallVector<ClosureExpr::Capture, 4>
         var ret_type:           *Type?                                                = null
         var explicit_no_capture                                                       = false
+        var is_noreturn                                                               = false
         var errs_at_start = self.dyn()->diag->error_count()
 
         // optional generic params: `fn <T> |captures| (params) -> T`
@@ -7461,7 +7462,8 @@ pub class <T: type> DeclParse {
         if self.dyn()->check(TokenKind::OpArrow) {
             self.dyn()->advance(T::SkipNL::After) // consume `->`
             if self.dyn()->check(TokenKind::OpExclaim) {
-                self.dyn()->advance() // consume `!`, noreturn closure, sema validates
+                is_noreturn = true
+                self.dyn()->advance() // consume `!`
             } else {
                 var rty: *Type? = self.dyn()->parse_type()
                 if rty != &null && !is_recovery(rty) {
@@ -7478,6 +7480,6 @@ pub class <T: type> DeclParse {
         p_list.from_buf(params.data(), params.size(), self.dyn()->ctx)
         cap_list.from_buf(captures.data(), captures.size(), self.dyn()->ctx)
 
-        return (p_list, gp_list, cap_list, modifiers, ret_type, explicit_no_capture)
+        return (p_list, gp_list, cap_list, modifiers, ret_type, explicit_no_capture, is_noreturn)
     }
 }

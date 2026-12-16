@@ -1595,15 +1595,20 @@ pub class <T: type> ControlTyping {
     /// dependent canonical and its fields are checked against the record's
     /// declared fields, read through the head's arguments. MemberLookup keys
     /// on the decl, so the names resolve exactly as `self.x` does in
-    /// `class <T> Foo`. Only a head with no record to name (an unbounded
-    /// `T::Inner`, a duck-typed `T`) stays unknown; codegen ICEs on an
-    /// untyped initializer, so this is the line between the two.
+    /// `class <T> Foo`. A bare parameter is _param_init's. Only a head with
+    /// no record to name (an unbounded `T::Inner`) stays unknown; codegen
+    /// ICEs on an untyped initializer, so this is the line between the two.
     priv fn _init_fields(self,
                          n:      *Expr,
                          rec:    *Type,
                          fields: FrozenList<Expressions::InitField>) -> *Type? {
         if isa_and_present<AssocType>(canon_unqual(rec)) {
             return self._assoc_init(n, rec, fields)
+        }
+
+        var gp: *GenericParamDecl? = self.dyn()->tu.param_decl(rec)
+        if gp != &null {
+            return self._param_init(n, rec, unwrap!(gp), fields)
         }
 
         var d: *Decl? = self.dyn()->tu.record_decl(rec)
@@ -1825,6 +1830,55 @@ pub class <T: type> ControlTyping {
         return rec
     }
 
+    /// `T { }` on a generic parameter: a body builds a `T` only through a
+    /// constructor its bounds promise, as `T()` and `T::Node { }`
+    /// (_assoc_init) do, and no bound promises fields. A `: type` parameter
+    /// is the backend's to check (op_checked_param is null), each instance
+    /// builds its own `T{}`; its field list is refused too, since codegen has
+    /// no record to order the fields by.
+    priv fn _param_init(self,
+                        n:      *Expr,
+                        rec:    *Type,
+                        gp:     *GenericParamDecl,
+                        fields: FrozenList<Expressions::InitField>) -> *Type? {
+        for var i: usize = 0; i < fields.size(); ++i {
+            self.dyn()->type_of(fields.get(i)->value, &null)
+        }
+
+        var ts = self.dyn()->tu.str(rec)
+        if fields.size() > 0 {
+            var b = self.dyn()->sc->diag->report(
+                DiagID::SC088E,
+                n->range.start,
+                f"'{ts}' is a generic parameter: a generic body knows none of its fields",
+            )
+
+            b.first(n->range)
+            b.note(
+                gp->range.start,
+                f"'{ts}' is declared here; build it through a constructor bound",
+            )->child_first(gp->range)
+            b.emit()
+            self.dyn()->poison_only(n)
+            return &null
+        }
+
+        var cp: *GenericParamDecl? = self.dyn()->tu.op_checked_param(rec)
+        if cp != &null && !Substitution(self.dyn()->sc).bounds_construct(rec, 0) {
+            self.dyn()->needs_bound(
+                n,
+                unwrap!(cp),
+                Substitution(self.dyn()->sc).bound_scopes(rec).size() > 0,
+                f"building '{ts}' needs a bound that declares a constructor taking no arguments",
+            )
+
+            return &null
+        }
+
+        n->value_category = Expr::ValueCategory::RValue
+        return rec
+    }
+
     /// # enum variants
 
     /// Type `e` as a head (the path before an initializer's braces or a
@@ -1927,8 +1981,7 @@ pub class <T: type> ControlTyping {
     /// `.Rect { .. }` / `.Empty`. The expected type names the enum, as the
     /// scrutinee does for a `.Rect` pattern, and a failure is the pattern's
     /// SC123E. A nullable target names its inner type. A bare generic
-    /// parameter has no enum to resolve against until the instance: unknown,
-    /// as an initializer whose head is one is (_init_fields).
+    /// parameter has no enum to resolve against until the instance: unknown.
     priv fn _type_dotted_init(self,
                               n:        *Expressions::NamedInitializerExpr,
                               expected: *Type?) -> *Type? {

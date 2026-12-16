@@ -4,4 +4,4 @@
 // --- lit wiring ---
 // RUN: mkdir -p %t.d
 // RUN: python3 %S/../../sema/scaling/gen_scaling.py evals 6000 > %t.d/main.k
-// RUN: timeout 60 %kairo -c %t.d/main.k -o %t.o
+// RUN: ulimit -t 60; %kairo -c %t.d/main.k -o %t.o

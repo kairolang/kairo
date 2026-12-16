@@ -670,6 +670,7 @@ cli/driver/no_cache_lit_param.k	drv.caches	drv.cli
 cli/driver/no_cache_verbose.k	drv.caches	drv.cli
 cli/driver/no_oslib_no_syslib.k	mod.prelude	mod.paths,os.raw
 cli/driver/no_stdlib.k	mod.prelude	mod.paths
+cli/driver/object_beside_output.k	drv.pipeline	drv.link
 cli/driver/object_cache_cap.k	drv.caches	-
 cli/driver/object_cache_cap_other_compiler.k	drv.caches	-
 cli/driver/object_store_cold_key.k	drv.caches	-
@@ -1089,6 +1090,8 @@ codegen/adt/stress.k	enum.adt	life.destruction,move.check,match.patterns
 codegen/adt/tag_eq.k	enum.adt	ops.overloading,ops.builtin
 codegen/adt/tag_prefix.k	enum.adt	layout.records,null.layout
 codegen/adt/variant_member_collision.k	enum.adt	resolve.redecl
+codegen/adt/variant_named_like_record_member.k	enum.adt	resolve.redecl
+codegen/adt/variant_tag_spelling.k	enum.adt	cxx.names
 codegen/adt_variant_named_like_type_param.k	enum.adt	cxx.names,generics.instantiation
 codegen/alias_template_ctad_codegen.k	cxx.templates	resolve.types,generics.instantiation
 codegen/aligned_class_nullable_return_null_run.k	null.layout	layout.records,null.operators
@@ -1279,6 +1282,7 @@ codegen/closures/move_only.k	closures	move.check,life.destruction
 codegen/closures/move_only_copy.k	closures	move.copy,panic.crash
 codegen/closures/move_only_ordered_arg.k	closures	lower.sequencing,life.destruction
 codegen/closures/nested.k	closures	-
+codegen/closures/noreturn_closure_arm.k	closures	expr.control
 codegen/closures/passed.k	closures	generics.instantiation,cxx.calls
 codegen/closures/ptr_capture_declared_type.k	closures	extend,resolve.members
 codegen/closures/raw_fn.k	closures	ptr.kinds
@@ -1912,6 +1916,8 @@ codegen/generics/method_explicit_args_reject.k	expr.overloads	expr.calls,generic
 codegen/generics/module_block_bounds_run.k	iface.conformance	mod.import-forms,requires
 codegen/generics/nullable_param_arg_run.k	expr.overloads	null.operators,generics.instantiation,lib.vector,lib.map-set
 codegen/generics/pack_slice_dependent.k	packs	generics.instantiation
+codegen/generics/param_named_init_duck_run.k	generics.unbounded	generics.instantiation
+codegen/generics/param_named_init_run.k	generics.instantiation	iface.witnesses,generics.unbounded
 codegen/generics/partial_const_instance_reach.k	generics.specialization	cxx.templates,sema.const
 codegen/generics/partial_spec_imported_pattern/main.k	generics.specialization	cg.plan,mod.import-forms,cxx.templates
 codegen/generics/partial_spec_tuple_pattern_run.k	generics.specialization	tuples,cg.plan,cxx.templates
@@ -3421,6 +3427,8 @@ parser/disambiguation/generic_sync_at_eof_reject.k	parse.recovery	parse.disambig
 parser/disambiguation/generic_sync_deep_nesting.k	parse.recovery	parse.disambiguation,parse.expr
 parser/disambiguation/generic_value_less.k	parse.disambiguation	generics.instantiation,eval.constants
 parser/disambiguation/import_handle_generic/main.k	parse.disambiguation	mod.import-forms,resolve.names
+parser/disambiguation/member_logical_pair_compares.k	parse.disambiguation	parse.expr
+parser/disambiguation/member_logical_pair_deref_vector.k	parse.disambiguation	parse.expr,cxx.std-containers
 parser/disambiguation/mixed_overload_generic_wins.k	parse.disambiguation	expr.overloads
 parser/disambiguation/module_qualified_generic.k	parse.disambiguation	resolve.names,mod.paths
 parser/disambiguation/no_phantom_hoists.k	parse.disambiguation	stmt.bindings
@@ -3498,6 +3506,7 @@ parser/expr/closure_capture_named_copies.k	closures	parse.expr.control,resolve.n
 parser/expr/closure_missing_body.k	parse.stmt	parse.expr.control,closures
 parser/expr/closure_no_capture_no_params.k	closures	parse.expr.control
 parser/expr/closure_no_capture_with_params.k	closures	parse.expr.control
+parser/expr/closure_noreturn.k	closures	parse.expr.control
 parser/expr/closure_with_panic.k	closures	panic.sets
 parser/expr/coalesce_basic.k	parse.expr	null.operators
 parser/expr/coalesce_looser_than_or.k	parse.expr	null.operators
@@ -3625,6 +3634,7 @@ parser/expr/unsafe_braces_expression.k	parse.expr.control	expr.literals
 parser/expr/unsafe_expr.k	parse.expr.control	ptr.kinds
 parser/expr/unwrap_expr.k	null.operators	parse.expr,resolve.names
 parser/grammar/associated_types.k	iface.assoc-types	parse.decl,parse.types
+parser/grammar/attr_arg_primitive_type.k	parse.expr	attrs,alloc.create
 parser/grammar/bare_generic_use_is_not_specialization.k	generics.specialization	parse.types
 parser/grammar/bodiless_fn_then_keyword_line.k	parse.decl	eval.if,parse.stmt
 parser/grammar/capture_list_self.k	closures	parse.expr.control,ptr.kinds
@@ -4015,6 +4025,7 @@ sema/check/closure_default_call_arity.k	expr.calls	expr.default-args,closures
 sema/check/closure_default_rebound.k	expr.default-args	expr.calls,closures
 sema/check/closure_default_script_rebound.k	expr.default-args	script,closures,expr.calls
 sema/check/closure_escape_through_calls.k	closures	ptr.kinds,generators,life.destruction
+sema/check/closure_noreturn.k	stmt.bindings	closures,panic.sets
 sema/check/closure_pointer_capture_escape.k	closures	ptr.kinds
 sema/check/closure_pointer_capture_escapes.k	closures	ptr.kinds,generators,life.destruction
 sema/check/closure_pointer_capture_ok.k	closures	ptr.kinds,generators
@@ -4107,6 +4118,7 @@ sema/check/derived_assign_rules.k	ops.overloading	life.special-members,move.chec
 sema/check/derives_bound_operators_refused.k	resolve.members	generics.unbounded,ops.overloading
 sema/check/derives_bound_unmet.k	iface.conformance	class.virtual
 sema/check/destroy_through_plain_base.k	life.special-members	life.destruction
+sema/check/destructure_array_part.k	move.copy	arrays,stmt.bindings
 sema/check/destructure_binders_uncopyable.k	move.check	iter.for-loops
 sema/check/discarded_value.k	stmt.bindings	-
 sema/check/dispatch_on_free_function.k	class.virtual	extend,diag.registry,diag.rendering
@@ -4259,6 +4271,8 @@ sema/check/layout_c_ffi_signature.k	layout.records	ffi.declarations,attrs
 sema/check/layout_c_misuse.k	attrs	layout.records,diag.rendering
 sema/check/layout_c_nested.k	layout.records	ffi.declarations,attrs
 sema/check/layout_declared_misuse.k	attrs	layout.records,diag.rendering
+sema/check/layout_pack_address.k	attrs	layout.records
+sema/check/layout_pack_address_generic.k	attrs	layout.records,generics.instantiation
 sema/check/layout_pack_bitfield_misuse.k	attrs	layout.records
 sema/check/lifecycle_facts.k	life.special-members	move.copy,move.check
 sema/check/lifecycle_instance_move.k	move.check	generics.instantiation,move.copy
@@ -4566,6 +4580,9 @@ sema/eval/eval_if_interface_var.k	eval.if	iface.conformance
 sema/eval/eval_if_sizeof.k	eval.if	types.primitives,expr.type-queries
 sema/eval/eval_if_typeof_decl_scope_reject.k	eval.if	expr.type-queries,generics.instantiation
 sema/eval/eval_if_typeof_taken_branch_error.k	eval.if	expr.type-queries,conv.primitive
+sema/eval/eval_if_untaken_f80_limit.k	eval.if	types.primitives,sema.unsupported
+sema/eval/eval_if_untaken_primitive_limit.k	eval.if	types.primitives,diag.rendering
+sema/eval/eval_if_waiting_primitive_limit.k	eval.if	types.primitives,expr.type-queries
 sema/eval/eval_if_wide_literal.k	eval.if	eval.constants,expr.literals
 sema/eval/eval_literal_gaps.k	sema.unsupported	eval.constants,lib.fmt
 sema/eval/eval_needs_init.k	eval.constants	life.init
@@ -4673,14 +4690,17 @@ sema/expr_typer/method_value_positions.k	sema.core	expr.calls,expr.control,expr.
 sema/expr_typer/named_args.k	expr.calls	expr.default-args
 sema/expr_typer/nested_instance_mismatch.k	resolve.members	generics.instantiation,conv.primitive
 sema/expr_typer/nomono.k	generics.instantiation	iface.conformance,generics.unbounded
+sema/expr_typer/non_address_raw_pointer_cast_errors.k	conv.casts	ptr.kinds,conv.user
 sema/expr_typer/non_value_operands.k	sema.core	resolve.names,generics.instantiation
 sema/expr_typer/non_value_operands_accept.k	sema.core	expr.calls
 sema/expr_typer/nullable_raw_pointer_cast_errors.k	conv.casts	null.operators,ptr.kinds
+sema/expr_typer/op_as_raw_pointer_cast.k	conv.casts	conv.user,ptr.kinds,iface.conformance
 sema/expr_typer/operators.k	ops.builtin	conv.primitive,ops.semantics
 sema/expr_typer/overload_set_target_pick.k	expr.overloads	expr.calls,generics.instantiation,cxx.calls
 sema/expr_typer/overloads.k	expr.overloads	expr.calls,conv.primitive
 sema/expr_typer/pack_body.k	packs	arrays,expr.calls
 sema/expr_typer/pack_slice_dependent_errors.k	conv.primitive	packs
+sema/expr_typer/param_named_init_errors.k	generics.unbounded	iface.conformance,life.init
 sema/expr_typer/primitive_type_as_value.k	sema.core	types.primitives,resolve.types
 sema/expr_typer/primitive_type_as_value_accept.k	types.primitives	conv.primitive,ops.builtin
 sema/expr_typer/ptr_to_int_errors.k	conv.casts	ptr.kinds,types.primitives
@@ -5268,6 +5288,8 @@ sema/imports/two_route_wildcard/distinct.k	mod.import-forms	resolve.names
 sema/imports/two_route_wildcard/run.k	mod.import-forms	resolve.names,resolve.visibility
 sema/imports/wide_float_class_name.k	mod.prelude	lib.num,lib.fmt
 sema/imports/wide_float_class_name_unused.k	mod.prelude	lib.num
+sema/imports/wide_float_fstring_hole.k	mod.prelude	lib.num,fmt.fstrings
+sema/imports/wide_float_fstring_hole_unused.k	mod.prelude	lib.num,fmt.fstrings
 sema/imports/wide_float_lazy.k	mod.prelude	lib.num
 sema/imports/wide_float_own_class.k	resolve.names	mod.prelude,lib.num
 sema/imports/wide_float_user.k	mod.prelude	lib.num
@@ -5496,6 +5518,7 @@ sema/move_check/ported/patterns_and_binders.k	move.check	match.patterns,iter.for
 sema/move_check/ported/reinitialization.k	move.check	life.init,life.destruction
 sema/move_check/ported/straight_line.k	move.check	expr.calls,tuples,arrays,life.init
 sema/move_check/return_const_move_only.k	move.copy	sema.const,move.check,lib.vector
+sema/move_check/unwrap_moves_nullable_payload.k	move.check	null.operators
 sema/move_check/use_after_ctor_cast.k	move.check	conv.casts,null.narrowing
 sema/move_check/use_after_move_copy_hint.k	move.check	move.copy,diag.rendering
 sema/move_check/use_after_move_into_init_field.k	move.check	enum.adt,life.destruction
@@ -5508,6 +5531,7 @@ sema/nullable/alias.k	null.narrowing	ptr.kinds,closures
 sema/nullable/arm_known_null_expected.k	null.narrowing	expr.control
 sema/nullable/assign_refused_sets_state.k	null.narrowing	conv.primitive,lib.slice,stmt.bindings
 sema/nullable/capture_deref.k	null.narrowing	closures,ptr.kinds
+sema/nullable/carrier_null_test_no_escape.k	null.narrowing	ptr.kinds,closures
 sema/nullable/cast_to_inner_note_unwrap.k	conv.casts	null.operators,diag.rendering
 sema/nullable/coalesce_generic_move_only_reject.k	null.operators	move.check,move.copy,generics.instantiation
 sema/nullable/coalesce_literal_operand.k	null.narrowing	expr.control
@@ -5834,6 +5858,7 @@ sema/types/int_literal_wide_range.k	expr.literals	types.primitives
 sema/types/local_alias_generic.k	resolve.types	generics.unbounded
 sema/types/member_alias_generic.k	resolve.types	resolve.members,generics.instantiation
 sema/types/misplaced_pack_contained.k	packs	sema.unsupported,sema.core,generics.instantiation
+sema/types/negative_literal_overflow_text.k	expr.literals	types.primitives
 sema/types/nested_instance_concrete.k	resolve.types	resolve.members,generics.instantiation,conv.primitive
 sema/types/nested_instance_errors.k	resolve.members	resolve.types,generics.instantiation
 sema/types/nullable_no_builtin_root.k	mod.prelude	null.operators

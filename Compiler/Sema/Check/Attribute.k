@@ -28,7 +28,10 @@
 ///                                 reported (a family is marked together).
 ///                                 The same walk reports a use of an `eval`
 ///                                 function or member template no file defines
-///                                 (_undefined_use).
+///                                 (_undefined_use), a `@bitfield` field's
+///                                 address (SC475E), and the address of a
+///                                 field of a `@packed` or `@pack(N)` record
+///                                 that is aligned less than its type (SC497E).
 ///
 ///     The rules. The name is read as written (LangAttrs is the list of
 ///     known names, LangAttrs::known):
@@ -173,6 +176,7 @@ import AST::Node::Expressions::{
     SubscriptExpr,
     TypeCastExpr,
     UnaryOperatorExpr,
+    UnsafeExpr,
 }
 import AST::Node::PrimaryExpressions::{
     ChainExpr,
@@ -186,6 +190,7 @@ import AST::Node::Statements::{
 }
 import AST::Node::Types::{
     ChainType,
+    FixedArrayType,
     FunctionPointerType,
     PointerType,
 }
@@ -242,6 +247,15 @@ import Token::TokenKind::TokenKind
 struct Marking {
     pub var entry:   *AnnotationEntry? = null
     pub var carrier: *Decl?            = null
+}
+
+/// The alignment a place is capped at, the field that caps it and the
+/// record it is a field of (AttributeCheck::_place_cap); u64::MAX and null
+/// when nothing does.
+struct PlaceCap {
+    pub var cap:   u64         = u64::MAX
+    pub var by:    *FieldDecl? = null
+    pub var owner: *Decl?      = null
 }
 
 /// The imm table of the file `d` is written in, for a decl no scope
@@ -331,6 +345,9 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     /// run_uses: every `@unavailable` declaration met so far. The walk is
     /// pre-order, so one encloses a use before the use is reached.
     priv var _unavail_at: [SourceRange]
+    /// run_uses: the operand of the `&` an `unsafe` or an `offsetof` asks a
+    /// raw pointer of, set just before that `&` is reached.
+    priv var _raw_operand: *Expr? = null
 
     fn AttributeCheck(self, sc: *SemaContext) {
         self.sc  = sc
@@ -2839,6 +2856,24 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         // the object form of `offsetof`, whose address it is.
         if self._mode == 2 && n->op_token.kind == TokenKind::OpAmp {
             self._bitfield_address(n->operand, n->range)
+            self._packed_address(n)
+        }
+
+        return true
+    }
+
+    /// `unsafe &x` is a raw pointer: _packed_address lets it through.
+    fn visit_unsafe_expr(self, n: *UnsafeExpr) -> bool {
+        if is_null_addr(n->operand) {
+            return true
+        }
+
+        var *u? = dyn_cast_if_present<UnaryOperatorExpr>(
+            self._tu.strip_parens(n->operand),
+        )
+
+        if u != &null && u->op_token.kind == TokenKind::OpAmp {
+            self._raw_operand = u->operand
         }
 
         return true
@@ -2858,6 +2893,11 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     fn visit_offset_of_expr(self, n: *OffsetOfExpr) -> bool {
         if self._mode == 2 && n->addr == &null {
             self._bitfield_address(n->operand, n->range)
+        }
+
+        // the object form is `unsafe &operand`
+        if n->addr != &null {
+            self._raw_operand = n->operand
         }
 
         return true
@@ -2901,6 +2941,119 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         b.first(at)
         b.note(unwrap!(fd)->name.range.start, f"'{nm}' is declared here")
         b.emit()
+    }
+
+    /// SC497E when `n`, an `&x`, would reference a place less aligned than
+    /// its type: a field of a `@packed` or `@pack(N)` record keeps the
+    /// record's cap whatever its offset (and what lies inside it too), and
+    /// a reference states its type's alignment for the backend to rely on.
+    /// Reading and assigning the field need no reference.
+    priv fn _packed_address(self, n: *UnaryOperatorExpr) {
+        if is_null_addr(n->operand) || n->operand == self._raw_operand {
+            return
+        }
+
+        var pc = PlaceCap{}
+        self._place_cap(n->operand, &pc)
+        if pc.by == &null {
+            return
+        }
+
+        var size: u64 = 0
+        var need: u64 = 0
+        var q         = EnumLayoutQuery(self.sc)
+        if !q.size_of(n->operand->type_, &size, &need) || need <= pc.cap {
+            return
+        }
+
+        var *fd  = unwrap!(pc.by)
+        var attr = LangAttrs::at(LangAttrs::packed())
+        if !AttrFacts::is_packed(pc.owner) {
+            attr = f"{LangAttrs::at(LangAttrs::pack())}({AttrFacts::pack_of(pc.owner)})"
+        }
+
+        var nm = self._tu.decl_name(fd)
+        var b = self.sc->diag->report(
+            DiagID::SC497E,
+            n->range.start,
+            f"'{nm}' is aligned to {pc.cap} in the '{attr}' record '{self._tu.decl_name(pc.owner)}', but '{self._tu.str(n->operand->type_)}' needs {need}: a reference to it would claim an alignment it does not have",
+        )
+
+        b.first(n->range)
+        b.note(fd->name.range.start, f"'{nm}' is declared here")
+        b.emit()
+    }
+
+    /// The lowest alignment the place `e` names is capped at, and the field
+    /// that caps it, into `pc`. A step through `->` starts over: the pointee
+    /// is laid out as its own type. A fixed array's element lies in the array.
+    priv fn _place_cap(self, e: *Expr?, pc: *PlaceCap) {
+        var *x?  = self._tu.strip_parens(e)
+        var *ch? = dyn_cast_if_present<ChainExpr>(x)
+        if ch != &null {
+            self._place_cap(ch->base, pc)
+            for var i: usize = 0; i < ch->steps.size(); ++i {
+                var *st = ch->steps.get(i)
+                if st->access_kind == ChainExpr::AccessKind::Arrow
+                    || st->access_kind == ChainExpr::AccessKind::QuestionArrow {
+                    *pc = PlaceCap{}
+                }
+
+                self._field_cap(st->resolved_decl, pc)
+            }
+
+            return
+        }
+
+        var *ni? = dyn_cast_if_present<NamedIdentExpr>(x)
+        if ni != &null {
+            self._field_cap(ni->resolved_decl, pc)
+            return
+        }
+
+        var *sub? = dyn_cast_if_present<SubscriptExpr>(x)
+        if sub != &null && sub->resolved_op == &null && !is_null_addr(sub->base) {
+            var *bt? = sub->base->type_
+            if bt != &null && isa_and_present<FixedArrayType>(canon_unqual(unwrap!(bt)->canonical)) {
+                self._place_cap(sub->base, pc)
+            }
+        }
+    }
+
+    /// `pc` lowered by `d` when it is a field of a record with a cap on its
+    /// members, `@packed` or `@pack(N)`: the cap, raised by the field's own
+    /// `@align`. A static field is an object of its own.
+    /// shortcut: the offset is not read, so a field at offset 0 of a record
+    /// raised by `@align` is still capped; `unsafe &` takes the pointer.
+    priv fn _field_cap(self, d: *Decl?, pc: *PlaceCap) {
+        var *fd? = dyn_cast_if_present<FieldDecl>(d)
+        if fd == &null {
+            return
+        }
+
+        if fd->is_static() {
+            *pc = PlaceCap{}
+            return
+        }
+
+        // the attributes sit on the pattern of a generic record's instance
+        var *owner? = decl_pattern(decl_type_owner(fd))
+        var c       = AttrFacts::member_cap(owner)
+        // a bit-field has no address at all (_bitfield_address)
+        if c == 0 || AttrFacts::bitfield_of(fd) != 0 {
+            return
+        }
+
+        var own = AttrFacts::align_of(fd)
+        if own > c {
+            c = own
+        }
+
+        if c < pc->cap {
+            pc->cap   = c
+            pc->by    = fd
+            pc->owner = owner
+        }
     }
 
     /// `x[i]` through a user `op []`: the warning sits on the `[`, which

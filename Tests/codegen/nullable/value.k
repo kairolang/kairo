@@ -116,9 +116,9 @@ fn main() -> i32 {
 // CXX:      ::builtin::Null<signed int> find(signed int n) noexcept;
 // CXX:      signed int ptr( ::builtin::Null<signed int *> p) noexcept;
 // CXX:      return static_cast< ::builtin::Null<signed int>>(n);
-// CXX:      return static_cast< ::builtin::Null<signed int>>( ::builtin::Null<signed int>( ::__kairo_vt<1> {
+// CXX:      return static_cast< ::builtin::Null<signed int>>( ::builtin::Null<signed int>( ::__kairo_adt_variant<1> {
 // CXX:      ::builtin::Null<decltype(sizeof(0))> __kairo_default_opt_x() {
-// CXX:      return(c ? static_cast< ::builtin::Null<signed int>>(5): static_cast< ::builtin::Null<signed int>>( ::builtin::Null<signed int>( ::__kairo_vt<1> {
+// CXX:      return(c ? static_cast< ::builtin::Null<signed int>>(5): static_cast< ::builtin::Null<signed int>>( ::builtin::Null<signed int>( ::__kairo_adt_variant<1> {
 // CXX:      ::builtin::Null<signed int> a = static_cast< ::builtin::Null<signed int>>(5);
 // CXX:      ::builtin::Null<signed int> u {
 // CXX:      ::builtin::Null<{{ ?}}::builtin::Null<signed int>> nn =

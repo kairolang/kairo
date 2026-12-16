@@ -441,7 +441,7 @@ extend MoveCheck {
         mp.how     = how.copy()
         mp.has_via = true
         mp.via     = f->range
-        var mv = LangAttrs::param_move()
+        var mv = LangAttrs::at(LangAttrs::param_move())
         mp.via_text = f"declared here with no body: write the parameter as '{mv}' if the function takes the value, or 'const' (a pointer to const) if it only reads it"
 
         mp.kind = MoveKind::Unseen

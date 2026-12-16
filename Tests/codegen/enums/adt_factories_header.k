@@ -32,14 +32,14 @@ pub fn burst_of(f: Frame<i32>) -> i32 = match f {
 // RUN: %kairo %s --type-check-only --emit-headers %t.d/h
 // RUN: tr -d '[:space:]' < %t.d/h/adt_factories_header.hh | %FileCheck %s --check-prefix=HDR
 // HDR: template<classT>structFrame{
-// HDR: template<class__kairo_mk=void>staticFrameBurst(Tbase,signedintcount)noexcept{returnFrame(::__kairo_vt<0>{},[&]()noexcept->__kairo_Burst_t{return{static_cast<T&&>(base),count};});}
-// HDR: template<class__kairo_mk=void>staticFrameIdle()noexcept{returnFrame(::__kairo_vt<1>{});}
+// HDR: template<class__kairo_mk=void>staticFrameBurst(Tbase,signedintcount)noexcept{returnFrame(::__kairo_adt_variant<0>{},[&]()noexcept->__kairo_Burst_t{return{static_cast<T&&>(base),count};});}
+// HDR: template<class__kairo_mk=void>staticFrameIdle()noexcept{returnFrame(::__kairo_adt_variant<1>{});}
 // HDR: structPt{
-// HDR: template<class__kairo_mk=void>staticPtAt(signedintx,signedinty)noexcept{returnPt(::__kairo_vt<0>{},x,y);}
-// HDR: template<class__kairo_mk=void>staticPtOrigin()noexcept{returnPt(::__kairo_vt<1>{});}
+// HDR: template<class__kairo_mk=void>staticPtAt(signedintx,signedinty)noexcept{returnPt(::__kairo_adt_variant<0>{},x,y);}
+// HDR: template<class__kairo_mk=void>staticPtOrigin()noexcept{returnPt(::__kairo_adt_variant<1>{});}
 // HDR: structRes{
-// HDR: template<class__kairo_mk=void>staticResErr(::builtin::string::stringmsg,signedintcode)noexcept{returnRes(::__kairo_vt<0>{},[&]()noexcept->__type_pack_element<0,__kairo_Err_t,__kairo_mk>{return{static_cast<::builtin::string::string&&>(msg),code};});}
-// HDR: template<class__kairo_mk=void>staticResNothing()noexcept{returnRes(::__kairo_vt<1>{});}
+// HDR: template<class__kairo_mk=void>staticResErr(::builtin::string::stringmsg,signedintcode)noexcept{returnRes(::__kairo_adt_variant<0>{},[&]()noexcept->__type_pack_element<0,__kairo_Err_t,__kairo_mk>{return{static_cast<::builtin::string::string&&>(msg),code};});}
+// HDR: template<class__kairo_mk=void>staticResNothing()noexcept{returnRes(::__kairo_adt_variant<1>{});}
 //
 // RUN: %kairo %s -c -o %t.d/own.o --cache-dir %t.d/c --print-ir-no-deps 2>/dev/null > %t.d/own.ir
 // RUN: %FileCheck %s --check-prefix=OWN < %t.d/own.ir

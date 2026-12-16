@@ -14,7 +14,7 @@ fn main() -> i32 { return 0 }
 // RUN: tr -d '[:space:]' < %t.d/h/shape.hh | %FileCheck %s --check-prefix=HDR
 // HDR: staticShapeShape_(signedintw)noexcept
 // HDR: staticShapeis_null()noexcept
-// HDR: staticShapePt(signedintShape_)noexcept{returnShape(::__kairo_vt<2>{},Shape_);}
+// HDR: staticShapePt(signedintShape_)noexcept{returnShape(::__kairo_adt_variant<2>{},Shape_);}
 // HDR: staticNodeNode__(signedintv)noexcept
 // HDR: staticNodeNode_(signedintv)noexcept
 // RUN: cd %t.d && %kcc %S/inputs/adt_factory_clash/main.cpp -o %t.d/app

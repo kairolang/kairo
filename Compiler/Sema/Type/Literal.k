@@ -432,6 +432,12 @@ pub class <T: type> LiteralTyping {
 
         var pb = unwrap!(usize_t)->size_bits as usize
 
+        // the unary minus is outside the literal node
+        var shown = f"{n->get_source_text()}"
+        if negative {
+            shown = f"-{n->get_source_text()}"
+        }
+
         // suffixed: typed at the literal.
         if n->has_suffix() {
             var k = int_literal_own(n)
@@ -496,7 +502,7 @@ pub class <T: type> LiteralTyping {
                     self.dyn()->fail(
                         n,
                         DiagID::SC075E,
-                        f"literal '{n->get_source_text()}' does not fit in '{builtin_info(tk)->spelling}'",
+                        f"literal '{shown}' does not fit in '{builtin_info(tk)->spelling}'",
                     )
 
                     return &null
@@ -536,7 +542,7 @@ pub class <T: type> LiteralTyping {
                 self.dyn()->fail(
                     n,
                     DiagID::SC075E,
-                    f"literal '{n->get_source_text()}' is not a Unicode scalar value, so it does not fit in 'char': only 0 through 0xD7FF and 0xE000 through 0x10FFFF do",
+                    f"literal '{shown}' is not a Unicode scalar value, so it does not fit in 'char': only 0 through 0xD7FF and 0xE000 through 0x10FFFF do",
                 )
 
                 return &null
@@ -558,7 +564,7 @@ pub class <T: type> LiteralTyping {
                 self.dyn()->fail(
                     n,
                     DiagID::SC075E,
-                    f"literal '{n->get_source_text()}' does not fit in 'c_char' on every target: only 0 through 127 do, whether C's char is signed or not",
+                    f"literal '{shown}' does not fit in 'c_char' on every target: only 0 through 127 do, whether C's char is signed or not",
                 )
 
                 return &null
@@ -580,7 +586,7 @@ pub class <T: type> LiteralTyping {
                 self.dyn()->fail(
                     n,
                     DiagID::SC075E,
-                    f"literal '{n->get_source_text()}' does not fit in 'c_wchar' on every target: only 0 through 0xFFFF do, as wchar_t is 16 bits on Windows",
+                    f"literal '{shown}' does not fit in 'c_wchar' on every target: only 0 through 0xFFFF do, as wchar_t is 16 bits on Windows",
                 )
 
                 return &null
@@ -602,7 +608,7 @@ pub class <T: type> LiteralTyping {
                 self.dyn()->fail(
                     n,
                     DiagID::SC075E,
-                    f"literal '{n->get_source_text()}' does not fit in '{builtin_info(tk)->spelling}'",
+                    f"literal '{shown}' does not fit in '{builtin_info(tk)->spelling}'",
                 )
 
                 return &null

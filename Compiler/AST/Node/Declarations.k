@@ -269,7 +269,7 @@ pub enum TransferKind derives u8 {
 /// a Kairo body: InterfaceEmitter renders each from its role and form.
 pub enum AdtRole derives u8 {
     None = 0,    ///< an ordinary function.
-    VariantCtor, ///< builds one variant: `E(__kairo_vt<I>, F&& payload)`.
+    VariantCtor, ///< builds one variant: `E(__kairo_adt_variant<I>, F&& payload)`.
     CopyCtor,
     MoveCtor,
     CopyAssign,
@@ -297,11 +297,11 @@ pub enum AdtRole derives u8 {
 /// (EnumVariantDecl::adt_ctor). EnumLayoutLowering decides it; InterfaceEmitter
 /// declares the constructor(s) it names and EmitIR calls one.
 ///
-///   Fields   `E(__kairo_vt<I>, F0 f0, F1 f1)`: one non-template constructor
+///   Fields   `E(__kairo_adt_variant<I>, F0 f0, F1 f1)`: one non-template constructor
 ///            taking each field by value. Every field is trivially copied
 ///            and destroyed, so the move out of the parameter and its
 ///            destruction run no code: the same program as the lambda form.
-///   Lambda   `template <class F> E(__kairo_vt<I>, F&& f)`: the payload is
+///   Lambda   `template <class F> E(__kairo_adt_variant<I>, F&& f)`: the payload is
 ///            the callable's prvalue, so a field that cannot move is still
 ///            built in place.
 ///   Both     a generic ADT, whose fields' movability C++ learns per

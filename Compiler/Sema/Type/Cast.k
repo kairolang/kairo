@@ -15,6 +15,7 @@
 ///       1c. `T? as U?`, no conversion of     judged as `T as U?`; null kept
 ///           the nullable's own               (TypeCastExpr::null_lift)
 ///       2. target is `unsafe *X`             reinterpret; U: needs unsafe ctx
+///          source neither pointer nor int    goes on to 5; SC026E if 5 refuses
 ///       3. target is `*X`, source `*S`,
 ///          S/X derives-related               upcast: static, lint redundant
 ///                                            downcast: ASSERTING, crashes on a
@@ -452,18 +453,16 @@ pub class <T: type> CastTyping {
 
         src = crossed
 
-        // 2. reinterpret to `unsafe *X`.
-        if target_unsafe_ptr && self.dyn()->tu.pointee(target) != &null {
-            if self.dyn()->tu.pointee(src) == &null && !self.dyn()->tu.is_integer(src) {
-                self.dyn()->fail(
-                    n,
-                    DiagID::SC026E,
-                    f"only a pointer or an integer can be cast to '{self.dyn()->tu.str(target)}'; '{self._src_name(n->null_lift, n->operand, unwrap!(src))}' is neither",
-                )
+        // 2. reinterpret to `unsafe *X`. A source with no address to
+        //    reinterpret (neither a pointer nor an integer) is not one: its
+        //    own `op as` may yield the pointer (rung 5c), and 5e says so when
+        //    none does.
+        var no_address = target_unsafe_ptr
+            && self.dyn()->tu.pointee(target) != &null
+            && self.dyn()->tu.pointee(src) == &null
+            && !self.dyn()->tu.is_integer(src)
 
-                return &null
-            }
-
+        if target_unsafe_ptr && self.dyn()->tu.pointee(target) != &null && !no_address {
             if !self.dyn()->in_unsafe() {
                 self.dyn()->sc->diag->report(
                     DiagID::SC023E,
@@ -1218,6 +1217,16 @@ pub class <T: type> CastTyping {
         }
 
         // 5e. nothing
+        if no_address {
+            self.dyn()->fail(
+                n,
+                DiagID::SC026E,
+                f"only a pointer or an integer can be cast to '{self.dyn()->tu.str(target)}'; '{self._src_name(n->null_lift, n->operand, unwrap!(src))}' is neither",
+            )
+
+            return &null
+        }
+
         return self._no_conversion(n, unwrap!(src), target, cg, cbound.size() > 0)
     }
 

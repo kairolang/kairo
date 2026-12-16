@@ -132,7 +132,11 @@ extend MoveCheck {
                   const how: string,
                   kind:      MoveKind     = MoveKind::Transfer,
                   dest:      *Type? = null) {
-        var pl = self._place(e)
+        // `unwrap!(x)` takes the payload out of `x`: `x` is moved-from. It is
+        // not a transfer of the whole local, whose own type is the nullable,
+        // so no provider may leave `x`'s destruction out for it.
+        var *src? = self._unwrapped(e)
+        var pl    = self._place(src)
         if pl.d == &null || !pl.whole {
             return
         }
@@ -141,6 +145,7 @@ extend MoveCheck {
         if kind == MoveKind::Transfer
             && pl.path.size() == 0
             && !pl.elem
+            && src == self._tu.strip_parens(e)
             && self._same_type(dest, e->type_) {
             record_real_transfer(self.sc, e, pl.d)
             self._disarm_site(pl.d, e, false)

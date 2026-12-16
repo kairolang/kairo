@@ -62,7 +62,7 @@ fn main() -> i32 {
 // CXX-LABEL: CXX PREAMBLE fid {{[0-9]+}}: {{.*}}nongeneric.k
 // CXX:       struct __kairo_niche<T> {
 // CXX:       struct Point {
-// CXX:       Point(::__kairo_vt<1>) noexcept : __kairo_t {
+// CXX:       Point(::__kairo_adt_variant<1>) noexcept : __kairo_t {
 // CXX-NEXT:  __kairo_Tag::Origin }
 // CXX-NEXT:  {
 // CXX-NEXT:  }
@@ -75,7 +75,7 @@ fn main() -> i32 {
 // CXX-NOT:   requires
 // CXX:       {{^ *}}};{{$}}
 // CXX:       struct Note {
-// CXX:       Note(::__kairo_vt<2>) noexcept : __kairo_tag(__kairo_Tag::Blank) {
+// CXX:       Note(::__kairo_adt_variant<2>) noexcept : __kairo_tag(__kairo_Tag::Blank) {
 // CXX-NEXT:  }
 // CXX-NEXT:  Note(const Note& o) noexcept : __kairo_tag(o{{ ?}}.{{ ?}}__kairo_tag) {
 // CXX-NEXT:  __kairo_construct_from(o);
@@ -94,7 +94,7 @@ fn main() -> i32 {
 // CXX-NOT:   requires
 // CXX:       {{^ *}}};{{$}}
 // CXX:       struct Owned {
-// CXX:       Owned(::__kairo_vt<1>) noexcept : __kairo_tag(__kairo_Tag::Blank) {
+// CXX:       Owned(::__kairo_adt_variant<1>) noexcept : __kairo_tag(__kairo_Tag::Blank) {
 // CXX-NEXT:  }
 // CXX-NEXT:  Owned(const Owned&) = delete;
 // CXX-NEXT:  Owned(Owned&& o) noexcept : __kairo_tag(o{{ ?}}.{{ ?}}__kairo_tag) {

@@ -16,11 +16,11 @@
 ///           union { __kairo_Some_t __kairo_Some; };
 ///           static constexpr bool __kairo_trivial_copy = __is_trivially_copyable(__kairo_Some_t);
 ///           ...                                       // four more flags
-///           Opt(::__kairo_vt<0>, T v) noexcept requires (<T trivial>)   // AdtCtorForm
+///           Opt(::__kairo_adt_variant<0>, T v) noexcept requires (<T trivial>)   // AdtCtorForm
 ///               : __kairo_tag(__kairo_Tag::Some), __kairo_Some{static_cast<T&&>(v)} {}
-///           template <class F> Opt(::__kairo_vt<0>, F&& f) noexcept
+///           template <class F> Opt(::__kairo_adt_variant<0>, F&& f) noexcept
 ///               : __kairo_tag(__kairo_Tag::Some), __kairo_Some(static_cast<F&&>(f)()) {}
-///           Opt(::__kairo_vt<1>) noexcept : __kairo_tag(__kairo_Tag::None) {}
+///           Opt(::__kairo_adt_variant<1>) noexcept : __kairo_tag(__kairo_Tag::None) {}
 ///           Opt(const Opt&) requires __kairo_trivial_copy = default;
 ///           Opt(const Opt& o) requires (!__kairo_trivial_copy && __kairo_copyable)
 ///               : __kairo_tag(o.__kairo_tag) { __kairo_construct_from(o); }

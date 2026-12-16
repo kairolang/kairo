@@ -245,6 +245,21 @@ extend MoveCheck {
             && self._tu.pointee(u->operand->type_) != &null
     }
 
+    /// `e` without its parentheses, and with every `unwrap!` around it
+    /// looked through: `unwrap!(x)` is `x`'s own storage (an lvalue when `x`
+    /// is a place, OperatorTyping::type_unwrap), so what a transfer of it
+    /// moves out of is `x`'s.
+    prot fn _unwrapped(self, e: *Expr?) -> *Expr? {
+        var *x? = self._tu.strip_parens(e)
+        var *u? = dyn_cast_if_present<Expressions::UnwrapExpr>(x)
+        while u != &null && !is_null_addr(u->operand) {
+            x = self._tu.strip_parens(u->operand)
+            u = dyn_cast_if_present<Expressions::UnwrapExpr>(x)
+        }
+
+        return x
+    }
+
     /// The place `e` names (MovePlace); its `d` is null when `e` is not
     /// rooted at a tracked binding.
     prot fn _place(self, e: *Expr?) -> MovePlace {

@@ -22,6 +22,11 @@ import AST::LangItems::{
 import AST::Node::Declarations::ImportKind
 import Interop::Clang::BuiltinsSet::BuiltinsSet
 import Interop::Clang::ClangBackend::ClangBackend
+import Lexer::Immediate::{
+    Immediate,
+    ImmediateTable,
+    next_string_segment,
+}
 import Location::SourceManager::{
     FileID,
     SourceManager,
@@ -42,6 +47,7 @@ import Resolution::ImportProbe::{
 import Resolution::ModulePath::ModulePath
 import Support::Ascii::copy_strings
 import Support::FileIO::Path::Path
+import Support::NullAddr::is_null_addr
 import Support::StrongComponents::strong_components
 import Support::TimeReport::TimeRegion
 import Token::IdentifierToken::IdentifierToken
@@ -904,9 +910,10 @@ pub class DepScanner {
             self._tcm->close_scan_stream(&stream)
         }
 
-        var src  = TokenSource(unwrap!(stream.lexer))
-        var cur  = StreamCursor(&src, &null)          // scan-only: silent
-        var prev = TokenKind::TkUnknown
+        var src      = TokenSource(unwrap!(stream.lexer))
+        var cur      = StreamCursor(&src, &null)            // scan-only: silent
+        var prev     = TokenKind::TkUnknown
+        var scan_imm = unwrap!(stream.lexer)->get_imm_tbl()
 
         while !src.at_eof() {
             var k = src.peek(0).kind
@@ -962,53 +969,13 @@ pub class DepScanner {
                 }
             }
 
-            // `f128` / `f256` / `f512`: the keyword, or a literal's suffix
-            // (`1.5f256`). A hex literal whose last digits spell one
-            // (`0xf256`) is a false positive, which only costs the load.
-            // The class names (`F256`, `F8E4M3`, ...) count too, unless
-            // they follow `::` or `.` (`Kind::F256` is some other
-            // declaration's member). Like the sugar, a macro that expands
-            // to one is not seen.
-            if k == TokenKind::AtF256 {
-                graph->f256_users.insert(fid)
-            } else if k == TokenKind::AtF512 {
-                graph->f512_users.insert(fid)
-            } else if k == TokenKind::AtF128 {
-                graph->f128_users.insert(fid)
-            } else if k == TokenKind::AtF8E4M3 || k == TokenKind::AtF8E5M2 {
-                graph->f8_users.insert(fid)
-            } else if k == TokenKind::LitFloat || k == TokenKind::LitInt {
-                var w = DepScanner::_wide_float_suffix(
-                    TokenText::spelling(src.peek(0), self._tcm),
-                )
-
-                if w == 256 {
-                    graph->f256_users.insert(fid)
-                } else if w == 512 {
-                    graph->f512_users.insert(fid)
-                } else if w == 128 {
-                    graph->f128_users.insert(fid)
-                }
-            } else if k == TokenKind::LitIdentifier
-                && prev != TokenKind::OpColonColon
-                && prev != TokenKind::OpDot {
-                var c: u32 = 0
-                var n      = src.peek(0).range.size()
-                if n == 4 || n == 6 {
-                    c = DepScanner::_wide_float_class(
-                        TokenText::spelling(src.peek(0), self._tcm),
-                    )
-                }
-
-                if c == 256 {
-                    graph->f256_users.insert(fid)
-                } else if c == 512 {
-                    graph->f512_users.insert(fid)
-                } else if c == 8 {
-                    graph->f8_users.insert(fid)
-                }
+            // An f-string is one token whose holes are token buffers of the
+            // literal's StringData: scan them for the same uses.
+            if k == TokenKind::LitString {
+                self._note_fstring_holes(src.peek(0), scan_imm, fid, graph)
             }
 
+            self._note_wide_float(src.peek(0), prev, fid, graph)
             prev = k
             src.next() // everything else: skip
         }
@@ -1117,6 +1084,86 @@ pub class DepScanner {
         }
 
         self._qualified_uses(fid, paths, graph, depth)
+    }
+
+    /// `f128` / `f256` / `f512` and the `f8` types named by `tok`, after a
+    /// token of kind `prev`: the keyword, or a literal's suffix
+    /// (`1.5f256`). A hex literal whose last digits spell one
+    /// (`0xf256`) is a false positive, which only costs the load.
+    /// The class names (`F256`, `F8E4M3`, ...) count too, unless
+    /// they follow `::` or `.` (`Kind::F256` is some other
+    /// declaration's member). Like the sugar, a macro that expands
+    /// to one is not seen.
+    priv fn _note_wide_float(self, tok: Token, prev: TokenKind, fid: u32, graph: *DepGraph) {
+        var k = tok.kind
+        if k == TokenKind::AtF256 {
+            graph->f256_users.insert(fid)
+        } else if k == TokenKind::AtF512 {
+            graph->f512_users.insert(fid)
+        } else if k == TokenKind::AtF128 {
+            graph->f128_users.insert(fid)
+        } else if k == TokenKind::AtF8E4M3 || k == TokenKind::AtF8E5M2 {
+            graph->f8_users.insert(fid)
+        } else if k == TokenKind::LitFloat || k == TokenKind::LitInt {
+            var w = DepScanner::_wide_float_suffix(
+                TokenText::spelling(tok, self._tcm),
+            )
+
+            if w == 256 {
+                graph->f256_users.insert(fid)
+            } else if w == 512 {
+                graph->f512_users.insert(fid)
+            } else if w == 128 {
+                graph->f128_users.insert(fid)
+            }
+        } else if k == TokenKind::LitIdentifier
+            && prev != TokenKind::OpColonColon
+            && prev != TokenKind::OpDot {
+            var c: u32 = 0
+            var n      = tok.range.size()
+            if n == 4 || n == 6 {
+                c = DepScanner::_wide_float_class(
+                    TokenText::spelling(tok, self._tcm),
+                )
+            }
+
+            if c == 256 {
+                graph->f256_users.insert(fid)
+            } else if c == 512 {
+                graph->f512_users.insert(fid)
+            } else if c == 8 {
+                graph->f8_users.insert(fid)
+            }
+        }
+    }
+
+    /// _note_wide_float over the hole tokens of the string literal `tok`
+    /// (an f-string, or any segment of an adjacent chain that is one), read
+    /// from `imm`, the table of the lexer that made it. Each hole starts
+    /// with no token before it.
+    priv fn _note_fstring_holes(self,
+                                tok:   Token,
+                                imm:   *ImmediateTable,
+                                fid:   u32,
+                                graph: *DepGraph) {
+        var unsafe *seg = imm->get<Immediate::StringData>(tok.imm)
+        while seg != &null {
+            for var h: usize = 0; h < seg->exprs.size(); ++h {
+                var *hole = seg->exprs[h].0
+                var prev  = TokenKind::TkUnknown
+                for var i: usize = 0; !is_null_addr(hole) && i < hole->size(); ++i {
+                    var t = *hole->get(i)
+                    self._note_wide_float(t, prev, fid, graph)
+                    if t.kind == TokenKind::LitString {
+                        self._note_fstring_holes(t, imm, fid, graph)
+                    }
+
+                    prev = t.kind
+                }
+            }
+
+            seg = next_string_segment(imm, seg)
+        }
     }
 
     /// 256 or 512 when `sp` is `F256` / `F512`, 8 when it is `F8E4M3` /

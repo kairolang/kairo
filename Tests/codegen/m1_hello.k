@@ -21,7 +21,7 @@ fn main() -> i32 {
 //   spelling  -- what clang actually receives.
 //
 // Tokens 0-156 are the per-TU preamble (the `__kairo_array` alias, the
-// `__kairo_tmp` helper, the `__kairo_nd` non-deduced wrapper, the `__kairo_vt` variant tag and the
+// `__kairo_tmp` helper, the `__kairo_nd` non-deduced wrapper, the `__kairo_adt_variant` variant tag and the
 // `__kairo_construct_at` / `__kairo_destroy_at` helpers, and the
 // division-by-zero crash's declaration). It is synthesized
 // and has no Kairo bytes, so it is emitted unanchored (EmitSink::unanchored):
@@ -121,10 +121,10 @@ fn main() -> i32 {
 // CHECK-NEXT: 62  identifier  DIVERGENT  [{{[0-9]+}}:     ?, 1)  "I"
 // CHECK-NEXT: 63  greater  DIVERGENT  [{{[0-9]+}}:     ?, 1)  ">"
 // CHECK-NEXT: 64  struct  DIVERGENT  [{{[0-9]+}}:     ?, 1)  "struct"
-// CHECK-NEXT: 65  identifier  DIVERGENT  [{{[0-9]+}}:     ?, 1)  "__kairo_vt"
+// CHECK-NEXT: 65  identifier  DIVERGENT  [{{[0-9]+}}:     ?, 1)  "__kairo_adt_variant"
 // CHECK-NEXT: 66  l_brace  DIVERGENT  [{{[0-9]+}}:     ?, 1)  "{"
 // CHECK-NEXT: 67  explicit  DIVERGENT  [{{[0-9]+}}:     ?, 1)  "explicit"
-// CHECK-NEXT: 68  identifier  DIVERGENT  [{{[0-9]+}}:     ?, 1)  "__kairo_vt"
+// CHECK-NEXT: 68  identifier  DIVERGENT  [{{[0-9]+}}:     ?, 1)  "__kairo_adt_variant"
 // CHECK-NEXT: 69  l_paren  DIVERGENT  [{{[0-9]+}}:     ?, 1)  "("
 // CHECK-NEXT: 70  r_paren  DIVERGENT  [{{[0-9]+}}:     ?, 1)  ")"
 // CHECK-NEXT: 71  equal  DIVERGENT  [{{[0-9]+}}:     ?, 1)  "="

@@ -64,7 +64,7 @@ extend InterfaceEmitter {
     ///
     /// `static E V(fields...)` per variant of ADT `en`, for C++ that
     /// includes the module (a header, `#include "x.k"`): the tag form
-    /// `E{::__kairo_vt<I>{}, ...}` is the record's internal shape, not an API.
+    /// `E{::__kairo_adt_variant<I>{}, ...}` is the record's internal shape, not an API.
     /// Never in the module's own object (PlanMode::Preamble): no Kairo code
     /// calls them, and each would be a body every Kairo TU compiles for
     /// nothing. Written into both bodies an ADT can have (_adt_def and

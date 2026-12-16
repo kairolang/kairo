@@ -52,9 +52,9 @@ fn main() -> i32 {
 // CXX-NEXT:  __kairo_Two_t __kairo_Two;
 // CXX-NEXT:  __kairo_One_t __kairo_One;
 // CXX-NEXT:  };
-// CXX-NEXT:  Pair(::__kairo_vt<0>, unsigned char a, unsigned short b) noexcept : __kairo_Two {
+// CXX-NEXT:  Pair(::__kairo_adt_variant<0>, unsigned char a, unsigned short b) noexcept : __kairo_Two {
 // CXX-NEXT:  __kairo_Tag::Two, a, b }
-// CXX:       Pair(::__kairo_vt<2>) noexcept : __kairo_t {
+// CXX:       Pair(::__kairo_adt_variant<2>) noexcept : __kairo_t {
 // CXX-NEXT:  __kairo_Tag::Zero }
 // CXX:       struct Named {
 // CXX:       __kairo_Tag __kairo_tag;

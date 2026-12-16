@@ -811,7 +811,7 @@ extend InterfaceEmitter {
     /// The payload member of a pack-expanded variant (Compiler/Spec/Panic.md#the-result-type):
     /// `__kairo_pu<P<E>...>`, a union of one payload per element, head and
     /// rest. Element K is `__kairo_get<K>()`; building one is the
-    /// `(__kairo_vt<K>, f)` constructor, which recurses to the K-th member;
+    /// `(__kairo_adt_variant<K>, f)` constructor, which recurses to the K-th member;
     /// destroying or copying element k (a runtime index, the tag's) is the
     /// helper of the same name, which recurses the same way. Its special
     /// members are trivial exactly when every member's are, so an ADT over

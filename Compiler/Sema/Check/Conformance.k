@@ -3905,7 +3905,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
             b.note(
                 vd->name.range.start,
-                f"the binder '{nm}' copies its element where its type can be copied and borrows it, read-only, where it cannot; bind a local to change a copy, or bind '*{nm}' in a 'for' to change the element in place",
+                f"the binder '{nm}' copies its element where its type can be copied and borrows it, read-only, where it cannot; bind a local to change a copy, or in a 'for', bind '*{nm}' to change the element in place",
             )->child_first(vd->name.range)
 
             self.chain_notes(&b, e)

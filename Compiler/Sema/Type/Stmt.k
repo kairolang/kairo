@@ -3381,6 +3381,48 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
     }
 
+    /// A binder `b` of an array type holds a copy of what it takes, and an
+    /// array is not copyable (SC083E): `how` says how to read it in place.
+    /// A binder already reported or poisoned is left alone.
+    priv fn _reject_array_binder(self,
+                                 b:         *Statements::Binding,
+                                 vd:        *VariableDecl,
+                                 const how: string) {
+        if vd->is_poisoned() || !isa_and_present<FixedArrayType>(canon_unqual(vd->type_)) {
+            return
+        }
+
+        self.dyn()->sc->diag->report(
+            DiagID::SC083E,
+            b->range.start,
+            f"an array is not copyable; {how}",
+        ).first(b->range)->emit()
+        vd->poison()
+    }
+
+    /// The plain binders of a destructuring declaration copy their parts:
+    /// one that takes an array part is SC083E, where `*name` points at it.
+    priv fn _reject_array_parts(self, list: *FrozenList<Statements::Binding>) {
+        for var i: usize = 0; i < list->size(); ++i {
+            var *b = list->get(i)
+            if is_null_addr(b) || b->is_discard || b->decl == &null {
+                continue
+            }
+
+            var *vd? = dyn_cast_if_present<VariableDecl>(b->decl)
+            if vd == &null {
+                continue
+            }
+
+            var nm = self.dyn()->sc->ctx->get_spelling(vd->name)
+            self._reject_array_binder(
+                b,
+                vd,
+                f"bind '*{nm}' to point at the part",
+            )
+        }
+    }
+
     fn traverse_ranged_for_stmt(self, n: *Statements::RangedForStmt) -> *Statements::RangedForStmt {
         if is_null_addr(n) {
             return n
@@ -3623,15 +3665,12 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             }
 
             if b->type_ != &null {
-                if !vd->is_poisoned() && isa_and_present<FixedArrayType>(canon_unqual(vd->type_)) {
-                    var nm = self.dyn()->sc->ctx->get_spelling(vd->name)
-                    self.dyn()->sc->diag->report(
-                        DiagID::SC083E,
-                        b->range.start,
-                        f"an array is not copyable; drop the written type and '{nm}' borrows the element, or bind '*{nm}' to point at it",
-                    ).first(b->range)->emit()
-                    vd->poison()
-                }
+                var nm = self.dyn()->sc->ctx->get_spelling(vd->name)
+                self._reject_array_binder(
+                    b,
+                    vd,
+                    f"drop the written type and '{nm}' borrows the element, or bind '*{nm}' to point at it",
+                )
 
                 continue
             }
@@ -4456,6 +4495,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         var t: *Type? = self.dyn()->type_of(n->value, &null)
         if n->kind_ == Statements::DestructureKind::Tuple {
             self._bind_list(&n->bindings, t, n->value)
+            self._reject_array_parts(&n->bindings)
             return n
         }
 

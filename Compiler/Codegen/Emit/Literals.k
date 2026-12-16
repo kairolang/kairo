@@ -977,9 +977,10 @@ extend EmitIR {
         }
 
         var *c? = canon_unqual(e->type_)
-        // `T::Node { }`: ControlTyping admits it with no fields only, through
-        // a constructor bound; C++ value-initializes the witness's member type.
-        if unwrap!(c)->kind == TypeKind::AssocType {
+        // `T::Node { }` and `T { }`: ControlTyping admits them with no fields
+        // only, through a constructor bound (a `: type` T needs none); C++
+        // value-initializes the witness's member type or the instance's T.
+        if unwrap!(c)->kind == TypeKind::AssocType || unwrap!(c)->kind == TypeKind::GenericParamType {
             self._cg->out()->spell(e->range, self._spell._type(e->type_) + "{}")
             return
         }
@@ -1637,11 +1638,11 @@ extend EmitIR {
 
 
     /// An ADT variant built in place: the enum's tagged constructor,
-    /// `T(::__kairo_vt<I>{})` for a variant without a payload, the field
-    /// constructor `T{::__kairo_vt<I>{}, f0, f1}` where the variant's
+    /// `T(::__kairo_adt_variant<I>{})` for a variant without a payload, the field
+    /// constructor `T{::__kairo_adt_variant<I>{}, f0, f1}` where the variant's
     /// AdtCtorForm gives one, and otherwise
     ///
-    ///   T(::__kairo_vt<I>{}, [&]() noexcept -> P { return { f0, f1 }; })
+    ///   T(::__kairo_adt_variant<I>{}, [&]() noexcept -> P { return { f0, f1 }; })
     ///
     /// with P the variant's payload struct named through T. The union member
     /// is initialized from the lambda's prvalue, so the payload is built in

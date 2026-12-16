@@ -699,7 +699,7 @@ pub class InterfaceEmitter {
             )
 
             self._cg->out()->brk()
-            // An ADT's variant tags: `E(::__kairo_vt<I>{}, ...)` picks variant I's
+            // An ADT's variant tags: `E(::__kairo_adt_variant<I>{}, ...)` picks variant I's
             // constructor. The explicit default constructor keeps a bare `{}`
             // from converting into a tag.
             self._cg->out()->spell(

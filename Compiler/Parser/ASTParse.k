@@ -3715,7 +3715,7 @@ pub class ASTParse
 
                     var args: llvm::SmallVector<*Expr, 8>
                     if !self.check(TokenKind::OpRParen) {
-                        self._parse_call_args(&args, lparen)
+                        self._parse_call_args(&args, lparen, true)
                     }
 
                     self.nl_pop()

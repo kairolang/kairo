@@ -1,6 +1,6 @@
 // A `@relocatable` record's transfer constructor with a body is spelled as
 // a forwarder defined in the class, which callers name, delegating to a
-// constructor that takes a leading `::__kairo_vt<0>` and holds the body.
+// constructor that takes a leading `::__kairo_adt_variant<0>` and holds the body.
 // Clang marks only the in-class declaration of a `trivial_abi` record's
 // copy or move constructor trivial for calls, so with the body defined out
 // of line a record holding one would be passed through a pointer or by
@@ -81,11 +81,11 @@ fn main() -> i32 {
 // RUN: %kairo %s -o %t.exe --cache-dir %t.d/run
 // RUN: %t.exe; test $? -eq 12
 // RUN: %kairo %s --print-ir-no-deps | %FileCheck %s --check-prefix=CXX
-// CXX:      always_inline)) R({{ ?}}::{{.*}}::R{{ ?}}&& other) noexcept{{ ?}}: R({{ ?}}::__kairo_vt<0>
-// CXX:      R({{ ?}}::__kairo_vt<0>, {{ ?}}::{{.*}}::R{{ ?}}&& other) noexcept;
+// CXX:      always_inline)) R({{ ?}}::{{.*}}::R{{ ?}}&& other) noexcept{{ ?}}: R({{ ?}}::__kairo_adt_variant<0>
+// CXX:      R({{ ?}}::__kairo_adt_variant<0>, {{ ?}}::{{.*}}::R{{ ?}}&& other) noexcept;
 // CXX:      template{{ ?}}<class T> class G {
-// CXX-NOT:  __kairo_vt<0>
+// CXX-NOT:  __kairo_adt_variant<0>
 // CXX:      class __attribute((trivial_abi)) G<signed int> {
-// CXX:      always_inline)) G({{ ?}}::{{.*}}::G<signed int>{{ ?}}&& other) noexcept{{ ?}}: G({{ ?}}::__kairo_vt<0>
-// CXX:      R::R({{ ?}}::__kairo_vt<0>, {{ ?}}::{{.*}}::R{{ ?}}&& other) noexcept{{ ?}}: R(__kairo_ci1(), other)
-// CXX:      G<signed int>::G({{ ?}}::__kairo_vt<0>, {{ ?}}::{{.*}}::G<signed int>{{ ?}}&& other) noexcept {
+// CXX:      always_inline)) G({{ ?}}::{{.*}}::G<signed int>{{ ?}}&& other) noexcept{{ ?}}: G({{ ?}}::__kairo_adt_variant<0>
+// CXX:      R::R({{ ?}}::__kairo_adt_variant<0>, {{ ?}}::{{.*}}::R{{ ?}}&& other) noexcept{{ ?}}: R(__kairo_ci1(), other)
+// CXX:      G<signed int>::G({{ ?}}::__kairo_adt_variant<0>, {{ ?}}::{{.*}}::G<signed int>{{ ?}}&& other) noexcept {

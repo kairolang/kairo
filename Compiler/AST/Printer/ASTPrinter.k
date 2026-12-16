@@ -1358,7 +1358,10 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
             self.p.paint(Color::Keyword, " async")
         }
 
-        if e->return_type != &null {
+        if e->is_noreturn {
+            self.p.paint(Color::Punct, " -> ")
+            self.p.paint(Color::Operator, "!")
+        } else if e->return_type != &null {
             self.p.paint(Color::Punct, " -> ")
             self.src_type(e->return_type)
         }
@@ -4656,7 +4659,9 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
             self._panic_spec(e->panic_set)
         }
 
-        if e->return_type != &null {
+        if e->is_noreturn {
+            self.p.put(" -> !")
+        } else if e->return_type != &null {
             self.p.put(" -> ")
             self._inline_type(e->return_type)
         }

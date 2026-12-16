@@ -1484,7 +1484,7 @@ pub class <T: type> ExprParse {
             self.dyn()->advance(T::SkipNL::After) // consume `(`
             self.dyn()->nl_push()
             if !self.dyn()->check(TokenKind::OpRParen) {
-                self._parse_call_args(&args, lparen)
+                self._parse_call_args(&args, lparen, true)
             }
 
             self.dyn()->nl_pop()
@@ -1530,14 +1530,7 @@ pub class <T: type> ExprParse {
             // `@alloc i32`, `@alloc(count: n) u8`: the operand is a type,
             // and a primitive's name is one although it opens no
             // expression elsewhere. Before `(` or `::` it already does.
-            var prim = attr_nm == LangAttrs::alloc()
-                && self.dyn()->check(
-                    fn(k: TokenKind) -> bool {
-                        return is_annotation(k)
-                    },
-                )
-                && self.dyn()->ig_peek_kind() != TokenKind::OpLParen
-                && self.dyn()->ig_peek_kind() != TokenKind::OpColonColon
+            var prim = attr_nm == LangAttrs::alloc() && self._at_bare_primitive_type()
             if prim {
                 operand = self._parse_ident_expr()
             } else {
@@ -3198,20 +3191,25 @@ pub class <T: type> ExprParse {
     /// only `::` when `path_only` (the `Box<T>::` of an out-of-line
     /// definition's name, where `fn <> f<i32>(` must stay a specialization).
     /// Anything else rolls the cursor back to the `<` and empties `out`.
-    /// A `(`-led argument must be a type here (parse_generic_arg).
+    /// A `(`-led argument must be a type here (parse_generic_arg), and a
+    /// list with a `&&` or `||` in it before a `(` is two comparisons
+    /// (`a.f < 0 || b.f > (c)`), see _joins_comparisons.
     fn try_generic_args(self,
                         out:       *llvm::SmallVector<ChainType::GenericArg, 4>,
                         path_only: bool) -> bool {
         type ASTTentativeGuard = T::TentativeGuard
 
-        var t  = ASTTentativeGuard(self.dyn())
-        var ok = self.dyn()->_parse_generic_args(out, false)
+        var open = self.dyn()->c_idx
+        var t    = ASTTentativeGuard(self.dyn())
+        var ok   = self.dyn()->_parse_generic_args(out, false)
         self.dyn()->forgive_close()
 
         if ok && !out->empty() {
             var k = self.dyn()->ig_kind()
             if (path_only && k == TokenKind::OpColonColon)
-                || (!path_only && Self::_follows_generic_args(k)) {
+                || (!path_only
+                    && Self::_follows_generic_args(k)
+                    && !(k == TokenKind::OpLParen && self._joins_comparisons(open))) {
                 t.commit()
                 return true
             }
@@ -3219,6 +3217,34 @@ pub class <T: type> ExprParse {
 
         // the guard's dtor pops suppress and rolls the cursor back
         out->clear()
+        return false
+    }
+
+    /// whether the tokens after the `<` at index `open`, up to the cursor,
+    /// hold a `&&` or `||` outside brackets. The `>` is then the second of
+    /// two comparisons joined by it and the `(` after it opens a grouped
+    /// operand, not a call: `a.f < 0 || b.f > (c)` is not `a.f<0 || b.f>(c)`.
+    /// A member's generic call with a logical value argument is written with
+    /// that argument bound to an eval constant, `a.f<K>(c)`; a known generic
+    /// name never gets here (rules 1 to 3).
+    priv fn _joins_comparisons(self, open: usize) -> bool {
+        var nest: u32 = 0
+        for var i: usize = open + 1; i < self.dyn()->c_idx; ++i {
+            var k = self.dyn()->resolve_kind_deep(self.dyn()->span.get(i))
+            if k == TokenKind::OpLParen || k == TokenKind::OpLSquare || k == TokenKind::OpLBrace {
+                nest += 1
+            } else if k == TokenKind::OpRParen
+                || k == TokenKind::OpRSquare
+                || k == TokenKind::OpRBrace {
+                nest -= 1
+            } else if nest == 0 {
+                var p = self._infix_precedence(k)
+                if p == Self::Precedence::Or || p == Self::Precedence::And {
+                    return true
+                }
+            }
+        }
+
         return false
     }
 
@@ -3387,7 +3413,14 @@ pub class <T: type> ExprParse {
     /// named args are parsed as AssignOperatorExpr with lhs=NamedIdentExpr
     /// and rhs=value. sema distinguishes named vs positional by checking
     /// if the arg is an AssignOperatorExpr with a bare NamedIdentExpr lhs.
-    pub fn _parse_call_args(self, out: *llvm::SmallVector<*Expr, 8>, start_range: SourceRange) {
+    ///
+    /// `attr`: the list is an attribute's. An argument there can be a type
+    /// (`in: A`), so the name of a primitive type is one too, as
+    /// `@alloc i32` already is.
+    pub fn _parse_call_args(self,
+                            out:         *llvm::SmallVector<*Expr, 8>,
+                            start_range: SourceRange,
+                            attr:        bool = false) {
         while !self.dyn()->is_eof() {
             self.dyn()->advance(T::SkipNL::Only)
 
@@ -3423,11 +3456,16 @@ pub class <T: type> ExprParse {
                 self.dyn()->advance()                 // consume identifier
                 self.dyn()->advance(T::SkipNL::After) // consume `:`
 
-                var value: *Expr? = self.parse_expr(
-                    self.stop_on(Self::ExprStopKind::StopComma).plus(
-                        Self::ExprStopKind::StopParen,
-                    ),
-                )
+                var value: *Expr? = null
+                if attr && self._at_bare_primitive_type() {
+                    value = self._parse_ident_expr()
+                } else {
+                    value = self.parse_expr(
+                        self.stop_on(Self::ExprStopKind::StopComma).plus(
+                            Self::ExprStopKind::StopParen,
+                        ),
+                    )
+                }
 
                 if value == &null {
                     self.dyn()->diag->report(
@@ -3458,11 +3496,16 @@ pub class <T: type> ExprParse {
                 }
             } else {
                 // positional argument
-                var arg: *Expr? = self.parse_expr(
-                    self.stop_on(Self::ExprStopKind::StopComma).plus(
-                        Self::ExprStopKind::StopParen,
-                    ),
-                )
+                var arg: *Expr? = null
+                if attr && self._at_bare_primitive_type() {
+                    arg = self._parse_ident_expr()
+                } else {
+                    arg = self.parse_expr(
+                        self.stop_on(Self::ExprStopKind::StopComma).plus(
+                            Self::ExprStopKind::StopParen,
+                        ),
+                    )
+                }
 
                 if arg == &null || is_recovery(arg) {
                     if arg == &null {
@@ -4067,6 +4110,19 @@ pub class <T: type> ExprParse {
     }
 
     //  Identifier expression (with optional generic args)
+
+    /// the current token is a primitive type's name that opens no expression
+    /// (`i32`, not `i32(x)` or `i32::MAX`, which already do), so where a
+    /// type is wanted it is the type.
+    priv inline fn _at_bare_primitive_type(self) -> bool {
+        return self.dyn()->check(
+            fn(k: TokenKind) -> bool {
+                return is_annotation(k)
+            },
+        )
+            && self.dyn()->ig_peek_kind() != TokenKind::OpLParen
+            && self.dyn()->ig_peek_kind() != TokenKind::OpColonColon
+    }
 
     /// parses a bare identifier, optionally followed by generic args
     /// if the hoisted scope indicates it's generic.
@@ -7387,6 +7443,7 @@ pub class <T: type> ExprParse {
         var modifiers           = sig_result.3
         var ret_type            = sig_result.4
         var explicit_no_capture = sig_result.5
+        var is_noreturn         = sig_result.6
 
         // open a function scope so param names resolve inside the body
         var ce = Expressions::ClosureExpr::create(self.dyn()->ctx, start)
@@ -7421,6 +7478,7 @@ pub class <T: type> ExprParse {
 
         ce->modifiers           = modifiers
         ce->return_type         = ret_type
+        ce->is_noreturn         = is_noreturn
         ce->explicit_no_capture = explicit_no_capture
         ce->capture_range       = self.dyn()->closure_cap_range
         ce->panic_set           = self.dyn()->closure_panic_set

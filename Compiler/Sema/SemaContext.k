@@ -89,6 +89,7 @@ import AST::Node::Declarations::{
     VisibilityGroupDecl,
 }
 import AST::Node::Expressions::ConstraintExpr
+import AST::PrimitiveLimits::PrimLimit
 import AST::VisibilityFacts::{
     is_library_tu,
     reexports_to,
@@ -418,6 +419,16 @@ pub struct FoldWaitingType {
     pub var t:       *Type?        = null
     pub var dc:      *DeclContext? = null
     pub var arg_top: bool          = false
+}
+
+/// A primitive limit that has no literal here (`bool::MAX`, `f80::MAX` off
+/// x87), filed instead of reported in a file with an `eval if`: an untaken
+/// branch may name what this target lacks, so EvalIfFolding reports it once
+/// it knows the branch is kept.
+pub struct LimitRefusal {
+    pub var range: SourceRange = SourceRange::invalid()
+    pub var b:     BuiltinKind = BuiltinKind::COUNT
+    pub var k:     PrimLimit   = PrimLimit::None
 }
 
 pub struct OnceMention {
@@ -924,6 +935,12 @@ pub class SemaContext {
     /// TranslationUnit::foreign_macro_uses) in a generic body, which E took
     /// out of its branch, so no literal of it is left to report it.
     pub var held_foreign_uses: [usize]
+
+    /// The limits PrimitiveLimitDesugar refused in a file with an `eval if`,
+    /// not yet reported. One writer: PrimitiveLimitDesugar; one reader:
+    /// EvalIfFolding, which drops those in a branch it discards and holds
+    /// those in an `eval if` left to the late fold.
+    pub var limit_refusals: [LimitRefusal]
 
     /// How many function-body `eval if`s E left to the late fold because
     /// their condition reads a type fact (ConditionalStmt::eval_deferred in

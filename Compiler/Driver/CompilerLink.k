@@ -77,8 +77,8 @@ extend CompilerInstance {
     /// this run links, the single object under -c. Objects go to
     /// --cache-dir (kept); without it, a linking run uses a temp dir
     /// it removes afterwards (`<output>.kobj` under --save-temps),
-    /// and a -c run uses the working directory. -o naming a
-    /// directory is an error: that is --cache-dir's job.
+    /// and a -c run uses the directory of -o, else the working directory.
+    /// -o naming a directory is an error: that is --cache-dir's job.
     ///
     /// ### Returns
     /// false on a fatal planning error; nothing may compile.
@@ -262,8 +262,15 @@ extend CompilerInstance {
 
         var links = self.invocation()->plans_link() && linkable
         if !links {
+            // The objects of what -o's file imports, the library and the
+            // runtime go beside it, not into the working directory. A -o
+            // that is no regular file (/dev/null) has no directory of its own.
             if self._obj_dir.is_empty() {
                 self._obj_dir = "."
+                var beside = Path::parent_of(out)
+                if !beside.is_empty() && (!LinkFS::exists(out) || LinkFS::is_file(out)) {
+                    self._obj_dir = beside
+                }
             }
 
             // -o names this run's one output. Checked here, once, with every
