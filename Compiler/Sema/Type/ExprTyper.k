@@ -1685,13 +1685,16 @@ pub class ExprTyper
     /// `at` is the head of the construction being typed (ctor_head) and
     /// `gargs`, positional and resolved, leave a parameter of `d` with no
     /// default unfilled: the written arguments, to `out`. False for any
-    /// other list, which is checked as written.
+    /// other list, which is checked as written; `Box<>` is a list too, one
+    /// that gives nothing (R032E).
     priv fn _short_head(self,
                         d:     *Decl?,
                         gargs: FrozenList<ChainType::GenericArg>,
                         at:    *Expr,
                         out:   *[*Type]) -> bool {
-        if at != self.ctor_head || !GenericArgs::leaves_required(d, gargs.size()) {
+        if at != self.ctor_head
+            || gargs.size() == 0
+            || !GenericArgs::leaves_required(d, gargs.size()) {
             return false
         }
 
@@ -1747,7 +1750,16 @@ pub class ExprTyper
             listed = true
         }
 
-        return self.type_from_type_decl(d, gargs, listed, at, site)
+        // `at` is the whole path: a name before its last is no construction's
+        // head, and its list is checked as written
+        var *head? = self.ctor_head
+        if not_last {
+            self.ctor_head = &null
+        }
+
+        var *t? = self.type_from_type_decl(d, gargs, listed, at, site)
+        self.ctor_head = head
+        return t
     }
 
     /// `d` is a generic class, struct or union, or a generic alias of one:
@@ -3583,12 +3595,43 @@ pub class ExprTyper
         return false
     }
 
+    /// A binding whose type is inferred as a growable array of const elements
+    /// (`var v = to_vector(arr[0..])`, E deduced as `const i32`): a vector owns
+    /// its elements and moves them in and out, so no such array can be built, and
+    /// the backend only fails on it deep inside the vector's body. True when `e`
+    /// was rejected.
+    fn reject_const_vector(self, e: *Expr, t: *Type) -> bool {
+        if !self.tu.is_vector_like(t) {
+            return false
+        }
+
+        var *el? = self.tu.container_elem(t)
+        if el == &null || !canon_has_const(el) {
+            return false
+        }
+
+        var b = self.sc->diag->report(
+            DiagID::SC001E,
+            e->range.start,
+            f"'{self.tu.str(t)}' is a growable array of const elements, which cannot be built",
+        )
+
+        b.first(e->range)
+        self._deduced_const_note(&b, e, t, &null)
+        b.emit()
+        e->poison()
+        return true
+    }
+
     /// `e` is a call of a generic function whose result `[E]` differs from
     /// `to` only in the const of one type parameter's deduced type, and an
     /// argument gave the parameter that const (`E := const i32` from a
     /// `[const i32;]`): the note says where it came from and what spells the
     /// parameter for const and mutable callers alike.
-    priv fn _deduced_const_note(self, b: *DiagBuilder, e: *Expr, from: *Type, to: *Type) {
+    ///
+    /// `to` null: the result's const alone is the trouble (`var v = to_vector(r)`), whatever
+    /// it would be without.
+    priv fn _deduced_const_note(self, b: *DiagBuilder, e: *Expr, from: *Type, to: *Type?) {
         var *c? = dyn_cast_if_present<Expressions::CallExpr>(
             self.tu.strip_parens(e),
         )
@@ -3628,7 +3671,7 @@ pub class ExprTyper
             args[first + i] = unwrap!(canon_unqual(got))
             var d = Substitution(self.sc)
             d.bind_instance_args(f, args, false)
-            if canon_unqual(d.substitute(rt)) != canon_unqual(to) {
+            if to != &null && canon_unqual(d.substitute(rt)) != canon_unqual(to) {
                 continue
             }
 

@@ -797,8 +797,8 @@ extend TypeResolution {
             return self._run_fail(at, f"'{nm}' is not an 'eval' function")
         }
 
-        // shortcut: nothing here deduces; a body that calls a generic function
-        // writes its arguments, or needs Deduction over value nodes
+        // shortcut: a call node whose arguments were not known where it was
+        // written stays the backend's; deducing here needs value nodes' types
         if decl_generic_params(f).size() != own->size() {
             return self._run_fail(
                 at,
@@ -1095,7 +1095,8 @@ extend TypeResolution {
                       at:   SourceRange,
                       t:    *Type,
                       m:    *Declarations::FunctionDecl?,
-                      args: *[*Type?]) -> *Type? {
+                      args: *[*Type?],
+                      own:  *[*Type]? = null) -> *Type? {
         var slot = ValueSlot(self.sc)
         var tu   = TypeUtil(self.sc)
         self._run_ready(t)
@@ -1139,6 +1140,10 @@ extend TypeResolution {
         }
 
         self._run_top()->whole = t
+        for var i: usize = 0; own != &null && i < own->size(); ++i {
+            self._run_top()->args.push((*own)[i])
+        }
+
         var me = RunVar()
         me.t     = t
         me.open  = true
@@ -1388,7 +1393,10 @@ extend TypeResolution {
             named = named || named_call_arg_value(call->args[i]) != &null
         }
 
-        if cands->size() == 1 && !named && isa<Declarations::FunctionDecl>((*cands)[0]) {
+        if cands->size() == 1
+            && !named
+            && isa<Declarations::FunctionDecl>((*cands)[0])
+            && !self._run_deduces((*cands)[0], c) {
             c->f = cast<Declarations::FunctionDecl>((*cands)[0])
             for var i: usize = skip; i < call->args.size(); ++i {
                 c->at.push(i - skip)
@@ -1412,6 +1420,12 @@ extend TypeResolution {
             recv,
             c,
         )
+    }
+
+    /// Function `f`, called with the generic arguments `c` has so far,
+    /// leaves some to its call's arguments.
+    prot fn _run_deduces(self, f: *Decl, c: *RunCall) -> bool {
+        return decl_generic_params(f).size() > c->own.size()
     }
 
     /// The arguments of `call` from `skip` on, as overload resolution reads
@@ -1497,6 +1511,22 @@ extend TypeResolution {
             return false
         }
 
+        // the deduced ones are named as written ones are: `idz(6)` is
+        // `idz<i32>(6)` to the run and to the backend
+        if self._run_deduces(unwrap!(r.decl), c) {
+            var own: [*Type]
+            if !r.ded.bound_args(unwrap!(r.decl), &own) {
+                self._run_fail(
+                    at,
+                    f"the generic arguments of '{nm}' are not known here",
+                )
+
+                return false
+            }
+
+            c->own = std::move(own)
+        }
+
         c->f = r.decl
         for var i: usize = 0; i < infos->size(); ++i {
             var k = if (i < r.arg_to_param.size()) => (r.arg_to_param[i]) else => ARG_PACK_TAIL
@@ -1546,11 +1576,17 @@ extend TypeResolution {
         var *seed? = t
         if seed == &null && isa_and_present<NamedIdentExpr>(strip_parens(call->callee)) {
             var *id = cast<NamedIdentExpr>(unwrap!(strip_parens(call->callee)))
-            if id->has_arg_list() || GenericArgs::own_instance(rep, self._selfs) != &null {
+            if id->has_arg_list() {
                 return t
             }
 
+            // an `extend`'s current instance is over the block's parameters,
+            // which the bare name alone does not say
             seed = GenericArgs::own_pattern(self.sc, rep)
+            var *own? = GenericArgs::own_instance(rep, self._selfs)
+            if own != &null {
+                return if (canon_unqual(own) != seed) => (own) else => t
+            }
         }
 
         var *rt? = dyn_cast_if_present<RecordType>(canon_unqual(seed))
@@ -1654,6 +1690,11 @@ extend TypeResolution {
                 }
             }
 
+            // written arguments come first: they decide what is deduced
+            if !self._run_own(call, c) {
+                return false
+            }
+
             if cands.size() == 0
                 || !self._run_bound(call, 0, checked, &cands, true, rt, c)
                 || !self._run_home(unwrap!(rt), unwrap!(c->f), c, 0) {
@@ -1665,7 +1706,7 @@ extend TypeResolution {
                 return false
             }
 
-            return self._run_own(call, c)
+            return true
         }
 
         // `P(1, 2)`; a lowered one names the constructor
@@ -1786,7 +1827,9 @@ extend TypeResolution {
                       (*cands)[0],
                   ))
                   else => &null
-        if f == &null || call->arg_map.size() != f->params.size() {
+        if f == &null
+            || call->arg_map.size() != f->params.size()
+            || self._run_deduces(unwrap!(f), c) {
             return self._run_select(call, skip, cands, method, recv, c)
         }
 
@@ -3773,6 +3816,7 @@ extend TypeResolution {
                    unwrap!(c.made),
                    self._run_body_of(unwrap!(c.f)),
                    &args,
+                   &c.own,
                ))
                else => self._run_fn(
                    call->range,
@@ -3984,6 +4028,7 @@ extend TypeResolution {
             made,
             self._run_body_of(unwrap!(c.f)),
             &args,
+            &c.own,
         )
 
         if o == &null {

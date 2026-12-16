@@ -538,11 +538,13 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
         self.dyn()->mark_list_storage(unwrap!(v->init))
         self._reject_array_copy(unwrap!(v), t)
+        var ok = t != &null
         if t != &null {
             v->type_ = self._shorthand_type(unwrap!(v), t)
+            ok = !self.dyn()->reject_const_vector(unwrap!(v->init), t)
         }
 
-        self.dyn()->sc->rstate.finish_decl(v, t != &null)
+        self.dyn()->sc->rstate.finish_decl(v, ok)
         return if (t != &null && v->nullable_shorthand) => (v->type_) else => t
     }
 
@@ -2113,6 +2115,10 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                 unsafe (n as *VariableDecl),
                 self._fn_value_decay(unwrap!(n->init), unwrap!(t)),
             )
+
+            if self.dyn()->reject_const_vector(unwrap!(n->init), unwrap!(t)) {
+                ok = false
+            }
         } else if self._reject_non_value(n) {
             ok = false
         } else if unwrap!(n->init)->is_poisoned() {

@@ -1369,6 +1369,45 @@ pub class ForeignInstantiate {
         return clang_enable_if(cd, &why)
     }
 
+    /// C++ declares a deduction guide for the imported class template `d`.
+    /// True as well when its declaration is no longer there to ask. Under
+    /// the set lock, for decl_purity's reason.
+    pub static fn has_deduction_guide(d: *Decl) -> bool {
+        var unsafe *hs = unsafe (decl_origin_set(d) as unsafe *HeaderSet)
+        if hs == &null {
+            return true
+        }
+
+        var        slock = kairo::std::LockGuard(*hs->sema_lock())
+        var unsafe *cd   = unsafe (decl_clang(d) as unsafe *clang::Decl)
+        if cd == &null {
+            return true
+        }
+
+        var unsafe *td = llvm::dyn_cast<clang::ClassTemplateDecl>(cd)
+        var unsafe *rd = llvm::dyn_cast<clang::CXXRecordDecl>(cd)
+        if rd != &null {
+            td = rd->getDescribedClassTemplate()
+        }
+
+        if td == &null {
+            return true
+        }
+
+        var name = td->getASTContext().DeclarationNames.getCXXDeductionGuideName(
+            td,
+        )
+
+        // the ones clang makes from the constructors are implicit
+        for g in td->getDeclContext()->getRedeclContext()->lookup(name) {
+            if !g->isImplicit() {
+                return true
+            }
+        }
+
+        return false
+    }
+
     /// Does the C++ function `f` move out of what its parameter `idx` (the
     /// clang index, -1 for the implicit object) refers to? `spec`, when not
     /// null, is the clang specialization the call selected (CallExpr::

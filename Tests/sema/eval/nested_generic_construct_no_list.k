@@ -2,7 +2,7 @@ class <T> Outer {
     class <U> Gin {
         pub var n: usize
         eval fn Gin(self, n: U) {
-            self.n = n as usize + sizeof(T)
+            self.n = sizeof(U) + sizeof(T)
         }
     }
 

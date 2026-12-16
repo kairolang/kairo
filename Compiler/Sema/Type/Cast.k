@@ -120,6 +120,7 @@ import AST::Node::Declarations::{
 }
 import AST::Node::Expressions::{
     BinaryOperatorExpr,
+    CallExpr,
     CastMode,
     IfExpr,
     ListLiteralExpr,
@@ -1971,7 +1972,22 @@ pub class <T: type> CastTyping {
         return e
     }
 
+    /// The operand is a call of a generic callee (`__builtin_bswap(v) as u64`): which
+    /// instance the call is decides what the cast does, so no instance's reading of
+    /// it makes it redundant.
+    priv fn _operand_is_generic_call(self, e: *Expr) -> bool {
+        var c: *CallExpr? = dyn_cast_if_present<CallExpr>(
+            self.dyn()->tu.strip_parens(e),
+        )
+
+        return c != &null && c->instance != &null
+    }
+
     fn _lint_redundant(self, n: *TypeCastExpr, src: *Type, target: *Type?) {
+        if self._operand_is_generic_call(n->operand) {
+            return
+        }
+
         // `0xFFFFFFFF as char` is not redundant against a char slot: the
         // implicit literal path range-checks, the cast does not. The same for
         // byte: `0x1FF as byte` truncates where `var b: byte = 0x1FF` is an error.

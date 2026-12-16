@@ -1642,6 +1642,7 @@ codegen/eval/imported_measured_scope/use.k	eval.constants	generics.instantiation
 codegen/eval/imported_measured_scope/use_type_first.k	eval.constants	generics.instantiation
 codegen/eval/imported_measured_type/use.k	eval.constants	generics.instantiation,resolve.names
 codegen/eval/imported_record_size/use.k	eval.constants	expr.type-queries,mod.import-forms
+codegen/eval/infer_eval_fn_args_run.k	eval.constants	expr.overloads,generics.instantiation,arrays
 codegen/eval/inherited_static_const_run.k	eval.constants	resolve.members,generics.instantiation,arrays
 codegen/eval/interface_constexpr/use.k	eval.constants	iface.witnesses,cxx.view
 codegen/eval/lane_value_param_unused_run.k	eval.constants	types.lanes,generics.instantiation
@@ -1968,13 +1969,17 @@ codegen/generics/generic_fn_target_deduce_run.k	generics.instantiation	closures,
 codegen/generics/generic_fn_value.k	generics.instantiation	closures,expr.overloads
 codegen/generics/generic_fn_value_bounded.k	generics.instantiation	iface.conformance,closures
 codegen/generics/generic_slice_view_ops_run.k	lib.slice	lib.vector,ops.overloading,generics.instantiation
+codegen/generics/infer_alias_in_generic_body_run.k	expr.overloads	generics.instantiation,resolve.types
 codegen/generics/infer_bounds_run.k	expr.overloads	generics.instantiation,requires,iface.conformance
 codegen/generics/infer_call_sites_run.k	expr.overloads	generics.instantiation,generators,panic.try-catch,extend
 codegen/generics/infer_class_ctor_run.k	generics.instantiation	expr.overloads,packs,life.special-members
+codegen/generics/infer_cxx_class_members_run.k	cxx.templates	expr.overloads,generics.instantiation
 codegen/generics/infer_cxx_templates_run.k	cxx.templates	expr.overloads,cxx.calls,cxx.ref-returns
 codegen/generics/infer_generic_args_run.k	expr.overloads	generics.instantiation,closures,enum.adt
 codegen/generics/infer_library_calls_run.k	expr.overloads	lib.string,lib.vector,lib.slice
 codegen/generics/infer_move_and_const_run.k	move.check	generics.instantiation,sema.const,life.special-members
+codegen/generics/infer_nested_class_param_run.k	expr.overloads	generics.instantiation,resolve.types
+codegen/generics/infer_own_ctor_in_extend_run.k	expr.overloads	generics.instantiation,extend
 codegen/generics/infer_packs_run.k	packs	expr.overloads,generics.instantiation
 codegen/generics/infer_param_forms_run.k	expr.overloads	generics.instantiation,ptr.kinds,lib.map-set,arrays
 codegen/generics/infer_shared_and_literals_run.k	expr.overloads	expr.literals,generics.instantiation
@@ -4134,6 +4139,7 @@ sema/check/closure_default_rebound.k	expr.default-args	expr.calls,closures
 sema/check/closure_default_script_rebound.k	expr.default-args	script,closures,expr.calls
 sema/check/closure_escape_through_calls.k	closures	ptr.kinds,generators,life.destruction
 sema/check/closure_noreturn.k	stmt.bindings	closures,panic.sets
+sema/check/closure_param_needs_type.k	closures	resolve.types
 sema/check/closure_pointer_capture_escape.k	closures	ptr.kinds
 sema/check/closure_pointer_capture_escapes.k	closures	ptr.kinds,generators,life.destruction
 sema/check/closure_pointer_capture_ok.k	closures	ptr.kinds,generators
@@ -4330,6 +4336,7 @@ sema/check/generic_overload_no_viable.k	expr.overloads	generics.instantiation,ex
 sema/check/generic_plain_enum.k	enum.plain	generics.specialization
 sema/check/generic_record_bounds_forwarded.k	resolve.members	iface.conformance,generics.instantiation
 sema/check/generic_record_bounds_type_positions.k	resolve.members	iface.conformance,generics.instantiation,generics.unbounded
+sema/check/generic_result_const_vector_inferred.k	sema.const	generics.instantiation,expr.overloads,arrays
 sema/check/generic_result_deduced_const_note.k	sema.const	generics.instantiation,expr.overloads,arrays
 sema/check/generic_reuse_move.k	move.check	generics.instantiation,move.copy
 sema/check/generic_slice_ops_unbounded.k	iface.conformance	lib.slice,lib.vector,ops.overloading
@@ -4364,6 +4371,7 @@ sema/check/imported_handle_copy.k	move.check	cxx.std-containers,move.copy
 sema/check/in_without_op_in.k	ops.builtin	ops.overloading,iter.for-loops
 sema/check/infer_bound_errors.k	expr.overloads	generics.instantiation,requires,iface.conformance
 sema/check/infer_cannot_deduce_errors.k	expr.overloads	generics.instantiation,expr.default-args
+sema/check/infer_failure_notes.k	expr.overloads	generics.instantiation,closures
 sema/check/infer_ownership_errors.k	move.check	generics.instantiation,sema.const,eval.constants
 sema/check/inherited_static_priv.k	resolve.visibility	resolve.members,generics.instantiation
 sema/check/init_priority_errors.k	attrs	storage.globals
@@ -4861,6 +4869,7 @@ sema/expr_typer/ptr_to_int_errors.k	conv.casts	ptr.kinds,types.primitives
 sema/expr_typer/quals.k	sema.const	ptr.kinds,expr.type-queries
 sema/expr_typer/receiver_const.k	sema.const	expr.calls,class.virtual,diag.rendering,expr.overloads
 sema/expr_typer/redundant_cast_arm.k	conv.casts	expr.control
+sema/expr_typer/redundant_cast_generic_result.k	conv.casts	expr.overloads
 sema/expr_typer/redundant_cast_load_bearing.k	conv.casts	expr.overloads
 sema/expr_typer/redundant_cast_slots.k	conv.casts	expr.overloads
 sema/expr_typer/slice_as_vector_copy.k	lib.slice	conv.casts,lib.vector

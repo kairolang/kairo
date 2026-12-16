@@ -1640,10 +1640,11 @@ pub class <T: type> ControlTyping {
     /// `struct <T> Bx` is a Bx<i32>. A field the record lacks, or given
     /// twice, is _init_fields' to report. Null when nothing is inferred
     /// (reported).
-    priv fn _braced_type(self, n: *Expressions::NamedInitializerExpr, rec: *Type) -> *Type? {
+    priv fn _braced_type(self, n: *Expressions::NamedInitializerExpr, rec_in: *Type) -> *Type? {
+        var *rec          = rec_in
         var owner: *Decl? = null
         var gargs         = FrozenList<ChainType::GenericArg>()
-        if !self.dyn()->construction_seed(n->type_expr, rec, &owner, &gargs) {
+        if !self.dyn()->construction_seed(n->type_expr, &rec, &owner, &gargs) {
             return rec
         }
 

@@ -79,6 +79,7 @@ import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::{
     decl_extension_of,
     decl_generic_params,
+    decl_is_ctor,
     decl_is_imported,
     decl_spec_kind,
     forwarding_param,
@@ -4021,7 +4022,13 @@ pub class OverloadResolution {
             order.push(later[i])
         }
 
+        // for each binding, the argument that made it; usize::MAX: none did
+        var from: [usize]
         for var oi: usize = 0; oi < order.size(); ++oi {
+            while from.size() < c->ded.bindings.size() {
+                from.push(if (oi > 0) => (order[oi - 1]) else => usize::MAX)
+            }
+
             var i  = order[oi]
             var *a = &(*args)[i]
             var pi = c->arg_to_param[i]
@@ -4348,6 +4355,21 @@ pub class OverloadResolution {
 
                 c->reject()
                 c->reason = f"cannot convert argument of type '{got}' to parameter '{pn}' of type '{self.tu.str_apart(shown, a->ty)}'"
+                var *g? = dyn_cast_if_present<GenericParamType>(shown)
+                for var k: usize = 0; g != &null && k < from.size(); ++k {
+                    var *b = &c->ded.bindings[k]
+                    if from[k] == usize::MAX || b->owner != g->owner || b->index != g->param_index {
+                        continue
+                    }
+
+                    var at = c->arg_to_param[from[k]]
+                    if at < nparams {
+                        c->reason += f"; '{self.tu.str(shown)}' is already '{self.tu.str(b->ty)}', from the argument of '{self.tu.param_name(params[at])}'"
+                    }
+
+                    break
+                }
+
                 if uvia != "" {
                     var tn = self.tu.str(uto)
                     c->uconv_to  = tn.copy()
@@ -4569,6 +4591,12 @@ pub class OverloadResolution {
                 c->reason += "; a function named as an argument deduces none, write its generic arguments"
             }
 
+            var *gp? = c->ded.first_unbound(f)
+            if gp != &null && !unwrap!(f)->is_operator && !decl_is_ctor(f) {
+                var pn = self.sc->ctx->get_spelling(unwrap!(gp)->name)
+                c->reason += f"; '{pn}' is not deduced, write it, '{self.tu.decl_name(f)}<...>'"
+            }
+
             return
         }
 
@@ -4684,7 +4712,40 @@ pub class OverloadResolution {
             return &null
         }
 
+        // `Guard(mu)` at a C++ `T&` with no '&' marker: C++ deduces and binds
+        // it, where a construction of the instance asks for the marker (SC097E)
+        if self._unmarked_lref(&r, args) {
+            *listed = true
+            return &null
+        }
+
         return self._inferred_type(&r.ded, seed, listed)
+    }
+
+    /// An argument with no '&' marker lands on a C++ `T&` of `r`'s winner.
+    priv fn _unmarked_lref(self, r: *OvlResult, args: unsafe *[ArgInfo]) -> bool {
+        var *f? = r->decl
+        if f == &null || !unwrap!(f)->is_imported() {
+            return false
+        }
+
+        var at: usize = 0
+        for var k: usize = 0; k < f->params.size(); ++k {
+            var *p = f->params[k]
+            if is_null_addr(p) || p->is_self {
+                continue
+            }
+
+            for var i: usize = 0; i < args->size() && i < r->arg_to_param.size(); ++i {
+                if r->arg_to_param[i] == at && !(*args)[i].marked && cxx_lref_inout(f, p, true) {
+                    return true
+                }
+            }
+
+            at += 1
+        }
+
+        return false
     }
 
     /// infer_construction for braces, `Bx { v: 4 }`: each written field is

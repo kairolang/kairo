@@ -4497,7 +4497,10 @@ pub class <T: type> CallTyping {
         return unwrap!(td->aliased)->is_dependent() && unwrap!(td->aliased)->canonical == &null
     }
 
-    priv fn _ctor_call(self, n: *CallExpr, rec: *Type?) -> *Type? {
+    /// `inferred`: `rec` is what _construction_type gave. Asked again, an
+    /// alias head (`B3(x)` in `fn <X>`) would read the dependent Box<X> as a
+    /// seed with nothing left to deduce the alias's T from.
+    priv fn _ctor_call(self, n: *CallExpr, rec: *Type?, inferred: bool = false) -> *Type? {
         // `T::Node(args)`: only a constructor the associated type's bounds
         // promise (see ControlTyping::_assoc_init).
         if isa_and_present<AssocType>(canon_unqual(rec)) {
@@ -4523,13 +4526,13 @@ pub class <T: type> CallTyping {
             return &null
         }
 
-        var built: *Type? = self._construction_type(n, unwrap!(rec))
+        var built: *Type? = if (inferred) => (rec) else => self._construction_type(n, unwrap!(rec))
         if built == &null {
             return &null
         }
 
         if built != rec {
-            return self._ctor_call(n, built)
+            return self._ctor_call(n, built, true)
         }
 
         if !dep && self.reject_abstract(n, d, rec) {
@@ -4703,10 +4706,11 @@ pub class <T: type> CallTyping {
     /// itself, or the instance it infers when its callee names a generic
     /// record or alias with no list or a short one (construction_seed).
     /// Null, `n` poisoned, when nothing is inferred.
-    priv fn _construction_type(self, n: *CallExpr, rec: *Type) -> *Type? {
+    priv fn _construction_type(self, n: *CallExpr, rec_in: *Type) -> *Type? {
+        var *rec          = rec_in
         var owner: *Decl? = null
         var gargs         = FrozenList<ChainType::GenericArg>()
-        if !self.construction_seed(n->callee, rec, &owner, &gargs) {
+        if !self.construction_seed(n->callee, &rec, &owner, &gargs) {
             return rec
         }
 
@@ -4722,15 +4726,17 @@ pub class <T: type> CallTyping {
     /// inferred, the record or the alias; `gargs` to the list written on
     /// the head. A bare name in a body of the record's own, with no
     /// instance before it, is the current instance there, as on a path
-    /// (GenericArgs::own_instance), and no seed. An imported class
-    /// template is clang's to deduce, as C++ does.
+    /// (GenericArgs::own_instance), and no seed: `rec` is set to it, which
+    /// in an `extend` is over the block's parameters and not the class's.
+    /// An imported class template with nothing written is left to C++ where
+    /// more than its constructors decides (_cxx_deduces).
     fn construction_seed(self,
                          head:  *Expr?,
-                         rec:   *Type?,
+                         rec:   *(*Type),
                          owner: *(*Decl?),
                          gargs: *FrozenList<ChainType::GenericArg>) -> bool {
         var rt: *RecordType? = dyn_cast_if_present<RecordType>(
-            canon_unqual(rec),
+            canon_unqual(*rec),
         )
 
         if rt == &null || head == &null {
@@ -4738,9 +4744,7 @@ pub class <T: type> CallTyping {
         }
 
         var rep: *Decl? = NameLookup::representative(rt->decl)
-        if !GenericArgs::is_record_decl(rep)
-            || decl_generic_params(rep).size() == 0
-            || decl_is_imported(rep) {
+        if !GenericArgs::is_record_decl(rep) || decl_generic_params(rep).size() == 0 {
             return false
         }
 
@@ -4765,6 +4769,10 @@ pub class <T: type> CallTyping {
             return false
         }
 
+        if !listed && self._cxx_deduces(unwrap!(rep)) {
+            return false
+        }
+
         var ta: *TypeAliasDecl? = dyn_cast_if_present<TypeAliasDecl>(hrep)
         if ta != &null {
             if ta->is_associated || ta->generic_params.size() == 0 {
@@ -4775,28 +4783,52 @@ pub class <T: type> CallTyping {
             return true
         }
 
-        if hrep != rep {
-            return false
-        }
-
-        var open = false
-        for var i: usize = 0; i < rt->args.size(); ++i {
-            open = open || GenericArgs::is_own_param(rt->args[i], rep, i)
-        }
-
-        if !open {
+        if hrep != rep || !self._leaves_own(rt, rep) {
             return false
         }
 
         if !listed && rt->outer == &null {
             var own: *Type? = self.dyn()->own_instance(rep, *gargs, unwrap!(e), unwrap!(e)->range)
             if own != &null {
+                *rec = unwrap!(own)
                 return false
             }
         }
 
         *owner = hrep
         return true
+    }
+
+    /// An argument of record `t` is still `rep`'s own parameter there.
+    priv fn _leaves_own(self, t: *Type, rep: *Decl?) -> bool {
+        var rt: *RecordType? = dyn_cast_if_present<RecordType>(canon_unqual(t))
+        for var i: usize = 0; rt != &null && i < rt->args.size(); ++i {
+            if GenericArgs::is_own_param(rt->args[i], rep, i) {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// C++ deduces a construction of class template `rep` from more than its
+    /// constructors' own parameters: a deduction guide, or a constructor
+    /// template, whose constraints only clang evaluates. Such a construction
+    /// keeps the template's pattern as its type.
+    priv fn _cxx_deduces(self, rep: *Decl) -> bool {
+        if !decl_is_imported(rep) {
+            return false
+        }
+
+        var ctors: [*Decl]
+        self._ctors_of(rep, &ctors)
+        for var i: usize = 0; i < ctors.size(); ++i {
+            if decl_generic_params(ctors[i]).size() > 0 {
+                return true
+            }
+        }
+
+        return ForeignInstantiate::has_deduction_guide(rep)
     }
 
     /// `Box(4)` for `class <T> Box { fn Box(self, v: T) }` is `Box<i32>(4)`,
@@ -4818,7 +4850,7 @@ pub class <T: type> CallTyping {
 
         var cands: [*Decl]
         self._ctors_of(rep, &cands)
-        if cands.size() == 0 {
+        if cands.size() == 0 || gargs.size() > 0 && self._cxx_deduces(unwrap!(rep)) {
             return self.listed_construction(
                 n,
                 n->callee->range,
@@ -4834,6 +4866,22 @@ pub class <T: type> CallTyping {
             return &null
         }
 
+        // [over.match.class.deduct]: a C++ template's one argument of its own
+        // type is copied, `Wrap(w)` is w's type
+        var cxx = decl_is_imported(rep)
+        if cxx && gargs.size() == 0 && args.size() == 1 {
+            var at: *Type? = canon_unqual(self.dyn()->tu.as_value(args[0].ty))
+            var ad: *Decl? = self.dyn()->tu.record_decl(at)
+            if ad != &null && NameLookup::representative(self.dyn()->tu.pattern_of(ad)) == rep {
+                return at
+            }
+        }
+
+        // what Kairo cannot read of a C++ constructor is clang's to report
+        if cxx {
+            self.dyn()->sc->diag->push_suppress()
+        }
+
         var _ctx = OvlCallScope(&self.dyn()->ovl)
         self.dyn()->ovl.call_syntax = true
         self.dyn()->ovl.call_expr   = n
@@ -4847,6 +4895,11 @@ pub class <T: type> CallTyping {
             self.dyn()->tu.decl_name(owner),
             &listed,
         )
+
+        if cxx {
+            self.dyn()->sc->diag->pop_suppress()
+            listed = t == &null || self._leaves_own(unwrap!(t), rep)
+        }
 
         if listed {
             return self.listed_construction(
@@ -4869,13 +4922,18 @@ pub class <T: type> CallTyping {
     /// at `site` written as `gargs` on `owner`: read as if that list were
     /// complete, the defaults filling the rest, through the instance a
     /// nested class is named through. R032E (null, `n` poisoned) when a
-    /// parameter has none.
+    /// parameter has none. A C++ template with nothing written stays `seed`:
+    /// clang deduces it.
     fn listed_construction(self,
                            n:     *Expr,
                            site:  SourceRange,
                            seed:  *Type,
                            owner: *Decl,
                            gargs: FrozenList<ChainType::GenericArg>) -> *Type? {
+        if gargs.size() == 0 && decl_is_imported(self.dyn()->tu.record_decl(seed)) {
+            return seed
+        }
+
         var t: *Type? = self.dyn()->type_from_type_decl(
             owner,
             gargs,

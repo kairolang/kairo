@@ -2249,14 +2249,19 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 )
             }
 
-            var nexp = args.size() as u64
-            var c    = RunCall()
+            var c = RunCall()
             c.inst = qual
             for var i: usize = 0; i < args.size(); ++i {
                 c.own.push(args[i])
             }
 
+            // what the call's arguments deduce is written out too
             self._vx_bind(call, f, &c)
+            for var i = args.size(); i < c.own.size(); ++i {
+                args.push(c.own[i])
+            }
+
+            var nexp = args.size() as u64
             if !self._vx_args(call, &c, &args) {
                 return &null
             }
@@ -3094,7 +3099,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     }
 
     priv fn _vx_select(self, call: *CallExpr, cands: *[*Decl], recv: *Type?, c: *RunCall) {
-        if self.sc->value_oracle == &null && cands->size() > 1 {
+        if self.sc->value_oracle == &null
+            && (cands->size() > 1 || self._run_deduces((*cands)[0], c)) {
             return
         }
 
@@ -3102,9 +3108,14 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             self._run_types.clear()
         }
 
+        // an argument that names a constant with no written type has the type
+        // its initializer gives, which only a run reads
+        var running = self._running
+        self._running = running || self._run_deduces((*cands)[0], c)
         var held = self._run_hold()
         var ok   = self._run_select(call, 0, cands, recv != &null, recv, c)
         self._run_resume(&held)
+        self._running = running
         if !ok {
             c->f = &null
             c->at.clear()
@@ -4970,6 +4981,23 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                             }
                         }
 
+                        if n == 1 && !has_base && self._lone_closure_param(ct) {
+                            var lone = self.sc->diag->report(
+                                DiagID::SC087E,
+                                seg0->name->range.start,
+                                f"closure parameter '{nm}' needs a type annotation",
+                            )
+
+                            lone.first(
+                                seg0->name->range,
+                                f"read as a type, and no type has this name; write '{nm}: <type>'",
+                            )
+
+                            lone.emit()
+                            ct->poison()
+                            return
+                        }
+
                         var msg = f"unknown type name '{nm}'"
                         if has_base {
                             var sn = TypeUtil(self.sc).str(self._current_self())
@@ -5589,7 +5617,9 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         // alias `type Key = K` becomes i32. Substitution's rule, no second
         // mechanism (Compiler/Spec/Generics.md#decisions).
         if through.size() > 0 && ct->canonical != &null && !ct->is_poisoned() {
-            var *sub? = self._read_through(through, cur, ct->canonical)
+            // a parameter of the scope around (`U` of `O<i32>::I<U>`) is no
+            // instance's to bind: it stays
+            var *sub? = self._read_through(through, cur, ct->canonical, true)
             if sub != &null {
                 ct->canonical = sub
             }
@@ -8341,13 +8371,33 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         self._push_frame(self._closure_owner(n), n->generic_params)
+        var *around? = self._closure
+        self._closure = n
         var *out = RecursiveASTVisitor<TypeResolution>::traverse_closure_expr(
             self,
             n,
         )
 
+        self._closure = around
         self._pop_frame()
         return out
+    }
+
+    /// The innermost closure being walked.
+    priv var _closure: *ClosureExpr? = null
+
+    /// `t` is all that is written of a parameter of the closure being
+    /// walked: `x` of `fn (x) = x + 1`.
+    priv fn _lone_closure_param(self, t: *Type) -> bool {
+        var *n? = self._closure
+        for var i: usize = 0; n != &null && i < n->params.size(); ++i {
+            var *p = n->params[i]
+            if !is_null_addr(p) && p->unname && p->type_ == t {
+                return true
+            }
+        }
+
+        return false
     }
 
     /// What a generic closure's parameters are uniqued on
