@@ -531,6 +531,8 @@ cli/codegen/rtti.k	cg.options	-
 cli/codegen/signed_wrap.k	cg.options	-
 cli/codegen/signed_wrap_scope.k	cg.options	-
 cli/codegen/soft_float.k	cg.options	-
+cli/codegen/soft_float_c_inputs.k	cg.options	drv.target
+cli/codegen/soft_float_refused.k	cg.options	target.freestanding
 cli/codegen/source_date_epoch.k	cg.options	-
 cli/codegen/split_stack.k	cg.options	-
 cli/codegen/stack_clash.k	cg.options	-
@@ -2046,6 +2048,7 @@ codegen/globals/toolchain_const_hidden.k	storage.globals	cg.core
 codegen/guard_hoist_debug_info.k	opt.guard	dbg.info,lib.bounds
 codegen/guard_hoist_fail_run.k	opt.guard	lib.bounds,panic.crash
 codegen/guard_hoist_select.k	opt.guard	opt.pipeline,lib.bounds
+codegen/half_no_sse2_run.k	types.primitives	cg.options,drv.target
 codegen/handlers/bare_no_os_index_trap.k	attrs.handlers	target.freestanding,panic.crash
 codegen/handlers/container_oom_run.k	attrs.handlers	alloc.global,lib.vector,lib.map-set
 codegen/handlers/crash_handler_inserted_run.k	attrs.handlers	panic.crash
@@ -3349,6 +3352,7 @@ os/legacy/flat_image.k	os.raw	link.elf,target.freestanding
 os/legacy/freestanding_crash_run.k	os.raw	target.freestanding,attrs.handlers,panic.crash
 os/legacy/freestanding_handler_run.k	os.raw	target.freestanding,attrs.handlers
 os/legacy/freestanding_own_memory_run.k	os.raw	target.freestanding,panic.crash
+os/legacy/half_run.k	types.primitives	target.freestanding,os.raw
 os/legacy/handlers_run.k	os.raw	target.freestanding,attrs.handlers
 os/legacy/heap16_run.k	os.raw	target.freestanding,alloc.global
 os/legacy/heap_cross_free_run.k	os.raw	target.freestanding,alloc.heap
@@ -5534,6 +5538,7 @@ sema/incremental/records.k	incr.sema	drv.caches,cxx.headers,conv.casts
 sema/incremental/records_json_escape.k	incr.sema	drv.caches
 sema/incremental/replay.k	incr.sema	-
 sema/incremental/replay_aside.k	incr.sema	parse.recovery
+sema/incremental/replay_aside_only.k	incr.sema	parse.recovery
 sema/incremental/replay_crlf.k	incr.sema	source.locations
 sema/incremental/replay_cxx.k	incr.sema	cxx.templates,layout.records
 sema/incremental/replay_edit_before_step.k	incr.sema	-
@@ -6092,6 +6097,7 @@ sema/types/generic_instance_member_type_paths.k	resolve.members	resolve.types,mo
 sema/types/generic_path_no_list_expr.k	generics.instantiation	resolve.members,resolve.types,expr.calls
 sema/types/generic_path_no_list_extent.k	generics.instantiation	resolve.members,resolve.types,expr.calls
 sema/types/half_float_no_sse2.k	types.primitives	expr.literals,cg.options
+sema/types/half_float_x87.k	types.primitives	cg.options
 sema/types/inherited_member_params.k	expr.overloads	class.virtual,resolve.members
 sema/types/inherited_member_type.k	resolve.members	resolve.types,class.virtual
 sema/types/instance_base_substitution.k	conv.casts	class.virtual,generics.instantiation

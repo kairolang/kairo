@@ -748,10 +748,10 @@ extend CompilerInstance {
             // start code, which turns SSE on before any compiled code runs
             // (legacy_start.cc, free_start.c under --freestanding); the
             // user's --mfeatures come after, so a -sse2 there still wins.
-            // Not under --kernel-mode, which takes SSE away: its C (the os
+            // Not where no_vector_code takes SSE away: its C (the os
             // runtime's included) would get SSE back, since these come after
             // its -mno-sse.
-            if !self.invocation()->pp.no_builtins && !self.invocation()->codegen.kernel_mode {
+            if !self.invocation()->pp.no_builtins && !self.invocation()->no_vector_code() {
                 tg->mfeatures = if (tg->mfeatures.is_empty()) => ("+sse,+sse2")
                                 else => "+sse,+sse2," + tg->mfeatures
             }
@@ -924,7 +924,7 @@ extend CompilerInstance {
 
         // sys::cpu reads it (DISPATCH): whether `cpu` lines call through a
         // dispatch slot or fold to the build level's variant
-        if tgt->cpu_dispatch(self.invocation()->codegen.kernel_mode) {
+        if tgt->cpu_dispatch(self.invocation()->no_vector_code()) {
             bcfg.late_cc1.push(
                 f"-D{LowerTargets::reserved_prefix()}cpu_dispatch__=1",
             )
@@ -1465,17 +1465,20 @@ extend CompilerInstance {
     /// cannot run: refused, never silently made static.
     priv fn _check_dispatch_flags(self) -> bool {
         if self.invocation()->target.cpu_dispatch_mode != "runtime"
-            || !self.invocation()->codegen.kernel_mode {
+            || !self.invocation()->no_vector_code() {
             return true
         }
 
+        var kernel = self.invocation()->codegen.kernel_mode
+        var option = if (kernel) => ("--kernel-mode") else => "-fsoft-float"
+        var mode   = if (kernel) => ("kernel mode") else => "soft float"
         self._diag->report(
             DiagID::U033E,
-            "--cpu-dispatch=runtime cannot be combined with --kernel-mode",
+            f"--cpu-dispatch=runtime cannot be combined with {option}",
         ).emit()
         self._diag->report(
             DiagID::U033N,
-            "kernel mode builds no vector code and saves no vector state, so no variant above the baseline can run; drop --cpu-dispatch=runtime, or use --cpu-dispatch=static",
+            f"{mode} builds no vector code and saves no vector state, so no variant above the baseline can run; drop --cpu-dispatch=runtime, or use --cpu-dispatch=static",
         ).emit()
         return false
     }
@@ -2466,7 +2469,7 @@ extend CompilerInstance {
             return
         }
 
-        kairo::supply_float128(&*ti)
+        kairo::supply_floats(&*ti, self.invocation()->soft_float())
 
         // CanonicalTypes spells i64/u64 from this. Any other answer than
         // `long` is `long long`: no target clang knows makes int64_t an `int`.

@@ -79,15 +79,17 @@ group = "portability"
     would turn a build error into a numerical difference discovered much later and much further
     away. the choice is yours to write down.
 
-    `f16` and `bf16` need SSE2 on x86. a compile without it has neither: `--kernel-mode`, a CPU
-    older than the pentium 4 (`--mcpu=pentium`), or `--freestanding` on i686.
+    `bf16` needs SSE2 on x86. an i686 compile without it has none: `--kernel-mode`, or a CPU older
+    than the pentium 4 (`--mcpu=pentium`). `f16` is there on every i686 CPU. where floats are soft,
+    `--kernel-mode` on x86-64 or `-fsoft-float`, both are, computed by library calls. x86-64 with
+    hard floats returns either in an SSE register, so `--mfeatures=-sse2` takes both away.
 
 ```kairo
-    // building with --kernel-mode
-    var h: f16 = 1.5;   // error: f16 needs SSE2
+    // building with --target=i686-linux-musl --mcpu=pentium
+    var h: bf16 = 1.5;   // error: bf16 needs SSE2
 ```
 
-    `--kernel-mode` on x86-64 has no `f80` either, and no C `long double` by value: `f32` and
+    `--kernel-mode` on x86-64, and `-fsoft-float` on any x86, has no `f80`, and no C `long double` by value: `f32` and
     `f64` are computed in integer registers there, the code has no x87 instruction, and nothing
     computes the 80-bit format without one. on i686 `--kernel-mode` keeps x87 and `f80`.
 
@@ -98,10 +100,10 @@ group = "portability"
 
     ## how to fix
 
-    **`f80` under `--kernel-mode`?** use `f64`, or build without `--kernel-mode`.
+    **`f80` under `--kernel-mode` or `-fsoft-float`?** use `f64`, or build without the option.
 
-    **`f16` or `bf16` without SSE2?** compute in `f32` and store the encoding in a `u16`, or build
-    for a CPU that has SSE2.
+    **`f16` or `bf16` without SSE2?** compute in `f32` and store the encoding in a `u16`, build
+    for a CPU that has SSE2, or use `-fsoft-float`.
 
     **matching a C `long double` across FFI?** use the type the diagnostic names: `f64` where
     `long double` is binary64, `f128` where it is binary128. that is not a compromise, it is the

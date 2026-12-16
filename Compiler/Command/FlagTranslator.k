@@ -1045,13 +1045,6 @@ pub class FlagTranslator {
                 _fx_push2(&o, "-mrelocation-model", "static")
                 _fx_push(&o, "-disable-red-zone")
                 _fx_push(&o, "-no-implicit-float")
-                if tri.isX86() {
-                    _fx_push2(&o, "-target-feature", "-sse")
-                }
-
-                if inv.soft_float() {
-                    _fx_push(&o, "-msoft-float")
-                }
             } else {
                 if kernel_model {
                     _fx_push(&o, "-mcmodel=kernel")
@@ -1060,22 +1053,36 @@ pub class FlagTranslator {
                 _fx_push(&o, "-fno-pic")
                 _fx_push(&o, "-mno-red-zone")
                 _fx_push(&o, "-mno-implicit-float")
-                if tri.isX86() {
-                    _fx_push(&o, "-mno-sse")
-                }
+            }
+        }
 
-                // clang's driver drops its own -msoft-float on x86, so the
-                // cc1 word. Not -mno-x87, the driver's way to the same code:
-                // clang then refuses every inline long double function, which
-                // libc++'s <cmath> has.
-                if inv.soft_float() {
-                    _fx_xclang(&o, "-msoft-float")
-                }
+        if inv.no_vector_code()
+            && llvm::Triple(llvm::Triple::normalize(kairo::sref(triple))).isX86() {
+            if cc1 {
+                _fx_push2(&o, "-target-feature", "-sse")
+            } else {
+                _fx_push(&o, "-mno-sse")
+            }
+        }
+
+        if inv.soft_float() {
+            // clang's driver drops its own -msoft-float on x86, so the cc1
+            // word. Not -mno-x87, the driver's way to the same code: clang
+            // then refuses every inline long double function, which libc++'s
+            // <cmath> has.
+            if cc1 {
+                _fx_push(&o, "-msoft-float")
+            } else {
+                _fx_xclang(&o, "-msoft-float")
             }
 
-            if inv.soft_float() {
-                _fx_push(&o, "-D" + CompilerInvocation::soft_float_macro())
-            }
+            _fx_push(&o, "-D" + CompilerInvocation::soft_float_macro())
+            // Without SSE clang says x87 evaluates every expression, and
+            // <math.h> then makes float_t and double_t long double, which
+            // has no code here. Not -ffp-eval-method=source: clang warns on
+            // it at every brace and refuses it beside fast math.
+            _fx_push(&o, "-Wno-builtin-macro-redefined")
+            _fx_push(&o, "-D__FLT_EVAL_METHOD__=0")
         }
 
         if tgt->is_uefi() {

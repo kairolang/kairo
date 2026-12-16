@@ -104,19 +104,20 @@ pub fn refuse_soft_f80(sc: *SemaContext, range: SourceRange, const what: string)
     sc->diag->report(
         DiagID::P003E,
         range.start,
-        f"{what} needs x87, which --kernel-mode turns off",
+        f"{what} needs x87, which {sc->ctx->ci->soft_float_option()} turns off",
     ).first(range)->note(
         range.start,
-        f"the effective target is '{sc->ctx->ci->target.describe()}'; with --kernel-mode its f32 and f64 are computed in integer registers, and nothing computes x87's 80-bit format there",
+        f"the effective target is '{sc->ctx->ci->target.describe()}'; with {sc->ctx->ci->soft_float_option()} its f32 and f64 are computed in integer registers, and nothing computes x87's 80-bit format there",
     )->note(
         range.start,
-        "use 'f64', or build without --kernel-mode; see --explain P003E",
+        f"use 'f64', or build without {sc->ctx->ci->soft_float_option()}; see --explain P003E",
     )->emit()
 }
 
 /// Whether the compile has the float format `bk`, with P003E at `range` when
-/// it does not. Asked of f16 and bf16, which clang has on x86 only with SSE2
-/// (x87 has no instruction for them), and of f80 where floats are soft. Every
+/// it does not. Asked of f16 and bf16, which x86 has without SSE2 only where
+/// floats are soft, and f16 in 32-bit x87 code too (ClangFloat128.hh), and of
+/// f80 where floats are soft. Every
 /// spelling that gives a value one of them asks (the type, a literal's suffix,
 /// `f16::MAX`), so a program that names none never hears of it.
 pub fn has_float_format(sc: *SemaContext, bk: BuiltinKind, range: SourceRange) -> bool {
@@ -129,7 +130,11 @@ pub fn has_float_format(sc: *SemaContext, bk: BuiltinKind, range: SourceRange) -
         return true
     }
 
-    if is_null_addr(sc->ctx) || is_null_addr(sc->ctx->ci) || !sc->ctx->ci->target.no_sse2 {
+    if is_null_addr(sc->ctx)
+        || is_null_addr(sc->ctx->ci)
+        || !sc->ctx->ci->target.no_sse2
+        || sc->ctx->ci->soft_float()
+        || (bk == BuiltinKind::F16 && !sc->ctx->ci->target.is_x86_64) {
         return true
     }
 

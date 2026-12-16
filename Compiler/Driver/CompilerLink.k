@@ -672,6 +672,17 @@ extend CompilerInstance {
             && !self._link_has_kairo()
     }
 
+    /// Whether a link with no Kairo input must bring the soft-float helpers
+    /// itself (_link_heap_only): neither the runtime's compile nor the Kairo
+    /// library does.
+    prot fn _wants_soft_helpers(self) -> bool {
+        return self.invocation()->soft_float()
+            && !self._links_kairo_lib()
+            && !self._bare_object_link()
+            && !self.invocation()->linker.inputs_only()
+            && !self.invocation()->linker.prints_subset()
+    }
+
     /// Decides, before any file is walked, whether this program's Kairo
     /// files are compiled with __KAIRO_GLOBAL_ALLOCATOR_SET__: the builtin's
     /// Global is System inlined without it, and the kairo_global_* symbols

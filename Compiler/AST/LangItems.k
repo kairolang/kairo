@@ -1363,7 +1363,7 @@ pub class LangAttrs {
     /// True when the attribute applies to nothing: `@alloc(size: n, align:
     /// a)` and `@alloc_zeroed(...)` have no operand, and the parser must
     /// know before it would read one. `sized` is true when the argument
-    /// list has a `size:` keyword.
+    /// list has a `size:` keyword and no `count:`.
     pub static fn alloc_takes_no_operand(const word: string, sized: bool) -> bool {
         return word == LangAttrs::alloc_zeroed() || (word == LangAttrs::alloc() && sized)
     }

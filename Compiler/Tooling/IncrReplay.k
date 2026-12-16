@@ -414,11 +414,15 @@ fn replay_times(const tag: string) {
     fflush(kairo::std_err())
 }
 
-fn replay_report(live: *LiveCheck, n: usize, const name: string, t0: u64) {
+/// `kept` is false for a step of asides alone: nothing was checked for the
+/// step, so live's mode and why are the previous step's and are not printed.
+fn replay_report(live: *LiveCheck, n: usize, const name: string, t0: u64, kept: bool) {
     var ms = replay_now_ms() - t0
     replay_times(f"step {n}")
+    var mode = if (kept) => (live->mode.copy()) else => ("aside")
+    var why = if (kept) => (live->why.copy()) else => ("asides only, nothing kept")
     io::println(
-        f"incr-replay: step {n} {name}: {live->mode} ({live->why}), {live->files} files, {live->errors} errors, {ms} ms",
+        f"incr-replay: step {n} {name}: {mode} ({why}), {live->files} files, {live->errors} errors, {ms} ms",
     )
 
     if !live->detail.is_empty() {
@@ -517,7 +521,7 @@ pub fn incr_replay_main(argc:         i32,
     }
 
     live.check()
-    replay_report(&live, n, "initial", t0)
+    replay_report(&live, n, "initial", t0, true)
 
     // The script's lines, a step at a time: its edits, then one
     // replace_file per file they touched.
@@ -640,7 +644,14 @@ pub fn incr_replay_main(argc:         i32,
                 live.replace_file(first)
             }
 
-            replay_report(&live, n, name, t0)
+            replay_report(
+                &live,
+                n,
+                name,
+                t0,
+                !(two && touched.is_empty() && asides != 0),
+            )
+
             touched.clear()
             asides = 0
             open_  = false

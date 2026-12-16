@@ -372,14 +372,13 @@ pub class TargetOptions {
     /// Whether a library function built per CPU level calls through a slot
     /// chosen from the running CPU's level (sys's `cpu` lines). `auto`: only
     /// where the build does not target the host's own CPU, since no level
-    /// above the host's runs on it; never in kernel mode, which builds no
-    /// vector code. Call after the host CPU default is applied (host_cpu).
-    pub fn cpu_dispatch(const self, kernel_mode: bool) -> bool {
+    /// above the host's runs on it; never where no vector code is built. Call after the host CPU default is applied (host_cpu).
+    pub fn cpu_dispatch(const self, no_vector_code: bool) -> bool {
         if self.cpu_dispatch_mode == "runtime" {
             return true
         }
 
-        return self.cpu_dispatch_mode == "auto" && self.host_cpu.is_empty() && !kernel_mode
+        return self.cpu_dispatch_mode == "auto" && self.host_cpu.is_empty() && !no_vector_code
     }
 
     pub static fn from_args(@inout args: ParsedArgs) -> TargetOptions {

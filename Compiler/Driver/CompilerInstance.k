@@ -1879,7 +1879,7 @@ pub class CompilerInstance {
             if !result.aborted
                 && kairo_inputs == 0
                 && !self._link_out.is_empty()
-                && self._wants_heap_only() {
+                && (self._wants_heap_only() || self._wants_soft_helpers()) {
                 if !self._link_heap_only() {
                     result.aborted = true
                 }

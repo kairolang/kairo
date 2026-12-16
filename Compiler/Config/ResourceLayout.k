@@ -105,14 +105,13 @@ pub class ResourceLayout {
     }
 
     /// Whether `name`, a bare_builtins_sources() or quad_float_sources()
-    /// entry, compiles only with SSE2: the f16 and bf16 conversions use types
-    /// x86 has only with it, and on x86-64 with hard floats (`x86_64`) an
-    /// f128 and a conversion's f32 or f64 result travel in an SSE register.
-    /// Without SSE2 no code can call one of them either.
+    /// entry, compiles only with SSE2 where floats are hard: the bf16
+    /// conversions use a type x86 has only with it, and on x86-64 (`x86_64`)
+    /// an f16, an f128 and a conversion's f32 or f64 result travel in an SSE
+    /// register. Without SSE2 no code can call one of them either.
     pub static fn bare_builtin_needs_sse2(const name: string, x86_64: bool) -> bool {
-        return "hf" in name
-            || "bf" in name
-            || (x86_64 && (name.starts_with("float") || "tf" in name))
+        return "bf" in name
+            || (x86_64 && ("hf" in name || name.starts_with("float") || "tf" in name))
     }
 
     /// What the runtime of a CompilerInvocation::soft_float compile takes

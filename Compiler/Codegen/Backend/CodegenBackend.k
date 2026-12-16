@@ -149,6 +149,7 @@ import Optimize::PassRegistry::{
     kairo_pass_runs,
     kairo_passes,
 }
+import Optimize::SoftFloatCheck::soft_float_check
 import Preprocessor::PreprocessorSymbolTable::PreprocessorSymbolTable
 import Sema::Type::LaneRules::{
     LaneArch,
@@ -783,6 +784,16 @@ pub class CodegenBackend derives TokenFiller {
                 &*cgo,
                 PassPoint::VectorizerStart as u8,
                 altivec_float,
+                &null,
+            )
+        }
+
+        // Outside the registry: it refuses what would compute wrong values.
+        if cgo->SoftFloat != 0 {
+            kairo_register_pass(
+                &*cgo,
+                PassPoint::PipelineStart as u8,
+                soft_float_check,
                 &null,
             )
         }

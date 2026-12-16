@@ -1,0 +1,6 @@
+# Tests/sema/incremental/replay_aside_only.k, over inputs/aside in s/: a step
+# of one aside and no kept edit, straight after a kept one.
+step kept_first
+replace s/lib.k:::var a = p.x * k:::var a = k * p.x
+step only_aside
+aside replace s/lib.k:::var a = k * p.x:::var a = = 1

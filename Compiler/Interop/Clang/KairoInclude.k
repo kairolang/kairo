@@ -74,10 +74,12 @@ import Interop::Clang::HostInclude::{
     HostIncludeCheck,
 }
 import Optimize::DebugContext::DebugPassContext
+import Optimize::KairoPass::PassPoint
 import Optimize::PassRegistry::{
     debug_names_pass,
     kairo_pass_runs,
 }
+import Optimize::SoftFloatCheck::soft_float_check
 import Support::Ascii::string_from_ref
 import std
 
@@ -757,6 +759,15 @@ pub fn execute_with_kairo_includes(ci:             unsafe *clang::CompilerInstan
                 unsafe (&dbg_ctx as unsafe *void),
             )
         }
+    }
+
+    if emits && ci->getCodeGenOpts().SoftFloat != 0 {
+        kairo_register_pass(
+            &ci->getCodeGenOpts(),
+            PassPoint::PipelineStart as u8,
+            soft_float_check,
+            &null,
+        )
     }
 
     if pa == clang::frontend::EmitObj {

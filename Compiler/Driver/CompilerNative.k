@@ -126,7 +126,9 @@ extend CompilerInstance {
     /// rest of the runtime serves Kairo code, which this link has none of;
     /// the heap object depends on nothing else in it. Linked eagerly, so its
     /// definitions win even when no object of the program references malloc
-    /// before the C library is searched.
+    /// before the C library is searched. Where floats are soft their helpers
+    /// stay too, each for the link that names it: the C library's archive has
+    /// the same names and reads the operands from SSE registers.
     prot fn _link_heap_only(self) -> bool {
         var before = self._native_objs.size()
         var lazy   = self._lib_lazy.size()
@@ -138,10 +140,21 @@ extend CompilerInstance {
             self._lib_lazy.pop()
         }
 
-        var heap: [string]
+        var helpers: [string]
+        if self.invocation()->soft_float() {
+            for *f in self._builtins_sources() {
+                helpers.push(Path(f->copy()).stem())
+            }
+        }
+
+        var heap_on          = self._wants_heap_only()
+        var heap:   [string]
         for var i: usize = before; i < self._native_objs.size(); ++i {
-            if Path::stem_of(self._native_objs[i]) == ResourceLayout::rt_heap_stem() {
+            var stem = Path::stem_of(self._native_objs[i])
+            if heap_on && stem == ResourceLayout::rt_heap_stem() {
                 heap.push(self._native_objs[i].copy())
+            } else if stem in helpers {
+                self._lib_lazy.push(self._native_objs[i].copy())
             }
         }
 
@@ -344,9 +357,7 @@ extend CompilerInstance {
 
         // compiler-rt's f16 conversions take a real f16: without the word
         // its encoding comes in an integer register, where no call puts it.
-        if self._os_runtime() {
-            extra.push("-DCOMPILER_RT_HAS_FLOAT16")
-        }
+        extra.push("-DCOMPILER_RT_HAS_FLOAT16")
 
         // The stack the program is built for: the start code raises the main
         // thread's limit to it (start_hosted.cc).
@@ -1276,13 +1287,13 @@ extend CompilerInstance {
     /// the runtime's source list is built before and after one runs.
     priv fn _bare_sse2(self) -> bool {
         var *tg = &self.invocation()->target
-        var feat = if (self.invocation()->codegen.kernel_mode) => ("-sse") else => ""
+        var feat = if (self.invocation()->no_vector_code()) => ("-sse") else => ""
         for const *w in tg->feature_list() {
             feat = join_words(feat, *w)
         }
 
         var cpu = if (tg->mcpu.is_empty()) => (tg->march.copy()) else => tg->mcpu.copy()
-        if cpu.is_empty() && tg->is_uefi() {
+        if cpu.is_empty() && (tg->is_uefi() || (!tg->is_x86_64 && !self._bare_metal())) {
             // clang's 32-bit default, which the table's generic CPU is below
             cpu = "pentium4"
         }
@@ -1293,15 +1304,17 @@ extend CompilerInstance {
     /// The compiler-rt sources the runtime compiles, by full path: the helpers
     /// a C library's toolchain brings, on a _bare_metal target, and where
     /// floats are soft on every target, since a sysroot's archive takes an f32
-    /// or f64 in an SSE register. With hard floats only with the builtin
-    /// library: 32-bit code without it has no SSE2 (_bare_metal_defaults), and
-    /// the bf16 helpers do not compile without it. UEFI's archive has the
+    /// or f64 in an SSE register. A 32-bit target with a C library and no SSE2
+    /// takes f16's alone: the archive's return it in an SSE register. Any other
+    /// with hard floats only with the builtin library. UEFI's archive has the
     /// integer ones and none of f16's or f128's, so it takes only those.
     prot fn _builtins_sources(self) -> [string] {
         var out: [string]
         var *inv          = self.invocation()
         var soft          = inv->soft_float()
-        if !soft && !self._os_runtime() {
+        var own           = soft || self._os_runtime()
+        var sse2          = !inv->target.is_x86 || self._bare_sse2()
+        if !own && (sse2 || inv->target.is_x86_64 || self._bare_metal() || inv->target.is_uefi()) {
             return out
         }
 
@@ -1310,7 +1323,6 @@ extend CompilerInstance {
             return out
         }
 
-        var sse2            = !inv->target.is_x86 || self._bare_sse2()
         var names: [string]
         for *name in ResourceLayout::bare_builtins_sources() {
             if soft || self._bare_metal() || "hf" in *name {
@@ -1320,16 +1332,17 @@ extend CompilerInstance {
 
         for *name in ResourceLayout::quad_float_sources() {
             // soft float has no f80
-            if !soft || !("xf" in *name) {
+            if (own || "hf" in *name) && (!soft || !("xf" in *name)) {
                 names.push(name->copy())
             }
         }
 
         for *name in names {
             if sse2
+                || soft
                 || !ResourceLayout::bare_builtin_needs_sse2(
                     *name,
-                    inv->target.is_x86_64 && !soft,
+                    inv->target.is_x86_64,
                 ) {
                 out.push(Path::join_str(crt, name->copy()))
             }
@@ -1339,7 +1352,7 @@ extend CompilerInstance {
             for *name in ResourceLayout::soft_float_sources() {
                 out.push(Path::join_str(crt, name->copy()))
             }
-        } else {
+        } else if own {
             // the rounding mode f128's arithmetic follows, read from the FPU
             out.push(
                 Path::join_str(
@@ -1393,7 +1406,6 @@ extend CompilerInstance {
             || inv->linker.inputs_only()
             || !inv->soft_float()
             || (inv->pp.no_builtins && inv->linker.no_libs())
-            || !self._link_has_kairo()
             || !self._builtins_src_dir().is_empty() {
             return true
         }
@@ -1405,7 +1417,7 @@ extend CompilerInstance {
 
         var b = self._diag->report(
             DiagID::L001E,
-            "the soft-float helpers --kernel-mode links on x86-64 cannot be built: compiler-rt's sources are missing",
+            f"the soft-float helpers {inv->soft_float_option()} links on {if (inv->target.is_x86_64) => ("x86-64") else => "x86"} cannot be built: compiler-rt's sources are missing",
         )
 
         b.note(f"looked in {looked}")

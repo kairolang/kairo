@@ -325,8 +325,8 @@ pub class LaneLevelCheck derives RecursiveASTVisitor<LaneLevelCheck> {
         var *ci = self.sc->ctx->ci
         if (a == LaneArch::X86_64 || a == LaneArch::X86_64Mac)
             && !is_null_addr(ci)
-            && ci->codegen.kernel_mode {
-            return "a lane vector cannot be passed by value when the target has no vector registers enabled ('--kernel-mode')"
+            && ci->no_vector_code() {
+            return f"a lane vector cannot be passed by value when the target has no vector registers enabled ('{ci->soft_float_option()}')"
         }
 
         if a == LaneArch::Unknown {

@@ -1529,16 +1529,22 @@ pub class <T: type> ExprParse {
         // `@alloc(size: n, align: a)` and `@alloc_zeroed(...)` apply to
         // nothing: what follows belongs to the enclosing expression
         // (`@alloc(size: n, align: a) as unsafe *Header`).
-        var sized = false
+        var sized   = false
+        var counted = false
         for var ai: usize = 0; ai < args.size(); ++ai {
-            if !is_null_addr(args[ai])
-                && isa<Expressions::NamedArgExpr>(args[ai])
-                && self.dyn()->ctx->get_spelling(
+            if !is_null_addr(args[ai]) && isa<Expressions::NamedArgExpr>(args[ai]) {
+                var kw = self.dyn()->ctx->get_spelling(
                     cast<Expressions::NamedArgExpr>(args[ai])->name,
-                ) == LangAttrs::kw_size() {
-                sized = true
+                )
+
+                sized   = sized || kw == LangAttrs::kw_size()
+                counted = counted || kw == LangAttrs::kw_count()
             }
         }
+
+        // `count:` names a type after it, so `size:` beside it is a form
+        // FeatureGateCheck refuses, with its type still the operand.
+        sized = sized && !counted
 
         var bare = is_alloc && has_args && LangAttrs::alloc_takes_no_operand(attr_nm, sized)
 

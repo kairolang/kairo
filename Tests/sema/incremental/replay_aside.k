@@ -29,16 +29,16 @@
 // CHECK: step 1 semantic_error_in_a_healthy_function: refresh {{.*}} ok
 // An error in the middle of a body, a complete statement after it: checked,
 // one file, and the importers are the copy's to forget.
-// CHECK: step 2 break_inside_a_body: refresh {{.*}} aside lib.k refresh {{[0-9]+}} ms (1 of {{[0-9]+}} files, 2 pending); aside lib.k refresh {{.*}} aside lib.k {{.*}} ok
+// CHECK: step 2 break_inside_a_body: aside (asides only, nothing kept) {{.*}} aside lib.k refresh {{[0-9]+}} ms (1 of {{[0-9]+}} files, 2 pending); aside lib.k refresh {{.*}} aside lib.k {{.*}} ok
 // CHECK: step 3 fixed_by_a_kept_edit: refresh {{.*}} ok
 // CHECK: step 4 semantic_error_fixed: refresh {{.*}} ok
-// CHECK: step 5 break_outside_a_body: refresh {{.*}} aside lib.k refused {{[0-9]+}} ms (a syntax error outside a function body); ok
+// CHECK: step 5 break_outside_a_body: aside (asides only, nothing kept) {{.*}} aside lib.k refused {{[0-9]+}} ms (a syntax error outside a function body); ok
 // CHECK: step 6 kept_edit_after_it: refresh {{.*}} ok
 // CHECK: step 7 break_while_importers_are_queued: refresh {{.*}} fg lib.k refresh {{.*}} aside other.k refresh {{.*}} aside other.k refresh {{.*}} ok
 // CHECK: step 8 break_then_edit_another_file: refresh {{.*}} ok
 // CHECK: step 9 fixed: refresh {{.*}} ok
 // The entry, which leaves no queue behind it: a name nothing declares (a
 // completion marker), and an error inside its body.
-// CHECK: step 10 try_the_entry: refresh {{.*}} aside main.k refresh {{.*}} aside main.k refresh {{.*}} ok
+// CHECK: step 10 try_the_entry: aside (asides only, nothing kept) {{.*}} aside main.k refresh {{.*}} aside main.k refresh {{.*}} ok
 // CHECK: step 11 entry_kept_edit: refresh {{.*}} ok
-// CHECK: modes: full 1, refresh 11; 12 steps
+// CHECK: modes: aside 3, full 1, refresh 8; 12 steps

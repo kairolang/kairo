@@ -459,7 +459,7 @@ id = "attrs.target"
 title = "Function target features"
 summary = "`@target(\"...\")` on a function and the file-scope `@set_file_target(\"...\")` line: the feature string and its `arch=` levels checked against the bundled LLVM, where the attribute may stand, calls, implicit calls and function values that reach a function built with features its caller lacks, lane vectors passed by value between such functions, the objects a line file is split into, the backend's per-function attribute, and contraction decided per function and type."
 pick_when = "Pick when a test writes `@target` or `@set_file_target`, or checks fusion of a multiply and an add per function."
-sources = ["Compiler/Sema/Check/TargetAttr.k", "Compiler/Sema/Type/TargetFeatures.k", "Compiler/Interop/Clang/Subtarget.k", "Compiler/Optimize/ContractSplit.k", "Compiler/Optimize/AltivecFloat.k", "Compiler/Native/ClangTarget.k", "Compiler/Native/Subtarget.hh", "Compiler/Optimize/LineSplit.hh", "Compiler/Native/ClangLineScan.hh"]
+sources = ["Compiler/Sema/Check/TargetAttr.k", "Compiler/Sema/Type/TargetFeatures.k", "Compiler/Interop/Clang/Subtarget.k", "Compiler/Optimize/ContractSplit.k", "Compiler/Optimize/SoftFloatCheck.k", "Compiler/Optimize/AltivecFloat.k", "Compiler/Native/ClangTarget.k", "Compiler/Native/Subtarget.hh", "Compiler/Optimize/LineSplit.hh", "Compiler/Native/ClangLineScan.hh"]
 tests = ["sema/target/**", "codegen/target/**"]
 codes = ["SC431E", "SC432E", "SC433E", "SC434E", "SC435E", "SC436E", "SC438E", "SC471", "SC472", "SC473"]
 neighbours = ["attrs", "types.lanes", "cg.target-cpu", "cg.options", "callconv"]

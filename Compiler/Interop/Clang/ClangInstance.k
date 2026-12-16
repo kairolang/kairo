@@ -75,7 +75,7 @@ pub fn setup_target(ci: unsafe *clang::CompilerInstance) -> bool {
         return false
     }
 
-    kairo::supply_float128(&ci->getTarget())
+    kairo::supply_floats(&ci->getTarget(), ci->getCodeGenOpts().SoftFloat != 0)
     ci->getTarget().adjust(&ci->getDiagnostics(), &ci->getLangOpts(), &null)
     return true
 }

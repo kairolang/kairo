@@ -134,14 +134,29 @@ pub class CompilerInvocation {
         return if n > 0 => n else => 0
     }
 
-    /// The code uses no float register: --kernel-mode on x86-64, whose calling
-    /// convention returns an f32 or f64 in an SSE register and has none. Both
-    /// pass and return in integer registers, arithmetic is library calls, and
-    /// no x87 instruction is emitted, so there is no f80. i686 returns floats
-    /// on the x87 stack and keeps it. Every object of a program, its C and the
-    /// runtime's included, must agree on this.
+    /// The code uses no float register: -fsoft-float on x86, and --kernel-mode
+    /// on x86-64, whose calling convention returns an f32 or f64 in an SSE
+    /// register and has none. Both pass and return in integer registers,
+    /// arithmetic is library calls, and no x87 instruction is emitted, so
+    /// there is no f80. --kernel-mode on i686 returns floats on the x87 stack
+    /// and keeps it. Every object of a program, its C and the runtime's
+    /// included, must agree on this.
     pub fn soft_float(self) -> bool {
+        return self._soft_float_kernel() || (self.codegen.f_soft_float == 1 && self.target.is_x86)
+    }
+
+    priv fn _soft_float_kernel(self) -> bool {
         return self.codegen.kernel_mode && self.target.is_x86_64
+    }
+
+    /// The option that made a compile soft_float, for a diagnostic.
+    pub fn soft_float_option(self) -> string {
+        return if (self._soft_float_kernel()) => ("--kernel-mode") else => "-fsoft-float"
+    }
+
+    /// No vector instruction may be emitted, so SSE is off on x86.
+    pub fn no_vector_code(self) -> bool {
+        return self.codegen.kernel_mode || self.soft_float()
     }
 
     /// Defined for Kairo files, C and C++ inputs and the runtime's C sources
