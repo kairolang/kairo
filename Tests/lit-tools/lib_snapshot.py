@@ -19,7 +19,8 @@ as an input or a root, or a source line that imports a library header by its
 path, `"../../Lib/std/env.h"`) would meet two roots of one name, so SnapshotStore
 gives that test the live tree for its %kairo, %kcc and the other substitutions
 that carry the snapshot's path. One that gives the whole Lib directory as a -I root
-finds Lib/sys there, so it gets no --sys-dir.
+finds Lib/sys there as the sys root, one name and one directory, so its --sys-dir names
+the live Lib/sys instead of the generated tree.
 
 Self-check: python3 lib_snapshot.py --self-check
 """
@@ -124,7 +125,7 @@ def names_live_library(text):
 
 
 # A RUN line that gives the compiler the bare Lib directory as a -I root: it finds Lib/sys there,
-# the library lit names with --sys-dir.
+# the library lit names with --sys-dir, so the two must be the same directory.
 _LIB_ROOT = re.compile(r"-I\s*\S*\.\./Lib(?=[\s\"']|$)")
 
 
@@ -132,9 +133,9 @@ def names_lib_root(text):
     return any("RUN:" in l and "%clangxx" not in l and _LIB_ROOT.search(l) for l in text.split("\n"))
 
 
-def live_substitutions(substitutions, snap, live, drop=()):
+def live_substitutions(substitutions, snap, live, swap=()):
     """The substitutions whose value carries the snapshot's path, with the live path instead, and
-    without the words in `drop`.
+    each (old, new) word of `swap` replaced.
 
     The key is a regex in lit and these come before the config's own, so it must not
     swallow a longer name: %kairo stops short of %kairo_bin.
@@ -144,8 +145,8 @@ def live_substitutions(substitutions, snap, live, drop=()):
         if not isinstance(v, str):
             continue
         new = v.replace(snap, live) if snap else v
-        for word in drop:
-            new = new.replace(word, "")
+        for old, repl in swap:
+            new = new.replace(old, repl)
         if new != v:
             out.append((re.escape(k) + r"(?!\w)", new))
     return out
@@ -156,6 +157,7 @@ class SnapshotStore(PerTestStore):
 
     snap = live = None
     sys_dir = None  # the --sys-dir word lit gives the compiler, as it is spelled in a command
+    live_sys_dir = None  # the same word for the live Lib/sys, for a test that names the whole Lib
 
     def use_snapshot(self, snap, live):
         if snap != live:
@@ -167,14 +169,15 @@ class SnapshotStore(PerTestStore):
         with open(test.getSourcePath(), encoding="utf-8", errors="replace") as f:
             text = f.read()
         snap = self.snap if self.snap and names_live_library(text) else None
-        drop = ()
+        swap = ()
         if self.sys_dir and names_lib_root(text):
-            drop = (" -Xkairo " + self.sys_dir, " " + self.sys_dir)
-        if not snap and not drop:
+            # the live Lib/sys is the generator's input: a test that imports sys::* here sees it, not generated output
+            swap = ((self.sys_dir, self.live_sys_dir),)
+        if not snap and not swap:
             return super().execute(test, litConfig)
         keep = self.extra_substitutions
         self.extra_substitutions = list(keep) + live_substitutions(
-            test.config.substitutions, snap, self.live, drop)
+            test.config.substitutions, snap, self.live, swap)
         try:
             return super().execute(test, litConfig)
         finally:
@@ -262,15 +265,16 @@ def _self_check():
             line = re.sub(k, v, line)
         assert line == "%kairo_bin /k/kairo --std-dir=/l/Lib/std /k/kairo --std-dir=/l/Lib/std", line
 
-        # the whole Lib directory as a -I root: no --sys-dir beside it
+        # the whole Lib directory as a -I root: --sys-dir names its Lib/sys
         assert names_lib_root("// RUN: %kcc -O0 -I %S/../../../Lib -c %S/../../../Lib/os/include/a.c")
         assert not names_lib_root("// RUN: %kcc -I %S/../../../Lib/rt/mimalloc/include -c a.c")
         assert not names_lib_root("// RUN: %clangxx -I %S/../../Lib %t.d/use.cc")
         word = "--sys-dir=/s/sys"
         subs = [("%kairo", "/k/kairo " + word + " -v"), ("%kcc", "/k/kcc -Xkairo " + word + " -Xkairo -v"),
                 ("%FileCheck", "/f/FileCheck")]
-        dropped = live_substitutions(subs, None, None, (" -Xkairo " + word, " " + word))
-        assert dropped == [(r"%kairo(?!\w)", "/k/kairo -v"), (r"%kcc(?!\w)", "/k/kcc -Xkairo -v")], dropped
+        swapped = live_substitutions(subs, None, None, ((word, "--sys-dir=/l/Lib/sys"),))
+        assert swapped == [(r"%kairo(?!\w)", "/k/kairo --sys-dir=/l/Lib/sys -v"),
+                           (r"%kcc(?!\w)", "/k/kcc -Xkairo --sys-dir=/l/Lib/sys -Xkairo -v")], swapped
     finally:
         os.environ.pop(ENV, None)
         shutil.rmtree(root, ignore_errors=True)

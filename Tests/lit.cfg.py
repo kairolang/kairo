@@ -351,6 +351,7 @@ def _clang_roots(with_builtins=True, with_std=True):
                            else os.path.join(config.test_exec_root, "Output", "lit-lib"), "sys")
         generate_tree(syslib, oslib, gen)
         config.test_format.sys_dir = "--sys-dir=%s" % _sh(gen)
+        config.test_format.live_sys_dir = "--sys-dir=%s" % _sh(syslib)
         roots += " " + config.test_format.sys_dir
     return roots
 

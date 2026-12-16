@@ -830,20 +830,22 @@ priv fn scan(@inout d: Disk, buf: unsafe *u8, part: u32, @inout best: Volume?) -
         }
 
         var v: Volume? = null
-        if kind == 0xEE {
-            v = scan_gpt(&d, buf, part, &best)
-        } else if kind == 0x05 || kind == 0x0F || kind == 0x85 {
-            v = scan_ebr(&d, ld32(p, 8) as u64, buf, part, &best)
-        } else {
-            const boot = if part != NO_PART => e as u32 == part else => unsafe *p == 0x80
-            v = candidate(
-                &d,
-                ld32(p, 8) as u64,
-                ld32(p, 12) as u64,
-                boot,
-                buf,
-                &best,
-            )
+        match kind {
+            case 0xEE {
+                v = scan_gpt(&d, buf, part, &best)
+            } case 0x05, 0x0F, 0x85 {
+                v = scan_ebr(&d, ld32(p, 8) as u64, buf, part, &best)
+            } default {
+                const boot = if part != NO_PART => e as u32 == part else => unsafe *p == 0x80
+                v = candidate(
+                    &d,
+                    ld32(p, 8) as u64,
+                    ld32(p, 12) as u64,
+                    boot,
+                    buf,
+                    &best,
+                )
+            }
         }
 
         if v != null {

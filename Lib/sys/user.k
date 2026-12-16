@@ -237,10 +237,10 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     // What the four calls return for a key the database does not hold,
     // besides 0 with a null result.
     priv fn absent(code: i32) -> bool {
-        return code == posix_errno::ENOENT
-            || code == posix_errno::ESRCH
-            || code == posix_errno::EBADF
-            || code == posix_errno::EPERM
+        return match code {
+            case posix_errno::ENOENT, posix_errno::ESRCH, posix_errno::EBADF, posix_errno::EPERM => true
+            default => false
+        }
     }
 
     // null for a field the entry leaves empty
