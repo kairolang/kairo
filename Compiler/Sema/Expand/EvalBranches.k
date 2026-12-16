@@ -142,6 +142,17 @@ pub class EvalBranchTable {
         return false
     }
 
+    /// `d` was written in a branch of a filed `eval if`, decided or not.
+    fn filed(self, d: *Decl) -> bool {
+        for var i: usize = 0; i < self._decls.size(); ++i {
+            if self._decls[i].decl == d {
+                return true
+            }
+        }
+
+        return false
+    }
+
     /// Every declaration of `cell` sits in a branch of an undecided `eval
     /// if`: which of them exists is not known yet. False for a null or
     /// empty cell.

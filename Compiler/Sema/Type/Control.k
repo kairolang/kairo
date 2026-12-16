@@ -1981,7 +1981,10 @@ pub class <T: type> ControlTyping {
                 f"building '{ts}' needs a bound that declares a constructor taking no arguments",
             )
 
-            return &null
+            // not poisoned: a `typeof T` branch, the instance builds its T
+            if n->is_poisoned() {
+                return &null
+            }
         }
 
         n->value_category = Expr::ValueCategory::RValue

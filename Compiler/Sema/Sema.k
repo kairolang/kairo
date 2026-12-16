@@ -771,6 +771,7 @@ pub class Sema {
         {
             var _p = TimeRegion("EvalIfLateFolding")
             EvalIfFolding(&self.sc).run_late()
+            RedeclMerge(&self.sc).run_late()
         }
 
         // Algebraic interfaces normalized to regular ones, after their leaves

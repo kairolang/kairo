@@ -2657,6 +2657,13 @@ pub class ExprTyper
             return
         }
 
+        // A branch under `typeof T == X` drops its diagnostics, each instance
+        // checks the one it takes: a poison nothing reported ICEs in codegen.
+        if self.sc->diag->is_suppressed() {
+            self.mark_unknown(e)
+            return
+        }
+
         var pname = self.tu.decl_name(gp)
         if bounded {
             var b = self.sc->diag->report(
@@ -2794,6 +2801,12 @@ pub class ExprTyper
         if e != &null {
             e->poison()
         }
+    }
+
+    /// LowerSynth::unwraps_in_place, for OperatorTyping: its file importing
+    /// LowerSynth would put LaneRules' types below their first use.
+    fn unwraps_in_place(self, e: *Expr) -> bool {
+        return LowerSynth::unwraps_in_place(e)
     }
 
     fn mark_unknown(self, e: *Expr?) {

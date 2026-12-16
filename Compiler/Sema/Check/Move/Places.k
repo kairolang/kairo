@@ -230,7 +230,7 @@ extend MoveCheck {
             return cast<ParamDecl>(d)->is_const
         }
 
-        return false
+        return isa<FieldDecl>(d) && cast<FieldDecl>(d)->is_const()
     }
 
     /// `*p` on a pointer: the builtin dereference, not a user `op *` and not
@@ -272,6 +272,10 @@ extend MoveCheck {
         if isa<NamedIdentExpr>(x) {
             var *n  = cast<NamedIdentExpr>(x)
             var *d? = n->resolved_decl
+            if isa_and_present<FieldDecl>(d) {
+                return self._default_place(n, cast<FieldDecl>(unwrap!(d)))
+            }
+
             if d == &null || !self._tracked(d) {
                 return out
             }
@@ -371,6 +375,26 @@ extend MoveCheck {
 
         out.whole = i == c->steps.size()
         out.rest  = c->steps.size() - i
+        return out
+    }
+
+    /// `n`, the field `f` named bare, which only a field's default does: the
+    /// same storage `self.f` is in a method. A default has no `self`, so the
+    /// record stands for the object and every default of it shares that root.
+    priv fn _default_place(self, n: *NamedIdentExpr, f: *FieldDecl) -> MovePlace {
+        var out    = MovePlace()
+        var *dc?   = f->semantic_dc
+        var *root? = if (dc != &null) => (dc->owner_decl()) else => &null
+        if root == &null || f->is_static() {
+            return out
+        }
+
+        out.d     = root
+        out.name  = n
+        out.path  = self.sc->ctx->get_spelling(n->name)
+        out.shown = out.path.copy()
+        out.whole = true
+        out.segs.push(f)
         return out
     }
 

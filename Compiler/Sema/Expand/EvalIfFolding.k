@@ -537,6 +537,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             self._rebuild_table(self._dirty[i])
         }
 
+        self._drop_out_of_line()
         self._report_deferred_macros()
         self._report_limit_refusals()
     }
@@ -1048,6 +1049,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             }
 
             self._dirty.clear()
+            self._drop_out_of_line()
             // A member set changed: a fact computed this round about a record
             // that holds the folded one by value describes the old set, and
             // so does one about a record whose field's extent was waiting.
@@ -3062,6 +3064,46 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         }
 
         dc->dc_decls = buf
+    }
+
+    /// The untaken branches' out-of-line definitions leave the file's list,
+    /// which N attaches and RedeclMerge matches: one nested in a `module` or
+    /// a type of the branch goes with it.
+    priv fn _drop_out_of_line(self) {
+        var *tu = unwrap!(self.sc->tu)
+        if self._dropped.size() == 0 || tu->out_of_line.size() == 0 {
+            return
+        }
+
+        var buf = ArenaList<*Decl>()
+        buf.set_allocator(&self.ctx->pp_alloc, 8)
+        for var i: usize = 0; i < tu->out_of_line.size(); ++i {
+            var *d = *tu->out_of_line.get(i)
+            if !self._in_dropped(d) {
+                buf.push(d)
+            }
+        }
+
+        tu->out_of_line = buf
+    }
+
+    /// `d` or a declaration it is written in is dropped.
+    priv fn _in_dropped(self, d: *Decl) -> bool {
+        if self._is_dropped(d) {
+            return true
+        }
+
+        var *dc? = d->lexical_dc
+        while dc != &null {
+            var *owner? = dc->owner_decl()
+            if owner != &null && self._is_dropped(owner) {
+                return true
+            }
+
+            dc = dc->parent_context()
+        }
+
+        return false
     }
 
     /// # class members

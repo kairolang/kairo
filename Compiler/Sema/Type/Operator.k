@@ -3761,8 +3761,12 @@ pub class <T: type> OperatorTyping {
             return &null
         }
 
-        var place = null_place_of(n->operand)
-        if place.size() > 0 && n->operand->value_category == Expr::ValueCategory::LValue {
+        // a place is read where it is (CoalesceLowering): typed a value, a
+        // payload that cannot be copied would be one the move check never sees
+        var place          = null_place_of(n->operand)
+        var in_place: bool = self.dyn()->unwraps_in_place(n->operand)
+        if (place.size() > 0 || in_place)
+            && n->operand->value_category == Expr::ValueCategory::LValue {
             n->value_category = Expr::ValueCategory::LValue
         } else {
             n->value_category = Expr::ValueCategory::RValue

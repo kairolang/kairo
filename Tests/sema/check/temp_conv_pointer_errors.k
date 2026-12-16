@@ -21,7 +21,7 @@ class CStr {
     }
 
     @implicit fn op as (self) -> unsafe *const c_char {
-        return self.s.c_str()
+        return unwrap!(self.s.try_c_str())
     }
 }
 

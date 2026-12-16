@@ -31,6 +31,8 @@ import AST::Node::Base::{
     Decl,
     Expr,
 }
+import AST::Node::Casting::isa
+import AST::Node::Declarations::FieldDecl
 import AST::Node::PrimaryExpressions::NamedIdentExpr
 import Diagnostic::Registry::DiagID
 import Sema::Check::Move::Callees
@@ -63,6 +65,11 @@ extend MoveCheck {
     prot fn _read(self, n: *NamedIdentExpr) {
         var *d? = n->resolved_decl
         if d == &null {
+            return
+        }
+
+        if isa<FieldDecl>(d) { // a field default's sibling, a part of the object
+            self._read_place(n)
             return
         }
 

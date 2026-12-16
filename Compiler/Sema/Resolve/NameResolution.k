@@ -1840,7 +1840,9 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
                 if (f->is_operator) => ("") else => nm.copy(),
             )
 
-            if cell == &null {
+            // One in a branch of an `eval if` that waits for a type fact is
+            // RedeclMerge::run_late's to judge: the branch may go.
+            if cell == &null && !self.sc->eval_branches.filed(f) {
                 self.sc->diag->report(
                     DiagID::R031E,
                     f->range.start,

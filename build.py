@@ -597,6 +597,12 @@ def cross_llvm_args(llvm_src: Path, target: str) -> list:
     return a
 
 
+def use_native(os_: str, no_native: bool, host_sysroot: bool, target) -> bool:
+    """--native is implemented for Linux hosts only (the driver answers U017E elsewhere); a
+    cross build, --no-native and a KAIRO_HOST_SYSROOT build use the bundled sysroot."""
+    return os_ == "linux" and not no_native and not host_sysroot and not target
+
+
 def shared_libcxx_args(os_: str, native: bool) -> list:
     """Under --native the driver links the bundled libc++.a / libc++abi.a by path,
     but libLLVM.so / libclang-cpp.so need the shared libc++.so.1 (the one the vendored
@@ -1865,10 +1871,7 @@ def main() -> int:
     # versions), above the bundled sysroot's 2.31 floor, so a sysroot link warns L001W
     # and the binary only runs where that newer glibc is. Drop this once LLVM is built
     # against the old sysroot (KAIRO_HOST_SYSROOT, build_llvm.py).
-    # --native is implemented for Linux hosts only (the driver answers U017E elsewhere), so a
-    # macOS or Windows host builds against its bundled / first-use sysroot, as --no-native does.
-    native = (os_ == "linux" and not a.no_native and not os.environ.get("KAIRO_HOST_SYSROOT")
-              and not a.target)
+    native = use_native(os_, a.no_native, bool(os.environ.get("KAIRO_HOST_SYSROOT")), a.target)
     if native:
         common.append("--native")
     if not a.target:

@@ -98,6 +98,7 @@ import AST::Node::Base::{
     Type,
 }
 import AST::Node::Declarations::{
+    FieldDecl,
     FunctionDecl,
     ParamDecl,
     VariableDecl,
@@ -541,6 +542,11 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         return self._walk_variable(n)
     }
 
+    /// Inits.k, _walk_field.
+    fn traverse_field_decl(self, n: *FieldDecl) -> *FieldDecl {
+        return self._walk_field(n)
+    }
+
     /// Inits.k, _walk_named_init.
     fn traverse_named_initializer_expr(self,
                                        n: *Expressions::NamedInitializerExpr) -> *Expressions::NamedInitializerExpr {
@@ -614,6 +620,10 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
     prot fn _base_traverse_variable_decl(self, n: *VariableDecl) -> *VariableDecl {
         return RecursiveASTVisitor<MoveCheck>::traverse_variable_decl(self, n)
+    }
+
+    prot fn _base_traverse_field_decl(self, n: *FieldDecl) -> *FieldDecl {
+        return RecursiveASTVisitor<MoveCheck>::traverse_field_decl(self, n)
     }
 
     prot fn _base_traverse_destructuring_decl_stmt(self,

@@ -2048,24 +2048,36 @@ pub fn held_lanes(sc:       *SemaContext,
         return
     }
 
-    if isa<NullableType>(c) {
-        held_lanes(sc, cast<NullableType>(c)->inner, out, depth + 1, mentions)
+    var parts: [*Type]
+    held_parts(sc, c, &parts)
+    for *p in parts {
+        held_lanes(sc, *p, out, depth + 1, mentions)
+    }
+}
+
+/// The types `t` holds by value one step in, in stored order: a `T?`'s
+/// value, an array's element, a record's fields and bases and an enum's
+/// payloads, an instance's at its arguments. A pointer holds nothing.
+pub fn held_parts(sc: *SemaContext, t: *Type?, out: *[*Type]) {
+    if t == &null {
         return
     }
 
-    if isa<FixedArrayType>(c) {
-        held_lanes(
-            sc,
-            cast<FixedArrayType>(c)->element,
-            out,
-            depth + 1,
-            mentions,
-        )
+    var *c? = canon_unqual(
+        if (t->canonical != &null) => (t->canonical) else => t,
+    )
 
+    if isa_and_present<NullableType>(c) {
+        _push_part(cast<NullableType>(unwrap!(c))->inner, out)
         return
     }
 
-    if !isa<RecordType>(c) {
+    if isa_and_present<FixedArrayType>(c) {
+        _push_part(cast<FixedArrayType>(unwrap!(c))->element, out)
+        return
+    }
+
+    if !isa_and_present<RecordType>(c) {
         return
     }
 
@@ -2076,35 +2088,23 @@ pub fn held_lanes(sc:       *SemaContext,
     var sub    = Substitution(sc)
     if isa_and_present<ClassDecl>(body) {
         var *cd = cast<ClassDecl>(unwrap!(body))
-        _held_in_fields(sc, &sub, rec, &cd->fields, out, depth, mentions)
+        _field_parts(&sub, rec, &cd->fields, out)
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
-            held_lanes(
-                sc,
+            _push_part(
                 Substitution(sc).base_through(rec, cd->derives_list.get(i)),
                 out,
-                depth + 1,
-                mentions,
             )
         }
     } else if isa_and_present<StructDecl>(body) {
-        _held_in_fields(sc, &sub, rec, &cast<StructDecl>(unwrap!(body))->fields, out, depth, mentions)
+        _field_parts(&sub, rec, &cast<StructDecl>(unwrap!(body))->fields, out)
     } else if isa_and_present<UnionDecl>(body) {
-        _held_in_fields(sc, &sub, rec, &cast<UnionDecl>(unwrap!(body))->fields, out, depth, mentions)
+        _field_parts(&sub, rec, &cast<UnionDecl>(unwrap!(body))->fields, out)
     } else if isa_and_present<EnumDecl>(body) {
         var *en = cast<EnumDecl>(unwrap!(body))
         for var i: usize = 0; i < en->variants.size(); ++i {
             var *v = en->variants[i]
             if !v->is_pack_expansion {
-                _held_in_fields(
-                    sc,
-                    &sub,
-                    rec,
-                    &v->payload,
-                    out,
-                    depth,
-                    mentions,
-                )
-
+                _field_parts(&sub, rec, &v->payload, out)
                 continue
             }
 
@@ -2117,38 +2117,29 @@ pub fn held_lanes(sc:       *SemaContext,
 
             for var k: usize = 0; k < es.size(); ++k {
                 for var j: usize = 0; j < v->payload.size(); ++j {
-                    held_lanes(
-                        sc,
-                        ve.field_at(rec, v->payload[j], k),
-                        out,
-                        depth + 1,
-                        mentions,
-                    )
+                    _push_part(ve.field_at(rec, v->payload[j], k), out)
                 }
             }
         }
     }
 }
 
-priv fn _held_in_fields(sc:       *SemaContext,
-                        sub:      *Substitution,
-                        rec:      *Type,
-                        flds:     *FrozenList<*FieldDecl>,
-                        out:      *[*LaneVectorType],
-                        depth:    u32,
-                        mentions: *[*Type]? = null) {
+priv fn _push_part(t: *Type?, out: *[*Type]) {
+    if t != &null {
+        out->push(unwrap!(t))
+    }
+}
+
+priv fn _field_parts(sub: *Substitution, rec: *Type, flds: *FrozenList<*FieldDecl>, out: *[*Type]) {
     for var i: usize = 0; i < flds->size(); ++i {
         var *f = (*flds)[i]
         if f->storage == StorageClass::Static || f->type_ == &null {
             continue
         }
 
-        held_lanes(
-            sc,
+        _push_part(
             sub->member_through(rec, unwrap!(f->type_)->canonical),
             out,
-            depth + 1,
-            mentions,
         )
     }
 }

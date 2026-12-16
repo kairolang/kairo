@@ -337,6 +337,12 @@ pub class ValueOracle {
         return &null
     }
 
+    /// The number array length `e` is when only the value walk computes it
+    /// (a `sizeof`, an eval fn's call), into `out`. False: it is none here.
+    pub virtual fn length(self, e: *Expr, out: *u64) -> bool {
+        return false
+    }
+
     /// Everything the size of record `t` is read from is known, resolved now
     /// when the walk has not reached it. False: its size is not known here.
     pub virtual fn laid_out(self, t: *Type) -> bool {

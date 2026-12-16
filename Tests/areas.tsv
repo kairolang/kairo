@@ -580,6 +580,7 @@ cli/driver/bare_flags_no_runtime.k	target.freestanding	mod.prelude,link.core,os.
 cli/driver/binary_chain_depth.k	ops.builtin	parse.expr,ast.printer
 cli/driver/binary_chain_depth_reject.k	ops.builtin	cg.core,parse.expr
 cli/driver/build_llvm_major.k	build.infra	drv.target
+cli/driver/build_native_host.k	build.infra	drv.target
 cli/driver/build_ship_target.k	build.infra	drv.target
 cli/driver/build_stale_llvm.k	build.infra	drv.target
 cli/driver/build_stale_llvm_pipeline.k	build.infra	drv.target
@@ -1189,6 +1190,7 @@ codegen/arrays/index_runtime_write_fail.k	arrays	lib.bounds,lower.sequencing
 codegen/arrays/index_signed_negative_fail.k	arrays	lib.bounds,panic.crash
 codegen/arrays/optional_chain_members_run.k	arrays	lib.slice,null.operators,eval.constants
 codegen/arrays/repeat_const_run.k	arrays	expr.literals,lib.vector,layout.records
+codegen/arrays/repeat_count_computed_run.k	arrays	eval.constants,expr.literals
 codegen/arrays/runtime_2d_bounds_fail.k	arrays	panic.crash,lib.bounds
 codegen/arrays/runtime_2d_run.k	arrays	iter.for-loops,params.passing
 codegen/arrays/runtime_array_element_drops_run.k	arrays	expr.literals,life.destruction
@@ -1232,6 +1234,7 @@ codegen/arrays/runtime_stack_rt_tiers.k	arrays	os.raw,drv.link
 codegen/arrays/runtime_thread_run.k	arrays	ffi.declarations
 codegen/arrays/runtime_ubsan_run.k	arrays	cg.options
 codegen/arrays/runtime_zst_run.k	arrays	layout.records
+codegen/arrays/temporary_array_field_member_run.k	arrays	lib.slice
 codegen/assert_message_eval_run.k	panic.crash	lower.sequencing
 codegen/assert_message_forms_run.k	panic.crash	strings.literals,fmt.fstrings
 codegen/assert_message_not_string.k	conv.primitive	panic.crash
@@ -1447,6 +1450,7 @@ codegen/defaults/ffi_defaults_skip.k	expr.default-args	cxx.calls
 codegen/defaults/ffi_skip_const.k	expr.default-args	cxx.calls,cxx.headers
 codegen/defaults/ffi_skip_nonconst.k	expr.default-args	cxx.calls
 codegen/defaults/generic_sibling_default.k	sema.unsupported	expr.default-args,generics.instantiation
+codegen/defaults/move_only_field_reads_run.k	life.init	move.check
 codegen/defaults/order.k	expr.default-args	lower.sequencing,expr.calls
 codegen/defaults/packs.k	packs	expr.default-args,expr.calls
 codegen/defaults/redecl.k	expr.default-args	resolve.redecl
@@ -1606,6 +1610,7 @@ codegen/eval/eval_for_bound_extension_reject.k	eval.constants	eval.if,extend
 codegen/eval/eval_for_return.k	eval.if	flow.control,stmt.bindings
 codegen/eval/eval_if_instance_untaken_run.k	eval.if	generics.instantiation,move.check,fmt.fstrings,life.special-members
 codegen/eval/eval_if_interface_run.k	eval.if	iface.conformance,extend
+codegen/eval/eval_if_out_of_line_run.k	eval.if	class.out-of-line,resolve.redecl
 codegen/eval/eval_literals.k	eval.constants	expr.literals,lex.literals
 codegen/eval/eval_local_reads_later_fn_run.k	eval.constants	generics.instantiation,stmt.bindings
 codegen/eval/eval_split_ctor.k	eval.constants	life.init,life.special-members
@@ -1666,6 +1671,7 @@ codegen/eval/sizeof_value_args_run.k	eval.constants	expr.type-queries,arrays,gen
 codegen/eval/struct_arg_defaults/use.k	eval.constants	generics.instantiation
 codegen/eval/type_trait_intrinsics.k	eval.if	intrinsics,expr.type-queries
 codegen/eval/type_value_two_calls_run.k	eval.constants	arrays,generics.instantiation,lower.sequencing
+codegen/eval/typeof_branch_bound_use_run.k	eval.if	generics.unbounded,generics.instantiation
 codegen/eval/typeof_const_binding_run.k	eval.if	expr.type-queries,generics.instantiation
 codegen/eval/typeof_decl_scope_run.k	eval.if	expr.type-queries,eval.constants
 codegen/eval/typeof_rhs_type_run.k	eval.if	expr.type-queries,parse.expr,requires
@@ -2397,6 +2403,7 @@ codegen/nullable/triple_eq.k	null.operators	ops.builtin,ops.overloading
 codegen/nullable/triple_eq_generic.k	iface.conformance	null.operators,generics.unbounded,resolve.members
 codegen/nullable/tuple_elements.k	null.operators	tuples,conv.primitive
 codegen/nullable/unwrap.k	null.operators	panic.crash
+codegen/nullable/unwrap_through_pointer_run.k	null.operators	move.check,generics.instantiation
 codegen/nullable/value.k	null.operators	life.destruction,life.init,parse.types
 codegen/nullable/vector_of_nullable_string_only_use.k	null.operators	cg.plan,lib.vector,lib.string
 codegen/nullable/weaken.k	null.narrowing	params.modes,expr.calls
@@ -4498,6 +4505,7 @@ sema/check/purity_match_op_eq.k	purity	ops.overloading,match.patterns
 sema/check/record_field_no_default.k	life.init	life.special-members,stmt.bindings
 sema/check/rejected_packed_attr_no_effect.k	attrs	layout.records
 sema/check/rejected_relocatable_attr_no_effect.k	layout.relocatable	attrs
+sema/check/repeat_count_computed_errors.k	arrays	eval.constants
 sema/check/repeat_sizeof_errors.k	arrays	expr.type-queries,sema.unsupported
 sema/check/requires_clause_grants.k	requires	iface.conformance,class.crtp
 sema/check/requires_clause_grants_errors.k	requires	resolve.members,iface.conformance
@@ -4714,6 +4722,8 @@ sema/eval/eval_if_interface_requirements.k	iface.conformance	eval.if
 sema/eval/eval_if_interface_type_param.k	eval.if	iface.conformance,generics.instantiation
 sema/eval/eval_if_interface_untaken.k	iface.conformance	eval.if
 sema/eval/eval_if_interface_var.k	eval.if	iface.conformance
+sema/eval/eval_if_out_of_line_errors.k	eval.if	class.out-of-line,resolve.redecl
+sema/eval/eval_if_out_of_line_late_errors.k	eval.if	class.out-of-line,resolve.redecl
 sema/eval/eval_if_sizeof.k	eval.if	types.primitives,expr.type-queries
 sema/eval/eval_if_typeof_decl_scope_reject.k	eval.if	expr.type-queries,generics.instantiation
 sema/eval/eval_if_typeof_taken_branch_error.k	eval.if	expr.type-queries,conv.primitive
@@ -5624,6 +5634,7 @@ sema/move_check/element_move_out.k	move.check	lib.vector
 sema/move_check/element_move_param.k	move.check	lib.vector,params.modes
 sema/move_check/element_move_param_run.k	move.check	lib.vector
 sema/move_check/element_plain_move_param.k	move.check	params.modes,lib.vector
+sema/move_check/field_default_moves.k	move.check	life.init
 sema/move_check/field_write_after_move.k	move.check	life.init,tuples
 sema/move_check/finally_after_clear_exit.k	finally	move.check,flow.control
 sema/move_check/finally_after_move.k	life.finally-call	move.check
@@ -5675,6 +5686,7 @@ sema/move_check/ported/reinitialization.k	move.check	life.init,life.destruction
 sema/move_check/ported/straight_line.k	move.check	expr.calls,tuples,arrays,life.init
 sema/move_check/return_const_move_only.k	move.copy	sema.const,move.check,lib.vector
 sema/move_check/unwrap_moves_nullable_payload.k	move.check	null.operators
+sema/move_check/unwrap_through_pointer.k	move.check	null.operators
 sema/move_check/use_after_ctor_cast.k	move.check	conv.casts,null.narrowing
 sema/move_check/use_after_move_copy_hint.k	move.check	move.copy,diag.rendering
 sema/move_check/use_after_move_into_init_field.k	move.check	enum.adt,life.destruction
@@ -5961,6 +5973,7 @@ sema/target/level_baseline_i686.k	attrs.target	cg.target-cpu
 sema/target/levels_table.k	attrs.target	cg.target-cpu
 sema/target/lifecycle/held_values.k	attrs.target	attrs
 sema/target/lifecycle/main.k	attrs.target	attrs
+sema/target/lifecycle_parts/main.k	attrs.target	attrs
 sema/target/lime1.k	attrs.target	cg.target-cpu
 sema/target/line_fn_value.k	attrs.target	types.lanes
 sema/target/line_headers/address.k	attrs.target	ffi.declarations

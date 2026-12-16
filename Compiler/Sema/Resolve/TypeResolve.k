@@ -1146,8 +1146,14 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// The count of `[v; count]`, a repeated value. False, with the reason
     /// kept (_vx_fail), when it is no constant of at most LIST_MAX.
     priv fn _vx_repeat(self, count: *Expr?, out: *u64) -> bool {
-        var n = ConstEval(self.sc).eval_int(count)
-        if !n.ok || n.overflow || n.neg || n.mag > LIST_MAX {
+        var n     = ConstEval(self.sc).eval_int(count)
+        var mag   = n.mag
+        var known = n.ok && !n.overflow && !n.neg
+        if !n.ok {
+            known = self._counted(self._vx(count), &mag)
+        }
+
+        if !known || mag > LIST_MAX {
             self._vx_fail(
                 count,
                 f"a repeated value here has a constant count, at most {LIST_MAX}",
@@ -1156,8 +1162,34 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return false
         }
 
-        *out = n.mag
+        *out = mag
         return true
+    }
+
+    /// Value node `v` as the number of elements it counts. False when it is
+    /// null, no integer, negative, or the instance's or the backend's to
+    /// compute.
+    priv fn _counted(self, v: *Type?, out: *u64) -> bool {
+        if v == &null || !self._vx_counts(unwrap!(v)) {
+            return false
+        }
+
+        var *t? = dyn_cast_if_present<TypeExpr>(
+            ValueSlot(self.sc).built(unwrap!(v)),
+        )
+
+        if t == &null || !t->is_exact() || t->vneg {
+            return false
+        }
+
+        *out = t->vmag
+        return true
+    }
+
+    /// ValueOracle::length, for a walk that is new: the count of a repeat
+    /// literal is computed as `[T; e]`'s length is (_resolve_array).
+    pub fn length_of(self, e: *Expr, out: *u64) -> bool {
+        return self._counted(self._value_expr(e), out)
     }
 
     /// `[T; N]` has an identity only once N is a known constant. A literal,

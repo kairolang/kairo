@@ -39,7 +39,10 @@ import AST::DeclFacts::{
     decl_stored_fields,
     fields_by_name,
 }
-import AST::ExprFacts::strip_parens
+import AST::ExprFacts::{
+    field_category,
+    strip_parens,
+}
 import AST::Kind::ExprKind::{
     ExprKind,
     to_string,
@@ -1017,9 +1020,9 @@ pub class LowerSynth {
     }
 
     /// What the last step of the chain `n` is taken from: its base when it
-    /// has one step, else a chain over the steps before it, an lvalue of the
-    /// type the step before it resolved to. The steps are shared with `n`, so
-    /// `n` is dropped or rewritten after this.
+    /// has one step, else a chain over the steps before it, of the type the step
+    /// before it resolved to: an lvalue, or an xvalue in a temporary. The steps
+    /// are shared with `n`, so `n` is dropped or rewritten after this.
     pub fn chain_receiver(self, n: *ChainExpr) -> *Expr? {
         var k = n->steps.size() - 1
         if k <= 0 {
@@ -1033,15 +1036,18 @@ pub class LowerSynth {
             n->base,
         )
 
+        var cat = if (n->base == &null) => (Expr::ValueCategory::LValue)
+                  else => unwrap!(n->base)->value_category
         var psteps = ListBuilder<ChainExpr::Step>(self.sc->ctx)
         for var i: usize = 0; i < k; ++i {
+            cat = field_category(n->steps.get(i), cat)
             psteps.push(*n->steps.get(i))
         }
 
         psteps.freeze_into(&pre->steps)
         pre->expr_flags     = n->expr_flags
         pre->type_          = last->resolved_type
-        pre->value_category = Expr::ValueCategory::LValue
+        pre->value_category = cat
         return pre
     }
 
@@ -1487,6 +1493,23 @@ pub class LowerSynth {
     static fn rereadable_place(e: *Expr?) -> bool {
         return LowerSynth::pure(e)
             && (isa_and_present<NamedIdentExpr>(e) || isa_and_present<ChainExpr>(e))
+    }
+
+    /// `unwrap!(e)` reads `e` where it is, so it is an lvalue when `e` is:
+    /// a rereadable_place, or `*p` on a name or a field path `p`. Typing,
+    /// the move check and CoalesceLowering answer by this one.
+    static fn unwraps_in_place(e: *Expr?) -> bool {
+        var *x? = strip_parens(e)
+        var *u? = dyn_cast_if_present<UnaryOperatorExpr>(x)
+        if u == &null {
+            return LowerSynth::rereadable_place(x)
+        }
+
+        return u->op_token.kind == TokenKind::OpStar
+            && u->is_prefix()
+            && u->resolved_op == &null
+            && !u->is_mode_marker
+            && LowerSynth::rereadable_place(strip_parens(u->operand))
     }
 
     /// `e` (its parens stripped) is a `?.` / `?->` chain off a name whose

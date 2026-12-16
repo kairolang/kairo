@@ -329,6 +329,21 @@ priv fn _temporary_arm(e: *Expr?) -> bool {
     return (t != &null && t->builtin == BuiltinKind::Never) || is_temporary(e)
 }
 
+/// The category of a field step `st`, read off the object it is a field
+/// of (`obj`, a value): a member of a temporary (`g().v`, `S{v: 1}.v`) is an
+/// xvalue, as in C++. Through `->` the object is the pointee, an lvalue
+/// whatever the pointer was; a static field named through a type is one too.
+pub fn field_category(st: *ChainExpr::Step, obj: Expr::ValueCategory) -> Expr::ValueCategory {
+    if st->access_kind == ChainExpr::AccessKind::Arrow
+        || st->access_kind == ChainExpr::AccessKind::QuestionArrow
+        || st->access_kind == ChainExpr::AccessKind::ColonColon
+        || obj == Expr::ValueCategory::LValue {
+        return Expr::ValueCategory::LValue
+    }
+
+    return Expr::ValueCategory::XValue
+}
+
 /// The statement whose value statement expression `se` yields: its last
 /// statement when that is an expression statement and the block's type is
 /// neither void nor `!`, else null. That statement is read, not run for

@@ -926,7 +926,19 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
 
         var *inner? = self._inner(self.tu.as_value(n->operand->type_))
         var stmts   = self.list_builder<*Stmt>()
-        var opd     = self._operand(n->operand, &stmts, "unwrap")
+        var opd     = CoalesceOperand{}
+        var *x?     = self.tu.strip_parens(n->operand)
+        if LowerSynth::unwraps_in_place(x) {
+            opd.#test = x
+            opd.value = self._marked_copy(
+                unwrap!(x),
+                self.tu.as_value(n->operand->type_),
+                inner,
+            )
+        } else {
+            opd = self._operand(n->operand, &stmts, "unwrap")
+        }
+
         stmts.push(self._abort_unless(n, unwrap!(opd.#test)))
 
         if opd.decl == &null {
@@ -1003,7 +1015,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
         return out
     }
 
-    /// A NEW read of the place `x` (a name or a pure field path), marked
+    /// A NEW read of the place `x` (a name, a pure field path or `*` on one), marked
     /// as the nullness analysis marks a proven read: typed `inner`, its
     /// `T?` in narrowed_from (on the name, or on the chain's last step).
     priv fn _marked_copy(self, x: *Expr, nt: *Type?, inner: *Type?) -> *Expr {
@@ -1017,6 +1029,27 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
             id->type_          = inner
             id->value_category = Expr::ValueCategory::LValue
             return id
+        }
+
+        if isa<UnaryOperatorExpr>(x) {
+            var *p = unwrap!(self.tu.strip_parens(cast<UnaryOperatorExpr>(x)->operand))
+            // `p` may be a proven read itself: its mark goes with it
+            var held: *Type? = null
+            if isa<NamedIdentExpr>(p) {
+                held = cast<NamedIdentExpr>(p)->narrowed_from
+            } else {
+                var *pc = cast<ChainExpr>(p)
+                held = pc->steps.get(pc->steps.size() - 1)->narrowed_from
+            }
+
+            var *d = self.synth.deref(
+                x->range,
+                self._marked_copy(p, held, p->type_),
+                inner,
+            )
+
+            cast<UnaryOperatorExpr>(d)->narrowed_from = nt
+            return d
         }
 
         var *c     = cast<ChainExpr>(x)

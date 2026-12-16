@@ -1,4 +1,3 @@
-// XFAIL: *
 // Waiting on: typing an `eval if typeof T == U` branch with T narrowed to U.
 // The branch is typed once for the generic T, so `value + 1` on an
 // unbounded T has no `+`; that error is dropped with the branch's other

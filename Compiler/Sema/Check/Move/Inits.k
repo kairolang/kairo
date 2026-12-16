@@ -1,10 +1,10 @@
 /// --- The Kairo Project ---------------------- Sema/Check/Move/Inits.k --- ///
 ///
-///   MoveCheck, part: initializers. A variable's initializer is a transfer into
-///   it (Transfers.k), and a local initialised from a call holds the call's
-///   outcome (Conds.k). An initializer's fields and a `@create` construction's
-///   operands are transfers into the field or the created object, walked as one
-///   operand list (_open_list).
+///   MoveCheck, part: initializers. A variable's initializer and a field's
+///   default are a transfer into it (Transfers.k), and a local initialised from
+///   a call holds the call's outcome (Conds.k). An initializer's fields and a
+///   `@create` construction's operands are transfers into the field or the
+///   created object, walked as one operand list (_open_list).
 ///
 ///   \par Boundary
 ///     Called by the class's hooks. Writes `_init_owner`, `_init_var`,
@@ -122,6 +122,27 @@ extend MoveCheck {
                 self._st.links.push(self._link.copy())
             }
         }
+
+        return out
+    }
+
+    /// `var k: M = m` in a record moves a MOVE `m`, an earlier field, into
+    /// `k`. The defaults run one after the other in declaration order, the
+    /// order a record's fields are walked in, so a later default that reads
+    /// `m` reads it moved-from. A field is walked once: a second walk would
+    /// meet its own move.
+    prot fn _walk_field(self, n: *FieldDecl) -> *FieldDecl {
+        if is_null_addr(n) || self._walked.count(n as usize as u64) != 0 {
+            return n
+        }
+
+        self._walked.insert(n as usize as u64)
+        var *out = self._base_traverse_field_decl(n)
+        self._transfer(
+            n->init,
+            f"into '{self.sc->ctx->get_spelling(n->name)}'",
+            n->type_,
+        )
 
         return out
     }

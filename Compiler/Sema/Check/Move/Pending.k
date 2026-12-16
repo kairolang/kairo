@@ -149,14 +149,22 @@ extend MoveCheck {
             return
         }
 
-        var pl = self._place(e)
+        var *src = unwrap!(self._unwrapped(x))
+        var pl   = self._place(src)
         // `*f()`, `(p + i)->f`: what a pointer no binding names points at.
-        if pl.d == &null && self._unnamed_pointee(x) {
+        if pl.d == &null && self._unnamed_pointee(src) {
             self.sc->instance_move_sites.insert(e as usize as u64)
             return
         }
 
         if pl.d == &null || !pl.whole || pl.elem {
+            return
+        }
+
+        // shortcut: `unwrap!(x)` of a place with no pointer in it copies at
+        // every instance, so one that cannot copy fails in the backend; drop
+        // this once the payload of a local's `T?` is tracked here
+        if src != x && !pl.has_ptr {
             return
         }
 
@@ -169,6 +177,11 @@ extend MoveCheck {
         }
 
         var *d? = pl.d
+        if !isa<ParamDecl>(d) && !isa<VariableDecl>(d) { // a field default's sibling
+            self._instance_move(e, pl)
+            return
+        }
+
         if isa<ParamDecl>(d) {
             var *pd = cast<ParamDecl>(d)
             if pd->is_self || pd->mode != ParamMode::Value && pd->mode != ParamMode::Move {

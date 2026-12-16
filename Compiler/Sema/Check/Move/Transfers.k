@@ -246,10 +246,12 @@ extend MoveCheck {
             return false
         }
 
-        var pl      = self._place(e)
+        // `unwrap!(p->v)` moves out of `p->v`
+        var *src?   = self._unwrapped(x)
+        var pl      = self._place(src)
         var through = false
         if pl.d == &null {
-            through = self._reached_through(x)
+            through = self._reached_through(unwrap!(src))
         } else {
             through = pl.has_ptr || pl.deref || pl.opaque || !pl.whole
         }

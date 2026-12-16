@@ -49,6 +49,7 @@ import AST::DeclFacts::{
     decl_clang,
     decl_generic_params,
     decl_is_imported,
+    decl_is_instance,
     decl_origin_fid,
     fn_body_in_dependents,
     fn_body_is_template,
@@ -69,7 +70,10 @@ import AST::Node::Base::{
     Expr,
     Type,
 }
-import AST::Node::CanonicalNodes::LaneVectorType
+import AST::Node::CanonicalNodes::{
+    LaneVectorType,
+    canon_unqual,
+}
 import AST::Node::Casting::{
     cast,
     dyn_cast,
@@ -146,6 +150,7 @@ import Sema::SemaContext::SemaContext
 import Sema::Type::LaneRules::{
     LaneArch,
     held_lanes,
+    held_parts,
     lane_arch,
     lane_elem_of,
     lane_key_features,
@@ -269,10 +274,13 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
             && !v->is_eval()
             && (self._fns.is_empty() || v->storage == StorageClass::Static)
             && v->type_ != &null
-            && self._declared_here(v) {
+            && (!self._fns.is_empty() || self._declared_here(v)) {
             var who = if (v->storage == StorageClass::Static) => ("the code that destroys a static")
                       else => "the code that destroys a global"
+            // built at the file's level, whatever function declares the static
+            self._fns.push(null)
             self._lifecycle_use(unwrap!(v->type_)->canonical, v->range, who, true)
+            self._fns.pop()
         }
 
         if !v->is_poisoned() && (!self._fns.is_empty() || self._declared_here(v)) {
@@ -328,32 +336,95 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
     /// of the record's file and carry its line's features. `who` names the
     /// code that runs them when it is not the function here (a holding
     /// record's, a global's); `dtor_only` for a value only destroyed here.
+    /// What `t` holds by value goes with it, the elements of a list, a set
+    /// and a map too; the first type with such code is reported.
+    /// shortcut: another container's elements behind a pointer it owns are
+    /// not seen, ask its instance's destructor when that is checked.
     priv fn _lifecycle_use(self,
                            t:         *Type?,
                            at:        SourceRange,
                            const who: string = "",
                            dtor_only: bool   = false) {
-        var *rd? = self._tu.record_decl(t)
-        if rd == &null || decl_is_imported(rd) {
-            return
+        var seen: [*Type]
+        self._lifecycle_held(t, at, who, dtor_only, &seen)
+    }
+
+    /// _lifecycle_use's walk; `seen` are the records asked. True once one
+    /// is reported.
+    priv fn _lifecycle_held(self,
+                            t:         *Type?,
+                            at:        SourceRange,
+                            const who: string,
+                            dtor_only: bool,
+                            seen:      *[*Type]) -> bool {
+        var *c? = canon_unqual(t)
+        if c == &null || unwrap!(c)->is_dependent() {
+            return false
         }
 
-        var name = self._tu.decl_name(rd)
-        if isa<ClassDecl>(rd) {
-            self._lifecycle_in(&cast<ClassDecl>(unwrap!(rd))->methods, name, at, who, dtor_only)
-        } else if isa<StructDecl>(rd) {
-            self._lifecycle_in(&cast<StructDecl>(unwrap!(rd))->methods, name, at, who, dtor_only)
+        var parts: [*Type]
+        var *rd?           = self._tu.record_decl(c)
+        if rd != &null {
+            if decl_is_imported(rd) {
+                return false
+            }
+
+            for *s in *seen {
+                if *s == c {
+                    return false
+                }
+            }
+
+            seen->push(unwrap!(c))
+            var name = self._tu.decl_name(rd)
+            // an instance's methods are its pattern's
+            var *bd? = self.sc->record_body(c)
+            if isa_and_present<ClassDecl>(bd) {
+                if self._lifecycle_in(&cast<ClassDecl>(unwrap!(bd))->methods, name, at, who, dtor_only) {
+                    return true
+                }
+            } else if isa_and_present<StructDecl>(bd) {
+                if self._lifecycle_in(&cast<StructDecl>(unwrap!(bd))->methods, name, at, who, dtor_only) {
+                    return true
+                }
+            }
+
+            // a field written in a file without a line has its own error
+            if !decl_is_instance(rd) && file_line_text(rd).is_empty() {
+                return false
+            }
+
+            if self._tu.is_vector_like(c) || self._tu.is_set_like(c) || self._tu.is_map_like(c) {
+                var args = self._tu.record_args(c)
+                for var i: usize = 0; i < args.size(); ++i {
+                    parts.push(args[i])
+                }
+            }
         }
+
+        // every record a file can name is in its import closure
+        if !self._line_in_closure() {
+            return false
+        }
+
+        held_parts(self.sc, c, &parts)
+        for *p in parts {
+            if self._lifecycle_held((*p)->canonical, at, who, dtor_only, seen) {
+                return true
+            }
+        }
+
+        return false
     }
 
     /// The destructor first, which runs for every such value, then a
-    /// written transfer constructor.
+    /// written transfer constructor. True when one is reported.
     priv fn _lifecycle_in(self,
                           methods:    *FrozenList<*FunctionDecl>,
                           const name: string,
                           at:         SourceRange,
                           const who:  string,
-                          dtor_only:  bool) {
+                          dtor_only:  bool) -> bool {
         var passes: u32 = if (dtor_only) => (1) else => 2
         for var pass: u32 = 0; pass < passes; ++pass {
             for var i: usize = 0; i < methods->size(); ++i {
@@ -381,9 +452,11 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
                 }
 
                 self._implicit(m, at, what, who)
-                return
+                return true
             }
         }
+
+        return false
     }
 
     /// A class's `static`: the same as a global. Any other field is

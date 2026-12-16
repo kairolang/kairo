@@ -46,6 +46,7 @@ import AST::DeclFacts::{
     decl_is_imported,
 }
 import AST::ExprFacts::{
+    field_category,
     if_of_lvalues,
     subscript_of,
     subscript_prefix,
@@ -325,18 +326,8 @@ pub class <T: type> MemberTyping {
     priv static fn _field_category(cur_kind: ChainKind,
                                    st:       *ChainExpr::Step,
                                    obj_cat:  Expr::ValueCategory) -> Expr::ValueCategory {
-        if cur_kind != ChainKind::Value
-            || st->access_kind == ChainExpr::AccessKind::Arrow
-            || st->access_kind == ChainExpr::AccessKind::QuestionArrow
-            || st->access_kind == ChainExpr::AccessKind::ColonColon {
-            return Expr::ValueCategory::LValue
-        }
-
-        if obj_cat == Expr::ValueCategory::RValue || obj_cat == Expr::ValueCategory::XValue {
-            return Expr::ValueCategory::XValue
-        }
-
-        return Expr::ValueCategory::LValue
+        return if (cur_kind != ChainKind::Value) => (Expr::ValueCategory::LValue)
+               else => field_category(st, obj_cat)
     }
 
     /// The method's own `self` parameter when `n`'s base is it; null

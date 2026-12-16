@@ -33,6 +33,7 @@ ffi "c++" import "vector"
 
 import AST::Context::DeclContext::DeclContext
 import AST::Context::InstantiationRegistry::InstanceEntry
+import AST::Context::InstantiationRegistry::ValueOracle
 import AST::Context::SymbolTable::DeclName
 import AST::Context::SymbolTable::OverloadCell
 import AST::Context::TranslationUnit::TranslationUnit
@@ -1407,11 +1408,18 @@ pub class <T: type> LiteralTyping {
                 return &null
             }
 
-            var ce = ConstEval(self.dyn()->sc)
-            var c  = ce.eval_int(rc)
-            if c.ok && !c.overflow && !c.neg && ce.const_decl == &null {
-                count           = c.mag as usize
-                n->repeat_n     = c.mag
+            var ce                  = ConstEval(self.dyn()->sc)
+            var c                   = ce.eval_int(rc)
+            var mag                 = c.mag
+            var known               = c.ok && !c.overflow && !c.neg && ce.const_decl == &null
+            var calc: *ValueOracle? = self.dyn()->sc->value_oracle
+            if !c.ok && calc != &null {
+                known = calc->length(rc, &mag)
+            }
+
+            if known {
+                count           = mag as usize
+                n->repeat_n     = mag
                 n->repeat_known = true
             } else {
                 run_count = true

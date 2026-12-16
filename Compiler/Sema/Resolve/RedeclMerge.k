@@ -356,7 +356,7 @@ pub class RedeclMerge {
 
         self._merge_in(tu)
         self._merge_extensions(tu)
-        self._merge_out_of_line(tu)
+        self._merge_out_of_line(tu, false)
         self._check_header_twins(tu)
         // After both merges: a primary's representative is final, and the
         // pairing records it.
@@ -365,6 +365,22 @@ pub class RedeclMerge {
         self._pairing = false
         // After both merges: an in-class declaration's body may be an
         // out-of-line definition, and only the linked chain knows.
+        if !self.sc->eval_branches.has_rows() {
+            self._check_inline_defined_in(tu)
+        }
+    }
+
+    /// After the late fold of `eval if`: the out-of-line definitions its
+    /// kept branches hold, which run() leaves alone, since sibling branches
+    /// may each define one member and a discarded one need match nothing.
+    /// Nothing after an error: the fold then decided no branch.
+    fn run_late(self) {
+        var *tu? = self.sc->tu
+        if tu == &null || !self.sc->eval_branches.has_rows() || self.sc->errored() {
+            return
+        }
+
+        self._merge_out_of_line(tu, true)
         self._check_inline_defined_in(tu)
     }
 
@@ -1999,10 +2015,13 @@ pub class RedeclMerge {
     /// check was weaker on purpose: it only asked whether the NAME exists
     /// in the type, which passes for `fn Foo::bump(x: i32)` against an
     /// in-class `fn bump()`.
-    priv fn _merge_out_of_line(self, tu: *TranslationUnit) {
+    ///
+    /// `late`: those written in a branch of an `eval if` the late fold
+    /// decided (run_late), else every other one.
+    priv fn _merge_out_of_line(self, tu: *TranslationUnit, late: bool) {
         for var i: usize = 0; i < tu->out_of_line.size(); ++i {
             var *d = *tu->out_of_line.get(i)
-            if is_null_addr(d) {
+            if is_null_addr(d) || self.sc->eval_branches.filed(d) != late {
                 continue
             }
 
@@ -2024,11 +2043,14 @@ pub class RedeclMerge {
             var nm = if (f->is_operator) => ("op " + OperatorFacts::symbol(f))
                      else => self.sc->ctx->get_spelling(f->name)
             var *cell? = self._name_cell(unwrap!(home), f)
-            if cell == &null { // N(a) diagnosed the missing name.
+            // No such name: N(a) diagnosed it, or left it to the late run.
+            var group: [*Declarations::FunctionDecl]
+            if cell != &null {
+                group = self._fn_group(unwrap!(cell))
+            } else if !late {
                 continue
             }
 
-            var group = self._fn_group(cell)
             // Generic overloads differing only in their bounds share a
             // shape: the one whose bounds agree is the declaration this
             // defines. Any other same-shape one is the fallback, and _link
