@@ -50,21 +50,21 @@ class <A> Outer {
 
 // the second parameter of a list is checked as well as the first
 class <K, V> Pair {
-    // CHECK: :[[@LINE+2]]:17: error [R081E]: 'V' already names a type parameter of the enclosing declaration, so it cannot name this one
+    // CHECK: :[[@LINE+2]]:16: error [R081E]: 'V' already names a type parameter of the enclosing declaration, so it cannot name this one
     // CHECK: :[[@LINE-2]]:11: note [R081N]: 'V' is declared here
     pub fn <W, V> both(self, a: W, b: V) { }
 }
 
 fn <T> closure_in_generic(x: T) -> T {
     // CHECK: :[[@LINE+2]]:18: error [R081E]: 'T' already names a type parameter of the enclosing declaration, so it cannot name this one
-    // CHECK: :[[@LINE-2]]:7: note [R081N]: 'T' is declared here
+    // CHECK: :[[@LINE-2]]:5: note [R081N]: 'T' is declared here
     var id = fn <T>(y: T) -> T { return y }
     return id(x)
 }
 
 fn <T> local_fn_in_generic(x: T) -> T {
     // CHECK: :[[@LINE+2]]:9: error [R081E]: 'T' already names a type parameter of the enclosing declaration, so it cannot name this one
-    // CHECK: :[[@LINE-2]]:7: note [R081N]: 'T' is declared here
+    // CHECK: :[[@LINE-2]]:5: note [R081N]: 'T' is declared here
     fn <T> inner(y: T) -> T { return y }
     return inner(x)
 }
