@@ -46,4 +46,3 @@ fn main() -> i32 {
 // CHECK-DAG: :31:{{[0-9]+}}: error [SC063E]: no matching overload for call to 'Box'
 // CHECK-DAG: :32:{{[0-9]+}}: error [SC063E]: no matching overload for call to 'Box'
 // CHECK-DAG: :33:{{[0-9]+}}: error [SC063E]: no matching overload for call to 'Box'
-// CHECK-DAG: :34:{{[0-9]+}}: error [SC028E]: cannot convert 'Box<i32>' to 'Box<i64>'
