@@ -2439,6 +2439,7 @@ codegen/nullable/triple_eq.k	null.operators	ops.builtin,ops.overloading
 codegen/nullable/triple_eq_generic.k	iface.conformance	null.operators,generics.unbounded,resolve.members
 codegen/nullable/tuple_elements.k	null.operators	tuples,conv.primitive
 codegen/nullable/unwrap.k	null.operators	panic.crash
+codegen/nullable/unwrap_element_move_only_run.k	null.operators	move.check,move.copy
 codegen/nullable/unwrap_generic_move_only_run.k	null.operators	move.check,move.copy,generics.instantiation
 codegen/nullable/unwrap_through_pointer_run.k	null.operators	move.check,generics.instantiation
 codegen/nullable/value.k	null.operators	life.destruction,life.init,parse.types
@@ -5799,6 +5800,7 @@ sema/move_check/ported/reinitialization.k	move.check	life.init,life.destruction
 sema/move_check/ported/straight_line.k	move.check	expr.calls,tuples,arrays,life.init
 sema/move_check/return_const_move_only.k	move.copy	sema.const,move.check,lib.vector
 sema/move_check/typeof_operand_moves_nothing_run.k	move.check	expr.type-queries,move.copy
+sema/move_check/unwrap_element_moves_payload.k	move.check	null.operators
 sema/move_check/unwrap_generic_moves_payload.k	move.check	null.operators,generics.instantiation
 sema/move_check/unwrap_moves_nullable_payload.k	move.check	null.operators
 sema/move_check/unwrap_moves_nullable_payload.k	move.check	null.operators

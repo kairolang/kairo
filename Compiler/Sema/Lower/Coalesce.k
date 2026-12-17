@@ -912,7 +912,10 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     ///
     /// A place is read through its address so the result is the place
     /// itself (`unwrap!(f).v = 4` writes `f`'s payload); anything else is
-    /// bound once and its value moved out. `m` is the whole message, built
+    /// bound once and its value moved out. A place that cannot be read twice
+    /// (`xs[i]`) and holds a payload that cannot be copied is bound once as
+    /// itself, `t` above naming it, and expands as a place
+    /// (LowerSynth::unwraps_by_binding). `m` is the whole message, built
     /// here: "unwrap!(x) on null at file.k:12:9" and a newline.
     fn transform_unwrap_expr(self, n: *UnwrapExpr) -> *Expr {
         var *out = ASTWriter<CoalesceLowering>::transform_unwrap_expr(self, n)
@@ -932,6 +935,29 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
             opd.#test = x
             opd.value = self._marked_copy(
                 unwrap!(x),
+                self.tu.as_value(n->operand->type_),
+                inner,
+            )
+        } else if LowerSynth::unwraps_by_binding(self.sc, x) {
+            // The place itself, bound once (`auto&& t = (x)`) and read like a
+            // name: a copy of it is what the payload's type does not have.
+            var *vd = self.synth.bind(
+                n->operand->range,
+                "unwrap",
+                n->operand->type_,
+                x,
+                &stmts,
+            )
+
+            vd->place_ref = true
+            opd.#test = self.synth.use_of(
+                vd,
+                n->operand->range,
+                Expr::ValueCategory::LValue,
+            )
+
+            opd.value = self._marked_copy(
+                unwrap!(opd.#test),
                 self.tu.as_value(n->operand->type_),
                 inner,
             )

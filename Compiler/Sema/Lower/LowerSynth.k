@@ -145,6 +145,7 @@ import Lexer::Immediate::{
 }
 import Location::SourceRange::SourceRange
 import Native::UTF8Decode::decode_utf8_lut
+import Sema::Check::ClassLifecycle::cannot_copy
 import Sema::Check::ParamEscape::called_fn
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
@@ -1576,6 +1577,75 @@ pub class LowerSynth {
             && u->resolved_op == &null
             && !u->is_mode_marker
             && LowerSynth::rereadable_place(strip_parens(u->operand))
+    }
+
+    /// `unwrap!(e)` of a place that is not read again (`xs[i]`, `p->a[i]`,
+    /// `*f()`) whose payload cannot be copied: CoalesceLowering binds the
+    /// place itself once instead of a copy of it, so `unwrap!(e)` is an lvalue
+    /// here too and the move check sees the transfer. A payload that copies
+    /// keeps the bound copy, which is no place. Typing and CoalesceLowering
+    /// answer by this one.
+    static fn unwraps_by_binding(sc: *SemaContext, e: *Expr?) -> bool {
+        var *x? = strip_parens(e)
+        return x != &null
+            && x->type_ != &null
+            && !LowerSynth::unwraps_in_place(x)
+            && LowerSynth::_in_storage(sc, x)
+            && cannot_copy(sc, x->type_)
+    }
+
+    /// `e` is an lvalue that refers to storage, not to a part of a temporary a
+    /// reference to it would outlive: a name, `*p`, a call that returns a
+    /// reference, an element of a pointer or of such a place, a field of one
+    /// or of what a `->` reaches.
+    priv static fn _in_storage(sc: *SemaContext, e: *Expr?) -> bool {
+        var *x? = strip_parens(e)
+        if x == &null || x->value_category != Expr::ValueCategory::LValue {
+            return false
+        }
+
+        if isa<NamedIdentExpr>(x) || isa<CallExpr>(x) {
+            return true
+        }
+
+        if isa<UnaryOperatorExpr>(x) {
+            var *u = cast<UnaryOperatorExpr>(x)
+            return u->op_token.kind == TokenKind::OpStar
+                && u->is_prefix()
+                && u->resolved_op == &null
+                && !u->is_mode_marker
+        }
+
+        if isa<SubscriptExpr>(x) {
+            var *s = cast<SubscriptExpr>(x)
+            if s->resolved_op != &null || is_null_addr(s->base) {
+                return false
+            }
+
+            return TypeUtil(sc).pointee(s->base->type_) != &null
+                || LowerSynth::_in_storage(sc, s->base)
+        }
+
+        if !isa<ChainExpr>(x) {
+            return false
+        }
+
+        var *c    = cast<ChainExpr>(x)
+        var arrow = false
+        for var i: usize = 0; i < c->steps.size(); ++i {
+            var *st = c->steps.get(i)
+            if st->is_operator() || dyn_cast_if_present<FieldDecl>(st->resolved_decl) == &null {
+                return false
+            }
+
+            if st->access_kind == ChainExpr::AccessKind::Arrow {
+                arrow = true
+            } else if st->access_kind != ChainExpr::AccessKind::Dot {
+                return false
+            }
+        }
+
+        return arrow || (c->base != &null && LowerSynth::_in_storage(sc, c->base))
     }
 
     /// `e` (its parens stripped) is a `?.` / `?->` chain off a name whose

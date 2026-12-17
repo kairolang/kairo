@@ -2840,6 +2840,11 @@ pub class ExprTyper
         return LowerSynth::unwraps_in_place(e)
     }
 
+    /// LowerSynth::unwraps_by_binding, for the same reason.
+    fn unwraps_by_binding(self, e: *Expr) -> bool {
+        return LowerSynth::unwraps_by_binding(self.sc, e)
+    }
+
     fn mark_unknown(self, e: *Expr?) {
         if e == &null {
             return
