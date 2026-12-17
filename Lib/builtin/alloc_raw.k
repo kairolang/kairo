@@ -350,7 +350,7 @@ pub struct ScopeFrame {
 /// span[i + 1] = hi - lo for frames[i], so a hit is one subtract and one
 /// unsigned compare. Slot 0 is a sentinel (lo 0, span MAX) that every address
 /// hits, which ends the scan of a chunk without a bounds check.
-pub struct ScopeChunk {
+prot struct ScopeChunk {
     var frames: [ScopeFrame; 16]
     var lo:     [usize; 17]
     var span:   [usize; 17]
@@ -365,7 +365,7 @@ pub struct ScopeChunk {
 /// only through a chunk's `ops`, which opening a scope sets, so a program that
 /// opens none does not link it: 16-bit code has 64 KiB for all of its code.
 /// Never call one of these by name outside this table's functions.
-pub struct ScopeOps {
+prot struct ScopeOps {
     var free:         unsafe fn(unsafe *u8, usize, usize)
     var owner:        unsafe fn(unsafe *u8) -> unsafe *ScopeFrame
     var alloc_zeroed: unsafe fn(usize, usize) -> unsafe *u8
@@ -389,7 +389,7 @@ static SCOPE_OPS: ScopeOps = ScopeOps {
 /// owns no address (lo == hi), and its box spans every retired range. Made
 /// the first time a frame retires and kept for the thread's life, so base's
 /// address is stable.
-pub struct ScopeRetired {
+prot struct ScopeRetired {
     var base:  ScopeFrame
     var items: unsafe *ScopeFrame
     var n:     usize
