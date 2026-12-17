@@ -863,7 +863,9 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         // An eval-call extent, or a run-time one, has no number here: count
         // by its view's length. Rows have no slice view: count them by
         // `base.size()`, which reads the array's own length.
-        var rows = fa->runtime_extent && runtime_array_of(fa->element) != &null
+        // (a void element has no Slice: its data would be a `*void`)
+        var rows = fa->runtime_extent
+            && (runtime_array_of(fa->element) != &null || self.tu.is_void(fa->element))
         if !rows && (self.tu.extent_in_view(arr) || fa->runtime_extent) {
             var *v = self.synth.array_view_of(unwrap!(base))
             return self._slice_over(n, pre, v)

@@ -179,10 +179,22 @@ pub class UnitLowering derives ASTWriter<UnitLowering> {
     /// returns `void`: a `void?` or a `T` at `void` returns the unit.
     pub fn drop_unit_return(self, n: *ReturnStmt) {
         if n->value != &null
-            && (self._ret == &null || self.tu.is_void(self._ret))
+            && self._returns_void()
             && self._unit_read(unwrap!(n->value)) {
             n->value = &null
         }
+    }
+
+    /// The function being rewritten returns C++ `void`: it declares no
+    /// return type or `void`, written (a type node, canonical once typed)
+    /// or synthesized.
+    priv fn _returns_void(self) -> bool {
+        if self._ret == &null {
+            return true
+        }
+
+        var *c? = unwrap!(self._ret)->canonical
+        return self.tu.is_void(if (c != &null) => (c) else => self._ret)
     }
 
     /// `({ call; () })`: a `void` call whose value is used.

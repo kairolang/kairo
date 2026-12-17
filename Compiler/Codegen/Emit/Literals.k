@@ -1717,6 +1717,7 @@ extend EmitIR {
                     && ft != &null
                     && ft->canonical != &null
                     && !ft->is_dependent()
+                    && !Speller::is_unit(ft)
                     && isa_and_present<BuiltinType>(canon_unqual(ft->canonical)) {
                     self._cast_to(ft, n->fields[i], "static_cast")
                 } else {

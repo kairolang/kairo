@@ -2346,6 +2346,18 @@ extend Speller {
         return "::" + LowerTargets::unit_type()
     }
 
+    /// The unit class as `t` (a `void`, maybe qualified) holds it: `const void`
+    /// stays const, since a reference to it binds to a const unit.
+    static fn unit_of(t: *Type?) -> string {
+        var *c? = if (t != &null) => (unwrap!(t)->canonical) else => &null
+        if isa_and_present<QualifiedType>(c)
+            && (cast<QualifiedType>(unwrap!(c))->quals & QUAL_CONST) != 0 {
+            return "const " + Speller::unit_spelling()
+        }
+
+        return Speller::unit_spelling()
+    }
+
     /// `decl` for what holds a `t`: a member, a payload, a constructor
     /// parameter, a zero-sized wrapper's argument. A `void` there is the unit
     /// class.
@@ -2355,7 +2367,7 @@ extend Speller {
                   subst:      *InstanceEntry? = null,
                   scope:      *Decl? = null) -> string {
         if Speller::is_unit(t) {
-            return self._join(Speller::unit_spelling(), name)
+            return self._join(Speller::unit_of(t), name)
         }
 
         return self.decl(t, name, subst, scope)
@@ -2368,7 +2380,7 @@ extend Speller {
                        subst: *InstanceEntry? = null,
                        scope: *Decl? = null) -> string {
         if Speller::is_unit(t) {
-            return Speller::unit_spelling()
+            return Speller::unit_of(t)
         }
 
         return self.type_specifier(t, subst, scope)
