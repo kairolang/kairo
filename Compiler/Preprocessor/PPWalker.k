@@ -96,6 +96,7 @@ import Preprocessor::DepScanner::{
     BRANCH_OPEN,
     BRANCH_SEMA,
     CHAIN_TAKEN,
+    CHAIN_UNCHECKED,
     COND_FALSE,
     COND_OPEN,
     COND_SEMA,
@@ -104,6 +105,7 @@ import Preprocessor::DepScanner::{
     branch_of_cond,
     fold_cond_or,
     target_defines,
+    unchecked_eval_if_ahead,
 }
 import Preprocessor::FileImportIndex::FileImportIndex
 import Preprocessor::MacroTable::{
@@ -349,6 +351,11 @@ pub class PPWalker {
     priv var _next_mbranch: u8   = BRANCH_LIVE
     priv var _next_mchain:  u8   = 0
     priv var _mdead_depth:  i32  = 0           ///< branches DEAD for macros the walk is inside.
+    /// Of those, the dead branches of an `@unchecked eval if`: an import
+    /// there is skipped whole (_handle_import). _unchecked_next: `@unchecked`
+    /// was read, so the `eval if` at peek(0) is one.
+    priv var _unchecked_depth: i32  = 0
+    priv var _unchecked_next:  bool = false
     /// The next branch's guard and its chain's guard after it, read with
     /// _next_branch (guard_and says what a guard is).
     priv var _next_guard: string = "1"
@@ -1187,6 +1194,9 @@ pub class PPWalker {
 
                 if self._next_mbranch == BRANCH_DEAD {
                     self._mdead_depth += 1
+                    if (self._next_mchain & CHAIN_UNCHECKED) != 0 {
+                        self._unchecked_depth += 1
+                    }
                 }
 
                 self._guards.push(self._next_guard.copy())
@@ -1244,6 +1254,9 @@ pub class PPWalker {
 
                 if (minfo & 3) == BRANCH_DEAD {
                     self._mdead_depth -= 1
+                    if ((minfo >> 2) & CHAIN_UNCHECKED) != 0 {
+                        self._unchecked_depth -= 1
+                    }
                 }
 
                 var prior: string = "0"
@@ -1625,9 +1638,16 @@ pub class PPWalker {
     /// Nor are an `ffi "lang" { }` block's and an `eval { }` block's: their
     /// declarations belong to the enclosing scope (macros.mdx, Scoping).
     priv fn _note_eval_if(self, k: TokenKind) {
+        if k == TokenKind::OpAt && unchecked_eval_if_ahead(self._src, self._tcm) {
+            self._unchecked_next = true
+            return
+        }
+
         if k == TokenKind::KwEval && self._src->peek(1).kind == TokenKind::KwIf {
-            self._branch_next = true
-            self._note_cond(2, 0, 0, "1", SourceRange::invalid(), 0)
+            var mchain: u8 = if (self._unchecked_next) => (CHAIN_UNCHECKED) else => 0
+            self._unchecked_next = false
+            self._branch_next    = true
+            self._note_cond(2, 0, mchain, "1", SourceRange::invalid(), 0)
             return
         }
 
@@ -2130,6 +2150,15 @@ pub class PPWalker {
             return
         }
 
+        // A dead branch of an `@unchecked eval if`: no decl, no resolve, no
+        // edge, so no name check and no load. A macro import is still read
+        // (it is not "untaken" below either). The dependency scan reads the
+        // branch the same way (DepScanner::_scan_one_import).
+        if self._unchecked_depth > 0 && !spec.last_seg_is_macro {
+            self._skip_semicolon()
+            return
+        }
+
         // build the ImportDecl node into the TU (authority for klib)
         var *id = self._build_import_decl(&spec, vis)
         self._tu->imports.push(id)
@@ -2178,12 +2207,16 @@ pub class PPWalker {
             self._tu->import_edges.push(edge)
         }
 
-        // consume trailing `;` if present (grammar leaves it)
+        self._skip_semicolon()
+
+        // NOTHING emitted import is PP-invisible in the output buffer.
+    }
+
+    /// the trailing `;` of an import, if present (grammar leaves it)
+    priv fn _skip_semicolon(self) {
         if self._src->peek(0).kind == TokenKind::OpSemicolon {
             self._src->next()
         }
-
-        // NOTHING emitted import is PP-invisible in the output buffer.
     }
 
     priv fn _build_import_decl(self, spec: *ImportSpec, vis: VisibilityKind) -> *ImportDecl {

@@ -2196,6 +2196,18 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             return
         }
 
+        if nm == LangAttrs::unchecked() {
+            self._misplaced(
+                e,
+                nm,
+                "applies only to an 'eval if' statement",
+                d->range,
+                "declaration",
+            )
+
+            return
+        }
+
         if nm == LangAttrs::param_inout() {
             self._misplaced(
                 e,
@@ -2342,6 +2354,20 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
                     what,
                 )
             }
+
+            return
+        }
+
+        // `is_if` is any conditional, `eval if` included: visit_stmt lets
+        // the `eval if` one through before it gets here.
+        if nm == LangAttrs::unchecked() {
+            self._misplaced(
+                e,
+                nm,
+                "applies only to an 'eval if' statement",
+                owner,
+                what,
+            )
 
             return
         }
@@ -2493,6 +2519,12 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
                     e,
                 )
 
+                continue
+            }
+
+            if is_if
+                && cast<ConditionalStmt>(n)->is_eval
+                && self._spell(e) == LangAttrs::unchecked() {
                 continue
             }
 

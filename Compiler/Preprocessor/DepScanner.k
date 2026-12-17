@@ -106,6 +106,28 @@ pub const CHAIN_TAKEN: u8 = 1
 pub const CHAIN_OPEN:  u8 = 2
 pub const CHAIN_SEMA:  u8 = 4
 
+/// Set from the chain's first condition when the `eval if` is written
+/// `@unchecked`: its dead branches' imports are neither resolved nor loaded.
+/// Carried by the macros' chain only, to every later branch of it.
+pub const CHAIN_UNCHECKED: u8 = 8
+
+/// `@unchecked` at peek(0) with an `eval if` after it (line breaks between):
+/// the walk and the scan both read it before the `eval if`'s own tokens.
+pub fn unchecked_eval_if_ahead(src: *TokenSource, tcm: *TokenCacheManager) -> bool {
+    if src->peek(0).kind != TokenKind::OpAt
+        || src->peek(1).kind != TokenKind::LitIdentifier
+        || TokenText::spelling(src->peek(1), tcm) != LangAttrs::unchecked() {
+        return false
+    }
+
+    var at: usize = 2
+    while src->peek(at).kind == TokenKind::TkNewLine {
+        at += 1
+    }
+
+    return src->peek(at).kind == TokenKind::KwEval && src->peek(at + 1).kind == TokenKind::KwIf
+}
+
 /// The BRANCH_* of a branch of chain `chain` that is not known dead.
 pub fn branch_of_chain(chain: u8) -> u8 {
     if (chain & CHAIN_OPEN) != 0 {
@@ -727,22 +749,24 @@ const SB_MACRO: u8 = 3
 /// walk reads them for its macros (PPWalker::_track_scope, _else_branch):
 /// an import inside a dead one is an import the walk only resolves.
 struct ScanBranches {
-    var fid:         u32        = 0
-    var imports_ffi: u8         = 0        ///< 0 unread, 1 no ffi import, 2 one or more
-    var kinds:       [u8]                  ///< per open `{`, innermost last: SB_*
-    var chains:      [u8]                  ///< parallel: a branch's chain bits after it (CHAIN_*)
-    var names:       [[string]]            ///< parallel: the false `defined!` names its chain read
-    var dead:        i32        = 0        ///< SB_DEAD entries open
-    var in_macro:    i32        = 0        ///< SB_MACRO entries open
-    var next:        u8         = SB_PLAIN ///< what the next `{` opens
-    var next_chain:  u8         = 0
-    var next_names:  [string]
-    var macro_next:  bool       = false    ///< `macro` read: the next `{` is its body
-    var fold_false:  [string]              ///< _scan_defined's false answers, per condition
-    var asked:       bool       = false    ///< _scan_defined ran
-    var saw_ffi:     bool       = false    ///< an `ffi "lang" import` read
-    var bad_import:  bool       = false    ///< an import the scan could not parse
-    var rec:         ScanRecord            ///< what the scan did, for set_records
+    var fid:            u32        = 0
+    var imports_ffi:    u8         = 0 ///< 0 unread, 1 no ffi import, 2 one or more
+    var kinds:          [u8] ///< per open `{`, innermost last: SB_*
+    var chains:         [u8] ///< parallel: a branch's chain bits after it (CHAIN_*)
+    var names:          [[string]] ///< parallel: the false `defined!` names its chain read
+    var dead:           i32        = 0 ///< SB_DEAD entries open
+    var unchecked_dead: i32        = 0 ///< of those, the dead branches of an `@unchecked eval if`
+    var unchecked_next: bool       = false ///< `@unchecked` read: the next `eval if` is one
+    var in_macro:       i32        = 0 ///< SB_MACRO entries open
+    var next:           u8         = SB_PLAIN ///< what the next `{` opens
+    var next_chain:     u8         = 0
+    var next_names:     [string]
+    var macro_next:     bool       = false ///< `macro` read: the next `{` is its body
+    var fold_false:     [string] ///< _scan_defined's false answers, per condition
+    var asked:          bool       = false ///< _scan_defined ran
+    var saw_ffi:        bool       = false ///< an `ffi "lang" import` read
+    var bad_import:     bool       = false ///< an import the scan could not parse
+    var rec:            ScanRecord ///< what the scan did, for set_records
 }
 
 pub class DepScanner {
@@ -1390,13 +1414,15 @@ pub class DepScanner {
         // One the walk only resolves (FileImportIndex::record, `untaken`):
         // in a dead branch, and naming the module, its alias or all of it
         // (`m::*`) rather than names in it. No edge, and no cycle either.
+        // An import in a dead branch of an `@unchecked eval if` is that of any
+        // shape: the walk skips it unresolved (PPWalker::_handle_import), a Kairo
+        // macro may still revive its branch (settle), so it is kept as one.
         var ev = ScanEvent{}
         ev.to_fid   = dep.fid
         ev.mod_path = dep.mod_path.copy()
         if sb->dead > 0
-            && !spec.has_items
             && !spec.last_seg_is_macro
-            && place.seg_count == segs.size() {
+            && (sb->unchecked_dead > 0 || (!spec.has_items && place.seg_count == segs.size())) {
             for var i: usize = 0; i < sb->names.size(); ++i {
                 for *n in sb->names[i] {
                     ev.names.push(n->copy())
@@ -1483,9 +1509,19 @@ pub class DepScanner {
     /// branch live, so a dead one here is dead in the walk too.
     priv fn _track_branch(self, sb: *ScanBranches, src: *TokenSource, graph: *DepGraph) {
         var k = src->peek(0).kind
+        if k == TokenKind::OpAt {
+            if unchecked_eval_if_ahead(src, self._tcm) {
+                sb->unchecked_next = true
+            }
+
+            return
+        }
+
         if k == TokenKind::KwEval && src->peek(1).kind == TokenKind::KwIf {
-            var none: [string]
-            self._branch_cond(sb, src, 2, 0, none, graph)
+            var none:  [string]
+            var chain: u8       = if (sb->unchecked_next) => (CHAIN_UNCHECKED) else => 0
+            sb->unchecked_next = false
+            self._branch_cond(sb, src, 2, chain, none, graph)
             return
         }
 
@@ -1513,6 +1549,9 @@ pub class DepScanner {
 
             if kind == SB_DEAD {
                 sb->dead += 1
+                if (sb->next_chain & CHAIN_UNCHECKED) != 0 {
+                    sb->unchecked_dead += 1
+                }
             }
 
             sb->kinds.push(kind)
@@ -1538,6 +1577,9 @@ pub class DepScanner {
         sb->names.pop()
         if kind == SB_DEAD {
             sb->dead -= 1
+            if (chain & CHAIN_UNCHECKED) != 0 {
+                sb->unchecked_dead -= 1
+            }
         } else if kind == SB_MACRO {
             sb->in_macro -= 1
         }

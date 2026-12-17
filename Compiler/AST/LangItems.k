@@ -1275,6 +1275,12 @@ pub class LangAttrs {
         return "unpredictable"
     }
 
+    /// `@unchecked eval if c { ... }`: the dead branches of the `eval if` have
+    /// their imports skipped, not resolved or loaded (PPWalker::_handle_import).
+    pub static fn unchecked() -> string {
+        return "unchecked"
+    }
+
     /// `@assume(cond)`: a statement of its own, parsed to a call of the
     /// Assume lang item (StmtParse::_try_parse_assume).
     pub static fn assume() -> string {
@@ -1784,6 +1790,8 @@ pub class LangAttrs {
                 return LangAttrs::file()
             } case 49 {
                 return LangAttrs::must_use()
+            } case 50 {
+                return LangAttrs::unchecked()
             } default {
                 return ""
             }
@@ -1933,6 +1941,10 @@ pub class LangAttrs {
         }
 
         if word == LangAttrs::unpredictable() {
+            return "stmt"
+        }
+
+        if word == LangAttrs::unchecked() {
             return "stmt"
         }
 
@@ -2092,6 +2104,10 @@ pub class LangAttrs {
 
         if word == LangAttrs::unpredictable() {
             return "The condition follows no pattern a branch predictor learns (before `if`)"
+        }
+
+        if word == LangAttrs::unchecked() {
+            return "An import in a branch the target does not take is neither resolved nor loaded (before `eval if`)"
         }
 
         if word == LangAttrs::assume() {
