@@ -1504,7 +1504,7 @@ extend EmitIR {
             // the wrapper builds its value itself, in place
             if zst_field_form(fd) == ZstFieldForm::Wrapped {
                 v = "::" + LowerTargets::later() + "{" + self._value_closure(
-                    self._spell._type(fd->type_),
+                    self._spell.value_decl(fd->type_, ""),
                 ) + v + "; }}"
             }
 
@@ -1820,7 +1820,7 @@ extend EmitIR {
         self._cg->out()->spell(
             n->range,
             "::" + LowerTargets::later() + "{" + self._value_closure(
-                self._spell._type(n->type_),
+                self._spell.value_decl(n->type_, ""),
             ),
         )
 

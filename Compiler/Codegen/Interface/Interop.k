@@ -137,13 +137,13 @@ extend InterfaceEmitter {
                     pn += "_"
                 }
 
-                var t = self._spell->decl(f->type_, "", &null, d)
+                var t = self._spell->value_decl(f->type_, "", &null, d)
                 if j > 0 {
                     ps += ", "
                     vals += ", "
                 }
 
-                ps += self._spell->decl(f->type_, pn, &null, d)
+                ps += self._spell->value_decl(f->type_, pn, &null, d)
                 vals += if (self._scalar(f->type_)) => (pn)
                         else => "static_cast<" + t + "&&>(" + pn + ")"
             }

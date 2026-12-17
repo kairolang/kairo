@@ -295,7 +295,7 @@ extend Speller {
                 konst: bool,
                 subst: *InstanceEntry? = null,
                 scope: *Decl? = null) -> string {
-        var e = self.type_specifier(a->element, subst, scope)
+        var e = self.value_specifier(a->element, subst, scope)
         if konst {
             e = "const " + e
         }
@@ -2345,6 +2345,34 @@ extend Speller {
         return "::" + LowerTargets::unit_type()
     }
 
+    /// `decl` for what holds a `t`: a member, a payload, a constructor
+    /// parameter, a zero-sized wrapper's argument. A `void` there is the unit
+    /// class.
+    fn value_decl(self,
+                  t:          *Type?,
+                  const name: string,
+                  subst:      *InstanceEntry? = null,
+                  scope:      *Decl? = null) -> string {
+        if Speller::is_unit(t) {
+            return self._join(Speller::unit_spelling(), name)
+        }
+
+        return self.decl(t, name, subst, scope)
+    }
+
+    /// `type_specifier` for the element of a runtime array and the like: a
+    /// `void` is the unit class.
+    fn value_specifier(self,
+                       t:     *Type?,
+                       subst: *InstanceEntry? = null,
+                       scope: *Decl? = null) -> string {
+        if Speller::is_unit(t) {
+            return Speller::unit_spelling()
+        }
+
+        return self.type_specifier(t, subst, scope)
+    }
+
     static fn is_pointer(t: *Type?) -> bool {
         if t == &null || t->canonical == &null {
             return false
@@ -2443,17 +2471,25 @@ extend Speller {
 
     /// A pack argument from `whole_pack_from` on is spelled expanded
     /// (`T...`) even inside the `for` over that pack; before it, it is one
-    /// element (pack_start, pack_elem).
+    /// element (pack_start, pack_elem). `unit_void`: a `void` argument is the
+    /// unit class, the record's own payload being a member (the Null lang
+    /// item, for a `void?`).
     fn args_str(self,
                 const args:      [*Type],
                 subst:           *InstanceEntry? = null,
                 scope:           *Decl? = null,
                 raw_arrays:      bool = false,
-                whole_pack_from: usize = 0) -> string {
+                whole_pack_from: usize = 0,
+                unit_void:       bool = false) -> string {
         var s = "<"
         for var i: usize = 0; i < args.size(); ++i {
             if i > 0 {
                 s += ", "
+            }
+
+            if unit_void && Speller::is_unit((args)[i]) {
+                s += Speller::unit_spelling()
+                continue
             }
 
             var *g? = dyn_cast_if_present<GenericParamType>(

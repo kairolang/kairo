@@ -323,8 +323,9 @@ pub class InterfaceEmitter {
 
     /// `struct __kairo_unit {};` once per unit: `void` as a value (a local, a
     /// parameter, `()`), since C++'s `void` is no object type, and the Panic
-    /// preamble's `void` Ok. Guarded in a header: one C++ TU may include
-    /// several Kairo headers.
+    /// preamble's `void` Ok. It is zero-sized (__kairo_zst_mark), so a
+    /// `void?`'s `Null<__kairo_unit>` takes the zero-sized form. Guarded in
+    /// a header: one C++ TU may include several Kairo headers.
     prot fn _unit_block(self) {
         if self.written.has(HelperBlock::Unit) {
             return
@@ -345,7 +346,7 @@ pub class InterfaceEmitter {
 
         self._cg->out()->spell(
             self._tu_at(),
-            "struct " + LowerTargets::unit_type() + " {};",
+            "struct " + LowerTargets::unit_type() + " { using " + LowerTargets::zst_tag() + " = " + LowerTargets::unit_type() + "; };",
         )
 
         if header {

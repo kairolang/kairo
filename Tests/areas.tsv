@@ -2987,9 +2987,12 @@ codegen/void/default_arg_ir.k	expr.default-args	types.primitives,params.passing,
 codegen/void/default_arg_mid_run.k	expr.default-args	types.primitives,cg.core
 codegen/void/default_arg_run.k	expr.default-args	types.primitives,params.passing,lower.sequencing,cg.core
 codegen/void/default_arg_trailing_run.k	expr.default-args	types.primitives,cg.core
+codegen/void/enum_payload_run.k	layout.zst	enum.adt,match.lowering
 codegen/void/erase_asm.k	params.passing	types.primitives,cg.core
 codegen/void/erase_ctor_run.k	params.passing	life.init,types.primitives,lower.sequencing,cg.core
 codegen/void/erase_run.k	params.passing	types.primitives,closures,lower.sequencing,cg.core
+codegen/void/field_run.k	layout.zst	generics.instantiation
+codegen/void/nullable_run.k	layout.zst	null.operators,generics.instantiation
 codegen/void/params_run.k	params.passing	types.primitives,lower.sequencing,closures,cg.core
 codegen/void/unit_statement_quiet.k	types.primitives	lower.core,cg.core
 codegen/void/zst_arg_order_run.k	params.passing	types.primitives,conv.casts,lower.sequencing,lower.core,cg.core

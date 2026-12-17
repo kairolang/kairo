@@ -26,7 +26,10 @@ import AST::Context::InstantiationRegistry::{
     InstantiationRegistry,
 }
 import AST::DeclFacts
-import AST::LangItems::LowerTargets
+import AST::LangItems::{
+    LowerTargets,
+    WellKnownType,
+}
 import AST::Node::Base::{
     Decl,
     Type,
@@ -631,6 +634,22 @@ extend Speller {
         return true
     }
 
+    /// `d` is the Null lang item's pattern, the record every `T?` lowers to.
+    /// A `void?` holds the unit class: C++ has no object of type `void`.
+    priv fn _is_null_item(self, d: *Decl?) -> bool {
+        if is_null_addr(self._cg) || self._cg->tu == &null {
+            return false
+        }
+
+        var *gs = unwrap!(self._cg->tu)->global_scope
+        if is_null_addr(gs) {
+            return false
+        }
+
+        var *nd? = gs->well_known()->get(WellKnownType::Null)
+        return nd != &null && d != &null && Speller::rep(d) == Speller::rep(nd)
+    }
+
     prot fn _record(self, r: *RecordType, subst: *InstanceEntry?, scope: *Decl?) -> string {
         var *d? = r->decl
         if d == &null {
@@ -755,6 +774,7 @@ extend Speller {
                     scope,
                     false,
                     Speller::pack_start(unwrap!(e)->primary),
+                    self._is_null_item(unwrap!(e)->primary),
                 ),
                 scope,
             )
@@ -773,6 +793,7 @@ extend Speller {
                 scope,
                 false,
                 Speller::pack_start(d),
+                self._is_null_item(d),
             )
         }
 

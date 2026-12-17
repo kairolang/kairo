@@ -175,7 +175,7 @@ extend InterfaceEmitter {
         return "::" + LowerTargets::later() + "{" + LowerTargets::value_closure(
             "[&]",
             self._cg->opts.unwind,
-            self._spell->_type(ty, &null, d),
+            self._spell->value_decl(ty, "", &null, d),
         )
     }
 
@@ -336,7 +336,7 @@ extend InterfaceEmitter {
             }
 
             var lt = if (arr) => (self._spell->_type(leaf, &null, d))
-                     else => self._spell->_type(f->type_, &null, d)
+                     else => self._spell->value_decl(f->type_, "", &null, d)
             var dflt = if (arr) => ("") else => self._member_default_value(f, d, true, "")
             // a record that keeps a part unset has no default constructor
             var zero = "return __kairo_t();"
@@ -504,7 +504,7 @@ extend InterfaceEmitter {
                 ps += "decltype(" + name.copy() + "::" + lf + ") const& " + lf
                 aini += lf.copy() + self._elem_copy(c, lf)
             } else {
-                ps += self._spell->decl(f->type_, lf, &null, d)
+                ps += self._spell->value_decl(f->type_, lf, &null, d)
                 aini += lf.copy() + "(static_cast<decltype(" + lf + ")&&>(" + lf + "))"
             }
 

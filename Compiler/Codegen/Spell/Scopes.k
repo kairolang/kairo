@@ -185,7 +185,12 @@ extend Speller {
         // the owner tags the wrapper: a nested record's wrapper at the same
         // index is another type, so C++ may overlap the two
         var o = if (owner != &null) => (self.leaf(owner)) else => "void"
-        s += "::" + w + "<" + self._type(f->type_, &null, owner) + ", " + f"{i}" + ", " + o + "> "
+        s += "::" + w + "<" + self.value_decl(
+            f->type_,
+            "",
+            &null,
+            owner,
+        ) + ", " + f"{i}" + ", " + o + "> "
         return s + self.leaf(f)
     }
 

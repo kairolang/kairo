@@ -1381,8 +1381,8 @@ extend InterfaceEmitter {
         for var i: usize = 0; i < v->payload.size(); ++i {
             var *f  = v->payload[i]
             var fn_ = self._spell->leaf(f)
-            var t   = self._spell->decl(f->type_, "", &null, d)
-            ps += ", " + self._spell->decl(f->type_, fn_, &null, d)
+            var t   = self._spell->value_decl(f->type_, "", &null, d)
+            ps += ", " + self._spell->value_decl(f->type_, fn_, &null, d)
             if i > 0 {
                 moves += " && "
             }
@@ -1401,7 +1401,7 @@ extend InterfaceEmitter {
             }
 
             vals += if (self._scalar(f->type_)) => (fn_)
-                    else => "static_cast<" + self._spell->decl(
+                    else => "static_cast<" + self._spell->value_decl(
                         f->type_,
                         "",
                         &null,

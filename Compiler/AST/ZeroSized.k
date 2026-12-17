@@ -319,11 +319,17 @@ pub fn zst_field_wrapped(t: *Type?) -> bool {
 
 /// `t` is a class in C++ wherever it may be zero-sized: a record, or an
 /// array the emitter spells `__kairo_za<E, N, ..>` (zst_array_form), the
-/// `__kairo_zarray<E, N>` class where E is zero-sized or N is 0.
+/// `__kairo_zarray<E, N>` class where E is zero-sized or N is 0. `void` is
+/// the unit class there (Speller::value_decl): C++'s `void` is no member type.
 pub fn zst_class_form(t: *Type?) -> bool {
     var *c? = canon_unqual(
         if (t != &null && t->canonical != &null) => (t->canonical) else => t,
     )
+
+    var *b? = dyn_cast_if_present<BuiltinType>(c)
+    if b != &null {
+        return unwrap!(b)->builtin == BuiltinKind::Void
+    }
 
     return isa_and_present<RecordType>(c) || zst_array_form(c)
 }
@@ -417,6 +423,12 @@ pub fn zst_pointee_verdict(t: *Type?) -> ZstVerdict {
     }
 
     return zst_verdict(p->pointee)
+}
+
+/// `alignof t` is asked of the instance (AlignOfExpr::instance_sized) where
+/// `t` may be zero-sized: `void` has no backend alignment.
+pub fn zst_align_queried(t: *Type?) -> bool {
+    return zst_verdict(t) != ZstVerdict::No
 }
 
 /// zst_verdict(t) is Yes: zero-sized whatever instance it is in.
