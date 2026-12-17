@@ -791,6 +791,7 @@ pub class InferHeld {
     pub var record: *Decl? = null
     pub var seed:   *Type? = null
     pub var owner:  *Decl? = null
+    pub var expect: *Type? = null
     fn InferHeld(self) { }
 }
 
@@ -808,10 +809,12 @@ pub class OvlCallScope {
     priv var _recv_cat:    Expr::ValueCategory
     priv var _call_expr:   *Expr?
     priv var _infer:       *Decl?
+    priv var _expect:      *Type?
     priv var _bounds:      bool
 
     fn OvlCallScope(self, ovl: *OverloadResolution) {
         self._ovl         = ovl
+        self._expect      = ovl->expect
         self._call_expr   = ovl->call_expr
         self._bounds      = ovl->bounds_decide
         self._infer       = ovl->infer_record
@@ -833,9 +836,11 @@ pub class OvlCallScope {
         self._ovl->call_expr     = &null
         self._ovl->bounds_decide = false
         self._ovl->infer_record  = &null
+        self._ovl->expect        = &null
     }
 
     fn op finally (self) {
+        self._ovl->expect        = self._expect
         self._ovl->infer_record  = self._infer
         self._ovl->call_expr     = self._call_expr
         self._ovl->bounds_decide = self._bounds
@@ -920,6 +925,14 @@ pub class OverloadResolution {
     pub var infer_record: *Decl? = null
     pub var infer_seed:   *Type? = null
     pub var infer_owner:  *Decl? = null
+    /// The type the call being resolved is expected to have (a declared
+    /// variable's, a parameter's, a return type), or null. Where only
+    /// untyped literals could say what a parameter of the callee is
+    /// (`id(3)`, `Box(6)`), the type the result is written to produce, matched
+    /// against this, does (_expected_literal_type). Set by CallTyping around
+    /// its resolution, and by infer_construction / infer_fields for a
+    /// construction; null on every other call.
+    pub var expect: *Type? = null
 
     fn OverloadResolution(self) {
         self.conv = &null
@@ -4733,9 +4746,10 @@ pub class OverloadResolution {
                               owner:      *Decl,
                               at:         SourceRange,
                               const name: string,
-                              listed:     *bool) -> *Type? {
+                              listed:     *bool,
+                              expected:   *Type? = &null) -> *Type? {
         *listed = false
-        var held = self._infer_enter(seed, owner)
+        var held = self._infer_enter(seed, owner, expected)
         var r    = OvlResult()
         r = self.resolve(cands, args, true, at, name)
         self._infer_leave(&held)
@@ -4791,13 +4805,14 @@ pub class OverloadResolution {
     /// parameter is left: the braces then read as if the list were
     /// complete, as a call does.
     pub fn infer_fields(self,
-                        fields: unsafe *[*Type?],
-                        args:   unsafe *[ArgInfo],
-                        seed:   *Type,
-                        owner:  *Decl,
-                        listed: *bool) -> *Type? {
+                        fields:   unsafe *[*Type?],
+                        args:     unsafe *[ArgInfo],
+                        seed:     *Type,
+                        owner:    *Decl,
+                        listed:   *bool,
+                        expected: *Type? = &null) -> *Type? {
         *listed = true
-        var held = self._infer_enter(seed, owner)
+        var held = self._infer_enter(seed, owner, expected)
         var c    = Candidate()
         c.ded = Deduction(self.sc, self.conv)
         self._seed_inferred(&c)
@@ -4848,17 +4863,19 @@ pub class OverloadResolution {
         return t
     }
 
-    priv fn _infer_enter(self, seed: *Type, owner: *Decl) -> InferHeld {
+    priv fn _infer_enter(self, seed: *Type, owner: *Decl, expected: *Type?) -> InferHeld {
         var h = InferHeld()
         h.record = self.infer_record
         h.seed   = self.infer_seed
         h.owner  = self.infer_owner
+        h.expect = self.expect
         self.infer_record = NameLookup::representative(
             self.tu.record_decl(seed),
         )
 
         self.infer_seed  = seed
         self.infer_owner = owner
+        self.expect      = expected
         return h
     }
 
@@ -4866,6 +4883,77 @@ pub class OverloadResolution {
         self.infer_record = h->record
         self.infer_seed   = h->seed
         self.infer_owner  = h->owner
+        self.expect       = h->expect
+    }
+
+    /// What a call is written to produce, the pattern the type it is
+    /// expected to have is matched against: `seed`, the record a construction
+    /// infers (infer_seed; null otherwise), else `f`'s declared return type.
+    /// Null when there is none.
+    pub fn result_pattern(self, f: *FunctionDecl?, seed: *Type?) -> *Type? {
+        if seed != &null {
+            return seed
+        }
+
+        if f == &null || unwrap!(f)->return_type == &null {
+            return &null
+        }
+
+        return canon_unqual(unwrap!(unwrap!(f)->return_type)->canonical)
+    }
+
+    /// `d` bound by matching `res`, what a call is written to produce
+    /// (result_pattern), against `expect`, the type it is expected to have
+    /// (a `T?` place takes the `T`): `var c: Box<i64> = mk(6)` binds mk's T
+    /// to i64 through `Box<T>`. False, `d` as it was, when they do not
+    /// match, `res` names no parameter, or `expect` is still dependent (a
+    /// generic body's own parameter is no type a literal takes).
+    pub fn bind_expected(self, res: *Type?, expect: *Type?, d: *Deduction) -> bool {
+        var *r? = canon_unqual(res)
+        var *w? = canon_unqual(self.tu.strip_nullable(expect))
+        if r == &null || w == &null || !r->is_dependent() || w->is_dependent() {
+            return false
+        }
+
+        return d->unify(r, w, false) != ImplicitRank::None
+    }
+
+    /// The type untyped literal `a`, the only thing left to say what dependent
+    /// parameter `pt` of candidate `c` is, takes from the type the call is
+    /// expected to have (expect): `var b: Box<i64> = Box(6)` makes the 6 an
+    /// i64, as `var x: i64 = 6` does. Null when nothing is expected, the
+    /// result does not name `pt`'s parameter, or the literal is no number
+    /// that type holds. An integer too big for an integer type still takes
+    /// it, so the literal is what is reported (SC075E), as at `var x: u8 =
+    /// 300`; a float literal is never taken by an integer type.
+    priv fn _expected_literal_type(self, c: *Candidate, a: *ArgInfo, pt: *Type?) -> *Type? {
+        if self.expect == &null || (a->lit != LitKind::Int && a->lit != LitKind::Float) {
+            return &null
+        }
+
+        var sd = Deduction(self.sc, &null)
+        if !self.bind_expected(
+            self.result_pattern(c->f, self.infer_seed),
+            self.expect,
+            &sd,
+        ) {
+            return &null
+        }
+
+        var *xt? = sd.substitute(pt)
+        if xt == &null || xt->is_dependent() {
+            return &null
+        }
+
+        if self._rank_literal_arg(a, xt, false) != ImplicitRank::None {
+            return xt
+        }
+
+        if a->lit == LitKind::Int && self.tu.is_integer(xt) {
+            return xt
+        }
+
+        return &null
     }
 
     /// Each value deduced for a parameter of `owner` is one its type holds:
@@ -5134,6 +5222,19 @@ pub class OverloadResolution {
                     var *sp? = c->ded.substitute(pt)
                     if sp != &null && !sp->is_dependent() {
                         return self._rank_literal_arg(a, sp, cxx)
+                    }
+                }
+
+                // `var b: Box<i64> = Box(6)`, `var x: u8 = id(3)`: with no
+                // typed argument to decide, the type the call is expected to
+                // have does, as it does for the literal alone.
+                if !cxx {
+                    var *xt? = self._expected_literal_type(c, a, pt)
+                    if xt != &null {
+                        var xr = c->ded.unify(pt, xt, true)
+                        if xr != ImplicitRank::None {
+                            return xr
+                        }
                     }
                 }
 

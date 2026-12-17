@@ -1925,6 +1925,36 @@ def s_derives(g: Gen, n: int):
     return decls, lambda w: [f"var d{n} = {ty}()", f"v += {_call(f'kind{n}', [ty], f'd{n}', w)}"], val
 
 
+def s_expected(g: Gen, n: int):
+    # A literal that alone decides a generic construction's or call's type argument takes the
+    # type the call is expected to have: `var b: Box<i64> = Box(6)` is a Box<i64>.
+    ty, size = g.pick(("i64", 8), ("i32", 4), ("u8", 1), ("i16", 2), ("f32", 4), ("f64", 8))
+    k = g.k()
+    where = g.pick("decl", "call", "arg", "push", "nest", "assign")
+    b = f"ExBox{n}"
+    decls = (f"class <U> {b} {{\n    pub var v: U\n    pub fn {b}(self, v: U) {{ self.v = v }}\n}}\n"
+             f"fn <U> exmk{n}(x: U) -> {b}<U> {{ return {b}<U>(x) }}\n"
+             f"fn <U> exw{n}(const b: {b}<U>) -> usize = sizeof U\n"
+             f"fn exarg{n}(b: {b}<{ty}>) -> i32 {{ return (exw{n}(b) as i32) + (b.v as i32) }}\n")
+    show = lambda x, inner=ty: f"(exw{n}({x}) as i32) + ({x}.v as i32)"
+    if where == "decl":
+        body = lambda w: [f"var e{n}: {b}<{ty}> = {_call(b, [ty], str(k), w)}", f"v += {show(f'e{n}')}"]
+    elif where == "call":
+        body = lambda w: [f"var e{n}: {b}<{ty}> = {_call(f'exmk{n}', [ty], str(k), w)}", f"v += {show(f'e{n}')}"]
+    elif where == "assign":
+        body = lambda w: [f"var e{n}: {b}<{ty}> = {_call(b, [ty], '0', w)}", f"e{n} = {_call(f'exmk{n}', [ty], str(k), w)}",
+                          f"v += {show(f'e{n}')}"]
+    elif where == "arg":
+        body = lambda w: [f"v += exarg{n}({_call(b, [ty], str(k), w)})"]
+    elif where == "push":
+        body = lambda w: [f"var bs{n}: [{b}<{ty}>]", f"bs{n}.push({_call(b, [ty], str(k), w)})", f"v += {show(f'bs{n}[0]')}"]
+    else:
+        inner = lambda w: _call(b, [ty], str(k), w)
+        body = lambda w: [f"var e{n}: {b}<{b}<{ty}>> = {_call(b, [f'{b}<{ty}>'], inner(w), w)}",
+                          f"v += (exw{n}(e{n}.v) as i32) + (e{n}.v.v as i32)"]
+    return decls, body, size + k
+
+
 def s_eqclass(g: Gen, n: int):
     t, k1, k2 = g.ty(want=lambda x: x.eq), g.k(), g.k()
     decls = (f"class <T> Cell{n} {{\n    pub var v: T\n    pub fn Cell{n}(self, v: T) {{ self.v = v }}\n}}\n"
@@ -1938,7 +1968,7 @@ def s_eqclass(g: Gen, n: int):
 
 SNIPPETS = [s_bound, s_consume, s_nullable, s_gclass, s_pair, s_finally, s_array, s_closure, s_tuple, s_slice,
             s_select, s_spec, s_holder, s_cxxgen, s_enum, s_vec, s_map, s_order, s_equal, s_pointer, s_method,
-            s_assoc, s_two, s_operator, s_generator, s_scope, s_safe, s_branch, s_pack, s_init, s_partial, s_format, s_nested, s_inout, s_derives, s_eqclass]
+            s_assoc, s_two, s_operator, s_generator, s_scope, s_safe, s_branch, s_pack, s_init, s_partial, s_format, s_nested, s_inout, s_derives, s_eqclass, s_expected]
 
 
 @dataclasses.dataclass

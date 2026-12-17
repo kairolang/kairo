@@ -28,17 +28,11 @@ var from_eval: [i32; h(2) - 2]
 // CHECK: :[[@LINE+1]]:22: error [SC498E]: an array of 2305843009213693952 elements, each at least 1 byte, is larger than the largest object on {{[^,]*}}, 2305843009213693951 bytes
 var from_const: [u8; HUGE]
 
-// a field and a repeat literal are formed through the same check
+// a field is formed through the same check
 struct Field {
     var a: u8
 // CHECK: :[[@LINE+1]]:17: error [SC498E]: an array of 2305843009213693952 elements, each at least 1 byte, is larger than the largest object on {{[^,]*}}, 2305843009213693951 bytes
     var f: [u8; 2305843009213693952]
-}
-
-fn lit() -> i32 {
-// CHECK: :[[@LINE+1]]:19: error [SC498E]: an array of 2305843009213693952 elements, each at least 1 byte, is larger than the largest object on {{[^,]*}}, 2305843009213693951 bytes
-    var r = [0u8; 2305843009213693952]
-    return 0
 }
 
 // a sizeof operand and a pointee are array types like any other

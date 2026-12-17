@@ -307,6 +307,11 @@ pub class <T: type> CallTyping {
     /// _functor_call is resolving: the winner is the call's `functor_op`.
     priv var _functor_next: bool = false
 
+    /// The type the call being typed is expected to have, until its own
+    /// resolution (_call_candidates, _ctor_call) takes it, before any argument
+    /// is typed: an argument's own call sets and clears it for itself.
+    priv var _call_expect: *Type? = null
+
     /// # argument plumbing
 
     /// Type `e` now unless it is an untyped literal, and describe it.
@@ -2374,17 +2379,31 @@ pub class <T: type> CallTyping {
     /// front, one after every expansion from the back, which a candidate
     /// with a pack or a defaulted parameter leaves unknown. A named argument
     /// is placed by its name, so one before or at `i` stops both counts.
+    ///
+    /// With `recv` the parameter is read at the receiver's own arguments
+    /// first (`push(v: T)` on a `[Box<i64>]` takes a `Box<i64>`), and with
+    /// `expect`, the type the call is expected to have, at what that binds in
+    /// the result the call is written to produce (_read_slot; `seed` is the
+    /// record a construction infers, else the callee's return type).
     priv fn _agreed_param_type(self,
                                all:          [const *Decl;],
-                               const args:   [ArgInfo],
+                               list:         FrozenList<*Expr>,
                                i:            usize,
-                               has_receiver: bool) -> *Type? {
+                               has_receiver: bool,
+                               recv:         *Type? = &null,
+                               seed:         *Type? = &null,
+                               expect:       *Type? = &null) -> *Type? {
         var front = true
         var back  = true
-        for var k: usize = 0; k < args.size(); ++k {
-            var open = args[k].name != ""
+        for var k: usize = 0; k < list.size(); ++k {
+            var *ek = list[k]
+            if is_null_addr(ek) {
+                continue
+            }
+
+            var open = named_call_arg_value(ek) != &null
                 || isa_and_present<PackExpansionExpr>(
-                    self.dyn()->tu.strip_parens(args[k].expr),
+                    self.dyn()->tu.strip_parens(ek),
                 )
 
             if open && k <= i {
@@ -2434,11 +2453,11 @@ pub class <T: type> CallTyping {
                     }
                 }
 
-                if args.size() - i > view.size() {
+                if list.size() - i > view.size() {
                     return &null
                 }
 
-                at = view.size() - (args.size() - i)
+                at = view.size() - (list.size() - i)
             }
 
             if at >= view.size() || view[at]->type_ == &null {
@@ -2446,6 +2465,10 @@ pub class <T: type> CallTyping {
             }
 
             var *t? = canon_unqual(unwrap!(view[at]->type_)->canonical)
+            if t != &null && t->is_dependent() && (recv != &null || expect != &null) {
+                t = self._read_slot(unwrap!(f), unwrap!(t), recv, seed, expect)
+            }
+
             if t == &null || t->is_dependent() || (out != &null && out != t) {
                 return &null
             }
@@ -2454,6 +2477,81 @@ pub class <T: type> CallTyping {
         }
 
         return out
+    }
+
+    /// Parameter type `t` of `f` read at what a call already knows: the
+    /// receiver's own arguments, and what `expect`, the type the call is
+    /// expected to have, binds in the result it is written to produce
+    /// (OverloadResolution::result_pattern). Null while some parameter in it
+    /// is still unbound.
+    priv fn _read_slot(self,
+                       f:      *FunctionDecl,
+                       t:      *Type,
+                       recv:   *Type?,
+                       seed:   *Type?,
+                       expect: *Type?) -> *Type? {
+        var sd = Deduction(self.dyn()->sc, &null)
+        if recv != &null {
+            sd.bind_from_record(canon_unqual(recv))
+        }
+
+        if expect != &null {
+            self.dyn()->ovl.bind_expected(
+                self.dyn()->ovl.result_pattern(f, seed),
+                expect,
+                &sd,
+            )
+        }
+
+        return sd.substitute(t)
+    }
+
+    /// An argument that is a call is typed here, with the type its place
+    /// takes as its expected type, where every candidate agrees on that type
+    /// (_agreed_param_type): `take(Box(7))` at `b: Box<i64>`, `bs.push(Box(3))`
+    /// on a `[Box<i64>]`, `Box(Box(6))` at `Box<Box<i64>>`. arg_info finds
+    /// it typed. Any other argument, and one whose place the candidates
+    /// disagree on, is typed with nothing expected, as it always was.
+    priv fn _type_call_args(self,
+                            list:         FrozenList<*Expr>,
+                            cands:        [const *Decl;],
+                            has_receiver: bool,
+                            recv:         *Type?,
+                            seed:         *Type?,
+                            expect:       *Type?) {
+        for var i: usize = 0; i < list.size(); ++i {
+            var *e = list[i]
+            if is_null_addr(e) {
+                continue
+            }
+
+            var v: *Expr? = named_call_arg_value(e)
+            if v == &null {
+                v = e
+            }
+
+            var c: *CallExpr? = dyn_cast_if_present<CallExpr>(
+                self.dyn()->tu.strip_parens(v),
+            )
+
+            if c == &null || self.dyn()->is_memoized(unwrap!(v)) {
+                continue
+            }
+
+            var *want? = self._agreed_param_type(
+                cands,
+                list,
+                i,
+                has_receiver,
+                recv,
+                seed,
+                expect,
+            )
+
+            if want != &null {
+                self.dyn()->type_of(v, want)
+            }
+        }
     }
 
     /// The first `impl` bound on `f`'s type pack that the forwarded pack
@@ -2739,6 +2837,14 @@ pub class <T: type> CallTyping {
     }
 
     fn type_call(self, n: *CallExpr, expected: *Type?) -> *Type? {
+        var *held? = self._call_expect
+        self._call_expect = expected
+        var t: *Type? = self._type_call(n)
+        self._call_expect = held
+        return t
+    }
+
+    priv fn _type_call(self, n: *CallExpr) -> *Type? {
         var callee: *Expr? = self.dyn()->tu.strip_parens(n->callee)
         if callee == &null {
             self.dyn()->fail(n, DiagID::SC093E, "call with no callee")
@@ -3683,15 +3789,41 @@ pub class <T: type> CallTyping {
         // is typed and could read it.
         var functor = self._functor_next
         self._functor_next = false
+        // The type THIS call is expected to have, taken for the same reason.
+        var ex: *Type? = self._call_expect
+        self._call_expect = &null
         // The explicit arguments are THIS call's; typing an argument can be
         // a call of its own, and one that never sets them (a constructor
         // call, `make_box<Pair>(Pair(3, 4))`) read them as written on it:
         // "it takes 0 generic argument(s), and 1 were written".
         // The receiver's category likewise (ChainInfo::receiver_cat).
+        // The receiver goes IN, not on afterwards: an interface member's
+        // `Self` is the receiver, and viability is judged against it.
+        var recv: *Type? = null
+        if receiver != &null {
+            // A member of `extend T?` takes the nullable itself as `self`
+            //, and its extension's parameters deduce from it.
+            recv = if (self.dyn()->cb.binds_nullable_member(step)) => (receiver)
+                   else => self.dyn()->tu.strip_nullable(receiver)
+            // `p.copy()` on a pointer (ChainBinding::binds_lang_copy) copies
+            // the pointer: Self is the pointer type, not what it points at.
+            // Through `->` the receiver is already the object, so
+            // `pp->copy()` on a `**T` copies the `*T` it points at.
+            var pt: *Type? = self.dyn()->tu.pointee(recv)
+            var own_ptr = step != &null
+                && (step->access_kind == ChainExpr::AccessKind::Dot
+                    || step->access_kind == ChainExpr::AccessKind::Arrow)
+                && self.dyn()->cb.binds_lang_copy(step)
+            if pt != &null && !own_ptr {
+                recv = pt
+            }
+        }
+
         var ok = false
         {
             var _ctx = OvlCallScope(&self.dyn()->ovl)
             _ctx.own_call()
+            self._type_call_args(n->args, *cands, has_receiver, recv, &null, ex)
             ok = self.build_args(n->args, &args, cands)
         }
 
@@ -3733,28 +3865,6 @@ pub class <T: type> CallTyping {
             if decl_has_no_instance(all[i]) {
                 self.dyn()->poison_only(n)
                 return &null
-            }
-        }
-
-        // The receiver goes IN, not on afterwards: an interface member's
-        // `Self` is the receiver, and viability is judged against it.
-        var recv: *Type? = null
-        if receiver != &null {
-            // A member of `extend T?` takes the nullable itself as `self`
-            //, and its extension's parameters deduce from it.
-            recv = if (self.dyn()->cb.binds_nullable_member(step)) => (receiver)
-                   else => self.dyn()->tu.strip_nullable(receiver)
-            // `p.copy()` on a pointer (ChainBinding::binds_lang_copy) copies
-            // the pointer: Self is the pointer type, not what it points at.
-            // Through `->` the receiver is already the object, so
-            // `pp->copy()` on a `**T` copies the `*T` it points at.
-            var pt: *Type? = self.dyn()->tu.pointee(recv)
-            var own_ptr = step != &null
-                && (step->access_kind == ChainExpr::AccessKind::Dot
-                    || step->access_kind == ChainExpr::AccessKind::Arrow)
-                && self.dyn()->cb.binds_lang_copy(step)
-            if pt != &null && !own_ptr {
-                recv = pt
             }
         }
 
@@ -3829,6 +3939,8 @@ pub class <T: type> CallTyping {
         self.dyn()->ovl.call_syntax = true
         self.dyn()->ovl.call_callee = n->callee
         self.dyn()->ovl.call_expr   = n
+        var outer_expect = self.dyn()->ovl.expect
+        self.dyn()->ovl.expect = ex
         var r: OvlResult = self.dyn()->ovl.resolve_mixed(
             &all,
             &args,
@@ -3845,6 +3957,7 @@ pub class <T: type> CallTyping {
         self.dyn()->ovl.call_syntax = outer_cs
         self.dyn()->ovl.call_callee = outer_callee
         self.dyn()->ovl.call_expr   = outer_call
+        self.dyn()->ovl.expect      = outer_expect
         if r.outcome == OvlOutcome::Dependent || r.outcome == OvlOutcome::Deferred {
             self._check_forwarded_pack(n, all, args)
             // A range, list, set, map or tuple literal waited for its parameter
@@ -3863,7 +3976,7 @@ pub class <T: type> CallTyping {
                     || is_collection_lit(args[i].lit) {
                     var *want? = self._agreed_param_type(
                         all,
-                        args,
+                        n->args,
                         i,
                         has_receiver,
                     )
@@ -4505,6 +4618,10 @@ pub class <T: type> CallTyping {
     /// alias head (`B3(x)` in `fn <X>`) would read the dependent Box<X> as a
     /// seed with nothing left to deduce the alias's T from.
     priv fn _ctor_call(self, n: *CallExpr, rec: *Type?, inferred: bool = false) -> *Type? {
+        // The type THIS construction is expected to have: taken before any
+        // argument is typed (an argument's own call sets its own).
+        var ex: *Type? = self._call_expect
+        self._call_expect = &null
         // `T::Node(args)`: only a constructor the associated type's bounds
         // promise (see ControlTyping::_assoc_init).
         if isa_and_present<AssocType>(canon_unqual(rec)) {
@@ -4530,7 +4647,7 @@ pub class <T: type> CallTyping {
             return &null
         }
 
-        var built: *Type? = if (inferred) => (rec) else => self._construction_type(n, unwrap!(rec))
+        var built: *Type? = if (inferred) => (rec) else => self._construction_type(n, unwrap!(rec), ex)
         if built == &null {
             return &null
         }
@@ -4711,7 +4828,7 @@ pub class <T: type> CallTyping {
     /// itself, or the instance it infers when its callee names a generic
     /// record or alias with no list or a short one (construction_seed).
     /// Null, `n` poisoned, when nothing is inferred.
-    priv fn _construction_type(self, n: *CallExpr, rec_in: *Type) -> *Type? {
+    priv fn _construction_type(self, n: *CallExpr, rec_in: *Type, expected: *Type?) -> *Type? {
         var *rec          = rec_in
         var owner: *Decl? = null
         var gargs         = FrozenList<ChainType::GenericArg>()
@@ -4719,7 +4836,7 @@ pub class <T: type> CallTyping {
             return rec
         }
 
-        return self._infer_record(n, rec, unwrap!(owner), gargs)
+        return self._infer_record(n, rec, unwrap!(owner), gargs, expected)
     }
 
     /// Whether `rec`, what construction head `head` denotes, is a seed: a
@@ -4845,10 +4962,11 @@ pub class <T: type> CallTyping {
     /// argument only an instance types, the head reads as if its list were
     /// complete (listed_construction).
     priv fn _infer_record(self,
-                          n:     *CallExpr,
-                          seed:  *Type,
-                          owner: *Decl,
-                          gargs: FrozenList<ChainType::GenericArg>) -> *Type? {
+                          n:        *CallExpr,
+                          seed:     *Type,
+                          owner:    *Decl,
+                          gargs:    FrozenList<ChainType::GenericArg>,
+                          expected: *Type?) -> *Type? {
         var rep: *Decl? = NameLookup::representative(
             self.dyn()->tu.record_decl(seed),
         )
@@ -4865,6 +4983,13 @@ pub class <T: type> CallTyping {
             )
         }
 
+        // `Box(Box(6))` at a `Box<Box<i64>>`: the seed, matched against the
+        // expected type, says what an argument that is a call is expected to be.
+        var cxx = decl_is_imported(rep)
+        if !cxx {
+            self._type_call_args(n->args, cands, true, &null, seed, expected)
+        }
+
         var args: [ArgInfo]
         if !self.build_args(n->args, &args) {
             self.dyn()->poison_only(n)
@@ -4873,7 +4998,6 @@ pub class <T: type> CallTyping {
 
         // [over.match.class.deduct]: a C++ template's one argument of its own
         // type is copied, `Wrap(w)` is w's type
-        var cxx = decl_is_imported(rep)
         if cxx && gargs.size() == 0 && args.size() == 1 {
             var at: *Type? = canon_unqual(self.dyn()->tu.as_value(args[0].ty))
             var ad: *Decl? = self.dyn()->tu.record_decl(at)
@@ -4899,6 +5023,7 @@ pub class <T: type> CallTyping {
             n->range,
             self.dyn()->tu.decl_name(owner),
             &listed,
+            expected,
         )
 
         if cxx {
@@ -4918,9 +5043,41 @@ pub class <T: type> CallTyping {
 
         if t == &null {
             self.dyn()->poison_only(n)
+        } else if expected != &null && !cxx && self._literal_overflows(&cands, &args, n->args, unwrap!(t)) {
+            self.dyn()->poison_only(n)
+            return &null
         }
 
         return t
+    }
+
+    /// An integer literal argument of a construction that the type its
+    /// parameter has in the inferred instance `t` cannot hold, `Box(300)`
+    /// at a `Box<u8>` (OverloadResolution::_expected_literal_type chose u8
+    /// for it). Typed at that type, which reports it as `var x: u8 = 300`
+    /// is reported (SC075E), where the instance's own resolution would
+    /// say no constructor takes it. True after reporting.
+    priv fn _literal_overflows(self,
+                               cands: *[*Decl],
+                               args:  *[ArgInfo],
+                               list:  FrozenList<*Expr>,
+                               t:     *Type) -> bool {
+        var over = false
+        for var i: usize = 0; i < args->size(); ++i {
+            if (*args)[i].lit != LitKind::Int {
+                continue
+            }
+
+            var *want? = self._agreed_param_type(*cands, list, i, true, t)
+            if want == &null || self.dyn()->ovl.literal_takes(&(*args)[i], want, true) {
+                continue
+            }
+
+            self.dyn()->type_of((*args)[i].expr, want)
+            over = true
+        }
+
+        return over
     }
 
     /// A construction `n` whose arguments are not inferred here, its head

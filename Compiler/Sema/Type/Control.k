@@ -1583,7 +1583,7 @@ pub class <T: type> ControlTyping {
         self.dyn()->ctor_head = head
         var rec: *Type? = self.dyn()->denoted_type(n->type_expr)
         if rec != &null {
-            rec = self._braced_type(n, unwrap!(rec))
+            rec = self._braced_type(n, unwrap!(rec), expected)
             if rec == &null {
                 for var i: usize = 0; i < n->fields.size(); ++i {
                     self.dyn()->type_of(n->fields.get(i)->value, &null)
@@ -1637,7 +1637,10 @@ pub class <T: type> ControlTyping {
     /// `struct <T> Bx` is a Bx<i32>. A field the record lacks, or given
     /// twice, is _init_fields' to report. Null when nothing is inferred
     /// (reported).
-    priv fn _braced_type(self, n: *Expressions::NamedInitializerExpr, rec_in: *Type) -> *Type? {
+    priv fn _braced_type(self,
+                         n:        *Expressions::NamedInitializerExpr,
+                         rec_in:   *Type,
+                         expected: *Type?) -> *Type? {
         var *rec          = rec_in
         var owner: *Decl? = null
         var gargs         = FrozenList<ChainType::GenericArg>()
@@ -1663,8 +1666,8 @@ pub class <T: type> ControlTyping {
             args.push(self.dyn()->arg_info(unwrap!(f->value)))
         }
 
-        var listed        = false
-        var t:     *Type? = self.dyn()->ovl.infer_fields(&fts, &args, rec, unwrap!(owner), &listed)
+        var listed = false
+        var t: *Type? = self.dyn()->ovl.infer_fields(&fts, &args, rec, unwrap!(owner), &listed, expected)
         if listed {
             return self.dyn()->listed_construction(n, unwrap!(n->type_expr)->range, rec, unwrap!(owner), gargs)
         }

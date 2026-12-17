@@ -146,7 +146,10 @@ import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::NoteText::named_declared_here
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
-import Sema::Check::Attribute::attr_marking
+import Sema::Check::Attribute::{
+    Marking,
+    attr_marking,
+}
 import Sema::Check::ClassLifecycle::{
     binder_mode_by_instance,
     cannot_copy,
@@ -2896,8 +2899,9 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return
         }
 
-        var m = attr_marking(self.dyn()->sc, f, LangAttrs::must_use())
-        if m.entry == &null {
+        var m: Marking = attr_marking(self.dyn()->sc, f, LangAttrs::must_use())
+        var *mark? = m.entry
+        if mark == &null {
             return
         }
 
@@ -2909,7 +2913,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         )
 
         b.first(e_in->range)
-        b.note(unwrap!(m.entry)->range.start, f"'{nm}' was marked {LangAttrs::quoted(LangAttrs::must_use())} here")
+        b.note(unwrap!(mark)->range.start, f"'{nm}' was marked {LangAttrs::quoted(LangAttrs::must_use())} here")
         b.insert(
             e_in->range.start,
             "var _ = ",

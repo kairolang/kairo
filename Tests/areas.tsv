@@ -1921,6 +1921,8 @@ codegen/generic_ctor_infer_run.k	expr.overloads	generics.instantiation,resolve.t
 codegen/generic_ctor_infer_spellings_run.k	expr.overloads	generics.instantiation,resolve.types
 codegen/generic_ctor_overload.k	expr.overloads	generics.instantiation,life.init
 codegen/generic_fn_instance_initializer.k	generics.instantiation	closures,sema.core
+codegen/generic_literal_expected_overload_run.k	expr.overloads	expr.literals,generics.instantiation
+codegen/generic_literal_expected_run.k	expr.literals	expr.overloads,generics.instantiation,resolve.types
 codegen/generic_nested_deduce.k	generics.instantiation	expr.overloads,resolve.members,cxx.view
 codegen/generic_nested_generic_ctor_run.k	generics.instantiation	cg.plan,cg.core,resolve.types
 codegen/generic_nested_instance.k	generics.instantiation	resolve.members,cxx.view
@@ -4142,6 +4144,7 @@ sema/check/array_literal_value_extent_dependent_errors.k	expr.literals	arrays,ge
 sema/check/array_literal_value_extent_errors.k	expr.literals	arrays,generics.instantiation
 sema/check/array_too_large.k	arrays	eval.constants,types.primitives
 sema/check/array_too_large_32bit.k	arrays	types.primitives
+sema/check/array_too_large_repeat.k	arrays	eval.constants
 sema/check/assign_deleted.k	life.special-members	sema.const,move.copy
 sema/check/assoc_bound_priv_member.k	iface.assoc-types	iface.conformance,resolve.visibility
 sema/check/assoc_conformance_errors.k	iface.assoc-types	iface.conformance,generics.specialization
@@ -6131,6 +6134,7 @@ sema/types/generic_ctor_infer_errors.k	expr.overloads	generics.instantiation,res
 sema/types/generic_ctor_infer_spellings_errors.k	expr.overloads	generics.instantiation,iface.conformance
 sema/types/generic_default_dependent.k	resolve.types	generics.instantiation,generics.specialization
 sema/types/generic_instance_member_type_paths.k	resolve.members	resolve.types,mod.paths
+sema/types/generic_literal_expected_errors.k	expr.literals	expr.overloads,generics.instantiation
 sema/types/generic_path_no_list_expr.k	generics.instantiation	resolve.members,resolve.types,expr.calls
 sema/types/generic_path_no_list_extent.k	generics.instantiation	resolve.members,resolve.types,expr.calls
 sema/types/half_float_no_sse2.k	types.primitives	expr.literals,cg.options
