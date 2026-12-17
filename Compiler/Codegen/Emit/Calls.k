@@ -1168,15 +1168,17 @@ extend EmitIR {
     /// instance knows (LowerTargets::nopanic_call), `)` after it. The
     /// wrapper has no Kairo bytes: its tokens are unanchored, as five on the
     /// site's first byte would walk on into the site's own and take the `.`
-    /// clang places a member-access error on. Only the `,` sits on the
-    /// site's first byte: it is the expression a failed instance is "requested" at.
+    /// clang places a member-access error on. The `,` is unanchored too,
+    /// expanded at the site's first byte: it is the expression a failed
+    /// instance is "requested" at, and a byte it claimed could walk into a
+    /// comment above once the file's bytes are taken.
     prot fn _nopanic_open(self, at: SourceRange, untyped: bool = false) {
         var tag = if (untyped) => (LowerTargets::nopanic_untyped_call())
                   else => LowerTargets::nopanic_call()
         self._cg->out()->unanchored(true)
         self._cg->out()->spell(at, "(::" + tag + "()")
-        self._cg->out()->unanchored(false)
         self._cg->out()->synth_at_start(at, clang::tok::comma)
+        self._cg->out()->unanchored(false)
     }
 
     /// Who must refuse call `n`, whose callee only an instance knows, where
@@ -1226,8 +1228,8 @@ extend EmitIR {
             "(::" + LowerTargets::nopanic_of() + "<" + ty + ">()",
         )
 
-        self._cg->out()->unanchored(false)
         self._cg->out()->synth_at_start(at, clang::tok::comma)
+        self._cg->out()->unanchored(false)
     }
 
     prot fn _nopanic_close(self, at: SourceRange) {
