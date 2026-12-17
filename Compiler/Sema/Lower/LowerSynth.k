@@ -496,13 +496,13 @@ pub class LowerSynth {
     /// `::h<targ>(args)`, typed `ty`: a call of preamble helper `h`, bound
     /// to no declaration (CallExpr::helper_call). At most one argument may
     /// have an effect: C++ orders none of them.
-    fn preamble_call(self,
-                     at:         SourceRange,
-                     h:          PreambleHelper,
-                     const args: [*Expr],
-                     targ:       *Type?,
-                     ty:         *Type?,
-                     cat:        Expr::ValueCategory) -> *Expr {
+    pub fn preamble_call(self,
+                         at:         SourceRange,
+                         h:          PreambleHelper,
+                         const args: [*Expr],
+                         targ:       *Type?,
+                         ty:         *Type?,
+                         cat:        Expr::ValueCategory) -> *Expr {
         var *callee = NamedIdentExpr::create(
             self.sc->ctx,
             at,

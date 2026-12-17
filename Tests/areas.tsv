@@ -2088,7 +2088,9 @@ codegen/intrinsics/all_groups.k	intrinsics	types.primitives,lib.root
 codegen/intrinsics/crash_exit.k	intrinsics	panic.crash
 codegen/intrinsics/generic_and_target.k	intrinsics	generics.instantiation,drv.target
 codegen/intrinsics/inline_wrappers_o2.k	intrinsics	cg.options
+codegen/intrinsics/is_nullable_generic_run.k	intrinsics	eval.if,generics.unbounded,null.layout
 codegen/intrinsics/kairo_trait_dependent.k	intrinsics	eval.if,generics.unbounded,null.layout
+codegen/intrinsics/kairo_trait_dependent_family.k	intrinsics	eval.if,generics.unbounded,null.layout
 codegen/intrinsics/signal.k	intrinsics	panic.crash
 codegen/intrinsics/signal_numbers_freebsd.k	intrinsics	panic.crash
 codegen/intrinsics/signal_numbers_linux.k	intrinsics	panic.crash

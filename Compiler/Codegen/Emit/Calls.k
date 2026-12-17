@@ -218,6 +218,19 @@ extend EmitIR {
             return
         }
 
+        // A nullable test C++ answers for the instance (the one helper that
+        // is a requires-expression, not a call).
+        if n->helper_call == PreambleHelper::IsNullable {
+            self._cg->out()->spell(
+                n->callee->range,
+                LowerTargets::nullable_probe(
+                    self._spell.type_specifier(n->helper_arg),
+                ),
+            )
+
+            return
+        }
+
         // A preamble helper a lowering named (CallExpr::helper_call), its
         // one template argument stamped.
         if n->helper_call != PreambleHelper::None {

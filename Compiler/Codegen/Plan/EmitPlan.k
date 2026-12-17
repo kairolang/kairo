@@ -1651,7 +1651,9 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
                 named = cast<AlignOfExpr>(e)->instance_sized
             } case ExprKind::CallExpr {
                 var h = cast<CallExpr>(e)->helper_call
-                named = h != PreambleHelper::None && !is_runtime_array_helper(h)
+                named = h != PreambleHelper::None
+                    && h != PreambleHelper::IsNullable
+                    && !is_runtime_array_helper(h)
             } default { }
         }
 

@@ -3042,6 +3042,10 @@ pub enum PreambleHelper derives u8 {
     MemberValue,
     /// `__kairo_zix<T>(i)`: a pointer step of `i`, 0 where T is zero-sized
     Step,
+    /// `__builtin_is_nullable<T>()` of a T that depends on a generic
+    /// parameter: C++ answers it per instance (LowerTargets::nullable_probe).
+    /// Spelled as that requires-expression, not as a call.
+    IsNullable,
     /// `__kairo_rta_len(e)`: an extent as written, checked and as a usize.
     /// This one and all below are a runtime array's (RuntimeArrayLowering);
     /// is_runtime_array_helper reads the order.
@@ -4766,6 +4770,23 @@ pub class LowerTargets {
         return "__KAIRO_PACK_UNION"
     }
 
+    /// What C++ sees of a `T?`: the Null record has `is_null()` and `__value()`
+    /// members and nothing else of Kairo's does. That pair of calls on `v`
+    /// through `arrow` (`.` or `->`) is the one text every C++ side test for a
+    /// nullable is built from.
+    pub static fn nullable_calls(const v: string, const arrow: string) -> string {
+        return v.copy() + arrow + LowerTargets::nullable_is_null() + "(); " + v.copy() + arrow + LowerTargets::nullable_value() + "();"
+    }
+
+    /// `__builtin_is_nullable<T>()` of a dependent T, as C++ answers it per
+    /// instance: true where `T` (`ts`, spelled) has those members.
+    pub static fn nullable_probe(const ts: string) -> string {
+        return "(requires(__remove_cvref(" + ts + ")* __kairo_p) { " + LowerTargets::nullable_calls(
+            "__kairo_p",
+            "->",
+        ) + " })"
+    }
+
     /// The Null lang item's C++ members and `null_t`'s constant (writer:
     /// EnumLayoutLowering names the roles, InterfaceEmitter spells them).
     /// Not `__kairo_`-prefixed: a C++ host calls them.
@@ -5534,6 +5555,8 @@ pub class LowerTargets {
                 return LowerTargets::zst_member_value()
             } case PreambleHelper::Step {
                 return LowerTargets::zst_step()
+            } case PreambleHelper::IsNullable {
+                return "__kairo_is_nullable"
             } case PreambleHelper::RtaLen {
                 return LowerTargets::rta_len()
             } case PreambleHelper::RtaTotal {

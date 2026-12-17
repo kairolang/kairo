@@ -573,7 +573,10 @@ pub class InterfaceEmitter {
         // a `T?` (the Null record: is_null() and __value()) as its value or
         // `null`, a fixed array as its elements in brackets
         var lit = "reinterpret_cast<const " + byt + "*>("
-        out += " else if constexpr (requires { v." + LowerTargets::nullable_is_null() + "(); v." + LowerTargets::nullable_value() + "(); }) { if (v." + LowerTargets::nullable_is_null() + "()) b.text(" + lit + "\"null\"), 4, 4); else ::" + LowerTargets::fmt_dyn() + "(b, v." + LowerTargets::nullable_value() + "(), n, nl, s); }"
+        out += " else if constexpr (requires { " + LowerTargets::nullable_calls(
+            "v",
+            ".",
+        ) + " }) { if (v." + LowerTargets::nullable_is_null() + "()) b.text(" + lit + "\"null\"), 4, 4); else ::" + LowerTargets::fmt_dyn() + "(b, v." + LowerTargets::nullable_value() + "(), n, nl, s); }"
         out += " else if constexpr (__is_array(U)) { b.text(" + lit + "\"[\"), 1, 1); for (" + sz + " i = 0; i < __array_extent(U, 0); ++i) { if (i != 0) b.text(" + lit + "\", \"), 2, 2); ::" + LowerTargets::fmt_dyn() + "(b, v[i], n, nl, s); } b.text(" + lit + "\"]\"), 1, 1); }"
         out += " else if constexpr (requires { v.repr(); }) b.put_str(v.repr(), s);"
         out += mut.copy() + "w.repr()" + bad

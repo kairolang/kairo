@@ -188,6 +188,7 @@ import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::{
     LangAttrs,
     LowerTargets,
+    PreambleHelper,
     WellKnownType,
     to_string,
 }
@@ -4779,10 +4780,28 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
         return WellKnownType::COUNT
     }
 
+    /// The helper that answers query `k` for a T that depends on a generic
+    /// parameter, or None where only Sema can answer. Each member of the
+    /// family above has its row here, the one place that says which of them
+    /// a generic body may ask: C++ spells a safe and an unsafe pointer, a
+    /// class, a struct and an ADT alike, and a tuple record carries nothing
+    /// that marks it, so those stay SC233E for a dependent T; a `T?` is the
+    /// Null record, which C++ tells by its members (LowerTargets::nullable_probe),
+    /// so C++ decides it for each instance.
+    priv static fn _per_instance(k: WellKnownType) -> PreambleHelper {
+        if k == WellKnownType::IsNullable {
+            return PreambleHelper::IsNullable
+        }
+
+        return PreambleHelper::None
+    }
+
     /// A Kairo-only type query -> a literal. Only Sema knows the answer (C++
     /// spells a safe and an unsafe pointer, a class, a struct and an ADT
     /// alike), so a T that depends on a generic parameter has none here: the
-    /// call is answered before any instantiation, as NicheOf's is.
+    /// call is answered before any instantiation, as NicheOf's is. Where
+    /// C++ can answer it (_per_instance) the call stays a test C++ decides
+    /// for each instance.
     priv fn _kairo_trait(self, n: *CallExpr, k: WellKnownType) -> *Expr {
         var *ie?        = n->instance
         var t:   *Type? = null
@@ -4794,7 +4813,26 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
             t = t->canonical
         }
 
-        if t == &null || t->is_dependent() || t->is_instantiation_dependent() {
+        var dep = t == &null || t->is_dependent() || t->is_instantiation_dependent()
+        var ph = EnumLayoutLowering::_per_instance(k)
+        if dep && ph != PreambleHelper::None {
+            var *ni? = dyn_cast<NamedIdentExpr>(n->callee)
+            if ni != &null && ni->generic_args.size() == 1 {
+                var *call = self.synth.preamble_call(
+                    n->range,
+                    ph,
+                    [],
+                    ni->generic_args[0].ty,
+                    n->type_,
+                    Expr::ValueCategory::RValue,
+                )
+
+                call->adopt_sema(n)
+                return call
+            }
+        }
+
+        if dep {
             var b = self.sc->diag->report(
                 DiagID::SC233E,
                 n->range.start,
