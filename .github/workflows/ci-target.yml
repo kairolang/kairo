@@ -195,8 +195,9 @@ jobs:
             mkdir -p build/rel/test-tools/llvm-include build/rel/test-tools/llvm-gen-include
             cp -r Lib/llvm-runtimes/llvm/include/. build/rel/test-tools/llvm-include/
             cp -r "build/cross-llvm/${{ inputs.triple }}/llvm/include/." build/rel/test-tools/llvm-gen-include/
-            # obj/ is build scratch the tests never read.
-            tar -czf out-kairo.tar.gz --exclude=rel/obj -C build rel
+            # obj/ is build scratch the tests never read. A Darwin root is private:
+            # the lit job fetches it again rather than take it from the artifact.
+            tar -czf out-kairo.tar.gz --exclude=rel/obj --exclude='rel/sysroot/*-apple-*' -C build rel
           else
             tar -czf "out-${{ matrix.tool }}.tar.gz" -C build "rel/bin/${{ matrix.tool }}${{ inputs.exe }}"
           fi
@@ -288,6 +289,20 @@ jobs:
         run: |
           python3 Scripts/ci/lit_sysroots.py --repo "$DEPS_REPO" --tag "$LIT_SYSROOTS_TAG" \
             --archive "$LIT_SYSROOTS_ARCHIVE" --sums "$LIT_SYSROOTS_SUMS" --into rel/sysroot
+
+      # The build's artifact leaves out a Darwin root (private); fetch it here
+      # from the same archives the build uses.
+      - name: Add the target's private sysroots
+        env:
+          GH_TOKEN: ${{ secrets.CI_DEPS_TOKEN }}
+        run: |
+          for root in ${{ inputs.sysroot }}; do
+            case "$root" in
+              *-apple-*)
+                python3 Scripts/ci/lit_sysroots.py --repo "$DEPS_REPO" --tag "$SYSROOTS_TAG" \
+                  --archive "sysroot-$root-llvm23.tar.zst" --sums "$SYSROOTS_SUMS" --into rel/sysroot ;;
+            esac
+          done
 
       # A release tree carries share/kairo/{runtimes,sdk-overlays,sysroot} beside
       # its templates; the build stages only the templates. Without them ksys has
