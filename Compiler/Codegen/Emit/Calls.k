@@ -237,7 +237,7 @@ extend EmitIR {
             var h = "::" + LowerTargets::preamble_helper(n->helper_call)
 
             if n->helper_arg != &null {
-                h += "<" + self._spell.type_specifier(n->helper_arg) + ">"
+                h += "<" + self._spell.value_specifier(n->helper_arg) + ">"
             }
 
             self._cg->out()->spell(n->callee->range, h)

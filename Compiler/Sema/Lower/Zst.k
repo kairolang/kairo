@@ -147,6 +147,7 @@ import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import AST::ZeroSized::{
     ZstFieldForm,
     ZstVerdict,
+    zst_align_queried,
     zst_decl_verdict,
     zst_field_form,
     zst_pointee_verdict,
@@ -1033,13 +1034,7 @@ pub class ZstLowering derives ASTWriter<ZstLowering> {
             return out
         }
 
-        var v = zst_verdict(n->type_arg)
-        if v == ZstVerdict::Yes {
-            return self.synth.int_literal(n->range, 0, BuiltinKind::USize)
-        }
-
-        n->instance_sized = v == ZstVerdict::PerInstance
-        return n
+        return self.synth.zst_sized(n)
     }
 
     fn transform_align_of_expr(self, n: *AlignOfExpr) -> *Expr {
@@ -1048,7 +1043,7 @@ pub class ZstLowering derives ASTWriter<ZstLowering> {
             return out
         }
 
-        n->instance_sized = zst_verdict(n->type_arg) != ZstVerdict::No
+        n->instance_sized = zst_align_queried(n->type_arg)
         return n
     }
 

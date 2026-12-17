@@ -138,6 +138,11 @@ import AST::Node::Types::{
     TypeOfType,
 }
 import AST::Visitor::ASTWriter::ASTWriter
+import AST::ZeroSized::{
+    ZstVerdict,
+    zst_align_queried,
+    zst_verdict,
+}
 import Codegen::CodegenICE::codegen_ice
 import Location::SourceRange::SourceRange
 import Sema::Expand::ScopedAllocator::ScopedAllocatorExpand
@@ -374,7 +379,9 @@ pub class RuntimeArrayLowering derives ASTWriter<RuntimeArrayLowering> {
             return out
         }
 
-        var *len  = self._const(at, "rtlen", usz, num, &out)
+        var *len = self._const(at, "rtlen", usz, num, &out)
+        // storage the backend strides by its own sizeof, which a zero-sized
+        // element has too (1): not _element_size
         var *each = SizeOfExpr::create(self.sc->ctx, at, el)
         each->type_          = usz
         each->value_category = Expr::ValueCategory::RValue
@@ -491,6 +498,11 @@ pub class RuntimeArrayLowering derives ASTWriter<RuntimeArrayLowering> {
         var *usize_t? = self.sc->builtin(BuiltinKind::USize)
         var *of?      = dyn_cast<TypeOfType>(n->type_arg)
         if of != &null {
+            // an element with no size makes none: the operand is not evaluated
+            if zst_verdict(unwrap!(ra)->element) == ZstVerdict::Yes {
+                return self.synth.int_literal(n->range, 0, BuiltinKind::USize)
+            }
+
             return self._rta(
                 n->range,
                 PreambleHelper::RtaSize,
@@ -511,9 +523,7 @@ pub class RuntimeArrayLowering derives ASTWriter<RuntimeArrayLowering> {
             )
         }
 
-        var *each = SizeOfExpr::create(self.sc->ctx, n->range, unwrap!(ra)->element)
-        each->type_          = usize_t
-        each->value_category = Expr::ValueCategory::RValue
+        var *each = self._element_size(n->range, unwrap!(ra)->element)
         return self._rta(
             n->range,
             PreambleHelper::RtaBytes,
@@ -532,12 +542,25 @@ pub class RuntimeArrayLowering derives ASTWriter<RuntimeArrayLowering> {
 
         var *ra? = runtime_array_of(n->type_arg)
         while ra != &null {
-            n->type_arg       = unwrap!(ra)->element
-            n->instance_sized = false
-            ra                = runtime_array_of(n->type_arg)
+            n->type_arg = unwrap!(ra)->element
+            ra = runtime_array_of(n->type_arg)
         }
 
+        // ZstLowering stamped the array's own node, an element's is stamped now
+        n->instance_sized = zst_align_queried(n->type_arg)
+
         return out
+    }
+
+    /// `sizeof t` of an element as the program asks it, as ZstLowering
+    /// answers it: this pass runs after it, so the query it builds is answered
+    /// here.
+    priv fn _element_size(self, at: SourceRange, t: *Type) -> *Expr {
+        var *usize_t? = self.sc->builtin(BuiltinKind::USize)
+        var *each     = SizeOfExpr::create(self.sc->ctx, at, t)
+        each->type_          = usize_t
+        each->value_category = Expr::ValueCategory::RValue
+        return self.synth.zst_sized(each)
     }
 
     /// `count(a)`.

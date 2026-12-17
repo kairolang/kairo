@@ -1414,18 +1414,22 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// A runtime-array local or parameter needs the preamble's block even
     /// where no expression names it.
     fn visit_variable_decl(self, n: *Declarations::VariableDecl) -> bool {
-        if runtime_array_of(n->type_) != &null {
+        var *ra? = runtime_array_of(n->type_)
+        if ra != &null {
             self.needs_runtime_array = true
             self.needs_index_check   = true
+            self._note_unit(unwrap!(ra)->element)
         }
 
         return true
     }
 
     fn visit_param_decl(self, n: *Declarations::ParamDecl) -> bool {
-        if runtime_array_of(n->type_) != &null {
+        var *ra? = runtime_array_of(n->type_)
+        if ra != &null {
             self.needs_runtime_array = true
             self.needs_index_check   = true
+            self._note_unit(unwrap!(ra)->element)
         }
 
         return true

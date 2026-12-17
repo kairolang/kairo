@@ -738,7 +738,7 @@ extend EmitIR {
     /// Frame storage a lowering sized (VariableDecl::frame_for):
     /// `alignas(<T's, 16 at least>) unsigned char name[<bytes>]`.
     priv fn _frame_storage(self, n: *VariableDecl) {
-        var e = self._spell.type_specifier(n->frame_for)
+        var e = self._spell.value_specifier(n->frame_for)
         self._cg->out()->spell(
             n->name.range,
             "alignas(alignof(" + e + ") > 16 ? alignof(" + e + ") : 16) unsigned char",

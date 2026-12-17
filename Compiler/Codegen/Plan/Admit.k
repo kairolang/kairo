@@ -1003,6 +1003,7 @@ extend EmitPlan {
                 continue
             }
 
+            self._note_unit(f->type_)
             self._admit_type(f->type_, PlanNeed::Complete)
         }
     }

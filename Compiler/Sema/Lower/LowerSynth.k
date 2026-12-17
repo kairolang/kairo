@@ -98,6 +98,7 @@ import AST::Node::Expressions::{
     NamedInitializerExpr,
     OffsetOfExpr,
     ParenExpr,
+    SizeOfExpr,
     StmtExpr,
     SubscriptExpr,
     TupleLiteralExpr,
@@ -130,7 +131,9 @@ import AST::Node::Types::{
 import AST::Visitor::ASTWriter::ListBuilder
 import AST::ZeroSized::{
     ZstFieldForm,
+    ZstVerdict,
     zst_field_form,
+    zst_verdict,
 }
 import Codegen::CodegenICE::codegen_ice
 import Codegen::Spell::Spell::Speller
@@ -222,6 +225,20 @@ pub class LowerSynth {
 
         self._counter += 1
         return t
+    }
+
+    /// `n`, a `sizeof t`, answered where `t` is zero-sized: 0 where it is in
+    /// every instance, else `n` stamped per instance where only an instance
+    /// knows (SizeOfExpr::instance_sized). ZstLowering and a lowering that
+    /// builds the query after it both ask.
+    pub fn zst_sized(self, n: *SizeOfExpr) -> *Expr {
+        var v = zst_verdict(n->type_arg)
+        if v == ZstVerdict::Yes {
+            return self.int_literal(n->range, 0, BuiltinKind::USize)
+        }
+
+        n->instance_sized = v == ZstVerdict::PerInstance
+        return n
     }
 
     /// A punctuator token with no source bytes behind it (the `=` of a minted
