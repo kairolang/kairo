@@ -1672,6 +1672,12 @@ pub class LangAttrs {
         return "unavailable"
     }
 
+    /// `@must_use` on a function or a method: a call statement that drops
+    /// its result warns (Stmt typing, SC268W).
+    pub static fn must_use() -> string {
+        return "must_use"
+    }
+
     /// Every attribute name above, one per index, then "" past the last.
     /// AttributeCheck's known-name test and its did-you-mean read this, so
     /// an attribute is not "unknown" once its row is listed HERE: a new row
@@ -1776,6 +1782,8 @@ pub class LangAttrs {
                 return LangAttrs::line()
             } case 48 {
                 return LangAttrs::file()
+            } case 49 {
+                return LangAttrs::must_use()
             } default {
                 return ""
             }
@@ -1905,6 +1913,10 @@ pub class LangAttrs {
         }
 
         if word == LangAttrs::unwind() {
+            return "fn"
+        }
+
+        if word == LangAttrs::must_use() {
             return "fn"
         }
 
@@ -2060,6 +2072,10 @@ pub class LangAttrs {
 
         if word == LangAttrs::unwind() {
             return "Let a C++ exception pass through this function"
+        }
+
+        if word == LangAttrs::must_use() {
+            return "Warn when a call statement drops the function's result; `var _ = f()` keeps it on purpose"
         }
 
         if word == LangAttrs::param_inout() {

@@ -4495,6 +4495,9 @@ sema/check/move_param_pointee_use_after_move.k	move.check	params.modes,ptr.kinds
 sema/check/move_tuple.k	move.check	tuples,life.special-members
 sema/check/movecheck_cxx_arm_entry.k	move.check	cxx.exceptions,panic.try-catch,cxx.move-walk
 sema/check/moved_while_borrowed.k	move.check	expr.calls,ptr.kinds
+sema/check/must_use_calls.k	attrs	stmt.bindings,generics.instantiation
+sema/check/must_use_errors.k	attrs	-
+sema/check/must_use_import/must_use_call.k	attrs	mod.import-forms
 sema/check/mutable_copy_source.k	move.check	move.copy,life.special-members
 sema/check/mutable_copy_source_ok.k	move.copy	life.special-members,move.check
 sema/check/naming_conventions.k	names.style	cxx.names,diag.rendering

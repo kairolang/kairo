@@ -104,6 +104,7 @@ import AST::Node::Declarations::{
 }
 import AST::Node::Expressions::{
     AssignOperatorExpr,
+    AwaitExpr,
     BinaryOperatorExpr,
     CallExpr,
     ClosureExpr,
@@ -113,6 +114,7 @@ import AST::Node::Expressions::{
     SubscriptExpr,
     TypeCastExpr,
     UnaryOperatorExpr,
+    UnwrapExpr,
 }
 import AST::Node::PrimaryExpressions::{
     BooleanLiteralExpr,
@@ -144,6 +146,7 @@ import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::NoteText::named_declared_here
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
+import Sema::Check::Attribute::attr_marking
 import Sema::Check::ClassLifecycle::{
     binder_mode_by_instance,
     cannot_copy,
@@ -2849,9 +2852,71 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             )
 
             b.emit()
+        } else if t != &null && !n->has_attribute() {
+            self._warn_dropped_must_use(n->expr)
         }
 
         return n
+    }
+
+    /// The statement `e` is a call (through `await` or `!`) of a function
+    /// marked `@must_use` that returns a value: dropping it warns, and
+    /// `var _ = e` keeps it on purpose. The callee is the declaration the call
+    /// is bound to, so a call through a pointer or a virtual override is judged
+    /// by the declaration it names.
+    priv fn _warn_dropped_must_use(self, e_in: *Expr) {
+        var e: *Expr? = strip_parens(e_in)
+        while true {
+            var *aw? = dyn_cast_if_present<AwaitExpr>(e)
+            if aw != &null {
+                e = strip_parens(aw->operand)
+                continue
+            }
+
+            var *uw? = dyn_cast_if_present<UnwrapExpr>(e)
+            if uw != &null {
+                e = strip_parens(uw->operand)
+                continue
+            }
+
+            break
+        }
+
+        var *call? = dyn_cast_if_present<CallExpr>(e)
+        if call == &null || call->is_poisoned() || call->is_instantiation_dependent() {
+            return
+        }
+
+        if !e_in->range.start.is_valid() || self.dyn()->tu.is_void(call->type_) {
+            return
+        }
+
+        var *f? = dyn_cast_if_present<FunctionDecl>(callee_decl(call))
+        if f == &null {
+            return
+        }
+
+        var m = attr_marking(self.dyn()->sc, f, LangAttrs::must_use())
+        if m.entry == &null {
+            return
+        }
+
+        var nm = self.dyn()->tu.decl_name(unsafe (unwrap!(f) as *Decl))
+        var b = self.dyn()->sc->diag->report(
+            DiagID::SC268W,
+            e_in->range.start,
+            f"the result of '{nm}' is dropped, and '{nm}' is marked {LangAttrs::quoted(LangAttrs::must_use())}",
+        )
+
+        b.first(e_in->range)
+        b.note(unwrap!(m.entry)->range.start, f"'{nm}' was marked {LangAttrs::quoted(LangAttrs::must_use())} here")
+        b.insert(
+            e_in->range.start,
+            "var _ = ",
+            "write 'var _ = ...' to drop the result on purpose",
+        )
+
+        b.emit()
     }
 
     /// `e` is evaluated for its effect only (a whole statement, a `for`

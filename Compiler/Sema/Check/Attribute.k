@@ -2162,6 +2162,26 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             return
         }
 
+        if nm == LangAttrs::must_use() {
+            if !fnd {
+                self._misplaced(
+                    e,
+                    nm,
+                    "applies only to a function or a method",
+                    d->range,
+                    "declaration",
+                )
+            } else if !AttrFacts::bare(e) {
+                self._bad_arg(
+                    e,
+                    e->range,
+                    LangAttrs::quoted(nm) + " takes no arguments",
+                )
+            }
+
+            return
+        }
+
         if nm == LangAttrs::likely()
             || nm == LangAttrs::unlikely()
             || nm == LangAttrs::unpredictable() {

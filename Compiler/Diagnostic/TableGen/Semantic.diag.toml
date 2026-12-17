@@ -5710,11 +5710,12 @@ group = "lint"
     explain = """
     # expression result unused
 
-    the statement has no effect.
+    the statement has no effect, or it drops the result of a call to a
+    function marked '@must_use'.
 
     ## how to fix
 
-    remove it.
+    remove it. to drop a result on purpose, write 'var _ = f()'.
     """
 
 [SC269]
