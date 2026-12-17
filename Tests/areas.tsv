@@ -3128,6 +3128,7 @@ codegen/zst/duck_local_pointer_run.k	layout.zst	generics.instantiation
 codegen/zst/field_address_run.k	layout.zst	generics.instantiation
 codegen/zst/fields_run.k	layout.zst	class.virtual,generics.instantiation
 codegen/zst/fstring_field_address_run.k	layout.zst	fmt.fstrings,generics.instantiation
+codegen/zst/generic_member_lifecycle_run.k	layout.zst	life.special-members,generics.instantiation
 codegen/zst/generic_run.k	layout.zst	generics.instantiation
 codegen/zst/literal_in_place_run.k	layout.zst	expr.literals,life.special-members
 codegen/zst/literal_uncopyable_run.k	layout.zst	expr.literals,move.copy
