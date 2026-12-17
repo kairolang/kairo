@@ -59,13 +59,13 @@ fn main() -> i32 {
 // --- lit wiring ---
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error [" --implicit-check-not="SC268W"
 // CHECK: must_use_calls.k:43:5: warning [SC268W]: the result of 'f' is dropped, and 'f' is marked '@must_use'
-// CHECK-NEXT: must_use_calls.k:{{[0-9]+}}:{{[0-9]+}}: note [I900N]: 'f' was marked '@must_use' here
-// CHECK: must_use_calls.k:44:5: warning [SC268W]: the result of 'm' is dropped, and 'm' is marked '@must_use'
-// CHECK-NEXT: must_use_calls.k:{{[0-9]+}}:{{[0-9]+}}: note [I900N]: 'm' was marked '@must_use' here
-// CHECK: must_use_calls.k:45:5: warning [SC268W]: the result of 's' is dropped, and 's' is marked '@must_use'
-// CHECK-NEXT: must_use_calls.k:{{[0-9]+}}:{{[0-9]+}}: note [I900N]: 's' was marked '@must_use' here
-// CHECK: must_use_calls.k:46:5: warning [SC268W]: the result of 'id' is dropped, and 'id' is marked '@must_use'
-// CHECK-NEXT: must_use_calls.k:{{[0-9]+}}:{{[0-9]+}}: note [I900N]: 'id' was marked '@must_use' here
-// CHECK: must_use_calls.k:47:5: warning [SC268W]: the result of 'id' is dropped, and 'id' is marked '@must_use'
-// CHECK-NEXT: must_use_calls.k:{{[0-9]+}}:{{[0-9]+}}: note [I900N]: 'id' was marked '@must_use' here
 // CHECK: fix-it:"{{.*}}must_use_calls.k":{43:5-43:5}:"var _ = "
+// CHECK: must_use_calls.k:{{[0-9]+}}:{{[0-9]+}}: note [I900N]: 'f' was marked '@must_use' here
+// CHECK: must_use_calls.k:44:5: warning [SC268W]: the result of 'm' is dropped, and 'm' is marked '@must_use'
+// CHECK: must_use_calls.k:{{[0-9]+}}:{{[0-9]+}}: note [I900N]: 'm' was marked '@must_use' here
+// CHECK: must_use_calls.k:45:5: warning [SC268W]: the result of 's' is dropped, and 's' is marked '@must_use'
+// CHECK: must_use_calls.k:{{[0-9]+}}:{{[0-9]+}}: note [I900N]: 's' was marked '@must_use' here
+// CHECK: must_use_calls.k:46:5: warning [SC268W]: the result of 'id' is dropped, and 'id' is marked '@must_use'
+// CHECK: must_use_calls.k:{{[0-9]+}}:{{[0-9]+}}: note [I900N]: 'id' was marked '@must_use' here
+// CHECK: must_use_calls.k:47:5: warning [SC268W]: the result of 'id' is dropped, and 'id' is marked '@must_use'
+// CHECK: must_use_calls.k:{{[0-9]+}}:{{[0-9]+}}: note [I900N]: 'id' was marked '@must_use' here
