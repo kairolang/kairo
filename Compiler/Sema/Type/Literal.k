@@ -1391,7 +1391,7 @@ pub class <T: type> LiteralTyping {
         var run_count = false
         if n->repeat_count != &null {
             var *rc   = unwrap!(n->repeat_count)
-            var *rct? = self.dyn()->type_of(rc, &null)
+            var *rct? = self.dyn()->operand_type(rc, &null)
             if rct == &null || rc->is_poisoned() {
                 self.dyn()->poison_only(n)
                 return &null

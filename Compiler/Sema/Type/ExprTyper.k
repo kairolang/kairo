@@ -1490,6 +1490,16 @@ pub class ExprTyper
         return t
     }
 
+    /// `e`, typed with `hint`, as an operand that needs its value but takes
+    /// no §4 error for a nullable not proven: a range bound, an array extent
+    /// or a repeat count. A place proven non-null here is its value
+    /// (Compiler/Spec/Nullables.md#narrowed-reads), before it hints or
+    /// unifies with a neighbour; one not proven stays the nullable, which
+    /// the integer check of the caller rejects.
+    fn operand_type(self, e: *Expr, hint: *Type?) -> *Type? {
+        return self.value_if_proven(e, self.type_of(e, hint))
+    }
+
     /// # type-denoting expressions
 
     /// The record a type decl denotes in expression position, applying

@@ -1085,7 +1085,7 @@ pub class <T: type> ControlTyping {
 
         if b_lit && !e_lit {
             if hi != &null {
-                et = self._bound_type(hi, &null)
+                et = self.dyn()->operand_type(hi, &null)
             }
 
             var *b_hint? = et
@@ -1093,7 +1093,7 @@ pub class <T: type> ControlTyping {
                 b_hint = lit_t
             }
 
-            bt = self._bound_type(unwrap!(lo), b_hint) // b_lit: lo is there
+            bt = self.dyn()->operand_type(unwrap!(lo), b_hint) // b_lit: lo is there
         } else {
             var b_hint: *Type? = null
             if b_lit {
@@ -1101,7 +1101,7 @@ pub class <T: type> ControlTyping {
             }
 
             if lo != &null {
-                bt = self._bound_type(lo, b_hint)
+                bt = self.dyn()->operand_type(lo, b_hint)
             }
 
             var *e_hint? = bt
@@ -1110,7 +1110,7 @@ pub class <T: type> ControlTyping {
             }
 
             if hi != &null {
-                et = self._bound_type(hi, e_hint)
+                et = self.dyn()->operand_type(hi, e_hint)
             }
         }
 
@@ -1125,7 +1125,7 @@ pub class <T: type> ControlTyping {
         var b_inst = !n->as_iterable && bt == &null && expr_instance_typed(lo)
         var e_inst = !n->as_iterable && et == &null && expr_instance_typed(hi)
         if b_inst || e_inst {
-            // The other bound's type as `_bound_type` read it: a narrowed
+            // The other bound's type as `operand_type` read it: a narrowed
             // nullable bound is its value.
             var other:   *Expr? = null
             var other_t: *Type? = null
@@ -1220,14 +1220,6 @@ pub class <T: type> ControlTyping {
         }
 
         return r
-    }
-
-    /// A range bound, typed: a nullable place proven non-null here is its
-    /// value (Compiler/Spec/Nullables.md#narrowed-reads), as an operator's
-    /// operand is, before it hints the other bound or unifies with it. One
-    /// not proven stays the nullable, which the integer check rejects.
-    priv fn _bound_type(self, e: *Expr, hint: *Type?) -> *Type? {
-        return self.dyn()->value_if_proven(e, self.dyn()->type_of(e, hint))
     }
 
     /// `e` is a range bound with no type of its own: an untyped literal, or

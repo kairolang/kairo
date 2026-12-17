@@ -1197,6 +1197,7 @@ codegen/arrays/index_runtime_in_range_run.k	arrays	lib.bounds
 codegen/arrays/index_runtime_read_fail.k	arrays	lib.bounds,panic.crash
 codegen/arrays/index_runtime_write_fail.k	arrays	lib.bounds,lower.sequencing
 codegen/arrays/index_signed_negative_fail.k	arrays	lib.bounds,panic.crash
+codegen/arrays/narrowed_extent_run.k	arrays	null.narrowing
 codegen/arrays/optional_chain_members_run.k	arrays	lib.slice,null.operators,eval.constants
 codegen/arrays/repeat_const_run.k	arrays	expr.literals,lib.vector,layout.records
 codegen/arrays/repeat_copyable_param_run.k	arrays	expr.literals,generics.instantiation,move.copy
@@ -5792,6 +5793,7 @@ sema/nullable/loop_local_value.k	null.narrowing	flow.control
 sema/nullable/loops.k	null.narrowing	flow.control
 sema/nullable/match_dropped_null_arm_unchecked.k	null.narrowing	match.patterns
 sema/nullable/match_null_first.k	null.narrowing	match.patterns
+sema/nullable/narrow_array_extent.k	null.narrowing	arrays
 sema/nullable/narrow_basic.k	null.narrowing	-
 sema/nullable/narrowed_arg_note_names_mismatch.k	expr.overloads	null.narrowing
 sema/nullable/narrowed_cast_else_if_loop_unproven.k	null.narrowing	conv.casts

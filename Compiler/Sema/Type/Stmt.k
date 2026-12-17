@@ -2020,7 +2020,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             var *a = cast<FixedArrayType>(unwrap!(s))
             if a->runtime_extent && a->size_expr != &null {
                 var *x   = unwrap!(a->size_expr)
-                var *et? = self.dyn()->type_of(x, &null)
+                var *et? = self.dyn()->operand_type(x, &null)
                 if et != &null && !x->is_poisoned() && !self.dyn()->tu.is_integer(et) {
                     self.dyn()->sc->diag->report(
                         DiagID::SC407E,
@@ -2294,7 +2294,11 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         var have_n = l->elements.size() as u64
         var known  = true
         if l->repeat_count != &null {
-            var ct: *Type? = self.dyn()->type_of(l->repeat_count, &null)
+            var ct: *Type? = self.dyn()->operand_type(
+                unwrap!(l->repeat_count),
+                &null,
+            )
+
             if unwrap!(l->repeat_count)->is_poisoned() {
                 return false
             }
