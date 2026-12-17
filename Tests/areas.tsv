@@ -4403,6 +4403,8 @@ sema/check/generic_fn_value_bounds.k	iface.conformance	generics.instantiation,ex
 sema/check/generic_instance_no_default.k	life.init	life.special-members,generics.instantiation,stmt.bindings
 sema/check/generic_member_no_slot.k	class.virtual	-
 sema/check/generic_overload_no_viable.k	expr.overloads	generics.instantiation,expr.calls
+sema/check/generic_param_reuse_errors.k	resolve.names	generics.instantiation,extend
+sema/check/generic_param_reuse_ok.k	generics.instantiation	resolve.names
 sema/check/generic_plain_enum.k	enum.plain	generics.specialization
 sema/check/generic_record_bounds_forwarded.k	resolve.members	iface.conformance,generics.instantiation
 sema/check/generic_record_bounds_type_positions.k	resolve.members	iface.conformance,generics.instantiation,generics.unbounded

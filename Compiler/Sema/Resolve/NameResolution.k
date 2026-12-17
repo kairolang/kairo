@@ -2854,6 +2854,10 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             return
         }
 
+        if d != &null && isa<Declarations::GenericParamDecl>(unwrap!(d)) {
+            self._reject_reused_type_param(imm, unwrap!(d), at)
+        }
+
         var *frame = &self.locals[self.locals.size() - 1]
         var prev_i = frame->index_of(imm)
         if prev_i != usize::MAX {
@@ -2911,6 +2915,40 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         self.sc->trace.declare(imm, unwrap!(d), at, sh.decl, sh.via, sh.found_in)
 
         frame->declare(imm, d)
+    }
+
+    /// `d` is a type parameter spelled like one an enclosing frame declares:
+    /// `fn <T> get` inside `class <T> Box`, a nested `class <T>`, a closure's
+    /// `<T>` inside `fn <T>`. Inside the enclosing declaration the name is
+    /// taken, and the backend's templates refuse to redeclare it, so it is
+    /// reported here instead of as three backend errors.
+    priv fn _reject_reused_type_param(self, imm: u32, d: *Decl, at: SourceRange) {
+        var n = self.locals.size()
+        for var i: usize = 1; i < n; ++i {
+            var *outer = &self.locals[n - 1 - i]
+            var *prev? = outer->find(imm)
+            if prev == &null || !isa<Declarations::GenericParamDecl>(unwrap!(prev)) {
+                continue
+            }
+
+            var nm = self.sc->imm_table()->get_ident(imm)
+            var b = self.sc->diag->report(
+                DiagID::R081E,
+                at.start,
+                f"'{nm}' already names a type parameter of the enclosing declaration, so it cannot name this one",
+            )
+
+            b.first(at)
+            b.note(
+                DiagCode(DiagID::R081N),
+                unwrap!(prev)->range.start,
+                f"'{nm}' is declared here",
+            )->child_first(unwrap!(prev)->range)
+
+            b.emit()
+            d->poison()
+            return
+        }
     }
 
     /// True for a binding that can be redeclared in the same frame. Only

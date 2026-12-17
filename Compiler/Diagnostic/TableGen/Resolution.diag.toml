@@ -2072,6 +2072,34 @@ group = "imports"
     module scope.
     """
 
+[R081]
+brief = "type parameter named like one of the enclosing declaration"
+group = "generics"
+
+    [R081.E]
+    explain = """
+    # a type parameter reuses the name of an enclosing one
+
+    inside a generic class, struct, enum, interface, extension or function, its type parameters are
+    in scope everywhere in the body. a type parameter list that opens inside it, a method's
+    `<T>` in `class <T>`, a nested generic type or a closure's `<T>` in a generic function, cannot
+    use a name that is already taken: there would be two things called `T` in one body.
+
+    ```kairo
+    class <T> Box {
+        fn <T> get(self, x: T) -> T { return x }    // error R081E: 'T' is the parameter of 'Box'
+    }
+    ```
+
+    ## how to fix
+
+    rename the inner parameter and its uses (`fn <U> get(self, x: U) -> U`), or drop it when the
+    class's own `T` is what is meant (`fn get(self, x: T) -> T`).
+    """
+
+    [R081.N]
+    explain = "Points at the type parameter of the enclosing declaration."
+
 [R090]
 brief = "unsafe 'ffi' export beside a safe function of the same name"
 group = "redeclaration"
