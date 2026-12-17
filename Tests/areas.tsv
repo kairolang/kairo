@@ -4140,6 +4140,8 @@ sema/check/array_index_constant_oob.k	arrays	sema.core
 sema/check/array_literal_compare_extent_errors.k	expr.literals	arrays
 sema/check/array_literal_value_extent_dependent_errors.k	expr.literals	arrays,generics.instantiation
 sema/check/array_literal_value_extent_errors.k	expr.literals	arrays,generics.instantiation
+sema/check/array_too_large.k	arrays	eval.constants,types.primitives
+sema/check/array_too_large_32bit.k	arrays	types.primitives
 sema/check/assign_deleted.k	life.special-members	sema.const,move.copy
 sema/check/assoc_bound_priv_member.k	iface.assoc-types	iface.conformance,resolve.visibility
 sema/check/assoc_conformance_errors.k	iface.assoc-types	iface.conformance,generics.specialization

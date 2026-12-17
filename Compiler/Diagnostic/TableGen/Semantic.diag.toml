@@ -10683,3 +10683,31 @@ group = "attributes"
 
     copy the value into a local, work on the local, and store it back: `var v = p.v; bump(&v); p.v = v`, or `var v = p.v; v.twice(); p.v = v`. reading and assigning the field (`p.v += 1`) need no reference. where a raw pointer is meant, write `unsafe &p.v`. a type no wider than the cap, such as `u8` in a `@packed` record, has an address.
     """
+
+[SC498]
+brief = "fixed array larger than the largest object of the target"
+group = "type-check"
+
+    [SC498.E]
+    explain = """
+    # fixed array larger than the largest object of the target
+
+    a fixed array `[T; N]` takes `N` times the size of `T` bytes, and no object may take more bytes than
+    the target allows: 2^61 - 1 on a 64-bit target and 2^32 - 1 on a 32-bit one. a longer array cannot
+    be declared, so it does not compile. the message names the length, the size of one element, the
+    target and the limit. a size that wraps 64 bits when multiplied is too large as well, and a
+    zero-sized element (`void`, a record with no fields) takes no bytes at any length. when the
+    element is a record the size known here is a lower bound, so an array of records can still be
+    too large for the backend below the length the message names.
+
+    ```kairo
+    var a: [u8; 2305843009213693951]    // fine on a 64-bit target
+    var b: [u8; 2305843009213693952]    // error SC498E: larger than the largest object
+    var c: [void; 4611686018427387904]  // fine: no bytes at any length
+    ```
+
+    ## how to fix
+
+    shorten the array, or keep the elements in a heap container such as a vector. a length computed
+    from an `eval` call that wraps is the usual cause: check the arithmetic.
+    """

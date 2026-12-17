@@ -1287,7 +1287,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             if c.ok && !c.overflow && !c.neg && ce.const_decl == &null {
                 self._vx_check_folded(&ce)
                 if !self._runtime_rows(n, elem) {
-                    n->canonical = self.sc->types->array(elem, c.mag)
+                    self._set_extent(n, elem, c.mag)
                 }
 
                 return
@@ -1379,7 +1379,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 }
 
                 if !self._runtime_rows(n, elem) {
-                    n->canonical = self.sc->types->array(elem, vt->vmag)
+                    self._set_extent(n, elem, vt->vmag)
                 }
 
                 return
@@ -1399,8 +1399,23 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         if !self._runtime_rows(n, elem) {
-            n->canonical = self.sc->types->array(elem, extent)
+            self._set_extent(n, elem, extent)
         }
+    }
+
+    /// `n` is `[elem; extent]` with an extent Sema knows: its canonical, unless
+    /// the array is larger than the largest object of the target, which the
+    /// backend would refuse with an error that names no Kairo rule.
+    priv fn _set_extent(self, n: *FixedArrayType, elem: *Type?, extent: u64) {
+        var why = ConstEval(self.sc).tu.array_too_large(elem, extent)
+        if !why.is_empty() {
+            var at = if (n->size_expr != &null) => (unwrap!(n->size_expr)->range) else => n->range
+            self.sc->diag->report(DiagID::SC498E, at.start, why).first(at)->emit()
+            n->poison()
+            return
+        }
+
+        n->canonical = self.sc->types->array(elem, extent)
     }
 
     /// `[[T; n]; 4]`: rows of a run-time length give the array a run-time

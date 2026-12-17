@@ -1455,6 +1455,20 @@ pub class SemaContext {
         return unwrap!(self.ctx->get_imm_table())
     }
 
+    /// The triple the program is built for, as a diagnostic names it.
+    pub fn target_name(self) -> string {
+        var *ci = self.ctx->ci
+        if is_null_addr(ci) {
+            return "this target"
+        }
+
+        if ci->target.effective_triple.size() > 0 {
+            return ci->target.effective_triple.copy()
+        }
+
+        return ci->target.triple.copy()
+    }
+
     /// The compile targets the Microsoft C++ ABI (an `-msvc` triple): its
     /// parameter destruction differs from Itanium's. Bit-fields are
     /// ms_bitfields' question, true on more targets.

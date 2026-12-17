@@ -1548,6 +1548,18 @@ pub class <T: type> LiteralTyping {
             return self.dyn()->sc->types->runtime_array(elem)
         }
 
+        // only `[x; n]` has a count that can outgrow the target's largest object
+        var too_big = ""
+        if n->repeat_count != &null {
+            too_big = self.dyn()->tu.array_too_large(elem, count as u64)
+        }
+
+        if !too_big.is_empty() {
+            self.dyn()->fail(unwrap!(n->repeat_count), DiagID::SC498E, too_big)
+            self.dyn()->poison_only(n)
+            return &null
+        }
+
         return self.dyn()->sc->types->array(elem, count as u64)
     }
 

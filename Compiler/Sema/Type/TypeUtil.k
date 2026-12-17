@@ -3968,6 +3968,79 @@ pub class TypeUtil {
         return ""
     }
 
+    /// The fewest bytes a value of `t` takes, which is what a size check
+    /// can state without asking the backend: 0 for a zero-sized type and
+    /// for one still dependent (nothing is known yet), the exact size of a
+    /// builtin, a pointer and an array of those, and 1 for any other type,
+    /// whose layout only the backend knows and which is never smaller.
+    pub fn min_size_bytes(self, t: *Type?) -> u64 {
+        if t == &null || self.is_zero_sized(t) {
+            return 0
+        }
+
+        var *c? = canon_unqual(
+            if (t->canonical != &null) => (t->canonical) else => t,
+        )
+
+        if c == &null || c->is_dependent() || c->is_instantiation_dependent() {
+            return 0
+        }
+
+        if isa<Types::FixedArrayType>(c) {
+            var *fa = cast<Types::FixedArrayType>(c)
+            if !fa->has_number() {
+                return 0
+            }
+
+            var each = self.min_size_bytes(fa->element)
+            if each != 0 && fa->size_bits > u64::MAX / each {
+                return u64::MAX
+            }
+
+            return each * fa->size_bits
+        }
+
+        var bytes: u64 = 1
+        if isa<BuiltinType>(c) && cast<BuiltinType>(c)->lang_decl == &null {
+            bytes = c->size_bits / 8
+        }
+
+        if isa<Types::PointerType>(c) {
+            bytes = c->size_bits / 8
+        }
+
+        return if (bytes == 0) => 1 else => bytes
+    }
+
+    /// The most bytes one object may take on this target: the clang limit,
+    /// the width of `size_t` capped at 61 bits (ConstantArrayType::getMaxSizeBits),
+    /// so a size is at most 2^bits - 1.
+    pub fn max_object_bytes(self) -> u64 {
+        var bits = self.pointer_width()
+        if bits > 61 {
+            bits = 61
+        }
+
+        var one: u64 = 1
+        return (one << (bits as u64)) - 1
+    }
+
+    /// The error text for `[elem; extent]` when it is larger than the largest
+    /// object of the target, or "" when it fits. A zero-sized element fits
+    /// at any length. The product is never formed: `extent` is compared with
+    /// the most elements of that size one object holds, so a size that
+    /// would wrap 64 bits is too large like any other.
+    pub fn array_too_large(self, elem: *Type?, extent: u64) -> string {
+        var each  = self.min_size_bytes(elem)
+        var limit = self.max_object_bytes()
+        if each == 0 || extent <= limit / each {
+            return ""
+        }
+
+        var unit = if (each == 1) => "byte" else => "bytes"
+        return f"an array of {extent} elements, each at least {each} {unit}, is larger than the largest object on {self.sc->target_name()}, {limit} bytes"
+    }
+
     /// The list literal an array field is initialized with, when
     /// FieldInitLowering lowers it one leaf element at a time (a thunk
     /// each): an instance or static field, its element an array again

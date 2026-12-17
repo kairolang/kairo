@@ -191,7 +191,7 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
         }
 
         if !self._target_supports() {
-            var triple = self._triple()
+            var triple = self.sc->target_name()
             var b = self.sc->diag->report(
                 DiagID::SC137E,
                 at.start,
@@ -826,19 +826,6 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
             || a == "arm64"
             || a == "arm64e"
             || a == "aarch64_be"
-    }
-
-    priv fn _triple(self) -> string {
-        var *ci = self.sc->ctx->ci
-        if is_null_addr(ci) {
-            return "this target"
-        }
-
-        if ci->target.effective_triple.size() > 0 {
-            return ci->target.effective_triple.copy()
-        }
-
-        return ci->target.triple.copy()
     }
 
     /// # spelling
