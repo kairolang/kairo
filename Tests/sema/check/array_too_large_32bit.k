@@ -8,7 +8,7 @@ var past_u8: [u8; 4294967296]
 // CHECK: :[[@LINE+1]]:21: error [SC498E]: an array of 1073741824 elements, each at least 4 bytes, is larger than the largest object on {{[^,]*}}, 4294967295 bytes
 var past_u32: [u32; 1073741824]
 
-// CHECK: :[[@LINE+1]]:21: error [SC498E]: an array of 1073741824 elements, each at least 4 bytes, is larger than the largest object on {{[^,]*}}, 4294967295 bytes
+// CHECK: :[[@LINE+1]]:25: error [SC498E]: an array of 1073741824 elements, each at least 4 bytes, is larger than the largest object on {{[^,]*}}, 4294967295 bytes
 var past_usize: [usize; 1073741824]
 
 // CHECK: :[[@LINE+1]]:29: error [SC498E]: an array of 65537 elements, each at least 65536 bytes, is larger than the largest object on {{[^,]*}}, 4294967295 bytes
