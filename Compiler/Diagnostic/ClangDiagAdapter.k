@@ -1261,14 +1261,25 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
         }
 
         self._g.on = false
-        var ai = self._anchor()
+        var ai   = self._anchor()
+        var skip = usize::MAX
         if ai != usize::MAX {
-            self._reanchor_group(ai)
-            return
+            if !self._at_tu_anchor(self._g.at) {
+                self._reanchor_group(ai)
+                return
+            }
+
+            // A helper's own error (a static_assert of its body) keeps
+            // clang's code and text: it is no template of the user's that
+            // does not compile. Only its place moves, to the frame that
+            // reached the helper; that frame is the primary now, not a note.
+            self._g.at = self._g.notes[ai].at
+            self._g.hl.clear()
+            skip = ai
         }
 
         self._emit_held()
-        self._replay()
+        self._replay(skip)
     }
 
     priv fn _flush_all(self) {
@@ -1287,8 +1298,8 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
 
     /// The group as clang reported it, at clang's location, every note in
     /// order. A Kairo record it fails to copy adds the Kairo reason and
-    /// the `const` fix (_explain_copy).
-    priv fn _replay(self) {
+    /// the `const` fix (_explain_copy). Note `skip` is left out.
+    priv fn _replay(self, skip: usize) {
         var *b = @create DiagBuilder(
             self.sink,
             self._g.code.copy(),
@@ -1314,7 +1325,9 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
         }
 
         for var i: usize = 0; i < self._g.notes.size(); ++i {
-            self._note_into(b, i)
+            if i != skip {
+                self._note_into(b, i)
+            }
         }
 
         if self._g.explained() {
@@ -1345,6 +1358,8 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
     /// template made clang instantiate the body that does not compile; an
     /// error already in the user's Kairo code is reported where it is. So is
     /// a warning, _reanchor_group's text says the template does not compile.
+    /// An error at the TU anchor is a helper's own, which the user's code
+    /// reached by one call: the INNERMOST user frame, the call itself.
     priv fn _anchor(self) -> usize {
         var sev = self._g.code.severity()
         if !self.reanchor
@@ -1353,10 +1368,14 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
             return usize::MAX
         }
 
-        var found = usize::MAX
+        var innermost = self._at_tu_anchor(self._g.at)
+        var found     = usize::MAX
         for var i: usize = 0; i < self._g.notes.size(); ++i {
             if self._g.notes[i].frame && self._user_kairo(self._g.notes[i].at) {
                 found = i
+                if innermost {
+                    break
+                }
             }
         }
 
@@ -1368,7 +1387,17 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
     /// are anchored at byte 0 of the file (EmitSink::tu_anchor), so an error
     /// in a helper's body, or a frame that names one, is no place of the user's.
     priv fn _user_kairo(self, r: SourceRange) -> bool {
-        if !r.is_valid() || !self._in_kairo_source(r) || self.ksm->get_offset(r.start) == 0 {
+        return self._user_file(r) && self.ksm->get_offset(r.start) != 0
+    }
+
+    /// `r` is byte 0 of a user's `.k` file: where a helper's tokens sit.
+    priv fn _at_tu_anchor(self, r: SourceRange) -> bool {
+        return self._user_file(r) && self.ksm->get_offset(r.start) == 0
+    }
+
+    /// `r` is in a `.k` file outside the library roots.
+    priv fn _user_file(self, r: SourceRange) -> bool {
+        if !r.is_valid() || !self._in_kairo_source(r) {
             return false
         }
 

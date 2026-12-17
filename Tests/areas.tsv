@@ -2631,6 +2631,7 @@ codegen/panic/crash_under_handler.k	panic.crash	panic.lowering
 codegen/panic/crash_user_crash_with.k	panic.crash	pp.macros,parse.expr
 codegen/panic/crash_wildcard_import.k	panic.crash	pp.macros,resolve.names,mod.import-forms
 codegen/panic/duck_discard.k	panic.lowering	generics.unbounded,panic.sets,diag.registry,diag.rendering
+codegen/panic/duck_helper_anchor.k	panic.lowering	generics.unbounded,diag.rendering
 codegen/panic/duck_operators.k	panic.lowering	generics.unbounded,ops.overloading,diag.registry,diag.rendering
 codegen/panic/edge.k	panic.lowering	panic.try-catch,class.virtual
 codegen/panic/eval_for_return_slot.k	eval.if	panic.lowering,stmt.bindings
