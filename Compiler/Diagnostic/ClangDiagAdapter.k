@@ -1363,9 +1363,12 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
         return found
     }
 
-    /// `r` is in a `.k` file outside the library roots.
+    /// `r` is in a `.k` file outside the library roots, and is not where a
+    /// TU's helpers sit: their tokens have no Kairo bytes of their own and
+    /// are anchored at byte 0 of the file (EmitSink::tu_anchor), so an error
+    /// in a helper's body, or a frame that names one, is no place of the user's.
     priv fn _user_kairo(self, r: SourceRange) -> bool {
-        if !r.is_valid() || !self._in_kairo_source(r) {
+        if !r.is_valid() || !self._in_kairo_source(r) || self.ksm->get_offset(r.start) == 0 {
             return false
         }
 

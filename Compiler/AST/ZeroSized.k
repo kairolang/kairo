@@ -588,5 +588,23 @@ pub fn zst_decl_uses_helpers(d: *Decl?) -> bool {
         }
     }
 
+    // a payload field of an enum: its variants' stored fields, which
+    // decl_fields does not list
+    if en != &null {
+        for var i: usize = 0; i < en->variants.size(); ++i {
+            var *v = en->variants[i]
+            if is_null_addr(v) || v->is_pack_expansion {
+                continue
+            }
+
+            var ps = variant_stored_payload(v)
+            for var j: usize = 0; j < ps.size(); ++j {
+                if !is_null_addr(ps[j]) && zst_field_form(ps[j]) != ZstFieldForm::Plain {
+                    return true
+                }
+            }
+        }
+    }
+
     return false
 }

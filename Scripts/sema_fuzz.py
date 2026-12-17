@@ -1930,7 +1930,7 @@ def s_expected(g: Gen, n: int):
     # type the call is expected to have: `var b: Box<i64> = Box(6)` is a Box<i64>.
     ty, size = g.pick(("i64", 8), ("i32", 4), ("u8", 1), ("i16", 2), ("f32", 4), ("f64", 8))
     k = g.k()
-    where = g.pick("decl", "call", "arg", "push", "nest", "assign")
+    where = g.pick("decl", "call", "arg", "push", "insert", "fnarg", "alt", "nest", "assign")
     b = f"ExBox{n}"
     decls = (f"class <U> {b} {{\n    pub var v: U\n    pub fn {b}(self, v: U) {{ self.v = v }}\n}}\n"
              f"fn <U> exmk{n}(x: U) -> {b}<U> {{ return {b}<U>(x) }}\n"
@@ -1948,6 +1948,16 @@ def s_expected(g: Gen, n: int):
         body = lambda w: [f"v += exarg{n}({_call(b, [ty], str(k), w)})"]
     elif where == "push":
         body = lambda w: [f"var bs{n}: [{b}<{ty}>]", f"bs{n}.push({_call(b, [ty], str(k), w)})", f"v += {show(f'bs{n}[0]')}"]
+    elif where == "insert":
+        body = lambda w: [f"var bs{n}: [{b}<{ty}>]", f"bs{n}.insert(0, {_call(b, [ty], str(k), w)})", f"v += {show(f'bs{n}[0]')}"]
+    elif where == "fnarg":
+        body = lambda w: [f"v += exarg{n}({_call(f'exmk{n}', [ty], str(k), w)})"]
+    elif where == "alt":
+        # candidates that disagree at the argument: the call is tried at each one's type
+        decls += f"fn exalt{n}(b: {b}<i64>) -> i32 {{ return 1 }}\nfn exalt{n}(b: {b}<f32>) -> i32 {{ return 8 }}\n"
+        head = g.pick(b, f"exmk{n}")
+        body = lambda w: [f"v += exalt{n}({_call(head, ['f32'], f'{k}.5', w)})"]
+        return decls, body, 8
     else:
         inner = lambda w: _call(b, [ty], str(k), w)
         body = lambda w: [f"var e{n}: {b}<{b}<{ty}>> = {_call(b, [f'{b}<{ty}>'], inner(w), w)}",

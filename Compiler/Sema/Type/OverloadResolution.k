@@ -933,6 +933,10 @@ pub class OverloadResolution {
     /// its resolution, and by infer_construction / infer_fields for a
     /// construction; null on every other call.
     pub var expect: *Type? = null
+    /// `expect` is one guess among several (CallTyping::_trial_ctor and
+    /// _trial_call): an integer literal the guessed type cannot hold is no
+    /// match, where for the only expected type it is reported as the literal.
+    pub var trial: bool = false
 
     fn OverloadResolution(self) {
         self.conv = &null
@@ -4949,7 +4953,7 @@ pub class OverloadResolution {
             return xt
         }
 
-        if a->lit == LitKind::Int && self.tu.is_integer(xt) {
+        if a->lit == LitKind::Int && self.tu.is_integer(xt) && !self.trial {
             return xt
         }
 

@@ -1118,7 +1118,7 @@ extend EmitIR {
             self._ice(n->range, "EmitIR: '@cxx::new' not typed as a pointer")
         }
 
-        var ty = self._spell._type(cast<PointerType>(unwrap!(c))->pointee)
+        var ty = self._spell.value_decl(cast<PointerType>(unwrap!(c))->pointee, "")
         // the `unsafe` prefix on the construction only selected its
         // constructor; the backend builds what is under it
         var *init = unwrap!(construction_of(n->init))

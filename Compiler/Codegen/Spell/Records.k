@@ -26,10 +26,7 @@ import AST::Context::InstantiationRegistry::{
     InstantiationRegistry,
 }
 import AST::DeclFacts
-import AST::LangItems::{
-    LowerTargets,
-    WellKnownType,
-}
+import AST::LangItems::LowerTargets
 import AST::Node::Base::{
     Decl,
     Type,
@@ -634,20 +631,12 @@ extend Speller {
         return true
     }
 
-    /// `d` is the Null lang item's pattern, the record every `T?` lowers to.
-    /// A `void?` holds the unit class: C++ has no object of type `void`.
-    priv fn _is_null_item(self, d: *Decl?) -> bool {
-        if is_null_addr(self._cg) || self._cg->tu == &null {
-            return false
-        }
-
-        var *gs = unwrap!(self._cg->tu)->global_scope
-        if is_null_addr(gs) {
-            return false
-        }
-
-        var *nd? = gs->well_known()->get(WellKnownType::Null)
-        return nd != &null && d != &null && Speller::rep(d) == Speller::rep(nd)
+    /// A `void` argument of `d`'s instances is spelled as the unit class
+    /// (args_str), unless `d` holds the unit itself (EnumDecl::adt_void_unit:
+    /// the Panic lang item, whose payloads name `__kairo_nv<T>`).
+    priv fn _void_arg_is_unit(self, d: *Decl?) -> bool {
+        var *en? = dyn_cast_if_present<Declarations::EnumDecl>(Speller::rep(d))
+        return en == &null || !unwrap!(en)->adt_void_unit
     }
 
     prot fn _record(self, r: *RecordType, subst: *InstanceEntry?, scope: *Decl?) -> string {
@@ -774,7 +763,7 @@ extend Speller {
                     scope,
                     false,
                     Speller::pack_start(unwrap!(e)->primary),
-                    self._is_null_item(unwrap!(e)->primary),
+                    self._void_arg_is_unit(unwrap!(e)->primary),
                 ),
                 scope,
             )
@@ -793,7 +782,7 @@ extend Speller {
                 scope,
                 false,
                 Speller::pack_start(d),
-                self._is_null_item(d),
+                self._void_arg_is_unit(d),
             )
         }
 
@@ -1037,7 +1026,7 @@ extend Speller {
                         ps += ", "
                     }
 
-                    ps += self.type_specifier(els[i], &null)
+                    ps += self.value_specifier(els[i], &null)
                 }
 
                 return ps
@@ -1045,10 +1034,10 @@ extend Speller {
         } else {
             // An instance's argument as the template has it: an array is
             // its record (type_specifier), which the parameter's `const &`
-            // or `*` may follow.
+            // or `*` may follow; `void` is the unit class.
             var *t? = self.subst_for(g, subst)
             if t != &null {
-                return self.type_specifier(t, &null)
+                return self.value_specifier(t, &null)
             }
         }
 

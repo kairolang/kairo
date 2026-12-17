@@ -46,14 +46,19 @@ import AST::Node::Base::{
     Decl,
     Expr,
     Stmt,
+    Type,
 }
 import AST::Node::Casting::{
     cast,
     isa,
 }
-import AST::Node::Declarations::ParamDecl
+import AST::Node::Declarations::{
+    FunctionDecl,
+    ParamDecl,
+}
 import AST::Node::Expressions::{
     CallExpr,
+    ClosureExpr,
     ParenExpr,
     StmtExpr,
     TupleLiteralExpr,
@@ -84,6 +89,9 @@ pub class UnitLowering derives ASTWriter<UnitLowering> {
     /// The last statement of the statement expression being rewritten: its
     /// value, never dropped.
     priv var _tail: *Stmt? = null
+    /// The declared return type of the function or closure being rewritten,
+    /// null when none or inferred.
+    priv var _ret: *Type? = null
 
     fn UnitLowering(self, sc: *SemaContext) {
         self.sc    = sc
@@ -132,6 +140,22 @@ pub class UnitLowering derives ASTWriter<UnitLowering> {
         return out
     }
 
+    fn transform_function_decl(self, n: *FunctionDecl) -> [*Decl] {
+        var *saved? = self._ret
+        self._ret = n->return_type
+        var out = ASTWriter<UnitLowering>::transform_function_decl(self, n)
+        self._ret = saved
+        return out
+    }
+
+    fn transform_closure_expr(self, n: *ClosureExpr) -> *Expr {
+        var *saved? = self._ret
+        self._ret = n->return_type
+        var *out = ASTWriter<UnitLowering>::transform_closure_expr(self, n)
+        self._ret = saved
+        return out
+    }
+
     fn transform_param_decl(self, n: *ParamDecl) -> [*Decl] {
         if n->default_val != &null && self.tu.is_void(self.tu.param_value_type(n)) {
             self._top = self._whole(n->default_val)
@@ -151,9 +175,12 @@ pub class UnitLowering derives ASTWriter<UnitLowering> {
         return self.unit_after(out)
     }
 
-    /// `return ()` or `return u` (`u` a `void` local) -> `return`.
+    /// `return ()` or `return u` (`u` a `void` local) -> `return`, in what
+    /// returns `void`: a `void?` or a `T` at `void` returns the unit.
     pub fn drop_unit_return(self, n: *ReturnStmt) {
-        if n->value != &null && self._unit_read(unwrap!(n->value)) {
+        if n->value != &null
+            && (self._ret == &null || self.tu.is_void(self._ret))
+            && self._unit_read(unwrap!(n->value)) {
             n->value = &null
         }
     }

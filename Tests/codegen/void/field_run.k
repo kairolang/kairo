@@ -12,7 +12,7 @@ struct <T> Wrap { var x: T; var y: u8 }
 fn unit() -> void { }
 
 fn main() -> i32 {
-    if sizeof Tag != 1 || sizeof Only != 0 || sizeof Nest != 3 { return 1 }
+    if sizeof Tag != 1 || sizeof Only != 0 || sizeof Nest != 4 { return 1 }
     if sizeof Held != 4 || alignof Only != 1 { return 2 }
 
     var a = Tag { v: (), x: 7 }

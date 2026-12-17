@@ -312,6 +312,12 @@ pub class <T: type> CallTyping {
     /// is typed: an argument's own call sets and clears it for itself.
     priv var _call_expect: *Type? = null
 
+    /// The types the call `_alts_node` may be expected to have: its place
+    /// takes one parameter type per candidate and the candidates disagree
+    /// (_type_call_args). The call tries each and keeps the one it can be.
+    priv var _alts:      [*Type]
+    priv var _alts_node: *CallExpr? = null
+
     /// # argument plumbing
 
     /// Type `e` now unless it is an untyped literal, and describe it.
@@ -2393,6 +2399,41 @@ pub class <T: type> CallTyping {
                                recv:         *Type? = &null,
                                seed:         *Type? = &null,
                                expect:       *Type? = &null) -> *Type? {
+        var ts: [*Type]
+        if !self._slot_types(
+            all,
+            list,
+            i,
+            has_receiver,
+            &ts,
+            recv,
+            seed,
+            expect,
+        ) {
+            return &null
+        }
+
+        for var k: usize = 1; k < ts.size(); ++k {
+            if ts[k] != ts[0] {
+                return &null
+            }
+        }
+
+        return if (ts.size() == 0) => &null else => ts[0]
+    }
+
+    /// The parameter type each candidate in `all` has at argument `i`, one
+    /// per candidate, appended to `out`; false when some candidate has none
+    /// that is known (the rest of _agreed_param_type's rules).
+    priv fn _slot_types(self,
+                        all:          [const *Decl;],
+                        list:         FrozenList<*Expr>,
+                        i:            usize,
+                        has_receiver: bool,
+                        out:          *[*Type],
+                        recv:         *Type? = &null,
+                        seed:         *Type? = &null,
+                        expect:       *Type? = &null) -> bool {
         var front = true
         var back  = true
         for var k: usize = 0; k < list.size(); ++k {
@@ -2416,14 +2457,13 @@ pub class <T: type> CallTyping {
         }
 
         if !front && !back {
-            return &null
+            return false
         }
 
-        var out: *Type? = null
         for var d: usize = 0; d < all.size(); ++d {
             var *f? = dyn_cast_if_present<FunctionDecl>((all)[d])
             if f == &null || f->ffi_c_variadic {
-                return &null
+                return false
             }
 
             // The receiver is no argument here: its `self` is not counted.
@@ -2441,7 +2481,7 @@ pub class <T: type> CallTyping {
             if front {
                 for var j: usize = 0; j <= i && j < view.size(); ++j {
                     if view[j]->is_pack {
-                        return &null
+                        return false
                     }
                 }
 
@@ -2449,19 +2489,19 @@ pub class <T: type> CallTyping {
             } else {
                 for var j: usize = 0; j < view.size(); ++j {
                     if view[j]->is_pack || view[j]->default_val != &null || view[j]->has_default {
-                        return &null
+                        return false
                     }
                 }
 
                 if list.size() - i > view.size() {
-                    return &null
+                    return false
                 }
 
                 at = view.size() - (list.size() - i)
             }
 
             if at >= view.size() || view[at]->type_ == &null {
-                return &null
+                return false
             }
 
             var *t? = canon_unqual(unwrap!(view[at]->type_)->canonical)
@@ -2469,14 +2509,14 @@ pub class <T: type> CallTyping {
                 t = self._read_slot(unwrap!(f), unwrap!(t), recv, seed, expect)
             }
 
-            if t == &null || t->is_dependent() || (out != &null && out != t) {
-                return &null
+            if t == &null || t->is_dependent() {
+                return false
             }
 
-            out = t
+            out->push(unwrap!(t))
         }
 
-        return out
+        return true
     }
 
     /// Parameter type `t` of `f` read at what a call already knows: the
@@ -2493,6 +2533,11 @@ pub class <T: type> CallTyping {
         var sd = Deduction(self.dyn()->sc, &null)
         if recv != &null {
             sd.bind_from_record(canon_unqual(recv))
+            // `push` of `[T]` is a member of `extend <T> Vector<T>`: that
+            // block's T is the receiver's, as the call's own resolution binds it.
+            if !sd.bind_from_extension(f, recv) {
+                return &null
+            }
         }
 
         if expect != &null {
@@ -2550,8 +2595,187 @@ pub class <T: type> CallTyping {
 
             if want != &null {
                 self.dyn()->type_of(v, want)
+                continue
+            }
+
+            // Candidates that disagree on this place (`take(Box<i64>)` and
+            // `take(Box<f64>)`): the call is typed once, and tries each of
+            // their types to see which it can be.
+            var ts: [*Type]
+            if !self._slot_types(
+                cands,
+                list,
+                i,
+                has_receiver,
+                &ts,
+                recv,
+                seed,
+                expect,
+            ) {
+                continue
+            }
+
+            self._alts.clear()
+            for var k: usize = 0; k < ts.size(); ++k {
+                var seen = false
+                for var m: usize = 0; m < self._alts.size(); ++m {
+                    seen = seen || self._alts[m] == ts[k]
+                }
+
+                if !seen {
+                    self._alts.push(ts[k])
+                }
+            }
+
+            if self._alts.size() > 1 {
+                self._alts_node = c
+                self.dyn()->type_of(v, &null)
+            }
+
+            self._alts_node = &null
+        }
+    }
+
+    /// The types `n` may be expected to have (_alts), appended to `out`,
+    /// when _type_call_args left them for this call; then no call has them.
+    priv fn _take_alts(self, n: *CallExpr, out: *[*Type]) {
+        if self._alts_node != n {
+            return
+        }
+
+        for var k: usize = 0; k < self._alts.size(); ++k {
+            out->push(self._alts[k])
+        }
+
+        self._alts_node = &null
+    }
+
+    /// The one of `alts` that construction `n` of `seed` can be, with
+    /// `args` as they are: resolved once at each, nothing reported, and the
+    /// instance it infers is that type. Null when none or several can: the
+    /// construction is then typed with nothing expected, as it always was.
+    priv fn _trial_ctor(self,
+                        cands: *[*Decl],
+                        args:  *[ArgInfo],
+                        seed:  *Type,
+                        owner: *Decl,
+                        n:     *CallExpr,
+                        alts:  *[*Type]) -> *Type? {
+        var hit: *Type? = null
+        var hits        = 0
+        for var k: usize = 0; k < alts->size(); ++k {
+            var listed = false
+            self.dyn()->sc->diag->push_suppress()
+            self.dyn()->ovl.trial = true
+            var t: *Type? = self.dyn()->ovl.infer_construction(
+                cands,
+                args,
+                seed,
+                owner,
+                n->range,
+                self.dyn()->tu.decl_name(owner),
+                &listed,
+                (*alts)[k],
+            )
+
+            self.dyn()->ovl.trial = false
+            self.dyn()->sc->diag->pop_suppress()
+            if !listed && canon_unqual(t) == (*alts)[k] {
+                hit = (*alts)[k]
+                hits += 1
             }
         }
+
+        return if (hits == 1) => hit else => &null
+    }
+
+    /// _trial_ctor for a call: the call resolves at each of `alts`
+    /// (_resolve_with) and the type of its winner's result is that type.
+    priv fn _trial_call(self,
+                        n:            *CallExpr,
+                        all:          *[*Decl],
+                        args:         *[ArgInfo],
+                        has_receiver: bool,
+                        recv:         *Type?,
+                        const name:   string,
+                        defer:        bool,
+                        qual:         *Type?,
+                        alts:         *[*Type]) -> *Type? {
+        var hit: *Type? = null
+        var hits        = 0
+        for var k: usize = 0; k < alts->size(); ++k {
+            self.dyn()->sc->diag->push_suppress()
+            self.dyn()->ovl.trial = true
+            var r: OvlResult = self._resolve_with(
+                n,
+                all,
+                args,
+                has_receiver,
+                recv,
+                name,
+                defer,
+                qual,
+                (*alts)[k],
+            )
+
+            self.dyn()->ovl.trial = false
+            self.dyn()->sc->diag->pop_suppress()
+            if r.outcome != OvlOutcome::Selected || r.decl == &null {
+                continue
+            }
+
+            var rt: *Type? = self.call_result_type(unwrap!(r.decl), &r)
+            if canon_unqual(rt) == (*alts)[k] {
+                hit = (*alts)[k]
+                hits += 1
+            }
+        }
+
+        return if (hits == 1) => hit else => &null
+    }
+
+    /// Resolve call `n` of `all` and `args` with `ex` the type it is
+    /// expected to have (OverloadResolution::expect).
+    priv fn _resolve_with(self,
+                          n:            *CallExpr,
+                          all:          *[*Decl],
+                          args:         *[ArgInfo],
+                          has_receiver: bool,
+                          recv:         *Type?,
+                          const name:   string,
+                          defer:        bool,
+                          qual:         *Type?,
+                          ex:           *Type?) -> OvlResult {
+        // Not an OvlCallScope: `r` would then need a declared type ahead of
+        // the scope, which makes every call below it a checked one through
+        // a duck-typed receiver (TODO(DUCK-GENERIC)); resolve writes none of
+        // the context, so restoring call_syntax alone is the whole restore.
+        var outer_cs     = self.dyn()->ovl.call_syntax
+        var outer_callee = self.dyn()->ovl.call_callee
+        var outer_call   = self.dyn()->ovl.call_expr
+        var outer_expect = self.dyn()->ovl.expect
+        self.dyn()->ovl.call_syntax = true
+        self.dyn()->ovl.call_callee = n->callee
+        self.dyn()->ovl.call_expr   = n
+        self.dyn()->ovl.expect      = ex
+        var r: OvlResult = self.dyn()->ovl.resolve_mixed(
+            all,
+            args,
+            has_receiver,
+            &null,
+            &null,
+            n->range,
+            name.copy(),
+            recv,
+            defer,
+            qual,
+        )
+
+        self.dyn()->ovl.call_syntax = outer_cs
+        self.dyn()->ovl.call_callee = outer_callee
+        self.dyn()->ovl.call_expr   = outer_call
+        self.dyn()->ovl.expect      = outer_expect
+        return r
     }
 
     /// The first `impl` bound on `f`'s type pack that the forwarded pack
@@ -3792,6 +4016,8 @@ pub class <T: type> CallTyping {
         // The type THIS call is expected to have, taken for the same reason.
         var ex: *Type? = self._call_expect
         self._call_expect = &null
+        var alts: [*Type]
+        self._take_alts(n, &alts)
         // The explicit arguments are THIS call's; typing an argument can be
         // a call of its own, and one that never sets them (a constructor
         // call, `make_box<Pair>(Pair(3, 4))`) read them as written on it:
@@ -3929,35 +4155,32 @@ pub class <T: type> CallTyping {
             return &null
         }
 
-        // Not an OvlCallScope: `r` would then need a declared type ahead of
-        // the scope, which makes every call below it a checked one through
-        // a duck-typed receiver (TODO(DUCK-GENERIC)); resolve writes none of
-        // the context, so restoring call_syntax alone is the whole restore.
-        var outer_cs     = self.dyn()->ovl.call_syntax
-        var outer_callee = self.dyn()->ovl.call_callee
-        var outer_call   = self.dyn()->ovl.call_expr
-        self.dyn()->ovl.call_syntax = true
-        self.dyn()->ovl.call_callee = n->callee
-        self.dyn()->ovl.call_expr   = n
-        var outer_expect = self.dyn()->ovl.expect
-        self.dyn()->ovl.expect = ex
-        var r: OvlResult = self.dyn()->ovl.resolve_mixed(
+        if ex == &null && alts.size() > 1 {
+            ex = self._trial_call(
+                n,
+                &all,
+                &args,
+                has_receiver,
+                recv,
+                name,
+                defer,
+                qual,
+                &alts,
+            )
+        }
+
+        var r: OvlResult = self._resolve_with(
+            n,
             &all,
             &args,
             has_receiver,
-            &null,
-            &null,
-            n->range,
-            name.copy(),
             recv,
+            name,
             defer,
             qual,
+            ex,
         )
 
-        self.dyn()->ovl.call_syntax = outer_cs
-        self.dyn()->ovl.call_callee = outer_callee
-        self.dyn()->ovl.call_expr   = outer_call
-        self.dyn()->ovl.expect      = outer_expect
         if r.outcome == OvlOutcome::Dependent || r.outcome == OvlOutcome::Deferred {
             self._check_forwarded_pack(n, all, args)
             // A range, list, set, map or tuple literal waited for its parameter
@@ -4967,6 +5190,8 @@ pub class <T: type> CallTyping {
                           owner:    *Decl,
                           gargs:    FrozenList<ChainType::GenericArg>,
                           expected: *Type?) -> *Type? {
+        var alts: [*Type]
+        self._take_alts(n, &alts)
         var rep: *Decl? = NameLookup::representative(
             self.dyn()->tu.record_decl(seed),
         )
@@ -5014,6 +5239,11 @@ pub class <T: type> CallTyping {
         var _ctx = OvlCallScope(&self.dyn()->ovl)
         self.dyn()->ovl.call_syntax = true
         self.dyn()->ovl.call_expr   = n
+        var ex: *Type? = expected
+        if ex == &null && alts.size() > 1 && !cxx {
+            ex = self._trial_ctor(&cands, &args, seed, owner, n, &alts)
+        }
+
         var listed = false
         var t: *Type? = self.dyn()->ovl.infer_construction(
             &cands,
@@ -5023,7 +5253,7 @@ pub class <T: type> CallTyping {
             n->range,
             self.dyn()->tu.decl_name(owner),
             &listed,
-            expected,
+            ex,
         )
 
         if cxx {
@@ -5043,7 +5273,7 @@ pub class <T: type> CallTyping {
 
         if t == &null {
             self.dyn()->poison_only(n)
-        } else if expected != &null && !cxx && self._literal_overflows(&cands, &args, n->args, unwrap!(t)) {
+        } else if ex != &null && !cxx && self._literal_overflows(&cands, &args, n->args, unwrap!(t)) {
             self.dyn()->poison_only(n)
             return &null
         }

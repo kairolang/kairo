@@ -709,14 +709,15 @@ extend Speller {
 
                 return self.decl(pe, "*" + name, subst, scope)
             } case TypeKind::CXXLValueRefType {
-                return self.decl(
+                // no reference to C++'s void: a void value is the unit class
+                return self.value_decl(
                     cast<CXXLValueRefType>(unwrap!(t))->referee,
                     "&" + name,
                     subst,
                     scope,
                 )
             } case TypeKind::CXXRValueRefType {
-                return self.decl(
+                return self.value_decl(
                     cast<CXXRValueRefType>(unwrap!(t))->referee,
                     "&&" + name,
                     subst,
@@ -2471,23 +2472,24 @@ extend Speller {
 
     /// A pack argument from `whole_pack_from` on is spelled expanded
     /// (`T...`) even inside the `for` over that pack; before it, it is one
-    /// element (pack_start, pack_elem). `unit_void`: a `void` argument is the
-    /// unit class, the record's own payload being a member (the Null lang
-    /// item, for a `void?`).
+    /// element (pack_start, pack_elem). A `void` argument of a Kairo template is
+    /// the unit class, C++ having no object of that type (`unit_void`: off for
+    /// an ADT that holds the unit itself, EnumDecl::adt_void_unit); an imported
+    /// template (`raw_arrays`) was written against C++'s `void`.
     fn args_str(self,
                 const args:      [*Type],
                 subst:           *InstanceEntry? = null,
                 scope:           *Decl? = null,
                 raw_arrays:      bool = false,
                 whole_pack_from: usize = 0,
-                unit_void:       bool = false) -> string {
+                unit_void:       bool = true) -> string {
         var s = "<"
         for var i: usize = 0; i < args.size(); ++i {
             if i > 0 {
                 s += ", "
             }
 
-            if unit_void && Speller::is_unit((args)[i]) {
+            if unit_void && !raw_arrays && Speller::is_unit((args)[i]) {
                 s += Speller::unit_spelling()
                 continue
             }
