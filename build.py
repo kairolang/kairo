@@ -1242,7 +1242,8 @@ def tree_visibility_args(kairo: Path) -> list:
 
 def tree_library_args(src: Path, kairo: Path, lib_dir=None) -> list:
     """--builtins-dir / --std-dir naming the source tree's own Lib/builtin and Lib/std,
-    and --os-dir naming its Lib/os when the tree has one and `kairo` has the flag.
+    and --os-dir naming its Lib/os when the tree has one and `kairo` has the flag;
+    --sys-dir likewise, naming its Lib/sys as Scripts/sys_gen.py generates it.
     A compiler finds its library beside itself (<exe>/../lib), which for a release seed
     is the copy staged when that seed was built. The tree is written against the
     library it ships, so it is compiled against that one: a change to the library and
@@ -1257,6 +1258,13 @@ def tree_library_args(src: Path, kairo: Path, lib_dir=None) -> list:
     os_lib = lib / "os" if (lib / "os").is_dir() else src / "Lib" / "os"
     if os_lib.is_dir() and kairo_has_flag(kairo, "--os-dir"):
         args += ["--os-dir", str(os_lib)]
+    # Lib/sys is the generator's input: the compiler gets the generated tree
+    sys_lib = lib / "sys" if (lib / "sys").is_dir() else src / "Lib" / "sys"
+    if sys_lib.is_dir() and kairo_has_flag(kairo, "--sys-dir"):
+        from sys_gen import generate_tree
+        out = src / "build" / "gen-sys"
+        generate_tree(sys_lib, os_lib, out)
+        args += ["--sys-dir", str(out)]
     return args
 
 
@@ -1930,7 +1938,7 @@ def main() -> int:
     # the library the tree compiles against (the words tree_library_args added).
     id_roots = [(r, src / r) for r in sorted(set(STAGE1_ROOTS).union(*(TARGETS[t][3] for t in TARGETS)))]
     for i, w in enumerate(common[:-1]):
-        if w in ("--builtins-dir", "--std-dir", "--os-dir"):
+        if w in ("--builtins-dir", "--std-dir", "--os-dir", "--sys-dir"):
             id_roots.append((w, Path(common[i + 1])))
             if w == "--builtins-dir":
                 id_roots.append(("rt", Path(common[i + 1]).parent / "rt"))
