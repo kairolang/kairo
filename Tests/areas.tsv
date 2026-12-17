@@ -4479,8 +4479,10 @@ sema/check/label_gate.k	sema.unsupported	flow.control
 sema/check/label_in_macro.k	flow.control	pp.macros
 sema/check/layout_bitfield_address.k	attrs	layout.records
 sema/check/layout_bitfield_enum_width.k	attrs	enum.plain,layout.records
+sema/check/layout_bitfield_enum_width_records.k	attrs	enum.plain,layout.records,generics.instantiation,class.virtual
 sema/check/layout_bitfield_maybe_zero_sized.k	attrs	enum.plain,layout.records
 sema/check/layout_bitfield_receiver.k	attrs	layout.records
+sema/check/layout_bitfield_receiver_forms.k	attrs	layout.records,generics.instantiation
 sema/check/layout_bitfield_zst.k	attrs	layout.records
 sema/check/layout_c.k	layout.records	attrs,diag.rendering
 sema/check/layout_c_ffi_signature.k	layout.records	ffi.declarations,attrs
