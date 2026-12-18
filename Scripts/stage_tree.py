@@ -31,7 +31,8 @@
 #          the next build. The shared libraries bundled from the LLVM build
 #          (libLLVM, libclang-cpp) are symlinks to it too. A tree is a debug
 #          one when it is named debug or build.py stages it with
-#          KBLD_MODE=debug. The resource dir and the tools are copies in both.
+#          KBLD_MODE=debug. The resource dir and the tools are hard links to the
+#          LLVM build in a debug tree (a copy across filesystems), copies in a release one.
 #
 # The tool list is what build_llvm.py builds: LLVM_BUILD_TOOLS=OFF leaves
 # llvm-ar, llvm-strip, llvm-symbolizer, ... out of build/llvm/bin, and this
@@ -208,16 +209,18 @@ def copy_file(src: Path, dst: Path, link: bool = False) -> bool:
     return True
 
 
-def link_llvm(tree: Path) -> bool:
-    """A worktree's tree (under build/wt/) hard-links what it stages from the
-    LLVM build (clang, lld, the llvm-* tools, the resource dir: ~550 MB per
-    tree) instead of copying it; a dozen worktrees with two or three trees
-    each copied that over and over. Other trees (the installed one, the gate's,
-    packaging input) stay real copies. KAIRO_STAGE_LINK=0/1 overrides."""
+def link_llvm(tree: Path, debug: bool = False) -> bool:
+    """A debug tree and a worktree's tree (under build/wt/) hard-link what they
+    stage from the LLVM build (clang, lld, the llvm-* tools, the resource dir:
+    ~550 MB per tree) instead of copying it; a dozen worktrees with two or three
+    trees each copied that over and over. A hard link keeps the tree relocatable
+    (a symlink would not) and copy_file copies when the LLVM build is on another
+    filesystem. Release trees (the installed one, the gate's, packaging input)
+    stay real copies. KAIRO_STAGE_LINK=0/1 overrides."""
     forced = os.environ.get("KAIRO_STAGE_LINK")
     if forced in ("0", "1"):
         return forced == "1"
-    return "/build/wt/" in tree.resolve().as_posix()
+    return debug or "/build/wt/" in tree.resolve().as_posix()
 
 
 def own_copy(f: Path) -> None:
@@ -404,7 +407,7 @@ def stage_tree(tree: Path, link_lib: bool) -> None:
         for old in clang_lib.iterdir():
             if old.name != rd.name:
                 remove(old)
-    n = mirror(rd, clang_lib / rd.name, link=link_llvm(tree))
+    n = mirror(rd, clang_lib / rd.name, link=link_llvm(tree, link_lib))
     log(f"{tree.name}: lib/clang/{rd.name} ({n} updated)")
 
     for name in LIB_TREES + LIB_TREES_IF_PRESENT:
@@ -435,7 +438,7 @@ def stage_tree(tree: Path, link_lib: bool) -> None:
     stage_source_dir(tree, DEBUGGER_SRC, "lib/debugger", link_lib)
     stage_debugger_launchers(tree, link_lib)
 
-    tools = stage_tools(tree / "bin", rd.name, link_llvm(tree))
+    tools = stage_tools(tree / "bin", rd.name, link_llvm(tree, link_lib))
     log(f"{tree.name}: bin/ {', '.join(tools)}")
 
 
