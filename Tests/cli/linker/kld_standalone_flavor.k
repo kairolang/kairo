@@ -11,6 +11,6 @@ fn main() -> i32 { return 0 }
 // RUN: printf '\000asm\001\000\000\000' > %t.wasm
 // RUN: { $(dirname %kairo_bin)/kld %t.wasm -o %t.out 2>&1 || true; } | %FileCheck %s --check-prefix=WASM
 // WASM-NOT: generic driver
-// WASM: wasm-ld
+// WASM: not a relocatable wasm file
 // RUN: $(dirname %kairo_bin)/kld -flavor gnu --version | %FileCheck %s --check-prefix=FL
 // FL: LLD
