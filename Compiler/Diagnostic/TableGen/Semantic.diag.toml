@@ -5691,7 +5691,10 @@ group = "attributes"
 
     `@unwind` and `@no_unwind` on one function contradict. so does either on a
     function that a C or C++ header declares, when the header says otherwise:
-    such a function is `noexcept` exactly when the header says so.
+    such a function is `noexcept` exactly when the header says so. a C
+    function that a header declares with no exception specification does not
+    unwind: its Kairo definition ends a C++ exception in `std::terminate`, so
+    `@unwind` on it is refused and `@no_unwind` agrees with it.
 
     ## how to fix
 

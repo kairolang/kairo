@@ -27,9 +27,9 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR: extern "C" signed int c_bare(signed int x) {
-// IR-NEXT: return [&]() noexcept -> signed int {
-// IR: signed int (lib::c_ns)(signed int x) {
-// IR-NEXT: return [&]() noexcept -> signed int {
+// IR-NEXT: return[&]() noexcept->signed int {
+// IR: signed int(lib::c_ns)(signed int x) {
+// IR-NEXT: return[&]() noexcept->signed int {
 // IR: extern "C" signed int c_own(signed int x) noexcept {
 
 // REQUIRES: clang

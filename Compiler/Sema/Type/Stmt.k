@@ -162,6 +162,7 @@ import Sema::Check::ConstEval::ConstEval
 import Sema::Check::EffectPropagation::panic_in_generic
 import Sema::Check::FfiRefReturn::check_ref_return_value
 import Sema::Expand::ScopedAllocator::ScopedAllocatorExpand
+import Sema::Foreign::ForeignInstantiate::ForeignInstantiate
 import Sema::Lower::LowerSynth::LowerSynth
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::Resolve::ResolutionState::ResolveState
@@ -1508,8 +1509,11 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         var spell = no_at != &null || un_at == &null && !self.dyn()->sc->unwind_all_on()
         var unsafe *head = n->first_decl()
         if decl_is_imported(unsafe (head as *FunctionDecl?)) {
-            spell              = head->ffi_noexcept
-            n->ffi_header_twin = head->is_ffi_c() && !head->ffi_noexcept
+            spell = head->ffi_noexcept
+            n->ffi_header_twin = !head->ffi_noexcept
+                && ForeignInstantiate::decl_extern_c(
+                    unsafe (head as *FunctionDecl?),
+                )
         }
 
         for var i: usize = 0; i < ring.size(); ++i {
