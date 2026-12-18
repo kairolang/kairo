@@ -18,7 +18,7 @@ fn main() -> i32 {
 // call.
 // REQUIRES: clang
 // RUN: rm -rf %t.d
-// RUN: { %kairo %s -fduck-generics -o %t.exe --cache-dir %t.d || true; } | %FileCheck %s
+// RUN: { %kairo %s -fduck-generics -o %t.exe --cache-dir %t.d 2>&1 || true; } | %FileCheck %s
 // CHECK: duck_helper_anchor_comments.k:7:30: error [CL001E]: static assertion failed{{.*}}a call through a '<T: type>' parameter that may panic is not yet supported
 // CHECK-NOT: CL002E
 // CHECK-NOT: duck_helper_anchor_comments.k:7:30: note

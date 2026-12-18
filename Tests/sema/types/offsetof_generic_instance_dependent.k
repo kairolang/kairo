@@ -12,6 +12,6 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --type-check-only || true; } | %FileCheck %s
+// RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s
 // CHECK: error [{{[A-Z0-9]+}}]: {{.*}}'h'
 // CHECK-NOT: cannot follow a type
