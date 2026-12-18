@@ -327,6 +327,16 @@ extend Speller {
             return self._local_leaf(named, nm)
         }
 
+        // a hoisted local class's constructor is named after the class's
+        // hoisted name, or C++ sees an ordinary method
+        var *cdc? = if f != &null => f->semantic_dc else => null
+        if cdc != &null
+            && cdc->is_type_scope()
+            && Speller::is_hoisted_local(Speller::rep(cdc->dc_owner))
+            && DeclFacts::decl_is_ctor(f, self._cg->ctx) {
+            return self.leaf(cdc->dc_owner)
+        }
+
         // file-scope `var _` after the first: a discard binds no name, but
         // C++ would see two globals `_` (NameResolution numbers them)
         var *gv? = dyn_cast_if_present<Declarations::VariableDecl>(d)

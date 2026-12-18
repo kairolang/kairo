@@ -533,11 +533,7 @@ extend Speller {
 
     /// `f` is a constructor of `owner`: a method named after it.
     fn is_ctor_of(self, f: *Declarations::FunctionDecl, owner: *Decl?) -> bool {
-        if f->is_operator || !f->is_method() || owner == &null {
-            return false
-        }
-
-        return self.leaf(f) == self.leaf(owner)
+        return DeclFacts::decl_is_ctor_of(f, owner, self._cg->ctx)
     }
 
     /// The C++ is compiled for the Microsoft C++ ABI.

@@ -1880,6 +1880,7 @@ codegen/functions/expr_body_last_byte.k	cg.core	stmt.bindings
 codegen/functions/generic_decl_def_run.k	resolve.redecl	generics.instantiation,expr.overloads
 codegen/functions/generic_init.k	generics.instantiation	life.init,cg.core
 codegen/functions/generic_out_of_line.k	class.out-of-line	generics.instantiation,parse.decl,resolve.redecl
+codegen/functions/local_class_ctor_spelling.k	class.out-of-line	life.special-members,cg.core
 codegen/functions/local_decls.k	class.out-of-line	closures,cg.core
 codegen/functions/local_decls_cross_module.k	class.out-of-line	mod.import-forms,cg.plan
 codegen/functions/local_decls_generic.k	class.out-of-line	generics.instantiation,cg.core

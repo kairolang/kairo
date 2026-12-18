@@ -2437,10 +2437,6 @@ pub class InterfaceEmitter {
     }
 
     prot fn _is_ctor(self, m: *Declarations::FunctionDecl, owner: *Decl) -> bool {
-        if m->is_operator {
-            return false
-        }
-
-        return self._spell->leaf(m) == self._spell->leaf(owner)
+        return self._spell->is_ctor_of(m, owner)
     }
 }

@@ -123,6 +123,7 @@ import AST::Context::TranslationUnit::TranslationUnit
 import AST::DeclFacts::{
     decl_extension_of,
     decl_fields,
+    decl_is_ctor,
 }
 import AST::Kind::DeclKind::to_string
 import AST::Kind::ExprKind::to_string
@@ -1110,18 +1111,7 @@ pub class EmitIR {
     /// ## Base initializers
 
     prot fn _is_ctor(self, f: *FunctionDecl?) -> bool {
-        if f == &null || !f->is_method() {
-            return false
-        }
-
-        var *dc? = f->semantic_dc
-        if dc == &null || !dc->is_type_scope() {
-            return false
-        }
-
-        return self._spell.leaf(f) == self._spell.leaf(
-            Speller::rep(dc->dc_owner),
-        )
+        return decl_is_ctor(f, self._cg->ctx)
     }
 
     /// ## Operators
