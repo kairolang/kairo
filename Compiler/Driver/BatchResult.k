@@ -33,10 +33,9 @@ pub class BatchResult {
 
     /// Every TU's objects in initialization order: every library object,
     /// then the rest, each part input by input in the order each action
-    /// placed them (FrontendAction::_init_order). Mach-O runs static
-    /// constructors in link order whatever their priority, so there this
-    /// order is the only one; elsewhere it orders the initializers of one
-    /// priority (CompilerInstance::_link reverses it for MinGW).
+    /// placed them (FrontendAction::_init_order). It orders the
+    /// initializers of one priority (CompilerInstance::_link reverses it
+    /// for MinGW); on Mach-O it is the order of the init table's rows.
     pub fn link_objects(self) -> [string] {
         var out: [string]
         for *tr in self.tu_results {

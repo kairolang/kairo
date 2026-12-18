@@ -187,8 +187,9 @@ fn codegen_main_path() -> string {
 
 /// A library TU's init order: its `@init_priority` globals at their N,
 /// every other dynamic initializer at AttrFacts::library_init_priority().
-/// Mach-O has no priority across objects, there BatchResult::link_objects
-/// puts library objects first.
+/// Mach-O keeps no priority across objects: there the TU's initializers
+/// become rows of one table, run lowest priority first
+/// (PassBridge.hh kairo_macho_init_table).
 fn library_init_order(m:   unsafe *llvm::Module,
                       f:   unsafe *llvm::Function,
                       ctx: unsafe *void) -> bool {

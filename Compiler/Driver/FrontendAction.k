@@ -5090,8 +5090,8 @@ pub class FrontendAction {
         }
 
         // The objects in initialization order (_init_order), every library
-        // TU's ahead of the program's: the link keeps it, and it is the
-        // only order Mach-O runs their initializers in.
+        // TU's ahead of the program's: the link keeps it, and it orders the
+        // initializers of one priority.
         if all_ok {
             var rank = llvm::DenseMap<u64, u64>()
             var ord  = self._init_order()

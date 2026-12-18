@@ -2048,6 +2048,7 @@ codegen/globals/eval_run_one_wrapper.k	cg.core	eval.constants,storage.globals
 codegen/globals/init_order/main.k	storage.globals	drv.link,mod.import-forms,link.coff,link.macho
 codegen/globals/init_order_cycle/main.k	storage.globals	drv.link,mod.import-forms
 codegen/globals/init_priority/main.k	storage.globals	attrs,cg.backend,opt.pipeline,link.coff
+codegen/globals/init_priority_macho/main.k	storage.globals	attrs,cg.backend,opt.pipeline,link.macho
 codegen/globals/library_init_order/main.k	storage.globals	cg.backend,drv.link,opt.pipeline,drv.caches
 codegen/globals/library_init_priority/main.k	storage.globals	attrs,cg.backend,opt.pipeline
 codegen/globals/link_section.k	storage.globals	attrs,cg.backend
