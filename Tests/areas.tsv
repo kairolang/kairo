@@ -2157,6 +2157,7 @@ codegen/lanes/eval_ir_freestanding.k	types.lanes	eval.constants,target.freestand
 codegen/lanes/eval_values.k	types.lanes	eval.constants,intrinsics
 codegen/lanes/eval_vs_run.k	types.lanes	eval.constants,intrinsics
 codegen/lanes/extend.k	types.lanes	generics.instantiation
+codegen/lanes/extend_operator_bound_run.k	types.lanes	ops.overloading,iface.conformance,cg.target-cpu
 codegen/lanes/fstring.k	types.lanes	fmt.fstrings
 codegen/lanes/header_lane_inline.k	types.lanes	cxx.headers,tools.kcc
 codegen/lanes/header_lane_signatures.k	types.lanes	cxx.headers,tools.kcc

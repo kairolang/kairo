@@ -37,6 +37,7 @@ import AST::Node::Base::{
 import AST::Node::CanonicalNodes::{
     BuiltinKind,
     BuiltinType,
+    LaneVectorType,
     builtin_info,
     canon_unqual,
 }
@@ -539,8 +540,9 @@ extend InterfaceEmitter {
     }
 
     /// `t` may be an operand of a C++ operator overload: anything but a
-    /// builtin number/bool/char, a pointer, a raw function pointer, or an
-    /// array of those. Unknown or dependent types count as yes, as before.
+    /// builtin number/bool/char, a lane vector, a pointer, a raw function
+    /// pointer, or an array of those. Unknown or dependent types count as
+    /// yes, as before.
     priv fn _forwardable_operand(self, t: *Type?) -> bool {
         if t == &null || t->canonical == &null {
             return true
@@ -557,6 +559,13 @@ extend InterfaceEmitter {
 
         if isa<BuiltinType>(c) {
             return cast<BuiltinType>(c)->lang_decl != &null
+        }
+
+        // a lane vector is the backend's own vector type, no class; a mask is
+        // the helper record, which is one
+        var *lv? = dyn_cast_if_present<LaneVectorType>(c)
+        if lv != &null {
+            return lv->is_mask
         }
 
         if isa<PointerType>(c) {
@@ -611,7 +620,8 @@ extend InterfaceEmitter {
 
         // C++ overloads an operator only with an operand of class or enum
         // type ([over.oper]): `extend i64 { fn op < ... }` as `operator<(
-        // long, long)` is CL001E at the extension. Kairo never
+        // long, long)` is CL001E at the extension, and so is one on a lane
+        // vector. Kairo never
         // calls the forwarder (it calls the static member, and a bound
         // generic the witness), and no C++ caller could reach one either.
         if !self._forwardable_operand(unwrap!(ext)->target) {
