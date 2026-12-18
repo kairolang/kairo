@@ -786,6 +786,7 @@ cli/kals/sweep_leftover_temps.k	kals.server	-
 cli/kals/unsaved_module_pin.k	kals.server	mod.paths,incr.sema
 cli/katar/messages_text.k	tools.katar	fmt.fstrings,cxx.std-containers
 cli/katar/path_traversal.k	tools.katar	-
+cli/katar/utf8_surrogates.k	tools.katar	-
 cli/kcc/clang_pp_corpus.k	tools.kcc	pp.macros
 cli/kcc/clang_verify_corpus.k	diag.clang	tools.kcc
 cli/kcc/kcc_adt_factories.k	cxx.view	enum.adt,cxx.args
