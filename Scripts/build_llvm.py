@@ -501,6 +501,8 @@ def refuse_seed_tree() -> None:
 
 def stage_darwin() -> None:
     refuse_seed_tree()
+    log(f"a local macOS tree loads the host's libc++: it needs macOS {MACOS_MIN} or newer, and a libc++ "
+        "built for a newer macOS (Homebrew's) needs that macOS; packaged releases bundle their own runtime")
     shipped = stage_posix(["libLLVM*.dylib", "libclang*.dylib", "liblld*.dylib"])
     llvm_lib = (LLVM_BUILD / "lib").resolve()
     real = [OUT_LIB / n for n in sorted(shipped) if not (OUT_LIB / n).is_symlink()]
