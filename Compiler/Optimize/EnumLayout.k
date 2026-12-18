@@ -4454,6 +4454,13 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
             return out
         }
 
+        // a field typed by a parameter of the enclosing body is decided in
+        // each instance, not here
+        var *tc? = unwrap!(n->type_arg)->canonical
+        if tc != &null && unwrap!(tc)->is_dependent() {
+            return out
+        }
+
         for var i: usize = 0; i < path.size(); ++i {
             var *f = path[i]
             if zst_field_form(f) == ZstFieldForm::Plain {
