@@ -588,6 +588,7 @@ cli/driver/build_native_host.k	build.infra	drv.target
 cli/driver/build_ship_target.k	build.infra	drv.target
 cli/driver/build_stale_llvm.k	build.infra	drv.target
 cli/driver/build_stale_llvm_pipeline.k	build.infra	drv.target
+cli/driver/build_sysroot_link.k	build.infra	drv.target
 cli/driver/cache_dir.k	drv.caches	link.core
 cli/driver/case_dir_beside_file.k	mod.paths	drv.target,drv.caches
 cli/driver/case_pair_files.k	mod.paths	drv.target

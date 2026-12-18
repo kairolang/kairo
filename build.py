@@ -1293,21 +1293,38 @@ def find_kairo(arg, triple: str) -> Path:
     die(f"no compiler: no build/<host>/{{release,N-1}}/bin/kairo and no kairo on PATH; pass --kairo or set KAIRO_SEED")
 
 
+def main_checkout(root: Path):
+    """The main checkout a git worktree at root belongs to, else None. A worktree's .git is a
+    file naming a worktrees entry of the main checkout's .git directory."""
+    try:
+        line = (root / ".git").read_text().splitlines()[0]
+    except (OSError, IndexError):
+        return None
+    gitdir = Path(line.removeprefix("gitdir:").strip())
+    if gitdir.parent.name != "worktrees" or gitdir.parent.parent.name != ".git":
+        return None
+    return gitdir.parent.parent.parent
+
+
 def link_sysroot(out: Path, triple: str, prog, compiler: Path = None) -> None:
     """A tree outside build/<triple>/{release,debug} (stage1/, stage1.5/, any --out) has no
     bundled sysroot, so its compiler finds no C++ headers (P001W, then 'new' file not found).
     Point it at the release tree's, as kbld's debug tree does (sysroot -> ../release/sysroot).
 
-    In a git worktree (build/wt/<name>) there is no build/<triple>/release of its own, so
-    the link was silently skipped and an out-of-place release tree there could not import
-    <vector>. The compiler that built this tree has a staged tree beside it; its
-    sysroot is the fallback, linked by absolute path since it lies outside this checkout.
+    The sysroot must carry every target the tests cross-compile for, which the seed's does not
+    (x86_64 only), so the order is: this checkout's release tree; in a git worktree (build/wt/<name>,
+    no release tree of its own) the main checkout's, which a new worktree's own debug trees link
+    to as well; last the compiler that built this tree, whose staged tree has a sysroot
+    beside it. Outside this checkout a link is by absolute path.
     A tree that already has a sysroot (the installed release tree) is never touched."""
     dst = out / "sysroot"
     if dst.exists() or dst.is_symlink():
         return
     src = ROOT / "build" / triple / "release" / "sysroot"
     rel = True
+    if not src.is_dir():
+        main = main_checkout(ROOT)
+        src, rel = (main / "build" / triple / "release" / "sysroot", False) if main else (src, True)
     if not src.is_dir() and compiler is not None:
         src = Path(compiler).resolve().parent.parent / "sysroot"
         rel = False
