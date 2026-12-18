@@ -5074,6 +5074,8 @@ sema/ffi/cxx_for_abstract_elem_ptr.k	iter.for-loops	class.virtual,cxx.calls
 sema/ffi/cxx_functor_call.k	cxx.calls	expr.calls,ops.overloading
 sema/ffi/cxx_functor_call_errors.k	expr.calls	cxx.calls,expr.overloads
 sema/ffi/cxx_hash_key_conforming.k	cxx.std-containers	iface.conformance,lib.map-set,cxx.templates
+sema/ffi/cxx_hash_key_enum_tuple_generic_nonconforming.k	iface.conformance	cxx.std-containers,lib.map-set
+sema/ffi/cxx_hash_key_extension_generic_hasher_run.k	cxx.std-containers	iface.conformance,lib.map-set,cxx.templates
 sema/ffi/cxx_hash_key_nonconforming.k	iface.conformance	cxx.std-containers,lib.map-set
 sema/ffi/cxx_identity_cast_reject.k	conv.casts	cxx.calls,cxx.types
 sema/ffi/cxx_identity_cast_run.k	conv.casts	cxx.types
