@@ -130,6 +130,7 @@ import AST::Node::Declarations::{
 }
 import AST::Node::Expressions::{
     AlignOfExpr,
+    BinaryOperatorExpr,
     CallExpr,
     ClosureExpr,
     ConstraintExpr,
@@ -4606,7 +4607,8 @@ pub class <T: type> CallTyping {
     /// emitted token stream, where the user wrote nothing.
     ///
     /// A constant is an integer, bool or char literal, a `sizeof` or
-    /// `alignof`, either under unary `-`, `+`, `~`, `!`, or cast `as` an
+    /// `alignof`, either under unary `-`, `+`, `~`, `!`, combined by integer
+    /// arithmetic (`8 * alignof T`), or cast `as` an
     /// integer or bool type: all of these are ICEs to clang, and a sizeof /
     /// alignof of a dependent type is a value-dependent one it folds at
     /// instantiation. Nothing else is yet: the evaluator is a stub, so an
@@ -4662,6 +4664,28 @@ pub class <T: type> CallTyping {
             }
 
             return false
+        }
+
+        if isa_and_present<BinaryOperatorExpr>(e) {
+            // `8 * alignof T`: integer arithmetic of constants is an ICE (a
+            // dependent one folds at instantiation). Comparisons and
+            // logical operators are left out, a bool result is not wanted here.
+            var *b = cast_present<BinaryOperatorExpr>(e)
+            var k  = b->op_token.kind
+            if k != TokenKind::OpPlus
+                && k != TokenKind::OpMinus
+                && k != TokenKind::OpStar
+                && k != TokenKind::OpSlash
+                && k != TokenKind::OpPercent
+                && k != TokenKind::OpAmp
+                && k != TokenKind::OpPipe
+                && k != TokenKind::OpCaret
+                && k != TokenKind::OpLessLess
+                && k != TokenKind::OpGreaterGreater {
+                return false
+            }
+
+            return self._is_constant_arg(b->lhs) && self._is_constant_arg(b->rhs)
         }
 
         if isa_and_present<TypeCastExpr>(e) {

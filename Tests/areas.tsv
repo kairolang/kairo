@@ -5006,6 +5006,8 @@ sema/ffi/abi_widen.k	cxx.types	conv.primitive,types.primitives
 sema/ffi/abi_widen_errors.k	cxx.types	conv.primitive,cxx.calls,diag.rendering,expr.overloads
 sema/ffi/alias_pointer_positions.k	cxx.types	ptr.kinds,cxx.calls
 sema/ffi/alias_template_ctor.k	cxx.templates	generics.specialization,expr.calls
+sema/ffi/alloca_with_align_generic.k	cxx.calls	cxx.types,generics.instantiation
+sema/ffi/alloca_with_align_nonconst.k	cxx.calls	diag.rendering
 sema/ffi/anonymous_namespace.k	cxx.headers	resolve.members,resolve.names,cxx.calls
 sema/ffi/anonymous_namespace_errors.k	cxx.headers	resolve.names,resolve.members
 sema/ffi/anonymous_record_member.k	cxx.headers	resolve.members,cxx.types
