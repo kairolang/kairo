@@ -248,22 +248,29 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     }
 
     /// `x ?? y` whose `x` has no Kairo type (a duck call's result): no `T?`
-    /// to mark a proven read with, so the payload is the layout's own
-    /// `__value()` on the operand, which the instance resolves. A name is
-    /// read again, anything else is bound once to an untyped local.
+    /// to classify a `x?` test on or to mark a proven read with, so both go
+    /// through the layout's own members on the operand, which the instance
+    /// resolves: `if x.is_null() => y else x.__value()`. A name is read
+    /// again, anything else is bound once to an untyped local.
     priv fn _untyped(self, n: *BinaryOperatorExpr) -> *Expr {
         var *ref? = self.sc->nullable_member(
             AdtRole::ValueRef,
             "CoalesceLowering",
         )
 
+        var *nul? = self.sc->nullable_member(
+            AdtRole::IsNull,
+            "CoalesceLowering",
+        )
+
         var stmts = self.list_builder<*Stmt>()
         var opd   = CoalesceOperand{}
         var *x?   = self.tu.strip_parens(n->lhs)
-        var *recv = n->lhs
+        var *a    = n->lhs
+        var *b    = n->lhs
         if isa_and_present<NamedIdentExpr>(x) {
-            opd.#test = x
-            recv      = self._copy_name(cast<NamedIdentExpr>(unwrap!(x)))
+            a = self._copy_name(cast<NamedIdentExpr>(unwrap!(x)))
+            b = self._copy_name(cast<NamedIdentExpr>(unwrap!(x)))
         } else {
             var *vd = self.synth.bind(
                 n->lhs->range,
@@ -274,23 +281,33 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
             )
 
             opd.decl = vd
-            opd.#test = self.synth.use_of(
+            a = self.synth.use_of(
                 vd,
                 n->lhs->range,
                 Expr::ValueCategory::LValue,
             )
 
-            recv = self.synth.use_of(
+            b = self.synth.use_of(
                 vd,
                 n->lhs->range,
                 Expr::ValueCategory::LValue,
             )
         }
 
+        var no_args = self.list_builder<*Expr>()
+        var *none = self.synth.member_call(
+            n->range,
+            a,
+            nul,
+            &no_args,
+            self.sc->builtin(BuiltinKind::Bool),
+        )
+
         var args = self.list_builder<*Expr>()
-        var *val = self.synth.member_call(n->range, recv, ref, &args, &null)
+        var *val = self.synth.member_call(n->range, b, ref, &args, &null)
         val->value_category = Expr::ValueCategory::LValue
-        var *ie = self._select(n->range, unwrap!(opd.#test), val, n->rhs, &null)
+        var *ie = IfExpr::create(self.ctx, n->range, none, n->rhs, val)
+        ie->value_category = Expr::ValueCategory::RValue
         return self._wrap(n, opd, &stmts, ie)
     }
 
