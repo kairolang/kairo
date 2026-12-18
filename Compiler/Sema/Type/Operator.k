@@ -712,6 +712,29 @@ pub class <T: type> OperatorTyping {
         return d != &null && isa<EnumDecl>(d) && decl_is_imported(d)
     }
 
+    /// An unscoped C++ enum takes part in `& | ^ ~` as C++'s integral
+    /// promotion does: as the type clang promotes it to (DeclImport reads
+    /// it), unsigned for an enum with an unsigned or out-of-int-range value.
+    /// Null for any other type.
+    priv fn _unscoped_cxx_int(self, t: *Type) -> *Type? {
+        var *c? = canon_unqual(t)
+        if c == &null || !isa<RecordType>(c) {
+            return &null
+        }
+
+        var *d? = cast<RecordType>(c)->decl
+        if d == &null || !isa<EnumDecl>(d) || !decl_is_imported(d) {
+            return &null
+        }
+
+        var unsafe *def = cast<EnumDecl>(d)->definition()
+        if def == &null || def->ffi_scoped_enum {
+            return &null
+        }
+
+        return def->promoted
+    }
+
     priv fn _label(self, tok: Token) -> string {
         return "op " + self.dyn()->sc->ctx->get_spelling(tok)
     }
@@ -2164,6 +2187,22 @@ pub class <T: type> OperatorTyping {
         // user operator on a record / extended type.
         var lb = self.dyn()->tu.kind_of(lt) != BuiltinKind::COUNT
         var rb = self.dyn()->tu.kind_of(rt) != BuiltinKind::COUNT
+
+        if self._is_bitwise(k) {
+            var *pl? = self._unscoped_cxx_int(lt)
+            var *pr? = self._unscoped_cxx_int(rt)
+            if pl != &null || pr != &null {
+                if pl != &null {
+                    lt = pl
+                    lb = true
+                }
+
+                if pr != &null {
+                    rt = pr
+                    rb = true
+                }
+            }
+        }
 
         // `&&` `||` read bools. Asked before the user operators: a
         // comparison whose declared operator gives a record is this error,
@@ -4499,6 +4538,11 @@ pub class <T: type> OperatorTyping {
     }
 
     priv fn _unary_bits(self, n: *UnaryOperatorExpr, ot: *Type) -> *Type? {
+        var *pe? = self._unscoped_cxx_int(ot)
+        if pe != &null {
+            return pe
+        }
+
         if self.dyn()->tu.is_integer(ot) || self.dyn()->tu.is_builtin(ot, BuiltinKind::Byte) {
             return canon_unqual(ot)
         }

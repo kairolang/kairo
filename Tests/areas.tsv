@@ -5405,6 +5405,8 @@ sema/ffi/unguarded_slice_set/plain_first.k	cxx.headers	resolve.members,eval.if,d
 sema/ffi/unique_ptr_array_alias.k	cxx.args	cxx.std-containers,cxx.templates
 sema/ffi/unnamed_enum_enumerator.k	cxx.types	cxx.names
 sema/ffi/unnamed_enum_scope.k	resolve.members	cxx.types
+sema/ffi/unscoped_enum_bitwise.k	ops.builtin	cxx.types,expr.calls
+sema/ffi/unscoped_enum_bitwise_scoped_reject.k	ops.builtin	cxx.types
 sema/ffi/unscoped_enum_in_record.k	resolve.members	cxx.types,expr.calls
 sema/ffi/unwind_attr_header.k	ffi.declarations	cxx.exceptions,diag.rendering
 sema/ffi/unwind_ffi_c.k	ffi.declarations	cxx.exceptions,diag.rendering

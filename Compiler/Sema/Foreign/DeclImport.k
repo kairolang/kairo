@@ -2906,6 +2906,10 @@ pub class DeclImport {
 
         ke->mark_definition()
         ke->underlying = ti->_import(def->getIntegerType())
+        if !def->getPromotionType().isNull() {
+            ke->promoted = ti->_import(def->getPromotionType())
+        }
+
         var vs: [*Declarations::EnumVariantDecl]
         for ec in def->enumerators() {
             var *kv? = self._find(

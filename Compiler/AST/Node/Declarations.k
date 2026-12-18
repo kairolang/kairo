@@ -2287,6 +2287,10 @@ pub class EnumDecl
     /// StmtTyping for one with a discriminant (its values come first).
     /// Null with `derives` written, on an ADT and on an imported enum.
     pub var backing: *Type? = null
+    /// An imported unscoped C++ enum: the type its values promote to in an
+    /// operator (clang's getPromotionType), on its definition. DeclImport is
+    /// the one writer; null on everything else.
+    pub var promoted: *Type? = null
     /// ADT enums: the record EnumLayoutLowering builds, and its `__kairo_tag`
     /// field (tags are variant positions, in the narrowest unsigned word
     /// that holds them unless `derives` names one). One writer:
@@ -2353,6 +2357,7 @@ pub class EnumDecl
 
         node->init_redecl()
         node->backing            = &null
+        node->promoted           = &null
         node->adt_layout         = &null
         node->adt_tag_field      = &null
         node->adt_niche_shape    = false
@@ -2383,6 +2388,7 @@ pub class EnumDecl
 
         node->init_redecl()
         node->backing            = &null
+        node->promoted           = &null
         node->adt_layout         = &null
         node->adt_tag_field      = &null
         node->adt_niche_shape    = false

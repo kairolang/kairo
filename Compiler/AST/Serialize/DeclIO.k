@@ -851,6 +851,7 @@ fn io_enum_decl(ar: *ASTArchive, n: *Declarations::EnumDecl) {
     ar->decl_list<Declarations::EnumVariantDecl>(&n->variants)
     eval if !defined!(NDEBUG) {
         ar->sema_none<Type>(n->backing, "EnumDecl::backing")
+        ar->sema_none<Type>(n->promoted, "EnumDecl::promoted")
         ar->sema_none<Decl>(n->adt_layout, "EnumDecl::adt_layout")
         ar->sema_none<Declarations::FieldDecl>(
             n->adt_tag_field,
