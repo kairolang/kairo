@@ -32,6 +32,13 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
     static init = llvm::InitLLVM(&argc, &argv)
     llvm::sys::Process::UseANSIEscapeCodes(true)
 
+    // no -flavor and a generic argv[0]: lld would only print its "generic driver" text
+    var unsafe *flavor = kld_pick_flavor(argc, argv)
+    if flavor != &null {
+        argv = kld_argv_with_flavor(argc, argv, flavor)
+        argc += 2
+    }
+
     var args = llvm::ArrayRef<kairo::std::ConstPtr<c_char>>(
         unsafe (argv as unsafe *kairo::std::ConstPtr<c_char>),
         argc as usize,

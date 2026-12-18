@@ -939,6 +939,7 @@ cli/linker/headerpad.k	drv.cli	link.macho
 cli/linker/help_text.k	drv.info	link.core
 cli/linker/icf.k	link.elf	cg.options
 cli/linker/icf_mode.k	link.elf	drv.cli
+cli/linker/kld_standalone_flavor.k	drv.info	link.core
 cli/linker/ld_flags.k	link.core	drv.cli
 cli/linker/lib_dir.k	link.core	-
 cli/linker/link_lib.k	link.core	drv.link

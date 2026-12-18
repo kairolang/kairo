@@ -21,6 +21,11 @@
 #define KAIRO_LINKER_DRIVER_KLD_DRIVERS_H
 
 #include "lld/Common/Driver.h"
+#include "llvm/Support/Path.h"
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
 
 LLD_HAS_DRIVER(coff)
 LLD_HAS_DRIVER(elf)
@@ -32,5 +37,58 @@ static const lld::DriverDef kld_drivers[] = LLD_ALL_DRIVERS;
 
 /// The drivers as the ArrayRef lld::lldMain takes (Kairo cannot build one from the array).
 inline llvm::ArrayRef<lld::DriverDef> kld_driver_list() { return llvm::ArrayRef<lld::DriverDef>(kld_drivers); }
+
+/// The lld flavor kld should add when the command line names none: argv[0] or a leading
+/// -flavor already picks one (nullptr then); else the magic of the first readable input
+/// file, else the host's linker.
+inline const char *kld_pick_flavor(int argc, const char *const *argv) {
+    if (argc > 1 && (!std::strcmp(argv[1], "-flavor") || !std::strcmp(argv[1], "--flavor")))
+        return nullptr;
+    llvm::StringRef prog = llvm::sys::path::filename(argv[0]);
+    prog.consume_back(".exe");
+    if (prog == "ld.lld" || prog == "ld64.lld" || prog == "lld-link" || prog == "wasm-ld" || prog == "ld" || prog == "ld64")
+        return nullptr;
+    for (int i = 1; i < argc; ++i) {
+        if (argv[i][0] == '-')
+            continue;
+        FILE *f = std::fopen(argv[i], "rb");
+        if (!f)
+            continue;
+        unsigned char m[4] = {0, 0, 0, 0};
+        size_t n = std::fread(m, 1, 4, f);
+        std::fclose(f);
+        if (n < 4)
+            continue;
+        if (m[0] == 0x7f && m[1] == 'E' && m[2] == 'L' && m[3] == 'F')
+            return "gnu";
+        if (m[0] == 0 && m[1] == 'a' && m[2] == 's' && m[3] == 'm')
+            return "wasm";
+        if (m[0] == 'M' && m[1] == 'Z')
+            return "link";
+        if ((m[0] == 0x64 && m[1] == 0x86) || (m[0] == 0x4c && m[1] == 0x01) || (m[0] == 0x64 && m[1] == 0xaa))
+            return "link";
+        if ((m[0] == 0xcf && m[1] == 0xfa && m[2] == 0xed && m[3] == 0xfe)
+            || (m[0] == 0xce && m[1] == 0xfa && m[2] == 0xed && m[3] == 0xfe))
+            return "darwin";
+    }
+#if defined(_WIN32)
+    return "link";
+#elif defined(__APPLE__)
+    return "darwin";
+#else
+    return "gnu";
+#endif
+}
+
+/// argv with "-flavor <flavor>" inserted after argv[0]; the storage lives for the process.
+inline char **kld_argv_with_flavor(int argc, char **argv, const char *flavor) {
+    static std::vector<char *> v;
+    v.assign(argv, argv + 1);
+    v.push_back(const_cast<char *>("-flavor"));
+    v.push_back(const_cast<char *>(flavor));
+    v.insert(v.end(), argv + 1, argv + argc);
+    v.push_back(nullptr);
+    return v.data();
+}
 
 #endif // KAIRO_LINKER_DRIVER_KLD_DRIVERS_H
