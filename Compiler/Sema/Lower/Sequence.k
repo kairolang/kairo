@@ -106,6 +106,7 @@ import AST::Node::Base::{
 import AST::Node::CanonicalNodes::{
     BuiltinKind,
     BuiltinType,
+    LaneVectorType,
     RecordType,
     canon_unqual,
 }
@@ -976,7 +977,8 @@ pub class SeqPlan {
             && e->type_ != &null
             && (unwrap!(e->type_)->is_dependent() || unwrap!(e->type_)->is_instantiation_dependent())
             && !isa_and_present<CXXRValueRefType>(e->type_)
-            && !self.bitfield(e) {
+            && !self.bitfield(e)
+            && !self.lane_elem(e) {
             var *sv = self.synth.local(e->range, hint, e->type_, e)
             sv->snap_inst = true
             stmts->push(DeclStmt::create(self.synth.sc->ctx, e->range, sv))
@@ -1002,7 +1004,8 @@ pub class SeqPlan {
             && e->is_lvalue()
             && !self.materialized(e)
             && e->type_ != &null
-            && !self.bitfield(e) {
+            && !self.bitfield(e)
+            && !self.lane_elem(e) {
             // `auto&& p = (e);`: the place itself, its cv and its reference
             // type kept (an imported `T&` return, a const field), and a
             // prvalue C++ sees (a by-value receiver) extended to the block.
@@ -1126,6 +1129,22 @@ pub class SeqPlan {
         )
 
         return fd != &null && fd->is_bitfield
+    }
+
+    /// `e` is a lane of a lane vector (`v[i]`): no reference binds it, so it
+    /// is never hoisted as a place; the vector is, and the lane is stepped to
+    /// again from that.
+    pub fn lane_elem(self, e: *Expr) -> bool {
+        var *s? = dyn_cast_if_present<Expressions::SubscriptExpr>(
+            self.tu.strip_parens(e),
+        )
+
+        return s != &null
+            && s->resolved_op == &null
+            && !is_null_addr(s->base)
+            && isa_and_present<LaneVectorType>(
+                Speller::strip_ref(s->base->type_),
+            )
     }
 
     /// `*__kairo_tmp(p)` / `__kairo_tmp(p)`: _bind's own case, never bound by
@@ -3379,6 +3398,14 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         // points into it. Bound first, each lives to the end of the block.
         if !place && e->type_ != &null {
             self._pin_borrowed(e, stmts)
+        }
+
+        // A lane place: the vector is bound as a place, the lane stepped to
+        // again (a reference to a lane is refused, CL001E).
+        if place && self.plan.lane_elem(e) {
+            var *ls = cast<Expressions::SubscriptExpr>(unwrap!(self.tu.strip_parens(e)))
+            ls->base = self._hoist(ls->base, stmts, false, true)
+            return e
         }
 
         // A bit-field place: no reference binds it, so its OBJECT is bound

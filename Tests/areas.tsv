@@ -2185,6 +2185,7 @@ codegen/lanes/value_form_link.k	types.lanes	link.core
 codegen/lanes/value_form_paths.k	types.lanes	cg.target-cpu,attrs.target
 codegen/lanes/value_form_paths_generic.k	types.lanes	generics.instantiation,cg.target-cpu
 codegen/lanes/values.k	types.lanes	null.layout,generics.instantiation,layout.records
+codegen/lanes/write_call_rhs_address_taken.k	types.lanes	lower.sequencing
 codegen/layout_attrs.k	layout.records	attrs
 codegen/layout_attrs_heap.k	alloc.create	attrs,layout.records
 codegen/layout_bitfield_generic_derived_run.k	layout.records	attrs,generics.instantiation,class.virtual

@@ -283,7 +283,7 @@ extend Speller {
     /// `t` canonical and unqualified, through a C++ reference to its
     /// referee: an imported `operator[]` returning `int&` is an int to the
     /// arithmetic on it.
-    static fn strip_ref(t: *Type?) -> *Type? {
+    pub static fn strip_ref(t: *Type?) -> *Type? {
         if t == &null || t->canonical == &null {
             return &null
         }
