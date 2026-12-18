@@ -759,6 +759,7 @@ cli/driver/version.k	drv.info	-
 cli/driver/version_target.k	drv.info	drv.target
 cli/driver/worker_start_failure.k	cg.backend	drv.pipeline
 cli/driver/working_dir.k	drv.pipeline	drv.cli
+cli/gen_checks/selfcheck.k	build.infra	tooling.api
 cli/init/init_failed_write.k	drv.init	drv.pipeline
 cli/init/init_make.k	drv.init	-
 cli/init/init_name.k	drv.init	mod.paths

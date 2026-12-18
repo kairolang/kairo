@@ -143,6 +143,9 @@ SEMA_TOP_RE = re.compile(r"^-- (sema|lowered): .* --$")
 SEMA_SECTION_RE = re.compile(r"^-- (.+?) --$")
 CXX_HEADER_RE = re.compile(r"^// =+ CODEGEN C\+\+: (.*) =+$")
 CXX_END_RE = re.compile(r"^// =+$")
+CXX_DUMP_RE = re.compile(r"--print-ir(?:-[a-z-]+)?(?![\w-])")
+# The global entry thunk a file-scope main gets; a --focus block keeps it.
+CXX_THUNK_RE = re.compile(r"^int main\(\)")
 DIRECTIVE_SUFFIX = r"(?:-NEXT|-SAME|-NOT|-DAG|-LABEL|-EMPTY|-COUNT-\d+)?"
 
 
@@ -164,6 +167,7 @@ class BlockOpts:
     kargs: list = field(default_factory=list)
     sections: list = field(default_factory=list)  # sema / lowered
     focus: list = field(default_factory=list)  # cxx
+    dump: str = ""  # cxx: the dump flag of the RUN line (default --print-ir)
     literal_ns: bool = False  # cxx
     stdout: bool = True  # run
     hoisted: bool = False  # ast
@@ -180,6 +184,8 @@ class BlockOpts:
             raise GenError("--mode=cxx needs --through=obj or link: a type-check-only run prints no C++")
         if o.mode == "run" and o.through != "link":
             raise GenError("--mode=run needs --through=link")
+        if o.mode == "cxx" and not o.dump:
+            o.dump = "--print-ir"
         return o
 
     def encode(self):
@@ -195,6 +201,8 @@ class BlockOpts:
             parts.append("sections=" + ",".join(o.sections))
         if o.focus:
             parts.append("focus=" + ",".join(o.focus))
+        if o.mode == "cxx" and o.dump != "--print-ir":
+            parts.append("dump=" + o.dump)
         if o.literal_ns:
             parts.append("literal-namespace")
         if o.mode == "run" and not o.stdout:
@@ -226,6 +234,7 @@ class BlockOpts:
             kargs=shlex.split(kv["args"]) if "args" in kv else [],
             sections=[s for s in kv.get("sections", "").split(",") if s],
             focus=[s for s in kv.get("focus", "").split(",") if s],
+            dump=kv.get("dump", ""),
             literal_ns="literal-namespace" in kv,
             stdout="no-stdout" not in kv,
             hoisted="hoisted-scope" in kv,
@@ -282,7 +291,12 @@ def find_blocks(lines, path):
             j = next((k for k in range(i + 1, len(lines)) if lines[k] == end_line), None)
             if j is None:
                 raise GenError(f"{path}:{i + 1}: BEGIN-GENERATED-CHECKS({prefix}) has no `{end_line}`")
-            blocks.append(Block(BlockOpts.decode(prefix, rest), i, j))
+            opts = BlockOpts.decode(prefix, rest)
+            if opts.mode == "cxx" and not opts.dump:
+                # A block made before the dump flag was recorded: its RUN line is the record.
+                opts.dump = next((m.group(0) for l in lines[i + 1:j] if l.startswith("// RUN:")
+                                  for m in [CXX_DUMP_RE.search(l)] if m), "")
+            blocks.append(Block(opts, i, j))
             i = j + 1
             continue
         if line == LEGACY_BEGIN:
@@ -397,7 +411,11 @@ def kairo_cmd(o, src, extra):
 
 
 DUMP_FLAG = {"ast": ["--print-ast=tree"], "sema": ["--print-sema"],
-             "lowered": ["--print-lowered"], "cxx": ["--print-ir"], "diag": []}
+             "lowered": ["--print-lowered"], "diag": []}
+
+
+def dump_flag(o):
+    return [o.dump] if o.mode == "cxx" else DUMP_FLAG[o.mode]
 # Where stderr goes in a dump RUN line. ast keeps the diagnostics (they are
 # part of what it checks); the other dumps drop them, so a diagnostic line
 # can never land in the middle of a dump section -- diagnostics are what
@@ -407,7 +425,7 @@ STDERR = {"ast": "2>&1", "diag": "2>&1", "sema": "2>/dev/null",
 
 
 def pipeline(o, src):
-    return f"{{ {kairo_cmd(o, src, DUMP_FLAG[o.mode])} {STDERR[o.mode]} || true; }}"
+    return f"{{ {kairo_cmd(o, src, dump_flag(o))} {STDERR[o.mode]} || true; }}"
 
 
 def filecheck_flags(o, empty):
@@ -651,6 +669,11 @@ def cxx_sections(lines):
     return out
 
 
+def focus_keeps_chunk(chunk):
+    """Declarations a --focus block keeps whatever it names: the global thunk."""
+    return bool(CXX_THUNK_RE.match(next((l for l in chunk if l.strip()), "")))
+
+
 def build_cxx(o, text, norm, test_path):
     lines = text.splitlines()
     secs = cxx_sections(lines)
@@ -681,14 +704,18 @@ def build_cxx(o, text, norm, test_path):
 
     focus_res = [re.compile(rf"(?<![A-Za-z0-9_]){re.escape(f)}(?![A-Za-z0-9_])") for f in o.focus]
     kept = []
+    matched = False
     for a, b in split_cxx_items(body):
         chunk = body[a:b]
         if not any(l.strip() for l in chunk) or tuple(l.strip() for l in chunk) in shared:
             continue
-        if focus_res and not any(r.search(l) for l in chunk for r in focus_res):
-            continue
+        if focus_res:
+            hit = any(r.search(l) for l in chunk for r in focus_res)
+            if not (hit or focus_keeps_chunk(chunk)):
+                continue
+            matched = matched or hit
         kept.append(chunk)
-    if focus_res and not kept:
+    if focus_res and not matched:
         raise GenError(f"--focus={','.join(o.focus)} matches no top-level declaration in the C++")
     # Each declaration is exact inside (-NEXT), but declarations are only
     # ordered against each other: one the compiler adds between two checked
