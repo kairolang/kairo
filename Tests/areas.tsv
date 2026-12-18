@@ -1626,6 +1626,7 @@ codegen/eval/eval_if_instance_untaken_run.k	eval.if	generics.instantiation,move.
 codegen/eval/eval_if_interface_run.k	eval.if	iface.conformance,extend
 codegen/eval/eval_if_out_of_line_run.k	eval.if	class.out-of-line,resolve.redecl
 codegen/eval/eval_literals.k	eval.constants	expr.literals,lex.literals
+codegen/eval/eval_local_bound_form_run.k	eval.constants	generics.unbounded
 codegen/eval/eval_local_reads_later_fn_run.k	eval.constants	generics.instantiation,stmt.bindings
 codegen/eval/eval_split_ctor.k	eval.constants	life.init,life.special-members
 codegen/eval/eval_strings.k	eval.constants	strings.literals,lib.string

@@ -352,24 +352,27 @@ extend EmitIR {
     }
 
     /// A binding form's brackets: a statement expression, or at namespace
-    /// scope (_ns_init) a lambda called on the spot, whose value is
-    /// returned (_form_value).
+    /// scope (_ns_init) or in an eval initializer (clang cannot constant
+    /// evaluate a lambda that reads a local of a statement expression) a
+    /// lambda called on the spot, whose value is returned (_form_value).
     prot fn _form_open(self, at: SourceRange) {
         if self._ns_init {
             self._cg->out()->spell(at, "[]() { ")
+        } else if self._eval_ctx > 0 {
+            self._cg->out()->spell(at, "[&]() { ")
         } else {
             self._cg->out()->spell(at, "({ ")
         }
     }
 
     prot fn _form_value(self, at: SourceRange) {
-        if self._ns_init {
+        if self._ns_init || self._eval_ctx > 0 {
             self._cg->out()->spell(at, "return ")
         }
     }
 
     prot fn _form_close(self, at: SourceRange) {
-        if self._ns_init {
+        if self._ns_init || self._eval_ctx > 0 {
             self._cg->out()->spell(at, " }()")
         } else {
             self._cg->out()->spell(at, " })")
