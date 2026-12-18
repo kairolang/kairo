@@ -86,6 +86,8 @@ Usage:
   Scripts/sema_fuzz.py --repro FILE [--as NAME] [-I DIR] [-- FLAGS]
   Scripts/sema_fuzz.py --out DIR --mutations param_name --filter interface
   Scripts/sema_fuzz.py --out DIR --cross --seed N --iterations COUNT   # feature-crossing programs
+  Scripts/sema_fuzz.py --out DIR --cross --no-build --iterations COUNT   # type-check only: fast
+  Scripts/sema_fuzz.py --out DIR --cross --known known.txt --time 1800   # scheduled: exit 1 only for a new bucket
   Scripts/sema_fuzz.py --cross-emit DIR --seed N --iterations COUNT   # write them, run nothing
 """
 from __future__ import annotations
@@ -1170,26 +1172,13 @@ class Mutator:
 # --- Minimizer ---------------------------------------------------------------
 
 
-def minimize(runner: Runner, text: str, seed: Seed, want: Finding, oracles: set[str], budget: int) -> str:
-    """ddmin over lines, then over tokens, keeping the oracle AND its signature.
-
-    Matching the signature stops a finding from being minimized into a
-    different, shallower one; for accept the predicate also needs
-    --type-check-only to stay clean, which evaluate() requires anyway.
-    """
-    nondet = want.oracle == "nondet"
-
-    def still(cand: str) -> bool:
-        nonlocal budget
-        if budget <= 0 or not cand.strip():
-            return False
-        budget -= 1
-        got = evaluate(runner, cand, seed, oracles, nondet)
-        return any(g.oracle == want.oracle and g.signature == want.signature for g in got.findings)
+def ddmin_text(still, text: str) -> str:
+    """ddmin over lines, then over tokens. `still(candidate)` says the finding is kept; it also
+    owns the evaluation budget (False once spent), so the loops end when it runs out."""
 
     def ddmin(units: list[str], join) -> list[str]:
         n = 2
-        while len(units) >= 2 and budget > 0:
+        while len(units) >= 2:
             chunk = max(1, len(units) // n)
             progressed = False
             for i in range(0, len(units), chunk):
@@ -1217,6 +1206,26 @@ def minimize(runner: Runner, text: str, seed: Seed, want: Finding, oracles: set[
             units.append(t)
     units = ddmin(units, "".join)
     return "".join(units).rstrip() + "\n"
+
+
+def minimize(runner: Runner, text: str, seed: Seed, want: Finding, oracles: set[str], budget: int) -> str:
+    """Keeps the oracle AND its signature.
+
+    Matching the signature stops a finding from being minimized into a
+    different, shallower one; for accept the predicate also needs
+    --type-check-only to stay clean, which evaluate() requires anyway.
+    """
+    nondet = want.oracle == "nondet"
+
+    def still(cand: str) -> bool:
+        nonlocal budget
+        if budget <= 0 or not cand.strip():
+            return False
+        budget -= 1
+        got = evaluate(runner, cand, seed, oracles, nondet)
+        return any(g.oracle == want.oracle and g.signature == want.signature for g in got.findings)
+
+    return ddmin_text(still, text)
 
 
 # --- Findings store ----------------------------------------------------------
@@ -1466,7 +1475,12 @@ class SeedCache:
 #   hang       the compiler ran past --timeout
 #
 # Findings are bucketed by oracle and by the first error's code and message with
-# names and numbers removed; a bucket keeps its smallest program.
+# names and numbers removed; a bucket keeps its smallest program. At the end of a run each
+# crash, ice, backend and reject bucket is reduced (ddmin over lines, then tokens, keeping the
+# oracle and the signature) to min.k with a repro.sh, within --min-budget evaluations; verdict,
+# twin-exit and wrong-exit findings need both forms and keep the generated pair. Every run, in
+# either mode, ends by writing SUMMARY.md and summary.json under --out: one row per bucket, NEW
+# unless --known lists its id.
 
 
 @dataclasses.dataclass
@@ -2042,7 +2056,34 @@ def cross_header(p: XProg) -> bool:
     return _CXX_IMPORT in p.inferred or _CXX_IMPORT in p.lib
 
 
-def classify_pair(runner: Runner, p: XProg, d: str, cache: str) -> tuple[list[Finding], dict]:
+def cross_base(runner: Runner) -> list[str]:
+    return [str(runner.kairo), "--error-format=basic", "--threads=1", "--cmax-errors=0"] + runner.extra
+
+
+def build_findings(r: Result) -> list[Finding]:
+    """What a build of a program that type-checked clean says about the compiler."""
+    fs = _basic_checks(r, "build", {"crash", "hang", "ice"})
+    if not fs and not r.clean():
+        sig, detail = accept_signature(r)
+        fs.append(Finding("backend", sig, detail))
+    return fs
+
+
+def probe_form(runner: Runner, d: str, name: str, cache: str, build: bool) -> list[Finding]:
+    """One form of a program alone: the findings classify_pair reports for it, minus the twin
+    comparisons. The minimizer's predicate."""
+    base = cross_base(runner)
+    tc = runner.run(base + ["--type-check-only", name], d)
+    fs = _basic_checks(tc, "tc", {"crash", "hang", "ice"})
+    if fs:
+        return fs
+    if not tc.clean():
+        sig, detail = accept_signature(tc)
+        return [Finding("reject", sig, detail)]
+    return build_findings(runner.run(base + [name, "-o", name + ".exe", f"--cache-dir={cache}"], d)) if build else []
+
+
+def classify_pair(runner: Runner, p: XProg, d: str, cache: str, build: bool = True) -> tuple[list[Finding], dict]:
     """Type-check, build and run both forms of a program in directory d."""
     d_ = Path(d)
     (d_ / "inferred.k").write_text(p.inferred)
@@ -2051,7 +2092,7 @@ def classify_pair(runner: Runner, p: XProg, d: str, cache: str) -> tuple[list[Fi
         (d_ / "cross_cxx.h").write_text(_CXX_H)
     if p.lib:
         (d_ / "cross_lib.k").write_text(p.lib)
-    base = [str(runner.kairo), "--error-format=basic", "--threads=1", "--cmax-errors=0"] + runner.extra
+    base = cross_base(runner)
     forms = ("inferred", "written")
     fs: list[Finding] = []
     st = {"tc_clean": 0, "built": 0, "ran": 0}
@@ -2071,12 +2112,11 @@ def classify_pair(runner: Runner, p: XProg, d: str, cache: str) -> tuple[list[Fi
         fs.append(Finding("reject", " | ".join(sigs), accept_signature(tcs["inferred"])[1]))
         return fs, st
     st["tc_clean"] = 1
+    if not build:
+        return fs, st
     builds = {f: runner.run(base + [f"{f}.k", "-o", f"{f}.exe", f"--cache-dir={cache}"], d) for f in forms}
     for f in forms:
-        fs += _basic_checks(builds[f], "build", {"crash", "hang", "ice"})
-        if not fs and not builds[f].clean():
-            sig, detail = accept_signature(builds[f])
-            fs.append(Finding("backend", sig, detail))
+        fs += build_findings(builds[f])
     if fs:
         return fs, st
     st["built"] = 1
@@ -2090,6 +2130,91 @@ def classify_pair(runner: Runner, p: XProg, d: str, cache: str) -> tuple[list[Fi
         fs.append(Finding("wrong-exit", f"exit {rcs['inferred']} for features {'+'.join(sorted(p.names))}",
                           f"both exit {rcs['inferred']}, expected {p.expected}"))
     return fs, st
+
+
+_MIN_ORACLES = ("crash", "ice", "backend", "reject")  # findings one form of a program shows alone
+
+
+def minimize_bucket(runner: Runner, bd: Path, oracle: str, signature: str, budget: int) -> str | None:
+    """ddmin the bucket's program, keeping the oracle and signature. Writes min.k and repro.sh next
+    to it; returns the form it reduced, or None when neither form reproduces alone."""
+    sigs = set(signature.split(" | "))  # a reject bucket can name the signatures of both forms
+    build = oracle == "backend" or signature.startswith("build")
+    runner.work.mkdir(parents=True, exist_ok=True)
+    d = tempfile.mkdtemp(prefix="min-", dir=runner.work)
+    cache = str(Path(d) / ".cache")
+    for aux in ("cross_lib.k", "cross_cxx.h"):
+        if (bd / aux).is_file():
+            shutil.copy(bd / aux, Path(d) / aux)
+
+    def still_for(name: str):
+        left = [budget]
+
+        def still(cand: str) -> bool:
+            if left[0] <= 0 or not cand.strip():
+                return False
+            left[0] -= 1
+            (Path(d) / name).write_text(cand)
+            return any(g.oracle == oracle and g.signature in sigs for g in probe_form(runner, d, name, cache, build))
+        return still
+
+    try:
+        for form in ("inferred", "written"):
+            text = (bd / f"{form}.k").read_text()
+            still = still_for(f"{form}.k")
+            if still(text):
+                (bd / "min.k").write_text(ddmin_text(still, text))
+                break
+        else:
+            return None
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+    kairo = shlex.quote(str(runner.kairo))
+    steps = [f'"$KAIRO" {" ".join(map(shlex.quote, cross_base(runner)[1:]))} --type-check-only min.k; t=$?']
+    if build:
+        steps += ['[ $t -eq 0 ] || { echo "does not type-check: not reproduced"; exit 0; }',
+                  f'"$KAIRO" {" ".join(map(shlex.quote, cross_base(runner)[1:]))} min.k -o min.exe --cache-dir=.cache; t=$?',
+                  "rm -rf .cache min.exe"]
+    steps += ['[ $t -ne 0 ] && { echo "REPRODUCED: exit $t"; exit 1; }', 'echo "not reproduced"; exit 0']
+    (bd / "repro.sh").write_text("\n".join(
+        ["#!/bin/sh", f"# {oracle}: exit 1 when min.k (reduced from the {form} form) reproduces; KAIRO=/path/to/kairo checks another compiler",
+         f"KAIRO=${{KAIRO:-{kairo}}}", 'cd "$(dirname "$0")" || exit 2'] + steps) + "\n")
+    os.chmod(bd / "repro.sh", 0o755)
+    return form
+
+
+def write_summary(out: Path, known: dict[str, str]) -> list[dict]:
+    """SUMMARY.md and summary.json under out: one row per finding directory, both layouts (the
+    mutation run's out/<oracle>/<hash> and --cross's out/cross/<oracle>/<hash>). A row is new
+    unless known (id -> comment) has it. Returns the rows."""
+    rows = []
+    for sp in sorted(out.glob("*/*/signature.txt")) + sorted(out.glob("cross/*/*/signature.txt")):
+        d = sp.parent
+        rid = d.relative_to(out).as_posix()
+        readme = (d / "README").read_text().splitlines() if (d / "README").is_file() else []
+        cnt = (d / "count").read_text().strip() if (d / "count").is_file() else ""
+        rows.append({"id": rid, "oracle": d.parent.name, "signature": sp.read_text().splitlines()[0][:160],
+                     "count": cnt, "minimized": (d / "min.k").is_file(), "known": known.get(rid),
+                     "what": readme[0][:200] if readme else ""})
+    new = [r for r in rows if r["known"] is None]
+    lines = ["# Sema fuzz findings", "", f"{len(rows)} bucket(s), {len(new)} not in the known list.", ""]
+    if rows:
+        lines += ["| Bucket | Oracle | Signature | Hits | Min | Known |", "|---|---|---|---|---|---|"]
+        lines += [f"| {r['id']} | {r['oracle']} | {r['signature'].replace('|', '/')} | {r['count']} | "
+                  f"{'yes' if r['minimized'] else 'no'} | {r['known'] or 'NEW'} |" for r in rows]
+    (out / "SUMMARY.md").write_text("\n".join(lines) + "\n")
+    (out / "summary.json").write_text(json.dumps(rows, indent=1))
+    return rows
+
+
+def load_known(path: str | None) -> dict[str, str]:
+    """A known-bucket file: one `id  # comment` per line (ids as SUMMARY.md prints them)."""
+    known: dict[str, str] = {}
+    for line in Path(path).read_text().splitlines() if path else []:
+        rid, _, note = line.partition("#")
+        if rid.strip():
+            known[rid.strip()] = note.strip() or "known"
+    return known
 
 
 def run_cross(a, runner: Runner, out: Path, only: list[str]) -> int:
@@ -2117,7 +2242,7 @@ def run_cross(a, runner: Runner, out: Path, only: list[str]) -> int:
         runner.work.mkdir(parents=True, exist_ok=True)
         d = tempfile.mkdtemp(prefix="x-", dir=runner.work)
         try:
-            fs, st = classify_pair(runner, p, d, local.cache)
+            fs, st = classify_pair(runner, p, d, local.cache, not a.no_build)
             with lock:
                 stats["programs"] += 1
                 for k, v in st.items():
@@ -2132,7 +2257,7 @@ def run_cross(a, runner: Runner, out: Path, only: list[str]) -> int:
                     b = buckets.get(key)
                     if b is None:
                         print(f"\nNEW [{f.oracle}] {f.signature}  (seed {seed}, {'+'.join(p.names)})", flush=True)
-                        b = buckets[key] = {"n": 0, "size": 1 << 30}
+                        b = buckets[key] = {"n": 0, "size": 1 << 30, "oracle": f.oracle, "sig": f.signature}
                     b["n"] += 1
                     if size < b["size"]:
                         b["size"] = size
@@ -2152,6 +2277,10 @@ def run_cross(a, runner: Runner, out: Path, only: list[str]) -> int:
         list(ex.map(one, range(count)))
     for (o, sig), b in sorted(buckets.items()):
         (Path(b["dir"]) / "count").write_text(f"{b['n']}\n")
+        if o in _MIN_ORACLES and a.min_budget > 0 and not stop.is_set():
+            form = minimize_bucket(runner, Path(b["dir"]), o, sig, a.min_budget)
+            print(f"minimized [{o}] {sig.splitlines()[0][:80]}: " + (f"min.k from the {form} form" if form else "not reproduced alone"),
+                  flush=True)
     el = time.monotonic() - t0
     shutil.rmtree(runner.work, ignore_errors=True)
     summary = {"seed": base_seed, "wall_s": round(el, 1), **stats, "per_oracle": per,
@@ -2162,7 +2291,8 @@ def run_cross(a, runner: Runner, out: Path, only: list[str]) -> int:
           f"{stats['built']} built, {stats['ran']} ran; rerun with --seed {base_seed}")
     print("hits per oracle: " + (", ".join(f"{k}: {v}" for k, v in sorted(per.items())) or "none"))
     print(f"{len(buckets)} bucket(s)")
-    return 1 if buckets else 0
+    rows = write_summary(out, load_known(a.known))
+    return 1 if (any(r["known"] is None for r in rows) if a.known else buckets) else 0
 
 
 def main() -> int:
@@ -2189,6 +2319,8 @@ def main() -> int:
     ap.add_argument("--cross", action="store_true",
                     help="write programs that combine features, each in an inferred and a written form; "
                          "--iterations is the program count")
+    ap.add_argument("--no-build", action="store_true", help="with --cross: type-check only (several times faster; no backend or run oracles)")
+    ap.add_argument("--known", metavar="FILE", help="buckets already ticketed, one `id  # comment` per line (ids as SUMMARY.md prints them); the exit status is 1 only for a bucket not in it")
     ap.add_argument("--cross-emit", metavar="DIR", help="with --cross: write the programs to DIR and stop")
     ap.add_argument("--features", default="", help="with --cross: comma-separated snippet names (default: all)")
     ap.add_argument("--repro", metavar="FILE", help="classify one file and exit")
@@ -2420,7 +2552,8 @@ def main() -> int:
     if stats["mut"]:
         for m, v in sorted(stats["mut"].items()):
             print(f"  {m:12} {v}")
-    return 1 if stats["new"] else 0
+    rows = write_summary(out, load_known(a.known))
+    return 1 if (any(r["known"] is None for r in rows) if a.known else stats["new"]) else 0
 
 
 if __name__ == "__main__":
