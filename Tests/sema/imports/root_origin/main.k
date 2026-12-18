@@ -5,6 +5,6 @@
 // scratch directory is not mistaken for a clash inside the installation.
 
 // CHECK: error [R018E]: duplicate module root 'std'
-// CHECK-SAME: both claim it (the first is the toolchain's library directory, the second is a subdirectory of the current directory)
+// CHECK-SAME: both claim it (the first is a library directory flag, the second is a subdirectory of the current directory)
 
 fn main() {}
