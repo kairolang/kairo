@@ -1209,6 +1209,18 @@ extend Speller {
             s += LowerTargets::attr_cold()
         }
 
+        // `@link_section`, on whichever redeclaration wrote it.
+        var sec = AttrFacts::link_section_of(f)
+        if sec.is_empty() && c != &null {
+            sec = AttrFacts::link_section_of(
+                unsafe (c as *Declarations::FunctionDecl?),
+            )
+        }
+
+        if !sec.is_empty() {
+            s += LowerTargets::attr_section(sec) + " "
+        }
+
         // -finfer-purity's verdict (FnPurityCheck::settle) is spelled like a
         // written promise; it is stamped on every link, so each head agrees.
         // Either attribute is `willreturn` to clang, so it is spelled only
@@ -1741,6 +1753,12 @@ extend Speller {
         // variable whatever the type's shape (pointer, array), before an
         // `= init` either way.
         var attrs = self.tls_model(v) + self.data_visibility(v)
+        // `@link_section`: the object is the storage a raw global builds
+        // (Locals), so a reference to it carries none.
+        if !Speller::raw_global(v) {
+            attrs += AttrFacts::link_section_attr(v)
+        }
+
         // a runtime array's object is its owner with an inline buffer
         var *ra? = runtime_array_of(v->type_)
         if ra != &null {

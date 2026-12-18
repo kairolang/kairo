@@ -373,6 +373,67 @@ pub class AttrFacts {
         return t
     }
 
+    /// `s` is a section name a C++ string literal holds as it stands:
+    /// not empty, printable ASCII, no quote and no backslash.
+    pub static fn is_section_name(const s: string) -> bool {
+        if s.size() == 0 {
+            return false
+        }
+
+        for var i: usize = 0; i < s.size(); ++i {
+            var c = s.data()[i]
+            if c < (' ' as u8) || c > ('~' as u8) || c == ('"' as u8) || c == ('\\' as u8) {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    /// The section one `@link_section(name)` names: a single plain string
+    /// literal that is_section_name; "" for anything else (AttributeCheck
+    /// reports it).
+    pub static fn link_section_value(e: *AnnotationEntry?) -> string {
+        if e == &null || e->args.size() != 1 {
+            return ""
+        }
+
+        var *a = e->args[0]
+        if is_null_addr(a) || !isa<StringLiteralExpr>(a) {
+            return ""
+        }
+
+        var *sl = cast<StringLiteralExpr>(a)
+        if sl->is_format() || sl->is_bytes() {
+            return ""
+        }
+
+        var t = AttrFacts::string_text(sl)
+        if !AttrFacts::is_section_name(t) {
+            return ""
+        }
+
+        return t
+    }
+
+    /// The section `d`'s `@link_section` names, or "".
+    pub static fn link_section_of(d: *Decl?) -> string {
+        return AttrFacts::link_section_value(
+            AttrFacts::find(d, LangAttrs::link_section()),
+        )
+    }
+
+    /// `d`'s `@link_section` as the attribute that trails a variable's
+    /// declarator, with its leading space, or "".
+    pub static fn link_section_attr(d: *Decl?) -> string {
+        var n = AttrFacts::link_section_of(d)
+        if n.is_empty() {
+            return ""
+        }
+
+        return " " + LowerTargets::attr_section(n)
+    }
+
     /// The C name `@export` gives function `f`, or "" when it has none (or
     /// an invalid one). Read from the definition's own annotations: the
     /// attribute stands on a definition (AttributeCheck). A handler

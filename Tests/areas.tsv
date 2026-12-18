@@ -2049,6 +2049,7 @@ codegen/globals/init_order_cycle/main.k	storage.globals	drv.link,mod.import-form
 codegen/globals/init_priority/main.k	storage.globals	attrs,cg.backend,opt.pipeline,link.coff
 codegen/globals/library_init_order/main.k	storage.globals	cg.backend,drv.link,opt.pipeline,drv.caches
 codegen/globals/library_init_priority/main.k	storage.globals	attrs,cg.backend,opt.pipeline
+codegen/globals/link_section.k	storage.globals	attrs,cg.backend
 codegen/globals/static_const.k	storage.globals	sema.const,cxx.view
 codegen/globals/storage.k	storage.globals	cxx.view,sema.const
 codegen/globals/thread_constinit/main.k	storage.globals	cxx.view
@@ -4511,6 +4512,7 @@ sema/check/layout_pack_shapes_misuse.k	attrs	layout.records,class.virtual
 sema/check/lifecycle_facts.k	life.special-members	move.copy,move.check
 sema/check/lifecycle_instance_move.k	move.check	generics.instantiation,move.copy
 sema/check/lifecycle_instance_rules.k	life.special-members	generics.instantiation,class.virtual
+sema/check/link_section_errors.k	attrs	storage.globals
 sema/check/literal_into_checked_param.k	iface.conformance	generics.unbounded,expr.literals,expr.overloads
 sema/check/local_decl_outer_generic.k	sema.unsupported	generics.instantiation
 sema/check/local_fn_captures.k	closures	class.out-of-line

@@ -1210,7 +1210,7 @@ extend EmitIR {
                 // constructor is the dynamic initialization.
                 AttrFacts::init_priority_attr(d) + "static ::" + LowerTargets::union_global() + "<" + self._spell._type(
                     n->type_,
-                ) + "> " + store + "{&" + LowerTargets::global_init_thunk(leaf) + "};",
+                ) + "> " + store + AttrFacts::link_section_attr(d) + "{&" + LowerTargets::global_init_thunk(leaf) + "};",
             )
 
             self._cg->out()->brk()

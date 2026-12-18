@@ -1670,6 +1670,13 @@ pub class LangAttrs {
         return "init_priority"
     }
 
+    /// `@link_section("name")` on a free function or a global variable: the
+    /// object is placed in the linker section `name` (AttrFacts::
+    /// link_section_value reads it; AttributeCheck says where it may stand).
+    pub static fn link_section() -> string {
+        return "link_section"
+    }
+
     /// `@unavailable("reason")` on a function, an `eval` constant, an enum
     /// variant or a field: every
     /// use is an error that names the reason (AttributeCheck::run_uses). The
@@ -1792,6 +1799,8 @@ pub class LangAttrs {
                 return LangAttrs::must_use()
             } case 50 {
                 return LangAttrs::unchecked()
+            } case 51 {
+                return LangAttrs::link_section()
             } default {
                 return ""
             }
@@ -1878,6 +1887,10 @@ pub class LangAttrs {
 
         if word == LangAttrs::init_priority() {
             return "init_priority(N)"
+        }
+
+        if word == LangAttrs::link_section() {
+            return "link_section(name)"
         }
 
         if word == LangAttrs::unavailable() {
@@ -2050,6 +2063,10 @@ pub class LangAttrs {
 
         if word == LangAttrs::init_priority() {
             return "var"
+        }
+
+        if word == LangAttrs::link_section() {
+            return "fn var"
         }
 
         if word == LangAttrs::unavailable() {
@@ -2256,6 +2273,10 @@ pub class LangAttrs {
 
         if word == LangAttrs::unavailable() {
             return "Make every use of the function or eval constant a compile error that names the reason"
+        }
+
+        if word == LangAttrs::link_section() {
+            return "Place the free function or global variable in the linker section `name`"
         }
 
         return ""
@@ -6053,6 +6074,13 @@ pub class LowerTargets {
 
     pub static fn attr_preserve_none() -> string {
         return "__attribute__((preserve_none)) "
+    }
+
+    /// `@link_section(name)` as the attribute the C++ declaration carries,
+    /// no spaces: a function's goes before its head (Speller::fn_attrs), a
+    /// global's after its declarator (Speller::global_var).
+    pub static fn attr_section(const name: string) -> string {
+        return "__attribute__((section(\"" + name + "\")))"
     }
 
     /// A `thread` global's ELF TLS model (Speller::tls_model), trailing

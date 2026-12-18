@@ -1398,23 +1398,87 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         b.emit()
     }
 
+    /// `d` is a variable at file or module scope that is not `thread` or
+    /// `eval`: a local static is built on first use, a thread one per thread.
+    priv fn _is_plain_global(self, d: *Decl) -> bool {
+        var *v? = dyn_cast<VariableDecl>(d)
+        if v == &null || v->is_thread || v->storage == StorageClass::Eval {
+            return false
+        }
+
+        var *dc? = v->semantic_dc
+        return dc != &null
+            && (dc->dc_kind == DeclContextKind::TranslationUnit
+                || dc->dc_kind == DeclContextKind::Module)
+    }
+
+    /// `@link_section("name")`: on a free function with a body, or a
+    /// variable at file or module scope that is not `thread` or `eval`
+    /// (_is_plain_global); the name one plain string literal, printable
+    /// ASCII with no quote or backslash (AttrFacts::is_section_name). The
+    /// section name's form per object format is the backend's: a Mach-O one
+    /// is "segment,section".
+    priv fn _check_link_section(self, d: *Decl, e: *AnnotationEntry) {
+        var nm  = LangAttrs::link_section()
+        var *f? = dyn_cast<FunctionDecl>(d)
+        if f != &null {
+            if !self._is_free_fn(f) {
+                self._misplaced(
+                    e,
+                    nm,
+                    "applies only to a free function; to place a method, place a free function that calls it",
+                    d->range,
+                    "declaration",
+                )
+
+                return
+            }
+
+            if !f->has_body() {
+                self._misplaced(
+                    e,
+                    nm,
+                    "applies only to a function defined here, with a body",
+                    d->range,
+                    "declaration",
+                )
+
+                return
+            }
+        } else if !self._is_plain_global(d) {
+            self._misplaced(
+                e,
+                nm,
+                "applies only to a free function or a variable at file or module scope that is not 'thread' or 'eval'",
+                d->range,
+                "declaration",
+            )
+
+            return
+        }
+
+        if AttrFacts::link_section_value(e).is_empty() {
+            var at = e->range
+            if e->args.size() >= 1 && !is_null_addr(self._arg(e, 0)) {
+                at = self._arg(e, 0)->range
+            }
+
+            self._bad_arg(
+                e,
+                at,
+                f"{LangAttrs::quoted(nm)} takes one plain string literal, the section, of printable characters with no '\"' or '\\': '{LangAttrs::at(nm)}(\".mydata\")'",
+            )
+        }
+    }
+
     /// `@init_priority(N)`: on a variable at file or module scope (a local
     /// static is built on first use, a thread one per thread), N one
     /// integer literal in the range of the TU's tier
     /// (AttrFacts::init_priority_min / max): a program's above every
     /// library's, so every library global initializes first.
     priv fn _check_init_priority(self, d: *Decl, e: *AnnotationEntry) {
-        var nm  = LangAttrs::init_priority()
-        var *v? = dyn_cast<VariableDecl>(d)
-        var top = false
-        if v != &null && !v->is_thread && v->storage != StorageClass::Eval {
-            var *dc? = v->semantic_dc
-            top = dc != &null
-                && (dc->dc_kind == DeclContextKind::TranslationUnit
-                    || dc->dc_kind == DeclContextKind::Module)
-        }
-
-        if !top {
+        var nm = LangAttrs::init_priority()
+        if !self._is_plain_global(d) {
             self._misplaced(
                 e,
                 nm,
@@ -2333,6 +2397,11 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
 
         if nm == LangAttrs::init_priority() {
             self._check_init_priority(d, e)
+            return
+        }
+
+        if nm == LangAttrs::link_section() {
+            self._check_link_section(d, e)
             return
         }
 
