@@ -132,10 +132,12 @@ pub class ModuleNameCollision {
 /// A build error, reported before anything is parsed; never
 /// first-wins, never a merge (Compiler/Spec/Imports.md#path-resolution).
 pub class RootNameCollision {
-    pub var name:   string
-    pub var a:      string         ///< the root already registered.
-    pub var b:      string         ///< the one that collided with it.
-    pub var pinned: bool   = false ///< `b` took its name from a pinned module.k, not -I.
+    pub var name:     string
+    pub var a:        string         ///< the root already registered.
+    pub var b:        string         ///< the one that collided with it.
+    pub var pinned:   bool   = false ///< `b` took its name from a pinned module.k, not -I.
+    pub var a_origin: string         ///< how `a` was found (SearchRoot::origin).
+    pub var b_origin: string         ///< how `b` was found.
 
     /// Not two roots: ONE directory the driver registers under `name` while
     /// its module.k pins `pin`. The registration wins (it is what the
@@ -154,11 +156,16 @@ pub class RootNameCollision {
 
         // Only the driver's own registrations (builtin, kairo::std) name a
         // root without a pin, so either way the fix is a pin.
-        if self.pinned {
-            return f"duplicate module root '{self.name}': '{self.a}' and '{self.b}' both claim it; rename one library's `module` declaration in its module.k"
+        var found = string()
+        if self.a_origin.size() > 0 && self.b_origin.size() > 0 {
+            found = f" (the first is {self.a_origin}, the second is {self.b_origin})"
         }
 
-        return f"duplicate module root '{self.name}': '{self.a}' and '{self.b}' both claim it; rename the library's `module` declaration in its module.k"
+        if self.pinned {
+            return f"duplicate module root '{self.name}': '{self.a}' and '{self.b}' both claim it{found}; rename one library's `module` declaration in its module.k"
+        }
+
+        return f"duplicate module root '{self.name}': '{self.a}' and '{self.b}' both claim it{found}; rename the library's `module` declaration in its module.k"
     }
 }
 
@@ -287,6 +294,7 @@ pub class ImportResolver {
         var path:     Path
         var name:     [string] ///< explicit root name; empty = the dir's pin, else unnamed.
         var spelling: [string] ///< what an import writes; empty = the name.
+        var origin:   string   ///< how it was named, for R018E.
     }
 
     /// fluent builder for constructing an `ImportResolver`
@@ -356,7 +364,8 @@ pub class ImportResolver {
         pub fn add_include(self,
                            const path:     Path,
                            const name:     string = "",
-                           const spelling: string = "") -> unsafe *Self {
+                           const spelling: string = "",
+                           const origin:   string = "") -> unsafe *Self {
             // Empty stays empty: build_index tells an EXPLICIT name from
             // none by it, because only a nameless dir takes its pinned
             // module.k's name.
@@ -364,6 +373,7 @@ pub class ImportResolver {
             inc.path     = path.copy()
             inc.name     = split_module_name(name)
             inc.spelling = split_module_name(spelling)
+            inc.origin   = origin.copy()
             self._includes.push(inc)
             return unsafe &self
         }
@@ -414,6 +424,9 @@ pub class ImportResolver {
                 cwd,
                 0,
                 self._ext_cfg,
+                Vector<string>(),
+                Vector<string>(),
+                "the current directory",
             )
 
             self._roots.push(root)
@@ -464,7 +477,15 @@ pub class ImportResolver {
             var *prior? = self._root_at_real(self._real(p->full_path()))
             if prior != &null {
                 if nm.size() > 0 {
-                    self._check_root_name(*p, nm, sp, false, prior)
+                    self._check_root_name(
+                        *p,
+                        nm,
+                        sp,
+                        false,
+                        prior,
+                        includes[i].origin,
+                    )
+
                     prior->name       = copy_strings(nm)
                     prior->spelling   = copy_strings(sp)
                     prior->discovered = false
@@ -483,7 +504,15 @@ pub class ImportResolver {
                 sp     = copy_strings(nm)
             }
 
-            var *r = self._add_root(*p, priority, nm, sp, pinned)
+            var *r = self._add_root(
+                *p,
+                priority,
+                nm,
+                sp,
+                pinned,
+                includes[i].origin,
+            )
+
             // A pinned -I dir is a library like a pinned subdirectory, and
             // reached the same way: by its declared name only. Left
             // undiscovered, the last-resort probe of every root found its
@@ -541,7 +570,15 @@ pub class ImportResolver {
                     continue
                 }
 
-                var *lib = self._add_root(cpath, priority, pin, pin, true)
+                var parent = self._roots[ri]->origin.copy()
+                var *lib = self._add_root(
+                    cpath,
+                    priority,
+                    pin,
+                    pin,
+                    true,
+                    f"a subdirectory of {parent}",
+                )
 
                 lib->discovered = true
                 priority += 1
@@ -569,18 +606,20 @@ pub class ImportResolver {
     /// spelled by two files, and that is decided per import, by the files
     /// that exist (resolve_module_rel), not by registering the dirs.
     priv fn _add_root(self,
-                      const p:  Path,
-                      priority: u32,
-                      const nm: [string],
-                      const sp: [string],
-                      pinned:   bool) -> *SearchRoot {
-        self._check_root_name(p, nm, sp, pinned, &null)
+                      const p:      Path,
+                      priority:     u32,
+                      const nm:     [string],
+                      const sp:     [string],
+                      pinned:       bool,
+                      const origin: string) -> *SearchRoot {
+        self._check_root_name(p, nm, sp, pinned, &null, origin)
         var *root = @create SearchRoot(
             p.copy(),
             priority,
             self._ext_cfg,
             copy_strings(nm),
             copy_strings(sp),
+            origin.copy(),
         )
 
         self._roots.push(root)
@@ -601,11 +640,12 @@ pub class ImportResolver {
     /// The R018E half of _add_root, also run when an explicit registration
     /// renames an existing root in place. `skip` is that root itself.
     priv fn _check_root_name(self,
-                             const p:  Path,
-                             const nm: [string],
-                             const sp: [string],
-                             pinned:   bool,
-                             skip:     *SearchRoot?) {
+                             const p:      Path,
+                             const nm:     [string],
+                             const sp:     [string],
+                             pinned:       bool,
+                             skip:         *SearchRoot?,
+                             const origin: string) {
         var real = self._real(p.full_path())
         for var k: usize = 0; nm.size() > 0 && k < self._roots.size(); ++k {
             var *r = self._roots[k]
@@ -625,9 +665,11 @@ pub class ImportResolver {
             var c = RootNameCollision{}
             c.name = if (root_names_equal(r->name, nm)) => (self._name_str(nm))
                      else => self._name_str(sp)
-            c.a      = r->base_path.full_path()
-            c.b      = p.full_path()
-            c.pinned = pinned
+            c.a        = r->base_path.full_path()
+            c.b        = p.full_path()
+            c.pinned   = pinned
+            c.a_origin = r->origin.copy()
+            c.b_origin = origin.copy()
             self._root_collisions.push(c)
         }
     }

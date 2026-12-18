@@ -61,6 +61,7 @@ ffi "c++" import "llvm/ADT/STLExtras.h"
 ffi "c++" import "llvm/ADT/DenseMap.h"
 ffi "c++" import "llvm/ADT/DenseSet.h"
 ffi "c++" import "Native/Types.hh"
+ffi "c++" import "Native/ClangScope.hh"
 ffi "c++" import "clang/AST/ASTContext.h"
 ffi "c++" import "clang/AST/ASTConsumer.h"
 ffi "c++" import "clang/Basic/Diagnostic.h"
@@ -374,6 +375,9 @@ pub class HeaderSet {
     priv var _began:   bool                                 = false
     priv var _printer: unsafe *clang::TextDiagnosticPrinter = &null ///< fallback client only; see begin_diag.
     priv var _ksm:     *SourceManager?                      = null ///< the backend's; adapter spans.
+    /// The TU scope made current once the parse ended (enter_tu_scope), null
+    /// when the parse left one. Deleted by _teardown before the Sema goes.
+    priv var _scope: unsafe *clang::Scope = &null
 
     /// build()'s clang diagnostics. build() runs on a pool thread before any
     /// importer exists, so they buffer here and the driver drains them into
@@ -1616,6 +1620,14 @@ pub class HeaderSet {
             &self._began,
         )
 
+        // The parser leaves no current scope, and a later instantiation of a
+        // body (a range-for) reads it.
+        if ran && self._ci->hasSema() {
+            self._scope = kairo::clang_scope::enter_tu_scope(
+                &self._ci->getSema(),
+            )
+        }
+
         return ran && self._ci->getDiagnostics().getNumErrors() == 0
     }
 
@@ -1949,6 +1961,14 @@ pub class HeaderSet {
                 self._ci->getFrontendOpts().DisableFree = 0
             }
 
+            if self._scope != &null && self._ci != &null && self._ci->hasSema() {
+                kairo::clang_scope::leave_tu_scope(
+                    &self._ci->getSema(),
+                    self._scope,
+                )
+            }
+
+            self._scope = &null
             if self._ci != &null && self._began {
                 self._act->EndSourceFile()
             }

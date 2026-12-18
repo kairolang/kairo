@@ -5053,6 +5053,7 @@ sema/ffi/cxx_body_moves/steal_run.k	cxx.move-walk	move.check,life.destruction
 sema/ffi/cxx_body_moves/strict_cascade_note.k	cxx.move-walk	move.check,cxx.calls
 sema/ffi/cxx_body_moves/strict_default_std.k	cxx.move-walk	move.check,cxx.std-containers
 sema/ffi/cxx_body_moves/strict_note_opt_out.k	cxx.move-walk	move.check,cxx.calls
+sema/ffi/cxx_body_moves/template_range_for.k	cxx.move-walk	cxx.headers,cxx.templates
 sema/ffi/cxx_body_moves/variadic_args.k	cxx.move-walk	move.check,cxx.args
 sema/ffi/cxx_body_moves/virtual_and_pointer_calls.k	cxx.move-walk	move.check,cxx.calls
 sema/ffi/cxx_bool_ref_condition.k	cxx.types	expr.control,cxx.args
@@ -5560,6 +5561,8 @@ sema/imports/reexport_type_path/not_reexported.k	mod.import-forms	resolve.types,
 sema/imports/reexport_type_path/std_c_char.k	mod.import-forms	resolve.types,lib.std
 sema/imports/reexport_type_path/type_position.k	mod.import-forms	resolve.types,generics.instantiation
 sema/imports/reexport_wall/main.k	mod.import-forms	resolve.visibility,resolve.names
+sema/imports/root_origin/main.k	mod.paths	-
+sema/imports/root_origin/std/module.k	mod.paths	-
 sema/imports/search_dirs/f20.k	mod.paths	drv.cli
 sema/imports/search_dirs/main.k	mod.paths	cxx.view
 sema/imports/search_dirs_dup/a.k	mod.paths	-

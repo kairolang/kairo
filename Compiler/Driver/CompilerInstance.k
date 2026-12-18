@@ -986,7 +986,12 @@ pub class CompilerInstance {
             return
         }
 
-        rb.add_include(Path(spec))
+        rb.add_include(
+            Path(spec),
+            "",
+            "",
+            "a -I or --macro-search-path directory",
+        )
     }
 
     /// Two roots under one name make a module path mean two files. Fatal, and
@@ -1157,6 +1162,10 @@ pub class CompilerInstance {
                         Path(dir),
                         (*library_roots())[row].name,
                         (*library_roots())[row].spelling,
+                        if (self.invocation()->pp.root_dir(
+                            row,
+                        ).is_empty()) => ("the toolchain's library directory")
+                        else => "a library directory flag",
                     )
                 }
             }

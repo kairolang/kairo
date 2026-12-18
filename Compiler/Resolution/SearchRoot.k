@@ -68,12 +68,18 @@ pub class SearchRoot {
     /// of it. Never printed; diagnostics quote base_path, what was typed.
     pub var real_dir: string
 
+    /// How the root was found, for R018E: "the current directory", "a -I
+    /// directory", "a subdirectory of ..." and so on. Empty when unknown.
+    pub var origin: string
+
     fn SearchRoot(self,
                   const path:     Path,
                   priority:       u32,
                   ext_cfg:        *FileExtensions,
                   const name:     [string] = Vector<string>(),
-                  const spelling: [string] = Vector<string>()) {
+                  const spelling: [string] = Vector<string>(),
+                  const origin:   string   = "") {
+        self.origin    = origin.copy()
         self.base_path = path.copy()
         self.real_dir  = Path::real_path_of(path.full_path())
         self.priority  = priority
@@ -98,6 +104,7 @@ pub class SearchRoot {
         self.spelling   = std::move(other.spelling)
         self.discovered = other.discovered
         self.real_dir   = std::move(other.real_dir)
+        self.origin     = std::move(other.origin)
         other.root      = &null
     }
 
