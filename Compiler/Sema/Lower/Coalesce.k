@@ -78,7 +78,10 @@ import AST::Node::Casting::{
     isa,
     isa_and_present,
 }
-import AST::Node::Declarations::VariableDecl
+import AST::Node::Declarations::{
+    AdtRole,
+    VariableDecl,
+}
 import AST::Node::Expressions::{
     BinaryOperatorExpr,
     CallExpr,
@@ -191,6 +194,10 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
         }
 
         var *lt? = n->lhs->type_
+        if lt == &null && n->type_ == &null {
+            return self._untyped(n)
+        }
+
         // A `??` OperatorTyping defers in a generic body (`x ?? 0` with x
         // an `I::Item?`) has no type until an instance: it is expanded all
         // the same, and the C++ conditional joins the arms per instance.
@@ -237,6 +244,53 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
             ie->value_category = Expr::ValueCategory::LValue
         }
 
+        return self._wrap(n, opd, &stmts, ie)
+    }
+
+    /// `x ?? y` whose `x` has no Kairo type (a duck call's result): no `T?`
+    /// to mark a proven read with, so the payload is the layout's own
+    /// `__value()` on the operand, which the instance resolves. A name is
+    /// read again, anything else is bound once to an untyped local.
+    priv fn _untyped(self, n: *BinaryOperatorExpr) -> *Expr {
+        var *ref? = self.sc->nullable_member(
+            AdtRole::ValueRef,
+            "CoalesceLowering",
+        )
+
+        var stmts = self.list_builder<*Stmt>()
+        var opd   = CoalesceOperand{}
+        var *x?   = self.tu.strip_parens(n->lhs)
+        var *recv = n->lhs
+        if isa_and_present<NamedIdentExpr>(x) {
+            opd.#test = x
+            recv      = self._copy_name(cast<NamedIdentExpr>(unwrap!(x)))
+        } else {
+            var *vd = self.synth.bind(
+                n->lhs->range,
+                "coal",
+                &null,
+                n->lhs,
+                &stmts,
+            )
+
+            opd.decl = vd
+            opd.#test = self.synth.use_of(
+                vd,
+                n->lhs->range,
+                Expr::ValueCategory::LValue,
+            )
+
+            recv = self.synth.use_of(
+                vd,
+                n->lhs->range,
+                Expr::ValueCategory::LValue,
+            )
+        }
+
+        var args = self.list_builder<*Expr>()
+        var *val = self.synth.member_call(n->range, recv, ref, &args, &null)
+        val->value_category = Expr::ValueCategory::LValue
+        var *ie = self._select(n->range, unwrap!(opd.#test), val, n->rhs, &null)
         return self._wrap(n, opd, &stmts, ie)
     }
 
