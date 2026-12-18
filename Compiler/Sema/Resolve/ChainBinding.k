@@ -187,6 +187,10 @@ pub class Anchor {
     pub var scopes: [*DeclContext]
     pub var decl:   *Decl?         = null ///< Type: the record decl. Value: the decl (for notes).
     pub var ty:     *Type?         = null ///< Type: its record. Value: the canonical.
+    /// Dependent: the instance a record named with dependent args denotes
+    /// (`Rec<T>`), which `offsetof Rec<T>.f` takes its field from. `ty`
+    /// stays null for the other readers of a dependent anchor.
+    pub var inst: *Type? = null
     fn Anchor(self) { }
     @move fn Anchor(self, other: Self) = default
 }
@@ -281,9 +285,13 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     /// a field path follows; an index (`S.a[2]`) is not supported yet.
     priv fn _offsetof_type_head(self, n: *ChainExpr, i: usize, a: Anchor) -> Anchor {
         var *st = n->steps.get(i)
+        // A record named with dependent args is the type form on its instance,
+        // its offset decided per instance by the backend.
+        var inst: *Type? = if (a.kind == AnchorKind::Dependent && a.ty == &null) => (a.inst)
+                           else => a.ty
         if (a.kind != AnchorKind::Type && a.kind != AnchorKind::Dependent)
             || st->access_kind == ChainExpr::AccessKind::ColonColon
-            || a.ty == &null {
+            || inst == &null {
             return a
         }
 
@@ -294,7 +302,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
         // A type parameter at the head: no bound can promise a field, and
         // the body is checked once, not per instance, so there is no offset.
-        if a.kind == AnchorKind::Dependent {
+        if a.kind == AnchorKind::Dependent && a.ty != &null {
             if !isa_and_present<Declarations::GenericParamDecl>(a.decl) {
                 return a
             }
@@ -339,9 +347,9 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return r
         }
 
-        oe->type_arg   = a.ty
+        oe->type_arg   = inst
         oe->path_start = (i as u32)
-        return self._value_anchor_from(a.decl, a.ty)
+        return self._value_anchor_from(a.decl, inst)
     }
 
     /// A step of an offsetof's field path that leaves the object: through a
@@ -702,6 +710,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             a.kind = AnchorKind::NeedsInference // not a record with params, or the list does not apply.
         } else if dep {
             a.kind = AnchorKind::Dependent
+            a.inst = t
         } else {
             a.kind = AnchorKind::Type
             a.ty   = t

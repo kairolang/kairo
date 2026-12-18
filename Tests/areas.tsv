@@ -2450,6 +2450,7 @@ codegen/nullable_wide_int_layout_i686.k	null.layout	types.primitives
 codegen/nullable_wide_scalar_i686.k	null.layout	types.primitives
 codegen/nullable_wide_scalar_layout.k	null.layout	types.primitives
 codegen/nullable_wide_scalar_layout_i686.k	null.layout	types.primitives
+codegen/offsetof/generic_body_run.k	expr.type-queries	layout.records,generics.instantiation
 codegen/offsetof/non_standard_layout_warns.k	expr.type-queries	diag.clang,layout.records
 codegen/offsetof/object_form_run.k	expr.type-queries	ptr.kinds
 codegen/offsetof/private_field_run.k	expr.type-queries	resolve.visibility,layout.records,eval.constants
@@ -6169,6 +6170,7 @@ sema/types/negative_literal_overflow_text.k	expr.literals	types.primitives
 sema/types/nested_instance_concrete.k	resolve.types	resolve.members,generics.instantiation,conv.primitive
 sema/types/nested_instance_errors.k	resolve.members	resolve.types,generics.instantiation
 sema/types/nullable_no_builtin_root.k	mod.prelude	null.operators
+sema/types/offsetof_generic_instance_dependent.k	expr.type-queries	resolve.members,generics.unbounded
 sema/types/offsetof_namespace_generic_private.k	expr.type-queries	resolve.visibility,generics.instantiation
 sema/types/offsetof_refused.k	expr.type-queries	resolve.members,ptr.kinds,enum.adt
 sema/types/offsetof_type_param.k	expr.type-queries	generics.unbounded

@@ -1277,7 +1277,8 @@ pub class EnumLayoutQuery {
             var sz:  u64 = 0
             var al:  u64 = 0
             var *f       = (*path)[i]
-            if rt == &null {
+            // a dependent instance has no layout until the backend instantiates it
+            if rt == &null || unwrap!(rt)->is_dependent() {
                 return false
             }
 
