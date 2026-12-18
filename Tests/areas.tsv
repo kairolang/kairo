@@ -4146,11 +4146,14 @@ sema/check/array_conversion_errors.k	arrays	sema.unsupported,expr.literals
 sema/check/array_field_initializer_errors.k	move.copy	arrays,life.init
 sema/check/array_field_initializer_generic_errors.k	move.copy	arrays,life.init,generics.instantiation
 sema/check/array_index_constant_oob.k	arrays	sema.core
+sema/check/array_instance_small_runs.k	arrays	generics.instantiation
 sema/check/array_literal_compare_extent_errors.k	expr.literals	arrays
 sema/check/array_literal_value_extent_dependent_errors.k	expr.literals	arrays,generics.instantiation
 sema/check/array_literal_value_extent_errors.k	expr.literals	arrays,generics.instantiation
 sema/check/array_too_large.k	arrays	eval.constants,types.primitives
 sema/check/array_too_large_32bit.k	arrays	types.primitives
+sema/check/array_too_large_instance.k	arrays	generics.instantiation
+sema/check/array_too_large_instance_32bit.k	arrays	generics.instantiation
 sema/check/array_too_large_repeat.k	arrays	eval.constants
 sema/check/array_too_large_repeat_32bit.k	arrays	types.primitives
 sema/check/array_too_large_repeat_paths.k	arrays	eval.constants

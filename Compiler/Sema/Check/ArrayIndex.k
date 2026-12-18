@@ -1181,7 +1181,64 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
 
     fn visit_variable_decl(self, n: *VariableDecl) -> bool {
         self._lane_query_type(n->type_, n->name.range, n as usize as u64)
+        self._written_array_size(n->type_, n as usize as u64)
         return true
+    }
+
+    fn visit_field_decl(self, n: *FieldDecl) -> bool {
+        self._written_array_size(n->type_, n as usize as u64)
+        return true
+    }
+
+    /// `[T; N]` written as a declared type (an inferred one comes from the
+    /// literal that gives it, recorded there): see _record_array_size.
+    priv fn _written_array_size(self, t: *Type?, node: u64) {
+        var *w? = dyn_cast_if_present<FixedArrayType>(t)
+        if w == &null || w->size_expr == &null {
+            return
+        }
+
+        self._record_array_size(t, unwrap!(w->size_expr)->range, node)
+    }
+
+    /// A fixed array of known length whose size is not known in the generic
+    /// body (a dependent element, or a length that is a value parameter) is
+    /// recorded for ExtentInstanceCheck, which judges it at each instance
+    /// with TypeUtil::array_too_large. `at` is its length.
+    priv fn _record_array_size(self, t: *Type?, at: SourceRange, node: u64) {
+        if t == &null || is_null_addr(self.sc->instances) {
+            return
+        }
+
+        var *c? = canon_unqual(
+            if (unwrap!(t)->canonical != &null) => (unwrap!(t)->canonical) else => t,
+        )
+
+        var *a? = dyn_cast_if_present<FixedArrayType>(c)
+        if a == &null || a->is_incomplete || a->runtime_extent {
+            return
+        }
+
+        var *el? = canon_unqual(
+            if (a->element->canonical != &null) => (a->element->canonical) else => a->element,
+        )
+
+        if a->extent_param == &null
+            && (el == &null || !(el->is_dependent() || el->is_instantiation_dependent())) {
+            return
+        }
+
+        var *o? = self._generic_owner()
+        if o == &null {
+            return
+        }
+
+        var x = ExtentLiteral()
+        x.owner      = o
+        x.type_      = a
+        x.at         = at
+        x.array_size = true
+        self._record(&x, node)
     }
 
     priv fn _lane_query_type(self, t: *Type?, at: SourceRange, node: u64) {
@@ -1310,6 +1367,14 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
     fn visit_list_literal_expr(self, n: *ListLiteralExpr) -> bool {
         if n->type_ == &null || is_null_addr(self.sc->instances) {
             return true
+        }
+
+        if n->repeat_count != &null {
+            self._record_array_size(
+                n->type_,
+                unwrap!(n->repeat_count)->range,
+                n as usize as u64,
+            )
         }
 
         var *t? = unwrap!(n->type_)->canonical
@@ -1508,6 +1573,25 @@ pub class ExtentInstanceCheck {
                 if lit->lane_form != 0 {
                     if x != &null && self._lane_fault(&cc, &d, e, lit, unwrap!(x)) {
                         break
+                    }
+
+                    continue
+                }
+
+                if lit->array_size {
+                    var *s? = dyn_cast_if_present<FixedArrayType>(
+                        canon_unqual(x),
+                    )
+
+                    if s != &null && s->has_number() {
+                        var why = self._tu.array_too_large(
+                            s->element,
+                            s->size_bits as u64,
+                        )
+
+                        if !why.is_empty() {
+                            self._report_size(&cc, e, lit, why)
+                        }
                     }
 
                     continue
@@ -1870,6 +1954,33 @@ pub class ExtentInstanceCheck {
         cc->chain_notes(&b, e)
         b.emit()
         return true
+    }
+
+    /// SC498E at the length `lit` records, naming the instance `e` where the
+    /// array is larger than the largest object of the target. `why` is
+    /// TypeUtil::array_too_large's text. A size only the backend knows (an
+    /// element that is a C++ type) counts as 1 byte there, as in a plain body.
+    priv fn _report_size(self,
+                         cc:  *ConformanceChecking,
+                         e:   *InstanceEntry,
+                         lit: *ExtentLiteral,
+                         why: string) {
+        var inst = cc->inst_name(e)
+        var b = self.sc->diag->report(
+            DiagID::SC498E,
+            lit->at.start,
+            f"in '{inst}': {why}",
+        )
+
+        b.first(lit->at)
+        if e->use_at.start.is_valid() {
+            b.note(e->use_at.start, f"'{inst}' is instantiated here")->child_first(
+                e->use_at,
+            )
+        }
+
+        cc->chain_notes(&b, e)
+        b.emit()
     }
 
     /// SC404E at the instance `e`, reported at the use that made it, when

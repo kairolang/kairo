@@ -527,6 +527,10 @@ pub class ExtentLiteral {
     /// `p - q` on pointers to `type_`, a pointee only an instance decides:
     /// SC404E at an instance where it is zero-sized.
     pub var zst_diff: bool = false
+    /// `type_` is a fixed array of known length whose element, or length
+    /// parameter, only an instance decides, at `at` its length: SC498E at an
+    /// instance where it is larger than the largest object of the target.
+    pub var array_size: bool = false
     /// The lane form's call, whose operand rules the instance reruns on the
     /// substituted argument types.
     pub var lane_call: *Expr? = null

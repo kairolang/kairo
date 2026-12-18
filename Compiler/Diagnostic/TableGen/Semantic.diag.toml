@@ -10698,7 +10698,8 @@ group = "type-check"
     target and the limit. a size that wraps 64 bits when multiplied is too large as well, and a
     zero-sized element (`void`, a record with no fields) takes no bytes at any length. when the
     element is a record the size known here is a lower bound, so an array of records can still be
-    too large for the backend below the length the message names.
+    too large for the backend below the length the message names. in a generic body whose element
+    size depends on a type parameter the check runs at each instance, and the message names it.
 
     ```kairo
     var a: [u8; 2305843009213693951]    // fine on a 64-bit target
