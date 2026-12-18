@@ -2318,7 +2318,8 @@ pub class RedeclMerge {
                 self.sc->ctx->get_spelling(f->name),
             )
 
-            f->ffi_noexcept = h != &null && h->ffi_noexcept
+            f->ffi_noexcept    = h != &null && h->ffi_noexcept
+            f->ffi_header_twin = h != &null
             return
         }
 

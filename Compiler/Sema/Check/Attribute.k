@@ -494,13 +494,23 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         var unsafe *head  = f->first_decl()
         var        linked = decl_is_imported(unsafe (head as *FunctionDecl?))
         var        sure   = if (linked) => (head->ffi_noexcept) else => f->ffi_noexcept
-        if sure == (nm == LangAttrs::no_unwind()) || (!linked && !sure) {
+        // A C function a header declares with no exception specification is
+        // nounwind: its definition terminates, so only `@unwind` is refused.
+        var c_bare = f->ffi_header_twin && !sure
+        if c_bare {
+            if nm != LangAttrs::unwind() {
+                return
+            }
+        } else if sure == (nm == LangAttrs::no_unwind()) || (!linked && !sure) {
             return
         }
 
-        var an   = LangAttrs::quoted(nm)
-        var is   = if (sure) => ("is 'noexcept'") else => "is not 'noexcept'"
-        var rule = "a function that a header declares is 'noexcept' exactly when the header says so"
+        var an = LangAttrs::quoted(nm)
+        var is =      if (c_bare) => ("has C linkage and no exception specification, so it is nounwind")
+                 else if (sure) => ("is 'noexcept'")
+                 else => "is not 'noexcept'"
+        var rule = if (c_bare) => ("a C function that a header declares with no exception specification does not unwind")
+                   else => "a function that a header declares is 'noexcept' exactly when the header says so"
         var b = self.sc->diag->report(
             DiagID::SC267E,
             e->range.start,

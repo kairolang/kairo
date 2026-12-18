@@ -140,13 +140,19 @@ pub class <T> FFILinkage {
     pub var ffi_c_variadic:      bool               = false ///< C `...` after the last declared parameter.
     pub var ffi_explicit:        bool               = false ///< `explicit` ctor / conversion.
     pub var ffi_noexcept:        bool               = false
-    pub var ffi_deleted:         bool               = false ///< `= delete` as written in the header; a member C++ deleted (a defaulted or implicit one it could not generate) is FnBodyKind::Delete without it.
-    pub var ffi_constexpr:       bool               = false ///< a `constexpr` / `consteval` function, or a `constexpr` variable: a compile-time value to an eval context, which C++ computes.
-    pub var ffi_virtual:         bool               = false
-    pub var ffi_pure_virtual:    bool               = false
-    pub var ffi_static_member:   bool               = false ///< static member function (no receiver).
-    pub var ffi_ref_qualifier:   u8                 = 0 ///< 0 none, 1 `&`, 2 `&&`.
-    pub var ffi_conversion_op:   bool               = false ///< `operator T()`; the target is the return type.
+    /// A Kairo definition of a function a header declares with C linkage and no
+    /// exception specification: the header's declaration is nounwind, so the
+    /// definition terminates a C++ exception at its own frame (EmitIR) rather
+    /// than leave it undefined. Writer: RedeclMerge (an `ffi "c"` fn),
+    /// StmtTyping::_stamp_no_unwind (an out-of-line one).
+    pub var ffi_header_twin:   bool = false
+    pub var ffi_deleted:       bool = false ///< `= delete` as written in the header; a member C++ deleted (a defaulted or implicit one it could not generate) is FnBodyKind::Delete without it.
+    pub var ffi_constexpr:     bool = false ///< a `constexpr` / `consteval` function, or a `constexpr` variable: a compile-time value to an eval context, which C++ computes.
+    pub var ffi_virtual:       bool = false
+    pub var ffi_pure_virtual:  bool = false
+    pub var ffi_static_member: bool = false ///< static member function (no receiver).
+    pub var ffi_ref_qualifier: u8   = 0 ///< 0 none, 1 `&`, 2 `&&`.
+    pub var ffi_conversion_op: bool = false ///< `operator T()`; the target is the return type.
     /// The import found no enable_if attribute. Final: the attribute is part
     /// of a C++ function's signature, so no redeclaration adds one. False
     /// says nothing (ForeignInstantiate::decl_enable_if asks clang).

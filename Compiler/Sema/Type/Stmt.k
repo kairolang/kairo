@@ -1442,7 +1442,19 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// spelled is on no decl.
     priv fn _stamp_no_unwind(self, n: *FunctionDecl) {
         if n->has_ffi_linkage() || n->clang_decl != &null {
+            // `@no_unwind` on a definition no header declares is the whole
+            // spec; on a header's twin the header's (or EmitIR's terminate
+            // frame) already is.
+            var no_id = self.dyn()->sc->imm_table()->find_ident(
+                LangAttrs::no_unwind(),
+            )
+
             n->no_unwind = n->ffi_noexcept
+                || n->clang_decl == &null
+                    && !n->ffi_header_twin
+                    && n->has_body()
+                    && no_id != u32::MAX
+                    && n->has_attribute_named(no_id)
             return
         }
 
@@ -1496,7 +1508,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         var spell = no_at != &null || un_at == &null && !self.dyn()->sc->unwind_all_on()
         var unsafe *head = n->first_decl()
         if decl_is_imported(unsafe (head as *FunctionDecl?)) {
-            spell = head->ffi_noexcept
+            spell              = head->ffi_noexcept
+            n->ffi_header_twin = head->is_ffi_c() && !head->ffi_noexcept
         }
 
         for var i: usize = 0; i < ring.size(); ++i {

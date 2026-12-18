@@ -1705,6 +1705,7 @@ codegen/exceptions/callback_matrix.k	cxx.exceptions	panic.lowering,panic.crash,c
 codegen/exceptions/catch_cxx.k	cxx.exceptions	panic.try-catch,panic.lowering
 codegen/exceptions/catch_cxx_unmatched.k	cxx.exceptions	panic.try-catch,panic.crash
 codegen/exceptions/catch_cxx_value.k	cxx.exceptions	panic.try-catch,panic.lowering
+codegen/exceptions/ffi_c_header_terminates.k	cxx.exceptions	ffi.declarations
 codegen/exceptions/noexcept_terminates.k	cxx.exceptions	panic.crash,cg.options
 codegen/exceptions/panicking_fn_to_c_pointer.k	panic.sets	cxx.calls,expr.overloads
 codegen/exceptions/unwind_reaches_cxx.k	cxx.exceptions	attrs,panic.lowering
@@ -5397,6 +5398,7 @@ sema/ffi/unnamed_enum_enumerator.k	cxx.types	cxx.names
 sema/ffi/unnamed_enum_scope.k	resolve.members	cxx.types
 sema/ffi/unscoped_enum_in_record.k	resolve.members	cxx.types,expr.calls
 sema/ffi/unwind_attr_header.k	ffi.declarations	cxx.exceptions,diag.rendering
+sema/ffi/unwind_ffi_c.k	ffi.declarations	cxx.exceptions,diag.rendering
 sema/ffi/using.k	cxx.types	resolve.types,cxx.headers
 sema/ffi/using_decl.k	resolve.names	cxx.headers,cxx.calls
 sema/ffi/usize_template_arg_darwin.k	cxx.types	cxx.templates,cxx.calls,drv.target

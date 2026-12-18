@@ -572,7 +572,7 @@ extend EmitIR {
 
         self._cg->out()->spell(at, head)
 
-        self._body(n, ext)
+        self._terminating_body(n, ext, at)
         self._push_twin_free(n, ext, at)
         self._close_ns(n->range, wrap)
         self._deducing_def(
@@ -587,6 +587,26 @@ extend EmitIR {
         if !xname.is_empty() && !x_self {
             self._export_def(n, xname, at)
         }
+    }
+
+    /// `f`'s body. A definition of a C function a header declares with no
+    /// exception specification cannot say `noexcept` (C++ rejects the
+    /// redeclaration), and inherits the header's nounwind, so a C++ exception
+    /// reaching it would be undefined. The body runs in a `noexcept` lambda
+    /// instead: the exception ends in std::terminate at this frame.
+    priv fn _terminating_body(self, f: *FunctionDecl, ext: *ExtensionDecl?, at: SourceRange) {
+        if !f->ffi_header_twin || f->no_unwind {
+            self._body(f, ext)
+            return
+        }
+
+        self._cg->out()->spell(
+            at,
+            "{ return [&]() noexcept -> " + self._spell.declared_return(f),
+        )
+
+        self._body(f, ext)
+        self._cg->out()->spell(at, "(); }")
     }
 
     /// The definition of `f`'s deducing overload (Speller::
@@ -1154,7 +1174,7 @@ extend EmitIR {
         }
 
         self._cg->out()->spell(at, self._spell.foreign_head(f, nm))
-        self._body(f, &null)
+        self._terminating_body(f, &null, at)
         self._cg->out()->brk()
     }
 
