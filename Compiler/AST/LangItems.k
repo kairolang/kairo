@@ -3338,6 +3338,11 @@ pub class LowerTargets {
         return "__kairo_arr"
     }
 
+    /// `__kairo_arr_raw<E>::t`: E, or the raw array a record E is.
+    pub static fn array_record_raw() -> string {
+        return "__kairo_arr_raw"
+    }
+
     /// `__kairo_arr_ptr(&a)`: an array's address as a pointer to its record,
     /// from a raw array's address (layout-identical reinterpret) or a
     /// record's (unchanged).

@@ -1972,6 +1972,7 @@ codegen/generics/duck_fixed_callee_narrowed_run.k	generics.unbounded	null.narrow
 codegen/generics/duck_null_argument.k	generics.unbounded	ptr.kinds,expr.calls
 codegen/generics/duck_view_members.k	generics.unbounded	conv.user,extend,resolve.members,expr.calls,cg.plan,lib.slice
 codegen/generics/extension_bounds_conditional_run.k	extend	iface.conformance,expr.overloads
+codegen/generics/fn_spec_array_elem.k	generics.specialization	params.passing
 codegen/generics/fn_spec_array_param.k	generics.specialization	params.passing
 codegen/generics/fn_spec_beside_call.k	generics.specialization	mod.import-forms
 codegen/generics/fn_spec_const_param.k	generics.specialization	params.passing
@@ -3523,6 +3524,7 @@ os/uefi/no_oslib_x86_64.k	os.raw	target.uefi,mod.prelude,mod.paths
 os/uefi/oom_x86_64.k	os.raw	target.uefi,attrs.handlers
 os/uefi/overflow_handler_uefi.k	os.raw	sys.gen,target.uefi,attrs.handlers,panic.crash
 os/uefi/return_shell_x86_64.k	os.raw	target.uefi
+os/uefi/rtti_uefi.k	os.raw	target.uefi,conv.casts,class.virtual
 os/uefi/threads_canary_smp_uefi.k	os.raw	sys.gen,target.uefi
 os/uefi/threads_canary_uefi.k	os.raw	sys.gen,target.uefi
 os/uefi/threads_cores_aarch64_uefi.k	os.raw	sys.gen,target.uefi

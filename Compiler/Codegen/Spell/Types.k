@@ -406,6 +406,55 @@ extend Speller {
         return zst_array_form(t)
     }
 
+    /// `e`, an array's element, is a bare type parameter: an instance may
+    /// bind it to an array.
+    priv static fn _open_elem(e: *Type?) -> bool {
+        var q   = 0 as u8
+        var *c? = if (e != &null && e->canonical != &null) => (e->canonical) else => e
+        var *g? = dyn_cast_if_present<GenericParamType>(
+            Speller::_strip_quals(c, &q),
+        )
+
+        return g != &null && !g->is_pack
+    }
+
+    /// `t` is a parameter's array in zst_array_form whose element is open: its
+    /// raw form goes through the array record's `_raw` (_raw_elem), so the
+    /// preamble defines the array record.
+    pub static fn array_param_open(t: *Type?) -> bool {
+        var *a? = dyn_cast_if_present<FixedArrayType>(
+            canon_unqual(
+                if (t != &null && t->canonical != &null) => (t->canonical) else => t,
+            ),
+        )
+
+        return a != &null && zst_array_form(a) && Speller::_open_elem(a->element)
+    }
+
+    /// An open element (_open_elem) as the raw array holds it:
+    /// `typename ::__kairo_arr_raw<E>::t`, E itself unless the instance binds
+    /// it to an array, then that array raw (`[i32; 2]` is `int[2]`), the form
+    /// of the argument a caller passes for `[E; N]`.
+    priv fn _raw_elem(self, e: *Type?, subst: *InstanceEntry?, scope: *Decl?) -> string {
+        var q   = 0 as u8
+        var *c? = if (e != &null && e->canonical != &null) => (e->canonical) else => e
+        var s = "typename ::" + LowerTargets::array_record_raw() + "<" + self._type(
+            Speller::_strip_quals(c, &q),
+            subst,
+            scope,
+        ) + ">::t"
+
+        if (q & QUAL_VOLATILE) != 0 {
+            s = "volatile " + s
+        }
+
+        if (q & QUAL_CONST) != 0 {
+            s = "const " + s
+        }
+
+        return s
+    }
+
     /// `a` in zst_array_form, its element spelled `es`, its extent `ext`,
     /// `raw` the array as C++ holds it otherwise. Known zero-sized (`[T; 0]`
     /// or a zero-sized element): the `__kairo_zarray<E, N>` class itself,
@@ -515,11 +564,14 @@ extend Speller {
 
     /// `type name` with the declarator folded in: `int x`, `int (*f)(int)`.
     /// Empty `name` gives the abstract form. `scope` as for _type.
+    /// `raw_elem`: `t_in` is a parameter's array, which the caller's raw array
+    /// binds (array_param_open).
     fn decl(self,
             t_in:       *Type?,
             const name: string,
             subst:      *InstanceEntry? = null,
-            scope:      *Decl? = null) -> string {
+            scope:      *Decl? = null,
+            raw_elem:   bool = false) -> string {
         if t_in == &null {
             return self._join("void", name)
         }
@@ -756,6 +808,10 @@ extend Speller {
                 // `__kairo_zarray` class where it is (zst_array_form)
                 if zst_array_form(a) {
                     var raw = self.decl(a->element, f"[{ext}]", subst, scope)
+                    if raw_elem && Speller::_open_elem(a->element) {
+                        raw = self._raw_elem(a->element, subst, scope) + f"[{ext}]"
+                    }
+
                     return self._zst_array(
                         a,
                         self._type(a->element, subst, scope),
@@ -1941,7 +1997,7 @@ extend Speller {
                 )
             }
 
-            return self.decl(canon_unqual(c), "&" + name, subst, scope)
+            return self.decl(canon_unqual(c), "&" + name, subst, scope, true)
         }
 
         var ca = self.ffi_array_param(of, p, name)
@@ -2411,7 +2467,7 @@ extend Speller {
             return self.decl(a, "const (&" + name + ")", subst, scope)
         }
 
-        return "const " + self.decl(a, "&" + name, subst, scope)
+        return "const " + self.decl(a, "&" + name, subst, scope, true)
     }
 
     /// `& name`, keeping the `T& x` spelling the printed C++ has always had

@@ -536,6 +536,7 @@ extend EmitPlan {
         }
 
         self._note_zst(t)
+        self._note_array_raw(t)
 
         var *c? = t->canonical
         if c == &null {

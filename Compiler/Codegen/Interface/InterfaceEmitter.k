@@ -419,7 +419,7 @@ pub class InterfaceEmitter {
         var w   = LowerTargets::array_record()
         var z   = "decltype(sizeof(0))"
         var ix  = LowerTargets::array_record() + "_ix"
-        var raw = LowerTargets::array_record() + "_raw"
+        var raw = LowerTargets::array_record_raw()
         var wt  = LowerTargets::array_record() + "_w"
         var yes = LowerTargets::array_record() + "_if"
         var seq = "__make_integer_seq<" + ix + ", " + z + ", N>{}"

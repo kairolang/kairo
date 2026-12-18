@@ -1383,6 +1383,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
         }
 
         self._note_zst(t)
+        self._note_array_raw(t)
 
         var *c? = t->canonical
         if c == &null {
@@ -1639,6 +1640,19 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
         var *u? = DeclFacts::peel_ref(t->canonical)
         if Speller::zst_array_spelled(t) || (u != &null && Speller::zst_array_spelled(u)) {
             self.needs_zst = true
+        }
+    }
+
+    /// needs_array_record for a parameter's array whose raw form names the
+    /// array record's `_raw` (Speller::array_param_open), or a reference to one.
+    fn _note_array_raw(self, t: *Type?) {
+        if self.needs_array_record || t == &null || t->canonical == &null {
+            return
+        }
+
+        var *u? = DeclFacts::peel_ref(t->canonical)
+        if Speller::array_param_open(t) || (u != &null && Speller::array_param_open(u)) {
+            self.needs_array_record = true
         }
     }
 
