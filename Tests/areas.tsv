@@ -2449,6 +2449,7 @@ codegen/nullable/safe_call_args.k	null.operators	expr.calls,null.narrowing
 codegen/nullable/safe_call_args_chain_run.k	null.operators	null.narrowing,expr.calls
 codegen/nullable/safe_fn_field.k	null.operators	expr.calls
 codegen/nullable/safe_fn_field_call_run.k	null.operators	expr.calls,lower.sequencing
+codegen/nullable/safe_ptr_align_ir.k	cg.options	ptr.kinds,cg.core,null.operators
 codegen/nullable/shorthand.k	null.operators	stmt.bindings,life.destruction
 codegen/nullable/string_element_run.k	null.operators	lib.vector,lib.map-set,lib.string
 codegen/nullable/triple_eq.k	null.operators	ops.builtin,ops.overloading

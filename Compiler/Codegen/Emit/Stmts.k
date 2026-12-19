@@ -561,6 +561,7 @@ extend EmitIR {
                 self._nn_wrapped = n->value
                 self._nonnull_wrap(
                     n->value,
+                    rt,
                     fn () { self._value(n->value, rt) },
                 )
 

@@ -180,6 +180,7 @@ extend EmitIR {
         if e != self._nn_wrapped && self._nonnull_field_read(e, want) {
             self._nonnull_wrap(
                 e,
+                want,
                 fn () {
                     self.emit(unwrap!(e))
                 },
@@ -408,11 +409,7 @@ extend EmitIR {
     /// the read is the one place to say it: the load then carries `!nonnull`.
     /// Only where a value is wanted (_value): a field written to is a place.
     prot fn _nonnull_field_read(self, e: *Expr?, want: *Type?) -> bool {
-        if !self._cg->opts.nonnull_ptrs || e == &null {
-            return false
-        }
-
-        if !Speller::nonnull_pointer(want) || !Speller::nonnull_pointer(e->type_) {
+        if e == &null || !self._ptr_facts(want) || !self._ptr_facts(e->type_) {
             return false
         }
 
@@ -435,15 +432,51 @@ extend EmitIR {
     /// or a C++ reference return hands back `T&` (_return), and a panicking
     /// function a Panic result, so `rt` is then no pointer and nothing is said.
     prot fn _nonnull_return(self, e: *Expr?, rt: *Type?) -> bool {
-        return self._cg->opts.nonnull_ptrs && e != &null && Speller::nonnull_pointer(rt)
+        return e != &null && self._ptr_facts(rt)
+    }
+
+    /// -fnonnull-safe-pointers: a safe `*T` is told to the optimizer as
+    /// non-null (LowerTargets::nonnull_ptr).
+    prot fn _nn_on(self, t: *Type?) -> bool {
+        return self._cg->opts.nonnull_ptrs && Speller::nonnull_pointer(t)
+    }
+
+    /// A safe `*T` with a sized pointee is told to the optimizer as aligned
+    /// (optimized builds) and, under -fnonnull-safe-pointers, as
+    /// dereferenceable (LowerTargets::sized_ptr).
+    prot fn _ps_on(self, t: *Type?) -> bool {
+        return (self._cg->opts.align_ptrs || self._cg->opts.nonnull_ptrs)
+            && Speller::sized_pointer(t)
+    }
+
+    /// Whether anything is said of a value of the type `t`.
+    prot fn _ptr_facts(self, t: *Type?) -> bool {
+        return self._nn_on(t) || self._ps_on(t)
     }
 
     /// `::__kairo_nn(<what emit writes>)` at `e`'s range (LowerTargets::
-    /// nonnull_ptr): the value itself, which the optimizer is told is not null.
-    prot fn _nonnull_wrap(self, e: *Expr?, emit: fn()) {
-        self._cg->out()->spell(unwrap!(e)->range, "::" + LowerTargets::nonnull_ptr() + "(")
+    /// nonnull_ptr): the value itself, which the optimizer is told is not null;
+    /// and `::__kairo_ps(...)` around it (LowerTargets::sized_ptr) where
+    /// `t`, the type of the value, has a sized pointee.
+    prot fn _nonnull_wrap(self, e: *Expr?, t: *Type?, emit: fn()) {
+        var nn = self._nn_on(t)
+        var ps = self._ps_on(t)
+        if ps {
+            self._cg->out()->spell(unwrap!(e)->range, "::" + LowerTargets::sized_ptr() + "(")
+        }
+
+        if nn {
+            self._cg->out()->spell(unwrap!(e)->range, "::" + LowerTargets::nonnull_ptr() + "(")
+        }
+
         emit()
-        self._cg->out()->spell(unwrap!(e)->range, ")")
+        if nn {
+            self._cg->out()->spell(unwrap!(e)->range, ")")
+        }
+
+        if ps {
+            self._cg->out()->spell(unwrap!(e)->range, ")")
+        }
     }
 
     /// `T? -> U?` with different inners that convert (`*D? -> *B?`,

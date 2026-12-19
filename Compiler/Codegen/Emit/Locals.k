@@ -677,7 +677,9 @@ extend EmitIR {
     }
 
     /// -fnonnull-safe-pointers: every safe `*T` parameter of `f`, told to the
-    /// optimizer as non-null first in the body (`::__kairo_nn(p);`), so a
+    /// optimizer as non-null first in the body (`::__kairo_nn(p);`), and, where
+    /// the pointee has a size, as aligned and dereferenceable
+    /// (`::__kairo_ps(p);`, _ps_on), so a
     /// `p == &null` test in it folds. In the body, not as `nonnull` on the
     /// declaration: clang drops that attribute while null is a valid address
     /// (-fno-delete-null-pointer-checks, the default), and the body has the
@@ -686,7 +688,7 @@ extend EmitIR {
     /// `@export`): nothing checks what such a caller passes. None in a
     /// generator, an `async` fn or an eval fn, whose body is no plain frame.
     prot fn _nonnull_params(self, f: *FunctionDecl, at: SourceRange) {
-        if !self._cg->opts.nonnull_ptrs || f->is_generator || f->is_async() || f->is_eval() {
+        if f->is_generator || f->is_async() || f->is_eval() {
             return
         }
 
@@ -696,17 +698,24 @@ extend EmitIR {
 
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p? = f->params[i]
-            if p == &null || p->is_self || !Speller::nonnull_pointer(p->type_) {
+            if p == &null || p->is_self || !self._ptr_facts(p->type_) {
                 continue
             }
 
-            self._cg->out()->spell(
-                at,
-                "::" + LowerTargets::nonnull_ptr() + "(" + self._spell.param_name(
-                    p,
-                    Speller::fid_of(f),
-                ) + ");",
-            )
+            var nm = self._spell.param_name(p, Speller::fid_of(f))
+            if self._nn_on(p->type_) {
+                self._cg->out()->spell(
+                    at,
+                    "::" + LowerTargets::nonnull_ptr() + "(" + nm + ");",
+                )
+            }
+
+            if self._ps_on(p->type_) {
+                self._cg->out()->spell(
+                    at,
+                    "::" + LowerTargets::sized_ptr() + "(" + nm + ");",
+                )
+            }
         }
     }
 

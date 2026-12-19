@@ -66,6 +66,11 @@ pub class EmitOptions {
     /// LowerTargets::nonnull_ptr (EmitIR::_nonnull_params / _nonnull_wrap).
     /// Only sound while no `*T` holds null at run time, so off unless asked.
     pub var nonnull_ptrs: bool = false
+    /// A safe `*T` with a sized, complete pointee is aligned for T, told to
+    /// the optimizer through LowerTargets::sized_ptr at the places
+    /// nonnull_ptrs names. Optimized builds only: -O0 ignores the fact, and
+    /// the text of a debug build stays as it was.
+    pub var align_ptrs: bool = false
     /// --fp-model=strict: the rounding mode is an input of every float
     /// operation and its exception flags are a result, so no function is
     /// spelled const or pure (Speller::fn_attrs) or says it may run ahead.
@@ -224,6 +229,7 @@ pub class CodegenContext {
             self.opts.tls_model      = ctx->ci->codegen.tls_model.copy()
             self.opts.check_assume   = ctx->ci->codegen.opt_level == 0
             self.opts.nonnull_ptrs   = ctx->ci->codegen.nonnull_ptrs()
+            self.opts.align_ptrs     = ctx->ci->codegen.opt_level > 0
             self.opts.strict_fp      = ctx->ci->codegen.fp_model == "strict"
             self.opts.freestanding   = ctx->ci->lang.freestanding
             self.opts.no_os          = ctx->ci->target.no_os()

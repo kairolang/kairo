@@ -4207,9 +4207,19 @@ pub class LowerTargets {
         return "__kairo_nn"
     }
 
-    /// The header guard around nonnull_ptr.
+    /// The header guard around nonnull_ptr and sized_ptr.
     pub static fn nonnull_ptr_guard() -> string {
         return "__KAIRO_NONNULL"
+    }
+
+    /// `::__kairo_ps(p)`: p, a safe `*T` whose pointee is complete and has a
+    /// size, told to the optimizer as aligned for T (optimized builds) and as
+    /// dereferenceable for sizeof(T) bytes (-fnonnull-safe-pointers). Both
+    /// hold at the point it is written, not for the rest of the call, so a
+    /// body that frees what p points at is not lying. A pointee C++ has not
+    /// completed, and any constant evaluation, get nothing.
+    pub static fn sized_ptr() -> string {
+        return "__kairo_ps"
     }
 
     /// The runtime's crash entry with a message (Lib/rt/crash.h): writes it

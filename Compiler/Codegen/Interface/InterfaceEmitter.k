@@ -1157,7 +1157,8 @@ pub class InterfaceEmitter {
         // for the same reason. constexpr: a field read in an eval body goes
         // through it too, and in a constant evaluation the assumption is
         // ignored and the trap is never reached on a non-null pointer.
-        if !self.written.has(HelperBlock::NonNull) && self._cg->opts.nonnull_ptrs {
+        if !self.written.has(HelperBlock::NonNull)
+            && (self._cg->opts.nonnull_ptrs || self._cg->opts.align_ptrs) {
             self._cg->out()->unanchored(true)
             if header {
                 self._cg->out()->directive(
@@ -1176,6 +1177,22 @@ pub class InterfaceEmitter {
             self._cg->out()->spell(
                 self._tu_at(),
                 "template <class T> [[gnu::always_inline]] constexpr T* " + LowerTargets::nonnull_ptr() + "(T* p) noexcept { " + check + " return p; }",
+            )
+
+            // sized_ptr: align where optimizing, dereferenceable where null is
+            // ruled out. An incomplete T and a constant evaluation say nothing.
+            var facts = ""
+            if self._cg->opts.align_ptrs {
+                facts += LowerTargets::clang_assume() + "(__builtin_is_aligned(p, alignof(T))); "
+            }
+
+            if self._cg->opts.nonnull_ptrs {
+                facts += "__builtin_assume_dereferenceable(p, sizeof(T)); "
+            }
+
+            self._cg->out()->spell(
+                self._tu_at(),
+                "template <class T> [[gnu::always_inline]] constexpr T* " + LowerTargets::sized_ptr() + "(T* p) noexcept { if constexpr (requires { sizeof(T); }) { if (!__builtin_is_constant_evaluated()) { " + facts + "} } return p; }",
             )
 
             self._cg->out()->brk()

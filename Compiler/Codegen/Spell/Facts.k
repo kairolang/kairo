@@ -83,6 +83,10 @@ import AST::VisibilityFacts::{
     default_visibility_of,
     tu_module_dir,
 }
+import AST::ZeroSized::{
+    ZstVerdict,
+    zst_verdict,
+}
 import Codegen::CodegenContext::{
     LINE_COMPANION,
     LINE_KEYED,
@@ -1173,6 +1177,52 @@ extend Speller {
 
         var *p? = dyn_cast_if_present<PointerType>(canon_unqual(t->canonical))
         return p != &null && !p->is_unsafe_ptr
+    }
+
+    /// A safe `*T` (nonnull_pointer) whose pointee has a size and an
+    /// alignment Sema knows: no `void`, no zero-sized type (its pointer may
+    /// dangle at any address), no interface, no array whose extent is open,
+    /// run-time or a generic value. C++ may still not have completed an
+    /// imported pointee; the helper tests that (LowerTargets::sized_ptr).
+    static fn sized_pointer(t: *Type?) -> bool {
+        if !Speller::nonnull_pointer(t) {
+            return false
+        }
+
+        var *p = cast<PointerType>(unwrap!(canon_unqual(unwrap!(t)->canonical)))
+        return Speller::sized_pointee(p->pointee)
+    }
+
+    static fn sized_pointee(t: *Type?) -> bool {
+        if t == &null
+            || t->canonical == &null
+            || t->is_dependent()
+            || t->is_instantiation_dependent()
+            || zst_verdict(t) != ZstVerdict::No {
+            return false
+        }
+
+        var *c? = canon_unqual(t->canonical)
+        if isa_and_present<BuiltinType>(c) {
+            var k = cast<BuiltinType>(unwrap!(c))->builtin
+            return k != BuiltinKind::Void && k != BuiltinKind::Never
+        }
+
+        if isa_and_present<PointerType>(c) {
+            return true
+        }
+
+        if isa_and_present<RecordType>(c) {
+            var *d? = cast<RecordType>(unwrap!(c))->decl
+            return d != &null && d->kind != DeclKind::InterfaceDecl
+        }
+
+        var *a? = dyn_cast_if_present<FixedArrayType>(c)
+        if a == &null || a->is_incomplete || a->runtime_extent || a->extent_param != &null {
+            return false
+        }
+
+        return Speller::sized_pointee(a->element)
     }
 
     /// The C++ attributes of `@hot_path` / `@cold_path` / `@pure` / `const fn`
