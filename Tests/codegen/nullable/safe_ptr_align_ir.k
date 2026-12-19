@@ -1,6 +1,7 @@
 // A safe `*T` with a sized pointee is told to the optimizer as aligned for T
 // in an optimized build, and as dereferenceable for sizeof(T) bytes under
-// -fnonnull-safe-pointers: on a parameter, a returned value and a field read.
+// -fnonnull-safe-pointers (the optimizer turns it into speculated loads and
+// leaves no bundle behind): on a parameter, a returned value and a field read.
 // `*T?`, `unsafe *T` and a zero-sized pointee get nothing. -O0 says nothing.
 
 struct V { var a: i64; var b: i64; var c: i64; var d: i64 }
@@ -17,6 +18,15 @@ class Box {
 @no_inline
 fn read(p: *V) -> i64 {
     return p->d
+}
+
+@no_inline
+fn cond(p: *V, c: bool) -> i64 {
+    if c {
+        return p->d
+    }
+
+    return 0
 }
 
 @no_inline
@@ -53,7 +63,7 @@ fn main() -> i32 {
     var v = V { a: 1, b: 2, c: 3, d: 4 }
     var z = Z{}
     var b = Box(&v)
-    var n = read(&v) + same(&v)->b + field(&b) + read_opt(&v) + read_raw(
+    var n = read(&v) + cond(&v, true) + same(&v)->b + field(&b) + read_opt(&v) + read_raw(
         unsafe &v,
     ) + touch(&z) as i64
     if n == 0 {
@@ -76,11 +86,19 @@ fn main() -> i32 {
 // A parameter.
 // BOTH-LABEL: define {{.*}}safe_ptr_align_ir4readE
 // BOTH:       "align"(ptr %p, i64 8)
-// BOTH:       "dereferenceable"(ptr %p, i64 32)
 // ALIGN-LABEL: define {{.*}}safe_ptr_align_ir4readE
 // ALIGN:       "align"(ptr %p, i64 8)
 // ALIGN-NOT:   "dereferenceable"
 // ALIGN:       {{^}}}
+
+// The optimizer consumes the dereferenceable fact: a load under a condition
+// is read speculatively (a select) only when the pointer is known to be
+// dereferenceable, so the fact shows as the absence of a branch.
+// BOTH-LABEL: define {{.*}}safe_ptr_align_ir4condE
+// BOTH-NOT:   br i1
+// BOTH:       select i1
+// ALIGN-LABEL: define {{.*}}safe_ptr_align_ir4condE
+// ALIGN:      br i1
 
 // A returned `*T`.
 // BOTH-LABEL: define {{.*}}safe_ptr_align_ir4sameE

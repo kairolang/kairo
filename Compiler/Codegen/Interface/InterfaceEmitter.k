@@ -1183,7 +1183,8 @@ pub class InterfaceEmitter {
             // ruled out. An incomplete T and a constant evaluation say nothing.
             var facts = ""
             if self._cg->opts.align_ptrs {
-                facts += LowerTargets::clang_assume() + "(__builtin_is_aligned(p, alignof(T))); "
+                // alignof 1 is always true, and clang warns about the check
+                facts += "if constexpr (alignof(T) > 1) { " + LowerTargets::clang_assume() + "(__builtin_is_aligned(p, alignof(T))); } "
             }
 
             if self._cg->opts.nonnull_ptrs {
