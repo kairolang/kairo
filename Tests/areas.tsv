@@ -3238,6 +3238,7 @@ driver/sysroot_exact_version.k	drv.target	drv.info
 driver/uefi/link_images.k	target.uefi	link.coff,drv.target
 driver/unshipped_family_no_sysroot.k	drv.target	target.windows
 driver/wasm32_unknown_refused.k	target.wasm	drv.target
+driver/wasm_bf16_trunc_abi.k	target.wasm	conv.primitive,link.wasm
 driver/wasm_cache_dir_empty_main.k	drv.caches	target.wasm
 driver/wasm_clean_build.k	target.wasm	diag.clang,drv.target
 driver/wasm_optimized_no_icf.k	link.wasm	link.core,cg.options
