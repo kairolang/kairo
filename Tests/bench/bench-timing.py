@@ -20,6 +20,7 @@ CASES = [
     ("gen",        "gen",      {"N": "1000000000"}, {"N": "100000000"}, None),
     ("errpath",    "errpath",  {"N": "500000000"},  {"N": "50000000"},  None),
     ("alloc",      "alloc",    {"N": "50000000"},   {"N": "5000000"},   None),
+    ("alloc-observed", "alloc_observed", {"N": "50000000"}, {"N": "5000000"}, None),
     ("interp",     "interp",   {"N": "250000000"},  {"N": "20000000"},  None),
     ("closures",   "closures", {"N": "1000000000"}, {"N": "100000000"}, None),
     ("dispatch",   "dispatch", {"N": "1500000"},    {"N": "100000"},    None),

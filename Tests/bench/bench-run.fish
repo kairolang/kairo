@@ -30,7 +30,7 @@ set -q CXX_GCC;   or set CXX_GCC g++
 set -q RUSTC;     or set RUSTC rustc
 mkdir -p bin
 
-set -l benches nbody btree fannkuch gsort gen errpath alloc interp closures dispatch wideint fmt spectral slices nullable scopes
+set -l benches nbody btree fannkuch gsort gen errpath alloc alloc_observed interp closures dispatch wideint fmt spectral slices nullable scopes
 if test (count $only) -gt 0
     set benches $only
 end
@@ -52,7 +52,7 @@ for b in $benches
             # kcc's column measures C++ on Kairo's heap (mimalloc).
             set -l heap
             test $tag = kcc; and set heap -heaplib=kairo
-            if test $b = alloc
+            if string match -q "alloc*" -- $b
                 $exe -O3 -march=native -std=c++20 $heap $b.cc -o bin/$b.$tag-new >/dev/null 2>&1
                 $exe -O3 -march=native -std=c++20 $heap -DUSE_MALLOC $b.cc -o bin/$b.$tag-malloc >/dev/null 2>&1
             else
