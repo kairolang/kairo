@@ -187,7 +187,7 @@ void kairo_rt_signal(const unsigned char *msg, size_t len, int sig) {
 }
 
 #if defined(KAIRO_RT_SIGNAL_HANDLER) && !defined(KAIRO_RT_CRASH_WASM_)
-/* The program's `@signal_handler`, under the C name the compiler defines it
+/* The program's `@handler(signal)`, under the C name the compiler defines it
  * as. Only a program that has one compiles this part (crash.h). */
 __attribute__((noreturn)) void kairo_signal_handler(const unsigned char *msg, size_t len, int sig);
 

@@ -193,10 +193,15 @@ extend MoveCheck {
     /// SC001W at the declaration of `vd`, a local that starts with no object,
     /// when nothing in its scope assigns it (_delays_init) and nothing names
     /// it either: it can never hold an object. A name is a use, which is
-    /// SC179E there (_unbuilt_use) and no warning here. Once per local, as
-    /// a loop body is walked twice.
+    /// SC179E there (_unbuilt_use) and no warning here. Only a type parameter
+    /// no bound gives a default is warned; any other type with no default
+    /// (a `bool`, a safe pointer) is accepted as it is. Once per local, as a
+    /// loop body is walked twice.
     priv fn _warn_never_set(self, vd: *VariableDecl) {
-        if self._never_set.count(vd as usize as u64) != 0 {
+        if self._never_set.count(vd as usize as u64) != 0
+            || Substitution(self.sc).why_param_no_default(
+                unwrap!(vd->type_)->canonical,
+            ).is_empty() {
             return
         }
 

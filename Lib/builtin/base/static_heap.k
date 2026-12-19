@@ -487,7 +487,7 @@ priv fn audit() -> (bool, usize) {
 /// heap corrupts it.
 ///
 /// ```kairo
-/// @set_global_allocator(StaticHeap)
+/// @global_allocator(StaticHeap)
 /// ```
 pub class StaticHeap impl FullAllocator {
     /// Returns `size` bytes aligned to `align`, or `&null` when no free block

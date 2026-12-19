@@ -21,11 +21,11 @@ unique, and a subdirectory is NOT searched.
     crash.h            public: kairo_rt_crash (+ _exit, signal), the crash path
     intrinsics.h       header-only kairo_rt_* helpers behind base/intrinsics.k
     crash.c              the one entry; async-signal-safe (POSIX, Windows,
-                         wasm); in a program with a @signal_handler, the
+                         wasm); in a program with a @handler(signal), the
                          route of SIGSEGV, SIGBUS, SIGFPE and SIGILL to it
     global_alloc.h     public: kairo_global_*, the global allocator's ABI
     global_alloc.c       their weak System definitions; the file that sets
-                         @set_global_allocator defines them strongly
+                         @global_allocator defines them strongly
     heap.h             public: the heap's out-of-line half, which System
                          (alloc.h) and global_alloc.c share
     heap.c               resize / realloc for every size; on Linux, large
@@ -87,7 +87,7 @@ facing statement is allocators.mdx, "The global allocator ABI".
 
   - The kairo_global_* symbols (global_alloc.h): five C-linkage functions,
     their names, argument order and types. global_alloc.c defines them
-    weakly as System; the file that writes @set_global_allocator(A)
+    weakly as System; the file that writes @global_allocator(A)
     defines them strongly as forwarders to A (the compiler writes those).
   - ScopeFrame (Lib/builtin/alloc_raw.k): one scope on a thread's scope
     stack, nine pointer-sized fields in this order, no padding:

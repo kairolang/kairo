@@ -7,7 +7,7 @@
  *     - the runtime defines each WEAKLY, as System: malloc / free /
  *       realloc / calloc, and the aligned entry points past
  *       2 * sizeof(void *) (Lib/rt/global_alloc.c);
- *     - the one file that writes `@set_global_allocator(A)` defines each
+ *     - the one file that writes `@global_allocator(A)` defines each
  *       STRONGLY, as a forwarder to A's static function of the same name
  *       (the compiler writes them; EmitIR::_global_allocator).
  *

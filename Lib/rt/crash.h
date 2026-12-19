@@ -42,13 +42,13 @@
  * length must not turn the crash into a scan through memory. */
 #define KAIRO_RT_CRASH_MAX 4096
 
-/* The fatal signals a program's `@signal_handler` (the C function
+/* The fatal signals a program's `@handler(signal)` (the C function
  * kairo_signal_handler(msg, len, sig)) receives, on every target, numbered
  * as the builtin's SIGNAL is on that target (Linux numbering, or the one
  * macOS, FreeBSD and NetBSD share), and the message each comes with.
  *
  * Hosted (POSIX, Windows): with KAIRO_RT_SIGNAL_HANDLER defined (the driver
- * defines it in a program with a `@signal_handler`) crash.c catches these
+ * defines it in a program with a `@handler(signal)`) crash.c catches these
  * signals as the kernel raises them and calls the handler, on a stack of
  * its own on POSIX so a stack overflow reaches it too. Windows has no
  * SIGBUS.

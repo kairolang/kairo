@@ -1,7 +1,7 @@
 /// --- The Kairo Project --------------------- Lib/builtin/base/alloc.k --- ///
 ///
 /// The allocator model: typed uninitialized storage, the allocation
-/// front end and the class form of `@set_scoped_allocator`, over the byte layer in
+/// front end and the class form of `@allocator`, over the byte layer in
 /// alloc_raw.k (the allocator interfaces, the OOM hook, Global /
 /// System, the scope stack and alloc_raw / free_raw / resize_raw),
 /// which this file re-exports.
@@ -230,7 +230,7 @@ prot inline fn <A impl Allocator> alloc_bytes(size: usize, align: usize) -> unsa
 
 /// What an allocation from `A` that does not report failure does after `alloc_bytes` returned
 /// `&null`: runs the out-of-memory path (`oom_retry`) and allocates again, for as long as the
-/// program's `@oom_handler` asks. Returns the block; never `&null`. Inline as
+/// program's `@handler(oom)` asks. Returns the block; never `&null`. Inline as
 /// `alloc_raw_after_oom` is.
 pub inline fn <A impl Allocator> alloc_bytes_after_oom(size: usize, align: usize) -> unsafe *u8 {
     oom_retry(size, align)
@@ -601,7 +601,7 @@ prot inline fn resize_raw_in_place(ptr:      unsafe *u8,
 }
 
 // --- scoped allocation: one arena per object ---------------------------------
-// `@set_scoped_allocator(A)` on a class or struct gives each object an arena
+// `@allocator(A)` on a class or struct gives each object an arena
 // of its own. The attribute adds two fields, an __builtin_set_scoped_allocator_arena<A> first and an
 // __builtin_set_scoped_allocator_arena_end<A> last, and starts every method with an __builtin_set_scoped_allocator_arena_scope<A>
 // over the first. Fields are built in declaration order and destroyed in
@@ -621,7 +621,7 @@ prot inline fn resize_raw_in_place(ptr:      unsafe *u8,
 // of pending steps. The fields of an object nested between the two push and
 // pop their own steps in balance, so the top step is always the pair's own.
 
-/// A scoped allocator that keeps one arena per owner: what `@set_scoped_allocator(A)` on a class
+/// A scoped allocator that keeps one arena per owner: what `@allocator(A)` on a class
 /// or struct takes.
 ///
 /// `alloc` serves the arena `arena_enter` made current; `free`, `resize` and `realloc` find the
@@ -726,7 +726,7 @@ fn <A impl ArenaAllocator> arena_release(arena: usize) {
     arena_begin<A>(arena)
 }
 
-/// The arena one object owns: the first field `@set_scoped_allocator(A)` adds to a class or
+/// The arena one object owns: the first field `@allocator(A)` adds to a class or
 /// struct. Its constructor opens the arena.
 ///
 /// Move-only: moving the owner moves its arena, and a moved-from __builtin_set_scoped_allocator_arena owns nothing.
@@ -774,7 +774,7 @@ pub class <A impl ArenaAllocator> __builtin_set_scoped_allocator_arena {
     }
 }
 
-/// The last field `@set_scoped_allocator(A)` adds to a class or struct: it holds the same handle
+/// The last field `@allocator(A)` adds to a class or struct: it holds the same handle
 /// as the owner's __builtin_set_scoped_allocator_arena, and is destroyed before every other field.
 pub class <A impl ArenaAllocator> __builtin_set_scoped_allocator_arena_end {
     priv var arena: usize
@@ -811,8 +811,8 @@ pub class <A impl ArenaAllocator> __builtin_set_scoped_allocator_arena_end {
     }
 }
 
-/// Opens an object's arena for the rest of the enclosing block: what every method of a
-/// `@set_scoped_allocator(A)` class or struct starts with.
+/// Opens an object's arena for the rest of the enclosing block: what every method of an
+/// `@allocator(A)` class or struct starts with.
 ///
 /// Allocations through the non-`_in` family, in the method and everything it calls on this thread,
 /// come from the object's arena until the guard is destroyed. A guard over an __builtin_set_scoped_allocator_arena that

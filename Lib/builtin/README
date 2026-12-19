@@ -37,7 +37,7 @@ sees them, so a new file is listed there or nothing outside builtin sees it.
                               (not pub imported here: os imports it, std/ctypes.k
                               re-exports it)
     base/alloc.k              create / destroy, Uninitialized, the class form
-                              of @set_scoped_allocator (not pub imported here:
+                              of @allocator (not pub imported here:
                               std/mem.k re-exports it)
     num/bigint.k              BigInt                    big integer literals
     num/bigfloat.k            BigFloat                  big float literals

@@ -74,7 +74,7 @@ pub interface ZeroAllocator derives Allocator {
     static fn alloc_zeroed(size: usize, align: usize) -> unsafe *u8
 }
 
-/// An allocator usable with `@set_scoped_allocator`.
+/// An allocator usable with `@allocator`.
 ///
 /// `enter()` returns a token that `leave()` takes back, and `range()` is the address range every
 /// block it hands out lies in while the scope is open. No two open scopes may have overlapping
@@ -95,11 +95,11 @@ pub interface ScopedAllocator derives Allocator {
 
 /// An allocator with every capability: `Allocator` plus resize, realloc and zeroed allocation.
 ///
-/// What the front end and `@set_global_allocator` take until `eval if` can test a capability per
+/// What the front end and `@global_allocator` take until `eval if` can test a capability per
 /// instantiation; then the front end will take `Allocator` and fall back where one is missing.
 pub interface FullAllocator derives Resizer + Reallocator + ZeroAllocator { }
 
-/// A `FullAllocator` that is also a `ScopedAllocator`: what `@set_scoped_allocator` takes on a function or block.
+/// A `FullAllocator` that is also a `ScopedAllocator`: what `@allocator` takes on a function or block.
 pub interface ScopedFullAllocator derives ScopedAllocator + FullAllocator { }
 
 // --- helpers ----------------------------------------------------------------
@@ -163,7 +163,7 @@ fn default_oom(size: usize, align: usize) -> ! {
 }
 
 /// Replaces what `create` does when the allocator returns `&null` and the program's
-/// `@oom_handler`, if it has one, did not ask for another try.
+/// `@handler(oom)`, if it has one, did not ask for another try.
 ///
 /// The handler never returns. The default writes `kairo: out of memory` to stderr and exits with
 /// code 134. The handler is process-wide, not per thread, and the call is not synchronized.
@@ -171,7 +171,7 @@ pub fn set_oom_handler(h: fn(usize, usize) -> !) {
     oom_handler = h
 }
 
-// The program's `@oom_handler` function, under the C name the compiler
+// The program's `@handler(oom)` function, under the C name the compiler
 // defines it as. Declared only in a program one of whose files writes the
 // attribute: the driver then defines the macro for every file it compiles.
 eval if defined!(__KAIRO_OOM_HANDLER_SET__) {
@@ -183,12 +183,12 @@ eval if defined!(__KAIRO_OOM_HANDLER_SET__) {
 /// Runs the out-of-memory path for a failed allocation of `size` bytes at `align`, and returns
 /// only when the allocation is to be tried again.
 ///
-/// The program's `@oom_handler` runs first. When it returns `true` this returns, and the caller
+/// The program's `@handler(oom)` runs first. When it returns `true` this returns, and the caller
 /// allocates again; it calls this again if that fails too. When it returns `false`, or the
 /// program has none, the handler `set_oom_handler` installed runs (the default crashes with
 /// `kairo: out of memory`), which never returns.
 ///
-/// With no `@oom_handler` nothing can ask for another try, so this is `-> !`: LLVM then folds a
+/// With no `@handler(oom)` nothing can ask for another try, so this is `-> !`: LLVM then folds a
 /// caller's null test and may remove an allocation nothing reads. Every retry loop calls this
 /// last in its body, so neither form leaves code after a call that never returns.
 eval if defined!(__KAIRO_OOM_HANDLER_SET__) {
@@ -208,7 +208,7 @@ eval if defined!(__KAIRO_OOM_HANDLER_SET__) {
 }
 
 /// Runs the out-of-memory path for a failed allocation of `size` bytes at `align`; never
-/// returns. A caller that can allocate again uses `oom_retry`: here the program's `@oom_handler`
+/// returns. A caller that can allocate again uses `oom_retry`: here the program's `@handler(oom)`
 /// runs and its answer is not read, since nothing is tried again, and the handler
 /// `set_oom_handler` installed follows.
 pub fn oom(size: usize, align: usize) -> ! {
@@ -223,7 +223,7 @@ pub fn oom(size: usize, align: usize) -> ! {
 
 /// The program's global allocator: the kairo_global_* symbols
 /// (rt/global_alloc.h), which the runtime defines weakly as System and the
-/// file that writes @set_global_allocator(A) defines strongly as A. Chosen
+/// file that writes @global_allocator(A) defines strongly as A. Chosen
 /// when the program links, so no file has to know which one it gets. A
 /// freestanding target defines the symbols itself, or uses the *_in family
 /// with an allocator of its own.
@@ -238,7 +238,7 @@ eval if !defined!(__KAIRO_GLOBAL_ALLOCATOR_SET__) && !defined!(__KAIRO_GLOBAL_AL
     ///
     /// Chosen when the program links: the `kairo_global_*` symbols are defined weakly as `System`,
     /// and
-    /// the file that writes `@set_global_allocator(A)` defines them strongly as `A`. Without LTO
+    /// the file that writes `@global_allocator(A)` defines them strongly as `A`. Without LTO
     /// those
     /// symbols cost a call per allocation, so they are used only when some file sets an allocator
     /// (the driver then defines `__KAIRO_GLOBAL_ALLOCATOR_SET__`); otherwise `Global` is `System`
@@ -956,7 +956,7 @@ eval MAX_ALIGN: usize = 2 * sizeof usize
 eval SMALL_MAX: usize = 128 * sizeof usize
 
 // --- scoped allocation: the guard -------------------------------------------
-// What `@set_scoped_allocator` opens on a function or a block. Here, beside
+// What `@allocator` opens on a function or a block. Here, beside
 // the stack it drives, because every program already has this file: the
 // builtin root re-exports the guard (no import, as the other __builtin_
 // intrinsics) without adding a file, and without alloc.k's thread globals
@@ -1074,7 +1074,7 @@ prot inline fn alloc_raw(size: usize, align: usize) -> unsafe *u8 {
 
 /// What an allocation that does not report failure does after `alloc_raw` returned `&null`:
 /// runs the out-of-memory path (`oom_retry`) and allocates again, for as long as the program's
-/// `@oom_handler` asks. Returns the block; never `&null`. Inline so that a program with no
+/// `@handler(oom)` asks. Returns the block; never `&null`. Inline so that a program with no
 /// handler sees the `-> !` call and its null test folds; the loop stays out of line.
 pub inline fn alloc_raw_after_oom(size: usize, align: usize) -> unsafe *u8 {
     oom_retry(size, align)
@@ -1097,7 +1097,7 @@ pub fn alloc_raw_retry(size: usize, align: usize) -> unsafe *u8 {
 }
 
 /// What a block that must grow does after `resize_raw` returned `&null`: runs the out-of-memory
-/// path (`oom_retry`) and resizes again, for as long as the program's `@oom_handler` asks.
+/// path (`oom_retry`) and resizes again, for as long as the program's `@handler(oom)` asks.
 /// Returns the (possibly new) pointer; never `&null`. Inline as `alloc_raw_after_oom` is.
 ///
 /// \safety As `resize_raw`; `new_size` is not 0.

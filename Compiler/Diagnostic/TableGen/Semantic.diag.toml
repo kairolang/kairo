@@ -4162,18 +4162,15 @@ group = "initialization"
     if n > 0 { late = true }
     use(late)                      // error: 'late' is used before it is initialized on every path
 
-    var never: bool                // warning: nothing assigns or uses it, so it never holds an object
-    var unset: bool
-    use(unset)                     // error: 'unset' is used before it is initialized (no warning on top)
+    var never: bool                // fine on its own: nothing assigns it
+    use(never)                     // error: 'never' is used before it is initialized
     ```
-
-    A local that nothing assigns and nothing names can never hold an object, so its declaration
-    draws a warning (SC001W). The rule is the same for every type that has no default.
 
     A type parameter, or an associated type of one, that no bound gives a constructor taking no
     arguments has no default either, so `var t: T` is delayed initialization too. A generic body is
     judged once, by its bounds, and never by the type an instance names. With such a constructor in
-    a bound, `var t: T` builds a `T` from nothing.
+    a bound, `var t: T` builds a `T` from nothing. A local of such a type that nothing assigns
+    and nothing names can never hold an object, and its declaration draws a warning (SC001W).
 
     ```kairo
     fn <T> first(y: T) -> T {

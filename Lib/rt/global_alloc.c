@@ -2,7 +2,7 @@
 /*
  *   The default global allocator: System, as the weak kairo_global_*
  *   definitions rt/global_alloc.h describes. A file that writes
- *   `@set_global_allocator(A)` defines the same five strongly, and the
+ *   `@global_allocator(A)` defines the same five strongly, and the
  *   link takes those instead; with none, these are the program's.
  *
  *   Bit for bit what alloc.k's System does, so a block either one made is

@@ -2,7 +2,7 @@
 ///
 ///   The crash path (PANIC.md §2.4, §2.8): the UnwrapFailed lang item and
 ///   crash_with, both over __builtin_crash_abort (rt/crash.c, or the
-///   program's @crash_handler). Not a panic: no `try` catches
+///   program's `@handler(crash)`). Not a panic: no `try` catches
 ///   either. The `crash!` macro that calls crash_with is in module.k: a
 ///   macro reaches the prelude only from the root file itself (the
 ///   preprocessor does not follow `pub import` re-exports).
