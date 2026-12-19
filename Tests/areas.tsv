@@ -1046,6 +1046,7 @@ cli/stage_tree/debug_llvm_links.k	build.infra	link.core
 cli/stage_tree/reproducible_rebuild.k	build.infra	drv.caches
 cli/stage_tree/runtime_builtins.k	build.infra	target.freestanding
 cli/stage_tree/ships_sys.k	build.infra	sys.gen
+cli/stage_tree/smoke_release_headers.k	build.infra	
 cli/sysroot/armv6_hard_float_builtins_flag.k	ksys.providers	cg.target-cpu,ksys.core
 cli/sysroot/atomics_in_builtins_32_bit.k	ksys.providers	ksys.core,drv.target
 cli/sysroot/build_glibc.k	ksys.providers	ksys.core,drv.caches

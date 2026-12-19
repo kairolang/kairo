@@ -1,0 +1,174 @@
+# Smoke-tests the prebuilt host archives that ci.yml never runs: it tests
+# five hosts (x86_64 and aarch64 Linux, x86_64 and aarch64 Windows, arm64
+# macOS) and these nine ship kairo, kcc and kld all the same. Each job
+# downloads one archive, checks it against the release's SHA256SUMS, unpacks
+# it and runs Scripts/smoke_release.py --tier archive on it: the header check
+# of every program in bin/, kairo --version, a Kairo hello with an f-string,
+# a C++ hello through kcc, and ksys validate on the host root.
+#
+# Run it on a release's archives once they are uploaded, before the release
+# is published (a pre-release is readable with this workflow's read-only
+# token; a draft is not):
+#
+#     gh workflow run archive-smoke.yml -f version=0.3.4 [-f base_url=<url>]
+#
+# base_url names any directory holding the archives and SHA256SUMS; the
+# default is this repository's release v<version>. Another workflow may call
+# it (workflow_call) with the same inputs.
+#
+# It runs only on a maintainer's dispatch or call, never for a pull request,
+# takes no secrets and needs only read access: what it runs is the archive
+# and this commit's script.
+#
+# Route per archive. Every route ran locally except where a line says it is
+# unverified; only a run on GitHub proves a runner or an action:
+#   native  the runner executes the host's programs (i686 Linux on x86_64
+#           Linux; i686 Windows under WoW64 on x86_64 Windows: unverified)
+#   qemu    qemu-user named as --emulator (armv7 and riscv64 Linux; ran
+#           locally with the same qemu-*-static programs)
+#   vm      the archive runs inside a FreeBSD or NetBSD VM (vmactions; the
+#           actions, their inputs and the package names are unverified)
+#   header  no GitHub-hosted runner executes the host: the header check
+#           alone, which still fails an archive of another format,
+#           architecture or OS (armv7 Windows: Windows on Arm runs no 32-bit
+#           Arm programs; x86_64 macOS: no Intel macOS runner label is known
+#           to exist for certain, so none is named)
+
+name: Archive smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'The release whose archives to test, e.g. 0.3.4'
+        required: true
+      base_url:
+        description: 'Where the archives and SHA256SUMS are (empty: this repository''s release v<version>)'
+        required: false
+        default: ''
+  workflow_call:
+    inputs:
+      version: {type: string, required: true}
+      base_url: {type: string, default: ''}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: archive-smoke-${{ inputs.version }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: ${{ matrix.triple }} (${{ matrix.route }})
+    runs-on: ${{ matrix.runner }}
+    # armv7 and riscv64 under qemu-user took about 7 minutes locally;
+    # aarch64 FreeBSD in an emulated VM is the slowest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {triple: i686-linux-musl, runner: ubuntu-24.04, route: native}
+          - {triple: armv7-linux-musl, runner: ubuntu-24.04, route: qemu, emulator: qemu-arm-static}
+          - {triple: riscv64-linux-musl, runner: ubuntu-24.04, route: qemu, emulator: qemu-riscv64-static}
+          - {triple: i686-windows-gnu, runner: windows-2025, route: native}
+          - {triple: armv7-windows-gnu, runner: ubuntu-24.04, route: header}
+          - {triple: x86_64-apple-macosx10.15, runner: ubuntu-24.04, route: header}
+          - {triple: x86_64-unknown-freebsd, runner: ubuntu-24.04, route: vm, vm: freebsd, arch: ''}
+          - {triple: aarch64-unknown-freebsd, runner: ubuntu-24.04, route: vm, vm: freebsd, arch: aarch64}
+          - {triple: x86_64-unknown-netbsd, runner: ubuntu-24.04, route: vm, vm: netbsd, arch: ''}
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ inputs.version }}
+      BASE_URL: ${{ inputs.base_url }}
+      TRIPLE: ${{ matrix.triple }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        if: matrix.route != 'vm'
+        with:
+          python-version: '3.12'
+
+      # The inputs reach the shell only through the environment, never
+      # pasted into the script text.
+      - name: Download and check the archive
+        run: |
+          set -euo pipefail
+          case "$VERSION" in
+            *[!0-9A-Za-z.-]*|'') echo "bad version: $VERSION"; exit 1 ;;
+          esac
+          base="${BASE_URL:-https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION}"
+          case "$TRIPLE" in *windows*|*apple*) ext=zip ;; *) ext=tar.xz ;; esac
+          name="kairo-$VERSION-$TRIPLE.$ext"
+          curl -fsSL --retry 3 -o SHA256SUMS "$base/SHA256SUMS"
+          curl -fsSL --retry 3 -o "$name" "$base/$name"
+          grep -E "^[0-9a-f]{64}  $name\$" SHA256SUMS > want.sum
+          sha256sum -c want.sum
+          echo "ARCHIVE=$name" >> "$GITHUB_ENV"
+          echo "TREE=kairo-$VERSION-$TRIPLE" >> "$GITHUB_ENV"
+
+      # zipfile keeps no symlinks: a link comes out as a file naming its
+      # target, which the header check knows and skips
+      - name: Unpack
+        if: matrix.route != 'vm'
+        run: |
+          set -euo pipefail
+          case "$ARCHIVE" in
+            *.zip) python3 -m zipfile -e "$ARCHIVE" . ;;
+            *) tar -xJf "$ARCHIVE" ;;
+          esac
+          rm -f "$ARCHIVE"
+
+      - name: Install qemu-user
+        if: matrix.route == 'qemu'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-user-static
+
+      - name: Smoke
+        if: matrix.route != 'vm'
+        env:
+          EMULATOR: ${{ matrix.emulator }}
+          NO_RUN: ${{ matrix.route == 'header' && '--no-run' || '' }}
+        run: |
+          python3 Scripts/smoke_release.py "$TREE" --tier archive --scratch "$RUNNER_TEMP/smoke" \
+            --emulator "$EMULATOR" $NO_RUN
+
+      # unverified: vmactions/freebsd-vm with arch aarch64 runs the VM under
+      # emulation, and its python3 package name
+      - name: Smoke in a FreeBSD VM
+        if: matrix.vm == 'freebsd'
+        uses: vmactions/freebsd-vm@v1
+        with:
+          arch: ${{ matrix.arch }}
+          mem: 8192
+          envs: 'ARCHIVE TREE'
+          usesh: true
+          prepare: pkg install -y python3
+          run: |
+            set -eu
+            tar -xJf "$ARCHIVE"
+            rm -f "$ARCHIVE"
+            python3 Scripts/smoke_release.py "$TREE" --tier archive --scratch /tmp/smoke
+
+      # unverified: vmactions/netbsd-vm, pkg_add's python311 and its
+      # python3.11 name
+      - name: Smoke in a NetBSD VM
+        if: matrix.vm == 'netbsd'
+        uses: vmactions/netbsd-vm@v1
+        with:
+          mem: 8192
+          envs: 'ARCHIVE TREE'
+          usesh: true
+          prepare: /usr/sbin/pkg_add python311
+          run: |
+            set -eu
+            tar -xJf "$ARCHIVE"
+            rm -f "$ARCHIVE"
+            python3.11 Scripts/smoke_release.py "$TREE" --tier archive --scratch /tmp/smoke
