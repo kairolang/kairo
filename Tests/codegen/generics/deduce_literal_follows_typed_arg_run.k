@@ -52,7 +52,8 @@ fn main() -> i32 {
         return 6
     }
 
-    if kind(second(2, 3)) != 2 { // no typed argument
+    var s = second(2, 3) // no typed argument
+    if kind(s) != 2 {
         return 7
     }
 

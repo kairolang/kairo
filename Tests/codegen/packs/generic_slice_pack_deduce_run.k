@@ -45,7 +45,8 @@ fn main() -> i32 {
         return 5
     }
 
-    if kind(last_of(1, 2)) != 1 { // no typed argument: i32
+    var l = last_of(1, 2) // no typed argument: i32
+    if kind(l) != 1 {
         return 6
     }
 
