@@ -1858,6 +1858,7 @@ codegen/finally/scope.k	finally	life.destruction,life.finally-call
 codegen/finally/try_finally_attached.k	finally	panic.try-catch,panic.lowering
 codegen/float_literal_rounded_f80_run.k	expr.literals	types.primitives,diag.clang
 codegen/float_literal_rounded_run.k	expr.literals	types.primitives,diag.clang
+codegen/float_methods/builtin_f128_libm.k	lib.num	intrinsics,drv.target
 codegen/float_methods/cross.k	lib.num	drv.target,cg.options,intrinsics
 codegen/float_methods/half_oracle.k	lib.num	types.primitives,cg.options
 codegen/float_methods/libm_f128.k	lib.num	intrinsics,drv.target
