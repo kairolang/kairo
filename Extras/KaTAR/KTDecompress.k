@@ -30,6 +30,62 @@ fn ctext(p: unsafe *const c_char) -> string {
     return string(unsafe ((p as unsafe *const u8) as *const u8))
 }
 
+// ASCII case-folded compare of the n bytes at start against an upper-case
+// literal of the same length.
+fn eq_fold(bytes: *const u8, start: usize, n: usize, upper: string) -> bool {
+    if upper.size() != n {
+        return false
+    }
+
+    var i: usize = 0
+    while i < n {
+        var c: u8 = bytes[start + i]
+        if c >= ('a' as u8) && c <= ('z' as u8) {
+            c = c - (32 as u8)
+        }
+
+        if c != upper.data()[i] {
+            return false
+        }
+
+        i += 1
+    }
+
+    return true
+}
+
+// Windows opens CON, PRN, AUX, NUL, COM1-9, LPT1-9, CONIN$ and CONOUT$ as
+// devices whatever the extension ('con.txt' too) and ignores spaces after the
+// stem, so the component is judged by the text before its first '.'.
+fn is_device_name(bytes: *const u8, start: usize, len: usize) -> bool {
+    var stem: usize = 0
+    while stem < len && bytes[start + stem] != ('.' as u8) {
+        stem += 1
+    }
+
+    while stem > 0 && bytes[start + stem - 1] == (' ' as u8) {
+        stem -= 1
+    }
+
+    if eq_fold(bytes, start, stem, "CON")
+        || eq_fold(bytes, start, stem, "PRN")
+        || eq_fold(bytes, start, stem, "AUX")
+        || eq_fold(bytes, start, stem, "NUL")
+        || eq_fold(bytes, start, stem, "CONIN$")
+        || eq_fold(bytes, start, stem, "CONOUT$") {
+        return true
+    }
+
+    if stem == 4 {
+        var digit: u8 = bytes[start + 3]
+        if digit >= ('1' as u8) && digit <= ('9' as u8) {
+            return eq_fold(bytes, start, 3, "COM") || eq_fold(bytes, start, 3, "LPT")
+        }
+    }
+
+    return false
+}
+
 // An archive is untrusted input and the names in it are joined onto the
 // destination, so a name that is absolute, climbs with '..', or carries a
 // Windows root would write wherever the archive author chooses. Names are
@@ -83,6 +139,11 @@ fn unsafe_name_reason(const name: string) -> string {
         if (!at_end) {
             var ch: u8 = bytes[i]
             sep = (ch == ('/' as u8)) || (ch == ('\\' as u8))
+            // 'name:stream' names an alternate data stream on NTFS, so a
+            // name that is one file here writes a hidden stream there.
+            if ch == (':' as u8) {
+                return "':' in name"
+            }
         }
 
         if sep {
@@ -95,6 +156,17 @@ fn unsafe_name_reason(const name: string) -> string {
                 && bytes[comp_start] == ('.' as u8)
                 && bytes[comp_start + 1] == ('.' as u8) {
                 return "'..' component"
+            }
+
+            // Windows drops trailing dots and spaces from a component, so
+            // 'a.' and 'CON ' are 'a' and 'CON' there.
+            var last: u8 = bytes[i - 1]
+            if last == (' ' as u8) || (last == ('.' as u8) && len > 1) {
+                return "component ends with a dot or a space"
+            }
+
+            if is_device_name(bytes, comp_start, len) {
+                return "reserved device name"
             }
 
             comp_start = i + 1
@@ -188,6 +260,10 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
         trailer_start -= 1
     }
 
+    // Fewer than three newlines: no table or data precedes the trailer, which
+    // only an archive of no files looks like.
+    var bare_trailer: bool = newline_count < 3
+
     f.seekg(cxx::std::streampos(trailer_start + 1))
 
     var entry_count_str: cxx::std::string
@@ -200,6 +276,13 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
 
     var entry_count: usize = entry_count_n
 
+    // A table entry takes at least six bytes, so a count the file cannot hold
+    // is forged; reserve() below would otherwise size the buffer from it.
+    if entry_count > file_size {
+        io::println("Error: malformed archive trailer")
+        return 1
+    }
+
     var table_offset_str: cxx::std::string
     cxx::std::getline(&f, &table_offset_str)
     var table_offset_n? = ctext(table_offset_str.c_str()).parse<usize>()
@@ -209,6 +292,11 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
     }
 
     var table_offset: usize = table_offset_n
+
+    if bare_trailer && (entry_count != 0 || table_offset != 0) {
+        io::println("Error: malformed archive trailer")
+        return 1
+    }
 
     f.seekg(cxx::std::streampos(table_offset as i64))
 
@@ -293,7 +381,12 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
     }
 
     var output_dir = cxx::std::filesystem::path(output_root)
-    cxx::std::filesystem::create_directories(output_dir)
+    var mk_ec: cxx::std::error_code
+    cxx::std::filesystem::create_directories(output_dir, &mk_ec)
+    if mk_ec.value() != 0 {
+        io::println(f"Error: cannot create '{ctext(output_root)}'")
+        return 1
+    }
 
     for entry in table {
         // A name with a NUL byte was refused above, so the bytes are the
@@ -311,7 +404,17 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
             return 1
         }
 
-        cxx::std::filesystem::create_directories(dest.parent_path())
+        // A name that is a file in an earlier entry and a directory in this
+        // one makes this fail; that is a bad archive, not an exception.
+        cxx::std::filesystem::create_directories(dest.parent_path(), &mk_ec)
+        if mk_ec.value() != 0 {
+            io::println(
+                f"Error: cannot create directory for '{entry.filename}'",
+            )
+
+            return 1
+        }
+
         // Re-check after the directories exist: a directory just created or
         // raced into place must still resolve under the root.
         escape = escape_reason(output_dir, dest)

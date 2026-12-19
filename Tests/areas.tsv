@@ -784,6 +784,7 @@ cli/kals/reexport_completion.k	kals.features	resolve.visibility,mod.import-forms
 cli/kals/stale_hierarchy.k	kals.features	kals.server
 cli/kals/sweep_leftover_temps.k	kals.server	-
 cli/kals/unsaved_module_pin.k	kals.server	mod.paths,incr.sema
+cli/katar/archive_hardening.k	tools.katar	-
 cli/katar/messages_text.k	tools.katar	fmt.fstrings,cxx.std-containers
 cli/katar/path_traversal.k	tools.katar	-
 cli/katar/utf8_surrogates.k	tools.katar	-

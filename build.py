@@ -276,6 +276,7 @@ TARGETS = {
     # Analyzer for the language server's text-only modules (DocComment.k).
     "kunit":               ("Compiler/Tooling/UnitTests.k",           "kairo",  DEV, ["Analyzer"]),
     "katar":               ("Extras/KaTAR/KTCompress.k",              "kairo",  DEV, ["Extras/KaTAR"]),
+    "ktextract":           ("Extras/KaTAR/KTDecompress.k",            "kairo",  DEV, ["Extras/KaTAR"]),
     "kfmt":                ("Extras/Formatter/Driver/kfmt.k",         "kairo",  DEV, ["Extras/Formatter"]),
     "ksys":                ("Linker/Sysroot/Driver/ksys.k",           "ksys",   DEV, []),
     "clang-diag-identity": ("Compiler/Tooling/GenClangDiagIdentity.k", "kairo", DEV, []),
