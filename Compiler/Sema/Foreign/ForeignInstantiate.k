@@ -1317,9 +1317,11 @@ pub class ForeignInstantiate {
     }
 
     /// Whether the imported function `f` has C language linkage (clang's
-    /// isExternC: an `extern "C"` one in a namespace too). Under the set lock,
-    /// as decl_purity: the answer walks the redeclaration chain.
-    pub static fn decl_extern_c(f: *FunctionDecl?) -> bool {
+    /// isExternC: an `extern "C"` one in a namespace too) and no exception
+    /// specification at all: `noexcept(false)` and `throw(...)` are
+    /// specifications, and such a function may unwind. Under the set lock, as
+    /// decl_purity: the answer walks the redeclaration chain.
+    pub static fn decl_c_unspecified(f: *FunctionDecl?) -> bool {
         var unsafe *cd = decl_clang(f)
         if cd == &null {
             return false
@@ -1335,11 +1337,11 @@ pub class ForeignInstantiate {
 
         var unsafe *hs = unsafe (decl_origin_set(f) as unsafe *HeaderSet)
         if hs == &null {
-            return fd->isExternC()
+            return fd->isExternC() && fd->getExceptionSpecType() == clang::EST_None
         }
 
         var slock = kairo::std::LockGuard(*hs->sema_lock())
-        return fd->isExternC()
+        return fd->isExternC() && fd->getExceptionSpecType() == clang::EST_None
     }
 
     /// The path that clang's own type printer would write for the instance

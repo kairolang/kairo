@@ -275,6 +275,7 @@ import Diagnostic::NoteText::{
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
 import Preprocessor::PreprocessorSymbolTable::PreprocessorSymbolTable
+import Sema::Foreign::ForeignInstantiate::ForeignInstantiate
 import Sema::Resolve::MemberLookup::{
     MemberLookup,
     resolved_extensions_in,
@@ -2319,7 +2320,7 @@ pub class RedeclMerge {
             )
 
             f->ffi_noexcept    = h != &null && h->ffi_noexcept
-            f->ffi_header_twin = h != &null
+            f->ffi_header_twin = ForeignInstantiate::decl_c_unspecified(h)
             return
         }
 

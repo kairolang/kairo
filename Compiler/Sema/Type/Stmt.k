@@ -1510,10 +1510,9 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         var unsafe *head = n->first_decl()
         if decl_is_imported(unsafe (head as *FunctionDecl?)) {
             spell = head->ffi_noexcept
-            n->ffi_header_twin = !head->ffi_noexcept
-                && ForeignInstantiate::decl_extern_c(
-                    unsafe (head as *FunctionDecl?),
-                )
+            n->ffi_header_twin = ForeignInstantiate::decl_c_unspecified(
+                unsafe (head as *FunctionDecl?),
+            )
         }
 
         for var i: usize = 0; i < ring.size(); ++i {
