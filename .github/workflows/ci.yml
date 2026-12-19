@@ -278,7 +278,7 @@ jobs:
       - name: Fetch the cross LLVM
         run: |
           set -euo pipefail
-          llvm=$(python3 Scripts/ci/fetch_seed.py --repo kairolang/ci-deps --tag llvm-23.1.6-f71528dff6e1-r2 \
+          llvm=$(python3 Scripts/ci/fetch_seed.py --repo kairolang/ci-deps --tag llvm-23.1.6-f71528dff6e1-r3 \
                    --archive "kairo-cross-llvm-$TRIPLE.tar.zst" --sums .github/ci/llvm-23.1.6-r2.sha256 \
                    --out "$RUNNER_TEMP/llvm" --raw)
           python3 Scripts/ci_deps.py unpack "$llvm" --root "$PWD"
