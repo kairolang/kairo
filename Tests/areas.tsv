@@ -2088,6 +2088,7 @@ codegen/generics/generic_construct_at_binding_typed.k	generics.instantiation	int
 codegen/generics/generic_fn_target_deduce_run.k	generics.instantiation	closures,expr.calls
 codegen/generics/generic_fn_value.k	generics.instantiation	closures,expr.overloads
 codegen/generics/generic_fn_value_bounded.k	generics.instantiation	iface.conformance,closures
+codegen/generics/generic_literal_kind_overload_run.k	expr.overloads	generics.instantiation,expr.literals
 codegen/generics/generic_slice_view_ops_run.k	lib.slice	lib.vector,ops.overloading,generics.instantiation
 codegen/generics/infer_alias_in_generic_body_run.k	expr.overloads	generics.instantiation,resolve.types
 codegen/generics/infer_bounds_run.k	expr.overloads	generics.instantiation,requires,iface.conformance
@@ -6427,6 +6428,7 @@ sema/types/generic_instance_member_type_paths.k	resolve.members	resolve.types,mo
 sema/types/generic_literal_expected_alt_errors.k	expr.overloads	expr.literals,generics.instantiation
 sema/types/generic_literal_expected_ambig_errors.k	expr.overloads	expr.literals,generics.instantiation
 sema/types/generic_literal_expected_errors.k	expr.literals	expr.overloads,generics.instantiation
+sema/types/generic_literal_kind_overload.k	expr.overloads	expr.literals,generics.instantiation
 sema/types/generic_literal_overload_ambiguous.k	expr.overloads	expr.literals,generics.instantiation
 sema/types/generic_path_no_list_expr.k	generics.instantiation	resolve.members,resolve.types,expr.calls
 sema/types/generic_path_no_list_extent.k	generics.instantiation	resolve.members,resolve.types,expr.calls

@@ -323,11 +323,6 @@ pub class <T: type> CallTyping {
     priv var _alt_hits:      [*Type]
     priv var _alt_hits_node: *CallExpr? = null
 
-    /// The hits of `_alt_hits_node` are of a call that returns its own
-    /// generic parameter (`id(1)`), so its default type, when a candidate
-    /// takes it, decides between them (_note_ambiguous).
-    priv var _alt_default_first: bool = false
-
     /// # argument plumbing
 
     /// Type `e` now unless it is an untyped literal, and describe it.
@@ -2609,8 +2604,8 @@ pub class <T: type> CallTyping {
 
             if self._alts.size() > 1 {
                 self._alts_node = c
-                var dt: *Type? = self.dyn()->type_of(v, &null)
-                self._note_ambiguous(c, dt, cands, ts, amb)
+                self.dyn()->type_of(v, &null)
+                self._note_ambiguous(c, cands, ts, amb)
             }
 
             self._alts_node = &null
@@ -2620,17 +2615,9 @@ pub class <T: type> CallTyping {
     /// Argument `c` could be the parameter type of more than one candidate
     /// (_single_hit): the call is ambiguous at it, since each of those
     /// candidates takes it at a type of its own, the default type's candidate
-    /// included, as a bare literal at the same parameters is. A call that
-    /// returns its own generic parameter is typed by what it deduces, so its
-    /// `dt`, the type it has with nothing expected, decides when a candidate
-    /// takes it (_alt_default_first). Their `cands` are appended to `out`,
-    /// once per call.
-    priv fn _note_ambiguous(self,
-                            c:     *CallExpr,
-                            dt:    *Type?,
-                            cands: [const *Decl;],
-                            ts:    [*Type],
-                            out:   *[*Decl]) {
+    /// included, as a bare literal at the same parameters is. Their `cands`
+    /// are appended to `out`, once per call.
+    priv fn _note_ambiguous(self, c: *CallExpr, cands: [const *Decl;], ts: [*Type], out: *[*Decl]) {
         if self._alt_hits_node != c {
             return
         }
@@ -2638,18 +2625,6 @@ pub class <T: type> CallTyping {
         self._alt_hits_node = &null
         if out->size() > 0 {
             return
-        }
-
-        if self._alt_default_first {
-            if dt == &null {
-                return
-            }
-
-            for var k: usize = 0; k < ts.size(); ++k {
-                if self.dyn()->conv.convertible(unwrap!(dt), ts[k]) {
-                    return
-                }
-            }
         }
 
         for var k: usize = 0; k < cands.size() && k < ts.size(); ++k {
@@ -2727,6 +2702,8 @@ pub class <T: type> CallTyping {
 
     /// _trial_ctor for a call: the call resolves at each of `alts`
     /// (_resolve_with) and the type of its winner's result is that type.
+    /// A call that returns its own generic parameter (`id(1)`) takes a
+    /// literal at the types of its own kind only (_narrow_to_literal_kind).
     priv fn _trial_call(self,
                         n:            *CallExpr,
                         all:          *[*Decl],
@@ -2740,9 +2717,7 @@ pub class <T: type> CallTyping {
         var hits:       [*Type]
         var gives_param         = false
         for var k: usize = 0; k < alts->size(); ++k {
-            self.dyn()->sc->diag->push_suppress()
-            self.dyn()->ovl.trial = true
-            var r: OvlResult = self._resolve_with(
+            var r: OvlResult = self._trial_resolve(
                 n,
                 all,
                 args,
@@ -2754,8 +2729,6 @@ pub class <T: type> CallTyping {
                 (*alts)[k],
             )
 
-            self.dyn()->ovl.trial = false
-            self.dyn()->sc->diag->pop_suppress()
             if r.outcome != OvlOutcome::Selected || r.decl == &null {
                 continue
             }
@@ -2770,13 +2743,104 @@ pub class <T: type> CallTyping {
             }
         }
 
-        return self._single_hit(n, &hits, gives_param)
+        if gives_param && hits.size() > 1 {
+            var r: OvlResult = self._trial_resolve(
+                n,
+                all,
+                args,
+                has_receiver,
+                recv,
+                name,
+                defer,
+                qual,
+                &null,
+            )
+
+            if r.outcome == OvlOutcome::Selected && r.decl != &null {
+                self._narrow_to_literal_kind(
+                    canon_unqual(self.call_result_type(unwrap!(r.decl), &r)),
+                    &hits,
+                )
+            }
+        }
+
+        return self._single_hit(n, &hits)
+    }
+
+    /// Call `n` resolved once with `ex` expected, nothing reported.
+    priv fn _trial_resolve(self,
+                           n:            *CallExpr,
+                           all:          *[*Decl],
+                           args:         *[ArgInfo],
+                           has_receiver: bool,
+                           recv:         *Type?,
+                           const name:   string,
+                           defer:        bool,
+                           qual:         *Type?,
+                           ex:           *Type?) -> OvlResult {
+        self.dyn()->sc->diag->push_suppress()
+        self.dyn()->ovl.trial = true
+        var r: OvlResult = self._resolve_with(
+            n,
+            all,
+            args,
+            has_receiver,
+            recv,
+            name,
+            defer,
+            qual,
+            ex,
+        )
+
+        self.dyn()->ovl.trial = false
+        self.dyn()->sc->diag->pop_suppress()
+        return r
+    }
+
+    /// A call that returns its own generic parameter has the type its
+    /// literals deduce, `dt`, so it competes only among the candidates of
+    /// that kind: an integer for an integer literal (the literal's own
+    /// `i32` among them, so `i32` beside `i64` is ambiguous), a float for a
+    /// float literal, where `dt` (`f64`) beats the other floats as it does
+    /// for a bare float literal. A `dt` that is no number leaves `hits` as
+    /// they are; with no hit of its kind the call is typed by its own
+    /// deduction and ranked as a typed argument is.
+    priv fn _narrow_to_literal_kind(self, dt: *Type?, hits: *[*Type]) {
+        var is_int = self.dyn()->tu.is_integer(dt)
+        var is_flt = self.dyn()->tu.is_float(dt)
+        if !is_int && !is_flt {
+            return
+        }
+
+        var kept: [*Type]
+        for var k: usize = 0; k < hits->size(); ++k {
+            if self.dyn()->tu.is_integer((*hits)[k]) == is_int
+                && self.dyn()->tu.is_float((*hits)[k]) == is_flt {
+                kept.push((*hits)[k])
+            }
+        }
+
+        if is_flt && kept.size() > 1 {
+            for var k: usize = 0; k < kept.size(); ++k {
+                if kept[k] == dt {
+                    var *own = kept[k]
+                    kept.clear()
+                    kept.push(own)
+                    break
+                }
+            }
+        }
+
+        hits->clear()
+        for var k: usize = 0; k < kept.size(); ++k {
+            hits->push(kept[k])
+        }
     }
 
     /// The one type of `hits` that call `n` could be, or null. With several
     /// the call is typed with nothing expected, and they are left for
-    /// _note_ambiguous; `default_first` is _alt_default_first for them.
-    priv fn _single_hit(self, n: *CallExpr, hits: *[*Type], default_first: bool = false) -> *Type? {
+    /// _note_ambiguous.
+    priv fn _single_hit(self, n: *CallExpr, hits: *[*Type]) -> *Type? {
         if hits->size() == 1 {
             return (*hits)[0]
         }
@@ -2787,8 +2851,7 @@ pub class <T: type> CallTyping {
                 self._alt_hits.push((*hits)[k])
             }
 
-            self._alt_hits_node     = n
-            self._alt_default_first = default_first
+            self._alt_hits_node = n
         }
 
         return &null
