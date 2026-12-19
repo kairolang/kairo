@@ -94,6 +94,29 @@ pub struct LoadedFile {
 ///   - resolving ids to file/offset (`resolve`)
 ///   - computing line/column (`get_line_col`)
 ///   - fetching views, buffers, and metadata
+/// The path of a diagnostic as the user asked to see it: the staged copy of
+/// standard input is `<stdin>`; with `abs_paths` a real path is made
+/// absolute. "<...>" names are synthetic buffers, not files, and are never
+/// joined onto the cwd.
+pub fn display_path(sm: *SourceManager?, abs_paths: bool, p: string) -> string {
+    if sm != null {
+        var s: *SourceManager = sm
+        if s->is_stdin(p) {
+            return "<stdin>"
+        }
+    }
+
+    if !abs_paths || p.is_empty() {
+        return p
+    }
+
+    if p.data()[0] == ('<' as u8) {
+        return p
+    }
+
+    return Path(p).full_path()
+}
+
 pub class SourceManager {
     priv  var _line_table: SourceLineTable      ///< global line mapping table
     priv var  _files:      [unsafe *SourceFile] ///< all loaded files

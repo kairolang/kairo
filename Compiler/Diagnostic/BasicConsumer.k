@@ -36,7 +36,10 @@ import Diagnostic::Consumer::DiagConsumer
 import Diagnostic::Diagnostic::Diagnostic
 import Diagnostic::Severity::diag_severity_name
 import Location::SourceLocation::SourceLocation
-import Location::SourceManager::SourceManager
+import Location::SourceManager::{
+    SourceManager,
+    display_path,
+}
 import Native::Progress::ProgressMeter
 import Support::Escape::{
     CEscapeStyle,
@@ -124,22 +127,7 @@ pub class BasicDiagConsumer derives DiagConsumer {
     /// The path as the user asked to see it. "<...>" names are synthetic
     /// buffers, not files, and must not be joined onto the cwd.
     priv fn display_path(self, p: string) -> string {
-        if self._sm != null {
-            var sm: *SourceManager = self._sm
-            if sm->is_stdin(p) {
-                return "<stdin>"
-            }
-        }
-
-        if !self._abs_paths || p.is_empty() {
-            return p
-        }
-
-        if p.data()[0] == ('<' as u8) {
-            return p
-        }
-
-        return Path(p).full_path()
+        return display_path(self._sm, self._abs_paths, p)
     }
 
     pub fn finalize_to_stderr(self) {
