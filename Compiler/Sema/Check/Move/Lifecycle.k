@@ -66,7 +66,10 @@ import Sema::Check::ClassLifecycle::LifecycleTri
 import Sema::Check::Move::MoveCheck::MoveCheck
 import Sema::Check::Move::Places::MovePlace
 import Sema::Check::Move::Reads
-import Sema::Check::Move::Scans::WholeAssignScan
+import Sema::Check::Move::Scans::{
+    NameScan,
+    WholeAssignScan,
+}
 import Sema::Check::Move::State::{
     MoveKind,
     MovedPart,
@@ -147,9 +150,14 @@ extend MoveCheck {
         }
 
         // a record that leaves a field with no value to assume unset is
-        // built: delayed init follows that field instead (_mark_unset)
+        // built: delayed init follows that field instead (_mark_unset). A
+        // type parameter no bound gives a default has none either, as a
+        // generic body is judged by its bounds, once; an `eval if` branch is
+        // left to the instance it is taken in.
         var *t? = unwrap!(vd->type_)->canonical
-        if Substitution(self.sc).why_no_default_leaving_unset(t).is_empty() {
+        var s   = Substitution(self.sc)
+        if (self._eval_if > 0 || s.why_param_no_default(t).is_empty())
+            && s.why_no_default_leaving_unset(t).is_empty() {
             return false
         }
 
@@ -165,6 +173,7 @@ extend MoveCheck {
         if !scan.found {
             vd->starts_empty = true
             vd->never_built  = true
+            self._warn_never_set(vd)
             return true
         }
 
@@ -179,6 +188,35 @@ extend MoveCheck {
 
         vd->starts_empty = true
         return true
+    }
+
+    /// SC001W at the declaration of `vd`, a local that starts with no object,
+    /// when nothing in its scope assigns it (_delays_init) and nothing names
+    /// it either: it can never hold an object. A name is a use, which is
+    /// SC179E there (_unbuilt_use) and no warning here. Once per local, as
+    /// a loop body is walked twice.
+    priv fn _warn_never_set(self, vd: *VariableDecl) {
+        if self._never_set.count(vd as usize as u64) != 0 {
+            return
+        }
+
+        self._never_set.insert(vd as usize as u64)
+        var scan = NameScan()
+        scan.d = vd
+        scan.dyn()->dispatch_stmt(self._open[self._open.size() - 1])
+        if scan.found {
+            return
+        }
+
+        var nm = self.sc->ctx->get_spelling(vd->name)
+        var b = self.sc->diag->report(
+            DiagID::SC001W,
+            vd->name.range.start,
+            f"'{nm}' is declared without an initializer, and nothing assigns or uses it",
+        )
+
+        b.first(vd->name.range)
+        b.emit()
     }
 
     /// `x.finally()` (Compiler/Spec/Lowering.md#union-storage-locals): the
@@ -501,7 +539,11 @@ extend MoveCheck {
         var *v? = dyn_cast<VariableDecl>(mp.d)
         var why = ""
         if v != &null && v->type_ != &null {
-            why = Substitution(self.sc).why_no_default(unwrap!(v->type_)->canonical)
+            var s = Substitution(self.sc)
+            why = s.why_param_no_default(unwrap!(v->type_)->canonical)
+            if why.is_empty() {
+                why = s.why_no_default(unwrap!(v->type_)->canonical)
+            }
         }
 
         var b = self.sc->diag->report(

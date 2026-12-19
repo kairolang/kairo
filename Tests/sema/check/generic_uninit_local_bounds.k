@@ -1,7 +1,8 @@
-// `var x: T` with no initializer builds a T, so a bound of T must declare a
-// constructor taking no arguments: R051E when T has no bound, R025E when its
-// bounds declare none. A nullable, a bounded T and an `eval if` branch
-// that an instance selects are fine.
+// `var x: T` with no initializer is built from nothing only when a bound of T
+// declares a constructor taking no arguments. Without one it is delayed
+// initialization, and a local nothing assigns or names is warned at its
+// declaration. A nullable, a bounded T and an `eval if` branch that an
+// instance selects are not.
 
 interface Defaultable {
     fn Defaultable(self)
@@ -13,12 +14,10 @@ interface Named {
 
 fn <T> unbounded() {
     var x: T
-// CHECK: generic_uninit_local_bounds.k:[[@LINE-1]]:9: error [R051E]: 'x' is declared without an initializer
 }
 
 fn <T impl Named> bounded_without_ctor() {
     var y: T
-// CHECK: generic_uninit_local_bounds.k:[[@LINE-1]]:9: error [R025E]: 'y' is declared without an initializer
 }
 
 fn <T> nullable_ok() {
@@ -36,4 +35,6 @@ fn <T> guarded_ok() {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
+// RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error [" --implicit-check-not="warning ["
+// CHECK: generic_uninit_local_bounds.k:16:9: warning [SC001W]: 'x' is declared without an initializer, and nothing assigns or uses it
+// CHECK: generic_uninit_local_bounds.k:20:9: warning [SC001W]: 'y' is declared without an initializer, and nothing assigns or uses it

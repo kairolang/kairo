@@ -2804,6 +2804,31 @@ pub class Substitution {
         return self._leaving_unset(t, 0)
     }
 
+    /// A type parameter, or an associated type of one, that no bound gives
+    /// a constructor taking no arguments has no default: a local of it holds
+    /// no object until a whole assignment builds it, as a `bool` does
+    /// (MoveCheck). A generic body is judged by its bounds, once, never by
+    /// the instance an argument makes. Empty for any other type, and for a
+    /// parameter that C++ checks (`: type`).
+    fn why_param_no_default(self, t: *Type?) -> string {
+        if t == &null {
+            return ""
+        }
+
+        var *gp? = self.tu.op_checked_param(t)
+        var *a?  = dyn_cast_if_present<AssocType>(canon_unqual(t))
+        if a != &null {
+            gp = self.tu.op_checked_param(a->base)
+        }
+
+        if gp == &null || self.bounds_construct(t, 0) {
+            return ""
+        }
+
+        var ts = self.tu.str(t)
+        return f"no bound of '{ts}' declares a constructor taking no arguments, so it has no default"
+    }
+
     /// The parts a value of `t` built from nothing leaves unset, appended
     /// to `unset` under `prefix` ("" or "f."). False, the parts unsaid,
     /// when it cannot be built from nothing even so.

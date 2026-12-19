@@ -1,13 +1,7 @@
-// `var x: T` with no initializer in a generic body requires a constructor
-// requirement `fn Foo(self)` in one of T's bounds (interfaces.mdx, Generic
-// Bodies); with no bound it is an error at the declaration, and with one it
-// is fine.
-//
-// Waits on a diagnostic for `var x: T` with no initializer in a generic
-// body. Today the unbounded
-// case is accepted (status.mdx, Not Diagnosed). The code is not decided; the
-// check asks for an error at the marked line. When it XPASSes, delete the
-// XFAIL and pin the code and message.
+// `var x: T` with no initializer in a generic body, where no bound of T
+// declares a constructor requirement `fn Foo(self)` (interfaces.mdx, Generic
+// Bodies), is delayed initialization: the declaration is accepted and a read
+// before an assignment is SC179E. With such a bound T is built from nothing.
 
 interface Defaultable {
     fn Defaultable(self)
@@ -20,7 +14,7 @@ fn <T impl Defaultable> fine() -> T {
 
 fn <T> bad() -> T {
     var x: T
-// CHECK: generic_uninit_local.k:[[@LINE-1]]:{{[0-9]+}}: error [{{[A-Z]+[0-9]+}}E]:
+// CHECK: generic_uninit_local.k:[[@LINE+1]]:{{[0-9]+}}: error [SC179E]: 'x' is used before it is initialized
     return x
 }
 

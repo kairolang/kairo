@@ -135,7 +135,11 @@ extend MoveCheck {
                 // The then block runs on the condition's true state, the
                 // else (or the fallthrough) on its false state.
                 var *n = cast<Statements::ConditionalStmt>(s)
-                var r  = self._cond(n->cond)
+                if n->is_eval {
+                    self._eval_if += 1
+                }
+
+                var r = self._cond(n->cond)
                 self._st = r.t
                 self._traverse_block(n->then_)
                 var taken = self._st.copy()
@@ -145,6 +149,10 @@ extend MoveCheck {
                 }
 
                 self._st = move_join(taken, self._st)
+                if n->is_eval {
+                    self._eval_if -= 1
+                }
+
                 return s
             } case StmtKind::WhileLoopStmt {
                 var *n = cast<Statements::WhileLoopStmt>(s)

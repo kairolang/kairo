@@ -433,6 +433,15 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// Per body; settled when its walk ends (_settle_locals).
     prot var _ends: LocalEnds
 
+    /// ## Lifecycle.k
+
+    /// Depth of the `eval if` branches the walk is inside: a local of a type
+    /// parameter there is built by the instance the branch is taken in, so
+    /// it is not judged by the parameter's bounds (_delays_init). Per body.
+    prot var _eval_if: usize = 0
+    /// The locals _warn_never_set has judged: a loop body is walked twice.
+    prot var _never_set: llvm::DenseSet<u64>
+
     /// ## Closures.k
 
     /// The by-pointer captures of the closure being walked.

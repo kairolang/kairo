@@ -4506,6 +4506,7 @@ sema/check/defaulted_move_releases_address.k	life.special-members	life.destructi
 sema/check/defaulted_transfer.k	life.special-members	move.copy,life.destruction
 sema/check/delayed_init.k	life.init	move.check,finally,stmt.bindings
 sema/check/delayed_init_never_assigned.k	life.init	move.check,finally,stmt.bindings
+sema/check/delayed_init_never_set_warning.k	life.init	move.check,stmt.bindings
 sema/check/delayed_init_script.k	life.init	move.check,stmt.bindings
 sema/check/delayed_init_unset_base_field.k	life.init	move.check,life.special-members,generics.instantiation
 sema/check/delayed_init_unset_field.k	life.init	move.check,stmt.bindings,ptr.kinds
@@ -4619,6 +4620,9 @@ sema/check/generic_closure_gates.k	sema.unsupported	closures,generics.unbounded
 sema/check/generic_ctor_conversion_bounds.k	iface.conformance	conv.user,generics.unbounded,resolve.members
 sema/check/generic_ctor_default.k	life.special-members	-
 sema/check/generic_default_construction_errors.k	generics.unbounded	life.init,iface.conformance
+sema/check/generic_delayed_init.k	life.init	generics.unbounded,move.check
+sema/check/generic_delayed_init_assoc.k	life.init	generics.unbounded,move.check
+sema/check/generic_delayed_init_run.k	life.init	generics.instantiation,move.check
 sema/check/generic_deref_of_pointer_has_type.k	sema.core	ptr.kinds,generics.instantiation
 sema/check/generic_deref_of_pointer_has_type_reject.k	ops.builtin	ptr.kinds,generics.unbounded
 sema/check/generic_fn_value_bounds.k	iface.conformance	generics.instantiation,expr.overloads

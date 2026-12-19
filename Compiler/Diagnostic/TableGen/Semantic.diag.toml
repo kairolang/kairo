@@ -4144,8 +4144,9 @@ group = "initialization"
     Kairo has no uninitialized variables. A variable declared without an initializer starts from
     its type's default, and the message says why this type has none: `bool` has no zero state,
     an enum with payloads has no variant to pick, a closed enum with no variant of value 0 has no
-    variant for zero to be, and a record with no usable default constructor is never built from
-    nothing.
+    variant for zero to be, a record with no usable default constructor is never built from
+    nothing, and a type parameter that no bound gives a constructor taking no arguments has no
+    default either.
 
     A local of such a type may still be declared first and assigned later. It holds no object
     until a whole assignment (`x = e`) builds it, and it cannot be read, passed, captured,
@@ -4161,8 +4162,30 @@ group = "initialization"
     if n > 0 { late = true }
     use(late)                      // error: 'late' is used before it is initialized on every path
 
-    var never: bool                // fine on its own: nothing assigns it
-    use(never)                     // error: 'never' is used before it is initialized
+    var never: bool                // warning: nothing assigns or uses it, so it never holds an object
+    var unset: bool
+    use(unset)                     // error: 'unset' is used before it is initialized (no warning on top)
+    ```
+
+    A local that nothing assigns and nothing names can never hold an object, so its declaration
+    draws a warning (SC001W). The rule is the same for every type that has no default.
+
+    A type parameter, or an associated type of one, that no bound gives a constructor taking no
+    arguments has no default either, so `var t: T` is delayed initialization too. A generic body is
+    judged once, by its bounds, and never by the type an instance names. With such a constructor in
+    a bound, `var t: T` builds a `T` from nothing.
+
+    ```kairo
+    fn <T> first(y: T) -> T {
+        var t: T
+        t = y
+        return t                   // fine: assigned on every path
+    }
+
+    fn <T> bad(y: T) -> T {
+        var t: T
+        return t                   // error: 't' is used before it is initialized, for every T
+    }
     ```
 
     A field of a record that declares no constructor follows the same rule when its type has

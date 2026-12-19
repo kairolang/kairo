@@ -74,6 +74,8 @@ extend MoveCheck {
         var saved_label = self._pending_label
         var *saved_ret? = self._ret_expr
         var saved_nh    = self._no_hand
+        var saved_ev    = self._eval_if
+        self._eval_if      = 0
         self._body_refusal = refusal
         self._no_hand = n->is_async() || n->is_eval() || n->is_constexpr() || !n->no_unwind
         self._body_panics       = n->is_panic()
@@ -106,6 +108,7 @@ extend MoveCheck {
         self._record_out(n)
         self._settle_locals(n)
         self._no_hand           = saved_nh
+        self._eval_if           = saved_ev
         self._assigning         = saved_asg
         self._pending_has_label = saved_hl
         self._pending_label     = saved_label
