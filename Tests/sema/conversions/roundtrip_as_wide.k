@@ -95,6 +95,7 @@ fn main() -> i32 {
     if ((x_f80 as u128) as f80) != x_f80 { println("f80 -> u128"); bad += 1; }
     if ((x_f80 as usize) as f80) != x_f80 { println("f80 -> usize"); bad += 1; }
     if ((x_f80 as f16) as f80) != x_f80 { println("f80 -> f16"); bad += 1; }
+    if ((x_f80 as bf16) as f80) != x_f80 { println("f80 -> bf16"); bad += 1; }
     if ((x_f80 as f32) as f80) != x_f80 { println("f80 -> f32"); bad += 1; }
     if ((x_f80 as f64) as f80) != x_f80 { println("f80 -> f64"); bad += 1; }
     if ((x_f80 as f80) as f80) != x_f80 { println("f80 -> f80"); bad += 1; }
@@ -122,7 +123,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring ---------------------------------------------------------
-// 67 pairs. -A SC031W: a lint, not the relation (lattice s8).
+// 68 pairs. -A SC031W: a lint, not the relation (lattice s8).
 // REQUIRES: clang, host-x86_64, host-linux
 // RUN: rm -rf %t.d
 // RUN: %kairo %s -A SC031W -o %t.exe --cache-dir %t.d 2>&1 | %FileCheck %s --check-prefix=BUILD --allow-empty

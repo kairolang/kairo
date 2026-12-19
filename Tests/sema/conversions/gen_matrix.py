@@ -192,15 +192,6 @@ __floattihf, __floatuntihf. The staged compiler-rt builtins archive was
 built without them. An XPASS on some host means its archive has them.""",
         "host-x86_64 && host-linux, host-darwin",
     ),
-    "xfail_as_f80_bf16.k": (
-        "clang, host-x86_64, host-linux",
-        [("f80", "bf16")],
-        """\
-Ticket "[Toolchain] f80 -> bf16 links against __truncxfbf2, which the
-bundle lacks" (2026-10-28). `x as bf16` on an f80 is E (R5); clang lowers
-the long double -> __bf16 truncation to a libcall the staged compiler-rt
-builtins do not define (L001E).""",
-    ),
 }
 
 def _bugged():

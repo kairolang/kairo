@@ -4820,7 +4820,6 @@ sema/conversions/run_int_edges.k	conv.primitive	types.primitives,cxx.types
 sema/conversions/run_wide_edges.k	conv.primitive	types.primitives,lib.num
 sema/conversions/xfail_as_f16_bf16.k	conv.primitive	types.primitives
 sema/conversions/xfail_as_f16_int128.k	conv.primitive	types.primitives,lib.num
-sema/conversions/xfail_as_f80_bf16.k	conv.primitive	types.primitives,lib.num
 sema/conversions/xfail_byte_literal.k	expr.literals	types.primitives,conv.primitive
 sema/conversions/xfail_char_literal_non_ascii.k	lex.literals	conv.primitive,types.primitives
 sema/conversions/xfail_float_int_saturate.k	conv.primitive	types.primitives
