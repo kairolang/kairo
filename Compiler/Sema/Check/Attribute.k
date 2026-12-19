@@ -228,6 +228,7 @@ import Sema::Check::FieldOrderLint::{
 }
 import Sema::Check::ScopedAllocator::ScopedAllocatorCheck
 import Sema::Expand::ScopedAllocator::ScopedAllocatorExpand
+import Sema::Foreign::ForeignInstantiate::ForeignInstantiate
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
 import Sema::Type::TargetFeatures::{
@@ -496,7 +497,16 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         var        sure   = if (linked) => (head->ffi_noexcept) else => f->ffi_noexcept
         // A C function a header declares with no exception specification is
         // nounwind: its definition terminates, so only `@unwind` is refused.
-        var c_bare = f->ffi_header_twin && !sure
+        // Asked here, not read off f->ffi_header_twin: typing stamps the flag
+        // of an out-of-line definition after this pass.
+        var twin = f->ffi_header_twin
+        if linked {
+            twin = ForeignInstantiate::decl_c_unspecified(
+                unsafe (head as *FunctionDecl?),
+            )
+        }
+
+        var c_bare = twin && !sure
         if c_bare {
             if nm != LangAttrs::unwind() {
                 return
