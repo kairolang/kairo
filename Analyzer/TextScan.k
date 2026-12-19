@@ -330,7 +330,7 @@ fn word_at(const text: string, const cls: [u8], p: usize) -> string {
         e += 1
     }
 
-    return text.subslice(p, e - p)
+    return text[p..e].copy()
 }
 
 /// Whitespace runs that hold a line break become one space: a signature
@@ -375,7 +375,7 @@ fn one_line(const s: string) -> string {
         e -= 1
     }
 
-    return out.subslice(0, e)
+    return out[0..e].copy()
 }
 
 /// The plan for the class or struct whose declared name holds `at`, with
@@ -411,7 +411,7 @@ pub fn interface_for(const text: string, at: usize, const iname_in: string) -> I
         return plan
     }
 
-    var name = text.subslice(a, b - a)
+    var name = text[a..b].copy()
 
     // Back over `<...>` generic parameters to the keyword.
     var p = a
@@ -445,7 +445,7 @@ pub fn interface_for(const text: string, at: usize, const iname_in: string) -> I
             return plan
         }
 
-        generics = text.subslice(q, p - q)
+        generics = text[q..p].copy()
         p        = q
         while (p > 0) && is_blank_byte(text.data()[p - 1]) {
             p -= 1
@@ -457,7 +457,7 @@ pub fn interface_for(const text: string, at: usize, const iname_in: string) -> I
         p -= 1
     }
 
-    var kw = text.subslice(p, kw_end - p)
+    var kw = text[p..kw_end].copy()
     if (kw != "class") && (kw != "struct") {
         return plan
     }
@@ -522,7 +522,7 @@ pub fn interface_for(const text: string, at: usize, const iname_in: string) -> I
                     args += ", "
                 }
 
-                args += generics.subslice(s, i - s)
+                args += generics[s..i].copy()
                 first = false
             }
 
@@ -637,7 +637,7 @@ pub fn interface_for(const text: string, at: usize, const iname_in: string) -> I
                         e -= 1
                     }
 
-                    docs.push(text.subslice(q, e - q))
+                    docs.push(text[q..e].copy())
                 } else {
                     docs.clear()
                 }
@@ -713,7 +713,7 @@ pub fn interface_for(const text: string, at: usize, const iname_in: string) -> I
                             e += 1
                         }
 
-                        var sig = one_line(text.subslice(fn_at, e - fn_at))
+                        var sig = one_line(text[fn_at..e].copy())
 
                         // The method's name: after `fn` and its generics.
                         var np = fn_at + 2

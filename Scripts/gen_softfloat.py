@@ -199,7 +199,7 @@ pub class @C@ {
     /// this alignment does not compile yet (P721).
     pub static fn parse(const s: string, out: *@C@) -> bool {
         var v: u512 = 0
-        if !sf_parse_bits(@C@::fmt_(), s.as_ptr(), s.length(), &v) { return false }
+        if !sf_parse_bits(@C@::fmt_(), s.data(), s.size(), &v) { return false }
         out->bits = v@TOSTORE@
         return true
     }

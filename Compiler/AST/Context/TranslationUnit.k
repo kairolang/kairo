@@ -333,6 +333,12 @@ pub class TranslationUnit derives DeclContext {
     pub var macros:      ArenaList<*Decl>
     pub var error_count: u32              = 0
     pub var warn_count:  u32              = 0
+    /// The file is one the command line names (a script included), not one
+    /// only an import reached. Set by the driver before Sema, from the whole
+    /// input list, so an input that an earlier input also imports is one
+    /// too. Only such a file's `main` is the program's entry
+    /// (Speller::is_main); any other `main` is the function `ns::main`.
+    pub var root_input: bool = false
     /// --check-past-syntax-errors only: each function whose block body had
     /// syntax errors the parser kept inside its braces (the body ends at the
     /// brace the text pairs with its opener), outermost bodies only, and how
@@ -479,7 +485,7 @@ pub class TranslationUnit derives DeclContext {
     /// vanish.
     pub var pin_extra_range: SourceRange = SourceRange::invalid()
 
-    /// `@set_global_allocator(A)`: the private TypeAliasDecl the parser made
+    /// `@global_allocator(A)`: the private TypeAliasDecl the parser made
     /// of it (ASTParse::_parse_global_allocator), so A resolves as any
     /// written type does; null when the file sets none. EmitIR writes the
     /// strong `kairo_global_*` forwarders from it, and the driver rejects a

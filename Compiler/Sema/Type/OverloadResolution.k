@@ -1186,26 +1186,32 @@ pub class OverloadResolution {
         return false
     }
 
-    /// A call through a const `receiver` (a dependent instance of an
-    /// imported class template) whose every candidate in `members` is a
-    /// method with a non-const `self`: reported as SC063E with one
-    /// "is not const" note per candidate, true. False, reporting nothing,
-    /// when the object is not const or any candidate is const, static or
-    /// not a function: C++ then decides the call per instance.
-    priv fn _reject_const_dependent(self,
-                                    members:    unsafe *[*Decl],
-                                    receiver:   *Type?,
-                                    at:         SourceRange,
-                                    const name: string) -> bool {
+    /// The candidates of a call through a const `receiver` (a dependent
+    /// instance of an imported class template) when every one in `members` is
+    /// a method with a non-const `self`, each rejected with its reason; none
+    /// when the object is not const or any candidate is const, static or not
+    /// a function, or a free function in `frees` could take the object
+    /// instead (_free_may_take): C++ then decides the call per instance.
+    priv fn _const_dependent_refusal(self,
+                                     members:  unsafe *[*Decl],
+                                     frees:    unsafe *[*Decl],
+                                     receiver: *Type?) -> [Candidate] {
         if (canon_quals(receiver) & QUAL_CONST) == 0 {
-            return false
+            return []
+        }
+
+        for var i: usize = 0; frees != &null && i < frees->size(); ++i {
+            var *g? = dyn_cast<FunctionDecl>((*frees)[i])
+            if g == &null || self._free_may_take(g, receiver) {
+                return []
+            }
         }
 
         var cs: [Candidate]
         for var i: usize = 0; i < members->size(); ++i {
             var *f? = dyn_cast<FunctionDecl>((*members)[i])
             if f == &null {
-                return false
+                return []
             }
 
             var has_self   = false
@@ -1219,7 +1225,7 @@ pub class OverloadResolution {
             }
 
             if !has_self || const_self {
-                return false
+                return []
             }
 
             var c = Candidate()
@@ -1230,6 +1236,66 @@ pub class OverloadResolution {
             cs.push(c)
         }
 
+        return cs
+    }
+
+    /// Whether free function `f` could take `receiver` as an argument. A
+    /// template deduces its parameters from the argument without converting
+    /// it, so one whose every parameter is a record of another pattern that
+    /// `receiver` does not derive from cannot; anything else (a non-template,
+    /// whose parameters take conversions, or a parameter that is no record)
+    /// might, and is left to C++.
+    priv fn _free_may_take(self, f: *FunctionDecl, receiver: *Type?) -> bool {
+        var *ar? = dyn_cast_if_present<RecordType>(
+            canon_unqual(self.tu.as_value(receiver)),
+        )
+
+        if f->generic_params.size() == 0 || ar == &null || unwrap!(ar)->decl == &null {
+            return true
+        }
+
+        var *own? = NameLookup::representative(self.tu.pattern_of(unwrap!(ar)->decl))
+        for var j: usize = 0; j < f->params.size(); ++j {
+            var *p = f->params[j]
+            var *pr? = if (!is_null_addr(p)) => (dyn_cast_if_present<RecordType>(
+                           canon_unqual(self.tu.as_value(p->type_)),
+                       ))
+                       else => &null
+            if pr == &null || unwrap!(pr)->decl == &null {
+                return true
+            }
+
+            if NameLookup::representative(self.tu.pattern_of(unwrap!(pr)->decl)) == own
+                || self._self_upcast(receiver, unwrap!(pr)) != &null {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// Whether a call through const `receiver` is refused for want of a const
+    /// method (_reject_const_dependent), without reporting: a caller that
+    /// drops a candidate set none of which is viable keeps this one, so the
+    /// refusal is reported at the definition instead of left to the instance.
+    fn refuses_const_dependent(self,
+                               members:  unsafe *[*Decl],
+                               frees:    unsafe *[*Decl],
+                               receiver: *Type?) -> bool {
+        return self._dependent_foreign_receiver(receiver, members)
+            && self._const_dependent_refusal(members, frees, receiver).size() > 0
+    }
+
+    /// A call through a const `receiver` that refuses (refuses_const_dependent):
+    /// SC063E with one "is not const" note per candidate, true. False,
+    /// reporting nothing, when it does not.
+    priv fn _reject_const_dependent(self,
+                                    members:    unsafe *[*Decl],
+                                    frees:      unsafe *[*Decl],
+                                    receiver:   *Type?,
+                                    at:         SourceRange,
+                                    const name: string) -> bool {
+        var cs = self._const_dependent_refusal(members, frees, receiver)
         if cs.size() == 0 {
             return false
         }
@@ -1279,7 +1345,7 @@ pub class OverloadResolution {
         if !defer
             && has_receiver
             && self._dependent_foreign_receiver(receiver, members)
-            && self._reject_const_dependent(members, receiver, at, name) {
+            && self._reject_const_dependent(members, frees, receiver, at, name) {
             out.outcome = OvlOutcome::NoViable
             return out
         }
@@ -1438,7 +1504,7 @@ pub class OverloadResolution {
         if winners.size() > 1 {
             var nongen: [usize]
             for var i: usize = 0; i < winners.size(); ++i {
-                if !cs[winners[i]].generic {
+                if !self._is_generic(&cs[winners[i]]) {
                     nongen.push(winners[i])
                 }
             }
@@ -1837,6 +1903,34 @@ pub class OverloadResolution {
         }
 
         return winners.copy()
+    }
+
+    /// `c` is a template for the generic tiebreak: it has generic parameters
+    /// of its own, or the construction infers its record's parameters and a
+    /// parameter of `c` mentions them (`Sw(a: T)` of `class <T> Sw`, a
+    /// template over T, against `Sw(a: string)`, which is not).
+    priv fn _is_generic(self, c: *Candidate) -> bool {
+        if c->generic {
+            return true
+        }
+
+        if self.infer_record == &null || c->f == &null {
+            return false
+        }
+
+        for var i: usize = 0; i < unwrap!(c->f)->params.size(); ++i {
+            var *p = unwrap!(c->f)->params[i]
+            if is_null_addr(p) || p->is_self || p->type_ == &null {
+                continue
+            }
+
+            var *t? = unwrap!(p->type_)->canonical
+            if t != &null && unwrap!(t)->is_dependent() {
+                return true
+            }
+        }
+
+        return false
     }
 
     /// `f` is a member of a generic extension (`extend <T> Box<T>`): a
@@ -6828,6 +6922,26 @@ pub class OverloadResolution {
                               fargs:      unsafe *[ArgInfo],
                               at:         SourceRange,
                               const name: string) {
+        var fs: [*Decl]
+        for var i: usize = 0; i < winners->size(); ++i {
+            fs.push(unwrap!((*cs)[(*winners)[i]].f))
+        }
+
+        var spelled = self._variant_spellings(*cs, *winners, margs, fargs)
+        if spelled.size() == 0 {
+            spelled = "conversions are not ordered within a rank; cast one argument to make the choice explicit"
+        }
+
+        self.report_ambiguous_among(&fs, at, name.copy(), spelled)
+    }
+
+    /// SC064E for a call of `name` at `at` that more than one of `fs`
+    /// takes at the same rank; `tail` says what the caller can do about it.
+    pub fn report_ambiguous_among(self,
+                                  fs:         *[*Decl],
+                                  at:         SourceRange,
+                                  const name: string,
+                                  const tail: string) {
         var b = self.sc->diag->report(
             DiagID::SC064E,
             at.start,
@@ -6835,23 +6949,14 @@ pub class OverloadResolution {
         )
 
         b.first(at)
-        for var i: usize = 0; i < winners->size() && i < 6; ++i {
-            var *c = &(*cs)[(((*winners)[i]))]
-            b.note(unwrap!(c->f)->range.start, "candidate declared here")->child_first(
-                unwrap!(c->f)->range,
+        for var i: usize = 0; i < fs->size() && i < 6; ++i {
+            var *f = (*fs)[i]
+            b.note(f->range.start, "candidate declared here")->child_first(
+                f->range,
             )
         }
 
-        var spelled = self._variant_spellings(*cs, *winners, margs, fargs)
-        if spelled.size() > 0 {
-            b.note(at.start, spelled)
-        } else {
-            b.note(
-                at.start,
-                "conversions are not ordered within a rank; cast one argument to make the choice explicit",
-            )
-        }
-
+        b.note(at.start, tail.copy())
         b.emit()
     }
 }

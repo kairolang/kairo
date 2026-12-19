@@ -20,7 +20,7 @@ fn main() -> i32 {
 // DIAG-NOT: {{error|warning}}
 
 // RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
-// IR: template<class T> requires(((sizeof(T)) <=(8))) signed int c(T const & x) noexcept;
+// IR: template<class T> requires((( ::__kairo_sizeof<T>) <=(8))) signed int c(T const & x) noexcept;
 
 // REQUIRES: clang
 // RUN: rm -rf %t.d

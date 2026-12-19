@@ -20,7 +20,7 @@ class Arenas {
     pub static fn arena_range(arena: usize) -> (unsafe *u8, unsafe *u8) { unsafe { return (&buf[0] as unsafe *u8, (&buf[0] as unsafe *u8) + 4096) } }
 }
 
-@set_scoped_allocator(Arenas)
+@allocator(Arenas)
 class Doc {
     pub var title: string
     pub var items: [i32]

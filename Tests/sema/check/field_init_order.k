@@ -3,9 +3,8 @@
 // field, or the field itself, is not built yet. A static field is no part of
 // the object and may be read anywhere, and so is an eval field (a static,
 // EVAL.md 1.2). An array field's list literal is lowered element by element;
-// a static array's default has no lowering yet and is gated, and so is a
-// sibling read in a generic record's default. A static's default is lowered
-// (static_init.k), and so is an eval field's.
+// a static array's default has no lowering yet and is gated. A static's default
+// is lowered (static_init.k), and so is an eval field's.
 
 class Fwd {
     pub var a: i32 = b + 1
@@ -28,7 +27,6 @@ class Back {
 class <T impl Default> GenBack {
     pub var a: i32 = 2
     pub var b: i32 = a + 1
-// DIAG: field_init_order.k:[[@LINE-1]]:22: error [SC116E]: reading another field in the default of a generic record's field is not yet supported
     pub var v: T = T::make_default()
 }
 

@@ -251,6 +251,7 @@ pub class SourceManager {
         var bytes = self._bytes_of(base_fid)
         var entry: *SourceLineTable::FileEntry? = self._line_table.reserve_build(
             base_fid,
+            bytes,
         )
 
         if entry == null {
@@ -1780,6 +1781,48 @@ pub fn Test() -> i32 {
             var b? = buf
             if b.size() != file1_len {
                 return f"expected size {file1_len}, got {b.size()}"
+            }
+
+            return "pass"
+        },
+    )
+
+    // WAITING FOR A QUEUED LINE INDEX
+
+    suite.equal<string>(
+        "wait_until_ready runs a queued build whose pool task has not run",
+        "pass",
+        fn () -> string {
+            var lt = SourceLineTable()
+            lt.register_file(0, (file0_len as u32))
+            var bytes = MemoryBuffer(
+                unsafe (data0.data() as kairo::std::ConstPtr<u8>),
+                file0_len,
+            )
+
+            var reserved: *SourceLineTable::FileEntry? = lt.reserve_build(
+                0,
+                bytes,
+            )
+
+            if reserved == null {
+                return "no reservation"
+            }
+
+            lt.wait_until_ready(0)
+            if !lt.is_ready(0) {
+                return "not ready after the wait"
+            }
+
+            if lt.get_line_offset(0, 1) != 12 {
+                return "line 1 does not start at byte 12"
+            }
+
+            // The pool task's half finds the entry taken and only releases
+            // its reservation.
+            lt.run_reserved_build(unwrap!(reserved), bytes)
+            if !lt.is_ready(0) {
+                return "not ready after the pool task"
             }
 
             return "pass"

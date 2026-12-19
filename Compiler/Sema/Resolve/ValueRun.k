@@ -793,7 +793,15 @@ extend TypeResolution {
         var *f = self._run_body_of(f0)
         var nm = self.sc->ctx->get_spelling(f->name)
         // a default lowering moved out of a parameter list is a call of its own
-        if !f->is_eval() && !LowerTargets::is_default_thunk(nm) {
+        if !f->has_eval_body() && !LowerTargets::is_default_thunk(nm) {
+            // callable from eval, and computed by the backend, not here
+            if f->is_eval_callable() {
+                return self._run_fail(
+                    at,
+                    f"'{nm}' is callable from eval, but it is not computed here",
+                )
+            }
+
             return self._run_fail(at, f"'{nm}' is not an 'eval' function")
         }
 
@@ -2764,6 +2772,12 @@ extend TypeResolution {
                 )
             }
 
+            var read  = false
+            var *got? = self._run_byte(s, &read)
+            if read {
+                return got
+            }
+
             var *usize_t? = TypeUtil(self.sc).builtin(BuiltinKind::USize)
             var *o?       = self._run_expr(s->base)
             var *i? = if (o != &null) => (self._run_expr(s->index, usize_t)) else => &null
@@ -3582,7 +3596,19 @@ extend TypeResolution {
         }
 
         var *a? = dyn_cast_if_present<FixedArrayType>(canon_unqual(p->t))
-        if a == &null || !a->has_number() || n->vneg || n->vmag >= (a->size_bits as u64) {
+        // An index past a known length reads or writes nothing in any
+        // evaluator.
+        if a != &null && a->has_number() && (n->vneg || n->vmag >= (a->size_bits as u64)) {
+            self._run_fail(
+                s->range,
+                f"element {tu.str(i)} of a '{tu.str(p->t)}' is not there",
+                true,
+            )
+
+            return false
+        }
+
+        if a == &null || !a->has_number() {
             self._run_unknown(
                 s->range,
                 if (a != &null) => (unwrap!(a) as *Type) else => unwrap!(i),
@@ -3776,6 +3802,12 @@ extend TypeResolution {
             return self._run_sub(self._vx_node(call))
         }
 
+        var read  = false
+        var *got? = self._run_reader(call, &read)
+        if read {
+            return got
+        }
+
         // a string another module lowered
         var *low? = self._vx_callee(call)
         var *str? = if (low != &null) => (self._vx_lowered_string(call, unwrap!(low))) else => &null
@@ -3942,6 +3974,156 @@ extend TypeResolution {
         }
 
         return r
+    }
+
+    /// `call` is `recv.name()` with no arguments, and the method is callable
+    /// from eval (IsEvalCallable): its receiver chain, else null.
+    priv fn _run_string_call(self, call: *CallExpr, const name: string) -> *ChainExpr? {
+        var *ch? = dyn_cast_if_present<ChainExpr>(strip_parens(call->callee))
+        if ch == &null || ch->steps.size() == 0 || call->args.size() != 0 {
+            return &null
+        }
+
+        var *st = ch->steps.get(ch->steps.size() - 1)
+        if st->access_kind != ChainExpr::AccessKind::Dot
+            || st->name == &null
+            || st->generic_args.size() > 0
+            || self.sc->ctx->get_spelling(unwrap!(st->name)->name) != name {
+            return &null
+        }
+
+        var *f? = self._vx_callee(call)
+        if f == &null || !f->is_eval_callable() {
+            return &null
+        }
+
+        return ch
+    }
+
+    /// The string `recv` of `recv.name()` is, a literal's bytes
+    /// (ValueOp::Str). Null, with the walk stopped, when it has none here.
+    priv fn _run_string(self, call: *CallExpr, ch: *ChainExpr) -> *TypeExpr? {
+        var n         = ch->steps.size() - 1
+        var o: *Type? = null
+        if self._run_reads(ch, n) && self._run_placed(ch->base) {
+            var p = RunPlace()
+            if !self._run_fields(ch, n, &p) {
+                return &null
+            }
+
+            o = self._run_get(call->range, &p)
+        } else {
+            o = self._run_chain(ch, n)
+        }
+
+        if o == &null {
+            return &null
+        }
+
+        var *s? = dyn_cast<TypeExpr>(unwrap!(o))
+        if s == &null || !s->is_value || s->vop != ValueOp::Str {
+            self._run_unknown(
+                call->range,
+                unwrap!(o),
+                "this string has no value at compile time",
+            )
+
+            return &null
+        }
+
+        return s
+    }
+
+    /// `s.size()` and `s.is_empty()` of a string the walk holds, read off
+    /// its bytes. `read` is false for any other call.
+    priv fn _run_reader(self, call: *CallExpr, read: *bool) -> *Type? {
+        *read = false
+        var *ch?   = self._run_string_call(call, "size")
+        var counts = ch != &null
+        if ch == &null {
+            ch = self._run_string_call(call, "is_empty")
+        }
+
+        if ch == &null {
+            return &null
+        }
+
+        *read = true
+        var *s? = self._run_string(call, unwrap!(ch))
+        if s == &null {
+            return &null
+        }
+
+        if counts {
+            return self._run_fit(
+                call->range,
+                self.sc->types->value_arg(false, unwrap!(s)->vmag),
+                TypeUtil(self.sc).builtin(BuiltinKind::USize),
+            )
+        }
+
+        return ConstEval(self.sc).scalar_node(
+            BuiltinKind::Bool,
+            if (unwrap!(s)->vmag == (0 as u64)) => (1 as u64) else => (0 as u64),
+        )
+    }
+
+    /// `s.data()[i]`: a byte of a string the walk holds. The pointer
+    /// `data()` returns is never a value here (TypeResolution has no
+    /// addresses), so the subscript is read as one step. `read` is false
+    /// for any other subscript.
+    priv fn _run_byte(self, e: *SubscriptExpr, read: *bool) -> *Type? {
+        *read = false
+        var *c? = dyn_cast_if_present<CallExpr>(strip_parens(e->base))
+        if c == &null {
+            return &null
+        }
+
+        var *ch? = self._run_string_call(unwrap!(c), "data")
+        if ch == &null {
+            return &null
+        }
+
+        *read = true
+        var *s? = self._run_string(unwrap!(c), unwrap!(ch))
+        if s == &null {
+            return &null
+        }
+
+        var tu  = TypeUtil(self.sc)
+        var *i? = self._run_expr(e->index, tu.builtin(BuiltinKind::USize))
+        if i == &null {
+            return &null
+        }
+
+        var *n? = dyn_cast<TypeExpr>(unwrap!(i))
+        if unwrap!(i)->is_dependent() || n == &null || !n->is_exact() {
+            return self._run_unknown(
+                e->index->range,
+                unwrap!(i),
+                "this index has no value",
+            )
+        }
+
+        // a compile-time string carries its NUL after its length
+        if n->vneg || n->vmag > unwrap!(s)->vmag {
+            return self._run_fail(
+                e->range,
+                f"byte {tu.str(i)} of a string of {unwrap!(s)->vmag} bytes is not there",
+                true,
+            )
+        }
+
+        var octet: u8 = 0
+        if n->vmag < unwrap!(s)->vmag {
+            octet = unwrap!(s)->vbytes[n->vmag as usize]
+        }
+
+        return self._run_fit(
+            e->range,
+            self.sc->types->value_arg(false, octet),
+            tu.builtin(BuiltinKind::U8),
+        )
     }
 
     priv fn _run_is_self(self, d: *Decl?) -> bool {
@@ -4810,6 +4992,10 @@ pub class ValueBuilding derives ValueOracle {
         return TypeResolution(unwrap!(self._sc)).length_of(e, out)
     }
 
+    pub override fn integer(self, e: *Expr, neg: *bool, mag: *u64, out: *BuiltValue) -> bool {
+        return TypeResolution(unwrap!(self._sc)).integer_of(e, neg, mag, out)
+    }
+
     pub override fn is_length(self, e: *Expr, extent: *Type) -> bool {
         return TypeResolution(unwrap!(self._sc)).is_length(e, extent)
     }
@@ -4825,8 +5011,9 @@ pub class ValueBuilding derives ValueOracle {
         var miss = sc->unbuilt_values.find(key)
         if miss != sc->unbuilt_values.end() {
             var *m = &sc->unbuilt_why[miss->second as usize]
-            out->at  = m->at
-            out->why = m->why.copy()
+            out->at    = m->at
+            out->why   = m->why.copy()
+            out->wrong = m->wrong
             return &null
         }
 
@@ -4855,8 +5042,9 @@ pub class ValueBuilding derives ValueOracle {
             // only the outermost: the depth a nested one has left, and the
             // values that run around it, are the outer call's
             var m = BuiltValue()
-            m.at  = out->at
-            m.why = out->why.copy()
+            m.at    = out->at
+            m.why   = out->why.copy()
+            m.wrong = out->wrong
             sc->unbuilt_values.try_emplace(key, sc->unbuilt_why.size() as u64)
             sc->unbuilt_why.push(m)
         }

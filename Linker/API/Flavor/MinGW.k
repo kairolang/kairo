@@ -166,7 +166,7 @@ pub class MinGWArgs {
 
         /// # crt startup
         if !no_crt {
-            if tc.has_manifest && !tc.manifest.crt_startup.empty() {
+            if tc.has_manifest && !tc.manifest.crt_startup.is_empty() {
                 for *n in tc.manifest.crt_startup {
                     var name = n->copy()
                     if shared && LinkText::starts_with(n->copy(), "crt1") {
@@ -298,7 +298,7 @@ pub class MinGWArgs {
 
         /// # crt end
         if !no_crt {
-            if tc.has_manifest && !tc.manifest.crt_end.empty() {
+            if tc.has_manifest && !tc.manifest.crt_end.is_empty() {
                 for *n in tc.manifest.crt_end {
                     MinGWArgs::_crt(&tc, *n, &argv, &msgs)
                 }

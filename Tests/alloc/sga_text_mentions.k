@@ -1,16 +1,16 @@
 // The driver decides before parsing whether a program sets the global
 // allocator, and with it whether every file is compiled with
-// __KAIRO_GLOBAL_ALLOCATOR_SET. Only `@set_global_allocator(A)` written at
+// __KAIRO_GLOBAL_ALLOCATOR_SET. Only `@global_allocator(A)` written at
 // file scope, where the parser takes it, counts. A block comment and a
 // string literal holding the same text at the start of a line do not, so
 // Global stays System inlined and nothing calls the kairo_global_* symbols.
 
 /*
-@set_global_allocator(Nothing)
+@global_allocator(Nothing)
 */
 
 var NOTE: string = "a string literal over two lines
-@set_global_allocator(Nothing)
+@global_allocator(Nothing)
 "
 
 fn main() -> i32 {

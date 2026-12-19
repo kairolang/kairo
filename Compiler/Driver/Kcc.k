@@ -69,6 +69,10 @@ import Command::FlagTranslator::FlagTranslator
 import Driver::CompilerInfo
 import Driver::CompilerInstance::CompilerInstance
 import Driver::CompilerLink
+import Driver::InputKinds::{
+    InputClass,
+    classify_input,
+}
 import Driver::Runtime::init_runtime
 import Native::GlobalRecycler::GlobalRecycler
 import Support::ExitCodes::{
@@ -178,6 +182,23 @@ pub fn _kcc_words(argc:       i32,
         }
 
         clang.push(a)
+    }
+
+    // clang's driver says -O4 is -O3 once per run that has a C or C++
+    // source; the row below maps it, and the word is gone after that. kairo
+    // keeps -O4 as full LTO, so only kcc's C/C++ side prints this.
+    var has_o4 = false
+    var has_cc = false
+    for *w in clang {
+        if *w == "-O4" {
+            has_o4 = true
+        } else if !w->starts_with("-") && classify_input(*w, "").cls == InputClass::Source {
+            has_cc = true
+        }
+    }
+
+    if has_o4 && has_cc {
+        io::eprintln("kcc: warning: -O4 is equivalent to -O3 [-Wdeprecated]")
     }
 
     var kw: [string]
@@ -388,7 +409,7 @@ fn _kcc_cl_mode(argc: i32, argv: unsafe *(unsafe *c_char)) -> bool {
     )
 
     if name.ends_with(".exe") || name.ends_with(".EXE") {
-        name = name.subslice(0, name.size() - 4)
+        name = name[0..name.size() - 4].copy()
     }
 
     return name.ends_with("-cl") || name.ends_with("-CL")
@@ -408,7 +429,7 @@ fn _kcc_is_clang_query(const w: string) -> bool {
 
     var n = w.copy()
     if w.starts_with("--") {
-        n = w.subslice(1, w.size() - 1)
+        n = w[1..].copy()
     }
 
     if n == "-print-libgcc-file-name"

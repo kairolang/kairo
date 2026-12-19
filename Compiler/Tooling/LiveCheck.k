@@ -109,6 +109,12 @@ struct GroupSnapshot {
     pub var mods:    [ModulePath]
 }
 
+/// The reasons `_admit_bodies` and `_recheck` give for refusing a buffer for
+/// its own syntax: a caller that must tell them from the other refusals
+/// compares with these.
+pub const WHY_SYNTAX_OUTSIDE_BODY: string = "a syntax error outside a function body"
+pub const WHY_FILE_NOT_PARSED:     string = "a file did not parse"
+
 pub class LiveCheck {
     /// What the last check() / replace_file() / drain() did: "full" (every
     /// file checked, in a new CompilerInstance), "refresh" (re-checked in
@@ -297,7 +303,7 @@ pub class LiveCheck {
             &broken,
             &owned,
         ) {
-            return "a syntax error outside a function body"
+            return WHY_SYNTAX_OUTSIDE_BODY.copy()
         }
 
         // Exact, as the driver's own admission is: a diagnostic from the
@@ -648,12 +654,12 @@ pub class LiveCheck {
 
         for var i: usize = 0; i < group.size(); ++i {
             if !unwrap!(self._ci)->parse_one(group[i]) {
-                return "a file did not parse"
+                return WHY_FILE_NOT_PARSED.copy()
             }
 
             var *nctx? = unwrap!(self._ci)->global_scope()->get_context(group[i])
             if nctx == &null || nctx->tu == &null {
-                return "a file did not parse"
+                return WHY_FILE_NOT_PARSED.copy()
             }
 
             nctx->diag_sink.drain_into(unwrap!(self._ci)->diag(), nctx->sm)

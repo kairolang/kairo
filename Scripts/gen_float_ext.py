@@ -8,6 +8,11 @@ method set `extend f256` / `extend f512` have (Scripts/gen_softfloat.py).
                                 engine at 128 bits, so the file is loaded
                                 only for files that spell `f128`, as
                                 f256_t.k is (Preprocessor::_add_wide_floats).
+  Lib/builtin/num/f8_ext.k      f8e4m3 and f8e5m2, whose classes (Float8.k)
+                                are C++'s spelling of them: the bit tests
+                                read the byte, sqrt and fma widen to f32 /
+                                f64, where the result is exact or rounds
+                                once.
 
 Each method is one line of C++ in the end: a clang builtin (`__builtin_sqrtf`,
 `__builtin_fmal`, ...), a type-generic one through Lib/rt/intrinsics.h's
@@ -393,11 +398,134 @@ def gen_f128():
     return '\n'.join(parts).rstrip('\n') + '\n'
 
 
+# The two OCP FP8 formats (num/Float8.k). m is the byte without its sign.
+# nan / inf / fin are tests on m; minn is the encoding of the smallest normal.
+F8 = {
+    'f8e4m3': dict(
+        nan='m == 0x7f', inf=None, fin='m != 0x7f', minn='0x08',
+    ),
+    'f8e5m2': dict(
+        nan='m > 0x7c', inf='m == 0x7c', fin='m < 0x7c', minn='0x04',
+    ),
+}
+
+
+def f8_block(t, d):
+    # The classes have no libm: sqrt widens to f32 (exact in, correctly
+    # rounded out: 24 >= 2 * 4 + 2) and fma to f64, where a * b and the sum
+    # are exact (the sum spans under 53 bits for both formats), so the one
+    # rounding is the narrowing.
+    inf = f"var m = self.to_bits() & 0x7f\n        return {d['inf']}" if d['inf'] else 'return false'
+    return f'''extend {t} {{
+    /// The encoding (bit 7 the sign).
+    pub inline fn to_bits(const self) -> u8 {{
+        return __builtin_bitcast<u8, {t}>(self)
+    }}
+
+    /// The square root; sqrt(-0) is -0, other negatives NaN.
+    ///
+    /// Computed in f32 and rounded back: correctly rounded, as 24 >= 2 * 4 + 2.
+    pub inline fn sqrt(const self) -> {t} {{
+        var w = self as f32
+        return w.sqrt() as {t}
+    }}
+
+    /// self * b + c, rounded once.
+    ///
+    /// The product and the sum are exact in f64; the narrowing rounds.
+    pub inline fn fma(const self, b: {t}, c: {t}) -> {t} {{
+        var x = self as f64
+        var y = b as f64
+        var z = c as f64
+        return (x * y + z) as {t}
+    }}
+
+    /// |self|: the sign bit cleared.
+    pub inline fn abs(const self) -> {t} {{
+        return __builtin_bitcast<{t}, u8>(self.to_bits() & 0x7f)
+    }}
+
+    /// self's magnitude with s's sign.
+    pub inline fn copysign(const self, s: {t}) -> {t} {{
+        return __builtin_bitcast<{t}, u8>((self.to_bits() & 0x7f) | (s.to_bits() & 0x80))
+    }}
+
+    /// Whether either is a NaN (IEEE's unordered predicate).
+    pub inline fn is_unordered(const self, o: {t}) -> bool {{
+        return self.is_nan() || o.is_nan()
+    }}
+
+    /// Whether self is a NaN.
+    pub inline fn is_nan(const self) -> bool {{
+        var m = self.to_bits() & 0x7f
+        return {d['nan']}
+    }}
+
+    /// Whether self is an infinity.
+    pub inline fn is_infinite(const self) -> bool {{
+        {inf}
+    }}
+
+    /// Whether self is neither infinite nor NaN.
+    pub inline fn is_finite(const self) -> bool {{
+        var m = self.to_bits() & 0x7f
+        return {d['fin']}
+    }}
+
+    /// Whether self is +0 or -0.
+    pub inline fn is_zero(const self) -> bool {{
+        return (self.to_bits() & 0x7f) == 0
+    }}
+
+    /// Whether self is subnormal (nonzero, below the smallest normal).
+    pub inline fn is_subnormal(const self) -> bool {{
+        var m = self.to_bits() & 0x7f
+        return m != 0 && m < {d['minn']}
+    }}
+
+    /// Whether self is normal (finite, nonzero, not subnormal).
+    pub inline fn is_normal(const self) -> bool {{
+        var m = self.to_bits() & 0x7f
+        return m >= {d['minn']} && {d['fin']}
+    }}
+
+    /// Whether the sign bit is set (-0.0 and negative NaNs included).
+    pub inline fn is_sign_negative(const self) -> bool {{
+        return (self.to_bits() & 0x80) != 0
+    }}
+}}'''
+
+
+def gen_f8():
+    detail = '''///     `extend` blocks giving f8e4m3 and f8e5m2 the methods every other float
+///     has: to_bits, sqrt, fma, abs, copysign, is_unordered, is_nan,
+///     is_infinite, is_finite, is_zero, is_subnormal, is_normal and
+///     is_sign_negative, with the same meaning.
+///
+///     C++ spells the two types as the classes of num/Float8.k, which have
+///     no libm: the bit tests and abs / copysign read the byte, sqrt widens
+///     to f32 (correctly rounded: 24 >= 2 * 4 + 2) and fma to f64, where the
+///     product and the sum are exact, so the narrowing is the one rounding.
+///     E4M3 is the finite-only form (no infinity; all-ones exponent and
+///     significand is the NaN), E5M2 the IEEE-shaped one. A NaN result is
+///     the one f32 gives, narrowed.
+///
+///     Loaded with num/Float8.k, for the files that spell one of the types
+///     (Preprocessor::_add_wide_floats).'''
+    parts = [header('f8_ext.k', 'The methods of the 8-bit floats: `extend f8e4m3`, `extend f8e5m2`.', detail)]
+    parts.append('import base::intrinsics::*\nimport num::Float8::*\n')
+    for t in ('f8e4m3', 'f8e5m2'):
+        parts.append(f8_block(t, F8[t]))
+        parts.append('')
+    return '\n'.join(parts).rstrip('\n') + '\n'
+
+
 def main():
     check = '--check' in sys.argv
     outs = {
         os.path.join(NUM, 'float_ext.k'): gen_eager(),
         os.path.join(NUM, 'f128_ext.k'): gen_f128(),
+        os.path.join(NUM, 'f8_ext.k'): gen_f8(),
     }
     outs = {p: kfmt(s, os.path.basename(p)) for p, s in outs.items()}
     stale = []

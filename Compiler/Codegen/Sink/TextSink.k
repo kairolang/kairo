@@ -740,12 +740,9 @@ pub class TextSink derives EmitSink {
                     var top: usize = 0
                     var doc        = self._doc_above_(at, &top)
                     if !doc.is_empty() {
-                        var pad = self._rec_text[q].subslice(
-                            0,
-                            self._rec_text[q].size() - TextSink::_trim_(
-                                self._rec_text[q],
-                            ).size(),
-                        )
+                        var pad = self._rec_text[q][0..self._rec_text[q].size() - TextSink::_trim_(
+                            self._rec_text[q],
+                        ).size()].copy()
 
                         for var d: usize = 0; d < doc.size(); ++d {
                             prelude += pad.copy() + trim_start(doc[d])
@@ -1458,7 +1455,7 @@ pub class TextSink derives EmitSink {
                 continue
             }
 
-            var id = t.subslice(b, i - b)
+            var id = t[b..i].copy()
             if (id in self._nb) && (self._nb[id] >= k) {
                 return true
             }
@@ -1691,7 +1688,7 @@ pub class TextSink derives EmitSink {
                 continue
             }
 
-            var id = t.subslice(b, i - b)
+            var id = t[b..i].copy()
             if id == own {
                 seen += 1
             } else if (id in self._names) && (self._names[id] >= k) {
@@ -1941,7 +1938,7 @@ pub class TextSink derives EmitSink {
     priv static fn _opens_scope_(const t: string) -> bool {
         var u = TextSink::_untemplate_all_(t)
         if u.starts_with("template<>") {
-            u = TextSink::_trim_(u.subslice(10, u.size() - 10))
+            u = TextSink::_trim_(u[10..].copy())
         }
 
         // A constrained specialization: past the clause's parentheses.
@@ -1961,7 +1958,7 @@ pub class TextSink derives EmitSink {
                 }
             }
 
-            u = TextSink::_trim_(u.subslice(p, u.size() - p))
+            u = TextSink::_trim_(u[p..].copy())
         }
 
         return u.ends_with("{")
@@ -2027,7 +2024,7 @@ pub class TextSink derives EmitSink {
                 return TextSink::_var_name_(t)
             }
 
-            return TextSink::_var_name_(t.subslice(0, e) + ";")
+            return TextSink::_var_name_(t[0..e].copy() + ";")
         }
 
         var qual = false
@@ -2097,7 +2094,7 @@ pub class TextSink derives EmitSink {
             || (to <= from)
             || (angle != 0)
             || (paren != 0)
-            || TextSink::_has_(u.subslice(0, from), "=") {
+            || TextSink::_has_(u[0..from].copy(), "=") {
             return false
         }
 
@@ -2106,11 +2103,11 @@ pub class TextSink derives EmitSink {
             b -= 1
         }
 
-        if u.subslice(b, from - b) != name {
+        if u[b..from] != name {
             return false
         }
 
-        var rest       = u.subslice(to, u.size() - to)
+        var rest       = u[to..].copy()
         var i:   usize = 0
         while i < rest.size() {
             var at = i
@@ -2128,7 +2125,7 @@ pub class TextSink derives EmitSink {
                 continue
             }
 
-            var w = rest.subslice(at, i - at)
+            var w = rest[at..i].copy()
             if (w != "const") && (w != "noexcept") {
                 return false
             }
@@ -2198,7 +2195,7 @@ pub class TextSink derives EmitSink {
                 b -= 1
             }
 
-            var id = u.subslice(b, e - b)
+            var id = u[b..e].copy()
             if id.is_empty()
                 || (id == "decltype")
                 || (id == "sizeof")
@@ -2234,13 +2231,13 @@ pub class TextSink derives EmitSink {
     priv static fn _proto_key_(const t: string) -> string {
         var s = TextSink::_trim_(t)
         if s.ends_with(";") || s.ends_with("{") {
-            s = s.subslice(0, s.size() - 1)
+            s = s[0..s.size() - 1].copy()
         }
 
         var bare: string = ""
         var i:    usize  = 0
         while i < s.size() {
-            var rest   = s.subslice(i, s.size() - i)
+            var rest   = s[i..].copy()
             var before = (i > 0) && is_ident_char(s.data()[i - 1])
             if (!before)
                 && rest.starts_with("inline")
@@ -2546,7 +2543,7 @@ pub class TextSink derives EmitSink {
             e -= 1
         }
 
-        return s.subslice(0, e)
+        return s[0..e].copy()
     }
 
     /// The leading `namespace n {` openers of a header line ("" if none).
@@ -2557,7 +2554,7 @@ pub class TextSink derives EmitSink {
         }
 
         var end: usize = 0
-        while t.subslice(p, t.size() - p).starts_with("namespace ") {
+        while t[p..].starts_with("namespace ") {
             var q = p + 10
             while (q < t.size())
                 && (t.data()[q] != ('{' as u8))
@@ -2578,7 +2575,7 @@ pub class TextSink derives EmitSink {
             }
         }
 
-        return t.subslice(0, end)
+        return t[0..end].copy()
     }
 
     /// Puts each placed declaration's doc comment on the lines it has in
@@ -2649,10 +2646,7 @@ pub class TextSink derives EmitSink {
             }
 
             if !open.is_empty() {
-                var rest = self._pl_text[k - 1].subslice(
-                    open.size(),
-                    self._pl_text[k - 1].size() - open.size(),
-                )
+                var rest = self._pl_text[k - 1][open.size()..].copy()
 
                 self._pl_text[k - 1] = TextSink::_trim_(rest)
                 if TextSink::_trim_(self._pl_text[above - 1]).is_empty() {
@@ -2717,7 +2711,7 @@ pub class TextSink derives EmitSink {
             e += 1
         }
 
-        return t.subslice(at, e - at)
+        return t[at..e].copy()
     }
 
     /// The offset in `t`, from `at`, after a record head's attributes
@@ -2768,9 +2762,7 @@ pub class TextSink derives EmitSink {
         }
 
         if at != 0 {
-            return u.subslice(at, u.size() - at).starts_with(
-                LowerTargets::reserved_stem(),
-            )
+            return u[at..].starts_with(LowerTargets::reserved_stem())
         }
 
         if u.starts_with(LowerTargets::reserved_stem()) {
@@ -2795,9 +2787,7 @@ pub class TextSink derives EmitSink {
                 b -= 1
             }
 
-            return u.subslice(b, e - b).starts_with(
-                LowerTargets::reserved_stem(),
-            )
+            return u[b..e].starts_with(LowerTargets::reserved_stem())
         }
 
         return TextSink::_var_name_(u).starts_with(
@@ -2834,7 +2824,7 @@ pub class TextSink derives EmitSink {
             } else if t.data()[i] == ('>' as u8) {
                 d -= 1
                 if d == 0 {
-                    return TextSink::_trim_(t.subslice(i + 1, t.size() - i - 1))
+                    return TextSink::_trim_(t[i + 1..].copy())
                 }
             }
         }
@@ -2849,9 +2839,9 @@ pub class TextSink derives EmitSink {
     priv static fn _spec_name_(const t: string) -> string {
         var u = t.copy()
         if u.starts_with("template<>") {
-            u = TextSink::_trim_(u.subslice(10, u.size() - 10))
+            u = TextSink::_trim_(u[10..].copy())
         } else if u.starts_with("template <>") {
-            u = TextSink::_trim_(u.subslice(11, u.size() - 11))
+            u = TextSink::_trim_(u[11..].copy())
         }
 
         var at: usize = 0
@@ -2877,7 +2867,7 @@ pub class TextSink derives EmitSink {
             return ""
         }
 
-        return u.subslice(at, e - at)
+        return u[at..e].copy()
     }
 
     /// The name a namespace-scope variable or alias line declares
@@ -2890,7 +2880,7 @@ pub class TextSink derives EmitSink {
                 e += 1
             }
 
-            return t.subslice(6, e - 6)
+            return t[6..e].copy()
         }
 
         var stop: usize = 0
@@ -2917,7 +2907,7 @@ pub class TextSink derives EmitSink {
         }
 
         // A function's line can end in a word before its `{` or `;`.
-        var name = t.subslice(b, e - b)
+        var name = t[b..e].copy()
         if (name == "noexcept") || (name == "const") || (name == "override") {
             return ""
         }
@@ -2938,9 +2928,7 @@ pub class TextSink derives EmitSink {
         for var i: usize = 0; (i + 9) <= piece.size(); ++i {
             if has_at(piece, i, "decltype(") {
                 n += 1
-                if piece.subslice(i, piece.size() - i).starts_with(
-                    "decltype(sizeof(0))",
-                ) {
+                if piece[i..].starts_with("decltype(sizeof(0))") {
                     z += 1
                 }
             }
@@ -2955,7 +2943,7 @@ pub class TextSink derives EmitSink {
             a += 1
         }
 
-        return s.subslice(a, s.size() - a)
+        return s[a..].copy()
     }
 
     priv static fn _has_(const s: string, const needle: string) -> bool {

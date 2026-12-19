@@ -136,12 +136,12 @@ class Part1 {
     }
 }
 
-@set_scoped_allocator(Part0)
+@allocator(Part0)
 fn make0(n: usize) -> usize {
     return addr(@alloc(size: n, align: 8))
 }
 
-@set_scoped_allocator(Part1)
+@allocator(Part1)
 fn make1(n: usize) -> usize {
     return addr(@alloc(size: n, align: 8))
 }

@@ -22,10 +22,7 @@ import AST::AttrFacts::AttrFacts
 import AST::DeclFacts
 import AST::EnumNiche::enum_niche_kind
 import AST::Kind::DeclKind::DeclKind
-import AST::LangItems::{
-    LowerTargets,
-    entry_point_name,
-}
+import AST::LangItems::LowerTargets
 import AST::Mixin::Annotation::VisibilityKind
 import AST::Node::Base::{
     Decl,
@@ -1276,13 +1273,6 @@ extend InterfaceEmitter {
                 "friend " + self._spell->ginit_decl(ff.globals[i]) + ";",
             )
         }
-
-        if ff.main != &null {
-            self._cg->out()->spell(
-                at,
-                "friend " + self._main_decl_text(unwrap!(ff.main), true),
-            )
-        }
     }
 
     /// The declarator-id of friend `f`: its own name, or `(::ns::f)`
@@ -1337,29 +1327,12 @@ extend InterfaceEmitter {
         }
 
         s += Speller::call_conv_attr(cc)
-        if f->is_eval() {
-            s += "consteval "
-        }
+        s += Speller::compile_time_kw(f)
 
         s += self._spell->declared_return(f)
         s += " "
         s += self._friend_declarator(f, qualified)
         s += "("
-        s += self._params(f, false, &null)
-        s += ")"
-        if f->no_unwind {
-            s += " noexcept"
-        }
-
-        return s + ";"
-    }
-
-    /// `int ::main(int argc, ...) noexcept;` (`qualified`) or the global
-    /// declaration `int main(...) noexcept;` the friend line needs before
-    /// it: the definition's own head (EmitIR::_free_fn).
-    priv fn _main_decl_text(self, f: *Declarations::FunctionDecl, qualified: bool) -> string {
-        var s = if (qualified) => ("int ::" + entry_point_name() + "(")
-                else => "int " + entry_point_name() + "("
         s += self._params(f, false, &null)
         s += ")"
         if f->no_unwind {

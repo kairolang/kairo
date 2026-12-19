@@ -162,7 +162,7 @@ extend Server {
                 break
             }
 
-            out.push(trim_doc_(text.subslice(m + 3, cur - 1 - m - 3)))
+            out.push(trim_doc_(text[m + 3..cur - 1].copy()))
             cur = ps
         }
 
@@ -174,7 +174,7 @@ extend Server {
             }
 
             var ne = line_end_of(text, nl)
-            out.push(trim_doc_(text.subslice(m + 3, ne - m - 3)))
+            out.push(trim_doc_(text[m + 3..ne].copy()))
             nl = ne + 1
         }
 
@@ -242,9 +242,9 @@ extend Server {
             return false
         }
 
-        var before = text->subslice(m + 3, at - m - 3)
+        var before = (*text)[m + 3..at].copy()
         var le     = line_end_of(*text, ls)
-        var after  = text->subslice(at, le - at)
+        var after  = (*text)[at..le].copy()
         var w      = JsonWriter()
         w.begin_object()
         w.field_bool("isIncomplete", false)
@@ -290,7 +290,7 @@ extend Server {
         var t  = before.copy()
         var t0 = m + 3
         while (!t.is_empty()) && ((t.data()[0] == (' ' as u8)) || (t.data()[0] == ('\t' as u8))) {
-            t = t.subslice(1, t.size() - 1)
+            t = t[1..].copy()
             t0 += 1
         }
 
@@ -394,7 +394,7 @@ extend Server {
                     break
                 }
 
-                var c = trim_doc_(text->subslice(pm + 3, cur - 1 - pm - 3))
+                var c = trim_doc_((*text)[pm + 3..cur - 1].copy())
                 if c.starts_with("### ") {
                     sec = c.copy()
                     break
@@ -405,10 +405,10 @@ extend Server {
 
             for var q: usize = 0; q < block.size(); ++q {
                 if block[q].starts_with("- `") {
-                    var r = block[q].subslice(3, block[q].size() - 3)
+                    var r = block[q][3..].copy()
                     var b = find_doc_(r, "`")
                     if b != usize::MAX {
-                        listed.push(r.subslice(0, b))
+                        listed.push(r[0..b].copy())
                     }
                 }
             }
@@ -532,7 +532,7 @@ extend Server {
             fp += 1
         }
 
-        var indent         = text->subslice(first, fp - first)
+        var indent         = (*text)[first..fp].copy()
         var snippet        = self.snippet_edit_exp || self.snippet_edit_lsp
         var stub           = doc_stub(h, snippet)
         var body:   string = ""
@@ -613,7 +613,7 @@ fn trim_doc_(const s: string) -> string {
         e -= 1
     }
 
-    return s.subslice(b, e - b)
+    return s[b..e].copy()
 }
 
 fn find_doc_(const s: string, const needle: string) -> usize {

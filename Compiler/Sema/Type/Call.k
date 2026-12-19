@@ -185,10 +185,8 @@ import Sema::Check::ClassLifecycle::moves_on_pass
 import Sema::Check::Conformance::ConformanceChecking
 import Sema::Check::ConstEval::ConstEval
 import Sema::Check::EffectPropagation::{
-    canonical_set,
-    panic_dep,
-    panic_generator,
-    panic_yield_of,
+    panic_gen_handle,
+    panic_yield_canonical,
 }
 import Sema::Foreign::ForeignInstantiate::ForeignInstantiate
 import Sema::Foreign::MacroConst::CTypes::{
@@ -318,6 +316,17 @@ pub class <T: type> CallTyping {
     /// (_type_call_args). The call tries each and keeps the one it can be.
     priv var _alts:      [*Type]
     priv var _alts_node: *CallExpr? = null
+
+    /// The types of `_alts` that call `_alt_hits_node` could be, when more
+    /// than one (_single_hit), left for the call whose argument it is
+    /// (_note_ambiguous).
+    priv var _alt_hits:      [*Type]
+    priv var _alt_hits_node: *CallExpr? = null
+
+    /// The hits of `_alt_hits_node` are of a call that returns its own
+    /// generic parameter (`id(1)`), so its default type, when a candidate
+    /// takes it, decides between them (_note_ambiguous).
+    priv var _alt_default_first: bool = false
 
     /// # argument plumbing
 
@@ -1612,10 +1621,13 @@ pub class <T: type> CallTyping {
             return self.dyn()->tu.builtin(BuiltinKind::Never)
         }
 
+        // A generator's handle is formed before the substitution below, so a
+        // set that names the callee's parameters is read at the call with
+        // the rest of the result.
         var rt: *Type? = self._self_first(
             f,
             r,
-            self.dyn()->fn_return_type(f),
+            panic_gen_handle(&self.dyn()->tu, f, self.dyn()->fn_return_type(f)),
             false,
         )
 
@@ -1739,41 +1751,7 @@ pub class <T: type> CallTyping {
             }
         }
 
-        return self._panic_handle(f, rt)
-    }
-
-    /// A call of a generator whose panic set is declared types as the handle
-    /// that carries the set, `PanicYield<T, E...>`, which a variable holds
-    /// and a function takes or returns; the call itself cannot panic, its
-    /// steps do (Compiler/Spec/Panic.md#generators). A set that is inferred,
-    /// names a parameter, or is on an `eval` generator keeps `Yield<T>`.
-    priv fn _panic_handle(self, f: *FunctionDecl, rt: *Type?) -> *Type? {
-        if rt == &null
-            || !f->has_panic_set()
-            || f->is_eval()
-            || !panic_generator(&self.dyn()->tu, f)
-            || !self.dyn()->tu.is_lang(rt, WellKnownType::Yield) {
-            return rt
-        }
-
-        var set: [*Type]
-        if !canonical_set(&self.dyn()->tu, &f->panic_set, &set) {
-            return rt
-        }
-
-        for var i: usize = 0; i < set.size(); ++i {
-            if panic_dep(set[i]) {
-                return rt
-            }
-        }
-
-        var args = self.dyn()->tu.record_args(rt)
-        if args.size() == 0 {
-            return rt
-        }
-
-        var *h? = panic_yield_of(&self.dyn()->tu, args[0], &set)
-        return if (h != &null) => (h) else => rt
+        return panic_yield_canonical(&self.dyn()->tu, rt)
     }
 
     /// `owner`'s deduced arguments, dependent ones included; false only on
@@ -2564,7 +2542,8 @@ pub class <T: type> CallTyping {
                             has_receiver: bool,
                             recv:         *Type?,
                             seed:         *Type?,
-                            expect:       *Type?) {
+                            expect:       *Type?,
+                            amb:          *[*Decl]) {
         for var i: usize = 0; i < list.size(); ++i {
             var *e = list[i]
             if is_null_addr(e) {
@@ -2630,11 +2609,69 @@ pub class <T: type> CallTyping {
 
             if self._alts.size() > 1 {
                 self._alts_node = c
-                self.dyn()->type_of(v, &null)
+                var dt: *Type? = self.dyn()->type_of(v, &null)
+                self._note_ambiguous(c, dt, cands, ts, amb)
             }
 
             self._alts_node = &null
         }
+    }
+
+    /// Argument `c` could be the parameter type of more than one candidate
+    /// (_single_hit): the call is ambiguous at it, since each of those
+    /// candidates takes it at a type of its own, the default type's candidate
+    /// included, as a bare literal at the same parameters is. A call that
+    /// returns its own generic parameter is typed by what it deduces, so its
+    /// `dt`, the type it has with nothing expected, decides when a candidate
+    /// takes it (_alt_default_first). Their `cands` are appended to `out`,
+    /// once per call.
+    priv fn _note_ambiguous(self,
+                            c:     *CallExpr,
+                            dt:    *Type?,
+                            cands: [const *Decl;],
+                            ts:    [*Type],
+                            out:   *[*Decl]) {
+        if self._alt_hits_node != c {
+            return
+        }
+
+        self._alt_hits_node = &null
+        if out->size() > 0 {
+            return
+        }
+
+        if self._alt_default_first {
+            if dt == &null {
+                return
+            }
+
+            for var k: usize = 0; k < ts.size(); ++k {
+                if self.dyn()->conv.convertible(unwrap!(dt), ts[k]) {
+                    return
+                }
+            }
+        }
+
+        for var k: usize = 0; k < cands.size() && k < ts.size(); ++k {
+            for var m: usize = 0; m < self._alt_hits.size(); ++m {
+                if ts[k] == self._alt_hits[m] {
+                    out->push(cands[k])
+                    break
+                }
+            }
+        }
+    }
+
+    /// SC064E for call `n` of `name`: the argument fits each of `amb`.
+    priv fn _report_alt_ambiguity(self, n: *CallExpr, const name: string, amb: *[*Decl]) {
+        self.dyn()->ovl.report_ambiguous_among(
+            amb,
+            n->range,
+            name.copy(),
+            "an argument can take the parameter type of each of these candidates: write its type arguments to choose",
+        )
+
+        self.dyn()->poison_only(n)
     }
 
     /// The types `n` may be expected to have (_alts), appended to `out`,
@@ -2662,8 +2699,7 @@ pub class <T: type> CallTyping {
                         owner: *Decl,
                         n:     *CallExpr,
                         alts:  *[*Type]) -> *Type? {
-        var hit: *Type? = null
-        var hits        = 0
+        var hits: [*Type]
         for var k: usize = 0; k < alts->size(); ++k {
             var listed = false
             self.dyn()->sc->diag->push_suppress()
@@ -2682,12 +2718,11 @@ pub class <T: type> CallTyping {
             self.dyn()->ovl.trial = false
             self.dyn()->sc->diag->pop_suppress()
             if !listed && canon_unqual(t) == (*alts)[k] {
-                hit = (*alts)[k]
-                hits += 1
+                hits.push((*alts)[k])
             }
         }
 
-        return if (hits == 1) => hit else => &null
+        return self._single_hit(n, &hits)
     }
 
     /// _trial_ctor for a call: the call resolves at each of `alts`
@@ -2702,8 +2737,8 @@ pub class <T: type> CallTyping {
                         defer:        bool,
                         qual:         *Type?,
                         alts:         *[*Type]) -> *Type? {
-        var hit: *Type? = null
-        var hits        = 0
+        var hits:       [*Type]
+        var gives_param         = false
         for var k: usize = 0; k < alts->size(); ++k {
             self.dyn()->sc->diag->push_suppress()
             self.dyn()->ovl.trial = true
@@ -2727,12 +2762,36 @@ pub class <T: type> CallTyping {
 
             var rt: *Type? = self.call_result_type(unwrap!(r.decl), &r)
             if canon_unqual(rt) == (*alts)[k] {
-                hit = (*alts)[k]
-                hits += 1
+                hits.push((*alts)[k])
+                gives_param = gives_param
+                    || isa_and_present<GenericParamType>(
+                        canon_unqual(self.dyn()->fn_return_type(r.decl)),
+                    )
             }
         }
 
-        return if (hits == 1) => hit else => &null
+        return self._single_hit(n, &hits, gives_param)
+    }
+
+    /// The one type of `hits` that call `n` could be, or null. With several
+    /// the call is typed with nothing expected, and they are left for
+    /// _note_ambiguous; `default_first` is _alt_default_first for them.
+    priv fn _single_hit(self, n: *CallExpr, hits: *[*Type], default_first: bool = false) -> *Type? {
+        if hits->size() == 1 {
+            return (*hits)[0]
+        }
+
+        if hits->size() > 1 {
+            self._alt_hits.clear()
+            for var k: usize = 0; k < hits->size(); ++k {
+                self._alt_hits.push((*hits)[k])
+            }
+
+            self._alt_hits_node     = n
+            self._alt_default_first = default_first
+        }
+
+        return &null
     }
 
     /// Resolve call `n` of `all` and `args` with `ex` the type it is
@@ -3401,10 +3460,9 @@ pub class <T: type> CallTyping {
                 // call is resolved again on the read form, so a generic
                 // extension's parameters are deduced from the receiver
                 // C++ is handed (`T := const X`), not from the place.
-                // Only for an extension's member: an extension of
-                // `Slice<T>` applies to the read form as it is, while a
-                // record's own members were looked up on the place
-                // form's record, which the read form may specialize.
+                // An extension of `Slice<T>` applies to the read form as
+                // it is; a record's own member is looked up again on the
+                // read form's record, which may specialize it.
                 // Not for a member reached through a conversion or an
                 // array's view (hop_type): its receiver is that result,
                 // never the subscript's own type.
@@ -3424,20 +3482,53 @@ pub class <T: type> CallTyping {
                     sel_dc = unwrap!(sel)->semantic_dc
                 }
 
-                if ce->steps.size() == 1
+                var again = ce->steps.size() == 1
                     && last->hop_type == &null
                     && sel_dc != &null
-                    && sel_dc->dc_kind == DeclContextKind::Extension
                     && rb != &null
                     && isa<SubscriptExpr>(rb)
                     && rbt != &null
                     && info->receiver != &null
-                    && canon_unqual(rbt) != canon_unqual(info->receiver) {
+                    && canon_unqual(rbt) != canon_unqual(info->receiver)
+
+                // A record's own member was found on the place form's
+                // record; the read form may be a specialization with a
+                // member of that name of its own (`[const T;]`), so the
+                // name is looked up on the read form, and the call is
+                // resolved again only when that finds other declarations.
+                var rcands: *[*Decl] = ccands
+                var fresh:  [*Decl]
+                if again && unwrap!(sel_dc)->dc_kind != DeclContextKind::Extension {
+                    again = false
+                    var imm = u32::MAX
+                    if last->name != &null {
+                        imm = self.dyn()->sc->ctx->get_ident_imm(unwrap!(last->name)->name)
+                    }
+
+                    if imm != u32::MAX {
+                        self.dyn()->ml.lookup(
+                            self.dyn()->tu.strip_nullable(rbt),
+                            DeclName::ident(imm),
+                            &fresh,
+                        )
+
+                        var same = fresh.size() == ccands->size()
+                        for var i: usize = 0; same && i < fresh.size(); ++i {
+                            same = fresh[i] == (*ccands)[i]
+                        }
+
+                        again = fresh.size() > 0 && !same
+
+                        rcands = &fresh
+                    }
+                }
+
+                if again {
                     self._set_explicit(&last->generic_args)
                     self.dyn()->ovl.recv_cat = info->receiver_cat
                     r = self._call_candidates(
                         n,
-                        ccands,
+                        rcands,
                         info->has_receiver,
                         rbt,
                         nm,
@@ -4046,12 +4137,27 @@ pub class <T: type> CallTyping {
             }
         }
 
-        var ok = false
+        var ok           = false
+        var amb: [*Decl]
         {
             var _ctx = OvlCallScope(&self.dyn()->ovl)
             _ctx.own_call()
-            self._type_call_args(n->args, *cands, has_receiver, recv, &null, ex)
+            self._type_call_args(
+                n->args,
+                *cands,
+                has_receiver,
+                recv,
+                &null,
+                ex,
+                &amb,
+            )
+
             ok = self.build_args(n->args, &args, cands)
+        }
+
+        if amb.size() > 1 {
+            self._report_alt_ambiguity(n, name, &amb)
+            return &null
         }
 
         self._callable_args(cands, &args, has_receiver)
@@ -4962,6 +5068,18 @@ pub class <T: type> CallTyping {
             return &null
         }
 
+        // An argument that is a call takes the type its parameter has, as at
+        // a call of a function (_type_call_args).
+        var amb: [*Decl]
+        if !dep && !decl_is_imported(d) {
+            self._type_call_args(n->args, cands, true, rec, &null, &null, &amb)
+        }
+
+        if amb.size() > 1 {
+            self._report_alt_ambiguity(n, self.dyn()->tu.decl_name(d), &amb)
+            return &null
+        }
+
         var args: [ArgInfo]
         var ok              = self.build_args(n->args, &args)
         if !dep && !self.narrow_args(&cands, &args, true, rec) {
@@ -5234,9 +5352,23 @@ pub class <T: type> CallTyping {
 
         // `Box(Box(6))` at a `Box<Box<i64>>`: the seed, matched against the
         // expected type, says what an argument that is a call is expected to be.
-        var cxx = decl_is_imported(rep)
+        var cxx          = decl_is_imported(rep)
+        var amb: [*Decl]
         if !cxx {
-            self._type_call_args(n->args, cands, true, &null, seed, expected)
+            self._type_call_args(
+                n->args,
+                cands,
+                true,
+                &null,
+                seed,
+                expected,
+                &amb,
+            )
+        }
+
+        if amb.size() > 1 {
+            self._report_alt_ambiguity(n, self.dyn()->tu.decl_name(owner), &amb)
+            return &null
         }
 
         var args: [ArgInfo]
@@ -5465,21 +5597,12 @@ pub class <T: type> CallTyping {
             return rec
         }
 
-        var *a = cast<AssocType>(unwrap!(canon_unqual(rec)))
-        var ts = self.dyn()->tu.str(rec)
-        var an = self.dyn()->tu.decl_name(a->assoc)
-        var b = self.dyn()->sc->diag->report(
-            DiagID::SC251E,
-            n->range.start,
-            f"cannot construct '{ts}': no bound of associated type '{an}' requires a constructor taking {n->args.size()} argument(s)",
+        self.dyn()->tu.assoc_not_constructible(
+            n->range,
+            rec,
+            f"{n->args.size()} argument(s)",
         )
 
-        b.first(n->range)
-        b.note(
-            unwrap!(a->assoc)->range.start,
-            f"'{an}' is declared here; bound it with an interface that declares a constructor requirement",
-        )->child_first(unwrap!(a->assoc)->range)
-        b.emit()
         self.dyn()->poison_only(n)
         return &null
     }
@@ -5560,6 +5683,55 @@ pub class <T: type> CallTyping {
         self._functor_next       = false
         self.dyn()->ovl.recv_cat = Expr::ValueCategory::LValue
         *out                     = rt
+        return true
+    }
+
+    /// `f(args)` where `f` has the type of a bounds-checked generic parameter
+    /// `t`: a body is checked once against its bounds, so the call needs one
+    /// of them to declare `op ()` (generics.mdx, "Generic Bodies"). No bound
+    /// does: R051E when `t` has none at all, R025E when it has bounds. A bound
+    /// that does declare it is a call through the bound, which has no lowering
+    /// yet (a witness call of the requirement), so it is the not-yet-supported
+    /// error instead of a claim that `t` is not callable. False, nothing
+    /// reported, for any other callee and for a `: type` parameter, whose
+    /// calls the instance resolves.
+    priv fn _param_not_callable(self, n: *CallExpr, t: *Type?) -> bool {
+        var gp: *GenericParamDecl? = self.dyn()->tu.op_checked_param(t)
+        if gp == &null {
+            return false
+        }
+
+        var bound: [*Type] = Substitution(self.dyn()->sc).bound_scopes(
+            unwrap!(t),
+        )
+
+        var cands: [*Decl]
+        for var i: usize = 0; i < bound.size(); ++i {
+            self.dyn()->ml.lookup(
+                bound[i],
+                DeclName::op_name(TokenKind::OpLParen, TokenKind::OpRParen),
+                &cands,
+            )
+        }
+
+        var ts = self.dyn()->tu.str(t)
+        if cands.size() > 0 {
+            self.dyn()->fail(
+                n,
+                DiagID::SC116E,
+                f"calling a value of type '{ts}' through the 'op ()' of its bound is not yet supported",
+            )
+
+            return true
+        }
+
+        self.dyn()->needs_bound(
+            n,
+            unwrap!(gp),
+            bound.size() > 0,
+            f"calling a value of type '{ts}' needs a bound that declares 'op ()'",
+        )
+
         return true
     }
 
@@ -5821,6 +5993,10 @@ pub class <T: type> CallTyping {
         if ft == &null || !isa<FunctionPointerType>(ft) {
             self._type_args_blind(n)
             if self._size_field_called(n) {
+                return &null
+            }
+
+            if self._param_not_callable(n, ft) {
                 return &null
             }
 

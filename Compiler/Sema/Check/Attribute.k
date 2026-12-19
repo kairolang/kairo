@@ -28,7 +28,7 @@
 ///                                 reported (a family is marked together).
 ///                                 The same walk reports a use of an `eval`
 ///                                 function or member template no file defines
-///                                 (_undefined_use), a `@bitfield` field's
+///                                 (_undefined_use), a `@fieldwidth` field's
 ///                                 address (SC475E), and the address of a
 ///                                 field of a `@packed` or `@pack(N)` record
 ///                                 that is aligned less than its type, taken
@@ -45,6 +45,10 @@
 ///         on a declaration or statement (ASTParse; CallConvCheck),
 ///         `@no_inline` / `@always_inline` (ASTParse; AlwaysInlineCheck), `@implicit`
 ///         on a function (OperatorSignatureCheck).
+///       - an argument list an attribute does not define: SC144E, naming the
+///         forms it takes, with a fix-it that removes the list (_check_arg_forms;
+///         LangAttrs::takes_arguments and arg_words are the table). An
+///         attribute with arguments of its own reads them in its rule below.
 ///       - `@packed` (no arguments): a class, struct or union.
 ///         `@align(N)`: a class, struct, union, field or variable; N is an
 ///         integer literal, a power of two no larger than 2^28. AttrFacts
@@ -59,7 +63,7 @@
 ///         field; exactly one string literal. Not on a virtual method or an override (run_uses): a
 ///         call through the base reaches it unseen. A member that would
 ///         witness an interface requirement meets none (Conformance).
-///       - `@set_scoped_allocator(A)`: a function, a block, a class or
+///       - `@allocator(A)`: a function, a block, a class or
 ///         struct, or an `extend` (to be told it cannot); the rules are
 ///         ScopedAllocatorCheck's. Anywhere else, misplaced.
 ///       - `@export(name)`: a free function defined here, not generic, eval
@@ -69,7 +73,7 @@
 ///         walk, two exports of one name, or an export that takes the name
 ///         of an `ffi "c"` function defined in the same file, are SC370E
 ///         (_check_export_clashes): both would define the one C symbol.
-///       - `@oom_handler`, `@crash_handler`, `@signal_handler` (no
+///       - `@handler(oom)`, `@handler(crash)`, `@handler(signal)` (no
 ///         arguments): a free function defined here, not the entry point,
 ///         not generic, eval, async or `@unwind`, that cannot panic and
 ///         carries no `@export`, with exactly its kind's signature
@@ -87,8 +91,11 @@
 ///       - anything else: "unknown attribute", with a did-you-mean among the
 ///         known names when one is close.
 ///
+///       - an import takes none: a known name before one is SC143E.
+///
 ///     An expression attribute (`@create T()`, AttributedExpr) is not an
-///     annotation and is FeatureGateCheck's (SC116E).
+///     annotation and is FeatureGateCheck's (SC116E), except a name nothing
+///     knows, which is SC145E (report_unknown_expr_attr).
 ///
 ///   Phase: CHECKS
 ///
@@ -116,6 +123,7 @@ import AST::DeclFacts::{
     decl_has_ffi_linkage,
     decl_is_free_fn,
     decl_is_imported,
+    decl_is_requirement,
     decl_pattern,
     decl_type_owner,
     peel_ref,
@@ -160,6 +168,7 @@ import AST::Node::Declarations::{
     EnumVariantDecl,
     FieldDecl,
     FunctionDecl,
+    ImportDecl,
     InterfaceDecl,
     ProcedureMacroDecl,
     StorageClass,
@@ -437,6 +446,11 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             }
         }
 
+        return self._macro_named(self._spell(e))
+    }
+
+    /// A file-scope `macro @name` of this TU spelled `nm`.
+    priv fn _macro_named(self, const nm: string) -> bool {
         var *tu? = self.sc->tu
         if tu == &null || tu->program == &null {
             return false
@@ -454,7 +468,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
                 continue
             }
 
-            if self.sc->ctx->get_ident_imm(cast<ProcedureMacroDecl>(d)->name) == e->name {
+            if self.sc->ctx->get_spelling(cast<ProcedureMacroDecl>(d)->name) == nm {
                 return true
             }
         }
@@ -480,7 +494,10 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         )
 
         b.first(e->range)
-        b.note(owner.start, "the attribute is on this " + what)
+        if owner.is_valid() {
+            b.note(owner.start, "the attribute is on this " + what)
+        }
+
         b.remove(e->range, "remove " + an)
         b.emit()
     }
@@ -554,6 +571,54 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         b.emit()
     }
 
+    /// An argument list the attribute does not define (SC144E): one on an
+    /// attribute that takes none, or one that is not a bare word of
+    /// LangAttrs::arg_words. The attributes with a rule of their own for
+    /// their arguments (LangAttrs::takes_arguments) report theirs there.
+    priv fn _check_arg_forms(self, e: *AnnotationEntry, const nm: string) {
+        if e->args.size() == 0 || LangAttrs::takes_arguments(nm) {
+            return
+        }
+
+        var words = LangAttrs::arg_words(nm)
+        if e->args.size() == 1 && isa<NamedIdentExpr>(self._arg(e, 0)) {
+            var w = self.sc->ctx->get_spelling(
+                cast<NamedIdentExpr>(self._arg(e, 0))->name,
+            )
+
+            if (" " + w + " ") in (" " + words + " ") {
+                return
+            }
+        }
+
+        var msg = LangAttrs::quoted(nm) + " takes no arguments"
+        if !words.is_empty() {
+            var list = ""
+            for var i: usize = 0; i < words.size(); ++i {
+                var c = words.data()[i]
+                if c == 32 {
+                    list += ", "
+                } else {
+                    list.push(c)
+                }
+            }
+
+            msg = LangAttrs::quoted(nm) + " takes no argument or one of: " + list
+        }
+
+        var b = self.sc->diag->report(DiagID::SC144E, e->range.start, msg)
+        b.first(e->range)
+        b.remove(
+            SourceRange::from_bounds(
+                e->range.start.advance(1 + nm.size()),
+                e->range.end,
+            ),
+            "remove the arguments",
+        )
+
+        b.emit()
+    }
+
     priv fn _unsupported(self, e: *AnnotationEntry, const msg: string) {
         var b = self.sc->diag->report(
             DiagID::SC116E,
@@ -566,21 +631,53 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     }
 
     priv fn _unknown(self, e: *AnnotationEntry, const nm: string) {
-        var an = "'@" + nm + "'"
-        var b = self.sc->diag->report(
-            DiagID::SC145E,
-            e->range.start,
-            "unknown attribute " + an,
-        )
+        self._unknown_at(e->range, nm)
+    }
 
-        b.first(e->range)
-        var near = self._closest(nm)
-        if near.size() > 0 {
-            b.note(e->range.start, "did you mean '@" + near + "'?")
+    priv fn _unknown_at(self, range: SourceRange, const nm: string) {
+        var an  = "'@" + nm + "'"
+        var now = LangAttrs::renamed_to(nm)
+        var msg = "unknown attribute " + an
+        if !now.is_empty() {
+            msg += ": the attribute is spelled " + LangAttrs::quoted(now)
         }
 
-        b.remove(e->range, "remove " + an)
+        var b = self.sc->diag->report(DiagID::SC145E, range.start, msg)
+        b.first(range)
+        if !now.is_empty() {
+            // Only the name is replaced: the arguments stay as written.
+            b.fix(
+                SourceRange::from_bounds(
+                    range.start.advance(1),
+                    nm.size() as u32,
+                ),
+                now.copy(),
+                "write " + LangAttrs::quoted(now),
+            )
+
+            b.emit()
+            return
+        }
+
+        var near = self._closest(nm)
+        if near.size() > 0 {
+            b.note(range.start, "did you mean '@" + near + "'?")
+        }
+
+        b.remove(range, "remove " + an)
         b.emit()
+    }
+
+    /// FeatureGateCheck, on an expression attribute `@nm` written at `range`:
+    /// a name nothing knows (and no user macro of the TU names) is unknown,
+    /// not a feature still to come. True when reported.
+    fn report_unknown_expr_attr(self, range: SourceRange, const nm: string) -> bool {
+        if self._is_known(nm) || self._macro_named(nm) {
+            return false
+        }
+
+        self._unknown_at(range, nm)
+        return true
     }
 
     /// The common tail of every position: the two reserved forms and the
@@ -654,7 +751,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         var sp = self.sc->ctx->get_spelling(sl->token)
         var n  = sp.size()
         if n >= 2 && sp.data()[0] == ('"' as u8) && sp.data()[n - 1] == ('"' as u8) {
-            var t: string = sp.subslice(1, n - 2)
+            var t: string = sp[1..n - 1].copy()
             return t
         }
 
@@ -805,7 +902,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         }
     }
 
-    /// The builtin type a `@bitfield` field of type `t` is stored as: an
+    /// The builtin type a `@fieldwidth` field of type `t` is stored as: an
     /// integer or `bool` itself, a plain enum's integer type. Null for any
     /// other type, which cannot be a bit-field.
     priv fn _bitfield_carrier(self, t: *Type?) -> *Type? {
@@ -844,7 +941,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         return self._bitfield_carrier(self.sc->builtin(enum_niche_kind(en)))
     }
 
-    /// `@bitfield(N)`: on a per-object field of a class, struct or union
+    /// `@fieldwidth(N)`: on a per-object field of a class, struct or union
     /// whose type is an integer, `bool` or a plain enum (SC474E), N from 1
     /// to the type's width in bits (`bool`'s is 1), not beside `@align`
     /// (SC476E). In an `@pack(N)` record a field whose type is aligned above
@@ -854,7 +951,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     /// (EnumLayoutQuery answers nothing for it). A valid one marks the field
     /// a bit-field (FieldDecl::is_bitfield).
     priv fn _check_bitfield(self, d: *Decl, e: *AnnotationEntry) {
-        var nm   = LangAttrs::bitfield()
+        var nm   = LangAttrs::fieldwidth()
         var *f?  = dyn_cast<FieldDecl>(d)
         var *ow? = decl_type_owner(d)
         if f == &null
@@ -980,7 +1077,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         f->is_bitfield = true
     }
 
-    /// A valid `@bitfield(N)` field `f` of a plain enum type holds every
+    /// A valid `@fieldwidth(N)` field `f` of a plain enum type holds every
     /// variant's value (SC144E): a store would drop the high bits, and a
     /// signed enum reads its top bit back as the sign. Run past typing, which
     /// writes the values and the word a `derives`-less enum is stored in. An
@@ -1004,7 +1101,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             en = unsafe (def as *EnumDecl)
         }
 
-        var nm  = LangAttrs::bitfield()
+        var nm  = LangAttrs::fieldwidth()
         var *e? = AttrFacts::find(f, nm)
         if e == &null || e->args.size() != 1 || is_null_addr(self._arg(unwrap!(e), 0)) {
             return
@@ -1081,12 +1178,6 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         }
 
         if !AttrFacts::bare(e) {
-            self._bad_arg(
-                e,
-                e->range,
-                LangAttrs::quoted(nm) + " takes no arguments",
-            )
-
             return
         }
 
@@ -1826,7 +1917,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
                            at:        SourceRange,
                            const msg: string,
                            sig:       SourceRange = SourceRange::invalid()) {
-        var an = LangAttrs::quoted(LangAttrs::handler(k))
+        var an = LangAttrs::quoted(LangAttrs::handler_spelling(k))
         var b  = self.sc->diag->report(DiagID::SC389E, at.start, msg.copy())
         b.first(at)
         b.note(
@@ -1846,8 +1937,58 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         b.emit()
     }
 
-    priv fn _check_handler(self, d: *Decl, e: *AnnotationEntry, k: HandlerKind) {
-        var nm  = LangAttrs::handler(k)
+    /// SC144E for a `@handler` that names no kind: none, more than one, or
+    /// a word that is not one of the three.
+    priv fn _bad_handler_kind(self, e: *AnnotationEntry) {
+        var an    = LangAttrs::quoted(LangAttrs::handler_attr())
+        var kinds = "oom, crash or signal"
+        if e->args.size() == 0 {
+            self._bad_arg(
+                e,
+                e->range,
+                an + " takes the kind of handler: " + kinds,
+            )
+
+            return
+        }
+
+        if e->args.size() > 1 {
+            self._bad_arg(
+                e,
+                self._arg(e, 1)->range,
+                an + " takes one kind, and a function is the handler of one: " + kinds,
+            )
+
+            return
+        }
+
+        var *arg = self._arg(e, 0)
+        if is_null_addr(arg) || !isa<NamedIdentExpr>(arg) {
+            self._bad_arg(
+                e,
+                e->range,
+                an + " takes its kind as a word: " + kinds,
+            )
+
+            return
+        }
+
+        var word = self.sc->ctx->get_spelling(cast<NamedIdentExpr>(arg)->name)
+        self._bad_arg(
+            e,
+            arg->range,
+            f"'{word}' is not a kind of handler: {kinds}",
+        )
+    }
+
+    priv fn _check_handler(self, d: *Decl, e: *AnnotationEntry) {
+        var k = AttrFacts::handler_kind_of(e)
+        if k == HandlerKind::COUNT {
+            self._bad_handler_kind(e)
+            return
+        }
+
+        var nm  = LangAttrs::handler_spelling(k)
         var *f? = dyn_cast<FunctionDecl>(d)
         if f == &null || !self._is_free_fn(f) {
             var why = "applies only to a free function"
@@ -1884,14 +2025,28 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             return
         }
 
-        if e->args.size() != 0 {
-            self._bad_arg(
-                e,
-                e->range,
-                LangAttrs::quoted(nm) + " takes no arguments",
-            )
+        // A function is one handler: the first `@handler` it carries is the
+        // one AttrFacts::handler_of reads.
+        for var i: usize = 0; i < d->annotations.size(); ++i {
+            var *o = d->annotations.get(i)
+            if o->kind != AnnotationKind::Attribute || o->name != e->name {
+                continue
+            }
 
-            return
+            if o != e {
+                self._not_a_handler(
+                    e,
+                    k,
+                    e->range,
+                    "'" + fname + "' carries more than one " + LangAttrs::quoted(
+                        LangAttrs::handler_attr(),
+                    ) + ": a function is the handler of one kind",
+                )
+
+                return
+            }
+
+            break
         }
 
         var who = "'" + fname + "'"
@@ -2144,6 +2299,8 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             return
         }
 
+        self._check_arg_forms(e, nm)
+
         var fnd = isa<FunctionDecl>(d)
         // Reported where they are stamped (see the file header).
         if nm == LangAttrs::open_enum()
@@ -2179,7 +2336,21 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             return
         }
 
-        if nm == LangAttrs::set_scoped_allocator() {
+        // No attribute applies to an import. Its range is not the line it is
+        // written on, so no note points at it.
+        if isa<ImportDecl>(d) {
+            self._misplaced(
+                e,
+                nm,
+                "does not apply to an import",
+                SourceRange::invalid(),
+                "declaration",
+            )
+
+            return
+        }
+
+        if nm == LangAttrs::allocator() {
             if ScopedAllocatorCheck::decl_target(d) {
                 ScopedAllocatorCheck(self.sc).check_decl(d, e)
             } else {
@@ -2255,12 +2426,6 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
                     d->range,
                     "declaration",
                 )
-            } else if !AttrFacts::bare(e) {
-                self._bad_arg(
-                    e,
-                    e->range,
-                    LangAttrs::quoted(nm) + " takes no arguments",
-                )
             }
 
             return
@@ -2329,13 +2494,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
                 return
             }
 
-            if !AttrFacts::bare(e) {
-                self._bad_arg(
-                    e,
-                    e->range,
-                    LangAttrs::quoted(nm) + " takes no arguments",
-                )
-            } else if nm == LangAttrs::packed() {
+            if AttrFacts::bare(e) && nm == LangAttrs::packed() {
                 self._check_packed_with(d, e, LangAttrs::pack())
             }
 
@@ -2347,7 +2506,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             return
         }
 
-        if nm == LangAttrs::bitfield() {
+        if nm == LangAttrs::fieldwidth() {
             self._check_bitfield(d, e)
             return
         }
@@ -2399,9 +2558,8 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             return
         }
 
-        var hk = LangAttrs::handler_kind(nm)
-        if hk != HandlerKind::COUNT {
-            self._check_handler(d, e, hk)
+        if nm == LangAttrs::handler_attr() {
+            self._check_handler(d, e)
             return
         }
 
@@ -2431,6 +2589,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             return
         }
 
+        self._check_arg_forms(e, nm)
         if nm == LangAttrs::likely()
             || nm == LangAttrs::unlikely()
             || nm == LangAttrs::unpredictable() {
@@ -2480,7 +2639,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         }
 
         // A block statement is ScopedAllocatorCheck's (visit_stmt).
-        if nm == LangAttrs::set_scoped_allocator() {
+        if nm == LangAttrs::allocator() {
             self._misplaced(
                 e,
                 nm,
@@ -2913,10 +3072,12 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
 
             self._use(st->resolved_decl, st->range, st->name_range())
 
-            // `s.f.m()` with m an extension method, `const self` or not: it
-            // takes the receiver's address.
+            // `s.f.m()` with m an extension method or interface requirement
+            // that is not `const self`: it takes the receiver by reference.
+            // A `const self` one reads a copy of the field
+            // (ExtensionLowering::_addressable).
             var *m? = dyn_cast_if_present<FunctionDecl>(st->resolved_decl)
-            if m != &null && m->is_method() && decl_extension_of(m) != &null {
+            if self._takes_receiver_by_ref(m) {
                 if i == 0 {
                     self._bitfield_address(n->base, unwrap!(n->base)->range)
                 } else {
@@ -3014,13 +3175,23 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         return true
     }
 
-    /// An extension operator `o` that is not `const self` takes its left
-    /// operand `x` by reference; a `const self` one reads a copy.
+    /// An extension operator or interface requirement `o` that is not
+    /// `const self` takes its left operand `x` by reference; a `const self`
+    /// one reads a copy.
     priv fn _bitfield_operand(self, o: *Decl?, x: *Expr?) {
-        var *f? = dyn_cast_if_present<FunctionDecl>(o)
-        if x != &null && f != &null && f->mutates_receiver() && decl_extension_of(f) != &null {
+        if x != &null && self._takes_receiver_by_ref(dyn_cast_if_present<FunctionDecl>(o)) {
             self._bitfield_address(x, x->range)
         }
+    }
+
+    /// `f` is a method of a type a bit-field can hold (an integer, a bool, a
+    /// plain enum), written as an extension member or as an interface
+    /// requirement, that takes `self` by reference. Those types have no other
+    /// methods.
+    priv fn _takes_receiver_by_ref(self, f: *FunctionDecl?) -> bool {
+        return f != &null
+            && unwrap!(f)->mutates_receiver()
+            && (decl_extension_of(f) != &null || decl_is_requirement(f))
     }
 
     /// The type form of `offsetof`: a byte offset, which a bit-field has
@@ -3038,7 +3209,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         return true
     }
 
-    /// SC475E when `e` names a `@bitfield` field (`s.f`, `p->f`, a bare
+    /// SC475E when `e` names a `@fieldwidth` field (`s.f`, `p->f`, a bare
     /// `f` in a method): C++ gives a bit-field no address, so no pointer,
     /// reference or `@inout` argument reaches one.
     priv fn _bitfield_address(self, e: *Expr?, at: SourceRange) {
@@ -3060,7 +3231,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     }
 
     /// SC475E at `at`, a use of the field `fd` that needs its address, when
-    /// `fd` is a `@bitfield` one.
+    /// `fd` is a `@fieldwidth` one.
     priv fn _bitfield_receiver(self, fd: *FieldDecl?, at: SourceRange) {
         if fd == &null || AttrFacts::bitfield_of(fd) == 0 {
             return
@@ -3070,7 +3241,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         var b = self.sc->diag->report(
             DiagID::SC475E,
             at.start,
-            f"'{nm}' is a '{LangAttrs::at(LangAttrs::bitfield())}' field and has no address",
+            f"'{nm}' is a '{LangAttrs::at(LangAttrs::fieldwidth())}' field and has no address",
         )
 
         b.first(at)

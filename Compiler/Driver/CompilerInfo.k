@@ -216,7 +216,7 @@ extend CompilerInstance {
                 last -= 1
             }
 
-            code = code.subslice(first, last - first)
+            code = code[first..last].copy()
         }
 
         var diag_id = diag_from_code(code)

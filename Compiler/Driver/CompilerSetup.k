@@ -236,7 +236,7 @@ extend CompilerInstance {
             // would drop.
             for *w in m.extra_cflags {
                 if w->starts_with("-D") && w->size() > 2 {
-                    bcfg.defines.push(w->subslice(2, w->size() - 2))
+                    bcfg.defines.push((*w)[2..].copy())
                 } else {
                     bcfg.sysroot_cflags.push(w->copy())
                 }
@@ -471,6 +471,12 @@ extend CompilerInstance {
         var o    = SysOutcome()
         if gen.ensure(want, &path, &o) {
             tg->sysroot = path.copy()
+            return true
+        }
+
+        // --freestanding asks nothing of the root: an MSVC one that cannot be
+        // staged (no Visual Studio) leaves the build without one.
+        if sdk && tt.isWindowsMSVCEnvironment() && self._freestanding() {
             return true
         }
 
@@ -2325,8 +2331,22 @@ extend CompilerInstance {
         // driver's to resolve. Elsewhere --march is an ISA string
         // (armv8.2-a+crypto, rv64gc) that only clang's per-target parsers
         // read, so it is left to them.
+        // --mtune is a CPU name on every target (cc1's -tune-cpu), so it is
+        // checked on all of them; a resolved `native` is the host's own name.
         var march = self._inv.target.march.copy()
-        if (!march.is_empty()) && march != "native" && t->is_x86 {
+        var mtune = self._inv.target.mtune.copy()
+        if "mtune " in self._inv.target.native_cpu {
+            mtune = ""
+        }
+
+        var names = [march, mtune]
+        var flags = ["--march", "--mtune"]
+        for var i = 0; i < 2; i += 1 {
+            var name = names[i].copy()
+            if name.is_empty() || name == "native" || (i == 0 && !t->is_x86) {
+                continue
+            }
+
             var unsafe *xsti = T->createMCSubtargetInfo(
                 tt,
                 kairo::sref(r""),
@@ -2337,14 +2357,15 @@ extend CompilerInstance {
                 @cxx::delete xsti
             }
 
-            if !xsti->isCPUStringValid(kairo::sref(march)) {
+            if !xsti->isCPUStringValid(kairo::sref(name)) {
                 self._diag->report(
                     DiagID::P006E,
-                    f"unknown target CPU '{march}' given to --march for target '{t->effective_triple}'",
+                    f"unknown target CPU '{name}' given to {flags[i]} for target '{t->effective_triple}'",
                 ).emit()
+                var hint = if (i == 0) => ("on x86 --march names a CPU; ") else => ("")
                 self._diag->report(
                     DiagID::P006N,
-                    f"on x86 --march names a CPU; run with --print-cpus --target={t->effective_triple} to list valid values",
+                    f"{hint}run with --print-cpus --target={t->effective_triple} to list valid values",
                 ).emit()
                 self.invocation()->ok = false
                 return

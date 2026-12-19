@@ -612,6 +612,10 @@ if os.path.isdir(_clang_tests) and os.path.isfile(_bundled_clang):
     config.available_features.add("clang-corpus")
     config.substitutions.append(("%clang_tests", _sh(_clang_tests)))
     config.substitutions.append(("%musl_sysroot", _sh(_musl_sysroot)))
+# The fork's runtimes sources, which a release stages as share/kairo/runtimes
+# (Scripts/package_release.py); CI's lit jobs do not clone them either.
+if os.path.isfile(os.path.join(_repo, "Lib", "llvm-runtimes", "runtimes", "CMakeLists.txt")):
+    config.available_features.add("llvm-runtimes-src")
 # Caches are off for every test by default (KAIRO_NO_CACHE=1: a stale entry
 # cannot pass or fail a test), and --param cache=1 / KAIRO_LIT_CACHE=1 turns
 # them on to test the caches themselves. Either way each run gets its own

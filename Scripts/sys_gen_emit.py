@@ -99,6 +99,23 @@ def code_eq(const, ty):
     return f"code == {const}" + ("" if ty == "i32" else " as i32")
 
 
+def match_arm(labels, value):
+    """One `case` arm of a match: several labels go one to a line, under the first."""
+    pad = " " * len("case ")
+    return [f"case {labels[0]}" + ("," if len(labels) > 1 else f" => {value}")] \
+        + [f"{pad}{lb}" + ("," if n < len(labels) - 1 else f" => {value}") for n, lb in enumerate(labels[1:], 1)]
+
+
+# Names that carry one value on a target (backend name: groups). A match with two labels of one value fails to build
+# (SC121E, SC122E), so `translate` keeps the first name of a group on those targets and drops the rest; on the others
+# the values differ and every name stays. The build of a target that has a repeat not listed here says which.
+SAME_VALUE = {
+    "linux": [frozenset({"ENOTSUP", "EOPNOTSUPP"})],
+    "freebsd": [frozenset({"ENOTSUP", "EOPNOTSUPP"})],
+    "windows": [frozenset({"ERROR_NOT_ENOUGH_MEMORY", "WSA_NOT_ENOUGH_MEMORY"})],
+}
+
+
 def stem_of(path):
     """A source's name without `.k` or `.k.in`: `text_levels` for text_levels.k.in."""
     return re.sub(r"\.k(\.in)?$", "", Path(path).name)
@@ -217,6 +234,35 @@ class Gen:
                 self.use(t, fam.name, area)
                 return f"{'standin' if fam.name == 'standin' else 'os_' + fam.name}_{area}::{name}", ty
         return None
+
+    def match_arms(self, t, d, path, want, file_consts=()):
+        """(typed constants, [(labels, result)], the `_` result, the label type) of directive `d`'s arms, for a match
+        whose scrutinee has type `want` (the first constant's, when None). A pattern holds no cast, so a constant of
+        another type is a file-level constant of that type; a name that repeats an earlier name's value on `t` is left
+        out (SAME_VALUE)."""
+        consts, arms, default, seen = [], [], None, set()
+        for left, right in d.arms:
+            if left == "_":
+                default = right
+                continue
+            labels = []
+            for c in split_top(left, "|"):
+                group = next((g for g in SAME_VALUE.get(t, ()) if c in g), None)
+                if group is not None and group in seen:
+                    continue
+                seen.add(group)
+                if c in file_consts:        # a constant of the file itself: a code sys raises where no OS has one
+                    labels.append(c)
+                    continue
+                q, ty = self.need_const(t, c, path, d.line)
+                want = want or self.qtype(t, ty)
+                if self.qtype(t, ty) != want:
+                    consts.append(f"priv eval {c}: {want} = {q} as {want}")
+                    q = c
+                labels.append(q)
+            if labels:
+                arms.append((labels, right))
+        return consts, arms, default, want
 
     def need_const(self, t, name, path, line):
         c = self.const(t, name)
@@ -1130,34 +1176,24 @@ class Gen:
             path = src.path
             if kind == "translate":
                 def body(t, d):
-                    lines, default = [], None
-                    for left, right in d.arms:
-                        value = f"kind_of(ErrorKind::{right[4:].strip().lstrip('.')})" if right.startswith("kind ") else f"cond_of(Cond::{right})"
-                        if left == "_":
-                            default = value
-                            continue
-                        # a constant of the file itself: a code sys raises where no OS has one
-                        codes = [(c, "i32") if c in src.consts else self.need_const(t, c, path, d.line) for c in split_top(left, "|")]
-                        lines.append(f"if {' || '.join(code_eq(q, ty) for q, ty in codes)} {{ return {value} }}")
+                    def value(right):
+                        return f"kind_of(ErrorKind::{right[4:].strip().lstrip('.')})" if right.startswith("kind ") else f"cond_of(Cond::{right})"
+                    consts, arms, default, _ = self.match_arms(t, d, path, "i32", src.consts)
                     if default is None:
                         raise GenError(path, d.line, "a translate line needs a '_ =>' arm")
-                    return ["prot fn translate(code: i32) -> Translated {"] + ind(lines + [f"return {default}"]) + ["}"]
+                    cases = [ln for labels, right in arms for ln in match_arm(labels, value(right))]
+                    return consts + ["prot fn translate(code: i32) -> Translated = match code {"] + ind(cases + [f"default => {value(default)}"]) + ["}"]
                 add(ds[0].line, self.typed_chain(src, ds, body))
             elif kind == "enum":
                 def body(t, d):
-                    lines, default, ty = [], None, None
                     param = re.match(r"\w+", d.subject).group(0)
-                    for left, right in d.arms:
-                        if left == "_":
-                            default = right
-                            continue
-                        codes = [self.need_const(t, c, path, d.line) for c in split_top(left, "|")]
-                        ty = ty or self.qtype(t, codes[0][1])
-                        lines.append(f"if {' || '.join(f'v == {c}' for c, _ in codes)} {{ return {right} }}")
+                    consts, arms, default, ty = self.match_arms(t, d, path, None)
                     if default is None or ty is None:
                         raise GenError(path, d.line, "an enum line needs a constant arm and a '_ =>' arm")
-                    return [f"priv inline fn {snake(owner)}_from({param}: {ty}) -> {owner} {{"] \
-                        + ind([f"const v = {self.qual(t, d.subject, {param}, path, d.line)}"] + lines + [f"return {default}"]) + ["}"]
+                    cases = [ln for labels, right in arms for ln in match_arm(labels, right)]
+                    subject = self.qual(t, d.subject, {param}, path, d.line)
+                    return consts + [f"priv inline fn {snake(owner)}_from({param}: {ty}) -> {owner} = match {subject} {{"] \
+                        + ind(cases + [f"default => {default}"]) + ["}"]
                 add(ds[0].line, self.typed_chain(src, ds, body))
             elif kind == "flags":
                 members = self.members.get(owner, [])

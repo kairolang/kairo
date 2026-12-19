@@ -20,5 +20,6 @@ fn main() -> i32 { return 0 }
 // CHECK-NEXT: int_lib.h: True
 
 // --- lit wiring -----------------------------------------------------------
+// REQUIRES: llvm-runtimes-src
 // RUN: rm -rf %t.d && mkdir -p %t.d
 // RUN: python3 %S/inputs/runtime_builtins/check.py %S/../../../Scripts %t.d | %FileCheck %s

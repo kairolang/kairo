@@ -1247,7 +1247,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             return
         }
 
-        // A `@set_scoped_allocator` guard or arena takeover: part of the
+        // An `@allocator` guard or arena takeover: part of the
         // object's life, moved to the head of S_post (CtorInitLowering), so
         // neither a use of `self` here nor a statement the frontier counts.
         if self.sc->scoped_lead.count(s as usize as u64) != 0 {

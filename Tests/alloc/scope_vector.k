@@ -77,7 +77,7 @@ fn reset() { for var k = 0; k < 2; k += 1 { cursor[k] = 0; allocs[k] = 0; frees[
 
 // Built, grown and destroyed inside one scope: every block comes from the
 // scope and goes back to it.
-@set_scoped_allocator(ArenaA)
+@allocator(ArenaA)
 fn built_inside() {
     var v: [i32] = []
     for var i = 0; i < 1000; i += 1 { v.push(i) }
@@ -96,7 +96,7 @@ fn built_inside() {
 fn grow_inside() {
     var g: [i32] = []
     g.push(7)
-    @set_scoped_allocator(ArenaA) {
+    @allocator(ArenaA) {
         var v = g
         for var i = 0; i < 1000; i += 1 { v.push(i) }
         check(allocs[0] == 0 && moves[0] == 0, "the scope saw none of a vector it did not make")
@@ -109,7 +109,7 @@ fn grow_inside() {
 fn grow_pinned_inside() {
     var g: [Pinned] = []
     g.push(Pinned(-1))
-    @set_scoped_allocator(ArenaA) {
+    @allocator(ArenaA) {
         var p = g
         for var i = 0; i < 100; i += 1 { p.push(Pinned(i)) }
         check(allocs[0] == 0, "a moving growth replaces the block from its own allocator")
@@ -120,11 +120,11 @@ fn grow_pinned_inside() {
 
 // Made in scope A, moved into a scope B nested in it and grown there: the
 // block stays A's, and goes back to A.
-@set_scoped_allocator(ArenaA)
+@allocator(ArenaA)
 fn nested() {
     var v: [i32] = []
     v.push(1)
-    @set_scoped_allocator(ArenaB) {
+    @allocator(ArenaB) {
         var w = v
         for var i = 0; i < 1000; i += 1 { w.push(i) }
         check(in_arena(0, at(w)), "a block of the outer scope stays there when grown in an inner one")
@@ -135,7 +135,7 @@ fn nested() {
 // A vector with no block has no allocator yet: the first growth takes the
 // allocator in effect, here the scope, so the block must be given back
 // before the scope closes.
-@set_scoped_allocator(ArenaA)
+@allocator(ArenaA)
 fn first_block_inside() {
     var v: [i32] = []
     for var i = 0; i < 100; i += 1 { v.push(i) }
@@ -147,7 +147,7 @@ fn first_block_inside() {
 
 // with_len of a zero-default type asks for zeroed memory; a scope has no
 // zeroed entry point, so the block is cleared on the way out.
-@set_scoped_allocator(ArenaA)
+@allocator(ArenaA)
 fn zeroed_inside() {
     var v = Vector<i32>::with_len(500)
     check(in_arena(0, at(v)), "with_len in a scope takes its storage from it")

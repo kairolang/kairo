@@ -81,7 +81,7 @@ fn split_lines_(const text: string) -> [string] {
             break
         }
 
-        out.push(text.subslice(at, nl - at))
+        out.push(text[at..nl].copy())
         at = nl + 1
     }
 
@@ -688,11 +688,11 @@ extend Server {
             var p   = self.br_src[i].copy()
             var rel = ""
             if p.starts_with(r.copy() + "/") {
-                rel = p.subslice(r.size() + 1, p.size() - r.size() - 1)
+                rel = p[r.size() + 1..].copy()
             } else {
                 var rp = Path::real_path_of(p.copy())
                 if rp.starts_with(rr.copy() + "/") {
-                    rel = rp.subslice(rr.size() + 1, rp.size() - rr.size() - 1)
+                    rel = rp[rr.size() + 1..].copy()
                 }
             }
 

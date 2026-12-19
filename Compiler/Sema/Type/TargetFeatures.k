@@ -201,7 +201,7 @@ pub fn imported_target(f: *FunctionDecl?, @inout always_inline: bool) -> [string
     for var e in split(text, ',' as u8, false) {
         var n = trim(e)
         if n.starts_with("+") {
-            n = n.subslice(1, n.size() - 1)
+            n = n[1..].copy()
         }
 
         if n.is_empty() || n.starts_with("no-") || "=" in n {

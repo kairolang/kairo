@@ -1,4 +1,4 @@
-// A whole program on the static heap: `@set_global_allocator(StaticHeap)`
+// A whole program on the static heap: `@global_allocator(StaticHeap)`
 // with `-DKAIRO_STATIC_HEAP=65536` sends string and vector storage to a
 // 64 KiB arena. The program runs; and growing a string past the arena
 // fails the allocation, which shows the arena is the heap.
@@ -7,7 +7,7 @@
 
 import std::io
 
-@set_global_allocator(StaticHeap)
+@global_allocator(StaticHeap)
 
 fn main() -> i32 {
     var s = string()

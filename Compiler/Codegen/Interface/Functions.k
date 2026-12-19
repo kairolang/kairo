@@ -462,10 +462,7 @@ extend InterfaceEmitter {
             s += "static "
         }
 
-        if f->is_eval() { // Compiler/Spec/Eval.md#eval-fn
-            s += "consteval "
-        }
-
+        s += Speller::compile_time_kw(f)
         s += self._declared_return(f)
         s += " "
         s += self._fn_name(f) + self._spell->spec_suffix(f)
@@ -643,7 +640,8 @@ extend InterfaceEmitter {
         var s   = self._spell->template_head(f)
         // A forwarder of an eval operator is one too: an `inline` one could
         // not pass its parameters on to a consteval call.
-        s += (if (f->is_eval()) => ("consteval ") else => "inline ")
+        var kw = Speller::compile_time_kw(f)
+        s += (if (kw.size() > 0) => (kw) else => "inline ")
         s += self._spell->declared_return(f)
         s += " "
         s += _op

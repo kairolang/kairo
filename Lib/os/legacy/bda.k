@@ -35,4 +35,16 @@ eval if (defined!(__i386__) || defined!(__x86_64__)) && !defined!(__unix__) && !
     pub inline fn get() unsafe -> unsafe *Bda {
         return ADDRESS as unsafe *Bda
     }
+
+    eval if defined!(__i386__) {
+        /// Whether the BIOS calls of os::legacy reach a BIOS: always in
+        /// 16-bit code; in 32-bit code when a Multiboot loader booted through
+        /// the BIOS (it named a BIOS boot drive and no EFI system table) and
+        /// the image leaves the low memory the calls use (0x600 to 0x7C00)
+        /// free, or with no start code (--entry, --freestanding). Without,
+        /// a call sets the carry flag and AH to 0x86 and changes nothing.
+        pub inline fn present() unsafe -> bool {
+            return c::os::bios_present()
+        }
+    }
 }

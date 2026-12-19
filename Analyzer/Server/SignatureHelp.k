@@ -120,7 +120,7 @@ extend Server {
             return
         }
 
-        var name   = text->subslice(b, e - b)
+        var name   = (*text)[b..e].copy()
         var prefix = "fn " + name + "("
 
         var labels: [string]
@@ -146,7 +146,7 @@ extend Server {
 
                     var at = usize::MAX
                     if md.starts_with("```kairo\n") {
-                        at = find_from(md.subslice(ls, le - ls), prefix, 0)
+                        at = find_from(md[ls..le].copy(), prefix, 0)
                     }
 
                     // `fn` as a word: not the tail of a longer one.
@@ -155,17 +155,17 @@ extend Server {
                     }
 
                     if at != usize::MAX {
-                        var label = md.subslice(ls + at, le - ls - at)
+                        var label = md[ls + at..le].copy()
                         var cut   = find_from(label, "  //", 0)
                         if cut != usize::MAX {
-                            label = label.subslice(0, cut)
+                            label = label[0..cut].copy()
                         }
 
                         // `= default` / `= delete` / `= virtual` are the
                         // body, not the call's shape.
                         cut = find_from(label, " = ", 0)
                         if cut != usize::MAX {
-                            label = label.subslice(0, cut)
+                            label = label[0..cut].copy()
                         }
 
                         var dup = false
@@ -179,9 +179,7 @@ extend Server {
                             labels.push(label.copy())
                             var sep = find_from(md, "\n---\n\n", 0)
                             if sep != usize::MAX {
-                                docs.push(
-                                    md.subslice(sep + 6, md.size() - sep - 6),
-                                )
+                                docs.push(md[sep + 6..].copy())
                             } else {
                                 docs.push("")
                             }
@@ -242,19 +240,19 @@ extend Server {
                             e2 += 1
                         }
 
-                        var label = src.subslice(hit, e2 - hit)
+                        var label = src[hit..e2].copy()
                         var cut   = find_from(label, " where ", 0)
                         if cut == usize::MAX {
                             cut = find_from(label, " requires ", 0)
                         }
 
                         if cut != usize::MAX {
-                            label = label.subslice(0, cut)
+                            label = label[0..cut].copy()
                         }
 
                         while (label.size() > 0)
                             && (label.data()[label.size() - 1] == (' ' as u8)) {
-                            label = label.subslice(0, label.size() - 1)
+                            label = label[0..label.size() - 1].copy()
                         }
 
                         var dup = false
@@ -320,7 +318,7 @@ extend Server {
                             ps += 1
                         }
 
-                        var piece = labels[q].subslice(ps, c - ps)
+                        var piece = labels[q][ps..c].copy()
                         if (c > ps) && (piece != "self") && (piece != "const self") {
                             w.begin_object()
                             w.key(K_LABEL)

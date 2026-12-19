@@ -1,8 +1,8 @@
 // CPU faults in an aarch64 or riscv64 UEFI image while boot services are
 // up: the start code's vectors take them in front of the firmware's. With
-// no @signal_handler the default writes the fault's message to the console
+// no @handler(signal) the default writes the fault's message to the console
 // and the image exits (inputs/heap_program.k UD, __builtin_trap); a
-// program's @signal_handler gets a load from an unmapped address
+// program's @handler(signal) gets a load from an unmapped address
 // (inputs/fault_ebs_program.k BOOT).
 
 // UD: kairo: illegal instruction (SIGILL)

@@ -524,7 +524,7 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
     }
 
     /// A local or field the compiler made before this pass (the guards and
-    /// the arena fields of `@set_scoped_allocator`) carries the reserved
+    /// the arena fields of `@allocator`) carries the reserved
     /// prefix on purpose.
     fn visit_variable_decl(self, n: *Declarations::VariableDecl) -> bool {
         if n->is_implicit {

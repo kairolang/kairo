@@ -1,4 +1,4 @@
-// Moving and assigning objects of `@set_scoped_allocator(A)` classes: the
+// Moving and assigning objects of `@allocator(A)` classes: the
 // arena moves with the object. Return by value, pass by value, a move into
 // a vector (and the vector's growth), a hand-written `@move` constructor
 // (which takes over the source's arena before its body moves the fields),
@@ -39,9 +39,9 @@ class G {
     }
 }
 
-@set_global_allocator(G)
+@global_allocator(G)
 
-@set_scoped_allocator(Arenas)
+@allocator(Arenas)
 class Log {
     pub var text: string
     fn Log(self) {
@@ -63,7 +63,7 @@ class Log {
 
 static moves: i32 = 0
 
-@set_scoped_allocator(Arenas)
+@allocator(Arenas)
 class Mover {
     pub var text: string
     fn Mover(self) {

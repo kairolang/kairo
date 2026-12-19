@@ -298,7 +298,7 @@ extend IndexWalker {
             return none
         }
 
-        var head = raw.subslice(at, raw.size() - at)
+        var head = raw[at..].copy()
         var cut  = self.word_in_(head, "where ")
         var req  = self.word_in_(head, "requires ")
         if req < cut {
@@ -306,11 +306,11 @@ extend IndexWalker {
         }
 
         if cut != usize::MAX {
-            head = head.subslice(0, cut)
+            head = head[0..cut].copy()
         }
 
         while (!head.is_empty()) && (head.data()[head.size() - 1] == (' ' as u8)) {
-            head = head.subslice(0, head.size() - 1)
+            head = head[0..head.size() - 1].copy()
         }
 
         return head
@@ -446,20 +446,20 @@ extend IndexWalker {
                         && (!pt.ends_with("&&"))
                     if pt.ends_with("&&") {
                         s += "@move "
-                        pt = pt.subslice(0, pt.size() - 2)
+                        pt = pt[0..pt.size() - 2].copy()
                     } else if cref {
                         if !p->is_const {
                             s += "const "
                         }
 
-                        pt = pt.subslice(6, pt.size() - 7)
+                        pt = pt[6..pt.size() - 1].copy()
                     } else if pt.ends_with("&") {
                         s += "@inout "
-                        pt = pt.subslice(0, pt.size() - 1)
+                        pt = pt[0..pt.size() - 1].copy()
                     }
 
                     while (!pt.is_empty()) && (pt.data()[pt.size() - 1] == (' ' as u8)) {
-                        pt = pt.subslice(0, pt.size() - 1)
+                        pt = pt[0..pt.size() - 1].copy()
                     }
                 }
 
@@ -1161,10 +1161,7 @@ extend IndexWalker {
             var idx = self.layout_hover_[i] as usize
             var at  = self.layout_at_[i]
             var h   = self.hovers[idx].copy()
-            self.hovers[idx] = h.subslice(0, at) + "\n\n" + lay + h.subslice(
-                at,
-                h.size() - at,
-            )
+            self.hovers[idx] = h[0..at].copy() + "\n\n" + lay + h[at..].copy()
         }
     }
 

@@ -1,14 +1,8 @@
-// XFAIL: *
-// Waiting on a string API decision: Lib/builtin/string.k made
-// string's fields private behind as_ptr()/length(), which are run-time fns:
-// an eval context cannot call them (SC189E), and C++ cannot read them in a
-// constant expression. Flip back when eval code can read a string's bytes
-// and length again.
 import lib::*
 
 // EVAL.md §11: a compile-time string literal longer than 256 bytes
 // is not `::__kairo_estr<b0, b1, ...>` (one template argument per byte) but
-// `::__kairo_estrh_<len>_<hash>`, an `inline constexpr unsigned char[]`
+// `::__kairo_slit_<len>_<hash>`, an `inline constexpr` string literal object
 // named for its content and defined at global scope ahead of every body
 // and type that spells it. Equal literals are one entity in every TU and
 // header, so lib's BIG and this file's MINE share their bytes once linked,
@@ -16,10 +10,10 @@ import lib::*
 eval MINE = "Kairo eval! Kairo eval! Kairo eval! Kairo eval! Kairo eval! Kairo eval! Kairo eval! Kairo eval! Kairo eval! Kairo eval! Kairo eval! Kairo eval! Kairo eval! Kairo eval! Kairo eval! Kairo eval! Kairo eval! Kairo eval! Kairo eval! Kairo eval! Kairo eval! Kairo eval! Kairo eval! Kairo eval! Kairo eval! "
 
 fn main() -> i32 {
-    var r = BIG.length() + MINE.length() + big_len() + SHORT.length()     // 300 * 3 + 5
-    if BIG.as_ptr() == MINE.as_ptr() { r += 1 }                   // one object
-    if BIG.as_ptr()[299] == 32 { r += 1 }
-    if MINE.as_ptr()[300] == 0 { r += 1 }                     // the NUL it carries
+    var r = BIG.size() + MINE.size() + big_len() + SHORT.size()     // 300 * 3 + 5
+    if BIG.data() == MINE.data() { r += 1 }                   // one object
+    if BIG.data()[299] == 32 { r += 1 }
+    if MINE.data()[300] == 0 { r += 1 }                     // the NUL it carries
     return (r - 900) as i32                                 // 5 + 3 == 8
 }
 
@@ -29,16 +23,17 @@ fn main() -> i32 {
 
 // RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR-LABEL: CODEGEN C++: {{.*}}lib.k
-// IR:      inline constexpr unsigned char __kairo_estrh_300_[[H:[0-9a-f]+]][301] = {
+// IR:      inline constexpr::__kairo_slit_t<301> __kairo_slit_300_[[H:[0-9a-f]+]] = {
+// IR-NEXT:  300, {
 // IR-NEXT:  75, 97, 105, 114, 111,
-// IR-NOT:  __kairo_estrh_300_
-// IR:      ::builtin::string::string( ::__kairo_estrh_300_[[H]], 300, 300).len;
-// IR:      inline constexpr::builtin::string::string const BIG = ::builtin::string::string( ::__kairo_estrh_300_[[H]], 300, 300);
-// IR:      inline constexpr::builtin::string::string const SHORT = ::builtin::string::string( ::__kairo_estr<115, 104, 111, 114, 116>, 5, 5);
+// IR-NOT:  __kairo_slit_300_{{.*}} = {
+// IR:      ::builtin::string::string( ::__kairo_slit_300_[[H]].b, 300, 300).size();
+// IR:      inline constexpr::builtin::string::string const BIG = ::builtin::string::string( ::__kairo_slit_300_[[H]].b, 300, 300);
+// IR:      inline constexpr::builtin::string::string const SHORT = ::builtin::string::string( ::__kairo_slit_5_{{[0-9a-f]+}}.b, 5, 5);
 // IR-LABEL: CODEGEN C++: {{.*}}use.k
-// IR:      inline constexpr unsigned char __kairo_estrh_300_[[H]][301] =
-// IR-NOT:  inline constexpr unsigned char __kairo_estrh_300_
-// IR:      inline constexpr::builtin::string::string const MINE = ::builtin::string::string( ::__kairo_estrh_300_[[H]], 300, 300);
+// IR:      inline constexpr::__kairo_slit_t<301> __kairo_slit_300_[[H]] = {
+// IR-NOT:  inline constexpr::__kairo_slit_t<301> __kairo_slit_300_
+// IR:      inline constexpr::builtin::string::string const MINE = ::builtin::string::string( ::__kairo_slit_300_[[H]].b, 300, 300);
 
 // REQUIRES: clang
 // RUN: rm -rf %t.d && mkdir -p %t.d
@@ -50,9 +45,9 @@ fn main() -> i32 {
 // inline entity: no duplicate symbol.
 // RUN: %kairo %S/lib.k --type-check-only --emit-headers %t.d/h
 // RUN: %FileCheck %s --check-prefix=HDR < %t.d/h/lib.hh
-// HDR: #ifndef __KAIRO_ESTRH_300_[[G:[0-9a-f]+]]
-// HDR-NEXT: #define __KAIRO_ESTRH_300_[[G]]
-// HDR-NEXT: inline constexpr unsigned char __kairo_estrh_300_[[G]][301] =
+// HDR: #ifndef __KAIRO_SLIT_300_[[G:[0-9a-f]+]]
+// HDR-NEXT: #define __KAIRO_SLIT_300_[[G]]
+// HDR-NEXT: inline constexpr::__kairo_slit_t<301> __kairo_slit_300_[[G]] =
 // HDR: #endif
 // REQUIRES: kcc
 // RUN: cd %S && %kcc -c lib.k -o %t.d/lib.o

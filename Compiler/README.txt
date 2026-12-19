@@ -96,7 +96,9 @@ Compiler/
 │   │               allocates and frees with the allocator in effect),
 │   │               GuardHoist (a guard both arms of a branch open with,
 │   │               such as one access's bounds check, tested once ahead of
-│   │               the branch), StripMine (a loop indexing a small local
+│   │               the branch), RetForward (a call's result returned by the
+│   │               arm that made the call, not through a merge of the
+│   │               arms' words), StripMine (a loop indexing a small local
 │   │               array with i % N unrolled by N, each copy's lane a
 │   │               constant), DebugNames (the debug-info pass: last in
 │   │               the pipeline at every -O level, so a stock debugger
@@ -577,7 +579,8 @@ Per-Action pipeline (parallelism shown explicitly):
                   |  Kairo's own passes at their |   Optimize/PassRegistry.k,
                   |  points (SpecDevirt,         |   Optimize/PassBridge.hh
                   |  AllocModel, AllocSplit,     |   Optimize/DebugNames.k
-                  |  GuardHoist, StripMine,      |
+                  |  GuardHoist, RetForward,     |
+                  |  StripMine,                  |
                   |  DebugNames)                 |
                   |  -> object                   |
                   *-------------*----------------*

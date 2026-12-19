@@ -1,4 +1,4 @@
-// `@set_scoped_allocator(A)` expands to alloc.k's __builtin_set_scoped_allocator<A>, so a
+// `@allocator(A)` expands to alloc.k's __builtin_set_scoped_allocator<A>, so a
 // program whose only allocation construct is the attribute needs no import
 // at all. A hand-written `__builtin_set_scoped_allocator<A>()` needs none
 // either: the builtin root re-exports it, as it does the other `__builtin_`
@@ -45,7 +45,7 @@ fn long_string() -> string {
     return s
 }
 
-@set_scoped_allocator(Bump)
+@allocator(Bump)
 fn on_fn() -> bool {
     var s = long_string()
     return inside(s.data())
@@ -54,7 +54,7 @@ fn on_fn() -> bool {
 fn main() -> i32 {
     if !on_fn() || opened != 1 || closed != 1 { return 1 }
     var in_block = false
-    @set_scoped_allocator(Bump) {
+    @allocator(Bump) {
         var s = long_string()
         in_block = inside(s.data())
     }

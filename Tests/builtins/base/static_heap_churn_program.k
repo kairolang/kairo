@@ -1,4 +1,4 @@
-// A whole program on `@set_global_allocator(StaticHeap)` with the default
+// A whole program on `@global_allocator(StaticHeap)` with the default
 // 64 KiB buffer. A string and a vector grow side by side and are dropped,
 // 2000 times: each regrow of one frees a block that is older than the
 // other's, far more bytes in total than the buffer holds. The heap reuses
@@ -10,7 +10,7 @@
 
 import std::io
 
-@set_global_allocator(StaticHeap)
+@global_allocator(StaticHeap)
 
 static asked: usize = 0
 

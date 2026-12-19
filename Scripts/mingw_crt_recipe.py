@@ -34,6 +34,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "Scripts"))
+import runtimes_recipe  # noqa: E402
 
 PIN = "43f2643cbde20aff1c4b89a98c78d0b4b0fe90c2"
 ARCHES = ["x86_64", "i686", "aarch64", "armv7"]
@@ -517,7 +518,6 @@ def make_all(share: Path, scratch: Path, curated: Path, kcc: Path, tree: Path, j
     """derive() + a reference build of every arch from the full source (with -MD) + src/ =
     the files those builds read. Returns per-arch stats for provenance."""
     import build_mingw_crt_direct as run
-    import runtimes_recipe
     tables = derive(share, scratch, curated, kcc)
     src = source(scratch)
     kit = runtimes_recipe.make_kit(tree, scratch / "kit")
@@ -540,7 +540,7 @@ def main() -> int:
     ap.add_argument("--share", type=Path, default=ROOT / "build" / "sysroot-share")
     ap.add_argument("--scratch", type=Path, default=ROOT / "build" / "sysgen" / "z1" / "mingw")
     ap.add_argument("--curated", type=Path, default=ROOT / "build" / "x86_64-linux-gnu" / "release" / "sysroot")
-    ap.add_argument("--kcc", type=Path, default=ROOT / "build" / "relcand" / "bin" / "kcc",
+    ap.add_argument("--kcc", type=Path, default=runtimes_recipe.INSTALLED_TREE / "bin" / "kcc",
                     help="compiler for configure's probes only")
     a = ap.parse_args()
     derive(a.share.resolve(), a.scratch.resolve(), a.curated.resolve(), a.kcc.resolve())

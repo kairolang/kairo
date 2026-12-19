@@ -159,8 +159,9 @@ fn main() -> i32 {
                 pos += 1
             }
 
-            var tp: *const u8 = &line[pos]
-            var ok            = sf_parse(f, &r, tp, (ln - pos) as usize)
+            var tp:   *const u8 = &line[pos]
+            var stop: usize     = 0
+            var ok = sf_parse(f, &r, tp, (ln - pos) as usize, &stop)
             if !ok {
                 r.w[0] = 0xDEAD
                 print_hex(&r, 1)
@@ -197,7 +198,12 @@ fn main() -> i32 {
 
             buf[nn] = 10
             unsafe {
-                fwrite(&buf[0] as unsafe *const u8, 1, (nn + 1) as usize, stdout)
+                fwrite(
+                    &buf[0] as unsafe *const u8,
+                    1,
+                    (nn + 1) as usize,
+                    stdout,
+                )
             }
 
             continue

@@ -1,4 +1,4 @@
-// The CPU's faults in a UEFI image with no @signal_handler: the start code
+// The CPU's faults in a UEFI image with no @handler(signal): the start code
 // points vectors 0 (#DE) and 6 (#UD) at the runtime, which writes the
 // fault's message to the console and exits the image
 // (inputs/heap_program.k, DE and UD).

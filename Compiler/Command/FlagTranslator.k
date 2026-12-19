@@ -430,8 +430,8 @@ priv fn _fx_reverse_rows() -> [RevRow] {
 /// builds as an archive only, so either request links the same library).
 /// clang claims these on its link job, so a compile line of a run that
 /// links must not carry them or clang warns them unused. A link word kcc
-/// does not honour (-fuse-ld=bfd, --ld-path=) is not here and keeps that
-/// warning, which is then the truth. -stdlib=libc++ and -static-libstdc++
+/// does not honour (-fuse-ld=bfd, --ld-path=) is not here: link_words
+/// refuses it on a run that links. -stdlib=libc++ and -static-libstdc++
 /// are met too: the toolchain's C++ library is its own libc++, linked from
 /// an archive, so there is no libstdc++ to make static (link_words refuses
 /// the other -stdlib= values).
@@ -1037,11 +1037,14 @@ pub class FlagTranslator {
             // where the kernel cannot save FP state; elsewhere there is no
             // single feature name for it.
             var tri = llvm::Triple(llvm::Triple::normalize(kairo::sref(triple)))
-            // clang's driver takes the kernel code model on x86_64 only (a
-            // C input of --kernel-mode on i686 failed on it)
+            // the kernel code model is x86_64's only: the driver refuses it on
+            // i686, and LLVM aborts on it for aarch64
             var kernel_model = tri.getArch() == llvm::Triple::x86_64
             if cc1 {
-                _fx_push(&o, "-mcmodel=kernel")
+                if kernel_model {
+                    _fx_push(&o, "-mcmodel=kernel")
+                }
+
                 _fx_push2(&o, "-mrelocation-model", "static")
                 _fx_push(&o, "-disable-red-zone")
                 _fx_push(&o, "-no-implicit-float")
@@ -1707,7 +1710,7 @@ pub class FlagTranslator {
                 user_opt = true
             }
 
-            if u->subslice(1, u->size() - 1).starts_with("std:") {
+            if (*u)[1..].starts_with("std:") {
                 user_std = true
             }
         }
@@ -1891,6 +1894,9 @@ pub class FlagTranslator {
     ///   library (_links_pthread), as clang adds -lpthread.
     /// - -stdlib=: the toolchain links its own libc++ only, so any other
     ///   library is refused, on a run that links or not.
+    /// - -fuse-ld=bfd|gold|ld|mold and --ld-path=: the link is the bundled
+    ///   lld alone, so a request for another linker is refused on a run that
+    ///   links; a run that stops before the link keeps clang's behaviour.
     ///
     /// `links` is whether the run links.
     ///
@@ -1950,6 +1956,14 @@ pub class FlagTranslator {
                 }
 
                 lto = v.copy()
+            } else if links
+                && (s == "-fuse-ld=bfd"
+                    || s == "-fuse-ld=gold"
+                    || s == "-fuse-ld=ld"
+                    || s == "-fuse-ld=mold"
+                    || s.starts_with("--ld-path=")) {
+                (error) = f"{s}: the toolchain links only with its bundled lld, so a request for another linker cannot be honoured; remove {s} (-fuse-ld=lld is accepted)"
+                return false
             } else if s.starts_with("-stdlib=") {
                 var v = s[8..].copy()
                 if v != "libc++" {

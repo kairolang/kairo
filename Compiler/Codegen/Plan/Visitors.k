@@ -26,6 +26,7 @@ import AST::Context::InstantiationRegistry::InstantiationRegistry
 import AST::Context::TranslationUnit::TranslationUnit
 import AST::DeclFacts::{
     decl_extension_of,
+    decl_fields,
     decl_is_imported,
     decl_methods,
 }
@@ -128,6 +129,52 @@ pub class EvalFloatScan derives RecursiveASTVisitor<EvalFloatScan> {
         }
 
         return !self.found
+    }
+}
+
+/// Whether a body measures a type (`sizeof T` / `alignof T` whose answer is
+/// the instance's own, SizeOfExpr::instance_sized). Stops descending once one
+/// is found.
+pub class MeasureScan derives RecursiveASTVisitor<MeasureScan> {
+    pub var found: bool = false
+
+    fn MeasureScan(self) { }
+
+    fn visit_size_of_expr(self, n: *SizeOfExpr) -> bool {
+        if n->instance_sized {
+            self.found = true
+        }
+
+        return !self.found
+    }
+
+    fn visit_align_of_expr(self, n: *AlignOfExpr) -> bool {
+        if n->instance_sized {
+            self.found = true
+        }
+
+        return !self.found
+    }
+
+    /// Whether a method of record `d` measures a type: the C++ that
+    /// instantiates the record's body measures its argument, so the argument
+    /// must be complete wherever that body is compiled.
+    static fn methods_measure(d: *Decl?) -> bool {
+        var ms = decl_methods(d)
+        for var i: usize = 0; i < ms.size(); ++i {
+            var *m = *ms.get(i)
+            if is_null_addr(m) || m->body_block == &null {
+                continue
+            }
+
+            var scan = MeasureScan()
+            scan.dispatch_stmt(m->body_block)
+            if scan.found {
+                return true
+            }
+        }
+
+        return false
     }
 }
 
@@ -374,6 +421,41 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
             EarlyNeeds::_once(&self.items, it)
             if self._const > 0 {
                 EarlyNeeds::_once(&self.const_items, it)
+            }
+        }
+    }
+
+    /// An eval binding of type `t` is destroyed in a constant expression:
+    /// the destructor of `t` and of every record it holds by value, with
+    /// what each reads, is needed defined before the binding, though the
+    /// initializer never names it.
+    fn destroyed(self, t: *Type?, depth: u32 = 0) {
+        var *rt? = dyn_cast_if_present<RecordType>(canon_unqual(t))
+        if rt == &null || depth > 8 {
+            return
+        }
+
+        var ms = decl_methods(unwrap!(rt)->decl)
+        for var i: usize = 0; i < ms.size(); ++i {
+            var *m = ms[i]
+            if is_null_addr(m)
+                || !m->is_operator
+                || m->op_token.size() == 0
+                || m->op_token[0].kind != TokenKind::KwFinally {
+                continue
+            }
+
+            var *it? = EarlyNeeds::item_of(m)
+            if it != &null {
+                EarlyNeeds::_once(&self.items, unwrap!(it))
+            }
+        }
+
+        var fs = decl_fields(unwrap!(rt)->decl)
+        for var i: usize = 0; i < fs.size(); ++i {
+            var *f = fs[i]
+            if !is_null_addr(f) {
+                self.destroyed(f->type_, depth + 1)
             }
         }
     }

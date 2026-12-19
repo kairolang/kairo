@@ -1,10 +1,10 @@
 import inputs::counting_arenas::*
-// A defaulted `op ==` on a `@set_scoped_allocator(A)` record compares the
+// A defaulted `op ==` on a `@allocator(A)` record compares the
 // fields the record declares: the two objects have an arena each, and the
 // arena is not part of either's value.
 import std::io::println
 
-@set_scoped_allocator(Arenas)
+@allocator(Arenas)
 struct Point {
     pub var x: i32
     pub var y: i32

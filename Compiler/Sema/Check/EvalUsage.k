@@ -185,14 +185,27 @@ pub class ReturnFinder derives RecursiveASTVisitor<ReturnFinder> {
 /// Marks every string literal under an expression as read by C++ at
 /// compile time (StringLiteralExpr::const_eval, Compiler/Spec/Eval.md#strings-at-compile-time): the arguments
 /// of an eval call made from run-time code, an eval class's field default.
-/// A closure's body is its own context.
+/// A byte string is marked too, and with the list literals it is kept in
+/// `slices`: the caller decides whether a slice is built at compile time
+/// (TypeUtil::slice_builds_at_compile_time). A closure's body is its own context.
 pub class ConstEvalStrings derives RecursiveASTVisitor<ConstEvalStrings> {
+    pub var slices: [*Expr]
+
     fn ConstEvalStrings(self) { }
     fn visit_string_literal_expr(self, n: *StringLiteralExpr) -> bool {
-        if !n->is_format() && !n->is_bytes() {
+        if !n->is_format() {
             n->const_eval = true
         }
 
+        if n->is_bytes() {
+            self.slices.push(n)
+        }
+
+        return true
+    }
+
+    fn visit_list_literal_expr(self, n: *Expressions::ListLiteralExpr) -> bool {
+        self.slices.push(n)
         return true
     }
 
@@ -574,7 +587,17 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         var sd = self._ef_depth
         self._ef_depth = 0
         self._check_requires(n->requires_clause)
-        var ev = n->is_eval() && !n->is_implicit
+        var ev        = n->has_eval_body() && !n->is_implicit
+        var maybe     = n->is_eval_maybe() && !n->is_implicit
+        var was_on    = self._maybe_on
+        var was_errs  = self._maybe_errs
+        var was_muted = self._maybe_muted
+        if maybe {
+            self._maybe_on    = true
+            self._maybe_errs  = self.sc->diag->error_count()
+            self._maybe_muted = false
+        }
+
         if ev {
             self._check_eval_fn(n)
             self._ctx += 1
@@ -591,9 +614,61 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
             self._ctx_fn -= 1
         }
 
+        if maybe {
+            self._finish_maybe(n)
+            self._maybe_on    = was_on
+            self._maybe_errs  = was_errs
+            self._maybe_muted = was_muted
+        }
+
         self._ef_depth = sd
         self._fns.pop()
         return r
+    }
+
+    /// The walk of an `eval(maybe) fn`'s body: the function is checked as an eval
+    /// body where it is declared, and only its first offending construct is
+    /// reported (a second one is usually the first one's echo). Inside such a
+    /// body: the error count when the walk began, and whether the first one
+    /// was reported, after which the rest is walked with diagnostics held.
+    priv var _maybe_on:    bool = false
+    priv var _maybe_errs:  u32  = 0
+    priv var _maybe_muted: bool = false
+
+    /// Called at each expression of an `eval(maybe) fn`'s body: once an error was
+    /// reported there, everything after it is walked with diagnostics held.
+    priv fn _mute_after_first(self) {
+        if !self._maybe_on
+            || self._maybe_muted
+            || self.sc->diag->error_count() == self._maybe_errs {
+            return
+        }
+
+        self.sc->diag->push_suppress()
+        self._maybe_muted = true
+    }
+
+    /// Ends the walk of `n`'s body: lifts the hold, and when the body had an
+    /// offending construct, names the declaration that makes the rule apply.
+    priv fn _finish_maybe(self, n: *Declarations::FunctionDecl) {
+        if self._maybe_muted {
+            self.sc->diag->pop_suppress()
+        }
+
+        if self.sc->diag->error_count() == self._maybe_errs {
+            return
+        }
+
+        var nm = self.tu.decl_name(n)
+        var at = SourceRange::single(n->range.start)
+        var b = self.sc->diag->report(
+            DiagID::SC189N,
+            n->range.start,
+            f"'{nm}' is declared 'eval(maybe)': an eval context may call it, so its body follows the eval rules",
+        )
+
+        b.first(at)
+        b.emit()
     }
 
     /// A generic value parameter's type: a scalar (ValueSlot::scalar_type: an
@@ -944,6 +1019,68 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         }
     }
 
+    /// The byte strings and slice literals under an argument of an eval call
+    /// made from run-time code, each reported once (_slice_gap).
+    priv fn _slice_args(self, const found: [*Expr]) {
+        if self.tu.slice_builds_at_compile_time() {
+            return
+        }
+
+        for var i: usize = 0; i < found.size(); ++i {
+            var e = found[i]
+            if (isa<StringLiteralExpr>(e) || self.tu.is_slice_literal(e))
+                && !(e in self._arg_reported) {
+                self._arg_reported.push(e)
+                self._slice_gap(e)
+            }
+        }
+    }
+
+    /// `a`, the `i`-th argument of the eval call `f`, is a fixed array at a
+    /// slice parameter: it is viewed through the library's Slice constructor
+    /// (_slice_gap).
+    priv fn _array_view_arg(self, f: *Declarations::FunctionDecl, i: usize, a: *Expr) {
+        if self.tu.slice_builds_at_compile_time()
+            || a->type_ == &null
+            || self.tu.viewable_array(a->type_) == &null {
+            return
+        }
+
+        var p = i
+        if f->params.size() > 0 && !is_null_addr(f->params[0]) && f->params[0]->is_self {
+            p += 1
+        }
+
+        if p >= f->params.size() || is_null_addr(f->params[p]) || f->params[p]->type_ == &null {
+            return
+        }
+
+        if self.tu.is_slice(unwrap!(f->params[p]->type_)->canonical) && !(a in self._arg_reported) {
+            self._arg_reported.push(a)
+            self._slice_gap(a)
+        }
+    }
+
+    /// SC116E at an f-string, a byte string, a slice literal or an array
+    /// viewed as a slice, which C++ cannot build in a constant expression:
+    /// clang would report the library's constructor instead.
+    priv fn _slice_gap(self, e: *Expr) {
+        var *sl? = dyn_cast<StringLiteralExpr>(e)
+        var what = "a slice in an eval context is not yet supported: write a fixed array"
+        if sl == &null && self.tu.viewable_array(e->type_) != &null {
+            what = "an array passed as a slice in an eval context is not yet supported: take it as a fixed array"
+        }
+
+        if sl != &null {
+            what = if (sl->is_format()) => ("an f-string in an eval context is not yet supported")
+                   else => "a byte string in an eval context is not yet supported"
+        }
+
+        var fb = self.sc->diag->report(DiagID::SC116E, e->range.start, what)
+        fb.first(e->range)
+        fb.emit()
+    }
+
     /// `t` is a collection, which has no compile-time form yet (Compiler/Spec/Eval.md
     /// 2b): reported at `at`. A string has one (2a).
     priv fn _no_eval_form(self, at: SourceRange, t: *Type?) -> bool {
@@ -973,11 +1110,10 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         return true
     }
 
-    /// "an 'f256' value" / "an 'f512' value" when `t` is one, else "". The
-    /// two are library classes whose every operation is a run-time call
-    /// into num/softfloat.k, and a literal is the class built at run time
-    /// from its encoding (from_bits): C++ has no compile-time form of them,
-    /// and clang would say so only about the emitted text ("non-literal type").
+    /// "an 'f8e4m3' value" / "an 'f8e5m2' value" when `t` is one, else "".
+    /// The f8 classes (num/Float8.k) have no compile-time form: C++ would
+    /// say so only about the emitted text ("non-literal type"). f256 and
+    /// f512 have one (NameResolution::_wide_float_constexpr).
     priv fn _wide_float(self, t: *Type?) -> string {
         if t == &null {
             return ""
@@ -989,15 +1125,6 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         }
 
         var k = cast<BuiltinType>(c)->builtin
-        if k == BuiltinKind::F256 {
-            return "an 'f256' value"
-        }
-
-        if k == BuiltinKind::F512 {
-            return "an 'f512' value"
-        }
-
-        // The f8 classes (num/Float8.k) are no literal types either.
         if k == BuiltinKind::F8E4M3 {
             return "an 'f8e4m3' value"
         }
@@ -1007,6 +1134,51 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         }
 
         return ""
+    }
+
+    /// "f256" / "f512" when `t` is one, else "".
+    priv fn _wide_name(self, t: *Type?) -> string {
+        if t == &null {
+            return ""
+        }
+
+        var *c? = canon_unqual(t)
+        if c == &null || !isa<BuiltinType>(c) {
+            return ""
+        }
+
+        var k = cast<BuiltinType>(c)->builtin
+        return if (k == BuiltinKind::F256) => ("f256")
+               else => if (k == BuiltinKind::F512) => ("f512") else => ""
+    }
+
+    /// A cast between f256 / f512 and f80 has no compile-time form: the
+    /// conversion reads and writes the x87 bytes (unsafe), so it is not
+    /// constexpr. "" for any other expression.
+    priv fn _f80_bridge(self, e: *Expr) -> string {
+        var *c? = dyn_cast<Expressions::TypeCastExpr>(e)
+        if c == &null || is_null_addr(c->operand) {
+            return ""
+        }
+
+        var from = self._wide_name(c->operand->type_)
+        var to   = self._wide_name(e->type_)
+        var *other? = if (from.size() > 0) => (e->type_) else => c->operand->type_
+        if from.size() + to.size() == 0 || other == &null {
+            return ""
+        }
+
+        var *f? = canon_unqual(other)
+        if f == &null || !isa<BuiltinType>(f) {
+            return ""
+        }
+
+        if cast<BuiltinType>(f)->builtin != BuiltinKind::F80 {
+            return ""
+        }
+
+        return if (from.size() > 0) => (f"a conversion from '{from}' to 'f80'")
+               else => f"a conversion from 'f80' to '{to}'"
     }
 
     /// A local of an eval fn: no pointer, no type with a destructor, no
@@ -1063,13 +1235,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
             return
         }
 
-        if f->is_eval() || self._eval_bitcast(n) {
-            return
-        }
-
-        // A C++ `constexpr` / `consteval` function is C++'s eval fn: clang
-        // evaluates it at compile time, which is all an eval context asks.
-        if f->ffi_constexpr {
+        if self._compile_time(f) || self._eval_bitcast(n) {
             return
         }
 
@@ -1225,7 +1391,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
         if n->resolved_op != &null
             && isa_and_present<Declarations::FunctionDecl>(n->resolved_op)
-            && !cast<Declarations::FunctionDecl>(unwrap!(n->resolved_op))->is_eval() {
+            && !self._compile_time(cast<Declarations::FunctionDecl>(unwrap!(n->resolved_op))) {
             self._op_not_eval(
                 n->range,
                 cast<Declarations::FunctionDecl>(unwrap!(n->resolved_op)),
@@ -1244,7 +1410,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
             n->resolved_op,
         )
 
-        if f == &null || f->is_eval() {
+        if f == &null || self._compile_time(f) {
             return true
         }
 
@@ -1331,6 +1497,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
     }
 
     fn visit_expr(self, e: *Expr) -> bool {
+        self._mute_after_first()
         if self._ctx == 0 || e->type_ == &null {
             return true
         }
@@ -1339,16 +1506,9 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         // are a constant array and the literal constructor is constexpr. An
         // f-string is not: it formats into a heap buffer.
         var *sl? = dyn_cast<StringLiteralExpr>(e)
-        if sl != &null && (sl->is_format() || sl->is_bytes()) {
-            var fb = self.sc->diag->report(
-                DiagID::SC116E,
-                e->range.start,
-                if (sl->is_format()) => ("an f-string in an eval context is not yet supported")
-                else => "a byte string in an eval context is not yet supported",
-            )
-
-            fb.first(e->range)
-            fb.emit()
+        if sl != &null
+            && (sl->is_format() || sl->is_bytes() && !self.tu.slice_builds_at_compile_time()) {
+            self._slice_gap(e)
             return false
         }
 
@@ -1357,11 +1517,22 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
             return true
         }
 
+        // A list literal typed as a slice is built by the library's Slice
+        // constructor, which C++ must be able to run in a constant expression.
+        if self.tu.is_slice_literal(e) && !self.tu.slice_builds_at_compile_time() {
+            self._slice_gap(e)
+            return false
+        }
+
         // The collection literals are eval-able by design (Compiler/Spec/Eval.md#evaluable-values) but
         // have no compile-time C++ form yet (2b): vectors, sets and maps do
         // not even compile at run time. Reported once, at the outermost one.
         var *t?  = e->type_
         var what = self._wide_float(t)
+        if what.size() == 0 {
+            what = self._f80_bridge(e)
+        }
+
         if what.size() == 0 {
             if self.tu.is_vector_like(t) {
                 what = "a vector"
@@ -1421,7 +1592,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
     }
 
     priv fn _in_eval_fn(self) -> bool {
-        return self._fns.size() > 0 && self._fns[self._fns.size() - 1]->is_eval()
+        return self._fns.size() > 0 && self._fns[self._fns.size() - 1]->has_eval_body()
     }
 
     /// # eval for
@@ -1523,6 +1694,18 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
                 )
 
                 return
+            }
+
+            // A range of a Step type that is not an integer is stepped at
+            // compile time (IterLowering's walk): each operation it calls
+            // must run there.
+            if n->iter_elem != &null && !self.tu.is_integer(n->iter_elem) {
+                var t = self.tu.str(n->iter_elem)
+                if !self._eval_step(n->step_next, unwrap!(e)->range, t, "++")
+                    || !self._eval_step(n->step_eq, unwrap!(e)->range, t, "==")
+                    || !self._eval_step(n->step_lt, unwrap!(e)->range, t, "<") {
+                    return
+                }
             }
 
             self._need_eval(r->begin, "the lower bound of an 'eval for' range")
@@ -1680,6 +1863,13 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         }
 
         var *f? = self._callee_fn(n)
+        // An eval fn calling an eval fn views an array at a slice parameter the same way.
+        if self._ctx > 0 && f != &null && f->is_eval() {
+            for var i: usize = 0; i < n->args.size(); ++i {
+                self._array_view_arg(f, i, n->args[i])
+            }
+        }
+
         // An eval call from run-time code is an immediate invocation: C++
         // evaluates its arguments at compile time, strings included.
         if self._ctx == 0 && f != &null && f->is_eval() {
@@ -1687,12 +1877,17 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
             var fname = self.tu.decl_name(f)
             for var i: usize = 0; i < n->args.size(); ++i {
                 m.dispatch_expr(n->args[i])
+                self._slice_args(m.slices)
                 // an eval generator's arguments are its `eval for`'s (or SC190E's)
                 var bad: *Expr? = if (f->is_generator) => (&null)
                                   else => self._first_runtime(n->args[i])
                 if bad != &null && self._run_time_var(unwrap!(bad)) && !(unwrap!(bad) in self._arg_reported) {
                     self._arg_reported.push(unwrap!(bad))
                     self._report_runtime(unwrap!(bad), f"an argument of eval function '{fname}'")
+                }
+
+                if bad == &null {
+                    self._array_view_arg(f, i, n->args[i])
                 }
             }
         }
@@ -1881,7 +2076,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
             return &null
         }
 
-        // An f256 / f512 value is a run-time call even as a literal.
+        // An f8 value is a run-time call even as a literal.
         if self._wide_float(e->type_).size() > 0 {
             return e
         }
@@ -1954,7 +2149,8 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
         if isa<Expressions::TypeCastExpr>(e) {
             var *c = cast<Expressions::TypeCastExpr>(e)
-            if c->resolved_op != &null || c->resolved_ctor != &null {
+            if !self._compile_time_decl(c->resolved_op)
+                || !self._compile_time_decl(c->resolved_ctor) {
                 return e
             }
 
@@ -2032,7 +2228,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
             var *f? = self._callee_fn(c)
             // the `__builtin_simd_` forms and a bitcast evaluate
             var lane_op = lane_form_callee(c).size() > 0 || self._eval_bitcast(c)
-            if !lane_op && (f == &null || !f->is_eval() && !f->ffi_constexpr) {
+            if !lane_op && (f == &null || !self._compile_time(unwrap!(f))) {
                 return e
             }
 
@@ -2047,6 +2243,25 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         }
 
         return e
+    }
+
+    /// A callee an eval context runs: an eval fn; a C++ `constexpr` /
+    /// `consteval` one, which clang evaluates at compile time; or the f256 /
+    /// f512 layer (IsEvalCallable). Every eval call check asks this one
+    /// predicate. string's constexpr constructors are not here: they are
+    /// constexpr for the backend only, eval.mdx gives the user no call of them.
+    priv fn _compile_time(self, f: *Declarations::FunctionDecl) -> bool {
+        return f->is_eval() || f->ffi_constexpr || f->is_eval_callable()
+    }
+
+    /// `d` is absent, or a function an eval context runs (_compile_time).
+    priv fn _compile_time_decl(self, d: *Decl?) -> bool {
+        if d == &null {
+            return true
+        }
+
+        var *f? = dyn_cast<Declarations::FunctionDecl>(d)
+        return f != &null && self._compile_time(unwrap!(f))
     }
 
     /// A name that is a compile-time constant here.
@@ -2123,6 +2338,49 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         return dyn_cast_if_present<Declarations::VariableDecl>(
             cast<NamedIdentExpr>(e)->resolved_decl,
         )
+    }
+
+    /// `x`, one operation of an `eval for`'s walk over a range of `t`
+    /// (`++`, `==` or `<`, spelled `sym`), runs at compile time: a builtin
+    /// one does, a user one when an eval context runs it (_compile_time).
+    /// SC194E at `at` when it does not; false then.
+    priv fn _eval_step(self,
+                       x:         *Expr?,
+                       at:        SourceRange,
+                       const t:   string,
+                       const sym: string) -> bool {
+        var d: *Decl? = &null
+        if isa_and_present<Expressions::UnaryOperatorExpr>(x) {
+            d = cast<Expressions::UnaryOperatorExpr>(unwrap!(x))->resolved_op
+        } else if isa_and_present<Expressions::BinaryOperatorExpr>(x) {
+            d = cast<Expressions::BinaryOperatorExpr>(unwrap!(x))->resolved_op
+        }
+
+        var *f? = dyn_cast_if_present<Declarations::FunctionDecl>(d)
+        if f == &null || self._compile_time(f) {
+            return true
+        }
+
+        var nm = self.tu.decl_name(f)
+        var b = self.sc->diag->report(
+            DiagID::SC194E,
+            at.start,
+            f"an 'eval for' steps its range of '{t}' at compile time, so its '{sym}' must be an 'eval fn'; '{nm}' is not",
+        )
+
+        b.first(at)
+        b.note(
+            DiagCode(DiagID::SC190N),
+            f->range.start,
+            named_declared_here(nm),
+        )->child_first(f->name.range)
+
+        if !self._foreign(f) && !f->is_implicit && f->body_kind == Declarations::FnBodyKind::Block {
+            b.insert(f->range.start, "eval ", f"make '{nm}' an 'eval fn'")
+        }
+
+        b.emit()
+        return false
     }
 
     priv fn _err(self, at: SourceRange, const msg: string) {
@@ -2215,6 +2473,92 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         }
 
         return start
+    }
+
+    /// The strongly connected component of each item of the item graph
+    /// (the Item rows of _needs_of) reached so far: two items read each
+    /// other, transitively, exactly when they share one.
+    priv var _scc:      llvm::DenseMap<u64, u64>
+    priv var _scc_next: u64                      = 0
+
+    /// `root`'s component in the item graph, computed with every component
+    /// it reaches the first time one of them is asked for (Tarjan, with an
+    /// explicit stack: a chain of items is as deep as it is long).
+    priv fn _scc_of(self, root: *Decl) -> u64 {
+        var it = self._scc.find(root as usize as u64)
+        if it != self._scc.end() {
+            return it->second
+        }
+
+        // An item numbered but not given a component is on `stack`.
+        var num:   llvm::DenseMap<u64, u64>
+        var low:   [usize]
+        var stack: [*Decl]
+        var wnode: [*Decl]
+        var wrow:  [usize]
+        num[root as usize as u64] = 0
+        low.push(0)
+        stack.push(root)
+        wnode.push(root)
+        wrow.push(self._needs_of(root))
+        while !wnode.is_empty() {
+            var t     = wnode.size() - 1
+            var *node = wnode[t]
+            var mine  = num.find(node as usize as u64)->second as usize
+            var i     = wrow[t]
+            if i < self._nd.size() && self._nd[i].key == node {
+                wrow[t] = i + 1
+                if self._nd[i].kind != EvalNeedKind::Item {
+                    continue
+                }
+
+                var *w = unwrap!(self._nd[i].val)
+                var wk = w as usize as u64
+                if self._scc.find(wk) != self._scc.end() {
+                    continue
+                }
+
+                var seen = num.find(wk)
+                if seen != num.end() {
+                    if (seen->second as usize) < low[mine] {
+                        low[mine] = seen->second as usize
+                    }
+
+                    continue
+                }
+
+                num[wk] = low.size() as u64
+                low.push(low.size())
+                stack.push(w)
+                wnode.push(w)
+                wrow.push(self._needs_of(w))
+                continue
+            }
+
+            wnode.pop()
+            wrow.pop()
+            if low[mine] == mine {
+                var id = self._scc_next
+                self._scc_next += 1
+                while true {
+                    var *x = stack[stack.size() - 1]
+                    stack.pop()
+                    self._scc[x as usize as u64] = id
+                    if x == node {
+                        break
+                    }
+                }
+            }
+
+            if !wnode.is_empty() {
+                var up = num.find(wnode[wnode.size() - 1] as usize as u64)->second as usize
+                if low[mine] < low[up] {
+                    low[up] = low[mine]
+                }
+            }
+        }
+
+        return self._scc.find(root as usize as u64)->second
     }
 
     /// `seeds` and every item they read, transitively, into `out`.
@@ -2745,12 +3089,13 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
             seeds.push(n.items[i])
         }
 
-        var cl: [*Decl]
-        self._closure(&seeds, &cl)
-        var me: *Decl = v
-        var hit       = false
-        for var i: usize = 0; i < cl.size(); ++i {
-            if cl[i] == me {
+        // Each item read is an edge out of `v` in the item graph, so one
+        // that reaches `v` back shares its component.
+        var me:  *Decl = v
+        var mine       = self._scc_of(me)
+        var hit        = false
+        for var i: usize = 0; i < seeds.size(); ++i {
+            if seeds[i] == me || self._scc_of(seeds[i]) == mine {
                 hit = true
                 break
             }

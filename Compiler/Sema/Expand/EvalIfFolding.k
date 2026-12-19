@@ -2763,6 +2763,17 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         var *fd?         = dyn_cast<Declarations::FieldDecl>(d)
         if vd != &null {
             nm = self.ctx->get_spelling(vd->name)
+            // An imported integer, enumeration or bool `constexpr` variable
+            // holds the value clang computed (DeclImport); it has no Kairo
+            // initializer to fold, as ConstEval::_ref reads it.
+            if vd->ffi_value.ok {
+                if self._tu.is_bool(self._tu.as_value(vd->type_)) {
+                    return self._bool(vd->ffi_value.mag != (0 as u64))
+                }
+
+                return self._int(vd->ffi_value, self._ce.written_int(vd->type_))
+            }
+
             if !vd->is_eval() {
                 if self._why_at == &null {
                     self._why_decl = d

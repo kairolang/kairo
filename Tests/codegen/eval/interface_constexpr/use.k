@@ -21,7 +21,7 @@ fn main() -> i32 {
     var w: [i32; N + 1]
     w[8] = 2
     var q: [i32; cube(1)] = [5]
-    return M + NEXT + a[2] + LABEL.length() as i32 + w[8] + q[0]    // 9 + 9 + 3 + 3 + 2 + 5 == 31
+    return M + NEXT + a[2] + LABEL.size() as i32 + w[8] + q[0]    // 9 + 9 + 3 + 3 + 2 + 5 == 31
 }
 
 // --- lit wiring -----------------------------------------------------------

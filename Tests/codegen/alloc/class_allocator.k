@@ -2,7 +2,7 @@
 // its own allocator. Kairo rejects them (SC149E), so this program,
 // which would run its create / destroy through Pooled's pair, does not
 // compiles: each operator is an error at its name, and nothing else is.
-// Allocation that counts goes through @set_global_allocator instead
+// Allocation that counts goes through @global_allocator instead
 // (Tests/alloc/class_allocator_counts.k).
 
 import builtin::base::alloc::*

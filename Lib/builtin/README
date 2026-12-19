@@ -46,6 +46,10 @@ sees them, so a new file is listed there or nothing outside builtin sees it.
                                                         generated, see
                                                         Scripts/gen_float_ext.py
     num/f128_ext.k            extend f128               f128's (sqrt / fma: the engine)
+    num/f8_ext.k              extend f8e4m3, f8e5m2     the 8-bit floats' methods
+                                                        (imported by Float8.k);
+                                                        generated, see
+                                                        Scripts/gen_float_ext.py
     num/f256_t.k              F256, extend f256         f256's C++ spelling (IEEE
                                                         binary256); generated, see
                                                         Scripts/gen_softfloat.py

@@ -16,6 +16,7 @@
 ///                                                         T __kairo_tupK = e;          (a prvalue)
 ///                                                         X x = __kairo_tupK._0;
 ///                                                         Z z = __kairo_tupK._2;
+///       var {r, g} = c         (a struct)             ->  the same, each binder reading the field of its name
 ///
 ///     The literal's fields are in declaration order, which is written
 ///     order, so SequenceLowering has nothing to reorder. EmitIR renders the
@@ -35,9 +36,7 @@
 ///   \par Not lowered here
 ///     A tuple literal that is a match's scrutinee is left for MatchLowering,
 ///     which binds each element as its own column and never builds the
-///     tuple. Struct destructuring (`var {r, g} = c`) is FeatureGateCheck's
-///     SC116E until it has a lowering; reaching one here is a hole in the
-///     gate. A `for (k, v) in m` binder list is IterLowering's, by the same
+///     tuple. A `for (k, v) in m` binder list is IterLowering's, by the same
 ///     shape as the destructuring here.
 ///
 ///   Phase: LOWER, after CopyMoveLowering (a destructured value's `T&&`
@@ -73,7 +72,10 @@ import AST::Node::Casting::{
     dyn_cast,
     dyn_cast_if_present,
 }
-import AST::Node::Declarations::VariableDecl
+import AST::Node::Declarations::{
+    FieldDecl,
+    VariableDecl,
+}
 import AST::Node::Expressions::{
     CastMode,
     InitField,
@@ -99,6 +101,7 @@ import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
 }
+import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
 import Support::NullAddr::is_null_addr
 
@@ -266,26 +269,31 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
             n,
         )
 
-        if n->kind_ != DestructureKind::Tuple { // Struct: FeatureGateCheck rejected it.
-            return out
-        }
-
         if is_null_addr(n->value) || n->value->is_poisoned() || n->value->type_ == &null {
             return out
         }
 
-        var *t? = canon_unqual(self.tu.as_value(n->value->type_))
-        if !self.tu.is_tuple(t) {
-            kairo::std::ice_fail(
-                "TupleLowering: destructuring a value that is not a Tuple record; StmtTyping::_bind_list gate failure",
-            )
-        }
+        var by_name = n->kind_ == DestructureKind::Struct
+        var *t?     = canon_unqual(self.tu.as_value(n->value->type_))
+        var elems   = self.tu.tuple_elems(t)
+        if by_name {
+            if !self.tu.is_named_struct(self.tu.record_decl(t)) {
+                kairo::std::ice_fail(
+                    "TupleLowering: a struct destructuring of a value that is no struct; StmtTyping gate failure",
+                )
+            }
+        } else {
+            if !self.tu.is_tuple(t) {
+                kairo::std::ice_fail(
+                    "TupleLowering: destructuring a value that is not a Tuple record; StmtTyping::_bind_list gate failure",
+                )
+            }
 
-        var elems = self.tu.tuple_elems(t)
-        if elems.size() != n->bindings.size() {
-            kairo::std::ice_fail(
-                "TupleLowering: binder count differs from the arity; StmtTyping::_bind_list gate failure",
-            )
+            if elems.size() != n->bindings.size() {
+                kairo::std::ice_fail(
+                    "TupleLowering: binder count differs from the arity; StmtTyping::_bind_list gate failure",
+                )
+            }
         }
 
         var stmts: [*Stmt]
@@ -327,18 +335,48 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
                 )
             }
 
-            var *fd? = self.tu.tuple_field(t, i)
-            if fd == &null {
-                kairo::std::ice_fail(
-                    "TupleLowering: Tuple record with fewer fields than its arity",
+            var fd:  *FieldDecl? = null
+            var ety: *Type?      = null
+            if by_name {
+                fd = self.tu.field_named(
+                    self.tu.record_decl(t),
+                    self.sc->ctx->get_spelling(unwrap!(b->name)->name),
                 )
+
+                if fd == &null {
+                    kairo::std::ice_fail(
+                        "TupleLowering: a struct binder with no field; StmtTyping gate failure",
+                    )
+                }
+
+                var *fty? = unwrap!(fd)->type_
+                if fty == &null || fty->canonical == &null {
+                    kairo::std::ice_fail(
+                        "TupleLowering: a struct field with no type; StmtTyping gate failure",
+                    )
+                }
+
+                ety = canon_unqual(
+                    Substitution(self.sc).member_through(
+                        t,
+                        canon_unqual(fty->canonical),
+                    ),
+                )
+            } else {
+                fd  = self.tu.tuple_field(t, i)
+                ety = if (i < elems.size()) => (elems[i]) else => &null
+                if fd == &null {
+                    kairo::std::ice_fail(
+                        "TupleLowering: Tuple record with fewer fields than its arity",
+                    )
+                }
             }
 
             var *place = self.synth.field_of(
                 b->range,
                 self.synth.use_of(tmp, b->range, Expr::ValueCategory::LValue),
                 fd,
-                elems[i],
+                ety,
             )
 
             var as_ptr = b->shorthand.has(BindingShorthand::Pointer)

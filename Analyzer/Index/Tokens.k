@@ -184,7 +184,7 @@ pub fn lexical_kind(t: Token, text: *const string, off: u32, len: u32, mods: *u3
             || ((c >= ('A' as u8)) && (c <= ('Z' as u8)))
             || (c == ('_' as u8)) {
             *mods = tm_default_lib()
-            if (len == 4) && (text->subslice(off as usize, 4) == "Self") {
+            if (len == 4) && ((*text)[off as usize..off as usize + 4] == "Self") {
                 return tt_builtin()
             }
 
@@ -266,7 +266,9 @@ pub fn macro_token_mods(text: *const string, off: u32, len: u32, prev: TokenKind
         return 0
     }
 
-    if is_builtin_macro_name(text->subslice(off as usize, len as usize)) {
+    if is_builtin_macro_name(
+        (*text)[off as usize..off as usize + len as usize].copy(),
+    ) {
         return tm_default_lib()
     }
 

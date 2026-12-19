@@ -16,8 +16,10 @@ fn main() -> i32 {
     return (mct_ll + mct_l) as i32 + (mct_mask - mct_sum) as i32
 }
 
-// The dump holds the whole library: start at this file's (fid 0) main.
+// The dump holds the whole library: start at this file's (fid 0) main,
+// past its declaration to its definition.
 // CHECK-LABEL: identifier {{.*}}[0:{{[0-9]+}}, {{[0-9]+}}) "main"
+// CHECK:       identifier {{.*}}[0:{{[0-9]+}}, {{[0-9]+}}) "main"
 // CHECK:      signed {{.*}}"signed"
 // CHECK-NEXT: long {{.*}}"long"
 // CHECK-NEXT: identifier {{.*}}"mct_ll"

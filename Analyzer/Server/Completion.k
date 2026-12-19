@@ -237,11 +237,11 @@ extend Server {
             return
         }
 
-        var marked = text->subslice(0, start)
+        var marked = (*text)[0..start].copy()
         marked += completion_marker()
-        marked += text->subslice(end, text->size() - end)
+        marked += (*text)[end..].copy()
 
-        var pre          = text->subslice(start, at - start)
+        var pre          = (*text)[start..at].copy()
         var bang: string = ""
         if !member {
             bang = self.bang_edit_(i, start, end)
@@ -494,6 +494,21 @@ extend Server {
         self.jobs.push(j)
     }
 
+    /// `itemDefaults.editRange` on the list `w` is writing, when the client
+    /// reads there the range `edit` every item replaces: its items leave it
+    /// out. Whether it was written.
+    fn item_defaults_(self, w: *JsonWriter, const edit: string) -> bool {
+        if (!self.edit_default_ok) || edit.is_empty() {
+            return false
+        }
+
+        w->key(K_ITEM_DEFAULTS)
+        w->begin_object()
+        w->field_raw(K_EDIT_RANGE, edit)
+        w->end_object()
+        return true
+    }
+
     /// One completion item. `edit` is the range it replaces: stated on every
     /// item, because an editor left to guess the range guesses by its own
     /// idea of a word, which is not Kairo's inside a string or after `::`
@@ -550,7 +565,7 @@ extend Server {
                 p += 1
             }
 
-            var line = text->subslice(p, at - p)
+            var line = (*text)[p..at].copy()
             if line.starts_with("import ")
                 || line.starts_with("pub import ")
                 || line.starts_with("priv import ")
@@ -573,13 +588,13 @@ extend Server {
             return false
         }
 
-        var head = text->subslice(stmt, at - stmt)
+        var head = (*text)[stmt..at].copy()
         var k    = find_from(head, "import ", 0)
         if k == usize::MAX {
             return false
         }
 
-        var spec = head.subslice(k + 7, head.size() - k - 7)
+        var spec = head[k + 7..].copy()
         // A closed brace list, or a statement that already ended, is not an
         // import being typed.
         if (find_from(spec, "}", 0) != usize::MAX) || (find_from(spec, ";", 0) != usize::MAX) {
@@ -718,10 +733,7 @@ extend Server {
                 var name      = names[n].copy()
                 var kind: i64 = CIK_FOLDER
                 if name.ends_with(kairo_dot_ext()) {
-                    name = name.subslice(
-                        0,
-                        name.size() - kairo_dot_ext().size(),
-                    )
+                    name = name[0..name.size() - kairo_dot_ext().size()].copy()
 
                     kind = CIK_MODULE
                     if name == module_file_stem() {
@@ -803,6 +815,14 @@ extend Server {
                         bytes:  usize) {
         // The items, then the list around them: whether it is cut is known
         // only once they are read.
+        var lw = JsonWriter()
+        lw.begin_object()
+        var shared        = self.item_defaults_(&lw, j->edit)
+        var each:  string = j->edit.copy()
+        if shared {
+            each = ""
+        }
+
         var w = JsonWriter()
         w.begin_array()
 
@@ -864,7 +884,7 @@ extend Server {
                             doc->get_int(r, K_KIND),
                             doc->get_str(r, K_DETAIL),
                             sort,
-                            j->edit,
+                            each,
                         )
 
                         found = true
@@ -894,7 +914,7 @@ extend Server {
                         CIK_VARIABLE,
                         "",
                         "",
-                        j->edit,
+                        each,
                     )
 
                     c = s->next(c)
@@ -936,7 +956,7 @@ extend Server {
                     f"{c->sort}{c->label}",
                     j->edit,
                     j->bang,
-                    false,
+                    shared,
                 )
 
                 w.end_object()
@@ -956,14 +976,12 @@ extend Server {
                     CIK_KEYWORD,
                     "",
                     "9" + self.words[k].text,
-                    j->edit,
+                    each,
                 )
             }
         }
 
         w.end_array()
-        var lw = JsonWriter()
-        lw.begin_object()
         lw.field_bool(K_IS_INCOMPLETE, capped)
         lw.field_raw(K_ITEMS, w.out)
         lw.end_object()

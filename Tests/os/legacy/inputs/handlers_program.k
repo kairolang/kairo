@@ -1,5 +1,5 @@
 // Shared by the handler run tests of the targets with no OS (no RUN line):
-// a program whose @crash_handler and @signal_handler print what they get
+// a program whose @handler(crash) and @handler(signal) print what they get
 // through the runtime's serial writer (Lib/os/include/x86_rt.c) and stop.
 // The entry is efi_main on UEFI, main on the BIOS targets. -D picks the
 // end: a crash! (none), a divide by zero in C (DE), ud2 (UD).
@@ -30,7 +30,7 @@ fn halt() -> ! {
     while true {}
 }
 
-@crash_handler
+@handler(crash)
 @no_warn(SC391W)
 fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
     var t = "crash handler: "
@@ -42,7 +42,7 @@ fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
     halt()
 }
 
-@signal_handler
+@handler(signal)
 @no_warn(SC391W)
 fn on_signal(msg: *const u8, len: usize, signal: i32) -> ! {
     var t = "signal handler: "

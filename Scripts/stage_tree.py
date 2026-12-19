@@ -171,6 +171,12 @@ LIB_TREES_IF_PRESENT = ["os", "sys"]
 # lib/sys is not a copy of Lib/sys: that is the generator's input. It is generated straight into the
 # tree, never into the source tree, in debug trees too (an edit to Lib/sys shows at the next stage).
 GENERATED_LIB_TREES = ["sys"]
+# Sources a tree carries under lib/ beside the roots: compiler-rt's builtins,
+# which the runtime of a target with no C library compiles for the integer,
+# f16, bf16 and f128 helpers (the driver looks in <lib>/llvm-runtimes first,
+# then the sysroot share a release package ships). Linked in a debug tree,
+# copied in a release one.
+LIB_SOURCES = ["llvm-runtimes/compiler-rt/lib/builtins"]
 
 
 # ---------------------------------------------------------------------------
@@ -431,6 +437,22 @@ def stage_tree(tree: Path, link_lib: bool) -> None:
         else:
             n = mirror(src, dst, name)
             log(f"{tree.name}: lib/{name} ({n} updated)")
+
+    for rel in LIB_SOURCES:
+        src = LIB_SRC / rel
+        dst = lib / rel
+        if not (src / "int_lib.h").is_file():
+            # a checkout without the submodule: the share's copy is the one used
+            log(f"{tree.name}: lib/{rel} skipped, {src} has no sources")
+            continue
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if link_lib:
+            if not dst.is_symlink() and dst.exists():
+                remove(dst)
+            symlink(os.path.relpath(src, dst.parent), dst)
+            log(f"{tree.name}: lib/{rel} -> {os.path.relpath(src, dst.parent)}")
+        else:
+            log(f"{tree.name}: lib/{rel} ({mirror(src, dst, rel)} updated)")
 
     # The --init templates and the debugger formatters: linked like Lib/ in a
     # debug tree, so an edit is what the next --init or debugger session sees.

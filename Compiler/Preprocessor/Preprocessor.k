@@ -245,8 +245,8 @@ pub class PreProcessor {
             var value: string
             var eq            = raw.find('=')
             if eq? {
-                name  = raw.subslice(0, eq)
-                value = raw.subslice(eq + 1, raw.size() - (eq + 1))
+                name  = raw[0..eq].copy()
+                value = raw[eq + 1..].copy()
             } else {
                 name  = raw.copy()
                 value = "1"

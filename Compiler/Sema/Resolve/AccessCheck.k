@@ -79,6 +79,11 @@ ffi "c++" import "llvm/ADT/StringMap.h"
 ffi "c++" import "vector"
 
 import AST::Context::DeclContext::DeclContextKind
+import AST::Context::InstantiationRegistry::{
+    ExtentLiteral,
+    InstanceEntry,
+}
+import AST::Context::SymbolTable::DeclName
 import AST::Context::TranslationUnit::TranslationUnit
 import AST::DeclFacts::{
     decl_fields,
@@ -133,7 +138,10 @@ import AST::Node::PrimaryExpressions::{
     ChainExpr,
     NamedIdentExpr,
 }
-import AST::Node::Types::ChainType
+import AST::Node::Types::{
+    ChainType,
+    GenericParamType,
+}
 import AST::VisibilityFacts::{
     default_visibility_of,
     same_module,
@@ -144,6 +152,8 @@ import Diagnostic::Code::DiagCode
 import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
+import Sema::Check::Conformance::ConformanceChecking
+import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::{
     SemaContext,
@@ -176,6 +186,12 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
     /// refuses(): a refusal is recorded, not reported.
     priv var _quiet:   bool = false
     priv var _refused: bool = false
+    /// check_instance: the use site is a generic body in another file, at
+    /// one instance. Its file stands in for the TU being checked, and the
+    /// refusal names the instance it was found at.
+    priv var _site_tu: *TranslationUnit?     = null
+    priv var _inst:    *InstanceEntry?       = null
+    priv var _cc:      *ConformanceChecking? = null
 
     pub fn AccessCheck(self, sc: *SemaContext) {
         self.sc  = sc
@@ -213,6 +229,129 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         self._quiet = false
         self._fns   = fns
         return self._refused
+    }
+
+    /// The type step `i` of `n` reaches its member through when nothing in
+    /// this tree binds that member: the step is unresolved and names a
+    /// member of a type parameter (`x->f` with `x: *T`, `T: type`). A
+    /// bounded parameter binds at the template and an opaque one is
+    /// R051E, so what is left is the instance's, judged by check_instance.
+    pub fn deferred_through(self, n: *ChainExpr, i: usize) -> *Type? {
+        var *st = n->steps.get(i)
+        if is_null_addr(st)
+            || st->resolved_decl != &null
+            || st->name == &null
+            || unwrap!(st->name)->is_poisoned()
+            || st->access_kind == ChainExpr::AccessKind::ColonColon {
+            return &null
+        }
+
+        var *t? = self._step_through(n, i)
+        if t == &null || !isa_and_present<GenericParamType>(self._strip(t)) {
+            return &null
+        }
+
+        return canon_unqual(t)
+    }
+
+    /// The access rule for the member `site` names, at one instance of the
+    /// generic whose body wrote it: `through` is the receiver's type with
+    /// the instance's arguments in. The use site is the body's own file
+    /// and classes, not the TU this pass runs for, so a class that derives a
+    /// mixin cannot be reached by the mixin's body through its `priv`
+    /// members. A member overloaded by name is refused only where every
+    /// overload is: which one the backend binds depends on the arguments.
+    /// True when it reported.
+    pub fn check_instance(self,
+                          site:    *ExtentLiteral,
+                          through: *Type,
+                          e:       *InstanceEntry,
+                          cc:      *ConformanceChecking) -> bool {
+        var *rt? = self._strip(through)
+        if site->access == &null || site->owner == &null || !isa_and_present<RecordType>(rt) {
+            return false
+        }
+
+        var *octx? = NameLookup::ctx_of(site->owner)
+        if octx == &null {
+            return false
+        }
+
+        var imm = self.sc->imm_table()->find_ident(
+            unwrap!(octx)->get_spelling(unwrap!(site->access)->name),
+        )
+
+        if imm == u32::MAX {
+            return false
+        }
+
+        var cands: [*Decl]
+        if !MemberLookup(self.sc).lookup(rt, DeclName::ident(imm), &cands) {
+            return false
+        }
+
+        self._fns.clear()
+        self._recs.clear()
+        var *at_decl? = site->use_site
+        if isa_and_present<FunctionDecl>(at_decl) {
+            self._fns.push(cast<FunctionDecl>(unwrap!(at_decl)))
+        } else if at_decl != &null {
+            self._recs.push(unwrap!(at_decl))
+        }
+
+        self._site_tu = NameLookup::tu_of(
+            NameLookup::context_of(
+                if (at_decl != &null) => (at_decl) else => site->owner,
+            ),
+        )
+
+        self._quiet = true
+        var all = true
+        for var i: usize = 0; all && i < cands.size(); ++i {
+            self._refused = false
+            self._check(cands[i], site->at, through)
+            all = self._refused
+        }
+
+        self._quiet   = false
+        self._refused = false
+        if !all {
+            return false
+        }
+
+        self._inst = e
+        self._cc   = cc
+        self._check(cands[0], site->at, through)
+        self._inst = null
+        self._cc   = null
+        return true
+    }
+
+    /// The TU the use is in: the one being checked, or a generic body's
+    /// file when check_instance judges one of its instances.
+    priv fn _here(self) -> *TranslationUnit? {
+        return if (self._site_tu != &null) => (self._site_tu) else => self.sc->tu
+    }
+
+    /// Ends a refusal's diagnostic: at an instance, with the use that made
+    /// it, as the other instance diagnostics are reported.
+    priv fn _emit(self, b: *DiagBuilder) {
+        if self._inst != &null && self._cc != &null {
+            var *e   = unwrap!(self._inst)
+            var *cc  = unwrap!(self._cc)
+            var inst = cc->inst_name(e)
+            if e->use_at.start.is_valid() {
+                b->note(e->use_at.start, f"'{inst}' is instantiated here")->child_first(
+                    e->use_at,
+                )
+            } else {
+                b->note(f"the access is judged in '{inst}'")
+            }
+
+            cc->chain_notes(b, e)
+        }
+
+        b->emit()
     }
 
     fn run(self) {
@@ -328,29 +467,48 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
                 continue
             }
 
-            var through: *Type? = null
-            var via:     *Decl? = null
-            if i == 0 {
-                through = self._chain_head_type(n->base)
-                via     = self._head_record(n->base)
-            } else {
-                through = n->steps.get(i - 1)->resolved_type
-                via     = self._named_record(n->steps.get(i - 1)->resolved_decl)
-            }
-
-            // A member found through one `@implicit op as` (ConversionHop) is
-            // reached through the conversion's result; the conversion itself
-            // is checked with the other implicit ones (visit_expr). A fixed
-            // array's member is reached through its slice view.
-            if st->hop_type != &null {
-                through = st->hop_type
-                via     = &null
-            }
-
-            self._check(st->resolved_decl, st->range, through, false, via)
+            self._check(
+                st->resolved_decl,
+                st->range,
+                self._step_through(n, i),
+                false,
+                self._step_via(n, i),
+            )
         }
 
         return true
+    }
+
+    /// The type step `i` of `n` is reached through. A member found through
+    /// one `@implicit op as` (ConversionHop) is reached through the
+    /// conversion's result; the conversion itself is checked with the other
+    /// implicit ones (visit_expr). A fixed array's member is reached through
+    /// its slice view.
+    priv fn _step_through(self, n: *ChainExpr, i: usize) -> *Type? {
+        var *st = n->steps.get(i)
+        if st->hop_type != &null {
+            return st->hop_type
+        }
+
+        if i == 0 {
+            return self._chain_head_type(n->base)
+        }
+
+        return n->steps.get(i - 1)->resolved_type
+    }
+
+    /// The record step `i` of `n` is named through (`Der` in `Der::make()`),
+    /// null for a step reached through a value or a conversion.
+    priv fn _step_via(self, n: *ChainExpr, i: usize) -> *Decl? {
+        if n->steps.get(i)->hop_type != &null {
+            return &null
+        }
+
+        if i == 0 {
+            return self._head_record(n->base)
+        }
+
+        return self._named_record(n->steps.get(i - 1)->resolved_decl)
     }
 
     /// The type form of `offsetof` names its fields through no object and is
@@ -646,7 +804,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
                      through:      *Type?,
                      construction: bool) -> u8 {
         var *home? = self._home(d, owner)
-        if home == &null || home == self.sc->tu {
+        if home == &null || home == self._here() {
             return 0
         }
 
@@ -663,7 +821,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
 
         // A file of the module: `prot` is emitted `public:` there
         // (InterfaceEmitter::_cxx_vis), so no C++ corner applies.
-        if same_module(home, self.sc->tu) {
+        if same_module(home, self._here()) {
             return 0
         }
 
@@ -837,7 +995,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         }
 
         var *home? = NameLookup::tu_of(dc)
-        if home == &null || home == self.sc->tu || home->is_foreign {
+        if home == &null || home == self._here() || home->is_foreign {
             return
         }
 
@@ -850,7 +1008,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
             return
         }
 
-        if v == VisibilityKind::Protected && same_module(home, self.sc->tu) {
+        if v == VisibilityKind::Protected && same_module(home, self._here()) {
             return
         }
 
@@ -893,7 +1051,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
 
         self._pub_fix(&b, d, nm)
         self._no_module_warning(&b, v, home, at, nm)
-        b.emit()
+        self._emit(&b)
     }
 
     /// Why an unmarked declaration of `home` is what it is.
@@ -1035,7 +1193,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
             var *holder? = path[i].holder
             var users    = self._use_classes()
             var *htu?    = NameLookup::tu_of(NameLookup::context_of(holder))
-            var ok = htu == self.sc->tu || ev == prot_edge && same_module(htu, self.sc->tu)
+            var ok = htu == self._here() || ev == prot_edge && same_module(htu, self._here())
             for var k: usize = 0; k < users.size() && !ok; ++k {
                 if users[k] == holder {
                     ok = true
@@ -1073,7 +1231,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
                 unwrap!(e)->range.start,
                 f"'{hn}' declares its base '{bn}' '{kw}' here, so the members of '{bn}' are {word} to '{hn}' and its file",
             )->child_first(e->range)
-            b.emit()
+            self._emit(&b)
             return
         }
     }
@@ -1252,7 +1410,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
 
         self._extension_note(&b, v, home, owner, nm, on)
         self._no_module_warning(&b, v, home, at, nm)
-        b.emit()
+        self._emit(&b)
     }
 
     /// The `extend` block the use site's innermost function is a member
@@ -1356,7 +1514,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
             f"'{nm}' is protected: outside the file that declares '{on}', a class deriving from it reaches it only through an object of its own class (as C++ does, [class.protected])",
         )->child_first(tok_r)
         self._pub_fix(&b, unwrap!(r), nm)
-        b.emit()
+        self._emit(&b)
     }
 
     /// A subclass built a standalone object through a `prot` constructor.
@@ -1382,7 +1540,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
             f"declared protected here: outside the file that declares '{on}', a subclass calls it only as '{on}::{on}(self, ...)' at the start of its own constructor",
         )->child_first(tok_r)
         self._pub_fix(&b, unwrap!(r), on)
-        b.emit()
+        self._emit(&b)
     }
 
     /// The fix-it every refusal offers: make the member `pub`.

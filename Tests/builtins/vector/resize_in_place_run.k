@@ -77,7 +77,7 @@ class Bump {
     }
 }
 
-@set_global_allocator(Bump)
+@global_allocator(Bump)
 
 fn addr_i32(const v: [i32]) -> usize {
     return unsafe &v[0] as usize

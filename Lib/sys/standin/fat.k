@@ -965,14 +965,16 @@ priv fn make_name(name: [const u8;]) panic(FsError!) {
         }
 
         // the short name keeps ASCII: anything else becomes '_' and a number
-        if w >= 0x80 || w == 0x2B || w == 0x2C || w == 0x3B || w == 0x3D || w == 0x5B || w == 0x5D {
-            w  = 0x5F
-            cf = cf | NS_LOSS | NS_LFN
-        } else if w >= 0x41 && w <= 0x5A {
-            b = b | 2
-        } else if w >= 0x61 && w <= 0x7A {
-            b = b | 1
-            w -= 0x20
+        match w {
+            case 0x80..=0xFFFFFFFF, 0x2B, 0x2C, 0x3B, 0x3D, 0x5B, 0x5D {
+                w  = 0x5F
+                cf = cf | NS_LOSS | NS_LFN
+            } case 0x41..=0x5A {
+                b = b | 2
+            } case 0x61..=0x7A {
+                b = b | 1
+                w -= 0x20
+            } default { }
         }
 
         sfn[i] = w as u8

@@ -42,6 +42,7 @@ import AST::DeclFacts::{
     decl_extension_of,
     decl_instantiated_from,
     decl_is_ctor,
+    decl_is_file_main,
     decl_is_imported,
     decl_is_instance,
     is_global_storage,
@@ -65,7 +66,6 @@ import AST::LangItems::{
     LangAttrs,
     LowerTargets,
     WellKnownType,
-    entry_point_name,
 }
 import AST::Node::Base::{
     Decl,
@@ -961,6 +961,31 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     }
 
     priv fn _reject_array_return(self, f: *FunctionDecl, t: *Type?) {
+        // A generator yields its element the way a function returns its
+        // value, so an array element is refused at the written yield type.
+        if f->is_generator && t != &null && self.dyn()->tu.is_generator_handle(t) {
+            var args        = self.dyn()->tu.record_args(t)
+            var e:   *Type? = null
+            if args.size() > 0 {
+                e = canon_unqual(args[0])
+            }
+
+            if e == &null || !isa<FixedArrayType>(e) || f->return_type == &null {
+                return
+            }
+
+            {
+                var at = unwrap!(f->return_type)->range
+                self.dyn()->sc->diag->report(
+                    DiagID::SC044E,
+                    at.start,
+                    f"'{self.dyn()->tu.decl_name((unsafe (f as *Decl)))}' yields an array; an array is not yielded by value, yield '[T]' or a record that holds the array",
+                ).first(at)->emit()
+            }
+
+            return
+        }
+
         var *c? = canon_unqual(t)
         if c == &null || !isa<FixedArrayType>(c) {
             return
@@ -1546,20 +1571,10 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         )->emit()
     }
 
-    /// A free function named `main` at file scope, which codegen spells as
-    /// the global `int main` in any TU (Speller::is_main); one in a
+    /// A free function named `main` at file scope; one in a
     /// `module foo { }` block is the ordinary `foo::main`.
     priv fn _is_main(self, f: *FunctionDecl) -> bool {
-        if f->is_operator || f->is_method() {
-            return false
-        }
-
-        var *dc? = f->semantic_dc
-        if dc == &null || !dc->is_translation_unit() {
-            return false
-        }
-
-        return self.dyn()->tu.decl_name(f) == entry_point_name()
+        return decl_is_file_main(f, self.dyn()->sc->ctx)
     }
 
     /// `main` is C++'s `int main`, whose shape C++ fixes: not a template, a
@@ -2460,7 +2475,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             var none: [*Type]
             if isa<FixedArrayType>(el)
                 || id != &null
-                    && !self._conforms(
+                    && !self.conforms_to(
                         el,
                         sc->types->record(
                             NameLookup::representative(id),
@@ -2491,7 +2506,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             )
     }
 
-    priv fn _conforms(self, t: *Type, iface: *Type?) -> bool {
+    fn conforms_to(self, t: *Type, iface: *Type?) -> bool {
         var sc:   *SemaContext = self.dyn()->sc
         var *row?              = ConformanceChecking(sc).conforms(t, iface)
         return row != &null && row->ok
@@ -3083,9 +3098,13 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
         if n->value == &null {
             fr->saw_bare_return = true
-            if fr->declared != &null
-                && !self.dyn()->tu.is_void(fr->declared)
-                && !self.dyn()->tu.is_never(fr->declared) {
+            if fr->declared != &null && self.dyn()->tu.is_never(fr->declared) {
+                self.dyn()->sc->diag->report(
+                    DiagID::SC049E,
+                    n->range.start,
+                    "a function returning '!' cannot return",
+                ).first(n->range)->emit()
+            } else if fr->declared != &null && !self.dyn()->tu.is_void(fr->declared) {
                 self.dyn()->sc->diag->report(
                     DiagID::SC048E,
                     n->range.start,
@@ -3711,8 +3730,16 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             }
 
             var args = self.dyn()->tu.record_args(t)
-            return if (args.size() > 0) => (args[0])
-                   else => self.dyn()->tu.builtin(BuiltinKind::I32)
+            var el: *Type? = if (args.size() > 0) => (args[0])
+                             else => self.dyn()->tu.builtin(BuiltinKind::I32)
+            if rf != &null
+                && el != &null
+                && !self.dyn()->tu.is_integer(el)
+                && !self._step_loop(at, unwrap!(el), unwrap!(rf)) {
+                return &null
+            }
+
+            return el
         }
 
         // A Yield<T> value is a generator already: a call of a `-> yield T`
@@ -3968,6 +3995,82 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
         *ok = true
         return self.dyn()->tu.as_value(elem)
+    }
+
+    /// A loop over a range of a type that is not an integer steps through
+    /// its Step (ControlTyping::_steps took the bounds): X mints the counter
+    /// and the end and types `it == end` and `++it` over them like any
+    /// other expression, so the type's own `op ==` and `op l++` (through
+    /// its bounds in a generic body, its extension's for `char`) are the
+    /// ones called; and `it < end`, `end < it` when it has an order
+    /// (OperatorTyping::has_less). IterLowering::_step places them, in the
+    /// loop or in an `eval for`'s compile-time walk. False when one does
+    /// not type: diagnosed, the iterable poisoned.
+    priv fn _step_loop(self, at: *Expr, elem: *Type, rf: *Statements::RangedForStmt) -> bool {
+        var synth = LowerSynth(self.dyn()->sc)
+        var r     = at->range
+        var *it   = synth.local(r, "it", elem, &null)
+        var *end  = synth.local(r, "end", elem, &null)
+        var ctx   = self.dyn()->sc->ctx
+        var eq = (BinaryOperatorExpr::create(
+            ctx,
+            r,
+            synth.use_of(it, r, Expr::ValueCategory::LValue),
+            synth.use_of(end, r, Expr::ValueCategory::LValue),
+            synth.punct(r, TokenKind::OpEqualEqual),
+        ))
+
+        var next = (UnaryOperatorExpr::create(
+            ctx,
+            r,
+            synth.use_of(it, r, Expr::ValueCategory::LValue),
+            synth.punct(r, TokenKind::OpPlusPlus),
+            UnaryOperatorExpr::Fix::Prefix,
+        ))
+
+        self.dyn()->require_bool(eq, "a range's 'op ==' over its Step type")
+        self.dyn()->type_of(next, &null)
+        if eq->is_poisoned() || next->is_poisoned() || eq->type_ == &null || next->type_ == &null {
+            self.dyn()->poison_only(at)
+            return false
+        }
+
+        rf->step_it   = it
+        rf->step_end  = end
+        rf->step_eq   = eq
+        rf->step_next = next
+        if !self.dyn()->has_less(elem) {
+            return true
+        }
+
+        // An ordered type tests its bounds first: `b..a` with b after a holds
+        // nothing, and stepping from b would never meet a.
+        var lt = (BinaryOperatorExpr::create(
+            ctx,
+            r,
+            synth.use_of(it, r, Expr::ValueCategory::LValue),
+            synth.use_of(end, r, Expr::ValueCategory::LValue),
+            synth.punct(r, TokenKind::OpLess),
+        ))
+
+        var gt = (BinaryOperatorExpr::create(
+            ctx,
+            r,
+            synth.use_of(end, r, Expr::ValueCategory::LValue),
+            synth.use_of(it, r, Expr::ValueCategory::LValue),
+            synth.punct(r, TokenKind::OpLess),
+        ))
+
+        self.dyn()->require_bool(lt, "a range's '<' over its Step type")
+        self.dyn()->require_bool(gt, "a range's '<' over its Step type")
+        if lt->is_poisoned() || gt->is_poisoned() {
+            self.dyn()->poison_only(at)
+            return false
+        }
+
+        rf->step_lt = lt
+        rf->step_gt = gt
+        return true
     }
 
     /// The binders a C++ range-for over a dependent range can spell: one
@@ -5392,9 +5495,10 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return n
         }
 
-        // struct destructure: by field name.
-        var d = self.dyn()->tu.record_decl(self.dyn()->tu.strip_nullable(t))
-        if t != &null && d == &null {
+        // struct destructure: by field name. A binder takes the field of its
+        // own name; a field no binder names is left unread.
+        var d = self.dyn()->tu.record_decl(self.dyn()->tu.as_value(t))
+        if t != &null && (d == &null || !self.dyn()->tu.is_named_struct(d)) {
             self.dyn()->fail(
                 n->value,
                 DiagID::SC096E,
@@ -5404,10 +5508,6 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return n
         }
 
-        var dc = if (d != &null) => (NameLookup::context_of(
-                     self.dyn()->sc->body_of(d),
-                 ))
-                 else => &null
         for var i: usize = 0; i < n->bindings.size(); ++i {
             var *b = n->bindings.get(i)
             if is_null_addr(b) || b->is_discard || b->name == &null {
@@ -5415,25 +5515,16 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             }
 
             var ft: *Type? = null
-            if dc != &null {
-                var spelled = self.dyn()->sc->ctx->get_spelling(unwrap!(b->name)->name)
-                var imm     = self.dyn()->sc->ctx->get_ident_imm(unwrap!(b->name)->name)
-                var cell = self.dyn()->sc->lookup.in_context(
-                    dc,
-                    DeclName::ident(imm),
-                    spelled,
-                )
-
-                var fd: *FieldDecl? = if (cell.found()) => (dyn_cast_if_present<FieldDecl>(
-                                          cell.first(),
-                                      ))
-                                      else => &null
+            if d != &null {
+                var spelled             = self.dyn()->sc->ctx->get_spelling(unwrap!(b->name)->name)
+                var fd:     *FieldDecl? = self.dyn()->tu.field_named(d, spelled)
                 if fd == &null {
                     self.dyn()->sc->diag->report(
                         DiagID::SC040E,
                         b->range.start,
                         f"'{self.dyn()->tu.decl_name(d)}' has no field named '{spelled}'",
                     ).first(b->range)->emit()
+                    unwrap!(b->decl)->poison()
                     continue
                 }
 

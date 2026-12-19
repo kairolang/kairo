@@ -43,8 +43,8 @@ class Square impl Shape {
     fn area(const self) -> i32 { return 1 }
 }
 
-// CHECK: file_line_contents.k:[[@LINE+2]]:1: error [SC431E]: a '@crash_handler' function cannot be declared in a file with '@set_file_target'
-@crash_handler
+// CHECK: file_line_contents.k:[[@LINE+2]]:1: error [SC431E]: a '@handler(crash)' function cannot be declared in a file with '@set_file_target'
+@handler(crash)
 fn on_crash(msg: *const u8, len: usize, code: i32) -> ! { while true { } }
 
 // CHECK: file_line_contents.k:[[@LINE+1]]:1: error [SC431E]: 'main' cannot be declared in a file with '@set_file_target'

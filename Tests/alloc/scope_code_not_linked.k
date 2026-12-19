@@ -44,7 +44,7 @@ fn work(n: usize) -> i32 {
 }
 
 eval if defined!(WITH_SCOPE) {
-    @set_scoped_allocator(Bump)
+    @allocator(Bump)
     fn run() -> i32 { return work(40) }
 } else {
     fn run() -> i32 { return work(40) }

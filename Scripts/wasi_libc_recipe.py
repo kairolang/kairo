@@ -43,6 +43,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "Scripts"))
+import runtimes_recipe  # noqa: E402
 
 TAG = "wasi-sdk-33"
 SDK_VERSION = "33.0+m"
@@ -368,7 +369,6 @@ def ship_src(share: Path, src: Path, files: set[str]) -> None:
 
 def make_all(share: Path, scratch: Path, tree: Path, jobs: int = 16, builtins: Path | None = None) -> None:
     import build_wasi_libc_direct as run
-    import runtimes_recipe
     kit = runtimes_recipe.make_kit(tree, scratch / "kit")
     builtins = builtins or next((ROOT / "build" / "x86_64-linux-gnu" / "release" / "sysroot" / "wasm32-wasi" /
                                  "compiler-rt" / "lib").glob("*/libclang_rt.builtins.a"))
@@ -403,7 +403,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--share", type=Path, default=ROOT / "build" / "sysroot-share")
     ap.add_argument("--scratch", type=Path, default=ROOT / "build" / "sysgen" / "z1" / "wasi-libc")
-    ap.add_argument("--tree", type=Path, default=ROOT / "build" / "relcand")
+    ap.add_argument("--tree", type=Path, default=runtimes_recipe.INSTALLED_TREE)
     ap.add_argument("--builtins", type=Path, help="wasm builtins archive (default: the curated root's)")
     ap.add_argument("-j", "--jobs", type=int, default=16)
     a = ap.parse_args()

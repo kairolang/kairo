@@ -80,8 +80,10 @@ Generated code calls the hand-written `cold` module of the sys tree: ERR_MIN, `<
 (raise; `_trap` stops on a misused handle; `_intr` returns when the call was interrupted), `interrupted_<capture>`,
 `fail_<group>`, `trap_misuse`, `would_block`, `libc_code`, `win_code`, `nt_code`, `efi_code`, `wsa_code`,
 `clamp_<int>`, `clamp_max`, `invalid_input`, `probe_enosys`, `probe_eperm`, `probe_blocked` and `oom`. A translate line's output
-uses `Translated`, `Cond`, `ErrorKind`, `cond_of` and `kind_of` of the file it is in; an arm may name a constant the file declares,
-a code sys raises itself where no OS has one.
+is one `match` on the code, and uses `Translated`, `Cond`, `ErrorKind`, `cond_of` and `kind_of` of the file it is in; an arm may
+name a constant the file declares, a code sys raises itself where no OS has one. A `match` takes no two labels of one value, so
+a name whose value repeats an earlier name's on a target is left out there (SAME_VALUE in sys_gen_emit.py); an `enum` line is
+a `match` on its value the same way.
 """
 
 import argparse

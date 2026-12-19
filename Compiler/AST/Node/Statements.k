@@ -264,7 +264,7 @@ pub fn ffi_lang_of_literal(const text: string) -> FFILang {
         return ffi_lang_of(text)
     }
 
-    return ffi_lang_of(text.subslice(1, text.size() - 2))
+    return ffi_lang_of(text[1..text.size() - 1].copy())
 }
 
 ///
@@ -547,8 +547,8 @@ pub class YieldStmt derives Stmt {
 ///  RuntimeAssertStmt
 ///  Grammar:  'assert' expr (',' expr)?
 ///
-///  Runtime assertion: a failure is a crash, never a panic. control-flow.mdx
-///  documents -fassert-mode (crash | return | log), not implemented yet.
+///  Runtime assertion: a failed assert always crashes, never panics, in every
+///  build; no flag turns it off.
 ///  `message` is the optional second operand.
 ///
 pub class RuntimeAssertStmt derives Stmt {
@@ -1078,6 +1078,21 @@ pub class RangedForStmt derives Stmt {
     pub var cxx_cond:       *Expr?          = null ///< `__it != __end`, typed.
     pub var cxx_deref:      *Expr?          = null ///< `*__it`, typed: the element place.
     pub var cxx_next:       *Expr?          = null ///< `++__it`, typed.
+    /// RangeLit and RangeValue over a type that is not an integer: the loop
+    /// steps through the type's `Step` (IterLowering::_step). X mints the
+    /// counter and the end, inits left to IterLowering, and types the two
+    /// operations over them, as for Cxx; not children either. All null over
+    /// an integer range.
+    pub var step_it:   *VariableDecl? = null
+    pub var step_end:  *VariableDecl? = null
+    pub var step_eq:   *Expr?         = null ///< `it == end`, typed.
+    pub var step_next: *Expr?         = null ///< `++it`, typed.
+    /// `it < end` and `end < it`, typed, when the type has an order (a
+    /// relational `<`, its own or derived from `op <=>`): the loop runs only
+    /// when the bounds are in order. Null over a Step type with none, whose
+    /// loop steps until `==`.
+    pub var step_lt: *Expr? = null
+    pub var step_gt: *Expr? = null
     /// The iterable is an imported C++ template instance over the generic's
     /// own parameter (`cxx::std::vector<T>`): its begin()/end() are C++'s to
     /// pick per instance, as any member call on it is, so EmitIR spells a C++

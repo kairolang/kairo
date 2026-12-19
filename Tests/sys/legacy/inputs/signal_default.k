@@ -1,7 +1,7 @@
 // Shared by the sys::signal default-action run tests of the targets with no OS (no RUN
 // line). A raise that nothing watches or ignores ends the program through the signal crash
 // path, as POSIX's default action does: the runtime's crash report, or the program's own
-// @signal_handler (signal_hooks.k, given as a second file) with the signal's Linux number. -D picks the run:
+// @handler(signal) (signal_hooks.k, given as a second file) with the signal's Linux number. -D picks the run:
 //   (none)   raise Interrupt
 //   TERM     raise Terminate
 //   DROPPED  raise Interrupt after a Watch on it has come and gone

@@ -217,8 +217,15 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// or closure like _st is.
     prot var _blocks: [[*Statements::FinallyStmt]]
     /// Parallel to _blocks: the locals each open block has declared so far,
-    /// whose scope an exit of the block leaves (_exit_check). Per body.
+    /// whose scope an exit of the block leaves (_exit_check), less those an
+    /// exit has seen that the state did not name. Per body.
     prot var _block_locals: [[*Decl]]
+    /// Parallel to _blocks: a number no other block of the walk has, a loop
+    /// body's next pass included.
+    prot var _block_ids:     [u64]
+    prot var _next_block_id: u64   = 0
+    /// The number of the block that declared each local so far.
+    prot var _local_block: llvm::DenseMap<u64, u64>
     /// The blocks being walked, innermost last, across bodies: the one a
     /// DeclStmt stands in is the scope of the local it declares
     /// (_delays_init).
@@ -238,9 +245,14 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// to take onto its frame (_loop); cleared there.
     prot var _pending_has_label: bool  = false
     prot var _pending_label:     Token
-    /// A match expression whose value is discarded (an expression
-    /// statement): it yields nothing, so no arm transfers its value.
-    prot var _discarded_match: *Expr? = null
+    /// A match or statement expression whose value is discarded (an
+    /// expression statement): it yields nothing, so no arm and no last
+    /// expression transfers its value.
+    prot var _discarded: *Expr? = null
+    /// The last expression of the statement expression being walked, whose
+    /// value the block yields: transferred once the walk reaches it
+    /// (_walk_expr).
+    prot var _se_tail: *Expr? = null
     /// `for a in xs`: the binding (a) and what it iterates (xs), so an
     /// address of an element makes the iterated binding aliased too.
     prot var _for_bind:  [*Decl]

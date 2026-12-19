@@ -137,12 +137,12 @@ class Bump {
 
 // A block made inside a scope and handed out of it as an address: the
 // pointer outlives the scope on purpose.
-@set_scoped_allocator(Slots)
+@allocator(Slots)
 fn slots_block(n: usize) -> usize {
     return addr(@alloc(size: n, align: 8))
 }
 
-@set_scoped_allocator(Bump)
+@allocator(Bump)
 fn bump_block(n: usize) -> usize {
     return addr(@alloc(size: n, align: 8))
 }
@@ -175,7 +175,7 @@ fn helper(n: usize) -> unsafe *u8 {
 // freed after both scopes closed; the Bump block is also checked while
 // Slots is still open.
 static nested_bump: usize = 0
-@set_scoped_allocator(Slots)
+@allocator(Slots)
 fn f() -> usize {
     var unsafe *mine   = helper(16)
     var unsafe *theirs = from_bump(32)
@@ -303,7 +303,7 @@ fn main() -> i32 {
     return 0
 }
 
-@set_scoped_allocator(Slots)
+@allocator(Slots)
 fn from_slots_and_free(o: unsafe *u8) {
     @free(size: 8, align: 8) o
 }
@@ -357,7 +357,7 @@ class Lanes {
     }
 }
 
-@set_scoped_allocator(Lanes)
+@allocator(Lanes)
 fn lane_block() -> usize {
     return addr(@alloc(size: 16, align: 8))
 }
@@ -389,7 +389,7 @@ fn lanes() {
     }
 }
 
-@set_scoped_allocator(Lanes)
+@allocator(Lanes)
 fn from_lane_and_free(b: usize) {
     @free(size: 16, align: 8) (ptr(b))
 }

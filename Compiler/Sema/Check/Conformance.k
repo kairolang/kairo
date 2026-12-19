@@ -90,6 +90,8 @@ import AST::DeclFacts::{
     misplaced_pack,
     param_is_plain_value,
     param_type_pack_param,
+    payload_enum_of,
+    plain_enum_of,
     visibility_decl,
 }
 import AST::ExprFacts::{
@@ -190,6 +192,7 @@ import Sema::Check::ClassLifecycle::{
     copy_only_record,
     lifecycle_of,
 }
+import Sema::Check::ConstEval::ConstEval
 import Sema::Check::ControlFlowAnalysis::FallThrough
 import Sema::Check::Destructible::DestructibleCheck
 import Sema::Check::EffectPropagation::panic_base_at
@@ -458,8 +461,9 @@ pub fn extension_bounds_fail(sc:       *SemaContext,
 
 /// Sema's PartialOracle: a conformance conjunct of a partial
 /// specialization's clause, decided by the table the bounds are decided
-/// by (ConformanceChecking::partial_conjunct). One per Sema, bound to its
-/// SemaContext, which holds it as `partial_oracle`.
+/// by (ConformanceChecking::partial_conjunct), or a `sizeof` / `alignof`
+/// in it (ConformanceChecking::partial_measure). One per Sema, bound to
+/// its SemaContext, which holds it as `partial_oracle`.
 pub class PartialConformance derives PartialOracle {
     priv var _sc: *SemaContext? = null
 
@@ -469,13 +473,13 @@ pub class PartialConformance derives PartialOracle {
         self._sc = sc
     }
 
-    pub override fn conformance(self, spec: *Decl, at: *Expr, binds: *[*Type?]) -> i32 {
+    pub override fn answer(self, spec: *Decl, at: *Expr, binds: *[*Type?]) -> i64 {
         var *sc? = self._sc
         if sc == &null {
             return -1
         }
 
-        return ConformanceChecking(sc).partial_conjunct(spec, at, *binds)
+        return ConformanceChecking(sc).partial_answer(spec, at, *binds)
     }
 }
 
@@ -620,7 +624,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         return n
     }
 
-    /// `@set_global_allocator(A)`: A is a class or struct with the five
+    /// `@global_allocator(A)`: A is a class or struct with the five
     /// static functions the strong `kairo_global_*` forwarders call
     /// (EmitIR::_global_allocator), each found by name. Their signatures
     /// are checked by clang against the forwarders: the interface
@@ -1095,7 +1099,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         for var i: usize = 0; i < vps.size(); ++i {
-            var v = self._vp(vps[i], &d, 0)
+            var v = self._vp(vps[i], &d, 0, self._values_decidable(vps[i]))
             if !v.known || v.v != 0 {
                 continue
             }
@@ -1363,6 +1367,32 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 out->push(leaves[i])
             }
         }
+    }
+
+    /// Whether predicate `e` has a subtraction or a negation in it.
+    priv fn _negates(self, e0: *Expr?) -> bool {
+        var *e? = self.tu.strip_parens(e0)
+        if e == &null {
+            return false
+        }
+
+        var *u? = dyn_cast_if_present<UnaryOperatorExpr>(e)
+        if u != &null {
+            return u->op_token.kind == TokenKind::OpMinus || self._negates(u->operand)
+        }
+
+        var *b? = dyn_cast_if_present<BinaryOperatorExpr>(e)
+        return b != &null
+            && (b->op_token.kind == TokenKind::OpMinus
+                || self._negates(b->lhs)
+                || self._negates(b->rhs))
+    }
+
+    /// Whether a value parameter or an `eval` constant in predicate `e` may be
+    /// read at its binding. The evaluator adds in i64, so a subtraction or a
+    /// negation on an unsigned parameter that wraps is left to the backend.
+    priv fn _values_decidable(self, e: *Expr?) -> bool {
+        return !self._negates(e)
     }
 
     /// Predicate `e` under `d`: literals, `!` `&&` `||`, comparisons and
@@ -2431,23 +2461,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             o = if (dc != &null) => (dc->owner_decl()) else => &null
         }
 
-        var gps           = decl_generic_params(rep)
-        var args: [*Type]
-        for var i: usize = 0; i < gps.size(); ++i {
-            if is_null_addr(gps[i]) {
-                continue
-            }
-
-            args.push(
-                unwrap!(self.sc->types->generic_param(
-                    rep,
-                    gps[i]->index,
-                    gps[i]->is_pack,
-                )),
-            )
-        }
-
-        return self.sc->types->record(rep, unsafe &args)
+        return self.tu.self_record(rep)
     }
 
     /// A DECLARED conformance of `x` to `base`, written on `by`: its
@@ -3542,7 +3556,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var vps: [*Expr]
         self._value_preds(f->requires_clause, &vps)
         for var i: usize = 0; i < vps.size(); ++i {
-            out = self._pred_false(vps[i], d, 0)
+            out = self._pred_false(vps[i], d, 0, self._values_decidable(vps[i]))
             if out.known {
                 return out
             }
@@ -3557,13 +3571,17 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// (`(!__builtin_is_complete<T>()) || __builtin_is_constructible<T,
     /// const T>()`, vector.k): at a concrete, complete T the first side is
     /// false and the second decides.
-    priv fn _pred_false(self, p: *Expr?, d: *Deduction, depth: u32) -> PredFalse {
+    priv fn _pred_false(self,
+                        p:      *Expr?,
+                        d:      *Deduction,
+                        depth:  u32,
+                        values: bool = false) -> PredFalse {
         var out = PredFalse{}
         if p == &null || depth > 64 {
             return out
         }
 
-        var v = self._vp(p, d, 0)
+        var v = self._vp(p, d, 0, values)
         if v.known && v.v == 0 {
             out.known = true
             return out
@@ -3580,12 +3598,12 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var *b? = dyn_cast_if_present<BinaryOperatorExpr>(x)
         if b != &null
             && (b->op_token.kind == TokenKind::OpPipePipe || b->op_token.kind == TokenKind::KwOr) {
-            var l = self._pred_false(b->lhs, d, depth + 1)
+            var l = self._pred_false(b->lhs, d, depth + 1, values)
             if !l.known {
                 return out
             }
 
-            var r = self._pred_false(b->rhs, d, depth + 1)
+            var r = self._pred_false(b->rhs, d, depth + 1, values)
             if r.known && r.blocker == &null {
                 r.blocker = l.blocker
             }
@@ -4484,7 +4502,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// not a top-level `T impl I` / `T derives B`, which the rows above
     /// check) at instance `e`: one known false is SC300E at `at`, naming
     /// the conjunct and why. A predicate the evaluator cannot decide (a
-    /// struct's `sizeof`, an `eval fn`) is left to the emitted C++.
+    /// struct's `sizeof`, an `eval fn`) is left to the emitted C++. A value
+    /// parameter or an `eval` constant is read at the instance's arguments.
     priv fn _value_preds_ok(self,
                             e:     *InstanceEntry,
                             prim:  *Decl,
@@ -4500,7 +4519,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var vps: [*Expr]
         self._value_preds(req, &vps)
         for var i: usize = 0; i < vps.size(); ++i {
-            if !self._pred_false(vps[i], &d, 0).known {
+            if !self._pred_false(vps[i], &d, 0, self._values_decidable(vps[i])).known {
                 continue
             }
 
@@ -4587,7 +4606,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 var v = self._constraint_vp(cast<ConstraintExpr>(c), d)
                 no = v.known && v.v == 0
             } else {
-                no = self._pred_false(c, d, 0).known
+                no = self._pred_false(c, d, 0, self._values_decidable(c)).known
             }
 
             if no {
@@ -6094,6 +6113,54 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         return if (v.v != 0) => (1) else => 0
+    }
+
+    /// `sizeof` or `alignof` node `at` of partial specialization `spec`'s
+    /// clause, `spec`'s parameters at `binds`: the number, -1 where Sema
+    /// does not know the layout here (a C++ type, a generic instance that is
+    /// not zero-sized, a class with a base). The size of a plain record is
+    /// the one a type reads (ConstEval::measure).
+    pub fn partial_measure(self, spec: *Decl, at: *Expr, const binds: [*Type?]) -> i64 {
+        var is_size = isa<SizeOfExpr>(at)
+        if !is_size && !isa<AlignOfExpr>(at) {
+            return -1
+        }
+
+        var *ta = if (is_size) => (cast<SizeOfExpr>(at)->type_arg)
+                  else => cast<AlignOfExpr>(at)->type_arg
+        if is_null_addr(ta) || ta->canonical == &null {
+            return -1
+        }
+
+        var d = Deduction(self.sc, &null)
+        d.bind_partial(spec, binds)
+        var *t? = d.substitute(ta->canonical)
+        if t == &null || unwrap!(t)->is_dependent() || unwrap!(t)->is_instantiation_dependent() {
+            return -1
+        }
+
+        // a zero-sized type's size is 0 whatever it is (AST/ZeroSized.k)
+        if is_size && self.tu.is_zero_sized(t) {
+            return 0
+        }
+
+        var sz: u64 = 0
+        var al: u64 = 0
+        if !ConstEval(self.sc).measure(unwrap!(t), &sz, &al) {
+            return -1
+        }
+
+        return ((if (is_size) => (sz) else => al) as i64)
+    }
+
+    /// The answer the registry selects by for node `at` of `spec`'s clause
+    /// (PartialOracle::answer): a conjunct's, or a size query's.
+    pub fn partial_answer(self, spec: *Decl, at: *Expr, const binds: [*Type?]) -> i64 {
+        if isa<SizeOfExpr>(at) || isa<AlignOfExpr>(at) {
+            return self.partial_measure(spec, at, binds)
+        }
+
+        return self.partial_conjunct(spec, at, binds) as i64
     }
 
     /// Instance `e`'s partial selection, final: the conformance conjuncts
@@ -8724,6 +8791,10 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                                    iface: *Type,
                                    idecl: *Declarations::InterfaceDecl?,
                                    m:     *Declarations::FunctionDecl) -> *Decl? {
+        if self._is_adt_slot(x, m) {
+            return m
+        }
+
         if self._is_tuple_slot(x, m) {
             return if (self._tuple_element_miss(x, iface) == usize::MAX) => (m) else => &null
         }
@@ -8786,6 +8857,25 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         return if (got != &null && got == self._canon(want)) => (m) else => &null
     }
 
+    /// `m` on `x` is met by the variant held: `x` a concrete enum with
+    /// payloads, `m` Eq's `op ==` or the Hash lang item's `hash`. Equality
+    /// ignores payloads (enums.mdx), so the variant alone is compared and
+    /// hashed (WitnessBodyLowering). An enum with a member of that name
+    /// of its own (an `extend`) is met by it, or mismatches: not this.
+    priv fn _is_adt_slot(self, x: *Type?, m: *Declarations::FunctionDecl) -> bool {
+        var *c? = self._canon(x)
+        if c == &null
+            || unwrap!(c)->is_dependent()
+            || payload_enum_of(c) == &null
+            || !self.tu.is_tuple_requirement(m) {
+            return false
+        }
+
+        var cands: [*Decl]
+        self.ml.lookup(x, self._name_of(m), &cands)
+        return cands.size() == 0
+    }
+
     /// `m` on `x` is met element-wise: `x` a concrete tuple, `m` Eq's
     /// `op ==` or the Hash lang item's `hash` (TypeUtil::is_tuple_requirement).
     priv fn _is_tuple_slot(self, x: *Type?, m: *Decl?) -> bool {
@@ -8844,9 +8934,25 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return self.tu.builtin(BuiltinKind::Void)
         }
 
-        var kind = self.tu.kind_of(c)
-        var ptr  = kind == BuiltinKind::COUNT && self.tu.pointee(c) != &null
-        if kind == BuiltinKind::COUNT && !ptr {
+        // `T?` compares through the library's Null, whose `==` needs the
+        // payload's own built-in one. A payload that has only a Kairo `op ==`
+        // has none for Null to call (a nullable of one is no `==` operand).
+        var *inner? = self.tu.nullable_inner(c)
+        if inner != &null {
+            var cmp = k == TokenKind::OpEqualEqual
+                || k == TokenKind::OpExclaimEqual
+                || k == TokenKind::KwNotEq
+            if cmp && arity == 1 && self._builtin_op_result(k, 1, unwrap!(inner)) != &null {
+                return self.tu.builtin(BuiltinKind::Bool)
+            }
+
+            return &null
+        }
+
+        var kind  = self.tu.kind_of(c)
+        var ptr   = kind == BuiltinKind::COUNT && self.tu.pointee(c) != &null
+        var plain = plain_enum_of(c) != &null
+        if kind == BuiltinKind::COUNT && !ptr && !plain {
             return &null
         }
 
@@ -8873,7 +8979,12 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         if k == TokenKind::OpEqualEqual
             || k == TokenKind::OpExclaimEqual
             || k == TokenKind::KwNotEq {
-            var eq = self.tu.is_numeric(c) || flag || chr || ptr || kind == BuiltinKind::Byte
+            var eq = self.tu.is_numeric(c)
+                || flag
+                || chr
+                || ptr
+                || plain
+                || kind == BuiltinKind::Byte
             return if (eq) => (self.tu.builtin(BuiltinKind::Bool)) else => &null
         }
 
@@ -8944,13 +9055,16 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         // A pointer has no extension scope to carry a `hash` (Speller has no
-        // scope name for `extend <T> *T`), so its address is its hash.
+        // scope name for `extend <T> *T`), so its address is its hash; a
+        // plain enum has none to declare either, its value is.
         if self.tu.pointee(self._canon(x)) != &null {
             return true
         }
 
         var *rd? = self.tu.record_decl(self._canon(x))
-        return rd != &null && decl_is_imported(NameLookup::representative(rd))
+        return rd != &null
+            && (decl_is_imported(NameLookup::representative(rd))
+                || plain_enum_of(self._canon(x)) != &null)
     }
 
     /// The Copyable lang item's `fn copy(const self) -> Self` on a COPY

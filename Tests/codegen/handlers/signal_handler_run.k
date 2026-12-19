@@ -1,4 +1,4 @@
-// `@signal_handler`: a program that ends itself by a signal
+// `@handler(signal)`: a program that ends itself by a signal
 // (`__builtin_signal`) calls the program's function with the message bytes
 // and the signal number in place of raising it. This one prints both and
 // leaves with a status of its choosing; SIGTERM is not delivered.
@@ -6,7 +6,7 @@
 ffi "c" import "stdio.h"
 ffi "c" import "stdlib.h"
 
-@signal_handler
+@handler(signal)
 @no_warn(SC391W)
 fn on_signal(msg: *const u8, len: usize, signal: i32) -> ! {
     unsafe {

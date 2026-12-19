@@ -635,7 +635,7 @@ pub class TypeImport {
         }
 
         var h   = llvm::xxh3_64bits(kairo::sref(sp))
-        var key = sp.subslice(0, utf8_floor(sp, 160)) + f"...#{h}"
+        var key = sp[0..utf8_floor(sp, 160)].copy() + f"...#{h}"
         // A prefix of non-ASCII identifiers could still be over the cap once
         // encoded; the hash alone is always short enough.
         if key.size() >= 255 {

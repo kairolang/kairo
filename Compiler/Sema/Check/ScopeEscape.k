@@ -110,9 +110,9 @@ import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 /// What a local opens when it is declared: a __builtin_set_scoped_allocator<A> (written,
-/// or minted for `@set_scoped_allocator` on a function or block), an
+/// or minted for `@allocator` on a function or block), an
 /// __builtin_set_scoped_allocator_arena_scope<A> (minted at the head of every method of a
-/// `@set_scoped_allocator` class or struct), or nothing. Told by the
+/// `@allocator` class or struct), or nothing. Told by the
 /// local's type, written or inferred, declared in the builtin library.
 pub enum ScopeGuardKind derives u8 {
     None = 0,

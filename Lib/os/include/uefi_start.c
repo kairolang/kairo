@@ -11,7 +11,8 @@
  *   efi_main (uefi_main.c's, which calls main, when the program defines
  *   main instead) with the same arguments and returns its status to
  *   firmware, with the firmware's thread register and vectors put back.
- *   The float environment is set first (float_env.h).
+ *   The float environment is set first (float_env.h), and the firmware's
+ *   watchdog timer is off before any program code runs (uefi_rt.c).
  *   Static destructors do not run: firmware reclaims the image.
  *
  *   Linked when the entry is the default. Under --freestanding there is no

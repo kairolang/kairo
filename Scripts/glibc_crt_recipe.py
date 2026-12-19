@@ -42,6 +42,7 @@ import subprocess
 import sys
 import tarfile
 import io
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -185,13 +186,23 @@ def source(git: Path, tag: str, work: Path, headers_only: bool = False) -> Path:
     return s
 
 
+_UAPI_LOCKS: dict[Path, threading.Lock] = {}
+_UAPI_LOCKS_GUARD = threading.Lock()
+
+
 def uapi(linux: Path, karch: str, work: Path) -> Path:
+    """The kernel's uapi headers for one kernel ARCH, built once. x86_64, x32 and i686 share
+    ARCH=x86 (aarch64 and aarch64_be share arm64), so pool jobs of those arches ask for the
+    same tree together; two headers_install runs in one kbuild directory corrupt each other."""
     out = work / "uapi" / karch
-    if not (out / "include/linux/version.h").is_file():
-        if run(["make", "-s", "-C", str(linux), f"O={work}/kbuild-{karch}", f"ARCH={karch}", "headers_install",
-                f"INSTALL_HDR_PATH={out}"], work / f"uapi-{karch}.log"):
-            raise RuntimeError(f"headers_install ARCH={karch} failed")
-        shutil.rmtree(work / f"kbuild-{karch}", ignore_errors=True)
+    with _UAPI_LOCKS_GUARD:
+        lock = _UAPI_LOCKS.setdefault(out, threading.Lock())
+    with lock:
+        if not (out / "include/linux/version.h").is_file():
+            if run(["make", "-s", "-C", str(linux), f"O={work}/kbuild-{karch}", f"ARCH={karch}", "headers_install",
+                    f"INSTALL_HDR_PATH={out}"], work / f"uapi-{karch}.log"):
+                raise RuntimeError(f"headers_install ARCH={karch} failed")
+            shutil.rmtree(work / f"kbuild-{karch}", ignore_errors=True)
     return out / "include"
 
 

@@ -90,8 +90,8 @@ fn replay_command(const line: string, @inout arg: string) -> string {
         return ""
     }
 
-    arg = line.subslice(sp + 1, line.size() - sp - 1)
-    return line.subslice(0, sp)
+    arg = line[sp + 1..].copy()
+    return line[0..sp].copy()
 }
 
 /// An edit command: its name, how many `:::` fields its argument has (0:
@@ -148,11 +148,11 @@ fn replay_fields(const s: string) -> [string] {
             break
         }
 
-        out.push(s.subslice(start, at - start))
+        out.push(s[start..at].copy())
         start = at + 3
     }
 
-    out.push(s.subslice(start, s.size() - start))
+    out.push(s[start..].copy())
     return out
 }
 
@@ -272,10 +272,7 @@ fn replay_apply(const line: string, touched: *[string], bufs: *ReplayBuffers) ->
             return "the old text occurs more than once in " + f[0]
         }
 
-        var next = text.subslice(0, at) + replay_unescape(f[2], nl) + text.subslice(
-            at + old_.size(),
-            text.size() - at - old_.size(),
-        )
+        var next = text[0..at].copy() + replay_unescape(f[2], nl) + text[at + old_.size()..].copy()
 
         if !bufs->write(f[0], next) {
             return "cannot write " + f[0]
@@ -543,7 +540,7 @@ pub fn incr_replay_main(argc:         i32,
             le -= 1
         }
 
-        var line = text.subslice(at, le - at)
+        var line = text[at..le].copy()
         var last = e >= text.size()
         var arg  = ""
         var cmd  = replay_command(line, &arg)

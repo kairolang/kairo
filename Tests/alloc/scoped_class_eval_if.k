@@ -1,5 +1,5 @@
 import inputs::counting_arenas::*
-// Fields an `eval if` adds to a `@set_scoped_allocator(A)` class, one folded
+// Fields an `eval if` adds to a `@allocator(A)` class, one folded
 // before names resolve and one decided once types are (a type fact), are
 // laid out between the arena's two fields: their blocks come from the arena
 // and go back to it when the object is destroyed.
@@ -7,7 +7,7 @@ import std::io::println
 
 eval WIDE: bool = true
 
-@set_scoped_allocator(Arenas)
+@allocator(Arenas)
 class Branchy {
     var a: string
     eval if WIDE {

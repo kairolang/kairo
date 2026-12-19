@@ -99,7 +99,7 @@ pub fn is_cxx_source(const path: string) -> bool {
         return false
     }
 
-    var ext = lower(path.subslice(dot + 1, path.size() - dot - 1))
+    var ext = lower(path[dot + 1..].copy())
     return (ext == "c")
         || (ext == "cc")
         || (ext == "cpp")
@@ -165,7 +165,7 @@ pub fn quoted_includes(const text: string) -> [string] {
                         q += 1
                     }
 
-                    var name = text.subslice(p + 1, q - p - 1)
+                    var name = text[p + 1..q].copy()
                     if (q < le) && (!name.is_empty()) {
                         out.push(name.copy())
                     }
@@ -216,7 +216,7 @@ pub fn top_level_names(const src: string) -> [string] {
         }
 
         var p      = i
-        var line   = src.subslice(i, le - i)
+        var line   = src[i..le].copy()
         var hidden = line.starts_with("priv ")
         if line.starts_with("pub ") || line.starts_with("prot ") || line.starts_with("priv ") {
             while (p < le) && (src.data()[p] != (' ' as u8)) {
@@ -228,7 +228,7 @@ pub fn top_level_names(const src: string) -> [string] {
 
         // skip modifiers before the declaring keyword (`inline fn`, `unsafe fn`)
         for var m: usize = 0; m < 3; ++m {
-            var rest = src.subslice(p, le - p)
+            var rest = src[p..le].copy()
             if rest.starts_with("inline ")
                 || rest.starts_with("unsafe ")
                 || rest.starts_with("async ")
@@ -247,7 +247,7 @@ pub fn top_level_names(const src: string) -> [string] {
             we += 1
         }
 
-        var word     = src.subslice(p, we - p)
+        var word     = src[p..we].copy()
         var declares = false
         for var k: usize = 0; k < kws.size(); ++k {
             if kws[k] == word {
@@ -263,7 +263,10 @@ pub fn top_level_names(const src: string) -> [string] {
                     ns += 1
                 }
 
-                ns += 1
+                if ns < le {
+                    ns += 1
+                }
+
                 while (ns < le) && (src.data()[ns] == (' ' as u8)) {
                     ns += 1
                 }
@@ -274,7 +277,7 @@ pub fn top_level_names(const src: string) -> [string] {
                 ne += 1
             }
 
-            var name = src.subslice(ns, ne - ns)
+            var name = src[ns..ne].copy()
             if (ne > ns) && (name != "op") && (!name.starts_with("_")) && (!name.ends_with("_")) {
                 var dup = false
                 for var z: usize = 0; z < out.size(); ++z {
@@ -357,7 +360,7 @@ pub fn truncate_chars(const s: string, max: usize, cut: *bool) -> string {
     }
 
     (*cut) = true
-    return s.subslice(0, keep_end) + "…"
+    return s[0..keep_end].copy() + "…"
 }
 
 /// The text a type hint's tooltip shows: the type, without the `: ` the hint
@@ -367,7 +370,7 @@ pub fn inlay_tooltip_text(const label: string, kind: i64) -> string {
         && (label.size() > 2)
         && (label.data()[0] == (':' as u8))
         && (label.data()[1] == (' ' as u8)) {
-        return label.subslice(2, label.size() - 2)
+        return label[2..].copy()
     }
 
     return label.copy()

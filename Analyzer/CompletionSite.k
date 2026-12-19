@@ -107,6 +107,8 @@ pub struct LexDecl {
     var type_: string = ""    ///< after the `:`, as written
     var init:  string = ""    ///< after the `=`, as written
     var param: bool   = false
+    /// A `for .. in` binder: `init` is what the loop iterates.
+    var iter: bool = false
 }
 
 extend LexDecl {
@@ -117,6 +119,7 @@ extend LexDecl {
             type_: self.type_.copy(),
             init:  self.init.copy(),
             param: self.param,
+            iter:  self.iter,
         }
     }
 }
@@ -132,7 +135,7 @@ fn word_from(const text: string, p: usize) -> string {
         e += 1
     }
 
-    return text.subslice(p, e - p)
+    return text[p..e].copy()
 }
 
 /// The identifier that ends at `e` (exclusive), "" for none.
@@ -142,7 +145,7 @@ fn word_before(const text: string, e: usize) -> string {
         s -= 1
     }
 
-    return text.subslice(s, e - s)
+    return text[s..e].copy()
 }
 
 /// Where the statement or header that holds `at` starts: back to a line
@@ -527,7 +530,7 @@ pub fn site_at(const text: string, const cls: [u8], at: usize) -> Site {
                 le += 1
             }
 
-            var lang = text.subslice(q + 1, le - q - 1)
+            var lang = text[q + 1..le].copy()
             q = le + 1
             while (q < at) && blank(text.data()[q]) {
                 q += 1
@@ -865,7 +868,7 @@ pub fn type_head(const t: string) -> string {
         e += 1
     }
 
-    return t.subslice(p, e - p)
+    return t[p..e].copy()
 }
 
 /// The type of what a subscript of a value of type `t` gives, as text:
@@ -873,18 +876,7 @@ pub fn type_head(const t: string) -> string {
 /// other type (a `?` or a pointer after or before it included: the value
 /// is not subscripted as it is).
 pub fn elem_type_text(const t: string) -> string {
-    var p: usize = 0
-    while (p < t.size()) && blank(t.data()[p]) {
-        p += 1
-    }
-
-    if word_from(t, p) == "const" {
-        p += 5
-        while (p < t.size()) && blank(t.data()[p]) {
-            p += 1
-        }
-    }
-
+    var p = brackets_at_(t)
     if (p >= t.size()) || ((t.data()[p] != ('[' as u8)) && (t.data()[p] != ('{' as u8))) {
         return ""
     }
@@ -948,7 +940,33 @@ pub fn elem_type_text(const t: string) -> string {
         b -= 1
     }
 
-    return t.subslice(a, b - a)
+    return t[a..b].copy()
+}
+
+/// Whether `t`, as written, is a list or an array (`[T]`, `[T; N]`,
+/// `[T;]`): a `for` loop over one binds what a subscript gives. A map's
+/// loop binds its pairs, a subscript its value.
+pub fn list_type_text(const t: string) -> bool {
+    var p = brackets_at_(t)
+    return (p < t.size()) && (t.data()[p] == ('[' as u8)) && (!elem_type_text(t).is_empty())
+}
+
+/// Where a collection type `t` as written opens, past blanks and a
+/// `const`.
+fn brackets_at_(const t: string) -> usize {
+    var p: usize = 0
+    while (p < t.size()) && blank(t.data()[p]) {
+        p += 1
+    }
+
+    if word_from(t, p) == "const" {
+        p += 5
+        while (p < t.size()) && blank(t.data()[p]) {
+            p += 1
+        }
+    }
+
+    return p
 }
 
 /// The type a declaration's one-line text gives `name` (`var boxes:
@@ -979,7 +997,7 @@ pub fn decl_type_text(const line: string, const name: string, result: bool) -> s
             e = w
         }
 
-        return line.subslice(at, e - at)
+        return line[at..e].copy()
     }
 
     var n = find_word_(line, name, 0)
@@ -1015,7 +1033,7 @@ pub fn decl_type_text(const line: string, const name: string, result: bool) -> s
         e += 1
     }
 
-    return line.subslice(p, e - p)
+    return line[p..e].copy()
 }
 
 /// The first place at or after `from` where `w` stands as a whole word.
@@ -1112,7 +1130,7 @@ fn read_decl(const text: string,
         e += 1
     }
 
-    var rest     = text.subslice(p, e - p)
+    var rest     = text[p..e].copy()
     var eq       = usize::MAX
     var dd:  i64 = 0
     for var k: usize = 0; k < rest.size(); ++k {
@@ -1131,12 +1149,12 @@ fn read_decl(const text: string,
 
     var ty = rest.copy()
     if eq != usize::MAX {
-        ty     = rest.subslice(0, eq)
-        d.init = rest.subslice(eq + 1, rest.size() - eq - 1)
+        ty     = rest[0..eq].copy()
+        d.init = rest[eq + 1..].copy()
     }
 
     if (!ty.is_empty()) && (ty.data()[0] == (':' as u8)) {
-        d.type_ = ty.subslice(1, ty.size() - 1)
+        d.type_ = ty[1..].copy()
     }
 
     out->push(d)
@@ -1165,17 +1183,20 @@ pub fn lex_decls(const text: string, const cls: [u8], from: usize, to: usize) ->
                 q += 1
             }
 
+            // `for const s in`: a binder that borrows each element.
+            if (w == "for") && (word_from(text, q) == "const") {
+                q += 5
+                while (q < to) && blank(text.data()[q]) {
+                    q += 1
+                }
+            }
+
             var name = word_from(text, q)
             if (!name.is_empty()) && (name != "var") && (name != "const") {
-                var after = q + name.size()
-                while (after < to) && blank(text.data()[after]) {
-                    after += 1
-                }
-
-                if (w == "catch") || (word_from(text, after) == "in") {
-                    var d = LexDecl{}
-                    d.name = name.copy()
-                    d.off  = q
+                var d = LexDecl{}
+                d.name = name.copy()
+                d.off  = q
+                if (w == "catch") || read_for_head(text, cls, q + name.size(), to, &d) {
                     out.push(d)
                 }
             }
@@ -1188,6 +1209,83 @@ pub fn lex_decls(const text: string, const cls: [u8], from: usize, to: usize) ->
     }
 
     return out
+}
+
+/// The rest of a `for` binder's head from `p_in`, past its name: a
+/// written `: T` (each element converts to `T`), then `in` and what the
+/// loop iterates, up to the body's `{` or the line's end, into `d`.
+/// False when it is no `for .. in`.
+fn read_for_head(const text: string, const cls: [u8], p_in: usize, to: usize, d: *LexDecl) -> bool {
+    var p = p_in
+    while (p < to) && blank(text.data()[p]) {
+        p += 1
+    }
+
+    if (p < to) && (cls[p] == 0) && (text.data()[p] == (':' as u8)) {
+        var a          = p + 1
+        var depth: i64 = 0
+        p = a
+        while p < to {
+            var c = text.data()[p]
+            if cls[p] == 0 {
+                if c == ('\n' as u8) {
+                    return false
+                }
+
+                if (c == ('(' as u8))
+                    || (c == ('[' as u8))
+                    || (c == ('<' as u8))
+                    || (c == ('{' as u8)) {
+                    depth += 1
+                } else if (c == (')' as u8))
+                    || (c == (']' as u8))
+                    || (c == ('>' as u8))
+                    || (c == ('}' as u8)) {
+                    depth -= 1
+                } else if (depth == 0)
+                    && blank(text.data()[p - 1])
+                    && (word_from(text, p) == "in") {
+                    break
+                }
+            }
+
+            p += 1
+        }
+
+        if p >= to {
+            return false
+        }
+
+        d->type_ = text[a..p].copy()
+    }
+
+    if word_from(text, p) != "in" {
+        return false
+    }
+
+    p += 2
+    var a          = p
+    var depth: i64 = 0
+    while p < to {
+        var c = text.data()[p]
+        if cls[p] == 0 {
+            if (c == ('\n' as u8)) || ((depth == 0) && (c == ('{' as u8))) {
+                break
+            }
+
+            if (c == ('(' as u8)) || (c == ('[' as u8)) || (c == ('{' as u8)) {
+                depth += 1
+            } else if (c == (')' as u8)) || (c == (']' as u8)) || (c == ('}' as u8)) {
+                depth -= 1
+            }
+        }
+
+        p += 1
+    }
+
+    d->init = text[a..p].copy()
+    d->iter = true
+    return true
 }
 
 /// The parameters a function's header [`from`, `to`) declares.
@@ -1238,6 +1336,8 @@ pub struct RecvStep {
     var call:  bool   = false
     var off:   usize  = 0
     var index: usize  = 0
+    /// Its last subscript is a `for` loop's element.
+    var iter: bool = false
 }
 
 extend RecvStep {
@@ -1247,6 +1347,7 @@ extend RecvStep {
             call:  self.call,
             off:   self.off,
             index: self.index,
+            iter:  self.iter,
         }
     }
 }
@@ -1442,7 +1543,7 @@ pub fn receiver_steps(const text: string, const cls: [u8], end: usize) -> [RecvS
             return none
         }
 
-        st.name = text.subslice(p, e - p)
+        st.name = text[p..e].copy()
         st.off  = p
         rev.push(st)
 

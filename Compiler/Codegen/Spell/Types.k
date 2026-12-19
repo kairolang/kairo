@@ -1175,7 +1175,7 @@ extend Speller {
                 || k == TokenKind::OpLessLess) {
             var to = self.wrap_carrier(bt)
             l = f"static_cast<{to}>({l})"
-            if !r.empty() && k != TokenKind::OpLessLess {
+            if !r.is_empty() && k != TokenKind::OpLessLess {
                 r = f"static_cast<{to}>({r})"
             }
 

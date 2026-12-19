@@ -1,7 +1,7 @@
-// Keys of C++ hash containers that are not records: a plain enum, a tuple with
-// an element that is not Eq or Hash, and a generic record whose instance does
-// not conform. SC162E at the use, none reaches clang's disabled std::hash.
-// A tuple of conforming elements is accepted.
+// Keys of C++ hash containers that are not records: a tuple with an element
+// that is not Eq or Hash, and a generic record whose instance does not
+// conform. SC162E at the use, none reaches clang's disabled std::hash.
+// A plain enum and a tuple of conforming elements are accepted.
 
 ffi "c++" import "unordered_map"
 ffi "c++" import "unordered_set"
@@ -27,7 +27,7 @@ fn main() -> i32 {
 
 // --- lit wiring ---
 // RUN: { %kairo --type-check-only %s 2>&1 || true; } | %FileCheck %s
-// CHECK-DAG: cxx_hash_key_enum_tuple_generic_nonconforming.k:20:{{[0-9]+}}: error [SC162E]: 'Color' does not conform to 'Hash'
+// CHECK-NOT: cxx_hash_key_enum_tuple_generic_nonconforming.k:20:{{[0-9]+}}: error
 // CHECK-DAG: cxx_hash_key_enum_tuple_generic_nonconforming.k:21:{{[0-9]+}}: error [SC162E]: '(i32, N)' does not conform to 'Hash'
 // CHECK-DAG: cxx_hash_key_enum_tuple_generic_nonconforming.k:22:{{[0-9]+}}: error [SC162E]: '(i32, f64)' does not conform to 'Hash'
 // CHECK-DAG: cxx_hash_key_enum_tuple_generic_nonconforming.k:23:{{[0-9]+}}: error [SC162E]: 'NoHashGen<i32>' does not conform to 'Hash'

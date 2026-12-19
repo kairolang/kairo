@@ -384,7 +384,7 @@ pub class EmitSink {
                     break
                 }
 
-                var lit = text.subslice(i, j - i)
+                var lit = text[i..j].copy()
                 self.create_int(at, &lit)
                 after_operator = false
                 any            = true
@@ -422,7 +422,7 @@ pub class EmitSink {
                     }
                 }
 
-                var lit = text.subslice(i, end - i)
+                var lit = text[i..end].copy()
                 self.create_str(at, &lit)
                 after_operator = false
                 any            = true
@@ -450,7 +450,7 @@ pub class EmitSink {
                     )
                 }
 
-                var lit = text.subslice(i, j + 1 - i)
+                var lit = text[i..j + 1].copy()
                 self.create_char(at, &lit)
                 after_operator = false
                 any            = true
@@ -619,7 +619,7 @@ pub class EmitSink {
             j += 1
         }
 
-        var w = text.subslice(i, j - i)
+        var w = text[i..j].copy()
         return w == "__attribute__" || w == "__attribute"
     }
 

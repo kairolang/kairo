@@ -5,7 +5,7 @@
 // BIOS call made on any core runs on the boot core, one at a time; wait and
 // wake pass between cores; at the end the IVT and the boot core's local
 // APIC (back in xAPIC mode) are the BIOS's again; a crash on a core other
-// than the boot core runs the program's @crash_handler once, with the
+// than the boot core runs the program's @handler(crash) once, with the
 // other cores stopped.
 // (inputs/threads16_program.k, inputs/threads_program.k,
 // inputs/threads_smp_crash.k)

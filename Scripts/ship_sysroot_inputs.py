@@ -66,6 +66,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "Scripts"))
 import glibc_stubs  # noqa: E402
+import runtimes_recipe  # noqa: E402
 
 LLVM_VERSION = "23.1.6"
 def shown(p) -> str:
@@ -2170,7 +2171,6 @@ def build_runtimes_recipe(c: Ctx) -> None:
     """runtimes-recipe/: the direct-compile tables for every bundled target (Scripts/
     runtimes_recipe.py). Configures each family recipe with CMake against a libc-headers
     stage of the curated root (scratch: <scratch>/runtimes-recipe); compiles nothing."""
-    import runtimes_recipe
     rev, _, rt = stage_runtimes(c)
     tree = c.kcc_tree
     runtimes_recipe.derive(c.share, rt, c.curated, tree, c.scratch / "runtimes-recipe",
@@ -2218,7 +2218,7 @@ def build_mingw_crt(c: Ctx) -> None:
     import mingw_crt_recipe as M
     if not (c.share / "mingw" / "include").is_dir():
         die("mingw-crt needs mingw/include (run the mingw step first)")
-    stats = M.make_all(c.share, c.scratch / "mingw-crt", c.curated, ROOT / "build" / "relcand" / "bin" / "kcc",
+    stats = M.make_all(c.share, c.scratch / "mingw-crt", c.curated, c.crt_tree / "bin" / "kcc",
                        c.crt_tree)
     c.prov["mingw-crt"] = [
         f"src/: Lib/libc/mingw mingw-w64-crt at {M.PIN[:12]} (git archive; the last commit before llvm-mingw "
@@ -2337,15 +2337,22 @@ SHARE_DIRS = {"musl": ["musl", "linux-uapi"], "glibc": ["glibc"], "mingw": ["min
               "common": ["families", "quirks.toml", "shims", "validate", "licenses", "registry.toml", "provenance.toml"]}
 
 
-def size_report(c: Ctx, rt: Path) -> list[str]:
+def curated_roots(curated: Path) -> dict[str, str]:
+    """The curated roots the share tree replaces, name to input family. manifest.json also lists
+    the roots with no input tree (windows-msvc, darwin): they have no CURATED_FAMILY entry."""
     import json
-    man = json.loads((c.curated / "manifest.json").read_text())["targets"]
+    man = json.loads((curated / "manifest.json").read_text())["targets"]
+    return {n: CURATED_FAMILY[t["family"]] for n, t in man.items() if t["family"] in CURATED_FAMILY}
+
+
+def size_report(c: Ctx, rt: Path) -> list[str]:
+    roots = curated_roots(c.curated)
+    xz = {name: xz_size(c.curated, [name]) for name in roots}
     cur = {}
-    for name, t in man.items():
-        f = CURATED_FAMILY[t["family"]]
+    for name, f in roots.items():
         n, b = raw_size(c.curated / name)
         e = cur.setdefault(f, [0, 0, 0])
-        e[0] += 1; e[1] += b; e[2] += t["size"]
+        e[0] += 1; e[1] += b; e[2] += xz[name]
     rows = ["family    | share raw MB | share xz MB | curated roots | curated raw MB | curated xz MB",
             "----------|-------------:|------------:|--------------:|---------------:|-------------:"]
     tot = [0, 0, 0, 0]
@@ -2355,14 +2362,14 @@ def size_report(c: Ctx, rt: Path) -> list[str]:
         cr = cur.get(f, [0, 0, 0])
         rows.append(f"{f:<9} | {mb(rb)} | {mb(xb)} | {cr[0]:>13} | {mb(cr[1])} | {mb(cr[2])}")
         tot[0] += rb; tot[1] += xb; tot[2] += cr[1]; tot[3] += cr[2]
-    rows.append(f"{'total':<9} | {mb(tot[0])} | {mb(tot[1])} | {18:>13} | {mb(tot[2])} | {mb(tot[3])}")
+    rows.append(f"{'total':<9} | {mb(tot[0])} | {mb(tot[1])} | {len(roots):>13} | {mb(tot[2])} | {mb(tot[3])}")
     rtx = xz_size(rt.parent, ["runtimes"])
     rows.append(f"(runtimes/: {mb(raw_size(rt)[1]).strip()} MB raw, {mb(rtx).strip()} MB xz; already in every "
                 "archive as share/kairo/runtimes, so not counted)")
-    host = {n: man[n]["size"] for n in ("x86_64-linux-musl", "x86_64-linux-gnu-glibc2.31")}
+    host = {n: xz[n] for n in ("x86_64-linux-musl", "x86_64-linux-gnu-glibc2.31")}
     delta = tot[1] + sum(host.values()) - tot[3]
     rows.append("")
-    rows.append(f"Per release archive (x86_64-linux host): drop the 18 roots ({mb(tot[3]).strip()} MB xz), add the "
+    rows.append(f"Per release archive (x86_64-linux host): drop the {len(roots)} roots ({mb(tot[3]).strip()} MB xz), add the "
                 f"share tree ({mb(tot[1]).strip()} MB xz), keep the two host-native roots prebuilt "
                 f"({' + '.join(f'{k} {mb(v).strip()}' for k, v in host.items())} MB xz): "
                 f"net {'+' if delta >= 0 else ''}{mb(delta).strip()} MB.")
@@ -2376,8 +2383,7 @@ def parity(c: Ctx) -> list[str]:
     DROPPED (by design, why) or GAP (no source). Writes one TSV per root."""
     pdir = fresh(c.scratch / "parity")
     recipes = {k: load_recipe(v) for k, v in FAMILIES.items()}
-    import json
-    man = json.loads((c.curated / "manifest.json").read_text())["targets"]
+    roots = curated_roots(c.curated)
     trim_reason = {}
     for os_, (ver, arches) in BSD.items():
         for a in arches:
@@ -2391,9 +2397,9 @@ def parity(c: Ctx) -> list[str]:
     summary = ["root                             | files | verbatim | derived | dropped | GAP | toml",
                "---------------------------------|------:|---------:|--------:|--------:|----:|-----"]
     gaps_all = {}
-    for name in sorted(man):
+    for name in sorted(roots):
         root = c.curated / name
-        fam = CURATED_FAMILY[man[name]["family"]]
+        fam = roots[name]
         rec = recipes[fam]
         arch = name.split("-")[0]
         env = target_env(rec, arch, "2.31" if fam == "glibc" else "")
@@ -2417,8 +2423,8 @@ def parity(c: Ctx) -> list[str]:
     summary.append("GAP groups (family: reason: count, examples):")
     for (fam, h), files in sorted(gaps_all.items()):
         summary.append(f"  {fam}: {h}: {len(files)}  e.g. {', '.join(files[:3])}")
-    # The 7 local user-provider roots have no input files, but their TOML must render too.
-    for name in sorted(p.name for p in c.curated.iterdir() if p.is_dir() and p.name not in man):
+    # The local user-provider roots (msvc, Apple) have no input files, but their TOML must render too.
+    for name in sorted(p.name for p in c.curated.iterdir() if p.is_dir() and p.name not in roots):
         t = (c.curated / name / "SYSROOT.toml")
         if not t.is_file():
             continue
@@ -2577,15 +2583,15 @@ def main() -> int:
     ap.add_argument("--bsd-trim", type=Path, default=ROOT / "build" / "sysgen" / "bsd-trim")
     ap.add_argument("--bsd-dist", type=Path, default=ROOT / "build" / "sysgen" / "bsd-dist",
                     help="bsd step: <os>-<release>-<arch>-base.txz of each BSD_API release")
-    ap.add_argument("--cc", type=Path, default=ROOT / "build" / "x86_64-linux-gnu" / "release" / "bin" / "kcc",
+    ap.add_argument("--cc", type=Path, default=runtimes_recipe.INSTALLED_TREE / "bin" / "kcc",
                     help="compiler driver for the glibc stub check (--report)")
-    ap.add_argument("--kcc-tree", type=Path, default=ROOT / "build" / "x86_64-linux-musl" / "release",
+    ap.add_argument("--kcc-tree", type=Path, default=runtimes_recipe.INSTALLED_TREE,
                     help="toolchain tree whose kcc configures the runtimes-recipe step (its bin/ and lib/ "
                          "are linked into a kit without sysroot/: kcc prefers <prefix>/sysroot/<target>)")
     ap.add_argument("--runtimes-headers", type=Path, default=None,
                     help="runtimes-recipe step: dir of <name>/ libc-headers roots for targets with no curated "
                          "root (armv6/riscv32 musl; Scripts/runtimes_recipe.py --headers)")
-    ap.add_argument("--crt-tree", type=Path, default=ROOT / "build" / "relcand",
+    ap.add_argument("--crt-tree", type=Path, default=runtimes_recipe.INSTALLED_TREE,
                     help="toolchain whose kcc builds the mingw-crt / wasi-libc reference builds (linked into a "
                          "kit without sysroot/)")
     ap.add_argument("--template-recipes", type=Path, nargs="+", default=[],

@@ -1000,7 +1000,7 @@ extend CompilerInstance {
     /// os root's runtime minus the start code and what needs the builtin
     /// library (_os_runtime): the crash family, the fault entry and the
     /// memory functions stay, so a crash keeps its default output there and
-    /// HandlerCheck asks for no `@crash_handler` (LangOptions::
+    /// HandlerCheck asks for no `@handler(crash)` (LangOptions::
     /// runtime_linked).
     ///
     /// With neither the builtin library nor the os layer in the build (the
@@ -1309,17 +1309,33 @@ extend CompilerInstance {
     /// with hard floats only with the builtin library. UEFI's archive has the
     /// integer ones and none of f16's or f128's, so it takes only those.
     prot fn _builtins_sources(self) -> [string] {
+        var out:  [string]
+        var names          = self._builtins_names()
+        if names.is_empty() {
+            return out
+        }
+
+        var crt = self._builtins_src_dir()
+        if crt.is_empty() {
+            return out
+        }
+
+        for *name in names {
+            out.push(Path::join_str(crt, name->copy()))
+        }
+
+        return out
+    }
+
+    /// The files of _builtins_sources, by their path under compiler-rt's
+    /// builtins directory; empty where this link takes none.
+    prot fn _builtins_names(self) -> [string] {
         var out: [string]
         var *inv          = self.invocation()
         var soft          = inv->soft_float()
         var own           = soft || self._os_runtime()
         var sse2          = !inv->target.is_x86 || self._bare_sse2()
         if !own && (sse2 || inv->target.is_x86_64 || self._bare_metal() || inv->target.is_uefi()) {
-            return out
-        }
-
-        var crt = self._builtins_src_dir()
-        if crt.is_empty() {
             return out
         }
 
@@ -1344,22 +1360,17 @@ extend CompilerInstance {
                     *name,
                     inv->target.is_x86_64,
                 ) {
-                out.push(Path::join_str(crt, name->copy()))
+                out.push(name->copy())
             }
         }
 
         if soft {
             for *name in ResourceLayout::soft_float_sources() {
-                out.push(Path::join_str(crt, name->copy()))
+                out.push(name->copy())
             }
         } else if own {
             // the rounding mode f128's arithmetic follows, read from the FPU
-            out.push(
-                Path::join_str(
-                    Path::join_str(crt, self._fp_mode_dir()),
-                    "fp_mode.c",
-                ),
-            )
+            out.push(Path::join_str(self._fp_mode_dir(), "fp_mode.c"))
         }
 
         return out
@@ -1393,19 +1404,24 @@ extend CompilerInstance {
         }
     }
 
-    /// False, with one error, when this run links soft-float code and the
-    /// sources of its helpers are nowhere: the link would take a sysroot's,
-    /// which read their operands from SSE registers, and the program would
-    /// compute wrong values. With neither the builtin library nor the default
-    /// libraries nothing stands in for a helper, so a program that needs none
-    /// links and one that does has an undefined symbol.
-    prot fn _check_soft_helpers(self) -> bool {
+    /// False, with one error, when this run links compiler-rt's helpers
+    /// (_builtins_sources) and their sources are nowhere. Soft floats: the
+    /// link would take a sysroot's, which read their operands from SSE
+    /// registers, and the program would compute wrong values. With neither the
+    /// builtin library nor the default libraries nothing stands in for a
+    /// helper, so a program that needs none links and one that does has an
+    /// undefined symbol. A Kairo link on a target with no C library (UEFI, a
+    /// machine with no OS): no helper at all, and the builtin library's u128
+    /// division and bf16 conversions would be undefined symbols.
+    prot fn _check_builtins_helpers(self) -> bool {
         var *inv = self.invocation()
+        var soft = inv->soft_float()
         if self._link_out.is_empty()
             || inv->frontend.stops_before_codegen()
             || inv->linker.inputs_only()
-            || !inv->soft_float()
             || (inv->pp.no_builtins && inv->linker.no_libs())
+            || !(soft || (self._link_has_kairo() && (self._bare_metal() || inv->target.is_uefi())))
+            || self._builtins_names().is_empty()
             || !self._builtins_src_dir().is_empty() {
             return true
         }
@@ -1415,9 +1431,16 @@ extend CompilerInstance {
             looked += if (looked.is_empty()) => (d->copy()) else => " and " + *d
         }
 
+        var what = ""
+        if soft {
+            what = f"the soft-float helpers {inv->soft_float_option()} links on {if (inv->target.is_x86_64) => ("x86-64") else => "x86"}"
+        } else {
+            what = f"the compiler-rt helpers a {inv->target.describe()} link takes"
+        }
+
         var b = self._diag->report(
             DiagID::L001E,
-            f"the soft-float helpers {inv->soft_float_option()} links on {if (inv->target.is_x86_64) => ("x86-64") else => "x86"} cannot be built: compiler-rt's sources are missing",
+            f"{what} cannot be built: compiler-rt's sources are missing",
         )
 
         b.note(f"looked in {looked}")

@@ -8,7 +8,7 @@ import std::io::println
 
 fn main() -> i32 {
     var g = fn (a: i32, b: i32 = 4, f: f64 = 1.5, ok: bool = true, c: char = 'z', p: *i32? = &null, s: string = "xy") -> i32 {
-        var r = a + b + (s.length() as i32)
+        var r = a + b + (s.size() as i32)
         if f > 1.0 {
             r += 100
         }

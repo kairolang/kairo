@@ -11,16 +11,17 @@ fn main() -> i32 { return 0 }
 //
 // Breakpoints by path: a module function, a member through its type, an
 // operator, a closure through its function.
-// RUN: %lldb -x -b -o 'b kairo_names::outer::inner::deep' -o 'b Circle::area' -o 'b Point::op +' -o 'b main::{closure#0}' %t.exe | %FileCheck %s --check-prefix=BREAK
+// RUN: %lldb -x -b -o 'b kairo_names::outer::inner::deep' -o 'b Circle::area' -o 'b Point::op +' -o 'b kairo_names::main::{closure#0}' %t.exe | %FileCheck %s --check-prefix=BREAK
 // BREAK: Breakpoint 1: where = {{.*}}`kairo_names::outer::inner::deep + {{[0-9]+}} at kairo_names.k:
 // BREAK: Breakpoint 2: where = {{.*}}`Circle::area + {{[0-9]+}} at kairo_names.k:
 // BREAK: Breakpoint 3: where = {{.*}}`Point::op + + {{[0-9]+}} at kairo_names.k:
-// BREAK: Breakpoint 4: where = {{.*}}`main::{closure#0} + {{[0-9]+}} at kairo_names.k:
+// BREAK: Breakpoint 4: where = {{.*}}`kairo_names::main::{closure#0} + {{[0-9]+}} at kairo_names.k:
 //
 // RUN: %lldb -x -b -o 'b kairo_names::outer::inner::deep' -o run -o bt %t.exe | %FileCheck %s --check-prefix=BT
 // BT: frame #0: {{.*}}`kairo_names::outer::inner::deep(x=2) at kairo_names.k:
 // BT: frame #1: {{.*}}`kairo_names::outer::shallow(x=2) at kairo_names.k:
-// BT: frame #2: {{.*}}`main at kairo_names.k:
+// BT: frame #2: {{.*}}`kairo_names::main at kairo_names.k:
+// BT: frame #3: {{.*}}`main at kairo_names.k:
 //
 // RUN: %lldb -x -b -o 'b kairo_names::mixed' -o run -o 'frame variable' -o up -o 'frame variable v_opt v_vec v_slice v_arr v_map v_set v_str v_tup v_maybe v_char v_fn v_parsed v_color v_circle v_inner v_box v_boxed v_circles v_twice' %t.exe | %FileCheck %s --check-prefix=VARS
 // VARS:      frame #0: {{.*}}`kairo_names::mixed(xs=[i32;] @ {{.*}}, n=1, wide=2, small=4, p={{.*}}, raw={{.*}}, maybe=*i32? @ {{.*}}) at kairo_names.k:

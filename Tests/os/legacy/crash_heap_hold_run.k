@@ -1,7 +1,7 @@
 // A crash while another thread holds the StaticHeap lock, stopped inside
 // the heap, on x86 with no OS. The crash owner's report or handler may need
 // pages, and the lock's holder never runs again: the owner tries the lock for
-// 10 ms, then keeps it, so the @crash_handler's request for memory is served
+// 10 ms, then keeps it, so the @handler(crash)'s request for memory is served
 // instead of waiting for good. The holder stops in the heap's grow hook,
 // which StaticHeap calls with its lock held. (inputs/crash_heap_hold.k,
 // inputs/crash_heap_hold.c)

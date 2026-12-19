@@ -436,9 +436,7 @@ pub class SymbolTable {
         // `cxx::std::#thread`. Only on a miss, so a Kairo name declared with
         // the `#` keeps it, and a C or C++ name can never contain one.
         if spelling.size() > 1 && spelling.data()[0] == ('#' as u8) {
-            src_imm = src_imms->find_ident(
-                spelling.subslice(1, spelling.size() - 1),
-            )
+            src_imm = src_imms->find_ident(spelling[1..].copy())
 
             if src_imm != u32::MAX {
                 return tbl->lookup_ident(src_imm)

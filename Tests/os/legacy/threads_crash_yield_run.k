@@ -1,4 +1,4 @@
-// Two threads crash in a program whose @crash_handler yields while it
+// Two threads crash in a program whose @handler(crash) yields while it
 // writes its report: the second thread runs into its own crash meanwhile.
 // It does not own the crash, so it stops for good in the scheduler and the
 // first thread's report completes, with one handler call.

@@ -1,4 +1,4 @@
-// The type `@set_global_allocator` names must have the five static
+// The type `@global_allocator` names must have the five static
 // functions the kairo_global_* forwarders call: a Kairo error at the
 // attribute, not a clang error in generated code. A method of the same
 // name is not one of them.
@@ -9,7 +9,7 @@ class Half {
     fn resize(self) -> bool { return false }
 }
 
-@set_global_allocator(Half)
+@global_allocator(Half)
 
 fn main() -> i32 { return 0 }
 

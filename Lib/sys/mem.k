@@ -129,24 +129,12 @@ pub inline fn protect(addr: usize, size: usize, access: Access) unsafe panic(Mem
 // --- by hand ----------------------------------------------------------------
 
 eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
-    priv fn prot_of(access: Access) -> i32 {
-        if access == Access::Read {
-            return posix_mman::PROT_READ
-        }
-
-        if access == Access::ReadWrite {
-            return posix_mman::PROT_READ | posix_mman::PROT_WRITE
-        }
-
-        if access == Access::ReadExec {
-            return posix_mman::PROT_READ | posix_mman::PROT_EXEC
-        }
-
-        if access == Access::ReadWriteExec {
-            return posix_mman::PROT_READ | posix_mman::PROT_WRITE | posix_mman::PROT_EXEC
-        }
-
-        return posix_mman::PROT_NONE
+    priv fn prot_of(access: Access) -> i32 = match access {
+        case Access::Read => posix_mman::PROT_READ
+        case Access::ReadWrite => posix_mman::PROT_READ | posix_mman::PROT_WRITE
+        case Access::ReadExec => posix_mman::PROT_READ | posix_mman::PROT_EXEC
+        case Access::ReadWriteExec => posix_mman::PROT_READ | posix_mman::PROT_WRITE | posix_mman::PROT_EXEC
+        case Access::None => posix_mman::PROT_NONE
     }
 }
 
@@ -179,23 +167,11 @@ eval if defined!(__linux__) {
 }
 
 eval if defined!(_WIN32) {
-    priv fn page_of(access: Access) -> u32 {
-        if access == Access::Read {
-            return winnt::PAGE_READONLY
-        }
-
-        if access == Access::ReadWrite {
-            return winnt::PAGE_READWRITE
-        }
-
-        if access == Access::ReadExec {
-            return winnt::PAGE_EXECUTE_READ
-        }
-
-        if access == Access::ReadWriteExec {
-            return winnt::PAGE_EXECUTE_READWRITE
-        }
-
-        return winnt::PAGE_NOACCESS
+    priv fn page_of(access: Access) -> u32 = match access {
+        case Access::Read => winnt::PAGE_READONLY
+        case Access::ReadWrite => winnt::PAGE_READWRITE
+        case Access::ReadExec => winnt::PAGE_EXECUTE_READ
+        case Access::ReadWriteExec => winnt::PAGE_EXECUTE_READWRITE
+        case Access::None => winnt::PAGE_NOACCESS
     }
 }

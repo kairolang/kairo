@@ -10,7 +10,7 @@ fn scaled(a: f64, b: f64) -> i32 {
     return (a * b) as i32
 }
 
-@crash_handler
+@handler(crash)
 fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
     while true { }
 }

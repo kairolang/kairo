@@ -46,8 +46,8 @@ fn main() -> i32 {
 // RUN: { %kairo %s -o %t.exe 2>&1 || true; } | %FileCheck %s --check-prefix=METHOD
 // RUN: { %kairo %s -o %t.exe 2>&1 || true; } | %FileCheck %s --check-prefix=CHAIN
 // FN: instantiation_note_at_use.k:8:{{[0-9]+}}: error [CL001E]: static assertion failed{{.*}}: too wide
-// FN-NEXT: instantiation_note_at_use.k:36:{{[0-9]+}}: note [I900N]: in instantiation of function template specialization '{{.*}}narrow<long>' requested here
+// FN-NEXT: instantiation_note_at_use.k:36:{{[0-9]+}}: note [I900N]: in instantiation of function template specialization '{{.*}}narrow<long{{( long)?}}>' requested here
 // METHOD: instantiation_note_at_use.k:20:{{[0-9]+}}: error [CL001E]: static assertion failed{{.*}}: cell too wide
-// METHOD-NEXT: instantiation_note_at_use.k:37:{{[0-9]+}}: note [I900N]: in instantiation of member function '{{.*}}Cell<long>::check' requested here
+// METHOD-NEXT: instantiation_note_at_use.k:37:{{[0-9]+}}: note [I900N]: in instantiation of member function '{{.*}}Cell<long{{( long)?}}>::check' requested here
 // CHAIN: instantiation_note_at_use.k:26:{{[0-9]+}}: error [CL001E]: static assertion failed{{.*}}: inner too wide
 // CHAIN-NEXT: instantiation_note_at_use.k:38:{{[0-9]+}}: note [I900N]: in instantiation of function template specialization '{{.*}}inner<short>' requested here

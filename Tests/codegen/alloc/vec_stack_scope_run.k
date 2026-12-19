@@ -7,7 +7,7 @@
 // arena's calls and the vector's contents, which are the same with the
 // pass and without it:
 //
-//   built_inside     built and dropped inside @set_scoped_allocator
+//   built_inside     built and dropped inside @allocator
 //   grows_inside     built before the scope, grown past its frame block
 //                    inside it, read after the scope closes
 //   dropped_inside   built before the scope, moved into it and dropped there
@@ -75,7 +75,7 @@ fn counts() -> string {
 @no_inline
 fn built_inside(n: i32) -> i32 {
     var s: i32 = 0
-    @set_scoped_allocator(Bump)
+    @allocator(Bump)
     {
         var v: [i32] = [n, n + 1, n + 2]
         for var i: i32 = 0; i < n; ++i {
@@ -129,7 +129,7 @@ fn grows_inside(n: i32) -> i32 {
 fn dropped_inside(n: i32) -> i32 {
     var v: [i32] = [n, n * 2]
     var s: i32   = v[1]
-    @set_scoped_allocator(Bump)
+    @allocator(Bump)
     {
         var w = v
         s += w[0] + (w.size() as i32)

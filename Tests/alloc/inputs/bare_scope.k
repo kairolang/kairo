@@ -13,7 +13,7 @@ class Bump {
     pub static fn range() -> (unsafe *u8, unsafe *u8) { unsafe { return (&buf[0] as unsafe *u8, (&buf[0] as unsafe *u8) + 64) } }
 }
 
-@set_scoped_allocator(Bump)
+@allocator(Bump)
 fn scoped() { }
 
 fn main() -> i32 {

@@ -31,6 +31,6 @@ fn main() -> i32 {
 // PM:          {{ call }}preserve_mostcc {{.*}}grow_bytes
 
 // PLAIN-LABEL: define {{.*}}push_i32
-// PLAIN-NOT:   preserve_most
+// PLAIN-NOT:   preserve_mostcc
 // PLAIN:       {{ call }}{{.*}}grow_bytes
-// PLAIN-NOT:   preserve_most
+// PLAIN-NOT:   preserve_mostcc

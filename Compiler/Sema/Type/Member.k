@@ -782,11 +782,19 @@ pub class <T: type> MemberTyping {
                 }
 
                 cands->clear()
-                self.dyn()->ml.lookup(
-                    self.dyn()->tu.strip_nullable(owner_ty),
-                    DeclName::op_name_of(k0, k1, k2),
-                    cands,
-                )
+                // A bounded parameter has no members of its own: the
+                // operator named is a bound's requirement (called through
+                // the interface's witness), or a base's own member.
+                var op_name            = DeclName::op_name_of(k0, k1, k2)
+                var op_owner           = self.dyn()->tu.strip_nullable(owner_ty)
+                var op_scopes: [*Type] = self.dyn()->bound_scopes(op_owner)
+                if op_scopes.size() > 0 {
+                    for var oi: usize = 0; oi < op_scopes.size(); ++oi {
+                        self.dyn()->ml.lookup(op_scopes[oi], op_name, cands)
+                    }
+                } else {
+                    self.dyn()->ml.lookup(op_owner, op_name, cands)
+                }
 
                 if k0 == TokenKind::KwFinally {
                     // `x.finally()` is CallTyping's (_type_finally) and never
@@ -2129,6 +2137,15 @@ pub class <T: type> MemberTyping {
             }
 
             recv = view
+        }
+
+        // A `: type` parameter has no members to ask: its `op []` is each
+        // instance's, as its other operators are, so the subscript stays
+        // untyped and the backend checks it per instance.
+        if self.dyn()->tu.duck_param(recv) {
+            self.dyn()->type_of(n->index, &null)
+            self.dyn()->mark_unknown(n)
+            return &null
         }
 
         // `v[i]` on a lane vector or mask: the builtin element access, the

@@ -23,7 +23,7 @@ class Bump {
     pub static fn range() -> (unsafe *u8, unsafe *u8) { unsafe { return (&buf[0] as unsafe *u8, (&buf[0] as unsafe *u8) + 65536) } }
 }
 
-@set_scoped_allocator(Arenas)
+@allocator(Arenas)
 class Log {
     pub var m:     {string: i32}
     pub var items: [i32]
@@ -59,20 +59,20 @@ fn reads(l: *const Log) -> i32 {
 
 fn outer_alias() -> usize {
     var outer = ""
-    @set_scoped_allocator(Bump) {
+    @allocator(Bump) {
         var *p = &outer
         *p = "through a pointer to an outer local ..................".copy()
     }
     return outer.size()
 }
 
-@set_scoped_allocator(Bump)
+@allocator(Bump)
 fn param_alias(out: *string) {
     var *p = out
     *p = "through a pointer copied from a parameter ............".copy()
 }
 
-@set_scoped_allocator(Bump)
+@allocator(Bump)
 fn inner_alias() -> usize {
     var s = ""
     var *p = &s
@@ -86,7 +86,7 @@ struct Pair {
     pub var n: i32
 }
 
-@set_scoped_allocator(Arenas)
+@allocator(Arenas)
 class Holder {
     pub var p: Pair
     pub var t: (string, i32)

@@ -15,12 +15,12 @@ fn main() -> i32 {
     return v[0] + (s.size() as i32) + c - 1
 }
 
-@crash_handler
+@handler(crash)
 fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
     while true { }
 }
 
-@oom_handler
+@handler(oom)
 fn on_oom(size: usize, align: usize) -> ! {
     while true { }
 }

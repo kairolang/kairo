@@ -162,6 +162,7 @@ import AST::Context::DeclContext::DeclContext
 import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::{
     decl_in_generic_scope,
+    decl_is_file_main,
     decl_is_imported,
     decl_is_requirement,
     decl_spec_kind,
@@ -177,10 +178,7 @@ import AST::ExprFacts::callee_decl
 import AST::Kind::ExprKind::ExprKind
 import AST::Kind::StmtKind::StmtKind
 import AST::Kind::TypeKind::TypeKind
-import AST::LangItems::{
-    LangAttrs,
-    entry_point_name,
-}
+import AST::LangItems::LangAttrs
 import AST::Mixin::FFILinkage::LinkageKind
 import AST::Node::Base::{
     AstPattern,
@@ -1173,8 +1171,8 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             return false
         }
 
-        // `main`'s signature is the C runtime's, and nothing calls it twice.
-        if !f->is_method() && self._tu.decl_name(f) == entry_point_name() {
+        // `main`'s signature is the C runtime's: the global entry calls it with those arguments.
+        if decl_is_file_main(f, self.sc->ctx) {
             return false
         }
 
@@ -2696,7 +2694,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// effect, so neither promise allows one. True when it was one.
     priv fn _volatile(self, at: SourceRange, e: *Expr?, const verb: string) -> bool {
         var what = self._volatile_what(e)
-        if what.empty() {
+        if what.is_empty() {
             return false
         }
 

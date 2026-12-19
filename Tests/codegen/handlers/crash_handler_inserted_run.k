@@ -1,12 +1,12 @@
 // The crashes the compiler inserts itself reach the program's
-// `@crash_handler` too: a failed `assert`, a fixed array read past its
+// `@handler(crash)` too: a failed `assert`, a fixed array read past its
 // extent, an integer division by zero. Each hands the handler the message
 // the runtime would have printed, and 134.
 
 ffi "c" import "stdio.h"
 ffi "c" import "stdlib.h"
 
-@crash_handler
+@handler(crash)
 @no_warn(SC391W)
 fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
     unsafe {

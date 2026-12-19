@@ -213,7 +213,8 @@ extend MoveCheck {
     /// (SemaContext::assume); -fstrict-cxx-moves takes it at its worst
     /// instead, unless what could not be inspected is the toolchain's own
     /// library (CxxMoveKind::Assumed), which borrows on an assumption under
-    /// either. A pack parameter is not asked about.
+    /// either. A pack parameter is not asked about; a pointer to non-const
+    /// in a C `...` position is (its body reads it back as any type).
     priv fn _call_cxx(self,
                       n:        *Expressions::CallExpr,
                       f:        *FunctionDecl,
@@ -251,55 +252,97 @@ extend MoveCheck {
                 continue
             }
 
-            // `unsafe &h` for a C++ `T*` is the address of `h` as well.
-            var *x? = self._tu.strip_parens(es[a])
-            while x != &null && isa<Expressions::UnsafeExpr>(x) {
-                x = self._tu.strip_parens(
-                    cast<Expressions::UnsafeExpr>(x)->operand,
-                )
-            }
-
-            var *u? = dyn_cast_if_present<Expressions::UnaryOperatorExpr>(x)
-            var addr = u != &null
-                && !is_null_addr(u->operand)
-                && u->fix == Expressions::UnaryOperatorExpr::Fix::Prefix
-                && (u->is_mode_marker
-                    || u->op_token.kind == TokenKind::OpAmp && u->resolved_op == &null)
-            if addr {
-                x = unwrap!(u)->operand
-            }
-
-            var pl = self._place(x)
-            if pl.d == &null || !pl.whole {
-                continue
-            }
-
-            if !by_ref && !addr {
-                if pl.elem {
-                    continue
-                }
-
-                pl.through()
-            }
-
-            var *vt? = if (by_ref || addr) => (unwrap!(x)->type_) else => pt
-            if !self._may_be_moved(vt) {
-                continue
-            }
-
-            self._cxx_verdict(
+            self._cxx_arg(
                 n,
                 f,
                 name,
-                pl,
+                es[a],
+                by_ref,
+                pt,
                 MoveCheck::_clang_index(f, p) as i32,
+            )
+        }
+
+        // A C `...` argument has no declared type: only a pointer to non-const
+        // can reach what the body reads back as it likes (a value is a copy).
+        if !f->ffi_c_variadic {
+            return
+        }
+
+        for var a: usize = ps.size(); a < es.size(); ++a {
+            var *t? = es[a]->type_
+            if t != &null && unwrap!(t)->canonical != &null {
+                t = unwrap!(t)->canonical
+            }
+
+            var *pt? = if (t != &null) => (self._tu.pointee(t)) else => &null
+            if pt == &null || canon_has_const(pt) {
+                continue
+            }
+
+            self._cxx_arg(
+                n,
+                f,
+                name,
+                es[a],
+                false,
+                pt,
+                MoveCheck::_clang_index(f, null) as i32 + (a - ps.size()) as i32,
             )
         }
     }
 
+    /// The argument `e` of the C++ call `n` to `f`, bound to clang parameter
+    /// `idx` (a `...` argument: past the last) by reference (`by_ref`) or as a
+    /// pointer to `pt`: what the call does to the place it names.
+    priv fn _cxx_arg(self,
+                     n:          *Expressions::CallExpr,
+                     f:          *FunctionDecl,
+                     const name: string,
+                     e:          *Expr,
+                     by_ref:     bool,
+                     pt:         *Type?,
+                     idx:        i32) {
+        // `unsafe &h` for a C++ `T*` is the address of `h` as well.
+        var *x? = self._tu.strip_parens(e)
+        while x != &null && isa<Expressions::UnsafeExpr>(x) {
+            x = self._tu.strip_parens(cast<Expressions::UnsafeExpr>(x)->operand)
+        }
+
+        var *u? = dyn_cast_if_present<Expressions::UnaryOperatorExpr>(x)
+        var addr = u != &null
+            && !is_null_addr(u->operand)
+            && u->fix == Expressions::UnaryOperatorExpr::Fix::Prefix
+            && (u->is_mode_marker
+                || u->op_token.kind == TokenKind::OpAmp && u->resolved_op == &null)
+        if addr {
+            x = unwrap!(u)->operand
+        }
+
+        var pl = self._place(x)
+        if pl.d == &null || !pl.whole {
+            return
+        }
+
+        if !by_ref && !addr {
+            if pl.elem {
+                return
+            }
+
+            pl.through()
+        }
+
+        var *vt? = if (by_ref || addr) => (unwrap!(x)->type_) else => pt
+        if !self._may_be_moved(vt) {
+            return
+        }
+
+        self._cxx_verdict(n, f, name, pl, idx)
+    }
+
     /// `p`'s place among the parameters of the C++ `f`, as clang counts
-    /// them: the receiver is none.
-    priv static fn _clang_index(f: *FunctionDecl, p: *ParamDecl) -> u32 {
+    /// them: the receiver is none; null is one past the last.
+    priv static fn _clang_index(f: *FunctionDecl, p: *ParamDecl?) -> u32 {
         var idx: u32 = 0
         for var q: usize = 0; q < f->params.size(); ++q {
             if f->params[q] == p {
@@ -535,7 +578,8 @@ extend MoveCheck {
     /// (FunctionDecl::move_out) is that part of the argument it was reached
     /// through, returned with the outcomes on which it is moved-from for
     /// the caller to mark (_apply). `ps` / `es` are the parameters bound
-    /// and their arguments. An argument that names no place marks nothing.
+    /// and their arguments (a C `...` function's extra arguments end `es`).
+    /// An argument that names no place marks nothing.
     /// A function with no readable body marks its worst case here, on every
     /// outcome (_call_unseen).
     prot fn _call_leaves(self,

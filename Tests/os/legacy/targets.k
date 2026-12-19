@@ -15,7 +15,7 @@ fn main() -> i32 {
 }
 
 // a bare no-OS build has no runtime to supply the crash path (SC392E)
-@crash_handler
+@handler(crash)
 @no_warn(SC391W)
 fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
     while true { }

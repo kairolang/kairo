@@ -86,6 +86,8 @@ import AST::DeclFacts::{
     decl_pattern,
     fn_body_is_template,
     param_is_plain_value,
+    plain_enum_of,
+    tuple_decl_of,
 }
 import AST::LangItems::{
     LowerTargets,
@@ -123,6 +125,7 @@ import AST::Node::Types::{
 import AST::OperatorFacts::OperatorFacts
 import Codegen::CodegenContext::CodegenContext
 import Codegen::CodegenICE::codegen_ice
+import Codegen::Emit::EmitIR::EmitIR
 import Codegen::Spell::Spell::Speller
 import Codegen::WrapForms::WrapForms
 import Location::SourceRange::SourceRange
@@ -887,6 +890,10 @@ pub class EmitWitness {
         // An array conformer likewise: `const int[2] *` is no type, and
         // `const __kairo_Self *` is the pointer to the array.
         var is_ptr = isa_and_present<PointerType>(canon_unqual(unwrap!(row)->conformer))
+        // A Kairo plain enum is hashed by its value (the Hash lang item's `hash`
+        // in ConformanceChecking::_is_std_hash_slot); a C++ enum keeps std::hash.
+        var *pen?  = plain_enum_of(unwrap!(row)->conformer)
+        var by_val = pen != &null && !decl_is_imported(pen)
         if is_ptr || isa_and_present<FixedArrayType>(canon_unqual(unwrap!(row)->conformer)) {
             self._cg->out()->spell(
                 at,
@@ -952,11 +959,21 @@ pub class EmitWitness {
                 self._waits_for_body(unwrap!(row), unwrap!(m), unwrap!(w)),
             )
 
-            // A tuple's `==` / `hash`, met element-wise
-            // (ConformanceChecking::_tuple_element_miss).
-            if decl_is_requirement(w) && self._tuple_slot(unwrap!(row), unwrap!(m)) {
-                self._tuple_member(unwrap!(row), unwrap!(m), decl)
+            // A member with no conformer's member to call, built as Kairo
+            // on the row (WitnessBodyLowering): a tuple's or an enum with
+            // payloads' `==` / `hash`, written as every lowered body is.
+            var *held? = unwrap!(row)->body_of(i)
+            if held != &null {
+                self._cg->out()->spell(Speller::at(m), decl)
+                EmitIR(self._cg).witness_body(unwrap!(held))
                 continue
+            }
+
+            if unwrap!(row)->bodied() && !unwrap!(row)->bodies_done {
+                self._ice(
+                    Speller::at(m),
+                    "EmitWitness: a tuple's or an enum's row with no bodies built; WitnessBodyLowering builds them in a TU that sees the row, after the enum is laid out, by the end of Sema",
+                )
             }
 
             // The requirement as its own witness: the conformer's builtin
@@ -989,6 +1006,7 @@ pub class EmitWitness {
                 is_ptr,
                 if (fa != &null) => (self._spell->_type(unwrap!(row)->view)) else => "",
                 fa,
+                by_val,
             )
 
             // A comparison met through the operator a use derives it from
@@ -1008,15 +1026,19 @@ pub class EmitWitness {
             // (PanicLowering::_requirement_of), but one method may meet many
             // interfaces, so the witness converts instead, as a widened `fn`
             // value does: `__kairo_pcall<R>` forwards a panic result whole
-            // and makes a plain value (or nothing) Ok.
+            // and makes a plain value (or nothing) Ok. A generator's handle
+            // of a smaller set is widened by the requirement's handle's
+            // converting constructor (PanicYield).
             var *msub? = if (subs[i] != &null) => (subs[i]) else => subst
-            if m->panic_result != &null
+            if (m->panic_result != &null || m->panic_gen != &null)
                 && self._member_ret(w, &null, "") != self._member_ret(
                     m,
                     msub,
                     x,
                 ) {
-                call = self._panic_as(self._member_ret(m, msub, x)) + call + "; })"
+                var want = self._member_ret(m, msub, x)
+                call = if (m->panic_result != &null) => (self._panic_as(want) + call + "; })")
+                       else => want + "(" + call + ")"
             }
 
             self._cg->out()->spell(
@@ -1079,7 +1101,8 @@ pub class EmitWitness {
                     dep:        bool,
                     ptr:        bool                = false,
                     const view: string              = "",
-                    fa:         *FixedArrayType?    = null) -> string {
+                    fa:         *FixedArrayType?    = null,
+                    by_val:     bool                = false) -> string {
         var args = self._forward(m, view, fa)
         if decl_is_requirement(w) {
             // The Hash lang item's `hash` (ConformanceChecking::_is_std_hash_slot,
@@ -1109,6 +1132,8 @@ pub class EmitWitness {
             var hv = "static_cast<" + LowerTargets::cxx_size_t() + ">(" + LowerTargets::cxx_std_hash() + "<" + x + ">{}(*" + LowerTargets::witness_receiver_name() + "))"
             if ptr {
                 hv = "reinterpret_cast<" + LowerTargets::cxx_size_t() + ">(*" + LowerTargets::witness_receiver_name() + ")"
+            } else if by_val {
+                hv = "static_cast<" + LowerTargets::cxx_size_t() + ">(*" + LowerTargets::witness_receiver_name() + ")"
             }
 
             // The two-word library's `hash(const self, @inout h: Hasher)`
@@ -1205,26 +1230,12 @@ pub class EmitWitness {
         return hd != &null && owner != &null && Speller::rep(owner) == Speller::rep(hd)
     }
 
-    /// The tuple record `row`'s conformer is an instance of, or null.
-    priv fn _tuple_decl(self, row: *ConformanceRow) -> *StructDecl? {
-        var *rt? = dyn_cast_if_present<RecordType>(canon_unqual(row->conformer))
-        if rt == &null || rt->decl == &null {
-            return &null
-        }
-
-        var *sd? = dyn_cast_if_present<StructDecl>(
-            Speller::rep(decl_pattern(Speller::rep(rt->decl))),
-        )
-
-        return if (sd != &null && sd->tuple_arity > 0) => (sd) else => &null
-    }
-
     /// `m` on `row` is met element-wise: a tuple conformer, `m` Eq's `op ==`
     /// or the Hash lang item's `hash` (ConformanceChecking::_is_tuple_slot).
     /// Any other requirement a tuple meets with itself (Copyable's `copy`,
     /// through its copy constructor) keeps its own spelling.
     priv fn _tuple_slot(self, row: *ConformanceRow, m: *FunctionDecl) -> bool {
-        if self._tuple_decl(row) == &null {
+        if tuple_decl_of(row->conformer) == &null {
             return false
         }
 
@@ -1284,32 +1295,8 @@ pub class EmitWitness {
             && m->generic_params.size() == 0
     }
 
-    /// Element `t` of tuple `row` meets requirement `m` with the requirement
-    /// itself, a builtin's own operator, per its row in `row`'s bound_rows.
-    /// Not a nested tuple: its `==` is no C++ operator.
-    priv fn _native_in(self, row: *ConformanceRow, t: *Type?, m: *FunctionDecl) -> bool {
-        for var i: usize = 0; i < row->bound_rows.size(); ++i {
-            var *br = row->bound_rows[i]
-            if canon_unqual(br->conformer) != canon_unqual(t) {
-                continue
-            }
-
-            if self._tuple_decl(br) != &null { // a tuple's goes through its own witness.
-                return false
-            }
-
-            for var j: usize = 0; j < br->reqs.size() && j < br->witnesses.size(); ++j {
-                if Speller::rep(br->reqs[j]) == Speller::rep(m) {
-                    return br->witnesses[j] != &null && decl_is_requirement(br->witnesses[j])
-                }
-            }
-        }
-
-        return false
-    }
-
     /// Tuple `row`'s `op ==` `m` is constant: every element is compared in
-    /// place (_native_in) or is a tuple whose own `op ==` is.
+    /// place (ConformanceRow::in_place) or is a tuple whose own `op ==` is.
     priv fn _tuple_constexpr(self, row: *ConformanceRow, m: *FunctionDecl, depth: u32) -> bool {
         var *rt? = dyn_cast_if_present<RecordType>(canon_unqual(row->conformer))
         if rt == &null || depth > 64 {
@@ -1317,7 +1304,7 @@ pub class EmitWitness {
         }
 
         for var i: usize = 0; i < rt->args.size(); ++i {
-            if self._native_in(row, rt->args[i], m) {
+            if row->in_place(rt->args[i], m) {
                 continue
             }
 
@@ -1325,7 +1312,7 @@ pub class EmitWitness {
             for var k: usize = 0; k < row->bound_rows.size(); ++k {
                 var *br = row->bound_rows[k]
                 if canon_unqual(br->conformer) == canon_unqual(rt->args[i])
-                    && self._tuple_decl(br) != &null {
+                    && tuple_decl_of(br->conformer) != &null {
                     nested = self._tuple_constexpr(br, m, depth + 1)
                 }
             }
@@ -1336,57 +1323,6 @@ pub class EmitWitness {
         }
 
         return true
-    }
-
-    /// `decl { return ...; }` for tuple `row`'s `op ==` or `hash`: each
-    /// element through its own witness of the row's interface, in element
-    /// order. `==` stops at the first unequal element; `hash` feeds every
-    /// element to the one Hasher, so the order is part of the hash. The
-    /// element rows are the row's bound_rows, which the plan defines first.
-    priv fn _tuple_member(self, row: *ConformanceRow, m: *FunctionDecl, const decl: string) {
-        var *sd     = unwrap!(self._tuple_decl(row))
-        var *rt     = cast<RecordType>(unwrap!(canon_unqual(row->conformer)))
-        var *wi     = cast<RecordType>(unwrap!(canon_unqual(row->iface)))
-        var *idecl? = Speller::rep(decl_pattern(Speller::rep(wi->decl)))
-        var r       = LowerTargets::witness_receiver_name()
-        var arg     = "" // `op ==`'s other operand, or `hash`'s Hasher.
-        for var i: usize = 0; i < m->params.size(); ++i {
-            var *p = m->params[i]
-            if !is_null_addr(p) && !p->is_self {
-                arg = self._pname(m, p)
-            }
-        }
-
-        var sep  = if (m->is_operator) => (" && ") else => ", "
-        var body = ""
-        for var i: usize = 0; i < rt->args.size() && i < sd->fields.size(); ++i {
-            if i > 0 {
-                body += sep
-            }
-
-            var f = self._spell->leaf(sd->fields[i])
-            // A builtin element has no member for its witness to forward to:
-            // its own `==` is spelled in place, as its witness would.
-            if m->is_operator && self._native_in(row, rt->args[i], m) {
-                body += "(" + r + "." + f + " == " + arg + "." + f + ")"
-                continue
-            }
-
-            body += self._spell->witness_name(idecl) + self._spell->witness_args(
-                self._spell->_type(rt->args[i]),
-                row->iface,
-            ) + "::" + self._spell->witness_member_name(m)
-            if m->is_operator {
-                body += "(" + r + "." + f + ", " + arg + "." + f + ")"
-            } else {
-                body += "(&" + r + "->" + f + ", " + arg + ")"
-            }
-        }
-
-        self._cg->out()->spell(
-            Speller::at(m),
-            decl.copy() + " { return (" + body + "); }",
-        )
     }
 
     /// The constraint under which builtin operator requirement `m` is
@@ -1761,15 +1697,18 @@ pub class EmitWitness {
     /// A requirement may leave a parameter unnamed; the member forwards
     /// it, so it gets a name of its own.
     priv fn _pname(self, m: *FunctionDecl, p: *ParamDecl) -> string {
-        if p->name.imm == u32::MAX {
-            for var k: usize = 0; k < m->params.size(); ++k {
-                if m->params[k] == p {
-                    return LowerTargets::witness_unnamed_param(k)
-                }
-            }
+        var k: usize = 0
+        while k < m->params.size() && m->params[k] != p {
+            ++k
         }
 
-        return self._spell->param_name(p, Speller::fid_of(m))
+        var named = p->name.imm != u32::MAX
+        return LowerTargets::witness_param(
+            if (named) => (self._spell->tok_name(p->name, Speller::fid_of(m))) else => "",
+            named,
+            p->index as usize,
+            k,
+        )
     }
 
     /// Spell the bare Self of `m`'s interface as `self_s` until restored.

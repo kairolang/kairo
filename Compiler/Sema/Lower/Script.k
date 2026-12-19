@@ -549,14 +549,19 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
 
         var *items = &unwrap!(t->program)->items
 
+        // For the driver: two root inputs that write `fn main` are two
+        // entries, whether or not this file is a script.
+        var *main_fn? = self.rules.main_of()
+        if self._root && main_fn != &null {
+            self.sc->main_at = cast<FunctionDecl>(main_fn)->name.range
+        }
+
         // Is this a script at all? A file of declarations and bindings only
         // (a library, or a program with `fn main`) is left exactly as it is.
         var first = self.rules.first_statement()
         if !first.is_valid() {
             return
         }
-
-        var *main_fn? = self.rules.main_of()
 
         if !self._root {
             var b = self.sc->diag->report(

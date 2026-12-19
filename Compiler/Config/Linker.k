@@ -242,6 +242,14 @@ pub class LinkerOptions {
         return self.no_crt && self.no_libs()
     }
 
+    /// --freestanding takes from the sysroot only what the build asks for, so
+    /// an MSVC root that lacks libc++, the CRT or the Windows SDK libraries is
+    /// no error: the link names the libraries and the linker finds them where
+    /// the environment keeps them. A library named with -l is still required.
+    pub fn msvc_libs_optional(self) -> bool {
+        return self.freestanding
+    }
+
     /// The symbol an ELF or Mach-O link names with -e, "" for none. The
     /// default entry (main) is not named when kcc asked for clang's -nostdlib
     /// link (no_def_entry): clang passes no -e there, so ld's own default

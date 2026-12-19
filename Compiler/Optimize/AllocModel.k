@@ -19,7 +19,7 @@
 ///   selects may take it. The family is safe because no annotation lets
 ///   LLVM put one free in place of another. And the program's global
 ///   allocator, the kairo_global_* symbols (Lib/rt/global_alloc.h) that
-///   Global calls when some file sets one with `@set_global_allocator(A)`:
+///   Global calls when some file sets one with `@global_allocator(A)`:
 ///   a family of its own, "kairo_global", since its blocks are A's.
 ///
 ///       mi_malloc_small mi_malloc        alloc, uninitialized
@@ -52,7 +52,7 @@
 ///       (Optimize/AllocSplit.k) gives that arm a path of its own
 ///       where it can, and the facts here then apply on it.
 ///     - The scope frames' functions, called through a pointer: arena,
-///       `@set_scoped_allocator` and user allocators, whose blocks may be
+///       `@allocator` and user allocators, whose blocks may be
 ///       freed in bulk, never one by one.
 ///     - A kairo_global_* symbol in the file that defines it: there it is
 ///       the allocator's own code, which LLVM reads and inlines as any

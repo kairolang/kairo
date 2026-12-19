@@ -75,7 +75,7 @@ fn long_string(n: i32) -> string {
 
 // A string is alive in the scope when the panic leaves it: it is destroyed
 // on the way out, back to the scope, and then the scope closes.
-@set_scoped_allocator(ArenaA)
+@allocator(ArenaA)
 fn fails(k: i32) panic -> i32 {
     var s = long_string(100)
     check(in_arena(0, unsafe (s.data() as unsafe *const u8)), "the string comes from the scope")
@@ -93,7 +93,7 @@ fn inner_fails(k: i32) panic -> i32 {
 }
 
 // The panic comes from a callee and passes through the scoped function.
-@set_scoped_allocator(ArenaA)
+@allocator(ArenaA)
 fn passes_through(k: i32) panic -> i32 {
     var s = long_string(100)
     return inner_fails(k) + (s.size() as i32)
@@ -101,7 +101,7 @@ fn passes_through(k: i32) panic -> i32 {
 
 // A scoped block in a panicking function.
 fn block_fails(k: i32) panic -> i32 {
-    @set_scoped_allocator(ArenaB) {
+    @allocator(ArenaB) {
         var s = long_string(100)
         if k > 0 {
             panic Boom(k)
@@ -140,7 +140,7 @@ fn catch_block(k: i32) -> i32 {
 // A scoped block inside the `try` of the same function.
 fn catch_local(k: i32) -> i32 {
     try {
-        @set_scoped_allocator(ArenaB) {
+        @allocator(ArenaB) {
             var s = long_string(100)
             var r = inner_fails(k)
         }
@@ -178,7 +178,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// A panic raised inside a `@set_scoped_allocator` function or block, or
+// A panic raised inside a `@allocator` function or block, or
 // passing through one from a callee, reaches the caller's `catch` with the
 // scope closed exactly once: the locals alive at the panic are destroyed
 // first, back to the scope, then the guard closes it, all before the catch

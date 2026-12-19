@@ -2107,7 +2107,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         return self.ops.lower_one(b)
     }
 
-    /// `__builtin_memcmp(s.as_ptr(), "<bytes>", n) == 0`.
+    /// `__builtin_memcmp(s.data(), "<bytes>", n) == 0`.
     priv fn _memcmp_eq(self, occ: u32, bytes: *[u8]) -> *Expr {
         var *f = self._builtin(LowerTargets::clang_memcmp())
         var *pu8? = self.sc->types->pointer(

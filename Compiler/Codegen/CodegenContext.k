@@ -87,12 +87,12 @@ pub class EmitOptions {
     /// --no-builtins (--freestanding): no builtin library, so nothing
     /// declares the runtime's crash entries a TU calls (rt/crash.h).
     pub var no_builtins: bool = false
-    /// The program has a `@crash_handler` (PreprocessorOptions::
+    /// The program has a `@handler(crash)` (PreprocessorOptions::
     /// handlers_set): a compiler-inserted crash (a failed `assert`, an
     /// index, a division by zero, the C++ allocation operators' out of
     /// memory) calls it in place of the runtime's entries.
     pub var crash_handler: bool = false
-    /// The program has an `@oom_handler`: the C++ allocation operators ask
+    /// The program has a `@handler(oom)`: the C++ allocation operators ask
     /// it before they give up, and allocate again when it says to.
     pub var oom_handler: bool = false
     /// __KAIRO_STACK_SIZE__, the stack every thread is built for, in bytes;
@@ -246,11 +246,8 @@ pub class CodegenContext {
             var sw = ctx->ci->codegen.test_sema_agreement_swap.copy()
             for var i: usize = 0; i < sw.size(); ++i {
                 if sw.data()[i] == (':' as u8) {
-                    self.opts.agree_swap_from = sw.subslice(0, i)
-                    self.opts.agree_swap_to = sw.subslice(
-                        i + 1,
-                        sw.size() - i - 1,
-                    )
+                    self.opts.agree_swap_from = sw[0..i].copy()
+                    self.opts.agree_swap_to   = sw[i + 1..].copy()
 
                     break
                 }

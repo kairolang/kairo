@@ -1409,6 +1409,14 @@ extend Speller {
                 return ""
             }
 
+            // Kairo's size: 0 for a zero-sized type, which the backend's is not
+            if cast<SizeOfExpr>(e)->instance_sized {
+                return "::" + LowerTargets::kairo_sizeof() + "<" + self._type(
+                    t,
+                    self.pred_subst,
+                ) + ">"
+            }
+
             return "sizeof(" + self._type(t, self.pred_subst) + ")"
         }
 
@@ -1416,6 +1424,13 @@ extend Speller {
             var *t = cast<AlignOfExpr>(e)->type_arg
             if is_null_addr(t) || t->canonical == &null {
                 return ""
+            }
+
+            if cast<AlignOfExpr>(e)->instance_sized {
+                return "::" + LowerTargets::kairo_alignof() + "<" + self._type(
+                    t,
+                    self.pred_subst,
+                ) + ">"
             }
 
             return "alignof(" + self._type(t, self.pred_subst) + ")"

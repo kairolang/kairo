@@ -567,7 +567,7 @@ pub class InterfaceComposition {
 
     /// `id`'s own members, each its own requirement.
     priv fn _own(self, id: *InterfaceDecl, out: *[Requirement]) {
-        var *me? = self._self_instance(id)
+        var *me? = self.tu.self_record(id)
         for var i: usize = 0; i < id->methods.size(); ++i {
             var *m = id->methods[i]
             if is_null_addr(m) || m->is_poisoned() {
@@ -1083,25 +1083,6 @@ pub class InterfaceComposition {
         d.bind_from_record(leaf)
         var *s? = d.substitute(c)
         return if (s != &null) => (canon_unqual(s)) else => c
-    }
-
-    /// `id`'s own instance: record(id) at its own parameters.
-    priv fn _self_instance(self, id: *InterfaceDecl) -> *Type? {
-        var *rep? = NameLookup::representative(id)
-
-        var args: [*Type]
-        for var i: usize = 0; i < id->generic_params.size(); ++i {
-            var *gp = id->generic_params[i]
-            if is_null_addr(gp) {
-                continue
-            }
-
-            args.push(
-                unwrap!(self.sc->types->generic_param(rep, gp->index, gp->is_pack)),
-            )
-        }
-
-        return self.sc->types->record(rep, unsafe &args)
     }
 
     priv fn _iface_of(self, t: *Type) -> *InterfaceDecl? {

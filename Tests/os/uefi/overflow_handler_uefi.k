@@ -1,5 +1,5 @@
 // A thread overruns its 64 KiB stack in an x86_64 UEFI program with a
-// @crash_handler: the handler runs with the overflow's message and the exit
+// @handler(crash): the handler runs with the overflow's message and the exit
 // status 128 + SIGSEGV. Before ExitBootServices the canary under the stack
 // is found damaged at the thread's next switch and the handler runs on the
 // runtime's crash stack (the boot core's, also when the thread ran on a

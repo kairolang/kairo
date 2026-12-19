@@ -550,15 +550,17 @@ extend CompilerInstance {
         return dir + "/" + exe
     }
 
-    /// The second script of a link is an error at its first statement,
-    /// with a note at the first script's (TUResult::script_at). One error
-    /// per extra script; the first one found in input order is the one the
-    /// others are measured against.
-    priv fn _reject_second_script(self, const result: BatchResult) {
+    /// The second entry of a link (a script, TUResult::script_at, or a file
+    /// that writes `fn main`, TUResult::main_at) is an error at its first
+    /// statement or its `main`, with a note at the first one's. One error
+    /// per extra entry; the first one found in input order is the one the
+    /// others are measured against. Only a command-line input counts: an
+    /// imported file's `main` is a function (TranslationUnit::root_input).
+    priv fn _reject_second_entry(self, const result: BatchResult) {
         var first: isize = -1
         for var i: usize = 0; i < result.tu_results.size(); ++i {
             var *r = &result.tu_results[i]
-            if !r->script_at.is_valid() {
+            if !r->script_at.is_valid() && !r->main_at.is_valid() {
                 continue
             }
 
@@ -570,18 +572,39 @@ extend CompilerInstance {
             var *p = &result.tu_results[first as usize]
             var a  = Path(p->path).filename()
             var b  = Path(r->path).filename()
+            var at = if (r->script_at.is_valid()) => (r->script_at) else => r->main_at
+            var pat = if (p->script_at.is_valid()) => (p->script_at) else => p->main_at
+            if p->script_at.is_valid() && r->script_at.is_valid() {
+                var d = self._diag->report(
+                    DiagID::SC142E,
+                    at.start,
+                    f"two script files in one program: '{b}' and '{a}' each run top-level statements as 'main'",
+                )
+
+                d.first(at)
+                d.note(
+                    DiagCode(DiagID::SC142N),
+                    pat.start,
+                    f"'{a}' is a script: its first top-level statement is here",
+                )->child_first(pat)
+                d.emit()
+                continue
+            }
+
+            var wb = if (r->script_at.is_valid()) => ("runs top-level statements as 'main'")
+                     else => "defines 'main'"
+            var wa = if (p->script_at.is_valid()) => ("runs top-level statements as 'main'")
+                     else => "defines 'main'"
             var d = self._diag->report(
-                DiagID::SC142E,
-                r->script_at.start,
-                f"two script files in one program: '{b}' and '{a}' each run top-level statements as 'main'",
+                DiagID::SC499E,
+                at.start,
+                f"two entry points in one program: '{b}' {wb} and '{a}' {wa}",
             )
 
-            d.first(r->script_at)
-            d.note(
-                DiagCode(DiagID::SC142N),
-                p->script_at.start,
-                f"'{a}' is a script: its first top-level statement is here",
-            )->child_first(p->script_at)
+            var here = if (p->script_at.is_valid()) => (f"'{a}' is a script: its first top-level statement is here")
+                       else => f"'{a}' defines 'main' here"
+            d.first(at)
+            d.note(DiagCode(DiagID::SC499N), pat.start, here)->child_first(pat)
             d.emit()
         }
     }
@@ -694,12 +717,12 @@ extend CompilerInstance {
     ///
     /// On with --global-allocator-set or a -D naming the macro (same
     /// meaning), or when a linked object's ABI note says its file set it,
-    /// else when a file the inputs reach writes `@set_global_allocator(` at
+    /// else when a file the inputs reach writes `@global_allocator(` at
     /// file scope (_program_attrs).
     ///
     /// The handler macros (LowerTargets::handler_set_macro) are settled by
     /// the same walk and for the same reason: the builtin library calls the
-    /// program's `@oom_handler`, `@crash_handler` or `@signal_handler` only
+    /// program's `@handler(oom)`, `@handler(crash)` or `@handler(signal)` only
     /// in a build that defines the kind's macro, and every TU must agree. On
     /// with a -D naming the macro, else when a file the inputs reach writes
     /// the attribute at file scope. One inside an `eval if` is not counted:
@@ -840,7 +863,7 @@ extend CompilerInstance {
     }
 
     /// What the file `fid` says of the whole program, as _settle_global_
-    /// allocator's bits: bit 0 when it writes `@set_global_allocator(` at
+    /// allocator's bits: bit 0 when it writes `@global_allocator(` at
     /// file scope, the one place ASTParse takes it (outside every brace);
     /// bit 1 + k when it writes handler k's attribute there, where a
     /// handler that is always part of the program stands. A comment or a
@@ -848,10 +871,10 @@ extend CompilerInstance {
     /// searched first, and only a file that holds a name is lexed. A file
     /// with no bytes on disk (a virtual buffer) says nothing.
     priv fn _program_attrs(self, fid: u32) -> u8 {
-        var name   = LangAttrs::set_global_allocator()
+        var name   = LangAttrs::global_allocator()
         var file   = self._sm->get_filename(fid)
         var alloc  = LinkFS::contains_bytes(file, name)
-        var hooked = LinkFS::contains_bytes(file, LangAttrs::handler_suffix())
+        var hooked = LinkFS::contains_bytes(file, LangAttrs::handler_attr())
         if !alloc && !hooked {
             return 0
         }
@@ -871,7 +894,9 @@ extend CompilerInstance {
         // to compile, for a handler) and a false negative is SC140E or
         // SC389E. The name is read from the source text, since the scan's
         // own immediate table is not the one TokenText resolves through.
-        var out:       u8    = 0
+        var out: u8 = 0
+        // `@handler (` just read: the next identifier is the kind.
+        var kind_next        = false
         var prev2            = TokenKind::TkEof
         var prev1            = TokenKind::TkEof
         var prev1_tok: Token
@@ -883,15 +908,31 @@ extend CompilerInstance {
                 continue
             }
 
+            if kind_next {
+                kind_next = false
+                var hk = HandlerKind::COUNT
+                if k == TokenKind::LitIdentifier {
+                    hk = LangAttrs::handler_from_word(
+                        self._sm->get_text(tok.range),
+                    )
+                }
+
+                if hk != HandlerKind::COUNT {
+                    out |= (2 as u8) << (hk as u8)
+                }
+            }
+
             if prev2 == TokenKind::OpAt && prev1 == TokenKind::LitIdentifier {
                 var word = self._sm->get_text(prev1_tok.range)
                 if alloc && k == TokenKind::OpLParen && depth <= 0 && word == name {
                     out |= 1
                 }
 
-                var hk = LangAttrs::handler_kind(word)
-                if hooked && depth <= 0 && hk != HandlerKind::COUNT {
-                    out |= (2 as u8) << (hk as u8)
+                if hooked
+                    && k == TokenKind::OpLParen
+                    && depth <= 0
+                    && word == LangAttrs::handler_attr() {
+                    kind_next = true
                 }
             }
 
@@ -910,7 +951,7 @@ extend CompilerInstance {
     }
 
     /// A program has one global allocator: a second file of the link that
-    /// writes `@set_global_allocator` is an error at it, with a note at the
+    /// writes `@global_allocator` is an error at it, with a note at the
     /// first (TUResult::global_alloc_at). kld would refuse the link anyway
     /// (both define the kairo_global_* symbols strongly), but naming the
     /// two lines beats naming two objects. Objects built apart still reach
@@ -983,7 +1024,7 @@ extend CompilerInstance {
                 names.push(self._object_module(o->copy()))
             }
 
-            var text = "the global allocator is set twice (@set_global_allocator)"
+            var text = "the global allocator is set twice (@global_allocator)"
             if names.size() >= 2 {
                 text = text + f": by {names[0]} and by {names[1]}"
             }

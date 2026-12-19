@@ -24,9 +24,7 @@
 ///     The destructor is `fn op finally(self)`. The parser keys
 ///     `fn op delete(self)` as `op finally` (so nothing else sees it) and
 ///     records where `delete` was (FunctionDecl::old_dtor_at); this pass
-///     reports it, S090E with the fix-it, except in the builtin / std
-///     library, which migrates on its own schedule. (That exemption is
-///     temporary: remove it once Lib/ spells `op finally`.)
+///     reports it, S090E with the fix-it, in every file.
 ///
 ///   Phase: CHECK (after T; before ExprTyper)
 ///
@@ -50,8 +48,7 @@ import Sema::SemaContext::{
 import Support::NullAddr::is_null_addr
 
 pub class ClassAllocatorCheck derives RecursiveASTVisitor<ClassAllocatorCheck> {
-    pub var  sc:   *SemaContext
-    priv var _lib: bool         = false
+    pub var sc: *SemaContext
 
     fn ClassAllocatorCheck(self, sc: *SemaContext) {
         self.sc = sc
@@ -64,7 +61,6 @@ pub class ClassAllocatorCheck derives RecursiveASTVisitor<ClassAllocatorCheck> {
             return
         }
 
-        self._lib = self.sc->in_library()
         self.run(tu)
     }
 
@@ -73,7 +69,7 @@ pub class ClassAllocatorCheck derives RecursiveASTVisitor<ClassAllocatorCheck> {
             return true
         }
 
-        if n->old_dtor_at.is_valid() && !self._lib {
+        if n->old_dtor_at.is_valid() {
             var at = n->old_dtor_at
             var b = self.sc->diag->report(
                 DiagID::S090E,

@@ -39,7 +39,7 @@ pub fn uri_to_path(const uri: string) -> string {
     }
 
     if (out.size() >= 3) && (out.data()[0] == ('/' as u8)) && (out.data()[2] == (':' as u8)) {
-        out = out.subslice(1, out.size() - 1).copy()
+        out = out[1..].copy()
     }
 
     return out

@@ -4,12 +4,12 @@
 /// arena, leaving it by value: SC368E.
 ///
 ///   \detail
-///     A scope (`@set_scoped_allocator(A)` on a function or block, or a
+///     A scope (`@allocator(A)` on a function or block, or a
 ///     hand-written `__builtin_set_scoped_allocator<A>`) serves every allocation made while
 ///     it is open. A block still out when it closes goes on being grown and
 ///     freed by the scope's allocator, but closing lets that allocator use
 ///     the memory again (`A::leave`). A method of a
-///     `@set_scoped_allocator(A)` class or struct allocates from the
+///     `@allocator(A)` class or struct allocates from the
 ///     object's arena, which is freed with the object (Lib/builtin/base/
 ///     alloc.k). A string, a container, or any value whose destructor frees
 ///     memory, built in either and kept past it, holds blocks that another
@@ -56,6 +56,12 @@
 ///         would point into memory the allocator may reuse after the scope.
 ///         `v = w` needs no rule of its own: the store rule above reports an
 ///         owning value stored to an outer local.
+///
+///     A by-value parameter, or a part that lives in it, may be changed and
+///     stored to in a scope that closes with the function's body: the
+///     parameter is destroyed as soon as the body ends, before anything else
+///     allocates, and its blocks go back to the scope's allocator. In a
+///     scope that closes earlier the body can still read it.
 ///
 ///     A pointer local stands for what its initializer points at
 ///     (`var p = &l.items`, `var p = out`); one assigned after it is
@@ -156,6 +162,7 @@ import Sema::Check::ScopePlace::{
     address_operand,
     end_block_locals,
     holds_pointer,
+    own_copy,
     place_home,
     pointee_home,
     pointer_target,
@@ -169,6 +176,35 @@ import Sema::SemaContext::{
 import Sema::Type::TypeUtil::TypeUtil
 import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
+
+/// A value of `t` owns memory: its destructor is not trivial (the
+/// lifecycle fact), and it is not an arena record, whose blocks stay in its
+/// own arena.
+pub fn owns_memory(sc: *SemaContext, tu: *TypeUtil, t: *Type?) -> bool {
+    if t == &null || t->canonical == &null || unwrap!(t->canonical)->is_dependent() {
+        return false
+    }
+
+    if lifecycle_of(sc)->facts_of_type(t->canonical).trivial_dtor != LifecycleTri::No {
+        return false
+    }
+
+    return !is_arena_record(sc, tu, tu->record_decl(t->canonical))
+}
+
+/// `d` (or its pattern) carries `@allocator`: it has the arena
+/// field the attribute adds.
+pub fn is_arena_record(sc: *SemaContext, tu: *TypeUtil, d: *Decl?) -> bool {
+    if d == &null {
+        return false
+    }
+
+    return ScopedAllocatorExpand::arena_field(
+        sc->well_known,
+        tu->pattern_of(d),
+        false,
+    ) != &null
+}
 
 /// An open scope or arena: its guard, the index of the guard in the
 /// function's locals (every local before it outlives it), the depth of the
@@ -441,16 +477,13 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
             return true
         }
 
-        var why = store_phrase(
-            &self._tu,
-            self._home(
-                n->lhs,
-                self._scopes.size() - 1,
-                self._top().record != &null,
-            ),
-            self._where(),
-            self._where(),
-        )
+        var si = self._scopes.size() - 1
+        var r  = self._home(n->lhs, si, self._top().record != &null)
+        if self._dies_at_close(r, si) {
+            return true
+        }
+
+        var why = store_phrase(&self._tu, r, self._where(), self._where())
 
         if why != "" {
             self._report_scope(n->rhs, why)
@@ -649,6 +682,23 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
         )
     }
 
+    /// A place rooted at `r` goes away as scope `si` closes: it is the
+    /// function's own copy of a by-value parameter, and the scope closes with
+    /// the body. Only other guards may come before the scope's, as a local
+    /// declared there outlives it and may read the parameter when it dies.
+    /// An `async` function's parameters live in its frame, which is freed
+    /// later and maybe on another thread. An object's arena is not such a
+    /// scope: once it closes its blocks are no longer routed to it.
+    priv fn _dies_at_close(self, const r: PlaceRoot, si: usize) -> bool {
+        var *f? = self._fn
+        return self._scopes[si].kind == ScopeGuardKind::Scope
+            && self._scopes[si].depth == 1
+            && self._scopes[si].at == si
+            && f != &null
+            && !f->is_async()
+            && own_copy(&self._tu, r)
+    }
+
     /// The locals declared before open scope `si`'s guard.
     priv fn _outer_decls(self, si: usize) -> [*Decl?] {
         var outer: [*Decl?] = []
@@ -689,7 +739,8 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
     /// parameter or `self` of the function, a static, or what a pointer
     /// parameter points at, which was made before the call. A block
     /// allocated there comes from the scope, so an empty container would
-    /// hold the scope's memory past its end. Any other root reached through
+    /// hold the scope's memory past its end; a by-value parameter that goes
+    /// away as the scope closes may. Any other root reached through
     /// a pointer it holds (a pointer local) is not followed. `whole`: the
     /// value is the root, or the pointer parameter's pointee, itself. True
     /// when reported.
@@ -711,6 +762,10 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
         }
 
         if r.home == PlaceHome::Unknown || r.home == PlaceHome::Inner || r.decl == &null {
+            return false
+        }
+
+        if self._dies_at_close(r, si) {
             return false
         }
 
@@ -977,33 +1032,14 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
         return self._owns(e->type_)
     }
 
-    /// A value of `t` owns memory: its destructor is not trivial (the
-    /// lifecycle fact), and it is not an arena record, whose blocks stay in
-    /// its own arena.
+    /// A value of `t` owns memory (owns_memory).
     priv fn _owns(self, t: *Type?) -> bool {
-        if t == &null || t->canonical == &null || unwrap!(t->canonical)->is_dependent() {
-            return false
-        }
-
-        if lifecycle_of(self.sc)->facts_of_type(t->canonical).trivial_dtor != LifecycleTri::No {
-            return false
-        }
-
-        return !self._is_arena_record(self._tu.record_decl(t->canonical))
+        return owns_memory(self.sc, &self._tu, t)
     }
 
-    /// `d` (or its pattern) carries `@set_scoped_allocator`: it has the
-    /// arena field the attribute adds.
+    /// `d` (or its pattern) is an arena record (is_arena_record).
     priv fn _is_arena_record(self, d: *Decl?) -> bool {
-        if d == &null {
-            return false
-        }
-
-        return ScopedAllocatorExpand::arena_field(
-            self.sc->well_known,
-            self._tu.pattern_of(d),
-            false,
-        ) != &null
+        return is_arena_record(self.sc, &self._tu, d)
     }
 
     /// The record (pattern) `f` is a member of, through an `extend` too;

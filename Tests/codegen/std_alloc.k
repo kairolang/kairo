@@ -1,24 +1,17 @@
-// Raw allocation with `std::alloc<T>(bytes)` and `std::free(p)`, each in an
-// unsafe context (pointers.mdx; unsafe.mdx: `var buf: unsafe *u8 = unsafe
-// std::alloc<u8>(1024)`).
-//
-// XFAIL: *
-// `std::alloc` / `std::free` do not exist.
-// Today: R025E "no member named
-// 'alloc' in module 'std'" (and 'free'). When they land they must require an
-// unsafe context: the docs' Buffer example in classes-lifecycle.mdx calls
-// them without one, filed as a docs bug. When it XPASSes, delete the XFAIL --
-// the run below is already the real assertion.
+// Raw allocation in the documented spelling: the allocation attributes
+// @alloc(size:, align:) and @free(size:, align:) p (library/std mem,
+// attributes-builtin). They have no function form. Typed access casts the
+// unsafe *u8 to unsafe *i32 inside an unsafe context.
 
 import std
 
 fn main() -> i32 {
-    var raw: unsafe *i32 = unsafe std::alloc<i32>(sizeof i32 * 2)
+    var raw: unsafe *i32 = unsafe (@alloc(size: sizeof i32 * 2, align: alignof i32) as unsafe *i32)
     unsafe { *raw = 40 }
     unsafe { *(raw + 1) = 2 }
     var r: i32
     unsafe { r = *raw + *(raw + 1) }
-    unsafe std::free(raw)
+    unsafe { @free(size: sizeof i32 * 2, align: alignof i32) (raw as unsafe *u8) }
     return r
 }
 

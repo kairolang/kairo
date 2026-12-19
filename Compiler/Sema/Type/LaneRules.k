@@ -981,7 +981,7 @@ pub fn lane_form_kind(const name: string) -> LaneFormKind {
         return LaneFormKind::Unknown
     }
 
-    var w = name.subslice(15, name.size() - 15)
+    var w = name[15..].copy()
     for var i: u8 = 0; i < (LaneFormKind::Unknown as u8); ++i {
         var k = (i as LaneFormKind)
         if lane_form_word(k) == w {

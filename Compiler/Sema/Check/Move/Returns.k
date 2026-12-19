@@ -58,6 +58,7 @@ import Sema::Check::Move::Exits
 import Sema::Check::Move::Flow
 import Sema::Check::Move::Frames::CondStates
 import Sema::Check::Move::MoveCheck::MoveCheck
+import Sema::Check::Move::Pending
 import Sema::Check::Move::Places
 import Sema::Check::Move::Report
 import Sema::Check::Move::State::move_join
@@ -232,6 +233,20 @@ extend MoveCheck {
         return MOVE_ON_OTHER
     }
 
+    /// `v` names the receiver of the method being checked, outside a closure.
+    priv fn _returned_self(self, v: *Expr?) -> bool {
+        var *x? = self._tu.strip_parens(v)
+        if self._closure != &null || !isa_and_present<NamedIdentExpr>(x) {
+            return false
+        }
+
+        var *p? = dyn_cast_if_present<ParamDecl>(
+            cast<NamedIdentExpr>(unwrap!(x))->resolved_decl,
+        )
+
+        return p != &null && p->is_self
+    }
+
     /// `v` names a by-reference parameter (_by_ref_param) of a MOVE type.
     priv fn _returned_ref_param(self, v: *Expr) -> bool {
         var *p? = dyn_cast_if_present<ParamDecl>(
@@ -251,6 +266,28 @@ extend MoveCheck {
     /// (_through_identity), elision included.
     prot fn _return_value(self, v_in: *Expr?) {
         var *v? = self._through_identity(v_in)
+        // `return self` is no local C++ moves on its own: the receiver is
+        // the caller's object, an lvalue C++ copies unless it is cast. A MOVE
+        // receiver moves out of it, and the call leaves the caller's object
+        // moved-from (_record_out). A COPY one copies. One whose category the
+        // instance decides moves where it cannot copy (_dependent_transfer).
+        if v != &null && !v->is_poisoned() && self._returned_self(v) {
+            if moves_on_pass(self.sc, v->type_) {
+                self._transfer(
+                    v,
+                    "out of the function",
+                    if (self._fn != &null) => (self._fn->return_type) else => &null,
+                )
+
+                return
+            }
+
+            self._dependent_transfer(
+                v,
+                self._fn != &null && self._same_type(self._fn->return_type, v->type_),
+            )
+        }
+
         // An `@inout` or C++ `T&` parameter is no local C++ moves on its
         // own: returning a MOVE one is a transfer out of the caller's
         // object, which the call then leaves moved-from (_record_out).

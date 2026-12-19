@@ -4,7 +4,7 @@
 
 import self::other
 
-@oom_handler
+@handler(oom)
 fn on_oom(size: usize, align: usize) -> bool {
     return false
 }

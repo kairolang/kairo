@@ -1,5 +1,5 @@
 // sys::cpu type-checks on UEFI, where x86 asks CPUID and aarch64 reads the ID registers.
-// Warnings are not checked: a UEFI program with no @crash_handler gets one.
+// Warnings are not checked: a UEFI program with no @handler(crash) gets one.
 
 fn main() -> i32 {
     return 0

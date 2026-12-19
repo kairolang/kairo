@@ -3,8 +3,8 @@
 // an empty container would take its first block from the scope. Positives:
 // a method that is not const called through the pointer (the attribute on
 // the function, and on a block), an element store through it, and a part of
-// the pointee. A by-value parameter grown in the scope stays an error: it is
-// dropped after the scope closes. Negatives: a pointer to const, a const
+// the pointee. Negatives: a by-value parameter grown in the scope, it is
+// dropped before the scope closes, a pointer to const, a const
 // method through the pointer, the same call with no scope open, and a
 // pointer local of the scope that points at a value of the scope.
 
@@ -25,38 +25,38 @@ struct Holder {
     pub var items: [i32]
 }
 
-@set_scoped_allocator(Arena)
+@allocator(Arena)
 fn g(v: *[i32]) {
     v->push(1)
 }
 
 fn in_block(v: *[i32]) {
-    @set_scoped_allocator(Arena) {
+    @allocator(Arena) {
         v->push(2)
     }
 }
 
-@set_scoped_allocator(Arena)
+@allocator(Arena)
 fn store(v: *[i32]) {
     (*v)[0] = 3
 }
 
-@set_scoped_allocator(Arena)
+@allocator(Arena)
 fn part(h: *Holder) {
     h->items.push(4)
 }
 
-@set_scoped_allocator(Arena)
+@allocator(Arena)
 fn f(v: [i32]) {
     v.push(5)
 }
 
-@set_scoped_allocator(Arena)
+@allocator(Arena)
 fn reads(v: *const [i32]) -> usize {
     return v->size()
 }
 
-@set_scoped_allocator(Arena)
+@allocator(Arena)
 fn const_call(v: *[i32]) -> usize {
     return v->size()
 }
@@ -65,7 +65,7 @@ fn no_scope(v: *[i32]) {
     v->push(6)
 }
 
-@set_scoped_allocator(Arena)
+@allocator(Arena)
 fn own_value() {
     var mine: [i32] = []
     var *p = &mine
@@ -88,6 +88,3 @@ fn main() -> i32 { return 0 }
 // CHECK: alloc_scope_pointer_param.k:46:5: error [SC368E]: '[i32]' owns memory, and 'push', which is not 'const', is called on a part of the value the parameter 'h' points at inside an allocator scope that the value the parameter 'h' points at outlives; a block allocated there comes from the scope's allocator, which may reuse its memory once the scope closes
 // CHECK: alloc_scope_pointer_param.k:45:9: note [SC368N]: the parameter 'h' is declared here; the value it points at was made before the allocator scope opened
 // CHECK: alloc_scope_pointer_param.k:44:1: note [SC368N]: the allocator scope opens here
-// CHECK: alloc_scope_pointer_param.k:51:5: error [SC368E]: '[i32]' owns memory, and 'push', which is not 'const', is called on the parameter 'v' inside an allocator scope that the parameter 'v' outlives; a block allocated there comes from the scope's allocator, which may reuse its memory once the scope closes
-// CHECK: alloc_scope_pointer_param.k:50:6: note [SC368N]: the parameter 'v' is declared here, outside the allocator scope
-// CHECK: alloc_scope_pointer_param.k:49:1: note [SC368N]: the allocator scope opens here

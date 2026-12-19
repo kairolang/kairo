@@ -124,7 +124,7 @@ fn long_string(n: i32) -> string {
 
 // A free function: `@create`, a string, a vector and a hash map built in it
 // all come from the scope, and go back to it.
-@set_scoped_allocator(ArenaA)
+@allocator(ArenaA)
 fn free_fn() -> i64 {
     check(enters[0] == 1 && leaves[0] == 0, "the scope is open in the body")
     var *n = @create Node(5i64)
@@ -148,7 +148,7 @@ class Shop {
     pub var made: i64 = 0
 
     // A method.
-    @set_scoped_allocator(ArenaB)
+    @allocator(ArenaB)
     fn stock(self, k: i64) -> i64 {
         var *n = @create Node(k)
         check(in_arena(1, addr(n)), "@create in a scoped method comes from the scope")
@@ -158,7 +158,7 @@ class Shop {
     }
 
     // A static method.
-    @set_scoped_allocator(ArenaA)
+    @allocator(ArenaA)
     static fn make(k: i64) -> i64 {
         var *n = @create Node(k)
         check(in_arena(0, addr(n)), "@create in a scoped static method comes from the scope")
@@ -172,7 +172,7 @@ class Shop {
 class Tracked {
     pub var v: i64 = 0
 
-    @set_scoped_allocator(ArenaA)
+    @allocator(ArenaA)
     fn Tracked(self, k: i64) {
         var *n = @create Node(k)
         check(in_arena(0, addr(n)), "@create in a scoped constructor comes from the scope")
@@ -182,7 +182,7 @@ class Tracked {
 
     @move fn Tracked(self, other: Self) = default
 
-    @set_scoped_allocator(ArenaB)
+    @allocator(ArenaB)
     fn op finally(self) {
         var *n = @create Node(self.v)
         check(in_arena(1, addr(n)), "@create in a scoped destructor comes from the scope")
@@ -191,7 +191,7 @@ class Tracked {
 }
 
 // A generic function: each instance opens the scope.
-@set_scoped_allocator(ArenaB)
+@allocator(ArenaB)
 fn <T> boxed(x: T) -> T {
     var *p = @create T(x)
     check(in_arena(1, unsafe (p as unsafe *const u8)), "@create in a scoped generic function comes from the scope")
@@ -201,7 +201,7 @@ fn <T> boxed(x: T) -> T {
 }
 
 // An early return closes the scope as falling off the end does.
-@set_scoped_allocator(ArenaA)
+@allocator(ArenaA)
 fn early(stop: bool) -> i32 {
     var *n = @create Node(1i64)
     if stop {
@@ -213,12 +213,12 @@ fn early(stop: bool) -> i32 {
 }
 
 // An expression body with a written return type.
-@set_scoped_allocator(ArenaB)
+@allocator(ArenaB)
 fn expr_body() -> usize = long_string(100).size()
 
 // Each activation opens its own scope, on its own slice; the block of every
 // level is freed to its own level.
-@set_scoped_allocator(Levels)
+@allocator(Levels)
 fn depth(n: usize) -> usize {
     var *p = @create Node(n as i64)
     check(level_of(addr(p)) == lv_level - 1, "each activation allocates from its own scope")
@@ -273,7 +273,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// `@set_scoped_allocator(A)` on a free function, a method, a static method,
+// `@allocator(A)` on a free function, a method, a static method,
 // a constructor, a destructor, a generic function and an expression-bodied
 // function opens an
 // __builtin_set_scoped_allocator<A> for the body: every allocation in it (`@create`, a

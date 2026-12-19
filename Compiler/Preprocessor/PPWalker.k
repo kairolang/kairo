@@ -1142,7 +1142,7 @@ pub class PPWalker {
             var text = self._ctx->get_spelling(t.range)
             var what = if (text.size() > 0
                            && text.data()[0] >= 0x20
-                           && text.data()[0] < 0x7f) => (f"character '{text.subslice(0, 1)}'")
+                           && text.data()[0] < 0x7f) => (f"character '{text[0..1].copy()}'")
                        else => "character U+007F"
             var b = self._diag->report(
                 DiagCode(DiagID::S011E),

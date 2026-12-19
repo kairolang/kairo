@@ -1,6 +1,6 @@
 // A call through a raw `unsafe fn` field passes its arguments in registers
-//. ScopeFrame (Lib/builtin/base/alloc.k) holds its allocator's
-// functions as `unsafe fn` pointers, so `f->alloc(size, align)` is one
+//. A frame struct that holds its allocator's functions as `unsafe fn`
+// pointers (as the scope allocator's frame does) makes `f->alloc(size, align)` one
 // indirect call with `size` and `align` moved into the argument registers.
 // As `fn` values (`__kairo_fn`, three words) the same call loaded the
 // object word, branched on it, and spilled both arguments to the stack to
@@ -9,9 +9,14 @@
 // jump. `through_frame` is never called here, so -O2 keeps its body as
 // written.
 
-import builtin::base::alloc::ScopeFrame
+struct RawFrame {
+    var alloc:   unsafe fn(usize, usize) -> unsafe *u8
+    var free:    unsafe fn(unsafe *u8, usize, usize)
+    var resize:  unsafe fn(unsafe *u8, usize, usize, usize) -> bool
+    var realloc: unsafe fn(unsafe *u8, usize, usize, usize) -> unsafe *u8
+}
 
-fn through_frame(f: unsafe *ScopeFrame, size: usize, align: usize) -> unsafe *u8 {
+fn through_frame(f: unsafe *RawFrame, size: usize, align: usize) -> unsafe *u8 {
     unsafe { return f->alloc(size, align) }
 }
 

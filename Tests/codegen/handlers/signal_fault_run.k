@@ -1,4 +1,4 @@
-// A fatal signal the kernel raises reaches the program's `@signal_handler`,
+// A fatal signal the kernel raises reaches the program's `@handler(signal)`,
 // with the message and the signal's number: a write through a null pointer
 // (SIGSEGV), a SIGFPE (Kairo's own integer division is checked and never
 // faults, so this one is raised), and a stack overflow, which the handler
@@ -9,7 +9,7 @@ ffi "c" import "stdlib.h"
 ffi "c" import "signal.h"
 ffi "c" import "unistd.h"
 
-@signal_handler
+@handler(signal)
 @no_warn(SC391W)
 fn on_signal(msg: *const u8, len: usize, signal: i32) -> ! {
     unsafe {

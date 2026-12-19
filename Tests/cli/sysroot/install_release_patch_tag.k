@@ -10,7 +10,7 @@ fn main() -> i32 { return 0 }
 // REQUIRES: shell
 // RUN: rm -rf %t && mkdir -p %t/gh/download/v7.7.7 %t/gh/download/v7.8.9-patch.10 %t/empty
 // RUN: for v in 7.7.7 7.8.9; do mkdir -p %t/src/kairo-$v-x86_64-linux-musl/bin && { echo '#!/bin/sh'; echo "echo kairo-$v"; } > %t/src/kairo-$v-x86_64-linux-musl/bin/kairo && chmod +x %t/src/kairo-$v-x86_64-linux-musl/bin/kairo; done
-// RUN: cd %t/src && tar -cJf %t/gh/download/v7.7.7/kairo-7.7.7-x86_64-linux-musl.tar.xz kairo-7.7.7-x86_64-linux-musl && tar -cJf %t/gh/download/v7.8.9-patch.10/kairo-7.8.9-x86_64-linux-musl.tar.xz kairo-7.8.9-x86_64-linux-musl
+// RUN: cd %t/src && tar -cJf ../gh/download/v7.7.7/kairo-7.7.7-x86_64-linux-musl.tar.xz kairo-7.7.7-x86_64-linux-musl && tar -cJf ../gh/download/v7.8.9-patch.10/kairo-7.8.9-x86_64-linux-musl.tar.xz kairo-7.8.9-x86_64-linux-musl
 // RUN: for d in v7.7.7 v7.8.9-patch.10; do cd %t/gh/download/$d && { sha256sum kairo-*.tar.xz || shasum -a 256 kairo-*.tar.xz; } > SHA256SUMS; done
 // RUN: printf '[{"id":3,"tag_name":"v7.8.9-patch.2","draft":false},{"id":2,"tag_name":"v7.8.9-patch.10","assets":[{"name":"x"}]},{"id":1,"tag_name":"v7.8.9-patch.1"},{"id":9,"tag_name":"v7.8.90-patch.99"},{"id":8,"tag_name":"v7.8.9-patch.x"},{"id":7,"tag_name":"v7.8.9"}]' > %t/gh/releases.json
 //

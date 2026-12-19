@@ -43,12 +43,15 @@
 ///
 ///     A method, not a static: a field default keeps the type body's scope
 ///     (Compiler/Spec/Pipeline.md, the explicit-qualifier rule), so it may name another
-///     member bare, and EmitIR's spelling of that member is read through
-///     `this`. C++ runs default member initializers in declaration order,
-///     so a member named this way is already built when it is read
-///     provided it is declared earlier; InitCheck rejects any other. `self`
-///     itself is not in scope in an initializer (R020E), so the body never
-///     names the minted one.
+///     field bare, and the body reads that field through the minted `self`
+///     (`a + 1` -> `self.a + 1`), the one form every later pass and EmitIR
+///     know a field read by: bare, a generic record's field has no name
+///     without the record's arguments, `&a` is a C++ pointer to member,
+///     and a zero-sized one would not be unwrapped. C++ runs default member
+///     initializers in declaration order, so a field named this way is
+///     already built when it is read provided it is declared earlier;
+///     InitCheck rejects any other. `self` itself is not in scope in an
+///     initializer (R020E).
 ///
 ///     The expression MOVES: `init` is null afterwards, one node with one
 ///     parent, so no later pass rewrites it twice, not even for a field in
@@ -131,6 +134,7 @@ import AST::Node::Base::{
 import AST::Node::CanonicalNodes::canon_unqual
 import AST::Node::Casting::{
     cast,
+    dyn_cast_if_present,
     isa,
     isa_and_present,
 }
@@ -146,6 +150,7 @@ import AST::Node::Declarations::{
 }
 import AST::Node::PrimaryExpressions::{
     BooleanLiteralExpr,
+    NamedIdentExpr,
     NullLiteralExpr,
 }
 import AST::Node::Statements::{
@@ -170,6 +175,8 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
     priv var tu:    TypeUtil
     priv var synth: LowerSynth
     priv var ce:    ConstEval
+    /// The `self` of the thunk whose body is being rewritten; null outside.
+    priv var _self: *ParamDecl? = null
 
     // Never transferred: a pass is built where it runs. ASTWriter is
     // copyable, which a non-transferable class may derive and a move-only
@@ -344,29 +351,64 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
         // constructor, at compile time, and in any other constructor at run
         // time: `constexpr`, which is both, and so inline (Compiler/Spec/Eval.md#eval-classes).
         else if (!f->is_static()) && self._eval_class(f) {
-            th->modifiers = th->modifiers | FnModifier::IsConstexpr | FnModifier::IsInline
+            th->mark_constexpr(false)
         }
 
-        var ps = self.list_builder<*ParamDecl>()
+        var ps         = self.list_builder<*ParamDecl>()
+        var val: *Expr = e
         if !f->is_static() {
-            ps.push(
-                ParamDecl::create_self(
-                    self.ctx,
-                    at,
-                    self.synth.ident(at, "self"),
-                ),
+            var *sp = ParamDecl::create_self(
+                self.ctx,
+                at,
+                self.synth.ident(at, "self"),
             )
+
+            var *dc? = f->semantic_dc
+            if dc != &null && dc->owner_decl() != &null {
+                sp->type_ = self.tu.self_record(dc->owner_decl())
+            }
+
+            sp->semantic_dc = th
+            sp->lexical_dc  = th
+            ps.push(sp)
+            self._self = sp
+            val        = unwrap!(self.transform_expr(e))
+            self._self = &null
         }
 
         ps.freeze_into(&th->params)
 
-        var *ret  = ReturnStmt::create(self.ctx, at, e)
+        var *ret  = ReturnStmt::create(self.ctx, at, val)
         var *body = CompoundStmt::create(self.ctx, at)
         var b     = self.list_builder<*Stmt>()
         b.push(ret)
         b.freeze_into(&body->body)
         th->body_block = body
         return th
+    }
+
+    /// A field the default names bare, read through the thunk's `self`
+    /// (file header).
+    fn transform_named_ident_expr(self, n: *NamedIdentExpr) -> *Expr {
+        var *out = ASTWriter<FieldInitLowering>::transform_named_ident_expr(
+            self,
+            n,
+        )
+
+        var *f? = dyn_cast_if_present<FieldDecl>(n->resolved_decl)
+        if self._self == &null || f == &null || f->is_static() {
+            return out
+        }
+
+        var *sp = unwrap!(self._self)
+        var *s  = NamedIdentExpr::create(self.ctx, n->range, sp->name)
+        s->resolved_decl  = sp
+        s->type_          = sp->type_
+        s->value_category = Expr::ValueCategory::LValue
+        var *c = self.synth.field_of(n->range, s, f, n->type_)
+        c->expr_flags = n->expr_flags
+        self.sc->carry_move_sites(out, c)
+        return c
     }
 
     /// One thunk per LEAF element of an array field's list literal (file

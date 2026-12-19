@@ -183,7 +183,7 @@ extend EmitIR {
     }
 
     /// `e` is `obj.f` (one step or more) with f a bit-field: the chain, else null.
-    priv fn _bitfield_chain(self, e: *Expr?) -> *ChainExpr? {
+    prot fn _bitfield_chain(self, e: *Expr?) -> *ChainExpr? {
         var *c? = dyn_cast_if_present<ChainExpr>(e)
         if c == &null || c->steps.size() == 0 {
             return &null

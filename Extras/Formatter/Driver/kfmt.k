@@ -195,7 +195,7 @@ fn tree_dump(const u: Parsed) -> string {
             b += 1
         }
 
-        var row = out.subslice(a, b - a)
+        var row = out[a..b].copy()
         var drop = find_str(row, "doc-comment") < row.size()
             || find_str(row, "line-comment") < row.size()
             || find_str(row, "block-comment") < row.size()
@@ -396,7 +396,7 @@ fn signature(f: *Formatter, set: Settings) -> Sig {
             }
 
             fresh  = true
-            indent = blank_cols(nl.subslice(cut, nl.size() - cut), set)
+            indent = blank_cols(nl[cut..].copy(), set)
             continue
         }
 
@@ -575,7 +575,7 @@ fn first_diff(a: string, b: string) -> string {
         e += 1
     }
 
-    return f"dump line {line}: `{a.subslice(ls, e - ls)}`"
+    return f"dump line {line}: `{a[ls..e].copy()}`"
 }
 
 /// Checks 1-6 on `out`, the formatting of a file whose signature and tree
@@ -729,7 +729,7 @@ fn dedent_line(const s: string, line: usize) -> string {
         e += 1
     }
 
-    return s.subslice(0, i) + s.subslice(e, s.size() - e)
+    return s[0..i].copy() + s[e..].copy()
 }
 
 /// 0 unchanged, 1 changed (reformatted, or would be), 2 refused or failed.
@@ -865,7 +865,7 @@ fn flag_value(const arg: string, const name: string) -> string {
         return ""
     }
 
-    return arg.subslice(p.size(), arg.size() - p.size())
+    return arg[p.size()..].copy()
 }
 
 pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {

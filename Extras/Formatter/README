@@ -580,6 +580,7 @@ holding the header, one space before it; statements one level in; `}` alone
 at the header's indent. Never kept on one line, not even for one simple
 statement that would fit (LLVM / Google clang-format's
 `AllowShortBlocksOnASingleLine: Never`). An empty block stays `{ }` (4.3).
+The block arms of a `match` statement are the one exception (8.4).
 Type bodies are not blocks: 7.5 still keeps a one-line one.
 ```rs
 if want_tp { time_enable(true, want_tt); }
@@ -654,6 +655,26 @@ block body) chains onto the `}` of the block arm before it: `} case B
 A comment line between two arms keeps them apart, and a trailing comment on
 an arm's `}` line too (it would land after the chained clause); one on the
 arm's first line stays there.
+
+**One-line arms.** A block arm written on one line with one simple statement
+and no comment (`case X { stmt }`, `default { stmt }`) stays on one line
+while it fits, up to the call width when it holds a call. The `{` of the
+one-line arms of one match stand in one column: each head is padded to the
+widest. The `=>` of the value arms of one match align the same way. While
+the widest and the narrowest head differ by more than 16 columns
+(`arm_align_max_gap`), the arm whose head is farthest from the median head
+leaves the column: a block arm breaks onto lines, a value arm is left
+unpadded. An arm that breaks (two statements, a comment inside, written on
+several lines, or too wide) does not chain onto, or take a chained clause
+from, a one-line arm. Under `--no-align` the arms stay on one line and nothing
+is padded or broken for its distance.
+```rs
+match n {
+    case 1  { println("one") }
+    case 22 { println("two") }
+    default { println("many") }
+}
+```
 ```rs
 match item.get_kind() {
     case TopLevelKind::Decl {
@@ -687,8 +708,7 @@ case TokenKind::KwIn,                TokenKind::OpLessLessEqual,
 ```
 Six or fewer alternatives, and any header holding a comment, a macro or a
 multi-line pattern, are copied as written. Switches: `Rules.chain_clauses`,
-`Rules.match_expr_break`, `Rules.case_grid`. Aligning the `{` of
-consecutive one-line cases (11.6) is moot under 8.1.
+`Rules.match_expr_break`, `Rules.case_grid`, `Rules.oneline_match_arms`.
 
 **8.5 Loops.** (proposed) [impl] `for x in xs {`, `while c {`, `loop {`.
 C-style `for`: `for init; cond; step {`, `;` followed by one space, none
@@ -919,8 +939,9 @@ HardLine,      ///< always a newline, at the current indent
 ```
 > Alternative: at least 2 spaces before a trailing comment, the house habit.
 
-**11.5 Nowhere else.** (proposed) Positional arguments, list and tuple
-items, and `case` arms do not align beyond rule 4.1's aligned form.
+**11.5 Nowhere else.** (proposed) Positional arguments and list and tuple
+items do not align beyond rule 4.1's aligned form. The `{` and `=>` of the
+arms of one `match` align under rule 8.4.
 
 **11.6 Same-shape one-liners.** (proposed) [spec-only] Align the `{` of
 consecutive one-line overloads, as where.mdx does

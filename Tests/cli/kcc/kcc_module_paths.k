@@ -32,14 +32,19 @@ fn main() -> i32 { return 0 }
 // RUN: cd %S/inputs/modpath && %kcc -c use_y.cc -o %t.d/use_y.o
 // RUN: %kcc %t.d/use_y.o %t.d/y.o -o %t.d/cxx && %t.d/cxx; test $? -eq 42
 
-// An input in a subdirectory declaring main: global, not sub::prog::main.
+// An input in a subdirectory declaring main: the function sub::prog::main,
+// which the global int main calls.
 // RUN: cd %S/inputs/modpath && %kairo sub/prog.k --type-check-only --print-cxx 2>&1 | %FileCheck %s --check-prefix=MAIN
 // MAIN: namespace sub::prog {
 // MAIN-NEXT: signed int helper() noexcept;
-// MAIN-NOT: main
+// MAIN-NEXT: }
+// MAIN-NEXT: namespace sub::prog {
+// MAIN-NEXT: signed int main() noexcept;
 // RUN: cd %S/inputs/modpath && %kairo sub/prog.k --print-ir -o %t.d/p_ir --cache-dir %t.d/c_ir 2>&1 | %FileCheck %s --check-prefix=MAINIR
 // MAINIR: CODEGEN C++: {{.*}}sub/prog.k
-// MAINIR: {{^}}int main() noexcept {
+// MAINIR: signed int main() noexcept {
 // MAINIR-NEXT: return static_cast<signed int>(static_cast<unsigned int>( ::sub::prog::helper()) + static_cast<unsigned int>(4));
+// MAINIR: {{^}}int main() noexcept {
+// MAINIR-NEXT: return static_cast<int>( ::sub::prog::main());
 // RUN: cd %S/inputs/modpath && %kcc sub/prog.k -o %t.d/prog && %t.d/prog; test $? -eq 7
 // RUN: cd %S/inputs/modpath && %kcc -c sub/prog.k -o %t.d/prog.o && %kcc %t.d/prog.o -o %t.d/prog2 && %t.d/prog2; test $? -eq 7

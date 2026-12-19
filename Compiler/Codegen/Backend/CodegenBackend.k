@@ -1053,7 +1053,7 @@ pub fn line_object_path(const out: string, const suffix: string) -> string {
         }
     }
 
-    return out.subslice(0, dot) + suffix + out.subslice(dot, out.size() - dot)
+    return out[0..dot].copy() + suffix + out[dot..].copy()
 }
 
 /// The objects a `@set_file_target` file compiles to (Optimize/LineSplit.hh).

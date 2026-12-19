@@ -25,7 +25,7 @@ pub class Counting {
     pub static fn alloc_zeroed(size: usize, align: usize) -> unsafe *u8 { return System::alloc_zeroed(size, align) }
 }
 
-@set_global_allocator(Counting)
+@global_allocator(Counting)
 
 pub fn n_allocs() -> i32 { return allocs }
 pub fn n_frees() -> i32 { return frees }

@@ -135,7 +135,6 @@ import AST::Node::Casting::{
     isa_and_present,
 }
 import AST::Node::Declarations::{
-    AbiKind,
     ClassDecl,
     ExtensionDecl,
     FnModifier,
@@ -191,14 +190,17 @@ import Sema::Check::EffectPropagation::{
     panic_call_set,
     panic_call_type,
     panic_dep,
+    panic_gen_set,
     panic_generator,
     panic_handle_set,
     panic_home,
     panic_in_duck,
     panic_loop_generator,
     panic_loop_handle,
-    panic_overridden_at,
+    panic_overridden_by,
+    panic_recv_value,
     panic_set_of_fn,
+    panic_yield_canonical,
     panic_yield_of,
     panic_yield_step,
     pset_has,
@@ -404,31 +406,16 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             return &null
         }
 
-        if f->abi == AbiKind::Override {
-            var *dc?             = f->semantic_dc
-            var cd:  *ClassDecl? = null
-            if dc != &null && dc->owner_decl() != &null {
-                cd = dyn_cast_if_present<ClassDecl>(dc->owner_decl())
-            }
+        var bt:    *Type? = null
+        var *base?        = panic_overridden_by(&self.tu, f, &bt)
+        if base != &null {
+            // A generic base's result at the arguments this class
+            // derives it at: `B<i32>`'s `Panic<T, T>` is
+            // `Panic<i32, i32>`, the type C++ has in B<int>'s vtable.
+            var *br? = self._through(f->range, self._result_of(base), bt)
 
-            if cd != &null {
-                var bt:    *Type? = null
-                var *base?        = panic_overridden_at(&self.tu, cd, f, &bt)
-
-                if base != &null {
-                    // A generic base's result at the arguments this class
-                    // derives it at: `B<i32>`'s `Panic<T, T>` is
-                    // `Panic<i32, i32>`, the type C++ has in B<int>'s vtable.
-                    var *br? = self._through(
-                        f->range,
-                        self._result_of(base),
-                        bt,
-                    )
-
-                    if br != &null {
-                        return self._store(f, br)
-                    }
-                }
+            if br != &null {
+                return self._store(f, br)
             }
         }
 
@@ -507,9 +494,15 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             return &null
         }
 
+        // An override's handle is its base's, a conformer's its requirement's
+        // (panic_gen_set), whatever its own set: one C++ result for the vtable
+        // and the witness. An inferred set is the final one.
         var set: [*Type]
-        if panic_set_of_fn(&self.tu, f, &set) != PanicKnown::Set {
-            return &null
+        if !panic_gen_set(&self.tu, f, &set) {
+            set.clear()
+            if panic_set_of_fn(&self.tu, f, &set) != PanicKnown::Set {
+                return &null
+            }
         }
 
         return panic_yield_of(&self.tu, self.tu.fn_yielded(f), &set)
@@ -1971,7 +1964,27 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         var *g? = panic_loop_generator(&self.tu, n, &call)
         var *p? = self._gen_result_of(g)
         var *h? = if (g != &null) => (self._gen_handle_of(g)) else => panic_loop_handle(&self.tu, n)
-        if g == &null && h != &null {
+
+        // A generator whose set names its parameters gives the handle of this
+        // loop's call, or of the receiver of its `op in`, as a generic
+        // callee's result is read at a call (_as_call). What is left names
+        // the enclosing body's own parameters, which its instances bind.
+        var read = false
+        if g != &null && h != &null && panic_dep(h) && n->iterable != &null {
+            var *recv? = if (call != &null) => (panic_call_receiver(&self.tu, unwrap!(call), unwrap!(g)))
+                         else => panic_recv_value(&self.tu, unwrap!(n->iterable)->type_)
+            var *x? = panic_call_type(&self.tu, unwrap!(g), call, recv, h)
+            if x == &null {
+                kairo::std::ice_fail(
+                    "PanicLowering: a loop over a generator whose panic set names a parameter it does not bind; PanicEffectChecking reports it",
+                )
+            }
+
+            h    = panic_yield_canonical(&self.tu, x)
+            read = true
+        }
+
+        if (g == &null || read) && h != &null {
             p = self._gen_error_of(n->range, unwrap!(h))
         }
 
@@ -1979,9 +1992,9 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             return
         }
 
-        if panic_dep(p) || n->iter_elem == &null {
+        if n->iter_elem == &null {
             kairo::std::ice_fail(
-                "PanicLowering: a loop over a generator whose panic set names a parameter, or with no element type; PanicEffectChecking reports the first, X the second",
+                "PanicLowering: a loop over a generator with no element type; X reports it",
             )
         }
 

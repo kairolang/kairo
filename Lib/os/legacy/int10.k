@@ -2,10 +2,13 @@
 ///
 ///   os::legacy::int10: BIOS video services (int 10h): the function numbers,
 ///   the standard modes, and the calls a boot loader makes.
-///   The calls exist for 32-bit x86 and work only in 16-bit real-mode code
-///   (--target=i686-unknown-none-code16) with DS and ES 0, which the start
-///   code of a boot-sector image sets: a buffer is named by its address and
-///   lies below 64 KiB. Each returns what the BIOS returns.
+///   The calls exist for 32-bit x86: in 16-bit real-mode code
+///   (--target=i686-unknown-none-code16), and in 32-bit protected mode
+///   (i686-unknown-none-elf) through a real-mode thunk when a BIOS is there
+///   (bda::present). 64-bit code cannot call the BIOS: the calls are
+///   compile errors there.
+///   16-bit code runs with DS and ES 0, which the start code of a
+///   boot-sector image sets. Each returns what the BIOS returns.
 ///
 ///   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
 ///   Copyright (c) 2026 Dhruvan Kartik
@@ -82,5 +85,20 @@ eval if (defined!(__i386__) || defined!(__x86_64__)) && !defined!(__unix__) && !
             c::os::int10(&r)
             return r.edx as u16
         }
+    } else {
+        @unavailable("the BIOS is called in real mode, which 64-bit code cannot return from: BIOS calls exist in 16-bit code (i686-unknown-none-code16) and in 32-bit code (i686-unknown-none-elf)")
+        pub fn set_mode(mode: u8) unsafe
+
+        @unavailable("the BIOS is called in real mode, which 64-bit code cannot return from: BIOS calls exist in 16-bit code (i686-unknown-none-code16) and in 32-bit code (i686-unknown-none-elf)")
+        pub fn get_mode() unsafe -> u8
+
+        @unavailable("the BIOS is called in real mode, which 64-bit code cannot return from: BIOS calls exist in 16-bit code (i686-unknown-none-code16) and in 32-bit code (i686-unknown-none-elf)")
+        pub fn teletype(ch: u8) unsafe
+
+        @unavailable("the BIOS is called in real mode, which 64-bit code cannot return from: BIOS calls exist in 16-bit code (i686-unknown-none-code16) and in 32-bit code (i686-unknown-none-elf)")
+        pub fn set_cursor(page: u8, row: u8, column: u8) unsafe
+
+        @unavailable("the BIOS is called in real mode, which 64-bit code cannot return from: BIOS calls exist in 16-bit code (i686-unknown-none-code16) and in 32-bit code (i686-unknown-none-elf)")
+        pub fn get_cursor(page: u8) unsafe -> u16
     }
 }

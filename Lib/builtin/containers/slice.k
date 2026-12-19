@@ -981,6 +981,12 @@ extend <T impl Eq> Slice<T> {
 }
 
 extend <T impl Ord> Slice<T> {
+    /// Lexicographic: the first unequal element decides, else the shorter
+    /// slice is less.
+    pub fn op <=> (const self, const o: [const T;]) -> Ordering {
+        return slice_cmp<T>(self.cbase(), self.len, o.first_(), o.size())
+    }
+
     pub fn is_sorted(const self) -> bool {
         var unsafe *p       = self.cbase()
         var        i: usize = 1
@@ -1090,6 +1096,26 @@ priv fn <T impl Eq> slice_find(p: unsafe *const T, n: usize, v: *const T) -> usi
             return n
         }
     }
+}
+
+priv fn <T impl Ord> slice_cmp(a:  unsafe *const T,
+                               na: usize,
+                               b:  unsafe *const T,
+                               nb: usize) -> Ordering {
+    var n = if na < nb => na else => nb
+    unsafe {
+        var i: usize = 0
+        while i < n {
+            var c = a[i] <=> b[i]
+            if c != Ordering::Equal {
+                return c
+            }
+
+            i += 1
+        }
+    }
+
+    return (na <=> nb)
 }
 
 priv fn <T impl Eq> slice_eq(a: unsafe *const T, b: unsafe *const T, n: usize) -> bool {

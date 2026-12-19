@@ -56,7 +56,7 @@ class Bump {
     }
 }
 
-@set_scoped_allocator(Bump)
+@allocator(Bump)
 fn depth(n: i32, outer: unsafe *u8) -> i32 {
     var unsafe *p = @alloc(size: 16, align: 8)
     if n == 0 {

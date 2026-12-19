@@ -1,4 +1,4 @@
-// Two threads crash at once in a program with a @crash_handler: the crash
+// Two threads crash at once in a program with a @handler(crash): the crash
 // is taken, with interrupts masked, before the handler runs, so exactly one
 // thread enters it however long it runs. (inputs/crash_handler_threads.k)
 

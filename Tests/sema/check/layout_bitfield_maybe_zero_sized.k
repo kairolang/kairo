@@ -1,10 +1,10 @@
 struct <T> Tail {
-    @bitfield(3) var a: u32
+    @fieldwidth(3) var a: u32
     var              b: T
 }
 
 struct <T> Boxed {
-    @bitfield(3) var a: u32
+    @fieldwidth(3) var a: u32
     var              b: *T?
 }
 

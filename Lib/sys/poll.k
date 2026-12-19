@@ -2661,13 +2661,15 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
                 continue
             }
 
-            if filter == kq_event::EVFILT_PROC || filter == kq_event::EVFILT_USER {
-                src->armed = false
-                out.push(Completion::ChildExited { key: src->key })
-            } else if filter == kq_event::EVFILT_READ {
-                pump(&c, src, READ, false, &out)
-            } else if filter == kq_event::EVFILT_WRITE {
-                pump(&c, src, WRITE, false, &out)
+            match filter {
+                case kq_event::EVFILT_PROC, kq_event::EVFILT_USER {
+                    src->armed = false
+                    out.push(Completion::ChildExited { key: src->key })
+                } case kq_event::EVFILT_READ {
+                    pump(&c, src, READ, false, &out)
+                } case kq_event::EVFILT_WRITE {
+                    pump(&c, src, WRITE, false, &out)
+                } default { }
             }
         }
 
@@ -3336,15 +3338,17 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
                     // an exit watch's packet, the timer's, or a wake's (no
                     // bytes, says nothing)
                     const bytes = e->dwNumberOfBytesTransferred
-                    if bytes == EXIT_MARK {
-                        out.push(
-                            Completion::ChildExited { key: e->lpCompletionKey as usize },
-                        )
-                    } else if bytes == TIMER_MARK && c.tstate == TIMER_STALE {
-                        c.tstate = TIMER_IDLE
-                        stale    = got == 1
-                    } else if bytes == TIMER_MARK {
-                        c.tstate = TIMER_IDLE
+                    match bytes {
+                        case EXIT_MARK {
+                            out.push(
+                                Completion::ChildExited { key: e->lpCompletionKey as usize },
+                            )
+                        } case TIMER_MARK where c.tstate == TIMER_STALE {
+                            c.tstate = TIMER_IDLE
+                            stale    = got == 1
+                        } case TIMER_MARK {
+                            c.tstate = TIMER_IDLE
+                        } default { }
                     }
 
                     continue

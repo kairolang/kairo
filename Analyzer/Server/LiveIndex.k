@@ -68,9 +68,20 @@ import Server::Server::*
 import Server::SyntaxWorker::*
 import Server::Workers::*
 import Support::FileIO::Path::Path
+import Tooling::LiveCheck::{
+    WHY_FILE_NOT_PARSED,
+    WHY_SYNTAX_OUTSIDE_BODY,
+}
 import Tuning::*
 import WorkerArgs::*
 import std::io
+
+/// Whether LiveCheck's reason `why` for refusing a buffer is the buffer's
+/// own syntax (Compiler/Tooling/LiveCheck.k: _admit_bodies, _recheck): no
+/// compile of the graph checks that text either.
+fn refused_for_syntax_(const why: string) -> bool {
+    return (why == WHY_SYNTAX_OUTSIDE_BODY) || (why == WHY_FILE_NOT_PARSED)
+}
 
 extend Server {
     /// The live child of entry `ei`, or usize::MAX.
@@ -634,7 +645,35 @@ extend Server {
             // The copy has to have CHECKED the marked buffer: one it could
             // not make, or one that refused the file (unchecked, none), has
             // no items, and a process finds them.
-            var how = self.live_side_states_(mine.out)
+            var why: string = ""
+            var how         = self.live_side_states_(mine.out, &why)
+            if (d.get_str(d.root, RP_ASIDE) == ASIDE_OK)
+                && (how == AS_UNCHECKED)
+                && refused_for_syntax_(why) {
+                // Except when the copy refused the text for its own syntax:
+                // a process admits a file past its syntax errors by the
+                // same rule (Worker.k leaves it unchecked), and would find
+                // nothing after a compile of the whole graph. Incomplete:
+                // asked again at the next letter.
+                self.garbage.push(mine.out.copy())
+                self.garbage.push(mine.marked.copy())
+                if !mine.cancelled {
+                    self.respond(
+                        mine.lsp_id,
+                        "{\"isIncomplete\":true,\"items\":[]}",
+                    )
+
+                    self.completed_(
+                        HOW_LIVE,
+                        if (mine.member) => WHAT_MEMBER.copy() else => WHAT_NAME.copy(),
+                        0,
+                        mine.t0_us,
+                    )
+                }
+
+                return
+            }
+
             if (d.get_str(d.root, RP_ASIDE) != ASIDE_OK)
                 || ((how != AS_CHECKED) && (how != AS_PARTIAL)) {
                 self.live_ask_falls_back_(&mine)
@@ -809,7 +848,8 @@ extend Server {
         }
 
         if !tried.is_empty() {
-            j.l_aside = self.live_side_states_(s.aside_out)
+            var why: string = ""
+            j.l_aside = self.live_side_states_(s.aside_out, &why)
         }
 
         // A text tried only because its syntax verdict was unsure, where
@@ -906,7 +946,7 @@ extend Server {
 
     /// The states of an aside result, in order, comma-joined (`partial`,
     /// `unchecked`, ...): what `$/kals/analysed` says of it.
-    fn live_side_states_(self, const out: string) -> string {
+    fn live_side_states_(self, const out: string, why: *string) -> string {
         var text: string = ""
         var doc          = JsonDoc()
         var all:  string = ""
@@ -921,6 +961,10 @@ extend Server {
             }
 
             all += doc.get_str(st, AS_STATE)
+            if why->is_empty() {
+                *why = doc.get_str(st, AS_WHY)
+            }
+
             st = doc.next(st)
         }
 

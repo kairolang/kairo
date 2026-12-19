@@ -3,8 +3,8 @@
 // from the scope in effect, and may lose it when the scope closes. Notes at
 // the value's declaration and at the scope. Positives: an outer vector
 // grown, a string appended to, an element store and a compound assignment
-// through operators that are not const, an `@inout` argument, a by-value
-// parameter and `self` grown in a scoped function, a static, a local of an
+// through operators that are not const, an `@inout` argument,
+// `self` grown in a scoped function, a static, a local of an
 // outer scope grown in an inner one, a part of an outer struct, a pointer
 // local to an outer vector, and a closure written inside the scope that
 // holds an outer vector by pointer. Then the field rule where the scope's
@@ -42,7 +42,7 @@ class Other {
     pub static fn range() -> (unsafe *u8, unsafe *u8) { unsafe { return (&buf[0] as unsafe *u8, (&buf[0] as unsafe *u8) + 4096) } }
 }
 
-@set_scoped_allocator(Dual)
+@allocator(Dual)
 class Log {
     pub var items: [i32]
 }
@@ -54,7 +54,7 @@ struct Holder {
 class Keeper {
     pub var items: [i32]
 
-    @set_scoped_allocator(Dual)
+    @allocator(Dual)
     fn fill(self) {
         self.items.push(1)
     }
@@ -68,7 +68,7 @@ fn add_one(@inout v: [i32]) {
 
 fn first_growth() -> i32 {
     var v: [i32] = []
-    @set_scoped_allocator(Dual) {
+    @allocator(Dual) {
         v.push(1)
     }
     return v[0]
@@ -78,7 +78,7 @@ fn shapes() {
     var v: [i32] = [1]
     var t = "abc".copy()
     var h = Holder()
-    @set_scoped_allocator(Dual) {
+    @allocator(Dual) {
         t.push_str("def")
         v[0] = 5
         t += "ghi"
@@ -90,15 +90,15 @@ fn shapes() {
     }
 }
 
-@set_scoped_allocator(Dual)
+@allocator(Dual)
 fn nested() {
     var mid: [i32] = []
-    @set_scoped_allocator(Other) {
+    @allocator(Other) {
         mid.push(1)
     }
 }
 
-@set_scoped_allocator(Dual)
+@allocator(Dual)
 fn by_value(v: [i32]) -> usize {
     v.push(1)
     return v.size()
@@ -106,13 +106,13 @@ fn by_value(v: [i32]) -> usize {
 
 fn in_closure() {
     var v: [i32] = []
-    @set_scoped_allocator(Dual) {
+    @allocator(Dual) {
         var f = fn ()|*v| { v->push(1) }
         f()
     }
 }
 
-@set_scoped_allocator(Other)
+@allocator(Other)
 fn fold_mismatch() {
     var l = Log()
     l.items.push(1)
@@ -120,7 +120,7 @@ fn fold_mismatch() {
 
 fn fold_outlives() {
     var l = Log()
-    @set_scoped_allocator(Dual) {
+    @allocator(Dual) {
         l.items.push(1)
     }
 }
@@ -159,9 +159,6 @@ fn main() -> i32 { return 0 }
 // CHECK: alloc_scope_outer_errors.k:97:9: error [SC368E]: '[i32]' owns memory, and 'push', which is not 'const', is called on 'mid' inside an allocator scope that 'mid' outlives; a block allocated there comes from the scope's allocator, which may reuse its memory once the scope closes
 // CHECK: alloc_scope_outer_errors.k:95:5: note [SC368N]: 'mid' is declared here, outside the allocator scope
 // CHECK: alloc_scope_outer_errors.k:96:5: note [SC368N]: the allocator scope opens here
-// CHECK: alloc_scope_outer_errors.k:103:5: error [SC368E]: '[i32]' owns memory, and 'push', which is not 'const', is called on the parameter 'v' inside an allocator scope that the parameter 'v' outlives; a block allocated there comes from the scope's allocator, which may reuse its memory once the scope closes
-// CHECK: alloc_scope_outer_errors.k:102:13: note [SC368N]: the parameter 'v' is declared here, outside the allocator scope
-// CHECK: alloc_scope_outer_errors.k:101:1: note [SC368N]: the allocator scope opens here
 // CHECK: alloc_scope_outer_errors.k:110:29: error [SC368E]: '[i32]' owns memory, and 'push', which is not 'const', is called on 'v' inside an allocator scope that 'v' outlives; a block allocated there comes from the scope's allocator, which may reuse its memory once the scope closes
 // CHECK: alloc_scope_outer_errors.k:108:5: note [SC368N]: 'v' is declared here, outside the allocator scope
 // CHECK: alloc_scope_outer_errors.k:109:5: note [SC368N]: the allocator scope opens here

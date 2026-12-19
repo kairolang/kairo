@@ -458,41 +458,66 @@ pub fn sfw_divmod(q: *SfW, r: *SfW, u: *const SfW, nu: i32, v: *const SfW, nv: i
 }
 
 /// floor(sqrt(a)) into r over n limbs; returns whether it was inexact.
-/// Digit by digit, two bits of a per bit of the root.
+/// Newton's iteration x' = (x + a / x) / 2 from above: x starts at the root of
+/// a's top 64 bits plus one, shifted back, so x > floor(sqrt(a)) and every x'
+/// stays >= it; the first x' >= x means x is the root. The start has 32 right
+/// bits and each step doubles them: a binary512 root takes about six
+/// divisions, where a bit-by-bit root takes one pass per root bit (too many
+/// for the backend's constant evaluator).
 pub fn sfw_isqrt(r: *SfW, a: *const SfW, n: i32) -> bool {
-    var rem: SfW
-    var bit: SfW
-    var t:   SfW
-    sfw_copy(&rem, a, n)
     sfw_zero(r, n)
-    sfw_zero(&bit, n)
     var top = sfw_bitlen(a, n)
     if top == 0 {
         return false
     }
 
-    var b = top - 1 & -2
-    bit.w[b >> 5] = (1 as u32) << ((b & 31) as u32)
-    while b >= 0 {
-        // t = r + bit; if rem >= t { rem -= t; r = (r >> 1) + bit } else r >>= 1
-        sfw_copy(&t, r, n)
-        sfw_add(&t, &bit, n)
-        if sfw_cmp(&rem, &t, n) >= 0 {
-            sfw_sub(&rem, &t, n)
-            sfw_shr(r, n, 1)
-            sfw_add(r, &bit, n)
-        } else {
-            sfw_shr(r, n, 1)
-        }
-
-        bit.w[b >> 5] = 0
-        b -= 2
-        if b >= 0 {
-            bit.w[b >> 5] = (1 as u32) << ((b & 31) as u32)
-        }
+    // t = a >> s with s even and t below 2^64.
+    var s      = if top > 64 => top - 63 & -2 else => 0
+    var y: SfW
+    sfw_copy(&y, a, n)
+    sfw_shr(&y, n, s)
+    var t = y.w[0] as u64
+    if n > 1 {
+        t = t | (y.w[1] as u64) << 32
     }
 
-    return !sfw_is_zero(&rem, n)
+    var x0:  u64 = 0
+    var bit: u64 = 1 << 62
+    while bit > t {
+        bit = bit >> 2
+    }
+
+    while bit != 0 {
+        if t >= x0 + bit {
+            t -= x0 + bit
+            x0 = (x0 >> 1) + bit
+        } else {
+            x0 = x0 >> 1
+        }
+
+        bit = bit >> 2
+    }
+
+    x0 += 1
+    r->w[0] = x0 as u32
+    if n > 1 {
+        r->w[1] = (x0 >> 32) as u32
+    }
+
+    sfw_shl(r, n, s >> 1)
+    var q:   SfW
+    var rem: SfW
+    while true {
+        sfw_divmod(&q, &rem, a, n, r, n)
+        sfw_copy(&y, r, n)
+        sfw_add(&y, &q, n)
+        sfw_shr(&y, n, 1)
+        if sfw_cmp(&y, r, n) >= 0 {
+            return sfw_cmp(&q, r, n) != 0 || !sfw_is_zero(&rem, n)
+        }
+
+        sfw_copy(r, &y, n)
+    }
 }
 
 // === encode / decode ========================================================

@@ -1,6 +1,6 @@
 // A member of a generic extension called on a receiver whose argument does
 // not meet the extension's bound is an error at the call, naming the bound:
-// a parameter-list bound and a requires clause alike, and an enum with no
+// a parameter-list bound and a requires clause alike, and a struct with no
 // `hash` against the Hash lang item.
 
 interface Named {
@@ -33,12 +33,12 @@ extend <K impl Hash> Box<K> {
     }
 }
 
-enum E { A, B }
+struct E { var v: i32 = 0 }
 
 fn main() -> i32 {
     var b = Box<i32>(3)
-    var e = Box<E>(E::A)
-    return b.label() + b.label2() + (if (e.same(E::B)) => 1 else => 0)
+    var e = Box<E>(E{})
+    return b.label() + b.label2() + (if (e.same(E{})) => 1 else => 0)
 }
 
 // --- lit wiring -----------------------------------------------------------

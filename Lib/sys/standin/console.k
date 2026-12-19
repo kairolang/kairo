@@ -380,36 +380,24 @@ eval if defined!(__UEFI__) {
                 }
 
                 const scan = key.ScanCode as i32
-                if scan == efi_misc::SCAN_UP {
-                    return KEY_UP
-                }
-
-                if scan == efi_misc::SCAN_DOWN {
-                    return KEY_DOWN
-                }
-
-                if scan == efi_misc::SCAN_RIGHT {
-                    return KEY_RIGHT
-                }
-
-                if scan == efi_misc::SCAN_LEFT {
-                    return KEY_LEFT
-                }
-
-                if scan == efi_misc::SCAN_HOME {
-                    return KEY_HOME
-                }
-
-                if scan == efi_misc::SCAN_END {
-                    return KEY_END
-                }
-
-                if scan == efi_misc::SCAN_DELETE {
-                    return KEY_DELETE
-                }
-
-                if scan == efi_misc::SCAN_ESC {
-                    return 0x1B
+                match scan {
+                    case efi_misc::SCAN_UP {
+                        return KEY_UP
+                    } case efi_misc::SCAN_DOWN {
+                        return KEY_DOWN
+                    } case efi_misc::SCAN_RIGHT {
+                        return KEY_RIGHT
+                    } case efi_misc::SCAN_LEFT {
+                        return KEY_LEFT
+                    } case efi_misc::SCAN_HOME {
+                        return KEY_HOME
+                    } case efi_misc::SCAN_END {
+                        return KEY_END
+                    } case efi_misc::SCAN_DELETE {
+                        return KEY_DELETE
+                    } case efi_misc::SCAN_ESC {
+                        return 0x1B
+                    } default { }
                 }
             }
         }
@@ -471,32 +459,22 @@ eval if backend!(legacy16) {
             }
 
             const scan = (k >> 8) as u32
-            if scan == 0x48 {
-                return KEY_UP
-            }
-
-            if scan == 0x50 {
-                return KEY_DOWN
-            }
-
-            if scan == 0x4D {
-                return KEY_RIGHT
-            }
-
-            if scan == 0x4B {
-                return KEY_LEFT
-            }
-
-            if scan == 0x47 {
-                return KEY_HOME
-            }
-
-            if scan == 0x4F {
-                return KEY_END
-            }
-
-            if scan == 0x53 {
-                return KEY_DELETE
+            match scan {
+                case 0x48 {
+                    return KEY_UP
+                } case 0x50 {
+                    return KEY_DOWN
+                } case 0x4D {
+                    return KEY_RIGHT
+                } case 0x4B {
+                    return KEY_LEFT
+                } case 0x47 {
+                    return KEY_HOME
+                } case 0x4F {
+                    return KEY_END
+                } case 0x53 {
+                    return KEY_DELETE
+                } default { }
             }
         }
     }
@@ -588,21 +566,23 @@ eval if backend!(legacy) {
 
         var row = cursor / cols
         var col = cursor % cols
-        if c == 0x0A {
-            col = 0
-            row += 1
-        } else if c == 0x0D {
-            col = 0
-        } else if c == 0x08 {
-            if col > 0 {
-                col -= 1
+        match c {
+            case 0x0A {
+                col = 0
+                row += 1
+            } case 0x0D {
+                col = 0
+            } case 0x08 {
+                if col > 0 {
+                    col -= 1
+                }
+            } case 0x09 {
+                col = (col + 8) & ~(7 as u32)
+            } default {
+                const glyph = if c >= 0x20 && c < 0x7F => c as u16 else => 0x3F
+                cell_write(row * cols + col, ATTR | glyph)
+                col += 1
             }
-        } else if c == 0x09 {
-            col = (col + 8) & ~(7 as u32)
-        } else {
-            const glyph = if c >= 0x20 && c < 0x7F => c as u16 else => 0x3F
-            cell_write(row * cols + col, ATTR | glyph)
-            col += 1
         }
 
         if col >= cols {
@@ -709,39 +689,27 @@ eval if backend!(legacy) {
         }
 
         if ext {
-            if key == 0x48 {
-                return KEY_UP
+            match key {
+                case 0x48 {
+                    return KEY_UP
+                } case 0x50 {
+                    return KEY_DOWN
+                } case 0x4D {
+                    return KEY_RIGHT
+                } case 0x4B {
+                    return KEY_LEFT
+                } case 0x47 {
+                    return KEY_HOME
+                } case 0x4F {
+                    return KEY_END
+                } case 0x53 {
+                    return KEY_DELETE
+                } case 0x1C {
+                    return 0x0D
+                } default {
+                    return KEY_NONE
+                }
             }
-
-            if key == 0x50 {
-                return KEY_DOWN
-            }
-
-            if key == 0x4D {
-                return KEY_RIGHT
-            }
-
-            if key == 0x4B {
-                return KEY_LEFT
-            }
-
-            if key == 0x47 {
-                return KEY_HOME
-            }
-
-            if key == 0x4F {
-                return KEY_END
-            }
-
-            if key == 0x53 {
-                return KEY_DELETE
-            }
-
-            if key == 0x1C {
-                return 0x0D
-            }
-
-            return KEY_NONE
         }
 
         if key as usize >= PLAIN.size() {

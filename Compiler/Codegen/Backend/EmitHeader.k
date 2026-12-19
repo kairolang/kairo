@@ -316,7 +316,7 @@ pub class EmitCXXHeader {
 
         var body  = at + mark.size()
         var names = EmitCXXHeader::_guard_names(text, body, extra)
-        var out   = text.subslice(0, at)
+        var out   = text[0..at].copy()
         var undef = ""
         for *n in names {
             out += "#pragma push_macro(\"" + *n + "\")\n"
@@ -335,7 +335,7 @@ pub class EmitCXXHeader {
         while i < text.size() {
             var e    = find(text, "\n", i)
             var end  = if (e == usize::MAX) => text.size() else => e + 1
-            var line = text.subslice(i, end - i)
+            var line = text[i..end].copy()
             if again && !EmitCXXHeader::_in_include_run(line) {
                 out += undef
                 shift += names.size()
@@ -359,7 +359,7 @@ pub class EmitCXXHeader {
             i = end
         }
 
-        if !out.empty() && out.data()[out.size() - 1] != ('\n' as u8) {
+        if !out.is_empty() && out.data()[out.size() - 1] != ('\n' as u8) {
             out.push('\n' as u8)
         }
 
@@ -406,10 +406,7 @@ pub class EmitCXXHeader {
             return text.copy()
         }
 
-        return text.subslice(0, at) + "\n" + text.subslice(
-            at + mark.size(),
-            text.size() - at - mark.size(),
-        )
+        return text[0..at].copy() + "\n" + text[at + mark.size()..].copy()
     }
 
     priv static fn _pops(const names: [string]) -> string {
@@ -429,7 +426,7 @@ pub class EmitCXXHeader {
         }
 
         return EmitCXXHeader::_spelled_names(
-            text.subslice(from, text.size() - from) + "\n" + extra,
+            text[from..].copy() + "\n" + extra,
             0,
         )
     }
@@ -447,7 +444,7 @@ pub class EmitCXXHeader {
             i += 1
         }
 
-        var rest = line.subslice(i, line.size() - i)
+        var rest = line[i..].copy()
         if rest != " \"" + self_path + "\"\n" {
             return line.copy()
         }
@@ -535,7 +532,7 @@ pub class EmitCXXHeader {
                 j += 1
             }
 
-            var w = text.subslice(i, j - i)
+            var w = text[i..j].copy()
             if j < n
                 && (text.data()[j] == ('"' as u8) || text.data()[j] == ('\'' as u8))
                 && EmitCXXHeader::_is_literal_prefix(w) {
@@ -593,7 +590,7 @@ pub class EmitCXXHeader {
             return text.size()
         }
 
-        var close = ")" + text.subslice(at + 1, open - at - 1) + "\""
+        var close = ")" + text[at + 1..open].copy() + "\""
         var e     = find(text, close, open + 1)
         return if (e == usize::MAX) => text.size() else => e + close.size()
     }
@@ -676,11 +673,12 @@ pub class EmitCXXHeader {
         // make clangd re-parse every file that includes it. Each file of a
         // header in a cycle is compared on its own: either can change alone.
         Path::make_parent_dirs(p)
-        if !self.decl_text.empty() && !publish_bytes(EmitPlan::decl_unit_path(p), self.decl_text) {
+        if !self.decl_text.is_empty()
+            && !publish_bytes(EmitPlan::decl_unit_path(p), self.decl_text) {
             return false
         }
 
-        if !self.tail_text.empty()
+        if !self.tail_text.is_empty()
             && !EmitCXXHeader::_publish(
                 EmitPlan::tail_unit_path(p),
                 self.tail_text,

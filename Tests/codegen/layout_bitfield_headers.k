@@ -1,4 +1,4 @@
-// The header `--emit-headers` writes spells `@pack(N)` and `@bitfield(N)`
+// The header `--emit-headers` writes spells `@pack(N)` and `@fieldwidth(N)`
 // as the compiled program does: the cap on each field aligned above N, and
 // each bit-field's width after its name, so C++ that includes it sees the
 // layout Kairo folds.
@@ -12,10 +12,10 @@
 pub enum Level { Off, On }
 
 pub struct Flags {
-    @bitfield(3) pub var a: u8
-    @bitfield(1) pub var on: bool
-    @bitfield(1) pub var level: Level
-    @bitfield(20) pub var n: u32
+    @fieldwidth(3) pub var a: u8
+    @fieldwidth(1) pub var on: bool
+    @fieldwidth(1) pub var level: Level
+    @fieldwidth(20) pub var n: u32
     pub var tail: u8
 }
 

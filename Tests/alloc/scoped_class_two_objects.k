@@ -1,11 +1,11 @@
 import inputs::counting_arenas::*
-// Two live objects of a `@set_scoped_allocator(A)` class, used in turn: each
+// Two live objects of a `@allocator(A)` class, used in turn: each
 // method allocates in its own object's arena, a method of one calling a
 // method of the other (and that one calling back) switches to the callee's
 // arena for the call and back again, and no arena is current between calls.
 import std::io::println
 
-@set_scoped_allocator(Arenas)
+@allocator(Arenas)
 class Peer {
     pub var text: string
     pub var hits: i32    = 0

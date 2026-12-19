@@ -124,12 +124,12 @@ fn main() -> i32 { return 0 }
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG
-// DIAG: narrowed_operands_unproven.k:14:14: error [SC085E]: range bounds must be integers, not 'usize?'
-// DIAG: narrowed_operands_unproven.k:22:13: error [SC085E]: range bounds must be integers, not 'usize?'
-// DIAG: narrowed_operands_unproven.k:30:13: error [SC085E]: range bounds must be integers, not 'usize?'
-// DIAG: narrowed_operands_unproven.k:36:13: error [SC085E]: range bounds must be integers, not 'usize?'
-// DIAG: narrowed_operands_unproven.k:42:21: error [SC085E]: range bounds must be integers, not 'usize?'
-// DIAG: narrowed_operands_unproven.k:47:21: error [SC085E]: range bounds must be integers, not 'usize?'
+// DIAG: narrowed_operands_unproven.k:14:14: error [SC085E]: range bounds must be integers or meet 'Step', not 'usize?'
+// DIAG: narrowed_operands_unproven.k:22:13: error [SC085E]: range bounds must be integers or meet 'Step', not 'usize?'
+// DIAG: narrowed_operands_unproven.k:30:13: error [SC085E]: range bounds must be integers or meet 'Step', not 'usize?'
+// DIAG: narrowed_operands_unproven.k:36:13: error [SC085E]: range bounds must be integers or meet 'Step', not 'usize?'
+// DIAG: narrowed_operands_unproven.k:42:21: error [SC085E]: range bounds must be integers or meet 'Step', not 'usize?'
+// DIAG: narrowed_operands_unproven.k:47:21: error [SC085E]: range bounds must be integers or meet 'Step', not 'usize?'
 // DIAG: narrowed_operands_unproven.k:53:14: error [SC103E]: index must be an integer, not 'usize?'
 // DIAG: narrowed_operands_unproven.k:58:14: error [SC265E]: 'x' may be null here; check it with 'if x?' first
 // DIAG-NEXT: narrowed_operands_unproven.k:56:21: note [I900N]: 'x' is a nullable parameter; it may be null on entry

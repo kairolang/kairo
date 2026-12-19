@@ -3,7 +3,7 @@
 // the link never takes the object built from the old source. The os root is
 // a copy under %t, reached through --os-dir.
 
-@crash_handler
+@handler(crash)
 fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
     while true { }
 }

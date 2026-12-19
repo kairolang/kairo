@@ -22,14 +22,14 @@ class Node {
 }
 
 fn to_caller(@inout out: *Node?) {
-    @set_scoped_allocator(Bump) {
+    @allocator(Bump) {
         var *n = @create Node(1i64)
         out = n
     }
 }
 
 fn to_own_copy(out: *Node?) -> bool {
-    @set_scoped_allocator(Bump) {
+    @allocator(Bump) {
         var *n = @create Node(2i64)
         out = n
     }

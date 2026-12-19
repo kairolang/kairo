@@ -216,18 +216,18 @@ fn main() -> i32 {
 //
 // A function is found under its Kairo path, and has no linkage name: a
 // debugger would print that one, read as a C++ name, in the path's place.
-// RUN: %dwarfdump --name='kairo_names::outer::inner::deep' --name='kairo_names::outer::shallow' --name='kairo_names::mixed' --name='kairo_names::ident<i32>' --name='kairo_names::count_to' --name='Circle::area' --name='Box<i32>::get' --name='Point::length' --name='Point::op +' --name='main::{closure#0}' --name='main::{for body#0}' %t.exe | grep -E 'DW_AT_(name|linkage_name)' | sort -u | %FileCheck %s --check-prefix=FN --implicit-check-not=DW_AT_linkage_name
+// RUN: %dwarfdump --name='kairo_names::outer::inner::deep' --name='kairo_names::outer::shallow' --name='kairo_names::mixed' --name='kairo_names::ident<i32>' --name='kairo_names::count_to' --name='Circle::area' --name='Box<i32>::get' --name='Point::length' --name='Point::op +' --name='kairo_names::main::{closure#0}' --name='kairo_names::main::{for body#0}' %t.exe | grep -E 'DW_AT_(name|linkage_name)' | sort -u | %FileCheck %s --check-prefix=FN --implicit-check-not=DW_AT_linkage_name
 // FN:      DW_AT_name{{.*}}("Box<i32>::get")
 // FN-NEXT: DW_AT_name{{.*}}("Circle::area")
 // FN-NEXT: DW_AT_name{{.*}}("Point::length")
 // FN-NEXT: DW_AT_name{{.*}}("Point::op +")
 // FN-NEXT: DW_AT_name{{.*}}("kairo_names::count_to")
 // FN-NEXT: DW_AT_name{{.*}}("kairo_names::ident<i32>")
+// FN-NEXT: DW_AT_name{{.*}}("kairo_names::main::{closure#0}")
+// FN-NEXT: DW_AT_name{{.*}}("kairo_names::main::{for body#0}")
 // FN-NEXT: DW_AT_name{{.*}}("kairo_names::mixed")
 // FN-NEXT: DW_AT_name{{.*}}("kairo_names::outer::inner::deep")
 // FN-NEXT: DW_AT_name{{.*}}("kairo_names::outer::shallow")
-// FN-NEXT: DW_AT_name{{.*}}("main::{closure#0}")
-// FN-NEXT: DW_AT_name{{.*}}("main::{for body#0}")
 //
 // An enum with payloads keeps its layout, a tag beside a union of the
 // variants' payloads, under the variants' names.

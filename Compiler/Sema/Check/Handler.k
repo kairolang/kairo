@@ -4,18 +4,18 @@
 /// operating system under it needs.
 ///
 ///   \detail
-///     A handler is a free function bound by `@oom_handler`,
-///     `@crash_handler` or `@signal_handler` (AttributeCheck holds its
+///     A handler is a free function bound by `@handler(oom)`,
+///     `@handler(crash)` or `@handler(signal)` (AttributeCheck holds its
 ///     signature). It runs when the heap is exhausted or the program has
 ///     proved itself wrong, so its body, and every body it reaches, keeps
 ///     two rules (SC391E):
 ///
 ///       no recursion    no call path comes back to a function already on
 ///                       it, the handler included. A crash inside a
-///                       `@crash_handler` (a `crash!`, `unwrap!`, `assert`,
+///                       `@handler(crash)` (a `crash!`, `unwrap!`, `assert`,
 ///                       or a call that reaches one) runs the handler
 ///                       again and counts; so does raising a signal inside
-///                       a `@signal_handler`.
+///                       a `@handler(signal)`.
 ///       no allocation   no call of an allocator's `alloc`, `alloc_zeroed`,
 ///                       `resize` or `realloc` (a static function of that
 ///                       name and parameter count, on any type: an
@@ -49,7 +49,7 @@
 ///     only by the handlers the program defines. The same walk, from the
 ///     entry point, says what the program can reach: the out-of-memory path
 ///     (an allocation that does not report failure), a crash, a raised
-///     signal. An `@oom_handler` in this file that may return (`-> bool`)
+///     signal. A `@handler(oom)` in this file that may return (`-> bool`)
 ///     makes the out-of-memory path a crash too: false goes on to the
 ///     default, which crashes. For each one it reaches with no handler of
 ///     that kind in the program (SemaOptions::handlers_set, and this file's
@@ -59,7 +59,7 @@
 ///                           reaches it and a fix-it that inserts a stub.
 ///       a runtime linked    SC392W: the runtime's default is used.
 ///
-///     With no runtime linked a `@crash_handler` is required even when no
+///     With no runtime linked a `@handler(crash)` is required even when no
 ///     crash is reachable (SC392E, no note): nothing else ends the program
 ///     on a fault or a crash the walk does not see.
 ///
@@ -344,7 +344,7 @@ pub class ReachWalk derives RecursiveASTVisitor<ReachWalk> {
     /// static function, or the interface's own requirement), or one of the
     /// program allocator's C symbols. `free` gives memory back and is none.
     /// A member is one by its name and parameter count, as an allocator is
-    /// one by its members (`@create(in: A)` and `@set_global_allocator(A)`
+    /// one by its members (`@create(in: A)` and `@global_allocator(A)`
     /// ask for no interface), so a static `resize(n)` of some other type
     /// is not taken for one.
     priv fn _allocates(self, f: *FunctionDecl, const nm: string) -> bool {
@@ -675,7 +675,9 @@ pub class HandlerCheck derives RecursiveASTVisitor<HandlerCheck> {
         var b = self.sc->diag->report(
             DiagID::SC001W,
             f->name.range.start,
-            "this '@signal_handler' never runs: the image enters at its own --entry, which installs no fault vectors",
+            "this " + LangAttrs::quoted(
+                LangAttrs::handler_spelling(HandlerKind::Signal),
+            ) + " never runs: the image enters at its own --entry, which installs no fault vectors",
         )
 
         b.first(f->name.range)
@@ -718,7 +720,9 @@ pub class HandlerCheck derives RecursiveASTVisitor<HandlerCheck> {
             b.note(
                 DiagCode(DiagID::SC391N),
                 f->name.range.start,
-                "the " + LangAttrs::quoted(LangAttrs::handler(k)) + " function is declared here",
+                "the " + LangAttrs::quoted(
+                    LangAttrs::handler_spelling(k),
+                ) + " function is declared here",
             )->child_first(f->name.range)
         } else {
             b.note(
@@ -733,7 +737,7 @@ pub class HandlerCheck derives RecursiveASTVisitor<HandlerCheck> {
 
     priv fn _check_handler(self, f: *FunctionDecl) {
         var k   = AttrFacts::handler_of(f)
-        var an  = LangAttrs::quoted(LangAttrs::handler(k))
+        var an  = LangAttrs::quoted(LangAttrs::handler_spelling(k))
         var nm  = self._tu.decl_name(f)
         var who = "'" + nm + "' is the program's " + an + " and "
         var w   = ReachWalk(self.sc)
@@ -872,7 +876,7 @@ pub class HandlerCheck derives RecursiveASTVisitor<HandlerCheck> {
                 continue
             }
 
-            var an = LangAttrs::quoted(LangAttrs::handler(k))
+            var an = LangAttrs::quoted(LangAttrs::handler_spelling(k))
             if hit == &null {
                 var b = self.sc->diag->report(
                     DiagID::SC392E,
@@ -894,7 +898,7 @@ pub class HandlerCheck derives RecursiveASTVisitor<HandlerCheck> {
             var from = "the program can " + can + " from here"
             if hit->kind != want {
                 from += ": an allocation fails, " + LangAttrs::quoted(
-                    LangAttrs::handler(HandlerKind::Oom),
+                    LangAttrs::handler_spelling(HandlerKind::Oom),
                 ) + " returns false, and the default out-of-memory path crashes"
             } else if !hit->what.is_empty() {
                 from += ": it " + hit->what

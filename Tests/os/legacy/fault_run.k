@@ -1,4 +1,4 @@
-// The CPU's faults in a BIOS program with no @signal_handler: the start
+// The CPU's faults in a BIOS program with no @handler(signal): the start
 // code points vectors 0 (#DE) and 6 (#UD) at the runtime, which writes the
 // fault's message to the serial port and halts (inputs/bios_program.k, DE
 // and UD).

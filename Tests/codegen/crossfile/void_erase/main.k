@@ -22,5 +22,5 @@ fn main() -> i32 {
 // RUN: %t.exe; test $? -eq 15
 // RUN: %kairo %s -O0 --emit=llvm-ir --target=aarch64-linux-gnu --cache-dir %t.d/ir
 // RUN: %FileCheck %s < %t.d/ir/main.ll
-// CHECK: define {{.*}}@main(
+// CHECK: define {{.*}}@_ZN5main_4mainEv(
 // CHECK: call {{.*}}@_ZN3lib{{[0-9]+}}__kairo_erased_log_0Ei(i32 {{.*}}1)

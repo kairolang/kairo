@@ -50,6 +50,7 @@ pub enum LowerStep derives u8 {
     ZstParam,
     FieldInit,
     CtorInit,
+    ScopedParam,
     CopyMove,
     Unit,
     Script,
@@ -74,6 +75,7 @@ pub enum LowerStep derives u8 {
     String,
     Zst,
     RuntimeArray,
+    WitnessBody,
     /// end_lowerings ran: the tree is the one codegen renders.
     Done,
 }

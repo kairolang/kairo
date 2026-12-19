@@ -688,10 +688,7 @@ class DebugNamer {
                 return self._member_scope(unwrap!(recv))
             }
 
-            return text.subslice(
-                LowerTargets::ext_scope_prefix().size(),
-                text.size() - LowerTargets::ext_scope_prefix().size(),
-            )
+            return text[LowerTargets::ext_scope_prefix().size()..].copy()
         }
 
         // A helper record of the compiler's, or an interface's witness.
@@ -741,7 +738,7 @@ class DebugNamer {
 
         var mods = self._index->module_prefix(r->decl)
         if !mods.is_empty() && s.starts_with(mods) {
-            return s.subslice(mods.size(), s.size() - mods.size())
+            return s[mods.size()..].copy()
         }
 
         return s
@@ -914,7 +911,7 @@ class DebugNamer {
                     at += 1
                 }
 
-                return "op " + cxx.subslice(at, cxx.size() - at)
+                return "op " + cxx[at..].copy()
             }
         }
 
@@ -1058,10 +1055,7 @@ class DebugNamer {
         // `__kairo_<V>_t`, or `__kairo_p_<V>` for an escaped name: try both cuts.
         var stem = LowerTargets::adt_payload_field("")
         if type_name.starts_with(stem) && type_name.size() > probe.size() {
-            var v = type_name.subslice(
-                stem.size(),
-                type_name.size() - probe.size(),
-            )
+            var v = type_name[stem.size()..stem.size() + type_name.size() - probe.size()].copy()
 
             if LowerTargets::adt_payload_type(v) == type_name {
                 return v
@@ -1071,7 +1065,7 @@ class DebugNamer {
         var esc = LowerTargets::adt_payload_type("Tag")
         var cut = esc.size() - 3
         if type_name.size() > cut {
-            var v = type_name.subslice(cut, type_name.size() - cut)
+            var v = type_name[cut..].copy()
             if LowerTargets::adt_payload_type(v) == type_name {
                 return v
             }
@@ -1185,7 +1179,7 @@ class DebugNamer {
 
         // A push-form loop's body takes a parameter gen_cur names.
         var cur  = LowerTargets::gen_cur(0)
-        var body = cur.subslice(0, cur.size() - 1)
+        var body = cur[0..cur.size() - 1].copy()
         ed->number_closures(kairo::sref(body))
 
         // Base types: each gets a Kairo-spelled twin the Kairo declarations use.

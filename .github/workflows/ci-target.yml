@@ -191,10 +191,16 @@ jobs:
               cp "build/cross-llvm/${{ inputs.triple }}/llvm/bin/$t${{ inputs.exe }}" build/rel/test-tools/
             done
             # Tests that import llvm/ADT read the fork's headers and this
-            # target's generated ones; the lit jobs clone neither.
-            mkdir -p build/rel/test-tools/llvm-include build/rel/test-tools/llvm-gen-include
+            # target's generated ones; the lit jobs clone neither. The
+            # whole-compiler type-check (cli/migration) reads clang's and lld's
+            # too, clang's generated ones included.
+            mkdir -p build/rel/test-tools/llvm-include build/rel/test-tools/llvm-gen-include \
+              build/rel/test-tools/clang-include build/rel/test-tools/lld-include build/rel/test-tools/clang-gen-include
             cp -r Lib/llvm-runtimes/llvm/include/. build/rel/test-tools/llvm-include/
             cp -r "build/cross-llvm/${{ inputs.triple }}/llvm/include/." build/rel/test-tools/llvm-gen-include/
+            cp -r Lib/llvm-runtimes/clang/include/. build/rel/test-tools/clang-include/
+            cp -r Lib/llvm-runtimes/lld/include/. build/rel/test-tools/lld-include/
+            cp -r "build/cross-llvm/${{ inputs.triple }}/llvm/tools/clang/include/." build/rel/test-tools/clang-gen-include/
             # obj/ is build scratch the tests never read. A Darwin root is private:
             # the lit job fetches it again rather than take it from the artifact.
             tar -czf out-kairo.tar.gz --exclude=rel/obj --exclude='rel/sysroot/*-apple-*' -C build rel
@@ -343,11 +349,18 @@ jobs:
       # run-<triple> (Tests/lit.cfg.py), which a non-x86 Linux host has through
       # a qemu-user binfmt handler for static programs. The image's package
       # index goes stale (a superseded .deb is a 404), so it is refreshed
-      # first; the next step's install reads the same index.
+      # first; the next step's install reads the same index. A mirror in the
+      # middle of a sync serves an index of the wrong size and the update
+      # exits 100, so it is tried again; after the last try the install runs
+      # on the index it has and fails on its own if a package is missing.
       - name: Register qemu-user for x86 Linux programs
         if: runner.os == 'Linux' && runner.arch != 'X64'
         run: |
-          sudo apt-get update
+          for n in 1 2 3; do
+            sudo apt-get update && break
+            echo "::warning title=apt::apt-get update failed (attempt $n of 3)"
+            sleep $((30 * n))
+          done
           sudo apt-get install -y --no-install-recommends qemu-user-static
           sudo systemctl restart systemd-binfmt
           for a in x86_64 i386; do
@@ -379,9 +392,13 @@ jobs:
           host=$(python3 -c 'import sys; sys.path.insert(0, "Scripts"); from cross_llvm import host_tree; print(host_tree() or "")')
           [ -n "$host" ] || { echo "::error::no shipping LLVM tree runs on this host (Scripts/cross_llvm.py host_tree)"; exit 1; }
           llvm=build/cross-llvm/$host/llvm
-          mkdir -p Lib/llvm-runtimes/llvm/include "$llvm/include" "$llvm/lib/clang" "$llvm/bin"
+          mkdir -p Lib/llvm-runtimes/llvm/include Lib/llvm-runtimes/clang/include Lib/llvm-runtimes/lld/include \
+            "$llvm/include" "$llvm/tools/clang/include" "$llvm/lib/clang" "$llvm/bin"
           cp -r rel/test-tools/llvm-include/. Lib/llvm-runtimes/llvm/include/
+          cp -r rel/test-tools/clang-include/. Lib/llvm-runtimes/clang/include/
+          cp -r rel/test-tools/lld-include/. Lib/llvm-runtimes/lld/include/
           cp -r rel/test-tools/llvm-gen-include/. "$llvm/include/"
+          cp -r rel/test-tools/clang-gen-include/. "$llvm/tools/clang/include/"
           cp -r rel/lib/clang/. "$llvm/lib/clang/"
           cp "rel/bin/llvm-objdump${{ inputs.exe }}" "$llvm/bin/"
 

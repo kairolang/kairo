@@ -1246,7 +1246,7 @@ pub fn register_kairo_flags(cmd: *Command) {
         "global-allocator-set",
         "",
         "global-allocator-set",
-        "some file of the program sets the global allocator (@set_global_allocator): define __KAIRO_GLOBAL_ALLOCATOR_SET__ for every Kairo file, as a graph build does by itself; for builds the driver cannot see whole (--emit-scope=inputs, kcc -c)",
+        "some file of the program sets the global allocator (@global_allocator): define __KAIRO_GLOBAL_ALLOCATOR_SET__ for every Kairo file, as a graph build does by itself; for builds the driver cannot see whole (--emit-scope=inputs, kcc -c)",
         false,
     )
 
@@ -1476,14 +1476,6 @@ pub fn register_kairo_flags(cmd: *Command) {
             "2026",
             _edition_choices(),
         ),
-    )
-
-    cmd->define<FlagKind::Bool>(
-        "no-assert",
-        "",
-        "no-assert",
-        "disable assert{} block codegen",
-        false,
     )
 
     cmd->define<FlagKind::Bool>(
@@ -3979,7 +3971,6 @@ pub fn register_kairo_flags(cmd: *Command) {
     cmd->mark_unimplemented("amt-report-file")
     cmd->mark_unimplemented("edition") // validated (2025|2026) but nothing reads it
     // language gates with no lowering or check point to hang them on.
-    cmd->mark_unimplemented("no-assert")
     cmd->mark_unimplemented("no-finally")
     cmd->mark_unimplemented("no-exceptions")
     cmd->mark_unimplemented("no-overflow")

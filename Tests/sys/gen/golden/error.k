@@ -48,18 +48,22 @@ pub fn cond_of(c: Cond) -> Translated {
 
 
 eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
-    prot fn translate(code: i32) -> Translated {
-        if code == os_posix_errno::ENOENT { return cond_of(Cond::NotFound) }
-        if code == os_posix_errno::EEXIST { return cond_of(Cond::AlreadyExists) }
-        if code == os_posix_errno::EACCES || code == os_posix_errno::EPERM { return cond_of(Cond::PermissionDenied) }
-        if code == os_posix_errno::ENOTDIR { return kind_of(ErrorKind::NotADirectory) }
-        return kind_of(ErrorKind::Other)
+    prot fn translate(code: i32) -> Translated = match code {
+        case os_posix_errno::ENOENT => cond_of(Cond::NotFound)
+        case os_posix_errno::EEXIST => cond_of(Cond::AlreadyExists)
+        case os_posix_errno::EACCES,
+             os_posix_errno::EPERM => cond_of(Cond::PermissionDenied)
+        case os_posix_errno::ENOTDIR => kind_of(ErrorKind::NotADirectory)
+        default => kind_of(ErrorKind::Other)
     }
 } else if defined!(_WIN32) {
-    prot fn translate(code: i32) -> Translated {
-        if code == os_windows_winerror::ERROR_FILE_NOT_FOUND as i32 { return cond_of(Cond::NotFound) }
-        if code == os_windows_winerror::ERROR_ACCESS_DENIED as i32 { return cond_of(Cond::PermissionDenied) }
-        if code == os_windows_winerror::ERROR_BROKEN_PIPE as i32 { return kind_of(ErrorKind::BrokenPipe) }
-        return kind_of(ErrorKind::Other)
+    priv eval ERROR_FILE_NOT_FOUND: i32 = os_windows_winerror::ERROR_FILE_NOT_FOUND as i32
+    priv eval ERROR_ACCESS_DENIED: i32 = os_windows_winerror::ERROR_ACCESS_DENIED as i32
+    priv eval ERROR_BROKEN_PIPE: i32 = os_windows_winerror::ERROR_BROKEN_PIPE as i32
+    prot fn translate(code: i32) -> Translated = match code {
+        case ERROR_FILE_NOT_FOUND => cond_of(Cond::NotFound)
+        case ERROR_ACCESS_DENIED => cond_of(Cond::PermissionDenied)
+        case ERROR_BROKEN_PIPE => kind_of(ErrorKind::BrokenPipe)
+        default => kind_of(ErrorKind::Other)
     }
 }

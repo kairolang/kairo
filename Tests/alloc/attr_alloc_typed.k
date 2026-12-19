@@ -27,7 +27,7 @@ class G {
     pub static fn alloc_zeroed(size: usize, align: usize) -> unsafe *u8 { g_served += 1; return System::alloc_zeroed(size, align) }
 }
 
-@set_global_allocator(G)
+@global_allocator(G)
 
 static dtors: i32 = 0
 

@@ -1,5 +1,5 @@
 // A UEFI program is checked from the entry it has: efi_main is read as main
-// is, so a crash it can reach with no @crash_handler in the program gets the
+// is, so a crash it can reach with no @handler(crash) in the program gets the
 // default's warning (SC392W) whichever of the two it starts at, and a
 // program that defines the handler gets none. (inputs/own_entry_crash.k)
 
@@ -12,7 +12,7 @@ ffi "c" fn efi_main(image: unsafe *void, st: unsafe *void) -> usize {
     return check(1) as usize
 }
 
-// WARN: warning [SC392W]: the program defines no '@crash_handler': when it crashes, the target's default handler runs
+// WARN: warning [SC392W]: the program defines no '@handler(crash)': when it crashes, the target's default handler runs
 // WARN: note [SC392N]: the program can crash from here: it has an 'assert'
 // NONE-NOT: SC392
 

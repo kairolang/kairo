@@ -1,18 +1,18 @@
 /// --- The Kairo Project ---------------- Sema/Expand/ScopedAllocator.k --- ///
 ///
-/// `@set_scoped_allocator(A)`: one attribute, one overload per node it is
+/// `@allocator(A)`: one attribute, one overload per node it is
 /// written on, each a rewrite of the tree.
 ///
 ///   \detail
 ///     Each overload is what a library attribute macro would do, written as
 ///     its signature:
 ///
-///       macro @set_scoped_allocator(node: *AST::FunctionDecl, A: type)
+///       macro @allocator(node: *AST::FunctionDecl, A: type)
 ///           prepends to the body   var <fresh> = __builtin_set_scoped_allocator<A>()
-///       macro @set_scoped_allocator(node: *AST::Block, A: type)
+///       macro @allocator(node: *AST::Block, A: type)
 ///           prepends to the block  var <fresh> = __builtin_set_scoped_allocator<A>()
-///       macro @set_scoped_allocator(node: *AST::ClassDecl, A: type)
-///       macro @set_scoped_allocator(node: *AST::StructDecl, A: type)
+///       macro @allocator(node: *AST::ClassDecl, A: type)
+///       macro @allocator(node: *AST::StructDecl, A: type)
 ///           adds the fields        var __kairo_arena:     __builtin_set_scoped_allocator_arena<A>     (first)
 ///                                  var __kairo_arena_end: __builtin_set_scoped_allocator_arena_end<A>  (last)
 ///           and starts every method with
@@ -172,16 +172,16 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
 
     /// # what the check shares
 
-    /// `e` is a `@set_scoped_allocator` attribute.
+    /// `e` is an `@allocator` attribute.
     pub static fn is_attr(sc: *SemaContext, e: *AnnotationEntry?) -> bool {
         if e == &null || e->kind != AnnotationKind::Attribute || e->name == u32::MAX {
             return false
         }
 
-        return sc->imm_table()->get_ident(e->name) == LangAttrs::set_scoped_allocator()
+        return sc->imm_table()->get_ident(e->name) == LangAttrs::allocator()
     }
 
-    /// `n` carries at least one `@set_scoped_allocator`.
+    /// `n` carries at least one `@allocator`.
     pub static fn has_attr(sc: *SemaContext, n: *Stmt) -> bool {
         if is_null_addr(n) || !n->has_attribute() {
             return false
@@ -246,7 +246,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
         return &null
     }
 
-    /// The field `@set_scoped_allocator` gave record `d`: its __builtin_set_scoped_allocator_arena<A>
+    /// The field `@allocator` gave record `d`: its __builtin_set_scoped_allocator_arena<A>
     /// (`end` false) or its __builtin_set_scoped_allocator_arena_end<A> (`end` true). Null for a
     /// record without the attribute, and with no alloc.k in the build. Told
     /// by its bound type head, never by name.
@@ -345,6 +345,18 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
         return n
     }
 
+    /// Where the run of statements recorded in SemaContext::scoped_lead (the
+    /// guards) that starts at statement `from` of `blk` ends.
+    pub static fn lead_guards_end(sc: *SemaContext, blk: *CompoundStmt, from: usize) -> usize {
+        var last = from
+        while last < blk->body.size()
+            && sc->scoped_lead.count(blk->body[last] as usize as u64) != 0 {
+            last += 1
+        }
+
+        return last
+    }
+
     /// Moves the statements insert_lead put ahead of a base initializer
     /// after it. Before X a base named through an alias (`type B = Base`,
     /// `B::Base(self, ...)`) does not read as one, so the guard goes first;
@@ -352,13 +364,8 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
     /// check reads the order of the body.
     pub static fn settle_lead(sc: *SemaContext, blk: *CompoundStmt) {
         var at   = ScopedAllocatorExpand::lead_base_inits(sc, blk)
-        var last = at
-        while last < blk->body.size()
-            && sc->scoped_lead.count(blk->body[last] as usize as u64) != 0 {
-            last += 1
-        }
-
-        var to = ScopedAllocatorExpand::lead_base_inits(sc, blk, last)
+        var last = ScopedAllocatorExpand::lead_guards_end(sc, blk, at)
+        var to   = ScopedAllocatorExpand::lead_base_inits(sc, blk, last)
         if last == at || to == last {
             return
         }
@@ -494,7 +501,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
 
     /// # the guard
 
-    /// A declaration's `@set_scoped_allocator` attributes, in the order
+    /// A declaration's `@allocator` attributes, in the order
     /// written.
     priv fn _guards(self, d: *Decl) -> [*AnnotationEntry] {
         var out: [*AnnotationEntry]

@@ -1,10 +1,13 @@
 /// --- The Kairo Project -------------------- Lib/os/legacy/int1a.k --- ///
 ///
 ///   os::legacy::int1a: BIOS time services and the PCI BIOS (int 1Ah).
-///   The calls exist for 32-bit x86 and work only in 16-bit real-mode code
-///   (--target=i686-unknown-none-code16) with DS and ES 0, which the start
-///   code of a boot-sector image sets: a buffer is named by its address and
-///   lies below 64 KiB. Each returns what the BIOS returns.
+///   The calls exist for 32-bit x86: in 16-bit real-mode code
+///   (--target=i686-unknown-none-code16), and in 32-bit protected mode
+///   (i686-unknown-none-elf) through a real-mode thunk when a BIOS is there
+///   (bda::present). 64-bit code cannot call the BIOS: the calls are
+///   compile errors there.
+///   16-bit code runs with DS and ES 0, which the start code of a
+///   boot-sector image sets. Each returns what the BIOS returns.
 ///
 ///   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
 ///   Copyright (c) 2026 Dhruvan Kartik
@@ -107,5 +110,20 @@ eval if (defined!(__i386__) || defined!(__x86_64__)) && !defined!(__unix__) && !
 
             return r.ecx
         }
+    } else {
+        @unavailable("the BIOS is called in real mode, which 64-bit code cannot return from: BIOS calls exist in 16-bit code (i686-unknown-none-code16) and in 32-bit code (i686-unknown-none-elf)")
+        pub fn ticks() unsafe -> u32
+
+        @unavailable("the BIOS is called in real mode, which 64-bit code cannot return from: BIOS calls exist in 16-bit code (i686-unknown-none-code16) and in 32-bit code (i686-unknown-none-elf)")
+        pub fn rtc_time() unsafe -> u32
+
+        @unavailable("the BIOS is called in real mode, which 64-bit code cannot return from: BIOS calls exist in 16-bit code (i686-unknown-none-code16) and in 32-bit code (i686-unknown-none-elf)")
+        pub fn rtc_date() unsafe -> u32
+
+        @unavailable("the BIOS is called in real mode, which 64-bit code cannot return from: BIOS calls exist in 16-bit code (i686-unknown-none-code16) and in 32-bit code (i686-unknown-none-elf)")
+        pub fn pci_last_bus() unsafe -> i32
+
+        @unavailable("the BIOS is called in real mode, which 64-bit code cannot return from: BIOS calls exist in 16-bit code (i686-unknown-none-code16) and in 32-bit code (i686-unknown-none-elf)")
+        pub fn pci_read_config(bus: u8, devfn: u8, offset: u16) unsafe -> u32
     }
 }

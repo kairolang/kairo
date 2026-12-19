@@ -17,9 +17,9 @@ fn main() -> i32 {
     return work(4)
 }
 
-// OBJ-DAG: {{[WT]}} __kairo_rta_bytes
-// OBJ-DAG: U __kairo_stack_low
-// OBJ-DAG: U __kairo_stack_slow
+// OBJ-DAG: {{[WT]}} {{_?}}__kairo_rta_bytes
+// OBJ-DAG: U {{_?}}__kairo_stack_low
+// OBJ-DAG: U {{_?}}__kairo_stack_slow
 
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: llvm-nm

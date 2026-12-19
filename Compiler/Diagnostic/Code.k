@@ -146,7 +146,7 @@ pub fn take_instance_diag(@inout msg: string) -> DiagID {
     for var id in [DiagID::R010W, DiagID::R010N, DiagID::R013E] {
         var tag = instance_diag_text(id, "")
         if msg.starts_with(tag) {
-            msg = msg.subslice(tag.size(), msg.size() - tag.size())
+            msg = msg[tag.size()..].copy()
             return id
         }
     }
@@ -166,7 +166,7 @@ pub fn diag_from_bare_code(const text: string) -> [DiagID] {
 
     var sevs: string = "FEWNRIVD"
     for var k: usize = 0; k < sevs.size(); ++k {
-        var id = diag_from_code(text.copy() + sevs.subslice(k, 1))
+        var id = diag_from_code(text.copy() + sevs[k..k + 1].copy())
         if id != DiagID::Invalid {
             found.push(id)
         }
@@ -216,9 +216,9 @@ pub fn diag_from_code(const text: string) -> DiagID {
         lead += 1
     }
 
-    var prefix: string = r.subslice(0, i)
-    var digits: string = r.subslice(lead, j - lead)
-    var sev:    string = r.subslice(j, 1)
+    var prefix: string = r[0..i].copy()
+    var digits: string = r[lead..j].copy()
+    var sev:    string = r[j..j + 1].copy()
     for var width: usize = 3; width <= 4; ++width {
         if digits.size() > width {
             continue

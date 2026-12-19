@@ -53,6 +53,9 @@ ffi "c++" import "rt/fmt.h"
 
 import base::intrinsics::*
 import fmt::fmt_buf::FmtBuf
+// The two types' methods (num/f8_ext.k) import this file back: one import cycle,
+// so a file that loads this one has them.
+import num::f8_ext::*
 
 // === the two formats, as parameters =========================================
 //

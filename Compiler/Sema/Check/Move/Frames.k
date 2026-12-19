@@ -141,6 +141,7 @@ pub struct BodyFlow {
     pub var blocks:    [[*Statements::FinallyStmt]]
     pub var tries:     [TryFrame]
     pub var locals:    [[*Decl]]
+    pub var block_ids: [u64]
     pub var ends:      LocalEnds
     pub var leaves:    usize                        = 0
     pub var list_mark: usize                        = usize::MAX

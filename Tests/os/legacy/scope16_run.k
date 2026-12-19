@@ -27,7 +27,7 @@ class Bump {
     }
 }
 
-@set_scoped_allocator(Bump)
+@allocator(Bump)
 fn made_inside(outer: unsafe *u8) -> unsafe *u8 {
     unsafe {
         var unsafe *p = @alloc(size: 16, align: 8)

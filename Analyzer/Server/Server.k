@@ -395,7 +395,7 @@ pub class Server {
         var about = text_document_uri(const &d, params)
         if about.size() > 40 {
             var from = utf8_ceil(about, about.size() - 40)
-            about = about.subslice(from, about.size() - from)
+            about = about[from..].copy()
         }
 
         self.trace(f"<- {id} {method} " + about)
@@ -694,7 +694,7 @@ pub class Server {
                     && (d.get(params, K_DOCUMENTATION) == json_none()) {
                     var dw = JsonWriter()
                     self.write_markup_(&dw, self.item_doc_md, self.item_docs[q])
-                    out = out.subslice(0, out.size() - 1) + ",\"documentation\":" + dw.out + "}"
+                    out = out[0..out.size() - 1].copy() + ",\"documentation\":" + dw.out + "}"
                     break
                 }
             }
@@ -707,7 +707,7 @@ pub class Server {
                 if !doc.is_empty() {
                     var dw = JsonWriter()
                     self.write_markup_(&dw, self.item_doc_md, doc)
-                    out = out.subslice(0, out.size() - 1) + ",\"documentation\":" + dw.out + "}"
+                    out = out[0..out.size() - 1].copy() + ",\"documentation\":" + dw.out + "}"
                 }
             }
 

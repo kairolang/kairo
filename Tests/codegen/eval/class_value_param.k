@@ -1,23 +1,14 @@
-// XFAIL: *
-// Waiting on a string API decision: Lib/builtin/string.k made
-// string's fields private, and a class-value generic parameter must be
-// structural -- C++ requires every member public -- so a Config holding a
-// string is SC183E. Flip back when string is structural again (or the lang
-// item is special-cased).
 // EVAL.md 7e: an eval class is a generic value argument when its type is
 // structural -- every field `pub`, none a pointer to mutable memory, every
 // constructor `eval` -- and is a C++20 class-type template parameter. The
-// argument is an eval binding (`Widget<SMALL>`, a string field included:
-// its bytes are `__kairo_estr`) or an eval constructor call
+// argument is an eval binding (`Widget<SMALL>`) or an eval constructor call
 // (`Grid<Pt(2, 3)>`); inside the generic, `C.size` is the field of that
 // value. The class is defined before the template that takes it.
 
 pub struct Config {
     pub var size: i32
-    pub var label: string
-    eval fn Config(self, size: i32, label: string) {
+    eval fn Config(self, size: i32) {
         self.size = size
-        self.label = label
     }
 }
 
@@ -30,11 +21,10 @@ pub struct Pt {
     }
 }
 
-eval SMALL = Config(4, "small")
+eval SMALL = Config(4)
 
 class <eval C: Config> Widget {
     fn size(const self) -> i32 { return C.size }
-    fn label_len(const self) -> usize { return C.label.length() }
 }
 
 class <eval P: Pt> Grid {
@@ -44,7 +34,7 @@ class <eval P: Pt> Grid {
 fn main() -> i32 {
     var w = Widget<SMALL>()
     var g = Grid<Pt(2, 3)>()
-    return w.size() + (w.label_len() as i32) + g.area()     // 4 + 5 + 6 == 15
+    return w.size() + g.area()     // 4 + 6 == 10
 }
 
 // --- lit wiring -----------------------------------------------------------
@@ -58,10 +48,14 @@ fn main() -> i32 {
 // IR:      return C.size;
 // SMALL is a constructor call over literals, so it is that call's value
 // (EVAL.md §11): the argument is spelled as the call.
-// IR:      ::class_value_param::Widget< ::class_value_param::Config(4, ::builtin::string::string( ::__kairo_estr<115, 109, 97, 108, 108>, 5, 5))> w =
-// IR:      ::class_value_param::Grid< ::class_value_param::Pt(2, 3)> g =
+// IR:      ::class_value_param::Widget< ::class_value_param::Config {
+// IR:      , 4
+// IR:      > w =
+// IR:      ::class_value_param::Grid< ::class_value_param::Pt {
+// IR:      , 2, 3
+// IR:      > g =
 
 // REQUIRES: clang
 // RUN: rm -rf %t.d
 // RUN: %kairo %s -o %t.exe --cache-dir %t.d
-// RUN: %t.exe; test $? -eq 15
+// RUN: %t.exe; test $? -eq 10

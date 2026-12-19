@@ -1,4 +1,4 @@
-// A BIOS program's own @crash_handler and @signal_handler replace the
+// A BIOS program's own @handler(crash) and @handler(signal) replace the
 // runtime's: a crash! reaches the first with exit code 134, and the CPU's
 // faults reach the second with the fault's message and signal
 // (inputs/handlers_program.k).

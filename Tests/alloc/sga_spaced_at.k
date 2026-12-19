@@ -1,4 +1,4 @@
-// `@ set_global_allocator(A)` with a space after the `@` is the same
+// `@ global_allocator(A)` with a space after the `@` is the same
 // annotation to the parser, so the driver's pre-parse decision must see it
 // too: the program builds whole with __KAIRO_GLOBAL_ALLOCATOR_SET, and
 // `@create` reaches Counting (exit 1). Missing it refuses the graph build
@@ -12,7 +12,7 @@ class Counting {
     static fn realloc(ptr: unsafe *u8, o: usize, nn: usize, align: usize) -> unsafe *u8 { return realloc_by_copy<Counting>(ptr, o, nn, align) }
     static fn alloc_zeroed(size: usize, align: usize) -> unsafe *u8 { return System::alloc_zeroed(size, align) }
 }
-@ set_global_allocator(Counting)
+@ global_allocator(Counting)
 fn main() -> i32 {
     var *p = @create i64(1i64)
     @destroy p

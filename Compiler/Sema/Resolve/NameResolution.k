@@ -130,6 +130,7 @@ import AST::Node::Base::{
 import AST::Node::CanonicalNodes::{
     BuiltinKind,
     BuiltinType,
+    builtin_for_token,
     is_reserved_lane_name,
 }
 import AST::Node::Casting::{
@@ -147,6 +148,7 @@ import AST::Node::Expressions::{
     SizeOfExpr,
     TryCatchExpr,
     UnaryOperatorExpr,
+    UnsafeExpr,
 }
 import AST::Node::Patterns::{
     AlternationPattern,
@@ -170,6 +172,7 @@ import AST::Node::Statements::{
     MatchCase,
     RangedForStmt,
     TryCatchStmt,
+    UnsafeBlockStmt,
 }
 import AST::Node::Types::{
     ChainType,
@@ -189,7 +192,10 @@ import Sema::Resolve::ImportResolution::{
     qualified_head,
     report_not_visible,
 }
-import Sema::Resolve::MemberLookup::MemberLookup
+import Sema::Resolve::MemberLookup::{
+    MemberLookup,
+    extension_decls_in,
+}
 import Sema::Resolve::NameLookup::{
     NameLookup,
     QualifiedUse,
@@ -880,6 +886,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         self._bind_lang(root, WellKnownType::Range)
         self._bind_lang(root, WellKnownType::RangeFrom)
         self._bind_lang(root, WellKnownType::RangeTo)
+        self._bind_lang(root, WellKnownType::Step)
         self._bind_lang(root, WellKnownType::Ordering)
         self._bind_lang(root, WellKnownType::Future)
         self._bind_lang(root, WellKnownType::Yield)
@@ -1032,6 +1039,49 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         }
 
         self._literal_ctor_constexpr()
+        self._string_reader_constexpr()
+        self._wide_float_constexpr(root)
+        self._step_constexpr()
+    }
+
+    /// The `op l++` of each extension declared beside `Step` (the integers'
+    /// and `char`'s conformances) is C++ `constexpr`: an `eval for` over a
+    /// range of them steps it at compile time (IterLowering's walk), and the
+    /// same `++` runs in a run-time loop. Marked here, by the lang item, for
+    /// the reason _literal_ctor_constexpr gives: Kairo has no spelling for
+    /// "compile time and run time both"; only by the TU that declares Step.
+    priv fn _step_constexpr(self) {
+        var *step? = self.sc->well_known->get(WellKnownType::Step)
+        if step == &null {
+            return
+        }
+
+        var *dc?                   = step->semantic_dc
+        var file_dc: *DeclContext? = self.sc->tu
+        if dc == &null || dc != file_dc {
+            return
+        }
+
+        for var i: usize = 0; i < dc->dc_decls.size(); ++i {
+            var *ext? = dyn_cast_if_present<Declarations::ExtensionDecl>(
+                *dc->dc_decls.get(i),
+            )
+
+            if ext == &null || ext->implements.size() == 0 {
+                continue
+            }
+
+            for var j: usize = 0; j < ext->methods.size(); ++j {
+                var *m = ext->methods[j]
+                if is_null_addr(m)
+                    || OperatorFacts::op_kind(m) != TokenKind::OpPlusPlus
+                    || OperatorFacts::is_postfix(m) {
+                    continue
+                }
+
+                m->mark_constexpr(true)
+            }
+        }
     }
 
     /// The string literal constructor, `string(data, len, cp_len)`, the
@@ -1051,13 +1101,8 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// marked here, by the lang item; only by the TU that declares the
     /// record: the one writer, before any TU's codegen reads the flags.
     priv fn _literal_ctor_constexpr(self) {
-        var *sd? = self.sc->well_known->get(WellKnownType::String)
+        var *sd? = self._string_here()
         if sd == &null {
-            return
-        }
-
-        var file_dc: *DeclContext? = self.sc->tu
-        if (sd->semantic_dc) != file_dc {
             return
         }
 
@@ -1080,19 +1125,13 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
                 continue
             }
 
-            var n: usize = 0
-            for var p: usize = 0; p < m->params.size(); ++p {
-                if !is_null_addr(m->params[p]) && !m->params[p]->is_self {
-                    n += 1
-                }
-            }
-
-            var lit = n == 0 || n == 3 // the empty string and the literal.
+            var n   = NameResolution::_arg_count(m)
+            var lit = n == 0 || n == 3              // the empty string and the literal.
             if !lit && m->transfer == Declarations::TransferKind::NotTransfer {
                 continue
             }
 
-            m->modifiers = m->modifiers | Declarations::FnModifier::IsConstexpr | Declarations::FnModifier::IsInline
+            m->mark_constexpr(false)
         }
 
         var *cd? = dyn_cast<Declarations::ClassDecl>(sd)
@@ -1110,8 +1149,142 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
                 continue
             }
 
-            m->modifiers = m->modifiers | Declarations::FnModifier::IsConstexpr | Declarations::FnModifier::IsInline
+            m->mark_constexpr(false)
         }
+    }
+
+    /// string's lang-item declaration when this TU declares it, else null:
+    /// the marking below is made by that one TU, before any codegen reads it.
+    priv fn _string_here(self) -> *Decl? {
+        var *sd? = self.sc->well_known->get(WellKnownType::String)
+        var file_dc: *DeclContext? = self.sc->tu
+        if sd == &null || (sd->semantic_dc) != file_dc {
+            return &null
+        }
+
+        return sd
+    }
+
+    /// The parameters of `m` other than `self`.
+    priv static fn _arg_count(m: *Declarations::FunctionDecl) -> usize {
+        var n: usize = 0
+        for var p: usize = 0; p < m->params.size(); ++p {
+            if !is_null_addr(m->params[p]) && !m->params[p]->is_self {
+                n += 1
+            }
+        }
+
+        return n
+    }
+
+    /// string's `size()`, `data()` and `is_empty()` are readable in an eval
+    /// context: a compile-time string is a literal, so its length and its
+    /// first byte are fixed (Compiler/Spec/Eval.md#strings-at-compile-time).
+    /// They are C++ `constexpr` and callable from eval (IsEvalCallable) and
+    /// stay ordinary run-time calls everywhere else, which an `eval fn`
+    /// (consteval) could not. `data()` reads the pointer through `raw()`, so
+    /// that one must be `constexpr` too, without being callable from eval.
+    /// `is_empty()` is declared in an `extend string`, found by what its
+    /// target names. A method of those names that takes arguments is another
+    /// overload and is left alone.
+    priv fn _string_reader_constexpr(self) {
+        var *sd? = self._string_here()
+        if sd == &null {
+            return
+        }
+
+        var *dc? = NameLookup::context_of(sd)
+        if dc != &null {
+            self._mark_readers(dc, "size", true)
+            self._mark_readers(dc, "data", true)
+            self._mark_readers(dc, "raw", false)
+        }
+
+        var exts: [*Declarations::ExtensionDecl]
+        extension_decls_in(self.sc->tu, &exts)
+        for var i: usize = 0; i < exts.size(); ++i {
+            var *edc? = NameLookup::context_of(exts[i])
+            if edc != &null && self._extends(exts[i], sd) {
+                self._mark_readers(edc, "is_empty", true)
+            }
+        }
+    }
+
+    /// Every no-argument method `name` of `dc`, marked constexpr.
+    priv fn _mark_readers(self, dc: *DeclContext, name: string, eval_callable: bool) {
+        var im = self.sc->imm_table()->find_ident(name)
+        if im == u32::MAX {
+            return
+        }
+
+        var cell = self.sc->lookup.in_context(dc, DeclName::ident(im))
+        if !cell.found() {
+            return
+        }
+
+        for var i: usize = 0; i < unwrap!(cell.cell)->size(); ++i {
+            var *m? = dyn_cast_if_present<Declarations::FunctionDecl>(
+                unwrap!(cell.cell)->get(i),
+            )
+
+            if m != &null && NameResolution::_arg_count(m) == 0 {
+                m->mark_constexpr(eval_callable)
+            }
+        }
+    }
+
+    /// `extend T` names declaration `d`. The target is still a path here
+    /// (TypeResolution has not run): its one segment, looked up from the TU.
+    priv fn _extends(self, e: *Declarations::ExtensionDecl, d: *Decl) -> bool {
+        var *ct? = dyn_cast_if_present<ChainType>(e->target)
+        if ct == &null || unwrap!(ct)->segments.size() != 1 {
+            return false
+        }
+
+        var *seg = unwrap!(ct)->segments.get(0)
+        if is_null_addr(seg) || is_null_addr(seg->name) {
+            return false
+        }
+
+        var im = self._name_imm(seg->name->name)
+        if im == u32::MAX {
+            return false
+        }
+
+        var r = self.sc->lookup.unqualified(
+            unwrap!(self.sc->tu),
+            DeclName::ident(im),
+        )
+
+        return r.found() && r.first() == d
+    }
+
+    /// f256 and f512 run in an eval context with the engine run-time code
+    /// calls: the classes, their `extend f256` / `extend f512` methods and
+    /// num/softfloat.k are C++ `constexpr` and inline, which leaves every
+    /// run-time call as it is. Marked as _literal_ctor_constexpr marks
+    /// string's, only by the TU that declares them (bound F256, F512 or
+    /// sf_op). A function holding `unsafe` is left out (the f80 bridge reads
+    /// raw bytes, the text routines write them), and so is an `extend` of
+    /// the class itself: it parses text through num/softfloat_text.k, which
+    /// never runs at compile time.
+    priv fn _wide_float_constexpr(self, root: *DeclContext) {
+        self._bind_lang(root, WellKnownType::SfOp)
+        if !self._declared_here(WellKnownType::F256)
+            && !self._declared_here(WellKnownType::F512)
+            && !self._declared_here(WellKnownType::SfOp) {
+            return
+        }
+
+        var scan = EvalCapableScan()
+        scan.run(self.sc->tu)
+    }
+
+    /// Lang item `k` is bound to a declaration of this TU.
+    priv fn _declared_here(self, k: WellKnownType) -> bool {
+        var *d?                    = self.sc->well_known->get(k)
+        var file_dc: *DeclContext? = self.sc->tu
+        return d != &null && (d->semantic_dc) == file_dc
     }
 
     /// One lang item, by the name it is DECLARED with in Lib/builtin, which is
@@ -4685,5 +4858,77 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         }
 
         return u32::MAX
+    }
+}
+
+/// Marks constexpr and inline each function of one file that holds no
+/// `unsafe` (NameResolution::_wide_float_constexpr). An `extend` whose
+/// target is not a builtin is not walked.
+class EvalCapableScan derives RecursiveASTVisitor<EvalCapableScan> {
+    priv var _unsafe: bool = false
+
+    fn EvalCapableScan(self) { }
+
+    fn traverse_extension_decl(self,
+                               n: *Declarations::ExtensionDecl) -> *Declarations::ExtensionDecl {
+        if !EvalCapableScan::_builtin_target(n->target) {
+            return n
+        }
+
+        return RecursiveASTVisitor<EvalCapableScan>::traverse_extension_decl(
+            self,
+            n,
+        )
+    }
+
+    fn traverse_function_decl(self, f: *Declarations::FunctionDecl) -> *Declarations::FunctionDecl {
+        var outer = self._unsafe
+        self._unsafe = false
+        var *r = RecursiveASTVisitor<EvalCapableScan>::traverse_function_decl(
+            self,
+            f,
+        )
+
+        if !self._unsafe && !f->is_eval() {
+            f->mark_constexpr(true)
+        }
+
+        self._unsafe = outer
+        return r
+    }
+
+    /// `extend f256`, not `extend F256`: before TypeResolution the target
+    /// is a one-segment path whose token is the keyword.
+    priv static fn _builtin_target(t: *Type?) -> bool {
+        if isa_and_present<BuiltinType>(t) {
+            return true
+        }
+
+        var *c? = dyn_cast_if_present<ChainType>(t)
+        if c == &null || unwrap!(c)->segments.size() != 1 {
+            return false
+        }
+
+        var *seg = unwrap!(c)->segments.get(0)
+        return !is_null_addr(seg->name)
+            && builtin_for_token(seg->name->name.kind) != BuiltinKind::COUNT
+    }
+
+    fn visit_unsafe_block_stmt(self, n: *UnsafeBlockStmt) -> bool {
+        self._unsafe = true
+        return true
+    }
+
+    fn visit_unsafe_expr(self, n: *UnsafeExpr) -> bool {
+        self._unsafe = true
+        return true
+    }
+
+    fn visit_pointer_type(self, n: *PointerType) -> bool {
+        if n->is_unsafe_ptr || n->is_unsafe() {
+            self._unsafe = true
+        }
+
+        return true
     }
 }

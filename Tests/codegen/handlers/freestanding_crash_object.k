@@ -1,9 +1,9 @@
-// A freestanding object whose program defines a `@crash_handler`: the handler
+// A freestanding object whose program defines a `@handler(crash)`: the handler
 // is the C symbol kairo_crash_handler, and the crashes the compiler inserts
 // itself (a failed `assert`, a division by zero) call it. No runtime crash
 // entry is left for a link to find.
 
-@crash_handler
+@handler(crash)
 fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
     while true { }
 }

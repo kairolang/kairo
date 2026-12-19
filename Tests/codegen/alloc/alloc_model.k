@@ -121,7 +121,7 @@ fn plain(a: i64) -> i64 {
 // From the open scope's arena.
 fn scoped(a: i64) -> i64 {
     var r: i64 = 0
-    @set_scoped_allocator(Bump) {
+    @allocator(Bump) {
         var *p = @create Point(a, 6)
         r = p->x + p->y
         @destroy p

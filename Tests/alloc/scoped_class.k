@@ -1,4 +1,4 @@
-// `@set_scoped_allocator(A)` on a class: the object owns an arena of A. The
+// `@allocator(A)` on a class: the object owns an arena of A. The
 // constructor, every method (a `const` one too) and the destructor's body
 // allocate from it; a static method does not. A string, a vector and a hash
 // map field are served by the arena and freed back into it, the arena is
@@ -40,11 +40,11 @@ class G {
     }
 }
 
-@set_global_allocator(G)
+@global_allocator(G)
 
 static seen_in_dtor: usize = 0
 
-@set_scoped_allocator(Arenas)
+@allocator(Arenas)
 class Log {
     pub var text:  string
     pub var items: [i32]

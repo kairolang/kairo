@@ -26,7 +26,10 @@ import AST::Context::InstantiationRegistry::{
     InstantiationRegistry,
 }
 import AST::DeclFacts
-import AST::LangItems::LowerTargets
+import AST::LangItems::{
+    LowerTargets,
+    WellKnownType,
+}
 import AST::Node::Base::{
     Decl,
     Type,
@@ -78,6 +81,28 @@ extend Speller {
         return isa_and_present<Declarations::ClassDecl>(d)
             || isa_and_present<Declarations::StructDecl>(d)
             || (en != &null && en->is_adt)
+    }
+
+    /// `d` is a coroutine promise with an allocation failure hook
+    /// (DeclFacts::fn_is_alloc_failure_hook). Its `operator new` must be
+    /// declared non-throwing, which the throwing forms are in effect: they
+    /// crash on exhaustion and never throw.
+    static fn is_nothrow_alloc_promise(d: *Decl?) -> bool {
+        var *cd? = dyn_cast_if_present<Declarations::ClassDecl>(
+            Speller::rep(DeclFacts::decl_pattern(Speller::rep(d))),
+        )
+
+        if cd == &null {
+            return false
+        }
+
+        for var i: usize = 0; i < cd->methods.size(); ++i {
+            if DeclFacts::fn_is_alloc_failure_hook(cd->methods[i]) {
+                return true
+            }
+        }
+
+        return false
     }
 
     /// A variable template's specialization for the Kairo type `d` can be
@@ -798,8 +823,10 @@ extend Speller {
         return self._record_name(d, targs, scope)
     }
 
-    /// `r` is the Panic lang item (a type-id-tagged ADT) with an element
-    /// past its value type that names a type parameter.
+    /// `r` is the Panic lang item (a type-id-tagged ADT), or the handle of a
+    /// generator that may panic (`PanicYield<T, E...>`, whose set is ordered
+    /// as a Panic result's), with an element past its value type that names
+    /// a type parameter.
     priv fn _dependent_panic_set(self, r: *RecordType) -> bool {
         if r->args.size() < 2 {
             return false
@@ -809,7 +836,18 @@ extend Speller {
             Speller::rep(r->decl),
         )
 
-        if en == &null || !en->adt_explicit_tags || DeclFacts::adt_pack_param(en) == usize::MAX {
+        var panic_adt = en != &null
+            && en->adt_explicit_tags
+            && DeclFacts::adt_pack_param(en) != usize::MAX
+        if !panic_adt && !self._is_gen_handle(r) {
+            return false
+        }
+
+        // A set that is only the pack the record's own parameter list ends in
+        // (the handle's `E...` in its body, a conversion that deduces it) is
+        // the set an instance was formed with, in order already; the sorting
+        // alias would make it a context C++ cannot deduce from.
+        if r->args.size() == 2 && self._is_pack_param(r->args[1]) {
             return false
         }
 
@@ -821,6 +859,29 @@ extend Speller {
         }
 
         return false
+    }
+
+    /// `t` is a pack parameter, not yet expanded to its elements.
+    priv fn _is_pack_param(self, t: *Type?) -> bool {
+        if t == &null || t->canonical == &null {
+            return false
+        }
+
+        var *g? = dyn_cast_if_present<GenericParamType>(t->canonical)
+        return g != &null && g->is_pack
+    }
+
+    /// `r` is the PanicYield lang item.
+    priv fn _is_gen_handle(self, r: *RecordType) -> bool {
+        if self._cg->tu == &null || is_null_addr(unwrap!(self._cg->tu)->global_scope) {
+            return false
+        }
+
+        return DeclFacts::is_lang_record(
+            unwrap!(self._cg->tu)->global_scope->well_known(),
+            r,
+            WellKnownType::PanicYield,
+        )
     }
 
     /// A record's name with its own template arguments `targs` ("" for

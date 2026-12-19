@@ -14,10 +14,10 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only --kernel-mode 2>&1 || true; } | %FileCheck %s
-// CHECK-DAG: handler_default_warn.k:7:4: warning [SC392W]: the program defines no '@oom_handler': when it runs out of memory, the target's default handler runs
+// CHECK-DAG: handler_default_warn.k:7:4: warning [SC392W]: the program defines no '@handler(oom)': when it runs out of memory, the target's default handler runs
 // CHECK-DAG: handler_default_warn.k:8:{{[0-9]+}}: note [SC392N]: the program can run out of memory from here{{$}}
-// CHECK-DAG: handler_default_warn.k:7:4: warning [SC392W]: the program defines no '@crash_handler': when it crashes, the target's default handler runs
-// CHECK-NOT: '@signal_handler'
+// CHECK-DAG: handler_default_warn.k:7:4: warning [SC392W]: the program defines no '@handler(crash)': when it crashes, the target's default handler runs
+// CHECK-NOT: '@handler(signal)'
 // CHECK-NOT: error
 // RUN: { %kairo %s --type-check-only --kernel-mode -A SC392 2>&1 || true; } | %FileCheck %s --check-prefix=QUIET --allow-empty
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=QUIET --allow-empty

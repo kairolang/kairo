@@ -11,7 +11,7 @@
 ///                            ^ S_pre (body[0])                              ^ S_post (body[1])
 ///
 ///     That is the whole rewrite: two blocks, nothing renamed, nothing
-///     minted. The statements `@set_scoped_allocator` put at the head of
+///     minted. The statements `@allocator` put at the head of
 ///     the body (a guard, an arena takeover; SemaContext::scoped_lead)
 ///     belong to the object's life, so they open S_post wherever the
 ///     frontier falls: what runs before it allocates from the allocator in

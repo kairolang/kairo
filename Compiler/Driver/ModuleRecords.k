@@ -294,15 +294,17 @@ pub class ModuleRecords {
             }
 
             p += 1
-            if p + (n as usize) + 4 > text.size() {
+            if p > text.size()
+                || (n as usize) > text.size() - p
+                || p + (n as usize) + 4 > text.size() {
                 self.status = "miss: damaged record"
                 return false
             }
 
-            tail = text.subslice(p, n as usize)
+            tail = text[p..p + n as usize].copy()
         }
 
-        self._lines = split(text.subslice(0, at + 1), '\n' as u8, true)
+        self._lines = split(text[0..at + 1].copy(), '\n' as u8, true)
         if self._lines.is_empty() || self._lines[0] != incr_run_header() {
             self.status = "miss: record of another schema"
             return false
@@ -321,7 +323,7 @@ pub class ModuleRecords {
             for *l in mine {
                 if find(have_f, l->copy() + "\n", 0) == usize::MAX {
                     var sp = find(*l, " ", 0)
-                    var part = if (sp == usize::MAX) => (l->copy()) else => l->subslice(0, sp)
+                    var part = if (sp == usize::MAX) => (l->copy()) else => (*l)[0..sp].copy()
                     if part == "f.args" {
                         self.status = "miss: flags changed"
                     } else if part == "f.cpu" {
@@ -334,10 +336,7 @@ pub class ModuleRecords {
                         self.status = "miss: " + part + " changed"
                     }
 
-                    self.plan_all = self.status.subslice(
-                        6,
-                        self.status.size() - 6,
-                    )
+                    self.plan_all = self.status[6..].copy()
 
                     return false
                 }
@@ -404,7 +403,7 @@ pub class ModuleRecords {
                 nmods += 1
                 self.old_mods.push(ModuleRecords::_read_mod_line(l))
             } else if l.starts_with("warns ") {
-                self.old_warns = (parse_decimal(l.subslice(6, l.size() - 6)) as u32)
+                self.old_warns = (parse_decimal(l[6..].copy()) as u32)
             } else if l.starts_with("pthread ") {
                 self.old_pthread = l == "pthread 1"
             } else if l == "errors 1" {
@@ -585,7 +584,7 @@ pub class ModuleRecords {
     /// same to every reader of this format.
     priv static fn _mod_field(const row: string) -> string {
         var name  = ModuleRecords::_row_name(row)
-        var rest  = row.subslice(name.size(), row.size() - name.size())
+        var rest  = row[name.size()..].copy()
         var plain = name.is_empty() || name.data()[0] != ('"' as u8)
         for var i: usize = 0; plain && i < name.size(); ++i {
             plain = name.data()[i] >= 0x20
@@ -607,9 +606,9 @@ pub class ModuleRecords {
             return row.copy()
         }
 
-        var head = row.subslice(0, last)
+        var head = row[0..last].copy()
         var keys = rfind_byte(head, '\t' as u8)
-        return if (keys == head.size()) => (head) else => row.subslice(0, keys)
+        return if (keys == head.size()) => (head) else => row[0..keys].copy()
     }
 
     /// The new_mods row a manifest `mod` line `l` records (_mod_field
@@ -617,7 +616,7 @@ pub class ModuleRecords {
     /// kept as written: the row then names no module this run has, and the
     /// plan for it is a miss, not a wrong hit.
     priv static fn _read_mod_line(const l: string) -> string {
-        var field = l.subslice(4, l.size() - 4)
+        var field = l[4..].copy()
         if field.is_empty() || field.data()[0] != ('"' as u8) {
             return field
         }
@@ -628,7 +627,7 @@ pub class ModuleRecords {
             return field
         }
 
-        return name.copy() + field.subslice(end, field.size() - end)
+        return name.copy() + field[end..].copy()
     }
 
     /// the modules this run recorded, sorted: what verify compares
@@ -654,10 +653,7 @@ pub class ModuleRecords {
         for *k in self.keys {
             var tab = rfind_byte(*k, '\t' as u8)
             if tab < k->size() && tab == name.size() && k->starts_with(name) {
-                ks += (if (ks.is_empty()) => ("") else => ",") + k->subslice(
-                    name.size() + 1,
-                    k->size() - name.size() - 1,
-                )
+                ks += (if (ks.is_empty()) => ("") else => ",") + (*k)[name.size() + 1..].copy()
             }
         }
 
@@ -787,7 +783,7 @@ pub class ModuleRecords {
             return
         }
 
-        var rel = p.subslice(best.size() + 1, p.size() - best.size() - 1)
+        var rel            = p[best.size() + 1..].copy()
         var segs: [string]
         var cur            = ""
         for var i: usize = 0; i < rel.size(); ++i {
@@ -866,7 +862,7 @@ pub class ModuleRecords {
         for var i: usize = 0; i <= l.size(); ++i {
             if i == l.size() || l.data()[i] == (' ' as u8) {
                 if n == k {
-                    return l.subslice(start, i - start)
+                    return l[start..i].copy()
                 }
 
                 n += 1
@@ -882,7 +878,7 @@ pub class ModuleRecords {
         var n: usize = 0
         for var i: usize = 0; i < l.size(); ++i {
             if n == k {
-                return l.subslice(i, l.size() - i)
+                return l[i..].copy()
             }
 
             if l.data()[i] == (' ' as u8) {

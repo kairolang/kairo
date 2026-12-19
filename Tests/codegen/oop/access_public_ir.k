@@ -34,7 +34,7 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 
-// BEGIN-GENERATED-CHECKS(CXX) mode=cxx focus=Vault,Sealed,Plain -- regenerate with Tests/gen_checks.py, do not hand-edit
+// BEGIN-GENERATED-CHECKS(CXX) mode=cxx focus=Vault,Sealed,Plain dump=--print-ir-no-deps -- regenerate with Tests/gen_checks.py, do not hand-edit
 // REQUIRES: clang
 // RUN: rm -rf %t.cxx.d
 // RUN: { %kairo %s -c --cache-dir %t.cxx.d --print-ir-no-deps 2>/dev/null || true; } | %FileCheck %s --check-prefix=CXX
@@ -55,7 +55,7 @@ fn main() -> i32 {
 // CXX-NEXT:         public: Vault() noexcept;
 // CXX-NEXT:         friend::{{[A-Za-z0-9_]+}}::Plain;
 // CXX-NEXT:         friend::{{[A-Za-z0-9_]+}}::Sealed;
-// CXX-NEXT:         friend int::main() noexcept;
+// CXX-NEXT:         friend signed int main() noexcept;
 // CXX-NEXT:     };
 // CXX-NEXT: }
 // CXX: namespace {{[A-Za-z0-9_]+}} {
@@ -69,11 +69,14 @@ fn main() -> i32 {
 // CXX-NEXT:         using::{{[A-Za-z0-9_]+}}::Vault::pick;
 // CXX-NEXT:         friend::{{[A-Za-z0-9_]+}}::Vault;
 // CXX-NEXT:         friend::{{[A-Za-z0-9_]+}}::Plain;
-// CXX-NEXT:         friend int::main() noexcept;
+// CXX-NEXT:         friend signed int main() noexcept;
 // CXX-NEXT:     };
 // CXX-NEXT: }
 // CXX: namespace {{[A-Za-z0-9_]+}} {
-// CXX-NEXT:     signed int Vault::peek() const noexcept {
+// CXX-NEXT:     signed int main() noexcept;
+// CXX-NEXT: }
+// CXX: namespace {{[A-Za-z0-9_]+}} {
+// CXX-NEXT:     __attribute((pure)) signed int Vault::peek() const noexcept {
 // CXX-NEXT:         return this->secret;
 // CXX-NEXT:     }
 // CXX-NEXT: }
@@ -99,15 +102,20 @@ fn main() -> i32 {
 // CXX-NEXT:     Vault::Vault() noexcept {
 // CXX-NEXT:     }
 // CXX-NEXT: }
-// CXX: int main() noexcept {
-// CXX-NEXT:     ::{{[A-Za-z0-9_]+}}::Vault v = ::{{[A-Za-z0-9_]+}}::Vault();
-// CXX-NEXT:     ::{{[A-Za-z0-9_]+}}::Plain q = ::{{[A-Za-z0-9_]+}}::Plain {
-// CXX-NEXT:         .p = 2
-// CXX-NEXT:     };
-// CXX-NEXT:     return static_cast<signed int>(static_cast<unsigned int>(({
-// CXX-NEXT:         signed int __kairo_ord0 = v.peek();
-// CXX-NEXT:         static_cast<signed int>(static_cast<unsigned int>(__kairo_ord0) + static_cast<unsigned int>(v.pick(1)));
+// CXX: namespace {{[A-Za-z0-9_]+}} {
+// CXX-NEXT:     signed int main() noexcept {
+// CXX-NEXT:         ::{{[A-Za-z0-9_]+}}::Vault v = ::{{[A-Za-z0-9_]+}}::Vault();
+// CXX-NEXT:         ::{{[A-Za-z0-9_]+}}::Plain q = ::{{[A-Za-z0-9_]+}}::Plain {
+// CXX-NEXT:             .p = 2
+// CXX-NEXT:         };
+// CXX-NEXT:         return static_cast<signed int>(static_cast<unsigned int>(({
+// CXX-NEXT:             signed int __kairo_ord0 = v.peek();
+// CXX-NEXT:             static_cast<signed int>(static_cast<unsigned int>(__kairo_ord0) + static_cast<unsigned int>(v.pick(1)));
+// CXX-NEXT:         }
+// CXX-NEXT:         )) + static_cast<unsigned int>(q.p));
 // CXX-NEXT:     }
-// CXX-NEXT:     )) + static_cast<unsigned int>(q.p));
+// CXX-NEXT: }
+// CXX: int main() noexcept {
+// CXX-NEXT:     return static_cast<int>( ::{{[A-Za-z0-9_]+}}::main());
 // CXX-NEXT: }
 // END-GENERATED-CHECKS(CXX)

@@ -40,7 +40,7 @@ import base::intrinsics::__builtin_copy
 import string::*
 
 /// "00" "01" ... "99": the two ASCII digits of every value below 100.
-static DIGIT_PAIRS: [u8; 200] = [
+static const DIGIT_PAIRS: [u8; 200] = [
     48, 48, 48, 49, 48, 50, 48, 51,
     48, 52, 48, 53, 48, 54, 48, 55,
     48, 56, 48, 57, 49, 48, 49, 49,

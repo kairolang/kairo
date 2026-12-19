@@ -4,7 +4,7 @@
 // vectors, then calls efi_main. Its runtime is built against the firmware's
 // headers as a hosted UEFI image's is: the default crash handler writes to
 // the firmware's console (ConOut) and the image returns EFI_ABORTED to the
-// firmware, and a CPU fault reaches the program's @signal_handler.
+// firmware, and a CPU fault reaches the program's @handler(signal).
 // (inputs/freestanding_program.k)
 
 // CRASH: index 5 is out of bounds for length 2

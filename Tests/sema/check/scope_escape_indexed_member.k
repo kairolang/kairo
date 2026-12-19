@@ -28,14 +28,14 @@ struct Holder {
 
 fn outer_element() {
     var hs: [Holder] = [Holder()]
-    @set_scoped_allocator(Bump) {
+    @allocator(Bump) {
         var *n = @create Node(1i64)
         hs[0].p = n
     }
 }
 
 fn inner_element() {
-    @set_scoped_allocator(Bump) {
+    @allocator(Bump) {
         var hs: [Holder] = [Holder()]
         var *n = @create Node(2i64)
         hs[0].p = n

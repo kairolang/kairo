@@ -902,7 +902,7 @@ fn syntax_server_main(const base: [string]) -> i32 {
             var msg: string = "{\"" + RP_ID + "\":"
             msg += f"{idn}"
             msg += ","
-            msg += body.subslice(1, body.size() - 1)
+            msg += body[1..].copy()
             t.send(msg)
         }
     }

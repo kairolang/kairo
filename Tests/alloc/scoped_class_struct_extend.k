@@ -1,7 +1,7 @@
 import inputs::counting_arenas::*
 import inputs::scoped_class_ext::*
 import inputs::scoped_class_rec::*
-// `@set_scoped_allocator(A)` on a struct, which has named methods only
+// `@allocator(A)` on a struct, which has named methods only
 // through `extend`: the struct is built by an initializer that names none
 // of the arena's fields, and the methods of an `extend` in the same file, in
 // another file, and of a generic `extend` of a generic class (here and in

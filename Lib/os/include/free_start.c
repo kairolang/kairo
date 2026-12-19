@@ -7,7 +7,7 @@
  *        compiled code, then with no OS the float environment
  *        (float_env.h: what an OS gives a process);
  *     2. with no OS, the fault vectors, so a fault reaches the crash
- *        handler or a @signal_handler (x86_rt.c, armrv_trap.h), and the
+ *        handler or a @handler(signal) (x86_rt.c, armrv_trap.h), and the
  *        crash's default output: the serial port with no OS on x86, the
  *        board's UART on the virt board, the firmware's console on UEFI;
  *     3. the main thread's thread-local storage, where the target can set

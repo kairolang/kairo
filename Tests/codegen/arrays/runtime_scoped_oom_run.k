@@ -1,6 +1,6 @@
 // A runtime array's heap block that the scoped allocator in effect cannot
 // give takes that allocator's out-of-memory path: the program's
-// `@oom_handler` runs, and `true` has the block asked for again from the
+// `@handler(oom)` runs, and `true` has the block asked for again from the
 // same allocator. Failing fails its first two requests, so the handler runs
 // twice and the third request gives the block. Built with GIVE_UP the
 // handler answers false: the program prints the default message and exits
@@ -41,7 +41,7 @@ class Failing {
     }
 }
 
-@oom_handler
+@handler(oom)
 fn on_oom(size: usize, align: usize) -> bool {
     handled += 1
     eval if defined!(GIVE_UP) {
@@ -59,7 +59,7 @@ fn total(n: usize) -> usize {
 
 fn main() -> i32 {
     var t: usize = 0
-    @set_scoped_allocator(Failing) {
+    @allocator(Failing) {
         t = total(1 << 20)
     }
 

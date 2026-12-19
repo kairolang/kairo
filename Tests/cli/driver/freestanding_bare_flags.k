@@ -33,7 +33,7 @@ fn main() -> i32 {
 // RUN: echo 'fn main() -> i32 { return 0 }' >> %t/imp.k
 // RUN: { %kairo %t/imp.k --type-check-only --target=x86_64-unknown-none-elf --freestanding --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs 2>&1 || true; } | %FileCheck %s --check-prefix=STD
 // RUN: echo 'fn main() -> i32 { return 0 }' > %t/m.k
-// RUN: echo '@crash_handler fn on_crash(msg: *const u8, len: usize, code: i32) -> ! { while true { } }' >> %t/m.k
+// RUN: echo '@handler(crash) fn on_crash(msg: *const u8, len: usize, code: i32) -> ! { while true { } }' >> %t/m.k
 // RUN: %kairo %t/m.k --target=x86_64-unknown-none-elf --freestanding --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs --print-ld-args -o %t/m.x64 | %FileCheck %s --check-prefix=LD
 // RUN: %if sysroot-x86_64-linux-musl %{ %kairo %t/m.k --target=x86_64-linux-musl --freestanding --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs --print-ld-args -o %t/m.lx | %FileCheck %s --check-prefix=LINUX %}
 // RUN: %kairo %t/m.k --target=x86_64-unknown-none-elf --freestanding --no-builtins --no-syslib --no-stdlib --no-crt --no-default-libs --print-ld-args -o %t/m2.x64 | %FileCheck %s --check-prefix=OSKEPT

@@ -3,7 +3,7 @@
 // own interrupt table and timer at once and starts the cores MP Services
 // listed before the exit by INIT-SIPI. Every core runs threads, a thread
 // that never yields is preempted on the boot core, and a crash runs the
-// @crash_handler once while the other threads stand still.
+// @handler(crash) once while the other threads stand still.
 // (inputs/late_ebs_program.k, ../legacy/inputs/threads_smp.c)
 
 // C1: late: exit_boot_services 0

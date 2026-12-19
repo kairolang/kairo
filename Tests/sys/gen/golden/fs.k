@@ -132,12 +132,11 @@ priv fn metadata_uefi(path: OsStr) panic(FsError!) -> Metadata {
 }
 
 eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
-    priv inline fn file_type_from(mode: u32) -> FileType {
-        const v = mode & os_posix_fcntl::S_IFMT
-        if v == os_posix_fcntl::S_IFREG { return .File }
-        if v == os_posix_fcntl::S_IFDIR { return .Dir }
-        if v == os_posix_fcntl::S_IFLNK { return .Symlink }
-        return .Other
+    priv inline fn file_type_from(mode: u32) -> FileType = match mode & os_posix_fcntl::S_IFMT {
+        case os_posix_fcntl::S_IFREG => .File
+        case os_posix_fcntl::S_IFDIR => .Dir
+        case os_posix_fcntl::S_IFLNK => .Symlink
+        default => .Other
     }
 }
 

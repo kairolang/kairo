@@ -69,6 +69,14 @@ __attribute__((weak)) os::bios_u8 __boot_drive     = 0xFF;
 __attribute__((weak)) os::bios_u8 __boot_partition = 0xFF;
 
 
+#if defined(__i386__) && !defined(__kairo_env_code16__)
+/* Whether 32-bit code may call the BIOS (legacy_rt.c's thunk): the
+ * Multiboot loader named a BIOS boot drive and passed no EFI system table.
+ * GRUB names the drive only when the BIOS booted it, QEMU's loader runs
+ * after SeaBIOS; an image entered any other way does not know. */
+os::bios_u8 os_bios_booted;
+#endif
+
 #if defined(__kairo_env_code16__)
 /* The page the scheduler (thread_rt.c) starts other cores from: kept out
  * of the heap (map) while the image may reach 128 KiB from 0x7E00, and
@@ -216,6 +224,9 @@ uint64_t map_mb1(uint32_t info) {
     uint32_t flags = u32(info);
     if (flags & (1 << 1)) {
         boot_device(u32(info + 12) >> 24, (u32(info + 12) >> 16) & 0xFF);
+#if defined(__i386__)
+        os_bios_booted = os::__boot_drive != 0xFF;
+#endif
     }
     uint64_t floor = past(reinterpret_cast<uintptr_t>(_end), info + 120);
     if (flags & (1 << 2)) {
@@ -246,11 +257,15 @@ uint64_t map_mb1(uint32_t info) {
  * {base, len, type, reserved}}, 0 the end. */
 uint64_t map_mb2(uint32_t info) {
     uint64_t floor = past(reinterpret_cast<uintptr_t>(_end), info + u32(info));
+    bool     bios = false, efi = false;
     for (uint32_t t = info + 8; u32(t) != 0; t += (u32(t + 4) + 7) & ~7u) {
         if (u32(t) == 3) {
             floor = past(floor, u32(t + 12));
         } else if (u32(t) == 5) {
             boot_device(u32(t + 8), u32(t + 12));
+            bios = os::__boot_drive != 0xFF;
+        } else if (u32(t) == 11 || u32(t) == 12) {
+            efi = true; /* the EFI 32-bit or 64-bit system table */
         } else if (u32(t) == 6) {
             uint32_t esize = u32(t + 8);
             for (uint32_t p = t + 16; esize && p + esize <= t + u32(t + 4); p += esize) {
@@ -260,6 +275,12 @@ uint64_t map_mb2(uint32_t info) {
             }
         }
     }
+#if defined(__i386__)
+    os_bios_booted = bios && !efi;
+#else
+    (void)bios;
+    (void)efi;
+#endif
     return floor;
 }
 

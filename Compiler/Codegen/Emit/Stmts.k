@@ -273,7 +273,7 @@ extend EmitIR {
             } case StmtKind::DestructuringDeclStmt {
                 self._ice(
                     s->range,
-                    "EmitIR: destructuring; TupleLowering owns a tuple's, FeatureGateCheck rejects a struct's",
+                    "EmitIR: destructuring; TupleLowering owns it",
                 )
             } case StmtKind::LabeledStmt {
                 self._ice(
@@ -386,36 +386,6 @@ extend EmitIR {
         return SourceRange::from_bounds(n->range.start, len)
     }
 
-    /// The function being emitted is the program's `main` with no result,
-    /// which the head spells `int main()`.
-    priv fn _in_void_main(self) -> bool {
-        if self._cur_fn == &null || self._closure != &null {
-            return false
-        }
-
-        if !self._spell.is_main(self._cur_fn) {
-            return false
-        }
-
-        var *rt? = self._cur_fn->return_type
-        if rt == &null || rt->canonical == &null {
-            return true
-        }
-
-        var *c? = canon_unqual(rt->canonical)
-        return c != &null
-            && isa<BuiltinType>(c)
-            && cast<BuiltinType>(c)->builtin == BuiltinKind::Void
-    }
-
-    /// A valueless return from the function being emitted, as C++ text.
-    prot fn _bare_return(self) -> string {
-        if self._in_void_main() {
-            return "return 0;"
-        }
-
-        return "return;"
-    }
 
     priv fn _return(self, n: *ReturnStmt) {
         // In a closure: the lambda's own return, to the closure's type.
@@ -510,15 +480,6 @@ extend EmitIR {
             }
 
             self._cg->out()->spell(n->range, "co_return")
-            self._cg->out()->synth_at_end(n->range, clang::tok::semi)
-            return
-        }
-
-        // `fn main()` with no result is `int main()` (the head above), where
-        // a bare `return;` is ill-formed: C++'s implicit 0 is only for
-        // falling off the end.
-        if n->value == &null && self._in_void_main() {
-            self._cg->out()->spell(n->range, "return 0")
             self._cg->out()->synth_at_end(n->range, clang::tok::semi)
             return
         }
@@ -782,7 +743,7 @@ extend EmitIR {
             if t.size() >= 3 && t.data()[0] == 0x22 {
                 self._cg->out()->spell(n->range, ", " + t)
             } else if t.size() >= 4 && t.data()[0] == 0x72 && t.data()[1] == 0x22 {
-                var inner = t.subslice(2, t.size() - 3)
+                var inner = t[2..t.size() - 1].copy()
                 self._cg->out()->spell(
                     n->range,
                     ", " + Speller::c_string(inner),

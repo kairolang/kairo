@@ -432,7 +432,7 @@ pub class Command {
             } else if def->key.size() > 2
                 && def->key.data()[0] == ('c' as u8)
                 && def->key.data()[1] == (':' as u8) {
-                var bare = def->key.subslice(2, def->key.size())
+                var bare = def->key[2..].copy()
                 nm = f"--c{bare}"
             } else if def->long_.size() > 0 {
                 nm = f"--{def->long_}"
@@ -525,8 +525,8 @@ pub class Command {
                 continue
             }
 
-            var prefix = name.subslice(0, (split as usize))
-            var suffix = name.subslice(split as usize, name.size())
+            var prefix = name[0..(split as usize)].copy()
+            var suffix = name[split as usize..].copy()
             var *def?  = self._find(prefix)
             if def != &null && def->kind != FlagKind::Bool {
                 (out_value) = suffix.copy()
@@ -561,7 +561,7 @@ pub class Command {
 
             // config flags are stored as key = "c:{name}" and typed as --c{name}
             if def->key.size() > 2 && def->key.starts_with("c:") {
-                var bare = def->key.subslice(2, def->key.size())
+                var bare = def->key[2..].copy()
                 out_names.push(f"c{bare}")
                 out_disp.push(f"--c{bare}")
                 continue
@@ -718,7 +718,7 @@ pub class Command {
             var c = body.data()[body.size() - 1] | (0x20 as u8)
             if c == ('k' as u8) || c == ('m' as u8) {
                 mul  = if (c == ('k' as u8)) => (1024) else => (1048576)
-                body = body.subslice(0, body.size() - 1)
+                body = body[0..body.size() - 1].copy()
             }
         }
 
@@ -788,7 +788,7 @@ pub class Command {
         if def->key.size() > 2
             && def->key.data()[0] == ('c' as u8)
             && def->key.data()[1] == (':' as u8) {
-            var bare = def->key.subslice(2, def->key.size())
+            var bare = def->key[2..].copy()
             return f"'--c{bare}'"
         }
 
@@ -930,7 +930,7 @@ pub class Command {
                 var start: usize    = 0
                 for var i: usize = 0; i <= raw.size(); ++i {
                     if i == raw.size() || raw.data()[i] == (',' as u8) {
-                        items.push(raw.subslice(start, i - start))
+                        items.push(raw[start..i].copy())
                         start = i + 1
                     }
                 }
@@ -1116,7 +1116,7 @@ pub class Command {
             }
 
             if elem.data()[0] == ('-' as u8) || slash {
-                var lead = elem.subslice(0, 1)
+                var lead = elem[0..1].copy()
                 // bare '-' -> stdin file (POSIX convention)
                 if elen == 1 {
                     self._push_file(&result, "-")
@@ -1138,12 +1138,12 @@ pub class Command {
                         j += 1
                     }
 
-                    var name  = elem.subslice(2, j - 2)
+                    var name  = elem[2..j].copy()
                     var *def? = self._find(name)
 
                     // try config flag: --cmax-recursion-depth=128
                     if def == &null && name.size() > 1 && name.data()[0] == ('c' as u8) {
-                        def = self._find_cfg(name.subslice(1, name.size()))
+                        def = self._find_cfg(name[1..].copy())
                     }
 
                     if def == &null {
@@ -1160,15 +1160,11 @@ pub class Command {
                         if def->kind == FlagKind::Bool {
                             self._apply_bool_value(
                                 def,
-                                elem.subslice(j + 1, elem.size()),
+                                elem[j + 1..].copy(),
                                 &result,
                             )
                         } else {
-                            self._apply(
-                                def,
-                                elem.subslice(j + 1, elem.size()),
-                                &result,
-                            )
+                            self._apply(def, elem[j + 1..].copy(), &result)
                         }
                     } else if def->kind == FlagKind::Bool {
                         self._apply(def, "", &result)
@@ -1182,21 +1178,19 @@ pub class Command {
                         j += 1
                     }
 
-                    var name           = elem.subslice(1, j - 1)
+                    var name           = elem[1..j].copy()
                     var joined: string
                     var *def?          = self._find_split(name, &joined)
 
                     // try feature flag: -funsafe  -fno-unsafe
                     if def == &null && name.size() > 4 && name.starts_with("fno-") {
-                        var *feat? = self._find_feature(
-                            name.subslice(4, name.size()),
-                        )
+                        var *feat? = self._find_feature(name[4..].copy())
 
                         if feat != &null {
                             if j < elen {
                                 self._reject_feature_value(
                                     feat,
-                                    elem.subslice(j + 1, elem.size()),
+                                    elem[j + 1..].copy(),
                                     &result,
                                 )
 
@@ -1211,15 +1205,13 @@ pub class Command {
                     }
 
                     if def == &null && name.size() > 1 && name.data()[0] == ('f' as u8) {
-                        var *feat? = self._find_feature(
-                            name.subslice(1, name.size()),
-                        )
+                        var *feat? = self._find_feature(name[1..].copy())
 
                         if feat != &null {
                             if j < elen {
                                 self._reject_feature_value(
                                     feat,
-                                    elem.subslice(j + 1, elem.size()),
+                                    elem[j + 1..].copy(),
                                     &result,
                                 )
 
@@ -1244,7 +1236,7 @@ pub class Command {
                     }
 
                     if j < elen { // explicit '=value'
-                        var evalue: string = elem.subslice(j + 1, elem.size())
+                        var evalue: string = elem[j + 1..].copy()
                         if def->kind == FlagKind::Bool {
                             self._apply_bool_value(def, evalue, &result)
                         } else if joined.size() > 0
@@ -1290,11 +1282,7 @@ pub class Command {
                         } else {
                             // remaining chars are the inline value, or next element
                             if j + 1 < elen {
-                                self._apply(
-                                    def,
-                                    elem.subslice(j + 1, elem.size()),
-                                    &result,
-                                )
+                                self._apply(def, elem[j + 1..].copy(), &result)
                             } else {
                                 pending = def
                                 gstate  = Self::GlobalState::AwaitValue
@@ -1412,7 +1400,7 @@ pub class Command {
             var is_sep = !at_end && cmdline.data()[i] == (' ' as u8)
             if at_end || is_sep {
                 if i > start {
-                    args.push(cmdline.subslice(start, i - start))
+                    args.push(cmdline[start..i].copy())
                 }
 
                 start = i + 1
@@ -1504,7 +1492,7 @@ pub class Command {
             && def->key.data()[0] == ('c' as u8)
             && def->key.data()[1] == (':' as u8) {
             // config flag: --c<name>=<type>
-            var name = def->key.subslice(2, def->key.size())
+            var name = def->key[2..].copy()
             lhs += f"--c{name}"
             match def->kind {
                 case FlagKind::String {

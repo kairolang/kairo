@@ -67,6 +67,8 @@ What every file in Lib/std, Lib/os and Lib/sys may assume, may not do, and must 
 
   - io.k (write.h) and env.k (env.h) predate this. They move onto std::sys once it has io and env; until then they are the only exception.
 
+  - write.h declares nothing on a target with no C library; io.k writes through sys's console there.
+
 
 5. TESTS
 --------

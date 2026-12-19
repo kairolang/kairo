@@ -168,6 +168,7 @@ import Sema::Check::EffectPropagation::{
     canonical_set,
     effects_of,
     panic_dep,
+    panic_gen_set,
     panic_generator,
     panic_home,
     panic_in_duck,
@@ -402,6 +403,12 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
                 if w == &null || q == &null || w == q {
                     continue
                 }
+
+                self._handle_met(
+                    w,
+                    q,
+                    if (e->use_at.start.is_valid()) => (e->use_at) else => w->range,
+                )
 
                 var *through? = if (i < row->sources.size()
                                     && !is_null_addr(row->sources[i])) => (row->sources[i])
@@ -1384,6 +1391,30 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         self._met_sup.push(sup)
         self._met_at.push(unwrap!(through))
         self._subset(w, sup, through, verb, what)
+        self._handle_met(w, sup, self._name_range(w))
+    }
+
+    /// Generator `w` meets generator requirement `q` whose set is declared:
+    /// `w` returns the requirement's handle, or its own when its set is
+    /// declared, which the witness widens (PanicYield's converting
+    /// constructor). A generator with no declared set has no handle to
+    /// widen (a plain `Yield`, or an inferred set's loop-only form).
+    priv fn _handle_met(self,
+                        w:  *Declarations::FunctionDecl,
+                        q:  *Declarations::FunctionDecl,
+                        at: SourceRange) {
+        var want: [*Type]
+        var held: [*Type]
+        if !panic_generator(&self._tu, w)
+            || !panic_gen_set(&self._tu, q, &want)
+            || panic_gen_set(&self._tu, w, &held) {
+            return
+        }
+
+        self._gate(
+            at,
+            f"a generator with no declared panic set that meets the panicking generator requirement '{self._qual_name(q)}'",
+        )
     }
 
     /// A type in `f`'s declared set names `Self` (the type, a pointer to
@@ -1588,10 +1619,10 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
             return
         }
 
-        // A `fn` type has no generator that may panic: a call through the
-        // value would return the handle with nothing to test.
-        if panic_generator(&self._tu, f) {
-            self._gate(at, "a generator that may panic, used as a value,")
+        // A generator's value returns its handle (ExprTyper::fn_pointer_type),
+        // which carries a declared set; a declaration form that has no
+        // handle is SC116E at the declaration already, once.
+        if panic_generator(&self._tu, f) && self._generator_gate(f).size() > 0 {
             return
         }
 
@@ -1768,31 +1799,11 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     /// What keeps the generator `f` from carrying a panic set, or "": the
     /// error reaches the step through the generator's own promise and handle
     /// (Compiler/Spec/Panic.md#generators), which an `eval` generator does
-    /// not have, a requirement or a virtual method cannot fix for every
-    /// implementation, and one template cannot spell over a set that names
-    /// its parameters.
+    /// not have. A virtual method's overrides and a requirement's conformers
+    /// return its handle (panic_gen_set).
     priv fn _generator_gate(self, f: *Declarations::FunctionDecl) -> string {
         if f->is_eval() {
             return "a 'panic' 'eval' generator"
-        }
-
-        if self._in_interface(f) {
-            return "a 'panic' generator as an interface requirement"
-        }
-
-        if f->abi == Declarations::AbiKind::Virtual
-            || f->abi == Declarations::AbiKind::Override
-            || f->overrides_virtual {
-            return "a 'panic' virtual generator"
-        }
-
-        var set: [*Type]
-        if panic_set_of_fn(&self._tu, f, &set) == PanicKnown::Set {
-            for var i: usize = 0; i < set.size(); ++i {
-                if panic_dep(set[i]) {
-                    return "a generator whose panic set names a generic parameter"
-                }
-            }
         }
 
         return ""

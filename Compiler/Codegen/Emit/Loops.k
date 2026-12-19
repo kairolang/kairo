@@ -216,13 +216,23 @@ extend EmitIR {
         )
 
         if is_range {
-            self._cg->out()->spell(at, "static_cast<" + sz + ">((")
+            // A reversed range holds nothing: compare first, since the unsigned difference of
+            // hi and lo would wrap to a huge count.
+            self._cg->out()->spell(at, "((")
+            self.emit(unwrap!(n->ev_hi))
+            self._cg->out()->spell(at, ") < (")
+            self.emit(unwrap!(n->ev_lo))
+            self._cg->out()->spell(
+                at,
+                ") ? static_cast<" + sz + ">(0) : static_cast<" + sz + ">((",
+            )
+
             self.emit(unwrap!(n->ev_hi))
             self._cg->out()->spell(at, ") - (")
             self.emit(unwrap!(n->ev_lo))
             self._cg->out()->spell(
                 at,
-                ")" + (if (n->ev_incl) => (" + 1") else => "") + ")",
+                ")" + (if (n->ev_incl) => (" + 1") else => "") + "))",
             )
         } else if is_gen {
             self._cg->out()->spell(at, LowerTargets::eval_for_gen_n(gk))
@@ -255,10 +265,7 @@ extend EmitIR {
                     "if (" + flag + ") { return " + LowerTargets::eval_for_ret_val() + "." + LowerTargets::ctor_slot_take() + "(); }",
                 )
             } else {
-                self._cg->out()->spell(
-                    at,
-                    "if (" + flag + ") { " + self._bare_return() + " }",
-                )
+                self._cg->out()->spell(at, "if (" + flag + ") { return; }")
             }
         } else {
             self._cg->out()->spell(at, "if (" + flag + ") { return false; }")
@@ -543,10 +550,7 @@ extend EmitIR {
                     "if (" + flag + ") { return " + LowerTargets::eval_for_ret_val() + "." + LowerTargets::ctor_slot_take() + "(); }",
                 )
             } else {
-                self._cg->out()->spell(
-                    at,
-                    "if (" + flag + ") { " + self._bare_return() + " }",
-                )
+                self._cg->out()->spell(at, "if (" + flag + ") { return; }")
             }
         } else {
             self._cg->out()->spell(at, "if (" + flag + ") { return false; }")

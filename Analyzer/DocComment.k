@@ -105,7 +105,7 @@ fn trim_(const s: string) -> string {
         e -= 1
     }
 
-    return s.subslice(b, e - b)
+    return s[b..e].copy()
 }
 
 /// The number of blanks `s` starts with.
@@ -123,7 +123,7 @@ fn rest_(const s: string, from: usize) -> string {
         return ""
     }
 
-    return s.subslice(from, s.size() - from)
+    return s[from..].copy()
 }
 
 fn find_(const s: string, const needle: string, from: usize) -> usize {
@@ -158,7 +158,7 @@ fn split_lines_(const s: string) -> [string] {
                 e -= 1
             }
 
-            out.push(s.subslice(b, e - b))
+            out.push(s[b..e].copy())
             b = i + 1
         }
     }
@@ -222,7 +222,7 @@ fn dedent_(const lines: [string]) -> [string] {
         } else {
             var t = rest_(lines[i], cut)
             while (!t.is_empty()) && is_ws_(t.data()[t.size() - 1]) {
-                t = t.subslice(0, t.size() - 1)
+                t = t[0..t.size() - 1].copy()
             }
 
             out.push(t)
@@ -255,7 +255,7 @@ fn dedent_(const lines: [string]) -> [string] {
 /// line after the first starts with `*` (the usual decoration), that `*` and
 /// the blank after it.
 fn block_lines_(const text: string, open: usize, close: usize) -> [string] {
-    var body = text.subslice(open + 3, close - open - 5)
+    var body = text[open + 3..close - 2].copy()
     if body.starts_with("<") {
         body = rest_(body, 1)
     }
@@ -326,7 +326,7 @@ pub fn doc_comment_text(const text: string, at: usize) -> string {
     var walked_attr          = false
     while cur > 0 {
         var ps = line_start_(text, cur - 1)
-        var ln = text.subslice(ps, cur - 1 - ps)
+        var ln = text[ps..cur - 1].copy()
         var t  = trim_(ln)
         if t.starts_with("///<") || t.starts_with("//!<") {
             break
@@ -370,13 +370,12 @@ pub fn doc_comment_text(const text: string, at: usize) -> string {
             }
 
             var ol         = line_start_(text, open)
-            var only_blank = trim_(text.subslice(ol, open - ol)).is_empty()
-            var is_doc = has_at(text, open, "/**")
-                || has_at(text, open, "/*!")
-                    && ((close - open) >= 5)
-                    && (!has_at(text, open, "/**/"))
-                    && (!has_at(text, open, "/**<"))
-                    && (!has_at(text, open, "/*!<"))
+            var only_blank = trim_(text[ol..open].copy()).is_empty()
+            var is_doc = (has_at(text, open, "/**") || has_at(text, open, "/*!"))
+                && ((close - open) >= 5)
+                && (!has_at(text, open, "/**/"))
+                && (!has_at(text, open, "/**<"))
+                && (!has_at(text, open, "/*!<"))
             if only_blank && is_doc {
                 block = block_lines_(text, open, close)
             }
@@ -452,7 +451,7 @@ fn trailing_doc_(const text: string, ls: usize) -> [string] {
 
         if (c == ('/' as u8)) && ((p + 3) < le) {
             if has_at(text, p, "///<") || has_at(text, p, "//!<") {
-                out.push(trim_(text.subslice(p + 4, le - p - 4)))
+                out.push(trim_(text[p + 4..le].copy()))
                 break
             }
 
@@ -462,7 +461,7 @@ fn trailing_doc_(const text: string, ls: usize) -> [string] {
                     return out
                 }
 
-                var lines = split_lines_(text.subslice(p + 4, e - p - 4))
+                var lines = split_lines_(text[p + 4..e].copy())
                 for var i: usize = 0; i < lines.size(); ++i {
                     out.push(trim_(lines[i]))
                 }
@@ -486,7 +485,7 @@ fn trailing_doc_(const text: string, ls: usize) -> [string] {
     var nl = le + 1
     while nl < text.size() {
         var ne = line_end_(text, nl)
-        var t  = trim_(text.subslice(nl, ne - nl))
+        var t  = trim_(text[nl..ne].copy())
         if !(t.starts_with("///<") || t.starts_with("//!<")) {
             break
         }
@@ -655,7 +654,7 @@ fn leading_command_(const t: string, after: *usize) -> string {
 
     if (t.data()[1] == ('{' as u8)) || (t.data()[1] == ('}' as u8)) {
         (*after) = 2
-        return t.subslice(1, 1)
+        return t[1..2].copy()
     }
 
     var e: usize = 1
@@ -677,7 +676,7 @@ fn leading_command_(const t: string, after: *usize) -> string {
     }
 
     (*after) = e
-    return t.subslice(1, e - 1)
+    return t[1..e].copy()
 }
 
 /// True when `name` starts a block in the middle of a line too
@@ -732,7 +731,7 @@ fn split_midline_(const ln: string, out: *[string]) {
             continue
         }
 
-        var piece = trim_(ln.subslice(from, i - from))
+        var piece = trim_(ln[from..i].copy())
         if !piece.is_empty() {
             out->push(piece)
         }
@@ -797,8 +796,8 @@ fn split_trail_(const tok: string, trail: *string) -> string {
             || (c == ('?' as u8))
             || close_paren
             || close_brack {
-            (*trail) = t.subslice(t.size() - 1, 1) + *trail
-            t        = t.subslice(0, t.size() - 1)
+            (*trail) = t[t.size() - 1..].copy() + *trail
+            t        = t[0..t.size() - 1].copy()
             continue
         }
 
@@ -807,7 +806,7 @@ fn split_trail_(const tok: string, trail: *string) -> string {
 
     if t.ends_with("'s") && (t.size() > 2) {
         (*trail) = "'s" + *trail
-        t        = t.subslice(0, t.size() - 2)
+        t        = t[0..t.size() - 2].copy()
     }
 
     return t
@@ -838,7 +837,7 @@ fn inline_plain_(const s: string) -> string {
                 e += 1
             }
 
-            var name          = s.subslice(i + 1, e - i - 1)
+            var name          = s[i + 1..e].copy()
             var open:  string = ""
             var close: string = ""
             if (name == "p") || (name == "c") || (name == "a") || (name == "ref") {
@@ -877,9 +876,9 @@ fn inline_plain_(const s: string) -> string {
                 }
 
                 var trail: string = ""
-                var word = split_trail_(s.subslice(w0, w1 - w0), &trail)
+                var word          = split_trail_(s[w0..w1].copy(), &trail)
                 if word.starts_with("\"") && word.ends_with("\"") && (word.size() >= 2) {
-                    word = word.subslice(1, word.size() - 2)
+                    word = word[1..word.size() - 1].copy()
                 }
 
                 if !word.is_empty() {
@@ -1032,7 +1031,7 @@ fn render_ent_(const e: Ent, cxx: bool) -> [string] {
                 || (text.data()[i] == (' ' as u8)) {
                 var p = trim_(cur)
                 if p.ends_with(".") && (i == text.size()) {
-                    p = p.subslice(0, p.size() - 1)
+                    p = p[0..p.size() - 1].copy()
                 }
 
                 if !p.is_empty() {
@@ -1303,7 +1302,7 @@ pub fn doc_to_markdown(const raw: string, cxx: bool) -> string {
             if rest.starts_with("{") {
                 var close = find_(rest, "}", 0)
                 if close != usize::MAX {
-                    var l = trim_(rest.subslice(1, close - 1))
+                    var l = trim_(rest[1..close].copy())
                     if l.starts_with(".") {
                         l = rest_(l, 1)
                     }
@@ -1340,7 +1339,7 @@ pub fn doc_to_markdown(const raw: string, cxx: bool) -> string {
             if rest.starts_with("[") {
                 var close = find_(rest, "]", 0)
                 if close != usize::MAX {
-                    e.dir = trim_(rest.subslice(1, close - 1))
+                    e.dir = trim_(rest[1..close].copy())
                     var d2: string = ""
                     for var k: usize = 0; k < e.dir.size(); ++k {
                         if e.dir.data()[k] != (' ' as u8) {
@@ -1358,9 +1357,9 @@ pub fn doc_to_markdown(const raw: string, cxx: bool) -> string {
                 w += 1
             }
 
-            e.name = rest.subslice(0, w)
+            e.name = rest[0..w].copy()
             if e.name.ends_with(":") {
-                e.name = e.name.subslice(0, e.name.size() - 1)
+                e.name = e.name[0..e.name.size() - 1].copy()
             }
 
             rest = trim_(rest_(rest, w))
@@ -1562,7 +1561,7 @@ pub fn param_doc(const md: string, const name: string, tparams: bool) -> string 
                 if r.starts_with(" (") {
                     var close = find_(r, ")", 0)
                     if close != usize::MAX {
-                        out = r.subslice(1, close) + " "
+                        out = r[1..close + 1].copy() + " "
                         r   = rest_(r, close + 1)
                     }
                 }
@@ -1646,7 +1645,7 @@ pub fn param_name_of(const piece_in: string) -> string {
         b -= 1
     }
 
-    var nm = piece.subslice(b, e - b)
+    var nm = piece[b..e].copy()
     if nm == "self" {
         return ""
     }
@@ -1721,7 +1720,7 @@ fn pieces_(const text: string, from: usize, to: usize) -> [string] {
     var start           = from
     for var p: usize = from; p <= to; ++p {
         if p == to {
-            var s = trim_(text.subslice(start, p - start))
+            var s = trim_(text[start..p].copy())
             if !s.is_empty() {
                 out.push(s)
             }
@@ -1739,7 +1738,7 @@ fn pieces_(const text: string, from: usize, to: usize) -> [string] {
             && (depth > 0) {
             depth -= 1
         } else if (c == (',' as u8)) && (depth == 0) {
-            var s = trim_(text.subslice(start, p - start))
+            var s = trim_(text[start..p].copy())
             if !s.is_empty() {
                 out.push(s)
             }
@@ -1763,7 +1762,7 @@ fn tparam_name_(const piece: string) -> string {
         e += 1
     }
 
-    var nm = piece.subslice(p, e - p)
+    var nm = piece[p..e].copy()
     if (nm == "const") || (nm == "eval") {
         return tparam_name_(rest_(piece, e))
     }
@@ -1777,7 +1776,7 @@ fn word_at_(const text: string, p: usize) -> string {
         e += 1
     }
 
-    return text.subslice(p, e - p)
+    return text[p..e].copy()
 }
 
 /// The declaration whose first line (attribute lines included) starts at
@@ -1789,7 +1788,7 @@ pub fn decl_head(const text: string, ls: usize) -> DeclHead {
     var h = DeclHead{}
     h.first = ls
     var p = skip_ws_(text, ls)
-    h.indent = text.subslice(ls, p - ls)
+    h.indent = text[ls..p].copy()
     var limit = ls + 4000
     if limit > text.size() {
         limit = text.size()
@@ -1875,13 +1874,13 @@ pub fn decl_head(const text: string, ls: usize) -> DeclHead {
             p += 1
         }
 
-        h.name = trim_(text.subslice(ns, p - ns))
+        h.name = trim_(text[ns..p].copy())
     } else {
         while (p < limit) && (is_ident_(text.data()[p]) || (text.data()[p] == (':' as u8))) {
             p += 1
         }
 
-        h.name = text.subslice(ns, p - ns)
+        h.name = text[ns..p].copy()
     }
 
     if h.name.is_empty() {
@@ -2127,6 +2126,18 @@ pub fn Test() -> i32 {
         "Splits `s` at each occurrence of `sep`.\n\nAdjacent separators produce empty pieces. An `@inout` parameter\n"
             "or `@deprecated` in prose stays as written.\n\n### Parameters\n- `s`: the text to split\n"
             "- `sep`: the separator\n\n### Example\n```kairo\n@inline fn f() {}\n```",
+    )
+
+    errors += check_(
+        "an empty block is no doc comment",
+        md_of_("/**/\nfn f() {}\n", false),
+        "",
+    )
+
+    errors += check_(
+        "a block with no body is no doc comment",
+        md_of_("/***/\nfn f() {}\n", false),
+        "",
     )
 
     errors += check_(

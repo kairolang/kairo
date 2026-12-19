@@ -123,6 +123,8 @@ pub fn begin_and_execute(@inout act:   clang::FrontendAction,
 /// keeps the view for the life of the process, so it must be static text.
 /// With `errs` null a rejected word makes LLVM print to stderr and exit, as
 /// under cc1; with a stream it is printed there and the call returns false.
+/// LLVM writes a message in several pieces; the stream gets it as ONE write,
+/// so another writer to the same fd (the driver's log) cannot land inside it.
 /// `vfs` reads response files (null: the real file system). An empty
 /// `words` is a no-op that returns true.
 pub fn parse_llvm_args(const words: cxx::std::vector<cxx::std::string>,
@@ -144,13 +146,29 @@ pub fn parse_llvm_args(const words: cxx::std::vector<cxx::std::string>,
     }
 
     argv.push_back(&null) // argv[argc], as main's own.
-    return llvm::cl::ParseCommandLineOptions(
+    var        captured: cxx::std::string
+    var        cap                        = llvm::raw_string_ostream(&captured)
+    var unsafe *sink                      = errs
+    if errs != &null {
+        sink = unsafe &cap
+    }
+
+    var ok = llvm::cl::ParseCommandLineOptions(
         (argv.size() - 1) as i32,
         argv.data(),
         overview,
-        errs,
+        sink,
         vfs,
     )
+
+    if errs != &null {
+        cap.flush()
+        if !captured.empty() {
+            errs->write(captured.data(), captured.size())
+        }
+    }
+
+    return ok
 }
 
 /// Sees every expansion of __DATE__, __TIME__ or __TIMESTAMP__ a

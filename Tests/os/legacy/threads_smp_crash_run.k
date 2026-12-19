@@ -1,5 +1,5 @@
 // A crash on a core other than the boot core, on x86 with no OS: the
-// program's @crash_handler runs once, and the threads spinning on the other
+// program's @handler(crash) runs once, and the threads spinning on the other
 // cores stand still while it runs, since the crash stopped those cores.
 // (inputs/threads_smp_crash.k)
 

@@ -1,6 +1,6 @@
 // Shared by the heap-lock crash tests (no RUN line): one thread stops inside
 // StaticHeap holding the heap's lock (inputs/crash_heap_hold.c), then another
-// crashes. The @crash_handler asks the heap for memory, which needs that lock:
+// crashes. The @handler(crash) asks the heap for memory, which needs that lock:
 // the crash owner's way in must not wait for a holder that never runs again,
 // and a thread that takes the lock after the owner kept it must not use the
 // heap. The handler prints what the heap gave it.
@@ -24,7 +24,7 @@ fn say_raw(s: *const u8, len: usize) {
     unsafe os_rt_say(s, len)
 }
 
-@crash_handler
+@handler(crash)
 @no_warn(SC391W)
 fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
     var a = "heap crash: handler entered\n"

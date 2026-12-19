@@ -1,7 +1,7 @@
-// The program of handler_required.k with its `@crash_handler` defined: the
+// The program of handler_required.k with its `@handler(crash)` defined: the
 // target with no operating system has what it needs, and nothing is reported.
 
-@crash_handler
+@handler(crash)
 fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
     while true { }
 }

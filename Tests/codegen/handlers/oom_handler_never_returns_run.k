@@ -1,4 +1,4 @@
-// An `@oom_handler` that never returns: the allocation that failed is not
+// An `@handler(oom)` that never returns: the allocation that failed is not
 // tried again and the default out-of-memory message is not printed; the
 // program ends the handler's own way. Never gives no block at all.
 
@@ -13,7 +13,7 @@ class Never {
     pub static fn free(ptr: unsafe *u8, size: usize, align: usize) { }
 }
 
-@oom_handler
+@handler(oom)
 @no_warn(SC391W)
 fn on_oom(size: usize, align: usize) -> ! {
     unsafe {

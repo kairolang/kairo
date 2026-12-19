@@ -31,9 +31,7 @@ fn main() -> i32 {
     }
 
     match Q { } {
-        default {
-            r += 1
-        }
+        default { r += 1 }
     }
 
     if D { }.a == 7 {

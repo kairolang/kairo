@@ -3245,7 +3245,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             // tell two receivers apart.
             var cxx = decl_cxx_spelling(cast<RecordType>(t)->decl)
             if cxx.size() > 0 {
-                return if cxx.starts_with("::") => cxx.subslice(2, cxx.size() - 2) else => cxx
+                return if cxx.starts_with("::") => cxx[2..].copy() else => cxx
             }
 
             return decl_name(cast<RecordType>(t)->decl, self.sc->ctx)

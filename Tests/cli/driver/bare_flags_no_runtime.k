@@ -14,7 +14,7 @@ ffi "c" fn kmain(magic: u32, info: u32) {
 }
 
 // with no runtime nothing else ends a crash on a machine with no OS
-@crash_handler
+@handler(crash)
 fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
     while true { }
 }

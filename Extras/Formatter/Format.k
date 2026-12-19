@@ -115,6 +115,7 @@ pub struct Entry {
     var variant:    bool      = false ///< an enum variant (its `,` is in its doc)
     var chain_from: bool      = false ///< ends in a broken block a clause may chain onto (8.4)
     var chain_to:   bool      = false ///< a clause that chains onto it: a block `case` / `default`
+    var folded:     bool      = false ///< a block arm kept on one line (8.4): no blank line before it
 }
 
 /// One thing a list holds, as the AST names it. Exactly one pointer is set.
@@ -126,6 +127,7 @@ pub struct Elem {
     var expr:    *Expr?            = null
     var variant: *EnumVariantDecl? = null
     var mcase:   *MatchCase?       = null
+    var arm:     i32               = -1 ///< a match arm's padding before its `{` / `=>`, or -1 (_plan_arms)
 }
 
 pub struct ListOut {
@@ -343,6 +345,7 @@ pub class Formatter {
     priv var _calls:        usize        = 0 ///< calls built so far (Entry::capped)
     priv var _ungroup_next: bool         = false ///< the next _block leaves its one-line group to its chain
     priv var _blk_broken:   bool         = false ///< the last _block ended in a `}` line of its own
+    priv var _folded:       bool         = false ///< the last _case kept its block on the arm's line
     priv var _braced_empty: bool         = false ///< the last _braced was `{ }`
 
     fn Formatter(self, ctx: *ASTContext, ci: *CompilerInstance, fid: u32, set: Settings) {
@@ -662,7 +665,7 @@ pub class Formatter {
             return ""
         }
 
-        return self.src.subslice((a - self.base) as usize, (b - a) as usize)
+        return self.src[(a - self.base) as usize..(a - self.base) as usize + (b - a) as usize].copy()
     }
 
     priv fn _tok(self, t: Token) -> string {
@@ -1549,7 +1552,7 @@ pub class Formatter {
         var base = it.copy()
         var cut  = find_str(it, " as ")
         if cut < it.size() {
-            base = it.subslice(0, cut)
+            base = it[0..cut].copy()
         }
 
         var nested = find_str(base, "::") < base.size()
@@ -1575,8 +1578,8 @@ pub class Formatter {
         if one.size() > 0 {
             var cut = find_str(one, " as ")
             if cut < one.size() {
-                path += "::" + one.subslice(0, cut)
-                tail = "as " + one.subslice(cut + 4, one.size() - cut - 4)
+                path += "::" + one[0..cut].copy()
+                tail = "as " + one[cut + 4..].copy()
             } else {
                 path += "::" + one
             }
@@ -2031,7 +2034,7 @@ pub class Formatter {
                     continue
                 }
 
-                if rules().blank_after_closer && q->first <= p->last + 1 {
+                if rules().blank_after_closer && !q->folded && q->first <= p->last + 1 {
                     // rule 14.4: the renderer adds the blank
                     // line when the line this ends holds only closers
                     parts.push(Doc::gap_line())
@@ -2592,10 +2595,12 @@ pub class Formatter {
 
         if el.mcase != &null {
             self._blk_broken = false
-            e->doc           = self._case(el.mcase, st, core)
-            // rule 8.4: `} case B {` / `} default {`
-            e->chain_from = el.mcase->body != &null && self._blk_broken
-            e->chain_to   = el.mcase->body != &null
+            e->doc           = self._case(el.mcase, st, core, el.arm)
+            // rule 8.4: `} case B {` / `} default {`; an arm kept on one line
+            // neither chains onto the arm before it nor takes one after it
+            e->folded     = self._folded
+            e->chain_from = el.mcase->body != &null && !self._folded && self._blk_broken
+            e->chain_to   = el.mcase->body != &null && !self._folded
             return
         }
 
@@ -2609,8 +2614,19 @@ pub class Formatter {
     /// `{ ... }`. A block written on one line holding one simple statement
     /// stays on one line while it fits (rule 8.1).
     priv fn _block(self, b: *CompoundStmt) -> Doc {
-        var ungroup = self._ungroup_next
-        self._ungroup_next = false
+        return self._block_as(b, false)
+    }
+
+    /// `_block`; `oneline_only` asks for the one-line forms alone (`{ }`, or
+    /// `{ stmt }` as a group that fits flat or breaks), and gives nothing
+    /// for a block that must break (a match arm's choice, 8.4).
+    priv fn _block_as(self, b: *CompoundStmt, oneline_only: bool) -> Doc {
+        var ungroup = false
+        if !oneline_only {
+            ungroup            = self._ungroup_next
+            self._ungroup_next = false
+        }
+
         var a = b->range.start.raw()
         var z = b->range.end.raw()
         var o = self._sig_after(a)
@@ -2619,6 +2635,10 @@ pub class Formatter {
         if self._kind_at(o) != TokenKind::OpLBrace
             || self._kind_at(c) != TokenKind::OpRBrace
             || o >= c {
+            if oneline_only {
+                return Doc::nothing()
+            }
+
             return self._v(a, z)
         }
 
@@ -2631,7 +2651,7 @@ pub class Formatter {
 
         // rule 8.1: under blocks_always_break no block stays
         // on one line
-        if !rules().blocks_always_break
+        if (oneline_only || !rules().blocks_always_break)
             && self._line(a) == self._line(z - 1)
             && b->body.size() == 1
             && !self._comment_in(lo, hi)
@@ -2653,6 +2673,10 @@ pub class Formatter {
             }
 
             return Doc::group(one)
+        }
+
+        if oneline_only {
+            return Doc::nothing()
         }
 
         var els: [Elem]
@@ -3126,6 +3150,7 @@ pub class Formatter {
         }
 
         var els: [Elem]
+        var plan        = self._plan_arms(&(s->cases))
         for var i: usize = 0; i < s->cases.size(); ++i {
             var *mc = s->cases.get(i)
             if mc->range.is_invalid() {
@@ -3133,7 +3158,12 @@ pub class Formatter {
             }
 
             els.push(
-                Elem { start: mc->range.start.raw(), end: mc->range.end.raw(), mcase: mc },
+                Elem {
+                    start: mc->range.start.raw(),
+                    end:   mc->range.end.raw(),
+                    mcase: mc,
+                    arm:   plan[i],
+                },
             )
         }
 
@@ -3163,16 +3193,33 @@ pub class Formatter {
         )
     }
 
-    priv fn _case(self, mc: *MatchCase, st: u32, en: u32) -> Doc {
+    /// `pad` is the arm's plan (_plan_arms): spaces before its `{` or `=>`,
+    /// or -1 for the arm as the rules above lay it out alone.
+    priv fn _case(self, mc: *MatchCase, st: u32, en: u32, pad: i32) -> Doc {
+        self._folded = false
         if mc->body == &null {
-            if mc->expression != &null && self._case_grid_applies(mc) {
-                var v = self._case_value(mc, st)
+            if mc->expression != &null && (pad >= 0 || self._case_grid_applies(mc)) {
+                var v = self._case_value(mc, st, pad)
                 if !v.is_empty() {
                     return v
                 }
             }
 
             return self._v(st, en)
+        }
+
+        if pad >= 0 {
+            var one = self._block_as(unwrap!(mc->body), true)
+            var h   = self._span(st, unwrap!(mc->body)->range.start.raw())
+            if !one.is_empty() && !h.is_empty() && !h.hard {
+                self._folded = true
+                return Doc::concat4(
+                    h,
+                    Doc::text(Formatter::_blanks(pad)),
+                    Doc::text(" "),
+                    one,
+                )
+            }
         }
 
         if self._case_grid_applies(mc) {
@@ -3261,10 +3308,9 @@ pub class Formatter {
         return Doc::concat(parts)
     }
 
-    /// A value arm `case p => v` laid out: the header (a grid under rule
-    /// 6) up to the `=>`, then the value from the tree. Nothing when the
-    /// arm is not exactly that.
-    priv fn _case_value(self, mc: *MatchCase, st: u32) -> Doc {
+    /// The head of a value arm `case p => v`, up to its `=>`: a grid under
+    /// rule 8.4 or as written. Nothing when the arm is not exactly that.
+    priv fn _case_value_head(self, mc: *MatchCase, st: u32) -> Doc {
         var *v? = mc->expression
         if v == &null {
             return Doc::nothing()
@@ -3289,15 +3335,191 @@ pub class Formatter {
             head = self._span(st, self.toks[ar].start)
         }
 
+        return head
+    }
+
+    /// A value arm `case p => v` laid out: the head, `pad` spaces so the `=>`
+    /// joins its match's column, then the value from the tree. Nothing when
+    /// the arm is not exactly that.
+    priv fn _case_value(self, mc: *MatchCase, st: u32, pad: i32) -> Doc {
+        var head = self._case_value_head(mc, st)
         if head.is_empty() {
             return Doc::nothing()
         }
 
-        return Doc::concat3(
+        var *v? = mc->expression
+        if v == &null {
+            return Doc::nothing()
+        }
+
+        return Doc::concat4(
             head,
+            Doc::text(Formatter::_blanks(pad)),
             Doc::text(" => "),
             self.fxc(v, true, PCtx { kind: 4, prec: 0, right: false }),
         )
+    }
+
+    priv static fn _blanks(n: i32) -> string {
+        var s: string = ""
+        for var i: i32 = 0; i < n; ++i {
+            s += " "
+        }
+
+        return s
+    }
+
+    /// Rule 8.4: the padding that puts the `{` of a match's block arms, or
+    /// the `=>` of its value arms, in one column. One entry per arm.
+    /// A block arm gets `>= 0` when it stays on one line (`case X { stmt }`:
+    /// written on one line, one statement, no comment, fits with its
+    /// padding) and -1 when it breaks. A value arm gets `>= 0` when it joins
+    /// the column and -1 when it is left unpadded. While the widest and the
+    /// narrowest head differ by more than arm_align_max_gap(), the arm
+    /// whose head is farthest from the median leaves (a tie: the wider one).
+    /// A broken arm is no candidate when the output is formatted again, so
+    /// the second pass plans the same arms. Under `--no-align` nothing is
+    /// padded and no arm leaves for its distance.
+    priv fn _plan_arms(self, cases: *FrozenList<MatchCase>) -> [i32] {
+        var n            = cases->size()
+        var pads: [i32]
+        var wid:  [i32]
+        var blk:  [i32]
+        var cap:  [bool]
+        for var i: usize = 0; i < n; ++i {
+            pads.push(-1)
+            wid.push(0)
+            blk.push(0)
+            cap.push(false)
+        }
+
+        if !rules().oneline_match_arms {
+            return pads
+        }
+
+        var room = line_width() - (self._depth + 1) * indent_cols(self.set)
+        var live: [usize]
+        var value         = false
+        for var i: usize = 0; i < n; ++i {
+            var *mc = cases->get(i)
+            if mc->range.is_invalid() {
+                continue
+            }
+
+            // a match holds block arms or value arms, not both
+            if live.is_empty() {
+                value = mc->body == &null
+            } else if (mc->body == &null) != value {
+                continue
+            }
+
+            var st = mc->range.start.raw()
+            var en = mc->range.end.raw()
+            if self._macro_in(st, en) {
+                continue
+            }
+
+            var h = Doc::nothing()
+            if value {
+                h = self._case_value_head(mc, st)
+            } else if !self._case_grid_applies(mc) {
+                var bs = unwrap!(mc->body)->range.start.raw()
+                if self._line(st) == self._line(bs) && !self._comment_in(st, bs) {
+                    h = self._span(st, bs)
+                }
+            }
+
+            var hw = Renderer::flat_width(&h)
+            if h.is_empty() || hw >= Renderer::unfittable() {
+                continue
+            }
+
+            if !value {
+                var c0  = self._calls
+                var one = self._block_as(unwrap!(mc->body), true)
+                var bw  = Renderer::flat_width(&one)
+                if one.is_empty() || bw >= Renderer::unfittable() {
+                    continue
+                }
+
+                blk[i] = bw
+                cap[i] = self._calls != c0
+            }
+
+            wid[i] = hw
+            live.push(i)
+        }
+
+        var widest: i32 = 0
+        while !live.is_empty() {
+            widest = 0
+            var narrow       = Renderer::unfittable()
+            var ws:    [i32]
+            for var k: usize = 0; k < live.size(); ++k {
+                var w = wid[live[k]]
+                if w > widest {
+                    widest = w
+                }
+
+                if w < narrow {
+                    narrow = w
+                }
+
+                var p = ws.size()
+                ws.push(w)
+                while p > 0 && ws[p - 1] > w {
+                    ws[p] = ws[p - 1]
+                    p -= 1
+                }
+
+                ws[p] = w
+            }
+
+            // the arm farthest from the median head (the wider on a tie)
+            var out: usize = live.size()
+            if self.set.align && widest - narrow > arm_align_max_gap() {
+                var med  = ws[(ws.size() - 1) / 2]
+                var dist = -1
+                for var k: usize = 0; k < live.size(); ++k {
+                    var w = wid[live[k]]
+                    var d = if w > med => w - med else => med - w
+                    if d > dist || d == dist && w > wid[live[out]] {
+                        dist = d
+                        out  = k
+                    }
+                }
+            } else if !value {
+                // a block arm that does not fit with its padding breaks: the longest
+                var room_call = self.set.call_width - (line_width() - room)
+                for var k: usize = 0; k < live.size(); ++k {
+                    var x   = live[k]
+                    var w   = if self.set.align => widest else => wid[x]
+                    var lim = if cap[x] => room_call else => room
+                    if w + 1 + blk[x] > lim && (out == live.size() || blk[x] > blk[live[out]]) {
+                        out = k
+                    }
+                }
+            }
+
+            if out == live.size() {
+                break
+            }
+
+            var kept: [usize]
+            for var k: usize = 0; k < live.size(); ++k {
+                if k != out {
+                    kept.push(live[k])
+                }
+            }
+
+            live = kept
+        }
+
+        for var k: usize = 0; k < live.size(); ++k {
+            pads[live[k]] = if self.set.align => widest - wid[live[k]] else => 0
+        }
+
+        return pads
     }
 
     // ----------------------------------------------------------------------
@@ -5182,6 +5404,7 @@ pub class Formatter {
         }
 
         var rows: [Doc]
+        var plan        = self._plan_arms(&(x->cases))
         var cur         = self.toks[o].end
         for var i: usize = 0; i < x->cases.size(); ++i {
             var *mc = x->cases.get(i)
@@ -5195,7 +5418,7 @@ pub class Formatter {
                 return self._ev(x)
             }
 
-            var d = self._case_value(mc, st)
+            var d = self._case_value(mc, st, plan[i])
             if d.is_empty() {
                 return self._ev(x)
             }

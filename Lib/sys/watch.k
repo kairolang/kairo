@@ -283,33 +283,22 @@ pub class Batch {
             ty = (r.entry - 1) as FileType
         }
 
-        if r.kind == K_CREATED {
-            return Event::Created { watch: id, path: a, entry: ty }
-        }
-
-        if r.kind == K_REMOVED {
-            return Event::Removed { watch: id, path: a, entry: ty }
-        }
-
-        if r.kind == K_MODIFIED {
-            return Event::Modified { watch: id, path: a }
-        }
-
-        if r.kind == K_METADATA {
-            return Event::Metadata { watch: id, path: a }
-        }
-
-        if r.kind == K_RENAMED {
-            return Event::Renamed { watch: id, from: a, to: self.view(r.b_at, r.b_len), entry: ty }
-        }
-
-        if r.kind == K_RESCAN {
-            return Event::Rescan { watch: id, path: a }
-        }
-
-        return Event::Stopped {
-            watch: id,
-            error: IoError { kind: r.b_at as u8 as ErrorKind, code: r.b_len as i32 },
+        return match r.kind {
+            case K_CREATED => Event::Created { watch: id, path: a, entry: ty }
+            case K_REMOVED => Event::Removed { watch: id, path: a, entry: ty }
+            case K_MODIFIED => Event::Modified { watch: id, path: a }
+            case K_METADATA => Event::Metadata { watch: id, path: a }
+            case K_RENAMED => Event::Renamed {
+                watch: id,
+                from:  a,
+                to:    self.view(r.b_at, r.b_len),
+                entry: ty,
+            }
+            case K_RESCAN => Event::Rescan { watch: id, path: a }
+            default => Event::Stopped {
+                watch: id,
+                error: IoError { kind: r.b_at as u8 as ErrorKind, code: r.b_len as i32 },
+            }
         }
     }
 
@@ -1105,22 +1094,24 @@ eval if defined!(KAIRO_SYS_TEST) {
         compare(a, b, &d)
         var out = ""
         for var i: usize = 0; i < d.size(); ++i {
-            if d[i].kind == D_ADDED {
-                out.push_str("+")
-                out.push_str(string::from_utf8(b[d[i].cur].name) ?? "?")
-            } else if d[i].kind == D_REMOVED {
-                out.push_str("-")
-                out.push_str(string::from_utf8(a[d[i].old].name) ?? "?")
-            } else if d[i].kind == D_RENAMED {
-                out.push_str(string::from_utf8(a[d[i].old].name) ?? "?")
-                out.push_str(">")
-                out.push_str(string::from_utf8(b[d[i].cur].name) ?? "?")
-            } else if d[i].kind == D_DROPPED {
-                out.push_str("!")
-                out.push_str(string::from_utf8(a[d[i].old].name) ?? "?")
-            } else {
-                out.push_str("~")
-                out.push_str(string::from_utf8(b[d[i].cur].name) ?? "?")
+            match d[i].kind {
+                case D_ADDED {
+                    out.push_str("+")
+                    out.push_str(string::from_utf8(b[d[i].cur].name) ?? "?")
+                } case D_REMOVED {
+                    out.push_str("-")
+                    out.push_str(string::from_utf8(a[d[i].old].name) ?? "?")
+                } case D_RENAMED {
+                    out.push_str(string::from_utf8(a[d[i].old].name) ?? "?")
+                    out.push_str(">")
+                    out.push_str(string::from_utf8(b[d[i].cur].name) ?? "?")
+                } case D_DROPPED {
+                    out.push_str("!")
+                    out.push_str(string::from_utf8(a[d[i].old].name) ?? "?")
+                } default {
+                    out.push_str("~")
+                    out.push_str(string::from_utf8(b[d[i].cur].name) ?? "?")
+                }
             }
 
             out.push_str(" ")
@@ -1157,36 +1148,24 @@ eval if defined!(KAIRO_SYS_TEST) {
         var   r = FsRec()
         const b = flags.bytes()
         for var i: usize = 0; i < b.size(); ++i {
-            if b[i] == 0x63 {
-                r.created = true
-            }
-
-            if b[i] == 0x72 {
-                r.removed = true
-            }
-
-            if b[i] == 0x6E {
-                r.renamed = true
-            }
-
-            if b[i] == 0x6D {
-                r.modified = true
-            }
-
-            if b[i] == 0x61 {
-                r.meta = true
-            }
-
-            if b[i] == 0x73 {
-                r.rescan = true
-            }
-
-            if b[i] == 0x52 {
-                r.root = true
-            }
-
-            if b[i] == 0x4D {
-                r.mount = true
+            match b[i] {
+                case 0x63 {
+                    r.created = true
+                } case 0x72 {
+                    r.removed = true
+                } case 0x6E {
+                    r.renamed = true
+                } case 0x6D {
+                    r.modified = true
+                } case 0x61 {
+                    r.meta = true
+                } case 0x73 {
+                    r.rescan = true
+                } case 0x52 {
+                    r.root = true
+                } case 0x4D {
+                    r.mount = true
+                } default { }
             }
         }
 
@@ -1195,36 +1174,24 @@ eval if defined!(KAIRO_SYS_TEST) {
         var out = ""
         for var i: usize = 0; i < k.size(); ++i {
             const c = k[i]
-            if c == S_CREATED {
-                out.push_str("C")
-            }
-
-            if c == S_REMOVED {
-                out.push_str("D")
-            }
-
-            if c == S_RENAME_TO {
-                out.push_str("T")
-            }
-
-            if c == S_RENAME_FROM {
-                out.push_str("F")
-            }
-
-            if c == S_RESCAN {
-                out.push_str("S")
-            }
-
-            if c == S_STOPPED {
-                out.push_str("X")
-            }
-
-            if c == S_MODIFIED {
-                out.push_str("m")
-            }
-
-            if c == S_METADATA {
-                out.push_str("a")
+            match c {
+                case S_CREATED {
+                    out.push_str("C")
+                } case S_REMOVED {
+                    out.push_str("D")
+                } case S_RENAME_TO {
+                    out.push_str("T")
+                } case S_RENAME_FROM {
+                    out.push_str("F")
+                } case S_RESCAN {
+                    out.push_str("S")
+                } case S_STOPPED {
+                    out.push_str("X")
+                } case S_MODIFIED {
+                    out.push_str("m")
+                } case S_METADATA {
+                    out.push_str("a")
+                } default { }
             }
         }
 
@@ -2702,32 +2669,34 @@ eval if defined!(__linux__) || defined!(__FreeBSD__) {
 
         if fd < 0 {
             const code = -fd
-            if code == MOVED {
-                stop_watch(
-                    &w,
-                    &out,
-                    wi,
-                    IoError { kind: ErrorKind::NotFound, code: posix_errno::ENOENT },
-                )
-            } else if code == posix_errno::EACCES {
-                lx_unreadable(&w, &out, n)
-            } else if code == posix_errno::ENOENT
-                || code == posix_errno::ENOTDIR
-                || code == posix_errno::ELOOP
-                || code == posix_errno::ESTALE {
-                // gone or replaced: its own record says so, or has
-                if w.ie.nodes[ix(n)].parent == NONE {
+            match code {
+                case MOVED {
                     stop_watch(
                         &w,
                         &out,
                         wi,
-                        IoError { kind: ErrorKind::NotFound, code: code },
+                        IoError { kind: ErrorKind::NotFound, code: posix_errno::ENOENT },
                     )
-                } else {
-                    lx_drop(&w, &out, n)
+                } case posix_errno::EACCES {
+                    lx_unreadable(&w, &out, n)
+                } case posix_errno::ENOENT,
+                     posix_errno::ENOTDIR,
+                     posix_errno::ELOOP,
+                     posix_errno::ESTALE {
+                    // gone or replaced: its own record says so, or has
+                    if w.ie.nodes[ix(n)].parent == NONE {
+                        stop_watch(
+                            &w,
+                            &out,
+                            wi,
+                            IoError { kind: ErrorKind::NotFound, code: code },
+                        )
+                    } else {
+                        lx_drop(&w, &out, n)
+                    }
+                } default {
+                    stop_watch(&w, &out, wi, io_error(code))
                 }
-            } else {
-                stop_watch(&w, &out, wi, io_error(code))
             }
 
             return 0
@@ -2744,12 +2713,14 @@ eval if defined!(__linux__) || defined!(__FreeBSD__) {
             const code = lx_add_watch(&w, n, fd, lx_mask(w, wi, DIR))
             if code != 0 {
                 ino_close(fd)
-                if code == posix_errno::EACCES {
-                    lx_unreadable(&w, &out, n)
-                } else if code == posix_errno::ENOSPC {
-                    stop_watch(&w, &out, wi, limit_error(code))
-                } else {
-                    stop_watch(&w, &out, wi, io_error(code))
+                match code {
+                    case posix_errno::EACCES {
+                        lx_unreadable(&w, &out, n)
+                    } case posix_errno::ENOSPC {
+                        stop_watch(&w, &out, wi, limit_error(code))
+                    } default {
+                        stop_watch(&w, &out, wi, io_error(code))
+                    }
                 }
 
                 return 0
@@ -3500,11 +3471,11 @@ eval if defined!(__linux__) || defined!(__FreeBSD__) {
         var st: posix_types::Stat
         if posix_libc::fstat(fd, unsafe &st) == 0 {
             const m = st.st_mode & posix_misc::S_IFMT
-            ty = if m == posix_misc::S_IFDIR => FileType::Dir else => FileType::Other
-            if m == posix_misc::S_IFREG {
-                ty = FileType::File
-            } else if m == posix_misc::S_IFLNK {
-                ty = FileType::Symlink
+            ty = match m {
+                case posix_misc::S_IFDIR => FileType::Dir
+                case posix_misc::S_IFREG => FileType::File
+                case posix_misc::S_IFLNK => FileType::Symlink
+                default => FileType::Other
             }
 
             // the same file still there: its watch stays
@@ -3777,21 +3748,23 @@ eval if defined!(__linux__) || defined!(__FreeBSD__) {
             }
 
             const r = w.ws[wi].root
-            if w.ws[wi].scope == Scope::Entry {
-                var ty: FileType? = null
-                lx_entry_cover(&w, &out, wi, &ty)
-                if w.ws[wi].live {
+            match w.ws[wi].scope {
+                case Scope::Entry {
+                    var ty: FileType? = null
+                    lx_entry_cover(&w, &out, wi, &ty)
+                    if w.ws[wi].live {
+                        lx_emit(&w, &out, K_RESCAN, wi, r, b"", null)
+                    }
+                } case Scope::Children {
                     lx_emit(&w, &out, K_RESCAN, wi, r, b"", null)
-                }
-            } else if w.ws[wi].scope == Scope::Children {
-                lx_emit(&w, &out, K_RESCAN, wi, r, b"", null)
-            } else {
-                w.ie.nodes[ix(r)].rescan = true
-                if w.ie.nodes[ix(r)].state != PENDING {
-                    lx_pend(&w, r, r)
-                } else {
-                    // a walk under way restarts from the root
-                    w.ie.walk.push(r)
+                } case Scope::Tree {
+                    w.ie.nodes[ix(r)].rescan = true
+                    if w.ie.nodes[ix(r)].state != PENDING {
+                        lx_pend(&w, r, r)
+                    } else {
+                        // a walk under way restarts from the root
+                        w.ie.walk.push(r)
+                    }
                 }
             }
         }
@@ -3845,15 +3818,17 @@ eval if defined!(__linux__) || defined!(__FreeBSD__) {
         w.ie.nodes[ix(root)].dev = st.st_dev
         w.ie.nodes[ix(root)].ino = st.st_ino
         ino_close(fd as i32)
-        if scope == Scope::Tree {
-            // the whole tree is covered before add returns
-            lx_pend(&w, root, root)
-            while w.ie.walk.waiting() {
-                lx_walk(&w, &w.late, 0xFFFFFFFF, 0xFFFFFFFF)
-            }
-        } else if scope == Scope::Entry {
-            var ty: FileType? = null
-            lx_entry_cover(&w, &w.late, wi, &ty)
+        match scope {
+            case Scope::Tree {
+                // the whole tree is covered before add returns
+                lx_pend(&w, root, root)
+                while w.ie.walk.waiting() {
+                    lx_walk(&w, &w.late, 0xFFFFFFFF, 0xFFFFFFFF)
+                }
+            } case Scope::Entry {
+                var ty: FileType? = null
+                lx_entry_cover(&w, &w.late, wi, &ty)
+            } default { }
         }
 
         if w.add_err != null {
@@ -4654,22 +4629,17 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
         var dot = part.size()
         for var i: usize = 0; i < part.size(); ++i {
             const c = part[i]
-            if c == 0x2E {
-                if dot != part.size() {
-                    return false
-                }
+            match c {
+                case 0x2E {
+                    if dot != part.size() {
+                        return false
+                    }
 
-                dot = i
-            } else if (c >= 0x61 && c <= 0x7A)
-                || c == 0x20
-                || c == 0x2B
-                || c == 0x2C
-                || c == 0x3B
-                || c == 0x3D
-                || c == 0x5B
-                || c == 0x5D
-                || c >= 0x80 {
-                return false
+                    dot = i
+                } case 0x61..=0x7A,   0x20, 0x2B, 0x2C, 0x3B, 0x3D, 0x5B, 0x5D,
+                       0x80..=0xFFFF {
+                    return false
+                } default { }
             }
         }
 
@@ -4889,12 +4859,15 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
         }
 
         out.put_wide(w.e.units)
-        if action == winnt::FILE_ACTION_ADDED || action == winnt::FILE_ACTION_RENAMED_NEW_NAME {
-            out.push(K_CREATED, id, ty, a, a)
-        } else if action == winnt::FILE_ACTION_REMOVED {
-            out.push(K_REMOVED, id, if r->ex => ty else => null, a, a)
-        } else if action == winnt::FILE_ACTION_MODIFIED && w.ws[wi].what.content {
-            out.push(K_MODIFIED, id, null, a, a)
+        match action {
+            case winnt::FILE_ACTION_ADDED,
+                 winnt::FILE_ACTION_RENAMED_NEW_NAME {
+                out.push(K_CREATED, id, ty, a, a)
+            } case winnt::FILE_ACTION_REMOVED {
+                out.push(K_REMOVED, id, if r->ex => ty else => null, a, a)
+            } case winnt::FILE_ACTION_MODIFIED where w.ws[wi].what.content {
+                out.push(K_MODIFIED, id, null, a, a)
+            } default { }
         }
     }
 
@@ -4909,19 +4882,21 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
         const id = w.ws[wi].id
         const a  = out.mark()
         if r->role == UP {
-            if action == winnt::FILE_ACTION_REMOVED
-                || action == winnt::FILE_ACTION_RENAMED_OLD_NAME {
-                stop_watch(
-                    &w,
-                    &out,
-                    wi,
-                    IoError {
-                        kind: ErrorKind::NotFound,
-                        code: winerror::ERROR_FILE_NOT_FOUND as i32,
-                    },
-                )
-            } else if action == winnt::FILE_ACTION_MODIFIED && w.ws[wi].what.metadata {
-                out.push(K_METADATA, id, null, a, a)
+            match action {
+                case winnt::FILE_ACTION_REMOVED,
+                     winnt::FILE_ACTION_RENAMED_OLD_NAME {
+                    stop_watch(
+                        &w,
+                        &out,
+                        wi,
+                        IoError {
+                            kind: ErrorKind::NotFound,
+                            code: winerror::ERROR_FILE_NOT_FOUND as i32,
+                        },
+                    )
+                } case winnt::FILE_ACTION_MODIFIED where w.ws[wi].what.metadata {
+                    out.push(K_METADATA, id, null, a, a)
+                } default { }
             }
 
             return
@@ -4935,31 +4910,34 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
             return
         }
 
-        if action == winnt::FILE_ACTION_ADDED || action == winnt::FILE_ACTION_RENAMED_NEW_NAME {
-            var t? = ty
-            if t == null {
-                var full: [u8]
-                for var i: usize = 0; i < w.ws[wi].path.size(); ++i {
-                    full.push(w.ws[wi].path[i])
+        match action {
+            case winnt::FILE_ACTION_ADDED,
+                 winnt::FILE_ACTION_RENAMED_NEW_NAME {
+                var t? = ty
+                if t == null {
+                    var full: [u8]
+                    for var i: usize = 0; i < w.ws[wi].path.size(); ++i {
+                        full.push(w.ws[wi].path[i])
+                    }
+
+                    full.push(0x5C)
+                    for var i: usize = 0; i < w.ws[wi].name.size(); ++i {
+                        full.push(w.ws[wi].name[i])
+                    }
+
+                    const at = win_attrs(full)
+                    if at != win_misc::INVALID_FILE_ATTRIBUTES {
+                        t = win_type(at, 0)
+                    }
                 }
 
-                full.push(0x5C)
-                for var i: usize = 0; i < w.ws[wi].name.size(); ++i {
-                    full.push(w.ws[wi].name[i])
-                }
-
-                const at = win_attrs(full)
-                if at != win_misc::INVALID_FILE_ATTRIBUTES {
-                    t = win_type(at, 0)
-                }
-            }
-
-            out.push(K_CREATED, id, t, a, a)
-        } else if action == winnt::FILE_ACTION_REMOVED
-            || action == winnt::FILE_ACTION_RENAMED_OLD_NAME {
-            out.push(K_REMOVED, id, null, a, a)
-        } else if action == winnt::FILE_ACTION_MODIFIED && w.ws[wi].what.content {
-            out.push(K_MODIFIED, id, null, a, a)
+                out.push(K_CREATED, id, t, a, a)
+            } case winnt::FILE_ACTION_REMOVED,
+                 winnt::FILE_ACTION_RENAMED_OLD_NAME {
+                out.push(K_REMOVED, id, null, a, a)
+            } case winnt::FILE_ACTION_MODIFIED where w.ws[wi].what.content {
+                out.push(K_MODIFIED, id, null, a, a)
+            } default { }
         }
     }
 }
@@ -5262,20 +5240,22 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
             for var i: usize = 0; i < (n as usize); ++i {
                 const filter = w.e.evs[i].filter
                 const ident  = w.e.evs[i].ident as usize
-                if filter == kq_event::EVFILT_VNODE {
-                    kq_vnode(
-                        &w,
-                        &out,
-                        (w.e.evs[i].udata as usize) as u32,
-                        ident as i32,
-                        w.e.evs[i].fflags,
-                    )
-                } else if filter == kq_event::EVFILT_USER && ident == KQ_USER {
-                    eval if defined!(__APPLE__) {
-                        fse_drain(&w, &out)
-                    }
-                } else if filter == kq_event::EVFILT_TIMER {
-                    w.e.timed = 0
+                match filter {
+                    case kq_event::EVFILT_VNODE {
+                        kq_vnode(
+                            &w,
+                            &out,
+                            (w.e.evs[i].udata as usize) as u32,
+                            ident as i32,
+                            w.e.evs[i].fflags,
+                        )
+                    } case kq_event::EVFILT_USER where ident == KQ_USER {
+                        eval if defined!(__APPLE__) {
+                            fse_drain(&w, &out)
+                        }
+                    } case kq_event::EVFILT_TIMER {
+                        w.e.timed = 0
+                    } default { }
                 }
             }
 
@@ -5601,20 +5581,12 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
 
     // The type of `st` as FileType + 1.
     priv fn kq_type(const st: posix_types::Stat) -> u8 {
-        const m = st.st_mode & posix_misc::S_IFMT
-        if m == posix_misc::S_IFREG {
-            return (FileType::File as u8) + 1
+        return match st.st_mode & posix_misc::S_IFMT {
+            case posix_misc::S_IFREG => (FileType::File as u8) + 1
+            case posix_misc::S_IFDIR => (FileType::Dir as u8) + 1
+            case posix_misc::S_IFLNK => (FileType::Symlink as u8) + 1
+            default => (FileType::Other as u8) + 1
         }
-
-        if m == posix_misc::S_IFDIR {
-            return (FileType::Dir as u8) + 1
-        }
-
-        if m == posix_misc::S_IFLNK {
-            return (FileType::Symlink as u8) + 1
-        }
-
-        return (FileType::Other as u8) + 1
     }
 
     // Lists the directory node `x` into `w.e.cur` (name, device, inode,
@@ -5888,86 +5860,84 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
             w.e.text = path
         }
 
-        if d.kind == D_RENAMED {
-            const n = old[d.old].node
-            if entry {
-                // the entry is the one name: it left under another, or came
-                kq_entry_change(&w, &out, wi, x, cur[d.cur])
+        match d.kind {
+            case D_RENAMED {
+                const n = old[d.old].node
+                if entry {
+                    // the entry is the one name: it left under another, or came
+                    kq_entry_change(&w, &out, wi, x, cur[d.cur])
+                    return
+                }
+
+                // under an origin that waits, or one itself: its Created
+                // comes later, at the new name
+                const quiet = kq_quiet(w, n)
+                const a     = out.mark()
+                put_path(&w, &out, n, b"")
+                const b = out.mark()
+                kq_unlink(&w, n)
+                w.e.nodes[kx(n)].name.clear()
+                for var k: usize = 0; k < cur[d.cur].name.size(); ++k {
+                    w.e.nodes[kx(n)].name.push(cur[d.cur].name[k])
+                }
+
+                kq_link(&w, n, x)
+                put_path(&w, &out, n, b"")
+                if quiet {
+                    out.truncate_text(a)
+                } else {
+                    out.push(
+                        K_RENAMED,
+                        w.ws[wi].id,
+                        kq_type_of(w.e.nodes[kx(n)].ty),
+                        a,
+                        b,
+                    )
+                }
+
                 return
-            }
+            } case D_DROPPED {
+                kq_drop(&w, old[d.old].node)
+                return
+            } case D_REMOVED {
+                const n = old[d.old].node
+                if entry {
+                    kq_entry_gone(&w, &out, wi)
+                    return
+                }
 
-            // under an origin that waits, or one itself: its Created
-            // comes later, at the new name
-            const quiet = kq_quiet(w, n)
-            const a     = out.mark()
-            put_path(&w, &out, n, b"")
-            const b = out.mark()
-            kq_unlink(&w, n)
-            w.e.nodes[kx(n)].name.clear()
-            for var k: usize = 0; k < cur[d.cur].name.size(); ++k {
-                w.e.nodes[kx(n)].name.push(cur[d.cur].name[k])
-            }
+                // it may have moved to another directory of the watch: held,
+                // keyed by its inode, for PAIR_WINDOW
+                var s = w.pairs.free() ?? PAIR_SLOTS
+                if s == PAIR_SLOTS {
+                    s = w.pairs.oldest() ?? 0
+                    kq_flush(&w, &out, s)
+                }
 
-            kq_link(&w, n, x)
-            put_path(&w, &out, n, b"")
-            if quiet {
+                const a = out.mark()
+                put_path(&w, &out, n, b"")
+                var   path: [u8]
+                const t:    [const u8;] = out.text_view(a)
+                for var k: usize = 0; k < t.size(); ++k {
+                    path.push(t[k])
+                }
+
                 out.truncate_text(a)
-            } else {
-                out.push(
-                    K_RENAMED,
-                    w.ws[wi].id,
-                    kq_type_of(w.e.nodes[kx(n)].ty),
-                    a,
-                    b,
+                const quiet = kq_quiet(w, n)
+                kq_unlink(&w, n)
+                w.e.nodes[kx(n)].held = true
+                w.e.nodes[kx(n)].hq   = quiet
+                w.pairs.hold(
+                    s,
+                    w.e.nodes[kx(n)].ino,
+                    n,
+                    0,
+                    path,
+                    time::monotonic_ns() + PAIR_WINDOW,
                 )
-            }
 
-            return
-        }
-
-        if d.kind == D_DROPPED {
-            kq_drop(&w, old[d.old].node)
-            return
-        }
-
-        if d.kind == D_REMOVED {
-            const n = old[d.old].node
-            if entry {
-                kq_entry_gone(&w, &out, wi)
                 return
-            }
-
-            // it may have moved to another directory of the watch: held,
-            // keyed by its inode, for PAIR_WINDOW
-            var s = w.pairs.free() ?? PAIR_SLOTS
-            if s == PAIR_SLOTS {
-                s = w.pairs.oldest() ?? 0
-                kq_flush(&w, &out, s)
-            }
-
-            const a = out.mark()
-            put_path(&w, &out, n, b"")
-            var   path: [u8]
-            const t:    [const u8;] = out.text_view(a)
-            for var k: usize = 0; k < t.size(); ++k {
-                path.push(t[k])
-            }
-
-            out.truncate_text(a)
-            const quiet = kq_quiet(w, n)
-            kq_unlink(&w, n)
-            w.e.nodes[kx(n)].held = true
-            w.e.nodes[kx(n)].hq   = quiet
-            w.pairs.hold(
-                s,
-                w.e.nodes[kx(n)].ino,
-                n,
-                0,
-                path,
-                time::monotonic_ns() + PAIR_WINDOW,
-            )
-
-            return
+            } default { }
         }
 
         if entry {
@@ -7003,67 +6973,67 @@ eval if defined!(__APPLE__) {
         for var k: usize = 0; k < w.e.fse.kinds.size() && w.ws[wi].live; ++k {
             const kind = w.e.fse.kinds[k]
             const a    = out.mark()
-            if kind == S_STOPPED {
-                stop_watch(
-                    &w,
-                    &out,
-                    wi,
-                    IoError { kind: ErrorKind::NotFound, code: posix_errno::ENOENT },
-                )
+            match kind {
+                case S_STOPPED {
+                    stop_watch(
+                        &w,
+                        &out,
+                        wi,
+                        IoError { kind: ErrorKind::NotFound, code: posix_errno::ENOENT },
+                    )
 
-                return
-            }
-
-            if kind == S_RESCAN {
-                out.put(rel)
-                out.push(K_RESCAN, id32, null, a, a)
-            } else if kind == S_CREATED {
-                out.put(rel)
-                out.push(K_CREATED, id32, ty, a, a)
-            } else if kind == S_REMOVED {
-                out.put(rel)
-                out.push(K_REMOVED, id32, ty, a, a)
-            } else if kind == S_RENAME_FROM && id == 0 {
-                // no file id to pair by: the half goes out alone
-                out.put(rel)
-                out.push(K_REMOVED, id32, ty, a, a)
-            } else if kind == S_RENAME_FROM {
-                var s = w.pairs.free() ?? PAIR_SLOTS
-                if s == PAIR_SLOTS {
-                    s = w.pairs.oldest() ?? 0
-                    kq_flush(&w, &out, s)
-                }
-
-                w.pairs.hold(
-                    s,
-                    id,
-                    wi as u32,
-                    1 + (if ty == FileType::Dir => 1 else => 0) as u32,
-                    rel,
-                    time::monotonic_ns() + PAIR_WINDOW,
-                )
-            } else if kind == S_RENAME_TO {
-                var s: usize? = null
-                if id != 0 {
-                    s = w.pairs.find(id)
-                }
-
-                if s != null && w.pairs.b(s) != 0 && w.pairs.a(s) == wi as u32 {
-                    out.put(w.pairs.name(s))
-                    const b = out.mark()
+                    return
+                } case S_RESCAN {
                     out.put(rel)
-                    out.push(K_RENAMED, id32, ty, a, b)
-                    w.pairs.release(s)
-                } else {
+                    out.push(K_RESCAN, id32, null, a, a)
+                } case S_CREATED {
                     out.put(rel)
                     out.push(K_CREATED, id32, ty, a, a)
-                }
-            } else if kind == S_MODIFIED && what.content {
-                out.put(rel)
-                out.push(K_MODIFIED, id32, null, a, a)
-            } else if kind == S_METADATA && what.metadata {
-                out.put(rel)
-                out.push(K_METADATA, id32, null, a, a)
+                } case S_REMOVED {
+                    out.put(rel)
+                    out.push(K_REMOVED, id32, ty, a, a)
+                } case S_RENAME_FROM where id == 0 {
+                    // no file id to pair by: the half goes out alone
+                    out.put(rel)
+                    out.push(K_REMOVED, id32, ty, a, a)
+                } case S_RENAME_FROM {
+                    var s = w.pairs.free() ?? PAIR_SLOTS
+                    if s == PAIR_SLOTS {
+                        s = w.pairs.oldest() ?? 0
+                        kq_flush(&w, &out, s)
+                    }
+
+                    w.pairs.hold(
+                        s,
+                        id,
+                        wi as u32,
+                        1 + (if ty == FileType::Dir => 1 else => 0) as u32,
+                        rel,
+                        time::monotonic_ns() + PAIR_WINDOW,
+                    )
+                } case S_RENAME_TO {
+                    var s: usize? = null
+                    if id != 0 {
+                        s = w.pairs.find(id)
+                    }
+
+                    if s != null && w.pairs.b(s) != 0 && w.pairs.a(s) == wi as u32 {
+                        out.put(w.pairs.name(s))
+                        const b = out.mark()
+                        out.put(rel)
+                        out.push(K_RENAMED, id32, ty, a, b)
+                        w.pairs.release(s)
+                    } else {
+                        out.put(rel)
+                        out.push(K_CREATED, id32, ty, a, a)
+                    }
+                } case S_MODIFIED where what.content {
+                    out.put(rel)
+                    out.push(K_MODIFIED, id32, null, a, a)
+                } case S_METADATA where what.metadata {
+                    out.put(rel)
+                    out.push(K_METADATA, id32, null, a, a)
+                } default { }
             }
         }
     }
@@ -7549,10 +7519,12 @@ eval if backend!(uefi, legacy16, legacy) {
 
                 sw_h.push(h)
                 sw_p.push(q)
-                if kind == handle::N_MADE {
-                    sw_note(K_CREATED, full.bytes(), b"", false)
-                } else if kind == handle::N_EMPTIED {
-                    sw_note(K_MODIFIED, full.bytes(), b"", false)
+                match kind {
+                    case handle::N_MADE {
+                        sw_note(K_CREATED, full.bytes(), b"", false)
+                    } case handle::N_EMPTIED {
+                        sw_note(K_MODIFIED, full.bytes(), b"", false)
+                    } default { }
                 }
             }
         } else if h != -1 {
@@ -7626,16 +7598,16 @@ eval if backend!(uefi, legacy16, legacy) {
         }
 
         const rest = p[n..p.size()]
-        if w.e.ms[k].scope == Scope::Entry {
-            return if sw_under(w.e.ms[k].name, rest) == rest.size() => p.size() else => null
-        }
-
-        if w.e.ms[k].scope == Scope::Children {
-            for c in rest {
-                if c == 0x2F {
-                    return null
+        match w.e.ms[k].scope {
+            case Scope::Entry {
+                return if sw_under(w.e.ms[k].name, rest) == rest.size() => p.size() else => null
+            } case Scope::Children {
+                for c in rest {
+                    if c == 0x2F {
+                        return null
+                    }
                 }
-            }
+            } default { }
         }
 
         return n

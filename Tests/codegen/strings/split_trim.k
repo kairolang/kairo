@@ -1,21 +1,15 @@
 // The std string methods the docs use (welcome.mdx; examples/http-
-// server.mdx): `split` on a delimiter, `length()` on the parts, `trim()` and
-// `substring`.
-//
-// XFAIL: *
-// `string.split` and the other std string methods the docs use
-// are missing. Today: R025E "no
-// member named 'split' in 'string'" (Lib/builtin string has no methods). When
-// it XPASSes, delete the XFAIL -- the run below is already the real
-// assertion.
+// server.mdx): `split` on a delimiter, `size()` on the parts, `trim()` and
+// a range slice.
 
 fn main() -> i32 {
     var input = "3, 4"
-    var parts = input.split(",")
-    if parts.length() != 2 { return 1 }
+    var parts: [string] = []
+    for p in input.split(",") { parts.push(p) }
+    if parts.size() != 2 { return 1 }
     var y = parts[1].trim()
-    var head = input.substring(0, 1)
-    return (y.length() as i32) * 10 + (head.length() as i32)  // 1 * 10 + 1
+    var head = input[0..1]
+    return (y.size() as i32) * 10 + (head.size() as i32)  // 1 * 10 + 1
 }
 
 // --- lit wiring -----------------------------------------------------------

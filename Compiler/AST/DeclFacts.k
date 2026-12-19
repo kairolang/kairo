@@ -2026,6 +2026,42 @@ pub fn payload_enum_of(t: *Type?) -> *Declarations::EnumDecl? {
     return if (en->is_adt) => (en) else => &null
 }
 
+/// The tuple record `t` is an instance of (`tuple_arity` > 0), else null.
+pub fn tuple_decl_of(t: *Type?) -> *Declarations::StructDecl? {
+    var *rt? = dyn_cast_if_present<RecordType>(canon_unqual(t))
+    if rt == &null || rt->decl == &null {
+        return &null
+    }
+
+    var *sd? = dyn_cast_if_present<Declarations::StructDecl>(
+        representative(decl_pattern(representative(rt->decl))),
+    )
+
+    return if (sd != &null && sd->tuple_arity > 0) => (sd) else => &null
+}
+
+/// The plain (non-ADT) enum `t` names, Kairo's or a C/C++ one, else null.
+/// `t` may be a written type: its canonical form is read.
+pub fn plain_enum_of(t: *Type?) -> *Declarations::EnumDecl? {
+    if t == &null {
+        return &null
+    }
+
+    var *c? = canon_unqual(
+        if (t->canonical != &null) => (t->canonical) else => t,
+    )
+
+    if c == &null || c->kind != TypeKind::RecordType {
+        return &null
+    }
+
+    var *en? = dyn_cast_if_present<Declarations::EnumDecl>(
+        cast<RecordType>(c)->decl,
+    )
+
+    return if (en != &null && !en->is_adt) => (en) else => &null
+}
+
 /// A union's first member `f` has a default `{}` always builds: a scalar,
 /// a pointer, a nullable or a plain enum, not an array, a payload enum or a
 /// record, whose default may not exist. That member keeps the union's
@@ -2788,8 +2824,10 @@ pub fn adt_expansion_at(en: *Declarations::EnumDecl, i: usize) -> i32 {
 
 /// Where `d`'s arguments become a set (decl_dedup_pack_args): the pack
 /// position of an enum with a pack-expanded variant, `d` being it or an
-/// instance of it; usize(-1) for every other decl.
-pub fn decl_pack_set_at(d: *Decl?) -> usize {
+/// instance of it; a lang item that is no enum but holds a set the same
+/// way (the PanicYield handle) answers through `ord`; usize(-1) for every
+/// other decl.
+pub fn decl_pack_set_at(d: *Decl?, ord: unsafe *PackSetOrder = &null) -> usize {
     if d == &null {
         return usize::MAX
     }
@@ -2800,11 +2838,15 @@ pub fn decl_pack_set_at(d: *Decl?) -> usize {
     }
 
     var *en? = dyn_cast<Declarations::EnumDecl>(p)
-    if en == &null || !en->is_adt {
+    if en != &null && en->is_adt {
+        return adt_pack_param(en)
+    }
+
+    if ord == &null {
         return usize::MAX
     }
 
-    return adt_pack_param(en)
+    return ord->pack_set_at(unwrap!(p))
 }
 
 /// How a lang item orders its expanded pack, a set (decl_dedup_pack_args):
@@ -2816,6 +2858,12 @@ pub fn decl_pack_set_at(d: *Decl?) -> usize {
 pub class PackSetOrder {
     fn PackSetOrder(self) { }
     virtual fn order(self, d: *Decl, args: unsafe *[*Type]) { }
+    /// The pack position of `d` (a primary or an instance), when `d` is a
+    /// lang item that holds a set and is no enum (decl_pack_set_at); the
+    /// default has none.
+    virtual fn pack_set_at(self, d: *Decl) -> usize {
+        return usize::MAX
+    }
 }
 
 /// `R<i32, string, string>` IS `R<i32, string>` when R's pack is expanded
@@ -2829,7 +2877,7 @@ pub fn decl_dedup_pack_args(d: *Decl?, args: unsafe *[*Type], ord: unsafe *PackS
         return
     }
 
-    var at = decl_pack_set_at(d)
+    var at = decl_pack_set_at(d, ord)
     if at == usize::MAX || args->size() <= at + 1 {
         return
     }
@@ -2962,6 +3010,23 @@ pub fn decl_is_free_fn(f: *Declarations::FunctionDecl) -> bool {
 
     var *dc? = d->semantic_dc
     return dc != &null && dc->is_translation_unit()
+}
+
+/// `d` is a file's `fn main`: a free function named `main`. Only a root
+/// input's one is the program's entry (TranslationUnit::root_input); any
+/// other is the function `ns::main`. One in a `module foo { }` block is
+/// not at file scope, so it is not this.
+pub fn decl_is_file_main(d: *Decl?, fallback: *ASTContext? = null) -> bool {
+    if d == &null || !isa<Declarations::FunctionDecl>(d) {
+        return false
+    }
+
+    var f = cast<Declarations::FunctionDecl>(d)
+    if f->is_operator || !decl_is_free_fn(f) {
+        return false
+    }
+
+    return decl_name(d, fallback) == entry_point_name()
 }
 
 /// The extension any member `d` was written in (a method, or a type alias
@@ -3426,8 +3491,15 @@ pub fn fn_is_coroutine_protocol(f: *Declarations::FunctionDecl?) -> bool {
         || n == "initial_suspend"
         || n == "final_suspend"
         || n == "get_return_object"
-        || n == "get_return_object_on_allocation_failure"
+        || fn_is_alloc_failure_hook(f)
         || n == "unhandled_exception"
+}
+
+/// `f` is the promise member a coroutine calls when its frame cannot be
+/// allocated ([dcl.fct.def.coroutine]). A promise that has it makes C++
+/// require a non-throwing `operator new` for the frame.
+pub fn fn_is_alloc_failure_hook(f: *Declarations::FunctionDecl?) -> bool {
+    return f != &null && decl_name(f) == "get_return_object_on_allocation_failure"
 }
 
 /// One of `gps` is a pack or `: type` (fn_deduces_own_params).

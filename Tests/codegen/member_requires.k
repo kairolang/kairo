@@ -41,10 +41,10 @@ fn main() -> i32 {
 // CXX-LABEL: CODEGEN C++: {{.*}}member_requires.k
 // CXX:       template<class T> class Box {
 // CXX:       T * get() noexcept requires(( ::kairo_rt_is_trivially_copyable<T>()) &&( ::kairo_rt_is_trivially_destructible<T>()));
-// CXX-NEXT:  small() noexcept requires(((sizeof(T)) <=(64)));
+// CXX-NEXT:  small() noexcept requires((( ::__kairo_sizeof<T>) <=(64)));
 // CXX:       Box<T>::get() noexcept requires(( ::kairo_rt_is_trivially_copyable<T>()) &&( ::kairo_rt_is_trivially_destructible<T>())) {
 // CXX-NOT:   static_assert
-// CXX:       Box<T>::small() noexcept requires(((sizeof(T)) <=(64))) {
+// CXX:       Box<T>::small() noexcept requires((( ::__kairo_sizeof<T>) <=(64))) {
 // CXX-NOT:   static_assert
 // CXX:       template class{{.*}}Box< ::member_requires::Tracked>;
 

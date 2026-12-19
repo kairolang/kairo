@@ -331,7 +331,7 @@ pub class Toolchain {
         } else if coff && self.libc == "mingw" {
             self._layout_mingw(t->arch_name, o->no_sysroot_files(), &msgs)
         } else if coff {
-            self._layout_msvc(&msgs)
+            self._layout_msvc(o->msvc_libs_optional(), &msgs)
         } else if wasm {
             self._layout_wasm(&msgs)
         } else {
@@ -346,7 +346,8 @@ pub class Toolchain {
         // A link with no default libs never links the builtins (-nostdlib, as
         // clang), so a missing one is no error there; still looked up, since
         // crt_object takes compiler-rt's crtbegin/crtend from rt_dir.
-        var rt_miss = if (o->no_libs()) => (LinkSeverity::Verbose) else => LinkSeverity::Error
+        var rt_optional = o->no_libs() || (self.libc == "msvc" && o->msvc_libs_optional())
+        var rt_miss = if (rt_optional) => (LinkSeverity::Verbose) else => LinkSeverity::Error
         if darwin {
             self._find_darwin_rt(t, &msgs)
         } else if self.libc == "msvc" {
@@ -626,8 +627,9 @@ pub class Toolchain {
 
     /// MSVC without a manifest. LIB first when no --sysroot was given
     /// (vcvars sets it); otherwise an xwin splat or a VS / msvc-wine tree
-    /// under the sysroot.
-    priv fn _layout_msvc(self, @inout msgs: [LinkMessage]) {
+    /// under the sysroot. `optional`: a root without the CRT, UCRT or SDK
+    /// libraries is no error (--freestanding).
+    priv fn _layout_msvc(self, optional: bool, @inout msgs: [LinkMessage]) {
         self.style        = "msvc"
         self.pass_sysroot = false
 
@@ -690,7 +692,7 @@ pub class Toolchain {
             missing += " the Windows SDK (kernel32.lib),"
         }
 
-        if !missing.is_empty() {
+        if !missing.is_empty() && !optional {
             var _where = if (self.sysroot == "/") => ("LIB and ") else => ""
             msgs.push(
                 LinkDiag::make(
@@ -1740,7 +1742,7 @@ pub class Toolchain {
             out.push(f"  {*d}")
         }
 
-        if !self.host_lib_dirs.empty() {
+        if !self.host_lib_dirs.is_empty() {
             out.push("host library search (after the sysroot):")
             for *d in self.host_lib_dirs {
                 out.push(f"  {*d}")

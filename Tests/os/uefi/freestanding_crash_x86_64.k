@@ -1,4 +1,4 @@
-// A --freestanding UEFI application that defines no @crash_handler gets the
+// A --freestanding UEFI application that defines no @handler(crash) gets the
 // os layer's: with no start code it has no system table, so the message
 // goes to the first serial port and the processor stops. Here efi_main
 // reads a fixed array past its end.

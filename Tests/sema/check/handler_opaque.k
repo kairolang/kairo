@@ -25,7 +25,7 @@ fn tell(code: i32) {
     hook(code)
 }
 
-@crash_handler
+@handler(crash)
 fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
     var s: Sink
     hook(Pool::resize(len) as i32)
@@ -40,10 +40,10 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s
-// CHECK-DAG: handler_opaque.k:31:5: warning [SC391W]: 'on_crash' is the program's '@crash_handler' and calls a function value, which the compiler cannot see into: it must neither allocate nor come back to the handler
-// CHECK-DAG: handler_opaque.k:32:{{[0-9]+}}: warning [SC391W]: 'on_crash' is the program's '@crash_handler' and calls the virtual function 'put', which the compiler cannot see into: it must neither allocate nor come back to the handler
+// CHECK-DAG: handler_opaque.k:31:5: warning [SC391W]: 'on_crash' is the program's '@handler(crash)' and calls a function value, which the compiler cannot see into: it must neither allocate nor come back to the handler
+// CHECK-DAG: handler_opaque.k:32:{{[0-9]+}}: warning [SC391W]: 'on_crash' is the program's '@handler(crash)' and calls the virtual function 'put', which the compiler cannot see into: it must neither allocate nor come back to the handler
 // The function value two calls down is the same warning at the call that
 // leads to it, with the place of the call itself.
-// CHECK-DAG: handler_opaque.k:33:5: warning [SC391W]: 'on_crash' is the program's '@crash_handler' and calls a function value, which the compiler cannot see into
+// CHECK-DAG: handler_opaque.k:33:5: warning [SC391W]: 'on_crash' is the program's '@handler(crash)' and calls a function value, which the compiler cannot see into
 // CHECK-DAG: handler_opaque.k:25:5: note{{.*}}: the call is here
 // CHECK-NOT: error

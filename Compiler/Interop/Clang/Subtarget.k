@@ -656,7 +656,7 @@ pub fn parse_target_text(const text: string) -> TargetParse {
                 continue
             }
 
-            p.level = e.subslice(5, e.size() - 5)
+            p.level = e[5..].copy()
             if p.level.is_empty() {
                 p.errors.push("'@target' has an empty feature name")
             }

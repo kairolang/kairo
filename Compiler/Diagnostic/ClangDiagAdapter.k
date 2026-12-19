@@ -342,10 +342,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
 
             if ak != usize::MAX {
                 var from = ak + aka.size()
-                msg = msg.subslice(0, ty) + msg.subslice(
-                    from,
-                    msg.size() - from - 1,
-                )
+                msg = msg[0..ty].copy() + msg[from..msg.size() - 1].copy()
             }
         }
 
@@ -364,7 +361,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
 
             if q2 < msg.size() {
                 self._redef_file = self.ksm->get_filename(kloc)
-                self._redef_name = msg.subslice(16, q2 - 15)
+                self._redef_name = msg[16..q2 + 1].copy()
             }
         }
 
@@ -527,8 +524,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
         }
 
         // Indexed here: this runs on a pool worker (a header set's parse),
-        // and with every worker waiting on a build queued behind it the
-        // wait below only ends at its timeout.
+        // so the build is done on this thread rather than queued.
         // clang's offset is a Kairo offset only for the bytes clang lexed
         // (ClangLocMap::lexed_size, no disk read): a file
         // rewritten since then gets no fid and the diagnostic goes out
@@ -922,11 +918,11 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
             return false
         }
 
-        var name = msg.subslice(q1 + 1, q2 - q1 - 1)
+        var name = msg[q1 + 1..q2].copy()
         // A qualified name is spelled by its last component at the declaration.
         for var i: usize = name.size(); i > 1; --i {
             if name.data()[i - 1] == (':' as u8) && name.data()[i - 2] == (':' as u8) {
-                name = name.subslice(i, name.size() - i)
+                name = name[i..].copy()
                 break
             }
         }
@@ -941,7 +937,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
             return false
         }
 
-        var rest = line.subslice(col - 1, line.size() - (col - 1))
+        var rest = line[col - 1..].copy()
         return !rest.starts_with(name)
     }
 
@@ -1528,7 +1524,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
                 n -= suf.size()
             }
 
-            return msg.subslice(pre.size(), n)
+            return msg[pre.size()..pre.size() + n].copy()
         }
 
         return "a C++ template"

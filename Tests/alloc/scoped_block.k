@@ -83,7 +83,7 @@ fn one_block() -> i64 {
     var *before = @create Node(1i64)
     check(!in_any_arena(addr(before)), "before the block, allocations are global")
     var got: i64 = 0
-    @set_scoped_allocator(ArenaA) {
+    @allocator(ArenaA) {
         check(nevents == 1, "the scope is open at the start of the block")
         var *n = @create Node(2i64)
         check(in_arena(0, addr(n)), "@create in a scoped block comes from the scope")
@@ -103,10 +103,10 @@ fn one_block() -> i64 {
 // block of the outer scope freed inside the inner one goes back to the outer
 // allocator.
 fn nested() {
-    @set_scoped_allocator(ArenaA) {
+    @allocator(ArenaA) {
         var *outer = @create Node(1i64)
         check(in_arena(0, addr(outer)), "the outer block allocates from A")
-        @set_scoped_allocator(ArenaB) {
+        @allocator(ArenaB) {
             var *inner = @create Node(2i64)
             check(in_arena(1, addr(inner)), "the inner block allocates from B")
             @destroy outer
@@ -121,8 +121,8 @@ fn nested() {
 
 // Two attributes on one block: one scope each, the last written innermost.
 fn two_on_one() {
-    @set_scoped_allocator(ArenaA)
-    @set_scoped_allocator(ArenaB) {
+    @allocator(ArenaA)
+    @allocator(ArenaB) {
         var *n = @create Node(1i64)
         check(in_arena(1, addr(n)), "the innermost scope serves the block")
         @destroy n
@@ -130,10 +130,10 @@ fn two_on_one() {
 }
 
 // The attribute on a function and on a block inside it.
-@set_scoped_allocator(ArenaA)
+@allocator(ArenaA)
 fn fn_and_block() {
     var *a = @create Node(1i64)
-    @set_scoped_allocator(ArenaB) {
+    @allocator(ArenaB) {
         var *b = @create Node(2i64)
         check(in_arena(1, addr(b)), "the block's scope serves the block")
         @destroy b
@@ -147,7 +147,7 @@ fn fn_and_block() {
 fn in_loop() -> i32 {
     var runs = 0
     for var i = 0; i < 10; i += 1 {
-        @set_scoped_allocator(ArenaA) {
+        @allocator(ArenaA) {
             var *n = @create Node(i as i64)
             check(in_arena(0, addr(n)), "every iteration allocates from the scope")
             @destroy n
@@ -161,7 +161,7 @@ fn in_loop() -> i32 {
 
 // `return` out of the block closes it.
 fn ret_out(stop: bool) -> i32 {
-    @set_scoped_allocator(ArenaB) {
+    @allocator(ArenaB) {
         var *n = @create Node(1i64)
         @destroy n
         if stop { return 7 }
@@ -201,7 +201,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// `@set_scoped_allocator(A) { ... }` opens a __builtin_set_scoped_allocator<A> at the `{`
+// `@allocator(A) { ... }` opens a __builtin_set_scoped_allocator<A> at the `{`
 // and closes it at the `}`: nested blocks close innermost first, a block of
 // an outer scope freed inside an inner one goes back to the outer allocator,
 // a block in a loop opens one scope per iteration, `break`, `continue` and

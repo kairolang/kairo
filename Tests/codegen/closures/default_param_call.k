@@ -6,7 +6,7 @@
 // `dump_tokens(..., text: string = "none provided")`, 69 sites).
 
 fn main() -> i32 {
-    var g = fn (a: i32, b: i32 = 4, s: string = "xy") -> i32 { return a + b + (s.length() as i32) }
+    var g = fn (a: i32, b: i32 = 4, s: string = "xy") -> i32 { return a + b + (s.size() as i32) }
     var r = g(1)          // 1 + 4 + 2
     r += g(1, 10)         // 1 + 10 + 2
     r += g(1, 1, "abc")   // 1 + 1 + 3

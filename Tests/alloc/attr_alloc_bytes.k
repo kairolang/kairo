@@ -35,7 +35,7 @@ class G {
     pub static fn alloc_zeroed(size: usize, align: usize) -> unsafe *u8 { g_zeroed += 1; return System::alloc_zeroed(size, align) }
 }
 
-@set_global_allocator(G)
+@global_allocator(G)
 
 fn check(c: bool, what: string) { if !c { println(f"FAIL: {what}"); __builtin_abort() } }
 

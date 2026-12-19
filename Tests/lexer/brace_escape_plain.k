@@ -18,7 +18,7 @@ fn main() -> i32 {
     var d = '\}'
     io::println(s)
     io::println(t)
-    io::println(f"{s.length()} {c == '{'} {d == '}'} {kind("{}")}")
+    io::println(f"{s.size()} {c == '{'} {d == '}'} {kind("{}")}")
     return 0
 }
 

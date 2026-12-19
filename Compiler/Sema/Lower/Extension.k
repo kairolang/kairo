@@ -589,9 +589,9 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
         }
 
         var via_ptr = st->access_kind == ChainExpr::AccessKind::Arrow
-        n->callee = self._head(st, f)
-        var *obj? = self._split(ch)
-        var *me?  = self._object_type(unwrap!(obj), via_ptr)
+        var *head   = self._head(st, f)
+        var *obj?   = self._split(ch)
+        var *me?    = self._object_type(unwrap!(obj), via_ptr)
         if me == &null {
             kairo::std::ice_fail(
                 "ExtensionLowering: an untyped receiver for a requirement call; ExprTyper gate failure",
@@ -601,16 +601,34 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
         // A concrete receiver is the Copyable lang item's `copy` on a type
         // with no `copy` of its own, whose row ConformanceChecking put on
         // the call (_check_copy_call); any other receiver is a bound's.
-        n->witness_self = me
-        if n->witness_row != &null {
-            n->witness_iface = unwrap!(n->witness_row)->iface
-        } else {
-            n->witness_iface = self._declaring_iface(me, f)
-        }
+        var *iface? = if (n->witness_row != &null) => (unwrap!(n->witness_row)->iface)
+                      else => self._declaring_iface(me, f)
+        self.witness_call(
+            n,
+            head,
+            me,
+            iface,
+            self.witness_receiver(obj, f, via_ptr),
+            0,
+        )
+    }
 
+    /// `n` as a call of requirement `head` through `me`'s witness of
+    /// `iface` (Compiler/Spec/Witnesses.md#call-sites): `recv` becomes
+    /// argument zero, ahead of `n`'s arguments from `from` on.
+    fn witness_call(self,
+                    n:     *CallExpr,
+                    head:  *Expr,
+                    me:    *Type?,
+                    iface: *Type?,
+                    recv:  *Expr?,
+                    from:  usize) {
+        n->callee        = head
+        n->witness_self  = me
+        n->witness_iface = iface
         var args = self.list_builder<*Expr>()
-        args.push(unwrap!(self._witness_receiver(obj, f, via_ptr)))
-        for var i: usize = 0; i < n->args.size(); ++i {
+        args.push(unwrap!(recv))
+        for var i: usize = from; i < n->args.size(); ++i {
             args.push(n->args[i])
         }
 
@@ -743,13 +761,13 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
             )
         }
 
-        n->callee       = self._head(st, f)
-        n->witness_self = me
+        var *head   = self._head(st, f)
+        var *iface? = n->witness_iface
         if isa<GenericParamType>(me) || isa<AssocType>(me) {
             // The bound ConformanceChecking chose by the qualifier; the first
             // bound with the requirement serves only a call that named none.
-            if n->witness_iface == &null {
-                n->witness_iface = self._declaring_iface(me, f)
+            if iface == &null {
+                iface = self._declaring_iface(me, f)
             }
         } else {
             var *row? = n->witness_row
@@ -759,36 +777,30 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
                 )
             }
 
-            n->witness_iface = row->iface
+            iface = row->iface
         }
 
-        var args = self.list_builder<*Expr>()
-        args.push(unwrap!(self._witness_receiver(n->args[0], unwrap!(f), false)))
-        for var i: usize = 1; i < n->args.size(); ++i {
-            args.push(n->args[i])
-        }
-
-        args.freeze_into(&n->args)
+        self.witness_call(n, head, me, iface, self.witness_receiver(n->args[0], unwrap!(f), false), 1)
     }
 
     /// Argument zero of a witness call: the pointer for a named member, the
     /// object for an operator, as _receiver gives an extension member.
-    priv fn _witness_receiver(self, obj: *Expr?, f: *FunctionDecl, via_ptr: bool) -> *Expr? {
+    fn witness_receiver(self, obj: *Expr?, f: *FunctionDecl, via_ptr: bool) -> *Expr? {
         var *x? = self.tu.strip_parens(obj)
         if f->is_operator {
             if via_ptr {
-                return self._deref(unwrap!(obj))
+                return self.deref(unwrap!(obj))
             }
 
             if self._is_self(x) {
-                return self._deref(self._self_ptr(x))
+                return self.deref(self._self_ptr(x))
             }
 
             if self._addressable(obj) || f->is_const() {
                 return obj
             }
 
-            return self._deref(self._addr(unwrap!(obj), true))
+            return self.deref(self._addr(unwrap!(obj), true))
         }
 
         return self._pointer_to(obj, x, via_ptr)
@@ -940,18 +952,18 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
 
         if f->is_operator && up == &null {
             if via_ptr {
-                return self._deref(unwrap!(obj))
+                return self.deref(unwrap!(obj))
             }
 
             if self._is_self(x) {
-                return self._deref(self._self_ptr(x))
+                return self.deref(self._self_ptr(x))
             }
 
             if self._addressable(obj) || f->is_const() { // `const X&` binds the prvalue.
                 return obj
             }
 
-            return self._deref(self._addr(unwrap!(obj), true))
+            return self.deref(self._addr(unwrap!(obj), true))
         }
 
         var *p? = self._pointer_to(obj, x, via_ptr)
@@ -959,7 +971,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
             p = self.synth.cast_to(unwrap!(p)->range, p, up, CastMode::Default)
         }
 
-        return if (f->is_operator) => (self._deref(unwrap!(p))) else => p
+        return if (f->is_operator) => (self.deref(unwrap!(p))) else => p
     }
 
     /// A pointer to the receiver object, in whatever form it already has one.
@@ -1062,6 +1074,12 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
             if d != &null && isa<EnumVariantDecl>(d) {
                 ok = false
             }
+
+            // a bit-field has no address: a receiver reads it into a temporary
+            var *fd? = dyn_cast_if_present<FieldDecl>(d)
+            if fd != &null && fd->is_bitfield {
+                ok = false
+            }
         }
 
         return ok
@@ -1127,7 +1145,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     }
 
     /// `*p`, an lvalue of what `p` points to.
-    priv fn _deref(self, p: *Expr) -> *Expr {
+    fn deref(self, p: *Expr) -> *Expr {
         var *pt? = if (p->type_ != &null) => (self.tu.pointee(canon_unqual(p->type_))) else => &null
         if pt == &null {
             kairo::std::ice_fail(

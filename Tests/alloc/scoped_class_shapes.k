@@ -1,4 +1,4 @@
-// More method shapes of `@set_scoped_allocator(A)` records, each opening
+// More method shapes of `@allocator(A)` records, each opening
 // the object's arena: a method defined out of line, an operator, a
 // generic method, a struct's constructor and operator, a constructor that
 // both initializes its base and builds a const field in place (the guard
@@ -9,7 +9,7 @@
 import inputs::counting_arenas::*
 import std::io::println
 
-@set_scoped_allocator(Arenas)
+@allocator(Arenas)
 class Log {
     pub var text: string
     fn add(self)
@@ -32,7 +32,7 @@ fn Log::add(self) {
     )
 }
 
-@set_scoped_allocator(Arenas)
+@allocator(Arenas)
 struct S {
     pub var text: string
     fn S(self) {
@@ -55,7 +55,7 @@ class Animal {
     @move fn Animal(self, other: Self) = default
 }
 
-@set_scoped_allocator(Arenas)
+@allocator(Arenas)
 class Dog derives Animal {
     const   id:   i32
     pub var text: string
@@ -73,7 +73,7 @@ class Dog derives Animal {
     }
 }
 
-@set_scoped_allocator(Arenas)
+@allocator(Arenas)
 class Mover {
     pub var text: string
     fn Mover(self) {

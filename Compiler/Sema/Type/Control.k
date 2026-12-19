@@ -1191,11 +1191,11 @@ pub class <T: type> ControlTyping {
             elem = if (want != &null) => (want) else => self.dyn()->tu.builtin(BuiltinKind::USize)
         }
 
-        if !self.dyn()->tu.is_integer(elem) {
+        if !self.dyn()->tu.is_integer(elem) && !self._steps(elem) {
             self.dyn()->fail(
                 n,
                 DiagID::SC085E,
-                f"range bounds must be integers, not '{self.dyn()->tu.str(elem)}'",
+                f"range bounds must be integers or meet 'Step', not '{self.dyn()->tu.str(elem)}'",
             )
 
             return &null
@@ -1220,6 +1220,26 @@ pub class <T: type> ControlTyping {
         }
 
         return r
+    }
+
+    /// A bound type that is not an integer steps through its `Step<T>`: its
+    /// `==` and `++` are all a loop over the range uses (IterLowering::_step).
+    /// A nullable never steps: an unproven bound stays this error. A generic
+    /// parameter with bounds is taken as it is, and the loop's `==` and `++`,
+    /// typed through those bounds, report what they lack.
+    priv fn _steps(self, t: *Type?) -> bool {
+        if t == &null || self.dyn()->tu.nullable_inner(t) != &null {
+            return false
+        }
+
+        if unwrap!(t)->is_dependent() {
+            return Substitution(self.dyn()->sc).bound_scopes(unwrap!(t)).size() > 0
+        }
+
+        var a: [*Type]
+        a.push(unwrap!(t))
+        var *step? = self.dyn()->tu.lang_record(WellKnownType::Step, &a)
+        return step != &null && self.dyn()->conforms_to(unwrap!(t), step)
     }
 
     /// `e` is a range bound with no type of its own: an untyped literal, or
@@ -1924,18 +1944,12 @@ pub class <T: type> ControlTyping {
         }
 
         if !Substitution(self.dyn()->sc).bounds_construct(rec, 0) {
-            var b = self.dyn()->sc->diag->report(
-                DiagID::SC251E,
-                n->range.start,
-                f"cannot construct '{ts}': no bound of associated type '{an}' requires a constructor taking no arguments",
+            self.dyn()->tu.assoc_not_constructible(
+                n->range,
+                rec,
+                "no arguments",
             )
 
-            b.first(n->range)
-            b.note(
-                unwrap!(a->assoc)->range.start,
-                f"'{an}' is declared here; bound it with an interface that declares a constructor requirement",
-            )->child_first(unwrap!(a->assoc)->range)
-            b.emit()
             self.dyn()->poison_only(n)
             return &null
         }

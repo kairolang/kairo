@@ -131,8 +131,8 @@ extend Server {
             oe += 1
         }
 
-        var want = text->subslice(os, oe - os)
-        if want == text->subslice(ls, close - ls) {
+        var want = (*text)[os..oe].copy()
+        if want == (*text)[ls..close].copy() {
             self.respond(id, "[]")
             return
         }
@@ -206,7 +206,7 @@ extend Server {
             var why: string = text[0..why_end].copy()
 
             if why.starts_with(src) {
-                why = why.subslice(src.size(), why.size() - src.size())
+                why = why[src.size()..].copy()
             }
 
             self.say(
@@ -288,7 +288,7 @@ extend Server {
         w.begin_object()
         w.key(K_RANGE)
         self.write_buf_range(&w, i, a, oe)
-        w.field(K_NEW_TEXT, text.subslice(a, ne - a))
+        w.field(K_NEW_TEXT, text[a..ne].copy())
         w.end_object()
         w.end_array()
         self.respond(id, w.out)

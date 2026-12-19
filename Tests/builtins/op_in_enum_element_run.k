@@ -1,7 +1,4 @@
-// XFAIL: *
-// Waiting on: a plain enum is not Eq (SC162E "'C' does not conform to 'Eq'")
-// though `C::B == C::B` compiles; `x in v` on a vector of an enum needs the
-// element to be Eq. When it XPASSes, delete the XFAIL line.
+// `x in v` on a vector (and a set) of an enum element.
 
 enum C { R, G, B }
 

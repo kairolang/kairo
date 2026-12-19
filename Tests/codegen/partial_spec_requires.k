@@ -34,9 +34,9 @@ fn main() -> i32 {
 // DIAG-NOT: {{error|warning}}
 
 // RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX %datamodel
-// CXX: template<class P> requires(((sizeof(P)) <=(4))) struct Store<P> {
+// CXX: template<class P> requires((( ::__kairo_sizeof<P>) <=(4))) struct Store<P> {
 // CXX-NEXT: static constexpr unsigned __kairo_spec = 1u;
-// CXX: template<class P> requires(((sizeof(P)) >=(8))) struct Store<P *> {
+// CXX: template<class P> requires((( ::__kairo_sizeof<P>) >=(8))) struct Store<P *> {
 // CXX-NEXT: static constexpr unsigned __kairo_spec = 2u;
 // CXX: static_assert({{ ?}}::{{.*}}Store<signed char>::__kairo_spec == 1u,
 // CXX: static_assert({{ ?}}::{{.*}}Store<[[CXX_I64]]>::__kairo_spec == 0u,

@@ -347,7 +347,7 @@ fn scoped_thread(arg: unsafe *void) {
     const k = unsafe (arg as usize)
     var ok = true
     if k == 0 {
-        @set_scoped_allocator(ArenaA) {
+        @allocator(ArenaA) {
             var *a = @create Node(1i64)
             osthread::yield_now()
             var *b = @create Node(2i64)
@@ -356,7 +356,7 @@ fn scoped_thread(arg: unsafe *void) {
             @destroy b
         }
     } else {
-        @set_scoped_allocator(ArenaB) {
+        @allocator(ArenaB) {
             var *a = @create Node(3i64)
             osthread::yield_now()
             var *b = @create Node(4i64)

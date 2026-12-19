@@ -45,6 +45,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "Scripts"))
+import runtimes_recipe  # noqa: E402
 STRIP_AT = re.compile(r"^([^ ]+)@[0-9]+( |\r?$)")
 
 
@@ -164,13 +165,12 @@ def main() -> int:
     ap.add_argument("--share", type=Path, default=ROOT / "build" / "sysroot-share")
     ap.add_argument("--sysroot", type=Path, help="libc-headers root (default: one made from mingw/include)")
     ap.add_argument("--kit", type=Path, default=ROOT / "build" / "sysgen" / "z1" / "kit")
-    ap.add_argument("--tree", type=Path, default=ROOT / "build" / "relcand",
+    ap.add_argument("--tree", type=Path, default=runtimes_recipe.INSTALLED_TREE,
                     help="toolchain the kit links its kcc / llvm-ar from")
     ap.add_argument("--work", type=Path)
     ap.add_argument("--deps", action="store_true", help="also write <obj>.d (Scripts/mingw_crt_recipe.py src/)")
     ap.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 4)
     a = ap.parse_args()
-    import runtimes_recipe
     kit = runtimes_recipe.make_kit(a.tree.resolve(), a.kit.resolve())
     out = a.out.resolve()
     work = (a.work or out.parent / f"{out.name}.work").resolve()

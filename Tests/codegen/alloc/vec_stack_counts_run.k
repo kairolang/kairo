@@ -2,7 +2,7 @@
 // global allocator for nothing, and one that outgrows its frame block asks
 // it for one block, freed once: the allocator is not asked for the frame
 // block, nor to resize or move it. The counting allocator and its
-// @set_global_allocator sit in another file (inputs/vec_stack_counter.k),
+// @global_allocator sit in another file (inputs/vec_stack_counter.k),
 // so this file only declares the allocator's entry points and is placed.
 // Counted per function:
 //

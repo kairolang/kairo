@@ -57,7 +57,6 @@ import AST::Node::Casting::{
     isa_and_present,
 }
 import AST::Node::Declarations::{
-    EnumDecl,
     FieldDecl,
     FunctionDecl,
     ModuleDecl,
@@ -1861,6 +1860,19 @@ extend EmitIR {
             kind = "static_cast"
         }
 
+        // A pointer cast between two Kairo types that C++ spells as one (the
+        // `unsafe` mark is Kairo's alone) changes nothing, and unlike a
+        // reinterpret_cast it is a constant expression: an eval string's
+        // `data()` is such a read. Only where the backend may evaluate it: a
+        // run-time operand can be a C++ expression whose own type differs
+        // from its Kairo one (const char * for a u8 pointer), which only a
+        // reinterpret_cast converts.
+        if kind == "reinterpret_cast"
+            && self._in_eval()
+            && self._one_pointer_spelling(n->operand->type_, n->target) {
+            kind = "static_cast"
+        }
+
         // reinterpret_cast cannot cast away qualifiers, and `as unsafe *` is
         // the one Kairo spelling that drops them (the written cast already
         // passed the unsafe-context check). A C-style cast is the one C++
@@ -2330,20 +2342,7 @@ extend EmitIR {
 
     /// `t` is a plain (non-ADT) enum, Kairo's or a C/C++ one.
     priv fn _is_plain_enum(self, t: *Type?) -> bool {
-        if t == &null {
-            return false
-        }
-
-        var *c? = canon_unqual(
-            if (t->canonical != &null) => (t->canonical) else => t,
-        )
-
-        if c == &null || c->kind != TypeKind::RecordType {
-            return false
-        }
-
-        var *en? = dyn_cast_if_present<EnumDecl>(cast<RecordType>(c)->decl)
-        return en != &null && !en->is_adt
+        return DeclFacts::plain_enum_of(t) != &null
     }
 
     /// `p as (*D)?` (casting.md, the checked downcast): `dynamic_cast<D*>`,
@@ -2424,6 +2423,17 @@ extend EmitIR {
                 return true
             }
         }
+    }
+
+    /// Both are pointers and C++ spells them as the same type. Read as
+    /// values: a pointer field of a `const self` is `T *const`, which a
+    /// `T *` result takes by copy.
+    priv fn _one_pointer_spelling(self, a: *Type?, b: *Type?) -> bool {
+        var *va? = self._value_type(a)
+        var *vb? = self._value_type(b)
+        return self._type_is_pointer(va)
+            && self._type_is_pointer(vb)
+            && self._spell._type(va, &null) == self._spell._type(vb, &null)
     }
 
     /// True when `t` is a pointer whose pointee is a non-void builtin

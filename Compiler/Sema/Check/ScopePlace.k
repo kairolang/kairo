@@ -23,7 +23,10 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-import AST::DeclFacts::is_global_storage
+import AST::DeclFacts::{
+    is_global_storage,
+    peel_ref,
+}
 import AST::ExprFacts::{
     strip_parens,
     strip_place,
@@ -74,6 +77,10 @@ pub struct PlaceRoot {
     /// The path crosses a pointer (`->`, prefix `*`): past it the place is
     /// a pointee, not storage of the root's own.
     pub var via_pointer: bool = false
+    /// The place may be storage the root only refers to: the path crosses
+    /// a pointer, a reference, or a subscript of anything but a builtin
+    /// container or an array (a slice, an `unsafe *`, a user's `op []`).
+    pub var borrowed: bool = false
 }
 
 /// How a caller reads roots.
@@ -146,6 +153,19 @@ pub fn store_outlives(tu:                *TypeUtil,
     return store_phrase(tu, r, param_where, outer_where)
 }
 
+/// `r` is the function's own copy of a by-value parameter, or a part that
+/// lives in it: the copy is destroyed as soon as the body ends, and nothing
+/// else reads it. An `@inout` or `@move` parameter is the caller's object.
+pub fn own_copy(tu: *TypeUtil, const r: PlaceRoot) -> bool {
+    var *p? = dyn_cast_if_present<ParamDecl>(r.decl)
+    return r.home == PlaceHome::Param
+        && p != &null
+        && !p->is_self
+        && p->mode == ParamMode::Value
+        && !r.borrowed
+        && !is_cxx_ref(p->type_)
+}
+
 /// The operand of a prefix `&` (an address, or the `@inout` marker of an
 /// argument); null for anything else.
 pub fn address_operand(e_in: *Expr?) -> *Expr? {
@@ -208,6 +228,7 @@ pub fn place_home(tu:          *TypeUtil,
     if isa<ChainExpr>(e) {
         var *ch = cast<ChainExpr>(e)
         var via = false
+        var ref = false              // a step after the first leaves the root's storage
         for var i: usize = 0; i < ch->steps.size(); ++i {
             var *st  = ch->steps.get(i)
             var *sv? = dyn_cast_if_present<VariableDecl>(st->resolved_decl)
@@ -222,21 +243,30 @@ pub fn place_home(tu:          *TypeUtil,
             if st->access_kind == ChainExpr::AccessKind::Arrow
                 || st->access_kind == ChainExpr::AccessKind::QuestionArrow {
                 via = true
+                ref = ref || i > 0
+            }
+
+            // A pointer named last is storage of the place's own; one that
+            // is stepped through is not, nor is a C++ reference member.
+            var *st_t? = st->resolved_type
+            if is_cxx_ref(st_t) || (i + 1 < ch->steps.size() && refers(tu, st_t)) {
+                ref = true
             }
         }
 
-        return base_home(tu, ch->base, via, true, outer, rules)
+        var r = base_home(tu, ch->base, via, true, outer, rules)
+        r.borrowed = r.borrowed || ref
+        return r
     }
 
     if isa<SubscriptExpr>(e) {
-        return base_home(
-            tu,
-            cast<SubscriptExpr>(e)->base,
-            false,
-            true,
-            outer,
-            rules,
-        )
+        var *sb? = cast<SubscriptExpr>(e)->base
+        var r    = base_home(tu, sb, false, true, outer, rules)
+        if sb == &null || !holds_elements(tu, sb->type_) {
+            r.borrowed = true
+        }
+
+        return r
     }
 
     if is_deref(e) {
@@ -330,8 +360,9 @@ pub fn pointer_target(tu: *TypeUtil, d: *Decl?, place: *bool) -> *Expr? {
     return init
 }
 
-/// `d`'s declared type is a pointer.
-pub fn holds_pointer(tu: *TypeUtil, d: *Decl?) -> bool {
+/// The type `d` (a parameter or a variable) was declared with, or its
+/// initializer's.
+fn decl_type(d: *Decl?) -> *Type? {
     var t:  *Type? = null
     var *p?        = dyn_cast_if_present<ParamDecl>(d)
     var *v?        = dyn_cast_if_present<VariableDecl>(d)
@@ -345,6 +376,12 @@ pub fn holds_pointer(tu: *TypeUtil, d: *Decl?) -> bool {
         }
     }
 
+    return t
+}
+
+/// `d`'s declared type is a pointer.
+pub fn holds_pointer(tu: *TypeUtil, d: *Decl?) -> bool {
+    var *t? = decl_type(d)
     if t == &null || t->canonical == &null {
         return false
     }
@@ -372,7 +409,8 @@ fn base_home(tu:          *TypeUtil,
                 if place {
                     r = place_home(tu, to, outer, rules)
                 } else {
-                    r = base_home(tu, to, true, true, outer, rules)
+                    r          = base_home(tu, to, true, true, outer, rules)
+                    r.borrowed = true
                 }
 
                 r.whole = r.whole && place && !part
@@ -384,7 +422,45 @@ fn base_home(tu:          *TypeUtil,
     var r = place_home(tu, base, outer, rules)
     r.whole       = false
     r.via_pointer = r.via_pointer || via
+    r.borrowed    = r.borrowed || leaves(tu, b, via)
     return r
+}
+
+/// A step from `b` leaves the storage `b` names: `b` is a pointer or a
+/// reference, or the step is an overloaded `->`. A closure names a value it
+/// holds by pointer as that pointer, but the place is the value's own: the
+/// declaration's type tells.
+fn leaves(tu: *TypeUtil, b: *Expr?, via: bool) -> bool {
+    if b == &null {
+        return true
+    }
+
+    var ptr = refers(tu, b->type_)
+    if ptr && isa<NamedIdentExpr>(b) {
+        return refers(tu, decl_type(cast<NamedIdentExpr>(b)->resolved_decl))
+    }
+
+    return ptr || via
+}
+
+fn is_cxx_ref(t: *Type?) -> bool {
+    if t == &null {
+        return false
+    }
+
+    var *c? = t->canonical
+    return peel_ref(c) != c
+}
+
+/// A value of type `t` is a pointer, a nullable one, or a C++ reference: a
+/// step through it leaves the value's own storage.
+fn refers(tu: *TypeUtil, t: *Type?) -> bool {
+    return is_cxx_ref(t) || tu->pointee(tu->strip_nullable(t)) != &null
+}
+
+/// `t[i]` names storage that goes with the `t` it is read from.
+fn holds_elements(tu: *TypeUtil, t: *Type?) -> bool {
+    return tu->is_vector_like(t) || tu->is_map_like(t) || tu->viewable_array(t) != &null
 }
 
 /// Where declaration `d`, named whole, lives.

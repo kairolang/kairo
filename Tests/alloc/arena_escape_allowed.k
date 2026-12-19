@@ -30,7 +30,7 @@ class G {
     pub static fn alloc_zeroed(size: usize, align: usize) -> unsafe *u8 { return System::alloc_zeroed(size, align) }
 }
 
-@set_global_allocator(G)
+@global_allocator(G)
 
 static buf:    [u8; 65536]
 static bused:  usize = 0
@@ -52,7 +52,7 @@ fn in_bump(p: unsafe *const u8) -> bool {
     return a >= lo && a < lo + 65536
 }
 
-@set_scoped_allocator(Arenas)
+@allocator(Arenas)
 class Log {
     pub var text:  string
     pub var items: [i32]
@@ -87,12 +87,12 @@ fn text_of(l: *const Log) -> string {
     return l->text.copy()
 }
 
-@set_scoped_allocator(Bump)
+@allocator(Bump)
 fn literal() -> string {
     return "a literal is not allocated"
 }
 
-@set_scoped_allocator(Bump)
+@allocator(Bump)
 fn length() -> usize {
     var s = "built and dropped in the scope ......................".copy()
     s.push_str("!")
@@ -101,7 +101,7 @@ fn length() -> usize {
 
 fn built_after() -> string {
     var n: usize = 0
-    @set_scoped_allocator(Bump) {
+    @allocator(Bump) {
         var s = "measured in the scope ...............................".copy()
         n = s.size()
     }
@@ -109,14 +109,14 @@ fn built_after() -> string {
     return f"{n} bytes"
 }
 
-@set_scoped_allocator(Bump)
+@allocator(Bump)
 fn make_log() -> Log {
     var l = Log()
     l.add(1)
     return l
 }
 
-@set_scoped_allocator(Bump)
+@allocator(Bump)
 fn <T> same(x: T) -> T {
     return x
 }

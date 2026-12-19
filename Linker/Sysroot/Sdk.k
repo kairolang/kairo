@@ -272,10 +272,11 @@ pub class SysSdk {
             )
         }
 
-        var key  = SysSdk::_key(t, src, ov)
-        var lock = SysLock()
-        if !lock.acquire(c.lock_path(key)) {
-            return out.fail(f"cannot lock {c.lock_path(key)}", "")
+        var key      = SysSdk::_key(t, src, ov)
+        var lock     = SysLock()
+        var lock_why = ""
+        if !lock.acquire(c.lock_path(key), &lock_why) {
+            return out.fail(f"cannot lock {c.lock_path(key)}: {lock_why}", "")
         }
 
         var dir = c.sysroot_dir(key)
@@ -765,9 +766,10 @@ pub class SysSdk {
 
         var key = SysUtil::sha256(SysUtil::json_object(fields))
 
-        var lock = SysLock()
-        if !lock.acquire(c.lock_path(key)) {
-            return out.fail(f"cannot lock {c.lock_path(key)}", "")
+        var lock     = SysLock()
+        var lock_why = ""
+        if !lock.acquire(c.lock_path(key), &lock_why) {
+            return out.fail(f"cannot lock {c.lock_path(key)}: {lock_why}", "")
         }
 
         var dir = c.sysroot_dir(key)

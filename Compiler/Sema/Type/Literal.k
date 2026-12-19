@@ -862,7 +862,7 @@ pub class <T: type> LiteralTyping {
         )
 
         var unsafe *s = self.dyn()->tu.slice_of(elem)
-        n->bytes_ctor = self._lang_ctor(WellKnownType::Slice, 2, false)
+        n->bytes_ctor = self._lang_ctor(WellKnownType::Slice, 2, false, s)
         if s == &null || n->bytes_ctor == &null {
             self.dyn()->missing_lang_item(n, to_string(WellKnownType::Slice))
             return &null
@@ -1488,7 +1488,7 @@ pub class <T: type> LiteralTyping {
 
         // `[T;]`: a view over a backing array ListLiteralLowering provides.
         if ex != &null && self.dyn()->tu.is_slice(ex) {
-            if !self._bind_slice_ctor(n) {
+            if !self._bind_slice_ctor(n, ex) {
                 return &null
             }
 
@@ -1503,7 +1503,7 @@ pub class <T: type> LiteralTyping {
                 // (ListLiteralLowering), so the elements are moved in.
                 n->owner_ctor = self._lang_ctor(WellKnownType::Vector, 0, false)
             } else {
-                if !self._bind_slice_ctor(n) {
+                if !self._bind_slice_ctor(n, &null) {
                     return &null
                 }
 
@@ -1667,8 +1667,14 @@ pub class <T: type> LiteralTyping {
         return true
     }
 
-    priv fn _bind_slice_ctor(self, n: *ListLiteralExpr) -> bool {
-        n->slice_ctor = self._lang_ctor(WellKnownType::Slice, 2, false)
+    priv fn _bind_slice_ctor(self, n: *ListLiteralExpr, slice_ty: *Type?) -> bool {
+        n->slice_ctor = self._lang_ctor(
+            WellKnownType::Slice,
+            2,
+            false,
+            slice_ty,
+        )
+
         if n->slice_ctor == &null {
             self.dyn()->missing_lang_item(n, to_string(WellKnownType::Slice))
             return false
@@ -1680,8 +1686,12 @@ pub class <T: type> LiteralTyping {
     /// A lang record's constructor BY SHAPE: `nparams` non-self parameters,
     /// and for `from_slice` the single one is a Slice. Found through the lang
     /// item, never by name.
-    priv fn _lang_ctor(self, k: WellKnownType, nparams: usize, from_slice: bool) -> *Decl? {
-        return self.dyn()->tu.lang_ctor(k, nparams, from_slice)
+    priv fn _lang_ctor(self,
+                       k:          WellKnownType,
+                       nparams:    usize,
+                       from_slice: bool,
+                       inst:       *Type? = null) -> *Decl? {
+        return self.dyn()->tu.lang_ctor(k, nparams, from_slice, inst)
     }
 
     priv fn _type_format_literal(self, n: *StringLiteralExpr, s: *Type) -> bool {

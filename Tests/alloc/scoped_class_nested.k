@@ -86,7 +86,7 @@ class Other {
     }
 }
 
-@set_scoped_allocator(Arenas)
+@allocator(Arenas)
 class Log {
     pub var text: string
     fn Log(self) {
@@ -106,7 +106,7 @@ class Log {
     }
 }
 
-@set_scoped_allocator(Other)
+@allocator(Other)
 class Note {
     pub var text: string
     fn Note(self) {
@@ -122,7 +122,7 @@ class Note {
     }
 }
 
-@set_scoped_allocator(Arenas)
+@allocator(Arenas)
 class Pair {
     pub var left:  Log
     pub var name:  string

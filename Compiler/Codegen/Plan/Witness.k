@@ -477,6 +477,10 @@ extend EmitPlan {
             self._witness_dep(k, f->panic_result)
         }
 
+        if f->panic_gen != &null {
+            self._witness_dep(k, f->panic_gen)
+        }
+
         for var j: usize = 0; j < f->params.size(); ++j {
             var *p = f->params[j]
             if is_null_addr(p) || p->is_self {

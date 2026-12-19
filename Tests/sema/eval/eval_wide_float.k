@@ -15,15 +15,8 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// f256 / f512 are library classes whose every operation is a run-time call
-// so an eval context holding one is SC116E at the Kairo source, not
-// clang's "constexpr variable cannot have non-literal type" on the emitted
-// text.
-// RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s
-// CHECK: eval_wide_float.k:1:16: error [SC116E]: an 'f256' value in an eval context is not yet supported
-// CHECK: eval_wide_float.k:2:16: error [SC116E]: an 'f512' value in an eval context is not yet supported
-// CHECK: eval_wide_float.k:4:14: error [SC116E]: an 'f256' value in an eval context is not yet supported
-// CHECK: eval_wide_float.k:4:26: error [SC116E]: an 'f256' value in an eval context is not yet supported
-// CHECK: eval_wide_float.k:5:12: error [SC116E]: an 'f256' value in an eval context is not yet supported
-// CHECK-NOT: eval_wide_float.k:9:
-// CHECK: eval_wide_float.k:10:13: error [SC192E]: the condition of an 'eval if' must be evaluable at compile time; this is a run-time value
+// f256 / f512 run in an eval context: an eval binding, an eval fn's
+// parameter and result, and an `eval if` condition holding one are all
+// accepted.
+// RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck --allow-empty %s
+// CHECK-NOT: error

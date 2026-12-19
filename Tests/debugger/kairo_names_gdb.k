@@ -14,9 +14,11 @@ fn main() -> i32 { return 0 }
 // BT: Breakpoint 2 at {{.*}}: file {{.*}}kairo_names.k, line
 // BT: #0  kairo_names::outer::inner::deep (x=2) at {{.*}}kairo_names.k:
 // BT: #1  {{.*}} in kairo_names::outer::shallow (x=2) at {{.*}}kairo_names.k:
-// BT: #2  {{.*}} in main () at {{.*}}kairo_names.k:
+// BT: #2  {{.*}} in kairo_names::main () at {{.*}}kairo_names.k:
+// BT: #3  {{.*}} in main () at {{.*}}kairo_names.k:
 // BT: #0  Circle::area (self={{.*}}) at {{.*}}kairo_names.k:
-// BT: #1  {{.*}} in main () at {{.*}}kairo_names.k:
+// BT: #1  {{.*}} in kairo_names::main () at {{.*}}kairo_names.k:
+// BT: #2  {{.*}} in main () at {{.*}}kairo_names.k:
 // BT: i32 kairo_names::outer::inner::deep(i32);
 //
 // RUN: %gdb -nx -batch -ex 'break kairo_names::mixed' -ex run -ex 'info args' -ex up -ex 'whatis v_opt' -ex 'whatis v_vec' -ex 'whatis v_slice' -ex 'whatis v_arr' -ex 'whatis v_map' -ex 'whatis v_set' -ex 'whatis v_str' -ex 'whatis v_ptr' -ex 'whatis v_maybe' -ex 'whatis v_fn' -ex 'whatis v_boxed' -ex 'whatis v_circles' -ex 'ptype v_tup' -ex 'p v_tup._0' -ex 'p v_color' -ex 'p v_box' %t.exe 2>&1 | %FileCheck %s --check-prefix=TYPES

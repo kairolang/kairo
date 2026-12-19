@@ -1,4 +1,4 @@
-// `@bitfield(N)` stores an integer, `bool` or plain enum field in N bits,
+// `@fieldwidth(N)` stores an integer, `bool` or plain enum field in N bits,
 // laid out as the target's C++ ABI lays out a bit-field (Itanium here: a
 // field starts at the next free bit unless it would cross a storage unit
 // of its type's alignment). Each line prints the size and alignment the
@@ -14,10 +14,10 @@ enum Mode { Off, Low, High }
 // 3 + 4 bits in one byte, c after them in the first u32 unit, d crossing
 // into the next one.
 struct B1 {
-    @bitfield(3) var a: u8
-    @bitfield(4) var b: u8
-    @bitfield(20) var c: u32
-    @bitfield(20) var d: u32
+    @fieldwidth(3) var a: u8
+    @fieldwidth(4) var b: u8
+    @fieldwidth(20) var c: u32
+    @fieldwidth(20) var d: u32
     var e: u8
 }
 
@@ -28,30 +28,30 @@ enum <T> Opt { Some { v: T }, None }
 // A bool and a plain enum bit-field between plain fields.
 struct B2 {
     var x: u8
-    @bitfield(1) var on: bool = false
-    @bitfield(2) var mode: Mode = Mode::Low
-    @bitfield(9) var n: u16
+    @fieldwidth(1) var on: bool = false
+    @fieldwidth(2) var mode: Mode = Mode::Low
+    @fieldwidth(9) var n: u16
     var y: u8
 }
 
 // Declared types of different sizes share one unit.
 struct B3 {
-    @bitfield(4) var a: u8
-    @bitfield(4) var b: u16
+    @fieldwidth(4) var a: u8
+    @fieldwidth(4) var b: u16
     var c: u8
 }
 
 // Packed: no padding before a bit-field that crosses its unit.
 @packed struct B4 {
-    @bitfield(3) var a: u8
-    @bitfield(30) var b: u32
+    @fieldwidth(3) var a: u8
+    @fieldwidth(30) var b: u32
     var c: u8
 }
 
 // `@pack(4)` caps the plain u64; the bit-fields' types are aligned to 4 or less.
 @pack(4) struct B5 {
-    @bitfield(5) var a: u16
-    @bitfield(3) var b: u8
+    @fieldwidth(5) var a: u16
+    @fieldwidth(3) var b: u8
     var c: u64
 }
 

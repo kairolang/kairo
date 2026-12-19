@@ -266,7 +266,7 @@ pub class HostIncludeCheck {
 
     pub static fn trim_slash(s: string) -> string {
         if s.size() > 1 && s.ends_with("/") {
-            return s.subslice(0, s.size() - 1)
+            return s[0..s.size() - 1].copy()
         }
 
         return s
@@ -277,7 +277,7 @@ pub class HostIncludeCheck {
     pub static fn first_component(const s: string) -> string {
         for var i: usize = 0; i < s.size(); ++i {
             if s.data()[i] == ('/' as u8) {
-                return s.subslice(0, i)
+                return s[0..i].copy()
             }
         }
 
@@ -290,11 +290,11 @@ pub class HostIncludeCheck {
         if s.size() >= 2
             && s.data()[0] == ('\x22' as u8)
             && s.data()[s.size() - 1] == ('\x22' as u8) {
-            s = s.subslice(1, s.size() - 2)
+            s = s[1..s.size() - 1].copy()
         }
 
         if s.size() >= 2 && s.data()[0] == ('<' as u8) && s.data()[s.size() - 1] == ('>' as u8) {
-            s = s.subslice(1, s.size() - 2)
+            s = s[1..s.size() - 1].copy()
         }
 
         return s

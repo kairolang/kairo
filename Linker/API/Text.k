@@ -36,7 +36,7 @@ pub class LinkText {
             return ""
         }
 
-        return s.subslice(b, end - b)
+        return s[b..end].copy()
     }
 
     pub static fn starts_with(s: string, p: string) -> bool {

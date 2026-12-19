@@ -1,4 +1,4 @@
-// A UEFI image's own @crash_handler and @signal_handler replace the
+// A UEFI image's own @handler(crash) and @handler(signal) replace the
 // runtime's: a crash! reaches the first with exit code 134, and the CPU's
 // faults reach the second with the fault's message and signal, on the
 // stack the IST gives the vector (../legacy/inputs/handlers_program.k).

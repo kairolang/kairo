@@ -80,6 +80,13 @@ pub class NamingFixIts derives RecursiveASTVisitor<NamingFixIts> {
     pub var  sc:    *SemaContext
     priv var _refs: [NameRef]
     priv var _fns:  [*Declarations::FunctionDecl]
+    /// The held names and their new spellings: a token spelled otherwise is
+    /// no NameRef.
+    priv var _held: {string: usize}
+    /// The NameRefs of one spelling: its place in _spells, whose entry
+    /// lists their indices in _refs in walk order.
+    priv var _spell_at: {string: usize}
+    priv var _spells:   [[usize]]
 
     fn NamingFixIts(self, sc: *SemaContext) {
         self.sc = sc
@@ -88,6 +95,14 @@ pub class NamingFixIts derives RecursiveASTVisitor<NamingFixIts> {
     fn run(self) {
         if self.sc->naming_pending.size() == 0 {
             return
+        }
+
+        for var i: usize = 0; i < self.sc->naming_pending.size(); ++i {
+            var *p = &self.sc->naming_pending[i]
+            self._held.insert(p->orig.copy(), 0)
+            if !p->good.is_empty() {
+                self._held.insert(p->good.copy(), 0)
+            }
         }
 
         var *tu? = self.sc->tu
@@ -156,32 +171,47 @@ pub class NamingFixIts derives RecursiveASTVisitor<NamingFixIts> {
             }
         }
 
-        for var i: usize = 0; i < self._refs.size(); ++i {
-            var *r = &self._refs[i]
-            var same = r->decl != &null
-                && (r->decl == p->decl
-                    || representative(r->decl) == key
-                    || self._in(&aliases, r->decl))
-
-            if r->spell == p->orig {
-                if same {
-                    if r->tok.kind == TokenKind::TkMacroExpand {
-                        return false
-                    }
-
-                    _add_range(edits, r->tok.range)
-                } else if r->decl == &null {
+        // Only a ref spelled like the old or the new name has a say.
+        var olds = self._refs_spelled(p->orig)
+        for var i: usize = 0; i < olds.size(); ++i {
+            var *r = &self._refs[olds[i]]
+            if self._same(p, key, &aliases, r->decl) {
+                if r->tok.kind == TokenKind::TkMacroExpand {
                     return false
                 }
-            }
 
-            // The new spelling already names something else here.
-            if r->spell == p->good && !same {
+                _add_range(edits, r->tok.range)
+            } else if r->decl == &null {
+                return false
+            }
+        }
+
+        // The new spelling already names something else here.
+        var news = self._refs_spelled(p->good)
+        for var i: usize = 0; i < news.size(); ++i {
+            if !self._same(p, key, &aliases, self._refs[news[i]].decl) {
                 return false
             }
         }
 
         return true
+    }
+
+    /// `d`, what a ref is bound to, is the entity `p` renames (`key` its
+    /// representative, `aliases` the same parameter elsewhere).
+    priv fn _same(self, p: *NamingPending, key: *Decl?, aliases: *[*Decl], d: *Decl?) -> bool {
+        return d != &null && (d == p->decl || representative(d) == key || self._in(aliases, d))
+    }
+
+    /// The indices in _refs of the refs spelled `s`, in walk order.
+    priv fn _refs_spelled(self, const s: string) -> [usize] {
+        var hit? = self._spell_at.get(s)
+        if hit == null {
+            return []
+        }
+
+        const at: *const usize = hit
+        return self._spells[*at].copy()
     }
 
     priv fn _in(self, list: *[*Decl], d: *Decl?) -> bool {
@@ -202,17 +232,8 @@ pub class NamingFixIts derives RecursiveASTVisitor<NamingFixIts> {
             return
         }
 
-        var s    = self.sc->ctx->get_spelling(tok)
-        var keep = false
-        for var i: usize = 0; i < self.sc->naming_pending.size(); ++i {
-            var *p = &self.sc->naming_pending[i]
-            if s == p->orig || (!p->good.is_empty() && s == p->good) {
-                keep = true
-                break
-            }
-        }
-
-        if !keep {
+        var s = self.sc->ctx->get_spelling(tok)
+        if self._held.get(s) == null {
             return
         }
 
@@ -232,6 +253,17 @@ pub class NamingFixIts derives RecursiveASTVisitor<NamingFixIts> {
         r.tok   = tok
         r.decl  = bound
         r.spell = s.copy()
+        var group = self._spells.size()
+        var hit?  = self._spell_at.get(s)
+        if hit != null {
+            const at: *const usize = hit
+            group = *at
+        } else {
+            self._spell_at.insert(s.copy(), group)
+            self._spells.push([])
+        }
+
+        self._spells[group].push(self._refs.size())
         self._refs.push(r)
     }
 

@@ -24,7 +24,7 @@
  *                        runs after the program.
  *     faults             os_fault: the message and signal of a CPU fault
  *                        (rt/crash.h's table) to the program's
- *                        @signal_handler, else its @crash_handler with
+ *                        @handler(signal), else its @handler(crash) with
  *                        128 + signal, else kairo_rt_signal.
  *
  *   The memory functions, the exit hooks and abort are weak: a program that
@@ -294,7 +294,7 @@ void *realloc(void *p, size_t size) {
 
 #if defined(__kairo_env_code16__)
 /* The global allocator's default, as rt/global_alloc.c defines it over
- * mimalloc elsewhere: weak, so a @set_global_allocator replaces all five. */
+ * mimalloc elsewhere: weak, so a @global_allocator replaces all five. */
 __attribute__((weak)) unsigned char *kairo_global_alloc(size_t size, size_t align) {
     return kairo_static_heap_alloc(size, align);
 }
@@ -414,8 +414,8 @@ __attribute__((weak)) void *__dso_handle = &__dso_handle;
 
 /* Who reports the crash: 0, or the address of the reporting thread's errno
  * (one per thread). Every crash path enters through kairo_rt_crash_enter
- * (rt/crash.h) before anything else runs, the program's @crash_handler or
- * @signal_handler included (the builtin's crash intrinsics call it first):
+ * (rt/crash.h) before anything else runs, the program's @handler(crash) or
+ * @handler(signal) included (the builtin's crash intrinsics call it first):
  * it masks interrupts, so the scheduler's timer cannot switch to another
  * thread in the middle, then takes the word. A thread that finds another
  * owner halts for good, silently, or parks in the scheduler where the

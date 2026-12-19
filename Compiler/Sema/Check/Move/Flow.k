@@ -37,9 +37,13 @@
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
-import AST::Node::Base::Expr
+import AST::Node::Base::{
+    Decl,
+    Expr,
+}
 import AST::Node::Casting::{
     cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Expressions
@@ -58,6 +62,7 @@ import Sema::Check::Move::Frames::{
 }
 import Sema::Check::Move::MoveCheck::MoveCheck
 import Sema::Check::Move::Panics
+import Sema::Check::Move::Pending
 import Sema::Check::Move::Places
 import Sema::Check::Move::State::{
     MoveState,
@@ -75,20 +80,71 @@ extend MoveCheck {
             return
         }
 
-        for var k: usize = 0; k < self._block_locals[i].size(); ++k {
-            var *d = self._block_locals[i][k]
-            if !self._st.is_ended(d) {
-                self._part_exit(d)
-                self._ends.alive_at_exit(d)
-                // Moved only while the move's mark is still there: a mark
-                // taken back some other way than an assignment leaves the
-                // object to the flag.
-                var returned = d == self._returning && self._st.is_disarmed(d)
-                if (!self._st.is_disarmed(d) || self._st.index_of(d, "") == usize::MAX)
-                    && !returned {
-                    self._ends.alive_unmoved_at_exit(d)
-                }
+        // A local the state does not name leaves the same record at every
+        // exit, so the first such exit is the last one that visits it: the
+        // cost of an exit follows the state, not the locals in scope.
+        var named: llvm::DenseSet<u64>
+        var id                         = self._block_ids[i]
+        for var k: usize = 0; k < self._st.moved.size(); ++k {
+            self._exit_named(&named, self._st.moved[k].d, id)
+        }
+
+        for var k: usize = 0; k < self._st.parts.size(); ++k {
+            self._exit_named(&named, self._st.parts[k].d, id)
+        }
+
+        for var k: usize = 0; k < self._st.ended.size(); ++k {
+            self._exit_named(&named, self._st.ended[k], id)
+        }
+
+        for var k: usize = 0; k < self._st.disarmed.size(); ++k {
+            self._exit_named(&named, self._st.disarmed[k], id)
+        }
+
+        var *owed       = &self._block_locals[i]
+        var kept: usize = 0
+        for var k: usize = 0; k < owed->size(); ++k {
+            var *d = (*owed)[k]
+            if named.count(d as usize as u64) != 0 {
+                (*owed)[kept] = d
+                kept += 1
+            } else {
+                self._exit_local(d)
             }
+        }
+
+        owed->truncate(kept)
+    }
+
+    /// `d` is named by the state at an exit of the block numbered `id`:
+    /// visited there once when the block declared it.
+    priv fn _exit_named(self, named: *llvm::DenseSet<u64>, d: *Decl, id: u64) {
+        var key = d as usize as u64
+        if named->count(key) != 0 {
+            return
+        }
+
+        named->insert(key)
+        var it = self._local_block.find(key)
+        if it != self._local_block.end() && it->second == id {
+            self._exit_local(d)
+        }
+    }
+
+    /// Local `d` is alive at an exit of its scope unless ended on every
+    /// path here.
+    priv fn _exit_local(self, d: *Decl) {
+        if self._st.is_ended(d) {
+            return
+        }
+
+        self._part_exit(d)
+        self._ends.alive_at_exit(d)
+        // Moved only while the move's mark is still there: a mark taken back
+        // some other way than an assignment leaves the object to the flag.
+        var returned = d == self._returning && self._st.is_disarmed(d)
+        if (!self._st.is_disarmed(d) || self._st.index_of(d, "") == usize::MAX) && !returned {
+            self._ends.alive_unmoved_at_exit(d)
         }
     }
 
@@ -140,7 +196,10 @@ extend MoveCheck {
     }
 
     /// An arm of a MOVE type that names a place: C++'s `?:` copies an
-    /// lvalue operand into its result, and a MOVE type has no copy. A
+    /// lvalue operand into its result, and a MOVE type has no copy. The
+    /// last expression of a statement expression (`kw` "statement") is the
+    /// same: the block copies it into its value. An assignment (`x = v`)
+    /// yields the place it stored into, so it moves out of that place. A
     /// local or by-value parameter moves into the value, tracked as any
     /// transfer is; any other place (a field, an element, a dereference)
     /// is refused, since moving out of it would leave it moved-from where
@@ -159,37 +218,48 @@ extend MoveCheck {
             return
         }
 
+        var *place? = x
+        var *asn?   = dyn_cast_if_present<Expressions::AssignOperatorExpr>(x)
+        if asn != &null && !is_null_addr(unwrap!(asn)->lhs) {
+            place = self._tu.strip_parens(unwrap!(asn)->lhs)
+        }
+
+        var noun = if (kw == "statement") => ("statement expression") else => f"'{kw}' expression"
+
+        var part = if (kw == "statement") => ("last expression") else => "arm"
+
         if !moves_on_pass(self.sc, e->type_) {
             if !cannot_move(self.sc, e->type_) {
+                // A value of a generic type moves in the instances that
+                // cannot copy it (Pending.k).
+                if e->type_ != &null {
+                    self._dependent_transfer(unwrap!(e))
+                }
+
                 return
             }
 
-            if self._returned_local(x) {
+            if self._returned_local(place) {
                 self._unmovable(unwrap!(e))
             } else {
                 self._uncopyable_place(
                     unwrap!(e),
-                    f"into the value of the '{kw}' expression",
+                    f"into the value of the {noun}",
                 )
             }
 
             return
         }
 
-        if self._returned_local(x) {
-            self._transfer(
-                e,
-                f"into the value of the '{kw}' expression",
-                e->type_,
-            )
-
+        if self._returned_local(place) {
+            self._transfer(e, f"into the value of the {noun}", e->type_)
             return
         }
 
         var art = if (kw == "if") => ("an") else => "a"
         self._no_copy(
             e,
-            f"{art} '{kw}' expression copies this arm into its value, and moving out of it would leave the place moved-from",
+            f"{art} {noun} copies this {part} into its value, and moving out of it would leave the place moved-from",
         )
     }
 

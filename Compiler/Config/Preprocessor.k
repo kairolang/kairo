@@ -44,7 +44,7 @@ pub class PreprocessorOptions {
     /// file is compiled with __KAIRO_GLOBAL_ALLOCATOR_SET__ defined (the
     /// builtin's Global goes through the kairo_global_* symbols). From
     /// --global-allocator-set or a -D naming the macro; the driver also sets
-    /// it when a file it reaches writes `@set_global_allocator`
+    /// it when a file it reaches writes `@global_allocator`
     /// (CompilerInstance::_settle_global_allocator). EmitIR records its
     /// absence in each object's ABI note.
     pub var global_allocator_set: bool = false

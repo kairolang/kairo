@@ -75,8 +75,8 @@ pub class Assert {
     priv fn <T> time_and_run(self, c: fn () -> T, iters: usize) -> (T, string) {
         const start = cxx::std::chrono::steady_clock::now()
 
-        var v: T
-        for var i: usize = 0; i < iters; ++i {
+        var v = c()
+        for var i: usize = 1; i < iters; ++i {
             v = c()
         }
 

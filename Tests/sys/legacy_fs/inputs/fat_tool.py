@@ -8,7 +8,8 @@
     fat_tool.py disk OUT [--gpt [--bad-primary]] [--boot FILE] [--stage FILE@LBA] [--part IMAGE@LBA[:active]]...
     fat_tool.py extract DISK LBA COUNT OUT           copy COUNT sectors at LBA out of a disk
     fat_tool.py peek DISK LBA                        the first 8 bytes of a sector, in hex
-    fat_tool.py kernel ELF DISK [--hdb DISK2] [--until TEXT]  boot a Multiboot kernel with DISK on the IDE bus
+    fat_tool.py kernel ELF DISK [--hdb DISK2] [--ahci] [--until TEXT]  boot a Multiboot kernel with DISK on the IDE bus
+                                                     (--ahci: on an AHCI controller instead, the IDE bus empty)
     fat_tool.py bios DISK [--hdb DISK2] [--fda IMAGE] [--until TEXT]  boot DISK's boot sector, IMAGE as floppy A:
                                                      (--hdb: DISK2 as the second hard disk, the primary slave)
 
@@ -446,6 +447,10 @@ def hdb(rest, extra):
 def kernel(argv):
     elf, image, rest = argv[0], argv[1], argv[2:]
     extra = ["-kernel", elf, "-drive", "file=%s,format=raw,if=ide,index=0" % image]
+    if "--ahci" in rest:
+        rest.remove("--ahci")
+        extra[2:] = ["-device", "ahci,id=ahci", "-drive", "file=%s,format=raw,if=none,id=disk" % image,
+                     "-device", "ide-hd,drive=disk,bus=ahci.0"]
     hdb(rest, extra)
     run(rest, extra, b"Booting from ROM..")
 
@@ -464,7 +469,7 @@ def bios(argv):
 # Runs QEMU's PC with `extra`; prints the serial port after `mark`. Ends at a
 # power-off, at --until's text, or at the timeout (exit 1).
 def run(rest, extra, mark):
-    until, timeout = None, 60.0
+    until, timeout, x86_64 = None, 60.0, False
     while rest:
         a = rest.pop(0)
         if a == "--until":
@@ -473,9 +478,13 @@ def run(rest, extra, mark):
             timeout = float(rest.pop(0))
         elif a == "--smp":
             extra += ["-smp", rest.pop(0)]
+        elif a == "--initrd":
+            extra += ["-initrd", rest.pop(0)]
+        elif a == "--x86_64":
+            x86_64 = True
         else:
             sys.exit("fat_tool: unknown argument " + a)
-    qemu = shutil.which("qemu-system-i386") or shutil.which("qemu-system-x86_64")
+    qemu = shutil.which("qemu-system-x86_64") if x86_64 else shutil.which("qemu-system-i386") or shutil.which("qemu-system-x86_64")
     p = subprocess.Popen(
         [qemu, "-nographic", "-no-reboot", "-net", "none", "-m", "128"] + extra,
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -498,6 +507,13 @@ def run(rest, extra, mark):
     text = bytes(out).replace(b"\r", b"")
     if mark in text:
         text = text.split(mark, 1)[1]
+        # The mark's line ends in one more "." that SeaBIOS's serial console
+        # holds until the BIOS next runs: a kernel's first BIOS call, between
+        # any two of its own lines. It is the BIOS's, not the program's.
+        lines = text.split(b"\n")
+        if b"." in lines:
+            lines.remove(b".")
+        text = b"\n".join(lines)
     sys.stdout.write(text.decode("latin-1"))
     sys.stdout.write("\n")
     if timed_out or not found:

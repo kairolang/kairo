@@ -73,6 +73,7 @@ import AST::Context::DeclContext::{
     DeclContextKind,
 }
 import AST::Context::InstantiationRegistry::{
+    BuiltValue,
     InstanceEntry,
     InstanceLatch,
 }
@@ -1170,19 +1171,35 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// null, no integer, negative, or the instance's or the backend's to
     /// compute.
     priv fn _counted(self, v: *Type?, out: *u64) -> bool {
+        var neg = false
+        var why = BuiltValue()
+        return self._exact(v, &neg, out, &why) && !neg
+    }
+
+    /// Value node `v` as the integer it computes: its sign and magnitude.
+    /// False when it is null, no integer, or the instance's or the backend's
+    /// to compute; `out` then says where the walk stopped and why.
+    priv fn _exact(self, v: *Type?, neg: *bool, mag: *u64, out: *BuiltValue) -> bool {
         if v == &null || !self._vx_counts(unwrap!(v)) {
+            out->why = "it is not an integer"
             return false
         }
 
-        var *t? = dyn_cast_if_present<TypeExpr>(
-            ValueSlot(self.sc).built(unwrap!(v)),
-        )
-
-        if t == &null || !t->is_exact() || t->vneg {
+        var slot = ValueSlot(self.sc)
+        var *t?  = dyn_cast_if_present<TypeExpr>(slot.built(unwrap!(v)))
+        if t == &null {
+            out->at = slot.run_at
+            out->why = if (slot.run_why.size() > 0) => (slot.run_why.copy()) else => slot.why.copy()
             return false
         }
 
-        *out = t->vmag
+        if !t->is_exact() {
+            out->why = "it has no value at compile time"
+            return false
+        }
+
+        *neg = t->vneg
+        *mag = t->vmag
         return true
     }
 
@@ -1190,6 +1207,19 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// literal is computed as `[T; e]`'s length is (_resolve_array).
     pub fn length_of(self, e: *Expr, out: *u64) -> bool {
         return self._counted(self._value_expr(e), out)
+    }
+
+    /// ValueOracle::integer, for a walk that is new: `e` as the value node
+    /// _value_expr gives, run. A callee that is not `eval` is named in `why`.
+    pub fn integer_of(self, e: *Expr, neg: *bool, mag: *u64, out: *BuiltValue) -> bool {
+        var *v? = self._value_expr(e)
+        if v == &null {
+            out->at  = if (self._vx_bad != &null) => (self._vx_bad->range) else => e->range
+            out->why = self._vx_why.copy()
+            return false
+        }
+
+        return self._exact(v, neg, mag, out)
     }
 
     /// ValueOracle::is_length: value nodes are interned, so one expression
@@ -2239,7 +2269,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 )
             }
 
-            if !f->is_eval() {
+            if !f->has_eval_body() {
                 self._vx_fn = f
                 return self._vx_fail(
                     e,
@@ -4921,7 +4951,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             // ChainBinding anchors `::m::f()` in an expression.
             var rooted = ct->accesses_global_scope()
             // A head the compiler minted already bound (the fields of
-            // `@set_scoped_allocator`, ScopedAllocatorExpand): its name may
+            // `@allocator`, ScopedAllocatorExpand): its name may
             // be one this file cannot see, and nothing it declares may
             // capture it.
             var *bound? = seg0->name->resolved_decl
@@ -8342,7 +8372,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         var *fd? = dyn_cast<Declarations::FunctionDecl>(d)
-        return fd != &null && fd->is_eval()
+        return fd != &null && fd->has_eval_body()
     }
 
     fn traverse_function_decl(self, n: *Declarations::FunctionDecl) -> *Declarations::FunctionDecl {
@@ -8406,7 +8436,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             n->spec_args,
         )
 
-        if n->is_eval() {
+        if n->has_eval_body() {
             self._eval_fns += 1
         }
 
@@ -8419,7 +8449,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         )
 
         self._rt_pop(rt_mark)
-        if n->is_eval() {
+        if n->has_eval_body() {
             self._eval_fns -= 1
         }
 

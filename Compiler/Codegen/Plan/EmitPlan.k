@@ -287,8 +287,6 @@ pub class FileFriends {
     /// The interfaces the file declares the record implements, with what
     /// they derive: their witness primaries forward to its members.
     pub var ifaces: [*Decl]
-    /// The program's `main`, when it is in this file.
-    pub var main: *Declarations::FunctionDecl? = null
     /// The file's namespace-scope variables in the record's namespace
     /// initialized through a thunk (GlobalInitReach): the thunk is the
     /// friend (`friend T __kairo_ginit_x();`).
@@ -590,10 +588,6 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// in an eval class's value argument, Compiler/Spec/Eval.md#eval-classes): its bytes are
     /// `__kairo_estr<...>`, so the eval helpers are written.
     pub var needs_eval_str: bool = false
-    /// A record defined here befriends the program's `main`
-    /// (FileFriends::main): `friend int ::main(...)` names it qualified, so
-    /// InterfaceEmitter declares it at global scope ahead of every record.
-    pub var main_friend: *Declarations::FunctionDecl? = null
     /// Functions a friend line names qualified (FileFriends::far): each is
     /// declared in its own namespace ahead of the records, by its own
     /// declaration's text.

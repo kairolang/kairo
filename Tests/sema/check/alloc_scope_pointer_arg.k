@@ -30,24 +30,24 @@ fn total(v: *const [i32]) -> usize {
     return v->size()
 }
 
-@set_scoped_allocator(Arena)
+@allocator(Arena)
 fn grow_in_b(v: *[i32]) {
     fill(v, 10)
 }
 
 fn outer_local() {
     var outer: [i32] = []
-    @set_scoped_allocator(Arena) {
+    @allocator(Arena) {
         fill(&outer, 10)
     }
 }
 
-@set_scoped_allocator(Arena)
+@allocator(Arena)
 fn to_static() {
     fill(&seen, 10)
 }
 
-@set_scoped_allocator(Arena)
+@allocator(Arena)
 fn inner_ok(v: *[i32]) -> usize {
     var mine: [i32] = []
     fill(&mine, 10)

@@ -2771,3 +2771,49 @@ group = "stmt"
 
     apply the fix-it, or write `eval assert`.
     """
+
+[S118]
+brief = "'>=' or '>>=' closes a generic list"
+group = "generics"
+
+    [S118.W]
+    explain = """
+    # '>=' or '>>=' closes a generic list
+
+    In a type, the `>` that closes a generic list may be written fused with the `=` that follows
+    it. The compiler reads `>=` as `>` and `=`, and `>>=` as `>`, `>` and `=`, because a type
+    cannot be compared. The fused spelling is hard to read.
+
+    ```kairo
+    var a: Array<i32>= Array<i32>()          // warning S118W
+    var b: Array<Array<i32>>= Array<Array<i32>>()   // warning S118W
+    ```
+
+    In an expression, `a < b >= c` stays a comparison.
+
+    ## how to fix
+
+    put a space before the `=`; the fix-it does this.
+    """
+
+[S121]
+brief = "'eval(' names a word that is not 'maybe'"
+group = "declarations"
+
+    [S121.E]
+    explain = """
+    # 'eval(' before a function takes 'maybe'
+
+    `eval(maybe) fn` declares a function that is callable at compile time and at run time, with one
+    body. The parentheses take that one word. Any other word is reported, and the compiler reads the
+    function as `eval(maybe)` so later errors do not cascade.
+
+    ```kairo
+    eval(maybe) fn fold(n: u32) -> u32 { return n * 2 }   // fine
+    eval(mabye) fn fold(n: u32) -> u32 { return n * 2 }   // error S121E
+    ```
+
+    ## how to fix
+
+    apply the fix-it, or write `eval(maybe)`. Plain `eval fn` takes no parentheses.
+    """

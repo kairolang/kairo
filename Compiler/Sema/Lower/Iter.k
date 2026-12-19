@@ -15,6 +15,11 @@
 ///       a..=b   { T lo = a; T hi = b; T i = lo; bool more = (lo <= hi);
 ///                 while (more) { T x = i; more = (i != hi); if (more) { ++i } BODY } }
 ///
+///       a..b, a..=b, a Range value, over a Step type that is not an integer:
+///               { T it = a; T end = b; bool more = true;
+///                 while (more) { more = !(it == end);
+///                                if (more || inclusive) { T x = it; if (more) { ++it } BODY } } }
+///
 ///       [T; N]  { usize n = N; usize k = 0;
 ///                 while (k < n) { T x = arr[k]; ++k; BODY } }
 ///
@@ -100,6 +105,7 @@
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
+import AST::Context::DeclContext::DeclContext
 import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::peel_ref
@@ -108,9 +114,11 @@ import AST::Kind::StmtKind::to_string
 import AST::Kind::TypeKind::to_string
 import AST::LangItems::{
     LangMembers,
+    LowerTargets,
     WellKnownType,
     to_string,
 }
+import AST::Mixin::Annotation::VisibilityKind
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -132,7 +140,9 @@ import AST::Node::Casting::{
     isa_and_present,
 }
 import AST::Node::Declarations::{
+    FnModifier,
     FunctionDecl,
+    ParamDecl,
     StorageClass,
     VariableDecl,
 }
@@ -142,6 +152,7 @@ import AST::Node::Expressions::{
     CallExpr,
     CastMode,
     ClosureExpr,
+    IfExpr,
     ListLiteralExpr,
     ParenExpr,
     RangeExpr,
@@ -153,6 +164,7 @@ import AST::Node::PrimaryExpressions::{
     ChainExpr,
     NamedIdentExpr,
 }
+import AST::Node::Program::TopLevelItem
 import AST::Node::Statements::{
     Binding,
     BindingShorthand,
@@ -165,6 +177,7 @@ import AST::Node::Statements::{
     LabeledStmt,
     RangedForStmt,
     WhileLoopStmt,
+    YieldStmt,
 }
 import AST::Node::Types::{
     CXXLValueRefType,
@@ -320,7 +333,21 @@ pub class IterLowering derives ASTWriter<IterLowering> {
 
         var run_tu = unwrap!(self.sc->tu)
         ASTWriter<IterLowering>::run(self, run_tu)
+        if self._gens.size() == 0 || run_tu->program == &null {
+            return
+        }
+
+        // At the end of the file: EmitIR writes every consteval body ahead
+        // of the rest, and the passes after this one walk the item list.
+        for var i: usize = 0; i < self._gens.size(); ++i {
+            unwrap!(run_tu->program)->items.push(TopLevelItem::from_decl(self._gens[i]))
+        }
+
+        self._resync_tu_decls(run_tu)
     }
+
+    /// The eval generators _step_gen minted, for run to place in the file.
+    priv var _gens: [*FunctionDecl]
 
     /// # entry points
 
@@ -350,17 +377,23 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         }
 
         // An `eval for` stays for EmitIR's expansion (Compiler/Spec/Eval.md#eval-for); only the
-        // loops in its body are lowered, and a range's bounds are kept.
+        // loops in its body are lowered, and a range's bounds are kept: an
+        // integer range's as they are, a Step type's as the call of an eval
+        // generator that walks from one to the other (_step_gen).
         if n->is_eval {
             var *r? = dyn_cast_if_present<RangeExpr>(
                 self.tu.strip_parens(n->iterable),
             )
 
-            if n->iter_kind == IterKind::RangeLit && r != &null {
-                n->ev_lo    = self.transform_expr(r->begin)
-                n->ev_hi    = self.transform_expr(r->end)
-                n->ev_incl  = r->is_inclusive
-                n->iterable = &null
+            if n->iter_kind == IterKind::RangeLit && r != &null && n->step_eq != &null {
+                n->iterable  = self._step_gen(n, unwrap!(r))
+                n->iter_kind = IterKind::User
+            } else if n->iter_kind == IterKind::RangeLit && r != &null {
+                var pre = self.list_builder<*Stmt>()
+                self._eval_bounds(n, unwrap!(r), &pre)
+                n->body = cast<CompoundStmt>(unwrap!(self.transform_stmt_scalar(n->body)))
+                pre.push(n)
+                return self._one_stmt(self._block(n->range, &pre))
             }
 
             n->body = cast<CompoundStmt>(unwrap!(self.transform_stmt_scalar(n->body)))
@@ -407,9 +440,14 @@ pub class IterLowering derives ASTWriter<IterLowering> {
     /// length's count of times: its counter and its end are hidden locals
     /// the body cannot name, and every shape advances before the body
     /// (WhileLoopStmt::bounded). A generator or a C++ range decides its own
-    /// end.
+    /// end, and so does a range over a Step type: nothing proves its `++`
+    /// reaches the end.
     priv static fn _mark_bounded(n: *RangedForStmt, lowered: *Stmt) {
         var k = n->iter_kind
+        if n->step_eq != &null {
+            return
+        }
+
         if k != IterKind::RangeLit
             && k != IterKind::RangeValue
             && k != IterKind::Array
@@ -507,6 +545,16 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         var at  = n->range
         if t == &null {
             kairo::std::ice_fail("IterLowering: range with no element type")
+        }
+
+        if n->step_eq != &null {
+            return self._step(
+                n,
+                pre,
+                r->begin,
+                r->end,
+                self.synth.bool_literal(at, r->is_inclusive),
+            )
         }
 
         self._prove_binder_shifts(n, r)
@@ -655,29 +703,36 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             kairo::std::ice_fail("IterLowering: Range value with no type")
         }
 
-        var *tb? = dyn_cast_if_present<BuiltinType>(canon_unqual(t))
-        if tb == &null {
-            kairo::std::ice_fail(
-                "IterLowering: Range over a non-builtin element; X restricts ranges to integers",
+        var *r = self._local(pre, at, "rng", rt, n->iterable)
+        self._header(r, n->iterable)
+        if n->step_eq != &null {
+            return self._step(
+                n,
+                pre,
+                self._range_field(r, at, LangMembers::range_begin(), t),
+                self._range_field(r, at, LangMembers::range_end(), t),
+                self._range_field(
+                    r,
+                    at,
+                    LangMembers::range_inclusive(),
+                    self._bool(),
+                ),
             )
         }
 
-        var *r = self._local(pre, at, "rng", rt, n->iterable)
-        self._header(r, n->iterable)
+        var *tb? = dyn_cast_if_present<BuiltinType>(canon_unqual(t))
+        if tb == &null {
+            kairo::std::ice_fail(
+                "IterLowering: Range over a non-builtin element with no Step loop; StmtTyping::_step_loop gate failure",
+            )
+        }
+
         var *i = self._local(
             pre,
             at,
             "i",
             t,
-            self.synth.field_of(
-                at,
-                self._use(r, at),
-                self._lang_member(
-                    WellKnownType::Range,
-                    LangMembers::range_begin(),
-                ),
-                t,
-            ),
+            self._range_field(r, at, LangMembers::range_begin(), t),
         )
 
         var *hi = self._local(
@@ -685,15 +740,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             at,
             "hi",
             t,
-            self.synth.field_of(
-                at,
-                self._use(r, at),
-                self._lang_member(
-                    WellKnownType::Range,
-                    LangMembers::range_end(),
-                ),
-                t,
-            ),
+            self._range_field(r, at, LangMembers::range_end(), t),
         )
 
         var *inc = self._local(
@@ -701,13 +748,10 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             at,
             "inc",
             self._bool(),
-            self.synth.field_of(
+            self._range_field(
+                r,
                 at,
-                self._use(r, at),
-                self._lang_member(
-                    WellKnownType::Range,
-                    LangMembers::range_inclusive(),
-                ),
+                LangMembers::range_inclusive(),
                 self._bool(),
             ),
         )
@@ -821,6 +865,275 @@ pub class IterLowering derives ASTWriter<IterLowering> {
 
         body.push(n->body)
         return self._while(at, self._use(more, at), &body)
+    }
+
+    /// A field of the Range value held in `r`.
+    priv fn _range_field(self,
+                         r:          *VariableDecl,
+                         at:         SourceRange,
+                         const name: string,
+                         ty:         *Type?) -> *Expr {
+        return self.synth.field_of(
+            at,
+            self._use(r, at),
+            self._lang_member(WellKnownType::Range, name),
+            ty,
+        )
+    }
+
+    /// A range over a type that is not an integer steps through its Step,
+    /// `==` and `++` (StmtTyping::_step_loop typed both over the hidden `it`
+    /// and `end`), and tests the bounds' order first when the type has one.
+    /// One loop serves `..`, `..=` and a Range value, `inc` the inclusive
+    /// flag:
+    ///
+    ///   { T it = begin; T end = end; bool inc = inc;
+    ///     bool more = it < end || inc && !(end < it);   // `true` with no order
+    ///     while (more) { more = !(it == end);
+    ///                    if (more || inc) { T x = it; if (more) { ++it } BODY } } }
+    ///
+    /// `==` runs once per value and `++` only off the end, so the loop never
+    /// steps past `end`: `a..a` runs no time and `a..=a` once, and `b..a`
+    /// with b after a none. With no order the type cannot say `end` comes
+    /// before `begin`: the loop steps until it reaches `end`. `continue`
+    /// jumps to the test with `more` already set.
+    ///
+    /// `walk`: the body of an `eval for`'s generator instead (_step_gen),
+    /// which visits each value with a `yield it` in place of the binders and
+    /// BODY.
+    priv fn _step(self,
+                  n:     *RangedForStmt,
+                  pre:   *ListBuilder<*Stmt>,
+                  begin: *Expr?,
+                  end:   *Expr?,
+                  inc:   *Expr,
+                  walk:  bool = false) -> *Stmt {
+        var at = n->range
+        if n->step_it == &null || n->step_end == &null || n->step_next == &null {
+            kairo::std::ice_fail(
+                "IterLowering: a Step range with no loop pieces; StmtTyping::_step_loop gate failure",
+            )
+        }
+
+        var *itv  = unwrap!(n->step_it)
+        var *endv = unwrap!(n->step_end)
+        self.synth.init_local(itv, begin)
+        self.synth.init_local(endv, end)
+        self._header(itv, begin)
+        self._header(endv, end)
+        pre->push(DeclStmt::create(self.ctx, at, itv))
+        pre->push(DeclStmt::create(self.ctx, at, endv))
+        var *incv = self._local(pre, at, "inc", self._bool(), inc)
+
+        var ops          = OperatorLowering(self.sc)
+        var *eq?         = ops.transform_expr(n->step_eq)
+        var *next?       = ops.transform_expr(n->step_next)
+        var guard: *Expr = self.synth.bool_literal(at, true)
+        if n->step_lt != &null && n->step_gt != &null {
+            var *lt? = ops.transform_expr(n->step_lt)
+            var *gt? = ops.transform_expr(n->step_gt)
+            guard = self.synth.bool_binary(
+                at,
+                unwrap!(lt),
+                self.synth.bool_binary(
+                    at,
+                    self._use(incv, at),
+                    self.synth.logical_not(at, unwrap!(gt)),
+                    TokenKind::OpAmpAmp,
+                ),
+                TokenKind::OpPipePipe,
+            )
+        }
+
+        var *more = self._local(pre, at, "more", self._bool(), guard)
+
+        var step = self.list_builder<*Stmt>()
+        step.push(self._expr_stmt(unwrap!(next)))
+
+        var each = self.list_builder<*Stmt>()
+        if walk {
+            each.push(YieldStmt::create(self.ctx, at, self._use(itv, at)))
+        } else {
+            self._bind(n, &each, at, self._use(itv, at), false)
+        }
+
+        each.push(
+            ConditionalStmt::create(
+                self.ctx,
+                at,
+                self._use(more, at),
+                self._block(at, &step),
+                &null,
+            ),
+        )
+
+        if !walk {
+            each.push(n->body)
+        }
+
+        var body = self.list_builder<*Stmt>()
+        body.push(
+            self._expr_stmt(
+                self._assign(
+                    at,
+                    self._use(more, at),
+                    self.synth.logical_not(at, unwrap!(eq)),
+                ),
+            ),
+        )
+
+        body.push(
+            ConditionalStmt::create(
+                self.ctx,
+                at,
+                self.synth.bool_binary(
+                    at,
+                    self._use(more, at),
+                    self._use(incv, at),
+                    TokenKind::OpPipePipe,
+                ),
+                self._block(at, &each),
+                &null,
+            ),
+        )
+
+        return self._while(at, self._use(more, at), &body)
+    }
+
+    /// `eval for x in a..b` over a Step type that is not an integer: an eval
+    /// generator that walks the range from its parameters, yielding each
+    /// value (_step's `walk`), and the call `g(a, b)` that becomes the
+    /// loop's iterable. EmitIR expands it as any eval generator's, one copy
+    /// per value. The bounds are arguments, so they are read where the loop
+    /// is, and the generator names nothing of the function around it.
+    priv fn _step_gen(self, n: *RangedForStmt, r: *RangeExpr) -> *Expr {
+        var at       = n->range
+        var *elem?   = n->iter_elem
+        var *file_dc = unsafe (unwrap!(self.sc->tu) as *DeclContext)
+        if elem == &null || unwrap!(elem)->is_dependent() {
+            kairo::std::ice_fail(
+                "IterLowering: an eval for over a Step range of a dependent type; EvalUsageChecking refuses its non-eval operators",
+            )
+        }
+
+        var *g = FunctionDecl::create_synth(
+            self.ctx,
+            at,
+            self.synth.ident(
+                at,
+                LowerTargets::step_range_gen(self._gens.size()),
+            ),
+            file_dc,
+        )
+
+        g->semantic_dc        = file_dc
+        g->lexical_dc         = file_dc
+        g->visibility         = VisibilityKind::Public
+        g->is_implicit        = true
+        g->modifiers          = g->modifiers | FnModifier::IsEval
+        g->return_type        = self._yield_of(elem)
+        g->is_generator       = true
+        g->has_yield          = true
+        g->is_this_definition = true
+        var *lo = ParamDecl::create(
+            self.ctx,
+            at,
+            self.synth.ident(at, "lo"),
+            elem,
+            0,
+        )
+
+        var *hi = ParamDecl::create(
+            self.ctx,
+            at,
+            self.synth.ident(at, "hi"),
+            elem,
+            1,
+        )
+
+        var ps = self.list_builder<*ParamDecl>()
+        ps.push(lo)
+        ps.push(hi)
+        ps.freeze_into(&g->params)
+
+        var walk = self.list_builder<*Stmt>()
+        var *w = self._step(
+            n,
+            &walk,
+            self._param_use(lo, at),
+            self._param_use(hi, at),
+            self.synth.bool_literal(at, r->is_inclusive),
+            true,
+        )
+
+        walk.push(w)
+        g->body_block = self._block(at, &walk)
+        self._gens.push(g)
+
+        var args = self.list_builder<*Expr>()
+        // Raw: transform_ranged_for_stmt lowers the iterable, the call, next.
+        args.push(unwrap!(r->begin))
+        args.push(unwrap!(r->end))
+        return self.synth.free_call(at, g, &args, g->return_type)
+    }
+
+    /// An `eval for` over an integer range: its bounds as eval locals in
+    /// `pre`, the upper one clamped so that `hi - lo` (`+ 1` when
+    /// inclusive), the count EmitIR expands, is zero for a range whose end
+    /// is below its start: `lo` then, or `lo - 1` for `..=`, which cannot
+    /// wrap, since a value below `lo` exists. An inclusive range over a
+    /// type that is not a builtin integer (a dependent one) is not clamped.
+    priv fn _eval_bounds(self, n: *RangedForStmt, r: *RangeExpr, pre: *ListBuilder<*Stmt>) {
+        var at  = n->range
+        var *t  = unwrap!(canon_unqual(n->iter_elem))
+        var *lo = self._local(pre, at, "lo", t, self.transform_expr(r->begin))
+        var *hi = self._local(pre, at, "hi", t, self.transform_expr(r->end))
+        lo->storage = StorageClass::Eval
+        hi->storage = StorageClass::Eval
+        var *floor = self._use(lo, at)
+        var *tb?   = dyn_cast<BuiltinType>(t)
+        if r->is_inclusive && tb != &null {
+            floor = self._arith(
+                at,
+                self._use(lo, at),
+                self.synth.int_literal(at, 1, unwrap!(tb)->builtin),
+                TokenKind::OpMinus,
+                t,
+            )
+
+            cast<BinaryOperatorExpr>(floor)->no_wrap = true
+        }
+
+        var *pick = IfExpr::create(
+            self.ctx,
+            at,
+            self._cmp(
+                at,
+                self._use(hi, at),
+                self._use(lo, at),
+                TokenKind::OpLess,
+            ),
+            floor,
+            self._use(hi, at),
+        )
+
+        pick->type_          = t
+        pick->value_category = Expr::ValueCategory::RValue
+        var *end = self._local(pre, at, "end", t, pick)
+        end->storage = StorageClass::Eval
+        n->ev_lo     = self._use(lo, at)
+        n->ev_hi     = self._use(end, at)
+        n->ev_incl   = r->is_inclusive
+        n->iterable  = &null
+    }
+
+    /// A read of parameter `p`.
+    priv fn _param_use(self, p: *ParamDecl, at: SourceRange) -> *Expr {
+        var *use = NamedIdentExpr::create(self.ctx, at, p->name)
+        use->resolved_decl  = p
+        use->type_          = p->type_
+        use->value_category = Expr::ValueCategory::LValue
+        return use
     }
 
     priv fn _array(self, n: *RangedForStmt, pre: *ListBuilder<*Stmt>) -> *Stmt {

@@ -152,7 +152,7 @@ static oom_handler: fn(usize, usize) -> ! = default_oom
 
 /// The message as bytes, not a string literal: this file sits below the
 /// string lang item (string.k allocates through it), so it cannot name one.
-static OOM_MSG: [u8; 20] = [ // "kairo: out of memory"
+static const OOM_MSG: [u8; 20] = [ // "kairo: out of memory"
     107, 97,  105, 114, 111, 58, 32,  111,
     117, 116, 32,  111, 102, 32, 109, 101,
     109, 111, 114, 121,
@@ -331,7 +331,7 @@ eval SCOPE_FIRST_BYTES: usize = 1536
 /// snapshot taken when it opened, the bounding box of it, every scope below it
 /// and every retired range, and how many of its blocks are out. 72 bytes on a
 /// 64-bit target. A retired frame keeps the same shape.
-pub struct ScopeFrame {
+prot struct ScopeFrame {
     var alloc:   unsafe fn(usize, usize) -> unsafe *u8
     var free:    unsafe fn(unsafe *u8, usize, usize)
     var resize:  unsafe fn(unsafe *u8, usize, usize, usize) -> bool

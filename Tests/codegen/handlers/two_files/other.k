@@ -1,6 +1,6 @@
-// Imported by main.k: a second `@oom_handler` for the program.
+// Imported by main.k: a second `@handler(oom)` for the program.
 
-@oom_handler
+@handler(oom)
 pub fn other_oom(size: usize, align: usize) -> bool {
     return false
 }

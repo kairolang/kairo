@@ -31,7 +31,7 @@ class G {
     pub static fn alloc_zeroed(size: usize, align: usize) -> unsafe *u8 { g_alloc += 1; return System::alloc_zeroed(size, align) }
 }
 
-@set_global_allocator(G)
+@global_allocator(G)
 
 // A scoped allocator that serves `fs_budget` requests from a small arena and
 // fails the rest; it never resizes.
@@ -119,7 +119,7 @@ fn failing_in() {
 fn failing_scope() {
     fs_budget = 1
     fs_cursor = 0
-    @set_scoped_allocator(FailingScope) {
+    @allocator(FailingScope) {
         // The one request the scope serves.
         var unsafe *m = @alloc(size: 32, align: 8)
         check(m != &null, "the scope serves its budget")

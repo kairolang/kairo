@@ -29,12 +29,12 @@ class Dual {
     pub static fn arena_range(arena: usize) -> (unsafe *u8, unsafe *u8) { unsafe { return (&buf[0] as unsafe *u8, (&buf[0] as unsafe *u8) + 4096) } }
 }
 
-@set_scoped_allocator(Dual)
+@allocator(Dual)
 class Note {
     pub var text: string
 }
 
-@set_scoped_allocator(Dual)
+@allocator(Dual)
 class Log {
     pub var items: [i32]
     pub var names: [string]
@@ -51,13 +51,13 @@ class Log {
 
 fn const_call(const v: [i32]) -> usize {
     var outer: [i32] = [1, 2]
-    @set_scoped_allocator(Dual) {
+    @allocator(Dual) {
         var n = outer.size() + v.size()
         return n
     }
 }
 
-@set_scoped_allocator(Dual)
+@allocator(Dual)
 fn inside() -> usize {
     var mine: [i32] = []
     mine.push(1)
@@ -71,7 +71,7 @@ fn inside() -> usize {
 fn before_and_after() -> i32 {
     var v: [i32] = []
     v.push(1)
-    @set_scoped_allocator(Dual) {
+    @allocator(Dual) {
         var n = v.size()
     }
     v.push(2)
@@ -80,7 +80,7 @@ fn before_and_after() -> i32 {
 
 fn copied_into_closure() {
     var v: [i32] = []
-    @set_scoped_allocator(Dual) {
+    @allocator(Dual) {
         var f = fn ()|v| { v.push(1) }
         f()
     }
@@ -88,20 +88,20 @@ fn copied_into_closure() {
 
 fn arena_object_method() {
     var l = Log()
-    @set_scoped_allocator(Dual) {
+    @allocator(Dual) {
         l.add(1)
     }
 }
 
 fn plain_counter() -> i32 {
     var n = 0
-    @set_scoped_allocator(Dual) {
+    @allocator(Dual) {
         n += 1
         return n
     }
 }
 
-@set_scoped_allocator(Dual)
+@allocator(Dual)
 fn folded() -> usize {
     var l = Log()
     l.items.push(1)
@@ -116,7 +116,7 @@ fn counter() -> yield i32 {
 
 fn resumed_inside() -> i32 {
     var g = counter()
-    @set_scoped_allocator(Dual) {
+    @allocator(Dual) {
         var n = 0
         while g.resume() {
             n += *g.current()

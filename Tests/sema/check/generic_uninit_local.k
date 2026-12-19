@@ -3,7 +3,6 @@
 // Bodies); with no bound it is an error at the declaration, and with one it
 // is fine.
 //
-// XFAIL: *
 // Waits on a diagnostic for `var x: T` with no initializer in a generic
 // body. Today the unbounded
 // case is accepted (status.mdx, Not Diagnosed). The code is not decided; the

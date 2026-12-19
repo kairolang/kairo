@@ -1,11 +1,11 @@
-// Constructors of `@set_scoped_allocator(A)` classes that initialize fields
+// Constructors of `@allocator(A)` classes that initialize fields
 // in place (a const field, a field whose type has no default, an array
 // field) run in two parts: what comes before the last such write runs
 // before the object exists, and the arena's guard opens the part after it.
 // The constructor's body is written as usual. What runs before allocates
 // from the allocator in effect where the object is built; what runs after
 // allocates from the object's arena. A `@copy` constructor gives the copy
-// an arena of its own. `@set_scoped_allocator(A)` written on such a
+// an arena of its own. `@allocator(A)` written on such a
 // constructor (the function form) opens its scope at the same place.
 import builtin::base::alloc::*
 import inputs::counting_arenas::*
@@ -37,7 +37,7 @@ class G {
     }
 }
 
-@set_global_allocator(G)
+@global_allocator(G)
 
 fn label(n: i32) -> string {
     check(cur == 0, "before the frontier no arena is open")
@@ -46,7 +46,7 @@ fn label(n: i32) -> string {
     return s
 }
 
-@set_scoped_allocator(Arenas)
+@allocator(Arenas)
 class Fixed {
     const id:    i32
     const name:  string
@@ -70,7 +70,7 @@ class Fixed {
     }
 }
 
-@set_scoped_allocator(Arenas)
+@allocator(Arenas)
 class Copyable {
     pub var text: string
     fn Copyable(self) {
@@ -135,7 +135,7 @@ class Plain {
     const   id: i32
     pub var n:  usize = 0
 
-    @set_scoped_allocator(Scoped)
+    @allocator(Scoped)
     fn Plain(self, id: i32) {
         self.id = id
         var s = "after the frontier, in the scope ......................................".copy()

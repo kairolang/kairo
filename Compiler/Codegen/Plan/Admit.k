@@ -68,6 +68,7 @@ import Codegen::Plan::EmitPlan::{
 import Codegen::Plan::Friends
 import Codegen::Plan::Layout
 import Codegen::Plan::Roots
+import Codegen::Plan::Visitors::MeasureScan
 import Codegen::Plan::Witness
 import Codegen::Spell::Spell::Speller
 import Support::NullAddr::is_null_addr
@@ -424,6 +425,14 @@ extend EmitPlan {
             }
 
             self._admit_fmt_names(e)
+            // A body of the record that measures a type (`sizeof T`) is compiled
+            // wherever it is visible, so a record argument it measures is complete
+            // there even where the record stores none by value.
+            if self._mode != PlanMode::Header && MeasureScan::methods_measure(prim) {
+                for var i: usize = 0; i < e->args.size(); ++i {
+                    self._admit_type(e->args[i], PlanNeed::Complete)
+                }
+            }
         }
 
         self._admit(prim, PlanNeed::Complete)

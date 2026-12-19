@@ -77,7 +77,7 @@ class Counting {
     }
 }
 
-@set_global_allocator(Counting)
+@global_allocator(Counting)
 
 @no_inline
 fn literal(a: i32, b: i32, c: i32) -> i32 {

@@ -18,7 +18,7 @@ fn main() -> i32 {
 
 // RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR %datamodel
 // IR-LABEL: CODEGEN C++: {{.*}}requires_predicates.k
-// IR:     template<class T> requires(((sizeof(T)) <=(128))) class SmallBuffer {
+// IR:     template<class T> requires((( ::__kairo_sizeof<T>) <=(128))) class SmallBuffer {
 // IR:     static_assert({{.*}}::is_pow2(N), "requires clause of 'aligned' not satisfied");
 // IR:     static_assert((sizeof([[CXX_I64]]) == 8), "requires clause of 'fixed' not satisfied");
 
@@ -33,5 +33,5 @@ fn main() -> i32 {
 // RUN: rm -rf %t.e
 // RUN: { %kairo %t.bad.k -o %t.bad --cache-dir %t.e 2>&1 || true; } | %FileCheck %s --check-prefix=BAD
 // BAD-DAG: error [CL001E]: constraints not satisfied for class template 'SmallBuffer' [with T = unsigned char[256]]
-// BAD-DAG: note [I900N]: because '(sizeof(unsigned char[256])) <= (128)' (256 <= 128) evaluated to false
+// BAD-DAG: note [I900N]: because '(sizeof({{ *}}unsigned char[256])) <= (128)' (256 <= 128) evaluated to false
 // BAD-DAG: error [CL001E]: static assertion failed due to requirement '{{.*}}is_pow2(6)': requires clause of 'aligned' not satisfied

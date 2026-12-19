@@ -41,6 +41,7 @@ import AST::DeclFacts::{
 }
 import AST::ExprFacts::{
     field_category,
+    runtime_array_of,
     strip_parens,
 }
 import AST::Kind::ExprKind::{
@@ -127,6 +128,8 @@ import AST::Node::Statements::{
 import AST::Node::Types::{
     CXXLValueRefType,
     CXXRValueRefType,
+    FixedArrayType,
+    TypeOfType,
 }
 import AST::Visitor::ASTWriter::ListBuilder
 import AST::ZeroSized::{
@@ -433,14 +436,19 @@ pub class LowerSynth {
         )
 
         vd->type_ = ty
-        vd->init  = init
+        self.init_local(vd, init)
+        return vd
+    }
+
+    /// Sets `vd`'s initializer, where it is minted or later (a local X minted
+    /// before the value it takes was lowered).
+    fn init_local(self, vd: *VariableDecl, init: *Expr?) {
+        vd->init = init
         // Built in the order written, the value has no prvalue to hand on:
         // it is built in the local's union storage (EmitIR::_union_local_decl).
         if raw_ordered(init) {
             vd->dtor_mode = LocalDtor::Cleanup
         }
-
-        return vd
     }
 
     /// local(), placed: its DeclStmt pushed on `stmts`. The bind-once step
@@ -1529,6 +1537,26 @@ pub class LowerSynth {
         return LowerSynth::_pure(e, &null)
     }
 
+    /// `sizeof t` evaluates nothing unless `t` is a runtime array: then it
+    /// evaluates the length of `[T; n]` or reads the object `typeof a`
+    /// names (RuntimeArrayLowering), and is as pure as that operand. A
+    /// length out of reach here is not known to be pure.
+    priv static fn _sizeof_pure(t: *Type?, acc: *LowerSynth?) -> bool {
+        if runtime_array_of(t) == &null {
+            return true
+        }
+
+        var *of? = dyn_cast_if_present<TypeOfType>(t)
+        if of != &null {
+            return LowerSynth::_pure(unwrap!(of)->expr, acc)
+        }
+
+        var *fa? = dyn_cast_if_present<FixedArrayType>(t)
+        return fa != &null
+            && unwrap!(fa)->size_expr != &null
+            && LowerSynth::_pure(unwrap!(fa)->size_expr, acc)
+    }
+
     /// The first `n` steps of `ch` each read a field: from its base they
     /// reach a part of it in place. With `optional`, a step may be `?.` /
     /// `?->` but reaches no member through a conversion; without, every
@@ -1694,9 +1722,10 @@ pub class LowerSynth {
             case ExprKind::IntegerLiteralExpr,   ExprKind::FloatingLiteralExpr,
                  ExprKind::CharacterLiteralExpr, ExprKind::BooleanLiteralExpr,
                  ExprKind::NullLiteralExpr,      ExprKind::StringLiteralExpr,
-                 ExprKind::SizeOfExpr,           ExprKind::AlignOfExpr,
-                 ExprKind::TypeTraitExpr {
+                 ExprKind::AlignOfExpr,          ExprKind::TypeTraitExpr {
                 return true
+            } case ExprKind::SizeOfExpr { // a runtime array's size is computed when it runs
+                return runtime_array_of(cast<SizeOfExpr>(e)->type_arg) == &null
             } case ExprKind::OffsetOfExpr { // the object form is its `&operand`
                 var *o = cast<OffsetOfExpr>(e)
                 return o->type_arg != &null || LowerSynth::constant_value(o->addr)
@@ -1950,7 +1979,10 @@ pub class LowerSynth {
             } case ExprKind::NamedIdentExpr {
                 return true
             } case ExprKind::SizeOfExpr {
-                return true
+                return LowerSynth::_sizeof_pure(
+                    cast<SizeOfExpr>(e)->type_arg,
+                    acc,
+                )
             } case ExprKind::AlignOfExpr {
                 return true
             } case ExprKind::TypeTraitExpr {

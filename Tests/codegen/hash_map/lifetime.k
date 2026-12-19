@@ -17,7 +17,7 @@ class Counting {
     static fn realloc(ptr: unsafe *u8, o: usize, n: usize, align: usize) -> unsafe *u8 { return realloc_by_copy<Counting>(ptr, o, n, align) }
     static fn alloc_zeroed(size: usize, align: usize) -> unsafe *u8 { blocks += 1; bytes += size as i64; return System::alloc_zeroed(size, align) }
 }
-@set_global_allocator(Counting)
+@global_allocator(Counting)
 
 static live: i64 = 0
 

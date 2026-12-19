@@ -1490,8 +1490,9 @@ pub class CanonicalTypeStore {
     ///   a typedef'd opaque is its target (unaliased), cv kept: C++ has
     ///     one specialization for `vector<MP>` and `vector<int S::*>`, and
     ///     a deduced `vector<MP>` has to be the one a header returns;
-    ///   an enum's expanded pack is a set (decl_dedup_pack_args), so its
-    ///     duplicates are gone before the type has an identity.
+    ///   an enum's expanded pack is a set (decl_dedup_pack_args), and so is a
+    ///     set-holding lang item's (the PanicYield handle's), so duplicates
+    ///     are gone before the type has an identity.
     /// `args` itself when neither changes anything, else `scratch` holding
     /// the key: fewer, reordered (PackSetOrder) or unaliased.
     pub fn key_args(self,
@@ -1502,7 +1503,7 @@ pub class CanonicalTypeStore {
             return args
         }
 
-        var set     = args->size() > 1 && decl_pack_set_at(decl) != usize::MAX
+        var set = args->size() > 1 && decl_pack_set_at(decl, self.pack_order) != usize::MAX
         var aliased = false
         for var i: usize = 0; i < args->size() && !aliased; ++i {
             aliased = self.unaliased((*args)[i], true) != (*args)[i]

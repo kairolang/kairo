@@ -123,7 +123,7 @@ pub fn copy_inputs(const v: [InputKind]) -> [InputKind] {
 pub fn input_ext(const path: string) -> string {
     var e = Path(path).extension()
     if e.size() > 0 && e.data()[0] == ('.' as u8) {
-        return e.subslice(1, e.size())
+        return e[1..].copy()
     }
 
     return e

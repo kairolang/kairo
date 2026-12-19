@@ -6,6 +6,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
+import sys_gen_emit
 from sys_gen_emit import Gen, chain, rewrite
 from sys_gen_model import (Family, GenError, Tiers, parse_attrs, parse_candidate, parse_outcome, read_floors, read_source,
                            split_top)
@@ -171,6 +172,20 @@ def run(fixtures: Path):
     expect(call(("fs", "metadata"), "linux/riscv64") == ["linux::sys::statx"], "a floor at or above @since needs no probe")
     expect("wasi" not in info[("fs", "metadata")], "a lost module has no backend")
     handle, fs, env = text(tree, "handle.k"), text(tree, "fs.k"), text(tree, "env.k")
+    err = text(tree, "error.k")
+    expect("prot fn translate(code: i32) -> Translated = match code {" in err
+           and "        case os_posix_errno::EACCES,\n             os_posix_errno::EPERM => cond_of(Cond::PermissionDenied)\n" in err,
+           "translate: one match, several labels one to a line")
+    expect("    priv eval ERROR_BROKEN_PIPE: i32 = os_windows_winerror::ERROR_BROKEN_PIPE as i32\n" in err
+           and "        case ERROR_BROKEN_PIPE => kind_of(ErrorKind::BrokenPipe)\n" in err,
+           "translate: a label of another type than the code is a typed constant, a pattern holds no cast")
+    sys_gen_emit.SAME_VALUE["linux"] = [frozenset({"EACCES", "EPERM"})]
+    try:
+        err = text(gen(fixtures)[1], "error.k")
+    finally:
+        del sys_gen_emit.SAME_VALUE["linux"]
+    expect("eval if defined!(__linux__) {\n    prot fn translate" in err and "os_posix_errno::EACCES => cond_of(Cond::PermissionDenied)" in err
+           and err.count("os_posix_errno::EPERM") == 1, "translate: a name repeating an earlier one's value is left out on that target only")
     for want, where, what in [
         ("            cold::fs_neg_trap_intr(r)\n        }", handle, "retry: the shared cold function returns only to loop"),
         ("const a1n = cold::clamp_max(buf.size(), os_posix_fcntl::INT_MAX as usize)", handle, "@maxlen on its target only"),

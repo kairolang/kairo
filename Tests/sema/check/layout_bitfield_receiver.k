@@ -1,13 +1,13 @@
-// An extension method takes the address of its receiver and an extension
-// operator that is not `const self` a reference to it, so neither is called on
-// a `@bitfield` field. A `const self` operator, and a method called on a copy,
-// are.
+// An extension method that is not `const self` takes the address of its
+// receiver and an extension operator that is not `const self` a reference to it,
+// so neither is called on a `@fieldwidth` field. A `const self` method or
+// operator, and a method called on a copy, are.
 
 enum Mode { Off, On }
 
 struct Bits {
-    @bitfield(3) var a:     u32
-    @bitfield(2) var m:     Mode
+    @fieldwidth(3) var a:     u32
+    @fieldwidth(2) var m:     Mode
     var              plain: u32
 }
 
@@ -56,9 +56,8 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
-// CHECK: layout_bitfield_receiver.k:43:{{[0-9]+}}: error [SC475E]: 'a' is a '@bitfield' field and has no address
-// CHECK: layout_bitfield_receiver.k:44:{{[0-9]+}}: error [SC475E]: 'a' is a '@bitfield' field and has no address
-// CHECK: layout_bitfield_receiver.k:45:{{[0-9]+}}: error [SC475E]: 'a' is a '@bitfield' field and has no address
-// CHECK: layout_bitfield_receiver.k:46:{{[0-9]+}}: error [SC475E]: 'a' is a '@bitfield' field and has no address
-// CHECK: layout_bitfield_receiver.k:47:{{[0-9]+}}: error [SC475E]: 'm' is a '@bitfield' field and has no address
-// CHECK: layout_bitfield_receiver.k:48:{{[0-9]+}}: error [SC475E]: 'm' is a '@bitfield' field and has no address
+// CHECK: layout_bitfield_receiver.k:43:{{[0-9]+}}: error [SC475E]: 'a' is a '@fieldwidth' field and has no address
+// CHECK: layout_bitfield_receiver.k:44:{{[0-9]+}}: error [SC475E]: 'a' is a '@fieldwidth' field and has no address
+// CHECK: layout_bitfield_receiver.k:45:{{[0-9]+}}: error [SC475E]: 'a' is a '@fieldwidth' field and has no address
+// CHECK: layout_bitfield_receiver.k:47:{{[0-9]+}}: error [SC475E]: 'm' is a '@fieldwidth' field and has no address
+// CHECK: layout_bitfield_receiver.k:48:{{[0-9]+}}: error [SC475E]: 'm' is a '@fieldwidth' field and has no address

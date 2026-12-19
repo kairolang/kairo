@@ -490,7 +490,7 @@ pub class COFFArgs {
         var crt:   [string]
 
         if tc.has_manifest {
-            if !tc.manifest.has_libcxx {
+            if !tc.manifest.has_libcxx && !o->msvc_libs_optional() {
                 msgs.push(
                     LinkDiag::make(
                         LinkSeverity::Error,
@@ -510,12 +510,14 @@ pub class COFFArgs {
             } else {
                 var d = COFFArgs::_lib(&tc, "c++.lib")
                 if d.is_empty() {
-                    msgs.push(
-                        LinkDiag::make(
-                            LinkSeverity::Error,
-                            f"no libc++ for {tc.triple}: neither libc++.lib nor c++.lib is in the library search path, and Kairo objects need it",
-                        ),
-                    )
+                    if !o->msvc_libs_optional() {
+                        msgs.push(
+                            LinkDiag::make(
+                                LinkSeverity::Error,
+                                f"no libc++ for {tc.triple}: neither libc++.lib nor c++.lib is in the library search path, and Kairo objects need it",
+                            ),
+                        )
+                    }
                 } else {
                     cxx_v.push(d)
                     msgs.push(

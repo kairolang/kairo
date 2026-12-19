@@ -1246,6 +1246,10 @@ pub class <T: type> OperatorTyping {
             }
         }
 
+        // A non-const C++ operator on a const dependent object is refused,
+        // not absent: reported at the definition as on a concrete object.
+        // `!=` and the relationals stay silent: a rewritten `==` / `<=>`
+        // that takes the object wins over them, and is resolved next.
         if (viable_only || check_only)
             && !self.dyn()->ovl.any_viable(
                 &cands,
@@ -1254,7 +1258,10 @@ pub class <T: type> OperatorTyping {
                 &frees,
                 &fargs,
                 rcv,
-            ) {
+            )
+            && !(!self._is_inequality(k0)
+                && !self._is_relational(k0)
+                && self.dyn()->ovl.refuses_const_dependent(&cands, &frees, rcv)) {
             *found = false
             return &null
         }
@@ -2549,10 +2556,7 @@ pub class <T: type> OperatorTyping {
                              lt:     *Type,
                              rt:     *Type,
                              report: bool) -> *Type? {
-        if self._is_relational(k)
-            && !(self.dyn()->tu.is_numeric(lt)
-                || self.dyn()->tu.is_builtin(lt, BuiltinKind::Char)
-                || is_c_character(self.dyn()->tu.kind_of(lt))) {
+        if self._is_relational(k) && !self._builtin_ordered(lt) {
             if report {
                 self.dyn()->fail(
                     n,
@@ -2580,6 +2584,45 @@ pub class <T: type> OperatorTyping {
         }
 
         return self.dyn()->tu.builtin(BuiltinKind::Bool)
+    }
+
+    /// A builtin `<` orders `t`: a number or a character.
+    priv fn _builtin_ordered(self, t: *Type) -> bool {
+        return self.dyn()->tu.is_numeric(t)
+            || self.dyn()->tu.is_builtin(t, BuiltinKind::Char)
+            || is_c_character(self.dyn()->tu.kind_of(t))
+    }
+
+    /// `a < b` over two `t`s has an operator to call: the builtin one, the
+    /// type's own `op <`, or one derived from its `op <=>` (derived_source).
+    /// Looked up only, nothing reported: a range over a Step type tests its
+    /// bounds' order first when it has one (StmtTyping::_step_loop).
+    fn has_less(self, t: *Type) -> bool {
+        if self.dyn()->tu.kind_of(t) != BuiltinKind::COUNT {
+            return self._builtin_ordered(t)
+        }
+
+        var k = TokenKind::OpLess
+        for var d: usize = 0; k != TokenKind::TkUnknown; ++d {
+            var cands: [*Decl]
+            var frees: [*Decl]
+            self._gather(
+                DeclName::op_name(k, TokenKind::TkUnknown),
+                t,
+                t,
+                -1,
+                &cands,
+                &frees,
+            )
+
+            if cands.size() + frees.size() > 0 {
+                return true
+            }
+
+            k = OperatorFacts::derived_source(TokenKind::OpLess, d, false)
+        }
+
+        return false
     }
 
     /// The builtin type a comparison operand has for certain, or null:
@@ -2649,7 +2692,29 @@ pub class <T: type> OperatorTyping {
             return canon_unqual(self.dyn()->tu.as_value(rt))
         }
 
+        // `null in v`: a nullable element is what the null is one of.
+        if k == TokenKind::KwIn && rt != &null {
+            var *e? = self._contained_type(unwrap!(rt))
+            if e != &null && !self._is_dependent(e) && self.dyn()->tu.nullable_inner(e) != &null {
+                return e
+            }
+        }
+
         return d
+    }
+
+    /// What `x` is in `x in xs` for a builtin container `xs`: its element
+    /// (vector, slice, array, set) or its key (map). Null for any other.
+    priv fn _contained_type(self, xs: *Type) -> *Type? {
+        var *v? = self.dyn()->tu.as_value(xs)
+        var *e? = self.dyn()->tu.container_elem(v)
+        if e != &null {
+            return e
+        }
+
+        var kt: *Type? = null
+        var vt: *Type? = null
+        return if (self.dyn()->tu.map_key_value(v, &kt, &vt)) => (kt) else => &null
     }
 
     /// What the right side of `x ?? y` is typed against: `x`'s `T`, the arm
@@ -4037,9 +4102,13 @@ pub class <T: type> OperatorTyping {
             ot = self.dyn()->tu.as_value(nt)
         }
 
-        // user operator first for non-primitives. `++`/`--` keep only the
-        // declared fixity that matches the use.
-        if self.dyn()->tu.kind_of(ot) == BuiltinKind::COUNT
+        // user operator first for non-primitives, and for `++`/`--` on a
+        // primitive the builtin ones do not take (`char`'s is its Step
+        // extension's). `++`/`--` keep only the declared fixity that matches
+        // the use.
+        var incdec = k == TokenKind::OpPlusPlus || k == TokenKind::OpMinusMinus
+        if (self.dyn()->tu.kind_of(ot) == BuiltinKind::COUNT
+            || incdec && !self.dyn()->tu.is_integer(ot))
             && (!self._is_dependent(ot) || self._bounded(ot))
             && k != TokenKind::OpAmp
             && k != TokenKind::OpStar {

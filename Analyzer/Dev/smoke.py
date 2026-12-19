@@ -5726,6 +5726,96 @@ def doc_authoring(exe, root):
     c.stop()
 
 
+LOOP_MAIN = MEMB_MAIN.replace("    return 0\n", """    var pts: [Point] = [pt]
+    var grid: [[Point]] = [[pt]]
+    var byid: {i32: Point} = {1: pt}
+    var der = Derived()
+    for r in pts {
+        var u = r.px
+    }
+    return 0
+""", 1)
+
+
+def completion_loops(exe, base):
+    """A `for .. in` variable on lines typed since the last check is
+    completed from the index: an element of the list or array its loop
+    iterates (a nested list's too), or the type its binder writes. A map's
+    loop binds pairs, which no subscript gives: the compiler is asked."""
+    root = os.path.join(base, "loops")
+    os.makedirs(os.path.join(root, "src"))
+    os.makedirs(os.path.join(root, "inc"))
+    open(os.path.join(root, "src", "lib.k"), "w").write(MEMB_LIB)
+    open(os.path.join(root, "src", "main.k"), "w").write(LOOP_MAIN)
+    open(os.path.join(root, "inc", "box.h"), "w").write(MEMB_HEADER)
+    open(os.path.join(root, "kairo_compile.json"), "w").write(
+        '{ "version": 1, "entries": [ { "entry": "src/main.k", "args": ["-I", "src", "--cxx-include", "inc"] } ] }\n')
+    M = "src/main.k"
+    tail = "    return 0\n"
+    label = "loop completion: "
+    c = Client(exe, root)
+    c.start({"debounceMs": 50})
+    c.open(M, LOOP_MAIN)
+    c.settle()
+    check(label + "(the entry is analysed)", wait_for(lambda: any(n["method"] == "$/kals/analysed" for n in c.notes), 120, c))
+    ver = [10]
+
+    def ask(lines):
+        """Inserts `lines` before `return 0` and completes at their `|`."""
+        ver[0] += 1
+        text = LOOP_MAIN.replace(tail, lines + "\n" + tail, 1)
+        k = text.index("|")
+        text = text[:k] + text[k + 1:]
+        ln = text.count("\n", 0, k)
+        c.change(M, ver[0], text)
+        start = len(c.notes)
+        r = c.request("textDocument/completion", c.at(M, ln, k - (text.rfind("\n", 0, k) + 1)), timeout=120)
+        c.pump(0.2)
+        done = [n["params"] for n in c.notes[start:] if n["method"] == "$/kals/completed"]
+        return {i["label"] for i in (r or {}).get("items", [])}, (done[-1] if done else {})
+
+    n, d = ask("    for q in pts {\n        q.|")
+    check(label + "a new loop's variable over a list, from the index, in a buffer that does not parse",
+          d.get("how") == "index" and {"px", "norm"} <= n and "secret" not in n, (d, n))
+    n, d = ask("    for q in pts {\n        q.|\n    }")
+    check(label + "the same in a buffer that parses", d.get("how") == "index" and {"px", "norm"} <= n, (d, n))
+    n, d = ask("    for q: Point in pts {\n        q.|\n    }")
+    check(label + "a binder with a written type", d.get("how") == "index" and {"px", "norm"} <= n, (d, n))
+    n, d = ask("    for const q in pts {\n        q.|\n    }")
+    check(label + "a const binder", d.get("how") == "index" and {"px", "norm"} <= n, (d, n))
+    n, d = ask("    for row in grid {\n        for p in row {\n            p.|\n        }\n    }")
+    check(label + "the inner loop over a nested list", d.get("how") == "index" and {"px", "norm"} <= n, (d, n))
+    n, d = ask("    for p in grid[0] {\n        p.|\n    }")
+    check(label + "a loop over an element of a nested list", d.get("how") == "index" and {"px", "norm"} <= n, (d, n))
+    n, d = ask("    for v in nums {\n        v.|\n    }")
+    check(label + "a loop over a list of a primitive", d.get("how") == "index", (d, n))
+    n, d = ask("    for kv in byid {\n        kv.|\n    }")
+    check(label + "a loop over a map binds pairs, not values: the compiler is asked",
+          d.get("how") != "index" and "px" not in n, (d, n))
+    # A C++ receiver in a block left open: the live copy refuses the text for
+    # its syntax, and a process would only find nothing after a whole compile.
+    live_on = os.environ.get("KALS_LIVE_CHECK") == "1"
+    n, d = ask("    if true {\n        cv.|")
+    check(label + "a C++ member where the text does not parse: answered by the live copy's refusal, no process",
+          d.get("how") == ("live" if live_on else "run") and not n, (d, n))
+    check(label + "clean shutdown", c.stop() == 0)
+
+    # A client that reads `itemDefaults.editRange`: the compiler's list
+    # states the range once, as the index's does.
+    c = Client(exe, root)
+    c.start({"debounceMs": 50}, capabilities={"textDocument": {"completion": {"completionList": {"itemDefaults": ["editRange"]}}}})
+    c.open(M, LOOP_MAIN)
+    c.settle()
+    text = LOOP_MAIN.replace(tail, "    cv.\n" + tail, 1)
+    c.change(M, 20, text)
+    r = c.request("textDocument/completion", c.at(M, text.split("\n").index("    cv."), 7), timeout=120) or {}
+    items = r.get("items", [])
+    check(label + "the compiler's list states the range once, in itemDefaults",
+          "editRange" in r.get("itemDefaults", {}) and "push_back" in {i["label"] for i in items}
+          and not any("textEdit" in i for i in items), (r.get("itemDefaults"), items[:2]))
+    check(label + "clean shutdown (item defaults)", c.stop() == 0)
+
+
 def main():
     exe = find_kals()
     print("kals:", exe)
@@ -5878,6 +5968,8 @@ def main():
             completion_members(exe, base)
         if want("completion_scopes"):
             completion_scopes(exe, base)
+        if want("completion_loops"):
+            completion_loops(exe, base)
         if want("broken_buffer"):
             broken_buffer(exe, base, False)
             broken_buffer(exe, base, True)

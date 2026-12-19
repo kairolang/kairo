@@ -394,8 +394,10 @@ extend EmitIR {
         }
 
         if n->materialize {
-            // a lane read is an lvalue no reference binds: copy it out first
-            var lane  = self._lane_place(n->operand) != &null
+            // a lane or bit-field read is an lvalue no reference binds: copy it
+            // out first
+            var lane = self._lane_place(n->operand) != &null
+                || self._bitfield_chain(self._strip(n->operand)) != &null
             var open  = "::" + LowerTargets::tmp_addr() + "("
             var close = ")"
             if lane {

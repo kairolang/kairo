@@ -1,7 +1,7 @@
 // A crash while another thread holds the firmware gate's lock, stopped
 // inside a firmware call: the crash owner's output goes through that gate
 // (the runtime's console on UEFI) and never waits for the lock, whose
-// holder may never run again, so the @crash_handler's report completes.
+// holder may never run again, so the @handler(crash)'s report completes.
 // (../legacy/inputs/crash_handler_threads.k, ../legacy/inputs/threads_fwhold.c)
 
 // CHECK: crash handler entered

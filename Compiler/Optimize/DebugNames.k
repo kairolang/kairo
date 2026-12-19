@@ -61,7 +61,7 @@ pub fn debug_producer() -> string {
     var v    = kairo_version()
     var stem = "kairo-"
     if v.starts_with(stem) {
-        const tail = v.subslice(stem.size(), v.size() - stem.size())
+        const tail = v[stem.size()..].copy()
         return "clang LLVM (kairo " + tail + ")"
     }
 
@@ -110,8 +110,9 @@ fn full_path(f: unsafe *llvm::DIFile) -> string {
 /// `cu` as a Kairo compile unit: DW_LANG_C11 (a debugger then reads the
 /// unit's names and types as written, not as C++ ones; no DWARF code names
 /// Kairo), `file`, and debug_producer(); every other field as `cu` has it.
-fn kairo_unit(m: unsafe *llvm::Module, cu: unsafe *llvm::DICompileUnit, file: unsafe *llvm::DIFile)
-    -> unsafe *llvm::DICompileUnit {
+fn kairo_unit(m:    unsafe *llvm::Module,
+              cu:   unsafe *llvm::DICompileUnit,
+              file: unsafe *llvm::DIFile) -> unsafe *llvm::DICompileUnit {
     var lang = llvm::DISourceLanguageName(
         (llvm::dwarf::DW_LANG_C11 as u32) as u16,
         cu->getSourceLanguage().getDialect(),

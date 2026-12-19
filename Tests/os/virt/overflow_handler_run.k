@@ -1,4 +1,4 @@
-// A thread overruns its 64 KiB stack in a program with a @crash_handler on
+// A thread overruns its 64 KiB stack in a program with a @handler(crash) on
 // QEMU's virt board with no firmware, aarch64 and riscv64: the canary under
 // the stack is found damaged at the thread's next switch, and the handler
 // runs on the runtime's crash stack with the overflow's message and the exit

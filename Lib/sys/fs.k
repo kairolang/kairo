@@ -618,24 +618,12 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         return sec * 1000000000 + nsec
     }
 
-    priv fn dirent_type(t: u8) -> FileType? {
-        if t == posix_misc::DT_REG {
-            return FileType::File
-        }
-
-        if t == posix_misc::DT_DIR {
-            return FileType::Dir
-        }
-
-        if t == posix_misc::DT_LNK {
-            return FileType::Symlink
-        }
-
-        if t == posix_misc::DT_UNKNOWN {
-            return null
-        }
-
-        return FileType::Other
+    priv fn dirent_type(t: u8) -> FileType? = match t {
+        case posix_misc::DT_REG => FileType::File
+        case posix_misc::DT_DIR => FileType::Dir
+        case posix_misc::DT_LNK => FileType::Symlink
+        case posix_misc::DT_UNKNOWN => null
+        default => FileType::Other
     }
 
     // Without replacing: a second name for the file, then the first removed.
@@ -1579,13 +1567,17 @@ eval if defined!(_WIN32) {
         var   view: [const u16;] = buf
         const tag                = (view[0] as u32) | ((view[1] as u32) << 16)
         var   text: usize        = 0
-        if tag == winnt::IO_REPARSE_TAG_SYMLINK {
-            text = 10
-        } else if tag == winnt::IO_REPARSE_TAG_MOUNT_POINT {
-            text = 8
-        } else {
+        match tag {
+            case winnt::IO_REPARSE_TAG_SYMLINK {
+                text = 10
+            } case winnt::IO_REPARSE_TAG_MOUNT_POINT {
+                text = 8
+            }
+
             // a reparse point that is no link
-            cold::fail_fs(winerror::ERROR_NOT_A_REPARSE_POINT as i32)
+            default {
+                cold::fail_fs(winerror::ERROR_NOT_A_REPARSE_POINT as i32)
+            }
         }
 
         // words 4 and 5: where the substitute name starts and how long it is, in bytes
@@ -2200,11 +2192,13 @@ eval if defined!(__UEFI__) {
 
     priv fn seek_uefi(h: RawHandle, offset: i64, whence: Whence) panic(FsError!) -> u64 {
         var base: i64 = 0
-        if whence == Whence::Current {
-            base = handle::efi_position(h, null) as i64
-        } else if whence == Whence::End {
-            var buf = get_info(h)
-            base = (unsafe info_of(&buf)->FileSize) as i64
+        match whence {
+            case Whence::Current {
+                base = handle::efi_position(h, null) as i64
+            } case Whence::End {
+                var buf = get_info(h)
+                base = (unsafe info_of(&buf)->FileSize) as i64
+            } case Whence::Start { }
         }
 
         const to = base + offset

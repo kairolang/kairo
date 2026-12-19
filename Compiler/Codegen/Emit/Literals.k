@@ -809,7 +809,9 @@ extend EmitIR {
             )
         }
 
-        var text = self._spell.qualifier(ty) + "::from_bits("
+        // the class itself, never `const F256`: a literal beside a const
+        // operand takes its type, qualifier included
+        var text = self._spell.qualifier(canon_unqual(ty)) + "::from_bits("
         text += self._lit_text(unwrap!(wide), false) + ")"
         self._cg->out()->spell(at, text)
     }

@@ -14,8 +14,8 @@ fn f(a: i32) -> i32 {
 
     var y = match a { case 1 => 10 default => 20 }
     return match a {
-        case 1 => x
-        case 2 => y
+        case 1  => x
+        case 2  => y
         default => 0
     }
 }

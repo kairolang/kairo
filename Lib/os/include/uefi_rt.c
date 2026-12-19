@@ -145,10 +145,20 @@ void os_uefi_vectors(int on) {
 
 /* What every entry does first, after the vector units: keeps the image
  * handle and the system table where the runtime and os::uefi find them,
- * and points the fault vectors at the runtime's. */
+ * turns the firmware's watchdog off, and points the fault vectors at the
+ * runtime's. */
 void os_uefi_enter(void *image, void *system_table) {
     os_uefi_image        = image;
     os_uefi_system_table = system_table;
+#ifdef OS_UEFI_FIRMWARE
+    /* firmware arms a 5 minute reset for every image it starts; a program
+     * that wants one calls SetWatchdogTimer itself. The status is ignored:
+     * firmware without a watchdog returns EFI_UNSUPPORTED. */
+    EFI_SYSTEM_TABLE *st = system_table;
+    if (st && st->BootServices) {
+        st->BootServices->SetWatchdogTimer(0, 0, 0, NULL);
+    }
+#endif
     os_uefi_vectors(1);
 }
 

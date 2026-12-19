@@ -40,7 +40,7 @@ fn total(n: usize) -> usize {
 
 fn main() -> i32 {
     var t: usize = 0
-    @set_scoped_allocator(Counting) {
+    @allocator(Counting) {
         t = total(1 << 20)
     }
 

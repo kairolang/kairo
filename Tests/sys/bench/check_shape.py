@@ -30,7 +30,7 @@ import sys
 # read and recv are @always_inline, which leaves the empty-buffer arm of the
 # slice a branch, not a select: that arm is as long as the non-empty one, which
 # is the path a real call takes.
-BUDGET = {"read": 10, "write": 6, "monotonic_ns": 2, "map": 12, "send": 13, "recv": 16}
+BUDGET = {"read": 9, "write": 6, "monotonic_ns": 2, "map": 12, "send": 8, "recv": 11}
 # the os call itself, which both sides make
 OS_CALL = re.compile(r"^syscall\b")
 OS_FN = "clock_gettime"

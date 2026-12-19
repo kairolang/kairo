@@ -28,18 +28,18 @@ class Node {
 
 static kept: *Node? = null
 
-@set_scoped_allocator(Bump)
+@allocator(Bump)
 fn ret_direct() -> *Node {
     return @create Node(1i64)
 }
 
-@set_scoped_allocator(Bump)
+@allocator(Bump)
 fn ret_local() -> *Node {
     var *n = @create Node(2i64)
     return n
 }
 
-@set_scoped_allocator(Bump)
+@allocator(Bump)
 fn to_static() {
     var *n = @create Node(3i64)
     kept = n
@@ -47,14 +47,14 @@ fn to_static() {
 
 fn to_outer_local() -> i64 {
     var outer: *Node? = null
-    @set_scoped_allocator(Bump) {
+    @allocator(Bump) {
         var *n = @create Node(4i64)
         outer = n
     }
     return 0
 }
 
-@set_scoped_allocator(Bump)
+@allocator(Bump)
 fn through_param(head: *Node) {
     head->next = @create Node(5i64)
 }
@@ -64,7 +64,7 @@ fn take(n: *Node) -> i64 { return n->v }
 fn fine() -> i64 {
     var *early = @create Node(6i64)
     var total: i64 = 0
-    @set_scoped_allocator(Bump) {
+    @allocator(Bump) {
         var *a = @create Node(7i64)
         var inner: *Node? = null
         inner = a

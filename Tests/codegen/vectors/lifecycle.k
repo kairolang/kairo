@@ -34,7 +34,7 @@ class Counting {
     }
 }
 
-@set_global_allocator(Counting)
+@global_allocator(Counting)
 
 // --- a COPY element that counts ----------------------------------------------
 

@@ -22,21 +22,21 @@ fn main() -> i32 { return 0 }
 // SEEDS: hits per oracle: none
 //
 // A compiler that crashes: one finding, kept in a directory of its own with its inputs and a repro.
-// RUN: { python3 %S/../../Scripts/sema_fuzz.py --kairo %t/crash.sh --corpus %t/c --out %t/out-crash --seeds-only -j 2 2>&1 || true; } | %FileCheck %s --check-prefix=CRASH
+// RUN: %if !host-windows %{ { python3 %S/../../Scripts/sema_fuzz.py --kairo %t/crash.sh --corpus %t/c --out %t/out-crash --seeds-only -j 2 2>&1 || true; } | %FileCheck %s --check-prefix=CRASH %}
 // CRASH: NEW [crash] crash/{{[0-9a-f]+}}: tc rc=7
 // CRASH: 1 new signature(s)
 // CRASH: hits per oracle: crash: 2
-// RUN: ls %t/out-crash/crash/* | %FileCheck %s --check-prefix=FILES
+// RUN: %if !host-windows %{ ls %t/out-crash/crash/* | %FileCheck %s --check-prefix=FILES %}
 // FILES-DAG: README
 // FILES-DAG: min.k
 // FILES-DAG: orig.k
 // FILES-DAG: out.txt
 // FILES-DAG: repro.sh
 // FILES-DAG: signature.txt
-// RUN: { python3 %S/../../Scripts/sema_fuzz.py --kairo %t/crash.sh --repro %t/c/sema/ok.k 2>&1 || true; } | %FileCheck %s --check-prefix=REPRO
+// RUN: %if !host-windows %{ { python3 %S/../../Scripts/sema_fuzz.py --kairo %t/crash.sh --repro %t/c/sema/ok.k 2>&1 || true; } | %FileCheck %s --check-prefix=REPRO %}
 // REPRO: [crash] tc: exit 7
 // REPRO: 1 finding(s)
-// RUN: { python3 %S/../../Scripts/parser_fuzz.py --kairo %t/crash.sh --repro %t/c/sema/ok.k 2>&1 || true; } | %FileCheck %s --check-prefix=PREPRO
+// RUN: %if !host-windows %{ { python3 %S/../../Scripts/parser_fuzz.py --kairo %t/crash.sh --repro %t/c/sema/ok.k 2>&1 || true; } | %FileCheck %s --check-prefix=PREPRO %}
 // PREPRO: [crash] exit 7
 // PREPRO: 1 finding(s)
 //

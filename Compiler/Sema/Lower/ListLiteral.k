@@ -608,7 +608,13 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             lit->type_          = st
             lit->value_category = Expr::ValueCategory::RValue
             lit->storage        = ListStorage::FullExpr
-            lit->slice_ctor = self.tu.lang_ctor(WellKnownType::Slice, 2, false)
+            lit->slice_ctor = self.tu.lang_ctor(
+                WellKnownType::Slice,
+                2,
+                false,
+                st,
+            )
+
             if lit->slice_ctor == &null {
                 kairo::std::ice_fail(
                     "ListLiteralLowering: Slice has no (data, len) constructor",

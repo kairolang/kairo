@@ -1994,21 +1994,23 @@ group = "type-check"
 
     [SC085.E]
     explain = """
-    # range bounds must be integers of one type
+    # range bounds must be integers or meet `Step`, of one type
 
-    both bounds of `a..b` must be integers, and their types must unify to a single element type.
-    an open range (`a..` or `..b`, a bound missing) is valid only as a slice index or where a
-    `RangeFrom` or `RangeTo` is expected.
+    the bounds of `a..b` must unify to a single element type, and that type must be an integer
+    or meet `Step<T>` (an `op l++` and an `op ==`; `char` meets it). an open range (`a..` or
+    `..b`, a bound missing) is valid only as a slice index or where a `RangeFrom` or `RangeTo`
+    is expected.
 
     ```kairo
-    for i in 0..3.5 { }   // error
+    for i in 0..3.5 { }   // error: f64 has no 'op l++'
     var r = 2..           // error: an open range with no context
     ```
 
     ## how to fix
 
-    make both bounds integers of the same type, casting one with `as` if needed. give an open
-    range both bounds, or use it as a slice index.
+    make both bounds integers of the same type, casting one with `as` if needed, or give the
+    bound type a public `op l++` and `op ==`. give an open range both bounds, or use it as a
+    slice index.
     """
 
 [SC086]
@@ -3074,22 +3076,25 @@ group = "type-check"
 
     what evaluates: integer literals, `+ - * | & ^ << >>`, unary `-` and `~`, parentheses, `as`
     to an integer type (which keeps the low bits, as everywhere else), `const` / `eval` names
-    whose initializers evaluate, and the variants declared ABOVE this one in the same enum.
-    arithmetic is exact; only the final value is checked against the underlying type. `~` is
-    taken in its operand's type, which here is the underlying type, so `~0` is 255 in a `u8`
-    enum and -1 in an `i32` one.
+    whose initializers evaluate, the variants declared ABOVE this one in the same enum, and a
+    call of an `eval fn` over literals and `eval` names, such as `spelling_hash("{")`. a call of a
+    function that is not `eval` does not evaluate, and the message names it. arithmetic is exact;
+    only the final value is checked against the underlying type. `~` is taken in its operand's
+    type, which here is the underlying type, so `~0` is 255 in a `u8` enum and -1 in an `i32` one.
 
     ## example
 
     ```kairo
     fn width() -> u32 { return 4; }
+    eval fn shifted(n: u8) -> u8 { return 1 << n; }
 
     enum Mode derives u8 {
         Read  = 1 << 0,
         Write = 1 << 1,
         RW    = Read | Write,       // ok: earlier variants
         Big   = 1 << 8,             // error: 256 does not fit 'u8'
-        Wide  = width(),            // error: a call does not evaluate
+        Seven = shifted(2),         // ok: an eval fn runs at compile time
+        Wide  = width(),            // error: 'width' is not an 'eval' function
         Early = Late,               // error: 'Late' is declared below
         Late  = 9,
     }
@@ -3410,25 +3415,25 @@ group = "global-allocator"
     explain = """
     # global allocator set more than once
 
-    a program has exactly one global allocator, set by one '@set_global_allocator' line, and a second one (in this file or another) was found.
+    a program has exactly one global allocator, set by one '@global_allocator' line, and a second one (in this file or another) was found.
 
     ## how to fix
 
-    keep one '@set_global_allocator'.
+    keep one '@global_allocator'.
     """
 
     [SC138.N]
     explain = "Points at the first place that set the allocator."
 
 [SC139]
-brief = "'@set_global_allocator' misplaced"
+brief = "'@global_allocator' misplaced"
 group = "global-allocator"
 
     [SC139.E]
     explain = """
-    # '@set_global_allocator' misplaced
+    # '@global_allocator' misplaced
 
-    '@set_global_allocator' stands on a line of its own at file scope. It declares nothing, so it takes no attributes and is not an attribute of a declaration or statement.
+    '@global_allocator' stands on a line of its own at file scope. It declares nothing, so it takes no attributes and is not an attribute of a declaration or statement.
 
     ## how to fix
 
@@ -3496,7 +3501,7 @@ group = "attributes"
 
     the attribute only applies to certain declarations or statements, such as a function, and was written on another kind.
 
-    `@target("...")` stands on a function, and not on one that is entered with no call that could check the CPU: `main`, an `eval fn`, an `async` function, a generator, a virtual method or an override, a method that implements an interface requirement, or a `@crash_handler`, `@oom_handler` or `@signal_handler` function.
+    `@target("...")` stands on a function, and not on one that is entered with no call that could check the CPU: `main`, an `eval fn`, an `async` function, a generator, a virtual method or an override, a method that implements an interface requirement, or a `@handler(crash)`, `@handler(oom)` or `@handler(signal)` function.
 
     ```kairo
     @target("avx2")
@@ -3528,14 +3533,14 @@ group = "attributes"
     fn m() { }
     ```
 
-    `@bitfield(N)` takes the field's width in bits: at most the width of its type, and for a plain
+    `@fieldwidth(N)` takes the field's width in bits: at most the width of its type, and for a plain
     enum enough for the value of every variant (one bit more when the enum `derives` a signed type).
 
     ```kairo
     enum Mode { Off, Low, High }
 
     struct S {
-        @bitfield(1) var m: Mode       // error: 'High' is 2, which needs 2 bits
+        @fieldwidth(1) var m: Mode       // error: 'High' is 2, which needs 2 bits
     }
     ```
 
@@ -3553,6 +3558,11 @@ group = "attributes"
     # unknown attribute
 
     no attribute of this name exists.
+
+    some spellings are retired and refused with the spelling that replaces them: `@set_scoped_allocator`
+    is `@allocator`, `@set_global_allocator` is `@global_allocator`, and `@oom_handler`,
+    `@crash_handler` and `@signal_handler` are `@handler(oom)`, `@handler(crash)` and
+    `@handler(signal)`. the fix-it writes the new spelling.
 
     ## how to fix
 
@@ -3630,7 +3640,7 @@ group = "memory"
 
     remove the operator. To allocate from a pool or arena, use the allocator
     interface: `@create(in: A) T(...)` / `destroy_in<T, A>(p)`, a scoped allocator, or
-    `@set_global_allocator`.
+    `@global_allocator`.
     """
 
 [SC150]
@@ -3784,15 +3794,17 @@ group = "generics"
     or not known where the instantiation is named.
 
     a `requires` clause that selects a partial is decided from literals, the `sizeof` and
-    `alignof` of builtins, pointers and arrays of them, and `P impl I` on the partial's own type
-    parameters. a conformance is tested after types are resolved, so a type that names a member
+    `alignof` of builtins, pointers, void, plain records, plain enums and arrays of them, the
+    `sizeof` of a zero-sized generic instance, and `P impl I` on the partial's own type
+    parameters. the `sizeof` or `alignof` of a C++ type, of a generic instance that is not
+    zero-sized and of a class with a base is not known where the partial is chosen. a conformance is tested after types are resolved, so a type that names a member
     of the instantiation (`X<A>::Member` in a declaration) reads the partial's body before the
     test. it is an error when `A` does not conform.
 
     ## how to fix
 
-    make the arguments concrete. where a type names a member through a partial selected by a
-    conformance, name it only for arguments that conform, or select the partial by the
+    make the arguments concrete, or test a type whose layout is declared. where a type names a
+    member through a partial selected by a conformance, name it only for arguments that conform, or select the partial by the
     argument's pattern.
     """
 
@@ -4985,7 +4997,7 @@ group = "memory"
     the next allocation may overwrite what the pointer reads.
 
     ```kairo
-    @set_scoped_allocator(Arena)
+    @allocator(Arena)
     fn first() -> *Node {
         var *n = @create Node(1)
         return n                 // warning: the arena may reuse *n
@@ -7635,14 +7647,14 @@ group = "allocation"
     explain = "Names the keywords or the forms the attribute takes, or points at the first use of a repeated keyword."
 
 [SC366]
-brief = "'@set_scoped_allocator' written where it does not apply"
+brief = "'@allocator' written where it does not apply"
 group = "allocation"
 
     [SC366.E]
     explain = """
-    # '@set_scoped_allocator' written where it does not apply
+    # '@allocator' written where it does not apply
 
-    `@set_scoped_allocator(A)` goes on a function, a block, or a class or struct, and takes one
+    `@allocator(A)` goes on a function, a block, or a class or struct, and takes one
     argument, the allocator type. On a function or block the scope opens on entry and closes on
     every exit. On a class or struct each object owns an arena that its methods allocate from, freed
     when the object is destroyed.
@@ -7663,19 +7675,19 @@ group = "allocation"
       written return type: each method opens the arena in a block body.
 
     ```kairo
-    @set_scoped_allocator(Arena)
+    @allocator(Arena)
     fn build() -> i32 { ... }           // fine
 
-    @set_scoped_allocator(Arena)
+    @allocator(Arena)
     fn size() -> usize = 4              // fine: the return type is written
 
-    @set_scoped_allocator(Arena)
+    @allocator(Arena)
     class Parser { ... }                // fine: one arena per Parser
 
-    @set_scoped_allocator(Arena)
+    @allocator(Arena)
     extend Parser { ... }               // error: set it on 'class Parser'
 
-    @set_scoped_allocator               // error: name the allocator type
+    @allocator               // error: name the allocator type
     fn run() { ... }
     ```
 
@@ -7703,13 +7715,13 @@ group = "allocation"
     close a scope of its own out of order.
 
     ```kairo
-    @set_scoped_allocator(Arena)
+    @allocator(Arena)
     fn numbers() -> yield i32 {         // error
         yield 1
     }
     ```
 
-    A generator method of a `@set_scoped_allocator` class or struct is the same error: every method
+    A generator method of an `@allocator` class or struct is the same error: every method
     of such a type opens the object's arena for its whole body.
 
     ## how to fix
@@ -7809,12 +7821,12 @@ group = "allocation"
 
     A string, a container, or any value whose destructor frees memory holds
     blocks from the allocator in effect where it was built. Inside a
-    `@set_scoped_allocator(A)` function or block (or after a hand-written
+    `@allocator(A)` function or block (or after a hand-written
     `__builtin_set_scoped_allocator<A>`) that is the scope's allocator. A block still in use
     when the scope closes goes on being grown and freed by that allocator, but
     closing the scope lets the allocator use the memory again, so a value that
     still holds the block can find it overwritten. Inside a method of a
-    `@set_scoped_allocator(A)` class or struct it is the object's arena, which
+    `@allocator(A)` class or struct it is the object's arena, which
     is freed with the object and is open only while one of the object's methods
     runs: outside them its blocks would be grown or freed by the wrong
     allocator. So these are errors:
@@ -7823,8 +7835,8 @@ group = "allocation"
       arena is open;
     - storing it with `=` where it outlives the scope: a static, a variable
       declared before the scope opened, or a place reached through a
-      parameter. In a method of an arena class, a field of `self` belongs to
-      the object and may take it;
+      pointer or `@inout` parameter. In a method of an arena class, a field
+      of `self` belongs to the object and may take it;
     - outside the methods of an arena class (another function, another
       object's method, a derived class): calling a method that is not `const`
       on a field that owns memory, assigning to it, writing an element of it
@@ -7842,6 +7854,13 @@ group = "allocation"
       effect, so the value would keep memory that the scope's allocator may
       reuse once the scope closes.
 
+    A by-value parameter may be changed, and stored to, in a scope that is the
+    whole body of the function (`@allocator(A)` on the function): it
+    is destroyed as soon as the body ends, and its blocks go back to the
+    scope's allocator. In the scope of a block it is an error, as the rest of
+    the body can still read it. Returning it is an error in both. What the
+    parameter only refers to (through a pointer or a slice) is the caller's.
+
     A use of an arena class's field from outside its methods is fine when the
     innermost scope serves the allocator the class declares and the object
     itself dies inside that scope: a local declared after the scope opened,
@@ -7855,13 +7874,19 @@ group = "allocation"
     made, are fine anywhere.
 
     ```kairo
-    @set_scoped_allocator(Arena)
+    @allocator(Arena)
     fn build(n: i32) -> string {
         var s = f"{n} items"
         return s                     // error: the arena may reuse its memory
     }
 
-    @set_scoped_allocator(Arena)
+    @allocator(Arena)
+    fn total(v: [i32]) -> i32 {
+        v.push(1)                    // fine: 'v' is destroyed as the body ends
+        return v[0]
+    }
+
+    @allocator(Arena)
     class Log {
         pub var text: string
         fn snapshot(const self) -> string {
@@ -7880,14 +7905,14 @@ group = "allocation"
         l->text.push_str("more")     // error: grown with the arena closed
     }
 
-    @set_scoped_allocator(Arena)
+    @allocator(Arena)
     class Doc {
         pub var words: [string]
     }
 
     fn fill() {
         var names: [string] = []
-        @set_scoped_allocator(Arena) {
+        @allocator(Arena) {
             names.push("first")      // error: names outlives the scope
             var d = Doc()
             d.words.push("one")      // fine: same allocator, d dies in the scope
@@ -8437,29 +8462,29 @@ group = "handlers"
     explain = """
     # function cannot be a program handler
 
-    `@oom_handler`, `@crash_handler` and `@signal_handler` each bind one free function as the
-    program's handler of that kind. the runtime calls it as a C function with a fixed signature, on
+    `@handler(oom)`, `@handler(crash)` and `@handler(signal)` each bind one free function as the
+    program's handler of that kind; a function carries one `@handler`. the runtime calls it as a C function with a fixed signature, on
     a program that is already failing, so the function must be exactly:
 
-    - `@oom_handler fn name(size: usize, align: usize) -> !`, or `-> bool`, where `true` asks for
+    - `@handler(oom) fn name(size: usize, align: usize) -> !`, or `-> bool`, where `true` asks for
       the allocation to be tried again and `false` goes on to the default out-of-memory crash;
-    - `@crash_handler fn name(msg: *const u8, len: usize, code: i32) -> !`: the message bytes and
+    - `@handler(crash) fn name(msg: *const u8, len: usize, code: i32) -> !`: the message bytes and
       the exit status;
-    - `@signal_handler fn name(msg: *const u8, len: usize, signal: i32) -> !`: the message bytes
+    - `@handler(signal) fn name(msg: *const u8, len: usize, signal: i32) -> !`: the message bytes
       and the signal number.
 
     it is not generic, `eval` or `async`, it cannot panic (a handler has no caller to hand a panic
     to), it is not `@unwind`, and it carries no `@export` (the handler is its C name).
 
-    a handler stands at file scope. the build reads every file of the program for the three
-    attributes before it compiles any of them, because the library is compiled to call a handler
+    a handler stands at file scope. the build reads every file of the program for a `@handler`
+    of each kind before it compiles any of them, because the library is compiled to call a handler
     only in a program that has one; an attribute inside an `eval if` is not read, since whether
     its branch is taken is not known yet. a handler that depends on a condition is told to the
     build by hand, with `-D__KAIRO_OOM_HANDLER_SET__`, `-D__KAIRO_CRASH_HANDLER_SET__` or
     `-D__KAIRO_SIGNAL_HANDLER_SET__` under the same condition.
 
     ```kairo
-    @oom_handler
+    @handler(oom)
     fn on_oom(size: usize) -> ! { ... }     // error: takes (size: usize, align: usize)
     ```
 
@@ -8479,7 +8504,7 @@ group = "handlers"
     explain = """
     # program handler set more than once
 
-    a program has at most one `@oom_handler`, one `@crash_handler` and one `@signal_handler`: each
+    a program has at most one `@handler(oom)`, one `@handler(crash)` and one `@handler(signal)`: each
     is one C symbol the runtime calls, and this file has a second function of the same kind.
 
     two handlers of one kind in two files of a program both define that symbol
@@ -8502,7 +8527,7 @@ group = "handlers"
     explain = """
     # program handler does something a handler may not
 
-    an `@oom_handler`, `@crash_handler` or `@signal_handler` function runs when the program is out
+    a `@handler(oom)`, `@handler(crash)` or `@handler(signal)` function runs when the program is out
     of memory or has just proved itself wrong, so it, and every function it calls, must not:
 
     - call itself, directly or through another function: a handler that fails again would run
@@ -8514,7 +8539,7 @@ group = "handlers"
     reports the first place on the way that breaks a rule.
 
     ```kairo
-    @crash_handler
+    @handler(crash)
     fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
         var line = f"crashed with {code}"    // error: an f-string allocates
         ...
@@ -8554,13 +8579,13 @@ group = "handlers"
 
     the target has no operating system and no runtime that ends a failing program, so the program
     supplies the function that does. a program that can crash (`crash!`, `unwrap!`, `assert`, a
-    checked container index) needs a `@crash_handler`; one that can reach an allocation that does
-    not report failure (`@create`, a container that grows) needs an `@oom_handler`; one that ends
-    itself by a signal needs a `@signal_handler`. a `@crash_handler` is required on such a target
+    checked container index) needs a `@handler(crash)`; one that can reach an allocation that does
+    not report failure (`@create`, a container that grows) needs a `@handler(oom)`; one that ends
+    itself by a signal needs a `@handler(signal)`. a `@handler(crash)` is required on such a target
     even when no crash is reachable: a fault, or a crash in code the compiler cannot read, has
     nothing else to end it. the other two are required only when the program can reach what they
-    handle. an `@oom_handler` that returns `bool` may answer `false`, and the default
-    out-of-memory path then crashes: a program with one needs a `@crash_handler` wherever it
+    handle. a `@handler(oom)` that returns `bool` may answer `false`, and the default
+    out-of-memory path then crashes: a program with one needs a `@handler(crash)` wherever it
     allocates.
 
     ```kairo
@@ -8576,7 +8601,7 @@ group = "handlers"
     define the handler the message names; the fix-it inserts a stub to fill in:
 
     ```kairo
-    @oom_handler
+    @handler(oom)
     fn on_oom(size: usize, align: usize) -> ! {
         while true { }
     }
@@ -10250,20 +10275,20 @@ group = "ffi"
     explain = "Points at the header declaration only the line's level has, at the body that every user builds, and at the file's '@set_file_target' line."
 
 [SC474]
-brief = "'@bitfield' on a field whose type cannot be a bit-field"
+brief = "'@fieldwidth' on a field whose type cannot be a bit-field"
 group = "attributes"
 
     [SC474.E]
     explain = """
-    # '@bitfield' on a field whose type cannot be a bit-field
+    # '@fieldwidth' on a field whose type cannot be a bit-field
 
-    `@bitfield(N)` stores a field in N bits. Only a field of an integer type, `bool` or a
+    `@fieldwidth(N)` stores a field in N bits. Only a field of an integer type, `bool` or a
     plain enum (one without payloads) can be stored that way: a float, a string, a pointer,
     a record or an enum with payloads has no value that fits in part of a byte.
 
     ```kairo
     struct S {
-        @bitfield(3) var f: f32     // error: '@bitfield' needs a field of integer, 'bool' or plain enum type
+        @fieldwidth(3) var f: f32     // error: '@fieldwidth' needs a field of integer, 'bool' or plain enum type
     }
     ```
 
@@ -10273,28 +10298,28 @@ group = "attributes"
     """
 
 [SC475]
-brief = "address of a '@bitfield' field"
+brief = "address of a '@fieldwidth' field"
 group = "attributes"
 
     [SC475.E]
     explain = """
-    # address of a '@bitfield' field
+    # address of a '@fieldwidth' field
 
-    a `@bitfield(N)` field shares its bytes with the fields next to it and may start in the
+    a `@fieldwidth(N)` field shares its bytes with the fields next to it and may start in the
     middle of a byte, so it has no address. `&s.f`, `const &s.f`, `unsafe &s.f`, `offsetof`
     of it, passing it as an `@inout` argument (`g(&s.f)`), and calling an extension method on
     it (`s.f.m()`) or an extension operator that is not `const self` all need one.
 
     ```kairo
     struct S {
-        @bitfield(3) var f: u8
+        @fieldwidth(3) var f: u8
     }
 
     fn bump(@inout x: u8) { x += 1 }
 
     fn main() -> i32 {
         var s = S()
-        bump(&s.f)                  // error: 'f' is a '@bitfield' field and has no address
+        bump(&s.f)                  // error: 'f' is a '@fieldwidth' field and has no address
         return 0
     }
     ```
@@ -10317,7 +10342,7 @@ group = "attributes"
 
     - `@packed` with `@pack(N)` on one record: both cap every member's alignment, at 1 and at N,
       and the two caps contradict each other;
-    - `@bitfield(N)` with `@align(N)` on one field: a bit-field takes bits of a storage unit
+    - `@fieldwidth(N)` with `@align(N)` on one field: a bit-field takes bits of a storage unit
       and has no alignment of its own.
 
     `@packed @align(N)` is not one of them: its members are packed and the record is aligned
@@ -10344,7 +10369,7 @@ group = "attributes"
     explain = """
     # a layout attribute on a record whose layout Kairo cannot shape
 
-    `@pack(N)` above 1 and `@bitfield(N)` change how a record's fields are laid out, and the
+    `@pack(N)` above 1 and `@fieldwidth(N)` change how a record's fields are laid out, and the
     compiler works out that layout itself, so `sizeof`, `alignof` and `offsetof` give the
     sizes and offsets the program has, on every target. It cannot do that for every record:
 
@@ -10354,13 +10379,13 @@ group = "attributes"
     - `@pack(N)` with N above 1 and below the size of a pointer on a class with more than one
       base that has the first virtual method of its line;
     - `@pack(N)` with N above 1 on a generic record or a class with a base or a virtual method,
-      when a field is a `@bitfield`;
+      when a field is a `@fieldwidth`;
     - `@pack(N)` with N above 1 on a record with a field whose alignment is not known where the
       record is declared. A field whose type depends on a generic parameter is capped in each
       instance;
-    - `@bitfield(N)` in a record that also has a zero-sized field, or one of a generic
+    - `@fieldwidth(N)` in a record that also has a zero-sized field, or one of a generic
       parameter's type, which an instance may make zero-sized;
-    - `@bitfield(N)` in an `@pack(M)` record when the field's type is aligned above M: the two
+    - `@fieldwidth(N)` in an `@pack(M)` record when the field's type is aligned above M: the two
       C++ ABIs place such a field differently.
 
     `@pack(1)` is `@packed`, which has none of these limits.
@@ -10373,7 +10398,7 @@ group = "attributes"
 
     @pack(2)
     struct R {
-        @bitfield(3) var a: u32     // error: '@bitfield' is not supported on a field of an '@pack(2)' record
+        @fieldwidth(3) var a: u32     // error: '@fieldwidth' is not supported on a field of an '@pack(2)' record
     }
     ```
 
@@ -10715,3 +10740,33 @@ group = "type-check"
     shorten the array, or keep the elements in a heap container such as a vector. a length computed
     from an `eval` call that wraps is the usual cause: check the arithmetic.
     """
+
+[SC499]
+brief = "two entry points in one program"
+group = "scripts"
+
+    [SC499.E]
+    explain = """
+    # two entry points in one program
+
+    a program has one entry, and two files named on the command line each give it one: a file that writes `fn main`, or a script, whose top-level statements run as `main`. the linker would reject the pair as a duplicate symbol that names neither file, so the driver names both. a script and a script is SC142E.
+
+    a `main` in a file that another file imports is only a function of that file's module, and `main` in a `module foo { }` block is `foo::main`: neither is an entry.
+
+    ```kairo
+    // a.k
+    fn main() -> i32 { return 0 }
+
+    // b.k
+    fn main() -> i32 { return 1 }
+    ```
+
+    `kairo a.k b.k` is an error at the `main` of b.k, with a note at the `main` of a.k.
+
+    ## how to fix
+
+    keep one entry. make the other file a module that the entry imports (`import b`), and call its `pub fn main` as `b::main()` if the program needs it.
+    """
+
+    [SC499.N]
+    explain = "Points at the entry point of the other file: its `fn main`, or the first top-level statement of the script."

@@ -1,4 +1,4 @@
-// build: kairo f23_layout_attributes_ignored.k   (expect "5 16", exit 0; and @bitfield/@voided to be diagnosed or honored)
+// build: kairo f23_layout_attributes_ignored.k   (expect "5 16", exit 0; and @fieldwidth/@voided to be diagnosed or honored)
 import std::io
 
 @packed
@@ -12,7 +12,7 @@ struct Vec4 {
     var x: f32
 }
 
-@bitfield(3)            // not a known attribute: no diagnostic today
+@fieldwidth(3)            // not a known attribute: no diagnostic today
 struct Flags { var bits: u8 }
 
 @voided                 // not a known attribute: no diagnostic today

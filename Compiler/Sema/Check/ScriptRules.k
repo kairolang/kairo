@@ -38,8 +38,8 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+import AST::DeclFacts::decl_is_file_main
 import AST::Kind::ExprKind::ExprKind
-import AST::LangItems::entry_point_name
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -117,14 +117,9 @@ pub class ScriptRules {
         return self.binding_of(item) == &null
     }
 
-    /// A free function named `main` at file scope (Speller::is_main's test).
+    /// A free function named `main` at file scope.
     fn is_main(self, d: *Decl) -> bool {
-        var *f? = dyn_cast<FunctionDecl>(d)
-        if f == &null || f->is_method() || f->is_operator {
-            return false
-        }
-
-        return self.tu.decl_name(d) == entry_point_name()
+        return decl_is_file_main(d, self.sc->ctx)
     }
 
     /// The file's `fn main`, or null.

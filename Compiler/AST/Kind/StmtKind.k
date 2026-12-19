@@ -86,9 +86,8 @@ pub enum StmtKind derives u8 {
     YieldStmt,
 
     /// Runtime assertion:  assert expr, "message"
-    /// A failure is a crash, never a panic (Compiler/Spec/Panic.md, the crash
-    /// family). control-flow.mdx documents -fassert-mode (crash | return |
-    /// log) to replace it; that flag is not implemented yet.
+    /// A failed assert always crashes, never panics, in every build
+    /// (Compiler/Spec/Panic.md, the crash family); no flag turns it off.
     /// Node: RuntimeAssertStmt with condition *Expr + optional message *Expr.
     RuntimeAssertStmt,
 

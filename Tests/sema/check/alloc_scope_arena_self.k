@@ -40,7 +40,7 @@ class Other {
     pub static fn range() -> (unsafe *u8, unsafe *u8) { unsafe { return (&buf[0] as unsafe *u8, (&buf[0] as unsafe *u8) + 4096) } }
 }
 
-@set_scoped_allocator(Dual)
+@allocator(Dual)
 class Log {
     pub var items: [i32]
     pub var text: string
@@ -56,7 +56,7 @@ class Log {
     }
 
     fn block_other(self) {
-        @set_scoped_allocator(Other) {
+        @allocator(Other) {
             self.items.push(3)
             self.items[0] = 4
             self.text.push_str("more")
@@ -69,7 +69,7 @@ class Log {
 
     fn local_and_const(self) -> usize {
         var n: usize = 0
-        @set_scoped_allocator(Other) {
+        @allocator(Other) {
             var mine: [i32] = []
             mine.push(6)
             n = self.items.size()

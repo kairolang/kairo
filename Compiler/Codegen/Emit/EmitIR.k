@@ -528,7 +528,7 @@ pub class EmitIR {
         self._global_allocator(tu)
     }
 
-    /// `@set_global_allocator(A)` (TranslationUnit::global_alloc): the five
+    /// `@global_allocator(A)` (TranslationUnit::global_alloc): the five
     /// symbols the builtin's Global calls, defined here as forwarders to A's
     /// static functions. Strong definitions; the runtime's are weak and
     /// forward to System (Lib/rt/global_alloc.c), so this file's win the
@@ -935,6 +935,12 @@ pub class EmitIR {
         self.emit_bodies(plan->visible_bodies(), plan->visible_eval_vars())
     }
 
+    /// The body of `f`, a witness member's that its row holds
+    /// (ConformanceRow::bodies), written as every body is.
+    fn witness_body(self, f: *FunctionDecl) {
+        self._body(f, &null)
+    }
+
     /// Bodies and eval bindings from lists the plan made (EmitPlan::
     /// include_bodies / include_eval_vars, pruned by the caller), each
     /// emitted as emit_visible emits one: the compile-time bodies, then the
@@ -1039,9 +1045,14 @@ pub class EmitIR {
         return self._is_self_decl(ni->resolved_decl)
     }
 
-    prot fn _type_is_pointer(self, t: *Type?) -> bool {
+    /// `t`'s canonical form with its own qualifiers and a C++ reference
+    /// peeled: the type a read of it has as a value. A C++ reference to a
+    /// pointer is that pointer: `ptrs[0]->id` on a `vector<*Node>` steps
+    /// through `reference` (`Node*&`), and `.` there is clang's "is a pointer;
+    /// did you mean '->'" (CL001E).
+    prot fn _value_type(self, t: *Type?) -> *Type? {
         if t == &null {
-            return false
+            return &null
         }
 
         var *c? = t->canonical
@@ -1050,15 +1061,17 @@ pub class EmitIR {
         }
 
         c = canon_unqual(c)
-        // A C++ reference to a pointer is that pointer: `ptrs[0]->id` on a
-        // `vector<*Node>` steps through `reference` (`Node*&`), and `.` there
-        // is clang's "is a pointer; did you mean '->'" (CL001E).
         if isa_and_present<CXXLValueRefType>(c) {
             c = canon_unqual(cast<CXXLValueRefType>(unwrap!(c))->referee)
         } else if isa_and_present<CXXRValueRefType>(c) {
             c = canon_unqual(cast<CXXRValueRefType>(unwrap!(c))->referee)
         }
 
+        return c
+    }
+
+    prot fn _type_is_pointer(self, t: *Type?) -> bool {
+        var *c? = self._value_type(t)
         return c != &null && c->kind == TypeKind::PointerType
     }
 

@@ -1,5 +1,5 @@
 // A thread overruns its stack in a 16-bit BIOS program with a
-// @crash_handler: the handler runs with the overflow's message and the exit
+// @handler(crash): the handler runs with the overflow's message and the exit
 // status 128 + SIGSEGV. The stack, 1 KiB, is what broke, so the handler runs
 // on the runtime's crash stack, which lies under 64 KiB like the threads'.
 // (inputs/overflow_handler_program.k)

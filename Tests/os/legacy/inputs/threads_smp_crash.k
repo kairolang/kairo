@@ -1,7 +1,7 @@
 // Shared by the multi-core crash run tests of Tests/os/legacy and
 // Tests/os/uefi (no RUN line): 4 threads spin adding to one counter while
 // another waits until it runs on a core other than the boot core, then
-// crashes. The @crash_handler runs once; the counter stands still while it
+// crashes. The @handler(crash) runs once; the counter stands still while it
 // waits, since the crash stopped every other core; the handler then prints
 // the count of its calls and stops. inputs/threads_smp.c names the core.
 
@@ -21,7 +21,7 @@ fn say(s: *const u8, len: usize) {
     unsafe os_rt_say(s, len)
 }
 
-@crash_handler
+@handler(crash)
 @no_warn(SC391W)
 fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
     __builtin_atomic_fetch_add(&calls, 1, MemoryOrder::SeqCst)

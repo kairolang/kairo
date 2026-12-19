@@ -19,12 +19,12 @@ fn main() -> i32 { return 0 }
 // EMIT: p5: exit
 //
 // A compiler that crashes: one bucket, with both forms of the program kept.
-// RUN: { python3 %S/../../Scripts/sema_fuzz.py --kairo %t/crash.sh --out %t/out --cross --seed 3 --iterations 4 -j 2 2>&1 || true; } | %FileCheck %s --check-prefix=CRASH
+// RUN: %if !host-windows %{ { python3 %S/../../Scripts/sema_fuzz.py --kairo %t/crash.sh --out %t/out --cross --seed 3 --iterations 4 -j 2 2>&1 || true; } | %FileCheck %s --check-prefix=CRASH %}
 // CRASH: NEW [crash] tc rc=7
 // CRASH: 4 programs
 // CRASH: hits per oracle: crash: 8
 // CRASH: 1 bucket(s)
-// RUN: ls %t/out/cross/crash/* | %FileCheck %s --check-prefix=FILES
+// RUN: %if !host-windows %{ ls %t/out/cross/crash/* | %FileCheck %s --check-prefix=FILES %}
 // FILES-DAG: README
 // FILES-DAG: inferred.k
 // FILES-DAG: signature.txt

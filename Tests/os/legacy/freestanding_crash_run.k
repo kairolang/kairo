@@ -1,4 +1,4 @@
-// A --freestanding BIOS program that defines no @crash_handler still has
+// A --freestanding BIOS program that defines no @handler(crash) still has
 // one: the os layer's, which writes the message to the serial port and
 // halts. The compiler says that default runs (SC392W) instead of asking for
 // a handler. Here the second stage fails an assert.
@@ -12,7 +12,7 @@ fn main() -> i32 {
     return check(-1)
 }
 
-// WARN: freestanding_crash_run.k:11:4: warning [SC392W]: the program defines no '@crash_handler': when it crashes, the target's default handler runs
+// WARN: freestanding_crash_run.k:11:4: warning [SC392W]: the program defines no '@handler(crash)': when it crashes, the target's default handler runs
 // WARN-NOT: error
 // CHECK: kairo: assertion failed at {{.*}}freestanding_crash_run.k:7:5: assert n > 0
 

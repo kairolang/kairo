@@ -159,7 +159,7 @@ extend EmitPlan {
     /// others in its cycle group.
     pub static fn decl_unit_path(const p: string) -> string {
         if p.ends_with(".hh") {
-            return p.subslice(0, p.size() - 3) + ".decl.hh"
+            return p[0..p.size() - 3].copy() + ".decl.hh"
         }
 
         return p.copy() + ".decl.hh"
@@ -201,7 +201,7 @@ extend EmitPlan {
     /// The path of the tail of header `p` (`a/b.hh` -> `a/b.tail.hh`).
     pub static fn tail_unit_path(const p: string) -> string {
         if p.ends_with(".hh") {
-            return p.subslice(0, p.size() - 3) + ".tail.hh"
+            return p[0..p.size() - 3].copy() + ".tail.hh"
         }
 
         return p.copy() + ".tail.hh"
@@ -738,14 +738,6 @@ extend EmitPlan {
         }
 
         var *rf = cast<Declarations::FunctionDecl>(unwrap!(Speller::rep(x)))
-        if self._spell.is_main(rf) {
-            if out->main == &null && Speller::c_linkage(rf).size() == 0 {
-                out->main = rf
-            }
-
-            return
-        }
-
         self._ff_add_fn(rf, ns, out)
     }
 
@@ -1054,16 +1046,6 @@ extend EmitPlan {
 
         for var i: usize = 0; i < ff.globals.size(); ++i {
             self._admit_type(ff.globals[i]->type_, PlanNeed::Fwd)
-        }
-
-        if ff.main != &null {
-            self.main_friend = ff.main
-            for var j: usize = 0; j < unwrap!(ff.main)->params.size(); ++j {
-                var *p = unwrap!(ff.main)->params[j]
-                if !is_null_addr(p) && !p->is_self {
-                    self._admit_type(p->type_, PlanNeed::Fwd)
-                }
-            }
         }
     }
 }

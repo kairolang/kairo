@@ -58,8 +58,9 @@ pub class SysLock {
         self._fd = -1
     }
 
-    /// False if the lock file cannot be opened or locked.
-    pub fn acquire(self, const path: string) -> bool {
+    /// False if the lock file cannot be opened or locked, with `why` set to
+    /// the system's message.
+    pub fn acquire(self, const path: string, why: *string? = &null) -> bool {
         LinkFS::make_dirs(LinkFS::parent(path))
         var fd: i32 = -1
         var ec = llvm::sys::fs::openFileForReadWrite(
@@ -69,13 +70,18 @@ pub class SysLock {
             llvm::sys::fs::OF_None,
         )
 
-        if ec.value() != 0 {
-            return false
+        if ec.value() == 0 {
+            ec = llvm::sys::fs::lockFile(fd)
+            if ec.value() != 0 {
+                llvm::sys::Process::SafelyCloseFileDescriptor(fd)
+            }
         }
 
-        var lec = llvm::sys::fs::lockFile(fd)
-        if lec.value() != 0 {
-            llvm::sys::Process::SafelyCloseFileDescriptor(fd)
+        if ec.value() != 0 {
+            if why != &null {
+                *unwrap!(why) = kairo::std::from_std_string<string>(ec.message())
+            }
+
             return false
         }
 
@@ -152,8 +158,10 @@ pub class SysCache {
         if LinkFS::is_file(entry) {
             var key = ""
             LinkFS::read(entry, &key)
-            var dir = self.sysroot_dir(LinkText::trim(key))
-            if LinkFS::is_dir(dir) {
+            key = LinkText::trim(key)
+            // an empty key would name sysroots/ itself
+            var dir = self.sysroot_dir(key)
+            if !key.is_empty() && LinkFS::is_dir(dir) {
                 return dir
             }
         }

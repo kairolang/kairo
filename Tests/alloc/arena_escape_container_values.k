@@ -18,7 +18,7 @@ class Bump {
 
 fn keep_vector() -> usize {
     var outer: [i64]
-    @set_scoped_allocator(Bump) {
+    @allocator(Bump) {
         var inner: [i64]
         inner.push(1i64)
         outer = inner.copy()
@@ -28,7 +28,7 @@ fn keep_vector() -> usize {
 
 fn keep_map() -> usize {
     var outer: {i64: i64}
-    @set_scoped_allocator(Bump) {
+    @allocator(Bump) {
         var inner: {i64: i64}
         inner[1i64] = 2i64
         outer = inner.copy()
@@ -38,7 +38,7 @@ fn keep_map() -> usize {
 
 fn keep_string() -> usize {
     var outer = ""
-    @set_scoped_allocator(Bump) {
+    @allocator(Bump) {
         var inner = "abc".copy()
         outer = inner.copy()
     }
@@ -47,7 +47,7 @@ fn keep_string() -> usize {
 
 fn stays_inside() -> usize {
     var n: usize = 0
-    @set_scoped_allocator(Bump) {
+    @allocator(Bump) {
         var inner: [i64]
         inner.push(1i64)
         n = inner.size()

@@ -27,7 +27,7 @@ class G {
     pub static fn alloc_zeroed(size: usize, align: usize) -> unsafe *u8 { return System::alloc_zeroed(size, align) }
 }
 
-@set_global_allocator(G)
+@global_allocator(G)
 
 // A scope whose every request fails.
 class FailingScope {
@@ -88,7 +88,7 @@ fn creates() {
     }
 
     // Refused by the scope in effect.
-    @set_scoped_allocator(FailingScope) {
+    @allocator(FailingScope) {
         try {
             var *f = @try_create Box(9)
             check(false, "@try_create in a failing scope returned")

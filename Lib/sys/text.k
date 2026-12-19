@@ -115,24 +115,30 @@ prot fn utf8_valid_scalar(b: [const u8;]) -> bool {
         var more: usize = 0
         var lo:   u8    = 0x80
         var hi:   u8    = 0xBF
-        if c >= 0xC2 && c <= 0xDF {
-            more = 1
-        } else if c >= 0xE0 && c <= 0xEF {
-            more = 2
-            if c == 0xE0 {
-                lo = 0xA0
-            } else if c == 0xED {
-                hi = 0x9F
+        match c {
+            case 0xC2..=0xDF {
+                more = 1
+            } case 0xE0..=0xEF {
+                more = 2
+                match c {
+                    case 0xE0 {
+                        lo = 0xA0
+                    } case 0xED {
+                        hi = 0x9F
+                    } default { }
+                }
+            } case 0xF0..=0xF4 {
+                more = 3
+                match c {
+                    case 0xF0 {
+                        lo = 0x90
+                    } case 0xF4 {
+                        hi = 0x8F
+                    } default { }
+                }
+            } default {
+                return false
             }
-        } else if c >= 0xF0 && c <= 0xF4 {
-            more = 3
-            if c == 0xF0 {
-                lo = 0x90
-            } else if c == 0xF4 {
-                hi = 0x8F
-            }
-        } else {
-            return false
         }
 
         if n - i <= more {

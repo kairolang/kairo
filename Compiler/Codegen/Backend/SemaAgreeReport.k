@@ -164,7 +164,7 @@ priv fn _base_name(const path: string) -> string {
         at -= 1
     }
 
-    return path.subslice(at, path.size() - at)
+    return path[at..].copy()
 }
 
 /// The content hash of `fid`'s bytes, "" when they are not at hand.
@@ -255,7 +255,7 @@ priv fn _word(const line: string, @inout at: usize) -> string {
         at += 1
     }
 
-    var w = line.subslice(start, at - start)
+    var w = line[start..at].copy()
     if at < line.size() {
         at += 1
     }
@@ -268,7 +268,7 @@ priv fn _rest(const line: string, at: usize) -> string {
         return ""
     }
 
-    return line.subslice(at, line.size() - at)
+    return line[at..].copy()
 }
 
 /// The file of this run that has `size` bytes hashing to `hash` and is

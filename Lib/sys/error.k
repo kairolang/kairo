@@ -161,40 +161,16 @@ prot fn cond_of(c: Cond) -> Translated {
 
 /// The kind an `IoError` carries for a condition whose type the raising
 /// function's set does not hold.
-prot fn demoted(t: Translated) -> ErrorKind {
-    if t.cond == Cond::Kind {
-        return t.kind
-    }
-
-    if t.cond == Cond::NotFound {
-        return ErrorKind::NotFound
-    }
-
-    if t.cond == Cond::AlreadyExists {
-        return ErrorKind::AlreadyExists
-    }
-
-    if t.cond == Cond::PermissionDenied {
-        return ErrorKind::PermissionDenied
-    }
-
-    if t.cond == Cond::ConnectionRefused {
-        return ErrorKind::ConnectionRefused
-    }
-
-    if t.cond == Cond::ConnectionReset {
-        return ErrorKind::ConnectionReset
-    }
-
-    if t.cond == Cond::TimedOut {
-        return ErrorKind::TimedOut
-    }
-
-    if t.cond == Cond::OutOfMemory {
-        return ErrorKind::OutOfMemory
-    }
-
-    return ErrorKind::Unsupported
+prot fn demoted(t: Translated) -> ErrorKind = match t.cond {
+    case Cond::Kind => t.kind
+    case Cond::NotFound => ErrorKind::NotFound
+    case Cond::AlreadyExists => ErrorKind::AlreadyExists
+    case Cond::PermissionDenied => ErrorKind::PermissionDenied
+    case Cond::ConnectionRefused => ErrorKind::ConnectionRefused
+    case Cond::ConnectionReset => ErrorKind::ConnectionReset
+    case Cond::TimedOut => ErrorKind::TimedOut
+    case Cond::OutOfMemory => ErrorKind::OutOfMemory
+    default => ErrorKind::Unsupported
 }
 
 /// The `IoError` of a platform code: its kind, and the code.
@@ -206,40 +182,27 @@ prot fn io_error(code: i32) -> IoError {
 /// the way its call would have: as the condition's own type where the code
 /// has one, else `e` as it is.
 pub fn raise_io(e: IoError) panic(NetError!) {
-    const t = translate(e.code)
-    if t.cond == Cond::NotFound {
-        panic NotFound { code: e.code }
+    match translate(e.code).cond {
+        case Cond::NotFound {
+            panic NotFound { code: e.code }
+        } case Cond::AlreadyExists {
+            panic AlreadyExists { code: e.code }
+        } case Cond::PermissionDenied {
+            panic PermissionDenied { code: e.code }
+        } case Cond::ConnectionRefused {
+            panic ConnectionRefused { code: e.code }
+        } case Cond::ConnectionReset {
+            panic ConnectionReset { code: e.code }
+        } case Cond::TimedOut {
+            panic TimedOut { code: e.code }
+        } case Cond::OutOfMemory {
+            panic OutOfMemory { code: e.code }
+        } case Cond::Unsupported {
+            panic Unsupported { code: e.code }
+        } default {
+            panic e
+        }
     }
-
-    if t.cond == Cond::AlreadyExists {
-        panic AlreadyExists { code: e.code }
-    }
-
-    if t.cond == Cond::PermissionDenied {
-        panic PermissionDenied { code: e.code }
-    }
-
-    if t.cond == Cond::ConnectionRefused {
-        panic ConnectionRefused { code: e.code }
-    }
-
-    if t.cond == Cond::ConnectionReset {
-        panic ConnectionReset { code: e.code }
-    }
-
-    if t.cond == Cond::TimedOut {
-        panic TimedOut { code: e.code }
-    }
-
-    if t.cond == Cond::OutOfMemory {
-        panic OutOfMemory { code: e.code }
-    }
-
-    if t.cond == Cond::Unsupported {
-        panic Unsupported { code: e.code }
-    }
-
-    panic e
 }
 
 //@ translate linux, posix: ENOENT => NotFound, EEXIST => AlreadyExists, EACCES | EPERM => PermissionDenied,

@@ -1,7 +1,7 @@
 /// --- The Kairo Project ------------------------------ AST/AttrFacts.k --- ///
 ///
 /// What a declaration's layout attributes say: `@packed`, `@pack(N)`,
-/// `@align(N)` and `@bitfield(N)` (LangAttrs). One reading for the three places that
+/// `@align(N)` and `@fieldwidth(N)` (LangAttrs). One reading for the three places that
 /// act on them: Sema's layout prediction
 /// (EnumLayoutQuery::_plain_record_size), the C++ record and the
 /// C++ field / variable (Speller), so the size Kairo folds and
@@ -207,7 +207,7 @@ pub class AttrFacts {
 
     /// The one integer literal `e` takes: u64::MAX when it has no such
     /// argument, u64::MAX - 1 for a literal past 64 bits. The reading
-    /// `@align`, `@pack`, `@bitfield` and `@init_priority` share.
+    /// `@align`, `@pack`, `@fieldwidth` and `@init_priority` share.
     pub static fn int_arg(e: *AnnotationEntry?) -> u64 {
         if e == &null || e->args.size() != 1 {
             return u64::MAX
@@ -320,7 +320,7 @@ pub class AttrFacts {
         var sp = sl->ctx->get_spelling(sl->token)
         var n  = sp.size()
         if n >= 2 && sp.data()[0] == ('"' as u8) && sp.data()[n - 1] == ('"' as u8) {
-            var t: string = sp.subslice(1, n - 2)
+            var t: string = sp[1..n - 1].copy()
             return t
         }
 
@@ -460,18 +460,34 @@ pub class AttrFacts {
         return ""
     }
 
-    /// The handler `f` is by its attribute (`@oom_handler`, ...), written
-    /// bare; COUNT when it is none. The first kind when it carries several,
-    /// which AttributeCheck rejects.
-    pub static fn handler_of(f: *FunctionDecl?) -> HandlerKind {
-        for var i: u8 = 0; i < (HandlerKind::COUNT as u8); ++i {
-            var k = i as HandlerKind
-            if AttrFacts::bare(AttrFacts::find(f, LangAttrs::handler(k))) {
-                return k
-            }
+    /// The kind `e`, a `@handler(kind)`, names: one identifier that is
+    /// oom, crash or signal. COUNT for any other argument list, which
+    /// AttributeCheck reports.
+    pub static fn handler_kind_of(e: *AnnotationEntry?) -> HandlerKind {
+        if e == &null || e->args.size() != 1 {
+            return HandlerKind::COUNT
         }
 
-        return HandlerKind::COUNT
+        var *a = e->args[0]
+        if is_null_addr(a) || !isa<NamedIdentExpr>(a) {
+            return HandlerKind::COUNT
+        }
+
+        var *id = cast<NamedIdentExpr>(a)
+        if id->generic_args.size() != 0 || id->empty_arg_list {
+            return HandlerKind::COUNT
+        }
+
+        return LangAttrs::handler_from_word(id->ctx->get_spelling(id->name))
+    }
+
+    /// The handler `f` is by its attribute (`@handler(oom)`, ...); COUNT
+    /// when it is none. The first `@handler` decides when it carries
+    /// several, which AttributeCheck rejects.
+    pub static fn handler_of(f: *FunctionDecl?) -> HandlerKind {
+        return AttrFacts::handler_kind_of(
+            AttrFacts::find(f, LangAttrs::handler_attr()),
+        )
     }
 
     /// `e` is a flag attribute written bare. `@packed(x)` and
@@ -502,16 +518,16 @@ pub class AttrFacts {
         return AttrFacts::pack_of(d)
     }
 
-    /// The widest `@bitfield(N)`: the widest integer a field can have.
+    /// The widest `@fieldwidth(N)`: the widest integer a field can have.
     pub static fn bitfield_max() -> u64 {
         return 128
     }
 
-    /// The N of field `d`'s `@bitfield(N)`, or 0 when it has none (or an
+    /// The N of field `d`'s `@fieldwidth(N)`, or 0 when it has none (or an
     /// invalid one). The N against the field type's width is
     /// AttributeCheck's: a wider one is an error, so nothing is laid out.
     pub static fn bitfield_of(d: *Decl?) -> u64 {
-        var v = AttrFacts::int_arg(AttrFacts::find(d, LangAttrs::bitfield()))
+        var v = AttrFacts::int_arg(AttrFacts::find(d, LangAttrs::fieldwidth()))
         if v == 0 || v > AttrFacts::bitfield_max() {
             return 0
         }
@@ -520,14 +536,14 @@ pub class AttrFacts {
     }
 
     /// The record `d` is laid out as its attributes pack it: `@packed`,
-    /// `@pack(N)` or a `@bitfield` field. Its fields keep their declared
+    /// `@pack(N)` or a `@fieldwidth` field. Its fields keep their declared
     /// order (bit-fields share storage with their neighbours), and no
     /// order the compiler could pick saves padding.
     pub static fn custom_packing(d: *Decl?) -> bool {
         return AttrFacts::member_cap(d) != 0 || AttrFacts::has_bitfield(d)
     }
 
-    /// A field of the record `d` is a `@bitfield`.
+    /// A field of the record `d` is a `@fieldwidth`.
     pub static fn has_bitfield(d: *Decl?) -> bool {
         var fields = decl_fields(d)
         for var i: usize = 0; i < fields.size(); ++i {
@@ -711,7 +727,7 @@ pub class AttrFacts {
         return f"({a} < {n} ? {a} : {n})"
     }
 
-    /// ` : N` after field `f`'s declarator for its `@bitfield(N)`, or "".
+    /// ` : N` after field `f`'s declarator for its `@fieldwidth(N)`, or "".
     pub static fn bitfield_suffix(f: *Decl) -> string {
         var n = AttrFacts::bitfield_of(f)
         if n == 0 {

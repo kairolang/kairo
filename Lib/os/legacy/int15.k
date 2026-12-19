@@ -2,10 +2,15 @@
 ///
 ///   os::legacy::int15: BIOS system services (int 15h): the E820 address
 ///   map, the older memory-size calls, the A20 gate, APM power off.
-///   The calls exist for 32-bit x86 and work only in 16-bit real-mode code
-///   (--target=i686-unknown-none-code16). An E820 entry is named by its
-///   address and lies in the first MiB; e820 returns 0 for one past it and
-///   never reaches the BIOS. Each returns what the BIOS returns.
+///   The calls exist for 32-bit x86: in 16-bit real-mode code
+///   (--target=i686-unknown-none-code16), and in 32-bit protected mode
+///   (i686-unknown-none-elf) through a real-mode thunk when a BIOS is there
+///   (bda::present). 64-bit code cannot call the BIOS: the calls are
+///   compile errors there.
+///   An E820 entry is named by its address; in 16-bit code it lies in the
+///   first MiB, and e820 returns 0 for one past it and never reaches the
+///   BIOS; 32-bit code moves one past it through low memory. Each returns
+///   what the BIOS returns.
 ///
 ///   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
 ///   Copyright (c) 2026 Dhruvan Kartik
@@ -133,5 +138,26 @@ eval if (defined!(__i386__) || defined!(__x86_64__)) && !defined!(__unix__) && !
             r.ecx = APM_STATE_OFF
             c::os::int15(&r)
         }
+    } else {
+        @unavailable("the BIOS is called in real mode, which 64-bit code cannot return from: BIOS calls exist in 16-bit code (i686-unknown-none-code16) and in 32-bit code (i686-unknown-none-elf)")
+        pub fn e820(entry: unsafe *E820Entry, next: unsafe *u32) unsafe -> u32
+
+        @unavailable("the BIOS is called in real mode, which 64-bit code cannot return from: BIOS calls exist in 16-bit code (i686-unknown-none-code16) and in 32-bit code (i686-unknown-none-elf)")
+        pub fn ext_memory_kb() unsafe -> u16
+
+        @unavailable("the BIOS is called in real mode, which 64-bit code cannot return from: BIOS calls exist in 16-bit code (i686-unknown-none-code16) and in 32-bit code (i686-unknown-none-elf)")
+        pub fn memory_e801() unsafe -> u32
+
+        @unavailable("the BIOS is called in real mode, which 64-bit code cannot return from: BIOS calls exist in 16-bit code (i686-unknown-none-code16) and in 32-bit code (i686-unknown-none-elf)")
+        pub fn a20_enable() unsafe -> bool
+
+        @unavailable("the BIOS is called in real mode, which 64-bit code cannot return from: BIOS calls exist in 16-bit code (i686-unknown-none-code16) and in 32-bit code (i686-unknown-none-elf)")
+        pub fn a20_disable() unsafe -> bool
+
+        @unavailable("the BIOS is called in real mode, which 64-bit code cannot return from: BIOS calls exist in 16-bit code (i686-unknown-none-code16) and in 32-bit code (i686-unknown-none-elf)")
+        pub fn a20_status() unsafe -> i32
+
+        @unavailable("the BIOS is called in real mode, which 64-bit code cannot return from: BIOS calls exist in 16-bit code (i686-unknown-none-code16) and in 32-bit code (i686-unknown-none-elf)")
+        pub fn apm_power_off() unsafe
     }
 }

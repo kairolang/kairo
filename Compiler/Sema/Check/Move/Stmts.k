@@ -66,14 +66,15 @@ extend MoveCheck {
         }
 
         // A match whose value is discarded is lowered as the statement
-        // form: its arms' values go nowhere (_match_case).
+        // form: its arms' values go nowhere (_match_case). A statement
+        // expression's last expression is no value there either.
         if isa<Statements::ExpressionStmt>(s) {
             var *ex? = self._tu.strip_parens(
                 cast<Statements::ExpressionStmt>(s)->expr,
             )
 
-            if ex != &null && isa<Expressions::MatchExpr>(ex) {
-                self._discarded_match = ex
+            if ex != &null && (isa<Expressions::MatchExpr>(ex) || isa<Expressions::StmtExpr>(ex)) {
+                self._discarded = ex
             }
         }
 
@@ -82,6 +83,8 @@ extend MoveCheck {
                 var *n = cast<Statements::CompoundStmt>(s)
                 self._blocks.push([])
                 self._block_locals.push([])
+                self._block_ids.push(self._next_block_id)
+                self._next_block_id += 1
                 self._open.push(n)
 
                 for var i: usize = 0; i < n->body.size(); ++i {
@@ -100,6 +103,7 @@ extend MoveCheck {
 
                 self._blocks.pop()
                 self._block_locals.pop()
+                self._block_ids.pop()
                 self._open.pop()
                 return s
             } case StmtKind::DeclStmt {
@@ -109,6 +113,7 @@ extend MoveCheck {
                 var *vd? = dyn_cast<VariableDecl>(ds->decl)
                 if vd != &null && !vd->is_static() && !self._block_locals.is_empty() {
                     self._block_locals[self._block_locals.size() - 1].push(vd)
+                    self._local_block[vd as usize as u64] = self._block_ids[self._block_ids.size() - 1]
                     self._declare_local(vd)
                 }
 

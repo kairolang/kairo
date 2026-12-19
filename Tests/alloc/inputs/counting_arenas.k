@@ -1,4 +1,4 @@
-// Fixture: a complete ArenaAllocator for the `@set_scoped_allocator` class
+// Fixture: a complete ArenaAllocator for the `@allocator` class
 // and struct tests. Eight arenas of 64 KiB over one static buffer, a bump
 // pointer each, counting the arenas opened and closed, the blocks served
 // and freed per arena, and which arena is current (0: none).

@@ -314,11 +314,12 @@ pub class CompilerInstance {
     /// A linking run whose --emit lists more than the object: the entry
     /// TUs' outputs are the user's, so they go beside the executable rather
     /// than into a temp _obj_dir (emit_beside).
-    prot var _emit_beside:   bool  = false
-    prot var _obj_listed:    bool  = true ///< --emit named obj itself (an _emit_beside run forces it on)
-    prot var _kairo_inputs:  usize = 0 ///< Kairo (non-native, non-linker) inputs; set by _plan_outputs
-    prot var _source_inputs: usize = 0 ///< C/C++/ObjC/IR inputs clang compiles; set by _plan_outputs
-    prot var _header_inputs: usize = 0 ///< headers clang precompiles (one .pch each); set by _plan_outputs
+    prot var _emit_beside:   bool     = false
+    prot var _obj_listed:    bool     = true ///< --emit named obj itself (an _emit_beside run forces it on)
+    prot var _kairo_inputs:  usize    = 0 ///< Kairo (non-native, non-linker) inputs; set by _plan_outputs
+    prot var _root_files:    [string] ///< full path of each Kairo input (_claim_input_identities)
+    prot var _source_inputs: usize    = 0 ///< C/C++/ObjC/IR inputs clang compiles; set by _plan_outputs
+    prot var _header_inputs: usize    = 0 ///< headers clang precompiles (one .pch each); set by _plan_outputs
     /// clang's driver, run in-process, for the C/C++ inputs (made on first
     /// use: a pure-Kairo build never builds a driver).
     prot var _jobs:      *ClangJobs?           = null
@@ -1033,6 +1034,7 @@ pub class CompilerInstance {
             }
 
             var p = Path(k->path)
+            self._root_files.push(p.full_path())
             self._imp->claim_identity(self._imp->input_module_path(p), p)
         }
 
@@ -1749,7 +1751,7 @@ pub class CompilerInstance {
 
         // Before the library: its objects are cached by this bit too.
         self._settle_global_allocator()
-        if !self._check_soft_helpers() {
+        if !self._check_builtins_helpers() {
             result.aborted = true
             return result
         }
@@ -1855,12 +1857,12 @@ pub class CompilerInstance {
 
         self._incr_end(&result, incr_hit)
 
-        // Each input may be a script (Compiler/Spec/ScriptMode.md#which-file-is-a-script), and each script is a
-        // `main`: two in one link are two programs, which the linker would
-        // reject as a duplicate symbol naming neither file. Only a link joins
+        // Each input may be a script (Compiler/Spec/ScriptMode.md#which-file-is-a-script) or write `fn main`,
+        // and each is the program's entry: two in one link are two programs,
+        // which the linker would reject as a duplicate symbol naming neither file. Only a link joins
         // them, so `-c` and --type-check-only of several scripts stay legal.
         if !self._link_out.is_empty() {
-            self._reject_second_script(result)
+            self._reject_second_entry(result)
         }
 
         if !self._link_out.is_empty() {
@@ -2010,6 +2012,25 @@ pub class CompilerInstance {
         b.first(self.sm()->get_range(fid, 0, 1), "this file has no module path")
         b.fix(f"pass '-I {dir}' so the file has a module path")
         b.emit()
+    }
+
+    /// File `fid` is a Kairo input of this run (TranslationUnit::root_input),
+    /// whatever else imports it.
+    /// True with no Kairo input at all: a C/C++ file that includes a .k
+    /// (kcc) has no other file to be the program's entry.
+    pub fn is_root_input(self, fid: u32) -> bool {
+        if self._root_files.is_empty() {
+            return true
+        }
+
+        var p = Path(self.sm()->get_filename(fid)).full_path()
+        for *r in self._root_files {
+            if *r == p {
+                return true
+            }
+        }
+
+        return false
     }
 
     priv fn _input_module_path(self, const path: string) -> ModulePath {

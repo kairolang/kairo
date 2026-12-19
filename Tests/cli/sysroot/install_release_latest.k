@@ -9,7 +9,7 @@ fn main() -> i32 { return 0 }
 // REQUIRES: shell
 // RUN: rm -rf %t && mkdir -p %t/src/kairo-7.8.9-x86_64-linux-musl/bin %t/rel
 // RUN: printf '#!/bin/sh\necho kairo-7.8.9\n' > %t/src/kairo-7.8.9-x86_64-linux-musl/bin/kairo && chmod +x %t/src/kairo-7.8.9-x86_64-linux-musl/bin/kairo
-// RUN: cd %t/src && tar -cJf %t/rel/kairo-7.8.9-x86_64-linux-musl.tar.xz kairo-7.8.9-x86_64-linux-musl
+// RUN: cd %t/src && tar -cJf ../rel/kairo-7.8.9-x86_64-linux-musl.tar.xz kairo-7.8.9-x86_64-linux-musl
 // RUN: cd %t/rel && { sha256sum kairo-7.8.9-x86_64-linux-musl.tar.xz || shasum -a 256 kairo-7.8.9-x86_64-linux-musl.tar.xz; } > SHA256SUMS
 //
 // No KAIRO_VERSION: the release's own archive for the target, installed under its version.

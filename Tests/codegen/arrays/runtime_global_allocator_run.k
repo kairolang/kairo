@@ -1,7 +1,7 @@
 // With no scoped allocator open, a runtime array that does not fit the
 // stack draws its block from the global allocator, and gives it back when
 // the array's scope ends. A failed request takes the global allocator's
-// out-of-memory path: the program's `@oom_handler` runs, and `true` has the
+// out-of-memory path: the program's `@handler(oom)` runs, and `true` has the
 // block asked for again. The counts are taken around the one call, so what
 // the rest of the program allocates is not counted.
 
@@ -45,9 +45,9 @@ class Counting {
     }
 }
 
-@set_global_allocator(Counting)
+@global_allocator(Counting)
 
-@oom_handler
+@handler(oom)
 fn on_oom(size: usize, align: usize) -> bool {
     handled += 1
     return true

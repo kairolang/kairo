@@ -1,4 +1,4 @@
-// The @signal_handler of the sys::signal default-action run tests (no RUN line): given
+// The @handler(signal) of the sys::signal default-action run tests (no RUN line): given
 // beside signal_default.k, it prints what it gets through the runtime's serial writer
 // (Lib/os/include/x86_rt.c) and stops.
 
@@ -17,7 +17,7 @@ fn say_num(n: i32) {
     unsafe os_x86_say(&d[k] as unsafe *const u8, 4 - k)
 }
 
-@signal_handler
+@handler(signal)
 @no_warn(SC391W)
 fn on_signal(msg: *const u8, len: usize, signal: i32) -> ! {
     var t = "signal handler: "

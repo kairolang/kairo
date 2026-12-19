@@ -5,13 +5,14 @@
 ///   store (Assign.k), `&&` / `||` and `??` run their right operand on one
 ///   path, a user operator's operands are its arguments (Args.k, Operands.k), a
 ///   pack expansion is pending (Pending.k), a call is Calls.k's, and if, match
-///   and `try` fork the path. An operand that is never evaluated (`typeof e`,
-///   the operand of `spawn` / `thread`) moves nothing.
+///   and `try` fork the path. A statement expression yields its last
+///   expression like an arm (Flow.k, _if_arm). An operand that is never
+///   evaluated (`typeof e`, the operand of `spawn` / `thread`) moves nothing.
 ///
 ///   \par Boundary
 ///     Writes `_uneval`, `_ret_expr` (cleared when the expression body is met),
-///     `_unbuilt_tuple` and `_st` at the joins it makes itself. Everything else
-///     goes through the part that owns it.
+///     `_se_tail` (likewise), `_unbuilt_tuple` and `_st` at the joins it makes
+///     itself. Everything else goes through the part that owns it.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -25,6 +26,7 @@
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
+import AST::ExprFacts::stmt_expr_value
 import AST::Kind::ExprKind::ExprKind
 import AST::LangItems::FormatKind
 import AST::Node::Base::Expr
@@ -71,6 +73,15 @@ extend MoveCheck {
             self._ret_expr = &null
             self._return(e)
             return e
+        }
+
+        // The value a statement expression yields is read after the rest of
+        // its block has run, and before the block's locals end.
+        if e == self._se_tail {
+            self._se_tail = &null
+            var *out? = self._walk_expr(e)
+            self._if_arm(e, "statement")
+            return out
         }
 
         // `sizeof e` / `alignof e` read only the operand's type: a moved
@@ -267,6 +278,27 @@ extend MoveCheck {
                 self._unset_whole_use(ce)
                 self._call(ce)
                 return e
+            } case ExprKind::StmtExpr {
+                var *saved? = self._se_tail
+                self._se_tail = &null
+                if self._discarded != e {
+                    var *v? = stmt_expr_value(
+                        cast<Expressions::StmtExpr>(e),
+                        false,
+                    )
+
+                    if v != &null {
+                        self._se_tail = unwrap!(v)->expr
+                    }
+                }
+
+                var *out? = RecursiveASTVisitor<MoveCheck>::dispatch_expr(
+                    self,
+                    e,
+                )
+
+                self._se_tail = saved
+                return out
             } case ExprKind::IfExpr {
                 self._if_expr(cast<Expressions::IfExpr>(e))
                 return e
@@ -279,11 +311,7 @@ extend MoveCheck {
                     self._unbuilt_tuple = saved_ut
                 }
 
-                self._match_arms(
-                    &m->cases,
-                    m->scrutinee,
-                    self._discarded_match != e,
-                )
+                self._match_arms(&m->cases, m->scrutinee, self._discarded != e)
 
                 return e
             } case ExprKind::TryCatchExpr {

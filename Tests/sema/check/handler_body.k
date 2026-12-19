@@ -1,5 +1,5 @@
 // What a handler's body may reach. It, and every Kairo function it calls,
-// must not recurse and must not allocate; a crash inside a `@crash_handler`
+// must not recurse and must not allocate; a crash inside a `@handler(crash)`
 // runs it again, so it counts as recursion. A callee the compiler cannot
 // read (a C function) is a warning the handler can silence for itself.
 
@@ -22,7 +22,7 @@ fn boxed() -> i32 {
     return v
 }
 
-@oom_handler
+@handler(oom)
 fn on_oom(size: usize, align: usize) -> bool {
     var label = f"{size} bytes"
     boxed()
@@ -30,13 +30,13 @@ fn on_oom(size: usize, align: usize) -> bool {
     return on_oom(size, align)
 }
 
-@crash_handler
+@handler(crash)
 fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
     assert code != 0
     unsafe { _exit(code) }
 }
 
-@signal_handler
+@handler(signal)
 @no_warn(SC391W)
 fn on_signal(msg: *const u8, len: usize, signal: i32) -> ! {
     unsafe { _exit(signal) }
@@ -48,15 +48,15 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s
-// CHECK-DAG: handler_body.k:27:{{[0-9]+}}: error [SC391E]: 'on_oom' is the program's '@oom_handler' and allocates (it {{.*}}): a handler must not allocate
-// CHECK-DAG: handler_body.k:28:5: error [SC391E]: 'on_oom' is the program's '@oom_handler' and allocates (it uses '@cxx::new'): a handler must not allocate
+// CHECK-DAG: handler_body.k:27:{{[0-9]+}}: error [SC391E]: 'on_oom' is the program's '@handler(oom)' and allocates (it {{.*}}): a handler must not allocate
+// CHECK-DAG: handler_body.k:28:5: error [SC391E]: 'on_oom' is the program's '@handler(oom)' and allocates (it uses '@cxx::new'): a handler must not allocate
 // CHECK-DAG: handler_body.k:19:14: note [SC391N]: the call above reaches a function that uses '@cxx::new' here
-// CHECK-DAG: handler_body.k:29:5: error [SC391E]: 'on_oom' is the program's '@oom_handler' and reaches 'bounce', which calls itself: a handler must not recurse
+// CHECK-DAG: handler_body.k:29:5: error [SC391E]: 'on_oom' is the program's '@handler(oom)' and reaches 'bounce', which calls itself: a handler must not recurse
 // CHECK-DAG: handler_body.k:15:12: note [SC391N]: the call above reaches a function that calls 'bounce' here
-// CHECK-DAG: handler_body.k:30:12: error [SC391E]: 'on_oom' is the program's '@oom_handler' and calls itself: a handler must not recurse
-// CHECK-DAG: handler_body.k:26:4: note [SC391N]: the '@oom_handler' function is declared here
-// CHECK-DAG: handler_body.k:35:5: error [SC391E]: 'on_crash' is the program's '@crash_handler' and can crash (it has an 'assert'), which runs it again: a handler must not recurse
-// CHECK-DAG: handler_body.k:36:{{[0-9]+}}: warning [SC391W]: 'on_crash' is the program's '@crash_handler' and calls '_exit', which the compiler cannot see into: it must neither allocate nor come back to the handler
+// CHECK-DAG: handler_body.k:30:12: error [SC391E]: 'on_oom' is the program's '@handler(oom)' and calls itself: a handler must not recurse
+// CHECK-DAG: handler_body.k:26:4: note [SC391N]: the '@handler(oom)' function is declared here
+// CHECK-DAG: handler_body.k:35:5: error [SC391E]: 'on_crash' is the program's '@handler(crash)' and can crash (it has an 'assert'), which runs it again: a handler must not recurse
+// CHECK-DAG: handler_body.k:36:{{[0-9]+}}: warning [SC391W]: 'on_crash' is the program's '@handler(crash)' and calls '_exit', which the compiler cannot see into: it must neither allocate nor come back to the handler
 // The signal handler silences the warning for itself, and a hosted program
 // is asked for no handler.
 // CHECK-NOT: SC391

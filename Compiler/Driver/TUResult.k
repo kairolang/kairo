@@ -37,7 +37,11 @@ pub class TUResult {
     /// into `main` (SemaContext::script_at); invalid when it compiled no
     /// script. The batch reads it to reject two scripts in one link.
     pub var script_at: SourceRange = SourceRange::invalid()
-    /// The file's `@set_global_allocator(A)` (TranslationUnit::
+    /// The name of the `fn main` this action's input wrote
+    /// (SemaContext::main_at); invalid when it wrote none. The batch reads
+    /// it with script_at to reject two entries in one link.
+    pub var main_at: SourceRange = SourceRange::invalid()
+    /// The file's `@global_allocator(A)` (TranslationUnit::
     /// global_alloc_at); invalid when it sets none. The batch reads it to
     /// reject two in one link before kld would.
     pub var global_alloc_at: SourceRange = SourceRange::invalid()

@@ -34,7 +34,8 @@ fn main() -> i32 { return 0 }
 
 // -Wl,-v: the banner, then a link with no main, as under clang.
 // RUN: cd %t.d && not %kcc -Wl,-v > lv.out 2> lv.err
-// RUN: %FileCheck %s --check-prefix=LLD < %t.d/lv.out
+// ld.lld prints the -v banner on stdout, ld64.lld on stderr: read both.
+// RUN: cat %t.d/lv.out %t.d/lv.err | %FileCheck %s --check-prefix=LLD
 // RUN: %FileCheck %s --check-prefix=NOMAIN < %t.d/lv.err
 // The MinGW runtime's entry asks for WinMain, ld64.lld's symbols have a leading underscore.
 // NOMAIN: undefined symbol: {{_?(main|WinMain)}}

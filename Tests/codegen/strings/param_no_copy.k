@@ -22,7 +22,7 @@ class Counting {
     static fn realloc(ptr: unsafe *u8, o: usize, n: usize, align: usize) -> unsafe *u8 { return System::realloc(ptr, o, n, align) }
 }
 
-@set_global_allocator(Counting)
+@global_allocator(Counting)
 
 class Text {
     pub var s: string

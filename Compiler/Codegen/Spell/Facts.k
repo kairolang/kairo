@@ -323,6 +323,17 @@ extend Speller {
         return -1
     }
 
+    /// What a declaration or definition of `f` leads with: `consteval ` for an
+    /// eval fn (Compiler/Spec/Eval.md#eval-fn), `constexpr ` for a body
+    /// NameResolution made constant-evaluable, else "".
+    pub static fn compile_time_kw(f: *Declarations::FunctionDecl) -> string {
+        if f->is_eval() {
+            return "consteval "
+        }
+
+        return if (f->is_constexpr()) => ("constexpr ") else => ""
+    }
+
     /// `t` (through a reference) is a float with a backend type, f16 to
     /// f128: what fop takes in an eval context (the routines for f32 and
     /// f64, fsp's IEEE results for the rest).
@@ -734,7 +745,7 @@ extend Speller {
         )
 
         if nm.starts_with("::") {
-            nm = nm.subslice(2, nm.size())
+            nm = nm[2..].copy()
         }
 
         return nm
@@ -758,14 +769,10 @@ extend Speller {
         var prev  = ""
         var cut   = _rfind_str(nm, "::")
         if cut != usize::MAX {
-            last  = nm.subslice(cut + 2, nm.size())
-            outer = nm.subslice(0, cut)
+            last  = nm[cut + 2..].copy()
+            outer = nm[0..cut].copy()
             var cut2 = _rfind_str(outer, "::")
-            prev = if (cut2 != usize::MAX) => (outer.subslice(
-                       cut2 + 2,
-                       outer.size(),
-                   ))
-                   else => outer.copy()
+            prev = if (cut2 != usize::MAX) => (outer[cut2 + 2..].copy()) else => outer.copy()
         }
 
         // The qualifier only: `S::operator<` is an operator, `Q<int>::f` an

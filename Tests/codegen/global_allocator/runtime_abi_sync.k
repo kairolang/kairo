@@ -17,7 +17,7 @@ class NullAlloc {
     static fn alloc_zeroed(size: usize, align: usize) -> unsafe *u8 { return &null }
 }
 
-@set_global_allocator(NullAlloc)
+@global_allocator(NullAlloc)
 
 pub class Cell {
     var x: i64

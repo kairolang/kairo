@@ -723,7 +723,7 @@ pub class ObjectCache {
             }
 
             if i > start {
-                body += ".ascii \x22" + record.subslice(start, i - start) + "\\n\x22\n"
+                body += ".ascii \x22" + record[start..i].copy() + "\\n\x22\n"
             }
 
             start = i + 1
@@ -996,7 +996,7 @@ pub class ObjectCache {
             stop += 1
         }
 
-        return r.subslice(start, stop - start)
+        return r[start..stop].copy()
     }
 
     /// The lines of `have` that a record built now would not hold: the
@@ -1009,7 +1009,7 @@ pub class ObjectCache {
                 continue
             }
 
-            var line = have.subslice(start, i - start)
+            var line = have[start..i].copy()
             start = i + 1
             var sp = find(line, " ", 0)
             if sp == usize::MAX {
@@ -1018,15 +1018,15 @@ pub class ObjectCache {
 
             if line.starts_with("headers ") || line.starts_with("iface-walk ") {
                 if find(self._tu_part, line.copy() + "\n", 0) == usize::MAX {
-                    out += " " + line.subslice(0, sp)
+                    out += " " + line[0..sp].copy()
                 }
             } else if line.starts_with("diag ") {
                 if find(self.run_part, line.copy() + "\n", 0) == usize::MAX {
-                    out += " " + line.subslice(0, sp)
+                    out += " " + line[0..sp].copy()
                 }
             } else if line.starts_with(fingerprint_prefix()) {
                 if find(self._f_lines, line.copy() + "\n", 0) == usize::MAX {
-                    out += " " + line.subslice(0, sp)
+                    out += " " + line[0..sp].copy()
                 }
             }
         }
@@ -1106,8 +1106,8 @@ pub class ObjectCache {
             // rebuilt in place is another F, a copy at another path the same.
             var cut = ObjectCache::_input_file_joined(a)
             if cut > 0 {
-                opts += a.subslice(0, cut) + ObjectCache::_input_file(
-                    a.subslice(cut, a.size() - cut),
+                opts += a[0..cut].copy() + ObjectCache::_input_file(
+                    a[cut..].copy(),
                 ) + "\n"
                 continue
             }
@@ -1254,7 +1254,7 @@ pub class ObjectCache {
             }
 
             if dots == 2 && v.data()[j - 1] != ('.' as u8) {
-                return v.subslice(i, j - i)
+                return v[i..j].copy()
             }
 
             i = j
@@ -1284,7 +1284,7 @@ pub class ObjectCache {
                 || c == (')' as u8)
                 || c == ('-' as u8)
             if ok {
-                out += s.subslice(i, 1)
+                out += s[i..i + 1].copy()
             } else {
                 out += "_"
             }

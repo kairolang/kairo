@@ -1,7 +1,7 @@
 // is gone (a class cannot have its own allocator, SC149E), so this
 // test now counts what replaced it: `@create` / `@destroy` -- the sugar, with
 // no import -- take and return memory through the allocator in effect, here
-// a counting global one (`@set_global_allocator`). Also the regression:
+// a counting global one (`@global_allocator`). Also the regression:
 // Kairo's old `delete p` freed a `@create` block with C++'s global delete,
 // a different allocator; `@destroy p` gives it back to the one it came from,
 // so allocations and frees balance. The memory comes from C's malloc, so
@@ -38,7 +38,7 @@ class Counting {
     }
 }
 
-@set_global_allocator(Counting)
+@global_allocator(Counting)
 
 class Counted {
     pub var a: i64

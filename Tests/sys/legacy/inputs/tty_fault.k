@@ -1,7 +1,7 @@
 // A fault inside sys's console write, in long mode on a legacy BIOS machine.
 // The write is handed text at an address that is not canonical, so reading
 // it is a general protection fault while the write holds the console's lock.
-// The @signal_handler then reports through sys::tty, which would wait on that
+// The @handler(signal) then reports through sys::tty, which would wait on that
 // lock for ever (the thread that holds it is the one that waits); the owner of
 // a crash takes none.
 
@@ -18,7 +18,7 @@ fn report() {
 // see, and a program may report through a library it holds a pointer to
 static reporter: unsafe fn() = report
 
-@signal_handler
+@handler(signal)
 @no_warn(SC391W)
 fn on_signal(msg: *const u8, len: usize, signal: i32) -> ! {
     unsafe reporter()

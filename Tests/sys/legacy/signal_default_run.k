@@ -1,6 +1,6 @@
 // sys::signal's default action with no OS, run on a legacy BIOS (i686; the program is
 // inputs/signal_default.k): a raise that nothing watches or ignores ends the program through
-// the signal crash path, with the runtime's report or the program's own @signal_handler, which
+// the signal crash path, with the runtime's report or the program's own @handler(signal), which
 // gets the Linux signal number; a raise of Child does nothing; a Watch that is gone leaves the
 // signal at its default.
 

@@ -1,6 +1,6 @@
 // The global allocator's five static functions are called by the runtime's
 // forwarders, from outside the class, so one declared `priv` or `prot` is
-// SC141E at '@set_global_allocator', with a note at the function and a
+// SC141E at '@global_allocator', with a note at the function and a
 // fix-it making it public. Left unchecked it reaches the C++ step as an
 // access error. A function with no visibility keyword is public.
 
@@ -14,7 +14,7 @@ class Sec {
     pub static fn alloc_zeroed(size: usize, align: usize) -> unsafe *u8 { return System::alloc_zeroed(size, align) }
 }
 
-@set_global_allocator(Sec)
+@global_allocator(Sec)
 
 fn main() -> i32 {
     var *p = @create i32(1)

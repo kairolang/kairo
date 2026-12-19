@@ -201,16 +201,16 @@ pub class <K impl Hash, V> HashMap {
 }
 
 extend <K impl Hash, V> HashMap<K, V> {
-    /// From any foreign range of pairs a `for p in r` loop accepts
-    /// (`cxx::std::unordered_map<K, V>`, `cxx::std::map<K, V>`, a vector of
-    /// `cxx::std::pair<K, V>`): each element's `first` is the key and
-    /// `second` the value; a later key replaces an earlier one. Names no
-    /// C++ type. See NOTES.md change 12 for the bound.
-    pub static fn <R> from_pairs(const r: R) -> Self {
-        // STUB-BLOCKED(unbounded-range): `for p in r` over a parameter with
-        // no bound is SC095E ('const R' is not iterable), and R has no bound
-        // to call through.
-        __builtin_trap()
+    /// From any iterator of `(K, V)` pairs (a generator, a chain from
+    /// `iter`, ...); a later key replaces an earlier one. A C++ container is
+    /// walked by the caller first.
+    pub static fn <J impl Iterator> from_pairs(it: J) -> Self requires __builtin_is_same<J::Item, (K, V)>() {
+        var hint: usize = 0
+        eval if J impl ExactSize {
+            hint = it.remaining()
+        }
+
+        return HashMap<K, V>::from_iter(move(it), hint)
     }
 
     pub static fn with_capacity(n: usize) -> Self {

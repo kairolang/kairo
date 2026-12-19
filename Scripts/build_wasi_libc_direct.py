@@ -40,6 +40,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "Scripts"))
+import runtimes_recipe  # noqa: E402
 
 
 def log(m: str) -> None:
@@ -71,7 +72,7 @@ def build(share: Path, name: str, out: Path, kit: Path, work: Path, builtins: Pa
     t = tomllib.loads((share / "wasi-libc" / f"{name}.toml").read_text())
     src = src or share / "wasi-libc" / "src"
     kcc, ar = str(kit / "bin" / "kcc"), str(kit / "bin" / "llvm-ar")
-    wasm_ld = str(wasm_ld or ROOT / "build" / "relcand" / "bin" / "wasm-ld")
+    wasm_ld = str(wasm_ld or runtimes_recipe.INSTALLED_TREE / "bin" / "wasm-ld")
     if work.exists():
         shutil.rmtree(work)
     sysroot = work / "sysroot"
@@ -157,17 +158,16 @@ def main() -> int:
     ap.add_argument("--share", type=Path, default=ROOT / "build" / "sysroot-share")
     ap.add_argument("--builtins", type=Path, help="wasm builtins archive (default: the curated root's)")
     ap.add_argument("--kit", type=Path, default=ROOT / "build" / "sysgen" / "z1" / "kit")
-    ap.add_argument("--tree", type=Path, default=ROOT / "build" / "relcand")
+    ap.add_argument("--tree", type=Path, default=runtimes_recipe.INSTALLED_TREE)
     ap.add_argument("--work", type=Path)
     ap.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 4)
     a = ap.parse_args()
-    import runtimes_recipe
     kit = runtimes_recipe.make_kit(a.tree.resolve(), a.kit.resolve())
     builtins = a.builtins or next((ROOT / "build/x86_64-linux-gnu/release/sysroot/wasm32-wasi/compiler-rt/lib")
                                   .glob("*/libclang_rt.builtins.a"))
     out = a.out.resolve()
     build(a.share.resolve(), a.name, out, kit, (a.work or out.parent / f"{out.name}.work").resolve(),
-          builtins.resolve(), a.jobs)
+          builtins.resolve(), a.jobs, wasm_ld=a.tree.resolve() / "bin" / "wasm-ld")
     return 0
 
 

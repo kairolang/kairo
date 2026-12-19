@@ -108,6 +108,12 @@ import Token::TokenKind::{
 }
 import Token::TokenSpan::TokenSpan
 
+/// The word inside `eval( )` that marks a function callable at compile time and
+/// at run time, one body: `eval(maybe) fn`. The only place the word is written.
+priv fn eval_marker_word() -> string {
+    return "maybe"
+}
+
 /// `self.f OP o.f`, every token at field `f`'s name, for a memberwise
 /// member (DeclParse::_memberwise_parse).
 priv fn _memberwise_pair(ts: *[Token], f: Token, opk: TokenKind, o: Token) {
@@ -751,6 +757,11 @@ pub class <T: type> DeclParse {
 
         while !self.dyn()->is_eof() {
             var k = self.dyn()->resolve_kind_deep(self.dyn()->current_ptr())
+            if k == TokenKind::KwEval && self._eval_marker_ahead() {
+                self._skip_eval_marker()
+                continue
+            }
+
             if k == TokenKind::KwStatic
                 || k == TokenKind::KwVirtual
                 || k == TokenKind::KwOverride
@@ -778,6 +789,70 @@ pub class <T: type> DeclParse {
 
         return false
         // guard dtor rolls back unconditionally (never commit)
+    }
+
+    /// true if the cursor is on `eval` and `( word )` follows on the same
+    /// line: the declaration marker, whichever word it holds (a misspelt one
+    /// is reported where it is consumed). `eval (x)` alone is the unary
+    /// expression, so the caller also needs a `fn` or a modifier after it.
+    priv fn _eval_marker_ahead(self) -> bool {
+        if !self.dyn()->check(TokenKind::KwEval) || !self.dyn()->check_peek(TokenKind::OpLParen) {
+            return false
+        }
+
+        type ASTTentativeGuard = T::TentativeGuard
+        var t = ASTTentativeGuard(self.dyn())
+        self.dyn()->advance() // `eval`
+        self.dyn()->advance() // `(`
+        if !self.dyn()->check(TokenKind::LitIdentifier) {
+            return false
+        }
+
+        self.dyn()->advance() // the word
+        return self.dyn()->check(TokenKind::OpRParen)
+        // guard dtor rolls back unconditionally (never commit)
+    }
+
+    /// steps over `eval ( word )` (_eval_marker_ahead), stopping at a newline
+    /// after the `)`: `eval (x)` then a `fn` on the next line is no marker.
+    priv fn _skip_eval_marker(self) {
+        self.dyn()->advance() // `eval`
+        self.dyn()->advance() // `(`
+        self.dyn()->advance() // the word
+        self.dyn()->advance() // `)`
+    }
+
+    /// consumes `eval(maybe)` (_eval_marker_ahead) into `m`: the function it
+    /// fronts is eval-callable, its body checked as an eval body, with one
+    /// body for both uses. Another word is S121E; the marker is taken as
+    /// written so nothing after it cascades.
+    priv fn _consume_eval_marker(self, m: *Self::LeadMods) {
+        self.dyn()->advance() // `eval`
+        self.dyn()->advance() // `(`
+        var word = self.dyn()->current()
+        var have = self.dyn()->ctx->get_spelling(word)
+        if have != eval_marker_word() {
+            var b = self.dyn()->diag->report(
+                DiagID::S121E,
+                word.range.start,
+                f"'eval(...)' before a function takes '{eval_marker_word()}', not '{have}'",
+            )
+
+            b.first(word.range)
+            b.fix(
+                word.range,
+                eval_marker_word(),
+                f"write 'eval({eval_marker_word()})'",
+            )
+
+            self.dyn()->emit_repaired(&b)
+        }
+
+        self.dyn()->advance() // the word
+        self.dyn()->advance() // `)`
+        m->fn_mods |= Declarations::FunctionDecl::constexpr_modifiers(true)
+        m->fn_mods |= Declarations::FnModifier::IsEvalMaybe
+        m->any = true
     }
 
     /// consumes static/virtual/override/final/inline/eval appearing
@@ -842,6 +917,11 @@ pub class <T: type> DeclParse {
                 m.fn_mods |= Declarations::FnModifier::IsInline
                 m.any = true
                 self.dyn()->advance()
+                continue
+            }
+
+            if to_fn && self._eval_marker_ahead() {
+                self._consume_eval_marker(&m)
                 continue
             }
 
@@ -2210,7 +2290,7 @@ pub class <T: type> DeclParse {
                 // `fn op delete(self)`: the destructor's spelling before
                 // 0.2.0. Keyed as `op finally` from here on, so every later
                 // pass sees one destructor; ClassAllocatorCheck reports the
-                // spelling (S090E), except in the builtin / std library.
+                // spelling (S090E).
                 if self.dyn()->check(TokenKind::KwDelete) {
                     fd->old_dtor_at = self.dyn()->current_ptr()->range
                 }

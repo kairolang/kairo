@@ -68,7 +68,7 @@ fn main() -> i32 {
 // a frame each.
 // CHECK: main: {{5[6-9]|6[0-4]}} stack {{3[6-9]|4[0-4]}} heap true
 // CHECK: thread: {{5[6-9]|6[0-4]}} stack {{3[6-9]|4[0-4]}} heap true
-// REQUIRES: shell, host-linux, sysroot-x86_64-linux-musl, sysroot-x86_64-linux-gnu
+// REQUIRES: shell, host-linux, sysroot-x86_64-linux-musl, sysroot-x86_64-linux-gnu, run-x86_64-linux-musl, run-x86_64-linux-gnu
 // RUN: rm -rf %t.sys %t.musl %t.gnu
 // RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys --target=x86_64-linux-musl %s -o %t.musl

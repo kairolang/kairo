@@ -303,6 +303,15 @@ pub class <T: type> CastTyping {
             src      = vt
         }
 
+        // A type the declaration's `requires __builtin_is_same` equates with
+        // another is that type here, as it is wherever a conversion is judged
+        // (Conversion::unified): `x as i64` on an `I::Item` the clause
+        // makes an `i64` is the identity, not a cast through a bound.
+        src = self.dyn()->conv.unified(src)
+        if src == self.dyn()->conv.unified(target) {
+            src = target
+        }
+
         if src == target {
             // A narrowed operand's cast is what makes the value a `T`: `var
             // a = x as i64` without it is the `i64?`. It is redundant only
@@ -926,16 +935,22 @@ pub class <T: type> CastTyping {
         //     D0): looked up in them, and absent there is the error below,
         //     never a conversion C++ might find per instance.
         var cands:  [*Decl]
+        var cfrom:  [*Type] // the bound each of `cands` was read from (a checked source)
         var cg              = self.dyn()->tu.checked_head(src)
         var cbound: [*Type] = Substitution(self.dyn()->sc).bound_ifaces(src)
 
         if cg != &null {
             for var i: usize = 0; i < cbound.size(); ++i {
+                var before = cands.size()
                 self.dyn()->ml.lookup(
                     cbound[i],
                     DeclName::op_name(TokenKind::KwAs, TokenKind::TkUnknown),
                     &cands,
                 )
+
+                for var k: usize = before; k < cands.size(); ++k {
+                    cfrom.push(cbound[i])
+                }
             }
         } else if self.dyn()->tu.nullable_inner(canon_unqual(src)) == &null {
             self.dyn()->ml.lookup(
@@ -991,11 +1006,18 @@ pub class <T: type> CastTyping {
 
                 var rt: *Type? = self.dyn()->fn_return_type(f)
                 // A generic record's `op as -> T`: the target is T as the
-                // source instance binds it (`Wrap<i64> as i64`). Unbound
-                // (a bound's requirement, a dependent source) keeps `rt`.
-                if rt != &null && rt->is_dependent() && cg == &null {
+                // source instance binds it (`Wrap<i64> as i64`). A bound's
+                // requirement reads through the bound it came from, whose
+                // arguments are the body's own (`T impl To<U>`: `op as -> U`
+                // is the function's `U`).
+                if rt != &null && rt->is_dependent() {
+                    var *from? = self.dyn()->tu.strip_nullable(src)
+                    if cg != &null {
+                        from = cfrom[i]
+                    }
+
                     var sb = Substitution(self.dyn()->sc)
-                    sb.bind_from_record(self.dyn()->tu.strip_nullable(src))
+                    sb.bind_from_record(from)
                     var *srt? = sb.substitute(rt)
                     if srt != &null {
                         rt = srt
@@ -1256,14 +1278,20 @@ pub class <T: type> CastTyping {
     /// `src as target` is a `T? as U?` whose nullable has no conversion
     /// of its own: neither implicit nor an `op as` declared on the
     /// nullable. Its value is cast instead (TypeCastExpr::null_lift). A
-    /// dependent side is the instance's question and never lifts.
+    /// dependent side whose value this body cannot judge (a `: type`
+    /// parameter, a pointer to one) is the instance's question and never
+    /// lifts.
     priv fn _lifts(self, src: *Type, target: *Type) -> bool {
-        if src->is_dependent() || target->is_dependent() {
+        var *inner? = self.dyn()->tu.nullable_inner(canon_unqual(src))
+        var *tin?   = self.dyn()->tu.nullable_inner(canon_unqual(target))
+        if inner == &null || tin == &null {
             return false
         }
 
-        if self.dyn()->tu.nullable_inner(canon_unqual(src)) == &null
-            || self.dyn()->tu.nullable_inner(canon_unqual(target)) == &null {
+        // The value's conversion is read at the definition from a checked
+        // parameter's bounds (5c) or a record's members, as for a `T as U`.
+        if (src->is_dependent() && !self._value_judged(inner))
+            || (target->is_dependent() && !self._value_judged(tin)) {
             return false
         }
 
@@ -1279,6 +1307,12 @@ pub class <T: type> CastTyping {
         )
 
         return cands.size() == 0
+    }
+
+    /// A dependent `v` the definition can reason about: a checked parameter
+    /// or associated type (its bounds), or a record (its members).
+    priv fn _value_judged(self, v: *Type?) -> bool {
+        return self.dyn()->tu.checked_head(v) != &null || self.dyn()->tu.record_decl(v) != &null
     }
 
     /// The pointee rule between a safe pointer and a raw one, both ways
@@ -1546,7 +1580,7 @@ pub class <T: type> CastTyping {
                 n,
                 cg,
                 bounded,
-                f"'as {self.dyn()->tu.str(target)}' on '{self.dyn()->tu.head_spelling(src)}' needs a bound that declares 'op as' returning '{self.dyn()->tu.str(target)}'",
+                f"'as {self.dyn()->tu.str(target)}' on '{self.dyn()->tu.head_spelling(src)}' needs a bound that declares 'op as' returning '{self.dyn()->tu.str(self.dyn()->tu.strip_nullable(target))}'",
             )
 
             return &null

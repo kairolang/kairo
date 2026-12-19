@@ -82,7 +82,7 @@ priv struct EmptyLit_ {
     var b:  [u8; 8]
 }
 
-priv static EMPTY: EmptyLit_ = EmptyLit_ { cp: 0, b: [0, 0, 0, 0, 0, 0, 0, 0] }
+priv static const EMPTY: EmptyLit_ = EmptyLit_ { cp: 0, b: [0, 0, 0, 0, 0, 0, 0, 0] }
 
 // --- words -------------------------------------------------------------------
 //
@@ -2670,7 +2670,7 @@ pub class string {
         return self.sub_(lo, hi)
     }
 
-    pub fn op in (const self) -> yield char {
+    pub inline fn op in (const self) -> yield char {
         var        i: usize = 0
         var        n        = self.size()
         var unsafe *q       = self.raw()
@@ -3414,7 +3414,7 @@ extend string {
         }
     }
 
-    pub fn char_indices(const self) -> yield (usize, char) {
+    pub inline fn char_indices(const self) -> yield (usize, char) {
         var        i: usize = 0
         var        n        = self.size()
         var unsafe *q       = self.raw()
@@ -3431,7 +3431,7 @@ extend string {
     /// The lines, without their terminators: a line ends at `\n`, and one
     /// `\r` before it is dropped. Text after the last `\n` is a line; nothing
     /// after it is not.
-    pub fn lines(const self) -> yield string {
+    pub inline fn lines(const self) -> yield string {
         var        i: usize = 0
         var        n        = self.size()
         var unsafe *q       = self.raw()
@@ -3457,7 +3457,7 @@ extend string {
     }
 
     /// The runs of text between Unicode white space; never an empty one.
-    pub fn fields(const self) -> yield string {
+    pub inline fn fields(const self) -> yield string {
         var        i: usize = 0
         var        n        = self.size()
         var unsafe *q       = self.raw()

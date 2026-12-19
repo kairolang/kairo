@@ -365,7 +365,7 @@ pub class ELFArgs {
         var end_v   = if (pic_crt) => ("S") else => ""
 
         if !no_crt {
-            if tc.has_manifest && !tc.manifest.crt_startup.empty() {
+            if tc.has_manifest && !tc.manifest.crt_startup.is_empty() {
                 for *n in tc.manifest.crt_startup {
                     var is_start = *n == "crt1.o" || *n == "Scrt1.o" || *n == "rcrt1.o"
                     if shared && is_start {
@@ -599,7 +599,7 @@ pub class ELFArgs {
                 argv.push(ce)
             }
 
-            if tc.has_manifest && !tc.manifest.crt_end.empty() {
+            if tc.has_manifest && !tc.manifest.crt_end.is_empty() {
                 for *n in tc.manifest.crt_end {
                     ELFArgs::_crt(&tc, *n, &argv, &msgs)
                 }

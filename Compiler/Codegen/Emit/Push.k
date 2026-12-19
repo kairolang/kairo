@@ -445,7 +445,7 @@ extend EmitIR {
         } else if valued {
             s->spell(at, "if (" + flag + ") { return " + val + "; }")
         } else {
-            s->spell(at, "if (" + flag + ") { " + self._bare_return() + " }")
+            s->spell(at, "if (" + flag + ") { return; }")
         }
     }
 

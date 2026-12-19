@@ -12,7 +12,7 @@ class ArenaA {
     static fn alloc_zeroed(size: usize, align: usize) -> unsafe *u8 { return &null }
 }
 
-@set_global_allocator(ArenaA)
+@global_allocator(ArenaA)
 
 fn main() -> i32 { return twice_lib::two() }
 

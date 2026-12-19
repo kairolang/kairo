@@ -2,7 +2,7 @@
 // with boot services: a crash! writes its report to the UART the ACPI SPCR
 // table names (aarch64) or the SBI firmware's console (riscv64) and halts,
 // where it used to trap into the firmware's exception dump; a CPU fault
-// reaches the program's @signal_handler through the runtime's own trap
+// reaches the program's @handler(signal) through the runtime's own trap
 // vectors. (inputs/heap_program.k EBS, inputs/fault_ebs_program.k)
 
 // CHECK: after exit_boot_services: 16 MiB true, consistent true

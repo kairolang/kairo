@@ -22,7 +22,7 @@ class Counting {
     static fn realloc(ptr: unsafe *u8, o: usize, n: usize, align: usize) -> unsafe *u8 { resizes += 1; return System::realloc(ptr, o, n, align) }
 }
 
-@set_global_allocator(Counting)
+@global_allocator(Counting)
 
 @no_inline fn literal_copies() -> i32 {
     var a = "literal"

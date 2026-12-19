@@ -1,4 +1,4 @@
-// Kairo's layout of `@bitfield` records follows Microsoft's bit-field rule on
+// Kairo's layout of `@fieldwidth` records follows Microsoft's bit-field rule on
 // windows-gnu, as MinGW's C and C++ compilers do: a bit-field shares the open
 // unit only when its declared type has the unit's size and the bits are left,
 // and the field after it starts after the whole unit. The `eval if`s fold
@@ -13,40 +13,40 @@ struct Inner { var a: u16; var b: u8 }
 
 // Units of one and of four bytes, d in a unit of its own.
 struct Mixed {
-    @bitfield(3) var  a: u8
-    @bitfield(4) var  b: u8
-    @bitfield(20) var c: u32
-    @bitfield(20) var d: u32
+    @fieldwidth(3) var  a: u8
+    @fieldwidth(4) var  b: u8
+    @fieldwidth(20) var c: u32
+    @fieldwidth(20) var d: u32
     var               e: u8
 }
 
 // Types of different sizes never share; a bool and a u8-sized enum do.
-struct Sizes { @bitfield(4) var a: u8; @bitfield(4) var b: u16; var c: u8 }
+struct Sizes { @fieldwidth(4) var a: u8; @fieldwidth(4) var b: u16; var c: u8 }
 struct Flags {
-    @bitfield(1) var a: bool
-    @bitfield(2) var b: Mode
-    @bitfield(9) var c: Wide
+    @fieldwidth(1) var a: bool
+    @fieldwidth(2) var b: Mode
+    @fieldwidth(9) var c: Wide
     var              d: u8
 }
 
 // The unit is whole: one bit of a u64 takes eight bytes.
-struct Whole { @bitfield(1) var a: u64; var b: u8 }
+struct Whole { @fieldwidth(1) var a: u64; var b: u8 }
 
 // A plain field closes the unit, before and after a bit-field.
-struct Split { @bitfield(4) var a: u32; var b: u8; @bitfield(4) var c: u32; var d: u8 }
-struct Nest { @bitfield(3) var a: u16; var b: Inner; @bitfield(3) var c: u16; var d: u8 }
+struct Split { @fieldwidth(4) var a: u32; var b: u8; @fieldwidth(4) var c: u32; var d: u8 }
+struct Nest { @fieldwidth(3) var a: u16; var b: Inner; @fieldwidth(3) var c: u16; var d: u8 }
 
 // Packed: units at the next byte, still whole.
 @packed struct Packed {
     var               a: u8
-    @bitfield(33) var b: u64
-    @bitfield(31) var c: u64
-    @bitfield(1) var  d: u16
+    @fieldwidth(33) var b: u64
+    @fieldwidth(31) var c: u64
+    @fieldwidth(1) var  d: u16
     var               e: u8
 }
 
-@pack(2) struct Pack2 { @bitfield(3) var a: u8; @bitfield(3) var b: u16; var c: u32; var d: u8 }
-@align(16) struct Aligned { @bitfield(3) var a: u8; @bitfield(3) var b: u32; var c: u8 }
+@pack(2) struct Pack2 { @fieldwidth(3) var a: u8; @fieldwidth(3) var b: u16; var c: u32; var d: u8 }
+@align(16) struct Aligned { @fieldwidth(3) var a: u8; @fieldwidth(3) var b: u32; var c: u8 }
 
 enum <T> Opt { Some { v: T }, None }
 

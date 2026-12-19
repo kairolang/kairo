@@ -71,3 +71,20 @@ group = "optimization"
 
     the record's fields in the order that leaves the least padding: by alignment, then size, both widest first; fields that tie keep their declared order. an enum payload that starts after its tag fills the gap behind the tag first. under `-Wfield-order`, on a record the compiler stores in a better order than declared, the note lists the order the fields are stored in.
     """
+
+[OPT004]
+brief = "loop writes a static"
+group = "optimization"
+
+    [OPT004.R]
+    explain = """
+    # loop writes a static
+
+    a loop body assigns, compound-assigns, increments or decrements a `static`. another thread may read a static at any time, so LLVM neither keeps it in a register across iterations nor moves the stores out of the loop, and a loop that does this is not vectorised where the same loop over a local is.
+
+    only a direct write in the loop body is reported: a write through a call is not followed, and the remark does not say the loop would otherwise have vectorised. one remark per outermost loop. not reported for a const or thread static, a write inside a closure, or library code.
+
+    ## how to fix
+
+    count in a local and store it to the static after the loop.
+    """

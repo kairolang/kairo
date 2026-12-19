@@ -5,7 +5,7 @@
 //   (default) 16 threads count and note the core of each round: every core
 //             runs some; a thread that spins without yielding is preempted
 //             on the boot core, so main gets the core back and stops it
-//   CRASH     4 threads spin while another crashes: the @crash_handler runs
+//   CRASH     4 threads spin while another crashes: the @handler(crash) runs
 //             once and the spinners stand still while it runs
 // ../legacy/inputs/threads_smp.c names the core.
 
@@ -20,7 +20,7 @@ ffi "c" {
     fn threads_apic_id() -> u32
 }
 
-// the handler's own: a @crash_handler must not allocate
+// the handler's own: a @handler(crash) must not allocate
 fn put(s: *const u8, len: usize) {
     unsafe os_rt_say(s, len)
 }
@@ -81,7 +81,7 @@ fn spinner(arg: unsafe *void) {
     }
 }
 
-@crash_handler
+@handler(crash)
 @no_warn(SC391W)
 fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
     __builtin_atomic_fetch_add(&calls, 1, MemoryOrder::SeqCst)

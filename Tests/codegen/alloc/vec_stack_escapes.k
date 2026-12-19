@@ -133,7 +133,9 @@ fn return_vec(a: i32) -> [i32] {
 @no_inline
 fn return_slice(a: i32) -> [const i32;] {
     var v: [i32] = [a, a + 1]
-    return v[0..2]
+    unsafe {
+        return Slice<const i32>(v.data() as unsafe *const i32, 2)
+    }
 }
 
 @no_inline

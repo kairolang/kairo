@@ -296,7 +296,7 @@ extend CompilerInstance {
             return true
         }
 
-        var prefix = name.subslice(0, cut + 1)
+        var prefix = name[0..cut + 1].copy()
 
         for *other in LinkFS::list_dir(dir) {
             if *other == name || !other->starts_with(prefix) || !other->ends_with(".o") {
@@ -305,10 +305,7 @@ extend CompilerInstance {
 
             // Only <prefix><hash>.o; the slot hash already separates stems
             // that share a prefix, this is belt and braces.
-            var rest = other->subslice(
-                prefix.size(),
-                other->size() - prefix.size(),
-            )
+            var rest = (*other)[prefix.size()..].copy()
 
             if find(rest, "-", 0) != usize::MAX {
                 continue
@@ -576,22 +573,22 @@ extend CompilerInstance {
                 continue
             }
 
-            var line = text.subslice(start, i - start)
+            var line = text[start..i].copy()
             start = i + 1
             if line.starts_with("obj ") {
-                objs.push(dir.copy() + "/" + line.subslice(4, line.size() - 4))
+                objs.push(dir.copy() + "/" + line[4..].copy())
 
                 continue
             }
 
             if line.starts_with("ar ") {
-                archive = dir.copy() + "/" + line.subslice(3, line.size() - 3)
+                archive = dir.copy() + "/" + line[3..].copy()
                 continue
             }
 
             if line.starts_with("src ") {
                 // `src <mtime> <path>`: the path may hold spaces, the mtime not.
-                var rest       = line.subslice(4, line.size() - 4)
+                var rest       = line[4..].copy()
                 var sp:  usize = 0
                 while sp < rest.size() && rest.data()[sp] != (' ' as u8) {
                     sp += 1
@@ -601,8 +598,8 @@ extend CompilerInstance {
                     return false
                 }
 
-                var want = rest.subslice(0, sp)
-                var path = rest.subslice(sp + 1, rest.size() - sp - 1)
+                var want = rest[0..sp].copy()
+                var path = rest[sp + 1..].copy()
 
                 if f"{LinkFS::mtime(path)}" != want {
                     return false
@@ -723,10 +720,7 @@ extend CompilerInstance {
                 return false
             }
 
-            man += "obj " + o->subslice(
-                tmp.size() + 1,
-                o->size() - tmp.size() - 1,
-            ) + "\n"
+            man += "obj " + (*o)[tmp.size() + 1..].copy() + "\n"
         }
 
         man += f"src {LinkFS::mtime(env::exe_path())} {env::exe_path()}\n"

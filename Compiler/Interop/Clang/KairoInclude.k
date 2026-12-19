@@ -61,6 +61,7 @@ ffi "c++" import "clang/Lex/PPCallbacks.h"
 ffi "c++" import "clang/Lex/Token.h"
 ffi "c++" import "clang/AST/ASTConsumer.h"
 ffi "c++" import "Native/ClangFloat128.hh"
+ffi "c++" import "Native/ClangHostFlags.hh"
 ffi "c++" import "Native/ClangSemaAgree.hh"
 ffi "c++" import "memory"
 ffi "c++" import "llvm/ADT/ArrayRef.h"
@@ -244,12 +245,15 @@ pub class KairoIncludeHook {
 
         var why    = ""
         var layout = self._layout_flag()
+        var c_only = self._c_only_flag()
         if self._ci->getLangOpts().CPlusPlus == 0 {
             why = "a Kairo file can only be included from C++ or Objective-C++"
         } else if self._ci->getLangOpts().CPlusPlus20 == 0 {
             why = "including a Kairo file needs C++20 or later (kairo defaults to --cxx-std=c++23)"
         } else if !layout.is_empty() {
             why = f"the translation unit is compiled with {layout}, which changes the layout of types a Kairo file shares with it; build the C++ files that include a Kairo file without it"
+        } else if !c_only.is_empty() {
+            why = f"the translation unit is compiled with {c_only}, which applies to C only and has no effect on a C++ file or a Kairo file; build the C++ files that include a Kairo file without it"
         } else if self.source == &null {
             why = "no Kairo build to take it from"
         } else if !self.source->tokens_for(self._ci, fid, path, toks) {
@@ -314,6 +318,19 @@ pub class KairoIncludeHook {
 
         if self._ci->getLangOpts().PackStruct != 0 {
             return "-fpack-struct"
+        }
+
+        return ""
+    }
+
+    /// A flag of the host TU that clang accepts only for C: it does nothing
+    /// to this C++ file and nothing to the Kairo file included from it.
+    /// Warnings are the one kind clang takes silently for the wrong language.
+    priv fn _c_only_flag(self) -> string {
+        for var name in ["strict-prototypes", "c++-compat"] {
+            if kairo::host_has_warning(self._ci, kairo::sref(name)) {
+                return f"-W{name}"
+            }
         }
 
         return ""

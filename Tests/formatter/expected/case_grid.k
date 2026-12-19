@@ -19,9 +19,8 @@ pub fn is_binary_operator(kind: TokenKind) -> bool {
             return true
         } case TokenKind::KwOr, TokenKind::KwXor {
             return true
-        } default {
-            return false
         }
+        default { return false }
     }
 }
 
@@ -31,7 +30,7 @@ fn short(c: u8) -> i32 {
              9,  10, 11, 12, 13, 14, 15, 16,
              17, 18, 19, 20, 21, 22, 23, 24,
              25, 26, 27 => 1
-        case 0 => 0
+        case 0  => 0
         default => 2
     }
 }

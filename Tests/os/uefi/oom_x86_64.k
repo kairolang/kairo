@@ -1,4 +1,4 @@
-// A UEFI image with no @oom_handler that asks for more than the heap and
+// A UEFI image with no @handler(oom) that asks for more than the heap and
 // the firmware have (64 GiB) gets the default out-of-memory handler: its
 // message on the console, then the image exits (inputs/heap_program.k, OOM).
 

@@ -1,6 +1,6 @@
 // A value that owns memory leaving the allocator scope it was allocated in
 // is SC368E, with a note where the scope opens: from a function or block
-// with `@set_scoped_allocator` and after a hand-written __builtin_set_scoped_allocator.
+// with `@allocator` and after a hand-written __builtin_set_scoped_allocator.
 // A return (of a by-value parameter too: the rule goes by type), a panic,
 // a store to a static, through a parameter, to a local declared before the
 // scope opened (in an outer block, or earlier in the same block), and a
@@ -32,18 +32,18 @@ enum Shape { Named { s: string }, Empty }
 
 static kept: string = ""
 
-@set_scoped_allocator(Bump)
+@allocator(Bump)
 fn ret_local() -> string {
     var s = "built in the scope ................................".copy()
     return s
 }
 
-@set_scoped_allocator(Bump)
+@allocator(Bump)
 fn ret_param(s: string) -> string {
     return s
 }
 
-@set_scoped_allocator(Bump)
+@allocator(Bump)
 fn raise(k: i32) panic -> i32 {
     if k > 0 {
         panic Oops("in the scope")
@@ -51,19 +51,19 @@ fn raise(k: i32) panic -> i32 {
     return 0
 }
 
-@set_scoped_allocator(Bump)
+@allocator(Bump)
 fn to_static() {
     var s = "to a static ......................................".copy()
     kept = s
 }
 
-@set_scoped_allocator(Bump)
+@allocator(Bump)
 fn through_param(out: *string) {
     var s = "through a parameter ...............................".copy()
     *out = s
 }
 
-@set_scoped_allocator(Bump)
+@allocator(Bump)
 fn static_local() -> usize {
     var s = "a static local's initializer ......................".copy()
     static once: string = s
@@ -72,17 +72,17 @@ fn static_local() -> usize {
 
 fn outer_local() -> usize {
     var outer = ""
-    @set_scoped_allocator(Bump) {
+    @allocator(Bump) {
         var s = "to an outer local ..................................".copy()
         outer = s
     }
     return outer.size()
 }
 
-@set_scoped_allocator(Bump)
+@allocator(Bump)
 fn inner_block() -> usize {
     var outer = ""
-    @set_scoped_allocator(Bump) {
+    @allocator(Bump) {
         var s = "an inner scope's value in the outer scope's local ..".copy()
         outer = s
     }
@@ -97,42 +97,42 @@ fn hand_written() -> string {
     return s
 }
 
-@set_scoped_allocator(Bump)
+@allocator(Bump)
 fn ret_nullable() -> string? {
     var s = "a nullable ........................................".copy()
     return s
 }
 
-@set_scoped_allocator(Bump)
+@allocator(Bump)
 fn ret_tuple() -> (string, i32) {
     var t = ("a tuple ...........................................".copy(), 1)
     return t
 }
 
-@set_scoped_allocator(Bump)
+@allocator(Bump)
 fn ret_vector() -> [string] {
     var v: [string] = []
     v.push("a vector ..........................................".copy())
     return v
 }
 
-@set_scoped_allocator(Bump)
+@allocator(Bump)
 fn ret_enum() -> Shape {
     var e = Shape::Named { s: "an enum payload ...................................".copy() }
     return e
 }
 
-@set_scoped_allocator(Bump)
+@allocator(Bump)
 fn ret_fstring(n: i32) -> string {
     return f"{n} items, formatted in the scope"
 }
 
-@set_scoped_allocator(Bump)
+@allocator(Bump)
 fn fstring_to_static(n: i32) {
     kept = f"{n}"
 }
 
-@set_scoped_allocator(Bump)
+@allocator(Bump)
 fn ret_literal() -> string {
     return "a plain literal is not allocated"
 }

@@ -9,9 +9,9 @@ fn main() -> i32 {
     for var i: i64 = 0; i < n; i += 1 {
         var d = (i as f64) * 0.37 + 0.001
         var s = f"{d}"
-        chars += s.length()
+        chars += s.size()
         var t = f"{i * 7919}"
-        chars += t.length()
+        chars += t.size()
     }
     println(f"{chars}")
     return 0

@@ -212,9 +212,10 @@ pub class SysGen {
             )
         }
 
-        var lock = SysLock()
-        if !lock.acquire(c.lock_path(p.key)) {
-            return out.fail(f"cannot lock {c.lock_path(p.key)}", "")
+        var lock     = SysLock()
+        var lock_why = ""
+        if !lock.acquire(c.lock_path(p.key), &lock_why) {
+            return out.fail(f"cannot lock {c.lock_path(p.key)}: {lock_why}", "")
         }
 
         // After the lock: a concurrent ensure of this key that held it may
@@ -1230,6 +1231,12 @@ pub class SysGen {
             }
 
             if !ok {
+                // a stage that stops without a reason would print as an
+                // empty P009E
+                if out.message.is_empty() {
+                    out.fail("the stage gave no reason", "")
+                }
+
                 if out.status == SYS_STATUS_FAILED {
                     var log = st.fail(out.message)
                     out.message = f"stage {name} failed: {out.message} (log: {log})"

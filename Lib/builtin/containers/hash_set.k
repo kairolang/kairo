@@ -171,14 +171,16 @@ extend <T impl Hash> HashSet<T> {
         return s
     }
 
-    /// From any foreign range a `for x in r` loop accepts whose elements
-    /// are `T` (`cxx::std::unordered_set<T>`, `cxx::std::set<T>`, a C++
-    /// vector, ...). Names no C++ type. See NOTES.md change 12 for the bound.
-    pub static fn <R> from_range(const r: R) -> Self {
-        // STUB-BLOCKED(unbounded-range): `for x in r` over a parameter with
-        // no bound is SC095E ('const R' is not iterable), and R has no bound
-        // to call through.
-        __builtin_trap()
+    /// From any iterator whose items are `T` (a generator, a chain from
+    /// `iter`, ...); a repeated element is kept once. A C++ container is
+    /// walked by the caller first.
+    pub static fn <J impl Iterator> from_range(it: J) -> Self requires __builtin_is_same<J::Item, T>() {
+        var hint: usize = 0
+        eval if J impl ExactSize {
+            hint = it.remaining()
+        }
+
+        return HashSet<T>::from_iter(move(it), hint)
     }
 
     pub inline fn size(const self) -> usize {

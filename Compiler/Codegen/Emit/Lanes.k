@@ -732,6 +732,30 @@ extend EmitIR {
         var *bc? = bitcast_callee(n)
         if bc != &null && decl_in_library(bc) && self._in_eval() {
             var *s = self._cg->out()
+            // a wide float class and its encoding: the class's own field,
+            // since the backend's evaluator cannot bit cast a _BitInt
+            if self._wide_float(n->args[0]->type_) && !self._wide_float(n->type_) {
+                s->spell(
+                    n->range,
+                    "static_cast<" + self._spell._type(n->type_) + ">((",
+                )
+
+                self.emit(n->args[0])
+                s->spell(n->range, ").bits)")
+                return true
+            }
+
+            if self._wide_float(n->type_) && !self._wide_float(n->args[0]->type_) {
+                s->spell(
+                    n->range,
+                    self._spell.qualifier(canon_unqual(n->type_)) + "::from_bits(",
+                )
+
+                self.emit(n->args[0])
+                s->spell(n->range, ")")
+                return true
+            }
+
             s->spell(
                 n->range,
                 LowerTargets::clang_bit_cast() + "(" + self._spell._type(
@@ -789,7 +813,7 @@ extend EmitIR {
             return true
         }
 
-        var form = name.subslice(15, name.size() - 15).copy()
+        var form = name[15..].copy()
         if form == "is_vector" || form == "is_mask" || form == "lane_count" {
             self._lane_query(n, form)
             return true
@@ -831,7 +855,7 @@ extend EmitIR {
             }
         } else if form.starts_with("reduce_") {
             // add and mul take the scalar unit's path, min and max theirs
-            var ro   = _reduce_op(form.subslice(7, form.size() - 7))
+            var ro   = _reduce_op(form[7..].copy())
             var flag = if (ro <= 1) => (LANE_PATH_SCALAR) else => LANE_PATH_MINMAX
             helper = "red"
             targs  = f"<{ro}, {_path_arg(n, flag)}>"

@@ -44,6 +44,7 @@ import AST::LangItems::{
     HandlerKind,
     LangMembers,
     LowerTargets,
+    entry_point_name,
     to_string,
 }
 import AST::Node::Base::{
@@ -142,7 +143,7 @@ extend EmitIR {
                 // An out-of-line `eval fn C::f` is C's: its record's pass
                 // writes it (_record_bodies). Marked done on this path, that
                 // pass skips it and nothing defines it.
-                if cast<FunctionDecl>(d)->is_eval()
+                if self._compile_time(cast<FunctionDecl>(d))
                     && self._pass != EmitPass::EvalRecords
                     && !self._done(cast<FunctionDecl>(d))
                     && Speller::member_owner(cast<FunctionDecl>(d)) == &null {
@@ -176,7 +177,7 @@ extend EmitIR {
                 return
             }
         } else if d->kind == DeclKind::FunctionDecl
-            && cast<FunctionDecl>(d)->is_eval()
+            && self._compile_time(cast<FunctionDecl>(d))
             && self._done(cast<FunctionDecl>(d)) {
             return
         }
@@ -497,28 +498,22 @@ extend EmitIR {
             }
         }
 
-        var at          = Speller::at(n)
-        var is_main     = ext == &null && self._spell.is_main(n)
-        var wrap:   u32 = 0
-        if !is_main {
-            wrap = self._open_ns(n, at)
-        }
+        var at        = Speller::at(n)
+        var wrap: u32 = self._open_ns(n, at)
 
         // One merged list: the extension's parameters, then the member's.
         var head  = self._spell.template_head(n)
         var templ = self._templated_inline(head)
         // Spelled on the definition too, not left to the interface's
         // declaration: the definition alone must say what symbol it is.
-        if ext == &null && !is_main {
+        if ext == &null {
             head += Speller::c_linkage(n)
         }
 
         // As the interface's declaration (a definition with no earlier
         // declaration is the function's first).
-        if !is_main {
-            head += self._spell.fn_attrs(n)
-            self._cc_mark(n)
-        }
+        head += self._spell.fn_attrs(n)
+        self._cc_mark(n)
 
         head += EmitIR::_frame_attr(n->dynamic_frame)
 
@@ -528,7 +523,7 @@ extend EmitIR {
         // Only in the function's own TU: an `inline` body is written into
         // every TU that imports it, and the C symbol must be defined once.
         var own = Speller::tu_of(n) == self._cg->tu
-        var xname = if (ext == &null && !is_main && own) => (AttrFacts::export_name(n)) else => ""
+        var xname = if (ext == &null && own) => (AttrFacts::export_name(n)) else => ""
         var x_self = !xname.is_empty()
             && Speller::c_linkage(n).size() > 0
             && xname == self._spell.leaf(n)
@@ -540,16 +535,14 @@ extend EmitIR {
         // every TU that declares it defines it, its own TU included, with the
         // same text, and the linker keeps one. A template is C++ `inline`
         // too (_templated_inline).
-        if (n->is_inline() || templ) && !is_main {
+        if n->is_inline() || templ {
             head += "inline "
         }
 
-        // Compiler/Spec/Eval.md#eval-fn: the definition repeats the interface's `consteval`.
-        if n->is_eval() && !is_main {
-            head += "consteval "
-        }
+        // the definition repeats the interface's `consteval` / `constexpr`
+        head += Speller::compile_time_kw(n)
 
-        head += (if (is_main) => ("int") else => self._spell.declared_return(n))
+        head += self._spell.declared_return(n)
         head += " "
         if ext != &null {
             head += self._spell.ext_scope_name(ext) + "::"
@@ -564,7 +557,7 @@ extend EmitIR {
             head += " noexcept"
         }
 
-        if !is_main && self._spell.line_body_elided(n) {
+        if self._spell.line_body_elided(n) {
             self._cg->out()->spell(at, head + ";")
             self._close_ns(n->range, wrap)
             return
@@ -575,6 +568,10 @@ extend EmitIR {
         self._terminating_body(n, ext, at)
         self._push_twin_free(n, ext, at)
         self._close_ns(n->range, wrap)
+        if ext == &null && own && self._spell.is_entry(n) {
+            self._entry_thunk(n, at)
+        }
+
         self._deducing_def(
             n,
             ext,
@@ -628,6 +625,52 @@ extend EmitIR {
             self._cg->out()->spell(at, all[i])
             self._close_ns(f->range, wrap)
         }
+    }
+
+    /// The program's entry, written in the TU of a file the command line
+    /// names (Speller::is_entry): the global `int main` takes the arguments
+    /// the file's `main` takes and calls it, `::ns::main`, which is an
+    /// ordinary function of its module. A `main` with no result returns 0.
+    priv fn _entry_thunk(self, n: *FunctionDecl, at: SourceRange) {
+        var ns   = self._spell.ns_segments(n)
+        var qual = "::"
+        if ns.size() > 0 {
+            qual += self._spell.ns_join(ns) + "::"
+        }
+
+        qual += self._spell.leaf(n)
+        var args  = ""
+        var first = true
+        for var i: usize = 0; i < n->params.size(); ++i {
+            var *p = n->params[i]
+            if is_null_addr(p) || p->is_self {
+                continue
+            }
+
+            if !first {
+                args += ", "
+            }
+
+            first = false
+            args += self._spell.param_name(p, Speller::fid_of(n))
+        }
+
+        var call = qual + "(" + args + ")"
+        var body = "return static_cast<int>(" + call + ");"
+        if self._spell.declared_return(n) == "void" {
+            body = call + "; return 0;"
+        }
+
+        var head = "int " + entry_point_name() + "(" + self._params_text(
+            n,
+            &null,
+        ) + ")"
+        if n->no_unwind {
+            head += " noexcept"
+        }
+
+        self._cg->out()->spell(at, head + " { " + body + " }")
+        self._cg->out()->brk()
     }
 
     /// The C function `@export(xname)` asks for: `extern "C"`, so its

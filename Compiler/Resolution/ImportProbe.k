@@ -1209,7 +1209,7 @@ pub class ImportResolver {
         var leaf    = parts[parts.size() - 1].copy()
         var dot_pos = rfind_byte(leaf, ('.' as u8))
         if dot_pos != leaf.size() {
-            leaf = leaf.subslice(0, dot_pos)
+            leaf = leaf[0..dot_pos].copy()
         }
 
         parts[parts.size() - 1] = leaf.copy()

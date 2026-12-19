@@ -824,7 +824,7 @@ pub class SemaContext {
     /// alone. Untyped for the same import-cycle reason as `lifecycle`.
     pub var effects: unsafe *void = &null
 
-    /// The statements `@set_scoped_allocator` put at the head of a body
+    /// The statements `@allocator` put at the head of a body
     /// (`*Stmt` as u64): each guard, and a transfer constructor's takeover
     /// of its source's arena (ScopedAllocatorExpand, ScopedArenaMethods).
     /// They belong to the object's life, not to the part of a constructor
@@ -1015,6 +1015,12 @@ pub class SemaContext {
     /// ran. One writer, ScriptLowering; one reader, the driver, which
     /// rejects two scripts linked into one program by these ranges.
     pub var script_at: SourceRange = SourceRange::invalid()
+
+    /// The name of the `fn main` a root input (script_root) writes; invalid
+    /// for any other TU, a script, or a file without one. One writer,
+    /// ScriptLowering; one reader, the driver, which rejects two entries in
+    /// one program by these ranges and script_at.
+    pub var main_at: SourceRange = SourceRange::invalid()
 
     /// diag->error_count() at construction; errored() reports only errors
     /// sema itself produced (parse errors already gated the run).
@@ -1313,6 +1319,42 @@ pub class SemaContext {
         }
 
         self._lower = step
+    }
+
+    /// Gives `to`, the node a lowering built in place of `from`, the transfer
+    /// records MoveCheck made for `from`. CopyMoveLowering reads them by node,
+    /// so a pass that runs before it and replaces a marked node with another
+    /// carries them over, or the move is a copy the backend refuses.
+    pub fn carry_move_sites(self, from: *Expr, to: *Expr) {
+        var a = from as usize as u64
+        var b = to as usize as u64
+        if self.move_sites.count(a) != 0 {
+            self.move_sites.insert(b)
+        }
+
+        if self.instance_move_sites.count(a) != 0 {
+            self.instance_move_sites.insert(b)
+        }
+
+        if self.kept_move_sites.count(a) != 0 {
+            self.kept_move_sites.insert(b)
+        }
+
+        if self.forward_sites.count(a) != 0 {
+            self.forward_sites.insert(b)
+        }
+
+        var hand = self.hand_sites.find(a)
+        if hand != self.hand_sites.end() {
+            var to_param = hand->second
+            self.hand_sites[b] = to_param
+        }
+
+        var taker = self.forward_takers.find(a)
+        if taker != self.forward_takers.end() {
+            var call = taker->second
+            self.forward_takers[b] = call
+        }
     }
 
     /// Sema::_stage_lowerings, after its last pass: every step ran.
@@ -1955,24 +1997,36 @@ pub class SemaContext {
             // A context made for a TU already past T has no flag to set.
             var ready = self.conformance_ready
                 || (self.phase as u8) >= (SemaPhase::TypesResolved as u8)
+            // a size nobody can give yet is left open, not recorded: the
+            // first answer an entry holds stays, and a cycle of imports can
+            // ask before the record's file resolved its fields
+            var kept  = PartialQuestions()
+            var stuck = false
             for var i: usize = 0; i < qs.at.size(); ++i {
-                if oracle == &null {
-                    continue
-                }
-
-                if !ready {
+                var binds: [*Type?]
+                qs.binds_of(i, &binds)
+                var measure = !isa<ConstraintExpr>(qs.at[i])
+                if oracle != &null && (measure || ready) {
+                    qs.v[i] = oracle->answer(qs.spec[i], qs.at[i], &binds)
+                    if measure && !ready && qs.v[i] < 0 {
+                        stuck = true
+                        continue
+                    }
+                } else if oracle != &null {
                     qs.v[i]     = 1
                     qs.early[i] = true
                     self.note_early_partial(e, SourceRange::invalid())
-                    continue
                 }
 
-                var binds: [*Type?]
-                qs.binds_of(i, &binds)
-                qs.v[i] = oracle->conformance(qs.spec[i], qs.at[i], &binds)
+                kept.add(qs.spec[i], qs.at[i], binds)
+                kept.v[kept.v.size() - 1]         = qs.v[i]
+                kept.early[kept.early.size() - 1] = qs.early[i]
             }
 
-            self.instances->settle(e, &qs, false)
+            self.instances->settle(e, &kept, false)
+            if stuck {
+                return
+            }
         }
     }
 
@@ -1997,6 +2051,10 @@ pub class SemaContext {
     fn undecided_partial_note(self, e: *InstanceEntry) -> string {
         if e->undecided_conformance {
             return "its 'requires' clause names a conformance that cannot be decided for these arguments here; a member that would meet the interface may not be visible in this file"
+        }
+
+        if e->undecided_measure {
+            return "its 'requires' clause reads the 'sizeof' or 'alignof' of a type whose layout is not known here: a C++ type, a generic instance that is not zero-sized, or a class with a base"
         }
 
         return "its 'requires' clause is decided at compile time only from literals and the 'sizeof' / 'alignof' of builtins, pointers and arrays of them"

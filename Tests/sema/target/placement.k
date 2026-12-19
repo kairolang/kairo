@@ -77,9 +77,9 @@ class Square impl Shape {
     fn area(const self) -> i32 { return self.side * self.side }
 }
 
-// CHECK: placement.k:[[@LINE+1]]:1: error [SC143E]: '@target' cannot be on a '@crash_handler' function
+// CHECK: placement.k:[[@LINE+1]]:1: error [SC143E]: '@target' cannot be on a '@handler(crash)' function
 @target("avx2")
-@crash_handler
+@handler(crash)
 fn on_crash(msg: *const u8, len: usize, code: i32) -> ! { while true { } }
 
 // CHECK: placement.k:[[@LINE+1]]:1: error [SC143E]: '@target' applies only to a function

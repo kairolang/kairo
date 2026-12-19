@@ -983,7 +983,7 @@ pub class DepScanner {
             }
 
             // An allocation attribute (`@create`, `@free`, ...,
-            // `@set_scoped_allocator`): spelled as the parser matches them. A
+            // `@allocator`): spelled as the parser matches them. A
             // macro that expands to one is not seen here (the scan does not
             // expand); such a file needs the import written.
             if k == TokenKind::OpAt && src.peek(1).kind == TokenKind::LitIdentifier {

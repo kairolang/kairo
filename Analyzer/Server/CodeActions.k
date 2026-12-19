@@ -343,7 +343,7 @@ extend Server {
             le += 1
         }
 
-        var line = md.subslice(ls, le - ls)
+        var line = md[ls..le].copy()
         // The head comes first: attributes, whose arguments have their own
         // `(` (`@align(8) struct P`), so they are stepped over whole.
         while line.starts_with("@") {
@@ -375,13 +375,13 @@ extend Server {
                 k += 1
             }
 
-            line = line.subslice(k, line.size() - k)
+            line = line[k..].copy()
         }
 
         // A type's hover opens its body on the same line: `class Box {`.
         var brace = find_from(line, " {", 0)
         if brace != usize::MAX {
-            line = line.subslice(0, brace)
+            line = line[0..brace].copy()
         }
 
         // A type's head names its bases after its own name
@@ -395,7 +395,7 @@ extend Server {
         if (bases != usize::MAX)
             && (!line.starts_with("fn "))
             && (find_from(line, " fn ", 0) == usize::MAX) {
-            line = line.subslice(0, bases)
+            line = line[0..bases].copy()
         }
 
         // the word before `(`, or the last word of the line
@@ -417,6 +417,6 @@ extend Server {
             return line
         }
 
-        return line.subslice(b, stop - b)
+        return line[b..stop].copy()
     }
 }

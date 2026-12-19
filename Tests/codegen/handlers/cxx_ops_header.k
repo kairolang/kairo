@@ -1,6 +1,6 @@
 // The C++ allocation operators of a program with handlers: a null block
-// asks the program's `@oom_handler` first and allocates again for as long as
-// it answers true; false goes to the program's `@crash_handler` with the
+// asks the program's `@handler(oom)` first and allocates again for as long as
+// it answers true; false goes to the program's `@handler(crash)` with the
 // out-of-memory message, in place of the runtime's crash entry.
 import builtin::base::alloc::*
 
@@ -9,12 +9,12 @@ pub class Point {
     pub fn Point(self, x: i32) { self.x = x }
 }
 
-@oom_handler
+@handler(oom)
 fn on_oom(size: usize, align: usize) -> bool {
     return false
 }
 
-@crash_handler
+@handler(crash)
 fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
     while true { }
 }

@@ -286,35 +286,25 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     /// `IoError` of `kind`, with `code`.
     @cold_path @no_inline
     pub fn fail_net_kind(kind: ErrorKind, code: i32) panic(NetError!) {
-        if kind == ErrorKind::NotFound {
-            panic NotFound { code: code }
+        match kind {
+            case ErrorKind::NotFound {
+                panic NotFound { code: code }
+            } case ErrorKind::PermissionDenied {
+                panic PermissionDenied { code: code }
+            } case ErrorKind::ConnectionRefused {
+                panic ConnectionRefused { code: code }
+            } case ErrorKind::ConnectionReset {
+                panic ConnectionReset { code: code }
+            } case ErrorKind::TimedOut {
+                panic TimedOut { code: code }
+            } case ErrorKind::OutOfMemory {
+                panic OutOfMemory { code: code }
+            } case ErrorKind::Unsupported {
+                panic Unsupported { code: code }
+            } default {
+                panic IoError { kind: kind, code: code }
+            }
         }
-
-        if kind == ErrorKind::PermissionDenied {
-            panic PermissionDenied { code: code }
-        }
-
-        if kind == ErrorKind::ConnectionRefused {
-            panic ConnectionRefused { code: code }
-        }
-
-        if kind == ErrorKind::ConnectionReset {
-            panic ConnectionReset { code: code }
-        }
-
-        if kind == ErrorKind::TimedOut {
-            panic TimedOut { code: code }
-        }
-
-        if kind == ErrorKind::OutOfMemory {
-            panic OutOfMemory { code: code }
-        }
-
-        if kind == ErrorKind::Unsupported {
-            panic Unsupported { code: code }
-        }
-
-        panic IoError { kind: kind, code: code }
     }
 
     /// A condition the firmware gives no status for, found by sys itself:
@@ -322,23 +312,23 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     /// set as that type, else an `IoError` of `kind`, each with `code`.
     @cold_path @no_inline
     pub fn fail_fs_kind(kind: ErrorKind, code: i32, exists: bool) panic(FsError!) {
-        if exists || kind == ErrorKind::AlreadyExists {
+        if exists {
             panic AlreadyExists { code: code }
         }
 
-        if kind == ErrorKind::NotFound {
-            panic NotFound { code: code }
+        match kind {
+            case ErrorKind::AlreadyExists {
+                panic AlreadyExists { code: code }
+            } case ErrorKind::NotFound {
+                panic NotFound { code: code }
+            } case ErrorKind::PermissionDenied {
+                panic PermissionDenied { code: code }
+            } case ErrorKind::Unsupported {
+                panic Unsupported { code: code }
+            } default {
+                panic IoError { kind: kind, code: code }
+            }
         }
-
-        if kind == ErrorKind::PermissionDenied {
-            panic PermissionDenied { code: code }
-        }
-
-        if kind == ErrorKind::Unsupported {
-            panic Unsupported { code: code }
-        }
-
-        panic IoError { kind: kind, code: code }
     }
 }
 
@@ -413,65 +403,55 @@ pub fn oom() {
 @cold_path @no_inline
 pub fn fail_fs(code: i32) panic(FsError!) {
     const t = translate(code)
-    if t.cond == Cond::NotFound {
-        panic NotFound { code: code }
+    match t.cond {
+        case Cond::NotFound {
+            panic NotFound { code: code }
+        } case Cond::AlreadyExists {
+            panic AlreadyExists { code: code }
+        } case Cond::PermissionDenied {
+            panic PermissionDenied { code: code }
+        } case Cond::Unsupported {
+            panic Unsupported { code: code }
+        } default {
+            panic IoError { kind: demoted(t), code: code }
+        }
     }
-
-    if t.cond == Cond::AlreadyExists {
-        panic AlreadyExists { code: code }
-    }
-
-    if t.cond == Cond::PermissionDenied {
-        panic PermissionDenied { code: code }
-    }
-
-    if t.cond == Cond::Unsupported {
-        panic Unsupported { code: code }
-    }
-
-    panic IoError { kind: demoted(t), code: code }
 }
 
 /// Raises `code` as the mem set.
 @cold_path @no_inline
 pub fn fail_mem(code: i32) panic(MemError!) {
     const t = translate(code)
-    if t.cond == Cond::OutOfMemory {
-        panic OutOfMemory { code: code }
+    match t.cond {
+        case Cond::OutOfMemory {
+            panic OutOfMemory { code: code }
+        } case Cond::PermissionDenied {
+            panic PermissionDenied { code: code }
+        } case Cond::Unsupported {
+            panic Unsupported { code: code }
+        } default {
+            panic IoError { kind: demoted(t), code: code }
+        }
     }
-
-    if t.cond == Cond::PermissionDenied {
-        panic PermissionDenied { code: code }
-    }
-
-    if t.cond == Cond::Unsupported {
-        panic Unsupported { code: code }
-    }
-
-    panic IoError { kind: demoted(t), code: code }
 }
 
 /// Raises `code` as the spawn set.
 @cold_path @no_inline
 pub fn fail_spawn(code: i32) panic(SpawnError!) {
     const t = translate(code)
-    if t.cond == Cond::NotFound {
-        panic NotFound { code: code }
+    match t.cond {
+        case Cond::NotFound {
+            panic NotFound { code: code }
+        } case Cond::PermissionDenied {
+            panic PermissionDenied { code: code }
+        } case Cond::OutOfMemory {
+            panic OutOfMemory { code: code }
+        } case Cond::Unsupported {
+            panic Unsupported { code: code }
+        } default {
+            panic IoError { kind: demoted(t), code: code }
+        }
     }
-
-    if t.cond == Cond::PermissionDenied {
-        panic PermissionDenied { code: code }
-    }
-
-    if t.cond == Cond::OutOfMemory {
-        panic OutOfMemory { code: code }
-    }
-
-    if t.cond == Cond::Unsupported {
-        panic Unsupported { code: code }
-    }
-
-    panic IoError { kind: demoted(t), code: code }
 }
 
 /// Raises a call's bad input as the spawn set, with the kind set here: a

@@ -30,7 +30,6 @@ import AST::LangItems::{
     LangAttrs,
     LowerTargets,
     builtin_root_name,
-    entry_point_name,
     std_root_spelling,
 }
 import AST::Node::Base::{
@@ -450,26 +449,24 @@ extend Speller {
         return tu->ctx->module_base.segments.size() == 0
     }
 
-    /// `d` is the program's `main`: a free function named `main` at file
-    /// scope, in ANY TU. Emitted as the global `int main`, never in a
-    /// namespace and never in a header. A `main` is the program's wherever its
-    /// file sits, because every input is a module. One in a `module foo
-    /// { }` block is `foo::main`, an ordinary function.
+    /// `d` is the program's entry: a `main` (is_main) of a file the command
+    /// line names (TranslationUnit::root_input). Its TU also writes the global
+    /// `int main`, which calls the ordinary function `ns::main` that every
+    /// `main` is. A `main` only an import reached is that function alone.
+    fn is_entry(self, d: *Decl?) -> bool {
+        if !self.is_main(d) {
+            return false
+        }
+
+        var *tu? = Speller::tu_of(d)
+        return tu != &null && tu->root_input
+    }
+
+    /// `d` is a free function named `main` at file scope, in ANY TU: an
+    /// ordinary function of its module, `ns::main` (a `main` in a `module foo
+    /// { }` block is `foo::main`, and is not this).
     fn is_main(self, d: *Decl?) -> bool {
-        if d == &null || !isa<Declarations::FunctionDecl>(d) {
-            return false
-        }
-
-        if cast<Declarations::FunctionDecl>(d)->is_method() {
-            return false
-        }
-
-        var *dc? = d->semantic_dc
-        if dc == &null || !dc->is_translation_unit() {
-            return false
-        }
-
-        return self.leaf(d) == entry_point_name()
+        return DeclFacts::decl_is_file_main(d, self._cg->ctx)
     }
 
     /// `s` as one C++ identifier: anything else becomes `_`, a leading
@@ -1126,7 +1123,7 @@ extend Speller {
                 && q.data()[i - 1] == (':' as u8)
                 && q.data()[i - 2] == (':' as u8) {
                 // The text before the segment ends in `::`; drop it.
-                return q.subslice(0, i - 2)
+                return q[0..i - 2].copy()
             }
         }
 

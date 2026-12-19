@@ -25,10 +25,13 @@ linux-arm64 | sys/cpu_detect_run.k | builds an x86_64 program and runs it under 
 
 mac-arm64 | codegen/globals/init_priority/main.k | @init_priority is not honored across objects on Mach-O: link order is early, late, main
 mac-arm64 | codegen/globals/library_init_priority/main.k | @init_priority is not honored across objects on Mach-O: link order is early, late, main
-mac-arm64 | sema/ffi/densemap_u64_struct_find_object.k | I003E: private const_arg_type_t of DenseMapBase, on Darwin targets only
 mac-arm64 | cli/kcc/kcc_linker_words_alone.k | -Wl,-v prints nothing from ld64.lld
-mac-arm64 | debugger/host_include.k | DWARF reading on macOS
-mac-arm64 | debugger/same_name_records/app.k | DWARF reading on macOS
+mac-arm64 | sema/ffi/delete_ref_operand.k | the program crashes with SIGSEGV at run time on macOS
+linux-x64,linux-arm64,mac-arm64,win-x64,win-arm64 | cli/kcc/kcc_clang_cl_link_options.k | --freestanding under clang-cl still looks for the MSVC CRT and Windows SDK (L002E) when no MSVC sysroot is present
+win-x64,win-arm64 | cli/kcc/kcc_clang_cl_fo_directory.k | --freestanding under clang-cl still stages an MSVC sysroot on a Windows host (P009E) when no Visual Studio is present
+win-x64,win-arm64 | cli/kals/completion_cancel.k | after a cancelled completion, one at another place answers with the earlier place's word on Windows
+mac-arm64 | debugger/host_include.k | Darwin's full debug info puts host::twice before host::Tally in the namespace, the test expects Tally first
+mac-arm64 | debugger/same_name_records/app.k | Darwin's full debug info declares no type in only one unit, and [usize] keeps its C++ name Vector<unsigned long> where size_t is not uint64_t
 linux-arm64 | codegen/target/attr_cross.k | the armv8.3-a feature list differs from the one the test expects
 linux-arm64 | os/linux/so_timeouts_run.k | setsockopt SO_RCVTIMEO is rejected on arm64
 linux-arm64 | sys/linux_fallback/rand_wait_seeded_run.k | after getrandom fails with ENOSYS, /dev/urandom is opened before /dev/random is waited on

@@ -59,7 +59,7 @@ fn main() -> i32 {
 // CXX-NEXT:  Pinned({{.*}}Pinned&& other) noexcept = delete;
 // CXX:       template<class T> class Cell {
 // CXX:       Cell({{.*}}Cell<T>& other) noexcept = default;
-// CXX-NEXT:  T get() const noexcept requires({{.*}}sizeof(T){{.*}}8{{.*}});
+// CXX-NEXT:  T get() const noexcept requires({{.*}}__kairo_sizeof<T>{{.*}}8{{.*}});
 
 // RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR-LABEL: CODEGEN C++: {{.*}}special_members.k
@@ -70,7 +70,7 @@ fn main() -> i32 {
 // IR-NOT:   Pinned::Pinned({{.*}}other)
 // IR:       Cell<T>::Cell(T v) noexcept
 // IR-NOT:   Cell<T>::Cell({{.*}}other)
-// IR:       Cell<T>::get() const noexcept requires({{.*}}sizeof(T){{.*}}8{{.*}}) {
+// IR:       Cell<T>::get() const noexcept requires({{.*}}__kairo_sizeof<T>{{.*}}8{{.*}}) {
 
 // REQUIRES: clang
 // RUN: rm -rf %t.d && mkdir -p %t.d

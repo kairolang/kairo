@@ -1,4 +1,4 @@
-// Two threads divide by zero on one core in a program whose @crash_handler
+// Two threads divide by zero on one core in a program whose @handler(crash)
 // yields while it writes its report from the core's fault stack. The crash
 // stops every thread but its owner, those on the owner's core included, so
 // the handler's yields come back to it: no second fault takes the fault

@@ -35,6 +35,7 @@ import Optimize::KairoPass::{
     KairoPass,
     PassPoint,
 }
+import Optimize::RetForward::RetForward
 import Optimize::SpecDevirt::SpecDevirt
 import Optimize::StripMine::StripMine
 import Optimize::VecStack::VecStack
@@ -83,6 +84,7 @@ pub fn kairo_passes() -> [KairoPassInfo] {
         info_of<AllocModel>(),
         info_of<AllocSplit>(),
         info_of<GuardHoist>(),
+        info_of<RetForward>(),
         info_of<DebugNames>(),
         info_of<VecStack>(),
         unrolling_info_of<StripMine>(),

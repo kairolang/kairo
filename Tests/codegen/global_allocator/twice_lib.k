@@ -8,6 +8,6 @@ class ArenaB {
     static fn alloc_zeroed(size: usize, align: usize) -> unsafe *u8 { return &null }
 }
 
-@set_global_allocator(ArenaB)
+@global_allocator(ArenaB)
 
 pub fn two() -> i32 { return 2 }

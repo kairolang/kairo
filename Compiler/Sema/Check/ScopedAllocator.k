@@ -1,6 +1,6 @@
 /// --- The Kairo Project ----------------- Sema/Check/ScopedAllocator.k --- ///
 ///
-/// The rules of `@set_scoped_allocator(A)` on the nodes it may stand on;
+/// The rules of `@allocator(A)` on the nodes it may stand on;
 /// AttributeCheck calls in for each use and reports every other position as
 /// a misplaced attribute (SC143E).
 ///
@@ -162,7 +162,7 @@ pub class ScopedAllocatorCheck {
         }
     }
 
-    /// `e` is the last `@set_scoped_allocator` written on `d`.
+    /// `e` is the last `@allocator` written on `d`.
     priv fn _innermost(self, d: *Decl, e: *AnnotationEntry) -> bool {
         var last: *AnnotationEntry? = null
         for var i: usize = 0; i < d->annotations.size(); ++i {
@@ -184,7 +184,7 @@ pub class ScopedAllocatorCheck {
             return true
         }
 
-        var at  = LangAttrs::at(LangAttrs::set_scoped_allocator())
+        var at  = LangAttrs::at(LangAttrs::allocator())
         var why = "its argument must be a type"
         if e->args.size() == 0 {
             why = "it has none"
@@ -198,7 +198,7 @@ pub class ScopedAllocatorCheck {
             DiagID::SC366E,
             e->range.start,
             LangAttrs::quoted(
-                LangAttrs::set_scoped_allocator(),
+                LangAttrs::allocator(),
             ) + f" takes one argument, the allocator type: '{at}(A)'; {why}",
         )
 
@@ -210,7 +210,7 @@ pub class ScopedAllocatorCheck {
     /// # the positions
 
     priv fn _no_body(self, fd: *FunctionDecl, e: *AnnotationEntry) {
-        var an = LangAttrs::quoted(LangAttrs::set_scoped_allocator())
+        var an = LangAttrs::quoted(LangAttrs::allocator())
         var msg = an.copy() + " needs a function body to open the scope in; this function has none"
         if fd->body_kind == FnBodyKind::Expr {
             msg = an.copy() + " on a function with an expression body needs the return type written ('-> T'): the scope opens in a block body, which does not infer one"
@@ -244,7 +244,7 @@ pub class ScopedAllocatorCheck {
             DiagID::SC366E,
             e->range.start,
             LangAttrs::quoted(
-                LangAttrs::set_scoped_allocator(),
+                LangAttrs::allocator(),
             ) + " on a class or struct needs the builtin library's allocation module ('builtin::base::alloc'), which this build does not have",
         )
 
@@ -260,7 +260,7 @@ pub class ScopedAllocatorCheck {
             return
         }
 
-        var an = LangAttrs::quoted(LangAttrs::set_scoped_allocator())
+        var an = LangAttrs::quoted(LangAttrs::allocator())
         var nm = self._tu.decl_name(d)
         var b = self.sc->diag->report(
             DiagID::SC366E,
@@ -279,7 +279,7 @@ pub class ScopedAllocatorCheck {
     }
 
     priv fn _on_extend(self, ext: *ExtensionDecl, e: *AnnotationEntry) {
-        var an = LangAttrs::quoted(LangAttrs::set_scoped_allocator())
+        var an = LangAttrs::quoted(LangAttrs::allocator())
         var b = self.sc->diag->report(
             DiagID::SC366E,
             e->range.start,
@@ -364,7 +364,7 @@ pub class ScopedYieldScan derives RecursiveASTVisitor<ScopedYieldScan> {
             DiagID::SC367E,
             at.start,
             "a 'yield' inside a " + LangAttrs::quoted(
-                LangAttrs::set_scoped_allocator(),
+                LangAttrs::allocator(),
             ) + " scope: the generator would suspend with the scope still open on the thread",
         )
 

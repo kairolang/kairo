@@ -69,10 +69,7 @@ pub class Transport {
         // Compact before appending: without it the buffer keeps every message
         // of the session, and a long one is megabytes of consumed bytes.
         if self.head_ > 0 {
-            self.buf_ = self.buf_.subslice(
-                self.head_,
-                self.buf_.size() - self.head_,
-            )
+            self.buf_ = self.buf_[self.head_..].copy()
 
             self.head_ = 0
         }
@@ -103,10 +100,7 @@ pub class Transport {
             }
 
             if self.head_ > 0 {
-                self.buf_ = self.buf_.subslice(
-                    self.head_,
-                    self.buf_.size() - self.head_,
-                )
+                self.buf_ = self.buf_[self.head_..].copy()
 
                 self.head_ = 0
             }
@@ -125,7 +119,7 @@ pub class Transport {
         }
 
         var start = self.body_start_()
-        var body  = self.buf_.subslice(start, n)
+        var body  = self.buf_[start..start + n].copy()
         self.head_ = start + n
         return body
     }
@@ -214,7 +208,12 @@ pub class Transport {
                 while (j < start)
                     && (self.buf_.data()[j] >= ('0' as u8))
                     && (self.buf_.data()[j] <= ('9' as u8)) {
-                    v = (v * 10) + ((self.buf_.data()[j] - 48) as usize)
+                    // A length past the buffer never completes; stop growing it so a
+                    // run of digits cannot wrap.
+                    if v <= self.buf_.size() {
+                        v = (v * 10) + ((self.buf_.data()[j] - 48) as usize)
+                    }
+
                     j += 1
                 }
 

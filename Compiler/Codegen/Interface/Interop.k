@@ -206,7 +206,7 @@ extend InterfaceEmitter {
     /// noexcept, so the new-expression has no null test) and never throw:
     /// they crash with Kairo's out-of-memory message and exit code 134, as
     /// the default OOM hook does (`__kairo_cxx_got`); `new (std::nothrow)
-    /// X` returns null. A program's `@oom_handler` is asked first, and the
+    /// X` returns null. A program's `@handler(oom)` is asked first, and the
     /// allocation tried again for as long as it says so. The placement form is
     /// declared too: a class-scope `operator new` hides the global ones, and
     /// `new (p) X(...)` (`__kairo_construct_at`, C++ users) must still work.
@@ -225,14 +225,16 @@ extend InterfaceEmitter {
             return
         }
 
-        self._cxx_alloc_forms(nm, at)
+        self._cxx_alloc_forms(nm, at, Speller::is_nothrow_alloc_promise(d))
     }
 
     /// The operators themselves, as members of the class spelled `nm` in its
     /// own body: a record's (_cxx_alloc_ops), and the cell `@cxx::new` of a
     /// record allocates (_cxx_heap_helpers), which pair because the text is
-    /// one.
-    priv fn _cxx_alloc_forms(self, const nm: string, at: SourceRange) {
+    /// one. `nothrow`: the throwing forms are declared `noexcept` (a
+    /// coroutine promise that answers an allocation failure).
+    priv fn _cxx_alloc_forms(self, const nm: string, at: SourceRange, nothrow: bool = false) {
+        var nx = if (nothrow) => (" noexcept") else => ""
         var z  = LowerTargets::cxx_size_t()
         var av = "::" + cxx_std_name() + "::" + LowerTargets::cxx_align_val_t()
         var nt = "const ::" + cxx_std_name() + "::" + LowerTargets::cxx_nothrow_t() + "&"
@@ -248,14 +250,14 @@ extend InterfaceEmitter {
             var fnm = if (k == 0) => ("operator new") else => "operator new[]"
             var al  = if (k == 0) => (one.copy()) else => arr.copy()
             forms.push_back(
-                x.copy() + "void* " + fnm + "(" + z + " n) { return " + self._cxx_alloc_call(
+                x.copy() + "void* " + fnm + "(" + z + " n)" + nx + " { return " + self._cxx_alloc_call(
                     al,
                     "false",
                 ) + "; }",
             )
 
             forms.push_back(
-                x.copy() + "void* " + fnm + "(" + z + " n, " + av + " a) { return " + self._cxx_alloc_call(
+                x.copy() + "void* " + fnm + "(" + z + " n, " + av + " a)" + nx + " { return " + self._cxx_alloc_call(
                     "static_cast<" + z + ">(a)",
                     "false",
                 ) + "; }",
@@ -301,7 +303,7 @@ extend InterfaceEmitter {
     /// the program's global allocator, through the null test (_cxx_alloc_
     /// helpers). A class cannot declare an allocator of its own (SC149E), so
     /// there is nothing else to route to. In a program with an
-    /// `@oom_handler` the test is also given the size and the alignment: it
+    /// `@handler(oom)` the test is also given the size and the alignment: it
     /// allocates again when the handler says to.
     priv fn _cxx_alloc_call(self, const al: string, const nothrow: string) -> string {
         var size = "n ? n : 1"
@@ -524,8 +526,8 @@ extend InterfaceEmitter {
                 continue
             }
 
-            s->spell(at, text.subslice(from, i - from))
-            var w = text.subslice(i + 1, j - i - 1)
+            s->spell(at, text[from..i].copy())
+            var w = text[i + 1..j].copy()
             if w == "SHL" || w == "SHR" {
                 s->shift(at, w == "SHL")
             } else if w == "FWD" {
@@ -544,7 +546,7 @@ extend InterfaceEmitter {
             from = i
         }
 
-        s->spell(at, text.subslice(from, n - from))
+        s->spell(at, text[from..n].copy())
     }
 
     /// The float routines of an eval context: the backend's evaluator
@@ -977,7 +979,7 @@ extend InterfaceEmitter {
 
         // crash.h declares the same function; this matches it, noexcept
         // included, so either may come first. In a program with a
-        // `@crash_handler` the failure goes to it instead.
+        // `@handler(crash)` the failure goes to it instead.
         var user = self._cg->opts.crash_handler
         if user {
             self._cg->out()->spell(at, LowerTargets::crash_handler_decl(z))
@@ -1018,7 +1020,7 @@ extend InterfaceEmitter {
     }
 
     /// The call a compiler-inserted crash ends in, over the message in
-    /// `b[0..at)`: the program's `@crash_handler` when it has one, else the
+    /// `b[0..at)`: the program's `@handler(crash)` when it has one, else the
     /// runtime's entry, both declared by _index_check_helpers.
     priv fn _crash_die(self) -> string {
         if self._cg->opts.crash_handler {
@@ -1110,7 +1112,7 @@ extend InterfaceEmitter {
 
         // the heap path: the allocator in effect (the innermost scoped one,
         // else the global one) through the builtin's raw entry points, and
-        // on failure its own out-of-memory path (the program's @oom_handler,
+        // on failure its own out-of-memory path (the program's @handler(oom),
         // then the crash family), never a bare trap. Declared here: the
         // block is written ahead of every declaration the plan admits.
         var *ar?         = self._rta_alloc_fn(AllocFn::AllocRaw)

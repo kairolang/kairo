@@ -1,7 +1,7 @@
 // sys::signal's default action with no OS, run on UEFI x86_64 (the program is
 // ../legacy/inputs/signal_default.k): a raise that nothing watches or ignores ends the
 // program through the signal crash path, with the runtime's report or the program's own
-// @signal_handler, which gets the Linux signal number; a raise of Child does nothing; a
+// @handler(signal), which gets the Linux signal number; a raise of Child does nothing; a
 // Watch that is gone leaves the signal at its default.
 
 // REPORT:      before the raise

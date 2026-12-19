@@ -1,4 +1,4 @@
-// A --freestanding riscv64 UEFI application that defines no @crash_handler
+// A --freestanding riscv64 UEFI application that defines no @handler(crash)
 // gets the os layer's: the os layer's entry keeps the system table, so the
 // message goes to the firmware's console (with no table, to the SBI
 // firmware's). Here efi_main reads a fixed array past its end.

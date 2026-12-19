@@ -42,6 +42,6 @@ fn main() -> i32 { return 0 }
 // RUN: not grep 'argument unused' %t.d/run.err
 // RUN: %t.d/run; test $? -eq 3
 
-// -fuse-ld=bfd asks for a linker kcc does not use: unused, as kcc says.
-// RUN: %kcc %t.d/m.c -fuse-ld=bfd -o %t.d/a -### 2>&1 | %FileCheck %s --check-prefix=BFD
-// BFD: argument unused during compilation: '-fuse-ld=bfd'
+// -fuse-ld=bfd asks for a linker kcc does not use: an error naming the flag.
+// RUN: { %kcc %t.d/m.c -fuse-ld=bfd -o %t.d/a -### 2>&1 || true; } | %FileCheck %s --check-prefix=BFD
+// BFD: kcc: error: -fuse-ld=bfd: the toolchain links only with its bundled lld

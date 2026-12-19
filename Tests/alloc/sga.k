@@ -12,7 +12,7 @@ class Counting {
     static fn realloc(ptr: unsafe *u8, o: usize, nn: usize, align: usize) -> unsafe *u8 { return realloc_by_copy<Counting>(ptr, o, nn, align) }
     static fn alloc_zeroed(size: usize, align: usize) -> unsafe *u8 { return System::alloc_zeroed(size, align) }
 }
-@set_global_allocator(Counting)
+@global_allocator(Counting)
 fn main() -> i32 {
     var *p = @create i64(1i64)
     @destroy p

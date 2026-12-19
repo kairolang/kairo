@@ -1,4 +1,4 @@
-// With a `@set_scoped_allocator(Bump)` scope open, the allocation attributes without
+// With a `@allocator(Bump)` scope open, the allocation attributes without
 // `in:` are served by the scope's allocator and freed back to it, an `in: B`
 // goes to B regardless of the scope, and a block of the global allocator
 // freed inside the scope reaches the global allocator. After the scope
@@ -61,7 +61,7 @@ class G {
     pub static fn alloc_zeroed(size: usize, align: usize) -> unsafe *u8 { g_alloc += 1; return System::alloc_zeroed(size, align) }
 }
 
-@set_global_allocator(G)
+@global_allocator(G)
 
 static dtors: i32 = 0
 
@@ -74,7 +74,7 @@ class Box {
 
 fn check(c: bool, what: string) { if !c { println(f"FAIL: {what}"); __builtin_abort() } }
 
-@set_scoped_allocator(Bump)
+@allocator(Bump)
 fn inside(from_global: *Box, raw_global: unsafe *u8) {
     // Typed objects.
     var *a = @create Box(1)

@@ -13,8 +13,8 @@
 ///   value to (the program goes on), `ignore` makes `raise` drop the
 ///   signal, and a signal nothing watches or ignores takes POSIX's default:
 ///   Child and WindowChange do nothing, the rest end the program through the
-///   signal crash path (the program's `@signal_handler`, else the crash
-///   report). CPU faults are not Signals: they reach `@signal_handler` only.
+///   signal crash path (the program's `@handler(signal)`, else the crash
+///   report). CPU faults are not Signals: they reach `@handler(signal)` only.
 ///
 ///   A program never runs code inside a signal. It asks for a `Watch`,
 ///   whose pipe receives one byte per arrival (the Signal's value), and
@@ -98,96 +98,39 @@ pub enum Signal derives u8 {
 /// The OS's number for `s`, or null when this OS has no such signal.
 pub fn number(s: Signal) -> i32? {
     eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
-        if s == Signal::Interrupt {
-            return posix_misc::SIGINT
+        return match s {
+            case Signal::Interrupt => posix_misc::SIGINT
+            case Signal::Quit => posix_misc::SIGQUIT
+            case Signal::Terminate => posix_misc::SIGTERM
+            case Signal::Hangup => posix_misc::SIGHUP
+            case Signal::User1 => posix_misc::SIGUSR1
+            case Signal::User2 => posix_misc::SIGUSR2
+            case Signal::Child => posix_misc::SIGCHLD
+            case Signal::Pipe => posix_misc::SIGPIPE
+            case Signal::WindowChange => posix_misc::SIGWINCH
+            case Signal::Alarm => posix_misc::SIGALRM
         }
-
-        if s == Signal::Quit {
-            return posix_misc::SIGQUIT
-        }
-
-        if s == Signal::Terminate {
-            return posix_misc::SIGTERM
-        }
-
-        if s == Signal::Hangup {
-            return posix_misc::SIGHUP
-        }
-
-        if s == Signal::User1 {
-            return posix_misc::SIGUSR1
-        }
-
-        if s == Signal::User2 {
-            return posix_misc::SIGUSR2
-        }
-
-        if s == Signal::Child {
-            return posix_misc::SIGCHLD
-        }
-
-        if s == Signal::Pipe {
-            return posix_misc::SIGPIPE
-        }
-
-        if s == Signal::WindowChange {
-            return posix_misc::SIGWINCH
-        }
-
-        return posix_misc::SIGALRM
     } else if defined!(_WIN32) {
-        if s == Signal::Interrupt {
-            return win_misc::CTRL_C_EVENT as i32
+        return match s {
+            case Signal::Interrupt => win_misc::CTRL_C_EVENT as i32
+            case Signal::Quit => win_misc::CTRL_BREAK_EVENT as i32
+            case Signal::Terminate => win_misc::CTRL_CLOSE_EVENT as i32
+            default => null
         }
-
-        if s == Signal::Quit {
-            return win_misc::CTRL_BREAK_EVENT as i32
-        }
-
-        if s == Signal::Terminate {
-            return win_misc::CTRL_CLOSE_EVENT as i32
-        }
-
-        return null
     } else if backend!(uefi, legacy16, legacy, freestanding) {
         // the Linux numbering, the one __builtin_signal takes
-        if s == Signal::Interrupt {
-            return 2
+        return match s {
+            case Signal::Interrupt => 2
+            case Signal::Quit => 3
+            case Signal::Terminate => 15
+            case Signal::Hangup => 1
+            case Signal::User1 => 10
+            case Signal::User2 => 12
+            case Signal::Child => 17
+            case Signal::Pipe => 13
+            case Signal::WindowChange => 28
+            case Signal::Alarm => 14
         }
-
-        if s == Signal::Quit {
-            return 3
-        }
-
-        if s == Signal::Terminate {
-            return 15
-        }
-
-        if s == Signal::Hangup {
-            return 1
-        }
-
-        if s == Signal::User1 {
-            return 10
-        }
-
-        if s == Signal::User2 {
-            return 12
-        }
-
-        if s == Signal::Child {
-            return 17
-        }
-
-        if s == Signal::Pipe {
-            return 13
-        }
-
-        if s == Signal::WindowChange {
-            return 28
-        }
-
-        return 14
     } else {
         return null
     }
@@ -482,10 +425,12 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     // (the default ends the process).
     priv fn on_ctrl(ctrl_type: u32) -> i32 {
         var s = Signal::Terminate
-        if ctrl_type == win_misc::CTRL_C_EVENT as u32 {
-            s = Signal::Interrupt
-        } else if ctrl_type == win_misc::CTRL_BREAK_EVENT as u32 {
-            s = Signal::Quit
+        match ctrl_type {
+            case win_misc::CTRL_C_EVENT {
+                s = Signal::Interrupt
+            } case win_misc::CTRL_BREAK_EVENT {
+                s = Signal::Quit
+            } default { }
         }
 
         const w = __builtin_atomic_load(
@@ -649,39 +594,27 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
 
     // POSIX's default for a signal nothing watches or ignores: Child and
     // WindowChange are dropped, the rest end the program through the same
-    // path a fatal signal takes (the program's @signal_handler, else the
+    // path a fatal signal takes (the program's @handler(signal), else the
     // crash report).
     priv fn default_action(s: Signal) {
-        if s == Signal::Interrupt {
-            die(SIGNAL::SIGINT, b"kairo: interrupt (SIGINT)")
-        }
-
-        if s == Signal::Quit {
-            die(SIGNAL::SIGQUIT, b"kairo: quit (SIGQUIT)")
-        }
-
-        if s == Signal::Terminate {
-            die(SIGNAL::SIGTERM, b"kairo: terminated (SIGTERM)")
-        }
-
-        if s == Signal::Hangup {
-            die(SIGNAL::SIGHUP, b"kairo: hangup (SIGHUP)")
-        }
-
-        if s == Signal::User1 {
-            die(SIGNAL::SIGUSR1, b"kairo: user signal 1 (SIGUSR1)")
-        }
-
-        if s == Signal::User2 {
-            die(SIGNAL::SIGUSR2, b"kairo: user signal 2 (SIGUSR2)")
-        }
-
-        if s == Signal::Pipe {
-            die(SIGNAL::SIGPIPE, b"kairo: broken pipe (SIGPIPE)")
-        }
-
-        if s == Signal::Alarm {
-            die(SIGNAL::SIGALRM, b"kairo: alarm clock (SIGALRM)")
+        match s {
+            case Signal::Interrupt {
+                die(SIGNAL::SIGINT, b"kairo: interrupt (SIGINT)")
+            } case Signal::Quit {
+                die(SIGNAL::SIGQUIT, b"kairo: quit (SIGQUIT)")
+            } case Signal::Terminate {
+                die(SIGNAL::SIGTERM, b"kairo: terminated (SIGTERM)")
+            } case Signal::Hangup {
+                die(SIGNAL::SIGHUP, b"kairo: hangup (SIGHUP)")
+            } case Signal::User1 {
+                die(SIGNAL::SIGUSR1, b"kairo: user signal 1 (SIGUSR1)")
+            } case Signal::User2 {
+                die(SIGNAL::SIGUSR2, b"kairo: user signal 2 (SIGUSR2)")
+            } case Signal::Pipe {
+                die(SIGNAL::SIGPIPE, b"kairo: broken pipe (SIGPIPE)")
+            } case Signal::Alarm {
+                die(SIGNAL::SIGALRM, b"kairo: alarm clock (SIGALRM)")
+            } case Signal::Child, Signal::WindowChange { }
         }
     }
 

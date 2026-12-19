@@ -26,7 +26,7 @@ fn main() -> i32 {
 }
 
 // with no os layer nothing else ends a crash
-@crash_handler
+@handler(crash)
 fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
     while true { }
 }

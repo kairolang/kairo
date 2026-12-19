@@ -16,7 +16,7 @@
 //   observed            a call between the two may open a scope: no split
 //   resized             a resize between the two is not an allocation
 //                       LLVM pairs: nothing is removed
-//   scoped              inside `@set_scoped_allocator` the arena's calls stay
+//   scoped              inside `@allocator` the arena's calls stay
 // and that --disable-kairo-pass=alloc-split, or alloc-model (the split
 // needs its annotations), leaves the allocation in place.
 //
@@ -116,7 +116,7 @@ fn resized(a: i64) -> i64 {
 
 fn scoped(a: i64) -> i64 {
     var r: i64 = 0
-    @set_scoped_allocator(Bump) {
+    @allocator(Bump) {
         var *p = @create Point(a, 6)
         r = p->x + p->y
         @destroy p

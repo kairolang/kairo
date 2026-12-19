@@ -669,6 +669,38 @@ def cxx_sections(lines):
     return out
 
 
+def template_params(chunk):
+    """Names the `template<...>` headers anywhere in a chunk declare: a --focus
+    name that only equals one of them is a parameter, not a declaration."""
+    names = set()
+    for line in chunk:
+        for m in re.finditer(r"\btemplate\s*<", line):
+            depth, i, cur, params = 1, m.end(), "", []
+            while i < len(line) and depth:
+                ch = line[i]
+                depth += ch in "<([{"
+                depth -= ch in ">)]}"
+                if depth == 1 and ch == ",":
+                    params.append(cur)
+                    cur = ""
+                elif depth:
+                    cur += ch
+                i += 1
+            for p in params + [cur]:
+                ids = re.findall(r"[A-Za-z_]\w*", p.split("=")[0])
+                if ids:
+                    names.add(ids[-1])
+    return names
+
+
+def check_regex(check):
+    """A check line as a Python regex: literal text between `{{...}}` groups,
+    horizontal whitespace compared the way FileCheck compares it."""
+    parts = re.split(r"\{\{(.*?)\}\}", check.strip())
+    return re.compile("".join(re.escape(re.sub(r"[ \t]+", " ", p)) if i % 2 == 0 else f"(?:{p})"
+                              for i, p in enumerate(parts)))
+
+
 def focus_keeps_chunk(chunk):
     """Declarations a --focus block keeps whatever it names: the global thunk."""
     return bool(CXX_THUNK_RE.match(next((l for l in chunk if l.strip()), "")))
@@ -703,20 +735,38 @@ def build_cxx(o, text, norm, test_path):
         return s
 
     focus_res = [re.compile(rf"(?<![A-Za-z0-9_]){re.escape(f)}(?![A-Za-z0-9_])") for f in o.focus]
-    kept = []
+    items = []
     matched = False
     for a, b in split_cxx_items(body):
         chunk = body[a:b]
         if not any(l.strip() for l in chunk) or tuple(l.strip() for l in chunk) in shared:
             continue
+        keep = True
         if focus_res:
-            hit = any(r.search(l) for l in chunk for r in focus_res)
-            if not (hit or focus_keeps_chunk(chunk)):
-                continue
+            params = template_params(chunk)
+            hit = any(r.search(l) for l in chunk for f, r in zip(o.focus, focus_res) if f not in params)
+            keep = hit or focus_keeps_chunk(chunk)
             matched = matched or hit
-        kept.append(chunk)
+        items.append([chunk, keep])
     if focus_res and not matched:
         raise GenError(f"--focus={','.join(o.focus)} matches no top-level declaration in the C++")
+    # A kept chunk's first check line is unchained and matches the first line
+    # that fits: a dropped chunk before it that the line also fits (a bare
+    # `namespace std {` under the namespace glob) would take the match and
+    # fail the chained lines after it, so that chunk is kept too.
+    changed = True
+    while changed:
+        changed = False
+        prev = -1
+        for i, (chunk, keep) in enumerate(items):
+            if not keep:
+                continue
+            first = check_regex(norm_line(chunk[0]))
+            for j in range(prev + 1, i):
+                if not items[j][1] and first.search(re.sub(r"[ \t]+", " ", items[j][0][0].strip())):
+                    items[j][1] = changed = True
+            prev = i
+    kept = [chunk for chunk, keep in items if keep]
     # Each declaration is exact inside (-NEXT), but declarations are only
     # ordered against each other: one the compiler adds between two checked
     # ones -- a new forward declaration, an instantiation -- does not fail

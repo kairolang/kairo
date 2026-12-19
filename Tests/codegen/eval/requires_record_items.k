@@ -27,7 +27,7 @@ fn main() -> i32 {
 // IR-NEXT: static_assert({{.*}}::is_pow2(N), "requires clause of 'Ring' not satisfied");
 // IR:     class Small {
 // IR-NEXT: static_assert({{.*}}<= {{.*}}::LIMIT{{.*}}, "requires clause of 'Small' not satisfied");
-// IR:     requires(((sizeof(T)) <=(8))) class Both {
+// IR:     requires((( ::__kairo_sizeof<T>) <=(8))) class Both {
 // IR-NEXT: static_assert({{.*}}::is_pow2(N), "requires clause of 'Both' not satisfied");
 
 // REQUIRES: clang

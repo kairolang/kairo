@@ -18,7 +18,9 @@
 ///       integer variable, as the value clang computed; `a.size()` on a fixed array
 ///       `[T; N]`, which is N (array_extent_call); and, inside a
 ///       discriminant only, a variant of the same enum declared ABOVE the
-///       one being defined, whose value StmtTyping has already written.
+///       one being defined, whose value StmtTyping has already written, and
+///       a call of an eval fn over literals and eval constants, which the
+///       value walk runs (_by_walk).
 ///
 ///     Arithmetic is exact, except a shift typed at an integer of at most
 ///     64 bits, which is the run-time shift (shift_in: the count modulo the
@@ -54,6 +56,10 @@ ffi "c++" import "vector"
 
 import AST::Context::DeclContext::DeclContext
 import AST::Context::DepLog::dep_log_current
+import AST::Context::InstantiationRegistry::{
+    BuiltValue,
+    ValueOracle,
+}
 import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::decl_enclosing_extension
 import AST::ExprFacts::{
@@ -157,7 +163,8 @@ pub class ConstEval {
     pub var bad_why:  string
     pub var bad_decl: *Decl? = null
     /// How the last evaluation failed, if it did; bad / bad_why / bad_decl
-    /// are its record. Written only by _reset, _fail, _blame and _quiet.
+    /// are its record. Written only by _reset, _fail, _blame, _quiet and
+    /// _by_walk.
     priv var _failure: EvalFailure = EvalFailure::None
     /// The first `const` (not `eval`) variable the last evaluation read, and
     /// the name that read it. A pattern bound or a discriminant may read
@@ -215,7 +222,39 @@ pub class ConstEval {
         self._pos = pos
         var r = self._eval(e, 0)
         self._en = &null
+        if !r.ok && e != &null && isa_and_present<CallExpr>(self.bad) {
+            r = self._by_walk(unwrap!(e), r)
+        }
+
         return r
+    }
+
+    /// `e`, which folding stopped at a call of, as the value walk computes
+    /// it: an eval fn over literals and eval constants. When it computes
+    /// none, `failed` stays the answer and its reason gains the walk's, which
+    /// names the callee that is not `eval`.
+    priv fn _by_walk(self, e: *Expr, failed: IntConst) -> IntConst {
+        var calc: *ValueOracle? = self.sc->value_oracle
+        if calc == &null {
+            return failed
+        }
+
+        var neg      = false
+        var mag: u64 = 0
+        var out      = BuiltValue()
+        if !unwrap!(calc)->integer(e, &neg, &mag, &out) {
+            if out.why.size() > 0 {
+                self.bad_why = f"{self.bad_why}: {out.why}"
+            }
+
+            return failed
+        }
+
+        self.bad      = &null
+        self.bad_why  = ""
+        self.bad_decl = &null
+        self._failure = EvalFailure::None
+        return self.make(neg, mag)
     }
 
     /// `e` is `a.size()` or `a.is_empty()` on a fixed array `a: [T; N]`, the
@@ -486,7 +525,7 @@ pub class ConstEval {
             var size:  u64    = 0
             var align: u64    = 0
             var v:     *Type? = null
-            if self._measure((*ops)[0], &size, &align) {
+            if self.measure((*ops)[0], &size, &align) {
                 v = self.sc->types->value_arg(
                     false,
                     if (vk == ValueOp::SizeOf) => (size) else => align,
@@ -614,7 +653,7 @@ pub class ConstEval {
     /// shortcut: a generic instance, a class with a base, an enum with
     /// payloads and a C++ type keep the form, `Buf<sizeof P>` is not `Buf<8>`
     /// for them; needs their layouts in type resolution
-    priv fn _measure(self, t: *Type, size: *u64, align: *u64) -> bool {
+    pub fn measure(self, t: *Type, size: *u64, align: *u64) -> bool {
         var *c? = ConstEval::_element(t)
         if !isa_and_present<RecordType>(c) {
             return (isa_and_present<BuiltinType>(c)

@@ -68,6 +68,7 @@ import AST::Context::ASTContext::ASTContext
 import AST::DeclFacts::{
     decl_extension_of,
     decl_generic_params,
+    decl_implements,
     decl_is_ctor,
     decl_is_imported,
 }
@@ -127,6 +128,7 @@ import AST::OperatorFacts::OperatorFacts
 import AST::ParamMode::ParamMode
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Location::SourceRange::SourceRange
+import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::{
     MethodNames,
@@ -537,6 +539,99 @@ pub fn panic_yield_of(tu: *TypeUtil, elem: *Type?, set: *[*Type]) -> *Type? {
     return tu->sc->lang_record(WellKnownType::PanicYield, &a)
 }
 
+/// What a call of `f` returns, `rt` being the result read at the call: for
+/// a generator whose panic set is declared (an override's being its base's,
+/// panic_gen_set), the handle that carries the set,
+/// `PanicYield<T, E...>` over the element of its `Yield<T>`; `rt` for every
+/// other function, an `eval` generator, and a set that is inferred. Such a
+/// call cannot panic, its steps do (Compiler/Spec/Panic.md#generators); a
+/// `fn` value of the generator has this result and no set. A set that names
+/// a parameter gives a handle that does too, read at the call like the rest
+/// of the result, then put back in order (panic_yield_canonical).
+pub fn panic_gen_handle(tu: *TypeUtil, f: *Declarations::FunctionDecl, rt: *Type?) -> *Type? {
+    if rt == &null
+        || f->is_eval()
+        || !panic_generator(tu, f)
+        || !tu->is_lang(rt, WellKnownType::Yield) {
+        return rt
+    }
+
+    var set: [*Type]
+    if !panic_gen_set(tu, f, &set) {
+        return rt
+    }
+
+    var args = tu->record_args(rt)
+    if args.size() == 0 {
+        return rt
+    }
+
+    var *h? = panic_yield_of(tu, args[0], &set)
+    return if (h != &null) => (h) else => rt
+}
+
+/// The set the handle of generator `f` carries, into `out`. An override
+/// returns its base method's result whatever its own set, and a conformer
+/// the requirement's (Compiler/Spec/Panic.md#generators), so its handle
+/// carries that method's set, read through the base or interface it meets
+/// it at; any other generator's is its declared set. False when that set is
+/// not declared.
+pub fn panic_gen_set(tu: *TypeUtil, f: *Declarations::FunctionDecl, out: *[*Type]) -> bool {
+    var bt:    *Type? = null
+    var *base?        = panic_gen_base(tu, f, &bt)
+    if base != &null && panic_generator(tu, base) {
+        var raw: [*Type]
+        if !panic_gen_set(tu, unwrap!(base), &raw) {
+            return false
+        }
+
+        var sub = Substitution(tu->sc)
+        if bt != &null {
+            sub.bind_from_record(bt)
+        }
+
+        for var i: usize = 0; i < raw.size(); ++i {
+            var *t = raw[i]
+            if bt != &null && panic_dep(t) {
+                var *x? = sub.substitute(t)
+                if x == &null {
+                    return false
+                }
+
+                t = x
+            }
+
+            pset_add(tu, out, t)
+        }
+
+        return true
+    }
+
+    if !f->has_panic_set() {
+        return false
+    }
+
+    return canonical_set(tu, &f->panic_set, out)
+}
+
+/// `t` with its set in the canonical order again when it is a handle: a
+/// substitution can reorder a set that named parameters, or make two of its
+/// elements one, and every former of one set must name one type.
+pub fn panic_yield_canonical(tu: *TypeUtil, t: *Type?) -> *Type? {
+    if !tu->is_lang(t, WellKnownType::PanicYield) {
+        return t
+    }
+
+    var args         = tu->record_args(t)
+    var set: [*Type]
+    for var i: usize = 1; i < args.size(); ++i {
+        set.push(args[i])
+    }
+
+    var *h? = panic_yield_of(tu, args[0], &set)
+    return if (h != &null) => (h) else => t
+}
+
 /// The panic set a `PanicYield<T, E...>` `t` carries, into `out`; false when
 /// `t` is no such handle.
 pub fn panic_handle_set(tu: *TypeUtil, t: *Type?, out: *[*Type]) -> bool {
@@ -893,8 +988,18 @@ pub fn panic_call_set(tu:   *TypeUtil,
         return if (out->size() > 0) => (PanicKnown::Set) else => PanicKnown::No
     }
 
+    // An override's or a conformer's steps carry its handle's set, the
+    // base's or the requirement's.
     var raw: [*Type]
-    var k            = panic_set_of_fn(tu, f, &raw)
+    var k            = PanicKnown::Set
+    var bt:  *Type?  = null
+    if !(panic_generator(tu, f)
+        && panic_gen_base(tu, f, &bt) != &null
+        && panic_gen_set(tu, f, &raw)) {
+        raw.clear()
+        k = panic_set_of_fn(tu, f, &raw)
+    }
+
     if k != PanicKnown::Set {
         return k
     }
@@ -934,9 +1039,10 @@ pub fn panic_call_set(tu:   *TypeUtil,
 /// `t` read through `f`'s call `c` (panic_call_set's bindings): a
 /// callee's dependent panic result as this call receives it, or null when
 /// a parameter it names is not bound here. A requirement's `Self` is `recv`.
+/// With no call (the `op in` a loop selects) the receiver alone binds.
 pub fn panic_call_type(tu:   *TypeUtil,
                        f:    *Declarations::FunctionDecl,
-                       c:    *CallExpr,
+                       c:    *CallExpr?,
                        recv: *Type?,
                        t:    *Type?) -> *Type? {
     if t == &null || !panic_dep(t) {
@@ -1101,6 +1207,82 @@ priv fn overridden_name(tu: *TypeUtil, m: *Declarations::FunctionDecl) -> string
     return if (m->is_operator) => (OperatorFacts::symbol(m)) else => tu->decl_name(m)
 }
 
+/// `b` is a method `m` may meet, as an override of a virtual or a
+/// conformer of a requirement: the same kind (operator or not), name `nm`
+/// (overridden_name), arity, receiver constness and `unsafe`, and each
+/// parameter one C++ type (override_param_same), `b`'s read through `sub`
+/// when `generic`. `loose`: name and arity only.
+priv fn same_method_shape(tu:       *TypeUtil,
+                          m:        *Declarations::FunctionDecl,
+                          b:        *Declarations::FunctionDecl,
+                          const nm: string,
+                          sub:      *Substitution,
+                          generic:  bool,
+                          loose:    bool) -> bool {
+    if b->is_operator != m->is_operator {
+        return false
+    }
+
+    if b->params.size() != m->params.size() {
+        return false
+    }
+
+    if overridden_name(tu, b) != nm {
+        return false
+    }
+
+    if loose {
+        return true
+    }
+
+    // `const self` beside a plain-`self` virtual is another method
+    // (classes-inheritance.mdx), as in C++, where a const member
+    // never overrides a non-const one: CallConvCheck's
+    // overrides_virtual then wrote `override` on it, and clang
+    // dropped the declaration. The loop below skips the
+    // `self` parameters, so the receiver is compared here.
+    if m->is_const() != b->is_const() {
+        return false
+    }
+
+    // `unsafe` is an overload axis (unsafe.mdx): an unsafe method
+    // never overrides a safe virtual nor a safe one an unsafe, as
+    // `const self` above
+    if m->is_unsafe() != b->is_unsafe() {
+        return false
+    }
+
+    for var p: usize = 0; p < m->params.size(); ++p {
+        var *x = m->params[p]
+        var *y = b->params[p]
+        if is_null_addr(x) || is_null_addr(y) {
+            return false
+        }
+
+        if x->is_self || y->is_self {
+            continue
+        }
+
+        if x->type_ == &null || y->type_ == &null || unwrap!(y->type_)->canonical == &null {
+            return false
+        }
+
+        var *yt? = unwrap!(y->type_)->canonical
+        if generic && panic_dep(yt) {
+            var *ys? = sub->substitute(yt)
+            if ys != &null {
+                yt = ys
+            }
+        }
+
+        if !override_param_same(tu, x, y, yt) {
+            return false
+        }
+    }
+
+    return true
+}
+
 /// `loose`: name and arity only, the parameter types unread: the base
 /// method an `override` was meant for when no parameter list matches (SI8).
 /// `out_open` is set when some base's methods cannot be read here (a type
@@ -1200,71 +1382,12 @@ pub fn overridden_at(tu:       *TypeUtil,
                 continue
             }
 
-            if b->is_operator != m->is_operator {
+            if !same_method_shape(tu, m, b, nm, &sub, generic, loose) {
                 continue
             }
 
-            if b->params.size() != m->params.size() {
-                continue
-            }
-
-            if overridden_name(tu, b) != nm {
-                continue
-            }
-
-            // `const self` beside a plain-`self` virtual is another method
-            // (classes-inheritance.mdx), as in C++, where a const member
-            // never overrides a non-const one: CallConvCheck's
-            // overrides_virtual then wrote `override` on it, and clang
-            // dropped the declaration. The loop below skips the
-            // `self` parameters, so the receiver is compared here.
-            if !loose && m->is_const() != b->is_const() {
-                continue
-            }
-
-            // `unsafe` is an overload axis (unsafe.mdx): an unsafe method
-            // never overrides a safe virtual nor a safe one an unsafe, as
-            // `const self` above
-            if !loose && m->is_unsafe() != b->is_unsafe() {
-                continue
-            }
-
-            var same = true
-            for var p: usize = 0; !loose && p < m->params.size(); ++p {
-                var *x = m->params[p]
-                var *y = b->params[p]
-                if is_null_addr(x) || is_null_addr(y) {
-                    same = false
-                    break
-                }
-
-                if x->is_self || y->is_self {
-                    continue
-                }
-
-                if x->type_ == &null || y->type_ == &null || unwrap!(y->type_)->canonical == &null {
-                    same = false
-                    break
-                }
-
-                var *yt? = unwrap!(y->type_)->canonical
-                if generic && panic_dep(yt) {
-                    var *ys? = sub.substitute(yt)
-                    if ys != &null {
-                        yt = ys
-                    }
-                }
-
-                if !override_param_same(tu, x, y, yt) {
-                    same = false
-                    break
-                }
-            }
-
-            if same {
-                *out_base = bt
-                return b
-            }
+            *out_base = bt
+            return b
         }
 
         for var i: usize = 0; i < bc->derives_list.size(); ++i {
@@ -1309,6 +1432,130 @@ pub fn panic_overridden(tu: *TypeUtil,
                         m:  *Declarations::FunctionDecl) -> *Declarations::FunctionDecl? {
     var bt: *Type? = null
     return panic_overridden_at(tu, cd, m, &bt)
+}
+
+/// The method `f` overrides when it is written `override`, and through
+/// `out_bt` the base it is read through (a generic base's instance); null
+/// for any other function.
+pub fn panic_overridden_by(tu:     *TypeUtil,
+                           f:      *Declarations::FunctionDecl,
+                           out_bt: *(*Type?)) -> *Declarations::FunctionDecl? {
+    *out_bt = &null
+    if f->abi != Declarations::AbiKind::Override {
+        return &null
+    }
+
+    var *dc?                           = f->semantic_dc
+    var cd:  *Declarations::ClassDecl? = null
+    if dc != &null && dc->owner_decl() != &null {
+        cd = dyn_cast_if_present<Declarations::ClassDecl>(dc->owner_decl())
+    }
+
+    if cd == &null {
+        return &null
+    }
+
+    return panic_overridden_at(tu, unwrap!(cd), f, out_bt)
+}
+
+/// The requirement of an interface that generator method `f` meets under an
+/// `impl` clause its owner writes (a class's, struct's or union's own, or
+/// an `extend` block's, those of a record's own method included), and
+/// through `out_at` the interface instance it is read through
+/// (`Src<IOError>`); null for any other function. Conformance is checked
+/// after typing, so the clauses are read as written: the first requirement
+/// that is a generator and has `f`'s shape (same_method_shape) wins. A
+/// conformer not found here keeps its own handle, which its witness
+/// converts.
+pub fn panic_conformed_by(tu:     *TypeUtil,
+                          f:      *Declarations::FunctionDecl,
+                          out_at: *(*Type?)) -> *Declarations::FunctionDecl? {
+    *out_at = &null
+    var *dc? = f->semantic_dc
+    if !f->is_method() || dc == &null || dc->owner_decl() == &null {
+        return &null
+    }
+
+    var *owner?         = NameLookup::representative(dc->owner_decl())
+    var edges:  [*Type]
+    if isa_and_present<Declarations::ExtensionDecl>(owner) {
+        panic_edges_into(&cast<Declarations::ExtensionDecl>(unwrap!(owner))->implements, &edges)
+    } else if isa_and_present<Declarations::ClassDecl>(owner)
+        || isa_and_present<Declarations::StructDecl>(owner)
+        || isa_and_present<Declarations::UnionDecl>(owner) {
+        var own = decl_implements(owner)
+        panic_edges_into(&own, &edges)
+        var        ml    = MemberLookup(tu->sc)
+        var unsafe *exts = ml.extensions_of_decl(owner)
+        if exts != &null {
+            for var i: usize = 0; i < exts->size(); ++i {
+                panic_edges_into(&(*exts)[i]->implements, &edges)
+            }
+        }
+    }
+
+    var nm = overridden_name(tu, f)
+    for var e: usize = 0; e < edges.size(); ++e {
+        var *d? = tu->record_decl(edges[e])
+        if d == &null {
+            continue
+        }
+
+        var *id? = dyn_cast_if_present<Declarations::InterfaceDecl>(
+            NameLookup::representative(tu->pattern_of(d)),
+        )
+
+        if id == &null || id->compose_state != (Declarations::ComposeState::Done as u8) {
+            continue
+        }
+
+        var generic = decl_generic_params(id).size() > 0
+        var sub     = Substitution(tu->sc)
+        if generic {
+            sub.bind_from_record(edges[e])
+        }
+
+        for var i: usize = 0; i < id->requirements.size(); ++i {
+            var *rq = id->requirements.get(i)
+            var *q? = dyn_cast_if_present<Declarations::FunctionDecl>(rq->decl)
+            if q == &null
+                || !panic_generator(tu, q)
+                || !same_method_shape(tu, f, q, nm, &sub, generic, false) {
+                continue
+            }
+
+            // A requirement derived from a parent interface is read at the
+            // instance of the parent the clause's interface names.
+            var *at? = if (generic && !is_null_addr(rq->source)) => (sub.substitute(
+                           rq->source,
+                       ))
+                       else => &null
+            *out_at = if (at != &null) => (at) else => edges[e]
+            return q
+        }
+    }
+
+    return &null
+}
+
+/// `edges`' interface types, canonical, appended to `out`.
+priv fn panic_edges_into(edges: *FrozenList<Declarations::InheritEdge>, out: *[*Type]) {
+    for var i: usize = 0; i < edges->size(); ++i {
+        var *e = edges->get(i)
+        if !is_null_addr(e) && !is_null_addr(e->base) && e->base->canonical != &null {
+            out->push(unwrap!(canon_unqual(e->base->canonical)))
+        }
+    }
+}
+
+/// The method whose handle generator `f` returns: the virtual or base
+/// method it overrides, else the interface requirement it meets
+/// (panic_conformed_by), and through `out_at` where that is read.
+pub fn panic_gen_base(tu:     *TypeUtil,
+                      f:      *Declarations::FunctionDecl,
+                      out_at: *(*Type?)) -> *Declarations::FunctionDecl? {
+    var *b? = panic_overridden_by(tu, f, out_at)
+    return if (b != &null) => (b) else => panic_conformed_by(tu, f, out_at)
 }
 
 /// `sup`'s final set read through `at` (a base record `B<i32>`, an
@@ -1615,11 +1862,14 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
         if f != &null {
             // The call a `for` loop drives: the loop is the site.
             self._via_for = n == self._for_call
-            // A call of a generator with a declared set only makes the handle
-            // that carries it: its steps may panic (a loop, `next()`). An
-            // inferred set has no such handle, so that call stays a site, which
-            // PanicEffectChecking reports unless a loop drives it.
-            if self._via_for || !(panic_generator(&self.tu, f) && f->has_panic_set()) {
+            // A call of a generator with a declared set (an override's being
+            // its base's) only makes the handle that carries it: its steps may
+            // panic (a loop, `next()`). An inferred set has no such handle, so
+            // that call stays a site, which PanicEffectChecking reports unless
+            // a loop drives it.
+            var held: [*Type]
+            if self._via_for
+                || !(panic_generator(&self.tu, f) && panic_gen_set(&self.tu, f, &held)) {
                 self._call(n->range, f, n, panic_call_receiver(&self.tu, n, f))
             }
 

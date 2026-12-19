@@ -1,4 +1,4 @@
-// `@oom_handler` returning bool: `true` has the allocation tried again, and
+// `@handler(oom)` returning bool: `true` has the allocation tried again, and
 // `false` goes on to the default out-of-memory crash. Flaky fails its first
 // three requests; the handler runs once for each and the fourth try gives
 // the block. Built with GIVE_UP the handler answers false at the first
@@ -24,7 +24,7 @@ class Flaky {
     }
 }
 
-@oom_handler
+@handler(oom)
 fn on_oom(size: usize, align: usize) -> bool {
     handled += 1
     eval if defined!(GIVE_UP) {

@@ -1,9 +1,10 @@
 /// builtin/interop/cxx_containers.k
 ///
 /// `[T]`, `{K: V}` and `{T}` -> their C++ standard counterparts, for files
-/// that already have those headers. The other direction needs nothing here:
-/// `Vector`'s `ElemRange` constructor, `HashSet::from_range` and
-/// `HashMap::from_pairs` take a C++ container as it is.
+/// that already have those headers. The other direction needs nothing here
+/// for a contiguous run (`Vector`'s `ElemRange` constructor); a C++ map or
+/// set is walked by a generator and handed to `HashMap::from_pairs` or
+/// `HashSet::from_range`.
 ///
 /// Like interop/cxx_string.k this file imports NO header.
 ///

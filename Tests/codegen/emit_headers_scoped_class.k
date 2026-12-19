@@ -1,4 +1,4 @@
-// `--emit-headers` of a file with a `@set_scoped_allocator(A)` class: the
+// `--emit-headers` of a file with a `@allocator(A)` class: the
 // class's definition holds the arena's two fields before and after the
 // others, and a C++ file that includes the header, builds an object and
 // calls its methods compiles.
@@ -37,7 +37,7 @@ pub class Arenas {
     }
 }
 
-@set_scoped_allocator(Arenas)
+@allocator(Arenas)
 pub class Log {
     pub var n: i32 = 0
     pub fn add(self) {

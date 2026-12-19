@@ -18,8 +18,8 @@ fn main() -> i32 { return 0 }
 // HOST:      DW_AT_language{{.*}}(DW_LANG_C_plus_plus
 // HOST-NEXT: DW_AT_name{{.*}}main.cpp")
 // HOST:      DW_AT_name{{.*}}("host")
-// HOST-NEXT: DW_AT_name{{.*}}("Tally")
-// HOST:      DW_AT_name{{.*}}("twice")
+// HOST-DAG:  DW_AT_name{{.*}}("Tally")
+// HOST-DAG:  DW_AT_name{{.*}}("twice")
 // HOST-NOT:  DW_TAG_compile_unit
 // HOST:      DW_AT_name{{.*}}("shapes::Circle")
 //

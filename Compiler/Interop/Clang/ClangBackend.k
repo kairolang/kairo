@@ -1008,10 +1008,7 @@ pub class ClangBackend {
             var a        = cc1[i].copy()
             var contract = "-ffp-contract="
             if a.starts_with(contract) {
-                self._cxx_contract = a.subslice(
-                    contract.size(),
-                    a.size() - contract.size(),
-                )
+                self._cxx_contract = a[contract.size()..].copy()
             }
 
             if a == "-fmath-errno" {

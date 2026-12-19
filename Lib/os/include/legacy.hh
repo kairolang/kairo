@@ -6,8 +6,11 @@
  *   A BIOS service is called with `int <n>` in real mode, arguments and
  *   results in registers. os::intNN loads the six general registers from a
  *   bios_regs, raises the interrupt and stores them back with the carry and
- *   zero flags. The stubs exist for 32-bit x86 only and are correct only in
- *   code built for 16-bit mode (a code16 triple).
+ *   zero flags. Two transports, one API: 16-bit code (a code16 triple) runs
+ *   the `int` itself; 32-bit code (i686-unknown-none-elf) leaves protected
+ *   mode for the call through a real-mode thunk (legacy_rt.c) and its
+ *   operands in memory move through low memory (BIOS_LOW_BUF,
+ *   BIOS_LOW_PKT). 64-bit code has no transport.
  *
  *   Segments: the stubs load ES from bios_regs::es and leave DS as it is,
  *   0 after the start code of a boot-sector or flat image. A buffer a
@@ -17,7 +20,9 @@
  *   local does, the heap of a flat image may not). ES is restored after
  *   the call: a service that returns a far pointer in ES (int 13h AH=08h
  *   for a floppy) leaves it changed. CS is the code's own segment in a flat
- *   image, not 0 (Linker/API/Flavor/Image.k).
+ *   image, not 0 (Linker/API/Flavor/Image.k). In 32-bit code a buffer or a
+ *   packet out of those reaches is moved through low memory instead, when
+ *   it fits there.
  *
  *   The layouts are those of the VBE 3.0 specification, the EDD
  *   specification and the ACPI specification's address map; each has its
@@ -44,10 +49,28 @@ struct bios_regs {
     bios_u8  carry; /* CF after the call: most services' error flag */
     bios_u8  zero;  /* ZF after the call */
     bios_u16 es;    /* ES for the call: a buffer's segment (bios_buffer) */
+#if defined(__i386__) && !defined(__kairo_env_code16__)
+    /* 32-bit code: what moves through low memory for this call, copied
+     * there before it and back after (bios_int): a buffer bios_buffer
+     * placed in BIOS_LOW_BUF, a packet bios_packet placed in BIOS_LOW_PKT */
+    void    *buf_at;
+    bios_u32 buf_size;
+    void    *pkt_at;
+    bios_u32 pkt_size;
+#endif
 };
-static_assert(__builtin_offsetof(bios_regs, carry) == 24); /* the stubs' offsets */
+static_assert(__builtin_offsetof(bios_regs, carry) == 24); /* the stubs' and the thunk's offsets */
 static_assert(__builtin_offsetof(bios_regs, es) == 26);
+#if !defined(__i386__) || defined(__kairo_env_code16__)
 static_assert(sizeof(bios_regs) == 28); /* es takes what was padding */
+#else
+/* The low memory of 32-bit code's calls, under the boot sector's 0x7C00:
+ * legacy_rt.c keeps the thunk and its stack below BIOS_LOW_BUF. */
+constexpr bios_u32 BIOS_LOW_BUF      = 0x1800; /* ES:BX, ES:DI buffers: 24 KiB, 48 sectors */
+constexpr bios_u32 BIOS_LOW_BUF_SIZE = 0x6000;
+constexpr bios_u32 BIOS_LOW_PKT      = 0x7800; /* DS:SI packets, DS being 0 */
+constexpr bios_u32 BIOS_LOW_PKT_SIZE = 0x400;
+#endif
 
 /* An all-zero bios_regs with EAX set: how every wrapper starts. Not inlined:
  * the zeroing is larger than a call, and a boot sector has 510 bytes. */
@@ -87,6 +110,14 @@ static inline bios_u32 bios_far(const void *buf, bios_u32 size) {
  * caller returns an error then, never calls the BIOS. */
 static inline bool bios_buffer(bios_regs &r, bios_u32 &offset, const void *buf, bios_u32 size) {
     bios_u32 at = bios_far(buf, size);
+#if defined(__i386__) && !defined(__kairo_env_code16__)
+    /* 32-bit code: through BIOS_LOW_BUF, which bios_int fills and empties */
+    if (at == 0 && buf && size <= BIOS_LOW_BUF_SIZE) {
+        r.buf_at   = const_cast<void *>(buf);
+        r.buf_size = size;
+        at         = bios_far(reinterpret_cast<const void *>(static_cast<bios_size>(BIOS_LOW_BUF)), size);
+    }
+#endif
     if (at == 0) {
         return false;
     }
@@ -95,7 +126,38 @@ static inline bool bios_buffer(bios_regs &r, bios_u32 &offset, const void *buf, 
     return true;
 }
 
-#if defined(__i386__)
+#if defined(__i386__) && !defined(__kairo_env_code16__)
+/* Points `si` (r's SI) at `p`, `size` bytes a service takes in DS:SI (DS
+ * is 0): `p` itself when it lies below 64 KiB, else BIOS_LOW_PKT, which
+ * bios_int fills and empties. False for a null `p` or one too large. */
+static inline bool bios_packet(bios_regs &r, bios_u32 &si, const void *p, bios_u32 size) {
+    bios_size a = (bios_size)p;
+    if (a == 0 || size > BIOS_LOW_PKT_SIZE) {
+        return false;
+    }
+    if (a <= 0x10000 - size) {
+        si = (bios_u32)a;
+        return true;
+    }
+    r.pkt_at   = const_cast<void *>(p);
+    r.pkt_size = size;
+    si         = BIOS_LOW_PKT;
+    return true;
+}
+#endif
+
+#if defined(__KAIRO_SYSTEM_STATIC_HEAP__) && defined(__i386__)
+/* With threads (Lib/os/include/thread_rt.c) each call runs alone, on the
+ * boot core, which the BIOS's interrupts reach: the BIOS is not reentrant,
+ * and 16-bit code's stub writes its vector into its own code, 32-bit
+ * code's thunk has one low memory. In 32-bit code the scheduler also gives
+ * the 8259s back to the BIOS for the call. A boot sector (--freestanding)
+ * pays nothing. */
+extern "C" void os_bios_enter(void) noexcept;
+extern "C" void os_bios_leave(void) noexcept;
+#endif
+
+#if defined(__kairo_env_code16__)
 /* One stub serves every vector: it writes the vector into its own `int`
  * instruction, which real-mode code may do (it runs from RAM), through CS
  * since the code's segment is not DS's in a flat image, and is never
@@ -117,17 +179,8 @@ static inline bool bios_buffer(bios_regs &r, bios_u32 &offset, const void *buf, 
  * (__kairo_unreal, a 16-bit near call that keeps every register, the flags
  * and IF); a boot sector has none, and the weak reference is 0 there. CX,
  * which holds a result by then, is saved around the call's address. */
-#if defined(__kairo_env_code16__) && defined(__KAIRO_SYSTEM_STATIC_HEAP__)
-/* With threads (Lib/os/include/thread_rt.c) each call runs alone, on the
- * boot core, which the BIOS's interrupts reach: the stub's vector byte is
- * shared, and the BIOS is not reentrant. A boot sector (--freestanding)
- * pays nothing. */
-extern "C" void os_bios_enter(void) noexcept;
-extern "C" void os_bios_leave(void) noexcept;
-#endif
-
 __attribute__((noinline)) static inline void bios_int(bios_u8 vec, bios_regs *r) {
-#if defined(__kairo_env_code16__) && defined(__KAIRO_SYSTEM_STATIC_HEAP__)
+#if defined(__KAIRO_SYSTEM_STATIC_HEAP__)
     os_bios_enter();
 #endif
     __asm__ volatile("pushal\n\t"
@@ -162,8 +215,59 @@ __attribute__((noinline)) static inline void bios_int(bios_u8 vec, bios_regs *r)
                      :
                      : "a"(r), "di"((bios_u32)vec)
                      : "memory", "cc");
-#if defined(__kairo_env_code16__) && defined(__KAIRO_SYSTEM_STATIC_HEAP__)
+#if defined(__KAIRO_SYSTEM_STATIC_HEAP__)
     os_bios_leave();
+#endif
+}
+#elif defined(__i386__)
+/* 32-bit code: whether the BIOS can be called (a BIOS booted the machine
+ * and the thunk's low memory is free), and one call through the thunk,
+ * both legacy_rt.c's. */
+extern "C" int  os_bios_ready(void) noexcept;
+extern "C" void os_bios_int32(unsigned int vec, void *regs) noexcept;
+
+/* The same call from 32-bit code: what bios_buffer and bios_packet placed
+ * in low memory is copied there, the thunk runs the `int` in real mode, and
+ * it is copied back. With no BIOS to call (os_bios_ready) nothing runs: the
+ * carry flag is set and AH is 0x86, "function not supported". */
+__attribute__((noinline)) static inline void bios_int(bios_u8 vec, bios_regs *r) {
+#if defined(__KAIRO_SYSTEM_STATIC_HEAP__)
+    os_bios_enter();
+#endif
+    void *buf = reinterpret_cast<void *>(static_cast<bios_size>(BIOS_LOW_BUF));
+    void *pkt = reinterpret_cast<void *>(static_cast<bios_size>(BIOS_LOW_PKT));
+    if (os_bios_ready()) {
+        if (r->buf_at) {
+            __builtin_memcpy(buf, r->buf_at, r->buf_size);
+        }
+        if (r->pkt_at) {
+            __builtin_memcpy(pkt, r->pkt_at, r->pkt_size);
+        }
+        os_bios_int32(vec, r);
+        if (r->buf_at) {
+            __builtin_memcpy(r->buf_at, buf, r->buf_size);
+        }
+        if (r->pkt_at) {
+            __builtin_memcpy(r->pkt_at, pkt, r->pkt_size);
+        }
+    } else {
+        r->carry = 1;
+        r->eax   = (r->eax & ~0xFF00u) | 0x8600u;
+    }
+#if defined(__KAIRO_SYSTEM_STATIC_HEAP__)
+    os_bios_leave();
+#endif
+}
+#endif
+
+#if defined(__i386__)
+/* Whether a BIOS call reaches the BIOS: always in 16-bit code, which runs
+ * where it is; in 32-bit code when legacy_rt.c's thunk can. */
+static inline bool bios_present() {
+#if defined(__kairo_env_code16__)
+    return true;
+#else
+    return os_bios_ready() != 0;
 #endif
 }
 
@@ -172,8 +276,9 @@ static inline void int13(bios_regs &r) { bios_int(0x13, &r); } /* disk */
 static inline void int15(bios_regs &r) { bios_int(0x15, &r); } /* system: memory map, A20, APM */
 static inline void int16(bios_regs &r) { bios_int(0x16, &r); } /* keyboard */
 static inline void int1a(bios_regs &r) { bios_int(0x1A, &r); } /* time, PCI BIOS */
+#endif
 
-
+#if defined(__kairo_env_code16__)
 /* Leaves for code loaded at `address` (below 64 KiB) and never returns, with
  * `drive` in DL: how the BIOS itself enters a boot sector, at 0:address, so
  * the next stage can be one. A far jump: a flat image's CS is not 0. */
@@ -229,6 +334,43 @@ struct disk_address_packet {
     bios_u64 lba;
 };
 static_assert(sizeof(disk_address_packet) == 16);
+
+#if defined(__i386__) && !defined(__kairo_env_code16__)
+/* 32-bit code: a packet whose buffer is a linear address, not a far
+ * pointer (os::legacy::int13::packet). `reserved` holds BIOS_DAP_LINEAR and
+ * the two buffer words the address, low word first; bios_dap turns it into
+ * a far pointer when the call is made. */
+constexpr bios_u8 BIOS_DAP_LINEAR = 1;
+
+static inline void bios_dap_buffer(disk_address_packet *p, void *buf, bios_u32 size) {
+    bios_size a       = (bios_size)buf;
+    p->size           = buf && (bios_far(buf, size) != 0 || size <= BIOS_LOW_BUF_SIZE) ? 16 : 0;
+    p->reserved       = BIOS_DAP_LINEAR;
+    p->buffer_offset  = (bios_u16)a;
+    p->buffer_segment = (bios_u16)(a >> 16);
+}
+
+/* `q`, a copy of the caller's packet, made ready for the call in r: a
+ * linear buffer as a far pointer (bios_buffer, which also sets ES, unused
+ * by the extended calls), the packet itself in DS:SI (bios_packet). False
+ * when either cannot be placed. */
+static inline bool bios_dap(bios_regs &r, disk_address_packet *q) {
+    if (q->size != 16) {
+        return false;
+    }
+    if (q->reserved == BIOS_DAP_LINEAR) {
+        bios_u32 off = 0;
+        void    *buf = (void *)(bios_size)((bios_u32)q->buffer_segment << 16 | q->buffer_offset);
+        if (!bios_buffer(r, off, buf, (bios_u32)q->count * 512)) {
+            return false;
+        }
+        q->buffer_segment = r.es;
+        q->buffer_offset  = (bios_u16)off;
+        q->reserved       = 0;
+    }
+    return bios_packet(r, r.esi, q, sizeof(*q));
+}
+#endif
 
 /* int 13h AH=48h: the result buffer, EDD 1.x part. `size` is set by the
  * caller to the buffer's size (26) before the call. */

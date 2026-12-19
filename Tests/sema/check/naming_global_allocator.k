@@ -1,4 +1,4 @@
-// `@set_global_allocator(A)` makes a type alias the user never writes, so the
+// `@global_allocator(A)` makes a type alias the user never writes, so the
 // naming convention has nothing to say about it. A name the user does write
 // beside it is still checked.
 // RUN: { %kairo %s --type-check-only -W SC388 2>&1 || true; } | %FileCheck %s --implicit-check-not=SC388W
@@ -11,7 +11,7 @@ class Arena {
     static fn alloc_zeroed(size: usize, align: usize) -> unsafe *u8 { return &null }
 }
 
-@set_global_allocator(Arena)
+@global_allocator(Arena)
 
 class bad_name { }
 // CHECK: naming_global_allocator.k:[[@LINE-1]]:{{[0-9]+}}: warning [SC388W]: {{.*}}'bad_name'

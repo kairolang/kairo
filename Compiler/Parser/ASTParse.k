@@ -198,6 +198,7 @@ pub struct PendingComment {
 pub struct ParserCheckpoint {
     pub var cursor:          usize = 0
     pub var pack_slips:      usize = 0
+    pub var token_splits:    usize = 0
     pub var nl_depth:        u32   = 0
     pub var comments:        usize = 0
     pub var angle_debt:      u8    = 0
@@ -205,6 +206,13 @@ pub struct ParserCheckpoint {
     pub var expr_depth:      u32   = 0
     pub var ffi_decl_depth:  u32   = 0
     pub var no_comment_skip: bool  = false
+}
+
+/// A token narrowed in place: its kind and range before the split.
+pub struct TokenSplit {
+    pub var tok:   *Token
+    pub var kind:  TokenKind
+    pub var range: SourceRange
 }
 
 /// A `@set_file_target("...")` line as written, wherever it stands.
@@ -302,13 +310,15 @@ pub class ASTParse
     /// reports one.
     priv var _top_item_failed: bool = false
     /// TypeParse::parse_bound_type: a rooted type path `::m::I` is legal.
-    pub var  rooted_type_ok:     bool             = false
-    pub var  error_count_base:   u32              = 0 ///< error count recorded at parse start.
-    pub var  nl_depth:           u32              = 0 ///< if non-zero, the parser ignores newlines.
-    priv var _no_comment_skip:   bool             = false
-    priv var _pending_trailing:  [PendingComment]
-    priv var _pack_slips:        [PackSlip] ///< report_pack_slip's, held under a TentativeGuard.
-    priv var _last_exp_diag_loc: u32              = 0 ///< raw loc of the last expansion-site diagnostic;
+    pub var  rooted_type_ok:    bool             = false
+    pub var  error_count_base:  u32              = 0 ///< error count recorded at parse start.
+    pub var  nl_depth:          u32              = 0 ///< if non-zero, the parser ignores newlines.
+    priv var _no_comment_skip:  bool             = false
+    priv var _pending_trailing: [PendingComment]
+    priv var _pack_slips:       [PackSlip] ///< report_pack_slip's, held under a TentativeGuard.
+    /// Tokens narrowed in place by TypeParse::_close_generic_args, undone by rewind().
+    pub var  _token_splits:      [TokenSplit]
+    priv var _last_exp_diag_loc: u32          = 0 ///< raw loc of the last expansion-site diagnostic;
     ///  collapses repeated backtraces for one invocation.
 
     /// # Index mode (merged indexer)
@@ -571,7 +581,7 @@ pub class ASTParse
                 continue
             }
 
-            // `@set_global_allocator(A)` is a property of the program, not an
+            // `@global_allocator(A)` is a property of the program, not an
             // attribute of what follows it: taken here, before the routing
             // below could stamp it on the next declaration.
             if self._global_alloc_ahead() {
@@ -3399,7 +3409,7 @@ pub class ASTParse
         self.tu->file_target_at = whole
     }
 
-    /// true at `@set_global_allocator (`. The guard rolls back
+    /// true at `@global_allocator (`. The guard rolls back
     /// unconditionally.
     priv fn _global_alloc_ahead(self) -> bool {
         var t = Self::TentativeGuard(&self)
@@ -3413,17 +3423,17 @@ pub class ASTParse
         }
 
         if self.ctx->hoisted->intern_tok(self.current()) != self.ctx->hoisted->intern(
-            LangAttrs::set_global_allocator(),
+            LangAttrs::global_allocator(),
         ) {
             return false
         }
 
-        self.advance() // `set_global_allocator`
+        self.advance() // `global_allocator`
         return self.check(TokenKind::OpLParen)
         // guard dtor rolls back unconditionally (never commit)
     }
 
-    /// `@set_global_allocator(A)` at file scope: A as a private
+    /// `@global_allocator(A)` at file scope: A as a private
     /// TypeAliasDecl of the file (LowerTargets::global_allocator_alias),
     /// recorded as TranslationUnit::global_alloc.
     ///
@@ -3439,7 +3449,7 @@ pub class ASTParse
     priv fn _parse_global_allocator(self, program: *Program, annot: *Self::PendingAnnotations) {
         var at = self._current->range
         self.advance() // `@`
-        self.advance() // `set_global_allocator`
+        self.advance() // `global_allocator`
         var lparen = self._current->range
         self.advance(Self::SkipNL::After) // `(`
         var *ty? = self.parse_type()
@@ -3452,7 +3462,7 @@ pub class ASTParse
                 DiagID::S102E,
                 lparen.start,
                 "expected ')' to close '" + LangAttrs::at(
-                    LangAttrs::set_global_allocator(),
+                    LangAttrs::global_allocator(),
                 ) + "('",
             ).first(lparen)->emit()
             while !self.is_eof()
@@ -3481,7 +3491,7 @@ pub class ASTParse
                 DiagID::SC139E,
                 e->range.start,
                 "an attribute cannot be applied to " + LangAttrs::quoted(
-                    LangAttrs::set_global_allocator(),
+                    LangAttrs::global_allocator(),
                 ) + "; it declares nothing",
             )
 
@@ -3495,7 +3505,7 @@ pub class ASTParse
                 DiagID::S099E,
                 annot->vis_range.start,
                 "a visibility modifier cannot be applied to " + LangAttrs::quoted(
-                    LangAttrs::set_global_allocator(),
+                    LangAttrs::global_allocator(),
                 ),
             ).first(annot->vis_range)->emit()
         }
@@ -3505,7 +3515,7 @@ pub class ASTParse
                 DiagID::S053E,
                 lparen.start,
                 "expected the allocator type: '" + LangAttrs::at(
-                    LangAttrs::set_global_allocator(),
+                    LangAttrs::global_allocator(),
                 ) + "(MyAllocator)'",
             ).first(whole)->emit()
             return
@@ -3527,7 +3537,7 @@ pub class ASTParse
             b.remove(
                 whole,
                 "remove the second " + LangAttrs::quoted(
-                    LangAttrs::set_global_allocator(),
+                    LangAttrs::global_allocator(),
                 ),
             )
 
@@ -3561,7 +3571,7 @@ pub class ASTParse
         self.tu->global_alloc_at = whole
     }
 
-    /// SC139E for an `@set_global_allocator` the annotation buffer
+    /// SC139E for a `@global_allocator` the annotation buffer
     /// took (not at file scope, or after another attribute's
     /// target): it applies to nothing there, and dropping it would
     /// leave the program on System without a word.
@@ -3570,7 +3580,7 @@ pub class ASTParse
             return
         }
 
-        var k = self.ctx->hoisted->intern(LangAttrs::set_global_allocator())
+        var k = self.ctx->hoisted->intern(LangAttrs::global_allocator())
         for var i: usize = 0; i < annot->entries.size(); ++i {
             var *e = &annot->entries[i]
             if e->kind != AnnotationKind::Attribute || e->name != k {
@@ -3581,7 +3591,7 @@ pub class ASTParse
                 DiagID::SC139E,
                 e->range.start,
                 LangAttrs::quoted(
-                    LangAttrs::set_global_allocator(),
+                    LangAttrs::global_allocator(),
                 ) + " stands on a line of its own at file scope; it is not an attribute of a declaration or statement",
             )
 
@@ -3721,7 +3731,7 @@ pub class ASTParse
     ///   `@` is left for the expression parser (AttributedExpr).
     ///
     /// ### Parameters
-    /// - `file_scope`: the top-level loop: `@set_global_allocator(` stops
+    /// - `file_scope`: the top-level loop: `@global_allocator(` stops
     ///   the buffer there, for _parse_global_allocator to take.
     pub fn consume_leading_annotations(self,
                                        out:        *Self::PendingAnnotations,
@@ -3800,7 +3810,7 @@ pub class ASTParse
 
                 var name_tok = self.current()
                 var name     = self.ctx->hoisted->intern_tok(name_tok)
-                // `@set_scoped_allocator(A)` expands to alloc.k's guard, which
+                // `@allocator(A)` expands to alloc.k's guard, which
                 // the file then reaches through the driver's nameless edge.
                 if !is_null_addr(self.tu)
                     && LangAttrs::uses_alloc_module(
@@ -4056,7 +4066,7 @@ pub class ASTParse
                     if sp.size() >= 2
                         && sp.data()[0] == ('"' as u8)
                         && sp.data()[sp.size() - 1] == ('"' as u8) {
-                        var inner: string = sp.subslice(1, sp.size() - 2)
+                        var inner: string = sp[1..sp.size() - 1].copy()
                         text = inner.copy()
                     }
                 }
@@ -4557,11 +4567,12 @@ pub class ASTParse
     /// ParserCheckpoint for what rewind() gives back.
     inline fn checkpoint(self) -> ParserCheckpoint {
         var cp = ParserCheckpoint{}
-        cp.cursor     = self.c_idx
-        cp.pack_slips = self._pack_slips.size()
-        cp.nl_depth   = self.nl_depth
-        cp.comments   = self._pending_trailing.size()
-        cp.angle_debt = self._angle_debt
+        cp.cursor       = self.c_idx
+        cp.pack_slips   = self._pack_slips.size()
+        cp.token_splits = self._token_splits.size()
+        cp.nl_depth     = self.nl_depth
+        cp.comments     = self._pending_trailing.size()
+        cp.angle_debt   = self._angle_debt
         // Read only by the debug check in rewind(): a release build does
         // not pay for them on every speculation.
         eval if !defined!(NDEBUG) {
@@ -4574,12 +4585,36 @@ pub class ASTParse
         return cp
     }
 
+    /// drops the first column of the token under the cursor: it becomes `kind`
+    /// over the rest. rewind() puts it back whole.
+    pub fn narrow_token(self, kind: TokenKind) {
+        var tok = self.current_ptr()
+        self._token_splits.push(
+            TokenSplit { tok: tok, kind: tok->kind, range: tok->range },
+        )
+
+        tok->kind = kind
+        tok->range = SourceRange::from_bounds(
+            tok->range.start.with_offset(1),
+            tok->range.end,
+        )
+    }
+
     /// rolls the cursor and the `>>` debt back to `cp`, and (debug
     /// builds) checks that the balanced counters came back by
     /// themselves.
     fn rewind(self, cp: ParserCheckpoint) {
         eval if !defined!(NDEBUG) {
             self._check_balanced(cp)
+        }
+
+        // the buffer is not snapshotted: a narrowed token is put back whole
+        while self._token_splits.size() > cp.token_splits {
+            var i = self._token_splits.size() - 1
+            var s = self._token_splits[i]
+            s.tok->kind  = s.kind
+            s.tok->range = s.range
+            self._token_splits.pop()
         }
 
         self._restore_cursor(cp.cursor)

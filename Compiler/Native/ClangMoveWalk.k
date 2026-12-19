@@ -328,7 +328,7 @@ class CxxFaultClient derives clang::DiagnosticConsumer {
                 n += 1
             }
 
-            self.file(msg.subslice(head.size(), n - head.size()), true)
+            self.file(msg[head.size()..n].copy(), true)
         }
     }
 
@@ -483,10 +483,11 @@ pub class CxxMoveWalk {
     }
 
     /// The question for a call from Kairo: parameter `idx` of `fd` (-1 the
-    /// implicit object). A parameter is None without reading anything when it is
-    /// by value, `T&&` (the call itself moves), a reference or pointer to const,
-    /// or the implicit object of a const method; a virtual method is
-    /// Unknown, since an override is what runs.
+    /// implicit object; `getNumParams()` and up, a `...` argument). A
+    /// parameter is None without reading anything when it is by value, `T&&`
+    /// (the call itself moves), a reference or pointer to const, or the
+    /// implicit object of a const method; a virtual method is Unknown, since
+    /// an override is what runs.
     pub fn top(self, fd: unsafe *const clang::FunctionDecl, idx: i32) -> CxxMoveAnswer {
         var none = CxxMoveAnswer()
         if fd == &null {
@@ -503,7 +504,13 @@ pub class CxxMoveWalk {
                 return none
             }
         } else {
+            // A C `...` argument: the caller has checked that it is a pointer
+            // to non-const that reaches the object.
             if (idx as u32) >= fd->getNumParams() {
+                if fd->isVariadic() {
+                    return self.variadic(fd, fd, clang::SourceRange())
+                }
+
                 return none
             }
 
@@ -1055,6 +1062,32 @@ pub class CxxMoveWalk {
         }
     }
 
+    /// What a call to the C-variadic `callee`, written in `in_`, does to an
+    /// object a pointer to non-const reaches through its `...`: the body reads
+    /// it back with `va_arg` as any type it names, so the answer is Unknown.
+    /// The toolchain's own library with no visible body is Assumed instead, as
+    /// compute() answers for a declared parameter.
+    priv fn variadic(self,
+                     in_:    unsafe *const clang::FunctionDecl,
+                     callee: unsafe *const clang::FunctionDecl,
+                     r:      clang::SourceRange) -> CxxMoveAnswer {
+        var u = Self::unknown(7, in_, callee, r)
+        var def: unsafe *const clang::FunctionDecl = &null
+        if self.roots != &null && !callee->hasBody(&def) {
+            const lib = self.roots->library_of(
+                self.S->getSourceManager(),
+                callee,
+            )
+
+            if lib != 0 {
+                u.kind = 3
+                u.why  = lib
+            }
+        }
+
+        return u
+    }
+
     /// The arguments of a call to `callee`, the first `off` of them not
     /// bound to a declared parameter. A call through a pointer has no callee
     /// (null) and the pointer's prototype `proto` (null: none): what it
@@ -1108,29 +1141,10 @@ pub class CxxMoveWalk {
                 // back with `va_arg` as any type it names, so a pointer to
                 // non-const that reaches the object cannot be followed.
                 if Self::mutable_ptr(a->getType()) && self.ptr(&b, a) {
-                    var u = Self::unknown(
-                        7,
-                        b.fn_,
-                        callee,
-                        at->getSourceRange(),
+                    self.note_unknown(
+                        &b,
+                        self.variadic(b.fn_, callee, at->getSourceRange()),
                     )
-
-                    // The toolchain's own library with no visible body is
-                    // Assumed, as compute() answers for a declared parameter.
-                    var def: unsafe *const clang::FunctionDecl = &null
-                    if self.roots != &null && !callee->hasBody(&def) {
-                        const lib = self.roots->library_of(
-                            self.S->getSourceManager(),
-                            callee,
-                        )
-
-                        if lib != 0 {
-                            u.kind = 3
-                            u.why  = lib
-                        }
-                    }
-
-                    self.note_unknown(&b, u)
                 }
 
                 continue

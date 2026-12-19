@@ -226,6 +226,10 @@ extend EmitPlan {
         var *v? = dyn_cast<Declarations::VariableDecl>(x)
         if v != &null {
             n.rec_type(v->type_)
+            if v->is_eval() {
+                n.destroyed(v->type_)
+            }
+
             if v->init != &null {
                 n.dispatch_expr(v->init)
             }

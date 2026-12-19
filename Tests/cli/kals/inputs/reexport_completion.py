@@ -8,6 +8,8 @@ import os
 import shutil
 import sys
 import tempfile
+from urllib.parse import urlparse
+from urllib.request import url2pathname
 
 sys.path.insert(0, sys.argv[1])
 from lsp_client import Client  # noqa: E402
@@ -25,6 +27,13 @@ FILES = {
 
 USE = "import hub\n\npub fn use() -> i32 {\n    return hub::from_a()\n}\n"
 USER = "import hub\n\npub fn user() -> i32 {\n    hub::\n    return 0\n}\n"
+
+
+def rel(uri, root):
+    # A file URI's path is /C:/... on Windows; url2pathname makes it a path
+    # of that drive, and the answer reads the same on every host.
+    path = os.path.realpath(url2pathname(urlparse(uri).path))
+    return os.path.relpath(path, os.path.realpath(root)).replace(os.sep, "/")
 
 
 def names(syms):
@@ -55,7 +64,7 @@ def session(root, name, index):
     loc = loc[0] if isinstance(loc, list) and loc else loc
     uri = (loc or {}).get("uri") or (loc or {}).get("targetUri") or ""
     rng = (loc or {}).get("range") or (loc or {}).get("targetSelectionRange") or {}
-    print(name, "definition:", os.path.relpath(uri[len("file://"):], root) if uri else "none",
+    print(name, "definition:", rel(uri, root) if uri else "none",
           (rng.get("start") or {}).get("line"))
     print(name, "clean shutdown:", "yes" if c.stop() == 0 else "no")
 

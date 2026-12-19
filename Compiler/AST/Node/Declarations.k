@@ -116,11 +116,23 @@ pub enum StorageClass derives u8 {
     IsInline   = 1 << 7,
     /// Compiler-set only: C++ `constexpr` (usable at compile time AND at
     /// run time), for a field default's thunk in an eval class, which an
-    /// eval (consteval) constructor runs (Compiler/Spec/Eval.md#eval-classes), and for the builtin
+    /// eval (consteval) constructor runs (Compiler/Spec/Eval.md#eval-classes), for the builtin
     /// string's literal and empty constructors, which build compile-time
-    /// strings (2a; NameResolution::_literal_ctor_constexpr). Always with
-    /// IsInline.
+    /// strings (2a; NameResolution::_literal_ctor_constexpr), and for the
+    /// f256 / f512 layer (NameResolution::_wide_float_constexpr). Always with
+    /// IsInline. Constexpr for the backend only: an eval context still
+    /// refuses a call of one unless IsEvalCallable is set too.
     IsConstexpr = 1 << 8,
+    /// Always with IsConstexpr: an eval context may call it like an eval fn.
+    /// The compiler sets it on the f256 / f512 layer and on string's size(),
+    /// data() and is_empty(); the parser sets it on an `eval(maybe) fn`
+    /// (IsEvalMaybe). string's constexpr constructors stay run-time functions in
+    /// a program.
+    IsEvalCallable = 1 << 9,
+    /// Written `eval(maybe) fn`, always with IsEvalCallable: the body is
+    /// checked as an eval body where it is declared, and the call runs at
+    /// compile time in an eval context and as an ordinary call anywhere else.
+    IsEvalMaybe = 1 << 10,
 }
 
 // Bitset operators. Module-scope Kairo operators, so every module that
@@ -943,7 +955,7 @@ pub class FunctionDecl
     /// delete(self)`: the range of `delete`, else invalid. The parser keys
     /// the destructor as `op finally` either way (op_token is KwFinally), so
     /// nothing downstream sees the old spelling; ClassAllocatorCheck reports
-    /// it (S090E, fix-it to `finally`) outside the builtin / std library.
+    /// it (S090E, fix-it to `finally`).
     pub var old_dtor_at: SourceRange = SourceRange::invalid()
     /// The written leading `static` / `virtual` / `override`, invalid when
     /// there is none or `abi` came from elsewhere (an import, `= virtual`).
@@ -1196,6 +1208,39 @@ pub class FunctionDecl
 
     pub fn is_constexpr(self) -> bool {
         return (self.modifiers & FnModifier::IsConstexpr) != FnModifier::None
+    }
+
+    pub fn is_eval_callable(self) -> bool {
+        return (self.modifiers & FnModifier::IsEvalCallable) != FnModifier::None
+    }
+
+    pub fn is_eval_maybe(self) -> bool {
+        return (self.modifiers & FnModifier::IsEvalMaybe) != FnModifier::None
+    }
+
+    /// The body is an eval body: the compile-time walk may run it. An `eval fn`
+    /// and an `eval(maybe) fn` both are; the compiler's own eval-callable
+    /// functions (string's readers, the f256 / f512 layer) are computed by the
+    /// backend and are not.
+    pub fn has_eval_body(self) -> bool {
+        return (self.modifiers & (FnModifier::IsEval | FnModifier::IsEvalMaybe)) != FnModifier::None
+    }
+
+    /// The bits that make a body C++ `constexpr` and inline (IsConstexpr);
+    /// with `eval_callable` an eval context may call it too (IsEvalCallable).
+    pub static fn constexpr_modifiers(eval_callable: bool) -> FnModifier {
+        var m = FnModifier::IsConstexpr | FnModifier::IsInline
+        if eval_callable {
+            m = m | FnModifier::IsEvalCallable
+        }
+
+        return m
+    }
+
+    pub fn mark_constexpr(self, eval_callable: bool) {
+        self.modifiers = self.modifiers | FunctionDecl::constexpr_modifiers(
+            eval_callable,
+        )
     }
 
     pub fn is_method(self) -> bool {
@@ -1527,7 +1572,7 @@ pub class FieldDecl derives Decl {
     pub var fold_pin_neg: bool = false
     pub var fold_pin_mag: u64  = 0
     /// A bit-field: imported from C / C++ (DeclImport), or a Kairo field
-    /// with a valid `@bitfield(N)` (AttributeCheck). No reference can bind
+    /// with a valid `@fieldwidth(N)` (AttributeCheck). No reference can bind
     /// it, so a place written through it is re-read through its object
     /// instead (EmitIR's compound forms, SequenceLowering).
     pub var is_bitfield: bool = false

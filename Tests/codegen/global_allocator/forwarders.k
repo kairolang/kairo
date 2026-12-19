@@ -1,4 +1,4 @@
-// `@set_global_allocator(A)`: this file defines the five
+// `@global_allocator(A)`: this file defines the five
 // kairo_global_* symbols strongly, as forwarders to A's static functions,
 // and they win over the runtime's weak System ones at link time. The
 // program calls each symbol through the runtime header (the builtin's
@@ -18,7 +18,7 @@ class Counting {
     static fn alloc_zeroed(size: usize, align: usize) -> unsafe *u8 { calls += 10000; return &null }
 }
 
-@set_global_allocator(Counting)
+@global_allocator(Counting)
 
 fn main() -> i32 {
     var unsafe *p = kairo_global_alloc(16, 8)

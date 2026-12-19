@@ -29,9 +29,9 @@ fn f(k: i32) {
     match k {
         case 1 {
             one()
-        } case 2 { // stays on the arm's first line
-            two()
-        } case 3 {
+        }
+        case 2 { two() } // stays on the arm's first line
+        case 3 {
             three()
         }
 
@@ -42,8 +42,8 @@ fn f(k: i32) {
     }
 
     match k {
-        case 1 => one()
-        case 2 => two()
+        case 1  => one()
+        case 2  => two()
         default => other()
     }
 }

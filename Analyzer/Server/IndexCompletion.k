@@ -145,6 +145,8 @@ pub struct Cand {
     /// declares it (`ty.vl`, `ty.vc`).
     var ty:    Recv
     var local: bool = false
+    /// A `for .. in` binder the text declares: `init` is what it iterates.
+    var iter: bool = false
     /// A C or C++ declaration, which no table has: its header and the byte
     /// offset of its name there (`doff` -1: none), for its block on resolve.
     var dpath: string = ""
@@ -170,6 +172,7 @@ extend Cand {
             init:    self.init.copy(),
             ty:      self.ty,
             local:   self.local,
+            iter:    self.iter,
             dpath:   self.dpath.copy(),
             doff:    self.doff,
             at:      self.at,
@@ -358,7 +361,7 @@ fn number_type_(const x: string) -> string {
 
     if p < x.size() {
         // A suffix: a primitive's name, and nothing after it.
-        var sfx       = x.subslice(p, x.size() - p)
+        var sfx       = x[p..].copy()
         var q:  usize = 1
         var known = (sfx.data()[0] == ('i' as u8))
             || (sfx.data()[0] == ('u' as u8))
@@ -528,7 +531,7 @@ fn prim_recv(const text: string) -> Recv {
     }
 
     var out = Recv{}
-    out.prim = primitive_of(text.subslice(b, e - b))
+    out.prim = primitive_of(text[b..e].copy())
     return out
 }
 
@@ -565,7 +568,7 @@ fn hover_head(const md: string) -> string {
         return ""
     }
 
-    return md.subslice(p, e - p)
+    return md[p..e].copy()
 }
 
 /// Table `t` is in `from` for macro `name` already: for all its macros,
@@ -624,7 +627,7 @@ extend Server {
         req.cls  = classify(*text)
         req.site = site_at(*text, req.cls, at)
         if req.site.start <= at {
-            req.prefix = text->subslice(req.site.start, at - req.site.start)
+            req.prefix = (*text)[req.site.start..at].copy()
         }
 
         var ew = JsonWriter()
@@ -785,12 +788,7 @@ extend Server {
         var w   = JsonWriter()
         w.begin_object()
         w.field_bool(K_IS_INCOMPLETE, capped || cut)
-        if self.edit_default_ok {
-            w.key(K_ITEM_DEFAULTS)
-            w.begin_object()
-            w.field_raw(K_EDIT_RANGE, edit)
-            w.end_object()
-        }
+        var shared = self.item_defaults_(&w, edit)
 
         var bang_edit: string = ""
         if req->site.what == SITE_NAME {
@@ -809,14 +807,7 @@ extend Server {
                 sort = rank_sort_text(i)
             }
 
-            self.cand_fields_(
-                &w,
-                c,
-                sort,
-                edit,
-                bang_edit,
-                self.edit_default_ok,
-            )
+            self.cand_fields_(&w, c, sort, edit, bang_edit, shared)
 
             // an item whose documentation went with it needs no resolve
             var data = with_data && c->doc.is_empty()
@@ -1072,12 +1063,13 @@ extend Server {
                 after += 1
             }
 
-            if (e > p)
+            if (!c.iter)
+                && (e > p)
                 && (after < init.size())
                 && ((init.data()[after] == ('(' as u8))
                     || (init.data()[after] == ('<' as u8))
                     || (init.data()[after] == ('{' as u8))) {
-                var head = self.type_name_recv_(req, init.subslice(p, e - p))
+                var head = self.type_name_recv_(req, init[p..e].copy())
                 if head.ok && (!head.file) {
                     var k = self.entries[req->ei].tb.t[head.t].kind[head.r as usize]
                     if (k == CIK_CLASS) || (k == CIK_STRUCT) {
@@ -1125,11 +1117,18 @@ extend Server {
                 return out
             }
 
-            var expr  = init.subslice(b, end - b)
+            var expr  = init[b..end].copy()
             var steps = receiver_steps(expr, classify(expr), expr.size())
             // The whole initialiser, not the tail of a larger expression.
             if steps.is_empty() || (steps[0].off != 0) {
                 return out
+            }
+
+            // `for x in xs`: x is each element of xs, one subscript further.
+            if c.iter {
+                var last = steps.size() - 1
+                steps[last].index += 1
+                steps[last].iter = true
             }
 
             // In scope where the declaration stands.
@@ -1241,7 +1240,12 @@ extend Server {
     /// but not its element's, by its type as written or as hover prints it,
     /// read in this file, where the local is declared. Not ok for anything
     /// else (a type's own `op []`, a pointer): the compiler is asked.
-    fn subscript_recv_(self, req: *CompReq, const c: Cand, called: bool, n: usize) -> Recv {
+    fn subscript_recv_(self,
+                       req:     *CompReq,
+                       const c: Cand,
+                       called:  bool,
+                       n:       usize,
+                       iter:    bool) -> Recv {
         if n == 0 {
             return self.cand_recv_(req, c, called)
         }
@@ -1249,14 +1253,42 @@ extend Server {
         // An element is a value of its type, of an instance no verdict is
         // known for, however the type was found (its name read off a local's
         // written type).
-        var out = self.element_recv_(req, c, called, n)
+        var out = self.element_recv_(req, c, called, n, iter)
         out.named = false
         out.open  = false
         return out
     }
 
-    fn element_recv_(self, req: *CompReq, const c: Cand, called: bool, n: usize) -> Recv {
+    fn element_recv_(self,
+                     req:     *CompReq,
+                     const c: Cand,
+                     called:  bool,
+                     n:       usize,
+                     iter:    bool) -> Recv {
         var out = Recv{}
+
+        // A `for` loop's element (`iter`, the last subscript): of a list
+        // or an array only, by the type as written. A map's loop binds its
+        // pairs, a record's what its `op in` yields: no subscript gives them.
+        if iter {
+            var it: string = ""
+            if c.local {
+                it = c.type_.copy()
+                if it.is_empty() {
+                    it = decl_type_text(c.detail, c.label, false)
+                }
+            } else if (c.t != usize::MAX) && (c.r >= 0) {
+                it = self.row_type_text_(req, c, called)
+            }
+
+            for var i: usize = 1; i < n; ++i {
+                it = elem_type_text(it)
+            }
+
+            if !list_type_text(it) {
+                return out
+            }
+        }
 
         var cur          = Recv{}
         var text: string = ""     // while known: the type, as text
@@ -1792,7 +1824,7 @@ extend Server {
                 e += 1
             }
 
-            return self.type_name_recv_(req, text->subslice(p, e - p))
+            return self.type_name_recv_(req, (*text)[p..e].copy())
         }
 
         if (!is_type_word(b->word)) || (req->ti == usize::MAX) {
@@ -2040,7 +2072,7 @@ extend Server {
 
                             if (end <= to) && (end > off) {
                                 var c = Cand{}
-                                c.label = text->subslice(off, end - off)
+                                c.label = (*text)[off..end].copy()
                                 c.sort  = SORT_LOCAL
                                 c.local = true
                                 c.kind  = CIK_VARIABLE
@@ -2080,6 +2112,7 @@ extend Server {
                                         if ds[dk].off == off {
                                             c.type_ = ds[dk].type_.copy()
                                             c.init  = ds[dk].init.copy()
+                                            c.iter  = ds[dk].iter
                                         }
                                     }
                                 }
@@ -2175,10 +2208,11 @@ extend Server {
             c.local = true
             c.type_ = decls[k].type_.copy()
             c.init  = decls[k].init.copy()
+            c.iter  = decls[k].iter
             c.at    = decls[k].off
             if !c.type_.is_empty() {
                 c.detail = c.label.copy() + ":" + c.type_
-            } else {
+            } else if !c.iter {
                 // No type written: the one its initialiser plainly has, a
                 // construction's or a literal's.
                 var ty = self.init_type_(req, c.init)
@@ -2218,7 +2252,7 @@ extend Server {
             return ""
         }
 
-        var x = init.subslice(p, end - p)
+        var x = init[p..end].copy()
         if (x == "true") || (x == "false") {
             return "bool"
         }
@@ -2253,7 +2287,7 @@ extend Server {
             return ""
         }
 
-        var head  = x.subslice(0, e)
+        var head  = x[0..e].copy()
         var after = e
         if (after < x.size()) && (x.data()[after] == ('<' as u8)) {
             var depth: i64 = 0
@@ -2272,7 +2306,7 @@ extend Server {
             }
         }
 
-        var written = x.subslice(0, after)
+        var written = x[0..after].copy()
         while (after < x.size()) && (x.data()[after] == (' ' as u8)) {
             after += 1
         }
@@ -2695,8 +2729,10 @@ extend Server {
     fn head_recv_(self, req: *CompReq, const st: RecvStep) -> Recv {
         var none = Recv{}
         if (st.name == "self") || (st.name == "Self") {
-            if st.call || ((st.name == "Self") && (st.index > 0)) {
-                return none // `Self(...)`, `Self[..]`: not a value of the type
+            // `Self(...)`, `Self[..]`: not a value of the type; `for x in
+            // self`: what its `op in` yields.
+            if st.call || st.iter || ((st.name == "Self") && (st.index > 0)) {
+                return none
             }
 
             var k = req->blocks.size()
@@ -2759,6 +2795,7 @@ extend Server {
             tmp.out[at as usize],
             st.call,
             st.index,
+            st.iter,
         )
     }
 
@@ -2965,6 +3002,7 @@ extend Server {
                 tmp.out[m as usize],
                 (*steps)[k].call,
                 (*steps)[k].index,
+                (*steps)[k].iter,
             )
         }
 
@@ -3054,9 +3092,9 @@ extend Server {
 
                 dir = s->str(a)
             } else if w.starts_with("-I") && (w.size() > 2) {
-                dir = w.subslice(2, w.size() - 2)
+                dir = w[2..].copy()
             } else if w.starts_with("-isystem") && (w.size() > 8) {
-                dir = w.subslice(8, w.size() - 8)
+                dir = w[8..].copy()
             }
 
             if !dir.is_empty() {
@@ -3083,10 +3121,7 @@ extend Server {
     /// directories `dir` holds under each include directory.
     fn header_candidates_(self, req: *CompReq, at: usize) {
         var *text = &self.docs.docs[req->di].text
-        var typed = text->subslice(
-            req->site.path_at,
-            req->site.start - req->site.path_at,
-        )
+        var typed = (*text)[req->site.path_at..req->site.start].copy()
 
         var cxx = req->site.lang != "c"
         // The listing made a moment ago for the same directory of the same
@@ -3127,9 +3162,7 @@ extend Server {
                     var dot         = rfind_from(name, ".", name.size())
                     var ext: string = ""
                     if dot != usize::MAX {
-                        ext = lower(
-                            name.subslice(dot + 1, name.size() - dot - 1),
-                        )
+                        ext = lower(name[dot + 1..].copy())
                     }
 
                     if !((dot == usize::MAX)

@@ -78,6 +78,15 @@ pub fn match_expr_max_flat() -> usize {
     return 2
 }
 
+/// The arms of one `match` that stand on one line align their `{` (a block
+/// arm) or `=>` (a value arm) in one column (8.4). While the widest and the
+/// narrowest head of those arms differ by more than this many columns, the
+/// arm whose head is farthest from the median head leaves the column: a
+/// block arm breaks onto lines, a value arm is left unpadded.
+pub fn arm_align_max_gap() -> i32 {
+    return 16
+}
+
 /// The rules kfmt implements (README
 /// 8.1-8.4, 8.11, 14.4), one switch each. `true` is the spec's rule; a
 /// review can flip them here.
@@ -122,6 +131,12 @@ pub struct Rules {
     /// always broken: `match x {`, one `case` per line one level in, `}`.
     /// Off: copied as written.
     var match_expr_break: bool = true
+    /// 8.4: a block arm of a `match` statement written on one line with one
+    /// simple statement and no comment (`case X { stmt }`, `default { stmt }`)
+    /// stays on one line while it fits, and the `{` of the one-line arms of
+    /// a match (the `=>` of its value arms) align. Off: every block arm
+    /// breaks, value arms are not padded.
+    var oneline_match_arms: bool = true
     /// 8.4: a `case` with more than case_grid_min()
     /// alternatives lays them out as a grid aligned under the first one,
     /// no per-item width cap. Off: the patterns are copied as written.

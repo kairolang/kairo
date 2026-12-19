@@ -80,7 +80,9 @@
 ///     No NamedArgExpr; every call's arguments in parameter order, `self`
 ///     excluded when bound to a receiver; `arg_map` empty; every parameter
 ///     has an argument except trailing imported C++ defaults. A call a
-///     lowering MINTED (empty arg_map) and left short is an ICE here; EmitIR
+///     lowering MINTED (empty arg_map) and left short is an ICE here, unless
+///     what it lacks are Kairo defaults (a length's `f()`, never typed by
+///     overload resolution): those get their thunks; EmitIR
 ///     re-checks the count. A call typed as dependent has no arg_map and is
 ///     left as written until M2.
 ///
@@ -205,14 +207,13 @@ pub class PlanSlot {
 }
 
 pub class CallLowering derives ASTWriter<CallLowering> {
-    pub var  sc:          *SemaContext
-    priv var tu:          TypeUtil
-    priv var synth:       LowerSynth
-    priv var seq:         SeqPlan ///< SequenceLowering's state facts and binding rule.
-    priv var unit:        UnitLowering ///< its rules, for a `void` default's thunk and call.
-    priv var _slots:      [ThunkSlot]
-    priv var _entered:    [*FunctionDecl] ///< every function whose own walk has begun.
-    priv var _slice_ctor: *Decl?          = null
+    pub var  sc:       *SemaContext
+    priv var tu:       TypeUtil
+    priv var synth:    LowerSynth
+    priv var seq:      SeqPlan         ///< SequenceLowering's state facts and binding rule.
+    priv var unit:     UnitLowering    ///< its rules, for a `void` default's thunk and call.
+    priv var _slots:   [ThunkSlot]
+    priv var _entered: [*FunctionDecl] ///< every function whose own walk has begun.
 
     // Never transferred: a pass is built where it runs. ASTWriter is
     // copyable, which a non-transferable class may derive and a move-only
@@ -585,7 +586,9 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         var *f? = self._callee(n)
         if n->arg_map.size() == 0 {
             if f != &null && !n->is_instantiation_dependent() {
-                self._check_positional(n, f)
+                if self._check_positional(n, f) {
+                    return self._rewrite(n, f)
+                }
             }
 
             return out
@@ -659,14 +662,20 @@ pub class CallLowering derives ASTWriter<CallLowering> {
 
 
     /// A call an earlier lowering minted is positional and must be whole.
-    priv fn _check_positional(self, n: *CallExpr, f: *FunctionDecl) {
+    /// A call no overload resolution typed (the callee of an array length or
+    /// a generic value argument, resolved by name only) is positional too,
+    /// and short by its Kairo defaults: true gives it an arg_map that places
+    /// every argument and marks the rest as defaults, for _rewrite.
+    priv fn _check_positional(self, n: *CallExpr, f: *FunctionDecl) -> bool {
         if f->ffi_c_variadic {
-            return
+            return false
         }
 
-        var bound       = self._receiver_bound(n)
-        var need: usize = 0
-        var tail: usize = 0
+        var bound        = self._receiver_bound(n)
+        var need:  usize = 0
+        var tail:  usize = 0
+        var dtail: usize = 0
+        var plain        = true
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
             if is_null_addr(p) {
@@ -678,10 +687,45 @@ pub class CallLowering derives ASTWriter<CallLowering> {
             }
 
             need += 1
+            plain = plain && !p->is_pack
             if p->has_default && p->default_thunk == &null {
                 tail += 1
             } else {
                 tail = 0
+            }
+
+            if p->has_default || p->default_val != &null || p->default_thunk != &null {
+                dtail += 1
+            } else {
+                dtail = 0
+            }
+        }
+
+        if n->args.size() + tail < need && n->args.size() + dtail >= need && plain {
+            var named = false
+            for var i: usize = 0; i < n->args.size(); ++i {
+                named = named || isa<NamedArgExpr>(n->args[i])
+            }
+
+            if !named {
+                var am     = ListBuilder<i32>(self.ctx)
+                var k: i32 = 0
+                for var i: usize = 0; i < f->params.size(); ++i {
+                    var *p = f->params[i]
+                    if is_null_addr(p) {
+                        am.push(-2)
+                    } else if p->is_self && bound {
+                        am.push(-2)
+                    } else if (k as usize) < n->args.size() {
+                        am.push(k)
+                        k += 1
+                    } else {
+                        am.push(-1)
+                    }
+                }
+
+                am.freeze_into(&n->arg_map)
+                return true
             }
         }
 
@@ -693,6 +737,8 @@ pub class CallLowering derives ASTWriter<CallLowering> {
                 "CallLowering: a call minted by an earlier Lower/ pass is short of arguments; the pass that minted it must supply every one",
             )
         }
+
+        return false
     }
 
     priv fn _rewrite(self, n: *CallExpr, f: *FunctionDecl) -> *Expr {
@@ -1076,19 +1122,46 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         return &null
     }
 
-    /// The receiver's record when the thunk's owner is generic: the thunk is a
-    /// static member of a class template and needs `Box<i32>::` to be named.
+    /// The receiver's record when the callee's owner is generic: a thunk is a
+    /// static member of a class template and needs `Box<i32>::` to be named,
+    /// and a pack parameter over the owner's parameter reads its element there.
     priv fn _qualifier(self, n: *CallExpr, f: *FunctionDecl) -> *Type? {
+        if !self._generic_owner(f) {
+            return &null
+        }
+
+        var *rec? = self._receiver_record(n)
+        if rec == &null {
+            kairo::std::ice_fail(
+                "CallLowering: a defaulted parameter of a generic type's method, called through `::`; the thunk's owner arguments cannot be named",
+            )
+        }
+
+        return rec
+    }
+
+    /// The receiver's record when the callee's owner is generic and the call
+    /// spells that record; null otherwise.
+    priv fn _owner_record(self, n: *CallExpr, f: *FunctionDecl) -> *Type? {
+        if !self._generic_owner(f) {
+            return &null
+        }
+
+        return self._receiver_record(n)
+    }
+
+    priv fn _generic_owner(self, f: *FunctionDecl) -> bool {
         var *dc? = f->semantic_dc
         if dc == &null || !dc->is_type_scope() || dc->dc_kind == DeclContextKind::Extension {
-            return &null
+            return false
         }
 
-        var *owner? = NameLookup::representative(dc->dc_owner)
-        if decl_generic_params(owner).size() == 0 {
-            return &null
-        }
+        return decl_generic_params(NameLookup::representative(dc->dc_owner)).size() != 0
+    }
 
+    /// The record a call's receiver names, or null when the call does not
+    /// spell one (`put(1, 2)` from inside the class, a free function).
+    priv fn _receiver_record(self, n: *CallExpr) -> *Type? {
         if n->ctor_decl != &null {
             return canon_unqual(n->type_)
         }
@@ -1099,10 +1172,8 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         }
 
         var *ch? = dyn_cast<ChainExpr>(n->callee)
-        if ch == &null || !self._receiver_bound(n) {
-            kairo::std::ice_fail(
-                "CallLowering: a defaulted parameter of a generic type's method, called through `::`; the thunk's owner arguments cannot be named",
-            )
+        if ch == &null || ch->steps.size() == 0 || !self._receiver_bound(n) {
+            return &null
         }
 
         var last = ch->steps.size() - 1
@@ -1142,15 +1213,16 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         lit->type_          = pt
         lit->value_category = Expr::ValueCategory::RValue
         lit->storage        = ListStorage::FullExpr
-        lit->slice_ctor     = self._slice()
-        lit->owner_ctor     = &null
+        lit->slice_ctor     = self._slice(unwrap!(pt))
+        lit->owner_ctor = &null
         return lit
     }
 
     /// `pt`, the slice of a generic function's `...xs: T` (`Slice<T>`, T the
-    /// callee's own), at this call: the element T is what the call's instance
-    /// binds, or in a generic body the arguments it still names. `pt` as it is
-    /// when the call binds none.
+    /// callee's own, or its class's), at this call: the element T is what the
+    /// call's instance binds, or in a generic body the arguments it still
+    /// names, or what the receiver's record binds for a class parameter.
+    /// `pt` as it is when the call binds none.
     priv fn _pack_at(self, n: *CallExpr, f: *FunctionDecl, p: *ParamDecl, pt: *Type) -> *Type {
         if !pt->is_dependent() {
             return pt
@@ -1166,28 +1238,36 @@ pub class CallLowering derives ASTWriter<CallLowering> {
             }
         }
 
-        if args.size() == 0 {
+        var *rec? = self._owner_record(n, f)
+        if args.size() == 0 && rec == &null {
             return pt
         }
 
         var sub = Substitution(self.sc)
-        sub.bind_instance_args(f, args, true)
+        if args.size() != 0 {
+            sub.bind_instance_args(f, args, true)
+        }
+
+        if rec != &null {
+            sub.bind_from_record(rec)
+        }
+
         var *el? = sub.substitute(canon_unqual(unwrap!(p->type_)->canonical))
         var *sl? = self.tu.slice_of(el)
         return if (sl != &null) => unwrap!(sl) else => pt
     }
 
-    priv fn _slice(self) -> *Decl {
-        if self._slice_ctor == &null {
-            self._slice_ctor = self.tu.lang_ctor(WellKnownType::Slice, 2, false)
-            if self._slice_ctor == &null {
-                kairo::std::ice_fail(
-                    "CallLowering: the Slice lang item has no (data, len) constructor",
-                )
-            }
+    /// `Slice(data, len)` of the slice type `slice_ty`: a const element's is
+    /// the `Slice<const T>` specialization's.
+    priv fn _slice(self, slice_ty: *Type) -> *Decl {
+        var *ctor? = self.tu.lang_ctor(WellKnownType::Slice, 2, false, slice_ty)
+        if ctor == &null {
+            kairo::std::ice_fail(
+                "CallLowering: the Slice lang item has no (data, len) constructor",
+            )
         }
 
-        return self._slice_ctor
+        return unwrap!(ctor)
     }
 
     priv fn _clear(self, n: *CallExpr) {

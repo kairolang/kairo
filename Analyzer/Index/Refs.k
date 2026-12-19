@@ -422,7 +422,7 @@ extend IndexWalker {
         var z = lit.data()[lit.size() - 1]
         if ((a == ('"' as u8)) && (z == ('"' as u8)))
             || ((a == ('<' as u8)) && (z == ('>' as u8))) {
-            return lit.subslice(1, lit.size() - 2)
+            return lit[1..lit.size() - 1].copy()
         }
 
         return lit.copy()

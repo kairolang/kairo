@@ -4,11 +4,14 @@
 ///   512-byte sectors by LBA, the partition tables, and the volume sys
 ///   treats as the root.
 ///
-///   16-bit code calls the BIOS (int 13h): the extended calls (AH=42h/43h)
-///   when AH=41h says the drive has them, else CHS (AH=02h/03h) with the
-///   geometry of AH=08h. Protected and long mode cannot call the BIOS and
+///   The BIOS (int 13h) takes the disks where it can be called: in 16-bit
+///   code always, in 32-bit code when a BIOS booted the machine (os::legacy's
+///   real-mode thunk, bda::present). It reaches every disk the BIOS does
+///   (IDE, AHCI, USB, ...): the extended calls (AH=42h/43h) when AH=41h says
+///   the drive has them, else CHS (AH=02h/03h) with the geometry of AH=08h.
+///   64-bit code, and 32-bit code a loader entered with no BIOS behind it,
 ///   drive the ATA controller in PIO mode, polling, on the two legacy
-///   channels. After the OSDev wiki's "ATA PIO Mode", "Partition Table" and
+///   channels, which reach IDE disks alone. After the OSDev wiki's "ATA PIO Mode", "Partition Table" and
 ///   "GUID Partition Table" pages; the boot sector test is FatFs's check_fs
 ///   (ChaN, BSD-1-Clause).
 ///
@@ -18,8 +21,8 @@
 ///   (sync's lock on dev_word) from its first port access to its last. The
 ///   lock is the innermost one of the file system (fat.k's volume lock is
 ///   taken first) and nothing is called while it is held but the ports.
-///   16-bit code holds the same lock around each BIOS transfer: the BIOS is
-///   one device too, and the bounce buffer is one buffer.
+///   The BIOS path holds the same lock around each BIOS transfer: the BIOS
+///   is one device too, and the bounce buffer is one buffer.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -33,15 +36,17 @@ import module::cold
 import module::error::*
 import module::sync
 
-eval if backend!(legacy16) {
+eval if backend!(legacy16) || (backend!(legacy) && defined!(__i386__)) {
     import os::legacy::bda
+}
+
+eval if backend!(legacy16, legacy) {
     import os::legacy::int13
 }
 
 eval if backend!(legacy) {
     import os::arch::x86 as arch_x86
     import os::legacy::ata
-    import os::legacy::int13
 }
 
 // The device lock's word, see the header.
@@ -54,8 +59,8 @@ pub eval SECTOR: usize = 512
 /// low byte, above every code the firmware tiers use.
 pub eval DISK_CODE: i32 = 0x40000100
 
-/// A disk: a BIOS drive number (16-bit code) or an ATA drive, 0 to 3, in
-/// channel order (protected and long mode).
+/// A disk: a BIOS drive number where the BIOS takes the disks, else an ATA
+/// drive, 0 to 3, in channel order.
 pub struct Disk {
     pub var unit: u8 = 0
     /// int 13h: the extended calls; ATA: the 48-bit commands.
@@ -93,9 +98,9 @@ priv fn disk_fail(kind: ErrorKind, low: u8) panic(FsError!) {
     cold::fail_fs_kind(kind, DISK_CODE | low as i32, false)
 }
 
-// --- 16-bit code: int 13h -------------------------------------------------
+// --- the BIOS: int 13h ----------------------------------------------------
 
-eval if backend!(legacy16) {
+eval if backend!(legacy16) || (backend!(legacy) && defined!(__i386__)) {
     // sectors one extended call may move (the EDD 1.1 limit)
     priv eval MAX_CALL: u32 = 127
     priv eval TRIES:    u32 = 3
@@ -106,9 +111,11 @@ eval if backend!(legacy16) {
     priv eval   BOUNCE: u32        = 8
     priv static bounce: [u8; 4096]
 
-    /// The drives to try: the hard disks (the BIOS data area's count), then
-    /// the floppy drives (the equipment word).
-    pub fn disk_count() -> u32 {
+    // the drives to try: the hard disks (the BIOS data area's count), then
+    // the floppy drives (the equipment word)
+    // one caller, the dispatch below: 16-bit images keep one function
+    @always_inline
+    priv inline fn bios_count() -> u32 {
         unsafe {
             const unsafe *area    = bda::get()
             const        eq       = area->equipment as u32
@@ -117,9 +124,11 @@ eval if backend!(legacy16) {
         }
     }
 
-    /// The index in `disk_count`'s order of the drive the BIOS booted, or
-    /// NO_DISK when the start code did not learn it.
-    pub fn boot_disk() -> u32 {
+    // the index in bios_count's order of the drive the BIOS booted, or
+    // NO_DISK when the start code did not learn it
+    // one caller, the dispatch below: 16-bit images keep one function
+    @always_inline
+    priv inline fn bios_boot() -> u32 {
         unsafe {
             const        unit     = int13::boot_drive() as u32
             const unsafe *area    = bda::get()
@@ -134,8 +143,10 @@ eval if backend!(legacy16) {
         }
     }
 
-    /// Drive `i` of `disk_count`, or null when it does not answer.
-    pub fn disk_at(i: u32) -> Disk? {
+    // drive i of bios_count, or null when it does not answer
+    // one caller, the dispatch below: 16-bit images keep one function
+    @always_inline
+    priv inline fn bios_at(i: u32) -> Disk? {
         var d = Disk()
         unsafe {
             const hard = bda::get()->hard_disk_count as u32
@@ -242,7 +253,9 @@ eval if backend!(legacy16) {
         }
     }
 
-    priv fn disk_io(@inout d: Disk, lba: u64, count: u32, buf: unsafe *u8, write: bool) panic(FsError!) {
+    // one caller, the dispatch below: 16-bit images keep one function
+    @always_inline
+    priv inline fn bios_disk_io(@inout d: Disk, lba: u64, count: u32, buf: unsafe *u8, write: bool) panic(FsError!) {
         var done: u32 = 0
         while done < count {
             const at = lba + done as u64
@@ -278,22 +291,19 @@ eval if backend!(legacy16) {
             done += n
         }
     }
-
-    /// The BIOS writes through: nothing waits in a cache sys can ask about.
-    pub fn disk_flush(@inout d: Disk) panic(FsError!) { }
 }
 
-// --- protected and long mode: ATA PIO -------------------------------------
+// --- no BIOS to call: ATA PIO ---------------------------------------------
 
 eval if backend!(legacy) {
     // status reads before a drive that never answers is given up on
     priv eval POLL_LIMIT: u32 = 0x1000000
     // sectors one command moves
-    priv eval MAX_CALL:  u32 = 128
-    priv eval LBA28_END: u64 = 0x10000000
+    priv eval ATA_MAX_CALL: u32 = 128
+    priv eval LBA28_END:    u64 = 0x10000000
 
-    /// Primary master, primary slave, secondary master, secondary slave.
-    pub fn disk_count() -> u32 {
+    // primary master, primary slave, secondary master, secondary slave
+    priv fn ata_count() -> u32 {
         return 4
     }
 
@@ -347,9 +357,9 @@ eval if backend!(legacy) {
         settle(unit)
     }
 
-    /// Drive `i`, or null when there is none or it is not an ATA disk
-    /// (ATAPI, SATA in its own mode) or its sectors are not 512 bytes.
-    pub fn disk_at(i: u32) -> Disk? {
+    // drive i, or null when there is none or it is not an ATA disk (ATAPI,
+    // SATA in its own mode) or its sectors are not 512 bytes
+    priv fn ata_at(i: u32) -> Disk? {
         var   held = sync::Hold(&dev_word)
         const unit = i as u8
         const io   = io_of(unit)
@@ -421,21 +431,21 @@ eval if backend!(legacy) {
         return d
     }
 
-    /// The index in `disk_count`'s order of the drive the machine booted, or
-    /// NO_DISK when the start code did not learn it or it is a floppy. Hard
-    /// disk 0x80 + k is taken to be the k-th ATA disk that answers, in channel
-    /// order, the order a BIOS numbers them in unless its boot order moved
-    /// one: protected mode cannot ask the BIOS which ATA drive a number is
-    /// (the device path of EDD 3.0, int 13h AH=48h, is a real-mode call).
-    pub fn boot_disk() -> u32 {
+    // the index in ata_count's order of the drive the machine booted, or
+    // NO_DISK when the start code did not learn it or it is a floppy. Hard
+    // disk 0x80 + k is taken to be the k-th ATA disk that answers, in channel
+    // order, the order a BIOS numbers them in unless its boot order moved
+    // one: with no BIOS to ask, nothing says which ATA drive a number is
+    // (the device path of EDD 3.0, int 13h AH=48h)
+    priv fn ata_boot() -> u32 {
         const unit = unsafe int13::boot_drive() as u32
         if unit < 0x80 || unit == 0xFF {
             return NO_DISK
         }
 
         var k = unit - 0x80
-        for var i: u32 = 0; i < disk_count(); ++i {
-            if disk_at(i) != null {
+        for var i: u32 = 0; i < ata_count(); ++i {
+            if ata_at(i) != null {
                 if k == 0 {
                     return i
                 }
@@ -476,14 +486,14 @@ eval if backend!(legacy) {
         settle(d.unit)
     }
 
-    priv fn disk_io(@inout d: Disk, lba: u64, count: u32, buf: unsafe *u8, write: bool) panic(FsError!) {
+    priv fn ata_io(@inout d: Disk, lba: u64, count: u32, buf: unsafe *u8, write: bool) panic(FsError!) {
         var   held      = sync::Hold(&dev_word)
         const io        = io_of(d.unit)
         var   done: u32 = 0
         while done < count {
             var n = count - done
-            if n > MAX_CALL {
-                n = MAX_CALL
+            if n > ATA_MAX_CALL {
+                n = ATA_MAX_CALL
             }
 
             if write {
@@ -525,8 +535,8 @@ eval if backend!(legacy) {
         }
     }
 
-    /// Empties the drive's write cache to the medium (CACHE FLUSH).
-    pub fn disk_flush(@inout d: Disk) panic(FsError!) {
+    // empties the drive's write cache to the medium (CACHE FLUSH)
+    priv fn ata_flush(@inout d: Disk) panic(FsError!) {
         var held = sync::Hold(&dev_word)
         select(d.unit, 0 as u8)
         ready(d.unit, false)
@@ -541,6 +551,69 @@ eval if backend!(legacy) {
 }
 
 // --- both -----------------------------------------------------------------
+
+/// The drives to try: the BIOS's hard disks (the BIOS data area's count),
+/// then its floppy drives (the equipment word); with no BIOS, the four ATA
+/// drives: primary master, primary slave, secondary master, secondary slave.
+pub fn disk_count() -> u32 {
+    eval if backend!(legacy16) {
+        return bios_count()
+    } else if defined!(__i386__) {
+        return if unsafe bda::present() => bios_count() else => ata_count()
+    } else {
+        return ata_count()
+    }
+}
+
+/// The index in `disk_count`'s order of the drive the machine booted, or
+/// NO_DISK when the start code did not learn it.
+pub fn boot_disk() -> u32 {
+    eval if backend!(legacy16) {
+        return bios_boot()
+    } else if defined!(__i386__) {
+        return if unsafe bda::present() => bios_boot() else => ata_boot()
+    } else {
+        return ata_boot()
+    }
+}
+
+/// Drive `i` of `disk_count`, or null when it does not answer (or, with no
+/// BIOS, is not an ATA disk of 512-byte sectors).
+pub fn disk_at(i: u32) -> Disk? {
+    eval if backend!(legacy16) {
+        return bios_at(i)
+    } else if defined!(__i386__) {
+        return if unsafe bda::present() => bios_at(i) else => ata_at(i)
+    } else {
+        return ata_at(i)
+    }
+}
+
+/// Empties the drive's write cache to the medium: the BIOS writes through,
+/// an ATA drive gets CACHE FLUSH.
+pub fn disk_flush(@inout d: Disk) panic(FsError!) {
+    eval if backend!(legacy16) { } else if defined!(__i386__) {
+        if !unsafe bda::present() {
+            ata_flush(&d)
+        }
+    } else {
+        ata_flush(&d)
+    }
+}
+
+priv fn disk_io(@inout d: Disk, lba: u64, count: u32, buf: unsafe *u8, write: bool) panic(FsError!) {
+    eval if backend!(legacy16) {
+        bios_disk_io(&d, lba, count, buf, write)
+    } else if defined!(__i386__) {
+        if unsafe bda::present() {
+            bios_disk_io(&d, lba, count, buf, write)
+        } else {
+            ata_io(&d, lba, count, buf, write)
+        }
+    } else {
+        ata_io(&d, lba, count, buf, write)
+    }
+}
 
 /// Reads `count` sectors at `lba` into `buf`.
 pub fn disk_read(@inout d: Disk, lba: u64, count: u32, buf: unsafe *u8) panic(FsError!) {

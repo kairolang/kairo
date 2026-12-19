@@ -580,7 +580,7 @@ pub fn lane_query_of(e0: *Expr?) -> LaneQuery {
         return q
     }
 
-    q.word = nm.subslice(15, nm.size() - 15).copy()
+    q.word = nm[15..].copy()
     q.t    = a->ty->canonical
     return q
 }

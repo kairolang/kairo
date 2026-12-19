@@ -25,11 +25,8 @@ fn f() {
     }
 
     match item.get_kind() {
-        case TopLevelKind::Decl {
-            self.dispatch_decl(item.as_decl())
-        } case TopLevelKind::Stmt {
-            self.dispatch_stmt(item.as_stmt())
-        }
+        case TopLevelKind::Decl { self.dispatch_decl(item.as_decl()) }
+        case TopLevelKind::Stmt { self.dispatch_stmt(item.as_stmt()) }
     }
 
 

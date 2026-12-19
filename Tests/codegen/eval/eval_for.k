@@ -60,10 +60,10 @@ fn main() -> i32 {
 // IR:     __kairo_y.push(k);
 // IR:     int main() noexcept {
 // IR:     (... &&[&]<decltype(sizeof(0)) __kairo_I0>()->bool {
-// IR-NEXT:    {{\[\[}}maybe_unused{{\]\]}} constexpr signed int i = static_cast<signed int>((0) + static_cast<signed int>(__kairo_I0));
+// IR-NEXT:    {{\[\[}}maybe_unused{{\]\]}} constexpr signed int i = static_cast<signed int>((__kairo_lo{{[0-9]+}}) + static_cast<signed int>(__kairo_I0));
 // IR:     return true;
 // IR:     if constexpr(i == 3) {
-// IR:     (__make_integer_seq< ::__kairo_iseq, decltype(sizeof(0)), static_cast<decltype(sizeof(0))>(( ::eval_for::N) -(0))> {
+// IR:     (__make_integer_seq< ::__kairo_iseq, decltype(sizeof(0)),((__kairo_end{{[0-9]+}})<(__kairo_lo{{[0-9]+}}) ? static_cast<decltype(sizeof(0))>(0): static_cast<decltype(sizeof(0))>((__kairo_end{{[0-9]+}}) -(__kairo_lo{{[0-9]+}})))> {
 // IR:     static constexpr decltype(sizeof(0)) __kairo_egn0 =( ::eval_for::evens(9)).n;
 // IR:     {{\[\[}}maybe_unused{{\]\]}} constexpr signed int e = __kairo_eg0.v[__kairo_I0];
 

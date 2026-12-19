@@ -309,16 +309,14 @@ priv fn code_of(r: efi_base::EFI_STATUS) -> i32 {
 
 // The failure a code names: sys's own conditions first, then the table.
 priv fn raise(code: i32) panic(NetError!) {
-    if code == cold::BROKEN_PIPE_CODE {
-        cold::fail_net_kind(ErrorKind::BrokenPipe, code)
-    }
-
-    if code == cold::WOULD_BLOCK_CODE {
-        cold::fail_net_would_block()
-    }
-
-    if code == ADDR_NA_CODE {
-        cold::fail_net_kind(ErrorKind::AddrNotAvailable, code)
+    match code {
+        case cold::BROKEN_PIPE_CODE {
+            cold::fail_net_kind(ErrorKind::BrokenPipe, code)
+        } case cold::WOULD_BLOCK_CODE {
+            cold::fail_net_would_block()
+        } case ADDR_NA_CODE {
+            cold::fail_net_kind(ErrorKind::AddrNotAvailable, code)
+        } default { }
     }
 
     cold::fail_net(code)
@@ -2204,24 +2202,22 @@ priv fn step(hd:      unsafe *sock::Head,
              newsock: unsafe *isize) -> isize {
     const unsafe *s = unsafe (hd as unsafe *Sock)
     unsafe {
-        if what == sock::RECV {
-            return recv_try(s, at, n, &null)
-        }
+        match what {
+            case sock::RECV {
+                return recv_try(s, at, n, &null)
+            } case sock::SEND {
+                if s->dgram {
+                    if is_any(s->remote) {
+                        return -(not_started() as isize)
+                    }
 
-        if what == sock::SEND {
-            if s->dgram {
-                if is_any(s->remote) {
-                    return -(not_started() as isize)
+                    return send_to_try(s, at, n, s->remote)
                 }
 
-                return send_to_try(s, at, n, s->remote)
-            }
-
-            return send_try(s, at, n)
-        }
-
-        if what == sock::ACCEPT {
-            return accept_try(s, at, n, alen, newsock)
+                return send_try(s, at, n)
+            } case sock::ACCEPT {
+                return accept_try(s, at, n, alen, newsock)
+            } default { }
         }
 
         const b: [const u8;] = Slice<const u8>(at, n)

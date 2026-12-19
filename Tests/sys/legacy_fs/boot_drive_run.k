@@ -3,13 +3,14 @@
 // a chain loader on the first disk enters the program from the second
 // (0x81) with that drive in DL (inputs/stage1_next.k); the start code keeps
 // it and the root is the second disk's volume. Under Multiboot QEMU names
-// the first hard disk (0x80) and no partition: the root is the first ATA
-// disk's boot volume. (inputs/boot_drive.k)
+// the first hard disk (0x80) and no partition: the root is that disk's
+// boot volume, reached through the BIOS, which booted the machine.
+// (inputs/boot_drive.k)
 
 // BIOS:      boot drive: root on unit 81 at 1000
 // BIOS-NEXT: boot drive done
 
-// MB:      boot drive: root on unit 0 at 800
+// MB:      boot drive: root on unit 80 at 800
 // MB-NEXT: boot drive done
 
 // --- lit wiring -----------------------------------------------------------

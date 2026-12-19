@@ -205,7 +205,7 @@ pub fn has_word(const list: string, const w: string) -> bool {
             e += 1
         }
 
-        if list.subslice(i, e - i) == w {
+        if list[i..e] == w {
             return true
         }
 
@@ -236,13 +236,10 @@ pub fn usage_snippet(const usage: string) -> string {
             return usage.copy()
         }
 
-        return usage.subslice(0, sp + 1) + "${1:" + usage.subslice(
-            sp + 1,
-            usage.size() - sp - 1,
-        ) + "}"
+        return usage[0..sp + 1].copy() + "${1:" + usage[sp + 1..].copy() + "}"
     }
 
-    var out       = usage.subslice(0, open + 1)
+    var out       = usage[0..open + 1].copy()
     var n:  usize = 1
     var p         = open + 1
     while p < usage.size() {
@@ -253,13 +250,13 @@ pub fn usage_snippet(const usage: string) -> string {
             e += 1
         }
 
-        var arg       = usage.subslice(p, e - p)
+        var arg       = usage[p..e].copy()
         var a:  usize = 0
         while (a < arg.size()) && (arg.data()[a] == (' ' as u8)) {
             a += 1
         }
 
-        arg = arg.subslice(a, arg.size() - a)
+        arg = arg[a..].copy()
         if !arg.is_empty() {
             if n > 1 {
                 out += ", "

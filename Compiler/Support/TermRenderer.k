@@ -103,7 +103,7 @@ pub class TermRenderer {
             i += len
         }
 
-        return s.subslice(0, i)
+        return s[0..i].copy()
     }
 
     pub fn render(self, const text: string) -> string {
@@ -243,7 +243,7 @@ pub class TermRenderer {
             }
 
             if trimmed.starts_with("- ") {
-                var content = trimmed.subslice(2, trimmed.size() - 2)
+                var content = trimmed[2..].copy()
                 out += self.wrap_inline(content, 4, "  • ")
                 i += 1
                 continue
@@ -251,10 +251,7 @@ pub class TermRenderer {
 
             var num_prefix = self.numbered_prefix(trimmed)
             if num_prefix.size() > 0 {
-                var content = trimmed.subslice(
-                    num_prefix.size(),
-                    trimmed.size() - num_prefix.size(),
-                )
+                var content = trimmed[num_prefix.size()..].copy()
 
                 var pad = string()
                 for _ in (0 as usize) .. ((num_prefix.size() + 2)) {
@@ -450,7 +447,7 @@ pub class TermRenderer {
                 // No closing backtick on this line: the backtick is text.
                 var close = find(text, "`", i + 1)
                 if close != usize::MAX {
-                    var code_text = text.subslice(i + 1, close - i - 1)
+                    var code_text = text[i + 1..close].copy()
                     var styled = self.style(self.cyan.copy()) + code_text + self.style(
                         self.reset.copy(),
                     )
@@ -602,7 +599,7 @@ pub class TermRenderer {
 
             // line comment
             if c == ('/' as u8) && i + 1 < n && line.data()[i + 1] == ('/' as u8) {
-                var rest = line.subslice(i, n - i)
+                var rest = line[i..n].copy()
                 out += self.style(self.hl_comment.copy()) + rest + self.style(
                     self.reset.copy(),
                 )
@@ -620,7 +617,7 @@ pub class TermRenderer {
                 }
 
                 var end = if (j + 1 < n) => (j + 2) else => n
-                var seg = line.subslice(i, end - i)
+                var seg = line[i..end].copy()
                 out += self.style(self.hl_comment.copy()) + seg + self.style(
                     self.reset.copy(),
                 )
@@ -642,7 +639,7 @@ pub class TermRenderer {
                     j += 1
                 }
 
-                var seg = line.subslice(i, j - i)
+                var seg = line[i..j].copy()
                 out += self.style(self.hl_string.copy()) + seg + self.style(
                     self.reset.copy(),
                 )
@@ -666,7 +663,7 @@ pub class TermRenderer {
                     j += 1
                 }
 
-                var seg = line.subslice(i, j - i)
+                var seg = line[i..j].copy()
                 out += self.style(self.hl_string.copy()) + seg + self.style(
                     self.reset.copy(),
                 )
@@ -690,7 +687,7 @@ pub class TermRenderer {
                     j += 1
                 }
 
-                var seg = line.subslice(i, j - i)
+                var seg = line[i..j].copy()
                 out += self.style(self.hl_string.copy()) + seg + self.style(
                     self.reset.copy(),
                 )
@@ -707,7 +704,7 @@ pub class TermRenderer {
                     j += 1
                 }
 
-                var seg = line.subslice(i, j - i)
+                var seg = line[i..j].copy()
                 out += self.style(self.hl_number.copy()) + seg + self.style(
                     self.reset.copy(),
                 )
@@ -723,7 +720,7 @@ pub class TermRenderer {
                     j += 1
                 }
 
-                var seg = line.subslice(i, j - i)
+                var seg = line[i..j].copy()
                 out += self.style(self.hl_attribute.copy()) + seg + self.style(
                     self.reset.copy(),
                 )
@@ -739,7 +736,7 @@ pub class TermRenderer {
                     j += 1
                 }
 
-                var word = line.subslice(i, j - i)
+                var word = line[i..j].copy()
 
                 // peek next non-space for '(' -> function call
                 var k = j
@@ -887,8 +884,8 @@ pub class TermRenderer {
             var end   = (lx.getCurrentBufferOffset() as usize)
             var len   = (tok.getLength() as usize)
             var start = end - len
-            var gap   = line.subslice(pos, start - pos)
-            var text  = line.subslice(start, len)
+            var gap   = line[pos..start].copy()
+            var text  = line[start..start + len].copy()
             var kind  = tok.getKind()
             pos = end
 
@@ -975,12 +972,13 @@ pub class TermRenderer {
                             at += 1
                         }
 
-                        out += line.subslice(pos, at - pos)
+                        out += line[pos..at].copy()
                         if at < n {
-                            out += self.style(self.hl_string.copy()) + line.subslice(
-                                at,
-                                n - at,
-                            ) + self.style(self.reset.copy())
+                            out += self.style(
+                                self.hl_string.copy(),
+                            ) + line[at..n].copy() + self.style(
+                                self.reset.copy(),
+                            )
                         }
 
                         pos = n
@@ -1012,7 +1010,7 @@ pub class TermRenderer {
         }
 
         if pos < n {
-            out += line.subslice(pos, n - pos)
+            out += line[pos..n].copy()
         }
 
         return out
@@ -1076,13 +1074,13 @@ pub class TermRenderer {
         var start: usize    = 0
         for i in (0 as usize) .. (text.size()) {
             if text.data()[i] == ('\n' as u8) {
-                lines.push(text.subslice(start, i - start))
+                lines.push(text[start..i].copy())
                 start = i + 1
             }
         }
 
         if start <= text.size() {
-            lines.push(text.subslice(start, text.size() - start))
+            lines.push(text[start..].copy())
         }
 
         return lines
@@ -1119,7 +1117,7 @@ pub class TermRenderer {
             return ""
         }
 
-        return s.subslice(start, s.size() - start)
+        return s[start..].copy()
     }
 
     fn numbered_prefix(self, const line: string) -> string {
@@ -1133,7 +1131,7 @@ pub class TermRenderer {
             && i + 1 < line.size()
             && line.data()[i] == ('.' as u8)
             && line.data()[i + 1] == (' ' as u8) {
-            return line.subslice(0, i + 2)
+            return line[0..i + 2].copy()
         }
 
         return ""
@@ -1153,7 +1151,7 @@ pub class TermRenderer {
 
     priv fn parse_fence(self, const line: string) -> Self::CodeBlockInfo {
         var info = Self::CodeBlockInfo()
-        var rest = trim(line.subslice(3, line.size() - 3))
+        var rest = trim(line[3..].copy())
 
         // split on spaces: ```kairo file=a.k
         var i: usize = 0
@@ -1163,7 +1161,7 @@ pub class TermRenderer {
             i += 1
         }
 
-        info.lang = rest.subslice(0, i)
+        info.lang = rest[0..i].copy()
 
         // remaining key=value pairs
         while i < rest.size() {
@@ -1176,12 +1174,12 @@ pub class TermRenderer {
                 i += 1
             }
 
-            var kv = rest.subslice(kv_start, i - kv_start)
+            var kv = rest[kv_start..i].copy()
 
             var eq = find(kv, "=", 0)
             if eq != usize::MAX && eq > 0 && eq + 1 < kv.size() {
-                var key = kv.subslice(0, eq)
-                var val = kv.subslice(eq + 1, kv.size() - eq - 1)
+                var key = kv[0..eq].copy()
+                var val = kv[eq + 1..].copy()
                 if key == "file" {
                     info.file = val.copy()
                 }

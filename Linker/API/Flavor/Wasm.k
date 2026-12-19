@@ -146,7 +146,7 @@ pub class WasmArgs {
         }
 
         if !no_crt {
-            if tc.has_manifest && !tc.manifest.crt_startup.empty() {
+            if tc.has_manifest && !tc.manifest.crt_startup.is_empty() {
                 for *n in tc.manifest.crt_startup {
                     WasmArgs::_crt(&tc, *n, &argv, &msgs)
                 }

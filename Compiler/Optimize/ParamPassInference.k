@@ -150,6 +150,7 @@ import AST::DeclFacts::{
     decl_bases,
     decl_extension_of,
     decl_in_generic_scope,
+    decl_is_file_main,
     decl_is_imported,
     decl_is_requirement,
     param_is_type_pack,
@@ -159,7 +160,6 @@ import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::{
     LangAttrs,
     PreambleHelper,
-    entry_point_name,
 }
 import AST::Mixin::FFILinkage::LinkageKind
 import AST::Node::Base::{
@@ -186,7 +186,6 @@ import AST::Node::Declarations::{
     FnBodyKind,
     FunctionDecl,
     InterfaceDecl,
-    ModuleDecl,
     ParamDecl,
     PurityLevel,
     StorageClass,
@@ -586,7 +585,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
             return false
         }
 
-        if self._is_main(f) {
+        if decl_is_file_main(f, self.sc->ctx) {
             return false
         }
 
@@ -773,22 +772,6 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
                 b.emit()
             }
         }
-    }
-
-    /// The program's entry point: its signature is the C runtime's.
-    priv fn _is_main(self, f: *FunctionDecl) -> bool {
-        if f->is_operator || f->is_method() {
-            return false
-        }
-
-        var *dc? = f->semantic_dc
-        if dc != &null
-            && dc->owner_decl() != &null
-            && !isa_and_present<ModuleDecl>(dc->owner_decl()) {
-            return false
-        }
-
-        return self.sc->ctx->get_spelling(f->name) == entry_point_name()
     }
 
     /// A method of a class with a polymorphic base: C++ may take it as an

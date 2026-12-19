@@ -34,12 +34,6 @@
 ///         element; an eval field's constexpr definition is written after a
 ///         single consteval thunk, so an eval array keeps its initializer
 ///         and codegen would ICE on it.
-///       - a generic record's field default that reads another field.
-///         InitCheck reports it (SC116E too): it is the pass that walks what
-///         a default reads.
-///       - `var {a, b} = s`, destructuring a struct by field name.
-///         TupleLowering renders the positional form only; a struct's
-///         reaching EmitIR is its ICE.
 ///       - an attribute applied to an expression (`@align(16) x`,
 ///         AttributedExpr): it parses, but no attribute has an expression
 ///         meaning yet. X leaves the node and its operand untyped. The
@@ -48,7 +42,7 @@
 ///         N; one left here matches no overload (`@create x`, `@create
 ///         T(args).m`, `@alloc(size: 8)`), and is reported as that misuse
 ///         (SC364E for the operand, SC365E for the arguments), not as a
-///         feature to come. `@set_scoped_allocator` there is a misplaced
+///         feature to come. `@allocator` there is a misplaced
 ///         attribute (SC143E): it applies to a function or a block.
 ///       - an `eval for` directly in a module or class body
 ///         (EvalBlockDecl::stmt): it parses, but nothing unrolls it there.
@@ -174,8 +168,6 @@ import AST::Node::Statements::{
     ConditionalStmt,
     ContextBindingStmt,
     DeclStmt,
-    DestructureKind,
-    DestructuringDeclStmt,
     EvalBlockStmt,
     IterKind,
     JumpIntrinsicStmt,
@@ -199,6 +191,7 @@ import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
+import Sema::Check::Attribute::AttributeCheck
 import Sema::Check::CallConv::call_conv_of_attr
 import Sema::Check::ClassLifecycle::{
     lifecycle_of,
@@ -430,14 +423,6 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
 
         b.first(unwrap!(n->iterable)->range)
         b.emit()
-        return true
-    }
-
-    fn visit_destructuring_decl_stmt(self, n: *DestructuringDeclStmt) -> bool {
-        if n->kind_ == DestructureKind::Struct {
-            self._gate(n->range, "destructuring a struct by field name")
-        }
-
         return true
     }
 
@@ -689,7 +674,7 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
         // A function, block or record attribute: before an expression it
         // applies to nothing, which is a misplaced attribute, not a feature
         // to come.
-        if nm == LangAttrs::set_scoped_allocator() {
+        if nm == LangAttrs::allocator() {
             var at = SourceRange::from_bounds(n->range.start, 1 as u32) | n->name.range
             var b = self.sc->diag->report(
                 DiagID::SC143E,
@@ -728,10 +713,12 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
             return true
         }
 
-        self._gate(
-            SourceRange::from_bounds(n->range.start, 1 as u32) | n->name.range,
-            f"the expression attribute '@{nm}'",
-        )
+        var at = SourceRange::from_bounds(n->range.start, 1 as u32) | n->name.range
+        if AttributeCheck(self.sc).report_unknown_expr_attr(at, nm) {
+            return true
+        }
+
+        self._gate(at, f"the expression attribute '@{nm}'")
 
         return true
     }

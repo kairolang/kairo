@@ -1,4 +1,4 @@
-// A value that owns memory leaving the arena of a `@set_scoped_allocator`
+// A value that owns memory leaving the arena of a `@allocator`
 // object is SC368E, with a note at the class's attribute. In a method:
 // returning a copy of a field or the field itself, storing into another
 // object. From outside the class's methods (a free function, another
@@ -9,7 +9,7 @@
 import builtin::base::alloc::*
 import inputs::counting_arenas::*
 
-@set_scoped_allocator(Arenas)
+@allocator(Arenas)
 class Log {
     pub var text:  string
     pub var items: [i32]
@@ -38,7 +38,7 @@ class Log {
     }
 }
 
-@set_scoped_allocator(Arenas)
+@allocator(Arenas)
 class Note {
     pub var text: string
 }

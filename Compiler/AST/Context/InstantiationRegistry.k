@@ -91,11 +91,14 @@ import AST::Context::DepLog::dep_log_current
 import AST::DeclFacts::{
     decl_generic_params,
     decl_is_imported,
+    decl_is_requirement,
     decl_pattern,
     decl_requires_clause,
     decl_set_has_partials,
     decl_spec_args,
+    payload_enum_of,
     representative,
+    tuple_decl_of,
 }
 import AST::Kind::DeclKind::DeclKind
 import AST::Kind::TypeKind::TypeKind
@@ -145,6 +148,7 @@ import AST::Node::Expressions::{
 import AST::Node::PrimaryExpressions::{
     BooleanLiteralExpr,
     IntegerLiteralExpr,
+    NamedIdentExpr,
 }
 import AST::Node::Types::{
     FixedArrayType,
@@ -258,7 +262,52 @@ pub class ConformanceRow derives HeapOwner {
     /// conformance with two implementations, which C++ cannot hold (ODR).
     pub var hidden: *Decl?           = null
     pub var clash:  *ConformanceRow? = null
+    /// Parallel to `witnesses` once WitnessBodyLowering ran for the row
+    /// (`bodies_done`; empty before): the member's body as lowered Kairo
+    /// where the conformer meets the requirement with no member to call (an
+    /// enum with payloads by the variant held, a tuple element-wise), else
+    /// null. Built by a TU that sees the row (`seen_by`), after the enum
+    /// is laid out, as a function of that TU, so its names spell through
+    /// that TU's table; EmitWitness prints it as the member's body. Writer:
+    /// row_set_bodies, under the lock.
+    pub var bodies:      [*FunctionDecl?]
+    pub var bodies_done: bool             = false
     pub fn ConformanceRow(self) { }
+
+    /// Witness `i`'s body (`bodies`), or null.
+    pub fn body_of(self, i: usize) -> *FunctionDecl? {
+        return if (i < self.bodies.size()) => (self.bodies[i]) else => &null
+    }
+
+    /// The conformer's `==` and `hash` are bodies of their own
+    /// (`bodies`), never a builtin operator: a tuple or an enum with payloads.
+    pub fn bodied(self) -> bool {
+        return tuple_decl_of(self.conformer) != &null || payload_enum_of(self.conformer) != &null
+    }
+
+    /// Element type `t` of this tuple row meets requirement `m` with the
+    /// requirement itself, a builtin's own operator, per its row in
+    /// bound_rows: compared in place, with no witness call.
+    pub fn in_place(self, t: *Type?, m: *Decl?) -> bool {
+        for var i: usize = 0; i < self.bound_rows.size(); ++i {
+            var *br = self.bound_rows[i]
+            if canon_unqual(br->conformer) != canon_unqual(t) {
+                continue
+            }
+
+            if br->bodied() {
+                return false
+            }
+
+            for var j: usize = 0; j < br->reqs.size() && j < br->witnesses.size(); ++j {
+                if representative(br->reqs[j]) == representative(m) {
+                    return br->witnesses[j] != &null && decl_is_requirement(br->witnesses[j])
+                }
+            }
+        }
+
+        return false
+    }
 
     /// Witness `i`'s extension arguments, appended to `out`.
     pub fn ext_args_of(self, i: usize, @inout out: [*Type]) {
@@ -293,10 +342,11 @@ pub struct PartialPredValue {
 pub class PartialOracle {
     pub fn PartialOracle(self) { }
 
-    /// Conjunct `at` of `spec`'s clause, `spec`'s parameters at `binds`
-    /// (InstanceEntry::pattern_args layout): 1 holds, 0 does not, -1
-    /// cannot be decided.
-    pub virtual fn conformance(self, spec: *Decl, at: *Expr, binds: *[*Type?]) -> i32 {
+    /// Node `at` of `spec`'s clause, `spec`'s parameters at `binds`
+    /// (InstanceEntry::pattern_args layout). A conjunct (`P impl I`): 1
+    /// holds, 0 does not. A `sizeof` or `alignof`: the number. -1 cannot be
+    /// decided.
+    pub virtual fn answer(self, spec: *Decl, at: *Expr, binds: *[*Type?]) -> i64 {
         return -1
     }
 }
@@ -343,6 +393,14 @@ pub class ValueOracle {
         return false
     }
 
+    /// The integer expression `e` is when only the value walk computes it
+    /// (an eval fn's call over literals, an eval constant it reads): its
+    /// sign into `neg` and its magnitude into `mag`. False: it is none here,
+    /// and `out` says where it stopped and why.
+    pub virtual fn integer(self, e: *Expr, neg: *bool, mag: *u64, out: *BuiltValue) -> bool {
+        return false
+    }
+
     /// `e` computes `extent`, the value node of an array's length
     /// (FixedArrayType::extent_param), whatever the instance.
     pub virtual fn is_length(self, e: *Expr, extent: *Type) -> bool {
@@ -356,15 +414,15 @@ pub class ValueOracle {
     }
 }
 
-/// The conformance conjuncts an instance's selection waits on, or was
-/// answered with: question i is conjunct `at[i]` of partial `spec[i]`'s
+/// The conjuncts and size queries an instance's selection waits on, or was
+/// answered with: question i is node `at[i]` of partial `spec[i]`'s
 /// clause, its parameters at the run of `binds` that starts at
 /// `bind_at[i]`. `early[i]` says the answer was assumed, before a
 /// conformance could be tested (SemaContext::conformance_ready).
 pub class PartialQuestions {
     pub var spec:    [*Decl]
     pub var at:      [*Expr]
-    pub var v:       [i32]
+    pub var v:       [i64]
     pub var early:   [bool]
     pub var binds:   [*Type?]
     pub var bind_at: [usize]
@@ -393,13 +451,14 @@ pub class PartialQuestions {
 }
 
 /// What one evaluation of a partial's clause met (_pred): `entry` holds
-/// the conformance answers so far, `open` collects the conformance
-/// conjuncts nobody answered yet, and `conformance` says an answered one
-/// was undecidable.
+/// the answers so far, `open` collects the conformance conjuncts and size
+/// queries nobody answered yet, `conformance` says an answered conjunct
+/// was undecidable and `measured` that an answered size query was.
 class PartialPredCtx {
     pub var entry:       *InstanceEntry? = null
     pub var open:        [*Expr]
     pub var conformance: bool            = false
+    pub var measured:    bool            = false
 
     fn PartialPredCtx(self) { }
 }
@@ -424,6 +483,7 @@ class PartialSelection {
     pub var amb_b:       *Decl?             = null
     pub var undecided:   *Decl?             = null
     pub var conformance: bool               = false ///< `undecided`'s clause holds an undecidable conformance.
+    pub var measured:    bool               = false ///< `undecided`'s clause holds a size or alignment nobody could give.
     pub var pending:     bool               = false
 
     fn PartialSelection(self) { }
@@ -542,6 +602,13 @@ pub class ExtentLiteral {
     /// (`w.get().m()` on a C++ template over U): SC221E at an instance
     /// whose `m` panics.
     pub var untyped_call: *Expr? = null
+    /// A member named through a type parameter nothing binds here (`x->f`
+    /// with `x: *T`, T `: type`): the name written, `type_` is the
+    /// receiver's type and `use_site` the innermost function or record
+    /// around it. An instance whose argument has the member judges its
+    /// access from that use site (AccessCheck::check_instance).
+    pub var access:   *NamedIdentExpr? = null
+    pub var use_site: *Decl?           = null
 
     pub fn ExtentLiteral(self) { }
 }
@@ -618,18 +685,21 @@ pub class InstanceEntry derives HeapOwner {
     /// (a witness this file cannot see), not a value predicate: the note
     /// says so.
     pub var undecided_conformance: bool = false
-    /// The selection waits on a conformance conjunct Sema has not answered
-    /// (PartialOracle): `pattern` is not final, and no reader takes it
-    /// before SemaContext::settle_entry has run.
+    /// `undecided`'s clause could not be decided because a `sizeof` or
+    /// `alignof` in it names a type whose layout Sema does not know here.
+    pub var undecided_measure: bool = false
+    /// The selection waits on a conformance conjunct or a size query Sema
+    /// has not answered (PartialOracle): `pattern` is not final, and no
+    /// reader takes it before SemaContext::settle_entry has run.
     pub var pending: bool = false
-    /// The conformance conjuncts answered for this instance: conjunct
-    /// `verdict_at[i]` of partial `verdict_spec[i]`'s clause is
-    /// `verdict_v[i]` (1 holds, 0 does not, -1 undecidable), assumed
+    /// The answers given for this instance: node `verdict_at[i]` of partial
+    /// `verdict_spec[i]`'s clause is `verdict_v[i]` (a conjunct: 1 holds, 0
+    /// does not; a size or alignment: the number; -1 undecidable), assumed
     /// rather than tested when `verdict_early[i]`. Kept across a
     /// re-selection (register_partial), which reads them again.
     pub var verdict_spec:  [*Decl]
     pub var verdict_at:    [*Expr]
-    pub var verdict_v:     [i32]
+    pub var verdict_v:     [i64]
     pub var verdict_early: [bool]
     /// Some answer is still an assumed one: the selection may change when
     /// ConformanceChecking asks again, so it is not reported before.
@@ -1503,6 +1573,7 @@ pub class InstantiationRegistry {
                 if sel->undecided == &null {
                     sel->undecided   = (*ps)[i]
                     sel->conformance = cx.conformance
+                    sel->measured    = cx.measured
                 }
 
                 continue
@@ -1559,6 +1630,7 @@ pub class InstantiationRegistry {
         e->ambiguous_b           = &null
         e->undecided             = &null
         e->undecided_conformance = false
+        e->undecided_measure     = false
         var sel = PartialSelection()
         sel.entry  = e
         e->pattern = self._select(e->primary, &e->args, &e->pattern_args, &sel)
@@ -1578,6 +1650,7 @@ pub class InstantiationRegistry {
         if !self._any_dependent(e->args) {
             e->undecided             = sel.undecided
             e->undecided_conformance = sel.conformance
+            e->undecided_measure     = sel.measured
         }
     }
 
@@ -1814,6 +1887,45 @@ pub class InstantiationRegistry {
         return if (v.v != 0) => (1) else => 0
     }
 
+    /// What Sema answered for clause node `e` (a conjunct, or with `measure`
+    /// a `sizeof` / `alignof`) at this instance: its value when it gave one,
+    /// else the node is an open question (PartialOracle). A size query
+    /// with no instance to carry an answer, or an instance whose arguments
+    /// are still dependent, is not asked: it stays undecided.
+    priv fn _asked(self, e: *Expr, cx: *PartialPredCtx, measure: bool) -> PartialPredValue {
+        var out  = PartialPredValue{}
+        var *en? = cx->entry
+        if measure && (en == &null || self._any_dependent(unwrap!(en)->args)) {
+            cx->measured = true
+            return out
+        }
+
+        if en != &null {
+            for var i: usize = 0; i < en->verdict_at.size(); ++i {
+                if en->verdict_at[i] != e {
+                    continue
+                }
+
+                if en->verdict_v[i] < 0 {
+                    if measure {
+                        cx->measured = true
+                    } else {
+                        cx->conformance = true
+                    }
+
+                    return out
+                }
+
+                out.known = true
+                out.v     = en->verdict_v[i]
+                return out
+            }
+        }
+
+        cx->open.push(e)
+        return out
+    }
+
     priv fn _pred(self,
                   e:     *Expr?,
                   spec:  *Decl,
@@ -1829,26 +1941,7 @@ pub class InstantiationRegistry {
         }
 
         if isa<ConstraintExpr>(e) {
-            var *en? = cx->entry
-            if en != &null {
-                for var i: usize = 0; i < en->verdict_at.size(); ++i {
-                    if en->verdict_at[i] != e {
-                        continue
-                    }
-
-                    if en->verdict_v[i] < 0 {
-                        cx->conformance = true
-                        return out
-                    }
-
-                    out.known = true
-                    out.v     = en->verdict_v[i]
-                    return out
-                }
-            }
-
-            cx->open.push(unwrap!(e))
-            return out
+            return self._asked(unwrap!(e), cx, false)
         }
 
         if isa<BooleanLiteralExpr>(e) {
@@ -1878,7 +1971,8 @@ pub class InstantiationRegistry {
             var sz: u64 = 0
             var al: u64 = 0
             if !self._layout(ta->canonical, spec, binds, &sz, &al) {
-                return out
+                // a record, an enum, void or an instance: Sema's to measure
+                return self._asked(unwrap!(e), cx, true)
             }
 
             out.known = true
@@ -2293,7 +2387,8 @@ pub class InstantiationRegistry {
 
     /// `more` joins `row`'s bound_rows, each once: the rows its witnesses'
     /// bodies need are found after `row` is in the table, since a body may
-    /// need `row` itself. Every reader of the list runs after the freeze.
+    /// need `row` itself. A reader before the freeze takes the lock
+    /// (row_in_place); EmitWitness reads it after.
     pub fn row_add_bounds(self, row: *ConformanceRow, more: *[*ConformanceRow]) {
         if self._frozen_now() {
             self._frozen_write("row_add_bounds")
@@ -2352,6 +2447,76 @@ pub class InstantiationRegistry {
         row->hidden = r->hidden
         row->clash  = r->clash
         return row
+    }
+
+    /// Every row any list holds, once, appended to `out`. The caller holds
+    /// the lock.
+    priv fn _all_rows(self, out: *[*ConformanceRow]) {
+        var seen = llvm::DenseSet<u64>()
+        for var it = self._rows.begin(); it != self._rows.end(); ++it {
+            for var k: usize = 0; k < it->second.size(); ++k {
+                if seen.insert(it->second[k] as usize as u64).second {
+                    out->push(it->second[k])
+                }
+            }
+        }
+
+        for var it = self._declared.begin(); it != self._declared.end(); ++it {
+            for var k: usize = 0; k < it->second.size(); ++k {
+                if seen.insert(it->second[k] as usize as u64).second {
+                    out->push(it->second[k])
+                }
+            }
+        }
+
+        for var i: usize = 0; i < self._order.size(); ++i {
+            for var k: usize = 0; k < self._order[i]->rows.size(); ++k {
+                if seen.insert(self._order[i]->rows[k] as usize as u64).second {
+                    out->push(self._order[i]->rows[k])
+                }
+            }
+        }
+    }
+
+    /// The rows TU `fid` sees (ConformanceRow::seen_by) whose bodies no
+    /// lowering has built yet (ConformanceRow::bodies_done), appended to
+    /// `out`.
+    pub fn rows_without_bodies(self, fid: u32, out: *[*ConformanceRow]) {
+        var rlock                   = RegistryRead(self._read_mutex())
+        var all:  [*ConformanceRow]
+        self._all_rows(&all)
+        for var i: usize = 0; i < all.size(); ++i {
+            if !all[i]->bodies_done && fid in all[i]->seen_by {
+                out->push(all[i])
+            }
+        }
+    }
+
+    /// ConformanceRow::in_place under the lock: `row`'s bound_rows may grow
+    /// (row_add_bounds) while another TU builds its bodies.
+    pub fn row_in_place(self, row: *ConformanceRow, t: *Type?, m: *Decl?) -> bool {
+        var rlock = RegistryRead(self._read_mutex())
+        return row->in_place(t, m)
+    }
+
+    /// `row`'s bodies (ConformanceRow::bodies), unless another TU's
+    /// lowering set them first: the same row's bodies are the same Kairo
+    /// whichever TU builds them.
+    pub fn row_set_bodies(self, row: *ConformanceRow, bodies: *[*FunctionDecl?]) {
+        if self._frozen_now() {
+            self._frozen_write("row_set_bodies")
+        }
+
+        var lock = kairo::std::LockGuard(self._mu)
+        if row->bodies_done {
+            return
+        }
+
+        for var i: usize = 0; i < bodies->size(); ++i {
+            row->bodies.push((*bodies)[i])
+        }
+
+        row->bodies_done = true
     }
 
     /// `row` is usable in TU `fid` (ConformanceRow::seen_by), once.
@@ -2989,7 +3154,7 @@ pub class InstantiationRegistry {
 
             v->clear()
             for var i: usize = 0; i < keep.size(); ++i {
-                v->push_back(keep[i])
+                v->push(keep[i])
             }
         }
 
@@ -3023,29 +3188,17 @@ pub class InstantiationRegistry {
             }
         }
 
-        // Every row any list holds, once.
         var all: [*ConformanceRow]
-        var seen                   = llvm::DenseSet<u64>()
-        for var it = self._rows.begin(); it != self._rows.end(); ++it {
-            for var k: usize = 0; k < it->second.size(); ++k {
-                if seen.insert(it->second[k] as usize as u64).second {
-                    all.push(it->second[k])
-                }
-            }
-        }
-
-        for var it = self._declared.begin(); it != self._declared.end(); ++it {
-            for var k: usize = 0; k < it->second.size(); ++k {
-                if seen.insert(it->second[k] as usize as u64).second {
-                    all.push(it->second[k])
-                }
-            }
-        }
-
-        for var i: usize = 0; i < self._order.size(); ++i {
-            for var k: usize = 0; k < self._order[i]->rows.size(); ++k {
-                if seen.insert(self._order[i]->rows[k] as usize as u64).second {
-                    all.push(self._order[i]->rows[k])
+        self._all_rows(&all)
+        // A body a retracted file built goes with its tree: the next lowering
+        // builds the row's again.
+        for var i: usize = 0; i < all.size(); ++i {
+            for var k: usize = 0; k < all[i]->bodies.size(); ++k {
+                var *b? = all[i]->bodies[k]
+                if b != &null && dead->has(unsafe (unwrap!(b) as unsafe *const void)) {
+                    all[i]->bodies.clear()
+                    all[i]->bodies_done = false
+                    break
                 }
             }
         }
@@ -4161,7 +4314,7 @@ pub fn Test() -> i32 {
     var *r = unsafe (cl.make<ConformanceRow>(&arena) as *ConformanceRow)
     for var k: u32 = 0; k < 64; ++k {
         e->fill_req_fids.push(k)
-        e->verdict_v.push(k as i32)
+        e->verdict_v.push(k as i64)
         r->seen_by.push(k)
     }
 

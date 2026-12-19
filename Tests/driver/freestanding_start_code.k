@@ -17,12 +17,12 @@ fn main() -> i32 {
 }
 
 // --no-oslib leaves no default crash handler
-@crash_handler
+@handler(crash)
 fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
     while true { }
 }
 
-// NONE: kairo-tls{{[^ ]*}}.ld {{.*}}-e os_free_start '--defsym=__kairo_tls_start=ADDR(.tdata)' '--defsym=__kairo_tls_data_end=ADDR(.tdata)+SIZEOF(.tdata)' '--defsym=__kairo_tls_end=ADDR(.tbss)+SIZEOF(.tbss)' '--defsym=__kairo_tls_align=MAX(ALIGNOF(.tdata),ALIGNOF(.tbss))'
+// NONE: kairo-tls{{[^ ]*}}.ld{{'?}} {{.*}}-e os_free_start '--defsym=__kairo_tls_start=ADDR(.tdata)' '--defsym=__kairo_tls_data_end=ADDR(.tdata)+SIZEOF(.tdata)' '--defsym=__kairo_tls_end=ADDR(.tbss)+SIZEOF(.tbss)' '--defsym=__kairo_tls_align=MAX(ALIGNOF(.tdata),ALIGNOF(.tbss))'
 // NONE-SAME: /kairo/free_start.o
 
 // OWN: -e kmain

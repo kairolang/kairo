@@ -43,6 +43,7 @@ import AST::DeclFacts::{
     PackSetOrder,
     adt_pack_param,
     decl_cxx_spelling,
+    decl_generic_params,
     decl_instantiated_from,
     decl_is_imported,
 }
@@ -436,17 +437,49 @@ pub class PanicTypeIds derives PackSetOrder {
         return sp.qual_name(d)
     }
 
-    /// PackSetOrder: `args` of the Panic lang item `d`, its pack sorted
-    /// by type id (ties, which only a collision has, by key), the
-    /// canonical order (Compiler/Spec/Panic.md#canonical-sets). Unchanged when an element has no id
-    /// (a dependent instance keeps the order it was written in: its set is
-    /// not formed yet) or `d` is anything else.
-    fn order(self, d: *Decl, args: *[*Type]) {
-        if !self.is_panic(d) {
-            return
+    /// PackSetOrder: the pack position of `d` when it is the Panic lang item
+    /// or the PanicYield handle, whose set is the same one; usize(-1) for any
+    /// other decl.
+    fn pack_set_at(self, d: *Decl) -> usize {
+        if self.is_panic(d) {
+            return adt_pack_param(unwrap!(self.panic_enum()))
         }
 
-        var at = adt_pack_param(unwrap!(self.panic_enum()))
+        if self.well_known == &null {
+            return usize::MAX
+        }
+
+        var *want? = self.well_known->get(WellKnownType::PanicYield)
+        if want == &null {
+            return usize::MAX
+        }
+
+        var *p? = decl_instantiated_from(d)
+        if p == &null {
+            p = d
+        }
+
+        var *rep? = NameLookup::representative(p)
+        if rep == &null || rep != NameLookup::representative(want) {
+            return usize::MAX
+        }
+
+        var gps = decl_generic_params(rep)
+        if gps.size() == 0 || is_null_addr(gps[gps.size() - 1]) || !gps[gps.size() - 1]->is_pack {
+            return usize::MAX
+        }
+
+        return gps.size() - 1
+    }
+
+    /// PackSetOrder: `args` of the Panic lang item `d` or the PanicYield
+    /// handle, its pack sorted by type id (ties, which only a collision has,
+    /// by key), the canonical order (Compiler/Spec/Panic.md#canonical-sets).
+    /// Unchanged when an element has no id (a dependent instance keeps the
+    /// order it was written in: its set is not formed yet) or `d` is
+    /// anything else.
+    fn order(self, d: *Decl, args: *[*Type]) {
+        var at = self.pack_set_at(d)
         if at == usize::MAX || args->size() <= at + 1 {
             return
         }

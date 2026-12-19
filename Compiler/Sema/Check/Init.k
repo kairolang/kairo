@@ -57,12 +57,6 @@
 ///     is SC371E at the record. A `var x: R` of such a record is then not
 ///     a second error (TypeUtil::fields_checked_at_decl).
 ///
-///     One read that is allowed is not compiled yet: an earlier sibling read
-///     in a GENERIC record's default. The thunk's body names it qualified,
-///     and Speller spells that name without the record's template
-///     arguments, so clang rejects it. It is reported here as SC116E, since
-///     this is the walk that finds it; FeatureGateCheck lists it.
-///
 ///   Phase: CHECKS
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
@@ -77,7 +71,6 @@
 import AST::ASTSupport::FrozenList
 import AST::DeclFacts::{
     decl_fields,
-    decl_generic_params,
     decl_is_imported,
     decl_is_instance,
     decl_pattern,
@@ -90,8 +83,13 @@ import AST::Node::Base::{
     Expr,
     Type,
 }
+import AST::Node::CanonicalNodes::{
+    AssocType,
+    canon_unqual,
+}
 import AST::Node::Casting::{
     cast,
+    dyn_cast_if_present,
     isa,
     isa_and_present,
 }
@@ -112,7 +110,10 @@ import AST::Node::Expressions::{
 }
 import AST::Node::PrimaryExpressions::NamedIdentExpr
 import AST::Node::Program::TopLevelKind
-import AST::Node::Statements::DeclStmt
+import AST::Node::Statements::{
+    ConditionalStmt,
+    DeclStmt,
+}
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Codegen::Spell::Spell::Speller
 import Diagnostic::Code::DiagCode
@@ -120,7 +121,10 @@ import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
 import Sema::SemaContext::SemaContext
 import Sema::Type::Substitution::Substitution
-import Sema::Type::TypeUtil::TypeUtil
+import Sema::Type::TypeUtil::{
+    TypeUtil,
+    report_needs_bound,
+}
 import Support::NullAddr::is_null_addr
 
 /// The sibling fields one default reads, each refused if it is not built
@@ -169,20 +173,6 @@ pub class FieldReadScan derives RecursiveASTVisitor<FieldReadScan> {
         }
 
         if read->index < self._field->index {
-            var *odc?   = self._field->semantic_dc
-            var *owner? = if (odc != &null) => (odc->owner_decl()) else => &null
-            if owner == &null || decl_generic_params(owner).size() == 0 {
-                return true
-            }
-
-            var b = self.sc->diag->report(
-                DiagID::SC116E,
-                n->range.start,
-                "reading another field in the default of a generic record's field is not yet supported",
-            )
-
-            b.first(n->range)
-            b.emit()
             return true
         }
 
@@ -221,6 +211,11 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
     pub var sc: *SemaContext
 
     priv var _tu: TypeUtil
+
+    /// Depth of the `eval if` branches a walk is inside: one left unfolded in
+    /// a generic body is checked at each instance for the branch it takes,
+    /// as its guard (`__builtin_is_default_constructible<T>()`) decides.
+    priv var _eval_if: usize = 0
 
     fn InitCheck(self, sc: *SemaContext) {
         self.sc  = sc
@@ -288,6 +283,24 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
         }
 
         return true
+    }
+
+    fn traverse_conditional_stmt(self, n: *ConditionalStmt) -> *ConditionalStmt {
+        if is_null_addr(n) || !n->is_eval {
+            return RecursiveASTVisitor<InitCheck>::traverse_conditional_stmt(
+                self,
+                n,
+            )
+        }
+
+        ++self._eval_if
+        var *out = RecursiveASTVisitor<InitCheck>::traverse_conditional_stmt(
+            self,
+            n,
+        )
+
+        --self._eval_if
+        return out
     }
 
     fn visit_class_decl(self, n: *ClassDecl) -> bool {
@@ -495,6 +508,10 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
             return
         }
 
+        if self._unbuildable_param(v, t) {
+            return
+        }
+
         // a local's fields are delayed init's: one left unset is an error
         // at its first read (MoveCheck), not here
         var nm = self.sc->ctx->get_spelling(v->name)
@@ -547,6 +564,42 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
         b.insert(v->range.end, " = ...", "initialize it")
         b.emit()
         v->poison()
+    }
+
+    /// `var x: T` of a bounds-checked parameter builds a `T` per instance, which
+    /// only a nullary constructor requirement in one of its bounds promises
+    /// (R051E with no bound, R025E when the bounds declare none); an
+    /// associated type of one is SC251E. True after the error.
+    priv fn _unbuildable_param(self, v: *VariableDecl, t: *Type) -> bool {
+        var *a? = dyn_cast_if_present<AssocType>(canon_unqual(t))
+        if a != &null {
+            if self._eval_if > 0
+                || self._tu.op_checked_param(a->base) == &null
+                || Substitution(self.sc).bounds_construct(t, 0) {
+                return false
+            }
+
+            self._tu.assoc_not_constructible(v->name.range, t, "no arguments")
+            v->poison()
+            return true
+        }
+
+        var *gp? = self._tu.op_checked_param(t)
+        if self._eval_if > 0 || gp == &null || Substitution(self.sc).bounds_construct(t, 0) {
+            return false
+        }
+
+        var nm = self.sc->ctx->get_spelling(v->name)
+        report_needs_bound(
+            self.sc,
+            v->name.range,
+            unwrap!(gp),
+            Substitution(self.sc).bound_scopes(t).size() > 0,
+            f"'{nm}' is declared without an initializer, which builds a '{self._tu.str(t)}' and needs a bound that declares a constructor taking no arguments",
+        )
+
+        v->poison()
+        return true
     }
 
     /// A record that declares no constructor is built by its implicit

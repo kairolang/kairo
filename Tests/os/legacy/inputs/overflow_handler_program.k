@@ -1,5 +1,5 @@
 // Shared by the stack-overflow handler tests of the targets with no OS (no
-// RUN line): a thread overruns its stack in a program with a @crash_handler,
+// RUN line): a thread overruns its stack in a program with a @handler(crash),
 // which must run with the overflow's message, as it does for any crash. -D
 // picks the case:
 //   (none)    a 64 KiB stack: its canary is found damaged at the thread's
@@ -28,7 +28,7 @@ fn say(s: *const u8, len: usize) {
     unsafe os_rt_say(s, len)
 }
 
-@crash_handler
+@handler(crash)
 @no_warn(SC391W)
 fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
     var t = "overflow handler: "

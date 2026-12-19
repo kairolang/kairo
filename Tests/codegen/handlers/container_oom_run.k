@@ -1,5 +1,5 @@
 // A container that cannot get its block runs the out-of-memory path, as
-// `@create` does: the program's `@oom_handler` is called, and `true` has the
+// `@create` does: the program's `@handler(oom)` is called, and `true` has the
 // allocation tried again. Flaky is the global allocator and fails as many
 // requests as `fails_left` says: a vector's first block, a map's first
 // block, and a vector growing the block it has each wait for the handler
@@ -47,9 +47,9 @@ class Flaky {
     }
 }
 
-@set_global_allocator(Flaky)
+@global_allocator(Flaky)
 
-@oom_handler
+@handler(oom)
 fn on_oom(size: usize, align: usize) -> bool {
     handled += 1
     return true

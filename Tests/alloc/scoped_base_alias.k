@@ -1,4 +1,4 @@
-// A constructor with `@set_scoped_allocator(A)`, its own or its class's, may
+// A constructor with `@allocator(A)`, its own or its class's, may
 // name its base through an alias: the base initializer runs first and the
 // scope opens after it, as with the base's own name.
 import builtin::base::alloc::*
@@ -87,7 +87,7 @@ fn work(n: i32) -> usize {
 class One derives Base {
     pub var n: usize
 
-    @set_scoped_allocator(Scoped)
+    @allocator(Scoped)
     fn One(self, x: i32) {
         B::Base(self, x)
         check(live == 1, "the scope is open after the base")
@@ -100,7 +100,7 @@ class One derives Base {
 class Two derives B {
     pub var n: usize
 
-    @set_scoped_allocator(Scoped)
+    @allocator(Scoped)
     fn Two(self, x: i32) {
         BB::Base(self, x)
         self.n = work(x)
@@ -114,7 +114,7 @@ class Both derives Base, Other {
     pub const id: i32
     pub var   n:  usize
 
-    @set_scoped_allocator(Scoped)
+    @allocator(Scoped)
     fn Both(self, x: i32) {
         Base::Base(self, x)
         O::Other(self, x + 1)
@@ -126,7 +126,7 @@ class Both derives Base, Other {
 }
 
 // the class form
-@set_scoped_allocator(Arenas)
+@allocator(Arenas)
 class Held derives Base {
     pub var text: string
 

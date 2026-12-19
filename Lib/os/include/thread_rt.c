@@ -1371,7 +1371,7 @@ __attribute__((noreturn, cold)) static void os_overflow_fault(void) {
 }
 
 /* A thread's stack overflowed: a crash like the CPU fault it would be on a
- * hosted OS (a SIGSEGV), so the program's @signal_handler or @crash_handler
+ * hosted OS (a SIGSEGV), so the program's @handler(signal) or @handler(crash)
  * gets it, and without either the message is written and the program
  * stops. `on_fault_stack`: the guard page's fault, already on the core's
  * fault stack; else the thread's own stack is what broke and the report
@@ -2031,6 +2031,7 @@ static void os_fw_tail(struct os_core *c, uintptr_t pc, int forced) {
 
 static volatile uint32_t *os_lapic; /* xAPIC registers, or null in x2APIC mode */
 static int                os_x2apic, os_have_lapic, os_no_tick;
+static int                os_pit_tick; /* PIT channel 0 at 1 kHz is the boot core's tick (os_bsp_own) */
 static uint32_t           os_lapic_per_ms; /* the timer's counts per ms, measured once */
 static os_spin            os_lapic_cal;
 
@@ -2379,19 +2380,35 @@ void os_irq_spurious(void);
 void os_irq_nmi(void);
 #endif
 
-/* The 8259s moved to 0x20 and 0x28 and masked: a BIOS leaves IRQ 0 on the
- * double-fault vector. */
-static void os_pic_quiet(void) {
+/* The 8259s at vectors `master` and `slave` (edge, the slave on IRQ 2,
+ * 8086 mode), with the masks `mm` and `sm`. */
+static void os_pic_init(uint8_t master, uint8_t slave, uint8_t mm, uint8_t sm) {
     os_outb(0x20, 0x11);
     os_outb(0xA0, 0x11);
-    os_outb(0x21, 0x20);
-    os_outb(0xA1, 0x28);
+    os_outb(0x21, master);
+    os_outb(0xA1, slave);
     os_outb(0x21, 0x04);
     os_outb(0xA1, 0x02);
     os_outb(0x21, 0x01);
     os_outb(0xA1, 0x01);
-    os_outb(0x21, 0xFF);
-    os_outb(0xA1, 0xFF);
+    os_outb(0x21, mm);
+    os_outb(0xA1, sm);
+}
+
+/* The masks the BIOS left on the 8259s, read before they are first moved:
+ * its calls get them back (os_bios_irqs). */
+static uint8_t os_pic_bios[2];
+static int     os_pic_moved;
+
+/* The 8259s moved to 0x20 and 0x28 and masked: a BIOS leaves IRQ 0 on the
+ * double-fault vector. */
+static void os_pic_quiet(void) {
+    if (!os_pic_moved) {
+        os_pic_bios[0] = os_inb(0x21);
+        os_pic_bios[1] = os_inb(0xA1);
+        os_pic_moved   = 1;
+    }
+    os_pic_init(0x20, 0x28, 0xFF, 0xFF);
 }
 
 /* This core's local APIC on, in the boot core's mode, and its timer at
@@ -3298,7 +3315,8 @@ static int os_bsp_own(void) {
     os_outb(0x40, (uint8_t)1193);
     os_outb(0x40, (uint8_t)(1193 >> 8));
     os_outb(0x21, 0xFE);
-    c->ticks = 1;
+    os_pit_tick = 1;
+    c->ticks    = 1;
     return 1;
 #endif
 }
@@ -5509,31 +5527,82 @@ void os_uefi_gate(void (*fn)(void *), void *arg) {
 }
 #endif
 
-#if defined(OS_CODE16)
-/* --- 16-bit code: BIOS calls ------------------------------------------------
+#if defined(OS_CODE16) || (defined(OS_BARE_X86) && defined(__i386__))
+/* --- BIOS calls: 16-bit code, and 32-bit code through the thunk -------------
  *
  *   Around every BIOS call (legacy.hh's bios_int): one call at a time, by a
- *   mutex, since the stub writes its vector into its own code and the BIOS
- *   is not reentrant; and on the boot core, the one its interrupts reach
- *   (the thread is pinned there for the call). The scheduler never switches
- *   inside the BIOS's code (os_irq16_common). The crash's owner takes no
+ *   mutex, since 16-bit code's stub writes its vector into its own code,
+ *   32-bit code's thunk has one low memory, and the BIOS is not reentrant;
+ *   and on the boot core, the one its interrupts reach (the thread is
+ *   pinned there for the call). The scheduler never switches inside the
+ *   BIOS's code: in 16-bit code os_irq16_common sees to it, in 32-bit code
+ *   the call runs in real mode, where the scheduler's vectors are not in
+ *   the IVT (os_bios_irqs holds them back). The crash's owner takes no
  *   lock: the holder may be parked for good. */
 static pthread_mutex_t os_bios_lock = PTHREAD_MUTEX_INITIALIZER;
 
-static void os_bios_enter_run(void) {
-    if (os_crash_mine()) {
-        return;
+#if !defined(OS_CODE16)
+static uint8_t  os_pic_ours[2];
+static uint32_t os_bios_tpr;
+
+/* The boot core's interrupts given back to the BIOS for a call from 32-bit
+ * code (`bios` 1), and taken again (0): called by the thunk
+ * (legacy_rt.c's os_bios_int32) with interrupts off from before the first
+ * to after the second, since an interrupt between them would reach
+ * protected mode on the BIOS's vectors. The
+ * BIOS's interrupts are reflected, not disabled: a BIOS waits on its own
+ * timer, disk and keyboard interrupts with interrupts on, so the 8259s go
+ * back to its vectors (08h, 70h) with the masks it left, and PIT channel
+ * 0, when it is the tick, back to its 18.2 Hz. The scheduler's own
+ * interrupts are held back: the local APIC's priority at 0xF0 blocks
+ * every vector of fixed delivery (the tick 40h, the wake-up 41h, the stop
+ * 42h), which in real mode would land on the BIOS's 40h to 42h, while the
+ * 8259's interrupts, delivered as ExtINT, pass. A tick that comes due
+ * meanwhile runs once the call is over. */
+void os_bios_irqs(int bios) {
+    if (bios) {
+        if (os_pic_moved) {
+            os_pic_ours[0] = os_inb(0x21);
+            os_pic_ours[1] = os_inb(0xA1);
+            os_pic_init(0x08, 0x70, os_pic_bios[0], os_pic_bios[1]);
+        }
+        if (os_pit_tick) {
+            os_outb(0x43, 0x36); /* mode 3, count 65536: the BIOS's rate */
+            os_outb(0x40, 0);
+            os_outb(0x40, 0);
+        }
+        if (os_have_lapic) {
+            os_bios_tpr = os_lapic_read(0x80);
+            os_lapic_write(0x80, 0xF0);
+        }
+    } else {
+        if (os_have_lapic) {
+            os_lapic_write(0x80, os_bios_tpr);
+        }
+        if (os_pit_tick) {
+            os_outb(0x43, 0x34);
+            os_outb(0x40, (uint8_t)1193);
+            os_outb(0x40, (uint8_t)(1193 >> 8));
+        }
+        if (os_pic_moved) {
+            os_pic_init(0x20, 0x28, os_pic_ours[0], os_pic_ours[1]);
+        }
     }
-    pthread_mutex_lock(&os_bios_lock);
-    os_pin_boot(os_self(), 1);
+}
+#endif
+
+static void os_bios_enter_run(void) {
+    if (!os_crash_mine()) {
+        pthread_mutex_lock(&os_bios_lock);
+        os_pin_boot(os_self(), 1);
+    }
 }
 
 static void os_bios_leave_run(void) {
-    if (os_crash_mine()) {
-        return;
+    if (!os_crash_mine()) {
+        os_pin_boot(os_self(), -1);
+        pthread_mutex_unlock(&os_bios_lock);
     }
-    os_pin_boot(os_self(), -1);
-    pthread_mutex_unlock(&os_bios_lock);
 }
 
 void os_bios_enter(void) {
@@ -5542,6 +5611,7 @@ void os_bios_enter(void) {
     }
 }
 
+#if defined(OS_CODE16)
 /* StaticHeap's lock (rt/heap_lock.h): taken once a thread exists. An
  * allocation never straddles the first create, which is not made from one. */
 void kairo_rt_heap_take(void) {
@@ -5561,6 +5631,7 @@ void kairo_rt_heap_crash_keep(void) {
         OS_COLD(kairo_rt_heap_crash_keep_run)();
     }
 }
+#endif
 
 void os_bios_leave(void) {
     if (__atomic_load_n(&os_started, __ATOMIC_ACQUIRE)) {

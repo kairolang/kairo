@@ -39,6 +39,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "Scripts"))
 
+# The toolchain the generator scripts run by default. A build in progress lives under another
+# name until it replaces this tree.
+INSTALLED_TREE = ROOT / "build" / "x86_64-linux-musl" / "release"
+
 RUNTIMES = ("builtins", "crt", "libunwind", "libcxxabi", "libcxx")
 # Bundled targets with a curated root (the 18 the share tree replaces).
 BUNDLED = {"musl": ["x86_64", "i686", "aarch64", "armv7", "riscv64"],
@@ -740,7 +744,7 @@ def main() -> int:
     ap.add_argument("--share", type=Path, default=ROOT / "build" / "sysroot-share")
     ap.add_argument("--runtimes", type=Path, default=ROOT / "build" / "sysgen" / "b2" / "rt" / "share" / "kairo" / "runtimes")
     ap.add_argument("--curated", type=Path, default=ROOT / "build" / "x86_64-linux-gnu" / "release" / "sysroot")
-    ap.add_argument("--tree", type=Path, default=ROOT / "build" / "x86_64-linux-musl" / "release")
+    ap.add_argument("--tree", type=Path, default=INSTALLED_TREE)
     ap.add_argument("--scratch", type=Path, default=ROOT / "build" / "sysgen" / "b2")
     ap.add_argument("--only", nargs="+")
     ap.add_argument("-j", type=int, default=6, help="targets configured at once")

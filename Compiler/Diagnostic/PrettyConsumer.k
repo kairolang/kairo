@@ -152,7 +152,7 @@ pub class SnippetLines {
             }
 
             if ln.ends_with("\r") {
-                ln = ln.subslice(0, ln.size() - 1)
+                ln = ln[0..ln.size() - 1].copy()
             }
 
             i += 1
@@ -1372,7 +1372,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
     priv fn snippet_lang(self, path: string) -> string {
         var ext = Path::extension_of(path)
         if ext.size() > 1 {
-            return ext.subslice(1, ext.size() - 1)
+            return ext[1..].copy()
         }
 
         var inc = "/include/"

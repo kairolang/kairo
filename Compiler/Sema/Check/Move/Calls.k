@@ -299,6 +299,10 @@ extend MoveCheck {
             if p != &null {
                 bound_p.push(p)
                 bound_e.push(e)
+            } else if value == &null && f != &null && unwrap!(f)->ffi_c_variadic {
+                // A C `...` argument binds no parameter; the list ends with
+                // these, past the last parameter (_call_cxx).
+                bound_e.push(e)
             }
 
             if mode == ParamMode::Inout || reads {

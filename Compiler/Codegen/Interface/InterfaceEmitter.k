@@ -359,6 +359,9 @@ pub class InterfaceEmitter {
     /// The placement tag and its `operator new` / `delete` once per unit:
     /// the zero-sized members and the runtime arrays both construct in
     /// place through it, and a second definition in one unit is an error.
+    /// With them, LowerTargets::cx_construct_at: a constexpr `op =` rebuilds
+    /// through it, as C++ before 2c takes a placement `new` in a constant
+    /// expression only inside a function of namespace std.
     /// Guarded in a header, as _unit_block.
     prot fn _placement_block(self) {
         if self.written.has(HelperBlock::Placement) {
@@ -393,6 +396,13 @@ pub class InterfaceEmitter {
         self._cg->out()->spell(
             self._tu_at(),
             "inline void operator delete(void*, void*, ::" + pn + ") noexcept {}",
+        )
+
+        // `::new` needs <new>, which a TU that writes a rebuilding `op =`
+        // includes (_needs_new); the template is instantiated nowhere else.
+        self._cg->out()->spell(
+            self._tu_at(),
+            "namespace std { template <class T, class... A> constexpr T* " + LowerTargets::cx_construct_at() + "(T* p, A&&... a) { return ::new (static_cast<void*>(p)) T(static_cast<A&&>(a)...); } }",
         )
 
         if header {
@@ -635,8 +645,8 @@ pub class InterfaceEmitter {
         }
 
         // A rebuilding `op =` calls the global placement `::new`, which only
-        // <new> declares: asked for ahead of every class, and only by a TU
-        // or header that writes one (_needs_new). Outside the guard below:
+        // <new> declares: asked for ahead of every class, and only by a TU or
+        // header that writes one (_needs_new). Outside the guard below:
         // a header that needs it may follow one that defined the guard
         // without it.
         if self._needs_new() {
@@ -644,6 +654,15 @@ pub class InterfaceEmitter {
                 self._tu_at(),
                 LowerTargets::cxx_new_header(),
             )
+        }
+
+        // A constexpr one calls cx_construct_at, which the placement block
+        // writes (it has no header: a target with no C++ library has no
+        // <memory>).
+        if self._needs_new(true) {
+            self._cg->out()->unanchored(true)
+            self._placement_block()
+            self._cg->out()->unanchored(false)
         }
 
         // after the header's every include, <new> included: what an include
@@ -1358,25 +1377,45 @@ pub class InterfaceEmitter {
 
         // The Panic lang item's layout helpers (_panic_helpers), wherever an
         // ADT with its knobs is defined.
-        if !self.written.has(HelperBlock::PanicHelpers) && self._panic_enum_defined() != &null {
+        // The type id and panic set helpers come with it, and alone where only a
+        // generator handle is defined (its set is spelled through them).
+        if !self.written.has(HelperBlock::PanicHelpers)
+            && (self._panic_enum_defined() != &null || self._panic_yield_defined()) {
             self._cg->out()->unanchored(true)
             if header {
                 self._cg->out()->directive(
                     self._tu_at(),
-                    "#ifndef " + LowerTargets::panic_helpers_guard(),
+                    "#ifndef " + LowerTargets::panic_set_guard(),
                 )
-            }
 
-            if header {
                 self._cg->out()->directive(
                     self._tu_at(),
-                    "#define " + LowerTargets::panic_helpers_guard(),
+                    "#define " + LowerTargets::panic_set_guard(),
                 )
             }
 
-            self._panic_helpers(self._panic_enum_defined())
+            self._panic_set_helpers()
             if header {
                 self._cg->out()->directive(self._tu_at(), "#endif")
+            }
+
+            if self._panic_enum_defined() != &null {
+                if header {
+                    self._cg->out()->directive(
+                        self._tu_at(),
+                        "#ifndef " + LowerTargets::panic_helpers_guard(),
+                    )
+
+                    self._cg->out()->directive(
+                        self._tu_at(),
+                        "#define " + LowerTargets::panic_helpers_guard(),
+                    )
+                }
+
+                self._panic_helpers(self._panic_enum_defined())
+                if header {
+                    self._cg->out()->directive(self._tu_at(), "#endif")
+                }
             }
 
             self._cg->out()->unanchored(false)
@@ -1420,19 +1459,6 @@ pub class InterfaceEmitter {
             self._cg->out()->unanchored(true)
             self._site_link_hooks()
             self._cg->out()->unanchored(false)
-        }
-
-        // A record of `main`'s file befriends it as `::main`, a qualified
-        // name, which needs a declaration ahead of the record: the
-        // definition's own head, at global scope (EmitIR::_free_fn).
-        if self._plan->main_friend != &null {
-            var *mf? = self._plan->main_friend
-            self._cg->out()->spell(
-                self._fwd_at(unwrap!(mf)),
-                self._main_decl_text(unwrap!(mf), false),
-            )
-
-            self._cg->out()->brk()
         }
 
         var i: usize = 0
@@ -1612,10 +1638,6 @@ pub class InterfaceEmitter {
 
             var *fdc? = ef->semantic_dc
             if fdc != &null && fdc->is_type_scope() {
-                continue
-            }
-
-            if self._spell->is_main(ee->eval_item) {
                 continue
             }
 
@@ -1809,13 +1831,6 @@ pub class InterfaceEmitter {
             var *e = &self._plan->entries[i]
             i += 1
             if header && !e->own {
-                continue
-            }
-
-            // EmitIR defines main at global scope as `int main`; a prior
-            // declaration buys nothing, and inside the file's namespace it
-            // would declare a different function.
-            if self._spell->is_main(e->decl) {
                 continue
             }
 

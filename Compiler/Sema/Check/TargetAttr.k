@@ -912,7 +912,7 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
 
         var hk = AttrFacts::handler_of(f)
         if hk != HandlerKind::COUNT {
-            var nm = LangAttrs::handler(hk)
+            var nm = LangAttrs::handler_spelling(hk)
             var an = if (hk == HandlerKind::Oom) => ("an") else => "a"
             return f"{an} '@{nm}' function"
         }

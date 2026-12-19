@@ -89,7 +89,7 @@ fn steps() -> yield i32 {
 // Called and resumed inside a scoped block: its steps allocate from the
 // scope in effect.
 fn inside() {
-    @set_scoped_allocator(ArenaA) {
+    @allocator(ArenaA) {
         var g = steps()
         check(g.resume() && *g.current() == 0, "first step")
         check(g.resume() && *g.current() == 1, "second step")
@@ -102,9 +102,9 @@ fn inside() {
 fn across() {
     var g = steps()
     check(g.resume() && *g.current() == 0, "step 0, no scope")
-    @set_scoped_allocator(ArenaA) {
+    @allocator(ArenaA) {
         check(g.resume() && *g.current() == 1, "step 1, in A")
-        @set_scoped_allocator(ArenaB) {
+        @allocator(ArenaB) {
             check(g.resume() && *g.current() == 2, "step 2, in B")
         }
     }
@@ -113,7 +113,7 @@ fn across() {
 }
 
 // Called inside a scoped function.
-@set_scoped_allocator(ArenaB)
+@allocator(ArenaB)
 fn in_scoped_fn() -> i32 {
     var total = 0
     for x in steps() { total += x }
@@ -145,7 +145,7 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // A generator carries no scope of its own: one called and resumed inside a
-// `@set_scoped_allocator` block or function allocates, at each step, from
+// `@allocator` block or function allocates, at each step, from
 // whichever scope is open on the thread when that step runs, and from the
 // global allocator once the block has closed. (A `yield` inside the scoped
 // function or block itself is SC367E: sema/check/scoped_allocator_errors.k.)

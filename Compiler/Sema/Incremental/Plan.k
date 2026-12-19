@@ -48,12 +48,12 @@ pub fn plan_split(const s: string, sep: u8) -> [string] {
     var start: usize    = 0
     for var i: usize = 0; i < s.size(); ++i {
         if s.data()[i] == sep {
-            out.push(s.subslice(start, i - start))
+            out.push(s[start..i].copy())
             start = i + 1
         }
     }
 
-    out.push(s.subslice(start, s.size() - start))
+    out.push(s[start..].copy())
     return out
 }
 
@@ -164,22 +164,22 @@ pub class PlanModule {
                 e += 1
             }
 
-            var l = text.subslice(at, e - at)
+            var l = text[at..e].copy()
             at = e + 1
             if l.starts_with("diag ") {
                 // A length past the text (parse_decimal saturates) is a
                 // damaged record, and must not wrap the sum below.
-                var len = parse_decimal(l.subslice(5, l.size() - 5))
+                var len = parse_decimal(l[5..].copy())
                 if len > (n as u64) || at + (len as usize) + 5 != n {
                     return false
                 }
 
-                self.diag = text.subslice(at, len as usize)
+                self.diag = text[at..at + len as usize].copy()
                 return true
             }
 
             if l.size() >= 2 && l.data()[1] == (9 as u8) {
-                var body = l.subslice(2, l.size() - 2)
+                var body = l[2..].copy()
                 var tag  = l.data()[0]
                 if tag == ('E' as u8) {
                     self.decls.push(body)
@@ -199,13 +199,13 @@ pub class PlanModule {
                     return false
                 }
             } else if l.starts_with("module ") {
-                self.name = l.subslice(7, l.size() - 7)
+                self.name = l[7..].copy()
             } else if l.starts_with("path ") {
-                self.path = l.subslice(5, l.size() - 5)
+                self.path = l[5..].copy()
             } else if l.starts_with("hash ") {
-                self.hash = l.subslice(5, l.size() - 5)
+                self.hash = l[5..].copy()
             } else if l.starts_with("macros ") {
-                self.macros = l.subslice(7, l.size() - 7)
+                self.macros = l[7..].copy()
             } else {
                 return false
             }
@@ -776,8 +776,8 @@ pub fn incr_plan(old:     *[PlanModule],
                     continue
                 }
 
-                var part = r.subslice(0, cut)
-                var id   = r.subslice(cut + 1, r.size() - cut - 1)
+                var part = r[0..cut].copy()
+                var id   = r[cut + 1..].copy()
                 if part == "sig" && d.sig.contains(kairo::sref(id)) {
                     reason = "R3 signature of " + id
                 } else if part == "layout" && d.layout.contains(kairo::sref(id)) {
@@ -911,13 +911,13 @@ pub fn incr_plan(old:     *[PlanModule],
                     continue
                 }
 
-                var id         = r.subslice(5, r.size() - 5)
+                var id         = r[5..].copy()
                 var cut: usize = 0
                 while cut < id.size() && id.data()[cut] != ('#' as u8) {
                     cut += 1
                 }
 
-                var home = id.subslice(0, cut)
+                var home = id[0..cut].copy()
                 if out->has(home) {
                     out->add(
                         f->name,

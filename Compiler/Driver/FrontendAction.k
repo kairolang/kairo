@@ -936,6 +936,14 @@ pub class FrontendAction {
         }
 
 
+        for var f: u32 in fids {
+            var *rc? = self._global_scope->get_context(f)
+            var *rt? = if (rc != &null) => (rc->tu) else => &null
+            if rt != &null {
+                rt->root_input = f == self._file_id || self._ci->is_root_input(f)
+            }
+        }
+
         var ast_mode = self._ci->invocation()->frontend.print_ast.copy()
         if !ast_mode.is_empty() {
             var use_color              = !self._ci->invocation()->diag.no_color
@@ -3268,6 +3276,10 @@ pub class FrontendAction {
             // Kept past `sem`: the batch rejects two scripts in one link.
             if sem->sc.script_at.is_valid() {
                 self.result.script_at = sem->sc.script_at
+            }
+
+            if sem->sc.main_at.is_valid() {
+                self.result.main_at = sem->sc.main_at
             }
 
             // Likewise two global allocators. One action compiles every module
@@ -6083,10 +6095,7 @@ pub class FrontendAction {
             var *f          = &self._incr[idx[i]]
             var rel: string = ""
             if f->path.size() > prefix.size() && has_at(f->path, 0, prefix) {
-                rel = f->path.subslice(
-                    prefix.size(),
-                    f->path.size() - prefix.size(),
-                )
+                rel = f->path[prefix.size()..].copy()
             }
 
             var who = "\n{\"module\": " + json_string(f->mod_path) + ", \"path\": " + json_string(
@@ -6157,12 +6166,8 @@ pub class FrontendAction {
                     cut += 1
                 }
 
-                var of_ = row.subslice(0, cut)
-                var name = if (cut < row.size()) => (row.subslice(
-                               cut + 1,
-                               row.size() - cut - 1,
-                           ))
-                           else => ""
+                var of_ = row[0..cut].copy()
+                var name = if (cut < row.size()) => (row[cut + 1..].copy()) else => ""
                 if (!open_) || of_ != cur {
                     if open_ {
                         do_ += "]},"
@@ -6203,12 +6208,8 @@ pub class FrontendAction {
                     cut += 1
                 }
 
-                var part = prev.subslice(0, cut)
-                var id = if (cut < prev.size()) => (prev.subslice(
-                             cut + 1,
-                             prev.size() - cut - 1,
-                         ))
-                         else => ""
+                var part = prev[0..cut].copy()
+                var id = if (cut < prev.size()) => (prev[cut + 1..].copy()) else => ""
                 do_ += (if (first_) => ("\n  ") else => ",\n  ") + "{\"id\": " + json_string(
                     id,
                 ) + ", \"part\": " + json_string(part) + "}"
@@ -6266,13 +6267,7 @@ pub class FrontendAction {
                 self._ci->incr.mod_names.push(name)
                 self._ci->incr.mod_hash.push(f->hash.copy())
                 self._ci->incr.mod_json.push(
-                    "\"imports\": [" + imps + "],\n\"interface\": " + io_.subslice(
-                        io_at + 1,
-                        io_.size() - io_at - 1,
-                    ) + ",\n\"deps\": " + do_.subslice(
-                        do_at + 1,
-                        do_.size() - do_at - 1,
-                    ) + "\n",
+                    "\"imports\": [" + imps + "],\n\"interface\": " + io_[io_at + 1..].copy() + ",\n\"deps\": " + do_[do_at + 1..].copy() + "\n",
                 )
             }
         }
@@ -7225,8 +7220,8 @@ priv fn _facts_hashes(f: *FileFacts, at: *llvm::StringMap<u32>, vals: *[string])
             continue
         }
 
-        var id = l.subslice(0, cut[0])
-        var ih = l.subslice(cut[2] + 1, cut[3] - cut[2] - 1)
+        var id = l[0..cut[0]].copy()
+        var ih = l[cut[2] + 1..cut[3]].copy()
         var it = at->find(kairo::sref(id))
         if it == at->end() {
             at->try_emplace(kairo::sref(id), vals->size() as u32)

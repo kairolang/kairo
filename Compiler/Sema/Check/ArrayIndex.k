@@ -184,6 +184,11 @@ import Sema::Check::EffectPropagation::{
     pset_names,
 }
 import Sema::Check::Move::Scans::BinderWriteScan
+import Sema::Check::ValueSlot::{
+    SlotMiss,
+    ValueSlot,
+}
+import Sema::Resolve::AccessCheck::AccessCheck
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
@@ -1045,6 +1050,45 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
         return &null
     }
 
+    /// A member named through a `: type` parameter binds at no tree, so its
+    /// access rule is the instance's: filed per step for ExtentInstanceCheck,
+    /// with the `eval if` branches around it.
+    fn visit_chain_expr(self, n: *ChainExpr) -> bool {
+        var *o? = self._generic_owner()
+        if o == &null || n->is_poisoned() || is_null_addr(self.sc->instances) {
+            return true
+        }
+
+        var any = false
+        for var i: usize = 0; !any && i < n->steps.size(); ++i {
+            var *st = n->steps.get(i)
+            any = !is_null_addr(st) && st->resolved_decl == &null && st->name != &null
+        }
+
+        if !any {
+            return true
+        }
+
+        var ac = AccessCheck(self.sc)
+        for var i: usize = 0; i < n->steps.size(); ++i {
+            var *t? = ac.deferred_through(n, i)
+            if t == &null {
+                continue
+            }
+
+            var *st = n->steps.get(i)
+            var x   = ExtentLiteral()
+            x.owner    = o
+            x.type_    = t
+            x.at       = st->range
+            x.access   = st->name
+            x.use_site = self._owners[self._owners.size() - 1]
+            self._record(&x, st as usize as u64)
+        }
+
+        return true
+    }
+
     /// A deferred f-string hole (FormatHole::dep): its formatter is the
     /// instance's, so it is recorded for ExtentInstanceCheck. An untyped
     /// one has no type to substitute and is left to C++.
@@ -1551,7 +1595,20 @@ pub class ExtentInstanceCheck {
                 // form itself, so it is left to it.
                 var out = cc.site_ruled_out(lit->site, &d)
                 if out == 1
-                    || out < 0 && (lit->hole || lit->lane_form != 0 || lit->untyped_call != &null) {
+                    || out < 0
+                        && (lit->hole
+                            || lit->lane_form != 0
+                            || lit->untyped_call != &null
+                            || lit->access != &null) {
+                    continue
+                }
+
+                if lit->access != &null {
+                    var *t? = d.substitute(lit->type_)
+                    if t != &null {
+                        AccessCheck(self.sc).check_instance(lit, unwrap!(t), e, &cc)
+                    }
+
                     continue
                 }
 
@@ -1590,7 +1647,29 @@ pub class ExtentInstanceCheck {
                         )
 
                         if !why.is_empty() {
-                            self._report_size(&cc, e, lit, why)
+                            self._report_extent(
+                                &cc,
+                                e,
+                                lit,
+                                DiagID::SC498E,
+                                why,
+                                &null,
+                            )
+                        }
+                    } else if s != &null && s->extent_param != &null {
+                        // A length that stays its call here had no value
+                        // anywhere (Substitution::_run_ctor).
+                        var slot = ValueSlot(self.sc)
+                        if slot.built(unwrap!(s->extent_param)) == &null
+                            && slot.miss == SlotMiss::Run {
+                            self._report_extent(
+                                &cc,
+                                e,
+                                lit,
+                                DiagID::SC192E,
+                                f"an array length must be computed at compile time; this one is {slot.why}",
+                                &slot,
+                            )
                         }
                     }
 
@@ -1956,21 +2035,22 @@ pub class ExtentInstanceCheck {
         return true
     }
 
-    /// SC498E at the length `lit` records, naming the instance `e` where the
-    /// array is larger than the largest object of the target. `why` is
-    /// TypeUtil::array_too_large's text. A size only the backend knows (an
-    /// element that is a C++ type) counts as 1 byte there, as in a plain body.
-    priv fn _report_size(self,
-                         cc:  *ConformanceChecking,
-                         e:   *InstanceEntry,
-                         lit: *ExtentLiteral,
-                         why: string) {
+    /// `id` at the length `lit` records, naming the instance `e` that gives
+    /// it a size it cannot have, with the use that made the instance and
+    /// `slot`'s note when the length has no value. SC498E: the array is
+    /// larger than the largest object of the target (`what` is
+    /// TypeUtil::array_too_large's text; a size only the backend knows, an
+    /// element that is a C++ type, counts as 1 byte there, as in a plain
+    /// body). SC192E: the length is computed and has no value at `e`.
+    priv fn _report_extent(self,
+                           cc:   *ConformanceChecking,
+                           e:    *InstanceEntry,
+                           lit:  *ExtentLiteral,
+                           id:   DiagID,
+                           what: string,
+                           slot: *ValueSlot?) {
         var inst = cc->inst_name(e)
-        var b = self.sc->diag->report(
-            DiagID::SC498E,
-            lit->at.start,
-            f"in '{inst}': {why}",
-        )
+        var b = self.sc->diag->report(id, lit->at.start, f"in '{inst}': {what}")
 
         b.first(lit->at)
         if e->use_at.start.is_valid() {
@@ -1980,6 +2060,10 @@ pub class ExtentInstanceCheck {
         }
 
         cc->chain_notes(&b, e)
+        if slot != &null {
+            unwrap!(slot)->explain(&b)
+        }
+
         b.emit()
     }
 

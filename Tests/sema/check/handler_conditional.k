@@ -8,7 +8,7 @@
 fn spin() -> ! { while true { } }
 
 eval if defined!(BARE) {
-    @crash_handler
+    @handler(crash)
     fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
         spin()
     }
@@ -20,8 +20,8 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only -DBARE 2>&1 || true; } | %FileCheck %s
-// CHECK: handler_conditional.k:12:8: error [SC389E]: 'on_crash' is a handler the build does not find: '@crash_handler' is read at file scope only, not inside an 'eval if', so nothing would call it; write it at file scope, or build with -D__KAIRO_CRASH_HANDLER_SET__
-// CHECK: handler_conditional.k:11:5: note [SC389N]: '@crash_handler' is written here
+// CHECK: handler_conditional.k:12:8: error [SC389E]: 'on_crash' is a handler the build does not find: '@handler(crash)' is read at file scope only, not inside an 'eval if', so nothing would call it; write it at file scope, or build with -D__KAIRO_CRASH_HANDLER_SET__
+// CHECK: handler_conditional.k:11:5: note [SC389N]: '@handler(crash)' is written here
 // RUN: %kairo %s --type-check-only -DBARE -D__KAIRO_CRASH_HANDLER_SET__ 2>&1 | %FileCheck %s --check-prefix=OK --allow-empty
 // RUN: %kairo %s --type-check-only 2>&1 | %FileCheck %s --check-prefix=OK --allow-empty
 // OK-NOT: error

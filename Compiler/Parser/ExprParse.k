@@ -723,6 +723,19 @@ pub class <T: type> ExprParse {
         )
     }
 
+    /// The upper bound of a range, infix or prefix: range is non-associative
+    /// (a..b..c is illegal), so the bound takes every operator that binds
+    /// tighter than `..` and stops there; `..j - 1` is `..(j - 1)`.
+    priv fn _parse_range_upper(self, stop: Self::ExprStop) -> *Expr? {
+        var rhs: *Expr? = self._parse_cast_expr(stop)
+        if rhs != &null {
+            rhs = self._parse_expr_prec(rhs, Self::Precedence::Range, stop)
+            self._warn_open_operand(rhs)
+        }
+
+        return rhs
+    }
+
     /// parses a range expression: lhs .. rhs | lhs ..= rhs
     /// also handles prefix ranges: ..rhs | ..=rhs
     /// range has its own precedence level and is non-associative.
@@ -749,14 +762,7 @@ pub class <T: type> ExprParse {
             )
         }
 
-        var rhs: *Expr? = self._parse_cast_expr(stop)
-        if rhs != &null {
-            // don't recurse range is non-associative (a..b..c is illegal)
-            // but do parse higher-precedence ops on the rhs
-            rhs = self._parse_expr_prec(rhs, Self::Precedence::Range, stop)
-            self._warn_open_operand(rhs)
-        }
-
+        var rhs       = self._parse_range_upper(stop)
         var end_range = if (rhs != &null) => (rhs->range) else => op_range
         return Expressions::RangeExpr::create(
             self.dyn()->ctx,
@@ -993,6 +999,19 @@ pub class <T: type> ExprParse {
                 && self._angle_end(self.dyn()->c_idx + 1, true) != 0
     }
 
+    /// whether the `>=` or `>>=` at the cursor closes the generic list it
+    /// stands in, leaving the `=` behind. Only in a list read as a type: in one
+    /// read on speculation it compares or shifts. A later `>` closing the list
+    /// instead makes it a comparison, as in angle_closes.
+    pub fn splits_close(self) -> bool {
+        var k = self.dyn()->ig_kind()
+        if k != TokenKind::OpGreaterEqual && k != TokenKind::OpGreaterGreaterEqual {
+            return false
+        }
+
+        return !self.dyn()->_angle_guess && self._angle_end(self.dyn()->c_idx + 1) == 0
+    }
+
     /// at a `{` that opens a struct literal's fields, `{ name:`, or `{ }`.
     priv fn _at_init_fields(self) -> bool {
         var n    = self.dyn()->span.size()
@@ -1158,6 +1177,12 @@ pub class <T: type> ExprParse {
 
         if k == TokenKind::OpGreater || k == TokenKind::OpGreaterGreater {
             return !self.angle_closes()
+        }
+
+        if k == TokenKind::OpGreaterEqual || k == TokenKind::OpGreaterGreaterEqual {
+            if self.splits_close() {
+                return false
+            }
         }
 
         // `impl` / `derives` are constraint operators (bound/heritage/requires
@@ -3308,14 +3333,16 @@ pub class <T: type> ExprParse {
     }
 
     /// whether the tokens after the `<` at index `open`, up to the cursor,
-    /// hold a `&&` or `||` outside brackets. The `>` is then the second of
-    /// two comparisons joined by it and the `(` after it opens a grouped
-    /// operand, not a call: `a.f < 0 || b.f > (c)` is not `a.f<0 || b.f>(c)`.
-    /// A member's generic call with a logical value argument is written with
-    /// that argument bound to an eval constant, `a.f<K>(c)`; a known generic
-    /// name never gets here (rules 1 to 3).
+    /// hold a `&&` or `||` outside brackets, or a `,` followed by a member
+    /// access (`.`) outside brackets. The `>` is then the second of two
+    /// comparisons and the `(` after it opens a grouped operand, not a call:
+    /// `a.f < 0 || b.f > (c)` is not `a.f<0 || b.f>(c)`, and `g(a.f < 1, b.f > (c))`
+    /// is not `g(a.f<1, b.f>(c))`. A member's generic call with such a value
+    /// argument is written with that argument bound to an eval constant,
+    /// `a.f<K>(c)`; a known generic name never gets here (rules 1 to 3).
     priv fn _joins_comparisons(self, open: usize) -> bool {
         var nest: u32 = 0
+        var comma     = false
         for var i: usize = open + 1; i < self.dyn()->c_idx; ++i {
             var k = self.dyn()->resolve_kind_deep(self.dyn()->span.get(i))
             if k == TokenKind::OpLParen || k == TokenKind::OpLSquare || k == TokenKind::OpLBrace {
@@ -3325,6 +3352,12 @@ pub class <T: type> ExprParse {
                 || k == TokenKind::OpRBrace {
                 nest -= 1
             } else if nest == 0 {
+                if k == TokenKind::OpComma {
+                    comma = true
+                } else if comma && k == TokenKind::OpDot {
+                    return true
+                }
+
                 var p = self._infix_precedence(k)
                 if p == Self::Precedence::Or || p == Self::Precedence::And {
                     return true
@@ -3994,8 +4027,8 @@ pub class <T: type> ExprParse {
                 )
             }
 
-            var rhs:      *Expr? = self._parse_cast_expr(stop)
-            var end_range        = if (rhs != &null) => (rhs->range) else => op_range
+            var rhs       = self._parse_range_upper(stop)
+            var end_range = if (rhs != &null) => (rhs->range) else => op_range
             return Expressions::RangeExpr::create(
                 self.dyn()->ctx,
                 op_range | end_range,

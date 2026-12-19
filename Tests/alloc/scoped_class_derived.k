@@ -1,4 +1,4 @@
-// A class that derives from a `@set_scoped_allocator(A)` class does not
+// A class that derives from a `@allocator(A)` class does not
 // inherit the attribute: its own methods open no arena and allocate from
 // the allocator in effect where they are called, while the base's methods,
 // called on the derived object, still open the base part's arena. A derived
@@ -9,7 +9,7 @@ import builtin::base::alloc::*
 import inputs::counting_arenas::*
 import std::io::println
 
-@set_scoped_allocator(Arenas)
+@allocator(Arenas)
 class Base {
     pub var text: string
     fn Base(self, const s: string) {
@@ -43,7 +43,7 @@ class Derived derives Base {
     }
 }
 
-@set_scoped_allocator(Arenas)
+@allocator(Arenas)
 class Dog derives Base {
     pub var name: string
     fn Dog(self) {
@@ -106,7 +106,7 @@ class Animal {
 
 class Cat derives Animal {
     pub var n: usize = 0
-    @set_scoped_allocator(Scoped)
+    @allocator(Scoped)
     fn Cat(self) {
         Animal::Animal(self, 4)
         var s = "a local of the constructor, in the scope .............................".copy()

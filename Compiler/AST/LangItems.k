@@ -174,6 +174,9 @@ pub enum WellKnownType derives u8 {
     /// file the preprocessor loads for it (_add_wide_floats).
     F8E4M3,
     F8E5M2,
+    /// `fn sf_op` (num/softfloat.k): marks the file of the f256 / f512 engine,
+    /// whose functions NameResolution makes constant-evaluable.
+    SfOp,
     /// `fn crash_with(msg: string = "") -> !` (errors/crash.k): the callee
     /// the parser makes for `crash!`, `todo!` and `unreachable!`, and
     /// `fn __builtin_unreachable() -> !` (base/intrinsics.k), the one it
@@ -208,6 +211,11 @@ pub enum WellKnownType derives u8 {
     /// last (FunctionDecl::unsafe_ctor_tag), and of the value every call
     /// of it passes there.
     UnsafeTag,
+    /// `interface <T> Step` (base/range.k): what a range over a type that is
+    /// not an integer steps through. ControlTyping::type_range takes such a
+    /// bound only when it meets `Step<T>`, and the loop over it is the
+    /// interface's `==` and `++` (IterLowering::_step).
+    Step,
 
     COUNT, ///< keep last.
 }
@@ -324,6 +332,8 @@ pub fn to_string(k: WellKnownType) -> string {
             return "F8E4M3"
         } case WellKnownType::F8E5M2 {
             return "F8E5M2"
+        } case WellKnownType::SfOp {
+            return "sf_op"
         } case WellKnownType::CrashWith {
             return "crash_with"
         } case WellKnownType::Unreachable {
@@ -346,6 +356,8 @@ pub fn to_string(k: WellKnownType) -> string {
             return "copy"
         } case WellKnownType::UnsafeTag {
             return "__builtin_unsafe_t"
+        } case WellKnownType::Step {
+            return "Step"
         } case WellKnownType::COUNT {
             return "<count>"
         }
@@ -570,6 +582,26 @@ pub class LangMembers {
         return "finish"
     }
 
+    /// `b.write(f"...")` lowers onto `b`: the call FStringLowering
+    /// recognises, and the one reserve it opens with.
+    pub static fn fmtbuf_write() -> string {
+        return "write"
+    }
+
+    pub static fn fmtbuf_reserve() -> string {
+        return "reserve"
+    }
+
+    /// An f-string passed to a `const string` parameter is built in a
+    /// FmtBuf the body keeps, cleared first and read as a view.
+    pub static fn fmtbuf_view() -> string {
+        return "view"
+    }
+
+    pub static fn fmtbuf_clear() -> string {
+        return "clear"
+    }
+
     /// `fn repr(self) -> string` on a USER type: the one method the compiler
     /// calls by name on a type it did not declare, an f-string hole's
     /// conversion (LiteralTyping::_string_conv, preferred over `op as`).
@@ -644,7 +676,7 @@ pub class LangModules {
     }
 
     /// `builtin::alloc_raw`: the scope stack and the guard
-    /// `@set_scoped_allocator` opens on a function or a block, in every
+    /// `@allocator` opens on a function or a block, in every
     /// program, so the root re-exports the guard without alloc.k's thread
     /// globals.
     pub static fn alloc_raw_file() -> string {
@@ -1191,7 +1223,7 @@ pub fn hex32(v: u32) -> string {
 }
 
 /// The program hooks a function is bound to by an attribute of its own
-/// (LangAttrs::handler): what runs when an infallible allocation fails,
+/// (LangAttrs::handler_attr): what runs when an infallible allocation fails,
 /// when the program crashes, and when it ends itself by a signal. Also the
 /// bit of each in PreprocessorOptions::handlers_set.
 pub enum HandlerKind derives u8 { Oom = 0, Crash, Signal, COUNT }
@@ -1442,7 +1474,7 @@ pub class LangAttrs {
     /// `@set_file_target("avx2,fma")`: the first line of a file, every
     /// function the file declares built with the features. Not a
     /// declaration attribute: ASTParse takes it as a file-scope item, as
-    /// it does `@set_global_allocator`.
+    /// it does `@global_allocator`.
     pub static fn set_file_target() -> string {
         return "set_file_target"
     }
@@ -1475,23 +1507,23 @@ pub class LangAttrs {
         return call_conv_word(CALL_CONV_PRESERVE_NONE)
     }
 
-    /// `@set_global_allocator(A)` on a line of its own at file scope: the
+    /// `@global_allocator(A)` on a line of its own at file scope: the
     /// program's Global is A (allocators.mdx). Not a declaration attribute:
     /// ASTParse::_parse_global_allocator takes it before the annotation
     /// buffer sees it, and the buffer refuses it anywhere else.
-    pub static fn set_global_allocator() -> string {
-        return "set_global_allocator"
+    pub static fn global_allocator() -> string {
+        return "global_allocator"
     }
 
-    /// `@set_scoped_allocator(A)` on a function or a block: a
+    /// `@allocator(A)` on a function or a block: a
     /// __builtin_set_scoped_allocator<A> open for the whole body; on a class or struct, an
     /// arena of A per object that every method allocates from
     /// (ScopedAllocatorExpand).
     /// A declaration and statement attribute, never an expression one, so
     /// it is not an is_alloc_attr word; it needs alloc.k all the same
     /// (uses_alloc_module).
-    pub static fn set_scoped_allocator() -> string {
-        return "set_scoped_allocator"
+    pub static fn allocator() -> string {
+        return "allocator"
     }
 
     /// True for an attribute whose expansion names an alloc.k declaration:
@@ -1499,7 +1531,7 @@ pub class LangAttrs {
     /// dependency scan adds alloc.k to its graph, so the file needs no
     /// import of it.
     pub static fn uses_alloc_module(const word: string) -> bool {
-        return LangAttrs::is_alloc_attr(word) || word == LangAttrs::set_scoped_allocator()
+        return LangAttrs::is_alloc_attr(word) || word == LangAttrs::allocator()
     }
 
     /// The attribute a FunctionDecl::call_conv value is written as, without
@@ -1528,10 +1560,10 @@ pub class LangAttrs {
         return "pack"
     }
 
-    /// `@bitfield(N)` on a field of integer, `bool` or plain enum type: the
+    /// `@fieldwidth(N)` on a field of integer, `bool` or plain enum type: the
     /// field takes N bits (AttrFacts::bitfield_of). It has no address.
-    pub static fn bitfield() -> string {
-        return "bitfield"
+    pub static fn fieldwidth() -> string {
+        return "fieldwidth"
     }
 
     /// `@overlap` on a field: a zero-sized field shares storage with the
@@ -1594,30 +1626,35 @@ pub class LangAttrs {
         return "export"
     }
 
-    /// `@oom_handler`, `@crash_handler`, `@signal_handler` on a free
+    /// `@handler(oom)`, `@handler(crash)`, `@handler(signal)` on a free
     /// function: the program's handler of that kind, one each per program.
     /// The function is also defined as LowerTargets::handler_symbol, the C
     /// symbol the builtin library calls in a program one of whose files
     /// writes the attribute (LowerTargets::handler_set_macro).
     /// AttributeCheck holds the signature, HandlerCheck what the body does.
-    pub static fn handler(k: HandlerKind) -> string {
+    pub static fn handler_attr() -> string {
+        return "handler"
+    }
+
+    /// The word `@handler(...)` takes for kind `k`.
+    pub static fn handler_word(k: HandlerKind) -> string {
         match k {
             case HandlerKind::Oom {
-                return "oom_handler"
+                return "oom"
             } case HandlerKind::Crash {
-                return "crash_handler"
+                return "crash"
             } case HandlerKind::Signal {
-                return "signal_handler"
+                return "signal"
             } case HandlerKind::COUNT {
                 return ""
             }
         }
     }
 
-    /// The kind `word` is the attribute of; COUNT for any other word.
-    pub static fn handler_kind(const word: string) -> HandlerKind {
+    /// The kind `word` names inside `@handler(...)`; COUNT for any other word.
+    pub static fn handler_from_word(const word: string) -> HandlerKind {
         for var i: u8 = 0; i < (HandlerKind::COUNT as u8); ++i {
-            if word == LangAttrs::handler(i as HandlerKind) {
+            if word == LangAttrs::handler_word(i as HandlerKind) {
                 return i as HandlerKind
             }
         }
@@ -1625,10 +1662,36 @@ pub class LangAttrs {
         return HandlerKind::COUNT
     }
 
-    /// What every handler attribute's word ends in: the one byte search
-    /// that tells a file may write one (CompilerInstance::_program_attrs).
-    pub static fn handler_suffix() -> string {
-        return "_handler"
+    /// The spelling that replaces the retired attribute `word` (without the
+    /// `@`); "" for any other word. AttributeCheck refuses the retired one
+    /// and offers the new.
+    pub static fn renamed_to(const word: string) -> string {
+        if word == "set_scoped_allocator" {
+            return LangAttrs::allocator()
+        }
+
+        if word == "set_global_allocator" {
+            return LangAttrs::global_allocator()
+        }
+
+        if word == "bitfield" {
+            return LangAttrs::fieldwidth()
+        }
+
+        for var i: u8 = 0; i < (HandlerKind::COUNT as u8); ++i {
+            var k = i as HandlerKind
+            if word == LangAttrs::handler_word(k) + "_handler" {
+                return LangAttrs::handler_spelling(k)
+            }
+        }
+
+        return ""
+    }
+
+    /// The attribute of kind `k` as it is written, without the `@`:
+    /// `handler(oom)`. What a message names a handler by.
+    pub static fn handler_spelling(k: HandlerKind) -> string {
+        return LangAttrs::handler_attr() + "(" + LangAttrs::handler_word(k) + ")"
     }
 
     /// A handler to fill in, as a missing one is offered (HandlerCheck):
@@ -1641,9 +1704,9 @@ pub class LangAttrs {
             name = "on_signal"
         }
 
-        return LangAttrs::at(LangAttrs::handler(k)) + "\nfn " + name + LangAttrs::handler_signature(
-            k,
-        ) + " {\n    while true { }\n}\n\n"
+        return LangAttrs::at(
+            LangAttrs::handler_spelling(k),
+        ) + "\nfn " + name + LangAttrs::handler_signature(k) + " {\n    while true { }\n}\n\n"
     }
 
     /// A handler's signature as it is written after `fn name`: the fix-it
@@ -1744,7 +1807,7 @@ pub class LangAttrs {
             } case 22 {
                 return LangAttrs::destroy()
             } case 23 {
-                return LangAttrs::set_global_allocator()
+                return LangAttrs::global_allocator()
             } case 24 {
                 return LangAttrs::no_inline()
             } case 25 {
@@ -1764,42 +1827,38 @@ pub class LangAttrs {
             } case 32 {
                 return LangAttrs::resize_in_place()
             } case 33 {
-                return LangAttrs::set_scoped_allocator()
+                return LangAttrs::allocator()
             } case 34 {
                 return LangAttrs::export_fn()
             } case 35 {
                 return LangAttrs::layout()
             } case 36 {
-                return LangAttrs::handler(HandlerKind::Oom)
+                return LangAttrs::handler_attr()
             } case 37 {
-                return LangAttrs::handler(HandlerKind::Crash)
-            } case 38 {
-                return LangAttrs::handler(HandlerKind::Signal)
-            } case 39 {
                 return LangAttrs::init_priority()
-            } case 40 {
+            } case 38 {
                 return LangAttrs::unavailable()
-            } case 41 {
+            } case 39 {
                 return LangAttrs::always_inline()
-            } case 42 {
+            } case 40 {
                 return LangAttrs::target()
-            } case 43 {
+            } case 41 {
                 return LangAttrs::set_file_target()
-            } case 44 {
+            } case 42 {
                 return LangAttrs::pack()
-            } case 45 {
-                return LangAttrs::bitfield()
-            } case 46 {
+            } case 43 {
+                return LangAttrs::fieldwidth()
+            } case 44 {
                 return LangAttrs::overlap()
-            } case 47 {
+            } case 45 {
                 return LangAttrs::line()
-            } case 48 {
+            } case 46 {
                 return LangAttrs::file()
-            } case 49 {
+            } case 47 {
                 return LangAttrs::must_use()
-            } case 50 {
+            } case 48 {
                 return LangAttrs::unchecked()
-            } case 51 {
+            } case 49 {
                 return LangAttrs::link_section()
             } default {
                 return ""
@@ -1825,8 +1884,8 @@ pub class LangAttrs {
             return "pack(N)"
         }
 
-        if word == LangAttrs::bitfield() {
-            return "bitfield(N)"
+        if word == LangAttrs::fieldwidth() {
+            return "fieldwidth(N)"
         }
 
         if word == LangAttrs::layout() {
@@ -1873,16 +1932,20 @@ pub class LangAttrs {
             return "resize_in_place(size: old, new_size: n, align: a) p"
         }
 
-        if word == LangAttrs::set_global_allocator() {
-            return "set_global_allocator(A)"
+        if word == LangAttrs::global_allocator() {
+            return "global_allocator(A)"
         }
 
-        if word == LangAttrs::set_scoped_allocator() {
-            return "set_scoped_allocator(A)"
+        if word == LangAttrs::allocator() {
+            return "allocator(A)"
         }
 
         if word == LangAttrs::export_fn() {
             return "export(name)"
+        }
+
+        if word == LangAttrs::handler_attr() {
+            return "handler(oom | crash | signal)"
         }
 
         if word == LangAttrs::init_priority() {
@@ -1906,6 +1969,41 @@ pub class LangAttrs {
         }
 
         return word.copy()
+    }
+
+    /// True when `word`'s argument list has a rule of its own in
+    /// AttributeCheck (a number, a string, a type, a diagnostic code, a
+    /// keyword list). Every other attribute takes no argument list except the
+    /// bare words `arg_words` gives it, so `@unwind(banana)` and
+    /// `@likely(1)` are errors there (AttributeCheck::_check_arg_forms).
+    pub static fn takes_arguments(const word: string) -> bool {
+        return word == LangAttrs::assume()
+            || word == LangAttrs::align()
+            || word == LangAttrs::pack()
+            || word == LangAttrs::fieldwidth()
+            || word == LangAttrs::layout()
+            || word == LangAttrs::deprecated()
+            || word == LangAttrs::no_warn()
+            || word == LangAttrs::unavailable()
+            || word == LangAttrs::export_fn()
+            || word == LangAttrs::handler_attr()
+            || word == LangAttrs::init_priority()
+            || word == LangAttrs::allocator()
+            || word == LangAttrs::global_allocator()
+            || word == LangAttrs::target()
+            || word == LangAttrs::set_file_target()
+            || word == LangAttrs::line()
+            || word == LangAttrs::file()
+            || word == LangAttrs::link_section()
+            || LangAttrs::is_alloc_attr(word)
+    }
+
+    /// The bare words, space separated, that an attribute not in
+    /// `takes_arguments` accepts as its one argument; "" when it accepts
+    /// none. A defined word is one row here: `@unwind(never)` is
+    /// `if word == LangAttrs::unwind() { return "never" }`.
+    pub static fn arg_words(const word: string) -> string {
+        return ""
     }
 
     /// What attribute `word` may be written before: words among `fn`,
@@ -2005,7 +2103,7 @@ pub class LangAttrs {
             return "type"
         }
 
-        if word == LangAttrs::bitfield() || word == LangAttrs::overlap() {
+        if word == LangAttrs::fieldwidth() || word == LangAttrs::overlap() {
             return "field"
         }
 
@@ -2037,7 +2135,7 @@ pub class LangAttrs {
             return "expr"
         }
 
-        if word == LangAttrs::set_global_allocator() {
+        if word == LangAttrs::global_allocator() {
             return "file"
         }
 
@@ -2045,7 +2143,7 @@ pub class LangAttrs {
             return "file stmt"
         }
 
-        if word == LangAttrs::set_scoped_allocator() {
+        if word == LangAttrs::allocator() {
             return "fn stmt type"
         }
 
@@ -2057,7 +2155,7 @@ pub class LangAttrs {
             return "fn"
         }
 
-        if LangAttrs::handler_kind(word) != HandlerKind::COUNT {
+        if word == LangAttrs::handler_attr() {
             return "fn"
         }
 
@@ -2171,7 +2269,7 @@ pub class LangAttrs {
             return "Cap every member's alignment at N bytes; '@pack(1)' is '@packed'"
         }
 
-        if word == LangAttrs::bitfield() {
+        if word == LangAttrs::fieldwidth() {
             return "Store an integer, bool or plain enum field in N bits"
         }
 
@@ -2235,11 +2333,11 @@ pub class LangAttrs {
             return "The lines after it are reported in this file; a line of its own"
         }
 
-        if word == LangAttrs::set_global_allocator() {
+        if word == LangAttrs::global_allocator() {
             return "The program's global allocator is `A`; a line of its own at file scope"
         }
 
-        if word == LangAttrs::set_scoped_allocator() {
+        if word == LangAttrs::allocator() {
             return "Allocations in this function or block, and in everything it calls, come from `A` until it ends; on a class or struct, each object owns an arena of `A` that its methods allocate from"
         }
 
@@ -2255,16 +2353,8 @@ pub class LangAttrs {
             return "Also define the function as the unmangled C symbol `name`; on wasm, export it from the module under that name"
         }
 
-        if word == LangAttrs::handler(HandlerKind::Oom) {
-            return "The program's out-of-memory handler: `fn (size: usize, align: usize) -> !`, or `-> bool` where true tries the allocation again"
-        }
-
-        if word == LangAttrs::handler(HandlerKind::Crash) {
-            return "The program's crash handler: `fn (msg: *const u8, len: usize, code: i32) -> !`, given the message bytes and the exit status"
-        }
-
-        if word == LangAttrs::handler(HandlerKind::Signal) {
-            return "The program's fatal-signal handler: `fn (msg: *const u8, len: usize, signal: i32) -> !`, given the message bytes and the signal number"
+        if word == LangAttrs::handler_attr() {
+            return "The program's handler of one kind: oom is `fn (size: usize, align: usize) -> !`, or `-> bool` where true tries the allocation again; crash is `fn (msg: *const u8, len: usize, code: i32) -> !`, given the message bytes and the exit status; signal is `fn (msg: *const u8, len: usize, signal: i32) -> !`, given the message bytes and the signal number"
         }
 
         if word == LangAttrs::init_priority() {
@@ -2283,7 +2373,7 @@ pub class LangAttrs {
     }
 }
 
-/// The five static functions a `@set_global_allocator(A)` class
+/// The five static functions a `@global_allocator(A)` class
 /// provides, in the order the forwarders are written
 /// (EmitIR::_global_allocator) and checked (ConformanceChecking).
 /// Each is also a C symbol, LowerTargets::global_alloc_symbol: an
@@ -2298,7 +2388,7 @@ const ABORT_EXIT_CODE: i32 = 134
 
 /// The alloc.k functions (and, last, classes) the allocation attributes
 /// stand for: one per row target of Sema::Expand::AllocAttrTable, then what
-/// `@set_scoped_allocator` expands to. Bound from alloc.k's own TU
+/// `@allocator` expands to. Bound from alloc.k's own TU
 /// (NameResolution::fill_lang_items) into WellKnownDecls, so a use needs no
 /// import and a user function of the same name cannot capture it. An entry
 /// may hold several overloads (`free_storage` takes a pointer, an
@@ -2335,7 +2425,7 @@ pub enum AllocFn derives u8 {
     CreateStorageIn,
     TryCreateStorage,
     TryCreateStorageIn,
-    /// The classes `@set_scoped_allocator(A)` stands for: the guard a
+    /// The classes `@allocator(A)` stands for: the guard a
     /// function or block opens; on a class or struct, the first and last
     /// fields it gets (the arena and the end of its life), and the guard
     /// each of its methods opens over the first.
@@ -2344,7 +2434,7 @@ pub enum AllocFn derives u8 {
     ObjectArenaEnd,
     ObjectArenaScope,
     /// What an allocation that does not report failure calls after
-    /// AllocRaw returned null: the program's `@oom_handler`, then the crash
+    /// AllocRaw returned null: the program's `@handler(oom)`, then the crash
     /// family, retrying AllocRaw. With AllocRaw and FreeRaw, a runtime
     /// array's heap path (Interop::_rta_helpers).
     AllocRawAfterOom,
@@ -2499,7 +2589,7 @@ pub class AllocNames {
     }
 
     /// __builtin_set_scoped_allocator_arena's and __builtin_set_scoped_allocator_arena_end's method that takes over another
-    /// object's arena: what a `@move` constructor of a `@set_scoped_allocator`
+    /// object's arena: what a `@move` constructor of an `@allocator`
     /// record starts with (ScopedArenaMethods).
     pub static fn arena_take() -> string {
         return "take"
@@ -3236,6 +3326,17 @@ pub class LowerTargets {
         return f"__kairo_u{k}"
     }
 
+    /// What a witness member names the `k`-th parameter of its requirement,
+    /// written `nm` (`named`) at index `index`: EmitWitness declares it so,
+    /// and a body built for the member (WitnessBodyLowering) reads it so.
+    pub static fn witness_param(const nm: string, named: bool, index: usize, k: usize) -> string {
+        if !named {
+            return LowerTargets::witness_unnamed_param(k)
+        }
+
+        return LowerTargets::param_spelling(nm.copy(), index)
+    }
+
     /// A parameter's spelling `nm` as the backend names it, `k` its
     /// position. A `_` parameter is a discard and binds no name, but
     /// forwarders, guards and default thunks still name the parameter, and
@@ -3585,6 +3686,12 @@ pub class LowerTargets {
 
     pub static fn eval_for_gen(k: usize) -> string {
         return f"__kairo_eg{k}"
+    }
+
+    /// The eval generator IterLowering mints for the `k`th `eval for` of a
+    /// file over a range of a Step type that is not an integer.
+    pub static fn step_range_gen(k: usize) -> string {
+        return f"__kairo_srg{k}"
     }
 
     /// `template <unsigned char... C> inline constexpr unsigned char
@@ -4259,7 +4366,7 @@ pub class LowerTargets {
         return "__kairo_dc"
     }
 
-    /// The two fields `@set_scoped_allocator(A)` adds to a class or struct
+    /// The two fields `@allocator(A)` adds to a class or struct
     /// (ScopedAllocatorExpand): the object's __builtin_set_scoped_allocator_arena<A>, first, and its
     /// __builtin_set_scoped_allocator_arena_end<A>, last. Nothing finds them by name: every
     /// reference the compiler makes is bound to the FieldDecl.
@@ -4482,7 +4589,7 @@ pub class LowerTargets {
 
         var store = LowerTargets::union_local_store("")
         if name.starts_with(store) && name.size() > store.size() {
-            var stored = name.subslice(store.size(), name.size() - store.size())
+            var stored = name[store.size()..].copy()
             if stored.starts_with(LowerTargets::reserved_prefix()) {
                 return LowerTargets::source_local(stored)
             }
@@ -4500,16 +4607,16 @@ pub class LowerTargets {
     pub static fn source_name(const name: string) -> string {
         var uo = LowerTargets::unsafe_overload("")
         if name.starts_with(uo) && name.size() > uo.size() {
-            return name.subslice(uo.size(), name.size() - uo.size())
+            return name[uo.size()..].copy()
         }
 
         var probe = LowerTargets::rebound_local("", 0)
-        var stem  = probe.subslice(0, probe.size() - 2)
+        var stem  = probe[0..probe.size() - 2].copy()
         if name.starts_with(stem) {
             var at     = stem.size()
             var n: u32 = 0
             if LowerTargets::_number(name, &at, &n) && at < name.size() {
-                var nm = name.subslice(at + 1, name.size() - at - 1)
+                var nm = name[at + 1..].copy()
                 if LowerTargets::rebound_local(nm, n) == name {
                     return nm
                 }
@@ -4520,7 +4627,7 @@ pub class LowerTargets {
             var head = if (k == 0) => (LowerTargets::local_decl("", 0, 0))
                        else => LowerTargets::member_spec("", 0, 0)
             // `<stem>0_0_`: the stem is what precedes the position.
-            stem = head.subslice(0, head.size() - 4)
+            stem = head[0..head.size() - 4].copy()
             if !name.starts_with(stem) {
                 continue
             }
@@ -4537,7 +4644,7 @@ pub class LowerTargets {
                 continue
             }
 
-            var nm = name.subslice(at + 1, name.size() - at - 1)
+            var nm = name[at + 1..].copy()
             var back = if (k == 0) => (LowerTargets::local_decl(nm, line, col))
                        else => LowerTargets::member_spec(nm, line, col)
             if back == name {
@@ -4595,7 +4702,7 @@ pub class LowerTargets {
         var marked = ["l++", "r++", "l--", "r--"]
         for var i: usize = 0; i < marked.size(); ++i {
             if LowerTargets::ext_op(marked[i]) == name {
-                return marked[i].subslice(1, 2)
+                return marked[i][1..3].copy()
             }
         }
 
@@ -4936,6 +5043,12 @@ pub class LowerTargets {
 
     pub static fn panic_helpers_guard() -> string {
         return "__KAIRO_PANIC_HELPERS"
+    }
+
+    /// Guards the type id and panic set helpers (_panic_set_helpers), which a
+    /// header that defines a generator handle needs without the Panic lang item.
+    pub static fn panic_set_guard() -> string {
+        return "__KAIRO_PANIC_SET_HELPERS"
     }
 
     /// PanicLowering's C++ (Compiler/Spec/Panic.md#preamble-helpers, §4.4; writers InterfaceEmitter's
@@ -6124,7 +6237,7 @@ pub class LowerTargets {
         return "__kairo_abi_note"
     }
 
-    /// `@set_global_allocator(A)`: the file's private alias for A (the
+    /// `@global_allocator(A)`: the file's private alias for A (the
     /// parser's TypeAliasDecl, so N and T resolve A like any written type),
     /// and the five C symbols the builtin's Global calls. The runtime
     /// defines each weakly as System (Lib/rt/global_alloc.c); the file that
@@ -6164,7 +6277,7 @@ pub class LowerTargets {
     }
 
     /// The entry a compiler-inserted crash calls with the message, its
-    /// length and the exit status: the program's `@crash_handler` when it
+    /// length and the exit status: the program's `@handler(crash)` when it
     /// has one (`user`), else the runtime's.
     pub static fn crash_exit(user: bool) -> string {
         if user {
@@ -6174,7 +6287,7 @@ pub class LowerTargets {
         return LowerTargets::rt_crash_exit()
     }
 
-    /// The program's `@crash_handler` as a prelude declares it, for the
+    /// The program's `@handler(crash)` as a prelude declares it, for the
     /// crashes the compiler inserts itself. C linkage and no `noexcept`: the
     /// builtin library's declaration and the handler's own definition have
     /// none, and the three must agree. `[[noreturn]]`, the spelling the
@@ -6188,7 +6301,7 @@ pub class LowerTargets {
         ) + "(const unsigned char* msg, " + size_t + " len, int code);"
     }
 
-    /// The program's `@oom_handler` as a prelude declares it, for the C++
+    /// The program's `@handler(oom)` as a prelude declares it, for the C++
     /// allocation operators: `bool (size, align)`, true for another try.
     pub static fn oom_handler_decl(const size_t: string) -> string {
         return "extern \"C\" bool " + LowerTargets::handler_symbol(
@@ -6197,7 +6310,7 @@ pub class LowerTargets {
     }
 
     /// What a division by zero says (Lib/rt/crash.c's text), for a program
-    /// whose `@crash_handler` is told instead of the runtime.
+    /// whose `@handler(crash)` is told instead of the runtime.
     pub static fn div_zero_message() -> string {
         return "kairo: division by zero"
     }
@@ -6261,8 +6374,8 @@ pub class LowerTargets {
     /// Defined for the runtime's C sources of a program that defines handler
     /// `k`, for the handlers C calls itself: hosted, crash.c routes the fatal
     /// signals the kernel raises (SIGSEGV, SIGBUS, SIGFPE, SIGILL) to the
-    /// program's `@signal_handler`; with no OS the os layer's CPU fault
-    /// vectors call it, else its `@crash_handler` (Lib/os/include/nolibc_rt.c).
+    /// program's `@handler(signal)`; with no OS the os layer's CPU fault
+    /// vectors call it, else its `@handler(crash)` (Lib/os/include/nolibc_rt.c).
     /// "" for a kind no runtime source calls.
     pub static fn handler_rt_macro(k: HandlerKind) -> string {
         match k {
@@ -6282,7 +6395,7 @@ pub class LowerTargets {
     /// `kairo_crash_handler` / `kairo_signal_handler`, both
     /// `(msg, len, int) -> !`.
     pub static fn handler_symbol(k: HandlerKind) -> string {
-        return "kairo_" + LangAttrs::handler(k)
+        return "kairo_" + LangAttrs::handler_word(k) + "_handler"
     }
 
     /// Defined for every Kairo file of a program some file of which writes
@@ -6382,13 +6495,12 @@ pub class LowerTargets {
     /// declared. A template not listed may store one.
     pub static fn cxx_std_points_at(const sp: string) -> bool {
         var lead = cxx_std_name() + "::"
-        var name = if (sp.starts_with("::")) => sp.subslice(2, sp.size() - 2)
-                   else => sp.subslice(0, sp.size())
+        var name = if (sp.starts_with("::")) => sp[2..].copy() else => sp.copy()
         if !name.starts_with(lead) {
             return false
         }
 
-        name = name.subslice(lead.size(), name.size() - lead.size())
+        name = name[lead.size()..].copy()
         return name == "vector"
             || name == "list"
             || name == "forward_list"
@@ -6477,6 +6589,15 @@ pub class LowerTargets {
     /// `op =` calls (InterfaceEmitter::_needs_new).
     pub static fn cxx_new_header() -> string {
         return "new"
+    }
+
+    /// `std::construct_at` without <memory> (writers: InterfaceEmitter's
+    /// preamble helpers, Derived's _rebuild): the rebuild of a `constexpr`
+    /// `op =`. A target with no C++ library has no <memory>, and C++ before
+    /// 2c takes a placement `new` in a constant expression only inside a
+    /// function of namespace std.
+    pub static fn cx_construct_at() -> string {
+        return "__kairo_cx_construct_at"
     }
 
     /// The C++ range protocol's members / free functions ([stmt.ranged]): a

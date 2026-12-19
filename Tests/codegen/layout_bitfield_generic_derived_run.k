@@ -1,4 +1,4 @@
-// `@bitfield(N)` in a generic record, a class with a base and a class with a
+// `@fieldwidth(N)` in a generic record, a class with a base and a class with a
 // virtual method: the size, the alignment and the offset of the plain field
 // after the bit-fields are the ones the target's C++ ABI gives (Itanium here),
 // and the stores truncate to the field's width.
@@ -6,8 +6,8 @@
 import std::io::println
 
 struct <T> Gen {
-    @bitfield(3) var a: u32
-    @bitfield(7) var c: u32
+    @fieldwidth(3) var a: u32
+    @fieldwidth(7) var c: u32
     var              b: u8
     var              p: *T?
 }
@@ -15,12 +15,12 @@ struct <T> Gen {
 class Base { pub var x: u8 = 1 }
 
 class Derived derives Base {
-    @bitfield(3) pub var a: u32 = 2
+    @fieldwidth(3) pub var a: u32 = 2
     pub var              b: u8  = 3
 }
 
 class Virt {
-    @bitfield(3) pub var a: u32 = 4
+    @fieldwidth(3) pub var a: u32 = 4
     pub var              b: u8  = 5
 
     pub virtual fn get(const self) -> u32 {

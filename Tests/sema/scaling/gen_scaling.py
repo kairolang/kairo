@@ -118,6 +118,10 @@ SHAPES = {
     "loops": lambda n: "fn g() -> i32? { return 1 }\nfn f() -> i32 {\n    var s = 0\n"
     + lines(n, lambda i: f"    var a{i}? = g()\n    if a{i} == null {{ return 0 }}\n    while s < {i} {{ s += a{i} }}")
     + "\n    return s\n}",
+    # an exit of the function after each local, none of them moved
+    "exits": lambda n: "fn f(x: i32) -> i32 {\n"
+    + lines(n, lambda i: f"    var a{i} = x + {i}\n    if x == {i} {{ return a{i} }}")
+    + "\n    return 0\n}",
     "extends": lambda n: lines(
         n, lambda i: f"struct T{i} {{ var x: i32 }}\nextend T{i} {{ fn m(const self) -> i32 {{ return self.x }} }}"),
 }

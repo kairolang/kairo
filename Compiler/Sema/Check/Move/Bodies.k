@@ -215,11 +215,13 @@ extend MoveCheck {
         saved.blocks       = move(self._blocks)
         saved.tries        = move(self._tries)
         saved.locals       = move(self._block_locals)
+        saved.block_ids    = move(self._block_ids)
         saved.ends         = move(self._ends)
         saved.leaves       = self._leaves
         saved.list_mark    = self._list_mark
         self._list_mark    = usize::MAX
         self._block_locals = []
+        self._block_ids    = []
         self._ends         = LocalEnds()
         self._st           = MoveState()
         self._loops        = []
@@ -240,6 +242,7 @@ extend MoveCheck {
         self._blocks       = move(saved.blocks)
         self._tries        = move(saved.tries)
         self._block_locals = move(saved.locals)
+        self._block_ids    = move(saved.block_ids)
         self._ends         = move(saved.ends)
         self._leaves       = saved.leaves
         self._list_mark    = saved.list_mark

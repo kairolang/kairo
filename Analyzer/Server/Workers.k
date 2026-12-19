@@ -577,7 +577,7 @@ extend Server {
                 LinkFS::read(j->log, &tail)
                 if tail.size() > 600 {
                     var from = utf8_ceil(tail, tail.size() - 600)
-                    tail = tail.subslice(from, tail.size() - from)
+                    tail = tail[from..].copy()
                 }
 
                 why = f"the analysis of {self.entries[ei].entry} stopped (exit {rc}); showing the last good results\n" + tail

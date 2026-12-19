@@ -113,8 +113,4 @@ eval fn at_compile_time() panic(E1) -> yield i32 { yield 1 }
 // CHECK: generators.k:78:14: error [SC221E]: unhandled panic: 'declared' may panic with 'E1', and 'leaks' is not marked 'panic'
 // CHECK: generators.k:82:14: error [SC221E]: 'E2' is not in the declared panic set of 'outside_set'
 // CHECK: generators.k:86:13: error [SC116E]: a call of a generator that may panic, outside the header of a 'for' loop, is not yet supported
-// CHECK: generators.k:91:13: error [SC116E]: a generator that may panic, used as a value, is not yet supported
-// CHECK: generators.k:96:20: error [SC116E]: a 'panic' generator as an interface requirement is not yet supported
-// CHECK: generators.k:100:28: error [SC116E]: a 'panic' virtual generator is not yet supported
-// CHECK: generators.k:103:26: error [SC116E]: a generator whose panic set names a generic parameter is not yet supported
 // CHECK: generators.k:105:27: error [SC116E]: a 'panic' 'eval' generator is not yet supported

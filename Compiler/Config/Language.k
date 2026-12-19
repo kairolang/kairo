@@ -97,7 +97,6 @@ pub class LangOptions {
 
     /// # hard kill-switches
 
-    pub var no_assert:     bool = false
     pub var no_finally:    bool = false
     pub var no_exceptions: bool = false
     pub var no_ffi:        bool = false
@@ -115,7 +114,7 @@ pub class LangOptions {
     /// crash.h: kairo_rt_crash and its siblings): the C runtime of a hosted
     /// target, or what a target with no operating system links in its
     /// place. Without one a failing program has only the handlers it
-    /// defines (`@crash_handler`, `@oom_handler`, `@signal_handler`). The
+    /// defines (`@handler(crash)`, `@handler(oom)`, `@handler(signal)`). The
     /// driver's, from its runtime source list; true until it says otherwise.
     pub var runtime_linked: bool = true
     /// The image enters at an --entry of the program's own on a target with
@@ -169,7 +168,6 @@ pub class LangOptions {
         o.amt_report_file = args.get_string("amt-report-file")
 
         /// ## hard kill-switches
-        o.no_assert     = args.get_bool("no-assert")
         o.no_finally    = args.get_bool("no-finally")
         o.no_exceptions = args.get_bool("no-exceptions")
         o.no_ffi        = args.get_bool("no-ffi")

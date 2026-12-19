@@ -392,23 +392,13 @@ extend InterfaceEmitter {
         )
     }
 
-    /// The Panic lang item's preamble (Compiler/Spec/Panic.md#layout, §1.3):
-    ///   `__kairo_tid<E>`        incomplete: an element type with no
-    ///                           specialization (no id from Sema) is a
-    ///                           compile error, never a silent tag 0;
-    ///   `__kairo_type_id<E>`    the id, read off the specialization;
+    /// The Panic lang item's preamble (Compiler/Spec/Panic.md#layout, §1.3),
+    /// after _panic_set_helpers (the type id it reads):
     ///   `__kairo_nv<T>`         T, or the unit (_zst_helpers) for void;
     ///   `__kairo_max_align<P...>(f)`      max(f, alignof(P)...).
     priv fn _panic_helpers(self, en: *Declarations::EnumDecl?) {
         var u  = builtin_info(BuiltinKind::U32)->cxx.copy()
         var at = self._tu_at()
-        var ti = LowerTargets::type_id_trait()
-        self._cg->out()->spell(at, "template <class E> struct " + ti + ";")
-        self._cg->out()->spell(
-            at,
-            "template <class E> inline constexpr " + u + " " + LowerTargets::type_id() + " = " + ti + "<E>::value;",
-        )
-
         self._unit_block()
         var vs = LowerTargets::void_unit_trait()
         self._cg->out()->spell(
@@ -434,10 +424,14 @@ extend InterfaceEmitter {
         self._cg->out()->brk()
         self._raw_slot_helpers(self._plan->mode() == PlanMode::Header)
         self._fwd_helpers(unwrap!(en))
-        self._pset_helpers()
     }
 
-    /// `__kairo_pset<P, T, E...>` (Compiler/Spec/Panic.md#generic-bodies): a panic result whose set
+    /// The type id helpers of a panic set (Compiler/Spec/Panic.md#layout, §1.3):
+    ///   `__kairo_tid<E>`        incomplete: an element type with no
+    ///                           specialization (no id from Sema) is a
+    ///                           compile error, never a silent tag 0;
+    ///   `__kairo_type_id<E>`    the id, read off the specialization;
+    /// then `__kairo_pset<P, T, E...>` (Compiler/Spec/Panic.md#generic-bodies): a panic result whose set
     /// names a type parameter, ordered by C++ at each instance: the
     /// elements deduplicated and sorted by type id, Sema's canonical order
     /// (§1.3), so a generic function's `Panic<i32, T, A>` at T = B is the
@@ -446,8 +440,16 @@ extend InterfaceEmitter {
     /// one id are a collision (Sema reports one it can see; this stops one
     /// only C++ sees, an instance a kcc host makes). Every element needs its
     /// `__kairo_tid`: one nobody gave an id is a compile error, never tag 0.
-    priv fn _pset_helpers(self) {
-        var at  = self._tu_at()
+    priv fn _panic_set_helpers(self) {
+        var u  = builtin_info(BuiltinKind::U32)->cxx.copy()
+        var at = self._tu_at()
+        var ti = LowerTargets::type_id_trait()
+        self._cg->out()->spell(at, "template <class E> struct " + ti + ";")
+        self._cg->out()->spell(
+            at,
+            "template <class E> inline constexpr " + u + " " + LowerTargets::type_id() + " = " + ti + "<E>::value;",
+        )
+
         var tl  = LowerTargets::panic_set_list()
         var ins = LowerTargets::panic_set_insert()
         var ia  = LowerTargets::panic_set_insert_at()
@@ -1349,7 +1351,7 @@ extend InterfaceEmitter {
             var sl = "m." + LangMembers::string_size(tw) + "()"
             var xs = if (tw) => (self._string_scope(LangMembers::string_data(tw))) else => ""
             var dp = "__kairo_dep"
-            if !xs.empty() {
+            if !xs.is_empty() {
                 var q = "::" + api + "::" + dp + "<E, " + xs + ">::type::"
                 sd = q.copy() + LangMembers::string_data(tw) + "(&m)"
                 sl = q + LangMembers::string_size(tw) + "(&m)"
@@ -1361,7 +1363,7 @@ extend InterfaceEmitter {
             // include's tokens are past the preprocessor, so the
             // __ATOMIC_* macros would not expand.
             var t = "namespace " + api + " { "
-            if !xs.empty() {
+            if !xs.is_empty() {
                 t += "template <class D, class T> struct " + dp + " { using type = T; }; "
             }
 
@@ -1591,6 +1593,37 @@ extend InterfaceEmitter {
 
             self._cg->out()->brk()
         }
+    }
+
+    /// Whether a plan entry defines the PanicYield lang item here: a header
+    /// that does spells its handle through `__kairo_pset` without defining the
+    /// Panic lang item.
+    priv fn _panic_yield_defined(self) -> bool {
+        var *gs = unwrap!(self._cg->tu)->global_scope
+        if is_null_addr(gs) {
+            return false
+        }
+
+        var *py? = gs->well_known()->get(WellKnownType::PanicYield)
+        if py == &null {
+            return false
+        }
+
+        for var i: usize = 0; i < self._plan->entries.size(); ++i {
+            var *e = &self._plan->entries[i]
+            if e->tier == PlanTier::Definitions
+                && e->scope == &null
+                && e->witness == &null
+                && e->eval_item == &null
+                && self.defines(e)
+                && DeclFacts::representative(e->decl) == DeclFacts::representative(
+                    py,
+                ) {
+                return true
+            }
+        }
+
+        return false
     }
 
     /// The Panic lang item, when a plan entry defines it here: an ADT with

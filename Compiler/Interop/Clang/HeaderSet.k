@@ -1017,11 +1017,11 @@ pub class HeaderSet {
         if s.size() >= 2
             && s.data()[0] == ('\x22' as u8)
             && s.data()[s.size() - 1] == ('\x22' as u8) {
-            s = s.subslice(1, s.size() - 2)
+            s = s[1..s.size() - 1].copy()
         }
 
         if s.size() >= 2 && s.data()[0] == ('<' as u8) && s.data()[s.size() - 1] == ('>' as u8) {
-            s = s.subslice(1, s.size() - 2)
+            s = s[1..s.size() - 1].copy()
         }
 
         return s

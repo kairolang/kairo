@@ -254,6 +254,24 @@ pub class <T, ...E> PanicYield {
         other.frame = &null
     }
 
+    /// Widens a handle whose panic set is within `E...` to one of `E...`: the frame moves over
+    /// and `other` stops owning it. The error types are only a name on the handle (the promise
+    /// holds a raw error address), so the frame serves any set. The compiler forms it, where a
+    /// conformer's smaller handle meets its requirement's; the subset rule is its to keep.
+    @no_unwind pub inline fn <...F> PanicYield(self, other: PanicYield<T, F...>) {
+        unsafe {
+            self.frame = other.release_frame()
+        }
+    }
+
+    /// Gives up the frame to a widened handle (see the converting constructor). Public: the
+    /// widened handle is another instantiation of this class, which C++ treats as a stranger.
+    @no_unwind pub inline fn release_frame(self) -> unsafe *void {
+        var unsafe *f = self.frame
+        self.frame = &null
+        return f
+    }
+
     @no_unwind inline fn op finally(self) {
         unsafe {
             if self.frame != &null {

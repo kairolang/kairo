@@ -26,7 +26,7 @@ class D derives Base<D> { }
 fn main() -> i32 {
     var s = "hi";
     var c = Ctx {};
-    c.t.d.owned_ptr = unsafe (s.as_ptr() as unsafe *const u8);
+    c.t.d.owned_ptr = unsafe (s.data() as unsafe *const u8);
     var d = D();
     d.ctx = unsafe &c;
     if d.first() == 104 { return 0; }

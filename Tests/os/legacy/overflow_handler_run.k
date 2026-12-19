@@ -1,4 +1,4 @@
-// A thread overruns its stack in a program with a @crash_handler, on x86
+// A thread overruns its stack in a program with a @handler(crash), on x86
 // with no OS: the handler runs with the overflow's message and the exit
 // status 128 + SIGSEGV, as for any crash and a CPU fault. The canary under
 // the stack is found damaged at the thread's next switch, where the stack

@@ -515,7 +515,7 @@ extend IndexWalker {
         var off  = self.own_off_(m->name.range.start)
         var name = self.ast_()->get_spelling(m->name)
         if name.ends_with("!") {
-            name = name.subslice(0, name.size() - 1)
+            name = name[0..name.size() - 1].copy()
         }
 
         if (off == u32::MAX) || name.is_empty() {
@@ -577,7 +577,7 @@ extend IndexWalker {
                module_only: bool) {
         var nm = name.copy()
         if nm.ends_with("!") {
-            nm = nm.subslice(0, nm.size() - 1)
+            nm = nm[0..nm.size() - 1].copy()
         }
 
         w->begin_array()

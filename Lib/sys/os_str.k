@@ -59,20 +59,22 @@ prot fn push_wtf8(@inout out: [u8], s: [const u16;]) {
             }
         }
 
-        if c < 0x80 {
-            out.push(c as u8)
-        } else if c < 0x800 {
-            out.push((0xC0 | (c >> 6)) as u8)
-            out.push((0x80 | (c & 0x3F)) as u8)
-        } else if c < 0x10000 {
-            out.push((0xE0 | (c >> 12)) as u8)
-            out.push((0x80 | ((c >> 6) & 0x3F)) as u8)
-            out.push((0x80 | (c & 0x3F)) as u8)
-        } else {
-            out.push((0xF0 | (c >> 18)) as u8)
-            out.push((0x80 | ((c >> 12) & 0x3F)) as u8)
-            out.push((0x80 | ((c >> 6) & 0x3F)) as u8)
-            out.push((0x80 | (c & 0x3F)) as u8)
+        match c {
+            case 0..0x80 {
+                out.push(c as u8)
+            } case 0x80..0x800 {
+                out.push((0xC0 | (c >> 6)) as u8)
+                out.push((0x80 | (c & 0x3F)) as u8)
+            } case 0x800..0x10000 {
+                out.push((0xE0 | (c >> 12)) as u8)
+                out.push((0x80 | ((c >> 6) & 0x3F)) as u8)
+                out.push((0x80 | (c & 0x3F)) as u8)
+            } default {
+                out.push((0xF0 | (c >> 18)) as u8)
+                out.push((0x80 | ((c >> 12) & 0x3F)) as u8)
+                out.push((0x80 | ((c >> 6) & 0x3F)) as u8)
+                out.push((0x80 | (c & 0x3F)) as u8)
+            }
         }
     }
 }
@@ -269,24 +271,26 @@ pub class OsString {
                     }
                 }
 
-                if c < 0x80 {
-                    d[len] = c as u8
-                    len += 1
-                } else if c < 0x800 {
-                    d[len]     = (0xC0 | (c >> 6)) as u8
-                    d[len + 1] = (0x80 | (c & 0x3F)) as u8
-                    len += 2
-                } else if c < 0x10000 {
-                    d[len]     = (0xE0 | (c >> 12)) as u8
-                    d[len + 1] = (0x80 | ((c >> 6) & 0x3F)) as u8
-                    d[len + 2] = (0x80 | (c & 0x3F)) as u8
-                    len += 3
-                } else {
-                    d[len]     = (0xF0 | (c >> 18)) as u8
-                    d[len + 1] = (0x80 | ((c >> 12) & 0x3F)) as u8
-                    d[len + 2] = (0x80 | ((c >> 6) & 0x3F)) as u8
-                    d[len + 3] = (0x80 | (c & 0x3F)) as u8
-                    len += 4
+                match c {
+                    case 0..0x80 {
+                        d[len] = c as u8
+                        len += 1
+                    } case 0x80..0x800 {
+                        d[len]     = (0xC0 | (c >> 6)) as u8
+                        d[len + 1] = (0x80 | (c & 0x3F)) as u8
+                        len += 2
+                    } case 0x800..0x10000 {
+                        d[len]     = (0xE0 | (c >> 12)) as u8
+                        d[len + 1] = (0x80 | ((c >> 6) & 0x3F)) as u8
+                        d[len + 2] = (0x80 | (c & 0x3F)) as u8
+                        len += 3
+                    } default {
+                        d[len]     = (0xF0 | (c >> 18)) as u8
+                        d[len + 1] = (0x80 | ((c >> 12) & 0x3F)) as u8
+                        d[len + 2] = (0x80 | ((c >> 6) & 0x3F)) as u8
+                        d[len + 3] = (0x80 | (c & 0x3F)) as u8
+                        len += 4
+                    }
                 }
             }
         }
@@ -424,19 +428,21 @@ prot fn decode_wtf8(b: [const u8;], at: usize, @inout c: u32) -> usize {
     const n           = b.size()
     var   v           = b[at] as u32
     var   more: usize = 0
-    if v < 0x80 {
-        more = 0
-    } else if v >= 0xC2 && v < 0xE0 {
-        v    = v & 0x1F
-        more = 1
-    } else if v >= 0xE0 && v < 0xF0 {
-        v    = v & 0x0F
-        more = 2
-    } else if v >= 0xF0 && v < 0xF5 {
-        v    = v & 0x07
-        more = 3
-    } else {
-        return 0
+    match v {
+        case 0..0x80 {
+            more = 0
+        } case 0xC2..0xE0 {
+            v    = v & 0x1F
+            more = 1
+        } case 0xE0..0xF0 {
+            v    = v & 0x0F
+            more = 2
+        } case 0xF0..0xF5 {
+            v    = v & 0x07
+            more = 3
+        } default {
+            return 0
+        }
     }
 
     if at + more >= n && more != 0 {

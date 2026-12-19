@@ -5,13 +5,6 @@
 // a move-only class again (`({ ...; r = mk(4); })`) has the rebuilt object as
 // its value, which the block moves out of the local. Each value is destroyed
 // once.
-//
-// XFAIL: *
-// A statement expression whose value is an lvalue of a move-only class is
-// copied, not moved, and the class has no copy: CL001E "call to
-// implicitly-deleted copy constructor". An ordinary assignment at the end of
-// the block fails the same way. When it XPASSes, delete the XFAIL line; the
-// run below is already the real assertion.
 import std::io::println
 
 var live: i32 = 0

@@ -121,8 +121,8 @@ fn fnv_(h: *u64, v: u512, nbytes: i32) {
 }
 
 fn fnv_str_(h: *u64, const s: string) {
-    var *p = s.as_ptr()
-    for var i: usize = 0; i < s.length(); ++i {
+    var *p = s.data()
+    for var i: usize = 0; i < s.size(); ++i {
         var x = *h
         *h = (x ^ (p[i] as u64)) * 1099511628211
     }

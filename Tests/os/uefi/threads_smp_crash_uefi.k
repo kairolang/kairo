@@ -1,5 +1,5 @@
 // A crash on a lent core, on x86_64 UEFI before ExitBootServices. With a
-// @crash_handler: it runs once, and the other threads stand still while it
+// @handler(crash): it runs once, and the other threads stand still while it
 // runs (the lent cores went back to the firmware, the boot core runs only
 // the crashing thread). With the default handler: the report comes from
 // the boot core and the image exits with EFI_ABORTED; the firmware, its

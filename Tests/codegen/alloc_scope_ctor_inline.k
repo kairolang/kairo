@@ -1,4 +1,4 @@
-// Opening and closing an allocator scope (`@set_scoped_allocator`) compiles
+// Opening and closing an allocator scope (`@allocator`) compiles
 // to straight-line code: the guard's constructor is not an out-of-line call,
 // and the guard is as small as its three fields (a handle, the saved mark and
 // the previous scope).
@@ -18,7 +18,7 @@ class Bump {
     pub static fn range() -> (unsafe *u8, unsafe *u8) { unsafe { return (&buf[0] as unsafe *u8, (&buf[0] as unsafe *u8) + 4096) } }
 }
 
-@no_inline @set_scoped_allocator(Bump) fn k_scope_open_close() { }
+@no_inline @allocator(Bump) fn k_scope_open_close() { }
 
 fn main() -> i32 {
     k_scope_open_close()

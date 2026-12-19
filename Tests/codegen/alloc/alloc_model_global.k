@@ -1,4 +1,4 @@
-// A file of a program that sets its global allocator (`@set_global_allocator`
+// A file of a program that sets its global allocator (`@global_allocator`
 // somewhere, so this file is compiled with __KAIRO_GLOBAL_ALLOCATOR_SET)
 // reaches the heap through the kairo_global_* symbols. AllocModel
 // (Optimize/LLVM/AllocModel.k) annotates kairo_global_alloc,

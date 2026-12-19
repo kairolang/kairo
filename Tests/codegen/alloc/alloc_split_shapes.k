@@ -141,7 +141,7 @@ fn scope_between(a: i64) -> i64 {
     var *p = @create Point(a, 5)
     var r: i64 = 0
     if a > 2 {
-        @set_scoped_allocator(Bump) {
+        @allocator(Bump) {
             var *q = @create Point(a, 6)
             r = q->x + q->y
             @destroy q
@@ -164,7 +164,7 @@ fn all(a: i64) -> i64 {
 fn main() -> i32 {
     println(f"no scope {all(1)} {all(4)} allocs {bump_allocs} frees {bump_frees}")
     var r: i64 = 0
-    @set_scoped_allocator(Bump) {
+    @allocator(Bump) {
         r = all(1) + all(4)
     }
     println(f"in scope {r} allocs {bump_allocs} frees {bump_frees}")

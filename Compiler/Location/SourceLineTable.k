@@ -59,7 +59,7 @@ import std::c_char
 ///
 ///            Absent/Stale -> Queued     try_claim(Queued)  reserve_build, under _load_mu
 ///            Absent/Stale -> Building   try_claim(Building) build_index, under _load_mu
-///            Queued       -> Building   begin_scan         the pool task
+///            Queued       -> Building   begin_scan         the pool task, or a waiter (wait_until_ready)
 ///            Building     -> Ready      publish_lines      the scanner
 ///            any at rest  -> Stale      withdraw           invalidate, after the drain
 ///
@@ -107,6 +107,11 @@ pub class SourceLineTable {
         pub var lines: kairo::std::Atomic<unsafe *[u32]> = kairo::std::Atomic<unsafe *[u32]>(
             &null,
         )
+
+        /// The bytes a Queued entry will scan. reserve_build stores them
+        /// before the claim, so whoever wins Queued to Building (the pool
+        /// task or a waiter) reads them after it and sees the current ones.
+        pub var queued: MemoryBuffer
 
         /// default constructor.
         fn FileEntry(self) = default
@@ -172,12 +177,13 @@ pub class SourceLineTable {
             return false
         }
 
-        /// the pool task's start: Queued to Building.
+        /// the start of a queued build: Queued to Building. The pool task
+        /// and a waiter race for it; exactly one wins and scans.
         ///
         /// ### Returns
-        /// false (and an ICE in a debug build) if the entry is not
-        /// Queued: its reservation did not come from reserve_build, or
-        /// someone touched it while the task waited in the queue.
+        /// false if the other one won (Building or Ready). An entry in any
+        /// other state (an ICE in a debug build) was not reserved by
+        /// reserve_build, or someone touched it while it sat in the queue.
         fn begin_scan(self) -> bool {
             var from = LineEntryState::Queued as u8
             if self._state.compare_exchange_strong(
@@ -185,6 +191,10 @@ pub class SourceLineTable {
                 LineEntryState::Building as u8,
             ) {
                 return true
+            }
+
+            if from == (LineEntryState::Building as u8) || from == (LineEntryState::Ready as u8) {
+                return false
             }
 
             eval if !defined!(NDEBUG) {
@@ -519,9 +529,12 @@ pub class SourceLineTable {
     ///          Every non-null return must reach exactly one
     ///          run_reserved_build(), or _drain_builds never returns.
     ///
+    /// `bytes` stay in the entry (FileEntry::queued) until the build runs, so a
+    /// thread that waits for it can run it instead of waiting for the pool.
+    ///
     /// ### Returns
     /// the entry to fill, or null if there is nothing to build.
-    fn reserve_build(self, fid: u32) -> *Self::FileEntry? {
+    fn reserve_build(self, fid: u32, bytes: MemoryBuffer) -> *Self::FileEntry? {
         // The claim and the count go together: an entry that reads Queued is
         // always one _drain_builds waits for. Bumped before the CAS so a
         // drain on another thread can never see Queued uncounted.
@@ -531,6 +544,7 @@ pub class SourceLineTable {
         }
 
         self._builds.fetch_add(1, kairo::std::MemoryOrder::acq_rel)
+        entry->queued = bytes // before the claim publishes Queued
         if !entry->try_claim(LineEntryState::Queued) {
             self._builds.fetch_sub(1, kairo::std::MemoryOrder::acq_rel)
             return null
@@ -762,7 +776,31 @@ pub class SourceLineTable {
         return self._ready_entry(fid) != null
     }
 
-    /// busy-waits until the file entry is ready, with backoff.
+    /// scans a Queued `entry` on the calling thread, when it wins the entry
+    /// from the pool task.
+    ///
+    /// Counted in _builds before the state is read, and for the scan: once
+    /// the pool task finds the entry taken it releases its own reservation,
+    /// and _drain_builds must still hold the bytes until this scan is done
+    /// (and cannot withdraw the entry between the read and the claim).
+    priv fn _help_build(self, entry: *Self::FileEntry) {
+        self._builds.fetch_add(1, kairo::std::MemoryOrder::acq_rel)
+        finally {
+            self._builds.fetch_sub(1, kairo::std::MemoryOrder::acq_rel)
+        }
+
+        if entry->state() == (LineEntryState::Queued as u8) && entry->begin_scan() {
+            self._scan(entry, entry->queued)
+        }
+    }
+
+    /// blocks until the file entry is ready.
+    ///
+    /// Waits on the entry's state, never on a time budget: a slow host only
+    /// makes it longer. Every state it waits in ends: Building is a scan on
+    /// another thread, Stale is invalidate's rebuild under _load_mu, and
+    /// Queued is taken here, so no pool worker can be starved of the task
+    /// that would end the wait by workers blocked in it.
     fn wait_until_ready(self, fid: u32) {
         // check if fid is even registered before waiting
         var entry: *Self::FileEntry? = self._entry(fid)
@@ -778,48 +816,28 @@ pub class SourceLineTable {
             return
         }
 
-        var   count:    u32 = 0
-        const max_wait: u32 = 100000 // ~5 seconds max
-
-        // The clock bounds the wait, not the count alone: a sleep rounds up
-        // to the host's timer tick (15.6 ms by default on Windows), which
-        // stretches the count's ~5 s to over 20 minutes.
-        const start = cxx::std::chrono::steady_clock::now()
-        while count < max_wait {
-            if self.is_ready(fid) {
+        var count: u32 = 0
+        while !self.is_ready(fid) {
+            var e: *Self::FileEntry? = self._entry(fid)
+            if e == null {
                 return
             }
 
-            if count >= 1000
-                && cxx::std::chrono::duration_cast<cxx::std::chrono::milliseconds>(
-                    cxx::std::chrono::steady_clock::now() - start,
-                ).count() >= 5000 {
-                break
+            if e->state() == (LineEntryState::Queued as u8) {
+                self._help_build(unwrap!(e))
+                continue
             }
 
-            if count >= 10000 {
+            if count < 1000 {
+                kairo::thread_pause()
+            } else {
                 cxx::std::this_thread::sleep_for(
                     cxx::std::chrono::microseconds(50),
                 )
-            } else if count >= 5000 {
-                cxx::std::this_thread::sleep_for(
-                    cxx::std::chrono::microseconds(25),
-                )
-            } else if count >= 1000 {
-                cxx::std::this_thread::sleep_for(
-                    cxx::std::chrono::microseconds(5),
-                )
-            } else {
-                kairo::thread_pause()
             }
 
             ++count
         }
-
-        kairo::Logger::error(
-            kairo::Logger::Stage::Driver,
-            f"SourceLineTable::wait_until_ready: fid={fid} timed out after {count} iterations, proceeding without line table",
-        )
     }
 
     /// resolves line and column for a given file id and offset.

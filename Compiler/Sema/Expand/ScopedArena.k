@@ -1,6 +1,6 @@
 /// --- The Kairo Project -------------------- Sema/Expand/ScopedArena.k --- ///
 ///
-/// The methods half of `@set_scoped_allocator(A)` on a class or struct:
+/// The methods half of `@allocator(A)` on a class or struct:
 /// every method of the record, and of each `extend` of it, opens the
 /// object's arena for its body.
 ///
@@ -403,7 +403,7 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
     /// The attribute's name and `msg`, about method `f` of record `rec`, at
     /// the method's name, with a note at the attribute.
     priv fn _report(self, id: DiagID, f: *FunctionDecl, rec: *Decl?, const msg: string) {
-        var an   = LangAttrs::quoted(LangAttrs::set_scoped_allocator())
+        var an   = LangAttrs::quoted(LangAttrs::allocator())
         var note = if (id == DiagID::SC116E) => (DiagID::SC116N) else => DiagID::SC366N
         var b    = self.sc->diag->report(id, f->name.range.start, an + msg)
         b.first(f->name.range)

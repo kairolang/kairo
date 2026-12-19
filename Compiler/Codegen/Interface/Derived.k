@@ -242,7 +242,9 @@ extend InterfaceEmitter {
         return false
     }
 
-    priv fn _needs_new(self) -> bool {
+    /// With `constexpr_only`, only a rebuilding `op =` that is C++ `constexpr`
+    /// (_rebuild): the ones that call LowerTargets::cx_construct_at.
+    priv fn _needs_new(self, constexpr_only: bool = false) -> bool {
         for var i: usize = 0; i < self._plan->entries.size(); ++i {
             var *e = &self._plan->entries[i]
             if e->tier != PlanTier::Definitions
@@ -256,7 +258,7 @@ extend InterfaceEmitter {
                 continue
             }
 
-            if self._rebuilds(e->decl) {
+            if self._rebuilds(e->decl, constexpr_only) {
                 return true
             }
         }
@@ -264,10 +266,19 @@ extend InterfaceEmitter {
         return false
     }
 
-    priv fn _rebuilds(self, d: *Decl?) -> bool {
+    priv fn _rebuilds(self, d: *Decl?, constexpr_only: bool) -> bool {
         var form = self._assign_form_of(d)
         if form == Declarations::AssignForm::Body || form == Declarations::AssignForm::Constrained {
-            return true
+            if !constexpr_only {
+                return true
+            }
+
+            if d != &null {
+                var *x? = self._assign_from_of(unwrap!(d))
+                if x != &null && unwrap!(x)->is_constexpr() {
+                    return true
+                }
+            }
         }
 
         if (!isa_and_present<Declarations::ClassDecl>(d))
@@ -288,7 +299,7 @@ extend InterfaceEmitter {
                 continue
             }
 
-            if self._rebuilds(Speller::rep(nd)) {
+            if self._rebuilds(Speller::rep(nd), constexpr_only) {
                 return true
             }
         }
@@ -494,7 +505,8 @@ extend InterfaceEmitter {
         }
 
         var bare  = head.copy() + self._spell->param_decl(unwrap!(other), "", &null, d) + ")"
-        var named = head + self._spell->param_decl(unwrap!(other), "o", &null, d) + ")" + ne
+        var cx    = if (unwrap!(x)->is_constexpr()) => ("constexpr ") else => ""
+        var named = cx + head + self._spell->param_decl(unwrap!(other), "o", &null, d) + ")" + ne
         // The constructor's own requires-clause, if it has one: the record's
         // explicit instantiation (`template class V<X>;`) instantiates every
         // unconstrained member, so an `op =` that rebuilds through a copy
@@ -537,12 +549,17 @@ extend InterfaceEmitter {
     /// building it aside: emitted C++ is compiled without exceptions, so the
     /// constructor cannot leave the record half-assigned. `::new` is the
     /// global placement form (<new>, _needs_new); X is the injected class
-    /// name, template or not.
+    /// name, template or not. Where the constructor is `constexpr` the
+    /// rebuild is LowerTargets::cx_construct_at instead: C++ before 2c takes
+    /// no placement `new` in a constant expression outside namespace std, and
+    /// an eval constructor that assigns a string field runs this one in one.
     priv fn _rebuild(self, d: *Decl, x: *Declarations::FunctionDecl) -> string {
         var nm = self._spell->leaf(d)
         var src = if (x->transfer == Declarations::TransferKind::Move) => ("static_cast<" + nm + "&&>(o)")
                   else => "o"
-        return " { if (this != &o) { this->" + nm + "::~" + nm + "(); ::new (static_cast<void*>(this)) " + nm + "(" + src + "); } return *this; }"
+        var place = if (x->is_constexpr()) => ("::std::" + LowerTargets::cx_construct_at() + "(this, " + src + ");")
+                    else => ("::new (static_cast<void*>(this)) " + nm + "(" + src + ");")
+        return " { if (this != &o) { this->" + nm + "::~" + nm + "(); " + place + " } return *this; }"
     }
 
     /// What a Constrained `op =` asks of an instance: every by-value field

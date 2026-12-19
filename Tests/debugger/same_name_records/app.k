@@ -53,9 +53,9 @@ fn main() -> i32 {
 //
 // The unit that only declares a type and the unit that defines it agree
 // on its name, and each `Circle` has its own fields.
-// RUN: %dwarfdump --name='left::Holder<left::Circle>' --name='left::Holder<right::Circle>' --name='[u64]' %t.exe | grep -E 'DW_AT_(name|declaration)' | sort | uniq | %FileCheck %s --check-prefix=PAIR
-// PAIR:      DW_AT_declaration{{.*}}(true)
-// PAIR-NEXT: DW_AT_name{{.*}}("[u64]")
+// RUN: %dwarfdump --name='left::Holder<left::Circle>' --name='left::Holder<right::Circle>' --name='[u64]' %t.exe | grep -E 'DW_AT_(name|declaration)' | sort | uniq | %FileCheck %s --check-prefixes=%if host-darwin %{PAIR%} %else %{PAIR,PAIR-DECL%}
+// PAIR-DECL: DW_AT_declaration{{.*}}(true)
+// PAIR:      DW_AT_name{{.*}}("[u64]")
 // PAIR-NEXT: DW_AT_name{{.*}}("left::Holder<left::Circle>")
 // PAIR-NEXT: DW_AT_name{{.*}}("left::Holder<right::Circle>")
 //

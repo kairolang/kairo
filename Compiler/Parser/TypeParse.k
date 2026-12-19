@@ -128,8 +128,8 @@ pub class <T: type> TypeParse {
     /// and clear, and closes the owed list), forgive_close() drops one
     /// nobody is owed, owes_close() looks without settling. Only 0 or 1:
     /// `>>>` reaches the parser as `>>` then `>`, so it needs no more, and
-    /// owing twice is owing one. `>>=` is a token of its own and is not
-    /// split (`var v: A<A<i32>>= x` is S049E).
+    /// owing twice is owing one. `>=` and `>>=` close a list by narrowing
+    /// their token (_split_close), which owes nothing.
     ///
     /// Part of a speculation's checkpoint (ASTParse::checkpoint), so a
     /// rollback cannot leave a debt behind that a later list pays wrongly.
@@ -2416,7 +2416,8 @@ pub class <T: type> TypeParse {
             }
 
             if !self.dyn()->check(TokenKind::OpGreater)
-                && !self.dyn()->check(TokenKind::OpGreaterGreater) {
+                && !self.dyn()->check(TokenKind::OpGreaterGreater)
+                && !self.dyn()->splits_close() {
                 self.dyn()->diag->report(
                     DiagID::S049E,
                     self.dyn()->prev().range.start,
@@ -2573,6 +2574,11 @@ pub class <T: type> TypeParse {
     /// list's newline guard and returns true. A `>>` also closes the
     /// enclosing list, which owe_close records for it.
     priv inline fn _close_generic_args(self) -> bool {
+        if self.dyn()->splits_close() {
+            self._split_close()
+            return true
+        }
+
         if self.dyn()->check(TokenKind::OpGreaterGreater) {
             self.close_shift()
             return true
@@ -2585,6 +2591,41 @@ pub class <T: type> TypeParse {
         self.dyn()->nl_pop()
         self.dyn()->advance_raw()
         return true
+    }
+
+    /// closes the list with the `>` that starts the `>=` or `>>=` under the
+    /// cursor: the token is narrowed in place to what is left (`=` or `>=`),
+    /// which the list around it, or the caller, reads next. Warned once per
+    /// token as written, with the space that spells it plainly.
+    priv fn _split_close(self) {
+        var tok   = self.dyn()->current_ptr()
+        var n     = self.dyn()->_token_splits.size()
+        var whole = n == 0 || self.dyn()->_token_splits[n - 1].tok != tok
+        if whole {
+            var width: u32 = if (tok->kind == TokenKind::OpGreaterEqual) => 2 else => 3
+            var b = self.dyn()->diag->report(
+                DiagID::S118W,
+                tok->range.start,
+                "'" + (if (width == 2) => ">="
+                       else => ">>=") + "' closes the generic list and then reads as '=': separate them",
+            )
+
+            b.first(tok->range)
+            b.insert(
+                tok->range.start.with_offset(width - 1),
+                " ",
+                "put a space before '='",
+            )
+
+            b.emit()
+        }
+
+        self.dyn()->narrow_token(
+            if (tok->kind == TokenKind::OpGreaterEqual) => TokenKind::OpEqual
+            else => TokenKind::OpGreaterEqual,
+        )
+
+        self.dyn()->nl_pop()
     }
 
     /// synchronizes past a malformed generic argument list.

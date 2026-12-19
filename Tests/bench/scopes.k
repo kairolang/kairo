@@ -48,7 +48,7 @@ static sink: usize = 0
             @free(size: 16, align: 8) bottom
         } else {                // open and close one more scope
             level += 1
-            @set_scoped_allocator(Bump) { }
+            @allocator(Bump) { }
             level -= 1
         }
     }
@@ -57,7 +57,7 @@ static sink: usize = 0
 fn nest(d: usize) {
     if d == 0 { run(); return }
     level += 1
-    @set_scoped_allocator(Bump) { nest(d - 1) }
+    @allocator(Bump) { nest(d - 1) }
     level -= 1      // after the block: its leave() still needs this depth's arena
 }
 

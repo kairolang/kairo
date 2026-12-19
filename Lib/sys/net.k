@@ -496,16 +496,10 @@ eval if defined!(_WIN32) {
         return winsock::SOCK_DGRAM
     }
 
-    priv fn shutdown_code(h: Shutdown) -> i32 {
-        if h == Shutdown::Read {
-            return winsock::SD_RECEIVE
-        }
-
-        if h == Shutdown::Write {
-            return winsock::SD_SEND
-        }
-
-        return winsock::SD_BOTH
+    priv fn shutdown_code(h: Shutdown) -> i32 = match h {
+        case Shutdown::Read => winsock::SD_RECEIVE
+        case Shutdown::Write => winsock::SD_SEND
+        case Shutdown::Both => winsock::SD_BOTH
     }
 } else if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || defined!(__wasip2__) {
     priv fn kind_code(k: Kind) -> i32 {
@@ -516,16 +510,10 @@ eval if defined!(_WIN32) {
         return posix_misc::SOCK_DGRAM
     }
 
-    priv fn shutdown_code(h: Shutdown) -> i32 {
-        if h == Shutdown::Read {
-            return posix_socket::SHUT_RD
-        }
-
-        if h == Shutdown::Write {
-            return posix_socket::SHUT_WR
-        }
-
-        return posix_socket::SHUT_RDWR
+    priv fn shutdown_code(h: Shutdown) -> i32 = match h {
+        case Shutdown::Read => posix_socket::SHUT_RD
+        case Shutdown::Write => posix_socket::SHUT_WR
+        case Shutdown::Both => posix_socket::SHUT_RDWR
     }
 }
 
@@ -1668,20 +1656,15 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
             cold::fail_net(cold::libc_code())
         }
 
-        var code = posix_errno::EIO
-        if rc == posix_misc::EAI_NONAME as i32 || rc == posix_misc::EAI_NODATA as i32 {
-            code = posix_errno::ENOENT
-        } else if rc == posix_misc::EAI_AGAIN as i32 {
-            code = posix_errno::ETIMEDOUT
-        } else if rc == posix_misc::EAI_MEMORY as i32 {
-            code = posix_errno::ENOMEM
-        } else if rc == posix_misc::EAI_FAMILY as i32
-            || rc == posix_misc::EAI_SOCKTYPE as i32
-            || rc == posix_misc::EAI_SERVICE as i32 {
-            code = posix_errno::EAFNOSUPPORT
-        }
-
-        cold::fail_net(code)
+        cold::fail_net(
+            match rc {
+                case posix_misc::EAI_NONAME, posix_misc::EAI_NODATA => posix_errno::ENOENT
+                case posix_misc::EAI_AGAIN => posix_errno::ETIMEDOUT
+                case posix_misc::EAI_MEMORY => posix_errno::ENOMEM
+                case posix_misc::EAI_FAMILY, posix_misc::EAI_SOCKTYPE, posix_misc::EAI_SERVICE => posix_errno::EAFNOSUPPORT
+                default => posix_errno::EIO
+            },
+        )
     }
 
     priv fn lookup_posix(const host: string, port: u16) panic(NetError!) -> [SocketAddr] {
@@ -2295,12 +2278,14 @@ eval if backend!(uefi) {
     }
 
     priv fn shutdown_uefi(s: RawHandle, how: Shutdown) panic(NetError!) {
-        if how == Shutdown::Read {
-            netefi::shutdown(s.value, netefi::SHUT_READ)
-        } else if how == Shutdown::Write {
-            netefi::shutdown(s.value, netefi::SHUT_WRITE)
-        } else {
-            netefi::shutdown(s.value, netefi::SHUT_BOTH)
+        match how {
+            case Shutdown::Read {
+                netefi::shutdown(s.value, netefi::SHUT_READ)
+            } case Shutdown::Write {
+                netefi::shutdown(s.value, netefi::SHUT_WRITE)
+            } case Shutdown::Both {
+                netefi::shutdown(s.value, netefi::SHUT_BOTH)
+            }
         }
     }
 

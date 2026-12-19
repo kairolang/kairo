@@ -52,6 +52,7 @@ import Server::Structure::*
 import Server::TextUtil::*
 import Server::Tokens::*
 import Server::Workers::*
+import Support::Ascii::utf8_ceil
 import Support::Ascii::utf8_floor
 import Support::FileIO::Path::Path
 import TextScan::{
@@ -100,10 +101,12 @@ extend Server {
         self.trace_dirty = true
         // Bounded: the last few hundred messages are the ones that matter.
         if self.trace_buf.size() > TRACE_CAP_BYTES {
-            self.trace_buf = self.trace_buf.subslice(
+            var from = utf8_ceil(
+                self.trace_buf,
                 self.trace_buf.size() - TRACE_KEEP_BYTES,
-                TRACE_KEEP_BYTES,
             )
+
+            self.trace_buf = self.trace_buf[from..].copy()
         }
     }
 
@@ -123,7 +126,7 @@ extend Server {
         w.end_object()
         var head = result.copy()
         if head.size() > 80 {
-            head = head.subslice(0, utf8_floor(head, 80))
+            head = head[0..utf8_floor(head, 80)].copy()
         }
 
         self.trace(f"-> {id} {result.size()}B " + head)

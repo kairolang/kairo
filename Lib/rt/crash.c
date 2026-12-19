@@ -154,7 +154,11 @@ void kairo_rt_crash_exit(const unsigned char *msg, size_t len, int code) {
 /* \p sig back to its default action, unblocked, and raised: the process
  * ends as that signal would end it (a core for SIGSEGV, the shell's 128+n).
  * Returns only when it did not (a signal the target lacks, or one a
- * parent's mask ignores on some systems). */
+ * parent's mask ignores on some systems).
+ *
+ * Windows has no signal death: UCRT's default action ends with status 3.
+ * _exit(128 + sig) reports what a POSIX shell shows, as kairo_rt_crash_die_
+ * does for SIGABRT. */
 static void kairo_rt_signal_dfl_(int sig) {
 #if defined(KAIRO_RT_CRASH_POSIX_)
     struct sigaction sa;
@@ -168,8 +172,7 @@ static void kairo_rt_signal_dfl_(int sig) {
     (void)sigprocmask(SIG_UNBLOCK, &set, (sigset_t *)0);
     (void)raise(sig);
 #elif defined(KAIRO_RT_CRASH_WIN_)
-    (void)signal(sig, SIG_DFL);
-    (void)raise(sig);
+    _exit(128 + sig);
 #else
     (void)sig;
 #endif

@@ -403,6 +403,7 @@ pub fn niche_unknown() -> u64 {
 ///   variant_test(x, V)       bool: "x holds V"
 ///   payload_ref(x, V)        lvalue of V's payload struct
 ///   field_ref(x, V, f)       lvalue of one payload field
+///   variant_of(x)            the variant x holds: tag_read, else which()
 ///   same_variant(a, b)       bool: an ADT's built-in `==` (no `op ==`)
 ///   is_exhaustive_dense(E)   tags are 0..N-1 in declaration order, so a
 ///                            switch or a table over them is complete
@@ -1546,7 +1547,7 @@ pub class EnumLayoutQuery {
     ///     for `@packed` / `@pack(1)`, N for `@pack(N)`), then raised to its
     ///     own `@align`; the record's `@align` raises the whole, and the
     ///     size rounds up to the record's alignment;
-    ///   - a `@bitfield(N)` field takes N bits of a storage unit of its
+    ///   - a `@fieldwidth(N)` field takes N bits of a storage unit of its
     ///     type. Itanium: it starts at the next free bit, or at the next
     ///     unit boundary of its alignment when it would cross one (never
     ///     when packed). Microsoft: it shares the open unit only when the
@@ -1554,7 +1555,7 @@ pub class EnumLayoutQuery {
     ///     new one at its alignment. The field after a bit-field starts at
     ///     the next byte (Itanium) or after the unit (Microsoft). Which
     ///     rule is SemaContext::ms_bitfields; MinGW's ms_struct and the
-    ///     MSVC ABI part only on zero-width fields, which no `@bitfield`
+    ///     MSVC ABI part only on zero-width fields, which no `@fieldwidth`
     ///     is, and on unions, which are not laid out here.
     ///
     /// Where `fields[field]` starts goes to `at` when both are given (a
@@ -2011,7 +2012,7 @@ pub class EnumLayoutQuery {
                 || self._twin_own_virtual(d)
                 || decl_generic_params(d).size() > 0
                 || self._in_generic(d)) {
-            return "the '@bitfield' fields of a generic record or a class with a base or a virtual method: '#pragma pack' lets a bit-field cross its storage unit, and no attribute does"
+            return "the '@fieldwidth' fields of a generic record or a class with a base or a virtual method: '#pragma pack' lets a bit-field cross its storage unit, and no attribute does"
         }
 
         if cd == &null {
@@ -3892,19 +3893,21 @@ pub class EnumLayoutQuery {
                         b:   *Expr,
                         en:  *Declarations::EnumDecl,
                         tok: Token) -> *Expr {
-        var *l? = self.tag_read(a->range, a, en)
-        var *r? = self.tag_read(b->range, b, en)
-        if l == &null {
-            l = self._which(a->range, a, en)
-        }
+        return BinaryOperatorExpr::create(
+            self.sc->ctx,
+            at,
+            self.variant_of(a->range, a, en),
+            self.variant_of(b->range, b, en),
+            tok,
+        )
+    }
 
-        if r == &null {
-            r = self._which(b->range, b, en)
-        }
-
-        var *cmp = BinaryOperatorExpr::create(self.sc->ctx, at, l, r, tok)
-
-        return cmp
+    /// The variant `en` value `x` holds, as the layout keeps it: its tag,
+    /// or without one `x.__kairo_which()`, typed as the tag enum. An ADT's
+    /// `==` compares two of these and its `hash` hashes one.
+    pub fn variant_of(self, at: SourceRange, x: *Expr, en: *Declarations::EnumDecl) -> *Expr {
+        var *t? = self.tag_read(at, x, en)
+        return if (t != &null) => (unwrap!(t)) else => self._which(at, x, en)
     }
 
     /// `x.__kairo_which()`, typed as the tag enum.

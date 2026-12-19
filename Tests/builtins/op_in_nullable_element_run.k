@@ -1,7 +1,4 @@
-// XFAIL: *
-// Waiting on: a nullable is not Eq (SC162E "'i32?' does not conform to 'Eq'")
-// though `n == m` on two `i32?` compiles, and an `extend` cannot name `T?`
-// for a bare `T` (SC284E). When it XPASSes, delete the XFAIL line.
+// `x in v` on a vector of a nullable element.
 
 fn main() -> i32 {
     var v: [i32?] = [1, null]

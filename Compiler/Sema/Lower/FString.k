@@ -43,6 +43,37 @@
 ///     (`*make().text_ptr()`) is bound into the block ahead of the hole, so
 ///     it lives until `finish()` like any temporary of a full expression.
 ///
+///   \par Writing into a buffer
+///     `b.write(f"...")` (FmtBuf::write, `b` a FmtBuf or a pointer to one)
+///     makes no buffer and no string: `b` is bound once by reference, ahead
+///     of the holes as the call reads it, then one `reserve` of the bound,
+///     then the text and puts onto `b` itself; the call is `void`. Every
+///     hole that reads state is read before the first byte goes in, so a
+///     hole sees `b` as it was before the call. A borrowed hole that would
+///     have to be put at its turn keeps the string form, and so does one
+///     that is neither a string literal nor a plain name (`f"{b.view()}"`):
+///     its bytes may be `b`'s own, which the `reserve` can move. A
+///     receiver whose type derives FmtBuf keeps the string form too, as its
+///     own members could hide the ones written here.
+///
+///   \par Borrowed views
+///     An f-string passed straight (parentheses aside) to a `const s: string`
+///     parameter, inside a function or closure body, is built in a FmtBuf
+///     declared just before the statement that holds it, in that
+///     statement's block (`var __kairo_fmtK = FmtBuf()`), and the call gets
+///     its `view()`: no heap string, no copy. Its holes and puts stay where
+///     the f-string is, so nothing is reordered; each evaluation clears the
+///     buffer first, so a loop reuses its storage. The statements a body
+///     must lead with (a scoped allocator's guard, a base initializer) keep
+///     leading, and the buffer dies inside any allocator scope it was made
+///     in. A base initializer's or delegating call's arguments keep the
+///     string form: a mem-initializer cannot read a body local.
+///     Sound because a `const` string parameter is borrowed and cannot be
+///     moved out of (SC182E on a return, a store, a copy into a local or a
+///     by-value argument): no callee keeps the bytes past the call. One
+///     f-string node has one buffer per frame, and its view is consumed by
+///     the call before the node can run again.
+///
 ///   \par Deferred holes
 ///     A hole whose value's type is a generic body's (FormatHole::deferred:
 ///     a `T`, or a member result through a `: type` parameter) is bound by
@@ -72,9 +103,12 @@
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
+import AST::ASTSupport::FrozenList
+import AST::ExprFacts::callee_decl
 import AST::Kind::ExprKind::to_string
 import AST::LangItems::{
     FormatKind,
+    LangMembers,
     LowerTargets,
     WellKnownType,
     fmt_spec_base,
@@ -96,12 +130,14 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::dyn_cast_if_present
 import AST::Node::Declarations::{
     FunctionDecl,
+    ParamDecl,
     VariableDecl,
 }
 import AST::Node::Expressions::{
     BinaryOperatorExpr,
     CallExpr,
     CastMode,
+    ClosureExpr,
     ParenExpr,
     SubscriptExpr,
     UnaryOperatorExpr,
@@ -124,6 +160,7 @@ import AST::Visitor::ASTWriter::{
 import Lexer::Immediate::Immediate
 import Location::SourceLocation::SourceLocation
 import Location::SourceRange::SourceRange
+import Sema::Check::BaseInit::base_init_ctor_of
 import Sema::Check::EffectPropagation::panic_home
 import Sema::Lower::LowerStep::LowerStep
 import Sema::Lower::LowerSynth::LowerSynth
@@ -145,6 +182,19 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
     /// The deferred holes' value types of the function being lowered, so
     /// far: its FunctionDecl::fmt_deps. A closure's count as its function's.
     priv var _deps: [*Type]
+    /// The declarations of the borrowed views' buffers (\par Borrowed
+    /// views) made in the statement being walked, for just before it;
+    /// _host_on while a statement list of a body is walked (not a
+    /// parameter's default, a base initializer or a nested declaration).
+    priv var _host:    [*Stmt]
+    priv var _host_on: bool    = false
+    /// The next transform_stmt is an element of a statement list.
+    priv var _list_elem: bool = false
+    /// Inside a base initializer's or delegating call's arguments.
+    priv var _in_init: bool = false
+    /// The f-strings the call being walked passes to a `const string`
+    /// parameter (_mark_views); each is taken by its own lowering.
+    priv var _views: [*StringLiteralExpr]
 
     pub fn FStringLowering(self, sc: *SemaContext) {
         self.sc   = sc
@@ -168,6 +218,69 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
 
         self._deps = sd
         self.plan.leave_fn(saved)
+        return out
+    }
+
+    fn transform_closure_expr(self, n: *ClosureExpr) -> *Expr {
+        var on = self._host_on
+        self._host_on = false
+        var *out = ASTWriter<FStringLowering>::transform_closure_expr(self, n)
+        self._host_on = on
+        return out
+    }
+
+    /// A declaration other than a variable (a nested function, a type) has
+    /// no statement of the enclosing body to put a buffer before.
+    fn transform_decl(self, d: *Decl?) -> [*Decl] {
+        if dyn_cast_if_present<VariableDecl>(d) != &null {
+            return ASTWriter<FStringLowering>::transform_decl(self, d)
+        }
+
+        var on = self._host_on
+        self._host_on = false
+        var out = ASTWriter<FStringLowering>::transform_decl(self, d)
+        self._host_on = on
+        return out
+    }
+
+    /// Each statement of a body's list may hold borrowed views; their
+    /// buffers go just before it (transform_stmt).
+    fn rebuild_stmt_list(self, old: *FrozenList<*Stmt>) {
+        var on    = self._host_on
+        var le    = self._list_elem
+        var views = self._views.copy()
+        self._views.clear()
+        self._host_on   = !self._in_init
+        self._list_elem = true
+        ASTWriter<FStringLowering>::rebuild_stmt_list(self, old)
+        self._host_on   = on
+        self._list_elem = le
+        self._views     = views.copy()
+    }
+
+    /// A statement of a list, with the buffers of the views made in it
+    /// declared ahead of it in the same list, so a loop header's view
+    /// buffer is made before the loop.
+    fn transform_stmt(self, sn: *Stmt?) -> [*Stmt] {
+        if !self._list_elem {
+            return ASTWriter<FStringLowering>::transform_stmt(self, sn)
+        }
+
+        self._list_elem = false
+        var outer = self._host.copy()
+        self._host.clear()
+        var out = ASTWriter<FStringLowering>::transform_stmt(self, sn)
+        if self._host.size() > 0 {
+            var all = self._host.copy()
+            for var i: usize = 0; i < out.size(); ++i {
+                all.push(out[i])
+            }
+
+            out = all.copy()
+        }
+
+        self._host      = outer.copy()
+        self._list_elem = true
         return out
     }
 
@@ -209,6 +322,237 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
             return self._retype_plain(n)
         }
 
+        if self._take_view(n) {
+            var *v? = self._view(n)
+            if v != &null {
+                return unwrap!(v)
+            }
+        }
+
+        return unwrap!(self._lower(n, n, &null))
+    }
+
+    /// Whether _mark_views noted `n`; the note is spent.
+    priv fn _take_view(self, n: *StringLiteralExpr) -> bool {
+        for var i: usize = 0; i < self._views.size(); ++i {
+            if self._views[i] == n {
+                self._views[i] = self._views[self._views.size() - 1]
+                self._views.pop()
+                return self._host_on
+            }
+        }
+
+        return false
+    }
+
+    /// The f-strings call `n` passes straight to a `const string`
+    /// parameter of the function it calls (\par Borrowed views), noted.
+    priv fn _mark_views(self, n: *CallExpr) {
+        if !self._host_on {
+            return
+        }
+
+        var *f? = dyn_cast_if_present<FunctionDecl>(callee_decl(n))
+        if f == &null || n->arg_map.size() != f->params.size() {
+            return
+        }
+
+        var *str_o? = self.tu.object_of(self.tu.string_type())
+        for var p: usize = 0; p < f->params.size(); ++p {
+            var *pd = *f->params.get(p)
+            var a   = *n->arg_map.get(p)
+            if !pd->is_const || pd->is_pack || a < 0 || (a as usize) >= n->args.size() {
+                continue
+            }
+
+            if str_o == &null || self.tu.object_of(pd->type_) != str_o {
+                continue
+            }
+
+            var *lit? = dyn_cast_if_present<StringLiteralExpr>(
+                self.tu.strip_parens(*n->args.get(a as usize)),
+            )
+
+            if lit != &null && lit->is_format() && lit->parts.size() > 0 {
+                self._views.push(unwrap!(lit))
+            }
+        }
+    }
+
+    /// `n` built in a fresh FmtBuf declared before its statement, read as its
+    /// `view()` (\par Borrowed views); null when it keeps the string form.
+    priv fn _view(self, n: *StringLiteralExpr) -> *Expr? {
+        var no_args: [*Type]
+        var *buf_t? = self.tu.lang_record(WellKnownType::FmtBuf, &no_args)
+        var *ctor?  = self.tu.lang_ctor(WellKnownType::FmtBuf, 0, false)
+        if buf_t == &null
+            || ctor == &null
+            || self._member(LangMembers::fmtbuf_view()) == &null
+            || self._member(LangMembers::fmtbuf_clear()) == &null {
+            return &null
+        }
+
+        var cargs = self.list_builder<*Expr>()
+        var *vd = self.plan.synth.local(
+            n->range,
+            "fmt",
+            buf_t,
+            self.plan.synth.ctor_call(
+                n->range,
+                ctor,
+                to_string(WellKnownType::FmtBuf),
+                &cargs,
+                buf_t,
+            ),
+        )
+
+        var *out? = self._lower(
+            n,
+            n,
+            self.plan.synth.use_of(vd, n->range, Expr::ValueCategory::LValue),
+            true,
+        )
+
+        if out != &null {
+            self._host.push(DeclStmt::create(self.ctx, n->range, vd))
+        }
+
+        return out
+    }
+
+    /// `b.write(f"...")`: the f-string's text and puts go straight onto `b`
+    /// (\par Writing into a buffer). Any other call is walked as usual.
+    fn transform_call_expr(self, n: *CallExpr) -> *Expr {
+        if base_init_ctor_of(n) != &null {
+            var on = self._host_on
+            var ii = self._in_init
+            self._host_on = false
+            self._in_init = true
+            var *out = ASTWriter<FStringLowering>::transform_call_expr(self, n)
+            self._host_on = on
+            self._in_init = ii
+            return out
+        }
+
+        var *lit? = self._write_arg(n)
+        if lit == &null {
+            self._mark_views(n)
+            return ASTWriter<FStringLowering>::transform_call_expr(self, n)
+        }
+
+        n->callee = self.transform_child(n->callee)
+        ASTWriter<FStringLowering>::transform_string_literal_expr(
+            self,
+            unwrap!(lit),
+        )
+
+        var *into? = self._write_place(n->callee)
+        if into != &null {
+            var *done? = self._lower(unwrap!(lit), n, into)
+            if done != &null {
+                return unwrap!(done)
+            }
+        }
+
+        *n->args.get(0) = unwrap!(self._lower(unwrap!(lit), unwrap!(lit), &null))
+        return n
+    }
+
+    /// The f-string with holes that call `n` hands FmtBuf::write as its one
+    /// argument, through `.` or `->`; null for any other call.
+    priv fn _write_arg(self, n: *CallExpr) -> *StringLiteralExpr? {
+        if n->args.size() != 1 {
+            return &null
+        }
+
+        var *lit? = dyn_cast_if_present<StringLiteralExpr>(
+            self.tu.strip_parens(*n->args.get(0)),
+        )
+
+        if lit == &null
+            || !lit->is_format()
+            || lit->is_poisoned()
+            || lit->type_ == &null
+            || lit->imm == &null
+            || lit->parts.size() == 0 {
+            return &null
+        }
+
+        var *ch? = dyn_cast_if_present<ChainExpr>(n->callee)
+        if ch == &null || ch->steps.size() == 0 || ch->has_optional_chaining() {
+            return &null
+        }
+
+        var ak = ch->steps.get(ch->steps.size() - 1)->access_kind
+        if ak != ChainExpr::AccessKind::Dot && ak != ChainExpr::AccessKind::Arrow {
+            return &null
+        }
+
+        var *w? = self.tu.lang_member(
+            WellKnownType::FmtBuf,
+            LangMembers::fmtbuf_write(),
+            true,
+        )
+
+        if w == &null
+            || callee_decl(n) != w
+            || self._member(LangMembers::fmtbuf_reserve()) == &null {
+            return &null
+        }
+
+        return lit
+    }
+
+    /// FmtBuf's method `name` (LangMembers), or null.
+    priv fn _member(self, const name: string) -> *Decl? {
+        return self.tu.lang_member(WellKnownType::FmtBuf, name.copy(), true)
+    }
+
+    /// The FmtBuf callee `b.write` / `p->write` is called on, as a place
+    /// (`*p` through a pointer); null when the chain has no receiver or
+    /// the receiver's type is not FmtBuf itself.
+    priv fn _write_place(self, callee: *Expr) -> *Expr? {
+        var *ch? = dyn_cast_if_present<ChainExpr>(callee)
+        if ch == &null {
+            return &null
+        }
+
+        var *recv? = self.plan.synth.chain_receiver(unwrap!(ch))
+        if recv == &null || unwrap!(recv)->type_ == &null {
+            return &null
+        }
+
+        var *place? = recv
+        var *pt?    = self.tu.pointee(unwrap!(recv)->type_)
+        if pt != &null {
+            place = self.plan.synth.deref(unwrap!(recv)->range, unwrap!(recv), pt)
+        }
+
+        // A type deriving FmtBuf could hide the members the puts name.
+        var no_args: [*Type]
+        var *buf_t? = self.tu.lang_record(WellKnownType::FmtBuf, &no_args)
+        if place == &null
+            || buf_t == &null
+            || self.tu.object_of(unwrap!(place)->type_) != self.tu.object_of(buf_t) {
+            return &null
+        }
+
+        return place
+    }
+
+    /// Checked f-string `n` with holes, lowered in place of `site`: into a
+    /// FmtBuf of its own whose `finish()` is the value, or, with `into` (a
+    /// FmtBuf place), onto that buffer with no value. Null only with `into`,
+    /// when a borrowed hole would be put at its turn: the buffer would show
+    /// that text before a later hole runs, so the caller makes a string.
+    ///
+    /// `as_view`: `into` is a statement's view buffer (\par Borrowed views),
+    /// cleared first, and the value is its `view()`.
+    priv fn _lower(self,
+                   n:       *StringLiteralExpr,
+                   site:    *Expr,
+                   into:    *Expr?,
+                   as_view: bool = false) -> *Expr? {
         if n->fmt_holes.size() != n->parts.size() {
             kairo::std::ice_fail(
                 "FStringLowering: hole facts not parallel to parts; LiteralTyping must record one per hole",
@@ -260,6 +604,21 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
 
         var early: [u8]
         self.plan.plan(&ops, &early, &places, &forced)
+        if into != &null {
+            for var i: usize = 0; i < early.size(); ++i {
+                if early[i] != 0 && self._borrowed(n->fmt_holes.get(i)) {
+                    return &null
+                }
+            }
+
+            // The holes are borrowed across the `reserve`, which can move
+            // the receiver's bytes: only text that cannot be them stays.
+            for var i: usize = 0; !as_view && i < n->parts.size(); ++i {
+                if self._borrowed(n->fmt_holes.get(i)) && !self._not_receivers(n->parts[i]) {
+                    return &null
+                }
+            }
+        }
 
         // The static bound comes first: a hole put at its turn sizes the
         // buffer before the later holes are bound.
@@ -268,6 +627,24 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
 
         var buf:  *VariableDecl? = null
         var done: usize          = 0    // holes put so far.
+
+        // The buffer written into, bound by reference before any hole: the
+        // call reads its receiver first.
+        var target: *VariableDecl? = null
+        if into != &null {
+            target = self.plan.synth.local(site->range, "fmt", buf_t, into)
+            unwrap!(target)->place_ref = true
+            stmts.push(DeclStmt::create(self.ctx, site->range, unwrap!(target)))
+            if as_view {
+                stmts.push(
+                    ExpressionStmt::create(
+                        self.ctx,
+                        site->range,
+                        self._call_on(site->range, unwrap!(target), LangMembers::fmtbuf_clear(), &null),
+                    ),
+                )
+            }
+        }
 
         // 1. Bind, in source order.
         for var i: usize = 0; i < n->parts.size(); ++i {
@@ -387,8 +764,12 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                     Expr::ValueCategory::LValue,
                 )
             } else {
+                // Written into a buffer, a hole that reads state is read
+                // before the first byte goes in: it may read that buffer.
                 arg = e
-                if i < early.size() && early[i] != 0 || !LowerSynth::pure(e) {
+                if i < early.size() && early[i] != 0
+                    || !LowerSynth::pure(e)
+                    || target != &null && !LowerSynth::constant_value(e) {
                     arg = self._bound(
                         at,
                         self.tu.as_value(e->type_),
@@ -413,10 +794,9 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
             // A borrowed string, or a generic hold (a string instance is
             // borrowed too), that a later hole's effect could write: its
             // bytes go into the buffer now, with every hole before it.
-            var borrowed = h->deferred || h->conv == &null && h->kind == FormatKind::String
-            if borrowed && i < early.size() && early[i] != 0 {
+            if self._borrowed(h) && i < early.size() && early[i] != 0 {
                 if buf == &null {
-                    buf = self._buffer(n, bound, &lens, &stmts)
+                    buf = self._buffer(n, bound, &lens, &stmts, target)
                 }
 
                 done = self._puts(n, unwrap!(buf), &args, &lane_vds, done, i + 1, &stmts)
@@ -427,7 +807,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
         // string bound so far. A string bound after a put at its turn is
         // not in it; the buffer grows for it.
         if buf == &null {
-            buf = self._buffer(n, bound, &lens, &stmts)
+            buf = self._buffer(n, bound, &lens, &stmts, target)
         }
 
         // 3. Text and puts, in order.
@@ -435,6 +815,22 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
 
         self._text_after(n, &text, true)
         self._flush_text(n, unwrap!(buf), &text, &stmts)
+
+        if target != &null && !as_view {
+            return self.plan.synth.stmt_expr(site, &stmts, site->type_)
+        }
+
+        if target != &null {
+            stmts.push(
+                ExpressionStmt::create(
+                    self.ctx,
+                    n->range,
+                    self._call_on(n->range, unwrap!(target), LangMembers::fmtbuf_view(), str_t),
+                ),
+            )
+
+            return self.plan.synth.stmt_expr(site, &stmts, n->type_)
+        }
 
         // 4. The value.
         var fargs = self.list_builder<*Expr>()
@@ -447,16 +843,70 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
         )
 
         stmts.push(ExpressionStmt::create(self.ctx, n->range, fin))
-        return self.plan.synth.stmt_expr(n, &stmts, n->type_)
+        return self.plan.synth.stmt_expr(site, &stmts, n->type_)
+    }
+
+    /// `buf.<name>(arg)` (no argument when `arg` is null), FmtBuf's method
+    /// `name`, typed `t` (void when null).
+    priv fn _call_on(self,
+                     at:         SourceRange,
+                     buf:        *VariableDecl,
+                     const name: string,
+                     t:          *Type?,
+                     arg:        *Expr? = null) -> *Expr {
+        var args = self.list_builder<*Expr>()
+        if arg != &null {
+            args.push(unwrap!(arg))
+        }
+
+        var *ty? = t
+        if ty == &null {
+            ty = self.sc->builtin(BuiltinKind::Void)
+        }
+
+        return self.plan.synth.member_call(
+            at,
+            self.plan.synth.use_of(buf, at, Expr::ValueCategory::LValue),
+            self._member(name),
+            &args,
+            ty,
+        )
+    }
+
+    /// A string literal or a plain variable or parameter name: a hole whose
+    /// bytes are not a FmtBuf's being written. A name bound to a FmtBuf's
+    /// view is FmtBuf::view's own limit (valid until written again).
+    priv fn _not_receivers(self, e0: *Expr) -> bool {
+        var *e? = self.tu.strip_parens(e0)
+        if dyn_cast_if_present<StringLiteralExpr>(e) != &null {
+            return true
+        }
+
+        var *id? = dyn_cast_if_present<NamedIdentExpr>(e)
+        if id == &null {
+            return false
+        }
+
+        var *d? = unwrap!(id)->resolved_decl
+        return dyn_cast_if_present<VariableDecl>(d) != &null
+            || dyn_cast_if_present<ParamDecl>(d) != &null
+    }
+
+    /// A hole bound by reference, so read where it is: a string, or a
+    /// generic hold (a string instance's is a borrow too).
+    priv fn _borrowed(self, h: *FormatHole) -> bool {
+        return h->deferred || h->conv == &null && h->kind == FormatKind::String
     }
 
     /// The `__kairo_fmtN` local, declared in `stmts`, sized to `bound` plus
-    /// the run-time len of each of `lens`.
+    /// the run-time len of each of `lens`; with `into`, that buffer given
+    /// one `reserve` of the same size instead.
     priv fn _buffer(self,
                     n:     *StringLiteralExpr,
                     bound: u64,
                     lens:  *[*VariableDecl],
-                    stmts: *ListBuilder<*Stmt>) -> *VariableDecl {
+                    stmts: *ListBuilder<*Stmt>,
+                    into:  *VariableDecl?) -> *VariableDecl {
         var *usize_t? = self.sc->builtin(BuiltinKind::USize)
         var cap: *Expr = self.plan.synth.int_literal(
             n->range,
@@ -489,6 +939,18 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
             sum->type_          = usize_t
             sum->value_category = Expr::ValueCategory::RValue
             cap                 = sum
+        }
+
+        if into != &null {
+            stmts->push(
+                ExpressionStmt::create(
+                    self.ctx,
+                    n->range,
+                    self._call_on(n->range, unwrap!(into), LangMembers::fmtbuf_reserve(), &null, cap),
+                ),
+            )
+
+            return unwrap!(into)
         }
 
         var no_args: [*Type]
@@ -1048,15 +1510,26 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
     /// each hole's widest print plus every literal byte. kals shows this
     /// number on hover, so it must stay the one `_buffer` is given.
     /// Needs a checked f-string with at least one hole.
+    ///
+    /// A float put reserves room past what it prints (its digit slot); the
+    /// widest such excess over the holes is added once, as a put meets it
+    /// with only the holes before it written.
     pub fn static_bound(self, n: *StringLiteralExpr) -> u64 {
         var bound: u64 = 0
+        var slack: u64 = 0
         for var i: usize = 0; i < n->parts.size(); ++i {
-            bound += self._max_bytes(n->fmt_holes.get(i), n->parts[i])
+            var *h = n->fmt_holes.get(i)
+            bound += self._max_bytes(h, n->parts[i])
+            var one = self._one_bytes(h, n->parts[i])
+            var r   = self._float_reserve(h)
+            if r > one && r - one > slack {
+                slack = r - one
+            }
         }
 
         var text: [u8]
         self._collect_text(n, &text, &bound)
-        return bound
+        return bound + slack
     }
 
     /// Whether hole `h`'s run-time string `len` joins the reserve: a string,
@@ -1074,6 +1547,13 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
     /// The most bytes this hole can print. Wider than any output, never
     /// narrower: the puts still check, but a taken check is a realloc.
     priv fn _max_bytes(self, h: *FormatHole, e: *Expr) -> u64 {
+        var one = self._one_bytes(h, e)
+        // a lane hole: each lane, plus `[`, `]` and a `, ` between lanes
+        return if (h->lanes > 0) => ((h->lanes as u64) * (one + 2)) else => one
+    }
+
+    /// _max_bytes of one value (one lane of a lane hole), padded.
+    priv fn _one_bytes(self, h: *FormatHole, e: *Expr) -> u64 {
         var width: u64 = fmt_spec_width(h->spec)
         var prec1: u64 = fmt_spec_prec1(h->spec)
         var fill:  u64 = fmt_spec_fill(h->spec)
@@ -1112,9 +1592,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
             } case FormatKind::I512, FormatKind::U512 {
                 m = self._int_max(512, base)
             } default {
-                // Every float: `%.*Lg` / `%.*Le` of an f80 at precision p.
-                var p: u64 = if (prec1 != 0) => (prec1 - 1) else => 6
-                m = p + 16
+                m = self._float_max(h->kind, prec1)
             }
         }
 
@@ -1129,9 +1607,88 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
         }
 
         var padded = width * fill_bytes
-        var one    = if (padded > m) => (padded) else => m
-        // a lane hole: each lane, plus `[`, `]` and a `, ` between lanes
-        return if (h->lanes > 0) => ((h->lanes as u64) * (one + 2)) else => one
+        return if (padded > m) => (padded) else => m
+    }
+
+    /// The longest unpadded text of a float hole. With a precision p: p
+    /// digits, a sign, a point and an exponent, inside p + 16. With none,
+    /// the shortest text that reads back, from the format's round-trip
+    /// digits d and exponent digits x: `-d.ddde-xxx` or `-0.000ddd`
+    /// (f64: 17 and 3, so 24, as `-2.2250738585072014e-308`).
+    priv fn _float_max(self, k: FormatKind, prec1: u64) -> u64 {
+        if prec1 != 0 {
+            return prec1 - 1 + 16
+        }
+
+        var d: u64 = 0
+        var x: u64 = 0
+        match k {
+            case FormatKind::F8E4M3, FormatKind::F8E5M2 {
+                d = 3
+                x = 2
+            } case FormatKind::F16 {
+                d = 5
+                x = 2
+            } case FormatKind::BF16 {
+                d = 4
+                x = 2
+            } case FormatKind::F32 {
+                d = 9
+                x = 2
+            } case FormatKind::F64 {
+                d = 17
+                x = 3
+            } case FormatKind::F80 {
+                d = 21
+                x = 4
+            } case FormatKind::F128 {
+                d = 36
+                x = 4
+            } case FormatKind::F256 {
+                d = 73
+                x = 5
+            } default {
+                d = 149
+                x = 7
+            }
+        }
+
+        var sci   = d + x + 4
+        var fixed = d + 6
+        return if (sci > fixed) => (sci) else => fixed
+    }
+
+    /// The bytes a float hole's put reserves before it writes (0 for any
+    /// other kind): `put_f32` / `put_f64` with no spec 32; every other
+    /// float the padded result and a digit slot (FmtBuf::float_open_,
+    /// number_slot_), the slot twice the digits the runtime may write.
+    /// shortcut: these restate FmtBuf's put_f32/put_f64, float_open_ and
+    /// number_slot_ reserves; if those drift, a put grows the buffer.
+    priv fn _float_reserve(self, h: *FormatHole) -> u64 {
+        if h->deferred {
+            return 0
+        }
+
+        var prec1: u64 = fmt_spec_prec1(h->spec)
+        var p:     u64 = if (prec1 != 0) => (prec1 - 1) else => 0
+        var head:  u64 = fmt_spec_width(h->spec) * 4 + 8
+        match h->kind {
+            case FormatKind::F32, FormatKind::F64 {
+                if h->spec == 0 {
+                    return 32
+                }
+
+                return head + 2 * (p + 48)
+            } case FormatKind::F8E4M3, FormatKind::F8E5M2, FormatKind::F16, FormatKind::BF16, FormatKind::F80, FormatKind::F128 {
+                return head + 2 * (p + 48)
+            } case FormatKind::F256 {
+                return head + 2 * (p + 2 * 73 + 24)
+            } case FormatKind::F512 {
+                return head + 2 * (p + 2 * 149 + 24)
+            } default {
+                return 0
+            }
+        }
     }
 
     /// Digits plus sign plus `0x`: base 10 from the width's decimal digit

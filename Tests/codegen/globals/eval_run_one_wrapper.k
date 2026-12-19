@@ -35,6 +35,9 @@ fn main() -> i32 { return R + m::A + m::B + m::C + n::D - 11 }
 // IR-NEXT: extern signed int const D;
 // IR-NEXT: }
 // IR-NEXT: namespace {{[A-Za-z0-9_]+}} {
+// IR-NEXT: signed int main() noexcept;
+// IR-NEXT: }
+// IR-NEXT: namespace {{[A-Za-z0-9_]+}} {
 // IR-NEXT: inline constexpr signed int const R = 1;
 // IR-NEXT: }
 // IR-NEXT: namespace {{[A-Za-z0-9_]+}}::m {
@@ -45,6 +48,11 @@ fn main() -> i32 { return R + m::A + m::B + m::C + n::D - 11 }
 // IR-NEXT: }
 // IR-NEXT: namespace {{[A-Za-z0-9_]+}}::n {
 // IR-NEXT: inline constexpr signed int const D = 4;
+// IR-NEXT: }
+// IR-NEXT: namespace {{[A-Za-z0-9_]+}} {
+// IR-NEXT: signed int main() noexcept {
+// IR-NEXT: return {{.*}};
+// IR-NEXT: }
 // IR-NEXT: }
 // IR-NEXT: int main() noexcept {
 

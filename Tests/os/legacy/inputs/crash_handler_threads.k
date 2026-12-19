@@ -1,5 +1,5 @@
 // Shared by the crash-handler thread tests of the targets with no OS (no
-// RUN line): two threads crash at once in a program with a @crash_handler.
+// RUN line): two threads crash at once in a program with a @handler(crash).
 // The handler counts its calls, spins long enough for the timer to switch
 // threads several times, then prints the count and stops. With the crash
 // taken before the handler runs, the count is 1. With -DYIELD the handler
@@ -36,7 +36,7 @@ fn say(s: *const u8, len: usize) {
     unsafe os_rt_say(s, len)
 }
 
-@crash_handler
+@handler(crash)
 @no_warn(SC391W)
 fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
     __builtin_atomic_fetch_add(&calls, 1, MemoryOrder::SeqCst)

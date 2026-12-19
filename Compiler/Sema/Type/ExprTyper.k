@@ -190,7 +190,9 @@ import Sema::Check::ClassLifecycle::{
 }
 import Sema::Check::EffectPropagation::{
     canonical_set,
+    panic_gen_handle,
     panic_home,
+    panic_yield_canonical,
 }
 import Sema::Lower::LowerSynth::LowerSynth
 import Sema::Resolve::ChainBinding::ChainBinding
@@ -238,6 +240,7 @@ import Sema::Type::TypeUtil::{
     TypeUtil,
     eval_cond_tests_param,
     note_no_bound,
+    report_needs_bound,
 }
 import Support::NullAddr::is_null_addr
 import Token::TokenKind::{
@@ -2088,17 +2091,22 @@ pub class ExprTyper
             ms.push(p->mode)
         }
 
-        var *r? = self.fn_return_type(f)
-        if r == &null {
+        var *r0? = self.fn_return_type(f)
+        if r0 == &null {
             return &null
         }
+
+        // A generator with a declared set returns the handle that carries
+        // it, and its call cannot panic: the value's type has no set.
+        var *r?    = panic_gen_handle(&self.tu, f, r0)
+        var panics = f->is_panic() && r == r0
 
         // The effect is part of the type (Compiler/Spec/Panic.md#declared-sets): the DECLARED set.
         // A bare `panic` function's set is inferred only past the Typed
         // barrier, so its value type carries `panic` with no set here, and
         // PanicEffectChecking rejects such a function used as a value.
         var pset: [*Type]
-        if f->is_panic() {
+        if panics {
             canonical_set(
                 &self.tu,
                 &unwrap!(panic_home(f))->panic_set,
@@ -2119,7 +2127,7 @@ pub class ExprTyper
             &ps,
             unsafe &ms,
             r,
-            f->is_panic(),
+            panics,
             unsafe &pset,
             raw,
             cc,
@@ -2185,14 +2193,19 @@ pub class ExprTyper
             return &null
         }
 
-        var *r? = sub.substitute(r0)
+        // fn_pointer_type's rule: a generator with a declared set returns
+        // its handle and has no set; one naming the parameters is read at
+        // the arguments with the rest of the result.
+        var *h0?   = panic_gen_handle(&self.tu, f, r0)
+        var panics = f->is_panic() && h0 == r0
+        var *r?    = panic_yield_canonical(&self.tu, sub.substitute(h0))
         if r == &null {
             return &null
         }
 
         var pset0: [*Type]
         var pset:  [*Type]
-        if f->is_panic() {
+        if panics {
             canonical_set(
                 &self.tu,
                 &unwrap!(panic_home(f))->panic_set,
@@ -2218,7 +2231,7 @@ pub class ExprTyper
             &ps,
             unsafe &ms,
             r,
-            f->is_panic(),
+            panics,
             unsafe &pset,
             true,
             cc,
@@ -2695,33 +2708,7 @@ pub class ExprTyper
             return
         }
 
-        var pname = self.tu.decl_name(gp)
-        if bounded {
-            var b = self.sc->diag->report(
-                DiagID::R025E,
-                e->range.start,
-                f"{msg}; none of the bounds of '{pname}' does",
-            )
-
-            b.first(e->range)
-            b.note(
-                gp->range.start,
-                f"'{pname}' is declared here; add the requirement to one of its interfaces, or bound it by one that declares it",
-            )
-
-            b.emit()
-        } else {
-            var b = self.sc->diag->report(
-                DiagID::R051E,
-                e->range.start,
-                msg.copy(),
-            )
-
-            b.first(e->range)
-            self.no_bound_note(&b, gp)
-            b.emit()
-        }
-
+        report_needs_bound(self.sc, e->range, gp, bounded, msg)
         e->poison()
     }
 

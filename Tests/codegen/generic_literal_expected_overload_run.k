@@ -1,8 +1,9 @@
-// Overloads and the type a literal argument is expected to take. A call a
-// candidate takes with the literal's own type keeps that candidate (`pick(Box(7))`
-// is the Box<i32> one, as it always was), so no tie appears where there was
-// none; where every candidate expects the same type at the argument, that type
-// decides the literal (`arity(Box(7))`), as it does with one candidate.
+// Overloads and the type a literal argument is expected to take. Where the
+// candidates disagree at a construction or call argument, writing its type
+// arguments chooses (`pick(Box<i64>(7))`; `pick(Box(7))` is ambiguous, as
+// `pick(7)` would be at two integer widths); where every candidate expects
+// the same type at the argument, that type decides the literal
+// (`arity(Box(7))`), as it does with one candidate.
 
 import std::io::*
 
@@ -22,7 +23,7 @@ fn arity(b: Box<i64>, extra: i32) -> i32 { return 4 }
 fn main() -> i32 {
     var l: Box<i64> = Box<i64>(1)
     var s: Box<i32> = Box<i32>(1)
-    println(f"{pick(Box<i32>(7))} {pick(Box<i64>(7))} {pick(Box(7))} {pick(gen(7))} {pick(l)} {pick(s)}")
+    println(f"{pick(Box<i32>(7))} {pick(Box<i64>(7))} {pick(gen<i32>(7))} {pick(gen<i64>(7))} {pick(l)} {pick(s)}")
     println(f"{arity(Box<i64>(7))} {arity(Box<i64>(7), 1)} {arity(Box(7))} {arity(Box(7), 1)} {arity(gen(7))} {arity(gen(7), 1)}")
     return 0
 }
@@ -33,5 +34,5 @@ fn main() -> i32 {
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -o %t.exe --cache-dir %t.d
 // RUN: %t.exe | %FileCheck %s
-// CHECK: {{^}}1 2 1 1 2 1{{$}}
+// CHECK: {{^}}1 2 1 2 2 1{{$}}
 // CHECK-NEXT: {{^}}3 4 3 4 3 4{{$}}

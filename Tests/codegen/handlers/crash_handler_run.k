@@ -1,11 +1,11 @@
-// `@crash_handler`: a crash calls the program's function with the message
+// `@handler(crash)`: a crash calls the program's function with the message
 // bytes and the exit status in place of the runtime's own end. This one
 // prints the message its own way and leaves with a status of its choosing.
 
 ffi "c" import "stdio.h"
 ffi "c" import "stdlib.h"
 
-@crash_handler
+@handler(crash)
 @no_warn(SC391W)
 fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
     unsafe {

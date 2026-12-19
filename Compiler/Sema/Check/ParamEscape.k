@@ -161,6 +161,9 @@ pub struct ParamFlow {
     /// The result borrows the argument object (param_borrows).
     pub var held_obj: bool = false
     pub var sink_via: bool = false
+    /// A borrow of the argument object (param_borrows) is stored to a static
+    /// or `thread` variable past the call (`keep = &self`).
+    pub var obj_static: bool = false
 }
 
 /// Where a store lands, as ParamFlow::sink / sink_via read it.
@@ -184,15 +187,19 @@ struct CarryLocal {
     pub var held: Carried = Carried {}
 }
 
-/// One ParamFlow as a byte of FunctionDecl::escape_rows: bits 0-4 the
-/// sink (0 none, 1 static, 2 + the parameter's index), then held_val,
-/// held_obj, sink_via.
+/// One ParamFlow as a byte of FunctionDecl::escape_rows: bits 0-3 the
+/// sink (0 none, 1 static, 2 + the parameter's index, below SHARED_ROWS),
+/// then obj_static, held_val, held_obj, sink_via.
 fn _pack(const fl: ParamFlow) -> u64 {
     var b: u64 = 0
     if fl.sink == SINK_STATIC {
         b = 1
     } else if fl.sink >= 0 {
         b = (fl.sink + 2) as u64
+    }
+
+    if fl.obj_static {
+        b = b | 16
     }
 
     if fl.held_val {
@@ -212,16 +219,17 @@ fn _pack(const fl: ParamFlow) -> u64 {
 
 fn _unpack(b: u64) -> ParamFlow {
     var fl  = ParamFlow {}
-    var snk = b & 31
+    var snk = b & 15
     if snk == 1 {
         fl.sink = SINK_STATIC
     } else if snk >= 2 {
         fl.sink = (snk - 2) as i32
     }
 
-    fl.held_val = (b & 32) != 0
-    fl.held_obj = (b & 64) != 0
-    fl.sink_via = (b & 128) != 0
+    fl.obj_static = (b & 16) != 0
+    fl.held_val   = (b & 32) != 0
+    fl.held_obj   = (b & 64) != 0
+    fl.sink_via   = (b & 128) != 0
     return fl
 }
 
@@ -364,11 +372,16 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
     }
 
     /// A slot of type `t` can hold a borrow: anything but a scalar and an
-    /// owning container, which copy what lands in them.
-    pub fn may_borrow(self, t_in: *Type?) -> bool {
+    /// owning container, which copy what lands in them. With `elements`, a
+    /// vector holds what its elements borrow (`[[T;]]` keeps each view).
+    pub fn may_borrow(self, t_in: *Type?, elements: bool = false) -> bool {
         var *t? = self._canon(self._tu.strip_nullable(self._canon(t_in)))
         if t == &null || isa<BuiltinType>(t) {
             return false
+        }
+
+        if elements && self._tu.is_vector_like(t) {
+            return self.may_borrow(self._tu.container_elem(t), true)
         }
 
         return !self._tu.is_vector_like(t)
@@ -696,7 +709,7 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
         }
 
         if is_global_storage(n) || n->storage == StorageClass::Static || n->is_thread {
-            self._stored(held.vals, Sink { at: SINK_STATIC })
+            self._stored(held, Sink { at: SINK_STATIC })
             return true
         }
 
@@ -717,7 +730,7 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
 
         var sk = self._place_sink(n->lhs)
         if sk.at != SINK_NONE {
-            self._stored(held.vals, sk)
+            self._stored(held, sk)
             return true
         }
 
@@ -749,6 +762,17 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
 
         for var j: usize = 0; j < g->params.size(); ++j {
             var fl = self.flow(g, j)
+            // The object handed to a parameter whose object g keeps in a
+            // static: one of ours is kept there too.
+            if fl.obj_static {
+                var orecv  = false
+                var *oarg? = call_param_arg(n, g, j, &orecv)
+                var q      = self._object_param(oarg, orecv)
+                if q < self._cur.size() {
+                    self._cur[q].obj_static = true
+                }
+            }
+
             if fl.sink == SINK_NONE || !self.may_borrow(g->params[j]->type_) {
                 continue
             }
@@ -761,12 +785,18 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
 
             var *v? = address_operand(arg)
             var h   = self._carried(if (v != &null) => (v) else => arg)
-            if h.vals == 0 {
+            // `&x` for a parameter that is not `@inout` is x's address: a
+            // borrow of x's object.
+            if v != &null && !param_by_ref(g->params[j]) {
+                h.objs = h.objs | self._carried(arg).objs
+            }
+
+            if (h.vals | h.objs) == 0 {
                 continue
             }
 
             if fl.sink == SINK_STATIC {
-                self._stored(h.vals, Sink { at: SINK_STATIC })
+                self._stored(h, Sink { at: SINK_STATIC })
                 continue
             }
 
@@ -792,18 +822,24 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
             }
 
             if sk.at != SINK_NONE {
-                self._stored(h.vals, sk)
+                self._stored(h, sk)
             }
         }
 
         return true
     }
 
-    /// Parameters `vals` are stored at `sk`; a static outlives every other
-    /// sink and wins.
-    priv fn _stored(self, vals: u64, const sk: Sink) {
+    /// The values of parameters `held.vals` are stored at `sk`, a static
+    /// outliving every other sink and winning; at a static, a borrow of the
+    /// objects `held.objs` is kept there too.
+    priv fn _stored(self, const held: Carried, const sk: Sink) {
         for var i: usize = 0; i < self._cur.size() && i < 64; ++i {
-            if (vals & ((1 as u64) << (i as u64))) == 0 {
+            var bit = (1 as u64) << (i as u64)
+            if (held.objs & bit) != 0 && sk.at == SINK_STATIC {
+                self._cur[i].obj_static = true
+            }
+
+            if (held.vals & bit) == 0 {
                 continue
             }
 

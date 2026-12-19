@@ -62,7 +62,10 @@ ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
 import AST::Context::ASTContext::ASTContext
-import AST::DeclFacts::decl_is_ctor
+import AST::DeclFacts::{
+    decl_is_ctor,
+    decl_name_tok,
+}
 import AST::ExprFacts::{
     CalleeOpt,
     callee_decl,
@@ -93,6 +96,7 @@ import AST::Node::Declarations::{
 }
 import AST::Node::Expressions::{
     CallExpr,
+    ClosureExpr,
     NamedInitializerExpr,
 }
 import AST::Node::PrimaryExpressions::{
@@ -118,11 +122,14 @@ import Sema::Type::TypeUtil::TypeUtil
 import Support::FlagSet::FlagSet
 import Token::Token::Token
 
-/// References to the i-th of `from` moved to the i-th of `to`. In place;
-/// every other node is left as it is.
+/// References to the i-th of `from` moved to the i-th of `to`, a closure's
+/// capture of it too. In place; every other node is left as it is. `rename`:
+/// a reference is spelled as `to` is named, for a target whose name is not
+/// the original's.
 pub class DeclRemap derives ASTWriter<DeclRemap> {
-    pub var from: [*Decl]
-    pub var to:   [*Decl]
+    pub var from:   [*Decl]
+    pub var to:     [*Decl]
+    pub var rename: bool    = false
 
     @copy fn DeclRemap(self, const other: Self) = delete
     @move fn DeclRemap(self, other: Self) = delete
@@ -142,7 +149,27 @@ pub class DeclRemap derives ASTWriter<DeclRemap> {
         for var i: usize = 0; i < self.from.size(); ++i {
             if n->resolved_decl == self.from[i] {
                 n->resolved_decl = self.to[i]
+                if self.rename {
+                    n->name = decl_name_tok(self.to[i])
+                }
+
                 break
+            }
+        }
+
+        return out
+    }
+
+    fn transform_closure_expr(self, n: *ClosureExpr) -> *Expr {
+        var *out = ASTWriter<DeclRemap>::transform_closure_expr(self, n)
+
+        for var k: usize = 0; k < n->held.size(); ++k {
+            var *h = n->held.get(k)
+            for var i: usize = 0; i < self.from.size(); ++i {
+                if h->decl == self.from[i] {
+                    h->decl = self.to[i]
+                    break
+                }
             }
         }
 
@@ -455,7 +482,7 @@ pub class FnForward {
             }
 
             var *p   = from->params[i]
-            var *use = self._use(p, at)
+            var *use = self.param_use(p, at)
             if p->is_self && !ctor {
                 recv = use
                 continue
@@ -539,8 +566,8 @@ pub class FnForward {
         }
     }
 
-    /// A read of the forwarder's parameter `p`, typed as X types one.
-    priv fn _use(self, p: *ParamDecl, at: SourceRange) -> *Expr {
+    /// A read of parameter `p`, typed as X types one.
+    fn param_use(self, p: *ParamDecl, at: SourceRange) -> *Expr {
         var *use = NamedIdentExpr::create(self.ctx, at, p->name)
         use->resolved_decl = p
         var *t? = self.tu.param_value_type(p)

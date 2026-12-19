@@ -19,7 +19,7 @@
 /// `@resize`, ...), which have no function form.
 ///
 /// The functions without an `_in` suffix use the allocator in effect: the innermost open
-/// allocator scope (`@set_scoped_allocator`) on this thread, otherwise `Global`. The
+/// allocator scope (`@allocator`) on this thread, otherwise `Global`. The
 /// `*_in<.., A>` functions name the allocator `A` explicitly. Each re-exported item is documented
 /// in the core library reference.
 pub import builtin::base::alloc::{

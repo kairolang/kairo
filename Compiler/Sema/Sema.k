@@ -98,6 +98,7 @@ import Sema::Check::RuntimeShape::RuntimeShapeCheck
 import Sema::Check::ScopeEscape::ScopeEscapeCheck
 import Sema::Check::Shadow::ShadowCheck
 import Sema::Check::ShorthandLint::ShorthandLint
+import Sema::Check::StaticLoopWriteLint::StaticLoopWriteLint
 import Sema::Check::TargetAttr::TargetCheck
 import Sema::Check::TypeCycle::TypeCycleCheck
 import Sema::Check::ValueCategoryPass::ValueCategoryPass
@@ -137,6 +138,7 @@ import Sema::Lower::Panic::{
 }
 import Sema::Lower::Range::RangeLowering
 import Sema::Lower::RuntimeArray::RuntimeArrayLowering
+import Sema::Lower::ScopedParam::ScopedParamLowering
 import Sema::Lower::Script::ScriptLowering
 import Sema::Lower::Sequence::{
     SequenceCheck,
@@ -147,6 +149,7 @@ import Sema::Lower::Tuple::TupleLowering
 import Sema::Lower::Unit::UnitLowering
 import Sema::Lower::VariantInit::VariantInitLowering
 import Sema::Lower::WhereDispatch::WhereDispatchLowering
+import Sema::Lower::WitnessBody::WitnessBodyLowering
 import Sema::Lower::Zst::ZstLowering
 import Sema::Lower::ZstParam::ZstParamLowering
 import Sema::Resolve::AccessCheck::AccessCheck
@@ -624,7 +627,7 @@ pub class Sema {
         // one does and no later pass meets the attribute.
         self._pass<AllocSugarDesugar>("AllocSugar")
         self._pass<EvalIfFolding>("EvalIfFolding")
-        // `@set_scoped_allocator(A)` on a function or block: its
+        // `@allocator(A)` on a function or block: its
         // __builtin_set_scoped_allocator<A> guard, prepended as a statement, before N for
         // the same reason; on a class or struct, the two arena fields,
         // before T lays the record out. After the fold, which rebuilds a
@@ -829,7 +832,7 @@ pub class Sema {
 
     /// Every typed check before ConformanceChecking, in schedule order.
     priv fn _typed_checks_front(self) {
-        // The methods of a `@set_scoped_allocator` class or struct, and of
+        // The methods of an `@allocator` class or struct, and of
         // every `extend` of one, open the object's arena: after T, which
         // knows each extension's target; before X, which types the guards
         // as written statements.
@@ -866,7 +869,7 @@ pub class Sema {
 
         // `op new` / static `op delete`, a class's own allocator, is
         // rejected (SC149E); the destructor's old `op delete` spelling is
-        // S090E outside the builtin / std library.
+        // S090E.
         self._pass<ClassAllocatorCheck>("ClassAllocator")
 
         // Where a type pack, a pack parameter and a pack-expanded variant may
@@ -903,6 +906,10 @@ pub class Sema {
         // it was meant for the element (SC275W). REQUIRES ExprTyper: reads
         // resolved uses, binder types and the iterable's IterKind.
         self._pass<ForCopyLint>("ForCopyLint")
+
+        // A loop that writes a module static (OPT004R). REQUIRES ExprTyper:
+        // reads resolved uses.
+        self._pass<StaticLoopWriteLint>("StaticLoopWriteLint")
 
         // `var t = a[i..j]` that took a split subscript's place form and is
         // never written through (SC281W). REQUIRES ExprTyper: reads
@@ -1078,8 +1085,8 @@ pub class Sema {
         // Before FeatureGate, which stays last.
         self._pass<PanicEffectChecking>("PanicEffect")
 
-        // What a program handler (`@oom_handler`, `@crash_handler`,
-        // `@signal_handler`) reaches: no recursion, no allocation; and, on
+        // What a program handler (`@handler(oom)`, `@handler(crash)`,
+        // `@handler(signal)`) reaches: no recursion, no allocation; and, on
         // a target with no operating system, the handlers the program needs
         // for what its entry point reaches. REQUIRES X's callee bindings in
         // this TU and in every TU it imports, which the barrier gives.
@@ -1215,6 +1222,13 @@ pub class Sema {
         // any pass inserts a statement: the frontier is a statement COUNT,
         // true of the tree as checked and of nothing a later pass builds.
         self._lowering<CtorInitLowering>("CtorInitLowering")
+
+        // A by-value parameter of a function that opens an allocator scope
+        // for its body is moved into a local after the guards, so it dies
+        // before the scope closes. After CtorInitLowering: the cut counts
+        // the statements as checked. Before CopyMoveLowering, which casts
+        // the move this pass records.
+        self._lowering<ScopedParamLowering>("ScopedParamLowering")
 
         // Fifth: a MOVE value passed, initialized from, assigned or returned
         // is cast to `T&&` at each site MoveCheck recorded. Before any pass
@@ -1413,6 +1427,13 @@ pub class Sema {
         // declaration either could read.
         self._lowering<RuntimeArrayLowering>("RuntimeArrayLowering")
 
+        // The witness members a tuple or an enum with payloads has no member
+        // for, built as Kairo on their rows for EmitWitness to print. After
+        // every lowering: the bodies are already the form codegen renders,
+        // and no pass rewrites them. Each TU builds the rows it sees whose
+        // enum is laid out.
+        self._lowering<WitnessBodyLowering>("WitnessBodyLowering")
+
         self.sc.end_lowerings()
 
         // Every generic ADT instance gets the layout C++ will pick for it,
@@ -1486,6 +1507,11 @@ pub class Sema {
         if PanicInstances(&self.sc).run() {
             EnumLayoutQuery(&self.sc).sweep()
         }
+
+        // Witness bodies for the rows recorded after the lowerings (M1's
+        // discover, PanicInstances) and those whose enum was not laid out
+        // then: codegen freezes the registry after this stage.
+        WitnessBodyLowering(&self.sc).build()
 
         self.sc.advance_phase(SemaPhase::Complete)
         // tree is final from here: other TUs may share facts read off it

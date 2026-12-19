@@ -1,4 +1,4 @@
-// A --freestanding BIOS program's own @crash_handler replaces the os layer's
+// A --freestanding BIOS program's own @handler(crash) replaces the os layer's
 // default: the crash reaches it with the message and exit code 134, and
 // nothing else prints. The handler writes through the os layer's serial
 // writer (Lib/os/include/x86_rt.c), which the link still takes.
@@ -12,7 +12,7 @@ fn say(msg: *const u8, len: usize) {
     unsafe os_x86_say(msg as unsafe *const u8, len)
 }
 
-@crash_handler
+@handler(crash)
 @no_warn(SC391W)
 fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
     say(const &tag[0], 6)

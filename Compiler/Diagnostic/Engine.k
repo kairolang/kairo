@@ -182,7 +182,7 @@ pub fn diag_policy_key_from_string(const code: string) -> u32 {
         return 0
     }
 
-    var val = parse_decimal(code.subslice(i, n - i)) as u32
+    var val = parse_decimal(code[i..n].copy()) as u32
     for var c: u8 = 0; c < (DiagCategory::Count as u8); ++c {
         var cat = c as DiagCategory
         if diag_category_prefix(cat) == pfx {

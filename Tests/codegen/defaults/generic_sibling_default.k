@@ -1,12 +1,5 @@
 // A generic record's field default that reads another field, as a non-generic
 // record's can (classes.mdx, field defaults).
-//
-// XFAIL: *
-// A generic record's field default cannot read another field
-// (SC116E). Today: SC116E
-// "reading another field in the default of a generic record's field is not
-// yet supported" (GitHub #95). When it XPASSes, delete the XFAIL -- the run
-// below is already the real assertion.
 
 class <T> G {
     pub var a: i32 = 1

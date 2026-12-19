@@ -126,6 +126,7 @@ import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::Registry::DiagID
 import Location::SourceLocation::SourceLocation
 import Location::SourceManager::SourceManager
+import Location::SourceRange::SourceRange
 import Sema::Check::FloatFold::float_shown
 import Sema::Resolve::NameLookup::{
     NameLookup,
@@ -244,6 +245,38 @@ pub fn note_no_bound(sc: *SemaContext, b: *DiagBuilder, gp: *Decl, const hint: s
             f"'{pname}' is declared with no bound{hint}",
         )->child_first(gp->range)
     }
+}
+
+/// R051E at `at` when `gp` has no bound at all, R025E when it has bounds and
+/// none declares what `msg` asks for; the note points at the parameter,
+/// where the fix goes.
+pub fn report_needs_bound(sc:        *SemaContext,
+                          at:        SourceRange,
+                          gp:        *Decl,
+                          bounded:   bool,
+                          const msg: string) {
+    var pname = decl_name(gp, sc->ctx)
+    if bounded {
+        var b = sc->diag->report(
+            DiagID::R025E,
+            at.start,
+            f"{msg}; none of the bounds of '{pname}' does",
+        )
+
+        b.first(at)
+        b.note(
+            gp->range.start,
+            f"'{pname}' is declared here; add the requirement to one of its interfaces, or bound it by one that declares it",
+        )
+
+        b.emit()
+        return
+    }
+
+    var b = sc->diag->report(DiagID::R051E, at.start, msg.copy())
+    b.first(at)
+    note_no_bound(sc, &b, gp, "")
+    b.emit()
 }
 
 /// The fix-it that gives temporary `e` a name: `var tmp = <e>` on its own
@@ -2274,6 +2307,28 @@ pub class TypeUtil {
         return NameLookup::ctx_of(d) == self.sc->ctx
     }
 
+    /// SC251E at `at`: `rec`, an associated type, is built where no bound of
+    /// it declares a constructor taking `taking` ("no arguments", "2
+    /// argument(s)"). One wording for `T::Node {}`, `T::Node(args)` and
+    /// `var x: T::Node`.
+    pub fn assoc_not_constructible(self, at: SourceRange, rec: *Type, const taking: string) {
+        var *a = cast<AssocType>(unwrap!(canon_unqual(rec)))
+        var ts = self.str(rec)
+        var an = self.decl_name(a->assoc)
+        var b = self.sc->diag->report(
+            DiagID::SC251E,
+            at.start,
+            f"cannot construct '{ts}': no bound of associated type '{an}' requires a constructor taking {taking}",
+        )
+
+        b.first(at)
+        b.note(
+            unwrap!(a->assoc)->range.start,
+            f"'{an}' is declared here; bound it with an interface that declares a constructor requirement",
+        )->child_first(unwrap!(a->assoc)->range)
+        b.emit()
+    }
+
     /// Spelled with the decl's OWN context (hard invariant #2).
     pub fn decl_name(self, d: *Decl?) -> string {
         if d == &null {
@@ -3001,6 +3056,29 @@ pub class TypeUtil {
         return s->fields[i]
     }
 
+    /// `d` is a struct and no tuple's record: what a struct binder list
+    /// (`var {r, g} = c`) names fields of.
+    pub fn is_named_struct(self, d: *Decl?) -> bool {
+        var *s? = dyn_cast_if_present<Declarations::StructDecl>(
+            self.pattern_of(NameLookup::representative(d)),
+        )
+
+        return s != &null && s->tuple_arity == 0
+    }
+
+    /// The field of record `d` named `name`, read off the body that serves
+    /// `d` (an instance finds its pattern's field); null when `d` has no
+    /// member of that name or it is no field.
+    pub fn field_named(self, d: *Decl?, const name: string) -> *Declarations::FieldDecl? {
+        return dyn_cast_if_present<Declarations::FieldDecl>(
+            self._member_in(
+                NameLookup::context_of(self.sc->body_of(d)),
+                name,
+                false,
+            ),
+        )
+    }
+
     /// # what a tuple meets element-wise
     ///
     /// No decl gives a tuple `==` or `hash`. A concrete tuple meets Eq's
@@ -3347,6 +3425,29 @@ pub class TypeUtil {
         return self.sc->types->record(rep, unsafe &none)
     }
 
+    /// The type record or interface `d` has in its own body: `R`, or
+    /// `R<T, U>` over its own parameters for a generic one.
+    fn self_record(self, d: *Decl?) -> *Type? {
+        var *rep?         = NameLookup::representative(d)
+        var gps           = decl_generic_params(rep)
+        var args: [*Type]
+        for var i: usize = 0; i < gps.size(); ++i {
+            if is_null_addr(gps[i]) {
+                continue
+            }
+
+            args.push(
+                unwrap!(self.sc->types->generic_param(
+                    rep,
+                    gps[i]->index,
+                    gps[i]->is_pack,
+                )),
+            )
+        }
+
+        return self.sc->types->record(rep, unsafe &args)
+    }
+
     /// `p`'s index in `f->params`, `self` included; usize(-1) if absent.
     fn param_index(self, f: *Declarations::FunctionDecl, p: *Declarations::ParamDecl) -> usize {
         for var i: usize = 0; i < f->params.size(); ++i {
@@ -3362,14 +3463,28 @@ pub class TypeUtil {
     /// and for `from_slice` the single one is a Slice. Found through the lang
     /// item, never by name. LiteralTyping binds literals through it and
     /// CallLowering binds a pack's slice through it: one lookup, one answer.
-    fn lang_ctor(self, k: WellKnownType, nparams: usize, from_slice: bool) -> *Decl? {
+    /// `inst` is the record type the call builds, when it is known: a
+    /// constructor is the one of the partial specialization its arguments
+    /// select (`[const X;]` is `Slice<const T>`, which C++ resolves it in),
+    /// else the primary's.
+    fn lang_ctor(self,
+                 k:          WellKnownType,
+                 nparams:    usize,
+                 from_slice: bool,
+                 inst:       *Type? = null) -> *Decl? {
         var *d? = self.sc->well_known->get(k)
         if d == &null {
             return &null
         }
 
-        var *body? = self.pattern_of(NameLookup::representative(d))
-        var *dc?   = NameLookup::context_of(body)
+        var *body?          = self.pattern_of(NameLookup::representative(d))
+        var binds: [*Type?]
+        var *sel?           = self.sc->record_partial(inst, &binds)
+        if sel != &null {
+            body = NameLookup::representative(sel)
+        }
+
+        var *dc? = NameLookup::context_of(body)
         if dc == &null {
             return &null
         }
@@ -3414,6 +3529,18 @@ pub class TypeUtil {
         }
 
         return &null
+    }
+
+    /// The library's `Slice(data, len)` is C++ `constexpr`
+    /// (NameResolution::_slice_constexpr), so a slice literal and a byte
+    /// string are built in a constant expression. Without it neither is an
+    /// eval value (SC116E).
+    fn slice_builds_at_compile_time(self) -> bool {
+        var *f? = dyn_cast_if_present<Declarations::FunctionDecl>(
+            self.lang_ctor(WellKnownType::Slice, 2, false),
+        )
+
+        return f != &null && f->is_constexpr()
     }
 
     /// How a literal of lang record `k` (Vector, HashSet, HashMap) is built
@@ -4229,7 +4356,7 @@ pub class TypeUtil {
 
         var text = self.sc->ctx->get_spelling(core->range)
         if text.starts_with("const ") {
-            text = text.subslice(6, text.size() - 6)
+            text = text[6..].copy()
         }
 
         var cv = if (wconst) => ("const ") else => ""

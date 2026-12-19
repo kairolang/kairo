@@ -17,9 +17,15 @@
  */
 #include <stdint.h>
 
-/* glibc has had both since 2.26; anywhere else with __float128 they are ours */
+/* glibc has had both since 2.26, but only on the architectures that have a
+   binary128 libm (libm.abilist); 32-bit ARM and the rest keep ours. An
+   architecture list, not __HAVE_FLOAT128: x86 sets it only under compiler
+   version tests. */
 #if defined(__SIZEOF_FLOAT128__) \
-    && !(defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 26)))
+    && !(defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 26)) \
+         && (defined(__x86_64__) || defined(__i386__) || defined(__aarch64__) || defined(__riscv) \
+             || defined(__loongarch__) || defined(__mips64) || defined(__s390__) || defined(__sparc__) \
+             || defined(__alpha__) || (defined(__powerpc64__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)))
 
 typedef union {
     __float128 f;
