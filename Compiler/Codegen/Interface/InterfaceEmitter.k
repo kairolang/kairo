@@ -1181,10 +1181,12 @@ pub class InterfaceEmitter {
 
             // sized_ptr: align where optimizing, dereferenceable where null is
             // ruled out. An incomplete T and a constant evaluation say nothing.
+            // `Align` is false for a parameter that carries align_value
+            // (EmitIR::_align_attr): only the dereferenceable fact is left.
             var facts = ""
             if self._cg->opts.align_ptrs {
                 // alignof 1 is always true, and clang warns about the check
-                facts += "if constexpr (alignof(T) > 1) { " + LowerTargets::clang_assume() + "(__builtin_is_aligned(p, alignof(T))); } "
+                facts += "if constexpr (Align && alignof(T) > 1) { " + LowerTargets::clang_assume() + "(__builtin_is_aligned(p, alignof(T))); } "
             }
 
             if self._cg->opts.nonnull_ptrs {
@@ -1193,7 +1195,7 @@ pub class InterfaceEmitter {
 
             self._cg->out()->spell(
                 self._tu_at(),
-                "template <class T> [[gnu::always_inline]] constexpr T* " + LowerTargets::sized_ptr() + "(T* p) noexcept { if constexpr (requires { sizeof(T); }) { if (!__builtin_is_constant_evaluated()) { " + facts + "} } return p; }",
+                "template <bool Align = true, class T> [[gnu::always_inline]] constexpr T* " + LowerTargets::sized_ptr() + "(T* p) noexcept { if constexpr (requires { sizeof(T); }) { if (!__builtin_is_constant_evaluated()) { " + facts + "} } return p; }",
             )
 
             self._cg->out()->brk()

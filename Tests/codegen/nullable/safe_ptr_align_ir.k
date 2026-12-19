@@ -2,6 +2,8 @@
 // in an optimized build, and as dereferenceable for sizeof(T) bytes under
 // -fnonnull-safe-pointers (the optimizer turns it into speculated loads and
 // leaves no bundle behind): on a parameter, a returned value and a field read.
+// A by-value parameter says the alignment as `align N` on the argument, with no
+// instruction in the body; a returned value and a field read say it as an assume.
 // `*T?`, `unsafe *T` and a zero-sized pointee get nothing. -O0 says nothing.
 
 struct V { var a: i64; var b: i64; var c: i64; var d: i64 }
@@ -35,6 +37,11 @@ fn same(p: *V) -> *V {
 }
 
 @no_inline
+fn give(b: *Box) -> *V {
+    return b->p
+}
+
+@no_inline
 fn field(b: *Box) -> i64 {
     var *x = b->p
     return x->a
@@ -63,7 +70,7 @@ fn main() -> i32 {
     var v = V { a: 1, b: 2, c: 3, d: 4 }
     var z = Z{}
     var b = Box(&v)
-    var n = read(&v) + cond(&v, true) + same(&v)->b + field(&b) + read_opt(&v) + read_raw(
+    var n = read(&v) + cond(&v, true) + same(&v)->b + give(&b)->c + field(&b) + read_opt(&v) + read_raw(
         unsafe &v,
     ) + touch(&z) as i64
     if n == 0 {
@@ -83,11 +90,12 @@ fn main() -> i32 {
 // RUN: %FileCheck %s --check-prefix=ALIGN < %t.align/safe_ptr_align_ir.ll
 // RUN: %FileCheck %s --check-prefix=O0 < %t.o0/safe_ptr_align_ir.ll
 
-// A parameter.
-// BOTH-LABEL: define {{.*}}safe_ptr_align_ir4readE
-// BOTH:       "align"(ptr %p, i64 8)
-// ALIGN-LABEL: define {{.*}}safe_ptr_align_ir4readE
-// ALIGN:       "align"(ptr %p, i64 8)
+// A parameter: the argument carries `align 8`, and the body has no assume.
+// BOTH-LABEL: define {{.*}}safe_ptr_align_ir4readE{{.*}}align 8{{.*}}%p
+// BOTH-NOT:   "align"
+// BOTH:       {{^}}}
+// ALIGN-LABEL: define {{.*}}safe_ptr_align_ir4readE{{.*}}align 8{{.*}}%p
+// ALIGN-NOT:   llvm.assume
 // ALIGN-NOT:   "dereferenceable"
 // ALIGN:       {{^}}}
 
@@ -101,10 +109,10 @@ fn main() -> i32 {
 // ALIGN:      br i1
 
 // A returned `*T`.
-// BOTH-LABEL: define {{.*}}safe_ptr_align_ir4sameE
-// BOTH:       "align"(ptr %p, i64 8)
-// ALIGN-LABEL: define {{.*}}safe_ptr_align_ir4sameE
-// ALIGN:       "align"(ptr %p, i64 8)
+// BOTH-LABEL: define {{.*}}safe_ptr_align_ir4giveE
+// BOTH:       "align"(ptr %{{.*}}, i64 8)
+// ALIGN-LABEL: define {{.*}}safe_ptr_align_ir4giveE
+// ALIGN:       "align"(ptr %{{.*}}, i64 8)
 
 // A `*T` field read.
 // BOTH-LABEL: define {{.*}}safe_ptr_align_ir5fieldE

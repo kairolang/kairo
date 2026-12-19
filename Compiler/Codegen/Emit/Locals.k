@@ -105,6 +105,7 @@ import AST::Node::Types::{
     FixedArrayType,
     PointerType,
 }
+import AST::ParamMode::ParamMode
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Codegen::Emit::Convert
 import Codegen::Emit::Ctors
@@ -688,11 +689,7 @@ extend EmitIR {
     /// `@export`): nothing checks what such a caller passes. None in a
     /// generator, an `async` fn or an eval fn, whose body is no plain frame.
     prot fn _nonnull_params(self, f: *FunctionDecl, at: SourceRange) {
-        if f->is_generator || f->is_async() || f->is_eval() {
-            return
-        }
-
-        if Speller::c_linkage(f).size() > 0 || !AttrFacts::export_name(f).is_empty() {
+        if !self._pointer_facts_fn(f) {
             return
         }
 
@@ -710,13 +707,60 @@ extend EmitIR {
                 )
             }
 
-            if self._ps_on(p->type_) {
+            // Aligned by the parameter's own attribute (_align_attr): the
+            // helper then only says dereferenceable.
+            var attr = self._align_param(f, p) != &null
+            if self._ps_on(p->type_) && (!attr || self._cg->opts.nonnull_ptrs) {
                 self._cg->out()->spell(
                     at,
-                    "::" + LowerTargets::sized_ptr() + "(" + nm + ");",
+                    "::" + LowerTargets::sized_ptr() + (if (attr) => ("<false>")
+                                                        else => ("")) + "(" + nm + ");",
                 )
             }
         }
+    }
+
+    /// Whether `f` is a function whose `*T` parameters are told to the
+    /// optimizer at all (_nonnull_params, _align_attr). None for one a
+    /// foreign caller reaches by design (`ffi "c"`, `@export`), and none
+    /// in a generator, an `async` fn or an eval fn.
+    prot fn _pointer_facts_fn(self, f: *FunctionDecl) -> bool {
+        if f->is_generator || f->is_async() || f->is_eval() {
+            return false
+        }
+
+        return Speller::c_linkage(f).size() == 0 && AttrFacts::export_name(f).is_empty()
+    }
+
+    /// The pointee of `p`, a by-value safe `*T` parameter of `f` whose
+    /// alignment is stated on the parameter (_align_attr) in an optimized
+    /// build, or null. A pointee that C++ defines is left to the helper in
+    /// the body, which tests that the type is complete.
+    prot fn _align_param(self, f: *FunctionDecl, p: *ParamDecl?) -> *Type? {
+        if !self._cg->opts.align_ptrs
+            || p == &null
+            || p->is_self
+            || p->is_pack
+            || p->mode != ParamMode::Value
+            || !self._pointer_facts_fn(f) {
+            return &null
+        }
+
+        return Speller::sized_pointer_pointee(p->type_, true)
+    }
+
+    /// `__attribute__((align_value(alignof(T))))` after a parameter that
+    /// _align_param names, or "". LLVM gets `align N` on the argument, with
+    /// no instruction in the body. Written on the definition only: there the
+    /// pointee is complete, which a declaration in a record's own body
+    /// cannot rely on.
+    prot fn _align_attr(self, f: *FunctionDecl, p: *ParamDecl?) -> string {
+        var *t? = self._align_param(f, p)
+        if t == &null {
+            return ""
+        }
+
+        return " __attribute__((align_value(alignof(" + self._spell.decl(t, "") + "))))"
     }
 
     /// The guards of the parameters `f`'s body consumes, first in the body

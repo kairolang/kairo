@@ -1261,6 +1261,8 @@ extend EmitIR {
                 &null,
                 f,
             )
+
+            s += self._align_attr(f, p)
         }
 
         // The postfix `int` dummy, same rule as the declaration side.

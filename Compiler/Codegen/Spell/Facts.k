@@ -1184,16 +1184,29 @@ extend Speller {
     /// dangle at any address), no interface, no array whose extent is open,
     /// run-time or a generic value. C++ may still not have completed an
     /// imported pointee; the helper tests that (LowerTargets::sized_ptr).
-    static fn sized_pointer(t: *Type?) -> bool {
+    ///
+    /// `kairo_only`: also no pointee that C++ defines (an imported record,
+    /// or an array of one). Such a type may be incomplete where the
+    /// definition is written, and a parameter attribute cannot test for that.
+    static fn sized_pointer(t: *Type?, kairo_only: bool = false) -> bool {
+        return Speller::sized_pointer_pointee(t, kairo_only) != &null
+    }
+
+    /// The pointee of a safe `*T` that sized_pointer accepts, or null.
+    static fn sized_pointer_pointee(t: *Type?, kairo_only: bool = false) -> *Type? {
         if !Speller::nonnull_pointer(t) {
-            return false
+            return &null
         }
 
         var *p = cast<PointerType>(unwrap!(canon_unqual(unwrap!(t)->canonical)))
-        return Speller::sized_pointee(p->pointee)
+        if !Speller::sized_pointee(p->pointee, kairo_only) {
+            return &null
+        }
+
+        return p->pointee
     }
 
-    static fn sized_pointee(t: *Type?) -> bool {
+    static fn sized_pointee(t: *Type?, kairo_only: bool) -> bool {
         if t == &null
             || t->canonical == &null
             || t->is_dependent()
@@ -1214,7 +1227,9 @@ extend Speller {
 
         if isa_and_present<RecordType>(c) {
             var *d? = cast<RecordType>(unwrap!(c))->decl
-            return d != &null && d->kind != DeclKind::InterfaceDecl
+            return d != &null
+                && d->kind != DeclKind::InterfaceDecl
+                && !(kairo_only && DeclFacts::decl_is_imported(d))
         }
 
         var *a? = dyn_cast_if_present<FixedArrayType>(c)
@@ -1222,7 +1237,7 @@ extend Speller {
             return false
         }
 
-        return Speller::sized_pointee(a->element)
+        return Speller::sized_pointee(a->element, kairo_only)
     }
 
     /// The C++ attributes of `@hot_path` / `@cold_path` / `@pure` / `const fn`
