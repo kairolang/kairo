@@ -161,6 +161,7 @@ builtins/base/text_int_bytes.k	lib.text-numbers	-
 builtins/base/text_int_diff.k	lib.text-numbers	cxx.headers
 builtins/base/text_int_errors.k	lib.text-numbers	-
 builtins/base/text_int_roundtrip.k	lib.text-numbers	lib.num
+builtins/base/text_limits_run.k	lib.text-numbers	lib.fmt
 builtins/bounds/map_in_range_run.k	lib.map-set	lib.bounds,lib.iter
 builtins/bounds/map_miss_fail.k	lib.map-set	panic.crash,lib.bounds
 builtins/bounds/slice_chunks_zero_fail.k	lib.bounds	lib.slice,panic.crash
@@ -2945,6 +2946,7 @@ codegen/panic/type_id_cxx_twin.k	panic.sets	panic.lowering,cxx.names
 codegen/panic/unreachable_crash.k	panic.crash	pp.macros,parse.expr
 codegen/panic/values.k	panic.lowering	life.destruction,flow.control
 codegen/panic/where.k	where	panic.sets,panic.lowering
+codegen/param_pass/const_read_forms_no_alloc_run.k	params.passing	lib.string,lib.vector,ops.subscript
 codegen/param_pass/cxx_class_header_definition.k	params.passing	cxx.headers,class.out-of-line
 codegen/param_pass/cxx_class_inferred_const.k	params.passing	cxx.headers
 codegen/param_pass/exported_decl_only_link_run.k	params.passing	drv.link,cg.plan
