@@ -18,6 +18,7 @@ ffi "c++" import "llvm/ADT/StringRef.h"
 ffi "c++" import "llvm/ADT/Twine.h"
 ffi "c++" import "llvm/ADT/iterator_range.h"
 ffi "c++" import "llvm/Support/FileSystem.h"
+ffi "c++" import "llvm/Support/MemoryBuffer.h"
 ffi "c++" import "llvm/Support/Path.h"
 ffi "c++" import "llvm/Support/raw_ostream.h"
 ffi "c++" import "Native/FileSystem.hh" // dir_entry_type: `type` is a keyword
@@ -415,6 +416,17 @@ pub class Path {
         }
 
         return string_from_ref(out.str())
+    }
+
+    /// Reads all of standard input into `out`. False on a read error.
+    pub static fn read_stdin(out: *string) -> bool {
+        var buf = llvm::MemoryBuffer::getSTDIN()
+        if buf.getError().value() != 0 {
+            return false
+        }
+
+        *out = string_from_ref(buf.get()->getBuffer())
+        return true
     }
 
     /// Writes `text` to `p` in one go, truncating. False on failure.

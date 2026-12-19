@@ -124,6 +124,13 @@ pub class BasicDiagConsumer derives DiagConsumer {
     /// The path as the user asked to see it. "<...>" names are synthetic
     /// buffers, not files, and must not be joined onto the cwd.
     priv fn display_path(self, p: string) -> string {
+        if self._sm != null {
+            var sm: *SourceManager = self._sm
+            if sm->is_stdin(p) {
+                return "<stdin>"
+            }
+        }
+
         if !self._abs_paths || p.is_empty() {
             return p
         }

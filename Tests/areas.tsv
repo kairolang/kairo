@@ -3369,6 +3369,9 @@ driver/sema_fuzz_cross.k	build.infra	drv.pipeline
 driver/sema_fuzz_script.k	build.infra	drv.pipeline
 driver/sema_fuzz_triage.k	build.infra	drv.pipeline
 driver/source_rewritten_during_build.k	source.locations	drv.pipeline
+driver/stdin_input_diag_name.k	drv.pipeline	-
+driver/stdin_input_run.k	drv.pipeline	-
+driver/stdin_input_type_check.k	drv.pipeline	-
 driver/stdio_lf_newlines.k	drv.pipeline	diag.rendering
 driver/sysroot_exact_ignores_bundled.k	drv.target	-
 driver/sysroot_exact_print_dirs.k	drv.target	drv.info

@@ -303,9 +303,10 @@ pub class CompilerInstance {
     /// The owner's word that the instance is destroyed next (LiveCheck's
     /// drop, OwnedUnit's): a release from here on frees a tree outright,
     /// because the stores that name it are read by nothing again.
-    pub var  ending:   bool   = false
-    prot var _obj_dir: string = ""    ///< where objects go; always set by _plan_outputs
-    prot var _obj_tmp: bool   = false ///< _obj_dir is a temp dir this run owns and removes
+    pub var  ending:     bool   = false
+    prot var _obj_dir:   string = "" ///< where objects go; always set by _plan_outputs
+    prot var _obj_tmp:   bool   = false ///< _obj_dir is a temp dir this run owns and removes
+    priv var _stdin_dir: string = "" ///< holds stdin.k, the staged `-x kairo -` input; removed at the end
     /// A run that does not link and has no --cache-dir leaves only the objects
     /// of the files the command line names (_plan_outputs); the others go to
     /// spill_dir(), made at first use and removed when execute ends.
@@ -558,6 +559,7 @@ pub class CompilerInstance {
 
     /// Destroys all resources in reverse-construction order.
     fn op finally (self) {
+        Path::remove_tree(self._stdin_dir)
         // The driver bridge borrows the backend: it goes first.
         if self._jobs != &null {
             @destroy self._jobs
@@ -1104,6 +1106,46 @@ pub class CompilerInstance {
                 f"cannot read the current directory{named}: it was removed or is not accessible",
             ).emit()
             return false
+        }
+
+        return self._stage_stdin()
+    }
+
+    /// `-x kairo -`: all of standard input is the source of one module named
+    /// stdin. It is written to stdin.k in a temp directory and the input is
+    /// renamed to that path, so every later step sees an ordinary file whose
+    /// stem is the module name; diagnostics report it as <stdin>.
+    priv fn _stage_stdin(self) -> bool {
+        var *inv = self.invocation()
+        for var i: usize = 0; i < inv->input_files.size(); ++i {
+            var lang = inv->input_lang(i)
+            if inv->input_files[i] != "-" || (lang != "kairo" && lang != "k") {
+                continue
+            }
+
+            if self._stdin_dir.is_empty() {
+                var text: string
+                self._stdin_dir = Path::make_temp_dir("kairo-stdin")
+                if self._stdin_dir.is_empty()
+                    || !Path::read_stdin(&text)
+                    || !Path::write_file(
+                        Path::join_str(self._stdin_dir, "stdin.k"),
+                        text,
+                    ) {
+                    self._diag->report(
+                        DiagID::U001E,
+                        "cannot read the source from standard input",
+                    ).emit()
+                    return false
+                }
+
+                self.sm()->stdin_path = Path::join_str(
+                    self._stdin_dir,
+                    "stdin.k",
+                )
+            }
+
+            inv->input_files[i] = self.sm()->stdin_path.copy()
         }
 
         return true

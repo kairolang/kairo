@@ -258,6 +258,13 @@ pub class PrettyDiagConsumer derives DiagConsumer {
     /// "<...>" names are synthetic buffers, not files; never join them onto
     /// the cwd.
     priv fn display_path(self, p: string) -> string {
+        if self._sm != null {
+            var sm: *SourceManager = self._sm
+            if sm->is_stdin(p) {
+                return "<stdin>"
+            }
+        }
+
         if !self._abs_paths || p.is_empty() {
             return p
         }

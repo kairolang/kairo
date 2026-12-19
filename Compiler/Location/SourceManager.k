@@ -102,7 +102,10 @@ pub class SourceManager {
     priv var  _load_mu:    kairo::std::Mutex    ///< mutex for synchronizing file loads
     priv var  _diag:       *DiagEngine          ///< diagnostic engine for reporting errors
     priv var  _path_maps:  [string]             ///< --remap-path-prefix entries, `old=new`
-    priv var  _marks_mu:   kairo::std::Mutex    ///< held while a file's line directives are read
+    /// The file standard input was staged in (`-x kairo -`); "" when none.
+    /// It is reported as <stdin>, the name clang gives `-x c -`.
+    pub var  stdin_path: string            = ""
+    priv var _marks_mu:  kairo::std::Mutex      ///< held while a file's line directives are read
 
     /// Reads a file's line directives (Lexer::LineMarks::read_line_marks).
     /// Handed in by the driver: the lexer imports this module.
@@ -1022,6 +1025,11 @@ pub class SourceManager {
         return out
     }
 
+    /// `p` is the staged copy of standard input.
+    pub fn is_stdin(self, const p: string) -> bool {
+        return !self.stdin_path.is_empty() && p == self.stdin_path
+    }
+
     /// The `--remap-path-prefix` entries program_filename applies. Set once
     /// by the driver before any file is read; read-only after, so the
     /// worker threads read it unlocked.
@@ -1037,6 +1045,10 @@ pub class SourceManager {
         var *m? = self.line_mark(loc)
         var name = if m != &null && !m->path.is_empty() => m->path.copy()
                    else => self.get_filename(loc)
+        if self.is_stdin(name) {
+            return "<stdin>"
+        }
+
         return Path::remap_prefix(name, self._path_maps)
     }
 

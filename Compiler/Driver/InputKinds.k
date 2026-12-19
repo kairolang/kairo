@@ -216,7 +216,8 @@ pub fn classify_input(const path: string, const xlang: string) -> InputKind {
     if lang == "kairo" || lang == "k" {
         // Module naming, --emit-headers paths and the object-dir mirror all
         // derive from the .k stem; nothing has ever run on another spelling.
-        if ext != "k" {
+        // "-" is standard input, staged as stdin.k (CompilerInstance::apply_input_options).
+        if ext != "k" && path != "-" {
             k.cls = InputClass::Unsupported
             k.why = "-x kairo requires a .k file"
             return k
