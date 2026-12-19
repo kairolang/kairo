@@ -3533,6 +3533,7 @@ os/uefi/oom_x86_64.k	os.raw	target.uefi,attrs.handlers
 os/uefi/overflow_handler_uefi.k	os.raw	sys.gen,target.uefi,attrs.handlers,panic.crash
 os/uefi/return_shell_x86_64.k	os.raw	target.uefi
 os/uefi/rtti_uefi.k	os.raw	target.uefi,conv.casts,class.virtual
+os/uefi/std_io_x86_64.k	target.uefi	lib.std
 os/uefi/threads_canary_smp_uefi.k	os.raw	sys.gen,target.uefi
 os/uefi/threads_canary_uefi.k	os.raw	sys.gen,target.uefi
 os/uefi/threads_cores_aarch64_uefi.k	os.raw	sys.gen,target.uefi
@@ -6292,6 +6293,8 @@ std/copy_run.k	lib.std	move.copy,life.special-members
 std/ctypes_from_builtin.k	lib.std	cxx.types,target.windows
 std/env_exe_path.k	lib.std	-
 std/env_windows_header.k	lib.std	target.windows,cxx.headers
+std/io_freestanding.k	lib.std	eval.if,diag.rendering
+std/io_noos_type_check.k	lib.std	target.uefi,eval.if
 std/io_print.k	lib.std	cxx.headers
 std/iter_zst_rev_run.k	lib.iter	layout.zst,lib.std
 std/move_non_movable.k	move.check	move.copy,life.special-members

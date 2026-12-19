@@ -17,6 +17,9 @@
 
 #pragma once
 
+/* A target with no C library (UEFI, BIOS, freestanding) has no stdio.h or unistd.h, and io.k
+ * writes there through sys, so this header declares nothing. The condition is io.k's HOSTED. */
+#if defined(__unix__) || defined(_WIN32) || defined(__APPLE__) || defined(__wasi__)
 #include <stdio.h>
 
 #ifdef _WIN32
@@ -26,3 +29,4 @@
 #endif
 
 static inline void kstd_flush_stdio(void) { (void)fflush(NULL); }
+#endif

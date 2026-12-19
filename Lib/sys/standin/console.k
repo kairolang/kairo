@@ -376,7 +376,7 @@ eval if defined!(__UEFI__) {
                 }
 
                 if key.UnicodeChar != 0 {
-                    return key.UnicodeChar as u32
+                    return key.UnicodeChar
                 }
 
                 const scan = key.ScanCode as i32
@@ -553,7 +553,7 @@ eval if backend!(legacy) {
     priv fn screen(@inout cols: u32, @inout rows: u32) {
         unsafe {
             const unsafe *area = bda::get()
-            cols = if area->video_columns == 0 => 80 else => area->video_columns as u32
+            cols = if area->video_columns == 0 => 80 else => area->video_columns
             rows = if area->video_rows_minus_one == 0 => 25
                    else => area->video_rows_minus_one as u32 + 1
         }
@@ -600,7 +600,7 @@ eval if backend!(legacy) {
         } else if c == 0x09 {
             col = (col + 8) & ~(7 as u32)
         } else {
-            const glyph = if c >= 0x20 && c < 0x7F => c as u16 else => 0x3F as u16
+            const glyph = if c >= 0x20 && c < 0x7F => c as u16 else => 0x3F
             cell_write(row * cols + col, ATTR | glyph)
             col += 1
         }
@@ -772,7 +772,7 @@ eval if backend!(legacy) {
 
             const b? = serial::read_byte()
             if b != null {
-                return b as u32
+                return b
             }
         }
     }

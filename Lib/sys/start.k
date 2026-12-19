@@ -120,7 +120,7 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     // The crash handler reports on fd 2; when that is the closed one, the
     // reason goes to fd 1 if it is open, else nowhere.
     priv fn cannot_open_null() {
-        const why = b"sys: cannot open /dev/null for a closed standard descriptor\n"
+        const why = "sys: cannot open /dev/null for a closed standard descriptor\n"
         if posix_libc::fcntl(2, posix_fcntl::F_GETFD, 0) == -1
             && posix_libc::fcntl(1, posix_fcntl::F_GETFD, 0) != -1 {
             unsafe posix_libc::write(
