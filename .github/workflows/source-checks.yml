@@ -25,7 +25,7 @@ jobs:
       - name: Every submodule path is a submodule
         run: python3 Scripts/source_checks.py submodules --tree HEAD
 
-      - name: No toolchain file gains a `: type` generic parameter
+      - name: "No toolchain file gains a `: type` generic parameter"
         run: python3 Scripts/source_checks.py duck
 
       - name: No added line names an absolute path into one machine

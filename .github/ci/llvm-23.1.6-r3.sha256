@@ -1,0 +1,5 @@
+92afe02b8bd17de9922f5de486253392413b5a58b5aae180fb5d45256c4f9035  kairo-cross-llvm-aarch64-linux-musl.tar.zst
+ef0f191f2ba504c873cbf3a47da7b4c28f3bcb7fd92dbf7a4761ec5912702195  kairo-cross-llvm-aarch64-windows-gnu.tar.zst
+4880de5b0f68939f7c5a802c4f2b4530d3c7225b8f2e755cd6db7933630a8b61  kairo-cross-llvm-arm64-apple-macosx11.0.tar.zst
+b4a728844854b28500214c54cd7c812950bee53b36ff0c990c44ae4621b4b563  kairo-cross-llvm-x86_64-linux-musl.tar.zst
+ce8fca7b0887eeb1a17f6d36728047d123c8d6c7fba64ee0240f4eb398dda5b4  kairo-cross-llvm-x86_64-windows-gnu.tar.zst

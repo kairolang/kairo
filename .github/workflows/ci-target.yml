@@ -41,9 +41,9 @@ env:
   HOST_SEED_ARCHIVE: kairo-0.3.3-x86_64-linux-musl.tar.xz
   HOST_SEED_SUMS: .github/ci/seed-0.3.3.sha256
   LLVM_TAG: llvm-23.1.6-f71528dff6e1-r3
-  LLVM_SUMS: .github/ci/llvm-23.1.6-r2.sha256
+  LLVM_SUMS: .github/ci/llvm-23.1.6-r3.sha256
   SYSROOTS_TAG: sysroots-llvm23-f71528dff6e1-r3
-  SYSROOTS_SUMS: .github/ci/sysroots-llvm23-r2.sha256
+  SYSROOTS_SUMS: .github/ci/sysroots-llvm23-r3.sha256
   LIT_SYSROOTS_TAG: lit-sysroots-v3-llvm23
   LIT_SYSROOTS_ARCHIVE: lit-sysroots-v3-llvm23.tar.zst
   LIT_SYSROOTS_SUMS: .github/ci/lit-sysroots-v3.sha256
