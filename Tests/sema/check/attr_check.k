@@ -1,6 +1,6 @@
 // No attribute is accepted and ignored: an unknown name, a known one in a
-// position it does not apply to, a bad argument, the reserved
-// `@unreachable` and an attribute macro (macros are not expanded yet) are
+// position it does not apply to, a bad argument, `@unreachable` (not an
+// attribute) and an attribute macro (macros are not expanded yet) are
 // all errors.
 
 @fast_call fn f() -> i32 { return 1 }
