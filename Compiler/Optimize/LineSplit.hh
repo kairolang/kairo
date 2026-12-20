@@ -612,6 +612,8 @@ inline bool line_split_keyed(LineSplitCtx &c, llvm::Module &m) {
     llvm::SmallVector<llvm::Function *, 64> fns;
     for (auto &f : m.functions())
         fns.push_back(&f);
+    llvm::SmallVector<llvm::Function *, 16> kept;
+    llvm::SmallVector<llvm::Function *, 64> rest;
     for (auto *f : fns) {
         if (f->isDeclaration() || f->hasLocalLinkage() || f->getName().starts_with("llvm."))
             continue;
@@ -627,10 +629,39 @@ inline bool line_split_keyed(LineSplitCtx &c, llvm::Module &m) {
                 f->setDLLStorageClass(llvm::GlobalValue::DefaultStorageClass);
                 line_tagged_comdat(c, f);
                 c.defs.push_back(c.sym_name(*f));
+                kept.push_back(f);
                 continue;
             }
         }
-        line_to_decl(f);
+        rest.push_back(f);
+    }
+
+    // A mergeable body without a key that a kept copy reaches may be an
+    // instance only the key's macros make (libc++ sizes its algorithm vectors
+    // by __AVX__), which no baseline object defines: it stays here as a local
+    // copy, run only from the kept copies. One that shared data names keeps
+    // its global identity and is declared, as every other body is.
+    llvm::SmallPtrSet<llvm::Function *, 32> reached;
+    llvm::SmallVector<llvm::Function *, 32> work(kept.begin(), kept.end());
+    while (!work.empty()) {
+        llvm::Function *f = work.pop_back_val();
+        for (auto &bb : *f)
+            for (auto &ins : bb)
+                for (auto &op : ins.operands()) {
+                    auto *g = llvm::dyn_cast<llvm::Function>(op.get()->stripPointerCasts());
+                    if (!g || g->isDeclaration() || g->getName().starts_with("llvm.") || !reached.insert(g).second)
+                        continue;
+                    if (g->hasLocalLinkage() ||
+                        ((g->hasLinkOnceLinkage() || g->hasWeakLinkage()) && line_key_tag(c, *g).empty()))
+                        work.push_back(g);
+                }
+    }
+    for (auto *f : rest) {
+        bool merge = f->hasLinkOnceLinkage() || f->hasWeakLinkage();
+        if (merge && reached.count(f) && line_key_tag(c, *f).empty() && !line_shared_data_uses(f))
+            line_internalize(f);
+        else
+            line_to_decl(f);
     }
 
     // Strong data is the line object's or the companion's; mergeable data

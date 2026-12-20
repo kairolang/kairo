@@ -1939,6 +1939,14 @@ def main() -> int:
         common += tree_visibility_args(kairo)
         # The tree's own library, not the seed's staged copy (tree_library_args).
         common += tree_library_args(src, kairo, a.lib_dir)
+        # libc++ sizes its algorithm vectors by __AVX__, so the keyed companion of a
+        # line file at an AVX level (sys::text's v3 and v4 on x86-64) instantiates
+        # bodies no baseline object does, and a 0.3.3 compiler leaves the ones whose
+        # signature has no key undefined there (a link error on COFF). With the macro
+        # off for clang, the header set's instances are the same at every level; the
+        # line files' own code, which reads defined! in Kairo, is unchanged.
+        if kairo_has_flag(kairo, "--cxx-undefine"):
+            common += ["--cxx-undefine", "__AVX__"]
     # The Sema agreement pass's count for this build (agree_summary): asked of a
     # compiler that has the flag. A Kairo-only flag, after native_common as above.
     agree_flag = selfhost and not check_only and kairo_knows(kairo, "sema-agreement-summary")

@@ -3080,6 +3080,7 @@ codegen/target/inline_closure.k	attrs.target	types.lanes
 codegen/target/line_foreign_instance/main.k	attrs.target	cg.options,cg.plan,types.lanes,generics.instantiation
 codegen/target/line_inline_only/ir.k	attrs.target	ffi.declarations,cg.plan
 codegen/target/line_inline_only/main.k	attrs.target	ffi.declarations
+codegen/target/line_keyed_header_instance/main.k	attrs.target	cg.options,ffi.declarations,types.lanes,target.windows
 codegen/target/line_level/main.k	attrs.target	cg.pch,drv.caches,ffi.declarations,types.lanes
 codegen/target/line_msvc_vftable.k	attrs.target	sys.gen
 codegen/target/line_split/ir.k	attrs.target	cg.options,types.lanes,drv.caches
