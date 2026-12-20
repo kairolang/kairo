@@ -84,7 +84,6 @@
 ///         SemaOptions::handlers_scanned): the library would not call it.
 ///         A second handler of one kind in the file is SC390E. What the
 ///         body may do is HandlerCheck's.
-///       - `@unreachable`: reserved, SC116E.
 ///       - a user attribute macro (`macro @name(...)`): SC116E: macro
 ///         expansion (Sema::_stage_expand) is not implemented, so the
 ///         attribute would do nothing.
@@ -680,18 +679,9 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         return true
     }
 
-    /// The common tail of every position: the two reserved forms and the
+    /// The common tail of every position: the attribute macros and the
     /// names nothing knows. True when `e` was one of them (reported).
     priv fn _reserved_or_unknown(self, e: *AnnotationEntry, const nm: string) -> bool {
-        if nm == LangAttrs::unreachable() {
-            self._unsupported(
-                e,
-                LangAttrs::quoted(LangAttrs::unreachable()) + " is not yet supported",
-            )
-
-            return true
-        }
-
         if self._is_known(nm) {
             return false
         }

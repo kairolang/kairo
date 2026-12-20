@@ -45,5 +45,5 @@ fn body(x: i32) -> i32 {
 // CHECK-DAG: attr_check.k:17:1: error [SC144E]: '@no_warn' expects one or more warning codes
 // CHECK-DAG: attr_check.k:20:1: error [SC116E]: the attribute macro '@trace' is not yet supported: attribute macros are not expanded yet
 // CHECK-DAG: attr_check.k:23:5: error [SC143E]: '@likely' applies only to an 'if' statement
-// CHECK-DAG: attr_check.k:24:5: error [SC116E]: '@unreachable' is not yet supported
+// CHECK-DAG: attr_check.k:24:5: error [SC145E]: unknown attribute '@unreachable'
 // CHECK-DAG: attr_check.k:25:5: error [SC143E]: '@align' does not apply to a statement

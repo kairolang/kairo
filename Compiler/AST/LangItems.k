@@ -1613,11 +1613,6 @@ pub class LangAttrs {
         return "no_warn"
     }
 
-    /// `@unreachable` on a branch: reserved, reported as not yet supported.
-    pub static fn unreachable() -> string {
-        return "unreachable"
-    }
-
     /// `@export("name")` on a free function: the function is also defined
     /// as the C symbol `name` (and, on wasm, exported from the module under
     /// it). AttrFacts::export_name reads it; AttributeCheck says where it may
@@ -1801,64 +1796,62 @@ pub class LangAttrs {
             } case 19 {
                 return LangAttrs::no_warn()
             } case 20 {
-                return LangAttrs::unreachable()
-            } case 21 {
                 return LangAttrs::create()
-            } case 22 {
+            } case 21 {
                 return LangAttrs::destroy()
-            } case 23 {
+            } case 22 {
                 return LangAttrs::global_allocator()
-            } case 24 {
+            } case 23 {
                 return LangAttrs::no_inline()
-            } case 25 {
+            } case 24 {
                 return LangAttrs::relocatable()
-            } case 26 {
+            } case 25 {
                 return LangAttrs::unpredictable()
-            } case 27 {
+            } case 26 {
                 return LangAttrs::try_create()
-            } case 28 {
+            } case 27 {
                 return LangAttrs::alloc()
-            } case 29 {
+            } case 28 {
                 return LangAttrs::alloc_zeroed()
-            } case 30 {
+            } case 29 {
                 return LangAttrs::free()
-            } case 31 {
+            } case 30 {
                 return LangAttrs::resize()
-            } case 32 {
+            } case 31 {
                 return LangAttrs::resize_in_place()
-            } case 33 {
+            } case 32 {
                 return LangAttrs::allocator()
-            } case 34 {
+            } case 33 {
                 return LangAttrs::export_fn()
-            } case 35 {
+            } case 34 {
                 return LangAttrs::layout()
-            } case 36 {
+            } case 35 {
                 return LangAttrs::handler_attr()
-            } case 37 {
+            } case 36 {
                 return LangAttrs::init_priority()
-            } case 38 {
+            } case 37 {
                 return LangAttrs::unavailable()
-            } case 39 {
+            } case 38 {
                 return LangAttrs::always_inline()
-            } case 40 {
+            } case 39 {
                 return LangAttrs::target()
-            } case 41 {
+            } case 40 {
                 return LangAttrs::set_file_target()
-            } case 42 {
+            } case 41 {
                 return LangAttrs::pack()
-            } case 43 {
+            } case 42 {
                 return LangAttrs::fieldwidth()
-            } case 44 {
+            } case 43 {
                 return LangAttrs::overlap()
-            } case 45 {
+            } case 44 {
                 return LangAttrs::line()
-            } case 46 {
+            } case 45 {
                 return LangAttrs::file()
-            } case 47 {
+            } case 46 {
                 return LangAttrs::must_use()
-            } case 48 {
+            } case 47 {
                 return LangAttrs::unchecked()
-            } case 49 {
+            } case 48 {
                 return LangAttrs::link_section()
             } default {
                 return ""
@@ -2119,10 +2112,6 @@ pub class LangAttrs {
             return "any"
         }
 
-        if word == LangAttrs::unreachable() {
-            return "stmt"
-        }
-
         if word == LangAttrs::create() {
             return "expr"
         }
@@ -2287,10 +2276,6 @@ pub class LangAttrs {
 
         if word == LangAttrs::no_warn() {
             return "Suppress a compiler warning inside the declaration"
-        }
-
-        if word == LangAttrs::unreachable() {
-            return "The branch never executes. Not implemented yet"
         }
 
         if word == LangAttrs::create() {

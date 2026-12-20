@@ -4382,6 +4382,7 @@ sema/check/attr_unavailable_variant.k	attrs	enum.plain,match.patterns
 sema/check/attr_unavailable_variant_run.k	attrs	enum.plain
 sema/check/attr_unavailable_witness.k	attrs	iface.conformance
 sema/check/attr_undefined_args.k	attrs	-
+sema/check/attr_unreachable_removed.k	attrs	-
 sema/check/attributed_expr_gate.k	sema.unsupported	attrs,resolve.names
 sema/check/base_init_errors.k	life.init	life.special-members,class.virtual
 sema/check/base_no_implicit_default.k	life.init	life.special-members,stmt.bindings
