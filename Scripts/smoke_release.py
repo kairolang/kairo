@@ -181,6 +181,12 @@ def main() -> int:
 
     (sc / "hello.k").write_text(HELLO_K)
     (sc / "sysenv.k").write_text(SYSENV_K)
+    # Every sys module a program imports on this host, so a partial lib/sys fails here and not in a user's first
+    # build. module.k is the package's own file; the _v<N> and _neon files are the variants sys::text picks from.
+    sys_mods = sorted(p.stem for p in (tree / "lib" / "sys").glob("*.k")
+                      if p.stem != "module" and not re.search(r"_(v\d+|neon)$", p.stem))
+    (sc / "sysall.k").write_text("".join(f"import sys::{m}\n" for m in sys_mods)
+                                 + 'import std::io\n\nfn main() -> i32 {\n    io::println("sys all ok")\n    return 0\n}\n')
     (sc / "h.cc").write_text('#include <iostream>\nint main(){ std::cout << "hello c++\\n"; return 0; }\n')
 
     if triple:
@@ -199,6 +205,8 @@ def main() -> int:
         case("kairo --version" + (f" names kairo-{ver}" if ver else ""), r.returncode == 0 and named_ok, r)
         build_run("kairo hello (io::println, f-string)", ["kairo", "hello.k", "-o", f"hello{exe}"], "hello", HELLO_OUT)
         build_run("kairo import sys::env", ["kairo", "sysenv.k", "-o", f"sysenv{exe}"], "sysenv", "sys ok")
+        case(f"lib/sys holds the sys modules ({len(sys_mods)})", len(sys_mods) > 0, str(tree / "lib" / "sys"))
+        build_run("kairo import every sys module", ["kairo", "sysall.k", "-o", f"sysall{exe}"], "sysall", "sys all ok")
         build_run("kcc C++ hello", ["kcc", "h.cc", "-o", f"hcc{exe}"], "hcc", "hello c++")
         root = tree / "sysroot" / re.sub(r"[\d.]+$", "", triple)
         if not root.is_dir():
@@ -226,6 +234,8 @@ def main() -> int:
 
     build_run("1 kairo hello", ["kairo", "hello.k", "-o", "hello"], "hello", HELLO_OUT)
     build_run("1b kairo import sys::env", ["kairo", "sysenv.k", "-o", "sysenv"], "sysenv", "sys ok")
+    case(f"1c lib/sys holds the sys modules ({len(sys_mods)})", len(sys_mods) > 0, str(tree / "lib" / "sys"))
+    build_run("1d kairo import every sys module", ["kairo", "sysall.k", "-o", "sysall"], "sysall", "sys all ok")
     build_run("2a kcc C hello", ["kcc", "-x", "c", "h.c", "-o", "hc"], "hc", "hello c")
     build_run("2b kcc C++ hello", ["kcc", "h.cc", "-o", "hcc"], "hcc", "hello c++")
     build_run("3 mixed packet.k + main.cpp", ["kcc", "main.cpp", "-std=c++23", "-o", "mixed"], "mixed", "[C++] total")

@@ -224,6 +224,24 @@ def stage_bin_scripts(triple: str, dst: Path) -> None:
             link_or_copy(str((src / n).resolve()), str(dst / "bin" / n))
 
 
+def check_sys(staged: Path) -> None:
+    """lib/sys must be the generator's whole output for this checkout's Lib/sys and Lib/os. A tree
+    staged from an older Lib/sys, or one whose staging stopped partway, would ship sys modules that
+    do not match the compiler beside them, or too few of them."""
+    import tempfile
+    from sys_gen import generate_tree  # Scripts/, on sys.path above
+    with tempfile.TemporaryDirectory(prefix="sys-check-") as d:
+        want = {p.relative_to(d).as_posix(): p.read_bytes()
+                for p in generate_tree(ROOT / "Lib" / "sys", ROOT / "Lib" / "os", d, maps=False)}
+    have = {p.relative_to(staged).as_posix(): p.read_bytes() for p in staged.rglob("*") if p.is_file()}
+    missing = sorted(want.keys() - have.keys())
+    extra = sorted(have.keys() - want.keys())
+    differ = sorted(k for k in want.keys() & have.keys() if want[k] != have[k])
+    if missing or extra or differ:
+        die(f"{staged} is not Scripts/sys_gen.py's output for Lib/sys (rebuild or restage the tree): "
+            f"missing {missing[:5]}, extra {extra[:5]}, different {differ[:5]}")
+
+
 def stage_lib(triple: str, dst: Path) -> None:
     src = tree_of(triple) / "lib"
     (dst / "lib").mkdir()
@@ -239,6 +257,7 @@ def stage_lib(triple: str, dst: Path) -> None:
                 die(f"{src / name} is missing")
             continue
         copy_resolved((src / name).resolve(), dst / "lib" / name)
+    check_sys(dst / "lib" / "sys")
     # A non-musl host tree bundles shared libraries into lib/ (stage_tree.bundle_tree);
     # they ship too, and collect_licenses fails on any it has no entry for.
     for p in src.glob("*"):
