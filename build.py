@@ -119,7 +119,7 @@ def host_triple() -> str:
 # The toolchain's version, one number for every binary (Stage 1.5 is
 # v0.2.0). Builds carry +dev.<date>; --version-kind rc gives +rc.<date>, and
 # release drops the suffix, so a shipped compiler reports the bare version.
-KAIRO_VERSION = "0.3.3"
+KAIRO_VERSION = "0.3.4"
 DEV = f"-{KAIRO_VERSION}+dev"
 VERSION_KINDS = {"dev": "+dev", "rc": "+rc", "release": ""}
 
@@ -1651,12 +1651,10 @@ def pipeline(a, host: str) -> int:
     tt = target or host
     base = ROOT / "build" / tt
     cache = base / "cache"
-    targets = [t for t in a.targets] if a.targets != ["kairo"] or a.debug else list(TOOLCHAIN)
+    targets = list(a.targets) if a.named_targets else list(TOOLCHAIN)
     if target and not _cross_llvm_ready(a, host, target):
         return 1
     if a.debug:
-        if a.targets == ["kairo"]:
-            targets = list(TOOLCHAIN)
         kairo = find_kairo(a.kairo, host)
         try:
             _single(a, "debug", base / "debug", cache / "debug", kairo, targets, target)
@@ -1702,7 +1700,7 @@ def pipeline(a, host: str) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("targets", nargs="*", default=["kairo"], help=f"targets (default kairo): {', '.join(TARGETS)}")
+    ap.add_argument("targets", nargs="*", help=f"targets (default kairo): {', '.join(TARGETS)}")
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--debug", action="store_true", help="debug profile (default: release, as kbld)")
     mode.add_argument("--release", action="store_true")
@@ -1766,6 +1764,9 @@ def main() -> int:
                          "terminal; with no terminal --single links with the built one and the pipeline rebuilds)")
     ap.add_argument("--single", action="store_true", help=argparse.SUPPRESS)   # one tree; the pipeline's step
     a = ap.parse_args()
+    # With no target named the pipeline builds the whole toolchain; a named list is built as given.
+    a.named_targets = bool(a.targets)
+    a.targets = a.targets or ["kairo"]
 
     if a.explain_gaps:
         for flag, why in STAGE1_GAPS:

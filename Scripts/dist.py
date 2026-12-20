@@ -399,7 +399,8 @@ def preflight(a, ctx: dict) -> list[str]:
     check("sysroot roots", (ctx["roots"] / "manifest.json").is_file(), f"no manifest.json in {ctx['roots']} (--roots)", str(ctx["roots"]))
     if any("apple" in t for t in targets) and not (ROOT / "build" / "seed-ci-darwin" / "bin" / "kairo").exists():
         check("Apple root for the seed view", (ctx["roots"] / "x86_64-apple-macosx").is_dir(), str(ctx["roots"]))
-    free = shutil.disk_usage(ROOT).free
+    # The build trees are most of the estimate, and build/dist-<version> may be a link to another disk.
+    free = shutil.disk_usage(ctx["work"] if ctx["work"].exists() else ROOT).free
     need = estimate(ctx)
     check("disk", free >= need, f"{free / GiB:.0f} GiB free, about {need / GiB:.0f} GiB needed (free space or drop old build trees)",
           f"{free / GiB:.0f} GiB free, about {need / GiB:.0f} GiB needed")
