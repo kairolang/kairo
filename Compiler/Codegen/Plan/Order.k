@@ -350,7 +350,7 @@ extend EmitPlan {
 
             self._spell.fold_sizes   = true
             self._spell.sizes_folded = 0
-            keys.push(self._spell.args_str(unwrap!(t3[i].inst)->args))
+            keys.push(self._spell.instance_args(t3[i].inst))
             folded.push((self._spell.sizes_folded > 0) as u8)
             self._spell.fold_sizes = false
             drop.push(0)
@@ -1001,7 +1001,8 @@ extend EmitPlan {
                 }
 
                 self._templates_named(f->return_type, out, depth + 1)
-            } default { }
+            }
+            default { }
         }
     }
 

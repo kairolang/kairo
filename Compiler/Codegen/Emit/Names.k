@@ -220,7 +220,7 @@ extend EmitIR {
                               gl:   *FrozenList<ChainType::GenericArg>?,
                               inst: *InstanceEntry? = &null) -> string {
         if inst != &null {
-            return self._spell.args_str(inst->args)
+            return self._spell.instance_args(inst)
         }
 
         var *f? = dyn_cast_if_present<FunctionDecl>(d)
@@ -241,7 +241,7 @@ extend EmitIR {
             v.push(unwrap!(ga->ty->canonical))
         }
 
-        return self._spell.args_str(v)
+        return self._spell.args_of(v, d)
     }
 
     /// The bound's qualifier (`::ns::Base::`), when step `st` on `self`

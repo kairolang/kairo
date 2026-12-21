@@ -789,6 +789,7 @@ extend Speller {
                     false,
                     Speller::pack_start(unwrap!(e)->primary),
                     self._void_arg_is_unit(unwrap!(e)->primary),
+                    unwrap!(e)->primary,
                 ),
                 scope,
             )
@@ -808,6 +809,7 @@ extend Speller {
                 false,
                 Speller::pack_start(d),
                 self._void_arg_is_unit(d),
+                d,
             )
         }
 
@@ -1098,6 +1100,10 @@ extend Speller {
             // or `*` may follow; `void` is the unit class.
             var *t? = self.subst_for(g, subst)
             if t != &null {
+                if Speller::is_unit(t) && !self.void_param_holds(owner, g->param_index as usize) {
+                    return self.type_specifier(t, &null)
+                }
+
                 return self.value_specifier(t, &null)
             }
         }

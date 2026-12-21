@@ -964,7 +964,7 @@ extend InterfaceEmitter {
             // equally valid, so there is no case to special.
             s += " ("
             s += self._spell->qual_name(d)
-            s += self._spell->args_str(unwrap!(ie)->args)
+            s += self._spell->instance_args(ie)
             s += ")("
             // An extension member's receiver is a real first parameter; a
             // method's `self` is `this` and has no slot.
@@ -1021,7 +1021,7 @@ extend InterfaceEmitter {
 
             s += kw
             s += self._spell->qual_name(d)
-            s += self._spell->args_str(unwrap!(ie)->args)
+            s += self._spell->instance_args(ie)
             s += ";"
         }
 
@@ -1149,7 +1149,7 @@ extend InterfaceEmitter {
             }
         }
 
-        var x = self._spell->qual_name(d) + self._spell->args_str(ie->args)
+        var x = self._spell->qual_name(d) + self._spell->instance_args(ie)
         self._cg->out()->spell(
             self._at(d),
             "static_assert(" + x + "::" + LowerTargets::spec_tag() + " == " + f"{want}" + "u, \"C++ selected another specialization than Kairo\");",
@@ -1175,7 +1175,7 @@ extend InterfaceEmitter {
 
         var want = if (self._dm_fact(ie->decl) == Declarations::DestructiveFact::Yes) => ("true")
                    else => "false"
-        var x = self._spell->qual_name(d) + self._spell->args_str(ie->args)
+        var x = self._spell->qual_name(d) + self._spell->instance_args(ie)
         self._cg->out()->spell(
             self._at(d),
             "static_assert(::" + LowerTargets::dm_trait() + "<" + x + "> == " + want + ", \"C++ and Kairo disagree on whether a moved-from object needs its destructor\");",
@@ -1304,7 +1304,7 @@ extend InterfaceEmitter {
             return
         }
 
-        var x = self._spell->qual_name(d) + self._spell->args_str(ie->args)
+        var x = self._spell->qual_name(d) + self._spell->instance_args(ie)
         if ie->adt_size != 0 {
             self._cg->out()->spell(
                 self._at(d),
@@ -1341,7 +1341,7 @@ extend InterfaceEmitter {
             return
         }
 
-        var x  = self._spell->qual_name(d) + self._spell->args_str(ie->args)
+        var x  = self._spell->qual_name(d) + self._spell->instance_args(ie)
         var zk = LowerTargets::zst_offset()
         var zi = "::" + LowerTargets::zst_index()
         self._spell->quiet_offsets(self._at(d), true)

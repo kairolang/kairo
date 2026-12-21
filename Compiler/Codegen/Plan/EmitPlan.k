@@ -1047,7 +1047,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
             } else {
                 nm = self._spell.qual_name(e->decl)
                 if e->inst != &null {
-                    nm += self._spell.args_str(unwrap!(e->inst)->args)
+                    nm += self._spell.instance_args(e->inst)
                 }
 
                 kd = self._kind_name(unwrap!(e->decl))
@@ -1363,7 +1363,8 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
                         self._admit_type(unwrap!(cf->return_type), PlanNeed::Complete)
                     }
                 }
-            } default { }
+            }
+            default { }
         }
 
         return true
@@ -1617,7 +1618,8 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
                     cast<Declarations::TypeAliasDecl>(d)->aliased,
                     PlanNeed::Complete,
                 )
-            } default { }
+            }
+            default { }
         }
 
         return true
@@ -1666,7 +1668,8 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
                 named = h != PreambleHelper::None
                     && h != PreambleHelper::IsNullable
                     && !is_runtime_array_helper(h)
-            } default { }
+            }
+            default { }
         }
 
         if named {

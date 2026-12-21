@@ -3149,6 +3149,9 @@ codegen/void/erase_asm.k	params.passing	types.primitives,cg.core
 codegen/void/erase_ctor_run.k	params.passing	life.init,types.primitives,lower.sequencing,cg.core
 codegen/void/erase_run.k	params.passing	types.primitives,closures,lower.sequencing,cg.core
 codegen/void/field_run.k	layout.zst	generics.instantiation
+codegen/void/generic_pointer_deduced_run.k	expr.overloads	generics.instantiation,generics.unbounded,layout.zst,ptr.kinds
+codegen/void/generic_pointer_dependent_run.k	generics.instantiation	layout.zst,ptr.kinds,generics.unbounded
+codegen/void/generic_pointer_run.k	generics.instantiation	layout.zst,ptr.kinds,types.primitives
 codegen/void/generic_run.k	generics.instantiation	layout.zst,types.primitives,null.operators
 codegen/void/nullable_run.k	layout.zst	null.operators,generics.instantiation
 codegen/void/params_run.k	params.passing	types.primitives,lower.sequencing,closures,cg.core
@@ -6536,6 +6539,7 @@ sema/types/value_param_nested_type_arg_errors.k	generics.specialization	eval.con
 sema/types/void_cast.k	types.primitives	conv.casts
 sema/types/void_errors.k	types.primitives	ptr.kinds,ops.subscript,panic.sets
 sema/types/void_param_zst_arg.k	types.primitives	params.passing,expr.overloads
+sema/types/void_pointer_generic_errors.k	types.primitives	ptr.kinds,generics.instantiation
 sema/types/void_unit.k	types.primitives	stmt.bindings,params.passing
 sema/types/zst_classify.k	layout.zst	class.unions
 sema/types/zst_layout.k	layout.zst	

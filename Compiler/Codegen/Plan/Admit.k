@@ -325,6 +325,7 @@ extend EmitPlan {
         // one keeps the raw array).
         for var i: usize = 0; i < e->args.size(); ++i {
             self._note_array_record(e->args[i])
+            self._note_unit(e->args[i])
         }
 
         // A `<T: type>` instance (O36b): its body is checked by C++ alone, and a
@@ -481,8 +482,8 @@ extend EmitPlan {
         }
     }
 
-    /// `t`, a parameter's or local's type, is spelled as the unit class
-    /// (Speller::is_unit): the preamble defines it.
+    /// `t`, a parameter's or local's type or a Kairo template's argument, is
+    /// spelled as the unit class (Speller::is_unit): the preamble defines it.
     fn _note_unit(self, t: *Type?) {
         if Speller::is_unit(t) {
             self.needs_unit = true
@@ -532,7 +533,8 @@ extend EmitPlan {
                 for var i: usize = 0; i < r->args.size(); ++i {
                     self._note_lanes(*r->args.get(i))
                 }
-            } default { }
+            }
+            default { }
         }
     }
 
@@ -581,6 +583,7 @@ extend EmitPlan {
 
                     for var i: usize = 0; i < r->args.size(); ++i {
                         self._note_array_record(*r->args.get(i))
+                        self._note_unit(*r->args.get(i))
                         var n = need
                         if !self._arg_by_value(d, i) {
                             n = PlanNeed::Fwd
@@ -774,7 +777,8 @@ extend EmitPlan {
 
                     self._admit(bt->lang_decl, bneed)
                 }
-            } default { } // generic param, opaque: nothing to declare.
+            }
+            default { } // generic param, opaque: nothing to declare.
         }
     }
 
@@ -941,7 +945,8 @@ extend EmitPlan {
                     cast<Declarations::TypeAliasDecl>(unwrap!(rec))->aliased,
                     PlanNeed::Complete,
                 )
-            } default { }
+            }
+            default { }
         }
 
         // Nested types ride inside this definition. So do member aliases

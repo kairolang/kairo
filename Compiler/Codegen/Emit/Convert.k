@@ -815,7 +815,7 @@ extend EmitIR {
                 x = cast<ParenExpr>(x)->inner
             }
 
-            targs = self._spell.args_str(self._written_targs(unwrap!(x)))
+            targs = self._spell.args_of(self._written_targs(unwrap!(x)), d)
         }
 
         var *h? = dyn_cast_if_present<FunctionPointerType>(

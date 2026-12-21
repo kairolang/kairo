@@ -60,6 +60,7 @@ pub import Codegen::Spell::Operators
 pub import Codegen::Spell::Records
 pub import Codegen::Spell::Scopes
 pub import Codegen::Spell::Types
+pub import Codegen::Spell::VoidParams
 import Location::SourceRange::SourceRange
 import Support::NullAddr::unset_ptr
 
@@ -296,6 +297,11 @@ pub class Speller {
     /// TU's, and each answer reads the symbol table under its lock.
     prot var _segs_of: llvm::DenseMap<u64, u32>
     prot var _segs:    [[string]]
+    /// void_param_holds' answers, by declaration and parameter: 1 while it
+    /// is worked out, 2 no, 3 yes.
+    prot var _void_holds: llvm::DenseMap<u64, u8>
+    prot var _void_cycle: bool                    = false
+    prot var _void_depth: u32                     = 0
 
     fn Speller(self) { }
 

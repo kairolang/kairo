@@ -732,7 +732,7 @@ extend InterfaceEmitter {
                 self._at(d),
                 "template <> inline constexpr bool " + vt + "<" + self._spell->qual_name(
                     d,
-                ) + self._spell->args_str(e->args) + "> = false;",
+                ) + self._spell->instance_args(e) + "> = false;",
             )
         }
     }

@@ -352,8 +352,8 @@ extend EmitIR {
             if n->instance != &null && called_generic_closure(n) != &null {
                 self._cg->out()->spell(
                     n->callee->range,
-                    ".template operator()" + self._spell.args_str(
-                        unwrap!(n->instance)->args,
+                    ".template operator()" + self._spell.instance_args(
+                        n->instance,
                     ),
                 )
             }
@@ -594,8 +594,8 @@ extend EmitIR {
                 // the object's base list (`IntBox derives Box<i32>`).
                 var s = self._spell.qualifier(qt) + "::"
                 if inst != &null && f->generic_params.size() > 0 {
-                    s += "template " + self._spell.leaf(callee) + self._spell.args_str(
-                        inst->args,
+                    s += "template " + self._spell.leaf(callee) + self._spell.instance_args(
+                        inst,
                     )
                 } else {
                     s += self._spell.leaf(callee)
@@ -659,9 +659,9 @@ extend EmitIR {
             // `A::f<B>()` cannot deduce B, and they are what clang substitutes.
             var ta = ""
             if unwrap!(f)->generic_params.size() > 0 && inst != &null {
-                ta = self._spell.args_str(inst->args)
+                ta = self._spell.instance_args(inst)
             } else if self._spells_dep_args(n, f, callee) {
-                ta = self._spell.args_str(self._dep_list(n))
+                ta = self._spell.args_of(self._dep_list(n), callee)
             } else if inst == &null {
                 ta = self._written_args_str(
                     callee,
@@ -692,7 +692,7 @@ extend EmitIR {
                 && f->generic_params.size() > 0
                 && n->args.size() == 0
                 && n->dep_args.size() == f->generic_params.size() {
-                wq = self._spell.args_str(self._dep_list(n))
+                wq = self._spell.args_of(self._dep_list(n), callee)
             }
 
             if inst != &null && f != &null && f->generic_params.size() > 0 {
@@ -700,7 +700,7 @@ extend EmitIR {
                     s += "template "
                 }
 
-                s += self._spell.leaf(callee) + self._spell.args_str(inst->args)
+                s += self._spell.leaf(callee) + self._spell.instance_args(inst)
             } else if wq.size() > 0 {
                 // `G<A>::f<B>()` in a generic body: no instance, so
                 // the written arguments.
@@ -755,7 +755,7 @@ extend EmitIR {
             // A generic extension member's instance is `<ext args..., member args...>`.
             self._cg->out()->spell(
                 n->callee->range,
-                self._spell.qual_name(callee) + self._spell.args_str(inst->args),
+                self._spell.qual_name(callee) + self._spell.instance_args(inst),
             )
         } else if inst == &null
             && n->dep_args.size() > 0
@@ -775,8 +775,9 @@ extend EmitIR {
             // C++ cannot deduce at all.
             self._cg->out()->spell(
                 n->callee->range,
-                self._spell.qual_name(callee) + self._spell.args_str(
+                self._spell.qual_name(callee) + self._spell.args_of(
                     self._dep_list(n),
+                    callee,
                 ),
             )
         } else if last != &null
@@ -799,9 +800,9 @@ extend EmitIR {
             // (CallExpr::dep_args), the written ones being only a prefix.
             var ta = ""
             if inst != &null && !decl_is_imported(callee) {
-                ta = self._spell.args_str(inst->args)
+                ta = self._spell.instance_args(inst)
             } else if self._spells_dep_args(n, f, callee) {
-                ta = self._spell.args_str(self._dep_list(n))
+                ta = self._spell.args_of(self._dep_list(n), callee)
             } else {
                 var wl = self._written_targs(n->callee)
                 if wl.size() > 0 {
@@ -810,6 +811,9 @@ extend EmitIR {
                         &null,
                         &null,
                         decl_is_imported(callee),
+                        0,
+                        true,
+                        callee,
                     )
                 }
             }
@@ -2309,11 +2313,52 @@ extend EmitIR {
             return
         } // an lvalue binds to T& as is.
 
+        if self._unit_pointer_arg(a, pt, inst) {
+            return
+        }
+
         if param_is_plain_value(p) && self._value_arg(a, p, f, pt, inst) {
             return
         }
 
         self._value(a, pt, inst)
+    }
+
+    /// `a` bound to a `*T` parameter (`pt`) of an instance whose T is `void`
+    /// and holds an object (Speller::void_param_holds): the instance's `*T`
+    /// points at the unit class, and the argument, a `*void` as written, is
+    /// the opaque pointer, so it is converted. True when it emitted.
+    priv fn _unit_pointer_arg(self, a: *Expr, pt: *Type?, inst: *InstanceEntry?) -> bool {
+        if pt == &null || pt->canonical == &null || inst == &null {
+            return false
+        }
+
+        var *ptr? = dyn_cast_if_present<PointerType>(
+            canon_unqual(pt->canonical),
+        )
+
+        if ptr == &null {
+            return false
+        }
+
+        var *g? = dyn_cast_if_present<GenericParamType>(canon_unqual(unwrap!(ptr)->pointee))
+        if g == &null || unwrap!(g)->is_pack {
+            return false
+        }
+
+        if !Speller::is_unit(self._spell.subst_for(g, inst))
+            || !self._spell.void_param_holds(unwrap!(g)->owner, unwrap!(g)->param_index as usize) {
+            return false
+        }
+
+        self._cg->out()->spell(
+            a->range,
+            "static_cast<" + self._spell._type(pt, inst) + ">(",
+        )
+
+        self._value(a, pt, inst)
+        self._cg->out()->spell(a->range, ")")
+        return true
     }
 
     /// An array place bound to a parameter typed by a generic parameter

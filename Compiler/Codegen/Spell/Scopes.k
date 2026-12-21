@@ -968,7 +968,7 @@ extend Speller {
             v.push(r->args[i])
         }
 
-        var out = if (v.size() > 0) => (self.args_str(v)) else => self.spec_suffix(r->decl)
+        var out = if (v.size() > 0) => (self.args_of(v, r->decl)) else => self.spec_suffix(r->decl)
         if out.size() == 0 {
             out = "<>"
         }

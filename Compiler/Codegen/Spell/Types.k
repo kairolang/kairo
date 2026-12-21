@@ -2543,21 +2543,27 @@ extend Speller {
     /// element (pack_start, pack_elem). A `void` argument of a Kairo template is
     /// the unit class, C++ having no object of that type (`unit_void`: off for
     /// an ADT that holds the unit itself, EnumDecl::adt_void_unit); an imported
-    /// template (`raw_arrays`) was written against C++'s `void`.
+    /// template (`raw_arrays`) was written against C++'s `void`. With `of`, the
+    /// generic the arguments are for, a `void` its parameter only points to is
+    /// C++'s `void` (void_param_holds).
     fn args_str(self,
                 const args:      [*Type],
                 subst:           *InstanceEntry? = null,
                 scope:           *Decl? = null,
                 raw_arrays:      bool = false,
                 whole_pack_from: usize = 0,
-                unit_void:       bool = true) -> string {
+                unit_void:       bool = true,
+                of:              *Decl? = null) -> string {
         var s = "<"
         for var i: usize = 0; i < args.size(); ++i {
             if i > 0 {
                 s += ", "
             }
 
-            if unit_void && !raw_arrays && Speller::is_unit((args)[i]) {
+            if unit_void
+                && !raw_arrays
+                && Speller::is_unit((args)[i])
+                && (of == &null || self.void_param_holds(of, i)) {
                 s += Speller::unit_spelling()
                 continue
             }

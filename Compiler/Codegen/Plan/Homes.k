@@ -379,7 +379,7 @@ extend EmitPlan {
             var name = f"{pn}"
             lp->_spell.fold_sizes   = true
             lp->_spell.sizes_folded = 0
-            name += lp->_spell.args_str(ie->args)
+            name += lp->_spell.instance_args(ie)
             lp->_spell.fold_sizes = false
             var git       = by_name.find(kairo::sref(name))
             var g:  usize = 0
