@@ -25,6 +25,8 @@ import AST::EnumNiche::{
     adt_niche_payload_variant,
     adt_tag_niche_count,
     enum_niche_count,
+    niche_bool_count,
+    niche_is_bool,
 }
 import AST::LangItems::LowerTargets
 import AST::Node::Base::{
@@ -279,8 +281,23 @@ extend InterfaceEmitter {
         var at            = self._at(d)
         var nm            = self._spell->leaf(d)
         var generic       = Speller::template_params(d).size() > 0
+        // The niche-shaped forms' one payload field type.
+        var ft: *Type? = null
+        if en->adt_niche_shape {
+            var *pv = en->variants[adt_niche_payload_variant(en) as usize]
+            ft = pv->payload[0]->type_
+        }
+
+        var bool_field = niche_is_bool(ft)
         if en->adt_niche {
-            self._niche_record(en, lay, "struct " + nm + " {", false)
+            self._niche_record(
+                en,
+                lay,
+                "struct " + nm + " {",
+                false,
+                bool_field,
+            )
+
             return
         }
 
@@ -301,14 +318,35 @@ extend InterfaceEmitter {
         // so no instance Sema never saw (a generic body's) can disagree.
         var cond = self._niche_cond(en)
         var args = self._spec_args(d)
-        self._niche_record(
-            en,
-            lay,
-            self._spell->template_head(
-                d,
-            ) + "requires (" + cond + ") struct " + nm + "<" + args + "> {",
-            true,
-        )
+        if !bool_field {
+            self._niche_record(
+                en,
+                lay,
+                self._spell->template_head(
+                    d,
+                ) + "requires (" + cond + ") struct " + nm + "<" + args + "> {",
+                true,
+                false,
+            )
+        }
+
+        // A field that is `bool` here or at some instance: the form that
+        // stores a byte (_niche_record). The two constraints never both
+        // hold, `__kairo_niche<bool>` counting none.
+        var dependent = ft != &null && unwrap!(ft)->canonical != &null
+            && (unwrap!(unwrap!(ft)->canonical)->is_dependent()
+                || unwrap!(unwrap!(ft)->canonical)->is_instantiation_dependent())
+        if bool_field || dependent {
+            self._niche_record(
+                en,
+                lay,
+                self._spell->template_head(d) + "requires (" + self._bool_niche_cond(
+                    en,
+                ) + ") struct " + nm + "<" + args + "> {",
+                true,
+                true,
+            )
+        }
 
         // The zero-sized form (EnumDecl::adt_zst_spec): the field is
         // zero-sized and the niche form is not taken, so the payload sits in
@@ -526,12 +564,12 @@ extend InterfaceEmitter {
 
         self._cg->out()->spell(
             at,
-            nm.copy() + "(::" + LowerTargets::niche_ctor_tag() + ", " + w + " i) noexcept" + tset + " {}",
+            "constexpr " + nm + "(::" + LowerTargets::niche_ctor_tag() + ", " + w + " i) noexcept" + tset + " {}",
         )
 
         self._cg->out()->spell(
             at,
-            "static bool " + LowerTargets::niche_test() + "(const " + nm + "& v, " + w + " i) noexcept { return " + tget + "; }",
+            "static constexpr bool " + LowerTargets::niche_test() + "(const " + nm + "& v, " + w + " i) noexcept { return " + tget + "; }",
         )
 
         self._friends(d)
@@ -565,6 +603,13 @@ extend InterfaceEmitter {
         return "::" + LowerTargets::niche_trait() + "<" + ft + ">::" + LowerTargets::niche_trait_count() + " >= " + f"{adt_niche_dataless(en)}" + " && __is_trivially_copyable(" + ft + ") && __is_trivially_destructible(" + ft + ")"
     }
 
+    /// _niche_cond for a `bool` field, whose spare values are the byte's
+    /// (EnumNiche::niche_bool_count), not its type's.
+    priv fn _bool_niche_cond(self, en: *Declarations::EnumDecl) -> string {
+        var ft = self._niche_field_spelling(en)
+        return "__is_same(__remove_cv(" + ft + "), bool) && ::" + LowerTargets::bool_niche() + "::" + LowerTargets::niche_trait_count() + " >= " + f"{adt_niche_dataless(en)}"
+    }
+
     /// The C++ type of a niche-shaped ADT's one payload field, spelled in the
     /// enum's own scope (a generic one's in terms of its parameters).
     priv fn _niche_field_spelling(self, en: *Declarations::EnumDecl) -> string {
@@ -583,11 +628,20 @@ extend InterfaceEmitter {
     /// written. The record still declares `__kairo_Tag` for
     /// `__kairo_which()`, and answers the niche trait itself: a niche-filled
     /// ADT holding this one uses the field's patterns past these.
+    ///
+    /// `byte_slot`: the field is a `bool`, which cannot hold a pattern. The
+    /// payload struct then shares a union with an `unsigned char`: a dataless
+    /// variant writes the byte, and every test and `==` reads it through
+    /// `__kairo_byte_of()`, so a `bool` is read only where one was stored.
+    /// At run time that is the object's one byte. A constant evaluation may
+    /// only read the union's active member, which
+    /// `__builtin_constant_p` tells apart without an error.
     priv fn _niche_record(self,
                           en:         *Declarations::EnumDecl,
                           lay:        *Declarations::StructDecl,
                           const head: string,
-                          spec:       bool) {
+                          spec:       bool,
+                          byte_slot:  bool) {
         var d:   *Decl = en
         var at         = self._at(d)
         var nm         = self._spell->leaf(d)
@@ -597,10 +651,15 @@ extend InterfaceEmitter {
         var ft         = self._niche_field_spelling(en)
         var mem        = self._spell->leaf(pv->adt_member)
         var fnm        = self._spell->leaf(fld)
-        var nt         = "::" + LowerTargets::niche_trait() + "<" + ft + ">::"
-        var w          = builtin_info(BuiltinKind::U64)->cxx.copy()
-        var dl         = adt_niche_dataless(en)
-        var tt         = LowerTargets::adt_tag_type()
+        var nt = if (byte_slot) => ("::" + LowerTargets::bool_niche() + "::")
+                 else => "::" + LowerTargets::niche_trait() + "<" + ft + ">::"
+        // What a pattern is written to, and what a test reads.
+        var slot = if (byte_slot) => (LowerTargets::niche_byte()) else => mem.copy()
+        var read = if (byte_slot) => (LowerTargets::niche_byte_of() + "()")
+                   else => mem.copy() + "." + fnm
+        var w  = builtin_info(BuiltinKind::U64)->cxx.copy()
+        var dl = adt_niche_dataless(en)
+        var tt = LowerTargets::adt_tag_type()
         self._cg->out()->spell(at, head)
 
         var *dc = lay
@@ -618,10 +677,21 @@ extend InterfaceEmitter {
             self._tag_enum_with_record(en, nd)
         }
 
-        self._cg->out()->spell(
-            at,
-            self._spell->leaf(self._payload_struct_of(pv)) + " " + mem + ";",
-        )
+        var stored = self._spell->leaf(self._payload_struct_of(pv)) + " " + mem + ";"
+        if byte_slot {
+            var oct = builtin_info(BuiltinKind::U8)->cxx.copy()
+            self._cg->out()->spell(
+                at,
+                "union { " + stored + " " + oct + " " + slot + "; };",
+            )
+
+            self._cg->out()->spell(
+                at,
+                "constexpr " + oct + " " + LowerTargets::niche_byte_of() + "() const noexcept { if (__builtin_is_constant_evaluated()) return __builtin_constant_p(" + slot + ") ? " + slot + " : static_cast<" + oct + ">(" + mem + "." + fnm + "); return *reinterpret_cast<const " + oct + "*>(this); }",
+            )
+        } else {
+            self._cg->out()->spell(at, stored)
+        }
 
         // A generic ADT's flags, which the Null surface's constraints
         // read: true by the specialization's own constraint.
@@ -648,7 +718,17 @@ extend InterfaceEmitter {
             if Declarations::adt_role_is_nullable(m->adt_role) {
                 self._cg->out()->spell(
                     mat,
-                    self._niche_nullable_member(en, m, nm, nt, mem, fnm, ft),
+                    self._niche_nullable_member(
+                        en,
+                        m,
+                        nm,
+                        nt,
+                        mem,
+                        fnm,
+                        ft,
+                        slot,
+                        read,
+                    ),
                 )
 
                 continue
@@ -677,7 +757,7 @@ extend InterfaceEmitter {
                     } else {
                         self._cg->out()->spell(
                             mat,
-                            "constexpr " + nm + "(" + vt + ")" + nx + " : " + mem + "{" + nt + LowerTargets::niche_trait_pattern() + "(" + f"{adt_niche_pattern_of(en, m->adt_variant)}" + ")} {}",
+                            "constexpr " + nm + "(" + vt + ")" + nx + " : " + slot + "{" + nt + LowerTargets::niche_trait_pattern() + "(" + f"{adt_niche_pattern_of(en, m->adt_variant)}" + ")} {}",
                         )
                     }
                 } case Declarations::AdtRole::CopyCtor {
@@ -719,7 +799,7 @@ extend InterfaceEmitter {
                             continue
                         }
 
-                        s += nt.copy() + LowerTargets::niche_trait_test() + "(" + mem + "." + fnm + ", " + f"{adt_niche_pattern_of(en, (k as u32))}" + ") ? " + tt + "::" + self._tag_leaf(
+                        s += nt.copy() + LowerTargets::niche_trait_test() + "(" + read + ", " + f"{adt_niche_pattern_of(en, (k as u32))}" + ") ? " + tt + "::" + self._tag_leaf(
                             en,
                             en->variants[k],
                         ) + " : "
@@ -753,12 +833,12 @@ extend InterfaceEmitter {
 
         self._cg->out()->spell(
             at,
-            "constexpr " + nm + "(::" + LowerTargets::niche_ctor_tag() + ", " + w + " i) noexcept : " + mem + "{" + nt + LowerTargets::niche_trait_pattern() + "(" + f"{dl}" + " + i)} {}",
+            "constexpr " + nm + "(::" + LowerTargets::niche_ctor_tag() + ", " + w + " i) noexcept : " + slot + "{" + nt + LowerTargets::niche_trait_pattern() + "(" + f"{dl}" + " + i)} {}",
         )
 
         self._cg->out()->spell(
             at,
-            "static constexpr bool " + LowerTargets::niche_test() + "(const " + nm + "& v, " + w + " i) noexcept { return " + nt + LowerTargets::niche_trait_test() + "(v." + mem + "." + fnm + ", " + f"{dl}" + " + i); }",
+            "static constexpr bool " + LowerTargets::niche_test() + "(const " + nm + "& v, " + w + " i) noexcept { return " + nt + LowerTargets::niche_trait_test() + "(v." + read + ", " + f"{dl}" + " + i); }",
         )
 
         self._friends(d)
@@ -795,21 +875,24 @@ extend InterfaceEmitter {
     }
 
     /// The Null lang item's surface over the niche-filled record: null is
-    /// pattern 0 in the field, present is any other value, `==` is the
-    /// field's own (two nulls hold the same pattern).
+    /// pattern 0 in the field, present is any other value, `==` is that of
+    /// what a test reads, `read` (two nulls hold the same pattern), and a
+    /// pattern is written to `slot` (_niche_record).
     priv fn _niche_nullable_member(self,
-                                   en:        *Declarations::EnumDecl,
-                                   m:         *Declarations::FunctionDecl,
-                                   const nm:  string,
-                                   const nt:  string,
-                                   const mem: string,
-                                   const fnm: string,
-                                   const ft:  string) -> string {
+                                   en:         *Declarations::EnumDecl,
+                                   m:          *Declarations::FunctionDecl,
+                                   const nm:   string,
+                                   const nt:   string,
+                                   const mem:  string,
+                                   const fnm:  string,
+                                   const ft:   string,
+                                   const slot: string,
+                                   const read: string) -> string {
         var at        = self._at(m)
         var d:  *Decl = en
         var nx        = self._adt_noexcept()
         var val       = LowerTargets::nullable_value()
-        var nul = mem.copy() + "{" + nt + LowerTargets::niche_trait_pattern() + "(0)} {}"
+        var nul = slot.copy() + "{" + nt + LowerTargets::niche_trait_pattern() + "(0)} {}"
         match m->adt_role {
             case Declarations::AdtRole::NullDefault {
                 return "constexpr " + nm + "()" + nx + " : " + nul
@@ -834,7 +917,7 @@ extend InterfaceEmitter {
             } case Declarations::AdtRole::ValueMove {
                 return "constexpr " + nm + "(" + ft + "&& v)" + nx + " : " + mem + "{static_cast<" + ft + "&&>(v)} {}"
             } case Declarations::AdtRole::IsNull {
-                return "constexpr bool " + LowerTargets::nullable_is_null() + "() const" + nx + " { return " + nt + LowerTargets::niche_trait_test() + "(" + mem + "." + fnm + ", 0); }"
+                return "constexpr bool " + LowerTargets::nullable_is_null() + "() const" + nx + " { return " + nt + LowerTargets::niche_trait_test() + "(" + read + ", 0); }"
             } case Declarations::AdtRole::ValueRef {
                 return "constexpr " + ft + "& " + val + "()" + nx + " { return " + mem + "." + fnm + "; }"
             } case Declarations::AdtRole::ValueCref {
@@ -842,7 +925,7 @@ extend InterfaceEmitter {
             } case Declarations::AdtRole::Equal {
                 return "constexpr bool operator==(const " + nm + "& o) const" + nx + " " + self._payload_eq_constraint(
                     ft,
-                ) + " { return " + mem + "." + fnm + " == o." + mem + "." + fnm + "; }"
+                ) + " { return " + read + " == o." + read + "; }"
             } default {
                 0
             }

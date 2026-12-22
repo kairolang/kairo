@@ -182,6 +182,8 @@ import AST::EnumNiche::{
     adt_tag_niche_count,
     enum_niche_count,
     enum_niche_kind,
+    niche_bool_count,
+    niche_is_bool,
     plain_enum_storage,
 }
 import AST::Kind::DeclKind::to_string
@@ -653,7 +655,7 @@ pub class EnumLayoutQuery {
     /// destroyed, which keeps every special member trivial. InterfaceEmitter
     /// writes C++'s side of it as the specialization's constraint.
     fn niche_verdict(self, en: *Declarations::EnumDecl?, ft: *Type?) -> LifecycleTri {
-        var n = self.niche_of(ft)
+        var n = self._field_niche(ft)
         if n == niche_unknown() {
             return LifecycleTri::Unknown
         }
@@ -663,6 +665,38 @@ pub class EnumLayoutQuery {
         }
 
         return self.trivial(ft)
+    }
+
+    /// The patterns a niche-filled record can put in its field of type
+    /// `ft`: niche_of's, except for a `bool`, which the record stores in a
+    /// byte of its own (EnumNiche::niche_is_bool).
+    priv fn _field_niche(self, ft: *Type?) -> u64 {
+        return if (niche_is_bool(ft)) => (niche_bool_count()) else => self.niche_of(ft)
+    }
+
+    /// A niche-filled value of type `t` keeps its patterns in a `bool`'s
+    /// byte, itself or through the niche-filled ADTs it nests. No Kairo
+    /// lvalue may read that byte, so such a value answers `__kairo_which()`.
+    priv fn _bool_niche(self, t: *Type?) -> bool {
+        if niche_is_bool(t) {
+            return true
+        }
+
+        if t == &null || t->canonical == &null {
+            return false
+        }
+
+        var *c? = canon_unqual(t->canonical)
+        if isa_and_present<NullableType>(c) {
+            var *inner = cast<NullableType>(unwrap!(c))->inner
+            return self.niche_verdict(self.sc->nullable_enum(), inner) == LifecycleTri::Yes
+                && self._bool_niche(inner)
+        }
+
+        var *en? = self.adt_of(t)
+        return en != &null
+            && self.shape_at(t) == AdtShape::Niche
+            && self._bool_niche(self._niche_field_type(self.tu.as_value(t), en))
     }
 
     /// # niche_of
@@ -678,8 +712,10 @@ pub class EnumLayoutQuery {
     ///                                          patterns its dataless use
     ///   anything else                          none
     ///
-    /// `bool` is not a row: a C++ `bool` cannot hold 2, so it needs a
-    /// storage override first. A record's first niche-bearing field (the
+    /// `bool` is not a row: a C++ `bool` cannot hold 2. A niche-filled
+    /// record whose field is one stores a byte instead (_field_niche), so
+    /// that record, a `bool?` among them, has the byte's spare values. A
+    /// record's first niche-bearing field (the
     /// spec's struct row) is answered by niche_of_record, which no layout
     /// reads yet: C++ can only build a record holding a pattern by
     /// aggregate initialization, which most Kairo records do not allow.
@@ -711,7 +747,7 @@ pub class EnumLayoutQuery {
                 return adt_tag_niche_count(unwrap!(nd))
             }
 
-            var n    = self.niche_of(inner)
+            var n    = self._field_niche(inner)
             var used = adt_niche_dataless(unwrap!(nd))
             return if (n > used) => (n - used) else => 0
         }
@@ -753,7 +789,7 @@ pub class EnumLayoutQuery {
                     return adt_tag_niche_count(en)
                 } case AdtShape::Niche {
                     var *inner? = self._niche_field_type(c, en)
-                    var n       = self.niche_of(inner)
+                    var n       = self._field_niche(inner)
                     if n == niche_unknown() {
                         return n
                     }
@@ -3742,7 +3778,7 @@ pub class EnumLayoutQuery {
 
         match self.shape_at(x->type_) {
             case AdtShape::Niche {
-                return &null
+                return if (self._bool_niche(x->type_)) => (self._which(at, x, en)) else => &null
             } case AdtShape::Opaque {
                 return self._which(at, x, en)
             } default {

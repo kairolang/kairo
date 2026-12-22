@@ -1665,6 +1665,7 @@ codegen/enums/dotted_left_xmod/main.k	enum.plain	mod.import-forms,enum.adt
 codegen/enums/dotted_operands.k	enum.plain	ops.builtin,expr.literals
 codegen/enums/dotted_plain.k	enum.plain	expr.literals
 codegen/enums/niche.k	null.layout	enum.adt,cxx.view
+codegen/enums/niche_const.k	null.layout	enum.adt,generics.instantiation
 codegen/enums/niche_of.k	null.layout	intrinsics,expr.type-queries
 codegen/enums/niche_of_generic.k	null.layout	generics.instantiation,sema.core
 codegen/enums/no_zero_default_run.k	enum.plain	life.init,match.patterns
@@ -2569,6 +2570,7 @@ codegen/nullable/duck_annotated_local_unwrap_run.k	null.narrowing	generics.unbou
 codegen/nullable/duck_coalesce_untyped_lhs.k	null.operators	generics.unbounded
 codegen/nullable/duck_instance_nullable_upcast_run.k	null.operators	generics.unbounded,class.crtp,conv.primitive,ptr.kinds
 codegen/nullable/duck_narrowed_compare_run.k	null.narrowing	generics.unbounded,class.crtp,null.operators
+codegen/nullable/eval_tagged_niche.k	null.layout	enum.adt
 codegen/nullable/finally_narrowed_before.k	null.narrowing	finally,ptr.kinds
 codegen/nullable/finally_narrowed_inside.k	null.narrowing	finally,ptr.kinds
 codegen/nullable/fixed_array_nullable_run.k	null.operators	arrays,enum.adt,expr.literals,storage.globals

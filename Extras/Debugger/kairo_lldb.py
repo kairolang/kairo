@@ -222,10 +222,13 @@ def adt_summary(valobj, internal_dict):
 
 def _niche_null(v):
     """True when v holds the niche a tagless T? stores null as (Lib/builtin/module.k,
-    __builtin_niche_of): a null pointer, a value past a plain enum's or an ADT
-    tag's range, or a record whose first field holds one."""
+    __builtin_niche_of): a null pointer, a byte past false and true in a bool's
+    place, a value past a plain enum's or an ADT tag's range, or a record whose
+    first field holds one."""
     t = v.GetType().GetCanonicalType()
     tc = t.GetTypeClass()
+    if t.GetBasicType() == lldb.eBasicTypeBool:
+        return v.GetData().GetUnsignedInt8(lldb.SBError(), 0) > 1
     if tc == lldb.eTypeClassPointer:
         return v.GetValueAsUnsigned() == 0
     if tc == lldb.eTypeClassEnumeration:

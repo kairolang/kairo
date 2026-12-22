@@ -179,6 +179,8 @@ def _niche_null(v):
     s = _strip(v.type)
     if s.code == gdb.TYPE_CODE_PTR:
         return int(v) == 0
+    if s.code == gdb.TYPE_CODE_BOOL:
+        return int(v) > 1
     if s.code == gdb.TYPE_CODE_ENUM:
         return int(v) not in _enum_values(s).values()
     if s.code == gdb.TYPE_CODE_STRUCT:

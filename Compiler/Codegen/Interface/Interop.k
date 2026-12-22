@@ -1457,6 +1457,8 @@ extend InterfaceEmitter {
         taken.push(LowerTargets::adt_which())
         taken.push(LowerTargets::niche_count())
         taken.push(LowerTargets::niche_test())
+        taken.push(LowerTargets::niche_byte())
+        taken.push(LowerTargets::niche_byte_of())
         // The Null surface's names are not reserved (`is_null`), so
         // only the record that has that surface takes them.
         for var i: usize = 0; i < lay->methods.size(); ++i {

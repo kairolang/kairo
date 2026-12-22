@@ -85,6 +85,25 @@ pub fn niche_word_values(b: BuiltinKind) -> u64 {
     return (1 as u64) << (bits as u64)
 }
 
+/// `t` is `bool`, qualified or not: the one niche field whose own type cannot
+/// hold a spare value (a C++ `bool` holding 2 is undefined behaviour), so a
+/// niche-filled record stores it in a byte beside the payload
+/// (InterfaceEmitter) and nothing else reads a niche out of a `bool`.
+pub fn niche_is_bool(t: *Type?) -> bool {
+    if t == &null || t->canonical == &null {
+        return false
+    }
+
+    var *c? = canon_unqual(t->canonical)
+    return c != &null && isa<BuiltinType>(c) && cast<BuiltinType>(c)->builtin == BuiltinKind::Bool
+}
+
+/// The spare values of that byte: all of them past `false` and `true`, the
+/// rule a closed two-variant `u8` enum follows.
+pub fn niche_bool_count() -> u64 {
+    return niche_word_values(BuiltinKind::U8) - 2
+}
+
 /// The builtin kind `t` canonicalizes to, when it is an integer.
 pub fn niche_int_kind(t: *Type?, out: *BuiltinKind) -> bool {
     if t == &null || t->canonical == &null {

@@ -17,7 +17,10 @@
 ffi "c++" import "vector"
 
 import AST::DeclFacts
-import AST::EnumNiche::enum_has_niche_trait
+import AST::EnumNiche::{
+    enum_has_niche_trait,
+    niche_bool_count,
+}
 import AST::LangItems::{
     LangMembers,
     LowerTargets,
@@ -1686,6 +1689,9 @@ extend InterfaceEmitter {
     /// answer (`__kairo_niche_count`, its `(__kairo_np, i)` constructor and
     /// `__kairo_niche_test`). A plain enum's is specialized after it
     /// (_enum_niche_trait). EnumLayoutQuery::niche_of is the same table.
+    /// `bool` counts none, a C++ `bool` holding no pattern; a niche-filled
+    /// record over one stores a byte and takes its patterns from
+    /// `__kairo_bool_niche` (_niche_record).
     priv fn _niche_helpers(self, header: bool) {
         var at = self._tu_at()
         var w  = builtin_info(BuiltinKind::U64)->cxx.copy()
@@ -1719,6 +1725,13 @@ extend InterfaceEmitter {
             "template <class T> struct " + nt + " { static constexpr " + w + " " + c + " = 0; };",
         )
 
+        // A `const` type argument holds the patterns of the type, as Sema counts it.
+        self._cg->out()->brk()
+        self._cg->out()->spell(
+            at,
+            "template <class T> struct " + nt + "<const T> : " + nt + "<T> {};",
+        )
+
         self._cg->out()->brk()
         self._cg->out()->spell(
             at,
@@ -1729,6 +1742,14 @@ extend InterfaceEmitter {
         self._cg->out()->spell(
             at,
             "template <class T> requires requires { T::" + LowerTargets::niche_count() + "; } struct " + nt + "<T> { static constexpr " + w + " " + c + " = T::" + LowerTargets::niche_count() + "; static constexpr T " + pt + "(" + w + " i) noexcept { return T(::" + np + "{}, i); } " + "static constexpr bool " + ts + "(const T& v, " + w + " i) noexcept { return T::" + LowerTargets::niche_test() + "(v, i); } };",
+        )
+
+        self._cg->out()->brk()
+        var oct  = builtin_info(BuiltinKind::U8)->cxx.copy()
+        var past = "static_cast<" + oct + ">(2 + i)"
+        self._cg->out()->spell(
+            at,
+            "struct " + LowerTargets::bool_niche() + " { static constexpr " + w + " " + c + " = " + f"{niche_bool_count()}" + "; static constexpr " + oct + " " + pt + "(" + w + " i) noexcept { return " + past + "; } static constexpr bool " + ts + "(" + oct + " v, " + w + " i) noexcept { return v == " + past + "; } };",
         )
 
         self._cg->out()->brk()

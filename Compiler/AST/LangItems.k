@@ -4827,8 +4827,8 @@ pub class LowerTargets {
 
     /// A name the ADT record declares itself, spelled as C++ sees it: the
     /// tag, its enum, the tag-only member of a prefix layout, the site slot,
-    /// the union alignment, a generic ADT's flags, the member functions and
-    /// the niche pair. A payload member must not be one of them.
+    /// the union alignment, a generic ADT's flags, the member functions, the
+    /// niche pair and a `bool` niche's byte and its reader. A payload member must not be one of them.
     pub static fn adt_record_member(const n: string) -> bool {
         return n == LowerTargets::adt_tag_field()
             || n == LowerTargets::adt_tag_type()
@@ -4845,6 +4845,8 @@ pub class LowerTargets {
             || n == LowerTargets::adt_which()
             || n == LowerTargets::niche_count()
             || n == LowerTargets::niche_test()
+            || n == LowerTargets::niche_byte()
+            || n == LowerTargets::niche_byte_of()
     }
 
     /// The payload member of variant `v`, and its type below. A variant
@@ -5014,6 +5016,22 @@ pub class LowerTargets {
 
     pub static fn niche_test() -> string {
         return "__kairo_niche_test"
+    }
+
+    /// The preamble's patterns of a `bool`'s byte, the trait's shape for a
+    /// niche field no C++ `bool` can hold them in.
+    pub static fn bool_niche() -> string {
+        return "__kairo_bool_niche"
+    }
+
+    /// The byte a niche-filled record over a `bool` shares with its payload,
+    /// and the function every test reads it through.
+    pub static fn niche_byte() -> string {
+        return "__kairo_null_byte"
+    }
+
+    pub static fn niche_byte_of() -> string {
+        return "__kairo_null_byte_of"
     }
 
     pub static fn adt_which() -> string {
