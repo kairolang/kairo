@@ -770,12 +770,11 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             fp = cast<FunctionPointerType>(unwrap!(canon_unqual(fp->canonical)))
         }
 
+        // A dependent result (a generic body) is recorded for that body's
+        // instances at every use, the cached one included.
         if fp->panic_result != &null {
+            self._dep(fp->panic_result)
             return fp->panic_result
-        }
-
-        if fp->is_dependent() || fp->is_instantiation_dependent() {
-            return &null
         }
 
         for var i: usize = 0; i < fp->params.size(); ++i {
@@ -799,6 +798,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         )
 
         fp->panic_result = r
+        self._dep(r)
         return r
     }
 

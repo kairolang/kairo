@@ -19,6 +19,10 @@
 ///     computed from the parameters with no `self` (SC459E). A constructor
 ///     with no clause gives no lengths, so calling it is SC458E.
 ///
+///     A runtime array has no pointer either: `&a` of one is SC415E, as
+///     `*[T; n]` written as a type is (Sema/Resolve/TypeResolve.k). An `&`
+///     that marks an `@inout` argument takes no address.
+///
 ///   Phase: CHECKS, before FeatureGateCheck. Reads canonical types only.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
@@ -34,6 +38,7 @@ import AST::DeclFacts::{
     decl_is_ctor,
     decl_name,
 }
+import AST::ExprFacts::runtime_array_of
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -51,7 +56,10 @@ import AST::Node::Declarations::{
     ParamDecl,
     TransferKind,
 }
-import AST::Node::Expressions::CallExpr
+import AST::Node::Expressions::{
+    CallExpr,
+    UnaryOperatorExpr,
+}
 import AST::Node::Types::{
     ChainType,
     FixedArrayType,
@@ -73,8 +81,11 @@ import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
+import Sema::Resolve::TypeResolve::report_runtime_array_pointer
 import Sema::SemaContext::SemaContext
+import Sema::Type::TypeUtil::TypeUtil
 import Support::NullAddr::is_null_addr
+import Token::TokenKind::TokenKind
 
 pub class RuntimeShapeCheck derives RecursiveASTVisitor<RuntimeShapeCheck> {
     pub var sc: *SemaContext
@@ -144,6 +155,38 @@ pub class RuntimeShapeCheck derives RecursiveASTVisitor<RuntimeShapeCheck> {
         if n->shape_at.is_valid() {
             self._shape_clause(n)
         }
+
+        return true
+    }
+
+    fn visit_unary_operator_expr(self, n: *UnaryOperatorExpr) -> bool {
+        if n->op_token.kind != TokenKind::OpAmp
+            || !n->is_prefix()
+            || n->is_mode_marker
+            || n->is_poisoned()
+            || is_null_addr(n->operand)
+            || n->operand->type_ == &null {
+            return true
+        }
+
+        var *a? = runtime_array_of(n->operand->type_)
+        if a == &null {
+            return true
+        }
+
+        // An array of runtime arrays has no element type to spell.
+        var view = ""
+        var tu   = TypeUtil(self.sc)
+        if runtime_array_of(a->element) == &null {
+            view = f"{self.sc->ctx->sm->get_text(n->operand->range)} as [{tu.str(a->element)};]"
+        }
+
+        report_runtime_array_pointer(
+            self.sc,
+            n->range,
+            view,
+            "take a slice of the array",
+        )
 
         return true
     }

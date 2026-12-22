@@ -320,6 +320,27 @@ import Token::TokenKind::{
     is_annotation,
 }
 
+/// SC415E at `at`: a pointer to a runtime array would not carry its length.
+/// `view` is the slice to use in place of `at`, or empty where none can be
+/// spelled.
+pub fn report_runtime_array_pointer(sc:          *SemaContext,
+                                    at:          SourceRange,
+                                    const view:  string,
+                                    const title: string) {
+    var b = sc->diag->report(
+        DiagID::SC415E,
+        at.start,
+        "a pointer to a runtime-sized array has no length; take a slice",
+    )
+
+    b.first(at)
+    if view.size() > 0 {
+        b.fix(at, view.copy(), title.copy())
+    }
+
+    b.emit()
+}
+
 /// One generic-parameter scope on T's lexical stack. Generic params are
 /// NOT in any symbol table (they come off the declaring node), so T
 /// keeps its own stack exactly as N keeps a locals stack.
@@ -1524,21 +1545,19 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         var arr = self.sc->ctx->sm->get_text(unwrap!(e)->range)
         if isa<PointerType>(n) {
-            var b = self.sc->diag->report(
-                DiagID::SC415E,
-                n->range.start,
-                "a pointer to a runtime-sized array has no length; take a slice",
-            )
-
-            b.first(n->range)
             // the written array's element: the canonical one has no source text
+            var view = ""
             var *wa? = dyn_cast<FixedArrayType>(unwrap!(e))
             if wa != &null && wa->element->range.is_valid() {
-                var el = self.sc->ctx->sm->get_text(wa->element->range)
-                b.fix(n->range, f"[{el};]", f"view '{arr}' through a slice")
+                view = f"[{self.sc->ctx->sm->get_text(wa->element->range)};]"
             }
 
-            b.emit()
+            report_runtime_array_pointer(
+                self.sc,
+                n->range,
+                view,
+                f"view '{arr}' through a slice",
+            )
         } else {
             self.sc->diag->report(
                 DiagID::SC416E,

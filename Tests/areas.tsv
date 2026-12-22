@@ -1287,6 +1287,7 @@ codegen/arrays/repeat_count_computed_run.k	arrays	eval.constants,expr.literals
 codegen/arrays/repeat_count_generic_run.k	arrays	expr.literals,eval.constants,lib.vector
 codegen/arrays/runtime_2d_bounds_fail.k	arrays	panic.crash,lib.bounds
 codegen/arrays/runtime_2d_run.k	arrays	iter.for-loops,params.passing
+codegen/arrays/runtime_array_amp_marker_run.k	arrays	params.passing
 codegen/arrays/runtime_array_element_drops_run.k	arrays	expr.literals,life.destruction
 codegen/arrays/runtime_array_elements_run.k	arrays	params.passing,closures
 codegen/arrays/runtime_bounds_fail.k	arrays	panic.crash,lib.bounds
@@ -2828,7 +2829,9 @@ codegen/panic/generators_set_spelling.k	panic.lowering	generators,cxx.templates
 codegen/panic/generators_stored.k	panic.lowering	generators,iter.for-loops,panic.try-catch
 codegen/panic/generators_virtual.k	panic.lowering	generators,class.virtual,panic.try-catch
 codegen/panic/generators_widen.k	panic.lowering	generators,panic.try-catch
+codegen/panic/generic_closure_panics_forms_run.k	panic.lowering	panic.sets
 codegen/panic/generic_closure_panics_run.k	panic.lowering	move.check
+codegen/panic/generic_closure_set_param.k	panic.sets	diag.rendering
 codegen/panic/generic_extension_result.k	panic.lowering	extend,generics.instantiation
 codegen/panic/generic_return_moves_run.k	panic.lowering	move.check
 codegen/panic/generics.k	panic.sets	generics.instantiation,panic.lowering,iface.conformance
@@ -4992,6 +4995,7 @@ sema/check/requires_member_move_reuse.k	move.check	requires,generics.instantiati
 sema/check/requires_or_bound_member_note.k	requires	resolve.members,diag.rendering
 sema/check/requires_or_bound_note.k	requires	generics.unbounded,eval.if,conv.casts,diag.rendering
 sema/check/requires_typeof_reject.k	requires	expr.type-queries,resolve.members
+sema/check/runtime_array_address.k	arrays	layout.zst
 sema/check/runtime_array_alias.k	arrays	eval.constants
 sema/check/runtime_array_copy.k	arrays	sema.unsupported
 sema/check/runtime_array_ffi_value.k	arrays	ffi.declarations

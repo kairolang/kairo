@@ -38,10 +38,6 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// Inside a generic function the type inferred for the variable leaves out
-// the closure's panic(...), so the backend finds no conversion from the
-// closure to it.
-// XFAIL: *
 // RUN: rm -rf %t.d %t.exe
 // RUN: %kairo %s -o %t.exe --cache-dir %t.d
 // RUN: %t.exe | %FileCheck %s --match-full-lines

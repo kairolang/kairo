@@ -241,6 +241,9 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     priv var _fn_stack: [*Declarations::FunctionDecl]
     /// Structural conformance rows already held to their requirements' sets.
     priv var _rows_done: llvm::DenseSet<u64>
+    /// The name of the last variable met: where a `fn` type inferred for
+    /// one, which nobody wrote, is reported.
+    priv var _var_at: SourceRange
 
     fn PanicEffectChecking(self, sc: *SemaContext) {
         self.sc  = sc
@@ -639,6 +642,8 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         if is_null_addr(v) || v->is_poisoned() {
             return true
         }
+
+        self._var_at = v->name.range
 
         // A panic result held in a variable (`var c = e`, e a bare `catch`
         // binding): §1.1 keeps that for a later `var p: panic`. The arm's
@@ -1733,7 +1738,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
 
             if unwrap!(t->canonical)->is_dependent() || unwrap!(t->canonical)->is_instantiation_dependent() {
                 self._gate(
-                    t->range,
+                    if (t->range.start.is_valid()) => (t->range) else => self._var_at,
                     "a 'fn' type's panic set that depends on a generic parameter",
                 )
 
