@@ -833,6 +833,7 @@ cli/katar/archive_not_a_file.k	tools.katar	-
 cli/katar/forged_count.k	tools.katar	-
 cli/katar/link_confinement.k	tools.katar	-
 cli/katar/link_swap.k	tools.katar	-
+cli/katar/links_wine_run.k	tools.katar	-
 cli/katar/messages_text.k	tools.katar	fmt.fstrings,cxx.std-containers
 cli/katar/overwrite.k	tools.katar	-
 cli/katar/path_traversal.k	tools.katar	-

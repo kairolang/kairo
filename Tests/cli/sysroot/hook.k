@@ -34,6 +34,6 @@ fn main() -> i32 { return 0 }
 // ENSURE: error [P009E]:
 // ENSURE-NOT: P008W
 //
-// RUN: { env KAIRO_SYSROOT_CACHE=%t/empty %kairo %s --type-check-only --target=riscv32-linux-musl 2>&1 || true; } | %FileCheck %s --check-prefix=NOSHARE
+// RUN: { env -u KAIRO_SYSROOT_SHARE KAIRO_SYSROOT_CACHE=%t/empty %kairo %s --type-check-only --target=riscv32-linux-musl 2>&1 || true; } | %FileCheck %s --check-prefix=NOSHARE
 // NOSHARE-NOT: building sysroot
 // NOSHARE: warning [P008W]: no sysroot found for target 'riscv32-linux-musl'
