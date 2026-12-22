@@ -851,12 +851,12 @@ pub class InterfaceEmitter {
 
             self._zst_helpers(header)
             self.written.set(HelperBlock::Zst)
-            if self.written.has(HelperBlock::DmTrait) {
-                self._zst_dm_specs()
-            }
-
             if header {
                 self._cg->out()->directive(self._tu_at(), "#endif")
+            }
+
+            if self.written.has(HelperBlock::DmTrait) {
+                self._zst_dm_specs(header)
             }
 
             self._cg->out()->unanchored(false)

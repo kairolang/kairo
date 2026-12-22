@@ -4089,7 +4089,9 @@ pub fn ctor_own_field_write(sc: *SemaContext, fn_: *FunctionDecl?, lhs: *Expr) -
     return f
 }
 
-/// A value of `t` runs a destructor. A dependent type answers false.
+/// Destroying a value of `t` runs code: its destructor is not trivial,
+/// written or not (a held string or array counts). A dependent type
+/// answers false.
 pub fn type_destroys(sc: *SemaContext, t: *Type?) -> bool {
     if t == &null || unwrap!(t)->is_dependent() {
         return false

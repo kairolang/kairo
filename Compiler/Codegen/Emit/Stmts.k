@@ -348,10 +348,6 @@ extend EmitIR {
         }
     }
 
-    /// PanicLowering's C++ `try` (Compiler/Spec/Panic.md#c-exception-arms, §4.5a H): `try { body }
-    /// catch (T& e) { arm } ...`, each arm's binding a reference to the
-    /// exception (PanicLowering typed it), or the type alone when the arm
-    /// binds nothing.
     /// Whether dropping `e`'s value drops a call of a Kairo function spelled
     /// const or pure. The backend warns about that one, for an attribute
     /// nobody wrote: a dropped result warns for `@must_use` alone.
@@ -406,6 +402,10 @@ extend EmitIR {
         }
     }
 
+    /// PanicLowering's C++ `try` (Compiler/Spec/Panic.md#c-exception-arms, §4.5a H): `try { body }
+    /// catch (T& e) { arm } ...`, each arm's binding a reference to the
+    /// exception (PanicLowering typed it), or the type alone when the arm
+    /// binds nothing.
     priv fn _cxx_try(self, n: *TryCatchStmt) {
         self._cg->out()->spell(n->range, "try")
         self.emit_block(n->try_body)

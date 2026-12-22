@@ -897,6 +897,7 @@ cli/kcc/kcc_link_bitcode_object.k	tools.kcc	link.core,drv.link
 cli/kcc/kcc_link_only_flags.k	tools.kcc	drv.cli,drv.link,link.elf
 cli/kcc/kcc_link_words.k	tools.kcc	cg.options,drv.cli,drv.link,link.elf
 cli/kcc/kcc_link_words_rpath_u.k	tools.kcc	drv.link
+cli/kcc/kcc_linker_path_refused.k	tools.kcc	drv.link
 cli/kcc/kcc_linker_probe_elf_prefix.k	tools.kcc	drv.link,link.elf,link.core
 cli/kcc/kcc_linker_probe_ld64_prefix.k	tools.kcc	drv.link,link.macho,link.core
 cli/kcc/kcc_linker_words_alone.k	tools.kcc	drv.link
@@ -1613,6 +1614,7 @@ codegen/emit_headers_cycle_by_value.k	cxx.view	cxx.headers,mod.import-forms
 codegen/emit_headers_cycle_tail.k	cxx.view	interop.include-k,mod.import-forms
 codegen/emit_headers_cycle_tail_library.k	cxx.view	mod.import-forms,cxx.headers
 codegen/emit_headers_discard_param.k	cxx.view	cxx.names,params.passing
+codegen/emit_headers_dm_zst.k	cxx.headers	layout.zst
 codegen/emit_headers_docs_layout_only.k	cxx.view	parse.comments
 codegen/emit_headers_layout.k	cxx.view	kals.features
 codegen/emit_headers_layout_bodies.k	cxx.view	kals.features

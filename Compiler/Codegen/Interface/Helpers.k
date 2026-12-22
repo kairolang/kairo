@@ -378,10 +378,24 @@ extend InterfaceEmitter {
     }
 
     /// `__kairo_dm` of a field's member wrappers (_zst_helpers) answers as
-    /// what they hold; written by whichever of the two blocks comes second.
-    priv fn _zst_dm_specs(self) {
+    /// what they hold; written by whichever of the two blocks comes second,
+    /// after that block's own guard closes. In a header it has a guard of its
+    /// own, so no include order loses it.
+    priv fn _zst_dm_specs(self, header: bool) {
         var at = self._tu_at()
         var dm = LowerTargets::dm_trait()
+        if header {
+            self._cg->out()->directive(
+                at,
+                "#ifndef " + LowerTargets::zst_dm_guard(),
+            )
+
+            self._cg->out()->directive(
+                at,
+                "#define " + LowerTargets::zst_dm_guard(),
+            )
+        }
+
         self._cg->out()->spell(
             at,
             "template <class T> inline constexpr bool " + dm + "<" + LowerTargets::zst_member_whole() + "<T>> = " + dm + "<T>;",
@@ -391,6 +405,10 @@ extend InterfaceEmitter {
             at,
             "template <class Z, int I, class O> inline constexpr bool " + dm + "<" + LowerTargets::zst_field() + "<Z, I, O>> = " + dm + "<Z>;",
         )
+
+        if header {
+            self._cg->out()->directive(at, "#endif")
+        }
     }
 
     /// The Panic lang item's preamble (Compiler/Spec/Panic.md#layout, §1.3),
@@ -609,6 +627,8 @@ extend InterfaceEmitter {
     /// destructive (ClassDecl::destructive) specializes it beside its
     /// definition (_dm_specs). A template body or a helper that skips a
     /// moved-from object's destructor asks it, never its own predicate.
+    /// The zero-sized wrappers' specializations, when this block comes after
+    /// theirs, stand outside its header guard (_zst_dm_specs).
     priv fn _dm_trait_helper(self, header: bool) {
         if self.written.has(HelperBlock::DmTrait) {
             return
@@ -633,8 +653,9 @@ extend InterfaceEmitter {
             "template <class T> inline constexpr bool " + LowerTargets::dm_trait() + " = false;",
         )
 
-        if self.written.has(HelperBlock::Zst) {
-            self._zst_dm_specs()
+        var zst = self.written.has(HelperBlock::Zst)
+        if zst && !header {
+            self._zst_dm_specs(false)
         }
 
         self._cg->out()->brk()
@@ -646,6 +667,9 @@ extend InterfaceEmitter {
         self._cg->out()->brk()
         if header {
             self._cg->out()->directive(at, "#endif")
+            if zst {
+                self._zst_dm_specs(true)
+            }
         }
     }
 

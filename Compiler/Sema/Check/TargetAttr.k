@@ -509,9 +509,6 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
         return true
     }
 
-    /// Destroying a value of `t` runs code: its destructor is not trivial,
-    /// written or not (a held string or array counts).
-
     /// # scopes
 
     fn traverse_function_decl(self, f: *FunctionDecl) -> *FunctionDecl {

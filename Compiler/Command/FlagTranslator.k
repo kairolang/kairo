@@ -432,7 +432,7 @@ priv fn _fx_reverse_rows() -> [RevRow] {
 /// builds as an archive only, so either request links the same library).
 /// clang claims these on its link job, so a compile line of a run that
 /// links must not carry them or clang warns them unused. A link word kcc
-/// does not honour (-fuse-ld=bfd, --ld-path=) is not here: link_words
+/// does not honour (another -fuse-ld=, --ld-path=) is not here: link_words
 /// refuses it on a run that links. -stdlib=libc++ and -static-libstdc++
 /// are met too: the toolchain's C++ library is its own libc++, linked from
 /// an archive, so there is no libstdc++ to make static (link_words refuses
@@ -1909,9 +1909,10 @@ pub class FlagTranslator {
     ///   library (_links_pthread), as clang adds -lpthread.
     /// - -stdlib=: the toolchain links its own libc++ only, so any other
     ///   library is refused, on a run that links or not.
-    /// - -fuse-ld=bfd|gold|ld|mold and --ld-path=: the link is the bundled
-    ///   lld alone, so a request for another linker is refused on a run that
-    ///   links; a run that stops before the link keeps clang's behaviour.
+    /// - -fuse-ld= with any value but lld, a path included, and --ld-path=:
+    ///   the link is the bundled lld alone, so a request for another linker is
+    ///   refused on a run that links; a run that stops before the link keeps
+    ///   clang's behaviour, as does an empty -fuse-ld=.
     ///
     /// `links` is whether the run links.
     ///
@@ -1972,10 +1973,7 @@ pub class FlagTranslator {
 
                 lto = v.copy()
             } else if links
-                && (s == "-fuse-ld=bfd"
-                    || s == "-fuse-ld=gold"
-                    || s == "-fuse-ld=ld"
-                    || s == "-fuse-ld=mold"
+                && (s.starts_with("-fuse-ld=") && s != "-fuse-ld=" && s != "-fuse-ld=lld"
                     || s.starts_with("--ld-path=")) {
                 (error) = f"{s}: the toolchain links only with its bundled lld, so a request for another linker cannot be honoured; remove {s} (-fuse-ld=lld is accepted)"
                 return false
