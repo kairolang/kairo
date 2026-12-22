@@ -269,7 +269,8 @@ pub class OverloadCell {
 /// \par Lifecycle
 ///   parse:  ASTParse::_build_symbols appends every named decl of the scope.
 ///           Append-only multimap, ZERO diagnostics, ZERO judgment.
-///   freeze: at parse exit. FROZEN MEANS FROZEN (hard invariant #1): later
+///   freeze: at parse exit (a C++ header's: when its set is indexed; thaw is
+///           the one exception). FROZEN MEANS FROZEN (hard invariant #1): later
 ///           phases add links on NODES (redecl chains), overlays
 ///           (TranslationUnit::import_overlay), or separate registries
 ///           (instantiations) never entries here.
@@ -328,6 +329,12 @@ pub class SymbolTable {
 
     pub fn freeze(self) {
         self._frozen = true
+    }
+
+    /// HeaderIndex only, on the driver thread between checks: a later header
+    /// set read a declaration in this header that the first one skipped.
+    pub fn thaw(self) {
+        self._frozen = false
     }
 
     pub fn is_frozen(self) -> bool {

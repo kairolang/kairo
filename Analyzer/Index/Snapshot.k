@@ -450,6 +450,7 @@ pub const DC_TFILE:  i64 = 9
 pub const DC_TOFF:   i64 = 10
 pub const DC_EFILE:  i64 = 11
 pub const DC_EOFF:   i64 = 12
+pub const DC_YIELD:  i64 = 13 ///< a type's row: its `op in` that yields, as declared
 
 pub const VIS_PRIV: i64 = 1 ///< VisibilityKind's numbers, as an InheritEdge carries them
 pub const VIS_PROT: i64 = 2

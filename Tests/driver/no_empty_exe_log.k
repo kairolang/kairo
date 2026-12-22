@@ -18,4 +18,5 @@ fn main() -> i32 { return 0 }
 // RUN: : > %t.d/bin/kairo.log
 // RUN: %t.d/bin/kairo --type-check-only --no-stdlib %s
 // RUN: test ! -e %t.d/bin/kairo.log
-// RUN: rm -rf %t.d
+// Windows can hold the copied binary open for a moment after it exits.
+// RUN: rm -rf %t.d || true

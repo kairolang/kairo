@@ -59,6 +59,7 @@ pub class DeclTable {
     pub var toff:   [i64]
     pub var efile:  [i64]    ///< DC_EFILE: what a subscript of the value is, as `tfile`
     pub var eoff:   [i64]
+    pub var yields: [string] ///< DC_YIELD
 
     /// TB_* rows, four numbers each.
     pub var bases: [i64]
@@ -160,6 +161,14 @@ pub class DeclTable {
 
             self.eoff.push(
                 if (c == json_none()) => (-1 as i64) else => (d->as_int(c)),
+            )
+
+            if c != json_none() {
+                c = d->next(c)
+            }
+
+            self.yields.push(
+                if (c == json_none()) => ("" as string) else => (d->str(c)),
             )
 
             if off >= 0 {

@@ -5726,22 +5726,84 @@ def doc_authoring(exe, root):
     c.stop()
 
 
+# A parser error with a fix-it.
+FIXES_SYNTAX = """fn main() -> i32 {
+    assert static sizeof u32 == 4
+    return 0
+}
+"""
+
+
+def syntax_fixes(exe, base):
+    """The syntax pass's fix-its are offered before the entry's first run,
+    and while the pass has read a later text than the last run."""
+    root = os.path.join(base, "synfix")
+    os.makedirs(os.path.join(root, "src"))
+    M = "src/main.k"
+    clean = FIXES_SYNTAX.replace("assert static", "eval assert")
+    open(os.path.join(root, "src", "main.k"), "w").write(FIXES_SYNTAX)
+    open(os.path.join(root, "kairo_compile.json"), "w").write('{ "version": 1, "entries": [ { "entry": "src/main.k" } ] }\n')
+
+    def shown(c):
+        return any(x["code"] == "S117E" for x in c.diagnostics(M) or [])
+
+    def fixed(c, text):
+        l, ch = pos(text, "assert static")
+        rng = {"start": {"line": l, "character": ch}, "end": {"line": l, "character": ch}}
+        acts = c.request("textDocument/codeAction", {"textDocument": {"uri": c.uri(M)}, "range": rng, "context": {"diagnostics": []}}, timeout=60) or []
+        qf = [a for a in acts if a.get("kind") == "quickfix"]
+        return (apply_edits(text, list(qf[0]["edit"]["changes"].values())[0]) if qf else None), acts
+
+    for first, label in ((True, "before the first run"), (False, "of a text newer than the last run")):
+        c = Client(exe, root)
+        c.start({"syntaxDebounceMs": 50, "debounceMs": 60000})
+        if first:
+            c.open(M, FIXES_SYNTAX)
+        else:
+            c.open(M, clean)
+            c.settle()
+            c.change(M, 2, FIXES_SYNTAX)
+        mark = len(c.notes)
+        check("syntax fixes: (the syntax error is shown, %s)" % label, wait_for(lambda: shown(c), 60, c), c.diagnostics(M))
+        new, acts = fixed(c, FIXES_SYNTAX)
+        early = not any(n["method"] == "$/kals/analysed" for n in c.notes[mark:])
+        check("syntax fixes: the quick fix %s" % label, (early or not first) and new is not None and "eval assert sizeof" in new, (early, acts))
+        check("syntax fixes: clean shutdown (%s)" % label, c.stop() == 0)
+
+
 LOOP_MAIN = MEMB_MAIN.replace("    return 0\n", """    var pts: [Point] = [pt]
     var grid: [[Point]] = [[pt]]
     var byid: {i32: Point} = {1: pt}
     var der = Derived()
+    var rows: {i32: [Point]} = {1: [pt]}
+    var keys: {i32} = {1}
+    var bag = Bag()
+    var count: usize = 2
     for r in pts {
         var u = r.px
     }
     return 0
-""", 1)
+""", 1) + """
+class Bag {
+    var pts: [Point]
+    pub fn Bag(self) { }
+    pub fn op in (const self) -> yield Point {
+        for p in self.pts { yield p }
+    }
+}
+
+fn each_point() -> yield Point {
+    yield Point { px: 2 }
+}
+"""
 
 
 def completion_loops(exe, base):
     """A `for .. in` variable on lines typed since the last check is
     completed from the index: an element of the list or array its loop
-    iterates (a nested list's too), or the type its binder writes. A map's
-    loop binds pairs, which no subscript gives: the compiler is asked."""
+    iterates (a nested list's too), the type its binder writes, a map's key
+    or value, what a record's `op in` yields, or a range's bound type. A
+    map's loop with one binder is an error (SC298E): the compiler is asked."""
     root = os.path.join(base, "loops")
     os.makedirs(os.path.join(root, "src"))
     os.makedirs(os.path.join(root, "inc"))
@@ -5789,6 +5851,24 @@ def completion_loops(exe, base):
     check(label + "a loop over an element of a nested list", d.get("how") == "index" and {"px", "norm"} <= n, (d, n))
     n, d = ask("    for v in nums {\n        v.|\n    }")
     check(label + "a loop over a list of a primitive", d.get("how") == "index", (d, n))
+    for what, lines in (
+        ("a map's value", "    for (k, v) in byid {\n        v.|\n    }"),
+        ("a pointer to a map's value", "    for (const *k, *v) in byid {\n        v.|\n    }"),
+        ("a pointer binder over a list", "    for *q in pts {\n        q.|\n    }"),
+        ("a loop over the list a map holds", "    for (k, row) in rows {\n        for p in row {\n            p.|\n        }\n    }"),
+        ("what a record's op in yields", "    for q in bag {\n        q.|\n    }"),
+        ("what a generator's call yields", "    for q in each_point() {\n        q.|\n    }"),
+    ):
+        n, d = ask(lines)
+        check(label + what, d.get("how") == "index" and {"px", "norm"} <= n and "secret" not in n, (d, n))
+    for what, lines in (
+        ("a map's key", "    for (k, v) in byid {\n        k.|\n    }"),
+        ("a set's key", "    for x in keys {\n        x.|\n    }"),
+        ("a range of literals", "    for i in 0..3 {\n        i.|\n    }"),
+        ("a range up to a local", "    for i in 0..=count {\n        i.|\n    }"),
+    ):
+        n, d = ask(lines)
+        check(label + what, d.get("how") == "index" and "px" not in n, (d, n))
     n, d = ask("    for kv in byid {\n        kv.|\n    }")
     check(label + "a loop over a map binds pairs, not values: the compiler is asked",
           d.get("how") != "index" and "px" not in n, (d, n))
@@ -5970,6 +6050,8 @@ def main():
             completion_scopes(exe, base)
         if want("completion_loops"):
             completion_loops(exe, base)
+        if want("syntax_fixes"):
+            syntax_fixes(exe, base)
         if want("broken_buffer"):
             broken_buffer(exe, base, False)
             broken_buffer(exe, base, True)

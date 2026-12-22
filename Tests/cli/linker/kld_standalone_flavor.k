@@ -5,7 +5,8 @@
 fn main() -> i32 { return 0 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { $(dirname %kairo_bin)/kld --help 2>&1 || true; } | %FileCheck %s --check-prefix=HELP
+// A Windows host's flavor is lld-link, which spells it -help.
+// RUN: { $(dirname %kairo_bin)/kld %if host-windows %{-help%} %else %{--help%} 2>&1 || true; } | %FileCheck %s --check-prefix=HELP
 // HELP-NOT: generic driver
 // HELP: USAGE:
 // RUN: printf '\000asm\001\000\000\000' > %t.wasm

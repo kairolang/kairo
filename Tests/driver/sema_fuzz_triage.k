@@ -7,24 +7,26 @@ fn main() -> i32 { return 0 }
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell
 // RUN: rm -rf %t && mkdir -p %t
-// RUN: { echo '#!/bin/sh'; echo 'for f; do :; done'; echo 'grep -q "fn t0" "$f" && exit 7'; echo 'exit 0'; } > %t/stub.sh && chmod +x %t/stub.sh
+// A Windows python cannot start the stub, a shell script.
 //
-// RUN: { python3 %S/../../Scripts/sema_fuzz.py --kairo %t/stub.sh --out %t/out --cross --seed 3 --iterations 3 -j 2 2>&1 || true; } | %FileCheck %s --check-prefix=MIN
+// RUN: %if !system-windows %{ { echo '#!/bin/sh'; echo 'for f; do :; done'; echo 'grep -q "fn t0" "$f" && exit 7'; echo 'exit 0'; } > %t/stub.sh && chmod +x %t/stub.sh %}
+//
+// RUN: %if !system-windows %{ { python3 %S/../../Scripts/sema_fuzz.py --kairo %t/stub.sh --out %t/out --cross --seed 3 --iterations 3 -j 2 2>&1 || true; } | %FileCheck %s --check-prefix=MIN %}
 // MIN: NEW [crash] tc rc=7
 // MIN: minimized [crash] tc rc=7: min.k from the inferred form
-// RUN: cat %t/out/cross/crash/*/min.k | %FileCheck %s --check-prefix=MINK
+// RUN: %if !system-windows %{ cat %t/out/cross/crash/*/min.k | %FileCheck %s --check-prefix=MINK %}
 // MINK: fn t0
 // MINK-NOT: fn t1
-// RUN: { %t/out/cross/crash/*/repro.sh || true; } | %FileCheck %s --check-prefix=REPRO
+// RUN: %if !system-windows %{ { %t/out/cross/crash/*/repro.sh || true; } | %FileCheck %s --check-prefix=REPRO %}
 // REPRO: REPRODUCED: exit 7
-// RUN: cat %t/out/SUMMARY.md | %FileCheck %s --check-prefix=SUM
+// RUN: %if !system-windows %{ cat %t/out/SUMMARY.md | %FileCheck %s --check-prefix=SUM %}
 // SUM: 1 bucket(s), 1 not in the known list.
 // SUM: | cross/crash/{{[0-9a-f]+}} | crash | tc rc=7 | 6 | yes | NEW |
 //
 // A known bucket is not new: same run, exit status 0.
-// RUN: ls %t/out/cross/crash | sed 's|^|cross/crash/|; s|$|  # ticketed|' > %t/known.txt
-// RUN: python3 %S/../../Scripts/sema_fuzz.py --kairo %t/stub.sh --out %t/out2 --cross --seed 3 --iterations 3 -j 2 --known %t/known.txt --min-budget 0 > /dev/null
-// RUN: cat %t/out2/SUMMARY.md | %FileCheck %s --check-prefix=KNOWN
+// RUN: %if !system-windows %{ ls %t/out/cross/crash | sed 's|^|cross/crash/|; s|$|  # ticketed|' > %t/known.txt %}
+// RUN: %if !system-windows %{ python3 %S/../../Scripts/sema_fuzz.py --kairo %t/stub.sh --out %t/out2 --cross --seed 3 --iterations 3 -j 2 --known %t/known.txt --min-budget 0 > /dev/null %}
+// RUN: %if !system-windows %{ cat %t/out2/SUMMARY.md | %FileCheck %s --check-prefix=KNOWN %}
 // KNOWN: 1 bucket(s), 0 not in the known list.
 // KNOWN: | ticketed |
 //

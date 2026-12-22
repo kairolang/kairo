@@ -317,6 +317,9 @@ pub module detail {
 pub struct KClangTimeCapture {
     pub var anchor_ns: u64  = 0     ///< TimeReport clock at profiler start
     pub var armed:     bool = false ///< false: timing off, or a profiler was already live
+    /// The marks of the TU whose compile this one runs inside (a line file's
+    /// companion), put back by end().
+    pub var outer: detail::KClangFillMarks = detail::KClangFillMarks()
 }
 
 /// Below this a clang scope keeps only its "Total" (see GRANULARITY above).
@@ -326,6 +329,8 @@ pub eval CLANG_TRACE_GRANULARITY_US: u32 = 50
 /// ExecuteAction, while the region the spans belong under is open.
 pub fn ktime_clang_begin() -> KClangTimeCapture {
     var c = KClangTimeCapture()
+    c.outer                     = *detail::clang_fill_marks()
+    *detail::clang_fill_marks() = detail::KClangFillMarks()
     // Armed for --time-passes and for the progress display's stages.
     if !(TimeReport::enabled() || ProgressMeter::wants_stages())
         || llvm::timeTraceProfilerEnabled() {
@@ -479,6 +484,7 @@ fn bill_all(const c:  KClangTimeCapture,
 /// closes.
 pub fn ktime_clang_end(const c: KClangTimeCapture) {
     if !c.armed {
+        *detail::clang_fill_marks() = c.outer
         return
     }
 

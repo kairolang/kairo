@@ -360,7 +360,7 @@ pub class TranslationUnit derives DeclContext {
     /// import_overlay; read through block_overlay_at.
     pub var block_overlays: [BlockOverlay]
     /// A header TU's names, in table order, as phase I folds them into every
-    /// file that imports it. Written once, by HeaderIndex when it freezes the
+    /// file that imports it. Written by HeaderIndex each time it freezes the
     /// table, before any Sema thread runs; empty on a Kairo TU.
     pub var header_names: [HeaderName]
     /// What this TU's Sema read of other files, or null: only under

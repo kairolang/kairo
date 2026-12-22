@@ -202,7 +202,8 @@ extend IndexWalker {
               tfi:          i64,
               toff:         i64,
               efi:          i64,
-              eoff:         i64) -> i64 {
+              eoff:         i64,
+              const yields: string = "") -> i64 {
         var line: usize = 0
         var ch:   usize = 0
         if off >= 0 {
@@ -229,6 +230,7 @@ extend IndexWalker {
         w->integer(toff)
         w->integer(efi)
         w->integer(eoff)
+        w->str(yields)
         w->end_array()
         self.t_count_ += 1
         return self.t_count_ - 1
@@ -407,7 +409,8 @@ extend IndexWalker {
             &eoff,
         )
 
-        var kids: [*Decl]
+        var kids:   [*Decl]
+        var yields: string  = ""
         if dc != &null {
             decl_own_members(d, &kids)
             // A type's row: what a subscript of a value of it is, the
@@ -415,8 +418,21 @@ extend IndexWalker {
             // not in the table (no completion offers an operator).
             var seen = false
             for var i: usize = 0; i < kids.size(); ++i {
-                if (!isa<Declarations::FunctionDecl>(kids[i]))
-                    || (sema_dump_decl_name(ctx, kids[i]) != "op []") {
+                if !isa<Declarations::FunctionDecl>(kids[i]) {
+                    continue
+                }
+
+                var oper = sema_dump_decl_name(ctx, kids[i])
+                if oper == "op in" {
+                    // What a loop over a value of the type binds; its
+                    // containment `op in` yields nothing.
+                    var sig = self.signature_(kids[i])
+                    if "-> Yield<" in sig {
+                        yields = sig
+                    }
+                }
+
+                if oper != "op []" {
                     continue
                 }
 
@@ -455,6 +471,7 @@ extend IndexWalker {
             toff,
             efi,
             eoff,
+            yields,
         )
 
         if dc == &null {

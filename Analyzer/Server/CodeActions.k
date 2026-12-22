@@ -86,49 +86,22 @@ extend Server {
 
         var w = JsonWriter()
         w.begin_array()
-        var x = s->first(s->get(s->root, SK_DIAGNOSTICS))
-        while x != json_none() {
-            var diag = s->get(x, SK_DIAG)
-            var dr   = s->get(diag, K_RANGE)
-            var ds   = s->get_int(s->get(dr, K_START), K_LINE)
-            var de   = s->get_int(s->get(dr, K_END), K_LINE)
-            if (s->get_str(x, SK_PATH) == path) && (ds <= re) && (de >= rs) {
-                var fix   = s->first(s->get(x, SK_FIXES))
-                var first = true
-                while fix != json_none() {
-                    w.begin_object()
-                    w.field(K_TITLE, s->get_str(fix, K_TITLE))
-                    w.field(K_KIND, KIND_QUICKFIX)
-                    w.field_raw(K_DIAGNOSTICS, "[" + s->dump(diag) + "]")
-                    // The compiler lists its preferred fix first.
-                    w.field_bool("isPreferred", first)
-                    first = false
-                    w.key(K_EDIT)
-                    w.begin_object()
-                    w.key(K_CHANGES)
-                    w.begin_object()
-                    var e = s->first(s->get(fix, SK_EDITS))
-                    while e != json_none() {
-                        w.key(self.uri_of(s->get_str(e, SK_PATH)))
-                        w.begin_array()
-                        write_lsp_text_edit_raw(
-                            &w,
-                            s->dump(s->get(e, K_RANGE)),
-                            s->get_str(e, K_NEW_TEXT),
-                        )
+        // The fixes of what is shown (compose_diags): the run's, and where
+        // the syntax pass saw a later text, its own in place of the run's
+        // syntax errors. Its edits apply to the text it read only.
+        var di        = self.docs.index_of_path(path)
+        var syn_newer = self.syn_newer(ei, di)
+        if (ei != usize::MAX) && self.entries[ei].has_snap {
+            self.quickfixes_(&w, s, path, rs, re, syn_newer)
+        }
 
-                        w.end_array()
-                        e = s->next(e)
-                    }
-
-                    w.end_object()
-                    w.end_object()
-                    w.end_object()
-                    fix = s->next(fix)
-                }
+        if syn_newer && self.docs.docs[di].syn.current(self.docs.docs[di].changed_at) {
+            var syn = JsonDoc()
+            if syn.parse(
+                "{\"" + SK_DIAGNOSTICS + "\":[" + self.docs.docs[di].syn.rows + "]}",
+            ) {
+                self.quickfixes_(&w, const &syn, path, rs, re, false)
             }
-
-            x = s->next(x)
         }
 
         // On a macro invocation: show what it expands to beside the editor
@@ -193,6 +166,64 @@ extend Server {
         self.doc_action_(d, params, path, &w)
         w.end_array()
         self.respond(id, w.out)
+    }
+
+    /// The quick fixes of the diagnostic rows of `s` that are of `path` and
+    /// touch lines `rs` to `re`, into `w`; `skip_syntax` leaves out the parser's.
+    fn quickfixes_(self,
+                   w:           *JsonWriter,
+                   s:           *const JsonDoc,
+                   const path:  string,
+                   rs:          i64,
+                   re:          i64,
+                   skip_syntax: bool) {
+        var x = s->first(s->get(s->root, SK_DIAGNOSTICS))
+        while x != json_none() {
+            var diag = s->get(x, SK_DIAG)
+            var dr   = s->get(diag, K_RANGE)
+            var ds   = s->get_int(s->get(dr, K_START), K_LINE)
+            var de   = s->get_int(s->get(dr, K_END), K_LINE)
+            if (s->get_str(x, SK_PATH) == path)
+                && (ds <= re)
+                && (de >= rs)
+                && ((!skip_syntax) || (!is_syntax_code(s->get_str(diag, K_CODE)))) {
+                var fix   = s->first(s->get(x, SK_FIXES))
+                var first = true
+                while fix != json_none() {
+                    w->begin_object()
+                    w->field(K_TITLE, s->get_str(fix, K_TITLE))
+                    w->field(K_KIND, KIND_QUICKFIX)
+                    w->field_raw(K_DIAGNOSTICS, "[" + s->dump(diag) + "]")
+                    // The compiler lists its preferred fix first.
+                    w->field_bool("isPreferred", first)
+                    first = false
+                    w->key(K_EDIT)
+                    w->begin_object()
+                    w->key(K_CHANGES)
+                    w->begin_object()
+                    var e = s->first(s->get(fix, SK_EDITS))
+                    while e != json_none() {
+                        w->key(self.uri_of(s->get_str(e, SK_PATH)))
+                        w->begin_array()
+                        write_lsp_text_edit_raw(
+                            w,
+                            s->dump(s->get(e, K_RANGE)),
+                            s->get_str(e, K_NEW_TEXT),
+                        )
+
+                        w->end_array()
+                        e = s->next(e)
+                    }
+
+                    w->end_object()
+                    w->end_object()
+                    w->end_object()
+                    fix = s->next(fix)
+                }
+            }
+
+            x = s->next(x)
+        }
     }
 
     /// An empty LSP range at (line, ch): where an insert goes.

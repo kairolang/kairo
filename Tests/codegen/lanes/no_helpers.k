@@ -19,7 +19,9 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: %kairo %s --type-check-only --print-cxx | %FileCheck %s
+// A Windows std::io uses lanes itself (its text conversion), so the preamble
+// is read for a Linux target there.
+// RUN: %kairo %s %if host-windows %{--target=x86_64-unknown-linux-gnu%} --type-check-only --print-cxx | %FileCheck %s
 // CHECK-NOT: {{__kairo_l(v|m|q|ql|fop|fopa|sffma|sfdiv|fsp)[ <(]}}
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -o %t.exe

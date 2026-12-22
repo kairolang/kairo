@@ -155,5 +155,6 @@ fn main() -> i32 {
 }
 
 // --- lit wiring ---
-// RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error [" --allow-empty
+// @target("avx2,fma") names x86 features, so another host checks the file for x86_64.
+// RUN: { %kairo %s --type-check-only %if !host-x86_64 %{--target=x86_64-unknown-linux-gnu%} 2>&1 || true; } | %FileCheck %s --implicit-check-not="error [" --allow-empty
 // CHECK-NOT: error [

@@ -417,6 +417,8 @@ main() {
             BASE="$REL/download/$ptag"
             fetch_sums "$TMP/SHA256SUMS" || die "could not get the checksums for $ptag ($BASE/SHA256SUMS)"
         fi
+        # "<hash> *<name>" (sha256sum's binary mode, its default on Windows) reads as "<hash>  <name>"
+        sed 's/^\([0-9a-fA-F]*\) \*/\1  /' "$TMP/SHA256SUMS" > "$TMP/sums" && mv "$TMP/sums" "$TMP/SHA256SUMS"
         want=
         [ -z "$ARCHIVE" ] || want=$(awk -v f="$ARCHIVE" '$2 == f { print $1 }' "$TMP/SHA256SUMS")
         if [ -z "$want" ]; then

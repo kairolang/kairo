@@ -241,13 +241,16 @@ extend Server {
         }
 
         var diags: string = ""
+        var rows:  string = ""
         var x             = doc->first(doc->get(doc->root, SK_DIAGNOSTICS))
         while x != json_none() {
             if !diags.is_empty() {
                 diags += ","
+                rows += ","
             }
 
             diags += doc->dump(doc->get(x, SK_DIAG))
+            rows += doc->dump(x)
             x = doc->next(x)
         }
 
@@ -264,6 +267,7 @@ extend Server {
             doc->get_bool(doc->root, SK_PARSED),
             doc->get_bool(doc->root, SK_UNSURE),
             diags,
+            rows,
             tokens,
         )
 
@@ -272,6 +276,17 @@ extend Server {
         }
 
         self.retry_parked(false)
+    }
+
+    /// Did buffer `di`'s syntax pass (usize::MAX: not open) see a later text
+    /// than entry `ei`'s last run? Its errors then stand for that run's
+    /// syntax errors.
+    fn syn_newer(const self, ei: usize, di: usize) -> bool {
+        return (di != usize::MAX)
+            && self.docs.docs[di].syn.landed
+            && ((ei == usize::MAX)
+                || (!self.entries[ei].has_snap)
+                || (self.docs.docs[di].syn.at > self.entries[ei].snap_rev))
     }
 
     /// The diagnostics to show for `path`, as a JSON array, and their
@@ -294,9 +309,7 @@ extend Server {
         }
 
         var have_snap = (ei != usize::MAX) && self.entries[ei].has_snap
-        var syn_newer = (di != usize::MAX)
-            && self.docs.docs[di].syn.landed
-            && ((!have_snap) || (self.docs.docs[di].syn.at > self.entries[ei].snap_rev))
+        var syn_newer = self.syn_newer(ei, di)
         if syn_newer && (!self.docs.docs[di].syn.diags.is_empty()) {
             out += self.docs.docs[di].syn.diags
             *n = 1

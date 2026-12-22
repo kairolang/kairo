@@ -190,7 +190,32 @@ extend Server {
 
         // Which entry answers: found, or a run of one started, here (a
         // request is what starts the analysis of a file no entry holds yet).
-        var ei  = self.ensure_entry(path)
+        var ei = self.ensure_entry(path)
+        // Before the entry's first run, the errors shown are the syntax
+        // pass's: their fixes do not wait for that run.
+        if (method == M_CODE_ACTION) && ((ei == usize::MAX) || (!self.entries[ei].has_snap)) {
+            var cdi = self.docs.index_of_path(path)
+            if (cdi != usize::MAX)
+                && self.docs.docs[cdi].syn.current(
+                    self.docs.docs[cdi].changed_at,
+                )
+                && (!self.docs.docs[cdi].syn.diags.is_empty()) {
+                var none = JsonDoc()
+                none.parse("{}")
+                self.code_action(
+                    const &d,
+                    params,
+                    id,
+                    const &none,
+                    path,
+                    ei,
+                    json_none(),
+                )
+
+                return true
+            }
+        }
+
         var can = self.answerability(ei, path)
         if can != Answer::Fresh {
             // "Answer from the last snapshot" needs a last snapshot. Until

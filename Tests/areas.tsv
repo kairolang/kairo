@@ -1105,6 +1105,7 @@ cli/sysroot/glibc_static_ld_script.k	ksys.providers	link.elf,ksys.core
 cli/sysroot/glibc_stub_entry.k	ksys.core	link.elf,ksys.providers
 cli/sysroot/glibc_stub_versions.k	link.elf	ksys.core
 cli/sysroot/hook.k	drv.target	ksys.core,drv.caches
+cli/sysroot/install_release_binary_sums.k	ksys.core	build.infra
 cli/sysroot/install_release_latest.k	ksys.core	build.infra
 cli/sysroot/install_release_patch_tag.k	ksys.core	build.infra
 cli/sysroot/libc_only_keeps_symlinks.k	ksys.core	ksys.providers,drv.caches
@@ -3090,6 +3091,7 @@ codegen/target/contraction_inline.k	attrs.target	cg.options
 codegen/target/headers.k	attrs.target	cxx.view
 codegen/target/inline_closure.k	attrs.target	types.lanes
 codegen/target/line_foreign_instance/main.k	attrs.target	cg.options,cg.plan,types.lanes,generics.instantiation
+codegen/target/line_header_unlinked/main.k	attrs.target	cg.options,ffi.declarations,types.lanes,target.windows
 codegen/target/line_inline_only/ir.k	attrs.target	ffi.declarations,cg.plan
 codegen/target/line_inline_only/main.k	attrs.target	ffi.declarations
 codegen/target/line_keyed_header_instance/main.k	attrs.target	cg.options,ffi.declarations,types.lanes,target.windows
@@ -5485,6 +5487,7 @@ sema/ffi/generic_fn_to_c_pointer_errors.k	cxx.calls	expr.calls,generics.instanti
 sema/ffi/generic_scope_step.k	resolve.members	cxx.templates
 sema/ffi/generic_trait_value.k	cxx.templates	resolve.members,eval.if
 sema/ffi/generic_vector_member.k	cxx.templates	cxx.calls,expr.calls,expr.overloads
+sema/ffi/guarded_decl_two_sets.k	cxx.headers	cxx.types,mod.import-forms
 sema/ffi/header_diag/header_c_unknown_type.k	cxx.headers	diag.clang,diag.registry
 sema/ffi/header_diag/header_macro_expansion.k	cxx.headers	diag.clang,diag.registry
 sema/ffi/header_diag/header_multi_error.k	cxx.headers	diag.clang,diag.registry
@@ -6606,8 +6609,10 @@ std/dst/shape_generic_run.k	arrays	generics.instantiation,lib.vector
 std/env_exe_path.k	lib.std	-
 std/env_windows_header.k	lib.std	target.windows,cxx.headers
 std/io_freestanding.k	lib.std	eval.if,diag.rendering
+std/io_hosted_without_sys.k	lib.std	target.windows,eval.if
 std/io_noos_type_check.k	lib.std	target.uefi,eval.if
 std/io_print.k	lib.std	cxx.headers
+std/io_windows_crt_headers.k	lib.std	target.windows,cxx.headers
 std/iter_zst_rev_run.k	lib.iter	layout.zst,lib.std
 std/move_non_movable.k	move.check	move.copy,life.special-members
 std/move_places_run.k	lib.std	move.check,life.destruction

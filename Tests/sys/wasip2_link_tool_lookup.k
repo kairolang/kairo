@@ -9,6 +9,10 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, sysroot-wasm32-wasip2
+// The fake tools are shell scripts; a Windows host looks for wasm-component-ld.exe.
+// UNSUPPORTED: system-windows
+// The dry run builds no sysroot: a compile builds the root first.
+// RUN: %kairo --target=wasm32-wasip2 -c %s -o %t.o
 // A tree mirrored with links around a hard link (or copy) of the compiler, so
 // the compiler's own bin/ is one the test controls; the tools are fakes, and
 // only the dry run reads them. --no-default-libs: the line does not depend on

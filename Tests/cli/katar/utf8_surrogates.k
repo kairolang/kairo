@@ -70,9 +70,10 @@ fn main() -> i32 {
 // --- lit wiring ---------------------------------------------------------
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -I %S/../../../Extras/KaTAR -o %t.exe
-// RUN: %t.exe | %FileCheck %s
+// A 16-bit wchar_t cannot hold "whole"'s single unit: it keeps the low half, U+F600.
+// RUN: %t.exe | %FileCheck %s -DWHOLE="%if host-windows %{239 152 128%} %else %{240 159 152 128%}"
 // CHECK: pair: 240 159 152 128
-// CHECK-NEXT: whole: 240 159 152 128
+// CHECK-NEXT: whole: [[WHOLE]]
 // CHECK-NEXT: latin: 97 195 169
 // CHECK-NEXT: euro: 226 130 172
 // CHECK-NEXT: high_then_bmp: 237 160 189 97

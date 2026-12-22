@@ -232,7 +232,7 @@ jobs:
     runs-on: ${{ inputs.runner }}
     # lit's own limits (below) end a shard first and still write its results;
     # this one only catches lit itself hanging.
-    timeout-minutes: 75
+    timeout-minutes: 95
     strategy:
       fail-fast: false
       matrix:
@@ -422,6 +422,8 @@ jobs:
       # job keeps in its ci-report artifact. The tests come from a file (lit
       # reads `@file` as one argument per line): a narrow run's list is longer
       # than a Windows command line.
+      # The per-test limit covers a test that builds a dozen sysroots through
+      # ksys, about a minute each (Tests/os).
       # --timeout (needs psutil) turns a hung test into TIMEOUT; --max-time
       # stops the shard before the job limit, so its results are written.
       # A shard cut by --max-time lists only the tests it ran; lit's "Skipped: N"
@@ -436,7 +438,7 @@ jobs:
           # tests this target is known to fail (.github/ci/known-failures.txt): lit reads LIT_XFAIL
           export LIT_XFAIL="$(python3 Scripts/ci/known_failures.py .github/ci/known-failures.txt "${{ inputs.target }}")"
           lit @scope/scope.txt -sv -j "$(python3 -c 'import os;print(os.cpu_count())')" \
-            --timeout 600 --max-time 3900 --param "filecheck=$PWD/rel/test-tools/FileCheck${{ inputs.exe }}" \
+            --timeout 1800 --max-time 5100 --param "filecheck=$PWD/rel/test-tools/FileCheck${{ inputs.exe }}" \
             --num-shards=${{ inputs.shards }} --run-shard=${{ matrix.shard }} \
             -o "$out" 2>&1 | tee "$log" || true
           skipped=$(sed -n 's/^ *Skipped *: *\([0-9][0-9]*\).*/\1/p' "$log" | head -1)

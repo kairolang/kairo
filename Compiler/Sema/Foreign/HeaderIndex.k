@@ -9,7 +9,8 @@
 ///     Fids are minted from HeaderSet::files in first-touch order, so the
 ///     Kairo SM and the phase-A clang SM agree on the order files entered.
 ///     A header some earlier set already minted keeps its fid and its TU;
-///     this set neither re-declares nor re-defines it (HeaderTarget::frozen),
+///     this set adds only the declarations no earlier one read there
+///     (HeaderTarget::frozen, DeclImport::late),
 ///     but still records cfid -> kfid for it so locations in this set's AST
 ///     that fall in that header map.
 ///
@@ -367,6 +368,10 @@ pub class HeaderIndex {
             }
         }
 
+        for *t in di.grown {
+            self._list_names(*t)
+        }
+
         // 3. freeze what this set created.
         for var i: usize = 0; i < fresh.size(); ++i {
             var *t = fresh[i]
@@ -446,13 +451,15 @@ pub class HeaderIndex {
         return t
     }
 
-    /// TranslationUnit::header_names, from `t`'s frozen table.
+    /// TranslationUnit::header_names, from `t`'s frozen table: again when a
+    /// later set added to it.
     priv fn _list_names(self, t: *HeaderTarget) {
         var *imms? = t->ctx->get_imm_table()
         if imms == &null {
             return
         }
 
+        t->tu->header_names.clear()
         var rows: [SymbolTable::Entry]
         unwrap!(t->tu->dc_symbols)->collect_entries(&rows)
         for var r: usize = 0; r < rows.size(); ++r {
@@ -555,22 +562,30 @@ pub class HeaderIndex {
                 continue
             }
 
-            // A header an earlier set indexed is frozen: bind() and define()
-            // are no-ops for it, and declare() only finds the entity that set
-            // registered under the same USR. Walking it again cost a USR and a
+            // A header an earlier set indexed is frozen, and what that set read
+            // in it is imported already: walking it again cost a USR and a
             // registry probe per decl for every later set. The self-host
-            // graph's 115 sets re-walked the same LLVM/libc++ headers.
+            // graph's 115 sets re-walked the same LLVM/libc++ headers. What
+            // that set skipped (a guard macro another header had defined)
+            // is imported now (DeclImport::late).
             // Namespaces and transparent containers still recurse: a header
             // they open may be one this set brings in first. Never in a fill.
+            di->late = false
             if (!di->in_fill())
                 && kind != clang::Decl::Namespace
                 && kind != clang::Decl::LinkageSpec
                 && kind != clang::Decl::Export {
                 var *ft? = di->target_of(d)
-                if ft != &null && ft->frozen && !di->completes(d) {
-                    continue
+                if ft != &null {
+                    var first = crd == &null && di->first_read(ft, d)
+                    di->late = ft->frozen && first
+                    if ft->frozen && !first && !di->completes(d) {
+                        continue
+                    }
                 }
             }
+
+            var before = di->n_declared
 
             // Transparent containers: recurse, no node.
             if kind == clang::Decl::LinkageSpec || kind == clang::Decl::Export {
@@ -588,7 +603,7 @@ pub class HeaderIndex {
                 || kind == clang::Decl::FunctionTemplate
                 || kind == clang::Decl::TypeAliasTemplate {
                 var *kd? = di->declare(d)
-                if kd != &null {
+                if kd != &null && !di->only_named(d, kd, before) {
                     out.push((unsafe (d as unsafe *void), unwrap!(kd)))
                     // Members of a CLASS template only. A templated FunctionDecl
                     // is a DeclContext too, and its decls() are the function's
@@ -664,9 +679,8 @@ pub class HeaderIndex {
             if kind == clang::Decl::UsingShadow {
                 var unsafe *rdc = dc->getRedeclContext()
                 if rdc->isFileContext() && !rdc->isTranslationUnit() {
-                    var unsafe *sh    = llvm::cast<clang::UsingShadowDecl>(d)
-                    var        before = di->n_declared
-                    var        *kt?   = di->declare_using(sh)
+                    var unsafe *sh  = llvm::cast<clang::UsingShadowDecl>(d)
+                    var        *kt? = di->declare_using(sh)
                     if kt != &null && di->n_declared != before {
                         out.push(
                             (unsafe (sh->getTargetDecl() as unsafe *void), unwrap!(kt)),
@@ -685,6 +699,10 @@ pub class HeaderIndex {
                     self.walk_declare(rd, di, &out)
                 }
 
+                continue
+            }
+
+            if di->only_named(d, kd, before) {
                 continue
             }
 

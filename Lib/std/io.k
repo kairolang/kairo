@@ -20,10 +20,10 @@ priv eval FREESTANDING: bool = !HOSTED && !SYS_CONSOLE
 
 ffi "c" import "write.h" // unistd.h, or io.h on Windows; stdio.h for flush
 
-eval if SYS_CONSOLE {
-    import sys::handle
-}
-
+// console.k holds the sys import: a file with an ffi import has its eval-if imports followed on
+// every target, taken or not, and sys::handle would come into every program that prints. On a
+// target that does not write through sys, console.k declares nothing.
+import module::console
 import string::*
 
 eval if FREESTANDING {
@@ -135,14 +135,7 @@ eval if FREESTANDING {
         while off < bytes.size() {
             var w: usize = 0
             eval if SYS_CONSOLE {
-                try {
-                    w = handle::write(
-                        handle::RawHandle { value: fd as isize },
-                        bytes[off..],
-                    )
-                } catch {
-                    return
-                }
+                w = console::write(fd, bytes[off..])
             } else {
                 // capped per chunk at 0x7FFFF000: Linux clamps there anyway (MAX_RW_COUNT), and
                 // msvcrt's write takes unsigned int and returns int. A negative return is an

@@ -59,8 +59,8 @@ fn main() -> i32 {
 // run by macOS CI through init_priority/main.k.
 //
 // Other targets keep llvm.global_ctors and their linker's priority.
-// RUN: %kairo %s -O0 --emit=llvm-ir --cache-dir %t.d/host
-// RUN: %FileCheck %s --check-prefix=IRHOST < %t.d/host/late.ll
+// RUN: %if !host-darwin %{ %kairo %s -O0 --emit=llvm-ir --cache-dir %t.d/host %}
+// RUN: %if !host-darwin %{ %FileCheck %s --check-prefix=IRHOST < %t.d/host/late.ll %}
 // IRHOST-NOT: __kairo_init_table
 // IRHOST: @llvm.global_ctors = appending global [2 x { i32, ptr, ptr }]
 // REQUIRES: llvm-objdump

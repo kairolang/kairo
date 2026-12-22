@@ -30,14 +30,18 @@
  *   wrong "own" would be a silent illegal instruction, so own is opt-in.
  *
  *   The edits run first at pipeline start, before any inliner, at every -O
- *   and in LTO pre-link. They read nothing Kairo cannot hand over as names
- *   (what each companion defines), so the line object's edit waits for its
- *   companions' compiles or their stored objects.
+ *   and in LTO pre-link. The two sides trade names: a companion sees every
+ *   body the program's headers hold and defines only those the line object
+ *   reaches, and the line object binds only to what a companion defines. So
+ *   the companions compile while the line object's module waits at the start
+ *   of its pipeline.
  *
  *   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
  */
 #pragma once
 
+#include <llvm/ADT/ArrayRef.h>
+#include <llvm/ADT/STLExtras.h>
 #include <llvm/ADT/SmallPtrSet.h>
 #include <llvm/ADT/SmallVector.h>
 #include <llvm/ADT/StringRef.h>
@@ -48,7 +52,9 @@
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/Function.h>
 #include <llvm/IR/GlobalAlias.h>
+#include <llvm/IR/GlobalIFunc.h>
 #include <llvm/IR/GlobalVariable.h>
+#include <llvm/IR/InstIterator.h>
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
 #include <llvm/Object/SymbolicFile.h>
@@ -56,6 +62,7 @@
 #include <llvm/Support/MemoryBuffer.h>
 #include <llvm/Support/raw_ostream.h>
 #include <llvm/TargetParser/Triple.h>
+#include <llvm/Transforms/Utils/ModuleUtils.h>
 
 #include <cstddef>
 #include <string>
@@ -91,6 +98,10 @@ public:
     /// define.
     llvm::StringSet<> defk;
     llvm::StringSet<> defkk;
+    /// The line object: the IR names it reaches (take_names).
+    llvm::StringSet<> reached;
+    /// A companion: its line object's context, whose names it reads.
+    const LineSplitCtx *line = nullptr;
     /// A companion: the symbols it defines after the split.
     ::std::vector<::std::string> defs;
     /// Broken invariants, each one ICE text.
@@ -109,6 +120,12 @@ public:
         base_cpu = cpu.str();
         base_features = features.str();
     }
+
+    void set_line(const LineSplitCtx *l) { line = l; }
+
+    /// The line object, before its companions compile: takes what nothing
+    /// reaches out of `m`, and the names left into `reached`.
+    void take_names(llvm::Module *m);
 
     void add_width(unsigned bits, llvm::StringRef tag) {
         widths.push_back(bits);
@@ -206,9 +223,10 @@ inline ::std::string line_key_tag(const LineSplitCtx &c, llvm::Function &f) {
     return tag;
 }
 
-/// The own declarations: the globals whose `llvm.global.annotations` entry
-/// is the marker. Those entries are taken out; the rest stay.
-inline void line_take_own(llvm::Module &m, llvm::StringRef marker, llvm::SmallPtrSetImpl<llvm::GlobalValue *> &own) {
+/// The `llvm.global.annotations` entries `drop(global, text)` answers true
+/// for, out of `m`.
+template <typename F>
+inline void line_drop_annotations(llvm::Module &m, F drop) {
     auto *ann = m.getNamedGlobal("llvm.global.annotations");
     if (!ann || !ann->hasInitializer())
         return;
@@ -224,8 +242,7 @@ inline void line_take_own(llvm::Module &m, llvm::StringRef marker, llvm::SmallPt
         auto *str = g ? llvm::dyn_cast<llvm::GlobalVariable>(s->getOperand(1)->stripPointerCasts()) : nullptr;
         auto *cda = str && str->hasInitializer() ? llvm::dyn_cast<llvm::ConstantDataSequential>(str->getInitializer())
                                                  : nullptr;
-        if (cda && cda->isCString() && cda->getAsCString() == marker) {
-            own.insert(g);
+        if (cda && cda->isCString() && drop(g, cda->getAsCString())) {
             strs.push_back(str);
             continue;
         }
@@ -243,9 +260,106 @@ inline void line_take_own(llvm::Module &m, llvm::StringRef marker, llvm::SmallPt
         na->takeName(ann);
         ann->eraseFromParent();
     }
+    llvm::SmallPtrSet<llvm::GlobalVariable *, 8> gone;
     for (auto *s : strs)
-        if (s->use_empty() && s->getParent())
+        if (gone.insert(s).second && s->use_empty())
             s->eraseFromParent();
+}
+
+/// The own declarations: the globals whose annotation is the marker. Those
+/// entries are taken out; the rest stay.
+inline void line_take_own(llvm::Module &m, llvm::StringRef marker, llvm::SmallPtrSetImpl<llvm::GlobalValue *> &own) {
+    line_drop_annotations(m, [&](llvm::GlobalValue *g, llvm::StringRef text) {
+        if (text != marker)
+            return false;
+        own.insert(g);
+        return true;
+    });
+}
+
+/// Every global `roots` reach, themselves included, into `live`: through
+/// bodies, initialisers, aliases and groups (a link keeps a group whole).
+inline void line_reach(llvm::ArrayRef<llvm::GlobalValue *> roots, llvm::SmallPtrSetImpl<llvm::GlobalValue *> &live) {
+    llvm::SmallPtrSet<llvm::Constant *, 32> seen;
+    llvm::SmallPtrSet<const llvm::Comdat *, 32> groups;
+    llvm::SmallVector<llvm::User *, 64> work;
+    auto enter = [&](llvm::GlobalValue *g) {
+        if (live.insert(g).second)
+            work.push_back(g);
+    };
+    auto operands = [&](llvm::User &u) {
+        for (llvm::Value *op : u.operands()) {
+            auto *k = llvm::dyn_cast_or_null<llvm::Constant>(op);
+            if (auto *g = llvm::dyn_cast_or_null<llvm::GlobalValue>(k))
+                enter(g);
+            else if (k && seen.insert(k).second)
+                work.push_back(k);
+        }
+    };
+    for (auto *g : roots)
+        enter(g);
+    while (!work.empty()) {
+        llvm::User *u = work.pop_back_val();
+        operands(*u);
+        if (auto *f = llvm::dyn_cast<llvm::Function>(u))
+            for (auto &ins : llvm::instructions(*f))
+                operands(ins);
+        auto *o = llvm::dyn_cast<llvm::GlobalObject>(u);
+        if (!o || !o->getComdat() || !groups.insert(o->getComdat()).second)
+            continue;
+        for (auto *member : o->getComdat()->getUsers())
+            enter(member);
+        for (auto &a : o->getParent()->aliases())
+            if (auto *of = a.getAliaseeObject(); of && of->getComdat() == o->getComdat())
+                enter(&a);
+    }
+}
+
+/// The definitions of `m` a link keeps whether or not anything names them.
+/// An annotation is no use of what it marks.
+inline void line_roots(llvm::Module &m, llvm::SmallVectorImpl<llvm::GlobalValue *> &out) {
+    for (auto &g : m.global_values())
+        if (!g.isDeclaration() && !g.isDiscardableIfUnused() && g.getName() != "llvm.global.annotations")
+            out.push_back(&g);
+}
+
+/// `m` without the globals `roots` do not reach. Not left to the optimizer:
+/// -O0 emits a dead body, and COFF reports a symbol only a dead body names.
+inline void line_prune(llvm::Module &m, llvm::ArrayRef<llvm::GlobalValue *> roots) {
+    llvm::SmallPtrSet<llvm::GlobalValue *, 32> live;
+    line_reach(roots, live);
+    line_drop_annotations(m, [&](llvm::GlobalValue *g, llvm::StringRef) { return !live.count(g); });
+    if (auto *ann = m.getNamedGlobal("llvm.global.annotations"))
+        line_reach({ann}, live);
+
+    llvm::SmallVector<llvm::GlobalValue *, 64> dead;
+    for (auto &g : m.global_values())
+        if (!live.count(&g))
+            dead.push_back(&g);
+    for (auto *g : dead) {
+        if (auto *f = llvm::dyn_cast<llvm::Function>(g))
+            f->deleteBody();
+        else if (auto *v = llvm::dyn_cast<llvm::GlobalVariable>(g))
+            v->setInitializer(nullptr);
+        else if (auto *a = llvm::dyn_cast<llvm::GlobalAlias>(g))
+            a->setAliasee(nullptr);
+        else if (auto *i = llvm::dyn_cast<llvm::GlobalIFunc>(g))
+            i->setResolver(nullptr);
+    }
+    for (auto *g : dead) {
+        g->removeDeadConstantUsers();
+        g->eraseFromParent();
+    }
+}
+
+inline void LineSplitCtx::take_names(llvm::Module *m) {
+    llvm::SmallVector<llvm::GlobalValue *, 64> roots;
+    line_roots(*m, roots);
+    line_prune(*m, roots);
+    reached.clear();
+    for (auto &g : m->global_values())
+        if (!g.hasLocalLinkage())
+            reached.insert(g.getName());
 }
 
 /// `g` with no definition left in this object. A local can never be a
@@ -302,6 +416,28 @@ inline void line_rename(llvm::Function *f, const ::std::string &name) {
 /// companion's untagged group and drop this copy.
 inline void line_tagged_comdat(const LineSplitCtx &c, llvm::Function *f) {
     f->setComdat(c.macho ? nullptr : f->getParent()->getOrInsertComdat(f->getName()));
+}
+
+/// `f` built for the compile line's CPU with `features`.
+inline void line_set_level(const LineSplitCtx &c, llvm::Function *f, const ::std::string &features) {
+    f->removeFnAttr("target-cpu");
+    f->removeFnAttr("target-features");
+    if (!c.base_cpu.empty())
+        f->addFnAttr("target-cpu", c.base_cpu);
+    f->addFnAttr("target-features", features);
+}
+
+/// `f`, under its tagged name, built at the compile line plus `tag`'s key,
+/// as every object that defines the name builds it.
+inline void line_build_at_key(const LineSplitCtx &c, llvm::Function *f, llvm::StringRef tag) {
+    ::std::string fs = c.base_features;
+    for (llvm::StringRef rest = tag; !rest.empty();) {
+        auto [k, tail] = rest.split('_');
+        fs += ",+" + k.str();
+        rest = tail;
+    }
+    line_set_level(c, f, fs);
+    line_tagged_comdat(c, f);
 }
 
 /// Every load-time entry (`llvm.global_ctors`, `llvm.global_dtors`) out of
@@ -465,18 +601,7 @@ inline bool line_split_line(LineSplitCtx &c, llvm::Module &m) {
                 // built at the compile line plus the key. Every caller of a
                 // tagged name has the key, and every level with the key
                 // shares the one copy, so its value is the same everywhere.
-                ::std::string fs = c.base_features;
-                for (llvm::StringRef rest = tag; !rest.empty();) {
-                    auto [k, tail] = rest.split('_');
-                    fs += ",+" + k.str();
-                    rest = tail;
-                }
-                f->removeFnAttr("target-cpu");
-                f->removeFnAttr("target-features");
-                if (!c.base_cpu.empty())
-                    f->addFnAttr("target-cpu", c.base_cpu);
-                f->addFnAttr("target-features", fs);
-                line_tagged_comdat(c, f);
+                line_build_at_key(c, f, tag);
             } else {
                 line_internalize(f);
             }
@@ -500,11 +625,7 @@ inline bool line_split_line(LineSplitCtx &c, llvm::Module &m) {
             // linker keeps is then baseline code, and a value taken here is
             // the same as everywhere else.
             if (!c.base_features.empty()) {
-                f->removeFnAttr("target-cpu");
-                f->removeFnAttr("target-features");
-                if (!c.base_cpu.empty())
-                    f->addFnAttr("target-cpu", c.base_cpu);
-                f->addFnAttr("target-features", c.base_features);
+                line_set_level(c, f, c.base_features);
                 continue;
             }
             if (line_shared_data_uses(f))
@@ -563,26 +684,22 @@ inline bool line_split_companion(LineSplitCtx &c, llvm::Module &m) {
             line_to_decl(v);
     }
 
-    // Kept whether or not this object calls them: the line object may have
-    // inlined differently and bind to any of them.
-    for (auto &f : m.functions()) {
-        if (f.hasLinkOnceODRLinkage())
-            f.setLinkage(llvm::GlobalValue::WeakODRLinkage);
-        else if (f.hasLinkOnceAnyLinkage())
-            f.setLinkage(llvm::GlobalValue::WeakAnyLinkage);
+    // What the line object reaches is kept whether or not this object calls
+    // it: the line object may have inlined differently and bind to any of
+    // it. The rest is every body the headers and the stream hold (this
+    // compile emits them all), and may name a library the program does not
+    // link.
+    for (auto &g : m.global_values()) {
+        if (!c.line->reached.count(g.getName()))
+            continue;
+        if (g.hasLinkOnceODRLinkage())
+            g.setLinkage(llvm::GlobalValue::WeakODRLinkage);
+        else if (g.hasLinkOnceAnyLinkage())
+            g.setLinkage(llvm::GlobalValue::WeakAnyLinkage);
     }
-    for (auto &v : m.globals()) {
-        if (v.hasLinkOnceODRLinkage())
-            v.setLinkage(llvm::GlobalValue::WeakODRLinkage);
-        else if (v.hasLinkOnceAnyLinkage())
-            v.setLinkage(llvm::GlobalValue::WeakAnyLinkage);
-    }
-    for (auto &a : m.aliases()) {
-        if (a.hasLinkOnceODRLinkage())
-            a.setLinkage(llvm::GlobalValue::WeakODRLinkage);
-        else if (a.hasLinkOnceAnyLinkage())
-            a.setLinkage(llvm::GlobalValue::WeakAnyLinkage);
-    }
+    llvm::SmallVector<llvm::GlobalValue *, 64> roots;
+    line_roots(m, roots);
+    line_prune(m, roots);
 
     c.defs.clear();
     for (auto &g : m.global_values())
@@ -608,71 +725,91 @@ inline bool line_split_keyed(LineSplitCtx &c, llvm::Module &m) {
         if (!a->hasLocalLinkage())
             line_alias_to_decl(a);
 
-    c.defs.clear();
+    // The copies the line object names, and what those reach, are what this
+    // object defines. A shared definition marked `used` is the baseline
+    // objects' to keep; a local one is this object's own note to the linker.
+    llvm::removeFromUsedLists(m, [](llvm::Constant *k) {
+        auto *g = llvm::dyn_cast<llvm::GlobalValue>(k->stripPointerCasts());
+        return g && !g->hasLocalLinkage();
+    });
+    llvm::SmallVector<llvm::GlobalValue *, 16> roots;
+    for (const char *name : {"llvm.used", "llvm.compiler.used"})
+        if (auto *list = m.getNamedGlobal(name))
+            roots.push_back(list);
+
     llvm::SmallVector<llvm::Function *, 64> fns;
     for (auto &f : m.functions())
         fns.push_back(&f);
-    llvm::SmallVector<llvm::Function *, 16> kept;
-    llvm::SmallVector<llvm::Function *, 64> rest;
+    llvm::SmallVector<llvm::Function *, 16> unnamed;
     for (auto *f : fns) {
         if (f->isDeclaration() || f->hasLocalLinkage() || f->getName().starts_with("llvm."))
             continue;
-        ::std::string tag = line_key_tag(c, *f);
-        bool merge = f->hasLinkOnceLinkage() || f->hasWeakLinkage();
-        if (!tag.empty() && merge) {
-            line_rename(f, f->getName().str() + ".kl." + tag);
-            if (tag == c.key_tag) {
-                // The one copy every object at the key binds to: hidden, so
-                // each shared library has its own, as an inline body's.
-                f->setLinkage(llvm::GlobalValue::WeakODRLinkage);
-                f->setVisibility(llvm::GlobalValue::HiddenVisibility);
-                f->setDLLStorageClass(llvm::GlobalValue::DefaultStorageClass);
-                line_tagged_comdat(c, f);
-                c.defs.push_back(c.sym_name(*f));
-                kept.push_back(f);
-                continue;
-            }
-        }
-        rest.push_back(f);
-    }
-
-    // A mergeable body without a key that a kept copy reaches may be an
-    // instance only the key's macros make (libc++ sizes its algorithm vectors
-    // by __AVX__), which no baseline object defines: it stays here as a local
-    // copy, run only from the kept copies. One that shared data names keeps
-    // its global identity and is declared, as every other body is.
-    llvm::SmallPtrSet<llvm::Function *, 32> reached;
-    llvm::SmallVector<llvm::Function *, 32> work(kept.begin(), kept.end());
-    while (!work.empty()) {
-        llvm::Function *f = work.pop_back_val();
-        for (auto &bb : *f)
-            for (auto &ins : bb)
-                for (auto &op : ins.operands()) {
-                    auto *g = llvm::dyn_cast<llvm::Function>(op.get()->stripPointerCasts());
-                    if (!g || g->isDeclaration() || g->getName().starts_with("llvm.") || !reached.insert(g).second)
-                        continue;
-                    if (g->hasLocalLinkage() ||
-                        ((g->hasLinkOnceLinkage() || g->hasWeakLinkage()) && line_key_tag(c, *g).empty()))
-                        work.push_back(g);
-                }
-    }
-    for (auto *f : rest) {
-        bool merge = f->hasLinkOnceLinkage() || f->hasWeakLinkage();
-        if (merge && reached.count(f) && line_key_tag(c, *f).empty() && !line_shared_data_uses(f))
-            line_internalize(f);
-        else
+        if (!f->hasLinkOnceLinkage() && !f->hasWeakLinkage()) {
             line_to_decl(f);
+            continue;
+        }
+        ::std::string tag = line_key_tag(c, *f);
+        if (tag.empty())
+            continue;
+        bool named = c.line->reached.count(f->getName());
+        line_rename(f, f->getName().str() + ".kl." + tag);
+        if (tag == c.key_tag) {
+            // The one copy every object at the key binds to: hidden, so
+            // each shared library has its own, as an inline body's.
+            f->setLinkage(llvm::GlobalValue::WeakODRLinkage);
+            f->setVisibility(llvm::GlobalValue::HiddenVisibility);
+            f->setDLLStorageClass(llvm::GlobalValue::DefaultStorageClass);
+            line_tagged_comdat(c, f);
+            if (named)
+                roots.push_back(f);
+            else
+                unnamed.push_back(f);
+        } else if (named) {
+            // Its own key's companion defines it.
+            line_to_decl(f);
+        } else {
+            line_build_at_key(c, f, tag);
+        }
     }
 
-    // Strong data is the line object's or the companion's; mergeable data
-    // stays, since a kept copy may be the only one that names it.
-    for (auto &v : m.globals()) {
-        if (v.isDeclaration() || v.hasLocalLinkage() || v.getName().starts_with("llvm."))
-            continue;
-        if (v.hasLinkOnceLinkage() || v.hasWeakLinkage() || v.hasCommonLinkage() || v.hasAppendingLinkage())
-            continue;
-        line_to_decl(&v);
+    // Strong data is the line object's or the companion's.
+    for (auto &v : m.globals())
+        if (!v.isDeclaration() && !v.hasLocalLinkage() && !v.hasLinkOnceLinkage() && !v.hasWeakLinkage() &&
+            !v.hasCommonLinkage() && !v.hasAppendingLinkage())
+            line_to_decl(&v);
+
+    // A copy the line object does not name stays only when it is whole: one
+    // that names a symbol another object defines may name a library the
+    // program does not link, which COFF reports even where nothing calls it.
+    for (auto *f : unnamed) {
+        llvm::SmallPtrSet<llvm::GlobalValue *, 32> live;
+        line_reach({f}, live);
+        if (llvm::none_of(live, [](llvm::GlobalValue *g) {
+                return g->isDeclaration() && !g->getName().starts_with("llvm.");
+            }))
+            roots.push_back(f);
     }
+    line_prune(m, roots);
+
+    // A mergeable body without a key that is left here may be an instance
+    // only the key's macros make (libc++ sizes its algorithm vectors by
+    // __AVX__), which no baseline object defines: it stays as a local copy,
+    // run only from the kept copies. One that shared data names keeps its
+    // global identity and is declared, and what only it reached goes.
+    for (auto &f : m.functions()) {
+        if ((!f.hasLinkOnceLinkage() && !f.hasWeakLinkage()) || f.isDeclaration() || !line_key_tag(c, f).empty())
+            continue;
+        if (line_shared_data_uses(&f))
+            line_to_decl(&f);
+        else
+            line_internalize(&f);
+    }
+    line_prune(m, roots);
+
+    c.defs.clear();
+    for (auto &f : m.functions())
+        if (!f.isDeclaration() && f.hasWeakODRLinkage() && line_key_tag(c, f) == c.key_tag)
+            c.defs.push_back(c.sym_name(f));
     return true;
 }
 

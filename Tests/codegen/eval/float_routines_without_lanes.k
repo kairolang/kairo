@@ -20,9 +20,11 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: %kairo %s -fduck-generics --type-check-only --print-cxx | %FileCheck %s
+// A Windows std::io uses lanes itself (its text conversion), so the preamble
+// is read for a Linux target there.
+// RUN: %kairo %s -fduck-generics %if host-windows %{--target=x86_64-unknown-linux-gnu%} --type-check-only --print-cxx | %FileCheck %s
 // CHECK: __kairo_lfop
-// RUN: %kairo %s -fduck-generics --type-check-only --print-cxx | %FileCheck %s --check-prefix=NOLANE
+// RUN: %kairo %s -fduck-generics %if host-windows %{--target=x86_64-unknown-linux-gnu%} --type-check-only --print-cxx | %FileCheck %s --check-prefix=NOLANE
 // NOLANE-NOT: {{__kairo_l(v|m|q|ql|vop|sfsqrt|fcmp)[ <(]}}
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -fduck-generics -o %t.exe

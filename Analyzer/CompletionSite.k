@@ -109,6 +109,8 @@ pub struct LexDecl {
     var param: bool   = false
     /// A `for .. in` binder: `init` is what the loop iterates.
     var iter: bool = false
+    /// Its place in a binder list (`for (k, v) in m`), -1 outside one.
+    var slot: i64 = -1
 }
 
 extend LexDecl {
@@ -120,6 +122,7 @@ extend LexDecl {
             init:  self.init.copy(),
             param: self.param,
             iter:  self.iter,
+            slot:  self.slot,
         }
     }
 }
@@ -874,8 +877,9 @@ pub fn type_head(const t: string) -> string {
 /// The type of what a subscript of a value of type `t` gives, as text:
 /// the element of `[T]`, `[T; N]`, `[T;]`, the value of `{K: V}`; "" for any
 /// other type (a `?` or a pointer after or before it included: the value
-/// is not subscripted as it is).
-pub fn elem_type_text(const t: string) -> string {
+/// is not subscripted as it is). With `key`, what a set or a map is keyed
+/// by: `T` of `{T}`, `K` of `{K: V}`.
+pub fn elem_type_text(const t: string, key: bool = false) -> string {
     var p = brackets_at_(t)
     if (p >= t.size()) || ((t.data()[p] != ('[' as u8)) && (t.data()[p] != ('{' as u8))) {
         return ""
@@ -923,11 +927,13 @@ pub fn elem_type_text(const t: string) -> string {
     var a = p + 1
     var b = close
     if t.data()[p] == ('{' as u8) {
-        if cut == usize::MAX {
+        if key {
+            b = if (cut == usize::MAX) => close else => cut
+        } else if cut == usize::MAX {
             return "" // a set: no subscript
+        } else {
+            a = cut + 1
         }
-
-        a = cut + 1
     } else if cut != usize::MAX {
         b = cut
     }
@@ -1179,25 +1185,18 @@ pub fn lex_decls(const text: string, const cls: [u8], from: usize, to: usize) ->
         if (w == "var") || (w == "const") || (w == "eval") {
             read_decl(text, cls, q, to, &out, false)
         } else if (w == "for") || (w == "catch") {
-            while (q < to) && blank(text.data()[q]) {
-                q += 1
-            }
-
-            // `for const s in`: a binder that borrows each element.
-            if (w == "for") && (word_from(text, q) == "const") {
-                q += 5
-                while (q < to) && blank(text.data()[q]) {
-                    q += 1
-                }
-            }
-
-            var name = word_from(text, q)
-            if (!name.is_empty()) && (name != "var") && (name != "const") {
-                var d = LexDecl{}
-                d.name = name.copy()
-                d.off  = q
-                if (w == "catch") || read_for_head(text, cls, q + name.size(), to, &d) {
-                    out.push(d)
+            q = binder_at_(text, q, to)
+            if (w == "for") && (q < to) && (text.data()[q] == ('(' as u8)) {
+                q = read_binder_list_(text, cls, q, to, &out)
+            } else {
+                var name = word_from(text, q)
+                if (!name.is_empty()) && (name != "var") {
+                    var d = LexDecl{}
+                    d.name = name.copy()
+                    d.off  = q
+                    if (w == "catch") || read_for_head(text, cls, q + name.size(), to, &d) {
+                        out.push(d)
+                    }
                 }
             }
         }
@@ -1209,6 +1208,68 @@ pub fn lex_decls(const text: string, const cls: [u8], from: usize, to: usize) ->
     }
 
     return out
+}
+
+/// Past what may stand before a binder's name from `p_in`: `const`,
+/// `unsafe`, `*` (`for const *x in`).
+fn binder_at_(const text: string, p_in: usize, to: usize) -> usize {
+    var p = p_in
+    while p < to {
+        var w = word_from(text, p)
+        if (w == "const") || (w == "unsafe") {
+            p += w.size()
+        } else if blank(text.data()[p]) || (text.data()[p] == ('*' as u8)) {
+            p += 1
+        } else {
+            break
+        }
+    }
+
+    return p
+}
+
+/// The binders of the list that opens at `open` (`for (k, *v) in m`), each
+/// with its place in it, into `out`. The offset past the list.
+fn read_binder_list_(const text: string,
+                     const cls:  [u8],
+                     open:       usize,
+                     to:         usize,
+                     out:        *[LexDecl]) -> usize {
+    var binders: [LexDecl]
+    var p                  = open
+    while (p < to) && ((text.data()[p] == ('(' as u8)) || (text.data()[p] == (',' as u8))) {
+        p = binder_at_(text, p + 1, to)
+        var name = word_from(text, p)
+        if name.is_empty() {
+            return p
+        }
+
+        var d = LexDecl{}
+        d.name = name.copy()
+        d.off  = p
+        d.slot = binders.size() as i64
+        binders.push(d)
+        p += name.size()
+        while (p < to) && blank(text.data()[p]) {
+            p += 1
+        }
+    }
+
+    if (p >= to) || (text.data()[p] != (')' as u8)) {
+        return p
+    }
+
+    var head = LexDecl{}
+    if read_for_head(text, cls, p + 1, to, &head) {
+        for var k: usize = 0; k < binders.size(); ++k {
+            var d = binders[k].copy()
+            d.init = head.init.copy()
+            d.iter = true
+            out->push(d)
+        }
+    }
+
+    return p + 1
 }
 
 /// The rest of a `for` binder's head from `p_in`, past its name: a

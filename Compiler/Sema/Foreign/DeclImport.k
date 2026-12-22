@@ -67,6 +67,7 @@
 ffi "c++" import "llvm/ADT/DenseMap.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "llvm/ADT/StringMap.h"
+ffi "c++" import "llvm/Support/xxhash.h"
 ffi "c++" import "clang/AST/APValue.h"
 ffi "c++" import "clang/AST/ASTContext.h"
 ffi "c++" import "clang/AST/Attr.h"
@@ -141,7 +142,10 @@ pub class HeaderTarget {
     pub var fid:    u32              = 0
     pub var ctx:    *ASTContext      = unset_ptr<ASTContext>()
     pub var tu:     *TranslationUnit = unset_ptr<TranslationUnit>()
-    pub var frozen: bool             = false ///< already indexed by an earlier set: read-only.
+    pub var frozen: bool             = false ///< already indexed by an earlier set: only DeclImport::late adds to it.
+    /// Each declaration outside a record that some set read in this header
+    /// (DeclImport::first_read) -> HeaderSet::id of the first that did.
+    pub var read_by: llvm::DenseMap<u64, u32>
     /// qualified namespace name -> this header's ModuleDecl for it.
     pub var namespaces: llvm::StringMap<*Declarations::ModuleDecl>
     /// every DeclContext this header owns whose table must be frozen at the end.
@@ -226,9 +230,17 @@ pub class DeclImport {
     /// one whose members differ is R073E only.
     priv var _redefined: [(*Decl, SourceRange, SourceRange)]
 
-    /// Index mode: the member tables of records completed in a frozen header
-    /// (completes()); HeaderIndex freezes them after the define pass.
+    /// Index mode: the tables this set made or added to in a frozen header
+    /// (completes(), late); HeaderIndex freezes them after the define pass.
     pub var completed_scopes: [*DeclContext]
+    /// Index mode: the frozen headers whose file scope gained a name.
+    pub var grown: [*HeaderTarget]
+    /// Index mode: the decl being declared is in a frozen header and no
+    /// earlier set read it there. Headers share guard macros (`exit` in
+    /// mingw-w64's <process.h> and <stdlib.h>), so what a header declares
+    /// depends on what its set read before it, and the name is still a
+    /// member of every import of the header.
+    pub var late: bool = false
 
     /// Debug: every decl this fill minted, so table_of can tell a scope the
     /// fill made from a published one. Empty in a header walk and in a
@@ -504,8 +516,12 @@ pub class DeclImport {
     /// Append `d` under `name` in `dc`'s table unless already there.
     /// A fill writes into a frozen HEADER on purpose: into tables it just
     /// created (the shell's, a nested record's), never one the set froze.
+    /// So does a `late` decl of an index walk, into the header's own scopes.
     fn bind(self, t: *HeaderTarget, dc: *DeclContext, name: DeclName, d: *Decl) {
-        if t->frozen && (!self.in_fill()) && !DeclImport::_undefined_record(dc->dc_owner) {
+        if t->frozen
+            && (!self.in_fill())
+            && (!self.late)
+            && !DeclImport::_undefined_record(dc->dc_owner) {
             return
         }
 
@@ -531,8 +547,16 @@ pub class DeclImport {
         // clang at codegen. An identical second definition binds members
         // already in the cell and never gets here.
         if tbl_->is_frozen() && (!self.in_fill()) {
-            self._conflicting_definition(t, dc, name, d)
-            return
+            if !self.late {
+                self._conflicting_definition(t, dc, name, d)
+                return
+            }
+
+            tbl_->thaw()
+            self.completed_scopes.push(dc)
+            if tbl == t->tu->dc_symbols {
+                self.grown.push(t)
+            }
         }
 
         tbl_->append(name, d)
@@ -625,7 +649,8 @@ pub class DeclImport {
     /// redefinition there even when they are identical. Only a definition at
     /// namespace scope: a member's is part of its class's. Index mode only.
     priv fn _note_redefinition(self, d: unsafe *clang::Decl, existing: *Decl) {
-        if self.diag == &null || self.in_fill() {
+        // the set that read a late one's header first met no definition here
+        if self.diag == &null || self.in_fill() || self.late {
             return
         }
 
@@ -670,9 +695,17 @@ pub class DeclImport {
 
         var hr = self.name_range_of(llvm::cast<clang::NamedDecl>(here))
         var tr = self._name_range_in(oset, llvm::cast<clang::NamedDecl>(there))
+        if !hr.is_valid() || !tr.is_valid() {
+            return
+        }
+
         // One header reached by both sets is one definition (its include
-        // guard keeps it once in the codegen translation unit).
-        if !hr.is_valid() || !tr.is_valid() || self.ksm->get_fid(hr) == self.ksm->get_fid(tr) {
+        // guard keeps it once in the codegen translation unit). So is one
+        // under a guard macro two headers share: a set that read both met
+        // one definition, or clang would have rejected it.
+        var hf = self.ksm->get_fid(hr)
+        var tf = self.ksm->get_fid(tr)
+        if hf == tf || DeclImport::_reads(self._set, tf) || DeclImport::_reads(oset, hf) {
             return
         }
 
@@ -683,6 +716,17 @@ pub class DeclImport {
         }
 
         self._redefined.push((existing, hr, tr))
+    }
+
+    /// The parse of `hs` entered the header `fid`.
+    priv static fn _reads(hs: unsafe *HeaderSet, fid: u32) -> bool {
+        for *f in hs->files {
+            if f->kfid == fid {
+                return true
+            }
+        }
+
+        return false
     }
 
     /// _note_redefinition for an entity with internal linkage (`static
@@ -850,7 +894,10 @@ pub class DeclImport {
         parent->add_decl(m)
         // Keyed through _ident_key, not the token's imm: the token is interned
         // where its RANGE is (_tok), the key where the TABLE is.
+        var was = self.late
+        self.late = true // new to this header, so in a frozen one no set has bound it
         self.bind(t, parent, self._ident_key(t, parent, nm), m)
+        self.late = was
         t->namespaces.try_emplace(nq, m)
         self.reg->link_namespace(nq, m)
         return m
@@ -1914,17 +1961,46 @@ pub class DeclImport {
         return lay != &null && !lay->known
     }
 
+    /// No set before this one read `d` in its header `t`, which the call
+    /// records. Keyed by place and name: a header's text is fixed, and what
+    /// a macro names there is not. Index mode only.
+    fn first_read(self, t: *HeaderTarget, d: unsafe *clang::Decl) -> bool {
+        var at = self.csm->getDecomposedExpansionLoc(d->getLocation()).second as u64
+        var        h:  u64 = 0
+        var unsafe *nd     = llvm::dyn_cast<clang::NamedDecl>(d)
+        if nd != &null && nd->getIdentifier() != &null {
+            h = llvm::xxh3_64bits(nd->getName()) & 0xFFFFFFFF
+        }
+
+        var r = t->read_by.try_emplace(at << 32 | h, self._set->id)
+        return r.second || r.first->second == self._set->id
+    }
+
+    /// `kd`, just declared for a `late` `d`, is an entity an earlier set
+    /// defined through another header: the name is all this header adds. An
+    /// enum is walked again for its enumerators' names. `before` is
+    /// n_declared ahead of the declare.
+    fn only_named(self, d: unsafe *clang::Decl, kd: *Decl?, before: usize) -> bool {
+        if !self.late || self.n_declared != before || llvm::isa<clang::EnumDecl>(d) {
+            return false
+        }
+
+        // a template's layout is never known; a frozen member table says it is defined
+        var *dc? = NameLookup::context_of(kd)
+        return !DeclImport::_undefined_record(kd)
+            || (dc != &null && dc->dc_symbols != &null && unwrap!(dc->dc_symbols)->is_frozen())
+    }
+
     /// # pass 2: define
 
-    /// Fill the slots. Idempotent: a second set reaching the same decl sees
-    /// the registry hit in declare() and never calls this.
+    /// Fill the slots. walk_declare queues only what this set defines.
     fn define(self, d: unsafe *clang::Decl, kd: *Decl?, ti: *TypeImport) {
         if d == &null || kd == &null {
             return
         }
 
         var *t? = self.target_of(d)
-        if t == &null || t->frozen && (!self.in_fill()) && !self.completes(d) {
+        if t == &null {
             return
         }
 
@@ -2044,7 +2120,8 @@ pub class DeclImport {
 
             } case clang::Decl::Concept { // constraint-only bound; no surface to import.
 
-            } default { }
+            }
+            default { }
         }
     }
 

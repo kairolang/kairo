@@ -209,9 +209,19 @@ fn program_init_order(m:   unsafe *llvm::Module,
 }
 
 /// The split pass of a line object or companion (Optimize/LineSplit.hh),
-/// in the form kairo_register_pass takes: `ctx` is the job's LineSplitCtx.
+/// in the form kairo_register_pass takes: `ctx` is the CodegenJob. A line
+/// object's companions compile here, between its front end and its split:
+/// they define what its module names, and its split binds to what they define.
 fn line_split_pass(m: unsafe *llvm::Module, f: unsafe *llvm::Function, ctx: unsafe *void) -> bool {
-    return kairo::kairo_line_split(m, f, ctx)
+    var unsafe *job = unsafe (ctx as unsafe *CodegenJob)
+    if job->line_role == LINE_OBJECT {
+        job->split->take_names(m)
+        if !job->compile_companions() {
+            return true
+        }
+    }
+
+    return kairo::kairo_line_split(m, f, unsafe (job->split as unsafe *void))
 }
 
 /// One TU's codegen. Each run() compiles on a CompilerInstance of its
@@ -266,13 +276,13 @@ pub class CodegenBackend derives TokenFiller {
     /// renames from; null when the build emits no debug info.
     priv var _dbg_names: *DebugNameIndex? = null
     /// A line file's object (CodegenJob::line_role): the feature words its
-    /// compile adds, "" for the compile line's level; its role; its split
-    /// pass's context; and, for the line object, where the header code it
-    /// would run at load is recorded. Owned by the job.
-    priv var _words: string
-    priv var _role:  u8                              = 0
-    priv var _split: unsafe *kairo::LineSplitCtx     = &null
-    priv var _scan:  unsafe *kairo::LineLoadFindings = &null
+    /// compile adds, "" for the compile line's level; its role; the job its
+    /// split pass runs for, null for any other TU; and, for the line object,
+    /// where the header code it would run at load is recorded, the job's.
+    priv var _words:    string
+    priv var _role:     u8                              = 0
+    priv var _line_job: *CodegenJob?                    = null
+    priv var _scan:     unsafe *kairo::LineLoadFindings = &null
 
     fn CodegenBackend(self,
                       be:        *ClangBackend,
@@ -364,17 +374,13 @@ pub class CodegenBackend derives TokenFiller {
     }
 
     /// The TU is one object of a `@set_file_target` file (CodegenJob::
-    /// line_role): compiled with `words`, written as `role`, split by
-    /// `split`'s pass, and for the line object scanned into `scan`.
-    fn set_line(self,
-                const words: string,
-                role:        u8,
-                split:       unsafe *kairo::LineSplitCtx,
-                scan:        unsafe *kairo::LineLoadFindings) {
-        self._words = words.copy()
-        self._role  = role
-        self._split = split
-        self._scan  = scan
+    /// line_role): compiled at `job`'s level, written as its role, split by
+    /// line_split_pass, and for the line object scanned into its findings.
+    fn set_line(self, job: *CodegenJob) {
+        self._words    = job->words.copy()
+        self._role     = job->line_role
+        self._line_job = job
+        self._scan     = job->scan
     }
 
     /// This TU's plan, run ahead of the fan-out, or null to plan in fill().
@@ -615,8 +621,9 @@ pub class CodegenBackend derives TokenFiller {
         add_feature_words(inv.get(), self._words)
         // A companion holds no body of the file's own (Speller::
         // line_body_elided), so nothing in it uses the bodies the line
-        // object calls: every definition its stream holds is emitted, and
-        // the split keeps the shared ones. Benign to the PCH check.
+        // object calls: every definition its stream and the program's
+        // headers hold is emitted, and the split keeps those the line object
+        // reaches. Benign to the PCH check.
         if self._role == LINE_COMPANION || self._role == LINE_KEYED {
             inv->getLangOpts().EmitAllDecls = 1
         }
@@ -730,12 +737,12 @@ pub class CodegenBackend derives TokenFiller {
         // First of all, before any inliner and at every -O: a line file's
         // objects are split (Optimize/LineSplit.hh). A correctness pass, so
         // outside the registry and never turned off.
-        if self._split != &null {
+        if self._line_job != &null {
             kairo_register_pass(
                 &*cgo,
                 PassPoint::PipelineStart as u8,
                 line_split_pass,
-                unsafe (self._split as unsafe *void),
+                unsafe (unwrap!(self._line_job) as unsafe *void),
             )
         }
 
@@ -1333,25 +1340,20 @@ pub class CodegenJob {
     /// (LINE_OBJECT, LINE_COMPANION, LINE_KEYED; 0 for any other TU), the
     /// feature words its compile adds ("" at the compile line's level), and
     /// a keyed companion's key tag. The line object owns its companions,
-    /// which render its plan (`owner`) and compile before it, since its split
-    /// reads what they define.
-    pub var line_role:  u8                              = 0
-    pub var words:      string
-    pub var key_tag:    string
-    pub var owner:      *CodegenJob?                    = null
-    pub var companions: [*CodegenJob]
-    pub var split:      unsafe *kairo::LineSplitCtx     = &null
-    pub var scan:       unsafe *kairo::LineLoadFindings = &null
+    /// which render its plan (`owner`) and compile inside its compile, at its
+    /// split (line_split_pass), in the run `_line_run`.
+    pub var  line_role:  u8                              = 0
+    pub var  words:      string
+    pub var  key_tag:    string
+    pub var  owner:      *CodegenJob?                    = null
+    pub var  companions: [*CodegenJob]
+    pub var  split:      unsafe *kairo::LineSplitCtx     = &null
+    pub var  scan:       unsafe *kairo::LineLoadFindings = &null
+    priv var _line_run:  *CodegenRun?                    = null
+    priv var _bound:     bool?                           = null  ///< compile_companions' answer
 
-    /// Compiles the TU, and first the companions a line object owns that the
-    /// cache did not serve. A reused line object compiles only those.
+    /// Compiles the TU, with the companions a line object owns.
     pub fn run(self, r: *CodegenRun) {
-        for var c: *CodegenJob in self.companions {
-            if !c->reused {
-                c->_compile(r)
-            }
-        }
-
         if self.reused {
             if self.streams != &null {
                 self.streams->done(self.slot)
@@ -1360,21 +1362,43 @@ pub class CodegenJob {
             return
         }
 
-        if self.line_role == LINE_OBJECT && !self._take_companion_defs() {
-            // A companion failed: its diagnostics say why, and the line
-            // object's split would have nothing to bind to.
-            self.ok = false
-            if self.streams != &null {
-                self.streams->done(self.slot)
-            }
-
-            return
-        }
-
+        self._line_run = r
         self._compile(r)
         if self.line_role == LINE_OBJECT {
+            // A companion that failed has said why.
+            self.ok = self.ok && (self._bound ?? false)
             self._report_line()
         }
+    }
+
+    /// Whether the store served every companion. A line object is reused only
+    /// with all of them: one that compiles needs the names the line object's
+    /// module holds.
+    pub fn companions_reused(const self) -> bool {
+        for const *c in self.companions {
+            if !(*c)->reused {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    /// Compiles the companions the store did not serve, once for all the
+    /// kinds the line object writes, and gives its split the symbols they
+    /// define. False when one failed.
+    pub fn compile_companions(self) -> bool {
+        if self._bound == null {
+            for var c: *CodegenJob in self.companions {
+                if !c->reused {
+                    c->_compile(unwrap!(self._line_run))
+                }
+            }
+
+            self._bound = self._take_companion_defs()
+        }
+
+        return self._bound ?? false
     }
 
     /// The symbols each companion defines, into the line object's split:
@@ -1479,6 +1503,7 @@ pub class CodegenJob {
         c->key_tag   = tag.copy()
         c->owner     = &self
         c->split     = line_split_ctx(role, tag, triple, lv)
+        c->split->set_line(self.split)
         var suffix = if (role == LINE_KEYED) => (".companion-" + tag) else => ".companion"
         for var o in self.outs {
             c->outs.push(line_object_path(o, suffix))
@@ -1544,7 +1569,10 @@ pub class CodegenJob {
         cg.set_debug_names(r->dbg_names)
         cg.set_header_sets(self.sets.copy())
         cg.set_codegen_pch(r->pch_for(self.words))
-        cg.set_line(self.words, self.line_role, self.split, self.scan)
+        if self.line_role != 0 {
+            cg.set_line(&self)
+        }
+
         cg.set_interface_pch(self.iface)
         var *pj = self._plan_job()
         pj->home_plan()

@@ -145,8 +145,10 @@ pub struct Cand {
     /// declares it (`ty.vl`, `ty.vc`).
     var ty:    Recv
     var local: bool = false
-    /// A `for .. in` binder the text declares: `init` is what it iterates.
+    /// A `for .. in` binder the text declares: `init` is what it iterates,
+    /// `slot` its place in a binder list (-1: none).
     var iter: bool = false
+    var slot: i64  = -1
     /// A C or C++ declaration, which no table has: its header and the byte
     /// offset of its name there (`doff` -1: none), for its block on resolve.
     var dpath: string = ""
@@ -173,6 +175,7 @@ extend Cand {
             ty:      self.ty,
             local:   self.local,
             iter:    self.iter,
+            slot:    self.slot,
             dpath:   self.dpath.copy(),
             doff:    self.doff,
             at:      self.at,
@@ -533,6 +536,92 @@ fn prim_recv(const text: string) -> Recv {
     var out = Recv{}
     out.prim = primitive_of(text[b..e].copy())
     return out
+}
+
+/// `text` without the blanks at its ends.
+fn trimmed_(const text: string) -> string {
+    var b: usize = 0
+    var e        = text.size()
+    while (b < e) && ((text.data()[b] == (' ' as u8)) || (text.data()[b] == ('\t' as u8))) {
+        b += 1
+    }
+
+    while (e > b)
+        && ((text.data()[e - 1] == (' ' as u8))
+            || (text.data()[e - 1] == ('\t' as u8))
+            || (text.data()[e - 1] == ('\r' as u8))) {
+        e -= 1
+    }
+
+    return text[b..e].copy()
+}
+
+/// `text` past the pointers and qualifiers before its type: members are
+/// reached through them.
+fn unpointed_(const text: string) -> string {
+    var t = trimmed_(text)
+    while true {
+        if t.starts_with("*") || t.starts_with("&") {
+            t = trimmed_(t[1..].copy())
+        } else if t.starts_with("const ") {
+            t = trimmed_(t[6..].copy())
+        } else if t.starts_with("unsafe ") {
+            t = trimmed_(t[7..].copy())
+        } else {
+            return t
+        }
+    }
+
+    return t
+}
+
+/// `T` of a generator's result `Yield<T>`, "" for any other type.
+fn yielded_(const text: string) -> string {
+    var t = trimmed_(text)
+    if (!t.starts_with("Yield<")) || (!t.ends_with(">")) {
+        return ""
+    }
+
+    return t[6..t.size() - 1].copy()
+}
+
+/// Part `n` of a tuple type `(A, B)`, "" when `text` is no tuple or has
+/// no such part.
+fn tuple_part_(const text: string, n: usize) -> string {
+    var t = trimmed_(text)
+    if (t.size() < 2) || (t.data()[0] != ('(' as u8)) || (t.data()[t.size() - 1] != (')' as u8)) {
+        return ""
+    }
+
+    var depth: i64   = 0
+    var a:     usize = 1
+    var part:  usize = 0
+    for var k: usize = 1; k < t.size(); ++k {
+        var c   = t.data()[k]
+        var end = (k + 1) == t.size()
+        if (!end)
+            && ((c == ('(' as u8))
+                || (c == ('[' as u8))
+                || (c == ('<' as u8))
+                || (c == ('{' as u8))) {
+            depth += 1
+        } else if (!end)
+            && ((c == (')' as u8))
+                || (c == (']' as u8))
+                || (c == ('>' as u8))
+                || (c == ('}' as u8))) {
+            depth -= 1
+        } else if end || ((depth == 0) && (c == (',' as u8))) {
+            if part == n {
+                return trimmed_(t[a..k].copy())
+            }
+
+            part += 1
+            a = k + 1
+        }
+    }
+
+    return ""
 }
 
 /// The 0-based line byte `off` of `text` is on.
@@ -1023,18 +1112,23 @@ extend Server {
                 return c.ty
             }
 
-            // A local the text declares: `var x: T`, `var x = T(...)`. A
-            // value of the type, of an instance the text does not resolve:
-            // no bound verdict is known for it.
+            // A local the text declares: `var x: T`, `var x = T(...)`.
             if !c.type_.is_empty() {
-                var named = self.type_name_recv_(req, type_head(c.type_))
-                if !named.ok {
-                    return prim_recv(c.type_)
+                return self.text_recv_(req, c.type_)
+            }
+
+            // `for x in xs`: an element of a list or an array is one
+            // subscript of what is iterated, which the tables follow across
+            // files; anything else by the type the binder has, as text.
+            if c.iter {
+                if c.slot < 0 {
+                    var el = self.init_chain_recv_(req, c)
+                    if el.ok || (el.prim != BuiltinKind::COUNT) {
+                        return el
+                    }
                 }
 
-                named.open  = false
-                named.named = false
-                return named
+                return self.text_recv_(req, self.binder_type_(req, c))
             }
 
             // An inferred one, as hover prints it or a literal says.
@@ -1063,8 +1157,7 @@ extend Server {
                 after += 1
             }
 
-            if (!c.iter)
-                && (e > p)
+            if (e > p)
                 && (after < init.size())
                 && ((init.data()[after] == ('(' as u8))
                     || (init.data()[after] == ('<' as u8))
@@ -1080,73 +1173,7 @@ extend Server {
                 }
             }
 
-            // A chain of names and calls (`make()`, `self.docs.first()`,
-            // `&other.field`): what the chain's last step is, read as a
-            // receiver is read. The index has no type for an inferred
-            // local of a file that was checked with an error in it (a name
-            // still being typed is one), and none for a local typed since.
-            if (req->depth >= 4) || (c.at == usize::MAX) {
-                return out
-            }
-
-            var b = p
-            while b < init.size() {
-                var ch = init.data()[b]
-                if (ch == (' ' as u8)) || (ch == ('&' as u8)) || (ch == ('*' as u8)) {
-                    b += 1
-                    continue
-                }
-
-                if has_at(init, b, "unsafe ") {
-                    b += 7
-                    continue
-                }
-
-                break
-            }
-
-            var end = init.size()
-            while (end > b)
-                && ((init.data()[end - 1] == (' ' as u8))
-                    || (init.data()[end - 1] == ('\t' as u8))
-                    || (init.data()[end - 1] == ('\r' as u8))) {
-                end -= 1
-            }
-
-            if end <= b {
-                return out
-            }
-
-            var expr  = init[b..end].copy()
-            var steps = receiver_steps(expr, classify(expr), expr.size())
-            // The whole initialiser, not the tail of a larger expression.
-            if steps.is_empty() || (steps[0].off != 0) {
-                return out
-            }
-
-            // `for x in xs`: x is each element of xs, one subscript further.
-            if c.iter {
-                var last = steps.size() - 1
-                steps[last].index += 1
-                steps[last].iter = true
-            }
-
-            // In scope where the declaration stands.
-            steps[0].off = c.at
-            var sub = CompReq()
-            sub.di     = req->di
-            sub.ei     = req->ei
-            sub.f      = req->f
-            sub.ti     = req->ti
-            sub.cls    = req->cls.copy()
-            sub.blocks = req->blocks.copy()
-            sub.sh     = req->sh.copy()
-            sub.sees   = req->sees.copy()
-            sub.users  = req->users.copy()
-            sub.site   = req->site.copy()
-            sub.depth  = req->depth + 1
-            sub.typing = true
-            return self.chain_recv_(&sub, const &steps)
+            return self.init_chain_recv_(req, c)
         }
 
         if c.t == usize::MAX {
@@ -1208,6 +1235,285 @@ extend Server {
         out.vt = c.t
         out.vr = c.r
         return out
+    }
+
+    /// What a value of the type spelled `text` is: of an instance the text
+    /// does not resolve, so no bound verdict is known for it.
+    fn text_recv_(self, req: *CompReq, const text: string) -> Recv {
+        var named = self.type_name_recv_(req, type_head(text))
+        if !named.ok {
+            return prim_recv(text)
+        }
+
+        named.open  = false
+        named.named = false
+        return named
+    }
+
+    /// What local `c`'s initialiser is, as a receiver, when it is a chain of
+    /// names and calls (`make()`, `self.docs.first()`, `&other.field`); for a
+    /// loop's binder, what one element of that chain is. The index has no
+    /// type for an inferred local of a file that was checked with an error
+    /// in it (a name still being typed is one), and none for a local typed
+    /// since.
+    fn init_chain_recv_(self, req: *CompReq, const c: Cand) -> Recv {
+        var out  = Recv{}
+        var init = c.init.copy()
+        if (req->depth >= 4) || (c.at == usize::MAX) {
+            return out
+        }
+
+        var b: usize = 0
+        while b < init.size() {
+            var ch = init.data()[b]
+            if (ch == (' ' as u8)) || (ch == ('&' as u8)) || (ch == ('*' as u8)) {
+                b += 1
+                continue
+            }
+
+            if has_at(init, b, "unsafe ") {
+                b += 7
+                continue
+            }
+
+            break
+        }
+
+        var end = init.size()
+        while (end > b)
+            && ((init.data()[end - 1] == (' ' as u8))
+                || (init.data()[end - 1] == ('\t' as u8))
+                || (init.data()[end - 1] == ('\r' as u8))) {
+            end -= 1
+        }
+
+        if end <= b {
+            return out
+        }
+
+        var expr  = init[b..end].copy()
+        var steps = receiver_steps(expr, classify(expr), expr.size())
+        // The whole initialiser, not the tail of a larger expression.
+        if steps.is_empty() || (steps[0].off != 0) {
+            return out
+        }
+
+        // `for x in xs`: x is each element of xs, one subscript further.
+        if c.iter {
+            var last = steps.size() - 1
+            steps[last].index += 1
+            steps[last].iter = true
+        }
+
+        // In scope where the declaration stands.
+        steps[0].off = c.at
+        var sub = self.child_req_(req)
+        sub.depth += 1
+        return self.chain_recv_(&sub, const &steps)
+    }
+
+    /// A request that reads names as `req` does, with no candidates yet.
+    fn child_req_(self, req: *CompReq) -> CompReq {
+        var sub = CompReq()
+        sub.di     = req->di
+        sub.ei     = req->ei
+        sub.f      = req->f
+        sub.ti     = req->ti
+        sub.cls    = req->cls.copy()
+        sub.blocks = req->blocks.copy()
+        sub.sh     = req->sh.copy()
+        sub.sees   = req->sees.copy()
+        sub.users  = req->users.copy()
+        sub.site   = req->site.copy()
+        sub.depth  = req->depth
+        sub.typing = true
+        return sub
+    }
+
+    /// The type local `c` has, as text: written, as hover prints it, or a
+    /// loop binder's; "" when none of these says.
+    fn local_type_text_(self, req: *CompReq, const c: Cand) -> string {
+        var text = c.type_.copy()
+        if text.is_empty() {
+            text = decl_type_text(c.detail, c.label, false)
+        }
+
+        if text.is_empty() && c.iter {
+            text = self.binder_type_(req, c)
+        }
+
+        return text
+    }
+
+    /// The type of the chain `expr` written at byte `at`, as text; "" when
+    /// the text and the tables do not say.
+    fn expr_type_(self, req: *CompReq, const written: string, at: usize) -> string {
+        if (req->depth >= 4) || (at == usize::MAX) {
+            return ""
+        }
+
+        var expr  = trimmed_(written)
+        var steps = receiver_steps(expr, classify(expr), expr.size())
+        if steps.is_empty() || (steps[0].off != 0) {
+            return ""
+        }
+
+        steps[0].off = at
+        var sub = self.child_req_(req)
+        sub.depth += 1
+        var tmp      = self.child_req_(&sub)
+        var last     = steps.size() - 1
+        var hit: i64 = -1
+        if last == 0 {
+            hit = self.in_scope_(&tmp, steps[0])
+        } else {
+            var prefix: [RecvStep]
+            for var k: usize = 0; k < last; ++k {
+                prefix.push(steps[k].copy())
+            }
+
+            var recv = self.chain_recv_(&sub, const &prefix)
+            if recv.ok {
+                self.members_into_(&tmp, recv, recv, 0, 0)
+                hit = tmp.find(steps[last].name)
+            }
+        }
+
+        if hit < 0 {
+            return ""
+        }
+
+        var c            = tmp.out[hit as usize].copy()
+        var text: string = ""
+        if c.local {
+            if !steps[last].call {
+                text = self.local_type_text_(&sub, c)
+            }
+        } else if (c.t != usize::MAX) && (c.r >= 0) {
+            text = self.row_type_text_(&tmp, c, steps[last].call)
+        }
+
+        for var i: usize = 0; i < steps[last].index; ++i {
+            text = elem_type_text(text)
+        }
+
+        return text
+    }
+
+    /// The type of loop binder `c`, as text, from what its loop iterates: a
+    /// range's bounds, a collection's element, a map's key or value, or what
+    /// a record's `op in` (or a generator) yields.
+    fn binder_type_(self, req: *CompReq, const c: Cand) -> string {
+        var range = self.range_type_(req, c.init, c.at)
+        if !range.is_empty() {
+            return range
+        }
+
+        var seq          = self.expr_type_(req, c.init, c.at)
+        var each: string = yielded_(seq)
+        if !each.is_empty() {
+            // A generator's call: what it yields.
+        } else if list_type_text(seq) {
+            each = elem_type_text(seq)
+        } else if !elem_type_text(seq, true).is_empty() {
+            // A set binds its keys, a map its pairs.
+            if elem_type_text(seq).is_empty() {
+                each = elem_type_text(seq, true)
+            } else if (c.slot == 0) || (c.slot == 1) {
+                return elem_type_text(seq, c.slot == 0)
+            }
+        } else if !seq.is_empty() {
+            var rec = self.text_recv_(req, seq)
+            if rec.ok && (!rec.file) && (rec.r >= 0) {
+                var sig = self.entries[req->ei].tb.t[rec.t].yields[rec.r as usize].copy()
+                each = yielded_(decl_type_text(sig, "", true))
+            }
+        }
+
+        if c.slot >= 0 {
+            each = tuple_part_(each, c.slot as usize)
+        }
+
+        return unpointed_(each)
+    }
+
+    /// The type the binder of range `init` (`a..b`, `a..=b`) has: that of a
+    /// bound that is not a literal, else the literals'. "" when `init` is no
+    /// range or a bound that decides it has no type here.
+    fn range_type_(self, req: *CompReq, const init: string, at: usize) -> string {
+        var cls        = classify(init)
+        var depth: i64 = 0
+        var dots       = usize::MAX
+        for var k: usize = 0; (k + 1) < init.size(); ++k {
+            var c = init.data()[k]
+            if cls[k] != 0 {
+                continue
+            }
+
+            if (c == ('(' as u8)) || (c == ('[' as u8)) {
+                depth += 1
+            } else if (c == (')' as u8)) || (c == (']' as u8)) {
+                depth -= 1
+            } else if (depth == 0) && (c == ('.' as u8)) && (init.data()[k + 1] == ('.' as u8)) {
+                dots = k
+                break
+            }
+        }
+
+        if dots == usize::MAX {
+            return ""
+        }
+
+        var from = dots + 2
+        if (from < init.size()) && (init.data()[from] == ('=' as u8)) {
+            from += 1
+        }
+
+        var bounds: [string]
+        bounds.push(trimmed_(init[0..dots].copy()))
+        bounds.push(trimmed_(init[from..].copy()))
+        var literal:  string = ""
+        var literals: usize  = 0
+        for var i: usize = 0; i < bounds.size(); ++i {
+            var ty = self.init_type_(req, bounds[i])
+            if !ty.is_empty() {
+                literals += 1
+                if literal.is_empty() || (literal == "i32") {
+                    literal = ty
+                }
+
+                continue
+            }
+
+            ty = self.expr_type_(req, bounds[i], at)
+            if !ty.is_empty() {
+                return ty
+            }
+        }
+
+        return if (literals == 2) => literal else => ("" as string)
+    }
+
+    /// The candidate `st` names where it stands (in scope where the NAME is,
+    /// not where the cursor is): a local, a member of the enclosing type, a
+    /// name of the file or of its imports, gathered into `tmp`. -1: none.
+    fn in_scope_(self, tmp: *CompReq, const st: RecvStep) -> i64 {
+        tmp->site.start = st.off
+        self.local_candidates_(tmp)
+        var k = tmp->blocks.size()
+        while k > 0 {
+            k -= 1
+            if (tmp->blocks[k].close == usize::MAX) && is_type_word(tmp->blocks[k].word) {
+                var recv = self.block_type_(tmp, k)
+                if recv.ok {
+                    self.members_into_(tmp, recv, recv, 0, SORT_TYPE)
+                }
+            }
+        }
+
+        self.file_candidates_(tmp, false)
+        self.scope_candidates_(tmp, false)
+        return tmp->find(st.name)
     }
 
     /// The type of table candidate `c` as its declaration spells it: a
@@ -1273,10 +1579,7 @@ extend Server {
         if iter {
             var it: string = ""
             if c.local {
-                it = c.type_.copy()
-                if it.is_empty() {
-                    it = decl_type_text(c.detail, c.label, false)
-                }
+                it = self.local_type_text_(req, c)
             } else if (c.t != usize::MAX) && (c.r >= 0) {
                 it = self.row_type_text_(req, c, called)
             }
@@ -1298,10 +1601,7 @@ extend Server {
                 return out
             }
 
-            text = c.type_.copy()
-            if text.is_empty() {
-                text = decl_type_text(c.detail, c.label, false)
-            }
+            text = self.local_type_text_(req, c)
 
             // Element types as text while they are collections; at a named
             // type, its record (the index's type of the local when it has
@@ -2113,6 +2413,7 @@ extend Server {
                                             c.type_ = ds[dk].type_.copy()
                                             c.init  = ds[dk].init.copy()
                                             c.iter  = ds[dk].iter
+                                            c.slot  = ds[dk].slot
                                         }
                                     }
                                 }
@@ -2209,6 +2510,7 @@ extend Server {
             c.type_ = decls[k].type_.copy()
             c.init  = decls[k].init.copy()
             c.iter  = decls[k].iter
+            c.slot  = decls[k].slot
             c.at    = decls[k].off
             if !c.type_.is_empty() {
                 c.detail = c.label.copy() + ":" + c.type_
@@ -2756,36 +3058,8 @@ extend Server {
             return none
         }
 
-        var tmp = CompReq()
-        tmp.di     = req->di
-        tmp.ei     = req->ei
-        tmp.f      = req->f
-        tmp.ti     = req->ti
-        tmp.cls    = req->cls.copy()
-        tmp.blocks = req->blocks.copy()
-        tmp.sh     = req->sh.copy()
-        tmp.sees   = req->sees.copy()
-        tmp.users  = req->users.copy()
-        tmp.site   = req->site.copy()
-        tmp.depth  = req->depth
-        tmp.typing = true
-        // In scope where the HEAD stands, not where the cursor is.
-        tmp.site.start = st.off
-        self.local_candidates_(&tmp)
-        var k = tmp.blocks.size()
-        while k > 0 {
-            k -= 1
-            if (tmp.blocks[k].close == usize::MAX) && is_type_word(tmp.blocks[k].word) {
-                var recv = self.block_type_(&tmp, k)
-                if recv.ok {
-                    self.members_into_(&tmp, recv, recv, 0, SORT_TYPE)
-                }
-            }
-        }
-
-        self.file_candidates_(&tmp, false)
-        self.scope_candidates_(&tmp, false)
-        var at = tmp.find(st.name)
+        var tmp = self.child_req_(req)
+        var at  = self.in_scope_(&tmp, st)
         if at < 0 {
             return none
         }

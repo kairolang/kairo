@@ -4675,6 +4675,7 @@ pub class FrontendAction {
                 var found = ""
                 var hit = !fe->force_recompile
                     && !j->time_macro
+                    && j->companions_reused()
                     && ocache.fetch(j->key, j->outs[0], &why, &found)
 
                 // The object's Sema agreement findings, said again (the
@@ -4745,16 +4746,9 @@ pub class FrontendAction {
             }
         }
 
-        // A reused line object still compiles the companions the store
-        // did not serve (CodegenJob::run).
         var todo: [*CodegenJob]
         for var j: *CodegenJob in jobs {
-            var any = !j->reused
-            for var c: *CodegenJob in j->companions {
-                any = any || !c->reused
-            }
-
-            if any {
+            if !j->reused {
                 todo.push(j)
             }
         }
@@ -5380,8 +5374,11 @@ pub class FrontendAction {
                               c:             *CodegenJob,
                               const hdrs:    string,
                               const modname: string) -> string {
+        // The line's words too: a companion defines what the line object
+        // reaches at that level.
         var what = if (c->line_role == LINE_KEYED) => ("keyed " + c->key_tag + " " + c->words)
                    else => "companion"
+        what += " of " + j->words
         c->time_macro = j->time_macro
         c->key        = ocache->key(j->stream, false, hdrs, "", "", what)
         var why   = ""

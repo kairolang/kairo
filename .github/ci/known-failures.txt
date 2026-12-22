@@ -13,7 +13,6 @@ win-x64,win-arm64 | codegen/globals/library_init_order/main.k | reads ELF .init_
 win-x64,win-arm64 | codegen/panic/lang_item.k | pins the __kairo_panic_sites section name, COFF uses .kpsite$a/m/z
 win-x64,win-arm64,mac-arm64 | cli/kcc/kcc_nostdlib_c_link.k | pins ELF linker behavior: mingw leaves DllMainCRTStartup undefined, macOS prints ld64.lld where the test expects ld.lld
 win-x64,win-arm64 | cli/kcc/kcc_no_unused_arg_warnings.k | the mingw driver gives no "argument unused" warning for -fuse-ld
-win-x64,win-arm64 | cli/kcc/kcc_link_only_flags.k | the mingw driver gives no "argument unused" warning for -fuse-ld
 win-x64,win-arm64 | cli/driver/object_store_default.k | expects kairo::os:: units for OsLinux.k, which a Windows build does not make
 win-x64,win-arm64 | sema/ffi/anonymous_record_member.k | C long is 32 bits on Windows, the test pins 64
 win-x64,win-arm64 | sema/ffi/anonymous_record_member_cxx.k | C long is 32 bits on Windows, the test pins 64
@@ -25,13 +24,11 @@ linux-arm64 | sys/cpu_detect_run.k | builds an x86_64 program and runs it under 
 
 mac-arm64 | codegen/globals/init_priority/main.k | @init_priority is not honored across objects on Mach-O: link order is early, late, main
 mac-arm64 | codegen/globals/library_init_priority/main.k | @init_priority is not honored across objects on Mach-O: link order is early, late, main
-mac-arm64 | cli/kcc/kcc_linker_words_alone.k | -Wl,-v prints nothing from ld64.lld
 mac-arm64 | sema/ffi/delete_ref_operand.k | the program crashes with SIGSEGV at run time on macOS
-linux-x64,linux-arm64,mac-arm64,win-x64,win-arm64 | cli/kcc/kcc_clang_cl_link_options.k | --freestanding under clang-cl still looks for the MSVC CRT and Windows SDK (L002E) when no MSVC sysroot is present
-win-x64,win-arm64 | cli/kcc/kcc_clang_cl_fo_directory.k | --freestanding under clang-cl still stages an MSVC sysroot on a Windows host (P009E) when no Visual Studio is present
 win-x64,win-arm64 | cli/kals/completion_cancel.k | after a cancelled completion, one at another place answers with the earlier place's word on Windows
-mac-arm64 | debugger/host_include.k | Darwin's full debug info puts host::twice before host::Tally in the namespace, the test expects Tally first
 mac-arm64 | debugger/same_name_records/app.k | Darwin's full debug info declares no type in only one unit, and [usize] keeps its C++ name Vector<unsigned long> where size_t is not uint64_t
 linux-arm64 | codegen/target/attr_cross.k | the armv8.3-a feature list differs from the one the test expects
 linux-arm64 | os/linux/so_timeouts_run.k | setsockopt SO_RCVTIMEO is rejected on arm64
 linux-arm64 | sys/linux_fallback/rand_wait_seeded_run.k | after getrandom fails with ENOSYS, /dev/urandom is opened before /dev/random is waited on
+linux-x64,linux-arm64,mac-arm64,win-x64,win-arm64 | driver/wasm_bf16_trunc_abi.k | the CI's wasm32-wasi root has a compiler-rt older than the bf16 return fix in Lib/llvm-runtimes: repack lit-sysroots
+win-x64 | codegen/native_headers_run.k | std::io's sys::text companion objects compile the program's LLVM headers and reference LLVMSupport (L002E)

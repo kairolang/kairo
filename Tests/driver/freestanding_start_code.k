@@ -57,7 +57,7 @@ fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
 // CC-B-SAME: -D__kairo_no_thread_register__=1
 // CC-B-SAME: -main-file-name free_start.c
 
-// LINUX-A: kairo-tls{{[^ ]*}}.ld {{.*}}-e os_free_start '--defsym=__kairo_tls_start=ADDR(.tdata)'
+// LINUX-A: kairo-tls{{[^ ]*}}.ld{{'?}} {{.*}}-e os_free_start '--defsym=__kairo_tls_start=ADDR(.tdata)'
 // LINUX-A-SAME: /kairo/free_start.o
 // CC-A-NOT: __kairo_no_thread_register__
 // CC-A: -main-file-name free_start.c

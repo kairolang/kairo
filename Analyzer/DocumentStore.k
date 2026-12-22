@@ -565,7 +565,9 @@ pub class SyntaxState {
 
     /// The last pass that landed (valid when `landed`): the server
     /// revision it saw, whether the text parsed, its diagnostics (LSP
-    /// Diagnostic objects, comma-joined) and its lexical tokens.
+    /// Diagnostic objects, comma-joined), the same with their fix-its
+    /// (`rows`: SK_PATH, SK_DIAG, SK_FIXES, comma-joined) and its lexical
+    /// tokens.
     pub var landed: bool = false
     pub var at:     u64  = 0
     pub var parsed: bool = true
@@ -573,6 +575,7 @@ pub class SyntaxState {
     /// whose expansion the pass did not see (SK_UNSURE).
     pub var unsure: bool   = false
     pub var diags:  string = ""
+    pub var rows:   string = ""
     pub var tokens: [i64]
 
     fn SyntaxState(self) = default
@@ -622,6 +625,7 @@ pub class SyntaxState {
             parsed:       bool,
             unsure:       bool,
             const diags:  string,
+            const rows:   string,
             const tokens: [i64]) -> bool {
         if !self.accepts(rev, changed_at) {
             return false
@@ -632,6 +636,7 @@ pub class SyntaxState {
         self.parsed = parsed
         self.unsure = unsure
         self.diags  = diags.copy()
+        self.rows   = rows.copy()
         self.tokens = tokens.copy()
         return true
     }

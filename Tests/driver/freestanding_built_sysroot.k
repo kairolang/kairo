@@ -6,6 +6,8 @@ fn main() -> i32 { return 0 }
 
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: sysroot-mips-linux-musl
+// --print-dirs is a query and builds nothing: a compile builds the root first.
+// RUN: %kairo %s --target=mips-linux-musl -c -o %t.o
 // RUN: %kairo %s --target=mips-linux-musl --print-dirs | sed -n 's/^sysroot: *\([^ ]*\).*/\1/p' > %t.hosted
 // RUN: %kairo %s --target=mips-linux-musl --freestanding --print-dirs | sed -n 's/^sysroot: *\([^ ]*\).*/\1/p' > %t.free
 // RUN: diff %t.hosted %t.free
