@@ -40,10 +40,11 @@ void           kairo_rt_fmt_free(unsigned char *p) KAIRO_RT_NOEXCEPT;
  * (prec < 0) writes straight into out when cap is at least 48, and goes
  * through a scratch copy below that.
  *
- *   conv  'g' | 'e' | 'E', C's layouts: 'e' is d[.ddd]e+XX with a signed
- *         exponent of at least two digits; 'g' is fixed notation unless the
- *         decimal exponent is < -4 or >= P, and drops trailing zeros. inf
- *         and nan spell as C spells them for that conv.
+ *   conv  'g' | 'e' | 'E' | 'f', C's layouts: 'e' is d[.ddd]e+XX with a signed
+ *         exponent of at least two digits; 'f' is fixed notation, never an
+ *         exponent; 'g' is fixed notation unless the decimal exponent is
+ *         < -4 or >= P, and drops trailing zeros. inf and nan spell as C
+ *         spells them for that conv.
  *
  *   prec  < 0   the shortest digits that read back as the same value in
  *               the SAME format (Dragonbox for f32/f64, exact for the
@@ -51,8 +52,9 @@ void           kairo_rt_fmt_free(unsigned char *p) KAIRO_RT_NOEXCEPT;
  *               the even digit. P is the format's round-trip digit count:
  *               f8 3/2, bf16 4, f16 5, f32 9, f64 17, f80 21, f128 36.
  *         >= 0  C printf semantics at that precision: prec digits after the
- *               point for 'e', prec significant digits for 'g' (0 reads as
- *               1); every digit exact, the last correctly rounded to even.
+ *               point for 'e' and 'f', prec significant digits for 'g' (0
+ *               reads as 1); every digit exact, the last correctly rounded to
+ *               even.
  *
  * f16/bf16/f8 take the bit pattern because C has no portable spelling for
  * the type. f128 takes the pattern as two halves, lo being bits 0..63.

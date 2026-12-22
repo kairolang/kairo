@@ -12,7 +12,7 @@
 ///     bits 16..31  precision + 1  0 = none
 ///     bits 32..52  fill codepoint 0 = ' '
 ///     bits 53..54  align          0 = the kind's default, 1 <, 2 >, 3 ^
-///     bits 55..56  base           0 = 10, 1 = 16 (or 'e' on a float), 2 = 8, 3 = 2
+///     bits 55..56  base           0 = 10, 1 = 16, 2 = 8, 3 = 2; on a float 1 = 'e', 2 = 'f'
 ///     bits 57..61  flags          1 '+', 2 '#', 4 '0', 8 upper, 16 '?'
 ///
 ///   Every writer counts what it writes: a formatter emits ASCII and adds
@@ -421,13 +421,14 @@ pub class FmtBuf {
     eval if defined!(__FLT16_MAX__) {
         /// Appends an `f16` hole via the runtime formatter (rt/fmt.h), honouring the sign bit of
         /// -0.0 (a NaN prints as nan whatever its sign). Precision, width, fill and alignment come from `spec`; the `e` base selects
-        /// exponent form, `E` with the upper flag.
+        /// exponent form, `E` with the upper flag, and the `f` base fixed notation.
         pub inline fn put_f16(self, v: f16, spec: u64) {
             var bits: u16 = 0
             unsafe { bits = FmtBuf::bits16_((&v) as unsafe *const u8, 0) }
-            var slot = self.float_open_(spec)
+            var cap  = FmtBuf::float_cap_(spec, (((bits >> 10) & 0x1F) as i32) - 15)
+            var slot = self.float_open_(spec, cap)
             var n: i32 = 0
-            unsafe { n = kairo_rt_fmt_f16(unsafe &self.data[slot], FmtBuf::float_cap_(spec), bits, FmtBuf::prec_(spec) as i32, FmtBuf::conv_(spec)) }
+            unsafe { n = kairo_rt_fmt_f16(unsafe &self.data[slot], cap, bits, FmtBuf::prec_(spec) as i32, FmtBuf::conv_(spec)) }
             self.number_(&self.data[slot], n as usize, (bits >> 15) != 0, spec)
         }
     }
@@ -440,29 +441,30 @@ pub class FmtBuf {
          || defined!(__riscv) || defined!(__loongarch__) || defined!(__wasm__) {
         /// Appends an `bf16` hole via the runtime formatter (rt/fmt.h), honouring the sign bit of
         /// -0.0 (a NaN prints as nan whatever its sign). Precision, width, fill and alignment come from `spec`; the `e` base selects
-        /// exponent form, `E` with the upper flag.
+        /// exponent form, `E` with the upper flag, and the `f` base fixed notation.
         pub inline fn put_bf16(self, v: bf16, spec: u64) {
             var bits: u16 = 0
             unsafe { bits = FmtBuf::bits16_((&v) as unsafe *const u8, 0) }
-            var slot = self.float_open_(spec)
+            var cap  = FmtBuf::float_cap_(spec, (((bits >> 7) & 0xFF) as i32) - 127)
+            var slot = self.float_open_(spec, cap)
             var n: i32 = 0
-            unsafe { n = kairo_rt_fmt_bf16(unsafe &self.data[slot], FmtBuf::float_cap_(spec), bits, FmtBuf::prec_(spec) as i32, FmtBuf::conv_(spec)) }
+            unsafe { n = kairo_rt_fmt_bf16(unsafe &self.data[slot], cap, bits, FmtBuf::prec_(spec) as i32, FmtBuf::conv_(spec)) }
             self.number_(&self.data[slot], n as usize, (bits >> 15) != 0, spec)
         }
     }
 
     /// Appends an `f32` hole via the runtime formatter (rt/fmt.h), honouring the sign bit of
     /// -0.0 (a NaN prints as nan whatever its sign). Precision, width, fill and alignment come from `spec`; the `e` base selects
-    /// exponent form, `E` with the upper flag. With `spec == 0` it writes the shortest round-trip
+    /// exponent form, `E` with the upper flag, and the `f` base fixed notation. With `spec == 0` it writes the shortest round-trip
     /// digits in place.
     pub inline fn put_f32(self, v: f32, spec: u64) {
-        var neg = false
+        var bits: u32 = 0
         unsafe {
-            neg = (FmtBuf::bits32_((&v) as unsafe *const u8, 0) >> 31) != 0
+            bits = FmtBuf::bits32_((&v) as unsafe *const u8, 0)
         }
 
         // a NaN prints as "nan" whatever its sign (number_ does the same for a spec)
-        neg = neg && v == v
+        var neg = (bits >> 31) != 0 && v == v
 
         if spec == 0 {
             self.reserve_(32)
@@ -488,12 +490,13 @@ pub class FmtBuf {
             return
         }
 
-        var slot     = self.float_open_(spec)
+        var cap = FmtBuf::float_cap_(spec, (((bits >> 23) & 0xFF) as i32) - 127)
+        var slot     = self.float_open_(spec, cap)
         var n:   i32 = 0
         unsafe {
             n = kairo_rt_fmt_f32(
                 unsafe &self.data[slot],
-                FmtBuf::float_cap_(spec),
+                cap,
                 v,
                 FmtBuf::prec_(spec) as i32,
                 FmtBuf::conv_(spec),
@@ -505,16 +508,16 @@ pub class FmtBuf {
 
     /// Appends an `f64` hole via the runtime formatter (rt/fmt.h), honouring the sign bit of
     /// -0.0 (a NaN prints as nan whatever its sign). Precision, width, fill and alignment come from `spec`; the `e` base selects
-    /// exponent form, `E` with the upper flag. With `spec == 0` it writes the shortest round-trip
+    /// exponent form, `E` with the upper flag, and the `f` base fixed notation. With `spec == 0` it writes the shortest round-trip
     /// digits in place.
     pub inline fn put_f64(self, v: f64, spec: u64) {
-        var neg = false
+        var bits: u64 = 0
         unsafe {
-            neg = (FmtBuf::bits64_((&v) as unsafe *const u8, 0) >> 63) != 0
+            bits = FmtBuf::bits64_((&v) as unsafe *const u8, 0)
         }
 
         // a NaN prints as "nan" whatever its sign (number_ does the same for a spec)
-        neg = neg && v == v
+        var neg = (bits >> 63) != 0 && v == v
 
         if spec == 0 {
             // Shortest f64 text is at most 24 bytes: written in place, no
@@ -544,12 +547,17 @@ pub class FmtBuf {
             return
         }
 
-        var slot     = self.float_open_(spec)
+        var cap = FmtBuf::float_cap_(
+            spec,
+            (((bits >> 52) & 0x7FF) as i32) - 1023,
+        )
+
+        var slot     = self.float_open_(spec, cap)
         var n:   i32 = 0
         unsafe {
             n = kairo_rt_fmt_f64(
                 unsafe &self.data[slot],
-                FmtBuf::float_cap_(spec),
+                cap,
                 v,
                 FmtBuf::prec_(spec) as i32,
                 FmtBuf::conv_(spec),
@@ -569,13 +577,16 @@ pub class FmtBuf {
     eval if (defined!(__x86_64__) || defined!(__i386__)) && !defined!(_MSC_VER) && !defined!(__ANDROID__) && !defined!(__KAIRO_SOFT_FLOAT__) {
         /// Appends an `f80` hole via the runtime formatter (rt/fmt.h), honouring the sign bit of
         /// -0.0 (a NaN prints as nan whatever its sign) (x87 extended: the sign is bit 79). Precision, width, fill and alignment
-        /// come from `spec`; the `e` base selects exponent form, `E` with the upper flag.
+        /// come from `spec`; the `e` base selects exponent form, `E` with the upper flag,
+        /// and the `f` base fixed notation.
         pub inline fn put_f80(self, v: f80, spec: u64) {
-            var neg = false
-            unsafe { neg = (FmtBuf::bits16_((&v) as unsafe *const u8, 8) >> 15) != 0 }
-            var slot = self.float_open_(spec)
+            var se: u16 = 0 // sign | exponent
+            unsafe { se = FmtBuf::bits16_((&v) as unsafe *const u8, 8) }
+            var neg  = (se >> 15) != 0
+            var cap  = FmtBuf::float_cap_(spec, ((se & 0x7FFF) as i32) - 16383)
+            var slot = self.float_open_(spec, cap)
             var n: i32 = 0
-            unsafe { n = kairo_rt_fmt_f80(unsafe &self.data[slot], FmtBuf::float_cap_(spec), v, FmtBuf::prec_(spec) as i32, FmtBuf::conv_(spec)) }
+            unsafe { n = kairo_rt_fmt_f80(unsafe &self.data[slot], cap, v, FmtBuf::prec_(spec) as i32, FmtBuf::conv_(spec)) }
             self.number_(&self.data[slot], n as usize, neg, spec)
         }
     }
@@ -585,7 +596,7 @@ pub class FmtBuf {
     eval if defined!(__SIZEOF_FLOAT128__) || defined!(__wasm__) {
         /// Appends an `f128` hole via the runtime formatter (rt/fmt.h), honouring the sign bit of
         /// -0.0 (a NaN prints as nan whatever its sign). Precision, width, fill and alignment come from `spec`; the `e` base selects
-        /// exponent form, `E` with the upper flag.
+        /// exponent form, `E` with the upper flag, and the `f` base fixed notation.
         pub inline fn put_f128(self, v: f128, spec: u64) {
             var lo: u64 = 0
             var hi: u64 = 0
@@ -600,9 +611,10 @@ pub class FmtBuf {
                     hi = FmtBuf::bits64_(p, 8)
                 }
             }
-            var slot = self.float_open_(spec)
+            var cap  = FmtBuf::float_cap_(spec, (((hi >> 48) & 0x7FFF) as i32) - 16383)
+            var slot = self.float_open_(spec, cap)
             var n: i32 = 0
-            unsafe { n = kairo_rt_fmt_f128(unsafe &self.data[slot], FmtBuf::float_cap_(spec), hi, lo, FmtBuf::prec_(spec) as i32, FmtBuf::conv_(spec)) }
+            unsafe { n = kairo_rt_fmt_f128(unsafe &self.data[slot], cap, hi, lo, FmtBuf::prec_(spec) as i32, FmtBuf::conv_(spec)) }
             self.number_(&self.data[slot], n as usize, (hi >> 63) != 0, spec)
         }
     }
@@ -664,9 +676,14 @@ pub class FmtBuf {
         }
     }
 
-    /// 'g', 'e' or 'E' for the runtime, from the spec's base and upper bits.
+    /// 'g', 'e', 'E' or 'f' for the runtime, from the spec's base and upper bits.
     pub static fn conv_(spec: u64) -> u8 {
-        if FmtBuf::base_(spec) != 1 { // g
+        var base = FmtBuf::base_(spec)
+        if base == 2 { // f
+            return 102
+        }
+
+        if base != 1 { // g
             return 103
         }
 
@@ -674,19 +691,29 @@ pub class FmtBuf {
         return e
     }
 
-    /// Bytes the digits can take: the precision, the point, an exponent,
-    /// and `inf` / `nan` headroom.
-    priv static fn float_cap_(spec: u64) -> usize {
+    /// Bytes the digits of a value with binary exponent `exp` can take: the precision, the point, an
+    /// exponent, and `inf` / `nan` headroom. `f` writes no exponent, so it also has every digit
+    /// before the point, or every zero after it.
+    priv static fn float_cap_(spec: u64, exp: i32) -> usize {
         var prec       = FmtBuf::prec_(spec)
         var p:   usize = if prec >= 0 => prec as usize else => 0
-        return p + 48
+        var cap        = p + 48
+        if FmtBuf::base_(spec) == 2 {
+            var mag: i32 = exp
+            if mag < 0 {
+                mag = 0 - mag
+            }
+
+            cap += (mag as usize) * 1233 / 4096 // log10(2)
+        }
+
+        return cap
     }
 
     /// Reserves the padded result AND the digit slot above it; returns the
     /// slot's offset. number_ never moves the buffer after this.
-    priv fn float_open_(self, spec: u64) -> usize {
-        var head   = FmtBuf::width_(spec) * 4 + 8 // sign, prefix, every pad byte at four bytes each
-        var digits = FmtBuf::float_cap_(spec)
+    priv fn float_open_(self, spec: u64, digits: usize) -> usize {
+        var head = FmtBuf::width_(spec) * 4 + 8 // sign, prefix, every pad byte at four bytes each
         self.reserve_(head + digits + digits)
         return self.len + head + digits
     }
@@ -957,9 +984,12 @@ pub class FmtBuf {
     /// them: the one place every number's spec is applied. `p` holds the
     /// digits only.
     priv fn number_(self, p: *const u8, n: usize, neg_in: bool, spec: u64) {
-        // Float text only: a NaN ("nan" or "NAN") has no sign, whatever its bit.
-        // No integer text starts with 'n'.
-        var neg = neg_in && !(n >= 3 && (p[0] | 32) == 110)
+        // Float text only, in either case: a NaN has no sign whatever its bit,
+        // and neither it nor an infinity has digits for '0' to pad.
+        // No integer text starts with 'n' or 'i'.
+        var nan  = n >= 3 && (p[0] | 32) == 110
+        var word = nan || (n >= 3 && (p[0] | 32) == 105)
+        var neg  = neg_in && !nan
         // `{x}` with no spec: the sign and the digits, one copy, len and
         // cp_len written once (per-byte byte_() stores both on every digit,
         // since the compiler cannot keep fields in registers across stores
@@ -997,7 +1027,7 @@ pub class FmtBuf {
         var pad:   usize = if width > body => width - body else => 0
         var right: usize = 0
 
-        if (flags & 4) != 0 {
+        if (flags & 4) != 0 && !word {
             self.reserve_(body + pad)
             if sign != 0 {
                 self.byte_(sign)

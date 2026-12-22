@@ -810,11 +810,13 @@ group = "format-strings"
     explain = """
     # the format spec does not fit this value
 
-    the spec after `:` in an f-string interpolation is malformed, or asks for a presentation the
-    value's type does not support.
+    the spec after `:` in an f-string interpolation is malformed, asks for a presentation the
+    value's type does not support, or holds a part that would have no effect.
 
     ```kairo
-    f"{name:x}"   // error: hex on a string
+    f"{name:x}"    // error: hex on a string
+    f"{count:#}"   // error: '#' with no 'x', 'X', 'o' or 'b' has no prefix to write
+    f"{count:<05}" // error: '0' pads after the sign, so there is nothing to align
     ```
 
     a lane vector or mask prints each lane as `v[i]` would, so a spec the lane type does not take

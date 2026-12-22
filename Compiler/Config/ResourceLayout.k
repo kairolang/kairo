@@ -156,15 +156,27 @@ pub class ResourceLayout {
         return "start_hosted"
     }
 
-    /// A runtime array's stack slot, its hooks and the fit check's cold path
-    /// (rt/stack_limit.c): every link with Kairo objects takes it, lazily
-    /// (CompilerInstance::_runtime_sources).
-    pub static fn stack_limit_source() -> string {
-        return "stack_limit.c"
-    }
-
+    /// The runtime sources every tier compiles and a link joins lazily
+    /// (CompilerInstance::_runtime_sources), each rt/<stem>.c and in need of
+    /// no C library: a runtime array's stack slot, hooks and cold path
     pub static fn stack_limit_stem() -> string {
         return "stack_limit"
+    }
+
+    /// the failure paths of the inserted checks
+    pub static fn check_fail_stem() -> string {
+        return "check_fail"
+    }
+
+    /// and the panic site tables.
+    pub static fn panic_sites_stem() -> string {
+        return "panic_sites"
+    }
+
+    pub static fn every_tier(stem: string) -> bool {
+        return stem == ResourceLayout::stack_limit_stem()
+            || stem == ResourceLayout::check_fail_stem()
+            || stem == ResourceLayout::panic_sites_stem()
     }
 
     /// Defined on the heap source's compile under --heaplib=libc: mimalloc

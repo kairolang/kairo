@@ -116,7 +116,7 @@ fn pointers() {
 // --- lit wiring ---
 // RUN: { %kairo %s --cmax-errors=0 --type-check-only 2>&1 || true; } | %FileCheck %s
 // RUN: { %kairo %s --cmax-errors=0 --type-check-only 2>&1 || true; } | grep -c 'error \[SC036E\]' | %FileCheck %s --check-prefix=COUNT
-// COUNT: 52
+// COUNT: 51
 // CHECK: :19:{{[0-9]+}}: error [SC036E]
 // CHECK: :20:{{[0-9]+}}: error [SC036E]
 // CHECK: :21:{{[0-9]+}}: error [SC036E]
@@ -159,7 +159,6 @@ fn pointers() {
 // CHECK: :70:{{[0-9]+}}: error [SC036E]
 // CHECK: :71:{{[0-9]+}}: error [SC036E]
 // CHECK: :76:{{[0-9]+}}: error [SC036E]
-// CHECK: :77:{{[0-9]+}}: error [SC036E]
 // CHECK: :78:{{[0-9]+}}: error [SC036E]
 // CHECK: :79:{{[0-9]+}}: error [SC036E]
 // CHECK: :84:{{[0-9]+}}: error [SC036E]

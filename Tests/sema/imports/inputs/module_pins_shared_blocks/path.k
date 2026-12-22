@@ -7,6 +7,6 @@ import pack::inner::deep::high
 import pack::only_b::h
 
 fn main() -> i32 {
-    io::println(f"{f()} {g()} {gg()} {both(3)} {both(1.5)} {high()} {h()}")
+    io::println(f"{f()} {g()} {gg()} {both(3 as i32)} {both(1.5)} {high()} {h()}")
     return 0
 }

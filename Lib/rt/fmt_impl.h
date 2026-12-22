@@ -144,7 +144,8 @@ db_dec kairo_rt_fmt_db64_to_decimal_(uint64_t bits) KAIRO_RT_NOEXCEPT;
 
 /* fmt_exact.c */
 int kairo_rt_fmt_exact_shortest_(const fval *v, unsigned char *digits, int *k_out, exact_ws *w) KAIRO_RT_NOEXCEPT;
-int kairo_rt_fmt_exact_fixed_(const fval *v, int ndig, unsigned char *digits, int *k_out, exact_ws *w) KAIRO_RT_NOEXCEPT;
+int kairo_rt_fmt_exact_fixed_(const fval *v, int ndig, int point, unsigned char *digits, int *k_out,
+                              exact_ws *w) KAIRO_RT_NOEXCEPT;
 
 /* fmt_decode.c */
 fclass kairo_rt_fmt_decode_ieee_(uint64_t hi, uint64_t lo, int mant_bits, int exp_bits, int finite_only) KAIRO_RT_NOEXCEPT;

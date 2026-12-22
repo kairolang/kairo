@@ -1976,8 +1976,8 @@ pub class <T: type> LiteralTyping {
 
     /// # format specs
     ///
-    ///   spec := [[fill] align] ['+'] ['#'] ['0'] [width] ['.' precision] [type] | '?'
-    ///   align := '<' | '>' | '^'      type := 'x' | 'X' | 'o' | 'b' | 'e' | 'E'
+    ///   spec := [[fill] align] ['+'] ['#'] ['0'] [width] ['.' precision] [type]
+    ///   align := '<' | '>' | '^'      type := 'x' | 'X' | 'o' | 'b' | 'e' | 'E' | '?'
     ///
     /// Parsed here, packed into one word (LangItems::fmt_pack_spec), validated
     /// against the hole's kind. Reported at the spec's own bytes.
@@ -2003,12 +2003,17 @@ pub class <T: type> LiteralTyping {
                         at:            SourceRange,
                         const spelled: string,
                         t:             *Type,
-                        const why:     string) -> bool {
-        self.dyn()->sc->diag->report(
+                        const why:     string,
+                        drop:          SourceRange = SourceRange::invalid()) -> bool {
+        var b = self.dyn()->sc->diag->report(
             DiagID::SC036E,
             at.start,
             f"invalid format spec '{spelled}' for a value of type '{self.dyn()->tu.str(t)}': {why}",
-        ).first(at)->emit()
+        )
+
+        b.first(at)
+        b.remove(drop, "remove it")
+        b.emit()
         return false
     }
 
@@ -2037,11 +2042,6 @@ pub class <T: type> LiteralTyping {
             || kind == FormatKind::Bool
         var is_rec = kind == FormatKind::None
 
-        if len == 1 && p[0] == ('?' as u8) {
-            *out = fmt_pack_spec(0, 0, 0, 0, 0, FMT_DEBUG)
-            return true
-        }
-
         var width:   u64   = 0
         var prec1:   u64   = 0
         var fill:    u64   = 0
@@ -2050,6 +2050,8 @@ pub class <T: type> LiteralTyping {
         var flags:   u64   = 0
         var type_ch: u8    = 0
         var i:       usize = 0
+        var alt_at:  usize = 0
+        var zero_at: usize = 0
 
         var first = UTF8View::decode_utf8(p, len)
         if first.len > 0 && first.len < len && self._is_align(p[first.len]) {
@@ -2076,11 +2078,13 @@ pub class <T: type> LiteralTyping {
 
         if i < len && p[i] == ('#' as u8) {
             flags |= (FMT_ALT)
+            alt_at = i
             i += 1
         }
 
         if i < len && p[i] == ('0' as u8) {
             flags |= (FMT_ZERO)
+            zero_at = i
             i += 1
         }
 
@@ -2132,7 +2136,10 @@ pub class <T: type> LiteralTyping {
             prec1 = prec + 1
         }
 
-        if i < len {
+        if i < len && p[i] == ('?' as u8) {
+            flags |= (FMT_DEBUG)
+            i += 1
+        } else if i < len {
             type_ch = p[i]
             match type_ch {
                 case 0x78 /* 'x' */ {
@@ -2178,6 +2185,13 @@ pub class <T: type> LiteralTyping {
             )
         }
 
+        var word = fmt_pack_spec(width, prec1, fill, align, base, flags)
+
+        // the repr form has nothing but its padding to choose
+        if (flags & (FMT_DEBUG as u64)) != 0 && !self._address_spec_ok(n, at, t, word, "'?'") {
+            return false
+        }
+
         // Per kind.
         if is_int {
             if prec1 != 0 {
@@ -2197,6 +2211,17 @@ pub class <T: type> LiteralTyping {
                     spelled,
                     t,
                     "'e' applies to floats",
+                )
+            }
+
+            if (flags & (FMT_ALT as u64)) != 0 && base == 0 {
+                return self._spec_error(
+                    n,
+                    at,
+                    spelled,
+                    t,
+                    "'#' writes the prefix of 'x', 'X', 'o' or 'b', and the spec names none; remove the '#'",
+                    SourceRange::single(at.start.advance(alt_at)),
                 )
             }
         } else if is_float {
@@ -2224,14 +2249,14 @@ pub class <T: type> LiteralTyping {
             }
         } else if kind == FormatKind::Byte {
             if prec1 != 0
-                || type_ch != 0
+                || (type_ch != 0 && type_ch != ('x' as u8) && type_ch != ('X' as u8))
                 || (flags & ((FMT_SIGN_PLUS as u64) | (FMT_ZERO as u64))) != 0 {
                 return self._spec_error(
                     n,
                     at,
                     spelled,
                     t,
-                    "a byte takes width, alignment and '#' only",
+                    "a byte takes width, alignment, '#', 'x' and 'X' only",
                 )
             }
         } else if is_text || is_rec {
@@ -2257,9 +2282,20 @@ pub class <T: type> LiteralTyping {
             }
         }
 
-        *out = fmt_pack_spec(width, prec1, fill, align, base, flags)
+        if (is_int || is_float) && (flags & (FMT_ZERO as u64)) != 0 && align != 0 {
+            return self._spec_error(
+                n,
+                at,
+                spelled,
+                t,
+                "'0' pads with zeros after the sign, so an alignment does not apply; remove the '0'",
+                SourceRange::single(at.start.advance(zero_at)),
+            )
+        }
+
+        *out = word
         if kind == FormatKind::Ptr {
-            return self._address_spec_ok(n, at, t, *out, "an address")
+            return self._address_spec_ok(n, at, t, word, "an address")
         }
 
         return true
@@ -2268,7 +2304,7 @@ pub class <T: type> LiteralTyping {
     /// An address hole (a pointer, or a record printed by its address) pads
     /// its text by width, fill and alignment and has nothing else to apply:
     /// SC036E names the first other part `spec` holds. So does a struct
-    /// printing its fields; `what` names which the hole prints.
+    /// printing its fields, and a `?` spec; `what` names which it is.
     priv fn _address_spec_ok(self,
                              n:          *StringLiteralExpr,
                              at:         SourceRange,

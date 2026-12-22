@@ -338,9 +338,12 @@ pub class CompilerInstance {
     pub var header_graph: [u32]
     /// An object of this run has a runtime array: some TU's plan says so,
     /// a reused object's included, since its key's fill made the plan
-    /// (FrontendAction). Under the bare flags the runtime is
-    /// rt/stack_limit.c alone, and only then (_runtime_sources).
+    /// (FrontendAction). Under the bare flags rt/stack_limit.c is compiled
+    /// only then (_runtime_sources).
     pub var runtime_array_objects: bool = false
+    /// The same for a runtime array or an index check, which call into
+    /// rt/check_fail.c.
+    pub var check_fail_objects: bool = false
     /// The sysroot generator refused (or failed) for this --target
     /// (_sysroot_from_generator): the run exits 2 (3 on a failed build)
     /// rather than 1, as `ksys ensure` would (Compiler/Spec/SysRoot.md 8).
@@ -1802,11 +1805,13 @@ pub class CompilerInstance {
         }
 
         // free_start.c alone (an OS under --freestanding) is start code with
-        // no crash entries, and so are compiler-rt's helpers
+        // no crash entries, and so are compiler-rt's helpers and the files
+        // every tier takes
         var helpers       = self._builtins_sources()
         var rt_n:   usize = 0
         for *k in self._runtime_sources() {
-            if Path(k->path).stem() != "free_start" && !(k->path in helpers) {
+            var stem = Path(k->path).stem()
+            if stem != "free_start" && !ResourceLayout::every_tier(stem) && !(k->path in helpers) {
                 rt_n += 1
             }
         }

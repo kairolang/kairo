@@ -5188,8 +5188,15 @@ pub class FrontendAction {
         }
 
         for var j: *CodegenJob? in jobs {
-            if j != &null && j->plan != &null && unwrap!(j->plan)->needs_runtime_array {
-                self._ci->runtime_array_objects = true
+            if j != &null && j->plan != &null {
+                var *plan = unwrap!(j->plan)
+                if plan->needs_runtime_array {
+                    self._ci->runtime_array_objects = true
+                }
+
+                if plan->needs_runtime_array || plan->needs_index_check {
+                    self._ci->check_fail_objects = true
+                }
             }
         }
 

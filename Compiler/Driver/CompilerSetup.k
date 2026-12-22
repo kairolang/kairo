@@ -1304,18 +1304,8 @@ extend CompilerInstance {
                 continue
             }
 
-            var legacy = ""
-            if rd_given {
-                legacy = LinkText::join(
-                    inv->target.resource_dir.copy(),
-                    (*rows)[row].subdir.copy(),
-                )
-            }
-
-            var dir = LinkText::join(lib.copy(), (*rows)[row].subdir.copy())
-            if !legacy.is_empty() && LinkFS::is_dir(legacy) {
-                inv->pp.set_root_dir(row, legacy)
-            } else if LinkFS::is_dir(dir) {
+            var dir = self._toolchain_library_dir(row, rd_given)
+            if LinkFS::is_dir(dir) {
                 inv->pp.set_root_dir(row, dir)
             } else if !(*rows)[row].missing.is_empty() {
                 self._queue_root_warning(
@@ -1324,6 +1314,33 @@ extend CompilerInstance {
                 )
             }
         }
+    }
+
+    /// The directory root discovery takes for library row `row` when no
+    /// flag names it and no input lies in a library: <resource-dir>/<subdir>
+    /// when `in_resource_dir` (the command line gave --resource-dir) and it
+    /// is a directory, else <prefix>/lib/<subdir> beside the compiler,
+    /// returned whether or not it exists so a warning can name it.
+    prot fn _toolchain_library_dir(self, row: usize, in_resource_dir: bool) -> string {
+        var subdir = (*library_roots())[row].subdir.copy()
+        if in_resource_dir {
+            var legacy = LinkText::join(
+                self.invocation()->target.resource_dir.copy(),
+                subdir.copy(),
+            )
+
+            if LinkFS::is_dir(legacy) {
+                return legacy
+            }
+        }
+
+        return LinkText::join(
+            LinkText::join(
+                CompilerInstance::_toolchain_prefix(),
+                ResourceLayout::lib_subdir(),
+            ),
+            subdir,
+        )
     }
 
     /// The directory beside `lib_dir` (same parent) whose module.k pins

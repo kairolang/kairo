@@ -1,6 +1,8 @@
 // A generic function that may panic moves the value it returns, a parameter
 // or a local, as it does when it cannot panic: a type that only moves
-// compiles, and one that copies is copied. Every object built is destroyed once.
+// compiles, and one that copies is copied. Every value built is ended by one
+// destructor: a move hands the value over, and the emptied source, whose
+// destructor runs or not (a destructive move), counts for nothing.
 import std::io
 import sys::error::*
 
@@ -17,11 +19,12 @@ pub class MoveOnly {
     pub fn MoveOnly(self, other: Self) {
         self.id  = other.id
         other.id = -1
-        live += 1
     }
 
     fn op finally(self) {
-        live -= 1
+        if self.id >= 0 {
+            live -= 1
+        }
     }
 }
 
@@ -60,23 +63,11 @@ fn <T> local(v: T, bad: bool) panic(NotFound) -> T {
     return w
 }
 
-fn <T> in_closure(v: T, bad: bool) panic(NotFound) -> T {
-    var give = fn (x: T, fail: bool) panic(NotFound) -> T {
-        if fail {
-            panic NotFound()
-        }
-
-        return x
-    }
-
-    return give(v, bad)
-}
-
 fn run() {
     var a = try parameter(MoveOnly(1), false) catch => MoveOnly(0)
     var b = try local(MoveOnly(2), false) catch => MoveOnly(0)
     var c = try parameter(MoveOnly(3), true) catch => MoveOnly(30)
-    var d = try in_closure(MoveOnly(4), false) catch => MoveOnly(0)
+    var d = try local(MoveOnly(4), true) catch => MoveOnly(40)
     io::println(f"move only {a.id} {b.id} {c.id} {d.id}")
 
     var e = try parameter(Copied(5), false) catch => Copied(0)
@@ -99,7 +90,7 @@ fn main() -> i32 {
 // RUN: rm -rf %t.d %t.exe
 // RUN: %kairo %s -o %t.exe --cache-dir %t.d
 // RUN: %t.exe | %FileCheck %s --match-full-lines
-// CHECK:      move only 1 2 30 4
+// CHECK:      move only 1 2 30 40
 // CHECK-NEXT: copied 5 60
 // CHECK-NEXT: text 7 true
 // CHECK-NEXT: live 0

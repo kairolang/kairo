@@ -258,9 +258,14 @@ int kairo_rt_fmt_exact_shortest_(const fval *v, unsigned char *digits, int *k_ou
     return n;
 }
 
-/* Exactly ndig significant digits of v, the last rounded to nearest with
- * ties to even. Same output convention as kairo_rt_fmt_exact_shortest_. */
-int kairo_rt_fmt_exact_fixed_(const fval *v, int ndig, unsigned char *digits, int *k_out, exact_ws *w) {
+/* Exactly ndig significant digits of v, or under point the digits down to
+ * the ndig-th place after the decimal point; the last rounded to nearest
+ * with ties to even. Same output convention as
+ * kairo_rt_fmt_exact_shortest_. Under point v can end above its first digit:
+ * the result is then the one digit 1 (v rounds up into the last place) or
+ * no digits. digits holds at least one byte. */
+int kairo_rt_fmt_exact_fixed_(const fval *v, int ndig, int point, unsigned char *digits, int *k_out,
+                              exact_ws *w) {
     bn *r = &w->r, *s = &w->s;
     int k, i, c;
 
@@ -277,6 +282,13 @@ int kairo_rt_fmt_exact_fixed_(const fval *v, int ndig, unsigned char *digits, in
         bn_copy(s, &w->t);
         ++k;
     }
+    if (point) {
+        ndig += k; /* k digits sit before the point */
+        if (ndig < 0) { /* v < a tenth of the last place */
+            *k_out = 0;
+            return 0;
+        }
+    }
     {
         int sh = bn_normalize_shift(s);
         bn_shl(r, sh); bn_shl(s, sh);
@@ -291,7 +303,7 @@ int kairo_rt_fmt_exact_fixed_(const fval *v, int ndig, unsigned char *digits, in
     bn_copy(&w->t, s);
     bn_mul_u32(&w->t, 5);
     c = bn_cmp(r, &w->t);
-    if (c > 0 || (c == 0 && (digits[ndig - 1] & 1))) {
+    if (c > 0 || (c == 0 && ndig > 0 && (digits[ndig - 1] & 1))) {
         for (i = ndig - 1; i >= 0; --i) {
             if (digits[i] != '9') { ++digits[i]; break; }
             digits[i] = '0';
@@ -299,8 +311,10 @@ int kairo_rt_fmt_exact_fixed_(const fval *v, int ndig, unsigned char *digits, in
         if (i < 0) {           /* 999... rolled over */
             digits[0] = '1';
             ++k;
+            if (ndig == 0) ndig = 1;
         }
     }
+    if (ndig == 0) k = 0;
     *k_out = k;
     return ndig;
 }

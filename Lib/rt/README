@@ -18,6 +18,17 @@ compiled on every tier, with no OS and under the bare flags too, and
 linked lazily. Each object is <cache>/kairo/<stem>.o, so stems must be
 unique, and a subdirectory is NOT searched.
 
+    text_impl.h        internal: the text and number writers of panic_sites.c
+                       and check_fail.c, which link no C library
+    panic_sites.c        the panic site tables of the loaded link units, one
+                       list under one lock: kairo_rt_sites_register,
+                       unregister, find and text. No public header: the
+                       compiler declares what a Kairo object calls
+    check_fail.c         the failure paths of the compiler's checks:
+                       kairo_rt_index_fail, array_fail, array_bytes and
+                       assert_fail. No public header. The crash goes to the
+                       program's @handler(crash), a trap or crash.c, by the
+                       macros the driver passes
     crash.h            public: kairo_rt_crash (+ _exit, signal), the crash path
     intrinsics.h       header-only kairo_rt_* helpers behind base/intrinsics.k
     crash.c              the one entry; async-signal-safe (POSIX, Windows,
@@ -120,7 +131,7 @@ Must compile under clang for Linux (glibc and musl), Darwin, Windows
 (MSVC ABI), wasm/WASI and freestanding targets. So: C17, no compiler
 builtin without a fallback (`__int128` and `__builtin_clzll` are both
 guarded), no libc formatting (no locale), only <stddef.h>, <stdint.h>,
-<float.h>, <stdlib.h> and <string.h> outside crash.c, and per-target code
+<float.h>, <stdlib.h> and <string.h> outside crash.c and panic_sites.c's lock, and per-target code
 behind the target's own macro (crash.c's _WIN32 / __wasm__ split,
 fmt_float.c's LDBL_MANT_DIG, heap.c's <sys/mman.h> and __atomic builtins
 under KAIRO_RT_HEAP_LARGE, which only Linux sets). Tests/codegen/builtin_fmt_arm64_msvc.k builds

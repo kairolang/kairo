@@ -1,6 +1,6 @@
 /* --- The Kairo Project ----------------------- Lib/rt/fmt_layout.c --- */
 /*
- *   Digits -> text: C's 'e' and 'g' layouts, the shortest form without
+ *   Digits -> text: C's 'e', 'f' and 'g' layouts, the shortest form without
  *   per-byte checks, and format_float, which picks a digit generator
  *   (fmt_dragonbox*.c or fmt_exact.c) and lays its digits out.
  *
@@ -136,10 +136,11 @@ static void emit_exponent(emitter *em, int e, unsigned char conv) {
     emit_n(em, buf, (size_t)n);
 }
 
-/* digits[0..n) with the value d0.d1d2... * 10^exp10. sci forces 'e' form;
- * otherwise 'g' with threshold p: fixed unless exp10 < -4 or exp10 >= p. */
+/* digits[0..n) with the value d0.d1d2... * 10^exp10. 'e' and 'E' force the
+ * exponent form and 'f' forbids it; 'g' has threshold p: fixed unless
+ * exp10 < -4 or exp10 >= p. */
 static void layout(emitter *em, const unsigned char *digits, int n, int exp10, unsigned char conv, int p) {
-    if (conv != 'g' || exp10 < -4 || exp10 >= p) {
+    if (conv != 'f' && (conv != 'g' || exp10 < -4 || exp10 >= p)) {
         emit(em, digits[0]);
         if (n > 1) {
             emit(em, '.');
@@ -159,6 +160,25 @@ static void layout(emitter *em, const unsigned char *digits, int n, int exp10, u
         emit(em, '.');
         emit_n(em, digits + exp10 + 1, (size_t)(n - exp10 - 1));
     }
+}
+
+/* The shortest digits without an exponent. The text can run to thousands of
+ * bytes, so it goes through the capped emitter, not layout_short. */
+static int layout_fixed(unsigned char *out, size_t cap, const unsigned char *digits, int n, int exp10) {
+    emitter em = { out, cap, 0 };
+    layout(&em, digits, n, exp10, 'f', 0);
+    return (int)(em.pos < cap ? em.pos : cap);
+}
+
+/* prec digits after the point: digits[0..n) is 0.d1...dn * 10^k, and every
+ * place they don't reach is a zero. */
+static void layout_point(emitter *em, const unsigned char *digits, int n, int k, int prec) {
+    int i;
+    if (k <= 0) emit(em, '0');
+    for (i = 0; i < k; ++i) emit(em, i < n ? digits[i] : '0');
+    if (prec <= 0) return;
+    emit(em, '.');
+    for (i = k; i < k + prec; ++i) emit(em, i >= 0 && i < n ? digits[i] : '0');
 }
 
 /* ===================================================================== */
@@ -262,6 +282,11 @@ static int layout_short(unsigned char *out, size_t cap, uint64_t sig, const unsi
 
 int kairo_rt_fmt_write_shortest_(unsigned char *out, size_t cap, db_dec d, unsigned char conv, int p) {
     int n = digit_count_u64(d.sig);
+    if (conv == 'f') {
+        unsigned char digits[24];
+        digits_u64(d.sig, digits);
+        return layout_fixed(out, cap, digits, n, n - 1 + d.exp);
+    }
     return layout_short(out, cap, d.sig, NULL, n, n - 1 + d.exp, conv == 'e' || conv == 'E' ? conv : 'g', p);
 }
 
@@ -274,7 +299,7 @@ int kairo_rt_fmt_format_float_(unsigned char *out, size_t cap, const fclass *f, 
     em.cap = cap;
     em.pos = 0;
 
-    if (conv != 'e' && conv != 'E') conv = 'g';
+    if (conv != 'e' && conv != 'E' && conv != 'f') conv = 'g';
 
     if (f->cls == FC_INF || f->cls == FC_NAN) {
         static const unsigned char words[4][4] = { "inf", "nan", "INF", "NAN" };
@@ -286,7 +311,7 @@ int kairo_rt_fmt_format_float_(unsigned char *out, size_t cap, const fclass *f, 
         emit(&em, '0');
         if (conv != 'g') {
             if (prec > 0) { emit(&em, '.'); emit_zeros(&em, prec); }
-            emit_exponent(&em, 0, conv);
+            if (conv != 'f') emit_exponent(&em, 0, conv);
         }
         return (int)(em.pos < cap ? em.pos : cap);
     }
@@ -299,26 +324,35 @@ int kairo_rt_fmt_format_float_(unsigned char *out, size_t cap, const fclass *f, 
             exact_ws      w;
             int           n, k;
             n = kairo_rt_fmt_exact_shortest_(&f->v, digits, &k, &w);
+            if (conv == 'f') return layout_fixed(out, cap, digits, n, k - 1);
             return layout_short(out, cap, 0, digits, n, k - 1, conv, max_digits);
         }
     } else {
-        /* 'e' wants prec digits after the point, 'g' wants prec significant
-         * digits and then drops the trailing zeros. */
+        /* 'e' and 'f' want prec digits after the point, 'g' wants prec
+         * significant digits and then drops the trailing zeros. */
         unsigned char  stack_digits[128];
         unsigned char *digits = stack_digits;
         exact_ws       w;
         int            ndig = conv == 'g' ? (prec == 0 ? 1 : prec) : prec + 1;
+        int            room = ndig;
         int            n, k;
 
-        if (ndig > (int)sizeof stack_digits) {
-            digits = kairo_rt_fmt_alloc((size_t)ndig);
+        if (conv == 'f') {
+            /* v < 2^hi, so it has at most this many digits before the point */
+            int hi = f->v.e + f->v.p;
+            ndig = prec;
+            room = prec + 1 + (hi > 0 ? (int)(hi * 30103L / 100000) : 0);
+        }
+        if (room > (int)sizeof stack_digits) {
+            digits = kairo_rt_fmt_alloc((size_t)room);
             if (digits == NULL) return 0;
         }
-        n = kairo_rt_fmt_exact_fixed_(&f->v, ndig, digits, &k, &w);
+        n = kairo_rt_fmt_exact_fixed_(&f->v, ndig, conv == 'f', digits, &k, &w);
         if (conv == 'g') {
             while (n > 1 && digits[n - 1] == '0') --n;
         }
-        layout(&em, digits, n, k - 1, conv, ndig);
+        if (conv == 'f') layout_point(&em, digits, n, k, prec);
+        else             layout(&em, digits, n, k - 1, conv, ndig);
         if (digits != stack_digits) kairo_rt_fmt_free(digits);
     }
     return (int)(em.pos < cap ? em.pos : cap);

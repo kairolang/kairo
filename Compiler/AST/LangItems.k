@@ -6406,6 +6406,23 @@ pub class LowerTargets {
         return "__KAIRO_RTA_PLAIN_SLOT__"
     }
 
+    /// An image with no OS (the target's, or --freestanding) and no os layer
+    /// links no runtime: with no handler of the program's to tell, a
+    /// compiler-inserted crash traps. The bare flags drop the os layer
+    /// without --freestanding, so the target's own answer counts too. Code
+    /// generation writes the trap in place, and the driver tells
+    /// rt/check_fail.c with crash_traps_macro.
+    pub static fn crash_traps(freestanding:   bool,
+                              no_os:          bool,
+                              runtime_linked: bool,
+                              crash_handler:  bool) -> bool {
+        return (freestanding || no_os) && !runtime_linked && !crash_handler
+    }
+
+    pub static fn crash_traps_macro() -> string {
+        return "KAIRO_RT_CRASH_TRAPS"
+    }
+
     /// Defined for the runtime's C sources of a program that defines handler
     /// `k`, for the handlers C calls itself: hosted, crash.c routes the fatal
     /// signals the kernel raises (SIGSEGV, SIGBUS, SIGFPE, SIGILL) to the
