@@ -136,6 +136,7 @@ import Codegen::Emit::Stmts
 import Codegen::Plan::Visitors::CaptureWrites
 import Codegen::Spell::Records::CxxHeap
 import Codegen::Spell::Spell::Speller
+import Location::SourceRange::SourceRange
 import Sema::Type::TargetFeatures::file_line_text
 import Support::NullAddr::is_null_addr
 
@@ -748,19 +749,27 @@ extend EmitIR {
             wrap = ""
         }
 
+        // The head owns the bytes ahead of the body only. Anchored on the whole
+        // closure it would keep the bytes of the body's own tokens, and a
+        // warning there would name whatever line those were left on.
+        var at = SourceRange::from_bounds(
+            n->range.start,
+            unwrap!(n->body_block)->range.start,
+        )
+
         if bare {
             self._dc_bare = &null
-            self._cg->out()->spell(n->range, head)
+            self._cg->out()->spell(at, head)
         } else if caps.size() == 0 {
-            self._cg->out()->spell(n->range, wrap + "(+" + head)
+            self._cg->out()->spell(at, wrap + "(+" + head)
         } else if small {
             self._cg->out()->spell(
-                n->range,
+                at,
                 wrap + "::" + LowerTargets::fn_value_small() + "(" + head,
             )
         } else {
             self._cg->out()->spell(
-                n->range,
+                at,
                 wrap + "::" + LowerTargets::fn_value_own() + "(new auto(" + head,
             )
         }

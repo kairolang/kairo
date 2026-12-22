@@ -10,6 +10,7 @@
 ffi "c++" import "llvm/ADT/DenseMap.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "clang/Basic/Diagnostic.h"
+ffi "c++" import "clang/Basic/DiagnosticAST.h" // note_constexpr_var_init_unknown
 ffi "c++" import "clang/Basic/DiagnosticIDs.h"
 ffi "c++" import "clang/Basic/DiagnosticSema.h" // err_access*
 ffi "c++" import "clang/Basic/DiagnosticSerialization.h" // err_fe_ast_file_modified
@@ -33,6 +34,7 @@ import Diagnostic::Code::{
 import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::NoteText::{
     cxx_body_copies,
+    named_declared_here,
     type_declared_here,
 }
 import Diagnostic::Registry::{
@@ -61,7 +63,9 @@ import Native::ClangDiag::{
 }
 import Support::Ascii::{
     find,
+    find_word,
     has_at,
+    has_word,
     is_ident_char,
     utf8_next,
 }
@@ -131,6 +135,14 @@ pub class ClangDiagGroup {
     /// constructor is declared.
     pub var hidden_qual: string      = ""
     pub var hidden_at:   SourceRange = SourceRange::invalid()
+    /// The name of a Kairo `eval` constant or field the group could not read
+    /// because it is not compiled yet, "" for none.
+    pub var unready_name: string = ""
+    /// Where unready_name is declared.
+    pub var unready_at: SourceRange = SourceRange::invalid()
+    /// The function that reads it when the group's place only calls that
+    /// function, "" when the read is at the place itself.
+    pub var unready_by: string = ""
 
     fn ClangDiagGroup(self) { }
 
@@ -158,6 +170,9 @@ pub class ClangDiagGroup {
         self.nocopy_said  = ""
         self.hidden_qual  = ""
         self.hidden_at    = SourceRange::invalid()
+        self.unready_name = ""
+        self.unready_at   = SourceRange::invalid()
+        self.unready_by   = ""
     }
 
     /// The group names a Kairo record that copies only from a non-const
@@ -1281,7 +1296,12 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
         }
 
         self._emit_held()
-        self._replay(skip)
+        // Only an error is restated: a warning with the same note stays one.
+        if !self._g.unready_name.is_empty() && self._g.code.severity() == DiagSeverity::Error {
+            self._report_unready_constant()
+        } else {
+            self._replay(skip)
+        }
     }
 
     priv fn _flush_all(self) {
@@ -1970,6 +1990,147 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
         )->child_first(self._g.why_ctor_at)
     }
 
+    /// Fills unready_name and unready_at when `info` is the backend finding
+    /// no initializer yet for an `eval` constant or field that Kairo source
+    /// declares. A C++ variable, or a Kairo one that is not `eval`, has no
+    /// value that is only late, and keeps the backend's words. The first call
+    /// note after that one is the innermost: it names the function that reads.
+    priv fn _note_unready_constant(self, const info: clang::Diagnostic, const msg: string) {
+        if info.getID() == (clang::diag::note_constexpr_call_here as u32)
+            && !self._g.unready_name.is_empty()
+            && self._g.unready_by.is_empty() {
+            self._g.unready_by = ClangDiagAdapter::_entered(msg)
+            return
+        }
+
+        if info.getID() != (clang::diag::note_constexpr_var_init_unknown as u32)
+            || info.getNumArgs() == 0
+            || info.getArgKind(0) != clang::DiagnosticsEngine::ak_nameddecl {
+            return
+        }
+
+        var unsafe *d = unsafe (info.getRawArg(0) as unsafe *const clang::NamedDecl)
+        if d == &null {
+            return
+        }
+
+        var unsafe *csm = unsafe &info.getSourceManager()
+        var name = kairo::std::from_std_string<string>(d->getNameAsString())
+        var at   = self._kairo_range_at(d->getLocation(), csm, name.size())
+        if !at.is_valid() || !self._in_kairo_source(at) {
+            return
+        }
+
+        var line = self.ksm->get_full_line(at.start)
+        var col  = self.ksm->get_line_col(at.start).column
+        if col == 0 || col - 1 > line.size() || !has_word(line[0..col - 1].copy(), "eval") {
+            return
+        }
+
+        self._g.unready_name = name.copy()
+        self._g.unready_at   = at
+    }
+
+    /// The function a call note enters: "gen" of "in call to 'gen<int>(1)'"
+    /// and "m" of "in call to 'T().m(1)'". A quoted argument can hold any
+    /// bracket, so such a note gives "a function"; so does a name the
+    /// compiler made.
+    priv static fn _entered(const msg: string) -> string {
+        var i          = msg.size()
+        var end        = i
+        var depth: i32 = 0
+        while i > 0 && !('"' in msg) {
+            i -= 1
+            var c = msg.data()[i]
+            if c == (')' as u8) || c == ('>' as u8) {
+                depth += 1
+            } else if c == ('(' as u8) || c == ('<' as u8) {
+                depth -= 1
+                end = i
+            } else if depth == 0 && end != msg.size() {
+                var b = end
+                while b > 0 && is_ident_char(msg.data()[b - 1]) {
+                    b -= 1
+                }
+
+                if b < end && !has_at(msg, b, "__") {
+                    return f"'{msg[b..end]}'"
+                }
+
+                break
+            }
+        }
+
+        return "a function"
+    }
+
+    /// Where `name` is read from `at` on: its first whole-word occurrence on
+    /// the line of `at` or inside parentheses opened there, else `at` (the
+    /// read is in another function). The backend's location for the read
+    /// does not map onto the Kairo text.
+    priv fn _read_of(self, at: SourceRange, const name: string) -> SourceRange {
+        var res  = self.ksm->resolve(at.start)
+        var kf   = (res.fid as FileID)
+        var off  = res.offset
+        var size = self.ksm->get_file_size(kf)
+        if off >= size {
+            return at
+        }
+
+        var n = size - off
+        if n > 512 {
+            n = 512
+        }
+
+        var text         = self.ksm->get_text(self.ksm->get_range(kf, off, n))
+        var end:   usize = 0
+        var depth: i32   = 0
+        for ; end < text.size(); ++end {
+            var c = text.data()[end]
+            if c == ('(' as u8) {
+                depth += 1
+            } else if c == (')' as u8) {
+                depth -= 1
+            } else if c == ('\n' as u8) && depth <= 0 {
+                break
+            }
+        }
+
+        // From 1: `at` may be the name a local declares, `eval K = f(m::K)`.
+        var i = find_word(text[0..end].copy(), name, 1)
+        return if i == usize::MAX => at else => self.ksm->get_range(kf, off + i, name.size())
+    }
+
+    /// The open group as one Kairo error at the read of the constant that is
+    /// not compiled yet, with its declaration and the way out.
+    priv fn _report_unready_constant(self) {
+        var name = self._g.unready_name.copy()
+        var by   = self._g.unready_by.copy()
+        var at = if by.is_empty() => self._read_of(self._g.at, name) else => self._g.at
+        var *b = @create DiagBuilder(
+            self.sink,
+            DiagCode(DiagID::SC001E),
+            at.start,
+            f"the constant '{name}' is not available yet where this code is compiled",
+        )
+
+        b->first(
+            at,
+            if by.is_empty() => "" else => f"through {by}, which reads '{name}'",
+        )
+
+        b->note(self._g.unready_at.start, named_declared_here(name))->child_first(
+            self._g.unready_at,
+        )
+
+        b->note(
+            f"return the value itself from an 'eval fn' and call that instead of reading '{name}'",
+        )
+
+        b->emit()
+        @destroy b
+    }
+
     /// Reads off one diagnostic of the open group whether it is about
     /// copying, and the first Kairo record among its arguments that copies
     /// only from a non-const lvalue (clang_diag_mutable_copy).
@@ -1996,6 +2157,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
             return
         }
 
+        self._note_unready_constant(info, msg)
         self._note_no_copy(info)
         self._note_private_ctor(info)
         if !self._g.why_rec.is_empty() {

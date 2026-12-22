@@ -896,22 +896,11 @@ extend EmitPlan {
         }
     }
 
-    /// `t` a pointer to a class with bases: that class complete (see
-    /// visit_expr). Anything else is left as its shape admits it.
+    /// `t` a pointer to a class with bases, nullable or not: that class
+    /// complete (see visit_expr). Anything else is left as its shape admits
+    /// it.
     priv fn _admit_derived_pointee(self, t: *Type?) {
-        if t == &null {
-            return
-        }
-
-        var *c? = canon_unqual(
-            if (t->canonical != &null) => (t->canonical) else => t,
-        )
-
-        if c == &null || !isa<PointerType>(c) {
-            return
-        }
-
-        var *p? = canon_unqual(cast<PointerType>(c)->pointee)
+        var *p? = Speller::pointee_of(t)
         if p == &null || !isa<RecordType>(p) {
             return
         }

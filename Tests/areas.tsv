@@ -1388,6 +1388,7 @@ codegen/casts/value_as_own_nullable_run.k	conv.casts	null.operators,move.check
 codegen/clang_builtins.k	intrinsics	panic.crash
 codegen/clang_diag_noise_dropped.k	diag.clang	diag.rendering,cxx.view,diag.registry
 codegen/class_template_nested_enum_enumerator.k	generics.instantiation	enum.plain,resolve.members
+codegen/closure_warning_line.k	diag.clang	closures
 codegen/closures/by_copy.k	closures	life.special-members
 codegen/closures/by_pointer.k	closures	ptr.kinds
 codegen/closures/captureless.k	closures	expr.calls
@@ -1689,6 +1690,7 @@ codegen/eval/class_value_string_arg.k	eval.constants	strings.literals,generics.i
 codegen/eval/class_value_string_xmod/use.k	eval.constants	mod.import-forms,strings.literals
 codegen/eval/computed_extent.k	eval.constants	arrays,generics.instantiation
 codegen/eval/const_arith_wraps_run.k	eval.constants	generics.instantiation
+codegen/eval/constant_not_yet_available/use.k	eval.constants	diag.clang,mod.paths
 codegen/eval/consteval.k	eval.constants	class.out-of-line,eval.if
 codegen/eval/crossfile/use.k	eval.constants	mod.import-forms
 codegen/eval/ctor_arg_agrees_run.k	eval.constants	generics.instantiation
@@ -1721,6 +1723,8 @@ codegen/eval/eval_assert_module/main_fail.k	eval.constants	mod.import-forms,scri
 codegen/eval/eval_assert_spelling.k	eval.constants	parse.stmt,parse.decl,script
 codegen/eval/eval_assert_type_body.k	eval.constants	layout.records,class.unions,generics.instantiation,eval.if
 codegen/eval/eval_assert_type_body_fail.k	eval.constants	layout.records,diag.registry
+codegen/eval/eval_body_place_run.k	eval.constants	generics.instantiation,iface.witnesses
+codegen/eval/eval_body_place_type_arg_run.k	eval.constants	generics.instantiation,iface.witnesses
 codegen/eval/eval_call_ctor_operands_run.k	eval.constants	lower.sequencing,extend
 codegen/eval/eval_class.k	eval.constants	life.special-members,life.init
 codegen/eval/eval_const_self_pointer_cast.k	eval.constants	conv.casts,lib.string
@@ -2620,6 +2624,7 @@ codegen/nullable/unwrap_element_move_only_run.k	null.operators	move.check,move.c
 codegen/nullable/unwrap_generic_element_run.k	null.operators	move.check,generics.instantiation
 codegen/nullable/unwrap_generic_move_only_run.k	null.operators	move.check,move.copy,generics.instantiation
 codegen/nullable/unwrap_through_pointer_run.k	null.operators	move.check,generics.instantiation
+codegen/nullable/upcast_incomplete_run.k	null.operators	conv.primitive,ptr.kinds,class.crtp
 codegen/nullable/value.k	null.operators	life.destruction,life.init,parse.types
 codegen/nullable/vector_of_nullable_string_only_use.k	null.operators	cg.plan,lib.vector,lib.string
 codegen/nullable/weaken.k	null.narrowing	params.modes,expr.calls

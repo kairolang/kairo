@@ -227,11 +227,17 @@ pub fn has_at(const s: string, i: usize, const w: string) -> bool {
 
 /// `name` in `s` as a whole identifier: no identifier byte on either side.
 pub fn has_word(const s: string, const name: string) -> bool {
+    return find_word(s, name, 0) != usize::MAX
+}
+
+/// Byte offset of the first has_word occurrence of `name` in `s` at or
+/// after `from`; usize::MAX when there is none.
+pub fn find_word(const s: string, const name: string, from: usize) -> usize {
     if name.is_empty() || (name.size() > s.size()) {
-        return false
+        return usize::MAX
     }
 
-    for var i: usize = 0; (i + name.size()) <= s.size(); ++i {
+    for var i: usize = from; (i + name.size()) <= s.size(); ++i {
         if !has_at(s, i, name) {
             continue
         }
@@ -239,11 +245,11 @@ pub fn has_word(const s: string, const name: string) -> bool {
         var before = (i > 0) && is_ident_char(s.data()[i - 1])
         var after = ((i + name.size()) < s.size()) && is_ident_char(s.data()[i + name.size()])
         if (!before) && (!after) {
-            return true
+            return i
         }
     }
 
-    return false
+    return usize::MAX
 }
 
 /// glob_match of `pat` from byte `p0` against `text` from byte `t0`.
