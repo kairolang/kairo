@@ -223,6 +223,52 @@ fn main() -> i32 {
         try encode(t, function(&t, a, "f", [doubled(&t, 2)]), 12) catch => "refused",
     )
 
+    // its two bytes count against the limit, and it is in the hashed name,
+    // with the hint and with C0
+    // CHECK-NEXT: {{^}}_K12Dz34329045d74ce246836824d9a41921f3C0{{$}}
+    std::println(
+        try encode(t, function(&t, a, "g", repeated(i32_, 4084)), 12) catch => "refused",
+    )
+
+    // CHECK-NEXT: {{^}}_K12Dzd042589be40a705e5732e9a84f18b0c3NFC3zoo5identp_Ep_{{$}}
+    std::println(
+        try encode(t, t.instance(ident, [t.tuple(repeated(i32_, 4090))]), 12) catch => "refused",
+    )
+
+    // the hint check reads every node that holds an expression
+    var odd = t.instance(t.extension(zoo, i32_, []), [i32_])
+    var twice = t.function(
+        'F',
+        zoo,
+        "twice",
+        t.signature(0, [t.parameter(t.basic('j'))], [], t.basic('j')),
+    )
+
+    // CHECK-NEXT: {{^}}_KDz80a6d88c8418a2d6be8d16df764511b7C0{{$}}
+    // CHECK-NEXT: {{^}}_KDzcafa33a6d1a781ea0af73392f2c8755aC0{{$}}
+    // CHECK-NEXT: {{^}}_KDz3d44dfc89a0dd37361c0ee532875b32aC0{{$}}
+    // CHECK-NEXT: {{^}}_KDz12f44252e0d1fabdd057e0539ee30d47C0{{$}}
+    for holder in [
+        t.cast(i32_, odd),
+        t.call(twice, [odd]),
+        t.field(odd, "x"),
+        t.operation("neg", [odd]),
+    ] {
+        var holds = t.signature(
+            0,
+            [t.parameter(p0)],
+            [t.qualifier('r', [t.computed(holder)])],
+            t.basic('u'),
+        )
+
+        var guarded = t.instance(
+            t.function('F', zoo, "on", holds),
+            [pointers(&t, 300)],
+        )
+
+        std::println(try encode(t, guarded) catch => "refused")
+    }
+
     return 0
 }
 

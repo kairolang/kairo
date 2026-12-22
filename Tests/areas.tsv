@@ -111,7 +111,6 @@ bugs/snapshots/fn_type_only_sig.k	parse.decl	parse.types
 bugs/snapshots/forward_class.k	types.cycles	parse.decl
 bugs/snapshots/generic_spec.k	generics.specialization	parse.types,generics.instantiation
 bugs/snapshots/indexer_drops.k	parse.decl	parse.disambiguation
-bugs/snapshots/nested_module_disambig.k	parse.disambiguation	parse.decl
 bugs/snapshots/paren_expr.k	parse.expr	resolve.names
 bugs/snapshots/semicolon_sep.k	parse.stmt	flow.control,resolve.names
 builtins/base/base_codegen.k	lib.root	generators,lib.iter
