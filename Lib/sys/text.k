@@ -118,25 +118,31 @@ prot fn utf8_valid_scalar(b: [const u8;]) -> bool {
         match c {
             case 0xC2..=0xDF {
                 more = 1
-            } case 0xE0..=0xEF {
+            }
+            case 0xE0..=0xEF {
                 more = 2
                 match c {
                     case 0xE0 {
                         lo = 0xA0
                     } case 0xED {
                         hi = 0x9F
-                    } default { }
+                    }
+                    default { }
                 }
-            } case 0xF0..=0xF4 {
+            }
+            case 0xF0..=0xF4 {
                 more = 3
                 match c {
                     case 0xF0 {
                         lo = 0x90
                     } case 0xF4 {
                         hi = 0x8F
-                    } default { }
+                    }
+                    default { }
                 }
-            } default {
+            }
+
+            default {
                 return false
             }
         }

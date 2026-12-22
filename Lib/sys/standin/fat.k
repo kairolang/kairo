@@ -974,7 +974,8 @@ priv fn make_name(name: [const u8;]) panic(FsError!) {
             } case 0x61..=0x7A {
                 b = b | 1
                 w -= 0x20
-            } default { }
+            }
+            default { }
         }
 
         sfn[i] = w as u8

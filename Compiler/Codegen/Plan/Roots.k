@@ -653,7 +653,8 @@ extend EmitPlan {
                 }
 
                 out.push(outer)
-            } default { }
+            }
+            default { }
         }
     }
 

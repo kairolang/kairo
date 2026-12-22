@@ -349,7 +349,8 @@ pub class EvalNeeds derives RecursiveASTVisitor<EvalNeeds> {
                 self.rec_type(cast<NullableType>(c)->inner, r)
             } case TypeKind::TypeExpr {
                 self.values(c, r)
-            } default { }
+            }
+            default { }
         }
     }
 

@@ -316,7 +316,8 @@ priv fn raise(code: i32) panic(NetError!) {
             cold::fail_net_would_block()
         } case ADDR_NA_CODE {
             cold::fail_net_kind(ErrorKind::AddrNotAvailable, code)
-        } default { }
+        }
+        default { }
     }
 
     cold::fail_net(code)
@@ -2217,7 +2218,8 @@ priv fn step(hd:      unsafe *sock::Head,
                 return send_try(s, at, n)
             } case sock::ACCEPT {
                 return accept_try(s, at, n, alen, newsock)
-            } default { }
+            }
+            default { }
         }
 
         const b: [const u8;] = Slice<const u8>(at, n)

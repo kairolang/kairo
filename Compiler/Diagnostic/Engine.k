@@ -683,7 +683,8 @@ pub class DiagEngine derives DiagEngineVBase {
                 self._debug_count += 1
             } case DiagSeverity::Warning {
                 self._warn_count += 1
-            } default { } // Error and Fatal: counted at the limit check above
+            }
+            default { } // Error and Fatal: counted at the limit check above
         }
 
         // --cmax-notes / --cmax-suggestion-count: trim before delivery so every

@@ -1020,7 +1020,8 @@ extend EmitIR {
                 self._cg->out()->kw_static(n->name)
             } case StorageClass::Eval {
                 self._cg->out()->kw_constexpr(n->name)
-            } default { }
+            }
+            default { }
         }
 
         // A function-local `thread` is `static thread_local`: one instance

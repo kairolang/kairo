@@ -619,9 +619,9 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     }
 
     priv fn dirent_type(t: u8) -> FileType? = match t {
-        case posix_misc::DT_REG => FileType::File
-        case posix_misc::DT_DIR => FileType::Dir
-        case posix_misc::DT_LNK => FileType::Symlink
+        case posix_misc::DT_REG     => FileType::File
+        case posix_misc::DT_DIR     => FileType::Dir
+        case posix_misc::DT_LNK     => FileType::Symlink
         case posix_misc::DT_UNKNOWN => null
         default => FileType::Other
     }
@@ -2198,7 +2198,8 @@ eval if defined!(__UEFI__) {
             } case Whence::End {
                 var buf = get_info(h)
                 base = (unsafe info_of(&buf)->FileSize) as i64
-            } case Whence::Start { }
+            }
+            case Whence::Start { }
         }
 
         const to = base + offset

@@ -99,37 +99,37 @@ pub enum Signal derives u8 {
 pub fn number(s: Signal) -> i32? {
     eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
         return match s {
-            case Signal::Interrupt => posix_misc::SIGINT
-            case Signal::Quit => posix_misc::SIGQUIT
-            case Signal::Terminate => posix_misc::SIGTERM
-            case Signal::Hangup => posix_misc::SIGHUP
-            case Signal::User1 => posix_misc::SIGUSR1
-            case Signal::User2 => posix_misc::SIGUSR2
-            case Signal::Child => posix_misc::SIGCHLD
-            case Signal::Pipe => posix_misc::SIGPIPE
+            case Signal::Interrupt    => posix_misc::SIGINT
+            case Signal::Quit         => posix_misc::SIGQUIT
+            case Signal::Terminate    => posix_misc::SIGTERM
+            case Signal::Hangup       => posix_misc::SIGHUP
+            case Signal::User1        => posix_misc::SIGUSR1
+            case Signal::User2        => posix_misc::SIGUSR2
+            case Signal::Child        => posix_misc::SIGCHLD
+            case Signal::Pipe         => posix_misc::SIGPIPE
             case Signal::WindowChange => posix_misc::SIGWINCH
-            case Signal::Alarm => posix_misc::SIGALRM
+            case Signal::Alarm        => posix_misc::SIGALRM
         }
     } else if defined!(_WIN32) {
         return match s {
             case Signal::Interrupt => win_misc::CTRL_C_EVENT as i32
-            case Signal::Quit => win_misc::CTRL_BREAK_EVENT as i32
+            case Signal::Quit      => win_misc::CTRL_BREAK_EVENT as i32
             case Signal::Terminate => win_misc::CTRL_CLOSE_EVENT as i32
-            default => null
+            default                => null
         }
     } else if backend!(uefi, legacy16, legacy, freestanding) {
         // the Linux numbering, the one __builtin_signal takes
         return match s {
-            case Signal::Interrupt => 2
-            case Signal::Quit => 3
-            case Signal::Terminate => 15
-            case Signal::Hangup => 1
-            case Signal::User1 => 10
-            case Signal::User2 => 12
-            case Signal::Child => 17
-            case Signal::Pipe => 13
+            case Signal::Interrupt    => 2
+            case Signal::Quit         => 3
+            case Signal::Terminate    => 15
+            case Signal::Hangup       => 1
+            case Signal::User1        => 10
+            case Signal::User2        => 12
+            case Signal::Child        => 17
+            case Signal::Pipe         => 13
             case Signal::WindowChange => 28
-            case Signal::Alarm => 14
+            case Signal::Alarm        => 14
         }
     } else {
         return null
@@ -430,7 +430,8 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
                 s = Signal::Interrupt
             } case win_misc::CTRL_BREAK_EVENT {
                 s = Signal::Quit
-            } default { }
+            }
+            default { }
         }
 
         const w = __builtin_atomic_load(
@@ -614,7 +615,8 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
                 die(SIGNAL::SIGPIPE, b"kairo: broken pipe (SIGPIPE)")
             } case Signal::Alarm {
                 die(SIGNAL::SIGALRM, b"kairo: alarm clock (SIGALRM)")
-            } case Signal::Child, Signal::WindowChange { }
+            }
+            case Signal::Child, Signal::WindowChange { }
         }
     }
 

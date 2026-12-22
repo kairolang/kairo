@@ -8090,7 +8090,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                     worst,
                     worst_rank,
                 )
-            } default { }
+            }
+            default { }
         }
     }
 

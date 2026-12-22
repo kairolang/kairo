@@ -358,7 +358,8 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
                 }
             } case TypeKind::TypeExpr {
                 self.values(c)
-            } default { }
+            }
+            default { }
         }
     }
 
@@ -503,7 +504,8 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
                 }
             } case ExprKind::TypeTraitExpr {
                 self.rec_type(cast<TypeTraitExpr>(e)->type_arg)
-            } default { }
+            }
+            default { }
         }
 
         return true
@@ -524,7 +526,8 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
                 }
             } case DeclKind::FunctionDecl {
                 self.rec_type(cast<FunctionDecl>(d)->return_type)
-            } default { }
+            }
+            default { }
         }
 
         return true

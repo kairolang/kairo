@@ -511,7 +511,8 @@ extend EmitPlan {
             } case DeclKind::UnionDecl {
                 fields  = &cast<Declarations::UnionDecl>(unwrap!(rec))->fields
                 methods = &cast<Declarations::UnionDecl>(unwrap!(rec))->methods
-            } default { }
+            }
+            default { }
         }
 
         if fields != &null {
@@ -626,7 +627,8 @@ extend EmitPlan {
                         self._vp_collect(v->vops[i], d1, row)
                     }
                 }
-            } default { }
+            }
+            default { }
         }
     }
 }

@@ -2669,7 +2669,8 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
                     pump(&c, src, READ, false, &out)
                 } case kq_event::EVFILT_WRITE {
                     pump(&c, src, WRITE, false, &out)
-                } default { }
+                }
+                default { }
             }
         }
 
@@ -3348,7 +3349,8 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
                             stale    = got == 1
                         } case TIMER_MARK {
                             c.tstate = TIMER_IDLE
-                        } default { }
+                        }
+                        default { }
                     }
 
                     continue

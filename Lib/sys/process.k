@@ -418,7 +418,8 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
 
                     self._opened[n] = fd
                     self.fds[n]     = fd
-                } default { }
+                }
+                default { }
             }
         }
     }
@@ -502,7 +503,8 @@ eval if defined!(__linux__) {
                 match code {
                     case posix_errno::EACCES {
                         denied = true
-                    } case posix_errno::ENOENT, posix_errno::ENOTDIR { }
+                    }
+                    case posix_errno::ENOENT, posix_errno::ENOTDIR { }
                     default {
                         break
                     }

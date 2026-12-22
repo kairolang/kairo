@@ -162,14 +162,14 @@ prot fn cond_of(c: Cond) -> Translated {
 /// The kind an `IoError` carries for a condition whose type the raising
 /// function's set does not hold.
 prot fn demoted(t: Translated) -> ErrorKind = match t.cond {
-    case Cond::Kind => t.kind
-    case Cond::NotFound => ErrorKind::NotFound
-    case Cond::AlreadyExists => ErrorKind::AlreadyExists
-    case Cond::PermissionDenied => ErrorKind::PermissionDenied
+    case Cond::Kind              => t.kind
+    case Cond::NotFound          => ErrorKind::NotFound
+    case Cond::AlreadyExists     => ErrorKind::AlreadyExists
+    case Cond::PermissionDenied  => ErrorKind::PermissionDenied
     case Cond::ConnectionRefused => ErrorKind::ConnectionRefused
-    case Cond::ConnectionReset => ErrorKind::ConnectionReset
-    case Cond::TimedOut => ErrorKind::TimedOut
-    case Cond::OutOfMemory => ErrorKind::OutOfMemory
+    case Cond::ConnectionReset   => ErrorKind::ConnectionReset
+    case Cond::TimedOut          => ErrorKind::TimedOut
+    case Cond::OutOfMemory       => ErrorKind::OutOfMemory
     default => ErrorKind::Unsupported
 }
 

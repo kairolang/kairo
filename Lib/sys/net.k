@@ -497,9 +497,9 @@ eval if defined!(_WIN32) {
     }
 
     priv fn shutdown_code(h: Shutdown) -> i32 = match h {
-        case Shutdown::Read => winsock::SD_RECEIVE
+        case Shutdown::Read  => winsock::SD_RECEIVE
         case Shutdown::Write => winsock::SD_SEND
-        case Shutdown::Both => winsock::SD_BOTH
+        case Shutdown::Both  => winsock::SD_BOTH
     }
 } else if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || defined!(__wasip2__) {
     priv fn kind_code(k: Kind) -> i32 {
@@ -511,9 +511,9 @@ eval if defined!(_WIN32) {
     }
 
     priv fn shutdown_code(h: Shutdown) -> i32 = match h {
-        case Shutdown::Read => posix_socket::SHUT_RD
+        case Shutdown::Read  => posix_socket::SHUT_RD
         case Shutdown::Write => posix_socket::SHUT_WR
-        case Shutdown::Both => posix_socket::SHUT_RDWR
+        case Shutdown::Both  => posix_socket::SHUT_RDWR
     }
 }
 
@@ -1659,7 +1659,7 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         cold::fail_net(
             match rc {
                 case posix_misc::EAI_NONAME, posix_misc::EAI_NODATA => posix_errno::ENOENT
-                case posix_misc::EAI_AGAIN => posix_errno::ETIMEDOUT
+                case posix_misc::EAI_AGAIN  => posix_errno::ETIMEDOUT
                 case posix_misc::EAI_MEMORY => posix_errno::ENOMEM
                 case posix_misc::EAI_FAMILY, posix_misc::EAI_SOCKTYPE, posix_misc::EAI_SERVICE => posix_errno::EAFNOSUPPORT
                 default => posix_errno::EIO

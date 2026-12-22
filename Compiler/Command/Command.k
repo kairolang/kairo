@@ -1018,7 +1018,8 @@ pub class Command {
             } case FlagKind::Feature {
                 // Feature is always applied via _apply_feature, not _apply.
                 // This branch is a no-op safety guard.
-            } default { }
+            }
+            default { }
         }
     }
 
@@ -1504,7 +1505,8 @@ pub class Command {
                 } case FlagKind::F64 {
                     lhs += if def->has_bounds => (f"=<{def->min_f:.2}-{def->max_f:.2}>")
                            else => "=<float>"
-                } default { }
+                }
+                default { }
             }
         } else {
             // regular flag: -s, --long <value>
@@ -1531,7 +1533,8 @@ pub class Command {
                 } case FlagKind::F64 {
                     lhs += if def->has_bounds => (f" <{def->min_f:.2}-{def->max_f:.2}>")
                            else => " <float>"
-                } default { }
+                }
+                default { }
             }
         }
 
@@ -1558,7 +1561,8 @@ pub class Command {
                     rhs += f" (default: {def->default_.as_i32()})"
                 } case FlagKind::F64 {
                     rhs += f" (default: {def->default_.as_f64():.2})"
-                } default { } // Feature, StringList - no default shown
+                }
+                default { } // Feature, StringList - no default shown
             }
         }
 

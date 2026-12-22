@@ -130,11 +130,11 @@ pub inline fn protect(addr: usize, size: usize, access: Access) unsafe panic(Mem
 
 eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     priv fn prot_of(access: Access) -> i32 = match access {
-        case Access::Read => posix_mman::PROT_READ
-        case Access::ReadWrite => posix_mman::PROT_READ | posix_mman::PROT_WRITE
-        case Access::ReadExec => posix_mman::PROT_READ | posix_mman::PROT_EXEC
+        case Access::Read          => posix_mman::PROT_READ
+        case Access::ReadWrite     => posix_mman::PROT_READ | posix_mman::PROT_WRITE
+        case Access::ReadExec      => posix_mman::PROT_READ | posix_mman::PROT_EXEC
         case Access::ReadWriteExec => posix_mman::PROT_READ | posix_mman::PROT_WRITE | posix_mman::PROT_EXEC
-        case Access::None => posix_mman::PROT_NONE
+        case Access::None          => posix_mman::PROT_NONE
     }
 }
 
@@ -168,10 +168,10 @@ eval if defined!(__linux__) {
 
 eval if defined!(_WIN32) {
     priv fn page_of(access: Access) -> u32 = match access {
-        case Access::Read => winnt::PAGE_READONLY
-        case Access::ReadWrite => winnt::PAGE_READWRITE
-        case Access::ReadExec => winnt::PAGE_EXECUTE_READ
+        case Access::Read          => winnt::PAGE_READONLY
+        case Access::ReadWrite     => winnt::PAGE_READWRITE
+        case Access::ReadExec      => winnt::PAGE_EXECUTE_READ
         case Access::ReadWriteExec => winnt::PAGE_EXECUTE_READWRITE
-        case Access::None => winnt::PAGE_NOACCESS
+        case Access::None          => winnt::PAGE_NOACCESS
     }
 }

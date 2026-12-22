@@ -397,7 +397,8 @@ eval if defined!(__UEFI__) {
                         return KEY_DELETE
                     } case efi_misc::SCAN_ESC {
                         return 0x1B
-                    } default { }
+                    }
+                    default { }
                 }
             }
         }
@@ -474,7 +475,8 @@ eval if backend!(legacy16) {
                     return KEY_END
                 } case 0x53 {
                     return KEY_DELETE
-                } default { }
+                }
+                default { }
             }
         }
     }

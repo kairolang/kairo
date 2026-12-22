@@ -284,18 +284,18 @@ pub class Batch {
         }
 
         return match r.kind {
-            case K_CREATED => Event::Created { watch: id, path: a, entry: ty }
-            case K_REMOVED => Event::Removed { watch: id, path: a, entry: ty }
+            case K_CREATED  => Event::Created { watch: id, path: a, entry: ty }
+            case K_REMOVED  => Event::Removed { watch: id, path: a, entry: ty }
             case K_MODIFIED => Event::Modified { watch: id, path: a }
             case K_METADATA => Event::Metadata { watch: id, path: a }
-            case K_RENAMED => Event::Renamed {
+            case K_RENAMED  => Event::Renamed {
                 watch: id,
                 from:  a,
                 to:    self.view(r.b_at, r.b_len),
                 entry: ty,
             }
-            case K_RESCAN => Event::Rescan { watch: id, path: a }
-            default => Event::Stopped {
+            case K_RESCAN   => Event::Rescan { watch: id, path: a }
+            default         => Event::Stopped {
                 watch: id,
                 error: IoError { kind: r.b_at as u8 as ErrorKind, code: r.b_len as i32 },
             }
@@ -1165,7 +1165,8 @@ eval if defined!(KAIRO_SYS_TEST) {
                     r.root = true
                 } case 0x4D {
                     r.mount = true
-                } default { }
+                }
+                default { }
             }
         }
 
@@ -1191,7 +1192,8 @@ eval if defined!(KAIRO_SYS_TEST) {
                     out.push_str("m")
                 } case S_METADATA {
                     out.push_str("a")
-                } default { }
+                }
+                default { }
             }
         }
 
@@ -3828,7 +3830,8 @@ eval if defined!(__linux__) || defined!(__FreeBSD__) {
             } case Scope::Entry {
                 var ty: FileType? = null
                 lx_entry_cover(&w, &w.late, wi, &ty)
-            } default { }
+            }
+            default { }
         }
 
         if w.add_err != null {
@@ -4639,7 +4642,8 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
                 } case 0x61..=0x7A,   0x20, 0x2B, 0x2C, 0x3B, 0x3D, 0x5B, 0x5D,
                        0x80..=0xFFFF {
                     return false
-                } default { }
+                }
+                default { }
             }
         }
 
@@ -4867,7 +4871,8 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
                 out.push(K_REMOVED, id, if r->ex => ty else => null, a, a)
             } case winnt::FILE_ACTION_MODIFIED where w.ws[wi].what.content {
                 out.push(K_MODIFIED, id, null, a, a)
-            } default { }
+            }
+            default { }
         }
     }
 
@@ -4896,7 +4901,8 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
                     )
                 } case winnt::FILE_ACTION_MODIFIED where w.ws[wi].what.metadata {
                     out.push(K_METADATA, id, null, a, a)
-                } default { }
+                }
+                default { }
             }
 
             return
@@ -4937,7 +4943,8 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
                 out.push(K_REMOVED, id, null, a, a)
             } case winnt::FILE_ACTION_MODIFIED where w.ws[wi].what.content {
                 out.push(K_MODIFIED, id, null, a, a)
-            } default { }
+            }
+            default { }
         }
     }
 }
@@ -5255,7 +5262,8 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
                         }
                     } case kq_event::EVFILT_TIMER {
                         w.e.timed = 0
-                    } default { }
+                    }
+                    default { }
                 }
             }
 
@@ -5937,7 +5945,8 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
                 )
 
                 return
-            } default { }
+            }
+            default { }
         }
 
         if entry {
@@ -7033,7 +7042,8 @@ eval if defined!(__APPLE__) {
                 } case S_METADATA where what.metadata {
                     out.put(rel)
                     out.push(K_METADATA, id32, null, a, a)
-                } default { }
+                }
+                default { }
             }
         }
     }
@@ -7524,7 +7534,8 @@ eval if backend!(uefi, legacy16, legacy) {
                         sw_note(K_CREATED, full.bytes(), b"", false)
                     } case handle::N_EMPTIED {
                         sw_note(K_MODIFIED, full.bytes(), b"", false)
-                    } default { }
+                    }
+                    default { }
                 }
             }
         } else if h != -1 {
@@ -7607,7 +7618,8 @@ eval if backend!(uefi, legacy16, legacy) {
                         return null
                     }
                 }
-            } default { }
+            }
+            default { }
         }
 
         return n

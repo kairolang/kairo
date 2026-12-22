@@ -598,7 +598,8 @@ pub class <T: type> DeclParse {
                 }
 
                 return self._parse_var_decl()
-            } default { } // any other kind is not a decl lead-in: falls out to the recovery below.
+            }
+            default { } // any other kind is not a decl lead-in: falls out to the recovery below.
         }
 
         // not a decl lead-in. If we consumed modifiers, that's a malformed
