@@ -24,14 +24,15 @@
  *            to one;
  *          - anything else starts with the static buffer alone.
  *     3. the static constructors (.init_array), since no loader runs them;
- *     4. main, whose status is returned to the image's start code.
+ *     4. main, with no arguments as in free_start.c (argc 0, argv and envp
+ *        null), whose status is returned to the image's start code.
  *
  *   It also keeps the boot drive (legacy.hh): DL at the entry of 16-bit
  *   code, else the Multiboot loader's boot device.
  *
  *   Linked when the entry is the default one. A program that names its own
  *   entry (--entry) gets none of this: its heap is the static buffer. Nor
- *   does a --freestanding one, which has no heap and enters at main.
+ *   does a --freestanding one, which has no heap and enters at free_start.c.
  *
  *   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
  *   Copyright (c) 2026 Dhruvan Kartik
@@ -55,7 +56,7 @@ void os_x86_faults_install(void) noexcept;
 void os_thread_boot(void) noexcept;
 void os_thread_shutdown(void) noexcept;
 /* the program's main; C++ does not let code name `main` itself */
-int os_legacy_main(void) noexcept __asm__("main");
+int os_legacy_main(int, char **, char **) noexcept __asm__("main");
 int os_legacy_start_c(uint32_t magic, uint32_t info) noexcept __attribute__((used));
 
 /* the end of the image (the linker script or lld defines it): .bss
@@ -330,7 +331,7 @@ extern "C" int os_legacy_start_c(uint32_t magic, uint32_t info) noexcept {
 #endif
     os_thread_boot();
     os_run_ctors();
-    int status = os_legacy_main();
+    int status = os_legacy_main(0, nullptr, nullptr);
     /* every other thread stops with main */
     os_thread_shutdown();
     return status;

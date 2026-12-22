@@ -3689,6 +3689,7 @@ os/legacy/import_areas.k	os.raw	mod.import-forms,eval.if
 os/legacy/int13_heap_run.k	os.raw	target.freestanding,alloc.global
 os/legacy/int13_run.k	os.raw	target.freestanding
 os/legacy/libc_run.k	os.raw	target.freestanding
+os/legacy/main_args_run.k	os.raw	target.freestanding,link.elf
 os/legacy/multiboot2.k	os.raw	link.elf,target.freestanding
 os/legacy/multiboot64_run.k	os.raw	link.elf,target.freestanding,sys.gen
 os/legacy/no_oslib_link.k	os.raw	mod.prelude,mod.paths
@@ -3868,6 +3869,7 @@ os/uefi/tls_x86_64.k	os.raw	target.uefi
 os/uefi/watchdog_off.k	os.raw	target.uefi,tools.kcc
 os/virt/f128_run.k	types.primitives	target.freestanding,os.raw
 os/virt/float_env_run.k	os.raw	target.freestanding,link.elf
+os/virt/main_args_run.k	os.raw	target.freestanding,link.elf
 os/virt/overflow_handler_run.k	os.raw	sys.gen,target.freestanding,attrs.handlers,panic.crash
 os/virt/prelude_run.k	os.raw	target.freestanding,alloc.global,link.elf
 os/virt/static_local_init_run.k	os.raw	target.freestanding,link.elf

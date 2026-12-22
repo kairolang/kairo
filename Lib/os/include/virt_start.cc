@@ -19,12 +19,13 @@
  *        (thread_rt.c);
  *     3. the main thread's thread-local storage (thread_rt.c);
  *     4. the static constructors (.init_array), since no loader runs them;
- *     5. main, every other thread stopped, and then the power off with
+ *     5. main, with no arguments as in free_start.c (argc 0, argv and envp
+ *        null); then every other thread stopped and the power off with
  *        main's status (virt_rt.c).
  *
  *   Linked when the entry is the default one. A program that names its own
  *   entry (--entry) gets none of this: its heap is the static buffer. Nor
- *   does a --freestanding one, which has no heap and enters at main.
+ *   does a --freestanding one, which has no heap and enters at free_start.c.
  *
  *   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
  *   Copyright (c) 2026 Dhruvan Kartik
@@ -49,7 +50,7 @@ void os_thread_shutdown(void) noexcept;
 void os_thread_set_counter_hz(uint64_t hz) noexcept;
 [[noreturn]] void os_virt_off(int status) noexcept;
 /* the program's main; C++ does not let code name `main` itself */
-int os_virt_main(void) noexcept __asm__("main");
+int os_virt_main(int, char **, char **) noexcept __asm__("main");
 [[noreturn]] void os_virt_start(uintptr_t a0, uintptr_t a1) noexcept;
 
 /* the end of the image, .bss and the stack included (the image script) */
@@ -138,7 +139,7 @@ extern "C" [[noreturn]] void os_virt_start(uintptr_t a0, uintptr_t a1) noexcept 
 #endif
     os_thread_boot();
     os_run_ctors();
-    int status = os_virt_main();
+    int status = os_virt_main(0, nullptr, nullptr);
     /* every other thread stops with main */
     os_thread_shutdown();
     os_virt_off(status);
