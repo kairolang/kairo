@@ -27,6 +27,10 @@ mac-arm64 | codegen/globals/library_init_priority/main.k | @init_priority is not
 mac-arm64 | sema/ffi/delete_ref_operand.k | the program crashes with SIGSEGV at run time on macOS
 win-x64,win-arm64 | cli/kals/completion_cancel.k | after a cancelled completion, one at another place answers with the earlier place's word on Windows
 mac-arm64 | debugger/same_name_records/app.k | Darwin's full debug info declares no type in only one unit, and [usize] keeps its C++ name Vector<unsigned long> where size_t is not uint64_t
+mac-arm64 | alloc/scope_thread_exit_deep.k | macOS frees thread variables before pthread key destructors run, so a scope block freed or a guard closed there misses its scope (from the system sources)
+mac-arm64 | alloc/scope_thread_exit_held_guard.k | macOS frees thread variables before pthread key destructors run, so a scope block freed or a guard closed there misses its scope (from the system sources)
+mac-arm64 | alloc/scope_thread_exit_late_free.k | macOS frees thread variables before pthread key destructors run, so a scope block freed or a guard closed there misses its scope (from the system sources)
+mac-arm64 | alloc/scope_thread_exit_reused_range.k | macOS frees thread variables before pthread key destructors run, so a scope block freed or a guard closed there misses its scope (from the system sources)
 linux-arm64 | codegen/target/attr_cross.k | the armv8.3-a feature list differs from the one the test expects
 linux-arm64 | os/linux/so_timeouts_run.k | setsockopt SO_RCVTIMEO is rejected on arm64
 linux-arm64 | sys/linux_fallback/rand_wait_seeded_run.k | after getrandom fails with ENOSYS, /dev/urandom is opened before /dev/random is waited on

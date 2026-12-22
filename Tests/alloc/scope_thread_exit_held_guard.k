@@ -81,11 +81,12 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: clang
 // UNSUPPORTED: host-windows
-// RUN: rm -rf %t.d %t.o2 %t.m %t.exe %t.musl
+// RUN: rm -rf %t.d %t.o2 %t.m %t.w %t.exe %t.musl %t.win.exe
 // RUN: %kairo %s -I %S -o %t.exe --cache-dir %t.d
 // RUN: %t.exe | %FileCheck %s
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -I %S -O2 -o %t.exe --cache-dir %t.o2
 // RUN: %t.exe | %FileCheck %s
 // RUN: %if sysroot-x86_64-linux-musl && run-x86_64-linux-musl %{ %kairo %s -I %S --target=x86_64-linux-musl -O2 -o %t.musl --cache-dir %t.m && %t.musl | %FileCheck %s %}
+// RUN: %if wine && sysroot-x86_64-windows-gnu %{ %kairo %s -I %S --target=x86_64-windows-gnu -O2 -o %t.win.exe --cache-dir %t.w && %wine %t.win.exe | %FileCheck %s %}
 // CHECK: ok
