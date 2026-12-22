@@ -96,6 +96,7 @@ import AST::ExprFacts::{
     checked_lane_index,
     lane_form_callee,
     runtime_array_of,
+    strip_parens,
 }
 import AST::Kind::DeclKind::DeclKind
 import AST::Kind::ExprKind::ExprKind
@@ -138,6 +139,7 @@ import AST::Node::Expressions::{
     CxxNewExpr,
     DeleteExpr,
     EvalExpr,
+    FinalizeKind,
     OffsetOfExpr,
     SizeOfExpr,
     SubscriptExpr,
@@ -160,6 +162,7 @@ import AST::Node::Statements::{
 import AST::Node::Types::{
     FixedArrayType,
     NullableType,
+    OpaqueFFIType,
     TupleType,
 }
 import AST::OperatorFacts::OperatorFacts
@@ -1338,8 +1341,11 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
                 // must be here for clang to try them. A conversion's result
                 // is the class the member is then read from.
                 var *dc = cast<CallExpr>(e)
+                if e->type_ == &null || plan_untyped_call(dc) {
+                    self.needs_nopanic = true // EmitIR::_nopanic_call
+                }
+
                 if e->type_ == &null {
-                    self.needs_nopanic = true // EmitIR::_nopanic_kind
                     self._duck_result(callee_decl(dc))
                 }
 
@@ -2083,12 +2089,71 @@ pub class LayoutSpine {
     }
 }
 
-/// `x` has no type before the instance because a C++ template's result is in
-/// it. Not a `null`, which takes its type from the other operand, and not a
-/// call of a function by its name: that one is bound, so its panic set is
-/// known whatever its pack holds (`n + count(...xs)`).
+/// `t` says nothing of what the value is: no type at all (a C++ template's
+/// result in a generic body), or a C++ type kept only as its spelling (the
+/// `auto` of a function whose body returns what a Kairo call returned). Either
+/// may be a panic result.
+pub fn plan_open_type(t: *Type?) -> bool {
+    return t == &null || isa_and_present<OpaqueFFIType>(canon_unqual(t->canonical))
+}
+
+/// `d` is a C++ function that declares no result type Kairo knows. One that
+/// names its type (`T get()`) returns no panic result.
+fn plan_open_result(d: *Decl?) -> bool {
+    var *f? = dyn_cast_if_present<Declarations::FunctionDecl>(d)
+    return f != &null
+        && f->is_imported()
+        && f->return_type != &null
+        && plan_open_type(f->return_type)
+}
+
+/// `n` may return a panic result that no Sema rule has seen: its own type is
+/// open (plan_open_type), and it calls a value, a member only the instance
+/// can pick, or a C++ function with an open result. A Kairo function is
+/// bound, so its panic set was checked.
+pub fn plan_untyped_call(n: *CallExpr) -> bool {
+    if !plan_open_type(n->type_)
+        || n->helper_call != PreambleHelper::None
+        || n->fmt_dyn
+        || n->finalize != FinalizeKind::None {
+        return false
+    }
+
+    var *d? = callee_decl(n)
+    if d != &null {
+        return if (isa<Declarations::FunctionDecl>(d)) => (plan_open_result(d))
+               else => !isa<Declarations::TypeAliasDecl>(d)
+    }
+
+    var *ch? = dyn_cast_if_present<ChainExpr>(strip_parens(n->callee))
+    if ch == &null || ch->steps.size() == 0 {
+        return true
+    }
+
+    var *last = ch->steps.get(ch->steps.size() - 1)
+    var member = last->access_kind == ChainExpr::AccessKind::Dot
+        || last->access_kind == ChainExpr::AccessKind::Arrow
+    if !member || ch->receiver_type() == &null {
+        return true
+    }
+
+    // a member of a typed receiver is one of the C++ record's own
+    var *cell? = last->candidate_cell
+    for var i: usize = 0; cell != &null && i < cell->size(); ++i {
+        if plan_open_result(cell->get(i)) {
+            return true
+        }
+    }
+
+    return false
+}
+
+/// `x` has no type of its own because a C++ result is in it (plan_open_type).
+/// Not a `null`, which takes its type from the other operand, and not a
+/// call of a Kairo function by its name: that one is bound, so its panic set
+/// is known whatever its pack holds (`n + count(...xs)`).
 fn plan_untyped_operand(x: *Expr) -> bool {
-    if x->type_ != &null {
+    if !plan_open_type(x->type_) {
         return false
     }
 
@@ -2097,7 +2162,11 @@ fn plan_untyped_operand(x: *Expr) -> bool {
             return false
         } case ExprKind::CallExpr {
             var *c = cast<CallExpr>(x)
-            return !(isa<NamedIdentExpr>(c->callee) && callee_decl(c) != &null)
+            var *f? = dyn_cast_if_present<Declarations::FunctionDecl>(
+                callee_decl(c),
+            )
+
+            return f == &null || f->is_imported() || !isa<NamedIdentExpr>(c->callee)
         } default {
             return true
         }
@@ -2105,8 +2174,9 @@ fn plan_untyped_operand(x: *Expr) -> bool {
 }
 
 /// `e` is an operator on a value nothing types before the instance
-/// (`w.get() + 1` on a C++ template's result), so only the instance knows
-/// whether it is a user operator that panics. Not `&`, not plain `=`.
+/// (`w.get() + 1` on a C++ template's result), or a C++ operator with an open
+/// result (`auto operator+`), so only the instance knows whether it panics.
+/// Not `&`, not plain `=`.
 pub fn plan_untyped_op(e: *Expr) -> bool {
     match e->kind {
         case ExprKind::UnaryOperatorExpr {
@@ -2115,18 +2185,24 @@ pub fn plan_untyped_op(e: *Expr) -> bool {
                 && !u->materialize
                 && !u->deferred
                 && u->op_token.kind != TokenKind::OpAmp
-                && plan_untyped_operand(u->operand)
+                && (plan_untyped_operand(u->operand) || plan_open_type(e->type_))
         } case ExprKind::BinaryOperatorExpr {
             var *b = cast<BinaryOperatorExpr>(e)
             return b->type_cmp_lhs == &null
-                && (plan_untyped_operand(b->lhs) || plan_untyped_operand(b->rhs))
+                && (plan_untyped_operand(b->lhs)
+                    || plan_untyped_operand(b->rhs)
+                    || plan_open_type(e->type_))
         } case ExprKind::AssignOperatorExpr {
             var *a = cast<AssignOperatorExpr>(e)
             return a->op_token.kind != TokenKind::OpEqual
-                && (plan_untyped_operand(a->lhs) || plan_untyped_operand(a->rhs))
+                && (plan_untyped_operand(a->lhs)
+                    || plan_untyped_operand(a->rhs)
+                    || plan_open_type(e->type_))
         } case ExprKind::SubscriptExpr {
             var *s = cast<SubscriptExpr>(e)
-            return plan_untyped_operand(s->base) || plan_untyped_operand(s->index)
+            return plan_untyped_operand(s->base)
+                || plan_untyped_operand(s->index)
+                || plan_open_type(e->type_)
         } default {
             return false
         }

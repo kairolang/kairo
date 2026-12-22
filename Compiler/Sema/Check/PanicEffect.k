@@ -1881,7 +1881,8 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         // `for` loop makes of `op in`, a place operator (`op []` giving a
         // `*T`, which C++ declares returning `T&`, not a panic result), an
         // `op as` (a C++ conversion function, whose result is its target
-        // type), and `===`'s `==` (CoalesceLowering's).
+        // type), `===`'s `==` (CoalesceLowering's) and a match pattern's
+        // (MatchLowering's).
         for var i: usize = 0; i < w->sites.size(); ++i {
             var *s = &w->sites[i]
             var *cf? = dyn_cast_if_present<Declarations::FunctionDecl>(
@@ -1911,6 +1912,11 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
                         "a 'for' loop over a panicking 'op in'",
                     )
                 }
+            } else if s->via_pattern {
+                self._gate(
+                    s->range,
+                    "a match pattern through a panicking 'op =='",
+                )
             } else if OperatorFacts::is_place(cf) {
                 self._gate(
                     s->range,

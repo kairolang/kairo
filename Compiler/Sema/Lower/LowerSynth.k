@@ -148,7 +148,10 @@ import Lexer::Immediate::{
 }
 import Location::SourceRange::SourceRange
 import Native::UTF8Decode::decode_utf8_lut
-import Sema::Check::ClassLifecycle::cannot_copy
+import Sema::Check::ClassLifecycle::{
+    cannot_copy,
+    instance_decides,
+}
 import Sema::Check::ParamEscape::called_fn
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
@@ -1608,18 +1611,22 @@ pub class LowerSynth {
     }
 
     /// `unwrap!(e)` of a place that is not read again (`xs[i]`, `p->a[i]`,
-    /// `*f()`) whose payload cannot be copied: CoalesceLowering binds the
-    /// place itself once instead of a copy of it, so `unwrap!(e)` is an lvalue
-    /// here too and the move check sees the transfer. A payload that copies
-    /// keeps the bound copy, which is no place. Typing and CoalesceLowering
-    /// answer by this one.
+    /// `*f()`) whose payload cannot be copied, or may not be at an instance:
+    /// CoalesceLowering binds the place itself once instead of a copy of it,
+    /// so `unwrap!(e)` is an lvalue here too and the move check sees the
+    /// transfer. A payload that copies keeps the bound copy, which is no
+    /// place. Typing and CoalesceLowering answer by this one.
     static fn unwraps_by_binding(sc: *SemaContext, e: *Expr?) -> bool {
         var *x? = strip_parens(e)
         return x != &null
             && x->type_ != &null
             && !LowerSynth::unwraps_in_place(x)
             && LowerSynth::_in_storage(sc, x)
-            && cannot_copy(sc, x->type_)
+            && (cannot_copy(sc, x->type_)
+                || instance_decides(
+                    sc,
+                    TypeUtil(sc).nullable_inner(TypeUtil(sc).as_value(x->type_)),
+                ))
     }
 
     /// `e` is an lvalue that refers to storage, not to a part of a temporary a

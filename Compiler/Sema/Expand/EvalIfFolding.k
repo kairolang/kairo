@@ -1227,12 +1227,12 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         var *taken? = self._taken
         if self._body_depth == 0 {
             self._mark_dirty(self._dcs[self._dcs.size() - 1])
-        } else {
-            self.sc->folded_eval_ifs.push(n->range)
         }
 
         if self._late() && self._body_depth > 0 {
-            return self._body_late_fold(n, taken)
+            var kept = self._body_late_fold(n, taken)
+            self.sc->folded_eval_ifs.push(kept.copy())
+            return kept
         }
 
         var out: [*Stmt]
@@ -1245,6 +1245,10 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             for var j: usize = 0; j < rs.size(); ++j {
                 out.push(rs[j])
             }
+        }
+
+        if self._body_depth > 0 {
+            self.sc->folded_eval_ifs.push(out.copy())
         }
 
         return out

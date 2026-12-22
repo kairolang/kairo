@@ -1502,7 +1502,7 @@ extend InterfaceEmitter {
 
         self._cg->out()->spell(
             at,
-            "template <class T, char (*)[" + ip + "<T>::value ? 1 : -1] = nullptr> constexpr T operator,(" + uc + "_t, T&& v) noexcept { " + "static_assert(!" + ip + "<T>::value, \"this call may panic here, and nothing handles the error: its value has no type in the generic body; give it one first, as in 'var v: T = ...'\"); " + "return static_cast<T&&>(v); }",
+            "template <class T, char (*)[" + ip + "<T>::value ? 1 : -1] = nullptr> constexpr T operator,(" + uc + "_t, T&& v) noexcept { " + "static_assert(!" + ip + "<T>::value, \"this call may panic here, and nothing handles the error: Kairo has no type for its result or for the value it is called on; make the call that panics on a value with a type, as in 'var v: T = ...'\"); " + "return static_cast<T&&>(v); }",
         )
 
         self._cg->out()->brk()

@@ -2021,6 +2021,7 @@ codegen/generic_fn_instance_initializer.k	generics.instantiation	closures,sema.c
 codegen/generic_literal_expected_alt_run.k	expr.overloads	expr.literals,generics.instantiation
 codegen/generic_literal_expected_ctor_run.k	expr.overloads	expr.literals,generics.instantiation
 codegen/generic_literal_expected_method_run.k	expr.literals	expr.overloads,generics.instantiation,resolve.members
+codegen/generic_literal_expected_named_run.k	expr.overloads	expr.literals,generics.instantiation
 codegen/generic_literal_expected_overload_run.k	expr.overloads	expr.literals,generics.instantiation
 codegen/generic_literal_expected_run.k	expr.literals	expr.overloads,generics.instantiation,resolve.types
 codegen/generic_literal_overload_explicit_run.k	expr.overloads	expr.literals,generics.instantiation
@@ -2056,6 +2057,7 @@ codegen/generics/dependent_explicit_args.k	generics.instantiation	eval.constants
 codegen/generics/dependent_record_operator.k	ops.overloading	generics.instantiation
 codegen/generics/dependent_record_operator_local_run.k	ops.overloading	stmt.bindings
 codegen/generics/dependent_record_operator_reject.k	ops.overloading	generics.instantiation
+codegen/generics/dependent_shift_assign.k	generics.instantiation	ops.semantics
 codegen/generics/dependent_value_args.k	eval.constants	generics.instantiation
 codegen/generics/duck_cxx_overload_reject.k	cxx.calls	generics.unbounded,expr.overloads
 codegen/generics/duck_cxx_overload_run.k	cxx.calls	generics.unbounded,expr.overloads
@@ -2565,6 +2567,7 @@ codegen/nullable/triple_eq_generic.k	iface.conformance	null.operators,generics.u
 codegen/nullable/tuple_elements.k	null.operators	tuples,conv.primitive
 codegen/nullable/unwrap.k	null.operators	panic.crash
 codegen/nullable/unwrap_element_move_only_run.k	null.operators	move.check,move.copy
+codegen/nullable/unwrap_generic_element_run.k	null.operators	move.check,generics.instantiation
 codegen/nullable/unwrap_generic_move_only_run.k	null.operators	move.check,move.copy,generics.instantiation
 codegen/nullable/unwrap_through_pointer_run.k	null.operators	move.check,generics.instantiation
 codegen/nullable/value.k	null.operators	life.destruction,life.init,parse.types
@@ -4322,6 +4325,7 @@ sema/check/access_generic_receiver.k	resolve.visibility	generics.unbounded,resol
 sema/check/access_generic_same_file.k	resolve.visibility	generics.unbounded
 sema/check/access_implicit_conversion.k	resolve.visibility	conv.user,resolve.members
 sema/check/access_init_other_file.k	resolve.visibility	life.init
+sema/check/access_instance_cross_file.k	resolve.visibility	generics.unbounded,resolve.members
 sema/check/access_member_type_through_edge.k	resolve.visibility	resolve.members,resolve.types
 sema/check/access_operators.k	resolve.visibility	ops.overloading
 sema/check/access_priv_witness.k	iface.conformance	resolve.visibility,iface.witnesses
@@ -4408,6 +4412,7 @@ sema/check/attr_unavailable_witness.k	attrs	iface.conformance
 sema/check/attr_undefined_args.k	attrs	-
 sema/check/attr_unreachable_removed.k	attrs	-
 sema/check/attributed_expr_gate.k	sema.unsupported	attrs,resolve.names
+sema/check/attributes_in_macro.k	attrs	pp.macros
 sema/check/base_init_errors.k	life.init	life.special-members,class.virtual
 sema/check/base_no_implicit_default.k	life.init	life.special-members,stmt.bindings
 sema/check/bodiless_near_miss_definition.k	resolve.redecl	expr.overloads,ptr.kinds
@@ -4836,6 +4841,7 @@ sema/check/override_param_type_mismatch.k	class.virtual	callconv,ptr.kinds
 sema/check/override_return_kairo_ok.k	class.virtual	ptr.kinds,cxx.calls
 sema/check/override_return_kairo_virtual.k	class.virtual	cxx.calls
 sema/check/override_return_void_fixits.k	class.virtual	diag.rendering
+sema/check/own_local_in_macro.k	move.check	pp.macros,move.copy
 sema/check/pack_bound_conversions.k	packs	conv.casts,fmt.fstrings,iface.conformance
 sema/check/pack_bound_element_reject.k	packs	iface.conformance,generics.instantiation
 sema/check/pack_errors.k	packs	-
@@ -4969,6 +4975,7 @@ sema/check/union_nontrivial_field.k	class.unions	life.special-members,life.destr
 sema/check/union_requires_instances.k	iface.conformance	class.unions,requires
 sema/check/union_two_defaults.k	class.unions	life.special-members
 sema/check/unreachable_code.k	flow.control	stmt.bindings
+sema/check/unreachable_folded_in_macro.k	flow.control	eval.if,pp.macros
 sema/check/unsafe_call_both_overloads_in_scope.k	expr.overloads	ptr.kinds
 sema/check/unsafe_call_chain_receiver.k	expr.overloads	ptr.kinds,expr.calls
 sema/check/unsafe_call_needs_prefix.k	expr.overloads	ptr.kinds,expr.calls
@@ -6107,6 +6114,7 @@ sema/move_check/return_self_moves_run.k	move.check	life.special-members,generics
 sema/move_check/stmt_expr_value_moves.k	move.check	expr.control
 sema/move_check/typeof_operand_moves_nothing_run.k	move.check	expr.type-queries,move.copy
 sema/move_check/unwrap_element_moves_payload.k	move.check	null.operators
+sema/move_check/unwrap_generic_element.k	move.check	null.operators,generics.instantiation
 sema/move_check/unwrap_generic_moves_payload.k	move.check	null.operators,generics.instantiation
 sema/move_check/unwrap_moves_nullable_payload.k	move.check	null.operators
 sema/move_check/unwrap_receiver_moves_payload.k	move.check	null.operators
@@ -6136,6 +6144,7 @@ sema/nullable/finally_null_at_exit.k	null.narrowing	finally
 sema/nullable/finally_rest_changes.k	null.narrowing	finally
 sema/nullable/finally_rest_kept.k	null.narrowing	finally
 sema/nullable/finally_unproven.k	null.narrowing	finally
+sema/nullable/generic_pointer_target.k	null.narrowing	ptr.kinds,generics.instantiation
 sema/nullable/inner_convert_rejects.k	null.operators	conv.primitive
 sema/nullable/loop_local_value.k	null.narrowing	flow.control
 sema/nullable/loops.k	null.narrowing	flow.control
@@ -6235,11 +6244,14 @@ sema/operators/untyped_literal_pair_wider_arms.k	expr.control	expr.literals
 sema/overloads/generic_ctor_two_deduced_ambiguous.k	expr.overloads	generics.instantiation
 sema/panic/arm_order.k	panic.try-catch	parse.stmt
 sema/panic/arm_order_expr.k	parse.expr.control	panic.try-catch
+sema/panic/call_operator.k	panic.sets	panic.try-catch,panic.lowering
 sema/panic/closures.k	panic.sets	closures,panic.try-catch
 sema/panic/crash_callee_not_captured.k	panic.crash	pp.macros,eval.constants
 sema/panic/cross_tu.k	panic.sets	mod.paths,panic.try-catch
 sema/panic/ctor_dtor.k	panic.sets	life.special-members
 sema/panic/cxx_arm_no_exceptions.k	cxx.exceptions	panic.try-catch
+sema/panic/cxx_open_result.k	panic.sets	generics.instantiation
+sema/panic/cxx_untyped_callee.k	panic.sets	generics.instantiation
 sema/panic/declarations.k	panic.sets	life.special-members,attrs
 sema/panic/declared_set.k	panic.sets	-
 sema/panic/finally_after_try.k	finally	panic.try-catch
@@ -6255,6 +6267,7 @@ sema/panic/generators_virtual.k	panic.sets	generators,class.virtual
 sema/panic/generics.k	panic.sets	generics.unbounded,generics.instantiation
 sema/panic/initializers.k	panic.sets	storage.globals
 sema/panic/jump_arms.k	panic.try-catch	expr.control,flow.control,conv.primitive
+sema/panic/match_panicking_eq.k	sema.unsupported	match.patterns,ops.overloading
 sema/panic/operator_gates.k	sema.unsupported	conv.user,ops.subscript
 sema/panic/payload_types.k	panic.sets	panic.try-catch,life.special-members
 sema/panic/pub_lint.k	panic.sets	-
@@ -6467,6 +6480,7 @@ sema/types/generic_instance_member_type_paths.k	resolve.members	resolve.types,mo
 sema/types/generic_literal_expected_alt_errors.k	expr.overloads	expr.literals,generics.instantiation
 sema/types/generic_literal_expected_ambig_errors.k	expr.overloads	expr.literals,generics.instantiation
 sema/types/generic_literal_expected_errors.k	expr.literals	expr.overloads,generics.instantiation
+sema/types/generic_literal_expected_named_errors.k	expr.overloads	expr.literals,generics.instantiation
 sema/types/generic_literal_kind_overload.k	expr.overloads	expr.literals,generics.instantiation
 sema/types/generic_literal_overload_ambiguous.k	expr.overloads	expr.literals,generics.instantiation
 sema/types/generic_path_no_list_expr.k	generics.instantiation	resolve.members,resolve.types,expr.calls

@@ -38,7 +38,11 @@ import AST::DeclFacts::{
     param_type_pack_param,
     peel_ref,
 }
-import AST::ExprFacts::called_generic_closure
+import AST::ExprFacts::{
+    called_generic_closure,
+    callee_decl,
+    strip_parens,
+}
 import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::{
     LowerTargets,
@@ -116,8 +120,10 @@ import Codegen::Emit::Operators
 import Codegen::Emit::Stmts
 import Codegen::Plan::EmitPlan::{
     plan_agree_swap,
+    plan_open_type,
     plan_scope_fns,
     plan_under_duck,
+    plan_untyped_call,
     plan_untyped_op,
 }
 import Codegen::Spell::Spell::Speller
@@ -260,9 +266,9 @@ extend EmitIR {
         if dset.size() > 0 {
             // Under `<T: type>` the overload only the instance picks may be
             // a Kairo function that panics, as a duck member call's may.
-            var dw = self._nopanic_kind(n)
-            if dw != 0 {
-                self._nopanic_open(n->range, dw == 2)
+            var dw = self._cur_fn != &null && plan_under_duck(self._cur_fn)
+            if dw {
+                self._nopanic_open(n->range)
             }
 
             var wa = self._written_targs(n->callee)
@@ -274,7 +280,7 @@ extend EmitIR {
             self._cg->out()->synth_at_end(n->callee->range, clang::tok::l_paren)
             self._args(n, &null, true, &null)
             self._cg->out()->synth_at_end(n->range, clang::tok::r_paren)
-            if dw != 0 {
+            if dw {
                 self._nopanic_close(n->range)
             }
 
@@ -393,20 +399,22 @@ extend EmitIR {
             // Nor a panic set: only the instance can tell the callee returns
             // a panic result, which the body cannot handle (its panics are
             // SC116E) and a discarded call would drop. The wrapper stops
-            // that instance (LowerTargets::nopanic_call).
-            if self._dependent_member_call(n) {
+            // that instance (LowerTargets::nopanic_call). So does a call of
+            // a value the instance types (`w.get()(1)`): clang finds its
+            // `operator()`.
+            if self._dependent_member_call(n) || self._dependent_value(n->callee) {
                 if self._dependent_arg_member(n) {
                     var *dch = cast<ChainExpr>(n->callee)
                     self._arg_dep_step = dch->steps.get(dch->steps.size() - 1)
                 }
 
-                var nw = self._nopanic_kind(n)
-                if nw != 0 {
-                    self._nopanic_open(n->range, nw == 2)
+                var nw = self._cur_fn != &null && plan_under_duck(self._cur_fn)
+                if nw {
+                    self._nopanic_open(n->range)
                 }
 
                 if self._dep_ext_call(n) {
-                    if nw != 0 {
+                    if nw {
                         self._nopanic_close(n->range)
                     }
 
@@ -422,7 +430,7 @@ extend EmitIR {
 
                 self._args(n, &null, true, &null)
                 self._cg->out()->synth_at_end(n->range, clang::tok::r_paren)
-                if nw != 0 {
+                if nw {
                     self._nopanic_close(n->range)
                 }
 
@@ -1185,31 +1193,37 @@ extend EmitIR {
         self._cg->out()->unanchored(false)
     }
 
-    /// Who must refuse call `n`, whose callee only an instance knows, where
-    /// that callee panics: 1 a duck body's check, 2 the untyped call's
-    /// (LowerTargets::nopanic_untyped_call), 0 nobody. A member of a typed
-    /// receiver is the C++ record's own, which returns no panic result.
-    priv fn _nopanic_kind(self, n: *CallExpr) -> u8 {
-        if self._cur_fn != &null && plan_under_duck(self._cur_fn) {
-            return 1
+    /// Call `n` takes the untyped call's check
+    /// (LowerTargets::nopanic_untyped_call): plan_untyped_call, except where
+    /// a duck body's own check is already at the call, whose callee is a
+    /// name only the instance binds.
+    prot fn _nopanic_call(self, n: *CallExpr) -> bool {
+        if !plan_untyped_call(n) {
+            return false
         }
 
-        if n->type_ != &null {
-            return 0
-        }
-
-        var *ch? = dyn_cast<ChainExpr>(n->callee)
-        if ch == &null || ch->steps.size() == 0 {
-            return 2
-        }
-
-        var k      = ch->steps.get(ch->steps.size() - 1)->access_kind
-        var member = k == ChainExpr::AccessKind::Dot || k == ChainExpr::AccessKind::Arrow
-        return if (member && ch->receiver_type() != &null) => (0) else => 2
+        return self._cur_fn == &null
+            || !plan_under_duck(self._cur_fn)
+            || callee_decl(n) != &null
+            || self._value_callee(n->callee)
     }
 
-    /// As _nopanic_kind for operator `e`; `duck`: its operand is a duck
-    /// parameter's.
+    /// `c` is a value, not a name or a member.
+    priv fn _value_callee(self, c: *Expr) -> bool {
+        var *e? = strip_parens(c)
+        return !isa_and_present<NamedIdentExpr>(e) && !isa_and_present<ChainExpr>(e)
+    }
+
+    /// Callee `c` is a value whose type only the instance has, or a C++
+    /// template's over it (`w.me()(1)`), so its `operator()` is the instance's.
+    priv fn _dependent_value(self, c: *Expr) -> bool {
+        return self._value_callee(c)
+            && (plan_open_type(c->type_) || self._dependent_foreign_type(c->type_))
+    }
+
+    /// Who must refuse operator `e` where it panics: 1 a duck body's check,
+    /// 2 the untyped call's (_nopanic_call), 0 nobody. `duck`: its operand is
+    /// a duck parameter's.
     prot fn _nopanic_op_kind(self, e: *Expr, duck: bool) -> u8 {
         if duck {
             return 1

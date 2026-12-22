@@ -288,7 +288,16 @@ extend EmitIR {
             } case ExprKind::ChainExpr {
                 self._chain(cast<ChainExpr>(e))
             } case ExprKind::CallExpr {
-                self._call(cast<CallExpr>(e))
+                var *cn = cast<CallExpr>(e)
+                var cw  = self._nopanic_call(cn)
+                if cw {
+                    self._nopanic_open(e->range, true)
+                }
+
+                self._call(cn)
+                if cw {
+                    self._nopanic_close(e->range)
+                }
             } case ExprKind::ParenExpr {
                 self._cg->out()->spell(e->range, "(")
                 self.emit(cast<ParenExpr>(e)->inner)

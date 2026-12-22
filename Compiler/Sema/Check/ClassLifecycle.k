@@ -4143,6 +4143,15 @@ pub fn cannot_copy(sc: *SemaContext, t: *Type?) -> bool {
         || _cannot_transfer(sc, t, false)
 }
 
+/// `t` is a dependent type whose category its instance decides: one body
+/// serves the instances that copy a value of it and those that only move it.
+pub fn instance_decides(sc: *SemaContext, t: *Type?) -> bool {
+    var *c? = canon_unqual(t)
+    return c != &null
+        && (c->is_dependent() || c->is_instantiation_dependent())
+        && lifecycle_of(sc)->facts_of_type(c).category == LifecycleCategory::Unknown
+}
+
 /// `t` (through a C++ reference) definitely cannot be moved, so not handed
 /// on at all (a NON_TRANSFER record): a value of it is built where it is
 /// kept. Dependent: the instance decides, as for cannot_copy.

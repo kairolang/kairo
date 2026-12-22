@@ -22,7 +22,10 @@
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
-import AST::DeclFacts::peel_ref
+import AST::DeclFacts::{
+    is_global_storage,
+    peel_ref,
+}
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -132,6 +135,22 @@ extend MoveCheck {
         return t
     }
 
+    /// `d` is a binding the closure being checked captures.
+    priv fn _captured(self, d: *Decl) -> bool {
+        if self._closure == &null {
+            return false
+        }
+
+        var *c = unwrap!(self._closure)
+        for var i: usize = 0; i < c->held.size(); ++i {
+            if c->held[i].decl == d {
+                return true
+            }
+        }
+
+        return false
+    }
+
     /// `x` names a local variable or a by-value parameter of the function
     /// or closure being checked: what C++ moves from when it is returned by
     /// name. In a closure body a capture names the enclosing body's
@@ -168,7 +187,9 @@ extend MoveCheck {
 
         // A borrowing binder (VariableDecl::borrows, borrow_inst) holds no
         // value of its own to move. The body's range holds its own locals
-        // and none it captures, which are declared before it.
+        // and none it captures, which are declared before it, except inside
+        // a macro expansion, where every token has the invocation's range: a
+        // global or a captured local the expansion made is in it too.
         if isa<VariableDecl>(d) {
             var *v = cast<VariableDecl>(d)
             var range = if (self._closure != &null) => (unwrap!(self._closure)->range)
@@ -176,6 +197,8 @@ extend MoveCheck {
             return v->storage == StorageClass::Var
                 && !v->borrows
                 && !v->borrow_inst
+                && !is_global_storage(v)
+                && !self._captured(v)
                 && range.contains(v->range.start)
         }
 

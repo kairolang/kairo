@@ -13,10 +13,6 @@
 // side that must compile: a body in the file that declares the member.
 
 // --- lit wiring -----------------------------------------------------------
-// XFAIL until a duck parameter's member access is judged from the generic
-// body's own file at each instance without refusing a CRTP base's calls into
-// its derived class. When it XPASSes, delete the XFAIL.
-// XFAIL: *
 // RUN: cd %S/inputs/access_generic_receiver && { %kairo main.k -fduck-generics --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
 // CHECK-DAG: mix.k:7:{{[0-9]+}}: error [SC242E]: field 'f_' of 'Fin' is private
 // CHECK-DAG: mix.k:11:{{[0-9]+}}: error [SC242E]: method 'hid' of 'Fin' is private

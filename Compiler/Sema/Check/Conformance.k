@@ -97,6 +97,7 @@ import AST::DeclFacts::{
 import AST::ExprFacts::{
     callee_decl,
     compares_typeof,
+    element_base,
     lane_query_of,
     lane_query_value,
 }
@@ -3831,7 +3832,32 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             // `read` is the `??` (MoveCheck::_take_by_instance).
             var *co?  = dyn_cast<BinaryOperatorExpr>(read)
             var taken = co != &null && (co->lhs == site || co->rhs == site)
-            if (read == site || taken) && prim == &null {
+            // An element behind a pointer (MoveCheck::_dependent_transfer),
+            // whose `read` is its base: a copy too, so it is one of the reports
+            // a record instance leaves to C++.
+            var unowned = !taken && read != site && element_base(site) != &null
+            if (read == site || taken || unowned) && prim == &null {
+                continue
+            }
+
+            if unowned {
+                var cn  = self.sc->ctx->get_spelling(site->range)
+                var cts = self.tu.str(bad)
+                var cin = self.inst_name(e)
+                var ub = self.sc->diag->report(
+                    DiagID::SC373E,
+                    e->use_at.start,
+                    f"cannot move a value of type '{cts}' out of '{cn}' in '{cin}': it is reached through a pointer or a reference",
+                )
+
+                ub.first(e->use_at, f"'{cin}' is instantiated here")
+                ub.note(
+                    site->range.start,
+                    "the transfer here would leave the object moved-from for every other reader of it; copy it, borrow it, or hand it off with 'std::move(...)'",
+                )->child_first(site->range)
+
+                self.chain_notes(&ub, e)
+                ub.emit()
                 continue
             }
 

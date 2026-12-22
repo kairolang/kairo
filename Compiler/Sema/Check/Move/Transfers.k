@@ -169,6 +169,7 @@ extend MoveCheck {
             self._dependent_transfer(
                 e,
                 kind == MoveKind::Transfer && self._same_type(dest, e->type_),
+                copies && kind != MoveKind::UnknownParam,
             )
 
             return
@@ -285,7 +286,7 @@ extend MoveCheck {
     /// through a pointer or a reference: a dereference, a `->` step, a
     /// subscript of a pointer, or a call (an lvalue call returns a
     /// reference). A global, a static and an `unwrap!` of a local are not.
-    priv fn _reached_through(self, x: *Expr) -> bool {
+    prot fn _reached_through(self, x: *Expr) -> bool {
         var *e? = self._tu.strip_parens(x)
         if e == &null {
             return false

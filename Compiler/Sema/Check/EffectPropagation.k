@@ -79,6 +79,7 @@ import AST::ExprFacts::{
 import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::WellKnownType
 import AST::Node::Base::{
+    AstPattern,
     Decl,
     Expr,
     Stmt,
@@ -474,8 +475,8 @@ pub fn panic_callee_fn(c: *CallExpr) -> *Declarations::FunctionDecl? {
         callee_decl(
             c,
             FlagSet<CalleeOpt, u8>(CalleeOpt::CtorDecl).plus(
-                CalleeOpt::StepName,
-            ),
+                CalleeOpt::FunctorOp,
+            ).plus(CalleeOpt::StepName),
         ),
     )
 }
@@ -715,9 +716,9 @@ pub fn panic_recv_value(tu: *TypeUtil, t_in: *Type?) -> *Type? {
     return t
 }
 
-/// The receiver a call is made through: `r` of `r.m()` / `r->m()`, or the
-/// first argument of a `::`-qualified method call (`I::m(x)`). Null for a
-/// free call.
+/// The receiver a call is made through: `r` of `r.m()` / `r->m()`, the
+/// value `f` of `f(x)` through its `op ()`, or the first argument of a
+/// `::`-qualified method call (`I::m(x)`). Null for a free call.
 pub fn panic_call_receiver(tu: *TypeUtil,
                            c:  *CallExpr?,
                            f:  *Declarations::FunctionDecl?) -> *Type? {
@@ -726,6 +727,10 @@ pub fn panic_call_receiver(tu: *TypeUtil,
     }
 
     var *e? = tu->strip_parens(c->callee)
+    if c->functor_op != &null {
+        return if (e != &null) => (panic_recv_value(tu, e->type_)) else => &null
+    }
+
     if e != &null && isa<ChainExpr>(e) {
         var *ch = cast<ChainExpr>(e)
         var n   = ch->steps.size()
@@ -1669,6 +1674,9 @@ pub class PanicSite {
     /// The call a `for` loop drives: of `op in` over a record, or of the
     /// generator function its iterable calls.
     pub var via_for: bool = false
+    /// The `==` a constant or literal `match` pattern calls, which no
+    /// source writes as an operator.
+    pub var via_pattern: bool = false
     fn PanicSite(self) { }
 }
 
@@ -1711,9 +1719,10 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
     priv var _arm_bare: [u8]
     priv var _depth:    u32      = 0
     /// What the call being recorded is written as (PanicSite::op_node,
-    /// via_for); set around one _call.
-    priv var _op_node: *Expr? = null
-    priv var _via_for: bool   = false
+    /// via_for, via_pattern); set around one _call.
+    priv var _op_node:     *Expr? = null
+    priv var _via_for:     bool   = false
+    priv var _via_pattern: bool   = false
     /// The call of a generator function that the `for` loop being walked
     /// drives (panic_loop_generator).
     priv var _for_call: *CallExpr? = null
@@ -1850,6 +1859,20 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
         }
 
         self._site(n->range, &null, n, &s)
+        return true
+    }
+
+    /// A pattern on a record column calls the `==` typing chose for it
+    /// (SemaContext::pattern_eqs), which is in no tree.
+    fn visit_pattern(self, n: *AstPattern) -> bool {
+        var it = self.sc->pattern_eqs.find(n as usize as u64)
+        if it != self.sc->pattern_eqs.end() {
+            var *eq = cast<BinaryOperatorExpr>(it->second)
+            self._via_pattern = true
+            self._op(eq, eq->resolved_op, self._type_of(eq->lhs))
+            self._via_pattern = false
+        }
+
         return true
     }
 
@@ -2039,12 +2062,13 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
 
         if self.keep_sites {
             var ps = PanicSite()
-            ps.range   = at
-            ps.callee  = callee
-            ps.raise   = raise
-            ps.all     = all
-            ps.left    = left
-            ps.via_for = self._via_for
+            ps.range       = at
+            ps.callee      = callee
+            ps.raise       = raise
+            ps.all         = all
+            ps.left        = left
+            ps.via_for     = self._via_for
+            ps.via_pattern = self._via_pattern
             if callee != &null {
                 ps.op_node = self._op_node
             }

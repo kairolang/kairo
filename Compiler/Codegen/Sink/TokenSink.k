@@ -443,6 +443,10 @@ pub class TokenSink derives EmitSink {
                 return clang::tok::pipeequal
             } case TokenKind::OpCaretEqual {
                 return clang::tok::caretequal
+            } case TokenKind::OpLessLessEqual {
+                return clang::tok::lesslessequal
+            } case TokenKind::OpGreaterGreaterEqual {
+                return clang::tok::greatergreaterequal
             } case TokenKind::AtVoid {
                 return clang::tok::kw_void
             } default {

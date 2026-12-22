@@ -547,7 +547,6 @@ pub class ControlFlowAnalysis derives RecursiveASTVisitor<ControlFlowAnalysis> {
     priv fn _script_top_level(self, items: *ArenaList<TopLevelItem>, rules: *ScriptRules) {
         var cut     = SourceRange::invalid() ///< the item that ended the path.
         var cut_why = ""
-        var fold    = SourceRange::invalid() ///< the folded `eval if` that ended it, if one did.
         var first   = SourceRange::invalid() ///< the open dead region.
         var last    = SourceRange::invalid()
         for var i: usize = 0; i < items->size(); ++i {
@@ -587,10 +586,6 @@ pub class ControlFlowAnalysis derives RecursiveASTVisitor<ControlFlowAnalysis> {
                 // A label revives the path: control can arrive by `jump!`.
                 var revives = st != &null
                     && (st->kind == StmtKind::LabelIntrinsicStmt || self._contains_label(st))
-                if fold.is_valid() && r.start.is_valid() && !fold.contains(r.start) {
-                    revives = true
-                }
-
                 if !revives {
                     if !first.is_valid() {
                         first = r
@@ -605,8 +600,7 @@ pub class ControlFlowAnalysis derives RecursiveASTVisitor<ControlFlowAnalysis> {
                     first = SourceRange::invalid()
                 }
 
-                cut  = SourceRange::invalid()
-                fold = SourceRange::invalid()
+                cut = SourceRange::invalid()
             }
 
             if st != &null {
@@ -614,7 +608,6 @@ pub class ControlFlowAnalysis derives RecursiveASTVisitor<ControlFlowAnalysis> {
                 if !self._ft.falls_through(st) {
                     cut     = st->range
                     cut_why = self._why(st)
-                    fold    = self._fold_of(st)
                 }
             } else {
                 var *e = item.as_expr()
@@ -675,7 +668,7 @@ pub class ControlFlowAnalysis derives RecursiveASTVisitor<ControlFlowAnalysis> {
                             break
                         }
 
-                        if fold.is_valid() && !fold.contains(d->range.start) {
+                        if fold != &null && !(d in *fold) {
                             break
                         }
 
@@ -706,21 +699,14 @@ pub class ControlFlowAnalysis derives RecursiveASTVisitor<ControlFlowAnalysis> {
         return n
     }
 
-    /// The innermost folded function-body `eval if` holding `s`, or invalid.
-    priv fn _fold_of(self, s: *Stmt) -> SourceRange {
-        var best = SourceRange::invalid()
-        if !s->range.start.is_valid() {
-            return best
-        }
-
+    /// What the innermost folded function-body `eval if` that spliced `s` in
+    /// put there with it, or null.
+    priv fn _fold_of(self, s: *Stmt) -> *[*Stmt]? {
+        var best: *[*Stmt]? = null
         for var i: usize = 0; i < self.sc->folded_eval_ifs.size(); ++i {
-            var r = self.sc->folded_eval_ifs[i]
-            if !r.contains(s->range.start) {
-                continue
-            }
-
-            if !best.is_valid() || r.size() < best.size() {
-                best = r
+            var *f = &self.sc->folded_eval_ifs[i]
+            if s in *f && (best == &null || f->size() < unwrap!(best)->size()) {
+                best = f
             }
         }
 

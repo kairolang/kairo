@@ -42,10 +42,6 @@ fn main() -> i32 {
 }
 
 // --- lit wiring ---
-// XFAIL until a read-only method called on a range subscript binds the read
-// form's member (Sema still binds the primary Slice<T>::size). When it
-// XPASSes, delete the XFAIL.
-// XFAIL: *
 // REQUIRES: clang
 // RUN: rm -rf %t.d
 // RUN: { %kairo %s -fsema-agreement -o %t.exe --cache-dir %t.d 2>&1 || true; } | %FileCheck %s --check-prefix=AGREE --allow-empty

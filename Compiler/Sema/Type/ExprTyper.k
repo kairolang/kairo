@@ -3413,10 +3413,16 @@ pub class ExprTyper
         }
 
         if to->is_dependent() && !rigid && into == &null && !self.never_converts(from, to) {
-            // `return t` from a `T?` into a `T` in a generic body: the same
-            // read of the value as below, decidable before instantiation.
+            // `return t` from a `T?` into a `T` in a generic body, or a
+            // `*X?` into a `*T`, which no instance accepts unchecked: the
+            // same read of the value as below, decidable before
+            // instantiation.
             var *din? = self.flow.narrowed_type(from)
-            if din != &null && self.same_rigid(din, to) {
+            if din != &null
+                && (self.same_rigid(din, to)
+                    || self.tu.pointee(din) != &null
+                        && self.tu.pointee(to) != &null
+                        && !self.tu.is_unsafe_ptr(to)) {
                 return self.flow.read_value(e, true) != NULL_READ_REFUSED
             }
 

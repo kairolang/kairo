@@ -291,11 +291,9 @@ pub class EmitSink {
     /// identifiers/keywords, integer and string literals, and the punctuators a
     /// declaration can contain. Anything else is an emitter bug.
     ///
-    /// Punctuators are matched longest-first. `<<`, `>>`, `<<=` and `>>=`
-    /// are one token only directly after the word `operator`, so
-    /// `Box<Box<int>>` and `operator<<` both come out right. A shift
-    /// EXPRESSION therefore never goes through here: its operator is
-    /// shift()'s one token, between two spell() calls for the operands.
+    /// Punctuators are matched longest-first. `>>` and `>>=` are one token
+    /// only directly after the word `operator` or between two spaces, so
+    /// `Box<Box<int>>` and `operator>>` both come out right.
     ///
     /// An attribute (`__attribute__((...))`, `[[...]]`) is spelled
     /// unanchored: it has no Kairo bytes of its own, and on the declaration's
@@ -477,12 +475,19 @@ pub class EmitSink {
             //
             // In a type `Box<Box<int>>` ends in two `>`, and a type is most
             // of what this tokenizes: `>>` shifts directly after `operator`,
-            // and between spaces, as Speller::value writes an operator. No
-            // type has a `<<`.
-            if c == ('<' as u8) && c1 == ('<' as u8) && c2 == ('=' as u8) && after_operator {
+            // and between spaces, as Speller::value writes an operator, and
+            // so does `>>=`. No type has a `<<`.
+            if c == ('<' as u8) && c1 == ('<' as u8) && c2 == ('=' as u8) {
                 k   = clang::tok::lesslessequal
                 len = 3
-            } else if c == ('>' as u8) && c1 == ('>' as u8) && c2 == ('=' as u8) && after_operator {
+            } else if c == ('>' as u8)
+                && c1 == ('>' as u8)
+                && c2 == ('=' as u8)
+                && (after_operator
+                    || (i > 0
+                        && text.data()[i - 1] == (' ' as u8)
+                        && i + 3 < n
+                        && text.data()[i + 3] == (' ' as u8))) {
                 k   = clang::tok::greatergreaterequal
                 len = 3
             } else if c == ('-' as u8) && c1 == ('>' as u8) && c2 == ('*' as u8) {

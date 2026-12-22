@@ -69,6 +69,7 @@ import AST::Node::Types::{
     PointerType,
 }
 import AST::OperatorFacts::OperatorFacts
+import Codegen::Emit::Calls
 import Codegen::Emit::Convert
 import Codegen::Emit::Ctors
 import Codegen::Emit::Decls
@@ -271,10 +272,14 @@ extend EmitIR {
         var stmt     = self._stmt_node == n
         var old      = postfix && !stmt
         var as_place = !old && !stmt && n->value_category == Expr::ValueCategory::LValue
-        // T's own operator in the non-integer arm is a duck instance's
-        // user operator when T is `: type`, and its result is discarded
-        // here: wrapped as a duck member call is.
-        var duck = self._duck_operand(place) || v != &null && self._duck_operand(v)
+        // T's own operator in the non-integer arm may be a user operator that
+        // panics, and its result is discarded here: checked as a duck member
+        // call is, or as an operator on an untyped value.
+        var np = self._nopanic_tag(
+            n,
+            self._duck_operand(place) || v != &null && self._duck_operand(v),
+        )
+
         if as_place {
             s->spell(at, "(*")
         }
@@ -308,11 +313,7 @@ extend EmitIR {
             )
 
             var incop = (if (k == TokenKind::OpPlus) => ("++") else => "--") + p
-            if duck {
-                incop = "(::" + LowerTargets::nopanic_call() + "(), " + incop + ")"
-            }
-
-            s->spell(at, incop + "; } }();")
+            s->spell(at, np + incop + "; } }();")
         } else {
             // The integer arm returns the new value; the lambda stores it.
             s->spell(at, p.copy() + " = [&]() { ")
@@ -328,11 +329,7 @@ extend EmitIR {
                 ) + f"<{eop}>(" + p + ", " + tb + ")"
             }
 
-            if duck {
-                cop = "(::" + LowerTargets::nopanic_call() + "(), " + cop + ")"
-            }
-
-            s->spell(at, cop + "; } }();")
+            s->spell(at, np + cop + "; } }();")
         }
 
         if !stmt {
@@ -697,6 +694,11 @@ extend EmitIR {
             var a  = LowerTargets::op_lambda_lhs()
             var b  = LowerTargets::op_lambda_rhs()
             var t  = LowerTargets::op_lambda_tmp()
+            var np = self._nopanic_tag(
+                n,
+                self._duck_operand(n->lhs) || self._duck_operand(n->rhs),
+            )
+
             // Parenthesized: as a subscript index, `v[[](...)]` opens a C++ attribute.
             s->spell(
                 n->range,
@@ -708,7 +710,7 @@ extend EmitIR {
             s->create(n->op_token)
             s->spell(
                 n->range,
-                " " + b + "); } else { auto " + t + " = static_cast<decltype(" + a + ")&&>(" + a + "); " + t + " " + OperatorFacts::cxx_symbol(
+                " " + b + "); } else { auto " + t + " = static_cast<decltype(" + a + ")&&>(" + a + "); " + np + t + " " + OperatorFacts::cxx_symbol(
                     self._compound_op_of_binary(k),
                 ) + " " + b + "; return " + t + "; } }(",
             )
@@ -940,12 +942,24 @@ extend EmitIR {
         return b == BuiltinKind::F8E4M3 || b == BuiltinKind::F8E5M2
     }
 
-    /// An arithmetic or bitwise binary operator `k` as its compound form's
+    /// `::<tag>(), ` for a statement `a OP= b` in the form of operator `n`: the
+    /// statement drops its result, so a panic result is refused there
+    /// (_nopanic_op_kind). "" where nothing has to be checked.
+    priv fn _nopanic_tag(self, n: *Expr, duck: bool) -> string {
+        var k = self._nopanic_op_kind(n, duck)
+        if k == 0 {
+            return ""
+        }
+
+        return "::" + (if (k == 2) => (LowerTargets::nopanic_untyped_call())
+                       else => LowerTargets::nopanic_call()) + "(), "
+    }
+
+    /// An arithmetic, bitwise or shift operator `k` as its compound form's
     /// kind, or TkUnknown for any other (a comparison, a logical operator).
     priv fn _compound_op_of_binary(self, k: TokenKind) -> TokenKind {
         match k {
-            case TokenKind::OpLessLess, TokenKind::OpGreaterGreater, TokenKind::KwXor,
-                 TokenKind::KwBitand,   TokenKind::KwBitor {
+            case TokenKind::KwXor, TokenKind::KwBitand, TokenKind::KwBitor {
                 return TokenKind::TkUnknown
             } default {
                 return OperatorFacts::compound_of(k)
@@ -1087,7 +1101,8 @@ extend EmitIR {
         // Plain `=` on records is copy/move assignment; CopyMoveLowering
         // decides which. Compound assignment on a record is a user operator.
         if n->op_token.kind != TokenKind::OpEqual {
-            if self._record_operand(n->lhs) || self._record_operand(n->rhs) {
+            if (self._record_operand(n->lhs) || self._record_operand(n->rhs))
+                && !self._deferred_record_op(n->resolved_op, n->lhs, n->rhs) {
                 self._ice(
                     n->range,
                     "EmitIR: compound assignment on a record; OperatorLowering owns it",
@@ -1122,8 +1137,10 @@ extend EmitIR {
                 return
             }
 
+            // An untyped place's shift is one too: an integer instance masks
+            // the count, as it does for a typed one.
             if ck != TokenKind::TkUnknown
-                && Speller::dependent_arith(n->lhs->type_)
+                && (Speller::dependent_arith(n->lhs->type_) || cshift && n->lhs->type_ == &null)
                 && (cshift || Speller::dependent_arith(n->rhs->type_)) {
                 self._dep_update(n->range, n, n->lhs, ck, n->rhs, false, false)
 

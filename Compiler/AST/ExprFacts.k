@@ -70,6 +70,7 @@ import AST::Node::Expressions::{
     TypeOfExpr,
     UnaryOperatorExpr,
     UnsafeExpr,
+    UnwrapExpr,
 }
 import AST::Node::PrimaryExpressions::{
     ChainExpr,
@@ -277,6 +278,30 @@ pub fn subscript_of(e: *Expr?) -> *SubscriptExpr? {
     }
 
     return dyn_cast_if_present<SubscriptExpr>(strip_parens(e))
+}
+
+/// The base of the element `e` is or is a field of (`p->u` of
+/// `unwrap!(p->u[0]).v`), parentheses and `unwrap!` looked through; null when
+/// `e` steps through no subscript.
+pub fn element_base(e: *Expr?) -> *Expr? {
+    var *x? = e
+    while x != &null {
+        var *s? = subscript_of(x)
+        if s != &null {
+            return s->base
+        }
+
+        var *y = unwrap!(strip_parens(x))
+        if isa<UnwrapExpr>(y) {
+            x = cast<UnwrapExpr>(y)->operand
+        } else if isa<ChainExpr>(y) {
+            x = cast<ChainExpr>(y)->base
+        } else {
+            break
+        }
+    }
+
+    return &null
 }
 
 /// `e` without its parentheses, and without an `unsafe` prefix that is the

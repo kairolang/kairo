@@ -277,13 +277,11 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
             return false
         }
 
-        var imm = self.sc->imm_table()->find_ident(
+        // The body may be another file's, and this TU may never have spelled
+        // the name: interned, not probed, or the access goes unjudged.
+        var imm = self.sc->imm_table()->intern_ident_copy(
             unwrap!(octx)->get_spelling(unwrap!(site->access)->name),
         )
-
-        if imm == u32::MAX {
-            return false
-        }
 
         var cands: [*Decl]
         if !MemberLookup(self.sc).lookup(rt, DeclName::ident(imm), &cands) {
@@ -299,11 +297,11 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
             self._recs.push(unwrap!(at_decl))
         }
 
-        self._site_tu = NameLookup::tu_of(
-            NameLookup::context_of(
-                if (at_decl != &null) => (at_decl) else => site->owner,
-            ),
-        )
+        // The file the body is written in: a function opens no scope that
+        // context_of answers, and the TU judging the instance may be the
+        // member's own, which would admit every access.
+        var *written = unwrap!(if (at_decl != &null) => (at_decl) else => site->owner)
+        self._site_tu = NameLookup::tu_of(written->lexical_dc)
 
         self._quiet = true
         var all = true

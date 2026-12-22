@@ -189,6 +189,7 @@ import Sema::Check::EffectPropagation::{
     panic_call_receiver,
     panic_call_set,
     panic_call_type,
+    panic_callee_fn,
     panic_dep,
     panic_gen_set,
     panic_generator,
@@ -1297,7 +1298,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             return out
         }
 
-        var *nf? = self._callee_fn(n)
+        var *nf? = panic_callee_fn(n)
         if nf != &null && panic_yield_step(&self.tu, nf) && !n->is_poisoned() {
             return self._next_held(n, unwrap!(nf))
         }
@@ -1597,7 +1598,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         }
 
         var *c  = cast<Expressions::CallExpr>(e)
-        var *f? = self._callee_fn(c)
+        var *f? = panic_callee_fn(c)
         if f == &null {
             // Through a `fn` value: its type carries the set (§2.10).
             var *ce? = self.tu.strip_parens(c->callee)
@@ -1704,47 +1705,19 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         return if (r != &null) => (r) else => rc
     }
 
-    /// The function a call selected, or null (PanicWalk's rule).
     /// `c` calls a `@cold_path` function.
     priv fn _cold_callee(self, c: *Expressions::CallExpr?) -> bool {
         if c == &null {
             return false
         }
 
-        var *f? = self._callee_fn(unwrap!(c))
+        var *f? = panic_callee_fn(unwrap!(c))
         if f == &null {
             return false
         }
 
         var unsafe *cd = f->canonical_decl()
         return f->cold_path || cd != &null && cd->cold_path
-    }
-
-    priv fn _callee_fn(self, c: *Expressions::CallExpr) -> *FunctionDecl? {
-        if c->ctor_decl != &null && isa_and_present<FunctionDecl>(c->ctor_decl) {
-            return cast<FunctionDecl>(unwrap!(c->ctor_decl))
-        }
-
-        var *e? = self.tu.strip_parens(c->callee)
-        if e == &null {
-            return &null
-        }
-
-        var d: *Decl? = null
-        if isa<NamedIdentExpr>(e) {
-            d = cast<NamedIdentExpr>(e)->resolved_decl
-        } else if isa<ChainExpr>(e) {
-            var *ch = cast<ChainExpr>(e)
-            if ch->steps.size() > 0 {
-                var *st = ch->steps.get(ch->steps.size() - 1)
-                d = st->resolved_decl
-                if d == &null && st->name != &null {
-                    d = unwrap!(st->name)->resolved_decl
-                }
-            }
-        }
-
-        return dyn_cast_if_present<FunctionDecl>(d)
     }
 
     /// The call now yields its panic result.

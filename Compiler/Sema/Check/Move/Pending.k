@@ -19,7 +19,9 @@
 ///     does in a body that is not generic. A later read of that storage, and a
 ///     transfer out of a const place, are judged per instance too. So is a
 ///     transfer of a pack element (`for a in args { one(a) }`), which copies at
-///     every instance: one that cannot copy the element reports SC182E. A value
+///     every instance: one that cannot copy the element reports SC182E. A
+///     transfer of an element reached through a pointer or a reference copies
+///     too, and one that cannot copy it reports SC373E. A value
 ///     of a record over the pack (`o: Outcome<i32, E...>`) is no element and is
 ///     pending like any other.
 ///
@@ -42,6 +44,7 @@ ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
 import AST::DeclFacts::place_has_const_root
+import AST::ExprFacts::element_base
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -71,10 +74,7 @@ import AST::Node::PrimaryExpressions::{
 }
 import AST::Node::Types::GenericParamType
 import AST::ParamMode::ParamMode
-import Sema::Check::ClassLifecycle::{
-    LifecycleCategory,
-    lifecycle_of,
-}
+import Sema::Check::ClassLifecycle::instance_decides
 import Sema::Check::Move::Disarm
 import Sema::Check::Move::Marks
 import Sema::Check::Move::MoveCheck::MoveCheck
@@ -86,6 +86,7 @@ import Sema::Check::Move::State::{
     PendingMove,
     path_overlaps,
 }
+import Sema::Check::Move::Transfers
 
 extend MoveCheck {
     /// A transfer of a value whose category its generic instance decides
@@ -105,7 +106,10 @@ extend MoveCheck {
     /// assignment). A pending move of a parameter's row is then a site the
     /// row counts (LocalEnds::moved_at), and on a live path the parameter
     /// joins the must-set as a MOVE value's real transfer does.
-    prot fn _dependent_transfer(self, e: *Expr, real: bool = false) {
+    ///
+    /// `copies`: the site fills a by-value slot, so an instance that cannot
+    /// copy the value has nothing but a move to fill it with.
+    prot fn _dependent_transfer(self, e: *Expr, real: bool = false, copies: bool = true) {
         if self._st.dead {
             return
         }
@@ -138,7 +142,7 @@ extend MoveCheck {
             return
         }
 
-        if lifecycle_of(self.sc)->facts_of_type(c).category != LifecycleCategory::Unknown {
+        if !instance_decides(self.sc, c) {
             return
         }
 
@@ -156,6 +160,20 @@ extend MoveCheck {
         // `*f()`, `(p + i)->f`: what a pointer no binding names points at.
         if pl.d == &null && self._unnamed_pointee(src) {
             self.sc->instance_move_sites.insert(e as usize as u64)
+            return
+        }
+
+        // An element reached through a pointer or a reference is moved out at
+        // no instance, as for a type that is not generic: one that cannot copy
+        // it reports SC373E. The element's base, a part of the site and so no
+        // later read of it, tells ConformanceChecking which report is due.
+        var *base? = element_base(src)
+        if base != &null
+            && (if (pl.d == &null) => (self._reached_through(src)) else => pl.has_ptr) {
+            if copies {
+                self._keep_reuse(e, unwrap!(base))
+            }
+
             return
         }
 

@@ -760,6 +760,7 @@ extend EmitIR {
         var *uo? = dyn_cast_if_present<UnaryOperatorExpr>(e)
         if uo != &null {
             return self._duck_rooted_expr(uo->operand)
+                || self._dependent_foreign_type(uo->operand->type_)
         }
 
         // `({ auto __kairo_ord0 = t.f(); __kairo_ord0 == t.g(); })`:
@@ -781,10 +782,14 @@ extend EmitIR {
             return last != &null && self._duck_rooted_expr(unwrap!(last)->expr)
         }
 
-        // `m.flag != Kind::None` with a duck operand: C++ types the result.
+        // `m.flag != Kind::None` with a duck operand, or `w + 1` with a C++
+        // template's operator: C++ types the result.
         var *be? = dyn_cast_if_present<BinaryOperatorExpr>(e)
         if be != &null {
-            return self._duck_rooted_expr(be->lhs) || self._duck_rooted_expr(be->rhs)
+            return self._duck_rooted_expr(be->lhs)
+                || self._duck_rooted_expr(be->rhs)
+                || self._dependent_foreign_type(be->lhs->type_)
+                || self._dependent_foreign_type(be->rhs->type_)
         }
 
         var *se? = dyn_cast_if_present<SubscriptExpr>(e)

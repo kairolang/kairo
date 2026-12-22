@@ -351,9 +351,12 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     /// The first valid handler of each kind in the TU, and its kind.
     priv var _hnd_fns:   [*FunctionDecl]
     priv var _hnd_kinds: [HandlerKind]
-    /// run_uses: every `@unavailable` declaration met so far. The walk is
-    /// pre-order, so one encloses a use before the use is reached.
-    priv var _unavail_at: [SourceRange]
+    /// run_uses: the declarations the walk is inside, outermost first, and
+    /// how many of them are `@unavailable`. Read off the tree: every token
+    /// of a macro expansion has the invocation's range, so a range holds the
+    /// declaration's siblings too.
+    priv var _within:  [*Decl]
+    priv var _unavail: u32     = 0
     /// run_uses: the operand of the `&` an `unsafe` or an `offsetof` asks a
     /// raw pointer of, set just before that `&` is reached.
     priv var _raw_operand: *Expr? = null
@@ -2679,7 +2682,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             )
 
             if ue != &null {
-                self._unavail_at.push(n->range)
+                self._unavail += 1
                 self._check_unavailable_virtual(n, unwrap!(ue))
             }
 
@@ -2750,6 +2753,19 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         }
 
         return true
+    }
+
+    fn dispatch_decl(self, d: *Decl?) -> *Decl? {
+        if self._mode != 2 || d == &null {
+            return RecursiveASTVisitor<AttributeCheck>::dispatch_decl(self, d)
+        }
+
+        var outer = self._unavail
+        self._within.push(d)
+        var *r? = RecursiveASTVisitor<AttributeCheck>::dispatch_decl(self, d)
+        self._within.pop()
+        self._unavail = outer
+        return r
     }
 
     fn visit_stmt(self, n: *Stmt) -> bool {
@@ -2830,10 +2846,8 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
 
         // Inside an `@unavailable` declaration nothing is compiled, so
         // nothing there is a use.
-        for var i: usize = 0; i < self._unavail_at.size(); ++i {
-            if self._unavail_at[i].contains(at.start) {
-                return
-            }
+        if self._unavail > 0 {
+            return
         }
 
         var un = attr_marking(self.sc, d, LangAttrs::unavailable())
@@ -2913,8 +2927,10 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         var *carrier? = m.carrier
         // Inside the marked declaration itself (recursion, its own
         // members): not a use by anyone the diagnostic is for.
-        if unwrap!(carrier)->range.contains(at.start) {
-            return
+        for var i: usize = 0; i < self._within.size(); ++i {
+            if self._within[i] == carrier {
+                return
+            }
         }
 
         for var i: usize = 0; i < self._seen.size(); ++i {

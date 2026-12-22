@@ -138,6 +138,7 @@ import AST::Node::Expressions::{
     IfExpr,
     ListLiteralExpr,
     NamedArgExpr,
+    NamedInitializerExpr,
     PackExpansionExpr,
     ParenExpr,
     SizeOfExpr,
@@ -2362,7 +2363,8 @@ pub class <T: type> CallTyping {
     /// unknown here: an argument before every expansion counts from the
     /// front, one after every expansion from the back, which a candidate
     /// with a pack or a defaulted parameter leaves unknown. A named argument
-    /// is placed by its name, so one before or at `i` stops both counts.
+    /// is placed by its name; one before `i` stops the count from the front,
+    /// one after it the count from the back.
     ///
     /// With `recv` the parameter is read at the receiver's own arguments
     /// first (`push(v: T)` on a `[Box<i64>]` takes a `Box<i64>`), and with
@@ -2434,7 +2436,16 @@ pub class <T: type> CallTyping {
             }
         }
 
-        if !front && !back {
+        // a named argument reaches the parameter of its name, wherever it is
+        var name = ""
+        var *ei  = list[i]
+        if !is_null_addr(ei) && named_call_arg_value(ei) != &null {
+            name = self.dyn()->sc->ctx->get_spelling(
+                cast<NamedArgExpr>(ei)->name,
+            )
+        }
+
+        if name == "" && !front && !back {
             return false
         }
 
@@ -2456,7 +2467,13 @@ pub class <T: type> CallTyping {
             }
 
             var at = usize::MAX
-            if front {
+            if name != "" {
+                for var j: usize = 0; j < view.size(); ++j {
+                    if !view[j]->is_pack && self.dyn()->tu.param_name(view[j]) == name {
+                        at = j
+                    }
+                }
+            } else if front {
                 for var j: usize = 0; j <= i && j < view.size(); ++j {
                     if view[j]->is_pack {
                         return false
@@ -2529,8 +2546,8 @@ pub class <T: type> CallTyping {
         return sd.substitute(t)
     }
 
-    /// An argument that is a call is typed here, with the type its place
-    /// takes as its expected type, where every candidate agrees on that type
+    /// An argument that is a call or a braced initializer (`P { v: 7 }`) is
+    /// typed here, with the type its place takes as its expected type, where every candidate agrees on that type
     /// (_agreed_param_type): `take(Box(7))` at `b: Box<i64>`, `bs.push(Box(3))`
     /// on a `[Box<i64>]`, `Box(Box(6))` at `Box<Box<i64>>`. arg_info finds
     /// it typed. Any other argument, and one whose place the candidates
@@ -2554,11 +2571,10 @@ pub class <T: type> CallTyping {
                 v = e
             }
 
-            var c: *CallExpr? = dyn_cast_if_present<CallExpr>(
-                self.dyn()->tu.strip_parens(v),
-            )
-
-            if c == &null || self.dyn()->is_memoized(unwrap!(v)) {
+            var *s?               = self.dyn()->tu.strip_parens(v)
+            var braced            = isa_and_present<NamedInitializerExpr>(s)
+            var c:     *CallExpr? = dyn_cast_if_present<CallExpr>(s)
+            if (c == &null && !braced) || self.dyn()->is_memoized(unwrap!(v)) {
                 continue
             }
 
@@ -2574,6 +2590,11 @@ pub class <T: type> CallTyping {
 
             if want != &null {
                 self.dyn()->type_of(v, want)
+                continue
+            }
+
+            // only a call can be tried at several types
+            if c == &null {
                 continue
             }
 
@@ -3593,6 +3614,8 @@ pub class <T: type> CallTyping {
                 if again {
                     self._set_explicit(&last->generic_args)
                     self.dyn()->ovl.recv_cat = info->receiver_cat
+                    // the step binds the winner only while it has none
+                    last->resolved_decl = &null
                     r = self._call_candidates(
                         n,
                         rcands,
@@ -3602,6 +3625,10 @@ pub class <T: type> CallTyping {
                         &null,
                         last,
                     )
+
+                    if last->resolved_decl == &null {
+                        last->resolved_decl = sel
+                    }
 
                     eargs->clear()
                     self.dyn()->ovl.recv_cat = Expr::ValueCategory::LValue

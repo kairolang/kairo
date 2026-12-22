@@ -62,6 +62,7 @@ import AST::LangItems::{
 import AST::Node::Base::{
     Decl,
     Expr,
+    Stmt,
     Type,
 }
 import AST::Node::CanonicalNodes::{
@@ -935,11 +936,12 @@ pub class SemaContext {
     /// WhereGuardCheck; one reader, WhereDispatchLowering.
     pub var where_groups: [*FunctionDecl]
 
-    /// The range of every function-body `eval if` EvalIfFolding folded (its
-    /// taken branch spliced in). A path one of them ends ends only on this
-    /// target and configuration, so ControlFlowAnalysis does not call the
-    /// code after it dead.
-    pub var folded_eval_ifs: [SourceRange]
+    /// The statements each function-body `eval if` EvalIfFolding folded
+    /// spliced into its block, one list per fold. A path one of them ends
+    /// ends only on this target and configuration, so ControlFlowAnalysis
+    /// does not call the code after it dead. Held by node: every token of a
+    /// macro expansion has the invocation's range.
+    pub var folded_eval_ifs: [[*Stmt]]
 
     /// Indices into TranslationUnit::deferred_macro_errors of the compile_*
     /// diagnostics in an `eval if` E left to the late fold: reported by the
