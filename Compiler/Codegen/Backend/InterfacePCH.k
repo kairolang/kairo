@@ -61,6 +61,7 @@ import Codegen::Backend::CodegenAction::{
     agree_fill_from,
     agree_finding,
     agree_log_counts,
+    append_system_headers,
 }
 import Codegen::Backend::IncludeEmitter::{
     IncludeEmitter,
@@ -249,8 +250,14 @@ pub class InterfacePCH {
         inv->getLangOpts().PCHInstantiateTemplates = 1
 
         var unsafe *ci = @cxx::new clang::CompilerInstance(inv)
-        self._locmap = unsafe (@create ClangLocMap(be->ksm()) as unsafe *ClangLocMap)
+        // Destroyed after `ci`, which borrows both.
+        var locmap = ClangLocMap(be->ksm())
+        self._locmap = unsafe &locmap
         var unsafe *a = kairo::std::create<ClangDiagAdapter>()
+        finally {
+            kairo::std::destroy(a)
+        }
+
         a->sink   = &self.diag
         a->ksm    = be->ksm()
         a->kfid   = self._fids[0]
@@ -284,14 +291,6 @@ pub class InterfacePCH {
         @cxx::delete ci
         a->EndSourceFile()
         a->finish()
-        if a != &null {
-            kairo::std::destroy(a)
-        }
-
-        if self._locmap != &null {
-            @destroy unsafe (self._locmap as *ClangLocMap)
-        }
-
         self._locmap = &null
         self._free_sinks()
         self.ok = ok
@@ -340,7 +339,6 @@ pub class InterfacePCH {
             return false
         }
 
-        var toks: [clang::Token]
         for var i: usize = 0; i < self._ctxs.size(); ++i {
             var em = IncludeEmitter()
             em.agree = self.agree != &null
@@ -352,7 +350,7 @@ pub class InterfacePCH {
                 self._ksizes[i],
                 self._psym,
                 self._insts,
-                unsafe &toks,
+                &null, // the sinks' tokens are entered below
                 unsafe &self._keep,
                 unsafe &self._lines,
                 &self.seen,
@@ -388,48 +386,43 @@ pub class InterfacePCH {
         }
 
         // The system headers the streams asked for (TokenSink::system_header),
-        // ahead of them: through Includes, because a PCH below this one makes
-        // the reader rebuild the predefines from them (KairoInject::begin).
-        var *ppo = &ci.getPreprocessorOpts()
-        var *pp  = &ci.getPreprocessor()
-        var hdrs = llvm::SmallVector<string, 2>()
+        // ahead of them, each once.
+        var hdrs: [string]
         for var s: *TokenSink in self._keep {
-            for var h in s->system_headers {
-                var dup = false
-                for var x in hdrs {
-                    if x == h {
-                        dup = true
-                        break
-                    }
-                }
-
-                if !dup {
-                    hdrs.push_back(h.copy())
+            for const *h in s->system_headers {
+                if !(*h in hdrs) {
+                    hdrs.push((*h).copy())
                 }
             }
         }
 
-        for var h in hdrs {
-            ppo->Includes.push_back(kairo::std::to_std_string(h))
-            var pre  = kairo::std::to_std_string(pp->getPredefines())
-            var line = "#include <" + h + ">\n"
-            pre.append(kairo::std::to_std_string(line))
-            pp->setPredefines(pre)
-        }
+        append_system_headers(&ci, hdrs)
 
         // The stream's end, on the last TU's last byte as a TU's own is.
         var *last = self._keep[self._keep.size() - 1]
         last->eof()
-        toks.push(*last->get_token(last->token_count() - 1))
-        self.tokens = toks.size()
-
-        var n   = toks.size()
-        var arr = cxx::std::make_unique<kairo::TokenArray>(n)
-        for var i: usize = 0; i < n; ++i {
-            arr[i] = toks[i]
+        var n: usize = 0
+        for var s: *TokenSink in self._keep {
+            n += s->token_count()
         }
 
-        pp->EnterTokenStream(std::move(arr), n as u32, true, true)
+        self.tokens = n
+        var arr       = cxx::std::make_unique<kairo::TokenArray>(n)
+        var at: usize = 0
+        for var s: *TokenSink in self._keep {
+            for var i: usize = 0; i < s->token_count(); ++i {
+                arr[at] = *s->get_token(i)
+                at += 1
+            }
+        }
+
+        ci.getPreprocessor().EnterTokenStream(
+            std::move(arr),
+            n as u32,
+            true,
+            true,
+        )
+
         return true
     }
 }

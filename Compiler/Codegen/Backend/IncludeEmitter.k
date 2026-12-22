@@ -346,6 +346,7 @@ pub class IncludeEmitter {
     /// appends foo.k's interface to `out`.
     ///
     /// ### Parameters
+    /// - `out`: null for a caller that reads the tokens from `keep`'s sink.
     /// - `locmap`: bound to `ci` (ClangLocMap::rebind), so every Kairo fid
     ///   is a FileID in the host's SourceManager.
     /// - `keep`: receives the sink: it owns state the tokens' locations
@@ -554,7 +555,7 @@ pub class IncludeEmitter {
 
         sink->finish()
 
-        for var i: usize = 0; i < sink->token_count(); ++i {
+        for var i: usize = 0; out != &null && i < sink->token_count(); ++i {
             out->push(*sink->get_token(i))
             if printing {
                 (*out)[out->size() - 1].setFlag(clang::Token::LeadingSpace)

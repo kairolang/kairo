@@ -894,21 +894,27 @@ extend EmitIR {
     /// The member specializations of class method `f`
     /// (Compiler/Spec/Generics.md#member-specializations), ahead of its own
     /// body: `if constexpr (<its arguments>) { return <its function>(this,
-    /// args...); }` each, the ones that fix both the class's and the
-    /// method's arguments first. C++ cannot specialize a member template of
-    /// a class template for every instance, so the method itself picks the
-    /// body per instance; a C++ caller of `g.m<int>()` gets the same one.
+    /// args...); }` each, chained with `else`, the ones that fix both the
+    /// class's and the method's arguments first. C++ cannot specialize a
+    /// member template of a class template for every instance, so the method
+    /// itself picks the body per instance; a C++ caller of `g.m<int>()` gets
+    /// the same one.
     /// Two that both apply where neither fixes both (one fixes the method's
     /// arguments, the other the class's) are SC333E in the method's own TU.
-    /// `only`: `f` has no body (Speller::dispatch_only), so the branches
-    /// chain with `else` and the last one is a static_assert, which an
-    /// argument list no specialization covers instantiates.
-    priv fn _member_spec_dispatch(self, f: *FunctionDecl, at: SourceRange, only: bool = false) {
+    /// True when it wrote a branch: `f`'s own body then goes in the last
+    /// `else`, since an instance a branch covers must not instantiate it.
+    /// `only`: `f` has no body (Speller::dispatch_only), so that `else` is a
+    /// static_assert, which an argument list no specialization covers
+    /// instantiates.
+    priv fn _member_spec_dispatch(self,
+                                  f:    *FunctionDecl,
+                                  at:   SourceRange,
+                                  only: bool = false) -> bool {
         var specs: [*Decl]
         Speller::member_specs_of(f, &specs, self._cg->instances)
 
         if specs.is_empty() || f->semantic_dc == &null || unwrap!(f->semantic_dc)->dc_owner == &null {
-            return
+            return false
         }
 
         var *cls?  = Speller::rep(unwrap!(f->semantic_dc)->dc_owner)
@@ -1073,7 +1079,7 @@ extend EmitIR {
                            else => cond_u[i].copy()
                 }
 
-                var kw = if (only && chained) => ("else if constexpr (") else => "if constexpr ("
+                var kw = if (chained) => ("else if constexpr (") else => "if constexpr ("
                 chained = true
                 self._cg->out()->spell(
                     at,
@@ -1083,7 +1089,7 @@ extend EmitIR {
         }
 
         if !only {
-            return
+            return chained
         }
 
         // dependent on a template param so only an uncovered instance trips it
@@ -1094,6 +1100,8 @@ extend EmitIR {
             at,
             "else { static_assert(!__is_same(" + dep + ", " + dep + "), \"'" + nm + "' has no body and no specialization covers these arguments\"); }",
         )
+
+        return chained
     }
 
     /// The `operator[]` forwarder to split subscript form `m`'s named member
@@ -1391,8 +1399,9 @@ extend EmitIR {
             }
         }
 
-        if ext == &null {
-            self._member_spec_dispatch(f, blk->range)
+        var dispatched = ext == &null && self._member_spec_dispatch(f, blk->range)
+        if dispatched {
+            self._cg->out()->spell(blk->range, "else {")
         }
 
         var egen       = f->is_generator && f->is_eval()
@@ -1433,10 +1442,7 @@ extend EmitIR {
         self._pf_seq = 0
         self._stmts(blk, from)
         self._pf_seq = saved_seq
-        while self._dc_decl.size() > saved_dc {
-            self._dc_decl.pop()
-            self._dc_ctx.pop()
-        }
+        self._dc_leave(saved_dc)
 
         // A function is a coroutine only when its body holds a coroutine
         // keyword, and a generator with no `yield` (or only a bare `return`
@@ -1453,6 +1459,10 @@ extend EmitIR {
             )
         } else if f->is_generator && !f->has_yield {
             self._cg->out()->spell(blk->range, "co_return;")
+        }
+
+        if dispatched {
+            self._cg->out()->spell(blk->range, "}")
         }
 
         self._ef_gens = saved_gens

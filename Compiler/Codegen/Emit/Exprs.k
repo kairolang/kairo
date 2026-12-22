@@ -123,6 +123,7 @@ import AST::Node::Types::{
 import AST::ParamMode::ParamMode
 import Codegen::Emit::Calls
 import Codegen::Emit::Convert
+import Codegen::Emit::Ctors
 import Codegen::Emit::Decls
 import Codegen::Emit::EmitIR::EmitIR
 import Codegen::Emit::Forms
@@ -764,23 +765,7 @@ extend EmitIR {
             )
         }
 
-        var *saved? = self._closure
-        var sd      = self._ef_depth
-        var sl      = self._ef_loops
-        var sn      = self._ns_init
-        var sp      = self._pf_depth
-        self._closure  = n
-        self._ef_depth = 0     // a closure's statements are its own, not a copy's.
-        self._pf_depth = 0
-        self._ef_loops = 0
-        self._ns_init  = false // a closure in a global's initializer has a function body.
-        self.emit_block(n->body_block)
-        self._closure  = saved
-        self._ef_depth = sd
-        self._pf_depth = sp
-        self._ef_loops = sl
-        self._ns_init  = sn
-
+        self._closure_body(n)
         if bare {
             return
         }
@@ -789,6 +774,66 @@ extend EmitIR {
             self._cg->out()->spell(n->range, ")")
         } else {
             self._cg->out()->spell(n->range, "))")
+        }
+    }
+
+    /// The body of closure `n`, a function of its own: what holds of the
+    /// statement, the call or the constructor half around it stays outside,
+    /// and the locals its body adds are gone after it. A field that says
+    /// where the emitter stands belongs here; the counters that only make a
+    /// name unique (_bind_depth, _pf_seq, _ef_gens) run on through it, and
+    /// so do the marks that match one node alone (_stmt_node, _ret_move).
+    priv fn _closure_body(self, n: *ClosureExpr) {
+        var *closure?  = self._closure
+        var ef_depth   = self._ef_depth
+        var ef_loops   = self._ef_loops
+        var pf_depth   = self._pf_depth
+        var ns_init    = self._ns_init
+        var for_init   = self._in_for_init
+        var deduced    = self._deduced_args
+        var in_head    = self._req_in_head
+        var *ci_fn?    = self._ci_fn
+        var *ci_owner? = self._ci_owner
+        var ci_pre     = self._ci_pre
+        var ul_mark    = self._ul_decl.size()
+        var dc_mark    = self._dc_decl.size()
+
+        self._closure      = n
+        self._ef_depth     = 0
+        self._ef_loops     = 0
+        self._pf_depth     = 0
+        self._ns_init      = false
+        self._in_for_init  = false
+        self._deduced_args = false
+        self._req_in_head  = false
+        // a carried local is the closure's own copy in here (_capture_list), no slot
+        self._ci_fn    = &null
+        self._ci_owner = &null
+        self._ci_pre   = false
+
+        self.emit_block(n->body_block)
+
+        self._ul_leave(ul_mark)
+        self._dc_leave(dc_mark)
+        self._closure      = closure
+        self._ef_depth     = ef_depth
+        self._ef_loops     = ef_loops
+        self._pf_depth     = pf_depth
+        self._ns_init      = ns_init
+        self._in_for_init  = for_init
+        self._deduced_args = deduced
+        self._req_in_head  = in_head
+        self._ci_fn        = ci_fn
+        self._ci_owner     = ci_owner
+        self._ci_pre       = ci_pre
+    }
+
+    /// Drops the direct closures (_direct_closure) from row `mark` on: the
+    /// body that declared them is written.
+    prot fn _dc_leave(self, mark: usize) {
+        while self._dc_decl.size() > mark {
+            self._dc_decl.pop()
+            self._dc_ctx.pop()
         }
     }
 
@@ -1007,6 +1052,13 @@ extend EmitIR {
             var ur    = self._ul_use(d)
             if ur != usize::MAX {
                 origin = self._ul_obj[ur].copy()
+                place  = origin.copy()
+            }
+
+            // A split constructor's carried local lives in its slot.
+            var si = self._slot_of(d, false)
+            if si != usize::MAX {
+                origin = self._slot_get(si)
                 place  = origin.copy()
             }
 

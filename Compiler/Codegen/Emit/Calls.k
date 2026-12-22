@@ -407,6 +407,9 @@ extend EmitIR {
             // a value the instance types (`w.get()(1)`): clang finds its
             // `operator()`.
             if self._dependent_member_call(n) || self._dependent_value(n->callee) {
+                // The receiver may hold such a call of its own, written
+                // before this one's step is.
+                var *outer_step? = self._arg_dep_step
                 if self._dependent_arg_member(n) {
                     var *dch = cast<ChainExpr>(n->callee)
                     self._arg_dep_step = dch->steps.get(dch->steps.size() - 1)
@@ -426,7 +429,7 @@ extend EmitIR {
                 }
 
                 self.emit(n->callee)
-                self._arg_dep_step = &null
+                self._arg_dep_step = outer_step
                 self._cg->out()->synth_at_end(
                     n->callee->range,
                     clang::tok::l_paren,
@@ -2742,7 +2745,7 @@ extend EmitIR {
     priv fn _raw_call_open(self, c: *Expr, f: *FunctionPointerType) -> bool {
         if !f->is_raw
             || f->is_unprototyped
-            || self._cg->opts.check_assume
+            || self._cg->opts.raw_calls_trap_unwind
             || self._cg->opts.unwind
             || self._in_eval() {
             return false

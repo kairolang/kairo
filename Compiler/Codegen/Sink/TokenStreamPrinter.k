@@ -36,6 +36,7 @@ ffi "c++" import "clang/Lex/Token.h"
 ffi "c++" import "Native/Types.hh"
 
 import Codegen::Sink::TokenSink::TokenSink
+import Support::Ascii::string_from_ref
 import std
 import std::io
 
@@ -57,9 +58,7 @@ pub class TokenStreamPrinter {
         if t->getKind() == clang::tok::identifier {
             var unsafe *ii = t->getIdentifierInfo()
             if ii != &null {
-                return string(
-                    unsafe ((ii->getName().str().c_str() as unsafe *const u8) as *const u8),
-                )
+                return string_from_ref(ii->getName())
             }
 
             return ""

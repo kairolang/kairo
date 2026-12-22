@@ -204,6 +204,10 @@ import Codegen::Plan::Visitors::HoistedLocals
 import Codegen::Spell::Spell::Speller
 import Config::Target::ObjectFormat
 import Diagnostic::Registry::DiagID
+import Location::SourceManager::{
+    FileID,
+    SourceManager,
+}
 import Location::SourceRange::SourceRange
 import Support::NullAddr::is_null_addr
 
@@ -232,6 +236,13 @@ pub struct AgreeIdentMemo {
     pub var name: string
     pub var ord:  u32    = u32::MAX
     pub var n:    u32    = 0
+}
+
+/// Where a declaration that stands for the whole file goes: its first
+/// byte, or the empty range at 0 of an empty file, which has no byte 0.
+pub fn tu_start_range(sm: *SourceManager, fid: FileID) -> SourceRange {
+    var len: usize = if (sm->get_file_size(fid) == 0) => (0) else => 1
+    return sm->get_range(fid, 0, len)
 }
 
 pub class EmitIR {
@@ -650,7 +661,7 @@ pub class EmitIR {
     /// the allocator the second installs. Every TU writes one, so an object
     /// that predates it is the only Kairo object without.
     priv fn _abi_note(self, tu: *TranslationUnit) {
-        var at  = self._cg->ctx->sm->get_range(tu->fid, 0, 1)
+        var at  = tu_start_range(self._cg->ctx->sm, tu->fid)
         var sec = LowerTargets::abi_note_section()
         var *ci = self._cg->ctx->ci
         if !is_null_addr(ci) && ci->target.object_format_kind == ObjectFormat::MachO {
@@ -719,8 +730,8 @@ pub class EmitIR {
             return
         }
 
-        var at  = self._cg->ctx->sm->get_range(tu->fid, 0, 1) // a TU with a site has a byte 0.
-        var st  = LowerTargets::panic_site_type()             // InterfaceEmitter defines it.
+        var at  = tu_start_range(self._cg->ctx->sm, tu->fid)
+        var st  = LowerTargets::panic_site_type()            // InterfaceEmitter defines it.
         var sec = LowerTargets::panic_sites_section()
         var *ci = self._cg->ctx->ci
         if !is_null_addr(ci) && ci->target.object_format_kind == ObjectFormat::MachO {

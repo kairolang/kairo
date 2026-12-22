@@ -889,14 +889,20 @@ pub class CodegenBackend derives TokenFiller {
             }
         }
 
-        // Destroyed explicitly below, not in a `finally`, so its teardown is
-        // timed; always before the adapter: the engine borrows it.
+        // Destroyed below, so its teardown is timed; the `finally` is for the
+        // paths that leave before that. Always before the adapter: the engine
+        // borrows it.
         var unsafe *ci = @cxx::new clang::CompilerInstance(inv)
+        finally {
+            if ci != &null {
+                @cxx::delete ci
+            }
+        }
+
         // createDiagnostics' member form applies the invocation's -W policy
         // itself (ProcessWarningOptions), with fresh counters: pass/fail is
         // per run.
         if !setup_diagnostics(ci, self._vfs, self._adapter, false) {
-            @cxx::delete ci
             return false
         }
 
@@ -943,6 +949,7 @@ pub class CodegenBackend derives TokenFiller {
 
         ok = ok && ci->getDiagnostics().getNumErrors() == 0
         @cxx::delete ci
+        ci = &null
         time_bill_since("TUTeardown", t_teardown)
         if ok && !self._record.is_empty() && act_kind == EmitKind::LLVMBC {
             self._append_record(out_obj)
@@ -1537,8 +1544,13 @@ pub class CodegenJob {
         // Per TU, as the CompilerInstance is: a ClangLocMap binds the one
         // SourceManager its rebind() saw, and the adapter asks it per
         // diagnostic.
-        var unsafe *locmap = unsafe (@create ClangLocMap(be->ksm()) as unsafe *ClangLocMap)
+        var        map     = ClangLocMap(be->ksm())
+        var unsafe *locmap = unsafe &map
         var unsafe *a      = kairo::std::create<ClangDiagAdapter>()
+        finally {
+            kairo::std::destroy(a)
+        }
+
         a->sink     = &self.sink
         a->ksm      = be->ksm()
         a->kfid     = self.fid
@@ -1616,14 +1628,6 @@ pub class CodegenJob {
         var unsafe *found = cg.agree_found()
         for var i: usize = 0; i < found->size(); ++i {
             agree_add(&self.agree_found, n_pch, (*found)[i])
-        }
-
-        if a != &null {
-            kairo::std::destroy(a)
-        }
-
-        if locmap != &null {
-            @destroy unsafe (locmap as *ClangLocMap)
         }
 
         // TUs after this one dont wait on it anymore

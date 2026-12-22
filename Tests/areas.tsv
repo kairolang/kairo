@@ -1373,6 +1373,7 @@ codegen/closures/default_param_repeat.k	expr.default-args	closures
 codegen/closures/destructors.k	closures	life.destruction,life.special-members
 codegen/closures/direct_local_call.k	closures	cg.core
 codegen/closures/fn_value_throwing_cxx.k	closures	cxx.exceptions,panic.lowering
+codegen/closures/for_init_nested_direct.k	closures	cg.core
 codegen/closures/generic.k	closures	sema.unsupported,generics.instantiation
 codegen/closures/generic_callable.k	expr.calls	generics.unbounded,closures
 codegen/closures/generic_calls.k	closures	generics.instantiation,generics.unbounded
@@ -1404,6 +1405,7 @@ codegen/closures/script_global_named_ptr.k	script	closures
 codegen/closures/script_nested_ptr_capture.k	script	closures
 codegen/closures/self_capture.k	closures	resolve.members
 codegen/closures/small_in_place.k	closures	opt.alloc
+codegen/closures/split_ctor_capture_run.k	closures	life.init
 codegen/closures/stored.k	closures	storage.globals
 codegen/compiler_shapes/arena_alloc_init_owning.k	compiler.base	ast.core
 codegen/compiler_shapes/arena_owning_fields.k	compiler.base	ast.core
@@ -1540,6 +1542,7 @@ codegen/dependent_cxx_template_return.k	cxx.templates	cxx.calls,generics.instant
 codegen/dependent_cxx_template_return_reject.k	cxx.templates	cxx.calls,generics.instantiation
 codegen/dependent_free_overload_call.k	expr.overloads	generics.unbounded,sema.core
 codegen/dependent_lhs_aggregate_assign.k	cxx.std-containers	cxx.args,generics.instantiation,cxx.types
+codegen/dependent_receiver_holds_call.k	cxx.calls	generics.instantiation,cxx.args
 codegen/derived_assign.k	life.special-members	life.destruction,move.copy,generics.instantiation
 codegen/derived_assign_ffi/main.k	life.special-members	cxx.headers,cxx.view,cxx.std-containers
 codegen/derived_assign_msvc.k	target.windows	ops.overloading,life.special-members
@@ -1682,6 +1685,7 @@ codegen/eval/early_sig_order.k	eval.constants	arrays
 codegen/eval/enum_variant_value_arg.k	enum.plain	generics.instantiation,eval.constants
 codegen/eval/eval_assert_fn_fail.k	eval.constants	parse.stmt
 codegen/eval/eval_assert_generic_record_fail.k	generics.instantiation	eval.constants,layout.records
+codegen/eval/eval_assert_message_fail.k	eval.constants	generics.instantiation,diag.registry
 codegen/eval/eval_assert_module/main.k	eval.constants	mod.import-forms,script,layout.records
 codegen/eval/eval_assert_module/main_fail.k	eval.constants	mod.import-forms,script,diag.registry
 codegen/eval/eval_assert_spelling.k	eval.constants	parse.stmt,parse.decl,script
@@ -2126,6 +2130,7 @@ codegen/generics/infer_value_params_run.k	generics.instantiation	eval.constants,
 codegen/generics/infer_xmodule/main.k	generics.instantiation	expr.overloads,mod.import-forms
 codegen/generics/instantiation_note_at_use.k	diag.clang	generics.instantiation,source.locations
 codegen/generics/literal_argument_explicit_args.k	expr.literals	generics.instantiation,lib.vector,expr.overloads
+codegen/generics/member_spec_else_run.k	generics.specialization	generics.instantiation,eval.constants
 codegen/generics/member_spec_overlap.k	generics.specialization	generics.instantiation
 codegen/generics/member_spec_run.k	generics.specialization	generics.instantiation,iface.conformance
 codegen/generics/member_spec_xmod.k	generics.specialization	mod.import-forms,interop.include-k
@@ -2247,6 +2252,7 @@ codegen/iter/op_in_pointer_yield.k	iter.for-loops	ptr.kinds,generators
 codegen/iter/op_in_select_by_use.k	iter.for-loops	ops.overloading,ptr.kinds
 codegen/iter/op_in_tuple_pointer_yield.k	iter.for-loops	tuples,ptr.kinds
 codegen/iter/push_form_ir.k	generators	iter.for-loops
+codegen/iter/push_form_nested_call_run.k	generators	iter.for-loops,closures
 codegen/iter/push_form_order_run.k	generators	iter.for-loops,life.destruction,flow.control
 codegen/iter/range.k	iter.for-loops	flow.control,conv.primitive
 codegen/iter/range_open_err.k	parse.expr	iter.for-loops

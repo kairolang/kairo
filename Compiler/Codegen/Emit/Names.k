@@ -127,13 +127,7 @@ extend EmitIR {
         // field (named bare) only in S_pre, where the object does not exist.
         var si = self._slot_of(d, self._ci_pre)
         if si != usize::MAX {
-            self._cg->out()->spell(
-                n->range,
-                LowerTargets::ctor_slot_arg() + "." + self._slot_name(
-                    si,
-                ) + "." + LowerTargets::ctor_slot_get() + "()",
-            )
-
+            self._cg->out()->spell(n->range, self._slot_get(si))
             return
         }
 
@@ -447,12 +441,7 @@ extend EmitIR {
                     )
                 }
 
-                self._cg->out()->spell(
-                    st0->range,
-                    LowerTargets::ctor_slot_arg() + "." + self._slot_name(
-                        s0,
-                    ) + "." + LowerTargets::ctor_slot_get() + "()",
-                )
+                self._cg->out()->spell(st0->range, self._slot_get(s0))
 
                 is_ptr = self._type_is_pointer(st0->resolved_type)
                 i      = 1

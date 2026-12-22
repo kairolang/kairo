@@ -264,6 +264,28 @@ pub fn agree_finding(t:       unsafe *kairo::SemaAgreeTable,
     return f
 }
 
+/// Enters `headers` ahead of the stream `ci`'s action injects, as a header
+/// set's textual includes are. Both routes, because clang reads only one:
+/// without a PCH the predefines buffer was built from
+/// PreprocessorOptions::Includes before the action began, so the lines are
+/// appended to it; with one, the PCH reader rebuilds the predefines from
+/// Includes after this point and drops an append.
+pub fn append_system_headers(@inout ci: clang::CompilerInstance, const headers: [string]) {
+    if headers.is_empty() {
+        return
+    }
+
+    var *ppo = &ci.getPreprocessorOpts()
+    var *pp  = &ci.getPreprocessor()
+    var pre  = kairo::std::to_std_string(pp->getPredefines())
+    for const *h in headers {
+        ppo->Includes.push_back(kairo::std::to_std_string(*h))
+        pre.append(kairo::std::to_std_string("#include <" + *h + ">\n"))
+    }
+
+    pp->setPredefines(pre)
+}
+
 /// The token injection every Kairo codegen action runs after its
 /// base BeginSourceFileAction (steps 2-6 above). Separate from the
 /// actions because clang picks the backend output by SUBCLASS
@@ -362,23 +384,8 @@ pub class KairoInject {
         // TU's time between the fill and the PCH load is not untraced.
         var _td = TimeRegion("TokenDrain")
 
-        // The system headers the stream needs (TokenSink::system_header),
-        // entered ahead of it as a header set's textual includes are. Both
-        // routes, because clang reads only one: without a PCH the predefines
-        // buffer was built from PreprocessorOptions::Includes before this
-        // action began, so the line is appended to it; with one, the PCH
-        // reader rebuilds the predefines from Includes after this point and
-        // drops an append. Backend::run restores Includes after the run.
-        var *ppo = &ci.getPreprocessorOpts()
-        for var i: usize = 0; i < self.sink->system_headers.size(); ++i {
-            var h = self.sink->system_headers[i].copy()
-            ppo->Includes.push_back(kairo::std::to_std_string(h))
-            var pre  = kairo::std::to_std_string(pp->getPredefines())
-            var line = "#include <" + h + ">\n"
-            pre.append(kairo::std::to_std_string(line))
-            pp->setPredefines(pre)
-        }
-
+        // The system headers the stream needs (TokenSink::system_header).
+        append_system_headers(&ci, unwrap!(self.sink)->system_headers)
         self.sink->finish()
         self._agree_fill()
         unwrap!(self.sink)->drain_into_pp()

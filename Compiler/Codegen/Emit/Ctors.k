@@ -337,6 +337,13 @@ extend EmitIR {
         return usize::MAX
     }
 
+    /// Slot `i`'s object, as either half reads it.
+    prot fn _slot_get(self, i: usize) -> string {
+        return LowerTargets::ctor_slot_arg() + "." + self._slot_name(
+            i,
+        ) + "." + LowerTargets::ctor_slot_get() + "()"
+    }
+
     /// A field's slot is named as the field; a carried local's by its
     /// position too (LowerTargets::ctor_local_slot).
     prot fn _slot_name(self, i: usize) -> string {

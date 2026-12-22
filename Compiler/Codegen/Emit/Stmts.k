@@ -119,14 +119,15 @@ import Support::NullAddr::is_null_addr
 /// drops the rest anyway.
 const ASSERT_TEXT_MAX: usize = 4096
 
-/// `m`, an `assert` message after StringLowering, is a plain string
-/// literal: the constructor call StringLowering made of it, spanning the
-/// literal alone, whose bytes argument is that literal. A call that merely
-/// takes a literal argument (`f("x")`) spans more than the literal.
-fn _literal_message(m: *Expr?) -> bool {
+/// The literal of `m`, an `assert` message after StringLowering, its bytes
+/// decoded, or null when `m` is no plain string literal: the constructor
+/// call StringLowering made of it, spanning the literal alone, has it as its
+/// bytes argument. A call that merely takes a literal argument (`f("x")`)
+/// spans more than the literal.
+fn _message_literal(m: *Expr?) -> *StringLiteralExpr? {
     var *call? = dyn_cast_if_present<CallExpr>(m)
     if call == &null || call->args.size() == 0 {
-        return false
+        return &null
     }
 
     var *a  = *call->args.get(0)
@@ -136,7 +137,7 @@ fn _literal_message(m: *Expr?) -> bool {
     }
 
     var *lit? = dyn_cast<StringLiteralExpr>(a)
-    return lit != &null && lit->range == call->range
+    return if (lit != &null && lit->range == call->range) => (lit) else => &null
 }
 
 extend EmitIR {
@@ -727,7 +728,9 @@ extend EmitIR {
     /// generic body `c` depends on the parameters (a C++ trait over `T`), so
     /// no Kairo pass can decide it; clang does, per instance, and a false one
     /// is that instance's error. The message must be a literal in C++, so it
-    /// is spelled from the source text, not emitted as a `string` value.
+    /// is spelled from the literal's decoded bytes, not emitted as a `string`
+    /// value: an unevaluated literal, which admits no octal escape. An empty
+    /// one is left out, since clang writes a `: ` ahead of it.
     priv fn _static_assert(self, n: *StaticAssertStmt) {
         if n->report != &null {
             self._instance_diag(n)
@@ -736,19 +739,12 @@ extend EmitIR {
 
         self._cg->out()->spell(n->range, "static_assert(")
         self.emit(n->condition)
-        // StringLowering has already replaced the message with a `string`
-        // construction, so its source text is what is read.
-        if n->message != &null && unwrap!(n->message)->range.is_valid() {
-            var t = self._cg->ctx->sm->get_text(unwrap!(n->message)->range)
-            if t.size() >= 3 && t.data()[0] == 0x22 {
-                self._cg->out()->spell(n->range, ", " + t)
-            } else if t.size() >= 4 && t.data()[0] == 0x72 && t.data()[1] == 0x22 {
-                var inner = t[2..t.size() - 1].copy()
-                self._cg->out()->spell(
-                    n->range,
-                    ", " + Speller::c_string(inner),
-                )
-            }
+        var text = AttrFacts::string_text(_message_literal(n->message))
+        if text.size() > 0 {
+            self._cg->out()->spell(
+                n->range,
+                ", \"" + c_escape(text, CEscapeStyle::Readable) + "\"",
+            )
         }
 
         self._cg->out()->spell(n->range, ");")
@@ -768,7 +764,7 @@ extend EmitIR {
         var *sm  = self._cg->ctx->sm
         var at   = f"kairo: assertion failed at {sm->program_location(n->range.start)}: "
         var exit = LowerTargets::crash_exit(self._cg->opts.crash_handler)
-        if n->message == &null || _literal_message(n->message) {
+        if n->message == &null || _message_literal(n->message) != &null {
             var lit = Speller::c_string(at + sm->get_text(n->range))
             self._cg->out()->spell(n->range, "if (!(")
             self.emit(n->condition)

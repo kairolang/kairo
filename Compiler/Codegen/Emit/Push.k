@@ -424,6 +424,9 @@ extend EmitIR {
         self._ef_loops = sl
         s->spell(at, "return true; };")
 
+        // An argument of `c` may hold a push-form loop of its own.
+        var *outer_call? = self._push_call
+        var outer_arg    = self._push_arg.copy()
         self._push_call = c
         var ge = "::" + LowerTargets::gen_each() + "<" + et + ">"
         self._push_arg = "" + ge + "{&" + ge + "::template th<decltype(" + pb + ")>, " + LowerTargets::clang_addressof() + "(" + pb + ")}"
@@ -434,6 +437,9 @@ extend EmitIR {
                 "EmitIR: a push-form call whose arguments _args did not write",
             )
         }
+
+        self._push_call = outer_call
+        self._push_arg  = outer_arg
 
         s->spell(at, ";")
         if !leaves {

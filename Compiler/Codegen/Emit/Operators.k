@@ -1192,18 +1192,7 @@ extend EmitIR {
                     LowerTargets::ctor_slot_arg() + "." + self._slot_name(si) + put_fn,
                 )
 
-                // A base's field is declared in the base's terms (a generic
-                // base's `T`); the target's own type is the one to convert to.
-                // Its slot is spelled `decltype(Q::f)`, so its value goes as
-                // it is (_slot_value spells the slot's type).
-                var *vt? = f->type_
-                if n->lhs->type_ != &null && self._inherited_field(f) {
-                    vt = n->lhs->type_
-                    self._value(n->rhs, vt)
-                } else {
-                    self._slot_value(n->rhs, vt, n->range)
-                }
-
+                self._slot_value(n->rhs, f->type_, n->range)
                 self._cg->out()->spell(n->range, ")")
                 return
             }

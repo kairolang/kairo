@@ -61,6 +61,10 @@ pub class EmitOptions {
     /// build has undefined behavior, so a wrong assumption stops at its own
     /// line in the build that is debugged.
     pub var check_assume: bool = false
+    /// -O0: a call of a raw `unsafe fn` stays C++'s own call of a pointer
+    /// that may throw, whose landing pad terminates. An optimized build
+    /// makes it a `noexcept` one (EmitIR::_raw_call_open).
+    pub var raw_calls_trap_unwind: bool = false
     /// -fnonnull-safe-pointers: a safe `*T` parameter, returned value and
     /// field read is handed to the optimizer as non-null, through
     /// LowerTargets::nonnull_ptr (EmitIR::_nonnull_params / _nonnull_wrap).
@@ -225,20 +229,21 @@ pub class CodegenContext {
 
         if !is_null_addr(ctx->ci) {
             self.opts.warn_unproven_shift = ctx->ci->diag.wshift_count_unproven
-            self.opts.target_triple  = ctx->ci->target.effective_triple.copy()
-            self.opts.msvc           = ctx->ci->target.ms_abi()
-            self.opts.exe_link       = !ctx->ci->linker.shared && !ctx->ci->linker.compile_only
-            self.opts.elf            = ctx->ci->target.object_format_kind == ObjectFormat::Elf
-            self.opts.wasm           = ctx->ci->target.object_format_kind == ObjectFormat::Wasm
-            self.opts.tls_model      = ctx->ci->codegen.tls_model.copy()
-            self.opts.check_assume   = ctx->ci->codegen.opt_level == 0
-            self.opts.nonnull_ptrs   = ctx->ci->codegen.nonnull_ptrs()
-            self.opts.align_ptrs     = ctx->ci->codegen.opt_level > 0
-            self.opts.strict_fp      = ctx->ci->codegen.fp_model == "strict"
-            self.opts.freestanding   = ctx->ci->lang.freestanding
-            self.opts.no_os          = ctx->ci->target.no_os()
-            self.opts.runtime_linked = ctx->ci->lang.runtime_linked
-            self.opts.no_builtins    = ctx->ci->pp.no_builtins
+            self.opts.target_triple = ctx->ci->target.effective_triple.copy()
+            self.opts.msvc = ctx->ci->target.ms_abi()
+            self.opts.exe_link = !ctx->ci->linker.shared && !ctx->ci->linker.compile_only
+            self.opts.elf = ctx->ci->target.object_format_kind == ObjectFormat::Elf
+            self.opts.wasm = ctx->ci->target.object_format_kind == ObjectFormat::Wasm
+            self.opts.tls_model             = ctx->ci->codegen.tls_model.copy()
+            self.opts.check_assume          = ctx->ci->codegen.opt_level == 0
+            self.opts.raw_calls_trap_unwind = ctx->ci->codegen.opt_level == 0
+            self.opts.nonnull_ptrs          = ctx->ci->codegen.nonnull_ptrs()
+            self.opts.align_ptrs            = ctx->ci->codegen.opt_level > 0
+            self.opts.strict_fp             = ctx->ci->codegen.fp_model == "strict"
+            self.opts.freestanding          = ctx->ci->lang.freestanding
+            self.opts.no_os                 = ctx->ci->target.no_os()
+            self.opts.runtime_linked        = ctx->ci->lang.runtime_linked
+            self.opts.no_builtins           = ctx->ci->pp.no_builtins
             self.opts.crash_handler = (ctx->ci->pp.handlers_set & ((1 as u8) << (HandlerKind::Crash as u8))) != 0
             self.opts.oom_handler = (ctx->ci->pp.handlers_set & ((1 as u8) << (HandlerKind::Oom as u8))) != 0
             self.opts.stack_budget = ctx->ci->stack_size_macro_value() as u64
