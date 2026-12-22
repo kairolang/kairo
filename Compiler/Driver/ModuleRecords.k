@@ -204,6 +204,10 @@ pub class ModuleRecords {
     ///   command line does not spell: the same line on another machine,
     ///   or a cache directory carried to one, must not replay.
     /// - `color`: the diagnostic renderer's colour decision.
+    /// - `program`: the macros the driver settled for the whole program
+    ///   (CompilerInstance::_settle_global_allocator), bit 0 the global
+    ///   allocator's and the handlers' above it. A linked object can turn one
+    ///   on, and the command line names its path only.
     pub fn setup(self,
                  const cache_dir: string,
                  const words:     [string],
@@ -211,7 +215,8 @@ pub class ModuleRecords {
                  const input:     string,
                  const output:    string,
                  const format:    string,
-                 color:           bool) -> bool {
+                 color:           bool,
+                 program:         u32) -> bool {
         self.on = false
         if cache_dir.is_empty() || words.is_empty() {
             return false
@@ -249,6 +254,7 @@ pub class ModuleRecords {
         self._f_lines += "f.cwd " + ObjectCache::hash(Path::cwd().path_data) + "\n"
         self._f_lines += "f.env " + ObjectCache::hash(envs) + "\n"
         self._f_lines += "f.diag " + format + (if (color) => (" color") else => " plain") + "\n"
+        self._f_lines += f"f.program {program}\n"
         // The compiler is a file input like any other (stat, then content),
         // not a hash in F: hashing a debug compiler on every run would cost
         // more than the hit saves. KAIRO_INCR_TEST_EXE stands in for it in
@@ -333,6 +339,8 @@ pub class ModuleRecords {
                         self.status = "miss: host CPU changed"
                     } else if part == "f.env" {
                         self.status = "miss: environment changed"
+                    } else if part == "f.program" {
+                        self.status = "miss: the program's handlers or global allocator changed"
                     } else if part == fingerprint_version_key() {
                         self.status = "miss: compiler changed (version)"
                     } else {

@@ -112,31 +112,41 @@ extend CompilerInstance {
         return f"{p} {h}\n"
     }
 
-    /// every file a runtime object may be built from, stamped: the
-    /// compiler (clang is linked into it, and it stages the sysroot
-    /// and resource dir beside itself), every file directly in
-    /// <runtime root>/rt (sources and the headers they share), and
-    /// the vendored mimalloc (_runtime_deps: a submodule bump never
-    /// touches rt/mimalloc.c).
-    ///
-    /// One set for all of the runtime's objects, not each one's own
-    /// includes: any change rebuilds all of them, which costs only
-    /// the first link after it, and no include an object reads can
-    /// be left out of its key. Sorted, so the key does not follow
-    /// readdir.
+    /// _runtime_files stamped, after the compiler (clang is linked into it,
+    /// and it stages the sysroot and resource dir beside itself): the key
+    /// of the runtime's cached objects.
     prot fn _rt_fingerprint(self) -> string {
         // the compiler by identity: hashing a several-hundred-MB binary on
         // every link costs more than the runtime build it guards, and a new
         // build always gets a new inode and mtime
         var exe = env::exe_path()
         var out = exe.copy() + " " + objcache_file_identity(kairo::sref(exe)) + "\n"
-        var rroot = self._runtime_root()
-        if rroot.is_empty() {
-            return out
+        for *p in self._runtime_files() {
+            out += CompilerInstance::_rt_stamp(*p)
         }
 
-        var rt              = Path::join_str(rroot, ResourceLayout::rt_subdir())
+        return out
+    }
+
+    /// every file a runtime object may be built from beside the compiler
+    /// itself: every file directly in <runtime root>/rt (sources and the
+    /// headers they share), the vendored mimalloc (_runtime_deps: a
+    /// submodule bump never touches rt/mimalloc.c), the argument record,
+    /// the os layer's headers and compiler-rt's.
+    ///
+    /// One set for all of the runtime's objects, not each one's own
+    /// includes: any change rebuilds all of them, which costs only the
+    /// first link after it, and no include an object reads can be left out.
+    /// The object cache's key and the library's manifest both read it.
+    /// Sorted per directory, so neither follows readdir.
+    priv fn _runtime_files(self) -> [string] {
         var files: [string]
+        var rroot           = self._runtime_root()
+        if rroot.is_empty() {
+            return files
+        }
+
+        var rt = Path::join_str(rroot, ResourceLayout::rt_subdir())
         for *name in LinkFS::list_dir(rt) {
             var p = rt.copy() + "/" + *name
             if LinkFS::is_file(p) {
@@ -146,24 +156,18 @@ extend CompilerInstance {
 
         files.sort()
 
-        for *p in files {
-            out += CompilerInstance::_rt_stamp(*p)
-        }
-
         for *p in self._runtime_deps() {
-            out += CompilerInstance::_rt_stamp(*p)
+            files.push(p->copy())
         }
 
         // The argument record and the header it includes.
         var sdir = self._start_record_dir()
         if !sdir.is_empty() {
-            out += CompilerInstance::_rt_stamp(
+            files.push(
                 Path::join_str(sdir, ResourceLayout::start_record_source()),
             )
 
-            out += CompilerInstance::_rt_stamp(
-                Path::join_str(sdir, "start_record.hh"),
-            )
+            files.push(Path::join_str(sdir, "start_record.hh"))
         }
 
         // An os-layer target's runtime (UEFI, a machine with no OS) is compiled
@@ -183,9 +187,7 @@ extend CompilerInstance {
                 var shims = LinkFS::list_dir(*dir)
                 shims.sort()
                 for *name in shims {
-                    out += CompilerInstance::_rt_stamp(
-                        dir->copy() + "/" + *name,
-                    )
+                    files.push(dir->copy() + "/" + *name)
                 }
             }
         }
@@ -200,16 +202,16 @@ extend CompilerInstance {
             for *name in names {
                 if LinkText::ends_with(name->copy(), ".h")
                     || LinkText::ends_with(name->copy(), ".inc") {
-                    out += CompilerInstance::_rt_stamp(crt.copy() + "/" + *name)
+                    files.push(crt.copy() + "/" + *name)
                 }
             }
 
             for *f in helpers {
-                out += CompilerInstance::_rt_stamp(f->copy())
+                files.push(f->copy())
             }
         }
 
-        return out
+        return files
     }
 
     /// copies the cache entry `entry` to `obj`; false (compile it)
@@ -736,11 +738,7 @@ extend CompilerInstance {
             man += f"src {LinkFS::mtime(p)} {p}\n"
         }
 
-        for *k in self._runtime_sources() {
-            man += f"src {LinkFS::mtime(k->path)} {k->path}\n"
-        }
-
-        for *p in self._runtime_deps() {
+        for *p in self._runtime_files() {
             man += f"src {LinkFS::mtime(*p)} {*p}\n"
         }
 

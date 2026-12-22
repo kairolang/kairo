@@ -1703,13 +1703,13 @@ extend CompilerInstance {
 
     /// every file the runtime's sources include from the vendored
     /// mimalloc (<runtime root>/rt/mimalloc/{src,include}, recursive),
-    /// for the library manifest.
+    /// for _runtime_files.
     ///
     /// rt/mimalloc.c is one line of #include into the submodule:
     /// a submodule bump changes these and never mimalloc.c, so a
-    /// manifest of _runtime_sources() alone would keep a cached
-    /// runtime object built from the old mimalloc. Sorted, so the
-    /// manifest does not follow readdir.
+    /// stamp of that file alone would keep a cached object built from
+    /// the old mimalloc. Sorted, so neither the object cache's key nor
+    /// the library's manifest follows readdir.
     prot fn _runtime_deps(self) -> [string] {
         var out:  [string]
         var rroot          = self._runtime_root()

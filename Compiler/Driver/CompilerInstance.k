@@ -1420,6 +1420,7 @@ pub class CompilerInstance {
             }
         }
 
+        var *pp = &self.invocation()->pp
         var why = self._incr_ineligible(order)
         if why.is_empty()
             && !self.incr.setup(
@@ -1430,6 +1431,7 @@ pub class CompilerInstance {
                 self._link_out,
                 format,
                 color,
+                ((pp->handlers_set as u32) << 1) | (pp->global_allocator_set as u32),
             ) {
             why = "no --cache-dir"
         }

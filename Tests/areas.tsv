@@ -696,6 +696,7 @@ cli/driver/incremental_reproducible_macho.k	drv.caches	link.macho
 cli/driver/incremental_sema_cache_root_env.k	incr.sema	drv.target,drv.caches,diag.registry
 cli/driver/incremental_sema_host_cpu.k	incr.sema	cg.target-cpu
 cli/driver/incremental_sema_key.k	incr.sema	drv.caches,drv.info,conv.casts
+cli/driver/incremental_sema_linked_object.k	incr.sema	attrs.handlers,alloc.global
 cli/driver/incremental_sema_native_cpu.k	incr.sema	cg.target-cpu
 cli/driver/incremental_shared_extern_order.k	drv.caches	generics.instantiation
 cli/driver/incremental_target.k	drv.caches	drv.target
@@ -709,6 +710,7 @@ cli/driver/library_cache_cap.k	drv.caches	-
 cli/driver/library_cache_copy_leftover.k	drv.caches	-
 cli/driver/library_cache_lock.k	drv.caches	-
 cli/driver/library_cache_relative.k	drv.caches	drv.cli
+cli/driver/library_cache_runtime_headers.k	drv.caches	-
 cli/driver/library_cache_stack_size.k	drv.caches	drv.target,pp.options
 cli/driver/library_layer_flags.k	mod.prelude	drv.cli,pp.options
 cli/driver/library_layer_link_warnings.k	mod.prelude	drv.target,link.core
