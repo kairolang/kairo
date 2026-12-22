@@ -1623,6 +1623,7 @@ codegen/emit_headers_macro_guard.k	cxx.view	-
 codegen/emit_headers_macro_guard_bridge_modes.k	cxx.view	-
 codegen/emit_headers_plain_no_line.k	cxx.view	-
 codegen/emit_headers_scoped_class.k	cxx.view	alloc.scoped,alloc.create
+codegen/emit_headers_untaken_module/main.k	cxx.view	eval.if,cg.plan
 codegen/emit_headers_void_default.k	cxx.view	expr.default-args,types.primitives
 codegen/emit_headers_void_param.k	cxx.view	params.passing,types.primitives
 codegen/emit_headers_witness_bound.k	cxx.view	iface.witnesses,iface.conformance
@@ -6639,6 +6640,7 @@ sema/verify/finally_barrier.k	finally	flow.control
 sema/verify/finally_escape.k	finally	flow.control,panic.sets
 sema/verify/finally_file_scope.k	finally	script
 sema/verify/primitive_type_name_decl.k	types.primitives	cxx.names,resolve.names
+std/console_hosted_unavailable.k	lib.std	eval.if,diag.rendering
 std/copy_errors.k	iface.conformance	move.copy,lib.std
 std/copy_hidden/app.k	iface.conformance	move.copy,resolve.visibility
 std/copy_hidden_member.k	iface.conformance	move.copy,resolve.visibility,diag.rendering

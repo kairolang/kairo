@@ -22,7 +22,7 @@ ffi "c" import "write.h" // unistd.h, or io.h on Windows; stdio.h for flush
 
 // console.k holds the sys import: a file with an ffi import has its eval-if imports followed on
 // every target, taken or not, and sys::handle would come into every program that prints. On a
-// target that does not write through sys, console.k declares nothing.
+// target that does not write through sys, console.k's write is @unavailable.
 import module::console
 import string::*
 

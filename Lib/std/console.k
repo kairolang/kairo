@@ -11,7 +11,9 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-// io.k's SYS_CONSOLE, spelled out
+// io.k's SYS_CONSOLE, spelled out. @unchecked: a hosted program does not look sys up, so it
+// prints in a tree with no lib/sys.
+@unchecked
 eval if !defined!(__unix__) && !defined!(_WIN32) && !defined!(__APPLE__) && !defined!(__wasi__)
     && (defined!(__UEFI__) || defined!(__kairo_env_code16__) || defined!(__i386__) || defined!(__x86_64__)) {
     import sys::handle
@@ -27,4 +29,8 @@ eval if !defined!(__unix__) && !defined!(_WIN32) && !defined!(__APPLE__) && !def
             return 0
         }
     }
+} else {
+    // Declared on every target, so a call elsewhere is refused with a reason.
+    @unavailable("std::console exists on UEFI and BIOS, where std::io writes through it: use std::io")
+    pub fn write(fd: i32, bytes: [const u8;]) -> usize
 }
