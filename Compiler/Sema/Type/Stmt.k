@@ -4395,8 +4395,9 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     }
 
     /// The plain binders of a destructuring declaration copy their parts:
-    /// one that takes an array part is SC083E, where `*name` points at it.
-    priv fn _reject_array_parts(self, list: *FrozenList<Statements::Binding>) {
+    /// one that takes an array part is SC083E, where `*name` points at it
+    /// (`assigns`: the binders are hidden, and a place takes no array).
+    priv fn _reject_array_parts(self, list: *FrozenList<Statements::Binding>, assigns: bool) {
         for var i: usize = 0; i < list->size(); ++i {
             var *b = list->get(i)
             if is_null_addr(b) || b->is_discard || b->decl == &null {
@@ -4408,12 +4409,13 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                 continue
             }
 
-            var nm = self.dyn()->sc->ctx->get_spelling(vd->name)
-            self._reject_array_binder(
-                b,
-                vd,
-                f"bind '*{nm}' to point at the part",
-            )
+            var nm  = self.dyn()->sc->ctx->get_spelling(vd->name)
+            var how = f"bind '*{nm}' to point at the part"
+            if assigns {
+                how = "assign its elements, or go through a slice"
+            }
+
+            self._reject_array_binder(b, vd, how)
         }
     }
 
@@ -5482,6 +5484,34 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         return if (param_is_type_pack(p)) => (p) else => &null
     }
 
+    /// `(a, b) = e` needs a tuple `e` with a part for each place: SC028E
+    /// otherwise, its hidden binders poisoned.
+    priv fn _assign_arity(self, n: *Statements::DestructuringDeclStmt, t: *Type?) -> bool {
+        var *tu_? = canon_unqual(t)
+        if tu_ == &null || n->value->is_poisoned() {
+            return true
+        }
+
+        var count = n->bindings.size()
+        if self.dyn()->tu.is_tuple(tu_) && self.dyn()->tu.tuple_elems(tu_).size() == count {
+            return true
+        }
+
+        self.dyn()->fail(
+            n->value,
+            DiagID::SC028E,
+            f"cannot convert '{self.dyn()->tu.str(t)}' to a tuple of {count} places",
+        )
+
+        for var i: usize = 0; i < count; ++i {
+            if n->bindings.get(i)->decl != &null {
+                unwrap!(n->bindings.get(i)->decl)->poison()
+            }
+        }
+
+        return false
+    }
+
     fn traverse_destructuring_decl_stmt(self,
                                         n: *Statements::DestructuringDeclStmt) -> *Statements::DestructuringDeclStmt {
         if is_null_addr(n) {
@@ -5489,9 +5519,14 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         var t: *Type? = self.dyn()->type_of(n->value, &null)
-        if n->kind_ == Statements::DestructureKind::Tuple {
+        if n->kind_ != Statements::DestructureKind::Struct {
+            var assigns = n->kind_ == Statements::DestructureKind::Assign
+            if assigns && !self._assign_arity(n, t) {
+                return n
+            }
+
             self._bind_list(&n->bindings, t, n->value)
-            self._reject_array_parts(&n->bindings)
+            self._reject_array_parts(&n->bindings, assigns)
             return n
         }
 

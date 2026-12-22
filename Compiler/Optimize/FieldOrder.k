@@ -90,6 +90,26 @@ pub fn field_order_size(const order:  [usize],
     return field_order_round(off, al)
 }
 
+/// A field free to move, keyed for the pick: widest alignment first, then
+/// largest size, then declared first.
+struct PickField {
+    var align: u64
+    var size:  u64
+    var at:    usize
+}
+
+fn pick_before(a: *const PickField, b: *const PickField) -> Ordering {
+    if a->align != b->align {
+        return b->align <=> a->align
+    }
+
+    if a->size != b->size {
+        return b->size <=> a->size
+    }
+
+    return a->at <=> b->at
+}
+
 /// The order the fields are placed in from offset `start` (file header).
 /// `kinds` is field_free() or field_barrier() per field.
 pub fn field_order_pick(const kinds:  [u8],
@@ -112,33 +132,47 @@ pub fn field_order_pick(const kinds:  [u8],
             to += 1
         }
 
-        var placed: [u8]
+        var rest: [PickField]
         for var i: usize = from; i < to; ++i {
-            placed.push(0)
+            rest.push(PickField { align: aligns[i], size: sizes[i], at: i })
         }
 
-        for var n: usize = from; n < to; ++n {
+        rest.sort_by(pick_before)
+
+        // Fields of one alignment pad alike at any offset, so only the first
+        // unplaced one of each alignment's run can be the next pick.
+        var head: [usize]
+        var end:  [usize]
+        for var i: usize = 0; i < rest.size(); ++i {
+            if i == 0 || rest[i].align != rest[i - 1].align {
+                head.push(i)
+                end.push(i)
+            }
+
+            end[end.size() - 1] = i + 1
+        }
+
+        for var n: usize = 0; n < rest.size(); ++n {
             var best     = usize::MAX
             var pad: u64 = 0
-            for var i: usize = from; i < to; ++i {
-                if placed[i - from] != 0 {
+
+            // the runs are widest first: a tie in padding keeps the widest
+            for var r: usize = 0; r < head.size(); ++r {
+                if head[r] == end[r] {
                     continue
                 }
 
-                var p = field_order_round(off, aligns[i]) - off
-                if best == usize::MAX
-                    || p < pad
-                    || (p == pad
-                        && (aligns[i] > aligns[best]
-                            || (aligns[i] == aligns[best] && sizes[i] > sizes[best]))) {
-                    best = i
+                var p = field_order_round(off, rest[head[r]].align) - off
+                if best == usize::MAX || p < pad {
+                    best = r
                     pad  = p
                 }
             }
 
-            placed[best - from] = 1
-            out.push(best)
-            off = off + pad + sizes[best]
+            var k = head[best]
+            head[best] += 1
+            out.push(rest[k].at)
+            off = off + pad + rest[k].size
         }
 
         from = to

@@ -159,6 +159,7 @@ import AST::Node::Expressions::{
     CallExpr,
     OpRewrite,
     SubscriptExpr,
+    TupleLiteralExpr,
     TypeCastExpr,
     UnaryOperatorExpr,
     UnwrapExpr,
@@ -5189,6 +5190,15 @@ pub class <T: type> OperatorTyping {
             var *lv? = if (ls != &null) => (as_lane(ls->base->type_)) else => &null
             if lv != &null {
                 msg = f"cannot assign to a lane of a temporary '{lv->spelling()}'"
+            }
+
+            // NameResolution rewrote the statement form (TupleAssignDesugar),
+            // so a tuple of places left here is one used as a value.
+            if k == TokenKind::OpEqual
+                && isa_and_present<TupleLiteralExpr>(
+                    self.dyn()->tu.strip_parens(n->lhs),
+                ) {
+                msg = "a tuple of places is assigned only by a statement of its own, which has no value"
             }
 
             self.dyn()->fail(n, DiagID::SC071E, msg)

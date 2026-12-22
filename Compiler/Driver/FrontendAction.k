@@ -177,6 +177,10 @@ import Driver::CompilerInstance::CompilerInstance
 import Driver::CompilerLink
 import Driver::CompilerNative
 import Driver::CompilerRecovery
+import Driver::InputKinds::{
+    InputClass,
+    classify_input,
+}
 import Driver::ObjectCache::ObjectCache
 import Driver::Progress::{
     PROGRESS_CODEGEN,
@@ -224,6 +228,12 @@ import Preprocessor::PreprocessorSymbolTable::PreprocessorSymbolTable
 import Resolution::ImportProbe::ImportResolver
 import Resolution::ModulePath::ModulePath
 import Sema::Check::EffectPropagation::EffectTable
+import Sema::Check::MemberSpecOverlap::{
+    SpecOverlap,
+    member_spec_overlaps,
+    overlap_place,
+    report_overlap,
+}
 import Sema::Incremental::Facts::{
     FileDeps,
     FileFacts,
@@ -246,6 +256,7 @@ import Sema::SemaContext::{
     OnceMention,
     SemaContext,
     SemaPhase,
+    imports_walk,
 }
 import Sema::SemaDump::SemaDump
 import Sema::Type::LaneRules::{
@@ -308,6 +319,9 @@ pub class FrontendAction {
     priv var _rearmed_was: [string]         ///< parallel: what each was, for the reason
     /// More about the last refresh()'s refusal (which instance), for a log.
     pub var refresh_detail: string = ""
+    /// The files the last _check_spec_overlaps reported in: a refresh() may
+    /// report in one an earlier slice re-checked.
+    pub var overlap_files: [string]
 
     /// A live check that re-checks an edit's files in SLICES
     /// (LiveCheck::two_tier): retract() is called once for the whole
@@ -1550,6 +1564,7 @@ pub class FrontendAction {
             group_rank(rank_base, ngroups),
         )
 
+        self._check_spec_overlaps()
         if fe->print_imports {
             self._dump_overlays()
         }
@@ -2074,11 +2089,122 @@ pub class FrontendAction {
             }
         }
 
+        self._check_spec_overlaps()
         if (!self.tiered) && ((!fe->dump_interface.is_empty()) || (!fe->dump_deps.is_empty())) {
             self._dump_incremental(fe->dump_interface, fe->dump_deps)
         }
 
         return ""
+    }
+
+    /// SC333E for every class method whose specializations are all known
+    /// (MemberSpecOverlap). Driver thread, after the last import group: the
+    /// files that specialize one method need not import each other, so no
+    /// group's own Sema sees them all. An overlap is reported in the file of
+    /// the specialization it names, and once: that one is then poisoned.
+    priv fn _check_spec_overlaps(self) {
+        self.overlap_files.clear()
+        var *insts               = self._global_scope->instances()
+        var prims: [*Decl]
+        var found: [SpecOverlap]
+        insts->fn_spec_primaries(&prims)
+        for var i: usize = 0; i < prims.size(); ++i {
+            var here: [SpecOverlap]
+            member_spec_overlaps(prims[i], insts, &here)
+            if here.is_empty() || !self._specs_known(Speller::fid_of(prims[i])) {
+                continue
+            }
+
+            for *o in here {
+                found.push(*o)
+            }
+        }
+
+        // the registry's order follows addresses
+        found.sort_by(
+            fn (a: *const SpecOverlap, b: *const SpecOverlap) || -> Ordering = overlap_place(a) <=> overlap_place(b),
+        )
+
+        var unsafe *fdc = unsafe (self._ci->invocation()->frontend.file_diags as unsafe *FileDiagConsumer)
+        for *o in found {
+            var *ctx? = self._global_scope->get_context(
+                Speller::fid_of(o->spec),
+            )
+
+            if ctx == &null {
+                continue
+            }
+
+            var name = ctx->sm->get_filename(ctx->fid)
+            if fdc != &null {
+                fdc->enter(name)
+            }
+
+            report_overlap(o, &ctx->diag_sink)
+            ctx->diag_sink.drain_into(self._ci->diag(), ctx->sm)
+            if fdc != &null {
+                fdc->current = ""
+            }
+
+            ctx->sema_errored = true
+            self._clean_closure.clear()
+            o->spec->poison()
+            if !(name in self.overlap_files) {
+                self.overlap_files.push(name.copy())
+            }
+        }
+    }
+
+    /// Every file that can specialize a method of a class file `home`
+    /// declares has paired its specializations. Such a file imports `home`; one
+    /// that stopped before its types resolved, that a live check has yet to
+    /// re-check, or that is a later input of the batch may hold the
+    /// specialization that resolves an overlap. This action generating
+    /// `home`'s code settles it as far as the inputs go: the bodies are
+    /// written now.
+    priv fn _specs_known(self, home: u32) -> bool {
+        for var fid: u32 in self._global_scope->all_fids() {
+            var *ctx? = self._global_scope->get_context(fid)
+            if ctx == &null || ctx->tu == &null || ctx->sema_typed || unwrap!(ctx->tu)->is_foreign {
+                continue
+            }
+
+            if fid == home || imports_walk(self._global_scope, fid, home, false) {
+                return false
+            }
+        }
+
+        var *inv = self._ci->invocation()
+        if self._ci->kairo_only_input_count() < 2
+            || (!inv->frontend.stops_at_sema()
+                && self._ci->diag()->error_count() == self.errors_at_start
+                && home in self._fids) {
+            return true
+        }
+
+        for var i: usize = 0; i < inv->input_files.size(); ++i {
+            if classify_input(inv->input_files[i], inv->input_lang(i)).cls != InputClass::Kairo {
+                continue
+            }
+
+            var fid = self._ci->sm()->find_fid(Path(inv->input_files[i]))
+            if fid == u32::MAX {
+                continue
+            }
+
+            var *ctx? = self._global_scope->get_context(fid)
+            if ctx != &null && ctx->tu != &null {
+                continue
+            }
+
+            // reach() leaves out the prelude, which every file imports
+            if self._global_scope->is_builtin_fid(home)
+                || home in unwrap!(self._ci->pp())->reach(fid) {
+                return false
+            }
+        }
+
+        return true
     }
 
     /// every slice of a tiered re-check is done: what refresh()
@@ -2356,6 +2482,15 @@ pub class FrontendAction {
     /// before `set` is re-read: its files are taken out of the
     /// build-wide stores that outlive a tree.
     pub fn retract(self, const set: [u32]) -> RetractStats {
+        // their specializations leave the registry below, so they are not
+        // known again until each file is re-checked (_specs_known)
+        for var f: u32 in set {
+            var *ctx? = self._global_scope->get_context(f)
+            if ctx != &null {
+                ctx->sema_typed = false
+            }
+        }
+
         // The layouts the set's records have, while its facts are the old
         // ones: a slice compares against them whenever it runs.
         if self.tiered {
@@ -3102,7 +3237,9 @@ pub class FrontendAction {
             sema_sub(9, 0)
             effects->reset()
             for var i: usize = 0; i < sems.size(); ++i {
-                if (sems[i]->sc.phase as u8) >= (SemaPhase::Typed as u8) {
+                var typed = (sems[i]->sc.phase as u8) >= (SemaPhase::Typed as u8)
+                sems[i]->sc.ctx->sema_typed = typed
+                if typed {
                     effects->add_tu(&sems[i]->sc)
                 }
             }

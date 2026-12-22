@@ -646,6 +646,52 @@ priv fn _tu_of(g: *GlobalDisambigTable, fid: u32) -> *TranslationUnit? {
     return c->tu
 }
 
+/// SemaContext::imports_reach by a walk of the import edges, for a caller
+/// that holds no SemaContext.
+pub fn imports_walk(g: *GlobalDisambigTable, from: u32, target: u32, pub_only: bool) -> bool {
+    var *start? = _tu_of(g, from)
+    if start == &null {
+        return false
+    }
+
+    var seen                     = llvm::DenseSet<u64>()
+    var work: [*TranslationUnit]
+    work.push(start)
+    seen.insert(from as u64)
+    while !work.is_empty() {
+        var *t = work[work.size() - 1]
+        work.pop()
+        for var i: usize = 0; i < t->import_edges.size(); ++i {
+            var *ed = t->import_edges.get(i)
+            if is_null_addr(ed) {
+                continue
+            }
+
+            if pub_only {
+                var *eid? = dyn_cast_if_present<ImportDecl>(ed->decl)
+                if eid == &null || !eid->is_public() || eid->has_ffi_linkage() {
+                    continue
+                }
+            }
+
+            if ed->target_fid == target {
+                return true
+            }
+
+            if !seen.insert(ed->target_fid as u64).second {
+                continue
+            }
+
+            var *nt? = _tu_of(g, ed->target_fid)
+            if nt != &null {
+                work.push(nt)
+            }
+        }
+    }
+
+    return false
+}
+
 pub class SemaContext {
     pub var ctx:   *ASTContext          = unset_ptr<ASTContext>()
     pub var tu:    *TranslationUnit?
@@ -1257,47 +1303,7 @@ pub class SemaContext {
             }
         }
 
-        var *start? = self.tu_of_fid(from)
-        if start == &null {
-            return false
-        }
-
-        var seen                     = llvm::DenseSet<u64>()
-        var work: [*TranslationUnit]
-        work.push(start)
-        seen.insert(from as u64)
-        while !work.is_empty() {
-            var *t = work[work.size() - 1]
-            work.pop()
-            for var i: usize = 0; i < t->import_edges.size(); ++i {
-                var *ed = t->import_edges.get(i)
-                if is_null_addr(ed) {
-                    continue
-                }
-
-                if pub_only {
-                    var *eid? = dyn_cast_if_present<ImportDecl>(ed->decl)
-                    if eid == &null || !eid->is_public() || eid->has_ffi_linkage() {
-                        continue
-                    }
-                }
-
-                if ed->target_fid == target {
-                    return true
-                }
-
-                if !seen.insert(ed->target_fid as u64).second {
-                    continue
-                }
-
-                var *nt? = self.tu_of_fid(ed->target_fid)
-                if nt != &null {
-                    work.push(nt)
-                }
-            }
-        }
-
-        return false
+        return !is_null_addr(self.g) && imports_walk(self.g, from, target, pub_only)
     }
 
     pub fn require_phase(self, min: SemaPhase) {

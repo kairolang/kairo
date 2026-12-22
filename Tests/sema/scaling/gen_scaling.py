@@ -21,6 +21,12 @@ import sys
 MAIN = "fn main() -> i32 { return 0 }"
 
 
+def record(n, ty, value, head="struct C {", at="C", pre=""):
+    """A literal of a record of `n` fields, field i typed ty(i) and given value(i)."""
+    return (f"{pre}{head}\n{lines(n, lambda i: f'    var x{i}: {ty(i)}')}\n}}\n"
+            + f"fn f() -> i32 {{\n    var c = {at} {{\n{lines(n, lambda i: f'        x{i}: {value(i)},')}\n    }}\n    return 0\n}}")
+
+
 def lines(n, f, sep="\n"):
     return sep.join(f(i) for i in range(n))
 
@@ -88,6 +94,14 @@ SHAPES = {
                lambda i: f"    case .V{i} {{ return {i} }}", ""),
     "struct_literal": lambda n: f"struct C {{\n{lines(n, lambda i: f'    var x{i}: i32')}\n}}\n"
     + f"fn f() -> i32 {{\n    var c = C {{\n{lines(n, lambda i: f'        x{i}: {i},')}\n    }}\n    return c.x0\n}}",
+    # the same, of four widths, so the record is stored in another order
+    "record_mixed": lambda n: record(n, lambda i: ("u8", "u64", "u16", "i32")[i % 4], lambda i: 1),
+    # every other field zero-sized, so the field after it is placed by a stamp
+    "record_zst": lambda n: record(n, lambda i: "Z" if i % 2 else "u64",
+                                   lambda i: "Z {}" if i % 2 else 1, pre="struct Z {}\n"),
+    # a generic record with a parameter's field among the fixed ones
+    "record_generic": lambda n: record(n, lambda i: "i32" if i % 100 else "T", lambda i: 1,
+                                       head="struct <T> C {", at="C<i32>"),
     "concat": lambda n: "fn f() -> string {\n    return (string(\"a\")\n"
     + lines(n, lambda i: f'        + "line {i}"')
     + ")\n}",

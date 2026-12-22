@@ -1075,6 +1075,14 @@ pub class LiveCheck {
             self.rechecked.push(n.copy())
         }
 
+        // This slice settled an overlap whose report is in a file an earlier
+        // slice re-checked: its diagnostics changed too.
+        for *n in unwrap!(self._action)->overlap_files {
+            if !(*n in self.rechecked) {
+                self.rechecked.push(n->copy())
+            }
+        }
+
         return ""
     }
 

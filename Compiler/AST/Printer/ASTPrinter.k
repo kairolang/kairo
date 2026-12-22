@@ -2024,7 +2024,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     }
 
     priv fn _s_destructure(self, stmt: *Statements::DestructuringDeclStmt) {
-        var is_tuple = stmt->kind_ == Statements::DestructureKind::Tuple
+        var is_tuple = stmt->kind_ != Statements::DestructureKind::Struct
         self.p.paint(Color::Keyword, (if (stmt->leading_is_const) => ("const ") else => "var "))
         self.p.paint(Color::Punct, (if (is_tuple) => ("(") else => "{"))
         self._src_binding_list(stmt->bindings)
@@ -5349,10 +5349,10 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     priv fn _ds_destructure(self, stmt: *Statements::DestructuringDeclStmt, is_last: bool) {
         self._head("DestructuringDeclStmt", is_last)
         self.p.put(" ")
-        self.p.paint(Color::Dim, (if (stmt->kind_ == Statements::DestructureKind::Tuple) => ("tuple ") else => "struct "))
+        self.p.paint(Color::Dim, (if (stmt->kind_ != Statements::DestructureKind::Struct) => ("tuple ") else => "struct "))
         self.p.paint(Color::Keyword, (if (stmt->leading_is_const) => ("const") else => "var"))
         self.p.put(" ")
-        var is_tuple = stmt->kind_ == Statements::DestructureKind::Tuple
+        var is_tuple = stmt->kind_ != Statements::DestructureKind::Struct
         self.p.paint(Color::Punct, (if (is_tuple) => ("(") else => "{"))
         self._src_binding_list(stmt->bindings)
         self.p.paint(Color::Punct, (if (is_tuple) => (")") else => "}"))

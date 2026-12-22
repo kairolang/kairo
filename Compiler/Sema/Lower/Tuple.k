@@ -4,6 +4,9 @@
 /// so where ExprTyper left the tuple-shaped nodes: a literal
 /// becomes the record's initializer, an index step becomes the field
 /// it already names, a destructuring becomes one local per binder.
+/// TupleAssignDesugar, run by NameResolution, is the other half of
+/// destructuring: `(a, b) = e` becomes hidden binders and plain
+/// assignments, so this pass lowers its binders like written ones.
 ///
 ///   \detail
 ///     TypeResolve canonicalized every `(A, B)` to `record(Tuple2, [A, B])`,
@@ -55,6 +58,7 @@
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
+import AST::ExprFacts::strip_parens
 import AST::LangItems::tuple_field_name
 import AST::Node::Base::{
     Decl,
@@ -71,30 +75,45 @@ import AST::Node::Casting::{
     cast,
     dyn_cast,
     dyn_cast_if_present,
+    isa,
 }
 import AST::Node::Declarations::{
     FieldDecl,
+    StorageClass,
     VariableDecl,
 }
 import AST::Node::Expressions::{
+    AssignOperatorExpr,
+    BinaryOperatorExpr,
     CastMode,
     InitField,
+    ListLiteralExpr,
     MatchExpr,
     NamedInitializerExpr,
     TupleLiteralExpr,
+    UnaryOperatorExpr,
 }
 import AST::Node::PrimaryExpressions::{
+    BooleanLiteralExpr,
     ChainExpr,
+    CharacterLiteralExpr,
+    FloatingLiteralExpr,
+    IntegerLiteralExpr,
     NamedIdentExpr,
+    NullLiteralExpr,
+    StringLiteralExpr,
 }
 import AST::Node::Statements::{
+    Binding,
     BindingShorthand,
     DeclStmt,
     DestructureKind,
     DestructuringDeclStmt,
+    ExpressionStmt,
     MatchStmt,
 }
 import AST::Visitor::ASTWriter::ASTWriter
+import Location::SourceRange::SourceRange
 import Sema::Lower::LowerStep::LowerStep
 import Sema::Lower::LowerSynth::LowerSynth
 import Sema::SemaContext::{
@@ -104,6 +123,243 @@ import Sema::SemaContext::{
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
 import Support::NullAddr::is_null_addr
+import Token::Token::Token
+import Token::TokenKind::TokenKind
+
+/// The statement `(a, b) = e`, rewritten before names are bound:
+///
+///     (a, b) = f()    ->    { var (x, y) = f(); a = x; b = y }
+///
+/// with hidden `x` and `y`. Every part of the value is in a hidden local
+/// before the first place is written, so `(a, b) = (b, a)` swaps, and each
+/// write is an ordinary assignment: its checks, its move and the old
+/// value's destructor are those of `a = x`. A literal tuple is taken apart
+/// element by element, and an element made of literals alone is assigned
+/// as written, so it takes its place's type as in `a = 0`. `_` writes
+/// nothing; a nested tuple of places takes its part apart the same way.
+pub class TupleAssignDesugar {
+    priv var _sc:     *SemaContext
+    priv var _synth:  LowerSynth
+    priv var _eq:     Token        ///< the written `=`
+    priv var _values: [*Stmt]      ///< the hidden locals, in written order
+    priv var _writes: [*Stmt]      ///< the assignments, in written order
+
+    fn TupleAssignDesugar(self, sc: *SemaContext, eq: Token) {
+        self._sc    = sc
+        self._synth = LowerSynth(sc)
+        self._eq    = eq
+    }
+
+    /// The block that does the statement `s`; null when `s` is no
+    /// assignment to a tuple of places.
+    pub static fn rewrite(sc: *SemaContext, s: *Stmt) -> *Stmt? {
+        var *es? = dyn_cast<ExpressionStmt>(s)
+        if es == &null || is_null_addr(es->expr) {
+            return &null
+        }
+
+        var *asg? = dyn_cast<AssignOperatorExpr>(es->expr)
+        if asg == &null || asg->op_token.kind != TokenKind::OpEqual {
+            return &null
+        }
+
+        var *places? = dyn_cast_if_present<TupleLiteralExpr>(
+            strip_parens(asg->lhs),
+        )
+
+        if places == &null || places->elements.size() < 2 {
+            return &null
+        }
+
+        var d = TupleAssignDesugar(sc, asg->op_token)
+        d._split(places, asg->rhs)
+        for var i: usize = 0; i < d._writes.size(); ++i {
+            d._values.push(d._writes[i])
+        }
+
+        return d._synth.block(s->range, d._values)
+    }
+
+    priv fn _split(self, places: *TupleLiteralExpr, value: *Expr) {
+        var *lit? = dyn_cast_if_present<TupleLiteralExpr>(strip_parens(value))
+        var count = places->elements.size()
+        // Another arity is left to the typing of the whole value.
+        if lit == &null || lit->elements.size() != count {
+            self._destructure(places, value)
+            return
+        }
+
+        for var i: usize = 0; i < count; ++i {
+            var *place  = places->elements[i]
+            var *elem   = lit->elements[i]
+            var *inner? = dyn_cast<TupleLiteralExpr>(place)
+            if inner != &null {
+                self._split(inner, elem)
+                continue
+            }
+
+            var discard = self._is_discard(place)
+            if TupleAssignDesugar::_literals_only(elem) {
+                if !discard {
+                    self._write(place, elem)
+                }
+
+                continue
+            }
+
+            var *vd = self._hidden(elem->range)
+            vd->init = elem
+            self._values.push(DeclStmt::create(self._sc->ctx, elem->range, vd))
+            if !discard {
+                self._write(place, self._read(vd, elem->range))
+            }
+        }
+    }
+
+    /// `var (x, _, y) = value` with hidden binders, then the write of each.
+    priv fn _destructure(self, places: *TupleLiteralExpr, value: *Expr) {
+        var count = places->elements.size()
+
+        var bindings: llvm::SmallVector<Binding, 4>
+        for var i: usize = 0; i < count; ++i {
+            var b = Binding{}
+            b.name       = &null
+            b.range      = places->elements[i]->range
+            b.is_discard = self._is_discard(places->elements[i])
+            if !b.is_discard {
+                var *vd = self._hidden(value->range)
+                b.name = NamedIdentExpr::create(
+                    self._sc->ctx,
+                    value->range,
+                    vd->name,
+                )
+
+                b.decl = vd
+            }
+
+            bindings.push_back(b)
+        }
+
+        var *node = DestructuringDeclStmt::create(
+            self._sc->ctx,
+            value->range,
+            DestructureKind::Assign,
+            value,
+            false,
+        )
+
+        node->bindings.from_buf(bindings.data(), bindings.size(), self._sc->ctx)
+        self._values.push(node)
+
+        for var i: usize = 0; i < count; ++i {
+            var *b = node->bindings.get(i)
+            if b->is_discard {
+                continue
+            }
+
+            var *place  = places->elements[i]
+            var *read   = self._read(unwrap!(b->decl), value->range)
+            var *inner? = dyn_cast<TupleLiteralExpr>(place)
+            if inner != &null {
+                self._split(inner, read)
+            } else {
+                self._write(place, read)
+            }
+        }
+    }
+
+    priv fn _hidden(self, at: SourceRange) -> *VariableDecl {
+        var *vd = VariableDecl::create(
+            self._sc->ctx,
+            at,
+            self._synth.fresh(at, "asg"),
+            StorageClass::Var,
+        )
+
+        vd->is_implicit = true
+        return vd
+    }
+
+    /// An unbound use of `vd`: NameResolution binds it like a written one.
+    priv fn _read(self, vd: *VariableDecl, at: SourceRange) -> *Expr {
+        return NamedIdentExpr::create(self._sc->ctx, at, vd->name)
+    }
+
+    priv fn _write(self, place: *Expr, value: *Expr) {
+        var *asg = AssignOperatorExpr::create(
+            self._sc->ctx,
+            place->range,
+            place,
+            value,
+            self._eq,
+        )
+
+        self._writes.push(
+            ExpressionStmt::create(self._sc->ctx, place->range, asg),
+        )
+    }
+
+    priv fn _is_discard(self, place: *Expr) -> bool {
+        var *id? = dyn_cast<NamedIdentExpr>(place)
+        return id != &null && self._sc->ctx->get_spelling(unwrap!(id)->name) == "_"
+    }
+
+    /// `e` reads no variable and calls nothing, so it may be evaluated
+    /// after places are written.
+    static fn _literals_only(e: *Expr) -> bool {
+        var *x? = strip_parens(e)
+        if x == &null {
+            return false
+        }
+
+        var *u? = dyn_cast<UnaryOperatorExpr>(x)
+        if u != &null {
+            var k = u->op_token.kind
+            return (k == TokenKind::OpMinus || k == TokenKind::OpTilde || k == TokenKind::OpExclaim)
+                && TupleAssignDesugar::_literals_only(u->operand)
+        }
+
+        var *bin? = dyn_cast<BinaryOperatorExpr>(x)
+        if bin != &null {
+            return TupleAssignDesugar::_literals_only(bin->lhs)
+                && TupleAssignDesugar::_literals_only(bin->rhs)
+        }
+
+        var *tup? = dyn_cast<TupleLiteralExpr>(x)
+        if tup != &null {
+            for var i: usize = 0; i < tup->elements.size(); ++i {
+                if !TupleAssignDesugar::_literals_only(tup->elements[i]) {
+                    return false
+                }
+            }
+
+            return true
+        }
+
+        var *list? = dyn_cast<ListLiteralExpr>(x)
+        if list != &null {
+            for var i: usize = 0; i < list->elements.size(); ++i {
+                if !TupleAssignDesugar::_literals_only(list->elements[i]) {
+                    return false
+                }
+            }
+
+            return list->repeat_count == &null
+                || TupleAssignDesugar::_literals_only(unwrap!(list->repeat_count))
+        }
+
+        var *str? = dyn_cast<StringLiteralExpr>(x)
+        if str != &null {
+            return str->parts.size() == 0
+        }
+
+        return isa<IntegerLiteralExpr>(x)
+            || isa<FloatingLiteralExpr>(x)
+            || isa<BooleanLiteralExpr>(x)
+            || isa<CharacterLiteralExpr>(x)
+            || isa<NullLiteralExpr>(x)
+    }
+}
 
 pub class TupleLowering derives ASTWriter<TupleLowering> {
     pub var  sc:    *SemaContext

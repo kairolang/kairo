@@ -3165,6 +3165,8 @@ codegen/tuple_index_dependent.k	tuples	generics.unbounded,class.crtp
 codegen/tuple_index_dependent_reject.k	tuples	generics.unbounded
 codegen/tuple_literal_elementwise.k	tuples	conv.user,expr.calls
 codegen/tuple_literal_implicit_op_as.k	tuples	conv.user
+codegen/tuples/assign_pattern_run.k	tuples	stmt.bindings,move.check,life.destruction
+codegen/tuples/assign_pattern_script_run.k	tuples	script
 codegen/tuples/assign_whole_and_element_run.k	tuples	stmt.bindings
 codegen/tuples/basic.k	tuples	move.check,iter.for-loops
 codegen/tuples/emit.k	tuples	cg.plan,cxx.view
@@ -4845,6 +4847,8 @@ sema/check/member_requires_call.k	requires	resolve.members,generics.instantiatio
 sema/check/member_requires_generic_caller.k	requires	resolve.members,iface.conformance
 sema/check/member_requires_impl_bound.k	requires	iface.conformance,generics.instantiation
 sema/check/member_requires_not_met_call.k	requires	iface.conformance
+sema/check/member_spec_overlap_check.k	generics.specialization	generics.instantiation
+sema/check/member_spec_overlap_files.k	generics.specialization	mod.import-forms
 sema/check/member_spec_refused.k	generics.specialization	sema.unsupported,class.virtual
 sema/check/member_template_depth.k	generics.instantiation	lang.gates
 sema/check/missing_return.k	stmt.bindings	match.patterns,flow.control,panic.sets
@@ -5032,6 +5036,7 @@ sema/check/transfer_ctor.k	life.special-members	attrs,cxx.view
 sema/check/transfer_ctor_err.k	life.special-members	attrs
 sema/check/transfer_out_of_line.k	resolve.redecl	class.out-of-line,life.special-members
 sema/check/trivial_transfer.k	life.special-members	move.copy,attrs
+sema/check/tuple_assign_reject.k	tuples	stmt.bindings,move.check
 sema/check/tuple_element_no_eq.k	tuples	iface.conformance
 sema/check/tuple_eq_eval.k	tuples	eval.constants
 sema/check/tuple_eq_generic_bound.k	tuples	iface.conformance,generics.instantiation
@@ -6002,6 +6007,7 @@ sema/incremental/replay_overlay.k	incr.sema	-
 sema/incremental/replay_prefer.k	incr.sema	-
 sema/incremental/replay_rearm.k	incr.sema	iface.conformance,generics.instantiation
 sema/incremental/replay_scenarios.k	incr.sema	generics.instantiation,eval.constants
+sema/incremental/replay_spec_overlap.k	incr.sema	generics.specialization
 sema/incremental/replay_two_tier.k	incr.sema	-
 sema/lanes/bitcast_operands.k	types.lanes	intrinsics,eval.constants
 sema/lanes/conversions.k	types.lanes	conv.casts,match.patterns,ops.subscript
@@ -6462,6 +6468,7 @@ sema/scaling/narrowed_loops.k	null.narrowing	flow.control
 sema/scaling/override_methods.k	class.virtual	panic.sets
 sema/scaling/struct_literal_checks.k	expr.literals	resolve.visibility
 sema/scaling/struct_literal_fields.k	expr.literals	-
+sema/scaling/struct_literal_layout.k	layout.records	layout.zst,expr.literals
 sema/scenarios/01_bind_shadow.k	resolve.names	stmt.bindings,iter.for-loops
 sema/scenarios/02_generic_self.k	resolve.members	generics.instantiation,resolve.types
 sema/scenarios/03_spec_explicit.k	generics.specialization	extend,resolve.members

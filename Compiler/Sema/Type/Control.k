@@ -39,6 +39,7 @@
 
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
+ffi "c++" import "llvm/ADT/DenseMap.h"
 ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::ASTSupport::{
@@ -1791,6 +1792,8 @@ pub class <T: type> ControlTyping {
 
         var dc = NameLookup::context_of(body)
         var ok = true
+        // where each field was first given
+        var given: llvm::DenseMap<*FieldDecl, usize>
         for var i: usize = 0; i < fields.size(); ++i {
             var *f                  = fields.get(i)
             var spelled             = self.dyn()->sc->ctx->get_spelling(f->name)
@@ -1812,22 +1815,14 @@ pub class <T: type> ControlTyping {
 
             // A field given twice: C++ keeps the last initializer and never
             // runs the others, so a value moved into one would be lost.
-            var as_decl: *Decl? = fd
-            var dup             = usize::MAX
-            for var j: usize = 0; j < i; ++j {
-                if fields.get(j)->field_decl == as_decl {
-                    dup = j
-                    break
-                }
-            }
-
-            if dup != usize::MAX {
+            var first = given.try_emplace(unwrap!(fd), i)
+            if !first.second {
                 self.dyn()->type_of(f->value, &null)
                 self._given_twice(
                     spelled,
                     self.dyn()->tu.decl_name(d),
                     f->range,
-                    fields.get(dup)->range,
+                    fields.get(first.first->second)->range,
                     false,
                 )
 

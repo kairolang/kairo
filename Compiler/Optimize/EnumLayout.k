@@ -133,6 +133,7 @@ ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 ffi "c++" import "clang/AST/DeclCXX.h" // the layout twins' QualType (foreign mode)
 ffi "c++" import "clang/AST/Type.h"
+ffi "c++" import "llvm/ADT/DenseMap.h"
 ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::ASTSupport::{
@@ -382,6 +383,26 @@ pub class TwinMemo {
 pub fn cxx_hidden_field(f: *Declarations::FieldDecl) -> bool {
     return !f->is_public()
         && (f->has_visibility() || default_visibility_of(f) != VisibilityKind::Public)
+}
+
+/// The position in `fields` of each field of `stored` found there, in the
+/// order of `stored`.
+pub fn stored_positions(const fields: [*Declarations::FieldDecl],
+                        stored:       FrozenList<*Declarations::FieldDecl>) -> [usize] {
+    var at: llvm::DenseMap<*Declarations::FieldDecl, usize>
+    for var k: usize = 0; k < fields.size(); ++k {
+        at.try_emplace(fields[k], k)
+    }
+
+    var out: [usize]
+    for var i: usize = 0; i < stored.size(); ++i {
+        var it = at.find(unsafe (stored[i] as unsafe *Declarations::FieldDecl))
+        if it != at.end() {
+            out.push(it->second)
+        }
+    }
+
+    return out
 }
 
 /// "No answer": a niche count that depends on what only C++ instantiates.
@@ -1422,74 +1443,71 @@ pub class EnumLayoutQuery {
         return run
     }
 
-    /// `f`'s stamp in the generic pattern `pat` (FieldDecl::zst_next_like):
-    /// the fields zst_run_before gives it, for a pattern instance_walk lays
-    /// out. Empty anywhere else.
-    pub fn pattern_run(self,
-                       pat: *Decl?,
-                       f:   *Declarations::FieldDecl) -> [*Declarations::FieldDecl] {
-        var out:     [*Declarations::FieldDecl]
-        var *fields?                            = self._pattern_fields(pat)
-        if fields == &null {
-            return out
-        }
-
-        var fl: [*Declarations::FieldDecl]
-        var k                              = usize::MAX
-        for var i: usize = 0; i < fields->size(); ++i {
-            var *g = (*fields)[i]
-            if is_null_addr(g) || g->is_static() {
-                continue
+    /// Stamps every per-object field of the record `d` with what puts it
+    /// at its offset past zero-sized fields, which do not move it: one walk
+    /// of the whole record, never one per field. A generic pattern (or
+    /// partial specialization) gets zst_next_like, the fields zst_run_before
+    /// gives each field, decided for every instance. Any other record
+    /// record_walk lays out gets zst_next_align, the alignment that puts a
+    /// field at its offset (0 where it is there already), and zst_offset on
+    /// each field the layout overlaps (zst_field_form not Plain). A record
+    /// with no overlapped field keeps its defaults.
+    pub fn stamp_zst_fields(self, d: *Decl) {
+        if decl_generic_params(d).size() > 0 {
+            var *fields? = self._pattern_fields(d)
+            if fields == &null {
+                return
             }
 
-            if g == f {
-                k = fl.size()
+            var fl: [*Declarations::FieldDecl]
+            for var i: usize = 0; i < fields->size(); ++i {
+                var *g = (*fields)[i]
+                if !is_null_addr(g) && !g->is_static() {
+                    fl.push(g)
+                }
             }
 
-            fl.push(g)
+            for var k: usize = 0; k < fl.size(); ++k {
+                var run = self.zst_run_before(fl, k)
+                if run.is_empty() {
+                    continue
+                }
+
+                var b = ListBuilder<*Declarations::FieldDecl>(self.sc->ctx)
+                for var r: usize = 0; r < run.size(); ++r {
+                    b.push(fl[run[r]])
+                }
+
+                b.freeze_into(&fl[k]->zst_next_like)
+            }
+
+            return
         }
 
-        if k == usize::MAX {
-            return out
-        }
-
-        var run = self.zst_run_before(fl, k)
-        for var r: usize = 0; r < run.size(); ++r {
-            out.push(fl[run[r]])
-        }
-
-        return out
-    }
-
-    /// `f`'s stamp in the record `d` record_walk lays out
-    /// (FieldDecl::zst_next_align): the alignment that puts it at its
-    /// offset past zero-sized fields that do not move it, 0 where it is
-    /// there already.
-    pub fn next_field_align(self, d: *Decl?, f: *Declarations::FieldDecl) -> u64 {
-        // only a size-0 field (stored wrapped) leaves the next one behind
         var *fields? = self._plain_fields(d)
         if fields == &null {
-            return 0
+            return
         }
 
-        var any = false
-        for var i: usize = 0; i < fields->size() && !any; ++i {
+        var overlapped = false
+        for var i: usize = 0; i < fields->size() && !overlapped; ++i {
             var *g = (*fields)[i]
-            any = !is_null_addr(g) && zst_field_form(g) == ZstFieldForm::Wrapped
+            overlapped = !is_null_addr(g) && zst_field_form(g) != ZstFieldForm::Plain
         }
 
         var w = ZstWalk()
-        if !any || !self.record_walk(d, &w) {
-            return 0
+        if !overlapped || !self.record_walk(d, &w) {
+            return
         }
 
         for var i: usize = 0; i < w.fields.size(); ++i {
-            if w.fields[i] == f {
-                return w.need[i]
+            var *f = w.fields[i]
+            f->zst_next_align = w.need[i]
+            if zst_field_form(f) != ZstFieldForm::Plain {
+                f->zst_offset       = w.offs[i]
+                f->zst_offset_known = true
             }
         }
-
-        return 0
     }
 
     /// The fields of the generic pattern (or partial specialization) `pat`
@@ -2153,17 +2171,7 @@ pub class EnumLayoutQuery {
             return
         }
 
-        var stored         = decl_stored_fields(d)
-        var order: [usize]
-        for var i: usize = 0; i < stored.size(); ++i {
-            for var k: usize = 0; k < plan->fields.size(); ++k {
-                if plan->fields[k] == stored[i] {
-                    order.push(k)
-                    break
-                }
-            }
-        }
-
+        var order = stored_positions(plan->fields, decl_stored_fields(d))
         if order.size() == plan->fields.size() {
             plan->order     = order
             plan->reordered = true

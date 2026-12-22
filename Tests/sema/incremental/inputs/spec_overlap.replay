@@ -1,0 +1,12 @@
+# Tests/sema/incremental/replay_spec_overlap.k: inst.k is never edited, and is
+# where the overlap is reported.
+step overlaps
+replace s/args.k:::fn other(self):::fn <> m<i32>(self)
+step body_while_overlapping
+replace s/args.k:::return 2:::return 5
+step resolved
+replace s/both.k:::fn other_too(self):::fn <> m<i32>(self)
+step unresolved
+replace s/both.k:::fn <> m<i32>(self):::fn other_too(self)
+step gone
+replace s/args.k:::fn <> m<i32>(self):::fn other(self)

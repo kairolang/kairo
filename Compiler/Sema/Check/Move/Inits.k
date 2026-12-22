@@ -82,11 +82,13 @@ extend MoveCheck {
         self._init_owner = saved_io
         if n->init != &null {
             self._init_var = n
-            self._transfer(
-                n->init,
-                f"into '{self.sc->ctx->get_spelling(n->name)}'",
-                n->type_,
-            )
+            var into = f"into '{self.sc->ctx->get_spelling(n->name)}'"
+            // A compiler-made local is no name of the source.
+            if n->is_implicit {
+                into = "into the assigned places"
+            }
+
+            self._transfer(n->init, into, n->type_)
 
             self._init_var = &null
         }

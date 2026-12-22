@@ -65,10 +65,10 @@
 /// ------------------------------------------------------------------------ ///
 
 ffi "c++" import "Native/Types.hh"
+ffi "c++" import "llvm/ADT/DenseMap.h"
 
 import AST::ASTSupport::FrozenList
 import AST::DeclFacts::{
-    decl_generic_params,
     decl_is_imported,
     decl_is_instance,
     decl_stored_fields,
@@ -310,6 +310,8 @@ pub class ZstLowering derives ASTWriter<ZstLowering> {
     priv var _pre:       *CompoundStmt? = null
     priv var _pre_owner: *Decl?         = null
     priv var _in_pre:    bool           = false
+    /// The records whose fields are stamped (transform_field_decl).
+    priv var _laid: llvm::DenseMap<*Decl, bool>
 
     fn ZstLowering(self, sc: *SemaContext) {
         self.sc    = sc
@@ -1086,13 +1088,10 @@ pub class ZstLowering derives ASTWriter<ZstLowering> {
     /// A field the layout overlaps (zst_field_form not Plain) gets
     /// `@overlap`, the one fact the record printer reads; in a generic
     /// pattern a field decided per instance too, overlapping in the
-    /// instances where it is zero-sized. A wrapped field of a record Sema
-    /// lays out also gets its offset, the one `offsetof` answers. A generic
-    /// record's is its instance's.
-    ///
-    /// A field past zero-sized fields: what puts it at its offset, since
-    /// their members do not move it (FieldDecl::zst_next_align, or
-    /// zst_next_like in a generic pattern, decided for every instance).
+    /// instances where it is zero-sized. What puts a record's fields at
+    /// their offsets past zero-sized ones is stamped for the whole record at
+    /// the first of them (EnumLayoutQuery::stamp_zst_fields). A generic
+    /// record's offsets are its instance's.
     fn transform_field_decl(self, n: *FieldDecl) -> [*Decl] {
         var out = ASTWriter<ZstLowering>::transform_field_decl(self, n)
         if n->semantic_dc == &null || n->is_static() {
@@ -1102,35 +1101,16 @@ pub class ZstLowering derives ASTWriter<ZstLowering> {
         self.synth.overlap_stamp(n)
 
         var *owner? = unwrap!(n->semantic_dc)->owner_decl()
-        if decl_is_instance(owner) {
+        if owner == &null || decl_is_instance(owner) {
             return out
         }
 
-        var q = EnumLayoutQuery(self.sc)
-        q.instances = true
-        if decl_generic_params(owner).size() > 0 {
-            var run = q.pattern_run(owner, n)
-            if !run.is_empty() {
-                var b = ListBuilder<*FieldDecl>(self.sc->ctx)
-                for var i: usize = 0; i < run.size(); ++i {
-                    b.push(run[i])
-                }
-
-                b.freeze_into(&n->zst_next_like)
-            }
-
-            return out
-        }
-
-        n->zst_next_align = q.next_field_align(owner, n)
-        if zst_field_form(n) == ZstFieldForm::Plain {
-            return out
-        }
-
-        var off: u64 = 0
-        if q.field_offset(owner, n, &off) {
-            n->zst_offset       = off
-            n->zst_offset_known = true
+        // a layout reads declarations and types, which this pass leaves
+        // as they are: one stamp answers for every field of the record
+        if self._laid.try_emplace(unwrap!(owner), true).second {
+            var q = EnumLayoutQuery(self.sc)
+            q.instances = true
+            q.stamp_zst_fields(unwrap!(owner))
         }
 
         return out

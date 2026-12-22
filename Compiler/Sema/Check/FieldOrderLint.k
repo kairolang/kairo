@@ -161,7 +161,10 @@ import Diagnostic::Code::DiagCode
 import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
-import Optimize::EnumLayout::EnumLayoutQuery
+import Optimize::EnumLayout::{
+    EnumLayoutQuery,
+    stored_positions,
+}
 import Optimize::FieldOrder::{
     field_free,
     field_order_declared,
@@ -812,17 +815,7 @@ pub class FieldOrderLint {
     /// The order `v`'s payload struct stores `fields` (its payload, as
     /// declared) in, as positions in `fields`.
     priv fn _stored(self, v: *EnumVariantDecl, const fields: [*FieldDecl]) -> [usize] {
-        var out:   [usize]
-        var stored         = variant_stored_payload(v)
-        for var i: usize = 0; i < stored.size(); ++i {
-            for var k: usize = 0; k < fields.size(); ++k {
-                if fields[k] == stored[i] {
-                    out.push(k)
-                    break
-                }
-            }
-        }
-
+        var out = stored_positions(fields, variant_stored_payload(v))
         if out.size() != fields.size() {
             return field_order_declared(fields.size())
         }

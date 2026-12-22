@@ -139,6 +139,7 @@ pub struct CatchArm {
 pub enum DestructureKind derives u8 {
     Tuple,  ///< `var (a, b) = t`   positional.
     Struct, ///< `var {a, b} = s`   by field name.
+    Assign, ///< the hidden binders of `(a, b) = t`, positional.
 }
 
 ///

@@ -1286,6 +1286,20 @@ pub class InstantiationRegistry {
         }
     }
 
+    /// Every primary register_fn_spec holds a specialization of, appended to
+    /// `out` in the table's order, which follows addresses: a caller sorts
+    /// what it reports.
+    pub fn fn_spec_primaries(self, out: *[*Decl]) {
+        var rlock = RegistryRead(self._read_mutex())
+        for var it = self._fn_specs.begin(); it != self._fn_specs.end(); ++it {
+            if it->second->size() > 0 {
+                out->push(
+                    unsafe ((it->first as usize as unsafe *Decl) as *Decl),
+                )
+            }
+        }
+    }
+
     /// # List literals over a value-parameter extent
 
     pub fn add_extent_literal(self, x: ExtentLiteral) {

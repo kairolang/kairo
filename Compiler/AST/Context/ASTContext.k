@@ -75,6 +75,9 @@ pub class ASTContext {
     /// TU's poisoned or never-lowered decls and hit an emitter ICE guard;
     /// FrontendAction::_codegen refuses a graph holding one.
     pub var sema_errored: bool = false
+    /// This file's names and types resolved with no error (its Sema reached
+    /// Typed), so every specialization it writes is paired with its primary.
+    pub var sema_typed: bool = false
     /// --check-past-syntax-errors: this file has syntax errors, or imports
     /// (transitively) one that has, so Sema leaves it unchecked and a tool
     /// gets nothing for it (Driver/CompilerRecovery.k). Never set otherwise.
@@ -413,6 +416,7 @@ pub class ASTContext {
             // facts about the Sema run that just died; a stale sema_errored
             // makes codegen refuse the file after a clean re-check
             self.sema_errored  = false
+            self.sema_typed    = false
             self.refold_rounds = 0
             if self.tu != &null {
                 unwrap!(self.tu)->sema_complete = 0

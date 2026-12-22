@@ -162,6 +162,10 @@ import AST::Node::PrimaryExpressions::{
     ChainExpr,
     NamedIdentExpr,
 }
+import AST::Node::Program::{
+    TopLevelItem,
+    TopLevelKind,
+}
 import AST::Node::Statements::{
     Binding,
     CompoundStmt,
@@ -188,6 +192,7 @@ import Diagnostic::NoteText::named_declared_here
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
 import Sema::Foreign::MacroConst::Suggest::suggest_macro_use
+import Sema::Lower::Tuple::TupleAssignDesugar
 import Sema::Resolve::ImportResolution::{
     qualified_head,
     report_anchored_pin,
@@ -2357,6 +2362,21 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     priv fn _bind(self, tu: *TranslationUnit) {
         self.cur_dc = tu
 
+        // Script statements are no block's: traverse_compound_stmt never sees
+        // one.
+        var *items = &unwrap!(tu->program)->items
+        for var i: usize = 0; i < items->size(); ++i {
+            var item = *items->get(i)
+            if item.kind != TopLevelKind::Stmt {
+                continue
+            }
+
+            var *blk? = TupleAssignDesugar::rewrite(self.sc, item.as_stmt())
+            if blk != &null {
+                *items->get(i) = TopLevelItem::from_stmt(unwrap!(blk))
+            }
+        }
+
         self.run(tu)
     }
 
@@ -2704,6 +2724,16 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
                 n->range,
                 self.cur_dc,
             )
+        }
+
+        // `(a, b) = e` statements become their hidden binders and writes
+        // here, so the names in them bind like written ones.
+        for var i: usize = 0; i < n->body.size(); ++i {
+            var **slot = n->body.get(i)
+            var *blk?  = TupleAssignDesugar::rewrite(self.sc, *slot)
+            if blk != &null {
+                *slot = unwrap!(blk)
+            }
         }
 
         var *out = RecursiveASTVisitor<NameResolution>::traverse_compound_stmt(
