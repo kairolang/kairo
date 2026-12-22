@@ -418,6 +418,11 @@ pub class TranslationUnit derives DeclContext {
     /// The parser met `@create` or `@destroy` in expression position, so
     /// AllocSugarDesugar has something to rewrite. One writer: the parser.
     pub var has_alloc_sugar: bool = false
+    /// The parser met a written `T?`, which is lowered to the builtin root's
+    /// `Null`: a builtin file has no prelude import of the root, so the driver
+    /// adds an edge to it. Not serialized: ASTRoundTrip::replace carries it.
+    /// One writer: the parser.
+    pub var has_nullable_type: bool = false
     /// The driver proved this TU declares no extension anywhere
     /// (FrontendAction::_sema_parallel), so MemberLookup's build-wide
     /// extension index skips it without reading its declaration lists,
@@ -655,11 +660,12 @@ pub class TranslationUnit derives DeclContext {
         self.recovered_errors = 0
         self.repaired_errors  = 0
         self.out_of_line.clear()
-        self.module_self     = &null
-        self.has_eval_if     = false
-        self.has_eval_for    = false
-        self.has_prim_member = false
-        self.has_alloc_sugar = false
+        self.module_self       = &null
+        self.has_eval_if       = false
+        self.has_eval_for      = false
+        self.has_prim_member   = false
+        self.has_alloc_sugar   = false
+        self.has_nullable_type = false
         self.pin_segments.clear()
         self.pin_range       = SourceRange::invalid()
         self.pin_extra_range = SourceRange::invalid()

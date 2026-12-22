@@ -1353,6 +1353,19 @@ pub class FrontendAction {
                     if psegs->size() > 0 {
                         var phead = (*psegs)[0]
                         if phead.name == bsym {
+                            // A `T?` is the root's `Null`, which must be
+                            // bound before this file is lowered: the edge puts
+                            // it in the root's import group and binds no name.
+                            if ptu->has_nullable_type {
+                                self._push_prelude_import(
+                                    pctx,
+                                    ptu,
+                                    fid,
+                                    bfid,
+                                    false,
+                                )
+                            }
+
                             continue
                         }
                     }

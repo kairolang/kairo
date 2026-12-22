@@ -2369,6 +2369,48 @@ pub class ExprTyper
         return picked
     }
 
+    /// `e` names one Kairo generic function, and every type in `targets` is a
+    /// raw function pointer that leaves a generic argument of it unbound. C++
+    /// deduces no more from such a pointer than Kairo does, so a C++ call
+    /// cannot take the name.
+    fn underdeduced_at(self, e: *Expr?, targets: *[*Type]) -> bool {
+        if targets->size() == 0 || !self.names_callable(e) {
+            return false
+        }
+
+        var it = self._chains.find(unwrap!(e) as usize as u64)
+        if it->second->callable_cands.size() != 1 {
+            return false
+        }
+
+        var *f? = dyn_cast<FunctionDecl>(it->second->callable_cands[0])
+        if f == &null || f->is_method() || f->generic_params.size() == 0 || decl_is_imported(f) {
+            return false
+        }
+
+        var *pat? = self.fn_pointer_type(unwrap!(f), true)
+        if pat == &null {
+            return false
+        }
+
+        for var i: usize = 0; i < targets->size(); ++i {
+            var *tf? = dyn_cast_if_present<FunctionPointerType>(
+                canon_unqual(peel_ref((*targets)[i])),
+            )
+
+            if tf == &null || !tf->is_raw || tf->is_unprototyped || tf->is_dependent() {
+                return false
+            }
+
+            var *ded = self.ded_scratch()
+            if ded->unify(pat, tf, false) == ImplicitRank::None || ded->is_complete(f) {
+                return false
+            }
+        }
+
+        return true
+    }
+
     /// callable_for_targets with the one target `to`: what a value
     /// converted to `to` (check_convertible, an assignment) is typed as.
     fn callable_for_target(self, e: *Expr?, to: *Type?) -> *Type? {

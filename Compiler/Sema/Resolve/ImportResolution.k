@@ -586,8 +586,22 @@ pub class ImportResolution {
         // the block is the module whose declarations the import takes
         // (Compiler/Spec/Imports.md#import-forms, forms 5 and 6), not a name
         // to bind. The block's own `pub import`s are not folded here.
-        if (id->is_wildcard || id->has_items) && self._is_block_cell(unwrap!(cell), fid) {
-            // checked once here: the items' walks then find the block visible
+        // A brace list over a type (`a::Col::{Red}`) takes its members
+        // likewise; a `*` over anything but a module is refused.
+        var listing = id->is_wildcard || id->has_items
+        var of_item = listing && !self._is_module_cell(unwrap!(cell))
+        if of_item && id->is_wildcard {
+            self._report_wildcard_over(
+                last_name,
+                prev_at,
+                SourceRange::from_bounds(prev_at.end, id->range.end),
+            )
+
+            return
+        }
+
+        if of_item || (listing && self._is_block_cell(unwrap!(cell), fid)) {
+            // checked once here: the items' walks then find the scope visible
             if !self._step_visible(unwrap!(cell), last_name, prev_at) {
                 return
             }
@@ -811,7 +825,17 @@ pub class ImportResolution {
         for var j: usize = 0; j < id->items.size(); ++j {
             var it = id->items[j]
             if it.is_wildcard {
-                self._fold_wildcard(id, overlay, src_syms, fid, block)
+                if block != &null && !self._is_module_cell(unwrap!(block)) {
+                    var last = id->path_segments[id->path_segments.size() - 1]
+                    self._report_wildcard_over(
+                        self.sc->ctx->get_spelling(last),
+                        it.range,
+                        SourceRange::invalid(),
+                    )
+                } else {
+                    self._fold_wildcard(id, overlay, src_syms, fid, block)
+                }
+
                 continue
             }
 
@@ -836,7 +860,7 @@ pub class ImportResolution {
             // walk of `import a::inner::f` does after its `inner` step.
             var prev_name                = self._module_display_name(id)
             var prev_at                  = SourceRange::invalid()
-            var first                    = true
+            var first                    = block == &null || self._is_module_cell(unwrap!(block))
             var cell:     *OverloadCell? = block
             if block != &null {
                 var last = id->path_segments[id->path_segments.size() - 1]
@@ -881,6 +905,24 @@ pub class ImportResolution {
                 ImportRoute::Named,
             )
         }
+    }
+
+    /// R001E for a `*` over `name`, which is no module, so there is no
+    /// module's names to take. `drop` is the `::*` to remove, or invalid.
+    priv fn _report_wildcard_over(self, const name: string, at: SourceRange, drop: SourceRange) {
+        var b = self.sc->diag->report(
+            DiagID::R001E,
+            at.start,
+            f"'{name}' is not a module, so '*' cannot import from it",
+        )
+
+        b.first(at)
+        b.note("list the names to import: '" + name + "::{...}'")
+        if drop.is_valid() {
+            b.remove(drop, "remove '::*'")
+        }
+
+        b.emit()
     }
 
     /// `block` null: every name of the file's own table. Otherwise the

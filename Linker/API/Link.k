@@ -138,10 +138,6 @@ pub class Link {
         }
 
         var run = LLDRunner::run(&argv, job.kld_path, job.out_of_process)
-        for *f in job.temp_files {
-            LinkFS::remove(*f)
-        }
-
         if !run.spawn_error.is_empty() {
             res.messages.push(
                 LinkDiag::make(LinkSeverity::Fatal, run.spawn_error),
@@ -233,7 +229,7 @@ pub class Link {
         }
 
         for const *p in job.host_shared {
-            var n = HostSystem::glibc_needs(*p)
+            var n = HostSystem::lib_needs(*p)
             if !n.ok || n.max_glibc.is_empty() {
                 continue
             }
@@ -252,10 +248,22 @@ pub class Link {
         }
     }
 
+    /// Removes the files the plan wrote for lld to read. Whoever plans calls
+    /// this, whether or not the link runs.
+    pub static fn remove_temps(const job: LinkJob) {
+        for const *f in job.temp_files {
+            LinkFS::remove(*f)
+        }
+    }
+
     static fn link(@inout job: LinkJob) -> LinkResult {
         var res            = LinkResult{}
         var tc             = Toolchain()
         var argv: [string]
+        finally {
+            Link::remove_temps(job)
+        }
+
         if !Link::plan(&job, &tc, &argv, &res.messages) {
             res.argv = Link::_argv_copy(argv)
             return res

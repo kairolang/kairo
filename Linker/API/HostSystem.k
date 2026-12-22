@@ -8,7 +8,7 @@
 ///     comes from the host while <stdio.h> and libc never do. A host shared
 ///     library was built against the host's own, newer glibc; after the link
 ///     its DT_VERNEED says which glibc the program now needs to run, which is
-///     what glibc_needs reads (a small in-process ELF reader: section
+///     what lib_needs reads (a small in-process ELF reader: section
 ///     headers, .gnu.version_r, .dynamic).
 ///
 ///     Only what EXISTS is returned, deduplicated by real path: on a merged-
@@ -34,11 +34,12 @@ import API::RunProgram::RunProgram
 import API::Text::LinkText
 import API::Toolchain::Toolchain
 
-/// What glibc_needs found in one shared library.
+/// What lib_needs found in one shared library.
 pub struct HostLibNeeds {
     var ok:        bool   = false ///< an ELF shared object that could be read
     var soname:    string         ///< DT_SONAME, else the file's real basename
     var max_glibc: string         ///< highest GLIBC_<v> it needs, "" for none
+    var libcxx:    bool   = false ///< a DT_NEEDED names the shared libc++
 }
 
 /// Why `HostSystem::pkg_config` could not answer: pkg-config is missing or
@@ -383,10 +384,10 @@ pub class HostSystem {
 
     /// # DT_VERNEED
 
-    /// The highest GLIBC_<version> `path` needs and its soname. A linker
-    /// script (libc.so is one) or any non-ELF file comes back !ok; so does a
+    /// The highest GLIBC_<version> `path` needs, its soname and whether it
+    /// loads libc++. A linker script (libc.so is one) or any non-ELF file comes back !ok; so does a
     /// truncated one, rather than reading past its end.
-    static fn glibc_needs(const path: string) -> HostLibNeeds {
+    static fn lib_needs(const path: string) -> HostLibNeeds {
         var r    = HostLibNeeds{}
         var real = LinkFS::real(path.copy())
         r.soname = LinkFS::filename(real)
@@ -500,10 +501,12 @@ pub class HostSystem {
                         break
                     }
 
-                    if tag == 14 { // DT_SONAME
+                    if tag == 1 || tag == 14 { // DT_NEEDED, DT_SONAME
                         var val = HostSystem::_rd(d, e + esz / 2, ((if (w64) => (8) else => 4) as u64), be)
                         var so = HostSystem::_cstr(d, str_off, str_len, val)
-                        if !so.is_empty() {
+                        if tag == 1 && LinkText::starts_with(so.copy(), "libc++.so") {
+                            r.libcxx = true
+                        } else if tag == 14 && !so.is_empty() {
                             r.soname = so.copy()
                         }
                     }

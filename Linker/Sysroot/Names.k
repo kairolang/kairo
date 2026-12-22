@@ -31,8 +31,8 @@
 ///   (bits=32, int128 native, rt_arch x32), never matched as x86_64.
 ///
 ///   A glibc version is `-glibc<X.Y>` (ours, and the name's) or Zig's
-///   `.<X.Y>` after the environment: x86_64-linux-gnu.2.17 is
-///   x86_64-linux-gnu-glibc2.17.
+///   `.<X.Y>` after the environment: x86_64-linux-gnu.2.17, and
+///   x86_64-linux-gnu2.17, are x86_64-linux-gnu-glibc2.17.
 ///
 ///   properties() is what the runtimes template's rules and the probe read
 ///   about a target. It is the twin of Scripts/runtimes_template.py
@@ -328,8 +328,9 @@ pub class SysNames {
     }
 
     /// `input` without its glibc version, the version in `ver` ("" when
-    /// it names none). Both spellings: ours, `-glibc<X.Y>` (the name's), and
-    /// Zig's `.<X.Y>` after a gnu environment (`aarch64-linux-gnu.2.28`).
+    /// it names none). The spellings: ours, `-glibc<X.Y>` (the name's), Zig's
+    /// `.<X.Y>` after a gnu environment (`aarch64-linux-gnu.2.28`), and the
+    /// same with no dot before the version (`aarch64-linux-gnu2.28`).
     /// What is left is a plain triple, which llvm::Triple and clang read:
     /// the driver canonicalises --target through this before anything sees
     /// the spelling, so `.2.28` never reaches clang's triple or the env macro.
@@ -343,10 +344,24 @@ pub class SysNames {
             // dash first, and is not this spelling.
             var dot  = LinkText::find(spelled, ".", gnu)
             var dash = LinkText::find(spelled, "-", gnu + 1)
-            var tail = LinkText::slice(spelled, dot + 1, spelled.size())
-            if dot < spelled.size() && dash > dot && SysNames::_is_version(tail) {
-                ver = tail.copy()
-                return LinkText::slice(spelled, 0, dot)
+            if dot < spelled.size() && dash > dot {
+                var env_end = dot
+                var from    = dot + 1
+                // With no dot before the version, the first one follows its
+                // major, 2. The letter before the 2 keeps `gnux32.2.31` out.
+                var before = spelled.data()[dot - 2]
+                if spelled.data()[dot - 1] == ('2' as u8)
+                    && before >= ('a' as u8)
+                    && before <= ('z' as u8) {
+                    env_end = dot - 1
+                    from    = dot - 1
+                }
+
+                var tail = LinkText::slice(spelled, from, spelled.size())
+                if SysNames::_is_version(tail) {
+                    ver = tail.copy()
+                    return LinkText::slice(spelled, 0, env_end)
+                }
             }
         }
 

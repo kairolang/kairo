@@ -288,12 +288,16 @@ pub class ELFArgs {
             argv.push("--eh-frame-hdr")
         }
 
-        if o->f_relro == 1 {
+        // Nothing applies RELRO to an image, and lld lays a relro section the
+        // --image script does not name (.fini_array, .got) beside the
+        // thread-local ones, where it takes their PT_TLS program header.
+        var relro = if (o->image.is_empty()) => (o->f_relro) else => 0
+        if relro == 1 {
             argv.push("-z")
             argv.push("relro")
         }
 
-        if o->f_relro == 0 {
+        if relro == 0 {
             argv.push("-z")
             argv.push("norelro")
         }
@@ -579,7 +583,20 @@ pub class ELFArgs {
         }
 
         if !no_libs {
-            ELFArgs::_default_libs(tc, want_stat, &argv, &msgs)
+            // Only --native asks: its libc++ is an archive unless a
+            // library on the link already loads the shared one.
+            var shared_cxx = false
+            if !want_stat && !tc.native_bundle.is_empty() {
+                var libs = ELFArgs::_linked_libs(job, tc, want_stat)
+                for *p in libs {
+                    if HostSystem::lib_needs(*p).libcxx {
+                        shared_cxx = true
+                        break
+                    }
+                }
+            }
+
+            ELFArgs::_default_libs(tc, want_stat, shared_cxx, &argv, &msgs)
             // What the sanitizer runtimes call in glibc, as clang adds it:
             // --no-as-needed, since only the runtime's archives use them.
             if !tc.sanitizer_rt.is_empty() {
@@ -611,15 +628,12 @@ pub class ELFArgs {
         return LinkDiag::error_count(msgs) == errs0
     }
 
-    /// The libraries this link takes from outside the sysroot: each -l
-    /// resolved as lld will resolve it (the -L order above), and each shared
-    /// object named as an input. Shared ones go into job.host_shared; a
-    /// static archive from a host dir is warned about, since what it needs
-    /// from glibc is invisible once it is linked in.
-    priv static fn _scan_host_libs(@inout job:  LinkJob,
-                                   const tc:    Toolchain,
-                                   want_stat:   bool,
-                                   @inout msgs: [LinkMessage]) {
+    /// The library files the link names: each -l resolved as lld will resolve
+    /// it (the -L order above), each path given to -l, and each shared object
+    /// named as an input.
+    priv static fn _linked_libs(const job: LinkJob,
+                                const tc:  Toolchain,
+                                want_stat: bool) -> [string] {
         var *o             = job.opts
         var dirs: [string]
         for *d in o->lib_dirs {
@@ -674,12 +688,23 @@ pub class ELFArgs {
             }
         }
 
-        for *obj in job.objects {
+        for const *obj in job.objects {
             if HostSystem::is_shared(*obj) && LinkFS::is_file(*obj) {
                 found.push(obj->copy())
             }
         }
 
+        return found
+    }
+
+    /// The linked libraries that lie outside the sysroot. Shared ones go into
+    /// job.host_shared; a static archive from a host dir is warned about,
+    /// since what it needs from glibc is invisible once it is linked in.
+    priv static fn _scan_host_libs(@inout job:  LinkJob,
+                                   const tc:    Toolchain,
+                                   want_stat:   bool,
+                                   @inout msgs: [LinkMessage]) {
+        var found = ELFArgs::_linked_libs(job, tc, want_stat)
         for *p in found {
             if HostSystem::under(*p, tc.sysroot) {
                 continue
@@ -807,6 +832,7 @@ pub class ELFArgs {
     ///   -lc++ -lc++abi -lm -lgcc_s -lgcc -lc -lgcc_s -lgcc
     priv static fn _default_libs(const tc:    Toolchain,
                                  want_stat:   bool,
+                                 shared_cxx:  bool,
                                  @inout argv: [string],
                                  @inout msgs: [LinkMessage]) {
         var cxx_v: [string]
@@ -826,10 +852,18 @@ pub class ELFArgs {
             libc  = tc.manifest.libc_link.copy()
         } else if !tc.native_bundle.is_empty() {
             // --native: the bundled libc++ by path, never by -L (that dir's
-            // libc would win over the host's), and the host's libc.
-            var nb = LinkText::join(tc.native_bundle.copy(), "lib")
-            cxx_v.push(LinkText::join(nb.copy(), "libc++.a"))
-            cxx_v.push(LinkText::join(nb.copy(), "libc++abi.a"))
+            // libc would win over the host's), and the host's libc. A library
+            // that loads libc++.so.1 rules the archives out: two copies in one
+            // process fail before main.
+            if shared_cxx {
+                cxx_v.push("-lc++")
+                cxx_v.push("-lc++abi")
+            } else {
+                var nb = LinkText::join(tc.native_bundle.copy(), "lib")
+                cxx_v.push(LinkText::join(nb.copy(), "libc++.a"))
+                cxx_v.push(LinkText::join(nb.copy(), "libc++abi.a"))
+            }
+
             if tc.libc == "glibc" {
                 libc.push("-lpthread")
             }

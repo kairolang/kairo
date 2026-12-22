@@ -496,8 +496,10 @@ pub class <T: type> CallTyping {
     /// parameters at its position pick (ExprTyper::callable_for_targets),
     /// so the call ranks a value. One no parameter picks deduces nothing
     /// (ArgInfo::callable), or stays dependent when a candidate is
-    /// imported: C++ judges that call. Positional arguments only: a named
-    /// one has no position until a candidate places it.
+    /// imported: C++ judges that call, except a generic function no imported
+    /// function pointer parameter deduces (underdeduced_at). Positional
+    /// arguments only: a named one has no position until a candidate places
+    /// it.
     priv fn _callable_args(self, cands: *[*Decl], @inout args: [ArgInfo], has_receiver: bool) {
         for var i: usize = 0; i < args.size(); ++i {
             if args[i].name.size() > 0 {
@@ -526,6 +528,8 @@ pub class <T: type> CallTyping {
                 // Deduces nothing; the winner's parameter picks it.
                 args[i].dependent = false
                 args[i].callable  = true
+            } else if self.dyn()->underdeduced_at(e, &targets) {
+                self.dyn()->reject_callable_value(unwrap!(e))
             }
         }
     }

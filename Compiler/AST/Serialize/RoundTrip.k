@@ -201,9 +201,11 @@ pub class ASTRoundTrip {
             return false
         }
 
-        // What on a TU belongs to the build, not to the tree: the clang
-        // header set the preprocessor requested for this file's ffi imports.
-        tu->header_set = old->header_set
+        // What on a TU the format does not store: the clang header set the
+        // preprocessor requested for this file's ffi imports, and the parser's
+        // note that a `T?` is written.
+        tu->header_set        = old->header_set
+        tu->has_nullable_type = old->has_nullable_type
 
         ASTRoundTrip::_count(&w, &stats)
         return true

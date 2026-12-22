@@ -22,14 +22,18 @@
  *     environment        getenv (the environment is empty) and strtol.
  *     exit hooks         atexit and __cxa_atexit register nothing: nothing
  *                        runs after the program.
+ *     static guards      __cxa_guard_acquire, release and abort: a
+ *                        function-local static is built once, whichever
+ *                        thread reaches it first.
  *     faults             os_fault: the message and signal of a CPU fault
  *                        (rt/crash.h's table) to the program's
  *                        @handler(signal), else its @handler(crash) with
  *                        128 + signal, else kairo_rt_signal.
  *
- *   The memory functions, the exit hooks and abort are weak: a program that
- *   brings its own (a --freestanding one often does) keeps them when this
- *   object joins the link for kairo_rt_div_zero or os_fault.
+ *   The memory functions, the exit hooks, the static guards and abort are
+ *   weak: a program that brings its own (a --freestanding one often does)
+ *   keeps them when this object joins the link for kairo_rt_div_zero or
+ *   os_fault.
  *
  *   Compiled unoptimized, so no loop below is turned back into the call it
  *   implements.
@@ -468,7 +472,7 @@ __attribute__((noreturn)) void os_halt(void) {
     }
 }
 
-/* The crash gate's name for the calling thread. */
+/* The name of the calling thread for the crash gate and the static guards. */
 static uintptr_t os_crash_me(void) {
 #if defined(OS_CRASH_THREADS)
     return __atomic_load_n(&os_tls_live, __ATOMIC_ACQUIRE) ? (uintptr_t)&os_errno : 1;
@@ -515,6 +519,44 @@ void kairo_rt_crash_enter(void) {
     if (++os_crash_depth > 4) {
         os_halt();
     }
+}
+
+/* --- function-local statics ---------------------------------------------- */
+
+/* The Itanium ABI's one-time guard, 64 bits on every target of this file.
+ * The caller tests byte 0, set once the object is built, before it calls in
+ * here; the second word names the thread that is building it, 0 for none.
+ * The others wait for byte 0, yielding where there is a scheduler. */
+#if defined(OS_CRASH_THREADS)
+void os_thread_yield(void);
+#endif
+
+__attribute__((weak)) int __cxa_guard_acquire(uint64_t *g) {
+    uint32_t *owner = (uint32_t *)g + 1;
+    uint32_t  me    = (uint32_t)os_crash_me() | 1; /* never 0: errno is aligned */
+    while (!__atomic_load_n((unsigned char *)g, __ATOMIC_ACQUIRE)) {
+        uint32_t none = 0;
+        if (__atomic_compare_exchange_n(owner, &none, me, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+            return 1;
+        }
+#if defined(OS_CRASH_THREADS)
+        /* without the scheduler a core has no name of its own */
+        if (none == me) {
+            static const char msg[] = "kairo: recursive initialization of a static";
+            kairo_rt_crash((const unsigned char *)msg, sizeof msg - 1);
+        }
+        os_thread_yield();
+#endif
+    }
+    return 0;
+}
+
+__attribute__((weak)) void __cxa_guard_release(uint64_t *g) {
+    __atomic_store_n((unsigned char *)g, 1, __ATOMIC_RELEASE);
+}
+
+__attribute__((weak)) void __cxa_guard_abort(uint64_t *g) {
+    __atomic_store_n((uint32_t *)g + 1, 0, __ATOMIC_RELEASE);
 }
 
 __attribute__((noreturn, cold)) void kairo_rt_div_zero(void) {

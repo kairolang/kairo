@@ -1005,7 +1005,11 @@ extend CompilerInstance {
             var tc                  = Toolchain()
             var argv: [string]
             var msgs: [LinkMessage]
-            var ok                  = Link::plan(&job, &tc, &argv, &msgs)
+            finally {
+                Link::remove_temps(job)
+            }
+
+            var ok = Link::plan(&job, &tc, &argv, &msgs)
             self._report_link(msgs)
             if ok {
                 io::println(f"{Link::render(argv)}")

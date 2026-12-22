@@ -977,6 +977,7 @@ cli/linker/headerpad.k	drv.cli	link.macho
 cli/linker/help_text.k	drv.info	link.core
 cli/linker/icf.k	link.elf	cg.options
 cli/linker/icf_mode.k	link.elf	drv.cli
+cli/linker/image_script_removed.k	link.core	drv.cli,link.elf
 cli/linker/kld_standalone_flavor.k	drv.info	link.core
 cli/linker/ld_flags.k	link.core	drv.cli
 cli/linker/lib_dir.k	link.core	-
@@ -993,6 +994,7 @@ cli/linker/macho_macos_version_min.k	link.macho	drv.cli,drv.link
 cli/linker/macho_rpath_origin.k	link.macho	link.core,drv.link
 cli/linker/macho_uuid_kept.k	link.macho	link.core
 cli/linker/musl_thread_stack_size.k	link.elf	drv.caches,drv.target
+cli/linker/native_shared_libcxx.k	link.elf	drv.target,link.core
 cli/linker/no_crt.k	link.core	drv.target
 cli/linker/no_default_libs.k	link.core	drv.target
 cli/linker/no_entry.k	link.core	-
@@ -1112,6 +1114,7 @@ cli/sysroot/newarch_musl.k	ksys.providers	ksys.core,drv.target
 cli/sysroot/newarch_musl_arm.k	ksys.providers	ksys.core,cg.target-cpu,drv.target
 cli/sysroot/parse.k	ksys.core	drv.target
 cli/sysroot/parse_generic.k	ksys.core	drv.target
+cli/sysroot/parse_glibc_no_dot.k	ksys.core	drv.target
 cli/sysroot/parse_x32.k	ksys.core	drv.target
 cli/sysroot/probe.k	ksys.core	drv.target
 cli/sysroot/provenance_paths.k	ksys.core	build.infra
@@ -2484,6 +2487,7 @@ codegen/null_as_unsafe_pointer.k	conv.casts	ptr.kinds,null.operators
 codegen/nullable/alias.k	null.narrowing	null.operators,ptr.kinds,closures
 codegen/nullable/assoc_item_nullable.k	null.operators	iface.assoc-types,null.narrowing,generics.instantiation
 codegen/nullable/assoc_item_nullable_reject.k	null.operators	iface.assoc-types,generics.instantiation,diag.registry
+codegen/nullable/builtin_file_without_null_import.k	null.operators	mod.prelude
 codegen/nullable/builtin_type.k	null.operators	life.destruction,cxx.view,mod.prelude
 codegen/nullable/capture_deref.k	null.narrowing	closures,null.operators
 codegen/nullable/carrier_test.k	null.narrowing	ptr.kinds,closures
@@ -3571,6 +3575,8 @@ os/legacy/prelude16_run.k	os.raw	target.freestanding,alloc.global
 os/legacy/prelude_run.k	os.raw	target.freestanding,alloc.global,link.elf
 os/legacy/raw_image_start.k	os.raw	link.elf,target.freestanding
 os/legacy/scope16_run.k	os.raw	target.freestanding,alloc.scoped
+os/legacy/static_first_call_run.k	os.raw	sys.gen,target.freestanding
+os/legacy/static_local_init_run.k	os.raw	target.freestanding
 os/legacy/targets.k	os.raw	target.freestanding,drv.target
 os/legacy/threads16_main_wait_run.k	os.raw	sys.gen,target.freestanding
 os/legacy/threads16_run.k	os.raw	sys.gen,target.freestanding,alloc.global
@@ -3603,6 +3609,7 @@ os/legacy/threads_x87_kernel_run.k	os.raw	sys.gen,target.freestanding
 os/legacy/threads_x87_run.k	os.raw	sys.gen,target.freestanding
 os/legacy/tls_early_crash_run.k	os.raw	target.freestanding,panic.crash
 os/legacy/tls_free_run.k	os.raw	target.freestanding,link.elf
+os/legacy/tls_multiboot64_run.k	os.raw	link.elf,target.freestanding
 os/legacy/tls_run.k	os.raw	target.freestanding,link.elf
 os/legacy/x87_vec_init_nosse.k	os.raw	target.freestanding
 os/linux/consts_oracle.k	os.raw	cxx.macro-const
@@ -3695,6 +3702,8 @@ os/uefi/oom_x86_64.k	os.raw	target.uefi,attrs.handlers
 os/uefi/overflow_handler_uefi.k	os.raw	sys.gen,target.uefi,attrs.handlers,panic.crash
 os/uefi/return_shell_x86_64.k	os.raw	target.uefi
 os/uefi/rtti_uefi.k	os.raw	target.uefi,conv.casts,class.virtual
+os/uefi/static_first_call_uefi.k	os.raw	sys.gen,target.uefi
+os/uefi/static_local_init_uefi.k	os.raw	target.uefi
 os/uefi/std_io_x86_64.k	target.uefi	lib.std
 os/uefi/threads_canary_smp_uefi.k	os.raw	sys.gen,target.uefi
 os/uefi/threads_canary_uefi.k	os.raw	sys.gen,target.uefi
@@ -3738,6 +3747,7 @@ os/virt/f128_run.k	types.primitives	target.freestanding,os.raw
 os/virt/float_env_run.k	os.raw	target.freestanding,link.elf
 os/virt/overflow_handler_run.k	os.raw	sys.gen,target.freestanding,attrs.handlers,panic.crash
 os/virt/prelude_run.k	os.raw	target.freestanding,alloc.global,link.elf
+os/virt/static_local_init_run.k	os.raw	target.freestanding,link.elf
 os/virt/targets.k	os.raw	target.freestanding,drv.target
 os/virt/threads_cores_gic3_run.k	os.raw	sys.gen,target.freestanding,link.elf
 os/virt/threads_cores_run.k	os.raw	sys.gen,target.freestanding,link.elf
@@ -5455,6 +5465,8 @@ sema/ffi/functor_call_element_run.k	cxx.calls	expr.calls,ops.overloading
 sema/ffi/generic_fn_container_member.k	generics.instantiation	cxx.templates,cxx.std-containers
 sema/ffi/generic_fn_container_member_bad.k	resolve.members	cxx.templates,generics.instantiation
 sema/ffi/generic_fn_container_member_inst.k	cxx.templates	generics.instantiation,cxx.calls,diag.registry,diag.rendering
+sema/ffi/generic_fn_to_c_pointer.k	cxx.calls	expr.calls,generics.instantiation
+sema/ffi/generic_fn_to_c_pointer_errors.k	cxx.calls	expr.calls,generics.instantiation
 sema/ffi/generic_scope_step.k	resolve.members	cxx.templates
 sema/ffi/generic_trait_value.k	cxx.templates	resolve.members,eval.if
 sema/ffi/generic_vector_member.k	cxx.templates	cxx.calls,expr.calls,expr.overloads
@@ -5849,6 +5861,9 @@ sema/imports/two_route_wildcard/block_reject.k	mod.import-forms	resolve.visibili
 sema/imports/two_route_wildcard/block_run.k	mod.import-forms	resolve.names
 sema/imports/two_route_wildcard/distinct.k	mod.import-forms	resolve.names
 sema/imports/two_route_wildcard/run.k	mod.import-forms	resolve.names,resolve.visibility
+sema/imports/type_members/fixit.k	mod.import-forms	resolve.names
+sema/imports/type_members/members.k	mod.import-forms	resolve.names
+sema/imports/type_members/reject.k	mod.import-forms	resolve.names
 sema/imports/wide_float_class_name.k	mod.prelude	lib.num,lib.fmt
 sema/imports/wide_float_class_name_unused.k	mod.prelude	lib.num
 sema/imports/wide_float_fstring_hole.k	mod.prelude	lib.num,fmt.fstrings

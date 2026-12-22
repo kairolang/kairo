@@ -2785,6 +2785,10 @@ pub class <T: type> TypeParse {
             b.emit()
         }
 
+        if !is_null_addr(self.dyn()->tu) {
+            self.dyn()->tu->has_nullable_type = true
+        }
+
         var nt = Types::NullableType::create(
             self.dyn()->ctx,
             ty->range | end_range,

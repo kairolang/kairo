@@ -1265,10 +1265,14 @@ extend CompilerInstance {
             progress_finish()
         }
 
-        var tc                    = Toolchain()
-        var argv:   [string]
-        var msgs:   [LinkMessage]
-        var planned               = Link::plan(&job, &tc, &argv, &msgs)
+        var tc                  = Toolchain()
+        var argv: [string]
+        var msgs: [LinkMessage]
+        finally {
+            Link::remove_temps(job)
+        }
+
+        var planned = Link::plan(&job, &tc, &argv, &msgs)
         self._report_link(msgs)
         if !planned {
             return
