@@ -847,6 +847,7 @@ cli/kcc/kcc_adt_factory_clash.k	cxx.view	cxx.names,enum.adt
 cli/kcc/kcc_assembly_inputs.k	cxx.native-inputs	tools.kcc
 cli/kcc/kcc_avr_mmcu_probe.k	tools.kcc	target.freestanding
 cli/kcc/kcc_baseline_cpu.k	cg.target-cpu	tools.kcc
+cli/kcc/kcc_bool_niche.k	null.layout	cxx.view,interop.include-k
 cli/kcc/kcc_bounded_class_template.k	cxx.templates	iface.conformance,cxx.view,tools.kcc,diag.registry
 cli/kcc/kcc_box_generics.k	cxx.templates	cxx.view,cxx.args,tools.kcc
 cli/kcc/kcc_builtin_operator_bound.k	cxx.templates	iface.conformance,ops.builtin,ops.overloading
@@ -2551,6 +2552,7 @@ codegen/null_as_unsafe_pointer.k	conv.casts	ptr.kinds,null.operators
 codegen/nullable/alias.k	null.narrowing	null.operators,ptr.kinds,closures
 codegen/nullable/assoc_item_nullable.k	null.operators	iface.assoc-types,null.narrowing,generics.instantiation
 codegen/nullable/assoc_item_nullable_reject.k	null.operators	iface.assoc-types,generics.instantiation,diag.registry
+codegen/nullable/bool_niche.k	null.layout	null.operators,cxx.view
 codegen/nullable/builtin_file_without_null_import.k	null.operators	mod.prelude
 codegen/nullable/builtin_type.k	null.operators	life.destruction,cxx.view,mod.prelude
 codegen/nullable/capture_deref.k	null.narrowing	closures,null.operators

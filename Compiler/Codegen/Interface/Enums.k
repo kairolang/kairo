@@ -25,7 +25,6 @@ import AST::EnumNiche::{
     adt_niche_payload_variant,
     adt_tag_niche_count,
     enum_niche_count,
-    niche_bool_count,
     niche_is_bool,
 }
 import AST::LangItems::LowerTargets
@@ -632,7 +631,7 @@ extend InterfaceEmitter {
     /// `byte_slot`: the field is a `bool`, which cannot hold a pattern. The
     /// payload struct then shares a union with an `unsigned char`: a dataless
     /// variant writes the byte, and every test and `==` reads it through
-    /// `__kairo_byte_of()`, so a `bool` is read only where one was stored.
+    /// `__kairo_null_byte_of()`, so a `bool` is read only where one was stored.
     /// At run time that is the object's one byte. A constant evaluation may
     /// only read the union's active member, which
     /// `__builtin_constant_p` tells apart without an error.

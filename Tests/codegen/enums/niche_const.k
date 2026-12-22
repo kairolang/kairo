@@ -8,20 +8,35 @@ enum Color derives u8 { Red, Green }
 type MaybeColor = (const Color)?
 
 fn main() -> i32 {
-    if sizeof Opt<const Color> != 1 { return 1 }
-    if sizeof MaybeColor != 1 { return 2 }
+    if sizeof Opt<const Color> != 1 {
+        return 1
+    }
+
+    if sizeof MaybeColor != 1 {
+        return 2
+    }
+
     var none: Opt<const Color> = Opt<const Color>::None
     var some: Opt<const Color> = Opt<const Color>::Some { v: Color::Green }
     match none {
         case .Some(var v) { return 3 }
-        case .None {}
+        case .None        { }
     }
+
     match some {
-        case .Some(var v) { if v != Color::Green { return 4 } }
+        case .Some(var v) {
+            if v != Color::Green {
+                return 4
+            }
+        }
         case .None { return 5 }
     }
+
     var c: MaybeColor = null
-    if c != null { return 6 }
+    if c != null {
+        return 6
+    }
+
     return 0
 }
 

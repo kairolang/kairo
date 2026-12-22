@@ -5,9 +5,9 @@
 // Types: "A nullable safe pointer is the pointer itself, the same size"); a
 // nullable closed enum is the enum alone (same pages, and enums-adt.mdx,
 // Memory layout: `Color?` is one byte for `enum Color derives u8`); `bool?`
-// is two bytes (nullables.mdx: "`bool?` is two bytes"; the one-byte form is
-// planned); any other `T?` stores the value and a presence flag, so it is
-// larger than `T`. The exit status is the number of the first failing case.
+// is one byte, with null stored as 2; any other `T?` stores the value and a
+// presence flag, so it is larger than `T`. The exit status is the number of the
+// first failing case.
 
 enum Color derives u8 { Red, Green, Blue }
 class Foo { pub var a: i32 = 1; pub fn Foo(self) { } }
@@ -22,7 +22,7 @@ fn main() -> i32 {
     if sizeof *Color? != sizeof *Color { return 6 }
     if sizeof Color? != sizeof Color { return 7 }
     if sizeof Color? != 1 { return 8 }
-    if sizeof bool? != 2 { return 9 }
+    if sizeof bool? != 1 { return 9 }
     if sizeof i32? <= sizeof i32 { return 10 }
     if sizeof u8? <= sizeof u8 { return 11 }
     if sizeof i64? <= sizeof i64 { return 12 }

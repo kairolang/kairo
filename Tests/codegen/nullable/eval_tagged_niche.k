@@ -9,24 +9,39 @@ eval fn twice() -> i32 {
     var none: (i32?)? = null
     var inner: i32? = null
     var some: (i32?)? = inner
-    if none != null { return 1 }
-    if some == null || none == some { return 2 }
+    if none != null {
+        return 1
+    }
+
+    if some == null || none == some {
+        return 2
+    }
+
     return 0
 }
 
 eval fn tagged() -> i32 {
     var none: Shape? = null
     var line: Shape? = Shape::Line
-    if none != null { return 3 }
-    if line == null { return 4 }
+    if none != null {
+        return 3
+    }
+
+    if line == null {
+        return 4
+    }
+
     return 0
 }
 
-eval TWICE: i32 = twice()
+eval TWICE:  i32 = twice()
 eval TAGGED: i32 = tagged()
 
 fn main() -> i32 {
-    if TWICE != 0 { return TWICE }
+    if TWICE != 0 {
+        return TWICE
+    }
+
     return TAGGED
 }
 
