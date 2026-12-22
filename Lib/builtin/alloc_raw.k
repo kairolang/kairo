@@ -489,7 +489,7 @@ fn scope_dead_realloc(ptr:      unsafe *u8,
                       old_size: usize,
                       new_size: usize,
                       align:    usize) -> unsafe *u8 {
-    var unsafe *p = Global::alloc(new_size, align)
+    var unsafe *p = retired_global_alloc(new_size, align)
     if p != &null {
         __builtin_copy(
             p,
@@ -570,7 +570,7 @@ fn scope_release(record: unsafe *void, last: bool) -> bool {
 
         if out {
             dead          = (first as unsafe *u8 + sizeof ScopeChunk) as unsafe *ScopeFrame
-            dead->alloc   = Global::alloc
+            dead->alloc   = retired_global_alloc
             dead->free    = scope_dead_free
             dead->resize  = scope_dead_resize
             dead->realloc = scope_dead_realloc
@@ -885,15 +885,15 @@ fn retired_claim(lo:   unsafe *u8,
     return live
 }
 
-/// base's alloc: Global's. A block Global hands out over a retired range means
-/// that range's memory went back and was reused, so the range is dropped
-/// before the block can be freed to the wrong allocator.
+/// base's alloc and the dead frame's: Global's. A block Global hands out over a
+/// retired range means that range's memory went back and was reused, so the
+/// range is dropped before the block can be freed to the wrong allocator.
 fn retired_global_alloc(size: usize, align: usize) -> unsafe *u8 {
     var unsafe *p = Global::alloc(size, align)
     var unsafe *r = scope_retired
     unsafe {
         @unlikely
-        if p != &null && p < r->base.agg_hi && p + size > r->base.agg_lo {
+        if r != &null && p != &null && p < r->base.agg_hi && p + size > r->base.agg_lo {
             retired_forget(p, p + size)
         }
     }
@@ -1114,6 +1114,27 @@ prot inline fn scope_push(alloc:   unsafe fn(usize, usize) -> unsafe *u8,
     return d
 }
 
+/// scope_pop when d is not the top frame. A guard kept on the heap may be
+/// destroyed after the thread's last exit round ended its scope: scope_release
+/// left the dead frame then, and there is nothing to pop. Anything else closes
+/// scopes out of order.
+@cold_path @no_inline
+fn scope_pop_released(d: usize) {
+    var unsafe *r    = scope_retired
+    var        ended = r == &null && scope_rest != &null
+    if r != &null {
+        unsafe {
+            for var i: usize = 0; i < r->n; i += 1 {
+                if (r->items + i)->free == scope_dead_free {
+                    ended = true
+                }
+            }
+        }
+    }
+
+    assert ended && scope_depth <= d // allocator scopes must close in reverse order
+}
+
 /// Pops the frame scope_push returned d for. Scopes close in reverse order.
 ///
 /// With `retire`, a frame that closes with blocks out keeps routing them
@@ -1121,7 +1142,12 @@ prot inline fn scope_push(alloc:   unsafe fn(usize, usize) -> unsafe *u8,
 /// reached only inside its own scopes (the compiler rejects one leaving
 /// them, SC368E), and its arena closes with the object.
 prot inline fn scope_pop(d: usize, retire: bool) {
-    assert scope_depth == d + 1 // allocator scopes must close in reverse order
+    @unlikely
+    if scope_depth != d + 1 {
+        scope_pop_released(d)
+        return
+    }
+
     var unsafe *f = scope_top
     scope_depth = d
     if d != 0 {

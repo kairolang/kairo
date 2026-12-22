@@ -506,6 +506,18 @@ void kairo_rt_scope_at_thread_exit(void *record) { scope_record = record; }
 static pthread_key_t  scope_key;
 static pthread_once_t scope_once = PTHREAD_ONCE_INIT;
 static _Bool          scope_key_made;
+static int            scope_key_users;
+
+/* exit() and an unload drop the key while another thread may be about to set
+ * it, and its index can be another key's by then. Each side writes before it
+ * reads: either the thread sees the key gone, or the drop sees the thread and
+ * leaves the key. */
+static _Bool scope_key_enter(void) {
+    (void)__atomic_add_fetch(&scope_key_users, 1, __ATOMIC_SEQ_CST);
+    return __atomic_load_n(&scope_key_made, __ATOMIC_SEQ_CST);
+}
+
+static void scope_key_leave(void) { (void)__atomic_sub_fetch(&scope_key_users, 1, __ATOMIC_SEQ_CST); }
 
 /* The key's value is the thread's record, with the key rounds seen so far in
  * its two low bits.
@@ -525,15 +537,18 @@ static void scope_key_exit(void *value) {
     void     *record = (void *)((uintptr_t)value & ~(uintptr_t)3);
     _Bool     last   = rounds >= PTHREAD_DESTRUCTOR_ITERATIONS;
     if (record && rounds > 1 && scope_release_call(record, last)) { record = NULL; }
-    if (!last) { (void)pthread_setspecific(scope_key, (void *)((uintptr_t)record | rounds)); }
+    if (!last) {
+        if (scope_key_enter()) { (void)pthread_setspecific(scope_key, (void *)((uintptr_t)record | rounds)); }
+        scope_key_leave();
+    }
 }
 
 /* An unloaded library's key would call unmapped code, so it goes with the
  * module: atexit from a shared library runs at its unload. A thread already
  * past the read of the destructor by then still makes the call. */
 static void scope_key_drop(void) {
-    scope_key_made = 0;
-    (void)pthread_key_delete(scope_key);
+    __atomic_store_n(&scope_key_made, 0, __ATOMIC_SEQ_CST);
+    if (__atomic_load_n(&scope_key_users, __ATOMIC_SEQ_CST) == 0) { (void)pthread_key_delete(scope_key); }
 }
 
 /* registered here and not as a static destructor, so a program that opens no
@@ -544,16 +559,17 @@ static void scope_key_make(void) {
         (void)pthread_key_delete(scope_key);
         return;
     }
-    scope_key_made = 1;
+    __atomic_store_n(&scope_key_made, 1, __ATOMIC_SEQ_CST);
 }
 
 void kairo_rt_scope_at_thread_exit(void *record) {
     (void)pthread_once(&scope_once, scope_key_make);
     /* no key left: the storage stays, as with no hook at all */
-    if (scope_key_made) {
+    if (scope_key_enter()) {
         uintptr_t rounds = (uintptr_t)pthread_getspecific(scope_key) & 3;
         (void)pthread_setspecific(scope_key, (void *)((uintptr_t)record | rounds));
     }
+    scope_key_leave();
 }
 
 #else
