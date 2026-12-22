@@ -874,9 +874,10 @@ extend InterfaceEmitter {
     }
 
     /// The Null lang item's surface over the niche-filled record: null is
-    /// pattern 0 in the field, present is any other value, `==` is that of
-    /// what a test reads, `read` (two nulls hold the same pattern), and a
-    /// pattern is written to `slot` (_niche_record).
+    /// pattern 0 in the field, present is any other value, and a pattern is
+    /// written to `slot` (_niche_record). `==` answers a null from the null
+    /// tests alone, since a tagged field holding a pattern has no payload to
+    /// compare; two values compare what a test reads, `read`.
     priv fn _niche_nullable_member(self,
                                    en:         *Declarations::EnumDecl,
                                    m:          *Declarations::FunctionDecl,
@@ -922,9 +923,10 @@ extend InterfaceEmitter {
             } case Declarations::AdtRole::ValueCref {
                 return "constexpr const " + ft + "& " + val + "() const" + nx + " { return " + mem + "." + fnm + "; }"
             } case Declarations::AdtRole::Equal {
+                var absent = LowerTargets::nullable_is_null() + "()"
                 return "constexpr bool operator==(const " + nm + "& o) const" + nx + " " + self._payload_eq_constraint(
                     ft,
-                ) + " { return " + read + " == o." + read + "; }"
+                ) + " { return " + absent + " || o." + absent + " ? " + absent + " == o." + absent + " : " + read + " == o." + read + "; }"
             } default {
                 0
             }

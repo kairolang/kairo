@@ -106,6 +106,73 @@ def _adt_tag_type(t):
     return None
 
 
+_niche_cache = {}
+
+
+def _niche_arm(t):
+    """(variant values, arm field names) of a tagless ADT record, or None.
+
+    A niche-filled record holds its one payload arm and no tag (a `bool` one
+    also a byte over it); the variants are named by the `{tag}` enum."""
+    s = _strip(t)
+    if s.code != gdb.TYPE_CODE_STRUCT:
+        return None
+    key = (_name(s), s.sizeof)
+    if key not in _niche_cache:
+        hit = None
+        fields = _data_fields(s)
+        path = []
+        if len(fields) == 1 and _strip(fields[0].type).code == gdb.TYPE_CODE_UNION:
+            path = [fields[0]]  # anonymous: reached by field, not by name
+            fields = [f for f in _data_fields(fields[0].type) if f.name != "__kairo_null_byte"]
+        if len(fields) == 1 and _strip(fields[0].type).code == gdb.TYPE_CODE_STRUCT:
+            for suffix in ("::{tag}", "::__kairo_Tag"):
+                name = _name(s) + suffix
+                sym = (gdb.lookup_static_symbol(name, gdb.SYMBOL_STRUCT_DOMAIN)
+                       or gdb.lookup_global_symbol(name, gdb.SYMBOL_STRUCT_DOMAIN))
+                if sym is not None:
+                    values = _enum_values(sym.type)
+                    if kt.variant_name(fields[0].name or "") in values:
+                        hit = (values, path + [fields[0]])
+                    break
+        _niche_cache[key] = hit
+    return _niche_cache[key]
+
+
+def _niche_index(v):
+    """k when v holds the k-th pattern its type has no value for (the ones
+    `__builtin_niche_of` counts, see kairo_lldb.py), else None."""
+    s = _strip(v.type)
+    if s.code == gdb.TYPE_CODE_PTR:
+        return 0 if int(v) == 0 else None
+    if s.code == gdb.TYPE_CODE_BOOL:
+        return int(v) - 2 if int(v) > 1 else None
+    if s.code == gdb.TYPE_CODE_ENUM:
+        values = _enum_values(s).values()
+        return int(v) - len(values) if int(v) not in values else None
+    if s.code != gdb.TYPE_CODE_STRUCT:
+        return None
+    niche = _niche_arm(s)
+    if niche is not None:
+        values, path = niche
+        for f in path:
+            v = v[f]
+        inner = _niche_index(v[_data_fields(v.type)[0]])
+        dataless = len(values) - 1
+        return inner - dataless if inner is not None and inner >= dataless else None
+    tag = _field(v, *_TAG_NAMES)
+    if tag is None and _union_of(v) is not None:
+        holder = _field(_union_of(v), "__kairo_t", "t")
+        tag = _field(holder, *_TAG_NAMES) if holder is not None else None
+    if tag is not None:
+        values = _enum_values(tag.type)
+        return int(tag) - len(values) if int(tag) >= len(values) else None
+    fields = _data_fields(s)
+    if fields and not fields[0].is_base_class:
+        return _niche_index(v[fields[0]])
+    return None
+
+
 _adt_cache = {}
 
 
@@ -124,11 +191,24 @@ def _is_adt_type(t):
                 names = _enum_values(tag)
                 arms = [kt.variant_name(f.name or "") for f in _data_fields(ut)]
                 hit = bool(names) and all(a in names or a == "t" for a in arms)
+            hit = hit or _niche_arm(s) is not None
         _adt_cache[key] = hit
     return hit
 
 
 def _adt_active(v):
+    niche = _niche_arm(v.type)
+    if niche is not None:
+        values, path = niche
+        arm = v
+        for f in path:
+            arm = arm[f]
+        k = _niche_index(arm[_data_fields(arm.type)[0]])
+        payload = kt.variant_name(path[-1].name)
+        if k is None:
+            return payload, arm
+        dataless = [n for n in sorted(values, key=values.get) if n != payload]
+        return (dataless[k], None) if k < len(dataless) else (None, None)
     u = _union_of(v)
     if u is None:
         return None, None
@@ -174,26 +254,6 @@ class AdtPrinter:
 # T?
 # ---------------------------------------------------------------------------
 
-def _niche_null(v):
-    """True when v holds the niche a tagless T? stores null as (see kairo_lldb.py)."""
-    s = _strip(v.type)
-    if s.code == gdb.TYPE_CODE_PTR:
-        return int(v) == 0
-    if s.code == gdb.TYPE_CODE_BOOL:
-        return int(v) > 1
-    if s.code == gdb.TYPE_CODE_ENUM:
-        return int(v) not in _enum_values(s).values()
-    if s.code == gdb.TYPE_CODE_STRUCT:
-        if _is_adt_type(s):
-            return _adt_active(v)[0] is None
-        if _is_nullable_type(s):
-            return False
-        fs = _data_fields(s)
-        if fs and not fs[0].is_base_class:
-            return _niche_null(v[fs[0]])
-    return False
-
-
 def _nullable_payload(v):
     box = _field(v, *_BOX_NAMES)
     if box is None:
@@ -206,7 +266,7 @@ def _nullable_payload(v):
     if tag is not None:
         vals = _enum_values(tag.type)
         return payload if "Value" in vals and int(tag) == vals["Value"] else None
-    return None if _niche_null(payload) else payload
+    return None if _niche_index(payload) == 0 else payload
 
 
 def _is_nullable_type(t):

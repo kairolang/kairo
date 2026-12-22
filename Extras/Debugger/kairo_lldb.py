@@ -112,6 +112,102 @@ def _adt_tag_type(t):
     return None
 
 
+_debugger = None  # set on import: recognizers get a type alone, and the tag enums are found by name
+_enums_by_module = {}
+_niche_cache = {}
+
+
+def _tag_enum(name):
+    """The `{tag}` enum type of the ADT record `name`, or None. lldb's FindFirstType
+    cannot parse the braces, so each module's enums are listed once."""
+    dbg = _debugger or lldb.debugger
+    for m in dbg.GetSelectedTarget().module_iter():
+        key = m.GetUUIDString() or str(m.GetFileSpec())
+        table = _enums_by_module.get(key)
+        if table is None:
+            types = m.GetTypes(lldb.eTypeClassEnumeration)
+            table = _enums_by_module[key] = {}
+            for i in range(types.GetSize()):
+                e = types.GetTypeAtIndex(i)
+                n = e.GetName() or ""
+                if n.endswith(("::{tag}", "::__kairo_Tag")):
+                    table[n] = e
+        for suffix in ("::{tag}", "::__kairo_Tag"):
+            if name + suffix in table:
+                return table[name + suffix]
+    return None
+
+
+def _niche_arm(t):
+    """(variant values, child index path to the arm) of a tagless ADT record, or None.
+
+    A niche-filled record holds its one payload arm and no tag (a `bool` one
+    also a byte over it); the variants are named by the `{tag}` enum."""
+    t = t.GetCanonicalType()
+    if t.GetTypeClass() not in (lldb.eTypeClassStruct, lldb.eTypeClassClass):
+        return None
+    key = (t.GetName(), t.GetByteSize())
+    if key not in _niche_cache:
+        hit = None
+        fields = list(enumerate(_fields(t)))
+        path = []
+        if len(fields) == 1 and fields[0][1].GetType().GetCanonicalType().GetTypeClass() == lldb.eTypeClassUnion:
+            path = [fields[0][0]]
+            fields = [(i, f) for i, f in enumerate(_fields(fields[0][1].GetType()))
+                      if f.GetName() != "__kairo_null_byte"]
+        if len(fields) == 1 and fields[0][1].GetType().GetCanonicalType().GetTypeClass() == lldb.eTypeClassStruct:
+            tag = _tag_enum(_type_name(t))
+            if tag is not None:
+                values = {n.rsplit("::", 1)[-1]: v for n, v in _enum_names(tag).items()}
+                if kt.variant_name(fields[0][1].GetName() or "") in values:
+                    hit = (values, path + [fields[0][0]])
+        _niche_cache[key] = hit
+    return _niche_cache[key]
+
+
+def _arm_at(v, path):
+    for i in path:
+        v = _raw(v.GetChildAtIndex(i))
+    return v
+
+
+def _niche_index(v):
+    """k when v holds the k-th pattern its type has no value for (Lib/builtin/module.k,
+    __builtin_niche_of: a null pointer, a byte past false and true in a bool's
+    place, a value past a plain enum's or an ADT tag's range, or the same of a
+    record's first field or a tagless ADT's payload), else None."""
+    t = v.GetType().GetCanonicalType()
+    tc = t.GetTypeClass()
+    if t.GetBasicType() == lldb.eBasicTypeBool:
+        byte = v.GetData().GetUnsignedInt8(lldb.SBError(), 0)
+        return byte - 2 if byte > 1 else None
+    if tc == lldb.eTypeClassPointer:
+        return 0 if v.GetValueAsUnsigned() == 0 else None
+    if tc == lldb.eTypeClassEnumeration:
+        values = _enum_names(t).values()
+        return v.GetValueAsUnsigned() - len(values) if v.GetValueAsUnsigned() not in values else None
+    if tc not in (lldb.eTypeClassStruct, lldb.eTypeClassClass):
+        return None
+    niche = _niche_arm(t)
+    if niche is not None:
+        values, path = niche
+        inner = _niche_index(_raw(_arm_at(v, path).GetChildAtIndex(0)))
+        dataless = len(values) - 1
+        return inner - dataless if inner is not None and inner >= dataless else None
+    tag = _child(v, *_TAG_NAMES)
+    for i in range(v.GetNumChildren()):
+        c = v.GetChildAtIndex(i)
+        if tag is None and c.GetType().GetCanonicalType().GetTypeClass() == lldb.eTypeClassUnion:
+            holder = _child(c, "__kairo_t", "t")
+            tag = _child(holder, *_TAG_NAMES) if holder is not None else None
+    if tag is not None:
+        names = _enum_names(tag.GetType())
+        return tag.GetValueAsUnsigned() - len(names) if tag.GetValueAsUnsigned() >= len(names) else None
+    if v.GetNumChildren() > 0:
+        return _niche_index(_raw(v.GetChildAtIndex(0)))
+    return None
+
+
 _adt_cache = {}
 
 
@@ -133,6 +229,7 @@ def _is_adt_type(t):
             arms = [kt.variant_name(f.GetName()) for f in _fields(u.GetType())]
             # every arm is a variant (bar the tag-only arm), and the tag names at least one
             ok = bool(names) and all(a in names or a == "t" for a in arms)
+        ok = ok or _niche_arm(t) is not None
     _adt_cache[key] = ok
     return ok
 
@@ -141,6 +238,16 @@ def _adt_active(v):
     """(variant name, arm value or None) of an ADT value, or (None, None)."""
     v = _raw(v)
     t = v.GetType()
+    niche = _niche_arm(t)
+    if niche is not None:
+        values, path = niche
+        arm = _arm_at(v, path)
+        k = _niche_index(_raw(arm.GetChildAtIndex(0)))
+        payload = kt.variant_name(arm.GetName())
+        if k is None:
+            return payload, arm
+        dataless = [n for n in sorted(values, key=values.get) if n != payload]
+        return (dataless[k], None) if k < len(dataless) else (None, None)
     tag = _child(v, *_TAG_NAMES)
     u = None
     for i in range(v.GetNumChildren()):
@@ -220,30 +327,6 @@ def adt_summary(valobj, internal_dict):
 # T?
 # ---------------------------------------------------------------------------
 
-def _niche_null(v):
-    """True when v holds the niche a tagless T? stores null as (Lib/builtin/module.k,
-    __builtin_niche_of): a null pointer, a byte past false and true in a bool's
-    place, a value past a plain enum's or an ADT tag's range, or a record whose
-    first field holds one."""
-    t = v.GetType().GetCanonicalType()
-    tc = t.GetTypeClass()
-    if t.GetBasicType() == lldb.eBasicTypeBool:
-        return v.GetData().GetUnsignedInt8(lldb.SBError(), 0) > 1
-    if tc == lldb.eTypeClassPointer:
-        return v.GetValueAsUnsigned() == 0
-    if tc == lldb.eTypeClassEnumeration:
-        return v.GetValueAsUnsigned() not in _enum_names(t).values()
-    if tc in (lldb.eTypeClassStruct, lldb.eTypeClassClass):
-        if _is_adt_type(t):
-            name, _ = _adt_active(v)
-            return name is None
-        if _is_nullable_type(t):
-            return False
-        if v.GetNumChildren() > 0:
-            return _niche_null(_raw(v.GetChildAtIndex(0)))
-    return False
-
-
 def _nullable_payload(v):
     """The T inside a T? value, or None when it holds null."""
     v = _raw(v)
@@ -262,7 +345,7 @@ def _nullable_payload(v):
         return None
     if tag is not None:
         return payload if tag.GetValue() == "Value" else None
-    return None if _niche_null(_raw(payload)) else payload
+    return None if _niche_index(_raw(payload)) == 0 else payload
 
 
 def _is_nullable_type(t):
@@ -759,6 +842,8 @@ def _run(debugger, cmd):
 
 
 def __lldb_init_module(debugger, internal_dict):
+    global _debugger
+    _debugger = debugger
     ok = True
     for rec, synth, summ in _FORMATTERS:
         good, _ = _run(debugger, "type synthetic add -w %s -p -l %s.%s --recognizer-function %s.%s"

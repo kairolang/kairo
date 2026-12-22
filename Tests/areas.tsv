@@ -2553,6 +2553,7 @@ codegen/nullable/alias.k	null.narrowing	null.operators,ptr.kinds,closures
 codegen/nullable/assoc_item_nullable.k	null.operators	iface.assoc-types,null.narrowing,generics.instantiation
 codegen/nullable/assoc_item_nullable_reject.k	null.operators	iface.assoc-types,generics.instantiation,diag.registry
 codegen/nullable/bool_niche.k	null.layout	null.operators,cxx.view
+codegen/nullable/bool_niche_positions.k	null.layout	layout.records
 codegen/nullable/builtin_file_without_null_import.k	null.operators	mod.prelude
 codegen/nullable/builtin_type.k	null.operators	life.destruction,cxx.view,mod.prelude
 codegen/nullable/capture_deref.k	null.narrowing	closures,null.operators
@@ -2572,6 +2573,7 @@ codegen/nullable/duck_annotated_local_unwrap_run.k	null.narrowing	generics.unbou
 codegen/nullable/duck_coalesce_untyped_lhs.k	null.operators	generics.unbounded
 codegen/nullable/duck_instance_nullable_upcast_run.k	null.operators	generics.unbounded,class.crtp,conv.primitive,ptr.kinds
 codegen/nullable/duck_narrowed_compare_run.k	null.narrowing	generics.unbounded,class.crtp,null.operators
+codegen/nullable/eq_nested_null.k	null.layout	null.operators
 codegen/nullable/eval_tagged_niche.k	null.layout	enum.adt
 codegen/nullable/finally_narrowed_before.k	null.narrowing	finally,ptr.kinds
 codegen/nullable/finally_narrowed_inside.k	null.narrowing	finally,ptr.kinds
@@ -3441,6 +3443,8 @@ debugger/kairo_names_local_records.k	dbg.info	cg.options
 debugger/launcher_bad_override.k	tools.debugger	
 debugger/line_mark.k	cg.options	source.locations,dbg.info
 debugger/lldb_formatters.k	tools.debugger	cg.options
+debugger/niche_adt_gdb.k	tools.debugger	null.layout
+debugger/niche_adt_lldb.k	tools.debugger	null.layout
 debugger/same_name_records/app.k	dbg.info	cg.options
 debugger/same_name_records/values_gdb.k	dbg.info	cg.options
 debugger/same_name_records/values_lldb.k	dbg.info	cg.options
