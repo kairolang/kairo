@@ -1119,6 +1119,7 @@ cli/preprocessor/token_count_names_file.k	lang.gates	pp.options,diag.rendering
 cli/stage_tree/debug_links.k	build.infra	link.core
 cli/stage_tree/debug_llvm_links.k	build.infra	link.core
 cli/stage_tree/package_sys_complete.k	build.infra	sys.gen
+cli/stage_tree/qemu_limit.k	build.infra	
 cli/stage_tree/reproducible_rebuild.k	build.infra	drv.caches
 cli/stage_tree/runtime_builtins.k	build.infra	target.freestanding
 cli/stage_tree/ships_sys.k	build.infra	sys.gen

@@ -21,6 +21,8 @@ import tempfile
 import threading
 import time
 
+import qemu_limit
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -100,7 +102,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="kairo-net-") as td:
         with open(os.path.join(td, "net.cfg"), "w") as f:
             f.write(cfg + "\n")
-        threading.Thread(target=knock, args=(fwd, said, time.time() + a.timeout), daemon=True).start()
+        until = time.time() + qemu_limit.clock(a.timeout)
+        threading.Thread(target=knock, args=(fwd, said, until), daemon=True).start()
         r = subprocess.run([sys.executable, os.path.join(HERE, "uefi_run.py"), a.arch, a.image, "--files", td,
                             "--netdev", f"user,hostfwd=tcp:127.0.0.1:{fwd}-:7000", "--timeout", str(a.timeout),
                             # EDK2's network drivers link DxeNetLib, whose depex is the RNG protocol: with no

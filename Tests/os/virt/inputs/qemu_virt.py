@@ -5,16 +5,20 @@
 
 aarch64 runs on a Cortex-A57 entered at EL1, riscv64 in S-mode under QEMU's default firmware
 (OpenSBI), which jumps to the image at 0x80200000 and prints a banner first. The UART is
-stdout (-nographic). The run ends when the machine powers off or after the timeout (60 s;
-exit 1); the output is printed with carriage returns dropped, then QEMU's exit status is
-printed as `status N` (the riscv64 test device passes the program's status to it). --smp N
-gives the board N cores (one by default); --machine OPTS adds machine properties
-(gic-version=3).
+stdout (-nographic). The run ends when the machine powers off or at the timeout (--timeout,
+60 s by default: qemu_limit.py; exit 1); the output is printed with carriage returns dropped,
+then QEMU's exit status is printed as `status N` (the riscv64 test device passes the program's
+status to it). --smp N gives the board N cores (one by default); --machine OPTS adds machine
+properties (gic-version=3).
 """
 
+import os
 import shutil
 import subprocess
 import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "lit-tools"))
+import qemu_limit  # noqa: E402
 
 MACHINE = {
     "aarch64": ["qemu-system-aarch64", "-M", "virt", "-cpu", "cortex-a57"],
@@ -39,15 +43,14 @@ def main(argv):
     cmd = MACHINE[arch]
     if not shutil.which(cmd[0]):
         sys.exit("qemu_virt: no " + cmd[0])
-    try:
-        p = subprocess.run(cmd + smp + ["-nographic", "-no-reboot", "-net", "none", "-m", "128", "-kernel", kernel],
-                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                           timeout=timeout)
-    except subprocess.TimeoutExpired as e:
-        sys.stdout.write((e.stdout or b"").replace(b"\r", b"").decode("latin-1"))
-        sys.exit("qemu_virt: timed out after %g s" % timeout)
-    sys.stdout.write(p.stdout.replace(b"\r", b"").decode("latin-1"))
-    sys.stdout.write("\nstatus %d\n" % p.returncode)
+    limit = qemu_limit.Run(cmd + smp + ["-nographic", "-no-reboot", "-net", "none", "-m", "128", "-kernel", kernel],
+                           timeout, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    out = limit.p.stdout.read()
+    stopped = limit.finish()
+    sys.stdout.write(out.replace(b"\r", b"").decode("latin-1"))
+    if stopped:
+        sys.exit("qemu_virt: " + stopped)
+    sys.stdout.write("\nstatus %d\n" % limit.p.returncode)
 
 
 main(sys.argv)

@@ -7,9 +7,9 @@
 QEMU loads a 32-bit ELF with a Multiboot header itself (--image=multiboot2 carries one), after
 SeaBIOS, and enters it in protected mode with the memory map its loader collected from the BIOS.
 The first serial port is stdout (-nographic). The run ends when the machine powers off, when TEXT
-has appeared, or after the timeout (60 s; exit 1). Only what follows SeaBIOS's "Booting from ROM.."
-line is printed, with carriage returns dropped. The QEMU binary is qemu-system-i386 or, without
-it, qemu-system-x86_64 (exit 2 when neither is installed); --x86_64 asks for qemu-system-x86_64, which a
+has appeared, or after the timeout (--timeout, 60 s by default: qemu_limit.py; exit 1). Only
+what follows SeaBIOS's "Booting from ROM.." line is printed, with carriage returns dropped. The QEMU binary is
+qemu-system-i386 or, without it, qemu-system-x86_64 (exit 2 when neither is installed); --x86_64 asks for qemu-system-x86_64, which a
 kernel that enters long mode needs. --initrd hands FILE to the kernel as its first Multiboot module; --smp and
 --cpu go to QEMU as they are; --machine OPTS adds QEMU machine options to the pc machine
 (pit=off, hpet=off, acpi=off); --memory replaces the 128 MiB of RAM; --send MARK KEYS types on the
@@ -20,9 +20,9 @@ import shutil
 import os
 import subprocess
 import sys
-import threading
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "lit-tools"))
+import qemu_limit  # noqa: E402
 import serial_keys  # noqa: E402
 
 
@@ -55,13 +55,12 @@ def main(argv):
         print("qemu_kernel: no qemu-system-i386 or qemu-system-x86_64", file=sys.stderr)
         sys.exit(2)
 
-    p = subprocess.Popen(
-        [qemu, "-nographic", "-no-reboot", "-net", "none", "-m", memory, "-kernel", kernel] + extra,
+    limit = qemu_limit.Run(
+        [qemu, "-nographic", "-no-reboot", "-net", "none", "-m", memory, "-kernel", kernel] + extra, timeout,
         stdin=subprocess.PIPE if sends else subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    timer = threading.Timer(timeout, p.kill)
-    timer.start()
+    p = limit.p
     out = bytearray()
-    found = until is None
+    found = False
     while True:
         b = p.stdout.read(1)
         if not b:
@@ -72,17 +71,15 @@ def main(argv):
             found = True
             p.kill()
             break
-    timed_out = not timer.is_alive()
-    timer.cancel()
-    p.wait()
+    stopped = limit.finish()
     text = bytes(out).replace(b"\r", b"")
     mark = b"Booting from ROM.."
     if mark in text:
         text = text.split(mark, 1)[1]
     sys.stdout.write(text.decode("latin-1"))
     sys.stdout.write("\n")
-    if timed_out or not found:
-        sys.exit("qemu_kernel: timed out after %g s" % timeout)
+    if not found and (stopped or until is not None):
+        sys.exit("qemu_kernel: " + (stopped or "the run ended without %r" % until.decode()))
 
 
 main(sys.argv)

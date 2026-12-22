@@ -196,6 +196,12 @@ config.substitutions.append(("%llvm_tree", _sh(os.path.dirname(_llvm_bin))))
 # test of that tool UNSUPPORTED. tool_dir is in shell form (_sh): bash runs
 # a Windows path with no "/" in it as a PATH lookup.
 config.kairo_bin = kairo_bin
+# `kairo-static`: the compiler under test is a static ELF program, as a musl
+# build is. A dynamic one names its loader in its first page.
+with open(kairo_bin, "rb") as _f:
+    _head = _f.read(4096)
+if _head.startswith(b"\x7fELF") and b"/ld-" not in _head:
+    config.available_features.add("kairo-static")
 config.tool_dir = _sh(os.path.dirname(kairo_bin))
 config.exe_suffix = _exe
 

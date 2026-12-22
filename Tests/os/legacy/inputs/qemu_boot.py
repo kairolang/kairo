@@ -7,8 +7,8 @@
 The disk is the parts laid at their sectors (the first at 0), padded to whole sectors.
 QEMU runs with -nographic, where SeaBIOS copies int 10h output to the serial port, which
 is stdout. The run ends when the machine powers off, when TEXT has appeared, or after the
-timeout (60 s; exit 1). Only what follows SeaBIOS's "Booting from Hard Disk..." line is
-printed, with carriage returns dropped.
+timeout (--timeout, 60 s by default: qemu_limit.py; exit 1). Only what follows SeaBIOS's
+"Booting from Hard Disk..." line is printed, with carriage returns dropped.
 
 --send MARK KEYS types on the serial port, which SeaBIOS reads as the keyboard (serial_keys.py).
 --smp and --cpu go to QEMU as they are.
@@ -19,8 +19,8 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "lit-tools"))
+import qemu_limit  # noqa: E402
 import serial_keys  # noqa: E402
-import threading
 
 SECTOR = 512
 
@@ -54,13 +54,12 @@ def main(argv):
     with open(disk, "wb") as f:
         f.write(image)
 
-    p = subprocess.Popen(
-        [qemu, "-nographic", "-no-reboot", "-net", "none", "-drive", "format=raw,file=" + disk] + extra,
+    limit = qemu_limit.Run(
+        [qemu, "-nographic", "-no-reboot", "-net", "none", "-drive", "format=raw,file=" + disk] + extra, timeout,
         stdin=subprocess.PIPE if sends else subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    timer = threading.Timer(timeout, p.kill)
-    timer.start()
+    p = limit.p
     out = bytearray()
-    found = until is None
+    found = False
     while True:
         b = p.stdout.read(1)
         if not b:
@@ -71,17 +70,15 @@ def main(argv):
             found = True
             p.kill()
             break
-    timed_out = not timer.is_alive()
-    timer.cancel()
-    p.wait()
+    stopped = limit.finish()
     text = bytes(out).replace(b"\r", b"")
     mark = b"Booting from Hard Disk..."
     if mark in text:
         text = text.split(mark, 1)[1]
     sys.stdout.write(text.decode("latin-1"))
     sys.stdout.write("\n")
-    if timed_out or not found:
-        sys.exit("qemu_boot: timed out after %g s" % timeout)
+    if not found and (stopped or until is not None):
+        sys.exit("qemu_boot: " + (stopped or "the run ended without %r" % until.decode()))
 
 
 main(sys.argv)

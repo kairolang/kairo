@@ -24,8 +24,8 @@ disk lays a boot sector (its partition table area must be zero), a second stage 
 images on a disk with an MBR table (type 0x0C/0x0E/0x01 from the volume's FAT type) or a protective
 MBR and a GPT (primary and backup, EFI basic data partitions; :active sets the legacy-BIOS-bootable
 attribute; --bad-primary breaks the primary header's CRC, so only the backup is good). kernel runs qemu-system-i386 -kernel with the disk as the primary master (if=ide) and
-prints the serial port after SeaBIOS's "Booting from ROM.." line; bios boots the disk itself and
-prints what follows "Booting from Hard Disk...". SeaBIOS copies int 10h output to the serial port.
+prints the serial port, which only the kernel writes; bios boots the disk itself, with SeaBIOS copying
+int 10h output to the serial port, and prints what follows "Booting from Hard Disk...".
 """
 
 import os
@@ -33,9 +33,11 @@ import shutil
 import struct
 import subprocess
 import sys
-import threading
 import uuid
 import zlib
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "lit-tools"))
+import qemu_limit  # noqa: E402
 
 SECTOR = 512
 
@@ -452,7 +454,10 @@ def kernel(argv):
         extra[2:] = ["-device", "ahci,id=ahci", "-drive", "file=%s,format=raw,if=none,id=disk" % image,
                      "-device", "ide-hd,drive=disk,bus=ahci.0"]
     hdb(rest, extra)
-    run(rest, extra, b"Booting from ROM..")
+    # Not -nographic: SeaBIOS then writes the serial port too, and holds the end
+    # of its last line until a timer tick finds the BIOS running. That is inside
+    # one of the kernel's disk reads, so in the middle of whatever line it prints.
+    run(rest, ["-display", "none", "-serial", "stdio", "-monitor", "none"] + extra)
 
 
 def bios(argv):
@@ -463,12 +468,13 @@ def bios(argv):
         i = rest.index("--fda")
         extra += ["-drive", "file=%s,format=raw,if=floppy,index=0" % rest[i + 1], "-boot", "c"]
         del rest[i:i + 2]
-    run(rest, extra, b"Booting from Hard Disk...")
+    run(rest, ["-nographic"] + extra, b"Booting from Hard Disk...")
 
 
-# Runs QEMU's PC with `extra`; prints the serial port after `mark`. Ends at a
-# power-off, at --until's text, or at the timeout (exit 1).
-def run(rest, extra, mark):
+# Runs QEMU's PC with `extra`; prints the serial port, after `mark` when one is
+# given. Ends at a power-off, at --until's text, or at the timeout (qemu_limit.py;
+# exit 1).
+def run(rest, extra, mark=None):
     until, timeout, x86_64 = None, 60.0, False
     while rest:
         a = rest.pop(0)
@@ -485,13 +491,12 @@ def run(rest, extra, mark):
         else:
             sys.exit("fat_tool: unknown argument " + a)
     qemu = shutil.which("qemu-system-x86_64") if x86_64 else shutil.which("qemu-system-i386") or shutil.which("qemu-system-x86_64")
-    p = subprocess.Popen(
-        [qemu, "-nographic", "-no-reboot", "-net", "none", "-m", "128"] + extra,
+    limit = qemu_limit.Run(
+        [qemu, "-no-reboot", "-net", "none", "-m", "128"] + extra, timeout,
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    timer = threading.Timer(timeout, p.kill)
-    timer.start()
+    p = limit.p
     out = bytearray()
-    found = until is None
+    found = False
     while True:
         b = p.stdout.read(1)
         if not b:
@@ -501,23 +506,14 @@ def run(rest, extra, mark):
             found = True
             p.kill()
             break
-    timed_out = not timer.is_alive()
-    timer.cancel()
-    p.wait()
+    stopped = limit.finish()
     text = bytes(out).replace(b"\r", b"")
-    if mark in text:
+    if mark and mark in text:
         text = text.split(mark, 1)[1]
-        # The mark's line ends in one more "." that SeaBIOS's serial console
-        # holds until the BIOS next runs: a kernel's first BIOS call, between
-        # any two of its own lines. It is the BIOS's, not the program's.
-        lines = text.split(b"\n")
-        if b"." in lines:
-            lines.remove(b".")
-        text = b"\n".join(lines)
     sys.stdout.write(text.decode("latin-1"))
     sys.stdout.write("\n")
-    if timed_out or not found:
-        sys.exit("fat_tool: timed out after %g s" % timeout)
+    if not found and (stopped or until is not None):
+        sys.exit("fat_tool: " + (stopped or "the run ended without %r" % until.decode()))
 
 
 def main(argv):

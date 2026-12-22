@@ -7,7 +7,8 @@ The image is put on a FAT volume as the default boot file (EFI/BOOT/BOOT<arch>.E
 firmware runs when it finds nothing else to boot. The console is the serial port, on stdout, with
 terminal escape sequences removed. The run ends when QEMU exits (the image shut the machine
 down), or as soon as the output holds TEXT (an image that returns to firmware never exits). Exit
-status: 0 for either of those, 1 on a timeout, 2 when QEMU or the firmware is missing.
+status: 0 for either of those, 1 on a timeout (--timeout, 180 s by default: qemu_limit.py), 2 when QEMU or the
+firmware is missing.
 
 find(arch) answers whether this machine can boot that arch: the QEMU binary and the firmware
 files. KAIRO_UEFI_FIRMWARE_<ARCH> names a firmware file the lists below do not.
@@ -36,6 +37,7 @@ import sys
 import tempfile
 import time
 
+import qemu_limit
 import serial_keys
 
 # arch -> (qemu binary, default boot file name, firmware code candidates, vars candidates, machine arguments)
@@ -124,31 +126,28 @@ def main():
             sends = []
             for m, k in a.send:
                 serial_keys.take("--send", [m, k], sends)
-            p = subprocess.Popen(cmd, stdin=subprocess.PIPE if sends else subprocess.DEVNULL, stdout=out,
-                                 stderr=subprocess.STDOUT)
-            end, status = time.time() + a.timeout, 1
+            limit = qemu_limit.Run(cmd, a.timeout, stdin=subprocess.PIPE if sends else subprocess.DEVNULL,
+                                   stdout=out, stderr=subprocess.STDOUT)
+            p = limit.p
 
             def text():
                 raw = open(log, "rb").read().decode("utf-8", "replace")
                 raw = re.sub(r"\x1b\[[0-9;?=]*[A-Za-z]", "", raw).replace("\r", "")
                 return "".join(c for c in raw if c == "\n" or c >= " ")
-            while time.time() < end:
-                if p.poll() is not None:
-                    status = 0
-                    break
+            while p.poll() is None:
                 serial_keys.pump(p, text().encode("latin-1", "replace"), sends)
                 if a.until and a.until in text():
-                    status = 0
+                    p.kill()
                     break
                 time.sleep(0.2)
-            if p.poll() is None:
-                p.kill()
-                p.wait()
+            stopped = limit.finish()
+        # an exit of QEMU's own ends the run well, with or without TEXT
+        status = 1 if stopped and not (a.until and a.until in text()) else 0
         sys.stdout.write(text())
         if a.keep:
             shutil.copytree(os.path.join(td, "esp"), a.keep, dirs_exist_ok=True)
         if status:
-            print(f"\nuefi_run: no exit{' and no ' + repr(a.until) if a.until else ''} within {a.timeout:.0f} s", file=sys.stderr)
+            print(f"\nuefi_run: no exit{' and no ' + repr(a.until) if a.until else ''}: {stopped}", file=sys.stderr)
         return status
 
 
