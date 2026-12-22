@@ -2520,11 +2520,20 @@ extend CompilerInstance {
             clang::TargetInfo::CreateTargetInfo(&diags, &*topts),
         )
 
-        // No TargetInfo means clang does not know the triple or its --mabi:
-        // the lookupTarget check right after this reports P004F for the
-        // first, and the backend refuses the second when it starts. Fall
-        // back to the ISA so f80 does not add a second, misleading error on
-        // top of that one.
+        // An ABI may be valid only with CPU features this does not pass
+        // (aapcs-soft without an FPU), and the backend judges it with them:
+        // the triple's own ABI answers then.
+        if ti.get() == &null && !t->mabi.is_empty() {
+            topts->ABI = kairo::std::to_std_string("")
+            ti = llvm::IntrusiveRefCntPtr<clang::TargetInfo>(
+                clang::TargetInfo::CreateTargetInfo(&diags, &*topts),
+            )
+        }
+
+        // No TargetInfo means clang does not know the triple, and the
+        // lookupTarget check right after this reports P004F and fails the
+        // invocation. Fall back to the ISA so f80 does not add a second,
+        // misleading error on top of that one.
         if ti.get() == &null {
             t->long_double_is_x87 = t->is_x86
             t->int64_is_long      = t->pointer_width == 64 && !tt.isOSWindows()

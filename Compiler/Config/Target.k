@@ -149,8 +149,8 @@ pub class TargetOptions {
     /// clang::TargetInfo for the effective triple and --mabi, after
     /// -m32/-m64 have been applied via the Triple's 32/64-bit arch
     /// variants (the same rewrite clang performs); from the architecture
-    /// alone when clang does not know the triple or the ABI. A value of 0
-    /// means it was never filled (hand-built invocation that skipped
+    /// alone when clang does not know the triple. A value of 0 means it
+    /// was never filled (hand-built invocation that skipped
     /// _apply_invocation); consumers treat 0 as 64. Config/ stays
     /// LLVM-free by having the driver write this rather than computing it
     /// here.

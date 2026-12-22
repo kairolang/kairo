@@ -703,6 +703,7 @@ cli/driver/library_cache_stack_size.k	drv.caches	drv.target,pp.options
 cli/driver/library_layer_flags.k	mod.prelude	drv.cli,pp.options
 cli/driver/library_layer_link_warnings.k	mod.prelude	drv.target,link.core
 cli/driver/link_objects_kairo_lib_note.k	drv.link	tools.kcc,link.core
+cli/driver/mabi_needs_feature_facts.k	drv.target	types.primitives
 cli/driver/march_unknown_cpu.k	drv.target	cg.target-cpu
 cli/driver/mcpu_native.k	drv.target	cg.target-cpu
 cli/driver/mcpu_tunes.k	cg.target-cpu	cg.options
@@ -712,6 +713,7 @@ cli/driver/mtune_unknown_cpu.k	drv.target	cg.target-cpu
 cli/driver/multi_input.k	drv.pipeline	mod.import-forms
 cli/driver/multi_input_errors.k	drv.pipeline	resolve.names
 cli/driver/multibyte_args.k	drv.cli	diag.rendering,lex.utf8
+cli/driver/multilib_32bit_dirs.k	drv.link	drv.target
 cli/driver/native_actions.k	cxx.native-inputs	tools.kcc,cg.options
 cli/driver/native_drift.k	cxx.native-inputs	drv.target,tools.kcc
 cli/driver/native_inputs.k	cxx.native-inputs	drv.cli,tools.kcc

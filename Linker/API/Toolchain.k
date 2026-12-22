@@ -527,7 +527,12 @@ pub class Toolchain {
             } else {
                 // A 32-bit link on a 64-bit multilib host: lib/ is the wrong
                 // class and lld would take the first libc it finds there.
-                var l32 = LinkText::join(b->copy(), "lib32")
+                // lib32/ holds i386 beside x86_64, so x32 has its own.
+                var l32 = LinkText::join(
+                    b->copy(),
+                    if (self.arch == "x86_64") => ("libx32") else => "lib32",
+                )
+
                 if LinkFS::is_dir(l32) {
                     self._add_dir(l32)
                 } else {
