@@ -649,6 +649,7 @@ cli/driver/flag_value_forms.k	drv.cli	drv.pipeline
 cli/driver/freestanding_bare_flags.k	target.freestanding	mod.prelude,link.core,drv.target
 cli/driver/freestanding_keeps_libraries.k	target.freestanding	mod.prelude,link.core,os.raw
 cli/driver/from_clang.k	tools.kcc	drv.cli,drv.info
+cli/driver/gen_grammar_ebnf_path.k	build.infra	drv.target
 cli/driver/help.k	drv.info	drv.cli
 cli/driver/help_dev_flags_hidden.k	drv.info	drv.cli
 cli/driver/help_sections.k	drv.info	drv.cli
@@ -774,6 +775,7 @@ cli/driver/std_dir_alone.k	mod.prelude	drv.cli,resolve.members
 cli/driver/syntax_only.k	drv.pipeline	conv.primitive
 cli/driver/sysroot.k	drv.target	tools.kcc
 cli/driver/sysroot_cache_share_stamp.k	drv.target	tools.kcc,drv.caches,ksys.core
+cli/driver/sysroot_inputs_llvm_version.k	build.infra	drv.target
 cli/driver/target_armv7_windows_thumb.k	target.windows	drv.target,cg.backend
 cli/driver/target_canonical.k	drv.target	tools.kcc,drv.caches
 cli/driver/target_env_macro.k	drv.target	tools.kcc
@@ -847,6 +849,7 @@ cli/kcc/kcc_cxx_new_record.k	alloc.global	cxx.view,alloc.create,tools.kcc
 cli/kcc/kcc_cxx_programs.k	tools.kcc	drv.link,cxx.native-inputs
 cli/kcc/kcc_dash_dash_inputs.k	tools.kcc	drv.cli,target.windows
 cli/kcc/kcc_define_undefine_order.k	tools.kcc	drv.cli,pp.options
+cli/kcc/kcc_dependency_only.k	tools.kcc	cg.options
 cli/kcc/kcc_derives_cxx_base.k	class.virtual	cxx.args,cxx.calls
 cli/kcc/kcc_derives_kairo_abstract.k	class.virtual	cxx.view,cxx.calls
 cli/kcc/kcc_driver.k	tools.kcc	drv.info,drv.pipeline,cg.options,diag.registry
@@ -880,6 +883,7 @@ cli/kcc/kcc_library_paths.k	mod.paths	tools.kcc,mod.import-forms
 cli/kcc/kcc_link_bitcode_object.k	tools.kcc	link.core,drv.link
 cli/kcc/kcc_link_only_flags.k	tools.kcc	drv.cli,drv.link,link.elf
 cli/kcc/kcc_link_words.k	tools.kcc	cg.options,drv.cli,drv.link,link.elf
+cli/kcc/kcc_link_words_rpath_u.k	tools.kcc	drv.link
 cli/kcc/kcc_linker_probe_elf_prefix.k	tools.kcc	drv.link,link.elf,link.core
 cli/kcc/kcc_linker_probe_ld64_prefix.k	tools.kcc	drv.link,link.macho,link.core
 cli/kcc/kcc_linker_words_alone.k	tools.kcc	drv.link
@@ -910,6 +914,9 @@ cli/kcc/kcc_pch_edited_header.k	diag.clang	tools.kcc
 cli/kcc/kcc_plain_enum_c_abi.k	cxx.view	enum.plain,ffi.declarations,attrs,tools.kcc
 cli/kcc/kcc_plain_enum_width.k	cxx.view	enum.plain,null.layout,tools.kcc
 cli/kcc/kcc_preprocessor.k	interop.include-k	pp.macros,pp.options,diag.registry
+cli/kcc/kcc_print_from_clang_alias.k	tools.kcc	drv.cli
+cli/kcc/kcc_print_from_clang_labels.k	tools.kcc	drv.cli
+cli/kcc/kcc_print_queries.k	tools.kcc	drv.info
 cli/kcc/kcc_print_triple_probes.k	tools.kcc	drv.target
 cli/kcc/kcc_pure_cxx_no_runtime.k	tools.kcc	drv.link,link.elf
 cli/kcc/kcc_range_for_op_in.k	interop.include-k	cxx.view,iter.for-loops,tools.kcc
@@ -919,6 +926,7 @@ cli/kcc/kcc_sanitize_kairo_tu.k	tools.kcc	cg.options
 cli/kcc/kcc_separate.k	tools.kcc	drv.link,interop.include-k
 cli/kcc/kcc_spaceship_derived.k	ops.overloading	cxx.view,cxx.calls
 cli/kcc/kcc_spaceship_sort.k	ops.overloading	cxx.std-containers,cxx.calls
+cli/kcc/kcc_std_language_mismatch.k	tools.kcc	cg.options
 cli/kcc/kcc_subscript_split.k	ops.subscript	cxx.view,tools.kcc
 cli/kcc/kcc_symlinked_host.k	mod.paths	tools.kcc,interop.include-k
 cli/kcc/kcc_sysroot_extra_cflags.k	drv.target	tools.kcc,cxx.native-inputs

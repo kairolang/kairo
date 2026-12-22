@@ -65,10 +65,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "Scripts"))
+import cross_llvm  # noqa: E402
 import glibc_stubs  # noqa: E402
 import runtimes_recipe  # noqa: E402
 
-LLVM_VERSION = "23.1.6"
+LLVM_VERSION = cross_llvm.src_llvm_version(ROOT / "Lib" / "llvm-runtimes")
 def shown(p) -> str:
     """A path as provenance records it: repo-relative, or the bare name outside the repo, never a local absolute path."""
     p = Path(p).resolve()
@@ -540,7 +541,7 @@ gather  = ["lib/libc++.a", "lib/libc++abi.a", "lib/libunwind.a", "lib/libc++expe
 
 [toml]
 triple        = "{triple}"
-llvm_version  = "23.1.6"
+llvm_version  = "@LLVM_VERSION@"
 family        = "linux-musl"
 sysroot       = "."
 include_dirs  = ["include/c++/v1", "include"]
@@ -710,7 +711,7 @@ gather  = ["lib/libc++.a", "lib/libc++abi.a", "lib/libunwind.a", "lib/libc++expe
 
 [toml]
 triple        = "{triple}"
-llvm_version  = "23.1.6"
+llvm_version  = "@LLVM_VERSION@"
 family        = "linux-gnu"
 glibc_version = "{libc_version}"
 sysroot       = "."
@@ -789,7 +790,7 @@ gather  = ["lib/libc++.a", "lib/libunwind.a", "include/c++/v1"]
 
 [toml]
 triple        = "{triple}"
-llvm_version  = "23.1.6"
+llvm_version  = "@LLVM_VERSION@"
 family        = "windows-gnu"
 sysroot       = "."
 include_dirs  = ["include/c++/v1", "include"]
@@ -854,7 +855,7 @@ builtins_name   = "libclang_rt.builtins-{arch}.a"
 ''' + _BSD_RUNTIMES + '''
 [toml]
 triple        = "{triple}"
-llvm_version  = "23.1.6"
+llvm_version  = "@LLVM_VERSION@"
 family        = "freebsd"
 sysroot       = "."
 include_dirs  = ["libcxx/include/c++/v1", "usr/include"]
@@ -898,7 +899,7 @@ builtins_name   = "libclang_rt.builtins-{arch}.a"
 ''' + _BSD_RUNTIMES + '''
 [toml]
 triple        = "{triple}"
-llvm_version  = "23.1.6"
+llvm_version  = "@LLVM_VERSION@"
 family        = "netbsd"
 sysroot       = "."
 include_dirs  = ["libcxx/include/c++/v1", "usr/include"]
@@ -968,7 +969,7 @@ gather  = ["lib/libc++.a", "lib/libc++abi.a", "lib/libunwind.a", "lib/libc++expe
 
 [toml]
 triple        = "{triple}"
-llvm_version  = "23.1.6"
+llvm_version  = "@LLVM_VERSION@"
 family        = "wasi"
 sysroot       = "."
 include_dirs  = ["include/wasm32-wasi/eh/c++/v1", "include/wasm32-wasi"]
@@ -1028,7 +1029,7 @@ sources = ["ashldi3.c", "ashrdi3.c", "lshrdi3.c", "muldi3.c", "divdi3.c", "moddi
 
 [toml]
 triple        = "{triple}"
-llvm_version  = "23.1.6"
+llvm_version  = "@LLVM_VERSION@"
 family        = "uefi"
 sysroot       = "."
 include_dirs  = ["include/{per_arch.edk2}", "include"]
@@ -1097,7 +1098,7 @@ gather  = ["lib/libc++.lib", "include/c++/v1"]
 
 [toml]
 triple        = "{triple}"
-llvm_version  = "23.1.6"
+llvm_version  = "@LLVM_VERSION@"
 family        = "windows-msvc"
 sysroot       = "."
 include_dirs  = ["include/c++/v1", "msvc/crt/include", "msvc/sdk/include/ucrt", "msvc/sdk/include/um", "msvc/sdk/include/shared"]
@@ -1178,7 +1179,7 @@ gather  = ["lib/libc++.a", "include/c++/v1"]
 
 [toml]
 triple        = "{triple}"
-llvm_version  = "23.1.6"
+llvm_version  = "@LLVM_VERSION@"
 family        = "darwin"
 sysroot       = "."
 resource_dir  = "clang"
@@ -1197,6 +1198,8 @@ cc_isolation  = ["-nostdlibinc", "-nostdinc++"]
 [validate]
 run = "native-if-host"
 '''
+
+FAMILIES = {k: v.replace("@LLVM_VERSION@", LLVM_VERSION) for k, v in FAMILIES.items()}
 
 QUIRKS = '''\
 # Per-target special cases, extracted from kairo-sysroots curate/*.sh. Schema: FORMAT.md

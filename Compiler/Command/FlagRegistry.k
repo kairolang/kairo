@@ -967,7 +967,7 @@ pub fn register_kairo_flags(cmd: *Command) {
         "print-from-clang",
         "",
         "print-from-clang",
-        "print what the clang command line after -- means to kairo (kairo flags, and the clang-only words) and exit",
+        "print what the clang command line after -- means to kairo (kairo flags, the clang-only words, and where those reach) and exit",
         false,
     )
 

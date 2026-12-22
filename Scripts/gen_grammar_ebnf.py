@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Regenerate Compiler/Spec/Grammar.ebnf from the tree-sitter grammar.
 
-    python3 Scripts/gen_grammar_ebnf.py            # writes Compiler/Spec/Grammar.ebnf
-    python3 Scripts/gen_grammar_ebnf.py --check    # exit 1 if the file is out of date
+    python3 Scripts/gen_grammar_ebnf.py --grammar PATH          # writes Compiler/Spec/Grammar.ebnf
+    python3 Scripts/gen_grammar_ebnf.py --grammar PATH --check  # exit 1 if the file is out of date
 
-Input is tree-sitter's normalized grammar, Extras/LSPClients/tree-sitter-kairo/
-src/grammar.json, which `tree-sitter generate` writes from grammar.js. Output is
+Input is tree-sitter's normalized grammar, src/grammar.json, which `tree-sitter
+generate` writes from grammar.js in tree-sitter-kairo/ of the kairo-lsp repository
+(https://github.com/kairolang/kairo-lsp). Without --grammar it is read from
+Extras/LSPClients/tree-sitter-kairo/, for a checkout placed there. Output is
 W3C-style EBNF (`name ::= ...`, `|`, `?`, `*`, `+`, quoted literals, /regex/
 tokens). Rule order follows grammar.js; the first rule is the start symbol.
 
@@ -133,8 +135,8 @@ def header(g: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-def generate() -> str:
-    g = json.loads(SRC.read_text(encoding="utf-8"))
+def generate(src: Path) -> str:
+    g = json.loads(src.read_text(encoding="utf-8"))
     body = "\n\n".join(rule(name, r) for name, r in g["rules"].items())
     return header(g) + "\n" + body + "\n"
 
@@ -142,14 +144,18 @@ def generate() -> str:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true", help="exit 1 if Grammar.ebnf is out of date")
+    ap.add_argument("--grammar", type=Path, default=SRC, help="tree-sitter's src/grammar.json")
     a = ap.parse_args()
-    text = generate()
+    if not a.grammar.is_file():
+        ap.error(f"no {a.grammar}: the grammar lives in https://github.com/kairolang/kairo-lsp; "
+                 "run `tree-sitter generate` in its tree-sitter-kairo/ and pass --grammar <that>/src/grammar.json")
+    text = generate(a.grammar)
     if a.check:
         ok = OUT.exists() and OUT.read_text(encoding="utf-8") == text
         print(f"{OUT.relative_to(ROOT)}: {'up to date' if ok else 'OUT OF DATE'}")
         return 0 if ok else 1
     OUT.write_text(text, encoding="utf-8")
-    print(f"wrote {OUT.relative_to(ROOT)} ({text.count(chr(10))} lines, from {SRC.relative_to(ROOT)})")
+    print(f"wrote {OUT.relative_to(ROOT)} ({text.count(chr(10))} lines, from {a.grammar})")
     return 0
 
 

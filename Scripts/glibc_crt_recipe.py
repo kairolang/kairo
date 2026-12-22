@@ -76,7 +76,10 @@ NO_CRT = {"x32"}
 CRT = ["csu/crt1.o", "csu/Scrt1.o", "csu/crti.o", "csu/crtn.o"]
 # Configure checks that need a working link or a GCC: what they would find for a GNU toolchain.
 CACHE = ["libc_cv_compiler_ok=yes", "libc_cv_compiler_ok_on_s390x=yes", "libc_cv_gcc_builtin_redirection=yes", "libc_cv_pde_load_address=0x400000",
-         "libc_cv_mlong_double_128=yes", "libc_cv_mlong_double_128ibm=yes", "libc_cv_no_gnu_attr_ok=yes"]
+         "libc_cv_mlong_double_128=yes", "libc_cv_mlong_double_128ibm=yes", "libc_cv_no_gnu_attr_ok=yes",
+         # s390x's probe wants static PIE's IRELATIVE relocs under DT_JMPREL, where GNU ld puts them; lld
+         # puts them in DT_RELA, which glibc's self-relocation processes too.
+         "libc_cv_s390x_staticpie_req_runtime=yes"]
 
 
 def vkey(v):

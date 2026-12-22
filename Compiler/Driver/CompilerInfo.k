@@ -795,9 +795,13 @@ extend CompilerInstance {
     /// kairo parser, so a row that maps to a flag that does not exist
     /// fails here, not first in kcc.
     ///
-    /// Two lines, each word shell-quoted:
+    /// Lines, each word shell-quoted; the first two are always printed:
     ///   kairo: <kairo words>
     ///   clang-only: <clang words>
+    /// and, for the clang-only words that act past the C/C++ compiles:
+    ///   kairo-tus: <the clang words Kairo's own compiles get as well>
+    ///   link: <the kairo words kcc adds to its link, or why it refuses one>
+    ///   link-met: <the link words kcc's link meets as it is>
     /// Exit 1 if clang's table or kairo's parser rejected a word.
     fn print_from_clang(self) -> i32 {
         var clang_argv          = copy_strings(self.invocation()->input_files)
@@ -810,18 +814,31 @@ extend CompilerInstance {
             return EXIT_FAILURE
         }
 
-        var line = "kairo:"
-        for *w in kw {
-            line = line + " " + shell_quote(w->copy())
+        CompilerInstance::_print_word_line("kairo:", kw)
+        CompilerInstance::_print_word_line("clang-only:", cw)
+        var tus = FlagTranslator::tu_driver_words(cw, false)
+        if !tus.is_empty() {
+            CompilerInstance::_print_word_line("kairo-tus:", tus)
         }
 
-        io::println(f"{line}")
-        var cline = "clang-only:"
-        for *w in cw {
-            cline = cline + " " + shell_quote(w->copy())
+        // link_words appends to the kairo words, whose --target= it reads.
+        var link    = copy_strings(kw)
+        var refused = ""
+        if !FlagTranslator::link_words(cw, true, &link, &refused) {
+            io::println(f"link: refused: {refused}")
+        } else if link.size() > kw.size() {
+            var added: [string]
+            for var i: usize = kw.size(); i < link.size(); ++i {
+                added.push(link[i].copy())
+            }
+
+            CompilerInstance::_print_word_line("link:", added)
         }
 
-        io::println(f"{cline}")
+        var met = FlagTranslator::link_met_words(cw)
+        if !met.is_empty() {
+            CompilerInstance::_print_word_line("link-met:", met)
+        }
 
         var *cmd = @create Command(0, &null, &*self._diag)
         finally {
@@ -838,6 +855,17 @@ extend CompilerInstance {
         var parsed = cmd->parse_words(check)
         self.flush_errors()
         return if (parsed.ok) => (EXIT_OK) else => EXIT_FAILURE
+    }
+
+    /// one line of --print-from-clang: `label`, then each word as a shell
+    /// takes it.
+    priv static fn _print_word_line(const label: string, const words: [string]) {
+        var line = label.copy()
+        for const *w in words {
+            line = line + " " + shell_quote(w->copy())
+        }
+
+        io::println(f"{line}")
     }
 
     //  --print-clang-query

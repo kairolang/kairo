@@ -413,6 +413,8 @@ priv fn _fx_reverse_rows() -> [RevRow] {
     _fx_row(&r, "-unwindlib=", "--unwindlib=", RevShape::Value)
     _fx_row(&r, "-Wl,", "--ld-flags=", RevShape::Commas)
     _fx_row(&r, "-Xlinker", "--ld-flags=", RevShape::Value)
+    _fx_row(&r, "-rpath", "--ld-flags=", RevShape::LdPair)
+    _fx_row(&r, "-u", "--ld-flags=", RevShape::LdPair)
     // clang-cl's /link holds every word after it as a linker option; only
     // clang-cl's table has it, so a plain clang line never matches.
     _fx_row(&r, "/link", "--ld-flags=", RevShape::Commas)
@@ -1869,7 +1871,7 @@ pub class FlagTranslator {
             mmcu_next = *w == "-mmcu"
         }
 
-        if nobuiltin {
+        if nobuiltin && !("-fno-builtin" in o) {
             _fx_push(&o, "-fno-builtin")
         }
 
@@ -1877,6 +1879,19 @@ pub class FlagTranslator {
     }
 
     /// ## link words
+
+    /// the words of `user` whose request kcc's link meets as it is
+    /// (_fx_link_met).
+    pub static fn link_met_words(const user: [string]) -> [string] {
+        var o: [string]
+        for const *w in user {
+            if _fx_link_met(*w) {
+                o.push(w->copy())
+            }
+        }
+
+        return o
+    }
 
     /// What kcc's clang-only words (`user`) ask of the link, as kairo words
     /// appended to `out`; they stay clang's for the C/C++ compiles too.
@@ -2165,6 +2180,10 @@ pub class FlagTranslator {
     ///   in, named <stem>.obj as clang-cl names them), `/Tc` `/Tp` `/TC` `/TP`
     ///   an input's language, `/link` and the words after it the link's.
     ///   The rest stay clang words, in the user's spelling.
+    /// - `every_std`: every -std= word stays in `clang_only` too, in its
+    ///   place, so the C/C++ compiles read the line's standards as clang
+    ///   does: the last one (-std= or -ansi) wins, and one of the wrong
+    ///   language for an input is clang's error.
     ///
     /// ### Returns
     /// false when clang's table reports a missing value, or a clang-cl
@@ -2173,7 +2192,8 @@ pub class FlagTranslator {
                               @inout kairo_out:  [string],
                               @inout clang_only: [string],
                               @inout error:      string,
-                              cl:                bool = false) -> bool {
+                              cl:                bool = false,
+                              every_std:         bool = false) -> bool {
         var rows = _fx_reverse_rows()
         // A view's bytes are copied into its CStr; keep holds the copies while
         // cargv points into them.
@@ -2329,11 +2349,16 @@ pub class FlagTranslator {
                 )
 
                 var is_cxx = "++" in v
+                var known  = true
                 if is_cxx && _fx_known_cxx_std(v) {
                     kairo_out.push(f"--cxx-std={v}")
                 } else if !is_cxx && _fx_known_c_std(v) {
                     kairo_out.push(f"--c-std={v}")
                 } else {
+                    known = false
+                }
+
+                if every_std || !known {
                     clang_only.push(f"-std={v}")
                 }
 
@@ -2434,11 +2459,13 @@ pub class FlagTranslator {
             if !hit {
                 // Rendered back exactly as clang would hand it to itself.
                 // An alias renders as the option it stands for, which may
-                // be a spelling clang-cl does not take: under cl the
-                // user's own word goes back instead.
+                // be a spelling the driver does not take (clang-cl's
+                // options, and -Xmicrosoft-* as /winsysroot): the user's
+                // own word goes back instead.
                 var        rendered: llvm::opt::ArgStringList
                 var unsafe *orig                              = a->getAlias()
-                if cl && orig != &null {
+                var        plain                              = (clang::options::ClangOption as u32)
+                if orig != &null && (cl || !opt.hasVisibilityFlag(plain)) {
                     orig->render(args, &rendered)
                 } else {
                     a->render(args, &rendered)

@@ -16,8 +16,10 @@
 ///       the Kairo compiles too (FlagTranslator::tu_driver_words);
 ///     - `-Xkairo <word>` passes one kairo word through untranslated (what
 ///       kairo-only settings, and lit's roots, need);
-///     - with no `-std=`, C++ defaults to c++23 (the floor an included .k
+///     - with no C++ `-std=`, C++ defaults to c++23 (the floor an included .k
 ///       needs is C++20: the hook refuses below it);
+///     - the C/C++ compiles see every `-std=` too, so a C standard on a C++
+///       input (or the reverse) is clang's error;
 ///     - with no `-march=` or `-mcpu=` the CPU is the target's default, as
 ///       clang's is, on the host too (`--mcpu=baseline`), where `kairo`
 ///       targets the host's CPU;
@@ -37,8 +39,10 @@
 ///   `-dumpversion`, `-dumpmachine`, `-print-resource-dir`,
 ///   `--print-libgcc-file-name`, `-print-target-triple`,
 ///   `-print-effective-triple`, `-print-multiarch`, `-print-search-dirs`,
-///   `-print-prog-name=X` and `-print-file-name=X` are answered by clang's driver for kairo's target (--print-clang-query),
-///   so a build system can configure with kcc as its compiler. -Wl and
+///   `-print-prog-name=X`, `-print-file-name=X` and the rest of the probes
+///   _kcc_is_clang_query lists are answered by clang's driver for kairo's
+///   target (--print-clang-query), so a build system can configure with kcc
+///   as its compiler. -Wl and
 ///   -Xlinker words are linker inputs, as they are to clang: a line of only
 ///   those links them alone with the target's linker (`kcc -Wl,--version`
 ///   prints its banner; meson finds the linker by it).
@@ -201,14 +205,29 @@ pub fn _kcc_words(argc:       i32,
         io::eprintln("kcc: warning: -O4 is equivalent to -O3 [-Wdeprecated]")
     }
 
+    // A kairo standard from -Xkairo is for the C/C++ inputs too, so the line's
+    // -std= words are left out of clang's (they would follow it and win).
+    var own_std = false
+    for *w in passed {
+        if w->starts_with("--cxx-std") || w->starts_with("--c-std") {
+            own_std = true
+        }
+    }
+
     var kw: [string]
     var cw: [string]
     // clang compiles for the target's default CPU unless -march or -mcpu
     // says otherwise, and so does kcc: kairo's host CPU default is turned
     // off first, where a translated -mcpu= still replaces it.
     kw.push("--mcpu=baseline")
-    if !FlagTranslator::from_driver(&clang, &kw, &cw, &*error, cl) {
+    if !FlagTranslator::from_driver(&clang, &kw, &cw, &*error, cl, !own_std) {
         return false
+    }
+
+    // -M and -MM are a preprocess run whose output is the make rule: no object
+    // is written and nothing is linked.
+    if "-M" in cw || "-MM" in cw {
+        kw.push("--preprocess")
     }
 
     // -emit-llvm is clang's modifier on -S / -c: IR text or bitcode
@@ -260,8 +279,9 @@ pub fn _kcc_words(argc:       i32,
         }
     }
 
+    // A C standard names none for C++.
     for *w in cw {
-        if w->starts_with("-std=") {
+        if w->starts_with("-std=") && "++" in *w {
             has_std = true
         }
     }
@@ -437,11 +457,21 @@ fn _kcc_is_clang_query(const w: string) -> bool {
         || n == "-print-target-triple"
         || n == "-print-effective-triple"
         || n == "-print-multiarch"
-        || n == "-print-search-dirs" {
+        || n == "-print-search-dirs"
+        || n == "-print-multi-lib"
+        || n == "-print-multi-directory"
+        || n == "-print-multi-flags-experimental"
+        || n == "-print-targets"
+        || n == "-print-runtime-dir"
+        || n == "-print-library-module-manifest-path"
+        || n == "-print-diagnostic-options"
+        || n == "-print-diagnostic-categories" {
         return true
     }
 
-    return n.starts_with("-print-prog-name=") || n.starts_with("-print-file-name=")
+    return n.starts_with("-print-prog-name=")
+        || n.starts_with("-print-file-name=")
+        || n.starts_with("-autocomplete=")
 }
 
 pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
