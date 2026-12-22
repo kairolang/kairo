@@ -282,23 +282,17 @@ pub class MachOArgs {
             argv.push("_" + ld_entry)
         }
 
+        for const *s in job.undefined {
+            argv.push("-u")
+            argv.push(s->copy())
+        }
+
         for const *f in o->ld_flags {
             argv.push(f->copy())
         }
 
         /// # inputs
-        for const *obj in job.objects {
-            argv.push(obj->copy())
-        }
-
-        if job.lazy_objects.size() > 0 {
-            argv.push("--start-lib")
-            for const *obj in job.lazy_objects {
-                argv.push(obj->copy())
-            }
-
-            argv.push("--end-lib")
-        }
+        job.push_inputs(job.lazy_objects, "--start-lib", "--end-lib", &argv)
 
         for const *spec in o->link_libs {
             MachOArgs::_user_lib(*spec, o, &tc, &argv, &msgs)

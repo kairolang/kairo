@@ -61,7 +61,6 @@ ffi "c++" import "llvm/IR/Constants.h"
 ffi "c++" import "llvm/IR/GlobalVariable.h"
 ffi "c++" import "llvm/IR/LLVMContext.h"
 ffi "c++" import "llvm/IR/Module.h"
-ffi "c++" import "llvm/Object/Archive.h"
 ffi "c++" import "llvm/Object/COFF.h"
 ffi "c++" import "llvm/Object/IRObjectFile.h"
 ffi "c++" import "llvm/Object/MachOUniversal.h"
@@ -70,9 +69,9 @@ ffi "c++" import "llvm/Support/raw_ostream.h"
 ffi "c++" import "llvm/Support/Error.h"
 ffi "c++" import "llvm/Support/MemoryBuffer.h"
 ffi "c++" import "llvm/TargetParser/Triple.h"
-ffi "c++" import "system_error"
 ffi "c++" import "vector"
 
+import API::ArchiveWalk::walk_archive
 import API::LinkDiag::{
     LinkDiag,
     LinkMessage,
@@ -396,57 +395,17 @@ pub class LinkABI {
                                  @inout allocs:  [AllocNote],
                                  const handlers: [string],
                                  @inout defs:    u8) -> bool {
-        var ar = llvm::object::Archive::create(ref)
-        if !(ar as bool) {
-            llvm::consumeError(ar.takeError())
-            return false
-        }
-
-        // a success Error typed Error: Error::success() is an ErrorSuccess,
-        // which does not convert
-        var ok: cxx::std::error_code
-        var err                      = llvm::errorCodeToError(ok)
-        // LLVM takes a member's size as it is written, and reads a BSD long name
-        // ("#1/N") by it. A member that runs past the archive's end, or such a
-        // name in a thin archive, which holds none, ends the walk: it is lld's
-        // to report. The step to the next member reads the name too, so the
-        // loop must leave before it, which a ranged `for` does not. Such a name
-        // on the first member crashes in Archive::create, as it does in lld.
-        for var it = ar.get()->child_begin(&err); it != ar.get()->child_end(); ++it {
-            var c    = *it
-            var raw  = c.getRawName()
-            var size = c.getSize()
-            if !(raw as bool) || !(size as bool) {
-                llvm::consumeError(raw.takeError())
-                llvm::consumeError(size.takeError())
-                break
-            }
-
-            var past = c.getDataOffset() + size.get() > (ref.getBufferSize() as u64)
-            if ar.get()->isThin() {
-                past = raw.get().starts_with(kairo::sref("#1/"))
-            }
-
-            if past {
-                break
-            }
-
-            var cb = c.getMemoryBufferRef()
-            if !(cb as bool) {
-                llvm::consumeError(cb.takeError())
-                continue
-            }
-
-            LinkABI::_scan_buffer(path, cb.get(), &out, &allocs)
-            // every member asked, never the archive's symbol table: it can
-            // leave a member out (bitcode under an ar with no plugin), and
-            // LLVM reads its offsets unchecked
-            defs |= LinkABI::_defined(cb.get(), handlers)
-        }
-
-        // a member past a malformed header is lld's to report
-        llvm::consumeError(std::move(err))
-        return true
+        return walk_archive(
+            ref,
+            fn (member: llvm::MemoryBufferRef) |*| -> bool {
+                LinkABI::_scan_buffer(*path, member, &*out, &*allocs)
+                // every member asked, never the archive's symbol table: it can
+                // leave a member out (bitcode under an ar with no plugin), and
+                // LLVM reads its offsets unchecked
+                *defs |= LinkABI::_defined(member, *handlers)
+                return true
+            },
+        )
     }
 
     /// One object's records: its globals' data when it is bitcode, else

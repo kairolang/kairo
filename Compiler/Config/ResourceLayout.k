@@ -179,6 +179,26 @@ pub class ResourceLayout {
             || stem == ResourceLayout::panic_sites_stem()
     }
 
+    /// The object the runtime source rt/<stem>.c compiles to under the
+    /// object directory `dir`. The builtin library's objects sit at their
+    /// module paths beside kairo/, so one with a runtime stem
+    /// (builtin/errors/crash.o) is told from it by its directory.
+    pub static fn rt_object(dir: string, stem: string) -> string {
+        return dir + "/kairo/" + stem + ".o"
+    }
+
+    /// rt/crash.c, whose constructor installs the fault handlers of a program
+    /// with a `@handler(signal)`, and the C symbol only that file of the
+    /// hosted runtime defines. All Kairo code that can fail calls into the
+    /// file, so a shared library with a runtime in it defines the symbol.
+    pub static fn crash_stem() -> string {
+        return "crash"
+    }
+
+    pub static fn crash_symbol() -> string {
+        return "kairo_rt_signal"
+    }
+
     /// Defined on the heap source's compile under --heaplib=libc: mimalloc
     /// then leaves malloc and operator new to the C and C++ libraries.
     pub static fn rt_libc_heap_macro() -> string {

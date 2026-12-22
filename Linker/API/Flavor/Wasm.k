@@ -210,18 +210,7 @@ pub class WasmArgs {
         }
 
         /// # inputs
-        for const *obj in job.objects {
-            argv.push(obj->copy())
-        }
-
-        if job.lazy_objects.size() > 0 {
-            argv.push("--start-lib")
-            for const *obj in job.lazy_objects {
-                argv.push(obj->copy())
-            }
-
-            argv.push("--end-lib")
-        }
+        job.push_inputs(job.lazy_objects, "--start-lib", "--end-lib", &argv)
 
         for const *spec in o->link_libs {
             WasmArgs::_user_lib(*spec, &argv, &msgs)

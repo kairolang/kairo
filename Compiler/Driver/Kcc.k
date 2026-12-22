@@ -68,7 +68,10 @@ ffi "c++" import "locale"
 ffi "c++" import "sstream"
 ffi "c++" import "vector"
 
-import AST::LangItems::LowerTargets
+import AST::LangItems::{
+    HandlerKind,
+    LowerTargets,
+}
 import Command::FlagTranslator::FlagTranslator
 import Driver::CompilerInfo
 import Driver::CompilerInstance::CompilerInstance
@@ -303,24 +306,20 @@ pub fn _kcc_words(argc:       i32,
         out.push(w->copy())
     }
 
-    // clang's -D is a C/C++ macro (--cxx-define); this one is the Kairo
-    // files' as well: the program sets its global allocator, which every
-    // Kairo TU must know (--global-allocator-set; CompilerInstance::
-    // _settle_global_allocator). Also reachable as -Xkairo --global-allocator-set.
-    var gdefs: [string]
-    gdefs.push("--cxx-define=" + LowerTargets::global_alloc_set_macro())
-    gdefs.push("--cxx-define=" + LowerTargets::global_alloc_set_macro_legacy())
-    var gset = false
-    for *w in kw {
-        for *g in gdefs {
-            if *w == *g || w->starts_with(g->copy() + "=") {
-                gset = true
-            }
-        }
+    // clang's -D is a C/C++ macro (--cxx-define). One that says what the
+    // program sets is the Kairo files' as well, and the library's key's
+    // (CompilerInstance::_settle_global_allocator): its global allocator
+    // (also reachable as -Xkairo --global-allocator-set) or a handler.
+    if _kcc_defines(kw, LowerTargets::global_alloc_set_macro())
+        || _kcc_defines(kw, LowerTargets::global_alloc_set_macro_legacy()) {
+        out.push("--global-allocator-set")
     }
 
-    if gset {
-        out.push("--global-allocator-set")
+    for var k: u8 = 0; k < (HandlerKind::COUNT as u8); ++k {
+        var macro_ = LowerTargets::handler_set_macro(k as HandlerKind)
+        if _kcc_defines(kw, macro_) {
+            out.push("-D" + macro_)
+        }
     }
 
     // clang's separate compilation: `-c y.k` writes y.o and nothing for what
@@ -392,6 +391,22 @@ pub fn _kcc_words(argc:       i32,
     }
 
     return true
+}
+
+/// whether the C/C++ macro `name` is defined after the words `kw`: the last
+/// -D or -U of it decides, as in clang.
+fn _kcc_defines(const kw: [string], const name: string) -> bool {
+    var def = "--cxx-define=" + name
+    var set = false
+    for const *w in kw {
+        if *w == def || w->starts_with(def.copy() + "=") {
+            set = true
+        } else if *w == "--cxx-undefine=" + name {
+            set = false
+        }
+    }
+
+    return set
 }
 
 /// the value of the last `--driver-mode=` on the line, or "" when none

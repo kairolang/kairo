@@ -900,6 +900,7 @@ cli/kcc/kcc_field_order.k	layout.records	cxx.view,tools.kcc
 cli/kcc/kcc_finally_layout.k	life.finally-call	layout.records,cxx.view
 cli/kcc/kcc_fn_sig_complete.k	cxx.view	cxx.args,interop.include-k
 cli/kcc/kcc_generic_extension_host.k	extend	cxx.view,tools.kcc,interop.include-k,generics.instantiation
+cli/kcc/kcc_handler_define_cache.k	tools.kcc	attrs.handlers,drv.caches
 cli/kcc/kcc_header_only_class_pointer.k	cxx.calls	tools.kcc,cxx.view
 cli/kcc/kcc_heaplib.k	tools.kcc	alloc.heap,drv.link,drv.cli
 cli/kcc/kcc_heaplib_libc_kairo.k	tools.kcc	alloc.heap,drv.link
@@ -2250,6 +2251,7 @@ codegen/guard_hoist_fail_run.k	opt.guard	lib.bounds,panic.crash
 codegen/guard_hoist_select.k	opt.guard	opt.pipeline,lib.bounds
 codegen/half_no_sse2_run.k	types.primitives	cg.options,drv.target
 codegen/handlers/bare_no_os_index_trap.k	attrs.handlers	target.freestanding,panic.crash
+codegen/handlers/bare_object_needs_handler.k	attrs.handlers	target.freestanding
 codegen/handlers/container_oom_run.k	attrs.handlers	alloc.global,lib.vector,lib.map-set
 codegen/handlers/crash_handler_inserted_run.k	attrs.handlers	panic.crash
 codegen/handlers/crash_handler_run.k	attrs.handlers	panic.crash
@@ -2258,9 +2260,16 @@ codegen/handlers/freestanding_crash_object.k	attrs.handlers	target.freestanding,
 codegen/handlers/object_archive_table.k	attrs.handlers	drv.cli
 codegen/handlers/object_damaged_symbols.k	attrs.handlers	drv.cli
 codegen/handlers/object_embedded_bitcode.k	attrs.handlers	drv.cli,link.macho
+codegen/handlers/object_fault_symbol.k	attrs.handlers	link.core,link.coff,link.macho,link.wasm
 codegen/handlers/object_formats/probe.k	attrs.handlers	drv.cli
 codegen/handlers/object_handlers_run.k	attrs.handlers	panic.crash,drv.cli
+codegen/handlers/object_input_order_run.k	attrs.handlers	link.core,link.elf,drv.link
 codegen/handlers/object_no_os.k	attrs.handlers	target.freestanding
+codegen/handlers/object_nostdlib.k	attrs.handlers	link.core
+codegen/handlers/object_prelinked_runtime_run.k	attrs.handlers	link.core,panic.crash
+codegen/handlers/object_relocatable_run.k	attrs.handlers	panic.crash,link.core
+codegen/handlers/object_shared_library_run.k	attrs.handlers	link.core,panic.crash
+codegen/handlers/object_signal_and_crash_run.k	attrs.handlers	panic.crash,drv.caches
 codegen/handlers/object_split/main.k	attrs.handlers	panic.crash,drv.cli
 codegen/handlers/object_symbols.k	attrs.handlers	drv.cli
 codegen/handlers/object_thin_archive.k	attrs.handlers	alloc.global,drv.cli
@@ -2270,6 +2279,7 @@ codegen/handlers/oom_handler_never_returns_run.k	attrs.handlers	alloc.create
 codegen/handlers/oom_handler_run.k	attrs.handlers	alloc.create
 codegen/handlers/signal_fault_run.k	attrs.handlers	panic.crash
 codegen/handlers/signal_handler_run.k	attrs.handlers	panic.crash
+codegen/handlers/signal_no_builtins_run.k	attrs.handlers	panic.crash,drv.link
 codegen/handlers/two_files/main.k	attrs.handlers	link.core
 codegen/hash_map/composed_hash_witness.k	iface.witnesses	cxx.calls,lib.map-set
 codegen/hash_map/cxx_keys.k	lib.map-set	cxx.std-containers,cxx.args

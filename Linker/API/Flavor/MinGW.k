@@ -259,20 +259,21 @@ pub class MinGWArgs {
             argv.push(o->entry.copy())
         }
 
+        for const *s in job.undefined {
+            argv.push(f"--undefined={*s}")
+        }
+
         for const *f in o->ld_flags {
             argv.push(f->copy())
         }
 
         /// # inputs
-        for const *obj in job.objects {
-            argv.push(obj->copy())
-        }
-
         // The MinGW driver has no --start-lib: job.lazy_objects come as
         // their archive, which every linker reads lazily. Eagerly they would
         // clash with a run's own builtin objects.
+        var lazies: [string]
         if !job.lazy_archive.is_empty() {
-            argv.push(job.lazy_archive.copy())
+            lazies.push(job.lazy_archive.copy())
         } else if job.lazy_objects.size() > 0 {
             msgs.push(
                 LinkDiag::make(
@@ -281,6 +282,8 @@ pub class MinGWArgs {
                 ),
             )
         }
+
+        job.push_inputs(lazies, "", "", &argv)
 
         // The MinGW driver has no --def: a .def file is an input, like any
         // other, and the driver reads the exports from it.

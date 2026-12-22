@@ -41,6 +41,7 @@ import Command::FlagRegistry::register_kairo_flags
 import Command::FlagTranslator::FlagTranslator
 import Config::CodeGen::CodeGenOptions
 import Config::Diagnostic::DiagnosticOptions
+import Config::ResourceLayout::ResourceLayout
 import Config::Target::object_format_name
 import Diagnostic::Code::{
     DiagCode,
@@ -51,6 +52,7 @@ import Diagnostic::Registry::{
     DiagID,
     diag_explain,
 }
+import Driver::CompilerCache
 import Driver::CompilerGraph
 import Driver::CompilerInstance::CompilerInstance
 import Driver::CompilerLink
@@ -953,7 +955,8 @@ extend CompilerInstance {
 
         // Then, per C/C++ input, the cc1 line clang's driver plans for it
         // (its -###), as the input's object would be compiled. Only these
-        // start clang: a Kairo-only line still starts nothing.
+        // run clang's driver. A Kairo-only line sets clang up too when it
+        // plans a link, whose handlers the preprocessor's walk finds (below).
         var exe = Path::join_str(Path::parent_of(env::exe_path()), "clang")
         for var i: usize = 0; i < n_in; ++i {
             var k = classify_input(
@@ -1019,7 +1022,32 @@ extend CompilerInstance {
             // (no Kairo input, no .k included by a C++ input, no object carrying
             // the ABI note) does not show the library.
             if self._links_kairo_lib() {
-                job.lazy_objects.push("<kairo-library>/*.o")
+                var lib = "<kairo-library>"
+                job.lazy_objects.push(lib.copy() + "/*.o")
+                if Toolchain::is_mingw(self._effective_triple()) {
+                    job.lazy_archive = lib.copy() + "/libkairo.a"
+                }
+
+                // The handlers are in the inputs' files and objects, and the
+                // walk that finds them needs the preprocessor.
+                self.initialize(Path::cwd())
+                self._settle_global_allocator()
+
+                // The library's runtime objects; with no cache root the run
+                // builds no library.
+                var rt: [string]
+                if !CompilerInstance::_cache_root().is_empty() {
+                    for *k in self._runtime_sources() {
+                        rt.push(
+                            ResourceLayout::rt_object(
+                                lib.copy(),
+                                Path(k->path).stem(),
+                            ),
+                        )
+                    }
+                }
+
+                self._settle_runtime(rt, &job)
             }
 
             var tc                  = Toolchain()

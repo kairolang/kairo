@@ -546,6 +546,10 @@ pub class ELFArgs {
             }
         }
 
+        for const *s in job.undefined {
+            argv.push(f"--undefined={*s}")
+        }
+
         for *f in o->ld_flags {
             argv.push(f->copy())
         }
@@ -565,18 +569,7 @@ pub class ELFArgs {
         }
 
         /// # inputs
-        for *obj in job.objects {
-            argv.push(obj->copy())
-        }
-
-        if job.lazy_objects.size() > 0 {
-            argv.push("--start-lib")
-            for *obj in job.lazy_objects {
-                argv.push(obj->copy())
-            }
-
-            argv.push("--end-lib")
-        }
+        job.push_inputs(job.lazy_objects, "--start-lib", "--end-lib", &argv)
 
         for *spec in o->link_libs {
             ELFArgs::_user_lib(*spec, want_stat, &argv, &msgs)

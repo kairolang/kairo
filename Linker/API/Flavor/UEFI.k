@@ -252,20 +252,14 @@ pub class UEFIArgs {
                            const tc:    Toolchain,
                            @inout argv: [string],
                            elf:         bool) {
-        for const *obj in job.objects {
-            argv.push(obj->copy())
-        }
-
-        // archive members: each joins only for a symbol the link lacks
-        // (uefi_main.c's efi_main only when the program defines none)
-        if job.lazy_objects.size() > 0 {
-            argv.push(if (elf) => ("--start-lib") else => "-start-lib")
-            for const *obj in job.lazy_objects {
-                argv.push(obj->copy())
-            }
-
-            argv.push(if (elf) => ("--end-lib") else => "-end-lib")
-        }
+        // the lazy ones are archive members: each joins only for a symbol the
+        // link lacks (uefi_main.c's efi_main only when the program defines none)
+        job.push_inputs(
+            job.lazy_objects,
+            if (elf) => ("--start-lib") else => "-start-lib",
+            if (elf) => ("--end-lib") else => "-end-lib",
+            &argv,
+        )
 
         for const *spec in job.opts->link_libs {
             var name  = spec->copy()

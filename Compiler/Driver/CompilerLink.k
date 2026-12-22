@@ -672,6 +672,42 @@ extend CompilerInstance {
             && self._link_has_kairo()
     }
 
+    /// What the link must know of the runtime, once _settle_global_allocator
+    /// has run: whether the program needs its own (LinkJob::own_runtime), and
+    /// the symbols to ask the linker for by name (LinkJob::undefined). Under a
+    /// `@handler(signal)` that is the one that brings in rt/crash.c's object:
+    /// its constructor installs the fault handlers, and a program with a
+    /// `@handler(crash)` too calls nothing in it.
+    ///
+    /// Asked exactly when `lazies`, the link's lazy objects, hold that
+    /// object. One linked whole needs no asking, and ld64.lld and lld-link
+    /// refuse a name nothing defines. It stays lazy: a relocatable input may
+    /// hold a copy already, and without the handler a link with no C library
+    /// cannot take it. Never on wasm, where the object installs nothing.
+    prot fn _settle_runtime(self, const lazies: [string], @inout job: LinkJob) {
+        var *pp    = &self.invocation()->pp
+        var signal = (1 as u8) << (HandlerKind::Signal as u8)
+        var triple = self._effective_triple()
+        var tt     = llvm::Triple(llvm::Triple::normalize(kairo::sref(triple)))
+        job.own_runtime = pp->handlers_set != 0 || pp->global_allocator_set
+        job.runtime_symbol = LinkABI::c_symbol(
+            triple,
+            ResourceLayout::crash_symbol(),
+        )
+
+        if (pp->handlers_set & signal) == 0 || tt.isWasm() {
+            return
+        }
+
+        var crash = ResourceLayout::rt_object("", ResourceLayout::crash_stem())
+        for const *o in lazies {
+            if o->ends_with(crash) {
+                job.undefined.push(job.runtime_symbol.copy())
+                break
+            }
+        }
+    }
+
     /// True when the runtime's heap leaves malloc, free and operator new to
     /// the C and C++ libraries: --heaplib=libc, or a sanitizer. A sanitizer
     /// runtime defines them itself; mimalloc's definitions beside it are a
@@ -741,7 +777,7 @@ extend CompilerInstance {
     /// is only this run's share, and a file set apart needs the flag (a -D
     /// for a handler): the link reads the objects, a compile cannot. The ABI
     /// note check at the link catches a build that forgot the allocator's.
-    priv fn _settle_global_allocator(self) {
+    prot fn _settle_global_allocator(self) {
         var *pp = &self.invocation()->pp
         // Bit 0 the allocator's macro, bit 1 + k handler k's.
         var macs: [string]
@@ -1240,6 +1276,8 @@ extend CompilerInstance {
         for *obj in self._lib_lazy {
             job.lazy_objects.push(obj->copy())
         }
+
+        self._settle_runtime(self._lib_lazy, &job)
 
         // MinGW's driver takes lazy objects only as an archive. The Kairo
         // library comes with one, which holds the runtime's own lazy objects

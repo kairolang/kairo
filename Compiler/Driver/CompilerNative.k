@@ -445,7 +445,7 @@ extend CompilerInstance {
 
         for *src in runtime {
             var stem = Path(src->path).stem()
-            var obj  = dir.copy() + "/kairo/" + stem + ".o"
+            var obj  = ResourceLayout::rt_object(dir.copy(), stem.copy())
             Path::make_parent_dirs(obj)
             var key = ""
             // The argument record links first (Mach-O runs initializers in

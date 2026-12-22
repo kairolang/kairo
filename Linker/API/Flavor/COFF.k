@@ -234,23 +234,16 @@ pub class COFFArgs {
         }
 
         COFFArgs::_pe_options(o, o->stack_link_size(job.target), &argv, &msgs)
+        for const *s in job.undefined {
+            argv.push(f"-include:{*s}")
+        }
+
         for const *f in o->ld_flags {
             argv.push(f->copy())
         }
 
         /// # inputs
-        for const *obj in job.objects {
-            argv.push(obj->copy())
-        }
-
-        if job.lazy_objects.size() > 0 {
-            argv.push("-start-lib")
-            for const *obj in job.lazy_objects {
-                argv.push(obj->copy())
-            }
-
-            argv.push("-end-lib")
-        }
+        job.push_inputs(job.lazy_objects, "-start-lib", "-end-lib", &argv)
 
         for const *spec in o->link_libs {
             COFFArgs::_user_lib(*spec, &argv, &msgs)
