@@ -387,13 +387,22 @@ static SCOPE_OPS: ScopeOps = ScopeOps {
 /// `base` is what scope_top points at while some are retired and no scope is
 /// open (scope_rest holds &base then, else &null): it allocates from Global,
 /// owns no address (lo == hi), and its box spans every retired range. Made
-/// the first time a frame retires and kept for the thread's life, so base's
-/// address is stable.
+/// the first time a frame retires and kept until the thread ends
+/// (scope_release), so base's address is stable.
 prot struct ScopeRetired {
     var base:  ScopeFrame
     var items: unsafe *ScopeFrame
     var n:     usize
     var cap:   usize
+}
+
+/// What the thread's exit frees the stack's storage by. It is reached through
+/// the runtime's hook (rt/heap.c), not through the thread variables: macOS may
+/// have freed those by then. `release` comes first, the runtime calls it.
+prot struct ScopeExit {
+    var release: unsafe fn(unsafe *void)
+    var chunks:  unsafe *ScopeChunk      // the second chunk on, the first is the thread's own
+    var retired: unsafe *ScopeRetired
 }
 
 // The stack is per thread. Hosted targets have thread-local storage, and so
@@ -418,12 +427,14 @@ eval if defined!(__linux__) || defined!(_WIN32) || defined!(__APPLE__)
     thread scope_chunk:   unsafe *ScopeChunk   = &null
     thread scope_retired: unsafe *ScopeRetired = &null
     thread scope_rest:    unsafe *ScopeFrame   = &null
+    thread scope_exit:    unsafe *ScopeExit    = &null
 } else {
     static scope_top:     unsafe *ScopeFrame   = &null
     static scope_depth:   usize                = 0
     static scope_chunk:   unsafe *ScopeChunk   = &null
     static scope_retired: unsafe *ScopeRetired = &null
     static scope_rest:    unsafe *ScopeFrame   = &null
+    static scope_exit:    unsafe *ScopeExit    = &null
 }
 
 /// A block from System for the stack's own storage (chunks, the retired
@@ -442,6 +453,97 @@ fn scope_storage(size: usize, align: usize) -> unsafe *u8 {
     }
 }
 
+/// Frees chunk c and every chunk after it.
+fn scope_free_chunks(c: unsafe *ScopeChunk) {
+    var unsafe *at = c
+    while at != &null {
+        unsafe {
+            var unsafe *next = at->next
+            System::free(
+                at as unsafe *u8,
+                sizeof ScopeChunk,
+                alignof ScopeChunk,
+            )
+
+            at = next
+        }
+    }
+}
+
+/// Run by the thread's exit, after its thread_local destructors: frees the
+/// stack's own storage and leaves the thread as one that never opened a scope,
+/// so a later destructor may open one. Blocks still out stay their
+/// allocator's: none is freed here and no allocator function is called.
+@cold_path @no_inline
+fn scope_release(record: unsafe *void) {
+    unsafe {
+        var unsafe *x = record as unsafe *ScopeExit
+
+        // the thread ended inside a scope: the open frames keep their chunks
+        // and route through the retired list, only the spare chunks go
+        if scope_depth != 0 {
+            scope_free_chunks(scope_chunk->next)
+            scope_chunk->next = &null
+            return
+        }
+
+        scope_free_chunks(x->chunks)
+        // the first chunk, where the pops left it. Not kairo_rt_scope_first():
+        // that would link its storage into every shared library
+        if scope_chunk != &null {
+            scope_chunk->next = &null
+        }
+
+        var unsafe *r = x->retired
+        if r != &null {
+            if r->cap != 0 {
+                System::free(
+                    r->items as unsafe *u8,
+                    r->cap * sizeof ScopeFrame,
+                    alignof ScopeFrame,
+                )
+            }
+
+            System::free(
+                r as unsafe *u8,
+                sizeof ScopeRetired,
+                alignof ScopeRetired,
+            )
+        }
+    }
+
+    // no scope is open, so scope_top is null or the retired list's base
+    scope_top     = &null
+    scope_rest    = &null
+    scope_retired = &null
+    scope_chunk   = &null
+    scope_exit    = &null
+    unsafe {
+        System::free(record as unsafe *u8, sizeof ScopeExit, alignof ScopeExit)
+    }
+}
+
+/// The thread's exit record, made and hooked at the first storage the stack
+/// allocates. &null on the os layer, whose thread exit runs key destructors
+/// before the thread_local ones.
+@cold_path @no_inline
+fn scope_exit_record() -> unsafe *ScopeExit {
+    eval if !defined!(__KAIRO_SYSTEM_STATIC_HEAP__) {
+        if scope_exit == &null {
+            unsafe {
+                var unsafe *x = scope_storage(sizeof ScopeExit, alignof ScopeExit) as unsafe *ScopeExit
+                x->release = scope_release
+                x->chunks  = &null
+                x->retired = &null
+                scope_exit = x
+                kairo_rt_scope_at_thread_exit(x as unsafe *void)
+            }
+        }
+    }
+
+    return scope_exit
+}
+
 /// The next chunk after c, allocated the first time this thread nests this
 /// deep. Kept after the scopes close, so nesting there again costs nothing.
 @cold_path @no_inline
@@ -457,6 +559,11 @@ fn scope_grow(c: unsafe *ScopeChunk) -> unsafe *ScopeChunk {
             n->next    = &null
             n->ops     = c->ops
             c->next    = n
+
+            var unsafe *x = scope_exit_record()
+            if x != &null && c->base == 0 {
+                x->chunks = n
+            }
         }
 
         return n
@@ -732,6 +839,11 @@ fn retired_add(f: unsafe *ScopeFrame) {
             r->n            = 0
             r->cap          = 0
             scope_retired   = r
+
+            var unsafe *x = scope_exit_record()
+            if x != &null {
+                x->retired = r
+            }
         }
 
         if r->n == r->cap {

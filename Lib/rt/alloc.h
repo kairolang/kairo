@@ -133,3 +133,11 @@ KAIRO_RT_INL void kairo_rt_aligned_free(unsigned char* p, std::size_t n, std::si
 #endif
 alignas(64) inline KAIRO_RT_SCOPE_TLS unsigned char kairo_rt_scope_first_buf[KAIRO_RT_SCOPE_FIRST_BYTES];
 KAIRO_RT_INL unsigned char* kairo_rt_scope_first() KAIRO_RT_NOEXCEPT { return kairo_rt_scope_first_buf; }
+
+/// Has the calling thread's exit call `release(record)`, where `release` is
+/// record's first member, after the thread's thread_local destructors: what
+/// frees the scope stack's storage (alloc_raw.k ScopeExit). One record per
+/// thread, a second one replaces it. Where no exit can be hooked it does
+/// nothing (rt/heap.c). Hidden: a shared library hooks its own copy, which it
+/// unhooks when it is unloaded.
+extern "C" __attribute__((visibility("hidden"))) void kairo_rt_scope_at_thread_exit(void* record) KAIRO_RT_NOEXCEPT;

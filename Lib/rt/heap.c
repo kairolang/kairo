@@ -5,6 +5,9 @@
  *   cache of freed ones) rt/heap.h describes. System and the weak
  *   kairo_global_* both call these, so the two agree on every block.
  *
+ *   Also the thread-exit call that frees a thread's scope stack storage
+ *   (rt/alloc.h kairo_rt_scope_at_thread_exit).
+ *
  *   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
  *   Copyright (c) 2026 Dhruvan Kartik
  */
@@ -456,3 +459,96 @@ unsigned char *kairo_rt_heap_realloc(unsigned char *ptr, size_t old_size, size_t
 #endif
     return mi_side_realloc(ptr, old_size, new_size, align);
 }
+
+/* --- thread exit: the scope stack's storage ------------------------------- */
+
+#if !defined(__KAIRO_SYSTEM_STATIC_HEAP__)
+
+typedef void (*scope_release_fn)(void *record);
+
+/* release is the record's first member */
+static void scope_release_call(void *record) { (*(scope_release_fn *)record)(record); }
+
+#if defined(_WIN32)
+
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
+static _Thread_local void *scope_record;
+
+static void NTAPI scope_thread_detach(PVOID module, DWORD reason, PVOID reserved) {
+    (void)module;
+    (void)reserved;
+    void *record = scope_record;
+    if (reason == DLL_THREAD_DETACH && record != NULL) {
+        scope_record = NULL;
+        scope_release_call(record);
+    }
+}
+
+/* The loader calls a module's TLS callbacks in section name order: this one
+ * after the thread_local destructors (.CRT$XLB with MinGW, .CRT$XLD with
+ * MSVC) and winpthreads' keys (.CRT$XLF), before mimalloc ends the thread's
+ * heap (.CRT$XLY). It is part of its module, so an unload takes it along. */
+__attribute__((used, section(".CRT$XLX"))) static PIMAGE_TLS_CALLBACK scope_thread_detach_entry = scope_thread_detach;
+
+void kairo_rt_scope_at_thread_exit(void *record) { scope_record = record; }
+
+#elif (!defined(__wasm__) \
+       && (defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) \
+           || defined(__OpenBSD__))) \
+    || (defined(__wasm__) && defined(_REENTRANT))
+
+#include <pthread.h>
+#include <stdlib.h>
+
+static pthread_key_t  scope_key;
+static pthread_once_t scope_once = PTHREAD_ONCE_INIT;
+static _Bool          scope_key_made;
+
+/* Key destructors and thread_local destructors have no order that holds
+ * everywhere: musl runs the latter from a key of libc++abi's, at whatever
+ * index it got. So the first round only sets the value again, tagged in its
+ * low bit, and the second releases: every thread_local destructor has run by
+ * then. */
+static void scope_key_exit(void *value) {
+    uintptr_t v = (uintptr_t)value;
+    if ((v & 1) == 0) {
+        (void)pthread_setspecific(scope_key, (void *)(v | 1));
+        return;
+    }
+    scope_release_call((void *)(v & ~(uintptr_t)1));
+}
+
+/* An unloaded library's key would call unmapped code, so it goes with the
+ * module: atexit from a shared library runs at its unload. A thread already
+ * past the read of the destructor by then still makes the call. */
+static void scope_key_drop(void) {
+    scope_key_made = 0;
+    (void)pthread_key_delete(scope_key);
+}
+
+/* registered here and not as a static destructor, so a program that opens no
+ * scope carries none of this */
+static void scope_key_make(void) {
+    if (pthread_key_create(&scope_key, scope_key_exit) != 0) { return; }
+    if (atexit(scope_key_drop) != 0) {
+        (void)pthread_key_delete(scope_key);
+        return;
+    }
+    scope_key_made = 1;
+}
+
+void kairo_rt_scope_at_thread_exit(void *record) {
+    (void)pthread_once(&scope_once, scope_key_make);
+    /* no key left: the storage stays, as with no hook at all */
+    if (scope_key_made) { (void)pthread_setspecific(scope_key, record); }
+}
+
+#else
+
+/* no threads to end */
+void kairo_rt_scope_at_thread_exit(void *record) { (void)record; }
+
+#endif
+#endif /* !__KAIRO_SYSTEM_STATIC_HEAP__ */

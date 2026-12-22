@@ -64,6 +64,9 @@ alloc/scope_param_ends_in_scope.k	alloc.scoped	alloc.heap
 alloc/scope_param_generic.k	alloc.scoped	alloc.heap
 alloc/scope_param_grows_poisoned.k	alloc.scoped	alloc.heap
 alloc/scope_param_object_arena.k	alloc.scoped	alloc.heap
+alloc/scope_thread_exit_frees.k	alloc.scoped	alloc.heap
+alloc/scope_thread_exit_order.k	alloc.scoped	alloc.heap,storage.globals
+alloc/scope_thread_exit_unload.k	alloc.scoped	alloc.heap
 alloc/scope_vector.k	alloc.scoped	lib.vector
 alloc/scoped_base_alias.k	alloc.scoped	life.init
 alloc/scoped_block.k	alloc.scoped	-
