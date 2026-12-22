@@ -254,13 +254,29 @@ pub class PanicTypeIds derives PackSetOrder {
         return NameLookup::representative(p) == unwrap!(pe)
     }
 
-    /// The spelling `t`'s id hashes: its C++ spelling, written here rather
+    /// The text `t`'s id hashes. It depends on the type alone: a module is
+    /// named as Kairo names it, never by the C++ name one build gives it
+    /// (Speller::decide_tops). The id is the tag a panic result stores, so
+    /// an object compiled apart that had another id for the type would not
+    /// know the error and would run the last `catch` arm. A C++ type is
+    /// marked, since a header's `struct sqrt` and a module `sqrt` can each
+    /// have an `X`. "" when `t` has no id (_spell).
+    pub fn spelling(self, t: *Type?) -> string {
+        return self._spell(t, false)
+    }
+
+    /// `t` as this build's C++ calls it; "" as for spelling.
+    pub fn cxx_spelling(self, t: *Type?) -> string {
+        return self._spell(t, true)
+    }
+
+    /// `t` for its id, or with `cxx` its C++ spelling. Written here rather
     /// than by Speller::_type so that it is the same before and after the
     /// lowerings (a `T?` is its Null record either way), needs no emit
     /// state, and takes no lock (record() and the registry call it while
     /// forming a type). "" when `t` has no id: dependent, a reference, an
     /// interface, unresolved.
-    pub fn spelling(self, t: *Type?) -> string {
+    priv fn _spell(self, t: *Type?, cxx: bool) -> string {
         if t == &null || t->canonical == &null {
             return ""
         }
@@ -295,14 +311,14 @@ pub class PanicTypeIds derives PackSetOrder {
 
                 return b->cxx_emission()
             } case TypeKind::PointerType {
-                var inner = self.spelling(cast<PointerType>(c)->pointee)
+                var inner = self._spell(cast<PointerType>(c)->pointee, cxx)
                 if inner.size() == 0 {
                     return ""
                 }
 
                 return inner + "*"
             } case TypeKind::NullableType {
-                var inner = self.spelling(cast<NullableType>(c)->inner)
+                var inner = self._spell(cast<NullableType>(c)->inner, cxx)
                 var *nd? = if (self.well_known != &null) => (self.well_known->get(
                                WellKnownType::Null,
                            ))
@@ -311,7 +327,7 @@ pub class PanicTypeIds derives PackSetOrder {
                     return ""
                 }
 
-                var q = self._qual(NameLookup::representative(nd))
+                var q = self._qual(NameLookup::representative(nd), cxx)
                 if q.size() == 0 {
                     return ""
                 }
@@ -323,7 +339,7 @@ pub class PanicTypeIds derives PackSetOrder {
                     return ""
                 }
 
-                var e = self.spelling(a->element)
+                var e = self._spell(a->element, cxx)
                 if e.size() == 0 {
                     return ""
                 }
@@ -332,7 +348,7 @@ pub class PanicTypeIds derives PackSetOrder {
             } case TypeKind::FunctionPointerType {
                 var *f = cast<FunctionPointerType>(c)
                 var r = if (f->return_type == &null) => ("void")
-                        else => self.spelling(f->return_type)
+                        else => self._spell(f->return_type, cxx)
                 if r.size() == 0 {
                     return ""
                 }
@@ -341,7 +357,7 @@ pub class PanicTypeIds derives PackSetOrder {
                 var fv = if (f->is_raw) => (LowerTargets::raw_fn()) else => LowerTargets::fn_value()
                 var s = "::" + fv + "<" + Speller::call_conv_attr(f->call_conv) + r + "("
                 for var i: usize = 0; i < f->params.size(); ++i {
-                    var p = self.spelling(f->params[i])
+                    var p = self._spell(f->params[i], cxx)
                     if p.size() == 0 {
                         return ""
                     }
@@ -362,7 +378,12 @@ pub class PanicTypeIds derives PackSetOrder {
                 }
 
                 if decl_is_imported(d) {
-                    return decl_cxx_spelling(d)
+                    var n = decl_cxx_spelling(d)
+                    if cxx || n.size() == 0 {
+                        return n
+                    }
+
+                    return "c++ " + n
                 }
 
                 var *p? = decl_instantiated_from(d)
@@ -370,7 +391,7 @@ pub class PanicTypeIds derives PackSetOrder {
                     p = d
                 }
 
-                var s = self._qual(NameLookup::representative(p))
+                var s = self._qual(NameLookup::representative(p), cxx)
                 if s.size() == 0 {
                     return ""
                 }
@@ -378,7 +399,7 @@ pub class PanicTypeIds derives PackSetOrder {
                 if r->args.size() > 0 {
                     s += "<"
                     for var i: usize = 0; i < r->args.size(); ++i {
-                        var a = self.spelling(r->args[i])
+                        var a = self._spell(r->args[i], cxx)
                         if a.size() == 0 {
                             return ""
                         }
@@ -412,8 +433,8 @@ pub class PanicTypeIds derives PackSetOrder {
         return panic_id_of(s, self.id_bits)
     }
 
-    /// The 64-bit key of `t`'s spelling: the guard of its `__kairo_tid`
-    /// specialization (LowerTargets::type_id_guard). 0 when it has no id.
+    /// The 64-bit key of `t`'s spelling: what order() breaks a tie of ids by.
+    /// 0 when it has no id.
     fn type_key(self, t: *Type) -> u64 {
         var s = self.spelling(t)
         if s.size() == 0 {
@@ -423,10 +444,23 @@ pub class PanicTypeIds derives PackSetOrder {
         return panic_fnv64(s)
     }
 
+    /// The 64-bit key of `t`'s C++ spelling: the guard of its `__kairo_tid`
+    /// specialization (LowerTargets::type_id_guard), which is one per C++
+    /// type. 0 when it has no id.
+    fn guard_key(self, t: *Type) -> u64 {
+        var s = self.cxx_spelling(t)
+        if s.size() == 0 {
+            return 0
+        }
+
+        return panic_fnv64(s)
+    }
+
     /// `::ns::Outer::Name` for a Kairo record, through Speller over a
-    /// sink-less context (TypeExport's pattern): what every TU's C++ calls
-    /// it. "" when the decl has no TU or the PP symbols are not wired.
-    priv fn _qual(self, d: *Decl?) -> string {
+    /// sink-less context (TypeExport's pattern): under its module's own name,
+    /// or with `cxx` under the one this build's C++ gives it. "" when the
+    /// decl has no TU or the PP symbols are not wired.
+    priv fn _qual(self, d: *Decl?, cxx: bool) -> string {
         var *tu? = Speller::tu_of(d)
         if tu == &null || is_null_addr(tu->ctx) || self.psym == null {
             return ""
@@ -434,6 +468,7 @@ pub class PanicTypeIds derives PackSetOrder {
 
         var cg = CodegenContext(tu->ctx, &null, self.psym, &null)
         var sp = Speller(&cg)
+        sp.kairo_top = !cxx
         return sp.qual_name(d)
     }
 
@@ -573,6 +608,10 @@ pub class PanicSets {
         return self.ids.type_key(t)
     }
 
+    pub fn guard_key(self, t: *Type) -> u64 {
+        return self.ids.guard_key(t)
+    }
+
     /// # sets
 
     /// `args` (the Panic lang item's) in the canonical order: what every
@@ -622,9 +661,9 @@ pub class PanicSets {
             // Two builtins that are one C++ type (`usize` and `u64` where
             // size_t is uint64_t) share a spelling, so an id: not a hash
             // collision, and a different message says so.
-            var sp  = self.spelling(a)
             var why = f"both have type id 0x{hx}"
-            if sp == self.spelling(b) {
+            if self.spelling(a) == self.spelling(b) {
+                var sp = self.ids.cxx_spelling(a)
                 why = f"on this target both are the C++ type '{sp}', so their tags are one"
             }
 

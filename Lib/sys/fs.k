@@ -2,16 +2,16 @@
 ///
 ///   sys::fs: files, directories and links, named by `OsStr` paths. Every
 ///   call that takes a path also has a form that takes a directory handle
-///   and a path under it (`open_at`, `metadata_at`, `rename_at`,
-///   `remove_at`): a walk of a tree then resolves each directory once, and
-///   nothing can swap a directory between the check and the use. `cwd()` is
+///   and a path under it (`open_at`, `create_dir_at`, `metadata_at`,
+///   `rename_at`, `remove_at`): a walk of a tree then resolves each directory
+///   once, and nothing can swap a directory between the check and the use. `cwd()` is
 ///   the handle that means the current directory, and the plain forms are
 ///   those calls on it.
 ///
-///   On Windows `open_at` opens through NtCreateFile, which takes the
-///   directory handle itself. NT resolves no "." or ".." there, so a path
-///   holding either, like the other `_at` calls, is turned back into the
-///   handle's path joined with the name, since Win32 opens by path alone:
+///   On Windows `open_at` and `create_dir_at` go through NtCreateFile, which
+///   takes the directory handle itself. NT resolves no "." or ".." there, so a
+///   path holding either, like the other `_at` calls, is turned back into the
+///   handle's path joined with the name, since Win32 takes a path alone:
 ///   it works, without the protection against a swap.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
@@ -138,15 +138,34 @@ pub struct OpenOptions {
     pub var mode: u16 = 0o666
     /// Open for `sys::poll` (Windows; other targets need nothing at open).
     pub var overlapped: bool = false
+    /// Fail when the last component of the path is a symbolic link, or on
+    /// Windows a junction or another reparse point that names another object:
+    /// `IoError` with kind `FilesystemLoop`. Links earlier in the path are
+    /// followed. The refusal is made by the open itself, so a link put there
+    /// by another process is refused too. A separator at the end of a path
+    /// asks the OS to follow the last link, so such a path raises `IoError`
+    /// with kind `InvalidInput`; "/" and a drive root such as "C:\\" are not
+    /// refused. With `create_new` a link raises `AlreadyExists`, as any entry
+    /// does. The volumes of UEFI and a legacy BIOS have no links.
+    pub var nofollow: bool = false
+    /// Fail with `IoError` kind `NotADirectory` when the path names no
+    /// directory. A link is followed to what it names, unless `nofollow`
+    /// holds: the link itself is no directory. A directory is opened for
+    /// reading only, so with `write`, `append`, `truncate`, `create` or
+    /// `create_new` the open raises `IoError` kind `InvalidInput` and
+    /// touches nothing.
+    pub var directory: bool = false
     //@ flags linux, posix, wasi: true => O_CLOEXEC, read & !write & !append => O_RDONLY, (write | append) & !read => O_WRONLY,
     //@+   read & (write | append) => O_RDWR, append => O_APPEND, truncate => O_TRUNC, create => O_CREAT,
-    //@+   create_new => O_CREAT | O_EXCL
+    //@+   create_new => O_CREAT | O_EXCL, nofollow => O_NOFOLLOW, directory => O_DIRECTORY
     //@ flags windows access: read => GENERIC_READ, write & !append => GENERIC_WRITE,
     //@+   append => FILE_GENERIC_WRITE & ~FILE_WRITE_DATA
-    //@ flags windows disposition: create_new => CREATE_NEW, create & truncate => CREATE_ALWAYS, create => OPEN_ALWAYS,
-    //@+   truncate => TRUNCATE_EXISTING, _ => OPEN_EXISTING
-    //@ flags windows nt_disposition: create_new => FILE_CREATE, create & truncate => FILE_OVERWRITE_IF, create => FILE_OPEN_IF,
-    //@+   truncate => FILE_OVERWRITE, _ => FILE_OPEN
+    // with nofollow the open cuts nothing: what it opens may be a link, so
+    // check_opened truncates once the handle has passed
+    //@ flags windows disposition: create_new => CREATE_NEW, create & truncate & !nofollow => CREATE_ALWAYS,
+    //@+   create => OPEN_ALWAYS, truncate & !nofollow => TRUNCATE_EXISTING, _ => OPEN_EXISTING
+    //@ flags windows nt_disposition: create_new => FILE_CREATE, create & truncate & !nofollow => FILE_OVERWRITE_IF,
+    //@+   create => FILE_OPEN_IF, truncate & !nofollow => FILE_OVERWRITE, _ => FILE_OPEN
 }
 
 /// Where `seek` counts from.
@@ -161,9 +180,13 @@ pub inline fn cwd() -> RawHandle
 /// Opens `path`, taken under directory `dir` unless it is absolute. The
 /// handle is not inherited by a program the process starts later. A `dir`
 /// that is no directory, a pipe end among them, raises `NotADirectory`.
-//@ posix, wasi: openat(dir, path, opts, opts.mode)
+//@ linux, darwin, wasi: openat(dir, path, opts, opts.mode); on ELOOP => open_refused(dir, path, opts)
+//@ freebsd: openat(dir, path, opts, opts.mode); on ELOOP | EMLINK => open_refused(dir, path, opts)
+//@ netbsd:  openat(dir, path, opts, opts.mode); on ELOOP | EFTYPE => open_refused(dir, path, opts)
 //@ windows, uefi, legacy: hand
 //@ wasi:    if standin_pipe::is_pipe(dir.value) => raise posix_errno::ENOTDIR
+//@ posix, wasi, windows, uefi, legacy: if opts.directory && (opts.write || opts.append || opts.truncate || opts.create || opts.create_new) => raise cold::invalid_input()
+//@ posix, wasi, windows, uefi, legacy: if opts.nofollow && separator_after_name(path) => raise cold::invalid_input()
 pub inline fn open_at(dir: RawHandle, path: OsStr, opts: OpenOptions) panic(FsError!) -> Handle
 
 /// Opens `path`.
@@ -179,7 +202,7 @@ pub inline fn open(path: OsStr, opts: OpenOptions) panic(FsError!) -> Handle {
 //@+         | fstatat(dir, path, out, nofollow(follow))
 //@ posix, wasi: fstatat(dir, path, out, nofollow(follow))
 //@ windows, uefi, legacy: hand
-//@ wasi:    if standin_pipe::is_pipe(dir.value) => raise posix_errno::ENOTDIR
+//@ wasi:    if standin_pipe::is_pipe(dir.value) || holds_a_file(dir) => raise posix_errno::ENOTDIR
 pub inline fn metadata_at(dir: RawHandle, path: OsStr, follow: bool) panic(FsError!) -> Metadata
 
 /// What the file system records about `path`.
@@ -256,18 +279,30 @@ pub fn sync_all(h: RawHandle) panic(FsError!)
 //@ wasi, uefi, legacy: if standin_pipe::is_pipe(h.value) => raise cold::invalid_input()
 pub fn sync_data(h: RawHandle) panic(FsError!)
 
-/// Makes the directory `path`. `mode` is its permission bits before the
-/// umask; Windows, UEFI and FAT on a legacy BIOS have none and ignore it.
-//@ posix, wasi: mkdirat(AT_FDCWD, path, mode)
-//@ windows: CreateDirectoryW(path, null)
-//@ uefi, legacy: hand
-pub fn create_dir(path: OsStr, mode: u16) panic(FsError!)
+/// Makes the directory `path`, taken under directory `dir` unless it is
+/// absolute. `mode` is its permission bits before the umask; Windows, UEFI
+/// and FAT on a legacy BIOS have none and ignore it. An entry of that name, a
+/// link included, raises `AlreadyExists` and is not followed. A `dir` that is
+/// no directory, a pipe end among them, raises `NotADirectory`. A "." or ".."
+/// part is resolved as in any path and can lead out of `dir`, except on WASI,
+/// where that raises `PermissionDenied`; on Windows a path holding one loses
+/// the protection against a swap. A separator at the end changes nothing.
+//@ posix, wasi: mkdirat(dir, path, mode)
+//@ windows, uefi, legacy: hand
+//@ wasi:    if standin_pipe::is_pipe(dir.value) || holds_a_file(dir) => raise posix_errno::ENOTDIR
+//@ posix, wasi, windows, uefi: if separator_after_name(path) => create_dir_at(dir, without_end_separators(path), mode)
+pub fn create_dir_at(dir: RawHandle, path: OsStr, mode: u16) panic(FsError!)
+
+/// Makes the directory `path`, as `create_dir_at` does.
+pub fn create_dir(path: OsStr, mode: u16) panic(FsError!) {
+    create_dir_at(cwd(), path, mode)
+}
 
 /// Removes `path` under `dir`: a directory, which must be empty, when
 /// `is_dir` holds, else a file or a link.
 //@ posix, wasi: unlinkat(dir, path, AT_REMOVEDIR * (is_dir as i32))
 //@ windows, uefi, legacy: hand
-//@ wasi:    if standin_pipe::is_pipe(dir.value) => raise posix_errno::ENOTDIR
+//@ wasi:    if standin_pipe::is_pipe(dir.value) || holds_a_file(dir) => raise posix_errno::ENOTDIR
 pub fn remove_at(dir: RawHandle, path: OsStr, is_dir: bool) panic(FsError!)
 
 /// Removes the file or link `path`. Where a handle still has it open, Windows
@@ -289,6 +324,7 @@ pub fn remove_dir(path: OsStr) panic(FsError!) {
 //@ linux:   renameat2(from_dir, from, to_dir, to, RENAME_NOREPLACE * (no_replace as u32)) | hand
 //@ posix, wasi, windows, uefi, legacy: hand
 //@ wasi:    if standin_pipe::is_pipe(from_dir.value) || standin_pipe::is_pipe(to_dir.value) => raise posix_errno::ENOTDIR
+//@ wasi:    if holds_a_file(from_dir) || holds_a_file(to_dir) => raise posix_errno::ENOTDIR
 pub fn rename_at(from_dir: RawHandle, from: OsStr, to_dir: RawHandle, to: OsStr, no_replace: bool) panic(FsError!)
 
 /// Renames `from` to `to`.
@@ -490,6 +526,71 @@ pub class DirReader {
 }
 
 // --- by hand ----------------------------------------------------------------
+
+// '/', and '\' where a path may be written with it
+priv inline fn is_separator(c: u8) -> bool {
+    eval if defined!(__unix__) || defined!(__APPLE__) || defined!(__wasi__) {
+        return c == 0x2F
+    } else {
+        return c == 0x2F || c == 0x5C
+    }
+}
+
+// Whether `path` ends in a separator after a name: an OS with links follows
+// one before the separator whatever the open asks, so `nofollow` cannot take
+// it, on any target. A root has no name to follow
+priv fn separator_after_name(path: OsStr) -> bool {
+    const b = path.bytes()
+    const n = b.size()
+    if n == 0 || !is_separator(b[n - 1]) {
+        return false
+    }
+
+    // a drive root, "C:\" or "\\?\C:\"
+    eval if defined!(_WIN32) {
+        if (n == 3 || (n == 7 && b[0..4] == b"\\\\?\\")) && b[n - 2] == 0x3A {
+            return false
+        }
+    }
+
+    for c in b {
+        if !is_separator(c) {
+            return true
+        }
+    }
+
+    return false
+}
+
+// a view of `path`, which has a name, without the separators that close it
+priv fn without_end_separators(path: OsStr) -> OsStr {
+    const b = path.bytes()
+    var   n = b.size()
+    while n > 1 && is_separator(b[n - 1]) {
+        --n
+    }
+
+    return OsStr::from_bytes(b[0..n])
+}
+
+eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || defined!(__wasi__) {
+    // The open met a link it may not follow (ELOOP; EMLINK on FreeBSD,
+    // EFTYPE on NetBSD), or a loop of links. With `directory` an unfollowed
+    // link is first of all no directory, as Linux itself answers; the look
+    // only names the error, the open has failed
+    @cold_path
+    @no_inline
+    priv fn open_refused(dir: RawHandle, path: OsStr, opts: OpenOptions) panic(FsError!) -> Handle {
+        if opts.nofollow
+            && opts.directory
+            && metadata_at(dir, path, false).file_type == FileType::Symlink {
+            cold::fail_fs(posix_errno::ENOTDIR)
+        }
+
+        cold::fail_fs(posix_errno::ELOOP)
+        crash!("fs::open_at: fail_fs returned")
+    }
+}
 
 priv inline fn to_u64(n: i64) -> u64 {
     return n as u64
@@ -974,6 +1075,11 @@ eval if backend!(wasip2, wasi, uefi, legacy16, legacy) {
 }
 
 eval if defined!(__wasi__) {
+    // WASI answers EBADF, not ENOTDIR, to most calls under a handle on a file
+    priv fn holds_a_file(dir: RawHandle) panic(FsError!) -> bool {
+        return dir.value != cwd().value && handle_metadata(dir).file_type != FileType::Dir
+    }
+
     priv fn rename_at_wasi(from_dir: RawHandle, from: OsStr, to_dir: RawHandle, to: OsStr, no_replace: bool) panic(FsError!) {
         rename_at_posix(from_dir, from, to_dir, to, no_replace)
     }
@@ -1041,6 +1147,9 @@ eval if defined!(_WIN32) {
 
     priv eval SHARE_ALL: u32 = 7
 
+    // the bit of a reparse tag that says the point names another object
+    priv eval NAME_SURROGATE: u32 = 0x20000000
+
     // A FILETIME counts 100 ns steps from 1601-01-01.
     priv fn filetime_ns(t: win_types::FILETIME) -> i64 {
         const steps = (((t.dwHighDateTime as u64) << 32) | (t.dwLowDateTime as u64)) as i64
@@ -1074,12 +1183,55 @@ eval if defined!(_WIN32) {
         }
     }
 
+    // Raises NotADirectory unless `h` holds a directory; a pipe end has no
+    // file information at all.
+    priv fn need_directory(h: RawHandle) panic(FsError!) {
+        const unsafe *hh = unsafe (h.value as usize as win_types::HANDLE)
+        var info: win_types::BY_HANDLE_FILE_INFORMATION
+        if unsafe win::GetFileInformationByHandle(hh, unsafe &info) == 0
+            || (info.dwFileAttributes & winnt::FILE_ATTRIBUTE_DIRECTORY) == 0 {
+            cold::fail_fs(winerror::ERROR_DIRECTORY as i32)
+        }
+    }
+
+    // How much of a `\\?\` path names its volume, `\\?\C:` or
+    // `\\?\UNC\server\share`, which ".." does not leave.
+    priv fn volume_end(p: [const u8;]) -> usize {
+        var left: u32   = 1
+        var i:    usize = 4
+        if p.size() >= 8 && p[0..8] == b"\\\\?\\UNC\\" {
+            left = 2
+            i    = 8
+        }
+
+        while i < p.size() {
+            if p[i] == 0x5C {
+                --left
+                if left == 0 {
+                    break
+                }
+            }
+
+            ++i
+        }
+
+        return i
+    }
+
     // The path Win32 takes for `path` under `dir`: `path` itself when `dir`
-    // is the current directory or `path` is absolute, else the two joined.
+    // is the current directory or `path` is absolute, else the two joined. A
+    // handle's path is verbatim, where "/", "." and ".." are only names, so
+    // each part of `path` is applied here as Win32 does in a plain path.
     priv fn under(dir: RawHandle, path: OsStr) panic(FsError!) -> OsString {
         const b = path.bytes()
         if dir.value == -100 || is_absolute(b) {
             return OsString::from_bytes(b)
+        }
+
+        need_directory(dir)
+        // no entry, as the other targets answer, and not `dir` itself
+        if b.size() == 0 {
+            cold::fail_fs(winerror::ERROR_PATH_NOT_FOUND as i32)
         }
 
         const base         = handle_path(dir)
@@ -1088,9 +1240,41 @@ eval if defined!(_WIN32) {
             joined.push(c)
         }
 
-        joined.push(0x5C)
-        for c in b {
-            joined.push(c)
+        // the root of a volume ends in a separator already
+        if joined.size() > 0 && joined[joined.size() - 1] == 0x5C {
+            joined.pop()
+        }
+
+        var   view:  [const u8;] = joined
+        const root               = volume_end(view)
+        var   start: usize       = 0
+        for var i: usize = 0; i <= b.size(); ++i {
+            if i < b.size() && !is_separator(b[i]) {
+                continue
+            }
+
+            const part = b[start..i]
+            start = i + 1
+            if part == b".." {
+                while joined.size() > root && joined[joined.size() - 1] != 0x5C {
+                    joined.pop()
+                }
+
+                if joined.size() > root {
+                    joined.pop()
+                }
+            } else if part.size() != 0 && part != b"." {
+                joined.push(0x5C)
+                for c in part {
+                    joined.push(c)
+                }
+            }
+        }
+
+        // a closing separator stays, asking for a directory, and a volume's root
+        // needs one
+        if is_separator(b[b.size() - 1]) || joined.size() == root {
+            joined.push(0x5C)
         }
 
         return OsString::from_bytes(joined)
@@ -1156,7 +1340,7 @@ eval if defined!(_WIN32) {
                 return nt_open(dir, path, opts)
             }
 
-            // NT takes "." and ".." as names; Win32 resolves them in a full path
+            // NT takes "." and ".." as names; under() applies them
             const full = under(dir, path)
             return win32_open(full.as_os_str(), opts)
         }
@@ -1175,6 +1359,11 @@ eval if defined!(_WIN32) {
             flags = flags | winbase::FILE_FLAG_OVERLAPPED
         }
 
+        // CREATE_NEW follows a dangling link and makes its target without this
+        if opts.nofollow || opts.create_new {
+            flags = flags | winbase::FILE_FLAG_OPEN_REPARSE_POINT
+        }
+
         const unsafe *h = unsafe win::CreateFileW(
             unsafe w.c_ptr(),
             opts.to_access(),
@@ -1189,9 +1378,51 @@ eval if defined!(_WIN32) {
             cold::fs_invalid_trap()
         }
 
-        return unsafe Handle::adopt(
+        var opened = unsafe Handle::adopt(
             RawHandle { value: unsafe (h as usize) as isize },
         )
+
+        check_opened(opened.raw(), opts)
+        return opened
+    }
+
+    // What `nofollow` and `directory` ask of the handle just opened. With
+    // nofollow a link opens as itself, so it is refused from the handle, which
+    // nothing can swap. Raising closes the handle.
+    // shortcut: a reparse point that names no other object (a cloud
+    // placeholder) is opened as stored under nofollow, reopen it by handle if
+    // a caller has to read one
+    priv fn check_opened(h: RawHandle, opts: OpenOptions) panic(FsError!) {
+        if !opts.nofollow && !opts.directory {
+            return
+        }
+
+        // the attributes, then the reparse tag
+        var info: [u32; 2] = [0, 0]
+        if unsafe win::GetFileInformationByHandleEx(
+            unsafe (h.value as usize as win_types::HANDLE),
+            unsafe (ATTRIBUTE_TAG_INFO as win_types::FILE_INFO_BY_HANDLE_CLASS),
+            unsafe (&info[0] as unsafe *u32 as unsafe *void),
+            8,
+        ) == 0 {
+            cold::fs_bool()
+        }
+
+        // symbolic links, junctions and the rest of the name surrogates
+        const link = opts.nofollow
+            && (info[0] & winnt::FILE_ATTRIBUTE_REPARSE_POINT) != 0
+            && (info[1] & NAME_SURROGATE) != 0
+        if opts.directory && (link || (info[0] & winnt::FILE_ATTRIBUTE_DIRECTORY) == 0) {
+            cold::fail_fs(winerror::ERROR_DIRECTORY as i32)
+        }
+
+        if link {
+            cold::fail_fs(winerror::ERROR_CANT_RESOLVE_FILENAME as i32)
+        }
+
+        if opts.nofollow && opts.truncate {
+            set_len_windows(h, 0)
+        }
     }
 
     // Whether two names reach one file: the volume and the index agree.
@@ -1266,11 +1497,38 @@ eval if defined!(_WIN32) {
         return false
     }
 
+    priv fn create_dir_at_windows(dir: RawHandle, path: OsStr, mode: u16) panic(FsError!) {
+        const b = path.bytes()
+        if dir.value == -100 || is_absolute(b) || has_dot_part(b) {
+            const full = under(dir, path)
+            var   w    = WPath(full.as_os_str())
+            if w.invalid() {
+                cold::fail_fs(cold::path_error(w.nul()))
+            }
+
+            if unsafe win::CreateDirectoryW(unsafe w.c_ptr(), &null) == 0 {
+                cold::fs_bool()
+            }
+
+            return
+        }
+
+        // FILE_OPEN_REPARSE_POINT: a link of that name is an entry that is
+        // there, not a place to make the directory
+        nt_at(
+            dir,
+            path,
+            winnt::SYNCHRONIZE | winnt::FILE_READ_ATTRIBUTES,
+            winternl::FILE_CREATE as u32,
+            (winternl::FILE_DIRECTORY_FILE | winternl::FILE_OPEN_FOR_BACKUP_INTENT | winternl::FILE_SYNCHRONOUS_IO_NONALERT | winternl::FILE_OPEN_REPARSE_POINT) as u32,
+        )
+    }
+
     // Opens `path` under the directory `dir` with NtCreateFile, the call that
     // takes the handle (Rust std opens with it the same way in
     // remove_dir_all). The name is relative and NT's: "\\" between parts,
-    // at most 32767 units; open_at sends a name with "." or ".." elsewhere.
-    priv fn nt_open(dir: RawHandle, path: OsStr, opts: OpenOptions) panic(FsError!) -> Handle {
+    // at most 32767 units; a name with "." or ".." is sent elsewhere.
+    priv fn nt_at(dir: RawHandle, path: OsStr, access: u32, disposition: u32, options: u32) panic(FsError!) -> Handle {
         var w = WPath(path, true)
         if w.invalid() {
             cold::fail_fs(cold::path_error(w.nul()))
@@ -1297,7 +1555,11 @@ eval if defined!(_WIN32) {
             }
         }
 
-        if name.size() == 0 || name.size() > 32767 {
+        if name.size() == 0 {
+            cold::fail_fs(winerror::ERROR_PATH_NOT_FOUND as i32)
+        }
+
+        if name.size() > 32767 {
             cold::fail_fs(winerror::ERROR_INVALID_NAME as i32)
         }
 
@@ -1312,34 +1574,64 @@ eval if defined!(_WIN32) {
         oa.ObjectName    = unsafe &us
         oa.Attributes    = winternl::OBJ_CASE_INSENSITIVE as u32
 
-        var options = winternl::FILE_OPEN_FOR_BACKUP_INTENT as u32
-        if !opts.overlapped {
-            options = options | winternl::FILE_SYNCHRONOUS_IO_NONALERT as u32
-        }
-
         var io: win_types::IO_STATUS_BLOCK
         var h:  win_types::HANDLE          = &null
         const status = unsafe win::NtCreateFile(
             unsafe &h,
-            opts.to_access() | winnt::SYNCHRONIZE | winnt::FILE_READ_ATTRIBUTES,
+            access,
             unsafe &oa,
             unsafe &io,
             &null,
             winnt::FILE_ATTRIBUTE_NORMAL,
             SHARE_ALL,
-            opts.to_nt_disposition() as u32,
+            disposition,
             options,
             &null,
             0,
         )
 
         if status < 0 {
+            need_directory(dir)
             cold::fail_fs(cold::nt_code(status))
         }
 
         return unsafe Handle::adopt(
             RawHandle { value: unsafe (h as usize) as isize },
         )
+    }
+
+    priv fn nt_open(dir: RawHandle, path: OsStr, opts: OpenOptions) panic(FsError!) -> Handle {
+        var options = winternl::FILE_OPEN_FOR_BACKUP_INTENT as u32
+        if !opts.overlapped {
+            options = options | winternl::FILE_SYNCHRONOUS_IO_NONALERT as u32
+        }
+
+        // nt_at drops a closing separator, which asked for a directory; with
+        // a create NT would make one, where the open asked for a file
+        const b = path.bytes()
+        if b.size() != 0 && is_separator(b[b.size() - 1]) {
+            if opts.create || opts.create_new {
+                cold::fail_fs(winerror::ERROR_INVALID_NAME as i32)
+            }
+
+            options = options | winternl::FILE_DIRECTORY_FILE as u32
+        }
+
+        // FILE_CREATE follows a dangling link as CREATE_NEW does
+        if opts.nofollow || opts.create_new {
+            options = options | winternl::FILE_OPEN_REPARSE_POINT as u32
+        }
+
+        var opened = nt_at(
+            dir,
+            path,
+            opts.to_access() | winnt::SYNCHRONIZE | winnt::FILE_READ_ATTRIBUTES,
+            opts.to_nt_disposition() as u32,
+            options,
+        )
+
+        check_opened(opened.raw(), opts)
+        return opened
     }
 
     priv fn handle_metadata_windows(h: RawHandle) panic(FsError!) -> Metadata {
@@ -1980,6 +2272,8 @@ eval if defined!(__UEFI__) {
             name = full.as_os_str()
         } else if standin_pipe::is_pipe(dir.value) {
             cold::fail_fs_kind(ErrorKind::NotADirectory, 0, false)
+        } else if path.size() == 0 {
+            cold::fail_fs_kind(ErrorKind::NotFound, 0, false)
         } else {
             handle::efi_live()
         }
@@ -1999,6 +2293,14 @@ eval if defined!(__UEFI__) {
                 *r = unsafe at->Open(at, fp, np, mode, attrs)
             },
         )
+
+        // the firmware says only "not found" for a name under a file
+        if r != 0 && dir.value != -100 && base.value == dir.value {
+            var info = get_info(dir)
+            if !is_dir_info(&info) {
+                cold::fail_fs_kind(ErrorKind::NotADirectory, 0, false)
+            }
+        }
 
         handle::efi_check(r)
         return RawHandle { value: unsafe ((f as usize) as isize) }
@@ -2140,6 +2442,10 @@ eval if defined!(__UEFI__) {
         }
 
         var h = unsafe Handle::adopt(efi_open(dir, path, mode, 0))
+        if opts.directory && handle_metadata_uefi(h.raw()).file_type != FileType::Dir {
+            cold::fail_fs_kind(ErrorKind::NotADirectory, 0, false)
+        }
+
         if opts.truncate {
             set_len_uefi(h.raw(), 0)
         }
@@ -2233,14 +2539,14 @@ eval if defined!(__UEFI__) {
         handle::efi_check(r)
     }
 
-    priv fn create_dir_uefi(path: OsStr, mode: u16) panic(FsError!) {
+    priv fn create_dir_at_uefi(dir: RawHandle, path: OsStr, mode: u16) panic(FsError!) {
         // Open with CREATE opens what is there: the test comes first
-        if efi_probe(cwd(), path) != null {
+        if efi_probe(dir, path) != null {
             cold::fail_fs_kind(ErrorKind::Other, 0, true)
         }
 
         var h = unsafe Handle::adopt(
-            efi_open(cwd(), path, EFI_READ | EFI_WRITE | EFI_CREATE, EFI_DIR),
+            efi_open(dir, path, EFI_READ | EFI_WRITE | EFI_CREATE, EFI_DIR),
         )
 
         const hook? = handle::watch_hook
@@ -2248,7 +2554,7 @@ eval if defined!(__UEFI__) {
             unsafe hook(
                 handle::N_CREATED,
                 -1,
-                -100,
+                dir.value,
                 path.bytes(),
                 -1,
                 b"",
@@ -2509,6 +2815,11 @@ eval if backend!(legacy16, legacy) {
             cold::fail_fs_kind(ErrorKind::NotADirectory, 0, false)
         }
 
+        // no entry, and not `dir` itself
+        if b.size() == 0 {
+            cold::fail_fs_kind(ErrorKind::NotFound, 0, false)
+        }
+
         return absolute_in(standin_fat::dir_path(dir.value), path)
     }
 
@@ -2608,6 +2919,10 @@ eval if backend!(legacy16, legacy) {
             RawHandle { value: standin_fat::open(full.bytes(), flags) },
         )
 
+        if opts.directory && !standin_fat::is_dir(h.raw().value) {
+            cold::fail_fs_kind(ErrorKind::NotADirectory, 0, false)
+        }
+
         if hook != null {
             unsafe hook(
                 opened_kind(made, opts.truncate),
@@ -2662,8 +2977,8 @@ eval if backend!(legacy16, legacy) {
         standin_fat::sync(h.value)
     }
 
-    priv fn create_dir_legacy(path: OsStr, mode: u16) panic(FsError!) {
-        var full = fat_path(cwd(), path)
+    priv fn create_dir_at_legacy(dir: RawHandle, path: OsStr, mode: u16) panic(FsError!) {
+        var full = fat_path(dir, path)
         standin_fat::mkdir(full.bytes())
         const hook? = handle::watch_hook
         if hook != null {

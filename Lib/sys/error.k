@@ -65,7 +65,8 @@ pub enum ErrorKind derives u8 {
     FileTooLarge,
     /// The two paths are on different file systems.
     CrossesDevices,
-    /// Too many symbolic links were followed, or a link points back at itself.
+    /// Too many symbolic links were followed, a link points back at itself, or
+    /// an open with `nofollow` met a link.
     FilesystemLoop,
     /// The object is in use and cannot be used or removed now.
     Busy,

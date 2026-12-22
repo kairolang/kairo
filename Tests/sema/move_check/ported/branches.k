@@ -7,7 +7,7 @@
 // matching-partially-moved-value-17385, move-in-guard-1, move-in-guard-2,
 // move-guard-same-consts; borrowck/use-moved-value-in-match-guard-drop;
 // drop/conditional-drop-10734; the guard shapes are in
-// bug_match_guard_moves.k.
+// match_guard_moves.k.
 
 class Tok {
     pub var id: i32 = 0

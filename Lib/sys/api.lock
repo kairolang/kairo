@@ -129,7 +129,6 @@ wasi::libc::unlinkat(i32, unsafe *const c_char, i32) -> i32 @errno
 wasi::libc::write(i32, unsafe *const void, usize) -> isize @eintr(retry) @errno
 windows::sys::BCryptGenRandom(BCRYPT_ALG_HANDLE, unsafe *UCHAR, ULONG, ULONG) -> NTSTATUS @status
 windows::sys::CloseHandle(HANDLE) -> BOOL @bool
-windows::sys::CreateDirectoryW(unsafe *const c_wchar, unsafe *SECURITY_ATTRIBUTES) -> BOOL @bool
 windows::sys::CreateHardLinkW(unsafe *const c_wchar, unsafe *const c_wchar, unsafe *SECURITY_ATTRIBUTES) -> BOOL @bool
 windows::sys::CreateSymbolicLinkW(unsafe *const c_wchar, unsafe *const c_wchar, DWORD) -> BOOLEAN @bool
 windows::sys::FlushFileBuffers(HANDLE) -> BOOL @bool

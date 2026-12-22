@@ -3609,7 +3609,7 @@ pub class EnumLayoutQuery {
                 }
 
                 ids.push(id)
-                keys.push(ps.type_key(e->args[i]))
+                keys.push(ps.guard_key(e->args[i]))
                 names.push(self.tu.str(e->args[i]))
             }
 

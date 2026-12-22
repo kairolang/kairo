@@ -6,9 +6,9 @@
 ///
 ///   Oracle: the rules of RFC 8259 (section numbers in the case names), each
 ///   case written by hand. A case states ACCEPT or REJECT and the sentence
-///   of the RFC it rests on. Where the reader deviates from the RFC, the case
-///   sits in a Known* function that is not called by Test(); the
-///   Tests/analyzer/json/bug_*.k files call those and are XFAIL.
+///   of the RFC it rests on. The cases of a Known*
+///   function are not run by Test(); each such function is run by one of the
+///   Tests/analyzer/json/json_*.k files.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -1238,8 +1238,8 @@ pub fn Test() -> i32 {
     return 0
 }
 
-/// The Known* groups hold the cases the reader fails today; the bug_*.k
-/// tests run one each and are XFAIL. Each returns the number of failures.
+/// Each Known* group is run by one of the Tests/analyzer/json/json_*.k files.
+/// Each returns the number of failures.
 pub fn KnownNumberGrammar() -> i32 {
     var t = Checker()
     t.known_number_grammar()
