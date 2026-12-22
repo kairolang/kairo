@@ -464,10 +464,10 @@ unsigned char *kairo_rt_heap_realloc(unsigned char *ptr, size_t old_size, size_t
 
 #if !defined(__KAIRO_SYSTEM_STATIC_HEAP__)
 
-typedef void (*scope_release_fn)(void *record);
+typedef _Bool (*scope_release_fn)(void *record, _Bool last);
 
-/* release is the record's first member */
-static void scope_release_call(void *record) { (*(scope_release_fn *)record)(record); }
+/* release is the record's first member; false: not yet, call again */
+static _Bool scope_release_call(void *record, _Bool last) { return (*(scope_release_fn *)record)(record, last); }
 
 #if defined(_WIN32)
 
@@ -482,7 +482,7 @@ static void NTAPI scope_thread_detach(PVOID module, DWORD reason, PVOID reserved
     void *record = scope_record;
     if (reason == DLL_THREAD_DETACH && record != NULL) {
         scope_record = NULL;
-        scope_release_call(record);
+        (void)scope_release_call(record, 1);
     }
 }
 
@@ -499,6 +499,7 @@ void kairo_rt_scope_at_thread_exit(void *record) { scope_record = record; }
            || defined(__OpenBSD__))) \
     || (defined(__wasm__) && defined(_REENTRANT))
 
+#include <limits.h>
 #include <pthread.h>
 #include <stdlib.h>
 
@@ -506,18 +507,25 @@ static pthread_key_t  scope_key;
 static pthread_once_t scope_once = PTHREAD_ONCE_INIT;
 static _Bool          scope_key_made;
 
-/* Key destructors and thread_local destructors have no order that holds
- * everywhere: musl runs the latter from a key of libc++abi's, at whatever
- * index it got. So the first round only sets the value again, tagged in its
- * low bit, and the second releases: every thread_local destructor has run by
- * then. */
+/* The key's value is the thread's record, with the key rounds seen so far in
+ * its two low bits.
+ *
+ * Key destructors and thread_local destructors have no order that holds
+ * everywhere (musl runs the latter from a key of libc++abi's, at whatever index
+ * it got), so the first round releases nothing. Later rounds ask the record,
+ * which declines while blocks are out and a round is left. The key is set again
+ * in every round but the last, released or not: a destructor may make a new
+ * record, and the count has to have missed no round by then. A thread whose
+ * first record is made inside a key destructor counts from there, and what it
+ * still holds after the last round stays. */
+_Static_assert(PTHREAD_DESTRUCTOR_ITERATIONS <= 4, "the rounds fit two bits");
+
 static void scope_key_exit(void *value) {
-    uintptr_t v = (uintptr_t)value;
-    if ((v & 1) == 0) {
-        (void)pthread_setspecific(scope_key, (void *)(v | 1));
-        return;
-    }
-    scope_release_call((void *)(v & ~(uintptr_t)1));
+    uintptr_t rounds = ((uintptr_t)value & 3) + 1;
+    void     *record = (void *)((uintptr_t)value & ~(uintptr_t)3);
+    _Bool     last   = rounds >= PTHREAD_DESTRUCTOR_ITERATIONS;
+    if (record && rounds > 1 && scope_release_call(record, last)) { record = NULL; }
+    if (!last) { (void)pthread_setspecific(scope_key, (void *)((uintptr_t)record | rounds)); }
 }
 
 /* An unloaded library's key would call unmapped code, so it goes with the
@@ -542,7 +550,10 @@ static void scope_key_make(void) {
 void kairo_rt_scope_at_thread_exit(void *record) {
     (void)pthread_once(&scope_once, scope_key_make);
     /* no key left: the storage stays, as with no hook at all */
-    if (scope_key_made) { (void)pthread_setspecific(scope_key, record); }
+    if (scope_key_made) {
+        uintptr_t rounds = (uintptr_t)pthread_getspecific(scope_key) & 3;
+        (void)pthread_setspecific(scope_key, (void *)((uintptr_t)record | rounds));
+    }
 }
 
 #else

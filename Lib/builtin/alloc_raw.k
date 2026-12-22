@@ -323,8 +323,8 @@ eval if !defined!(__KAIRO_GLOBAL_ALLOCATOR_SET__) && !defined!(__KAIRO_GLOBAL_AL
 /// Frames per chunk.
 eval SCOPE_CHUNK: usize = 16
 
-/// Bytes rt/alloc.h reserves per thread for the first chunk
-/// (KAIRO_RT_SCOPE_FIRST_BYTES there; keep the two equal).
+/// Bytes rt/alloc.h reserves per thread for the first chunk and the dead frame
+/// behind it (KAIRO_RT_SCOPE_FIRST_BYTES there; keep the two equal).
 eval SCOPE_FIRST_BYTES: usize = 1536
 
 /// One active scope: the allocator's static functions as pointers, the range
@@ -400,8 +400,8 @@ prot struct ScopeRetired {
 /// the runtime's hook (rt/heap.c), not through the thread variables: macOS may
 /// have freed those by then. `release` comes first, the runtime calls it.
 prot struct ScopeExit {
-    var release: unsafe fn(unsafe *void)
-    var chunks:  unsafe *ScopeChunk      // the second chunk on, the first is the thread's own
+    var release: unsafe fn(unsafe *void, bool) -> bool
+    var chunks:  unsafe *ScopeChunk // the second chunk on, the first is the thread's own
     var retired: unsafe *ScopeRetired
 }
 
@@ -470,57 +470,126 @@ fn scope_free_chunks(c: unsafe *ScopeChunk) {
     }
 }
 
-/// Run by the thread's exit, after its thread_local destructors: frees the
-/// stack's own storage and leaves the thread as one that never opened a scope,
-/// so a later destructor may open one. Blocks still out stay their
-/// allocator's: none is freed here and no allocator function is called.
+// --- scoped allocation: the dead frame ---------------------------------------
+// A thread whose exit runs out of destructor rounds with blocks still out gives
+// up the stack's storage. One frame stays, in the first chunk's own
+// thread-local buffer behind the ScopeChunk, over the box of everything that
+// was out, so a destructor that runs later frees or grows such a block without
+// handing Global a pointer it does not own. The block stays with its
+// allocator. A block of Global's inside the box is not freed either: a leak in
+// a dying thread, never a wrong free.
+
+fn scope_dead_free(ptr: unsafe *u8, size: usize, align: usize) { }
+
+fn scope_dead_resize(ptr: unsafe *u8, old_size: usize, new_size: usize, align: usize) -> bool {
+    return false
+}
+
+fn scope_dead_realloc(ptr:      unsafe *u8,
+                      old_size: usize,
+                      new_size: usize,
+                      align:    usize) -> unsafe *u8 {
+    var unsafe *p = Global::alloc(new_size, align)
+    if p != &null {
+        __builtin_copy(
+            p,
+            ptr,
+            if old_size < new_size => old_size else => new_size,
+        )
+    }
+
+    return p
+}
+
+/// Run by the thread's exit once per round of its destructors from the second
+/// on (on Windows once in all, after them); `last` says no round follows.
+/// False, with nothing touched, while blocks are out and a round is left: a
+/// destructor still to run may free them. Else frees the stack's storage and
+/// the record, and leaves the thread as one that never opened a scope or, with
+/// blocks out, with the dead frame in effect. No function of a scoped
+/// allocator is called.
 @cold_path @no_inline
-fn scope_release(record: unsafe *void) {
+fn scope_release(record: unsafe *void, last: bool) -> bool {
+    var        out = scope_depth != 0
+    var unsafe *r  = scope_retired
+    unsafe {
+        if r != &null && r->n != 0 {
+            out = true
+        }
+    }
+
+    if out && !last {
+        return false
+    }
+
+    var unsafe *dead = &null as unsafe *ScopeFrame
     unsafe {
         var unsafe *x = record as unsafe *ScopeExit
 
-        // the thread ended inside a scope: the open frames keep their chunks
-        // and route through the retired list, only the spare chunks go
-        if scope_depth != 0 {
-            scope_free_chunks(scope_chunk->next)
-            scope_chunk->next = &null
-            return
+        // &null where the thread variables are gone already (macOS), else the
+        // first chunk is found from the current one: kairo_rt_scope_first()
+        // here would link its storage into every shared library
+        var unsafe *first = scope_chunk
+        if first != &null {
+            while first->prev != &null {
+                first = first->prev
+            }
+
+            // the current one may be a later chunk, whose storage goes below
+            first->next = &null
+            scope_chunk = first
+        }
+
+        // the top frame's box spans everything open and retired; read before
+        // its storage goes
+        var unsafe *lo = &null as unsafe *u8
+        var unsafe *hi = &null as unsafe *u8
+        if out {
+            var unsafe *top = scope_top
+            lo = top->agg_lo
+            hi = top->agg_hi
         }
 
         scope_free_chunks(x->chunks)
-        // the first chunk, where the pops left it. Not kairo_rt_scope_first():
-        // that would link its storage into every shared library
-        if scope_chunk != &null {
-            scope_chunk->next = &null
-        }
-
-        var unsafe *r = x->retired
-        if r != &null {
-            if r->cap != 0 {
+        var unsafe *list = x->retired
+        if list != &null {
+            if list->cap != 0 {
                 System::free(
-                    r->items as unsafe *u8,
-                    r->cap * sizeof ScopeFrame,
+                    list->items as unsafe *u8,
+                    list->cap * sizeof ScopeFrame,
                     alignof ScopeFrame,
                 )
             }
 
             System::free(
-                r as unsafe *u8,
+                list as unsafe *u8,
                 sizeof ScopeRetired,
                 alignof ScopeRetired,
             )
         }
-    }
 
-    // no scope is open, so scope_top is null or the retired list's base
-    scope_top     = &null
-    scope_rest    = &null
-    scope_retired = &null
-    scope_chunk   = &null
-    scope_exit    = &null
-    unsafe {
+        if out {
+            dead          = (first as unsafe *u8 + sizeof ScopeChunk) as unsafe *ScopeFrame
+            dead->alloc   = Global::alloc
+            dead->free    = scope_dead_free
+            dead->resize  = scope_dead_resize
+            dead->realloc = scope_dead_realloc
+            dead->lo      = lo
+            dead->hi      = hi
+            dead->agg_lo  = lo
+            dead->agg_hi  = hi
+            dead->live    = 0
+        }
+
         System::free(record as unsafe *u8, sizeof ScopeExit, alignof ScopeExit)
     }
+
+    scope_top     = dead
+    scope_rest    = dead
+    scope_retired = &null
+    scope_depth   = 0
+    scope_exit    = &null
+    return true
 }
 
 /// The thread's exit record, made and hooked at the first storage the stack
@@ -677,6 +746,14 @@ fn range_is_free(lo:   unsafe *u8,
 fn retired_find(ptr: unsafe *u8) -> unsafe *ScopeFrame {
     var unsafe *r = scope_retired
     if r == &null {
+        // with no list, scope_rest is the dead frame or &null
+        var unsafe *dead = scope_rest
+        unsafe {
+            if dead != &null && ptr >= dead->lo && ptr < dead->hi {
+                return dead
+            }
+        }
+
         return &null
     }
 
@@ -755,7 +832,8 @@ fn retired_drain(f: unsafe *ScopeFrame) {
 
 /// Drops every retired frame whose range overlaps [lo, hi): that memory is
 /// another allocator's now, so by the ScopedAllocator contract nothing of the
-/// old one is out there. Walks down, so a swapped-in frame was already seen.
+/// old one is out there. The dead frame stays, its box covers pointers that
+/// must never reach Global. Walks down, so a swapped-in frame was already seen.
 @cold_path @no_inline
 fn retired_forget(lo: unsafe *u8, hi: unsafe *u8) {
     var unsafe *r = scope_retired
@@ -768,7 +846,7 @@ fn retired_forget(lo: unsafe *u8, hi: unsafe *u8) {
         while i > 0 {
             i -= 1
             var unsafe *f = r->items + i
-            if lo < f->hi && f->lo < hi {
+            if lo < f->hi && f->lo < hi && f->free != scope_dead_free {
                 retired_remove(r, i)
             }
         }
@@ -785,12 +863,16 @@ fn retired_claim(lo:   unsafe *u8,
                  free: unsafe fn(unsafe *u8, usize, usize)) -> isize {
     var unsafe *r          = scope_retired
     var        live: isize = 0
+    if r == &null {
+        return 0
+    }
+
     unsafe {
         var i = r->n
         while i > 0 {
             i -= 1
             var unsafe *f = r->items + i
-            if lo < f->hi && f->lo < hi {
+            if lo < f->hi && f->lo < hi && f->free != scope_dead_free {
                 if f->free == free && lo <= f->lo && f->hi <= hi {
                     live += f->live
                 }
@@ -827,6 +909,7 @@ fn retired_add(f: unsafe *ScopeFrame) {
     var unsafe *r = scope_retired
     unsafe {
         if r == &null {
+            var unsafe *dead = scope_rest
             r = scope_storage(sizeof ScopeRetired, alignof ScopeRetired) as unsafe *ScopeRetired
             r->base.alloc   = retired_global_alloc
             r->base.free    = Global::free
@@ -843,6 +926,11 @@ fn retired_add(f: unsafe *ScopeFrame) {
             var unsafe *x = scope_exit_record()
             if x != &null {
                 x->retired = r
+            }
+
+            // the dead frame joins the list, or its box is lost with scope_rest
+            if dead != &null {
+                retired_add(dead)
             }
         }
 
@@ -971,8 +1059,9 @@ prot inline fn scope_push(alloc:   unsafe fn(usize, usize) -> unsafe *u8,
     var unsafe *agg_hi       = hi
     unsafe {
         if d == 0 {
-            // The first chunk's storage is in rt/alloc.h (see there for why).
-            assert sizeof ScopeChunk <= SCOPE_FIRST_BYTES // ScopeChunk outgrew its first-chunk storage
+            // The first chunk's storage is in rt/alloc.h (see there for why),
+            // and holds the dead frame behind the chunk.
+            eval assert sizeof ScopeChunk + sizeof ScopeFrame <= SCOPE_FIRST_BYTES
             c           = kairo_rt_scope_first() as unsafe *ScopeChunk
             scope_chunk = c
             c->lo[0]    = 0

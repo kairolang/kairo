@@ -3,7 +3,8 @@
 // to reach that scope's allocator, and one opens scopes 20 deep of its own.
 // The warm-up thread uses scopes before any thread_local with a destructor
 // exists, so where key destructors run both, the scope stack's key is the
-// older one. The last threads end inside a scope: its frames stay usable.
+// older one. The last threads end inside a scope: a destructor still frees the
+// blocks left out, and the exit frees the stack's storage in its last round.
 
 ffi "c" import "pthread.h"
 ffi "c++" import "inputs/heap_blocks.h"
@@ -114,14 +115,12 @@ fn main() -> i32 {
     bounded(2)
     bounded(3)
 
-    // ends inside 40 scopes: what the open frames use stays, so no count
-    run(4, 20)
-    println("shape 4: ran")
-    check(runs == 3 * THREADS + 20, f"destructors: {runs}")
+    bounded(4)
+    check(runs == 4 * THREADS, f"destructors: {runs}")
 
     // shape 0: its nest. 1: the kept block. 2: the destructor's nest. 3: its
     // own nest and both of those. 4: two kept blocks and the destructor's nest
-    var want = 1 + THREADS + THREADS + 3 * THREADS + 3 * 20
+    var want = 1 + THREADS + THREADS + 3 * THREADS + 3 * THREADS
     check(freed == want, f"Bump frees: {freed}, want {want}")
     println("ok")
     return 0
@@ -140,5 +139,5 @@ fn main() -> i32 {
 // CHECK: shape 1: bounded
 // CHECK: shape 2: bounded
 // CHECK: shape 3: bounded
-// CHECK: shape 4: ran
+// CHECK: shape 4: bounded
 // CHECK: ok

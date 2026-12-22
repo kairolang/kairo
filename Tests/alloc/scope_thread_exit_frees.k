@@ -4,8 +4,8 @@
 // after another, so the count must not follow the thread count. The blocks
 // still out are their allocator's and are not freed.
 //
-// The last shape uses scopes again from a key destructor that runs after the
-// thread's first release, which has to hook the exit a second time.
+// Shape 3 uses scopes again from a key destructor that runs after the thread's
+// first release, so a later one frees those too. Shape 4 ends inside 40 scopes.
 
 ffi "c" import "pthread.h"
 ffi "c++" import "inputs/heap_blocks.h"
@@ -40,9 +40,28 @@ fn late_exit(value: unsafe *void) {
     late_runs += 1
 }
 
+/// Ends the thread inside n open scopes, with one block left out of a closed
+/// one.
+@allocator(Bump)
+fn exit_inside(n: i32) {
+    if n > 1 {
+        exit_inside(n - 1)
+        return
+    }
+
+    keep()
+    unsafe {
+        pthread_exit(&null)
+    }
+}
+
 fn work(arg: unsafe *void) -> unsafe *void {
     if shape == 1 || shape == 3 {
         keep()
+    }
+
+    if shape == 4 {
+        exit_inside(40)
     }
 
     if shape >= 2 {
@@ -92,6 +111,8 @@ fn main() -> i32 {
     run(1)
     run(2)
     run(3)
+    // ends inside 40 scopes
+    run(4)
     check(
         late_runs == THREADS,
         f"the late destructor ran in {late_runs} threads",
@@ -116,4 +137,5 @@ fn main() -> i32 {
 // CHECK: shape 1: bounded
 // CHECK: shape 2: bounded
 // CHECK: shape 3: bounded
+// CHECK: shape 4: bounded
 // CHECK: ok
