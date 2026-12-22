@@ -141,8 +141,10 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
     priv fn _check(self, name: Token, const what: string, exported: bool) {
         // A primitive type's name always denotes the type, so a declaration
         // it names could never be used (S047E is the parser's half, for a
-        // function's name).
-        if is_annotation(name.kind) && name.kind != TokenKind::AtComment {
+        // function's name). A name a macro made keeps its kind in the
+        // expansion record.
+        var kind = self.sc->ctx->unwrap_token(name).kind
+        if is_annotation(kind) && kind != TokenKind::AtComment {
             var nm = self.sc->ctx->get_spelling(name)
             self.sc->diag->report(
                 DiagID::SC331E,

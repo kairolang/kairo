@@ -900,8 +900,44 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
             }
         }
 
+        if out.soft && self._moved_along(fields, out) {
+            return GenBorrow {}
+        }
+
         out.in_literal = true
         return out
+    }
+
+    /// `b` borrows the buffer of a vector that another of `fields` takes
+    /// whole (`Pair { v: v, first: p }`): the buffer moves along with it.
+    priv fn _moved_along(self, fields: FrozenList<InitField>, const b: GenBorrow) -> bool {
+        var *d? = place_root_decl(b.at)
+        if d == &null
+            || b.at == &null
+            || !self._tu.is_vector_like(unwrap!(b.at)->type_) && self._esc.owned_part(b.at, true) {
+            return false
+        }
+
+        for var i: usize = 0; i < fields.size(); ++i {
+            var *f? = dyn_cast_if_present<FieldDecl>(fields.get(i)->field_decl)
+            if f == &null || self._tu.is_slice(self._slot(f->type_)) {
+                continue
+            }
+
+            // `std::move(v)` hands v on as `v` does.
+            var *val? = self._tu.strip_parens(fields.get(i)->value)
+            var *c?   = dyn_cast_if_present<CallExpr>(val)
+            if c != &null && c->args.size() == 1 {
+                val = self._tu.strip_parens(c->args[0])
+            }
+
+            if (isa_and_present<NamedIdentExpr>(val) || isa_and_present<ChainExpr>(val))
+                && place_root_decl(val) == d {
+                return true
+            }
+        }
+
+        return false
     }
 
     /// What the generator value `e_in` borrows that dies first: through a

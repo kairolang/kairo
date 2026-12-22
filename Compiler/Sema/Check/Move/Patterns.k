@@ -301,9 +301,12 @@ extend MoveCheck {
 
         var guarded = mc->guard != &null
         if guarded {
+            var *outer? = self._guard_scrut
+            self._guard_scrut = scrut
             var r = self._cond(mc->guard)
-            *fallen  = r.f
-            self._st = r.t
+            self._guard_scrut = outer
+            *fallen           = r.f
+            self._st          = r.t
         }
 
         if mc->body != &null {
@@ -374,7 +377,8 @@ extend MoveCheck {
     /// A transfer of `bb`, a borrowing match binder: when its match owns
     /// the scrutinee the binder takes the payload by move, and the
     /// scrutinee, if it is a binding, is moved-from from here on. False
-    /// when the match does not own it: the transfer stays a copy.
+    /// when the match does not own it, and in the guard of its own case:
+    /// the transfer stays a copy.
     prot fn _take_payload(self, bb: *VariableDecl) -> bool {
         var it = self._binder_scrut.find(bb as usize as u64)
         if it == self._binder_scrut.end() {
@@ -382,7 +386,7 @@ extend MoveCheck {
         }
 
         var *s = unsafe (it->second as usize as unsafe *Expr as *Expr)
-        if !self._owned_scrutinee(s) {
+        if s == self._guard_scrut || !self._owned_scrutinee(s) {
             return false
         }
 

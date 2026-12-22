@@ -5082,6 +5082,7 @@ sema/check/unsafe_subscript_place.k	ops.subscript	expr.overloads,ptr.kinds
 sema/check/unsafe_subscript_receiver.k	ops.subscript	expr.overloads,ptr.kinds
 sema/check/unsafe_subscript_selection.k	ops.subscript	expr.overloads,ptr.kinds
 sema/check/variadic_enum_errors.k	packs	enum.adt,match.patterns
+sema/check/view_moved_with_vector_run.k	generators	lib.vector,lib.slice
 sema/check/view_of_temp_receiver.k	lib.slice	generators,lib.vector,arrays
 sema/check/view_stored_by_container.k	lib.slice	generators,lib.vector,lib.map-set
 sema/check/virtual_dtor.k	class.virtual	life.destruction,life.special-members
@@ -6168,6 +6169,7 @@ sema/move_check/inout_return_moves_run.k	move.check	params.modes
 sema/move_check/literal_container_transfer.k	move.check	lib.vector,expr.literals
 sema/move_check/literal_moves_elements.k	move.check	expr.literals
 sema/move_check/loop_own_locals_run.k	move.check	
+sema/move_check/match_guard_borrows_move_only.k	move.check	match.lowering,move.copy
 sema/move_check/match_guard_moves.k	move.check	match.patterns,params.modes
 sema/move_check/match_owned_payload_reuse.k	move.check	match.patterns
 sema/move_check/match_value_arm_moves.k	move.check	expr.control
@@ -6687,6 +6689,7 @@ sema/verify/finally_barrier.k	finally	flow.control
 sema/verify/finally_escape.k	finally	flow.control,panic.sets
 sema/verify/finally_file_scope.k	finally	script
 sema/verify/primitive_type_name_decl.k	types.primitives	cxx.names,resolve.names
+sema/verify/primitive_type_name_positions.k	types.primitives	cxx.names,pp.macros
 std/console_hosted_unavailable.k	lib.std	eval.if,diag.rendering
 std/copy_errors.k	iface.conformance	move.copy,lib.std
 std/copy_hidden/app.k	iface.conformance	move.copy,resolve.visibility

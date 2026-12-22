@@ -463,6 +463,9 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// (`.Found(var v)`, `_ctor_depth`) is recorded against it.
     prot var _pattern_scrut: *Expr? = null
     prot var _ctor_depth:    usize  = 0
+    /// The scrutinee whose case guard is being walked: the guard runs before
+    /// the arm is chosen, so it takes no payload out of it.
+    prot var _guard_scrut: *Expr? = null
     /// Every payload binder seen, to its match's scrutinee (both as u64),
     /// and every match binder seen.
     prot var _binder_scrut:  llvm::DenseMap<u64, u64>
