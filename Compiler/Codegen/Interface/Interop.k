@@ -1104,11 +1104,14 @@ extend InterfaceEmitter {
         )
 
         lines.push(
-            "template <class I> [[gnu::always_inline]] constexpr " + z + " " + LowerTargets::rta_len() + "(I v) noexcept { if constexpr (__is_signed(I)) { if (v < 0) [[unlikely]] ::__kairo_rta_die(\"array length \", static_cast<" + z + ">(0) - static_cast<" + z + ">(v), true, \"\", 0, \" is negative\"); } if constexpr (sizeof(I) > sizeof(" + z + ")) { if (v > static_cast<I>(static_cast<" + z + ">(-1))) [[unlikely]] ::__kairo_rta_die(\"array length above \", static_cast<" + z + ">(-1), false, \"\", 0, \" does not fit usize\"); } return static_cast<" + z + ">(v); }",
+            "template <class I> [[gnu::always_inline]] constexpr " + z + " " + LowerTargets::rta_len() + "(I v) noexcept { if constexpr (__is_signed(I)) { if (v < 0) [[unlikely]] { if constexpr (sizeof(I) > sizeof(" + z + ")) { if (v < -static_cast<I>(static_cast<" + z + ">(-1))) ::__kairo_rta_die(\"array length below \", static_cast<" + z + ">(-1), true, \"\", 0, \" is negative\"); } ::__kairo_rta_die(\"array length \", static_cast<" + z + ">(0) - static_cast<" + z + ">(v), true, \"\", 0, \" is negative\"); } } if constexpr (sizeof(I) > sizeof(" + z + ")) { if (v > static_cast<I>(static_cast<" + z + ">(-1))) [[unlikely]] ::__kairo_rta_die(\"array length above \", static_cast<" + z + ">(-1), false, \"\", 0, \" does not fit usize\"); } return static_cast<" + z + ">(v); }",
         )
 
+        // the subtraction is checked, as in rt/stack_limit.c: on a 32-bit image
+        // whose stack sits low in memory the pointer can be less than the
+        // cap, and a wrapped difference passes the limit
         lines.push(
-            "template <class T> [[gnu::always_inline]] inline bool " + LowerTargets::rta_fits() + "(" + z + " len) noexcept { return (len <= " + f"{cap}u" + " / sizeof(T) && reinterpret_cast<" + up + ">(__builtin_stack_address()) - len * sizeof(T) >= " + low + ") ? true : ::" + LowerTargets::stack_slow() + "(len, sizeof(T)); }",
+            "template <class T> [[gnu::always_inline]] inline bool " + LowerTargets::rta_fits() + "(" + z + " len) noexcept { " + up + " rest; return (len <= " + f"{cap}u" + " / sizeof(T) && !__builtin_sub_overflow(reinterpret_cast<" + up + ">(__builtin_stack_address()), len * sizeof(T), &rest) && rest >= " + low + ") ? true : ::" + LowerTargets::stack_slow() + "(len, sizeof(T)); }",
         )
 
         // the heap path: the allocator in effect (the innermost scoped one,

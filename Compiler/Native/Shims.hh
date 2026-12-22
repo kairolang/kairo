@@ -129,7 +129,7 @@ __attribute__((weak)) void kairo_rt_heap_visit_mapped(bool (*visit)(void *block,
 namespace kairo {
 
 /// What the heap holds, by block size: every mimalloc page of the process
-/// (all threads), blocks in use times their size.
+/// (all threads) and every mapped large block, blocks in use times their size.
 struct HeapCensus {
     static constexpr size_t SLOTS = 512;
     size_t in_use    = 0; ///< bytes in blocks handed out and not freed
@@ -178,15 +178,34 @@ inline bool heap_census_visit(const struct mi_heap_s *,
 }
 #endif
 
-/// Fills \p out; false where the heap is not mimalloc. Not a fast call:
-/// it walks every page (a debug line's, KAIRO_LIVE_DEBUG).
+#if defined(__ELF__)
+/// A block the runtime mapped outside mimalloc: one block of its own size.
+inline bool heap_census_mapped(void *, size_t size, void *arg) {
+    auto *c = static_cast<HeapCensus *>(arg);
+    c->committed += size;
+    c->add(size, 1);
+    return true;
+}
+#endif
+
+/// Fills \p out, with mimalloc's blocks and the runtime's mapped ones; false
+/// where the heap is not mimalloc. Not a fast call: it walks every page (a
+/// debug line's, KAIRO_LIVE_DEBUG).
 inline bool heap_census(HeapCensus &out) {
 #if defined(__ELF__)
     if (mi_heap_main == nullptr || mi_heap_visit_blocks == nullptr) {
         return false;
     }
 
-    return mi_heap_visit_blocks(mi_heap_main(), false, &heap_census_visit, &out);
+    if (!mi_heap_visit_blocks(mi_heap_main(), false, &heap_census_visit, &out)) {
+        return false;
+    }
+
+    if (kairo_rt_heap_visit_mapped != nullptr) {
+        kairo_rt_heap_visit_mapped(&heap_census_mapped, &out);
+    }
+
+    return true;
 #else
     (void)out;
     return false;

@@ -80,7 +80,7 @@ import Support::FlagSet::FlagSet
 ///        scopes are the exception, built per plan; they are keyed by their
 ///        spelled name, which Pipeline.md invariant 24 makes the same text everywhere.
 pub class IncludedDecls {
-    pub var written:   FlagSet<HelperBlock, u32> ///< InterfaceEmitter::written
+    pub var written:   FlagSet<HelperBlock, u64> ///< InterfaceEmitter::written
     pub var tid_seen:  [u64]                     ///< InterfaceEmitter::tid_seen
     pub var estr_seen: [u64]                     ///< InterfaceEmitter::estr_seen
     /// A decl or instance with its tier in the low bits (nodes are 8-aligned):
@@ -101,13 +101,35 @@ pub class IncludedDecls {
 
     pub fn clear(self) {
         // The next host TU has none of what this one was given.
-        self.written = FlagSet<HelperBlock, u32>()
+        self.written = FlagSet<HelperBlock, u64>()
         self.tid_seen.clear()
         self.estr_seen.clear()
         self._keys.clear()
         self._scopes.clear()
         self._bodies.clear()
         self._lines.clear()
+    }
+
+    /// `e`'s key in `_keys`: its instance or decl, with its tier in the low
+    /// bits. A null or unaligned node would share another entry's key, and
+    /// that entry would be left out of the stream unsaid.
+    priv static fn _node_key(e: *PlanEntry) -> u64 {
+        var node: usize = 0
+        if e->tier == PlanTier::Instantiations {
+            if e->inst != &null {
+                node = unwrap!(e->inst) as usize
+            }
+        } else if e->decl != &null {
+            node = unwrap!(e->decl) as usize
+        }
+
+        if node == 0 || (node & 3) != 0 {
+            kairo::std::ice_fail(
+                "IncludedDecls: a plan entry with no node to key it by",
+            )
+        }
+
+        return (node as u64) | (e->tier as u8 as u64)
     }
 
     /// True the first time directive line `l` is offered.
@@ -171,9 +193,7 @@ pub class IncludedDecls {
             return self._scopes.find(kairo::sref(k)) != self._scopes.end()
         }
 
-        var node = if (e->tier == PlanTier::Instantiations) => (unwrap!(e->inst) as usize as u64)
-                   else => ((if (e->decl != null) => (unwrap!(e->decl) as usize) else => (0 as usize)) as u64)
-        return self._keys.contains(node | (e->tier as u8 as u64))
+        return self._keys.contains(IncludedDecls::_node_key(e))
     }
 
     /// The bodies and eval bindings admitted so far (admit_body,
@@ -229,9 +249,7 @@ pub class IncludedDecls {
             return self._scopes.try_emplace(kairo::sref(k), 1 as u8).second
         }
 
-        var node = if (e->tier == PlanTier::Instantiations) => (unwrap!(e->inst) as usize as u64)
-                   else => ((if (e->decl != null) => (unwrap!(e->decl) as usize) else => (0 as usize)) as u64)
-        var key = node | (e->tier as u8 as u64)
+        var key = IncludedDecls::_node_key(e)
         if self._keys.contains(key) {
             return false
         }

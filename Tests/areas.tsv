@@ -34,6 +34,7 @@ alloc/global_allocator_attr_spelling.k	alloc.global	attrs
 alloc/large_blocks.k	alloc.heap	alloc.global
 alloc/large_cache_bound.k	alloc.heap	-
 alloc/large_grow_resident.k	alloc.heap	-
+alloc/large_live_census.k	alloc.heap	incr.sema,cxx.headers
 alloc/large_live_scan.k	alloc.heap	incr.sema,cxx.headers
 alloc/large_realloc_c_block.k	alloc.heap	alloc.global
 alloc/large_regrow_resident.k	alloc.heap	-
@@ -1267,6 +1268,7 @@ codegen/arrays/runtime_bounds_fail.k	arrays	panic.crash,lib.bounds
 codegen/arrays/runtime_closure_ubsan_run.k	arrays	cg.options
 codegen/arrays/runtime_destroy_order_run.k	arrays	life.destruction
 codegen/arrays/runtime_fit_check_asm.k	arrays	cg.backend
+codegen/arrays/runtime_fit_check_low_stack_run.k	arrays	cg.backend,os.raw
 codegen/arrays/runtime_fn_value_const_param_run.k	arrays	params.passing,closures
 codegen/arrays/runtime_fn_value_fixed_arg_fail.k	arrays	params.passing,closures
 codegen/arrays/runtime_fn_value_fixed_arg_run.k	arrays	params.passing,closures
@@ -1280,6 +1282,7 @@ codegen/arrays/runtime_init_elision_run.k	arrays	iter.for-loops,cg.backend
 codegen/arrays/runtime_local_run.k	arrays	params.passing,iter.for-loops
 codegen/arrays/runtime_loop_no_growth_run.k	arrays	iter.for-loops
 codegen/arrays/runtime_negative_len_fail.k	arrays	panic.crash
+codegen/arrays/runtime_negative_len_wide_fail.k	arrays	cg.backend
 codegen/arrays/runtime_os_hook_macos.k	arrays	os.raw,drv.link
 codegen/arrays/runtime_os_hook_run.k	arrays	os.raw,sys.gen
 codegen/arrays/runtime_os_hook_wine_run.k	arrays	os.raw,sys.gen
@@ -2952,6 +2955,7 @@ codegen/sema_agreement/agree_silent.k	cxx.sema-agreement	expr.overloads,life.spe
 codegen/sema_agreement/arrow_const_pointee.k	cxx.sema-agreement	ops.overloading,sema.const
 codegen/sema_agreement/bytes_literal_const_slice.k	cxx.sema-agreement	lib.slice,strings.literals
 codegen/sema_agreement/bytes_literal_swap.k	cxx.sema-agreement	lib.slice,strings.literals
+codegen/sema_agreement/cache_damaged_findings.k	cxx.sema-agreement	drv.caches
 codegen/sema_agreement/cache_replay.k	cxx.sema-agreement	drv.caches
 codegen/sema_agreement/callee_free_repair.k	cxx.sema-agreement	expr.overloads,generics.instantiation
 codegen/sema_agreement/callee_method_repair.k	cxx.sema-agreement	resolve.members
@@ -2965,6 +2969,7 @@ codegen/sema_agreement/if_lvalue_arms_narrow.k	cxx.calls	cxx.sema-agreement,expr
 codegen/sema_agreement/if_value_not_place.k	expr.control	sema.const,ops.builtin
 codegen/sema_agreement/imported_overload_sets.k	cxx.sema-agreement	cxx.calls,cxx.args
 codegen/sema_agreement/interface_pch.k	cxx.sema-agreement	cg.pch,cxx.calls
+codegen/sema_agreement/interface_pch_retry.k	cxx.sema-agreement	cg.pch
 codegen/sema_agreement/interface_pch_walk.k	cxx.sema-agreement	cg.pch,drv.caches
 codegen/sema_agreement/interface_pch_walk_outside.k	cxx.sema-agreement	cg.pch,drv.caches
 codegen/sema_agreement/macro_sibling_import.k	cxx.sema-agreement	pp.macros,mod.import-forms
@@ -3085,6 +3090,7 @@ codegen/strip_mine_run.k	opt.stripmine	arrays,iter.for-loops
 codegen/strip_mine_thin_lto.k	opt.stripmine	cg.options,opt.pipeline
 codegen/struct_braces_with_ctor_run.k	life.init	life.special-members,arrays,generics.instantiation
 codegen/struct_fields_fstring_run.k	fmt.fstrings	lib.fmt,layout.records,generics.instantiation
+codegen/struct_fields_type_spelling_run.k	fmt.fstrings	cxx.view
 codegen/struct_memberwise_ops_run.k	iface.conformance	ops.overloading,lib.map-set,lib.slice,generics.instantiation
 codegen/target/adapt_inline_run.k	attrs.target	types.lanes,attrs.inline
 codegen/target/attr_cross.k	attrs.target	cg.target-cpu

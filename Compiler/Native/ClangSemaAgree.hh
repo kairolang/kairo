@@ -461,6 +461,7 @@ private:
     llvm::DenseSet<const clang::Decl *> _walked;
     llvm::DenseMap<clang::FileID, const clang::FileEntry *> _files;
     unsigned _searches = 0;
+    unsigned _ctor_searches = 0;
     /// How many template instances enclose the declaration being walked.
     unsigned _instance = 0;
 
@@ -839,8 +840,18 @@ private:
                 return true;
             }
 
-            _t->unchecked += 1;
-            return false;
+            // A constructor's name byte can go to another token of the
+            // stream. The proof is then on Kairo's side: a function written
+            // on its own name where Kairo chose, which clang's constructor
+            // neither is nor stands for. Not for other callees: an operator
+            // or an implicit member gives no such proof.
+            if (!llvm::isa<clang::CXXConstructorDecl>(fd) || !_other_at(want, fd)) {
+                _t->unchecked += 1;
+                return false;
+            }
+
+            w.name_loc = fd->getLocation();
+            w.name_len = _name_len(fd);
         }
 
         // Kairo bound the call to one declaration of a function declared
@@ -919,6 +930,26 @@ private:
         return s;
     }
 
+    /// The first function clang declared at \p want, or null.
+    clang::FunctionDecl *_fn_at(FilePos want) {
+        sema_agree_detail::DeclFinder finder(*_sm, want);
+        finder.TraverseDecl(_ctx->getTranslationUnitDecl());
+        return finder.found;
+    }
+
+    /// Whether a function other than \p fd is written on its own name at
+    /// \p want. The searches are counted apart from _repair's, so that calls
+    /// which agree do not spend the repairs.
+    bool _other_at(FilePos want, const clang::FunctionDecl *fd) {
+        if (want.file == nullptr || _ctor_searches >= 8) {
+            return false;
+        }
+
+        _ctor_searches += 1;
+        const clang::FunctionDecl *y = _fn_at(want);
+        return y != nullptr && _spelled(y) && !_same_fn(fd, y);
+    }
+
     /// Points \p node at the declaration Kairo chose, written at \p want
     /// and, when it shares that position with others, the one \p id names,
     /// when that is sound. Returns 0, or why not (SemaAgreeFinding::why).
@@ -934,9 +965,7 @@ private:
         }
 
         _searches += 1;
-        sema_agree_detail::DeclFinder finder(*_sm, want);
-        finder.TraverseDecl(_ctx->getTranslationUnitDecl());
-        clang::FunctionDecl *y = finder.found;
+        clang::FunctionDecl *y = _fn_at(want);
         if (id != nullptr) {
             // For a macro's functions the finder meets whichever of them,
             // if any, sits on the invocation's first byte, not Kairo's: all

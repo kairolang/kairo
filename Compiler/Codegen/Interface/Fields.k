@@ -243,7 +243,7 @@ extend InterfaceEmitter {
                 if (pt != &null) => (pt->pointee->range) else => ty->range,
             )
 
-            body += "__kairo_p.value(__kairo_b, " + leaf + ", " + _cxx_quoted(
+            body += "__kairo_p.value(__kairo_b, " + leaf + ", " + Speller::c_string(
                 tn,
             ) + f", {tn.size()}); "
             n += 1
@@ -1253,15 +1253,5 @@ priv fn _fmt_text_call(const t: string) -> string {
         }
     }
 
-    return "__kairo_p.text(__kairo_b, " + _cxx_quoted(t) + f", {t.size()}, {cp}); "
-}
-
-/// `t` as a C++ string literal. Names and types as written hold no quote
-/// or backslash but in a string value argument, shown as `value` then.
-priv fn _cxx_quoted(const t: string) -> string {
-    if "\"" in t || "\\" in t {
-        return "\"value\""
-    }
-
-    return "\"" + t + "\""
+    return "__kairo_p.text(__kairo_b, " + Speller::c_string(t) + f", {t.size()}, {cp}); "
 }

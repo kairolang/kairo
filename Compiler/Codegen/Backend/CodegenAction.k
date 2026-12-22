@@ -447,21 +447,9 @@ pub class KairoInject {
 
     fn KairoInject(self) = default
 
-    // Move-only: the destructor destroys `sink`, so a copy would destroy it
-    // twice. The source is left with no sink.
-    @move fn KairoInject(self, other: Self) {
-        self.filler    = other.filler
-        self.locmap    = other.locmap
-        self.kfid      = other.kfid
-        self.ksize     = other.ksize
-        self.arena     = other.arena
-        self.sink      = other.sink
-        self.filled    = other.filled
-        self.agree     = other.agree
-        self.line_scan = other.line_scan
-        other.sink     = &null
-        other.agree    = &null
-    }
+    // Not transferable: clang's callbacks hold the addresses of `saw_time` and
+    // of the injector itself, and the destructor frees `sink` and `agree`.
+    @copy fn KairoInject(self, const other: Self) = delete
 
     fn op finally (self) {
         if self.sink != &null {

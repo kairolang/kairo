@@ -41,6 +41,7 @@ import Location::SourceManager::{
 import Location::SourceRange::SourceRange
 import Native::ObjCache::objcache_hash128_bytes
 import Support::Ascii::{
+    is_digit,
     parse_decimal,
     split,
     utf8_next,
@@ -90,6 +91,11 @@ pub fn agree_repaired_outcome() -> string {
     return "the call now goes to the declaration Kairo chose"
 }
 
+/// Whether `f` and `other` are one disagreement at one call.
+priv fn _same_call(const f: AgreeFinding, const other: AgreeFinding) -> bool {
+    return other.kind == f.kind && other.msg == f.msg && other.at.start.raw() == f.at.start.raw()
+}
+
 /// Whether `other` is a finding of `f`'s call that left it as clang
 /// resolved it while `f` says it was re-pointed. A body written in several
 /// TUs (an imported generic's, an inline one's) is walked in each, and one
@@ -99,9 +105,26 @@ pub fn agree_repaired_outcome() -> string {
 pub fn agree_left_elsewhere(const f: AgreeFinding, const other: AgreeFinding) -> bool {
     return f.label.ends_with(agree_repaired_outcome())
         && !other.label.ends_with(agree_repaired_outcome())
-        && other.kind == f.kind
-        && other.msg == f.msg
-        && other.at.start.raw() == f.at.start.raw()
+        && _same_call(f, other)
+}
+
+/// Adds `f`, found by a TU's own walk, to `out`, whose first `n` are the
+/// interface PCH's: a TU compiled without that PCH walks the PCH's bodies
+/// itself, and a call both walked is one finding, left when either left it.
+pub fn agree_add(@inout out: [AgreeFinding], n: usize, const f: AgreeFinding) {
+    for var i: usize = 0; i < n; ++i {
+        if !_same_call(out[i], f) {
+            continue
+        }
+
+        if agree_left_elsewhere(out[i], f) {
+            out[i].label = f.label.copy()
+        }
+
+        return
+    }
+
+    out.push(agree_finding_copy(f))
 }
 
 /// The first line of a TU's findings as text.
@@ -263,6 +286,19 @@ priv fn _word(const line: string, @inout at: usize) -> string {
     return w
 }
 
+/// The next word of `line` as a number. False when it is not all digits.
+priv fn _number(const line: string, @inout at: usize, @inout out: u64) -> bool {
+    var w = _word(line, &at)
+    for var i: usize = 0; i < w.size(); ++i {
+        if !is_digit(w.data()[i]) {
+            return false
+        }
+    }
+
+    out = parse_decimal(w)
+    return !w.is_empty()
+}
+
 priv fn _rest(const line: string, at: usize) -> string {
     if at >= line.size() {
         return ""
@@ -305,26 +341,39 @@ priv fn _find_file(sm:         *SourceManager,
 }
 
 /// The range " <file> <offset> <length>" names, read from `line` at
-/// `at`. False when it names a file `fids` does not hold.
+/// `at`. False when it is not one, or names a file `fids` does not hold or
+/// bytes past that file's end.
 priv fn _read_place(sm:         *SourceManager,
                     fids:       [const FileID;],
                     const line: string,
                     @inout at:  usize,
                     @inout out: SourceRange) -> bool {
-    var file = _word(line, &at)
-    var off  = parse_decimal(_word(line, &at)) as usize
-    var len  = parse_decimal(_word(line, &at)) as usize
+    var file     = _word(line, &at)
+    var off: u64 = 0
+    var len: u64 = 0
+    if !_number(line, &at, &off) || !_number(line, &at, &len) {
+        return false
+    }
+
     if file == "-" {
         out = SourceRange::invalid()
         return true
     }
 
-    var idx = parse_decimal(file) as usize
-    if idx >= fids.size() || off + len > sm->get_file_size(fids[idx]) {
+    var idx: u64   = 0
+    var pos: usize = 0
+    if !_number(file, &pos, &idx) || idx >= (fids.size() as u64) {
         return false
     }
 
-    out = sm->get_range(fids[idx], off, len)
+    // Compared by subtraction: off + len of a damaged line can wrap.
+    var fid  = fids[idx as usize]
+    var size = sm->get_file_size(fid) as u64
+    if off > size || len > size - off {
+        return false
+    }
+
+    out = sm->get_range(fid, off as usize, len as usize)
     return true
 }
 
@@ -342,9 +391,13 @@ pub fn agree_decode(sm: *SourceManager, const text: string, @inout out: [AgreeFi
         var at:  usize = 0
         var tag        = _word(line, &at)
         if tag == "file" {
-            var size = parse_decimal(_word(line, &at)) as usize
+            var size: u64 = 0
+            if !_number(line, &at, &size) {
+                return false
+            }
+
             var hash = _word(line, &at)
-            var fid  = _find_file(sm, size, hash, _rest(line, at))
+            var fid  = _find_file(sm, size as usize, hash, _rest(line, at))
             if fid == (u32::MAX as FileID) {
                 return false
             }

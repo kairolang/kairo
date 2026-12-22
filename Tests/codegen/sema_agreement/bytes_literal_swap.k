@@ -17,7 +17,6 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// XFAIL: *
 // REQUIRES: clang
 // RUN: rm -rf %t.d
 // RUN: { %kairo %s -fsema-agreement -o %t.exe --cache-dir %t.d --test-sema-agreement-swap=Slice:size 2>&1 || true; } | %FileCheck %s

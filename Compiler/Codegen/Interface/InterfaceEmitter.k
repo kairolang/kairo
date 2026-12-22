@@ -177,7 +177,7 @@ import Support::NullAddr::is_null_addr
 /// the host TU's copy (Backend/IncludeEmitter.k) is handed to each emitter
 /// and taken back whole, so a block added here cannot be missed by the
 /// copy or by the reset at TU end.
-pub enum HelperBlock derives u32 {
+pub enum HelperBlock derives u64 {
     Helpers      = 1 << 0,  ///< The lowering helpers (__kairo_tmp, ...).
     CtorSlots    = 1 << 1,  ///< _ctor_slot_helpers.
     FnValue      = 1 << 2,  ///< _fn_value_helper (`::__kairo_fn`).
@@ -213,9 +213,9 @@ pub enum HelperBlock derives u32 {
 }
 
 /// HelperBlock's variants are its FlagSet's bits (Support/FlagSet.k).
-extend HelperBlock impl FlagBit<u32> {
-    inline fn bit(const self) -> u32 {
-        return self as u32
+extend HelperBlock impl FlagBit<u64> {
+    inline fn bit(const self) -> u64 {
+        return self as u64
     }
 }
 
@@ -232,7 +232,7 @@ pub class InterfaceEmitter {
     /// (Backend/IncludeEmitter.k). They are definitions, and a token stream
     /// has no `#ifndef` to guard them with, so they are left out. run() marks
     /// each once it writes it, for the next include to read.
-    pub var written: FlagSet<HelperBlock, u32>
+    pub var written: FlagSet<HelperBlock, u64>
     /// The host C++ TU compiles with exceptions (a kcc include: its
     /// LangOptions), so it gets the throwing half of the C++ view
     /// (_panic_api). A header decides with `#if __cpp_exceptions`; an

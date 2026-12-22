@@ -81,7 +81,7 @@ import Codegen::Backend::IncludeEmitter::IncludedDecls
 import Codegen::Backend::InterfacePCH::InterfacePCH
 import Codegen::Backend::SemaAgreeReport::{
     AgreeFinding,
-    agree_finding_copy,
+    agree_add,
 }
 import Codegen::CodegenContext::{
     CodegenContext,
@@ -1018,6 +1018,14 @@ pub class CodegenBackend derives TokenFiller {
         return unsafe &self._agree_found
     }
 
+    /// Drops what the runs so far recorded, before the TU compiles again:
+    /// the object kept is the next run's, and so are its findings.
+    fn forget_runs(self) {
+        self._agree_said = false
+        self._agree_found.clear()
+        self._saw_time = false
+    }
+
     /// A run of this TU expanded __DATE__, __TIME__ or __TIMESTAMP__ itself
     /// (KairoInject::saw_time).
     fn saw_time(self) -> bool {
@@ -1581,17 +1589,6 @@ pub class CodegenJob {
         time_bill_since("TUSetup", t_setup)
 
         self._run_kinds(&cg, a, be)
-        if cg.saw_time() {
-            self.time_macro = true
-        }
-
-        // The driver already put the interface PCH's findings for this TU's
-        // file here; this run's findings are appended after them.
-        var unsafe *found = cg.agree_found()
-        for var i: usize = 0; i < found->size(); ++i {
-            self.agree_found.push(agree_finding_copy((*found)[i]))
-        }
-
         self.iface_used = self.iface != &null && self.iface->ok
         // Clang said something about this TU under the interface PCH: it is
         // said again from the whole stream, so a diagnostic names the bytes
@@ -1603,8 +1600,22 @@ pub class CodegenJob {
             self.sink.discard()
             self.written.clear()
             cg.set_interface_pch(&null)
+            cg.forget_runs()
             self._run_kinds(&cg, a, be)
             self.iface_used = false
+        }
+
+        // Of the runs that wrote the object kept.
+        if cg.saw_time() {
+            self.time_macro = true
+        }
+
+        // The driver already put the interface PCH's findings for this TU's
+        // file here; this TU's own are added after them.
+        var        n_pch  = self.agree_found.size()
+        var unsafe *found = cg.agree_found()
+        for var i: usize = 0; i < found->size(); ++i {
+            agree_add(&self.agree_found, n_pch, (*found)[i])
         }
 
         if a != &null {
