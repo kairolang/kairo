@@ -21,13 +21,13 @@ fn <T> generic(n: usize) {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s
-// CHECK: runtime_array_address.k:6:13: error [SC415E]: a pointer to a runtime-sized array has no length; take a slice
+// CHECK: runtime_array_address.k:6:14: error [SC415E]: a pointer to a runtime-sized array has no length; take a slice
 // CHECK: fix-it:{{.*}}"a as [i32;]"
-// CHECK: runtime_array_address.k:7:13: error [SC415E]
-// CHECK: runtime_array_address.k:9:15: error [SC415E]
+// CHECK: runtime_array_address.k:7:14: error [SC415E]
+// CHECK: runtime_array_address.k:9:16: error [SC415E]
 // CHECK: fix-it:{{.*}}"grid[0] as [i32;]"
-// CHECK: runtime_array_address.k:14:13: error [SC415E]
+// CHECK: runtime_array_address.k:14:14: error [SC415E]
 // CHECK: fix-it:{{.*}}"v as [void;]"
-// CHECK: runtime_array_address.k:19:13: error [SC415E]
+// CHECK: runtime_array_address.k:19:14: error [SC415E]
 // CHECK: fix-it:{{.*}}"a as [T;]"
 // CHECK-NOT: CL001E
