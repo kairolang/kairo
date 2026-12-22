@@ -12,7 +12,7 @@ pub ffi "c" fn use_scopes() {
 
 fn main() -> i32 {
     unsafe {
-        return exit_process_main()
+        return exit_process_main(0)
     }
 }
 

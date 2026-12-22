@@ -56,6 +56,7 @@ alloc/mi_threads.k	alloc.heap	alloc.global,cxx.headers
 alloc/perf.k	alloc.heap	alloc.scoped,storage.globals
 alloc/scope_by_value_param.k	alloc.scoped	alloc.heap
 alloc/scope_closed_free.k	alloc.scoped	alloc.heap
+alloc/scope_closed_reused_range.k	alloc.scoped	alloc.heap
 alloc/scope_closed_threads.k	alloc.scoped	alloc.heap
 alloc/scope_code_not_linked.k	alloc.scoped	alloc.heap
 alloc/scope_deep.k	alloc.scoped	-
@@ -65,6 +66,8 @@ alloc/scope_param_generic.k	alloc.scoped	alloc.heap
 alloc/scope_param_grows_poisoned.k	alloc.scoped	alloc.heap
 alloc/scope_param_object_arena.k	alloc.scoped	alloc.heap
 alloc/scope_thread_exit_deep.k	alloc.scoped	alloc.heap
+alloc/scope_thread_exit_first_scope.k	alloc.scoped	alloc.heap
+alloc/scope_thread_exit_fork_arming.k	alloc.scoped	alloc.heap
 alloc/scope_thread_exit_frees.k	alloc.scoped	alloc.heap
 alloc/scope_thread_exit_held_guard.k	alloc.scoped	alloc.heap
 alloc/scope_thread_exit_late_free.k	alloc.scoped	alloc.heap
@@ -72,6 +75,8 @@ alloc/scope_thread_exit_order.k	alloc.scoped	alloc.heap,storage.globals
 alloc/scope_thread_exit_process_exit.k	alloc.scoped	alloc.heap
 alloc/scope_thread_exit_reused_range.k	alloc.scoped	alloc.heap
 alloc/scope_thread_exit_unload.k	alloc.scoped	alloc.heap
+alloc/scope_thread_exit_unload_held.k	alloc.scoped	alloc.heap
+alloc/scope_thread_exit_unload_no_module.k	alloc.scoped	alloc.heap
 alloc/scope_vector.k	alloc.scoped	lib.vector
 alloc/scoped_base_alias.k	alloc.scoped	life.init
 alloc/scoped_block.k	alloc.scoped	-

@@ -140,5 +140,6 @@ KAIRO_RT_INL unsigned char* kairo_rt_scope_first() KAIRO_RT_NOEXCEPT { return ka
 /// in a later round of the exit while it returns false; `last` says none
 /// follows. One record per thread, a second one replaces it. Where no exit can
 /// be hooked it does nothing (rt/heap.c). Hidden: a shared library hooks its
-/// own copy, which it unhooks when it is unloaded.
+/// own copy. Its unload ends that hook: a thread that exits later does not make
+/// the call, and one that is already exiting may still make it (rt/heap.c).
 extern "C" __attribute__((visibility("hidden"))) void kairo_rt_scope_at_thread_exit(void* record) KAIRO_RT_NOEXCEPT;

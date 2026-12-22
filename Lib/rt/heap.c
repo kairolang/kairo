@@ -501,23 +501,28 @@ void kairo_rt_scope_at_thread_exit(void *record) { scope_record = record; }
 
 #include <limits.h>
 #include <pthread.h>
-#include <stdlib.h>
 
 static pthread_key_t  scope_key;
 static pthread_once_t scope_once = PTHREAD_ONCE_INIT;
-static _Bool          scope_key_made;
 static int            scope_key_users;
 
-/* exit() and an unload drop the key while another thread may be about to set
- * it, and its index can be another key's by then. Each side writes before it
- * reads: either the thread sees the key gone, or the drop sees the thread and
- * leaves the key. */
+/* the key's users: the module, until exit() or its unload, and each thread
+ * about to set the key. The last one out deletes it, so its index is no other
+ * key's while a thread sets it.
+ * Only a count above 0 has a key behind it, 0 is before the key is made and
+ * after its delete. glibc runs a pthread_once routine again in a fork() child
+ * if the fork caught it halfway, so there two exit handlers can end the one
+ * use: the count can end below 0, and a thread still setting the key at exit()
+ * doesnt hold up the delete */
 static _Bool scope_key_enter(void) {
-    (void)__atomic_add_fetch(&scope_key_users, 1, __ATOMIC_SEQ_CST);
-    return __atomic_load_n(&scope_key_made, __ATOMIC_SEQ_CST);
+    int n = __atomic_load_n(&scope_key_users, __ATOMIC_RELAXED);
+    while (n > 0 && !__atomic_compare_exchange_n(&scope_key_users, &n, n + 1, 1, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {}
+    return n > 0;
 }
 
-static void scope_key_leave(void) { (void)__atomic_sub_fetch(&scope_key_users, 1, __ATOMIC_SEQ_CST); }
+static void scope_key_leave(void) {
+    if (__atomic_sub_fetch(&scope_key_users, 1, __ATOMIC_ACQ_REL) == 0) { (void)pthread_key_delete(scope_key); }
+}
 
 /* The key's value is the thread's record, with the key rounds seen so far in
  * its two low bits.
@@ -537,29 +542,37 @@ static void scope_key_exit(void *value) {
     void     *record = (void *)((uintptr_t)value & ~(uintptr_t)3);
     _Bool     last   = rounds >= PTHREAD_DESTRUCTOR_ITERATIONS;
     if (record && rounds > 1 && scope_release_call(record, last)) { record = NULL; }
-    if (!last) {
-        if (scope_key_enter()) { (void)pthread_setspecific(scope_key, (void *)((uintptr_t)record | rounds)); }
+    if (!last && scope_key_enter()) {
+        (void)pthread_setspecific(scope_key, (void *)((uintptr_t)record | rounds));
         scope_key_leave();
     }
 }
 
-/* An unloaded library's key would call unmapped code, so it goes with the
- * module: atexit from a shared library runs at its unload. A thread already
- * past the read of the destructor by then still makes the call. */
-static void scope_key_drop(void) {
-    __atomic_store_n(&scope_key_made, 0, __ATOMIC_SEQ_CST);
-    if (__atomic_load_n(&scope_key_users, __ATOMIC_SEQ_CST) == 0) { (void)pthread_key_delete(scope_key); }
+/* the C++ ABI's exit handler, run at exit() or at the unload of the module that
+ * dso names. No C header has to declare the two */
+extern int   __cxa_atexit(void (*fn)(void *), void *arg, void *dso);
+extern void *__dso_handle __attribute__((visibility("hidden")));
+
+static void scope_key_module_exit(void *arg) {
+    (void)arg;
+    scope_key_leave();
 }
 
-/* registered here and not as a static destructor, so a program that opens no
- * scope carries none of this */
+/* An unloaded library's key would call unmapped code, so the module's use of
+ * it ends with the module, and the handler has to name the module: NetBSD's
+ * atexit doesnt, dlclose skips its handlers, and FreeBSD's unload misses one
+ * registered while it runs.
+ * Two calls into unmapped code stay possible: from a thread already past the
+ * read of the destructor at the unload, and in a fork() child that unloads the
+ * library, if the fork caught another thread between enter and leave (its use
+ * never ends there, so the key stays).
+ * Registered here and not as a static destructor, so a program that opens no
+ * scope carries none of this. Counted first, since exit() on another thread
+ * may run the handler before __cxa_atexit returns. */
 static void scope_key_make(void) {
     if (pthread_key_create(&scope_key, scope_key_exit) != 0) { return; }
-    if (atexit(scope_key_drop) != 0) {
-        (void)pthread_key_delete(scope_key);
-        return;
-    }
-    __atomic_store_n(&scope_key_made, 1, __ATOMIC_SEQ_CST);
+    __atomic_store_n(&scope_key_users, 1, __ATOMIC_RELEASE);
+    if (__cxa_atexit(scope_key_module_exit, NULL, &__dso_handle) != 0) { scope_key_leave(); }
 }
 
 void kairo_rt_scope_at_thread_exit(void *record) {
@@ -568,8 +581,8 @@ void kairo_rt_scope_at_thread_exit(void *record) {
     if (scope_key_enter()) {
         uintptr_t rounds = (uintptr_t)pthread_getspecific(scope_key) & 3;
         (void)pthread_setspecific(scope_key, (void *)((uintptr_t)record | rounds));
+        scope_key_leave();
     }
-    scope_key_leave();
 }
 
 #else

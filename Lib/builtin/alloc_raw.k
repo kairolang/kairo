@@ -84,6 +84,11 @@ pub interface ZeroAllocator derives Allocator {
 /// allocator's functions, on the thread that made it. So the allocator outlives its scope: its
 /// functions stay callable, and the range stays its own (never handed to another allocator), for
 /// as long as such a block can still be freed.
+///
+/// Once no block still out is used, grown or freed again, the allocator may give its memory back,
+/// and the heap may reuse it. A block there that came from another thread, from C or C++ code, or
+/// from `in: Global` is freed the way it was made, not with a plain `@free` or `@destroy` on this
+/// thread.
 pub interface ScopedAllocator derives Allocator {
     /// Called when a scope opens; returns a token that is passed back to `leave`.
     static fn enter() -> usize
@@ -885,11 +890,10 @@ fn retired_claim(lo:   unsafe *u8,
     return live
 }
 
-/// base's alloc and the dead frame's: Global's. A block Global hands out over a
-/// retired range means that range's memory went back and was reused, so the
-/// range is dropped before the block can be freed to the wrong allocator.
-fn retired_global_alloc(size: usize, align: usize) -> unsafe *u8 {
-    var unsafe *p = Global::alloc(size, align)
+/// What Global just handed out, p. A block over a retired range means that
+/// range's memory went back and was reused, so the range is dropped before the
+/// block can be freed to the wrong allocator.
+fn retired_global_block(p: unsafe *u8, size: usize) -> unsafe *u8 {
     var unsafe *r = scope_retired
     unsafe {
         @unlikely
@@ -899,6 +903,11 @@ fn retired_global_alloc(size: usize, align: usize) -> unsafe *u8 {
     }
 
     return p
+}
+
+/// base's alloc and the dead frame's: Global's.
+fn retired_global_alloc(size: usize, align: usize) -> unsafe *u8 {
+    return retired_global_block(Global::alloc(size, align), size)
 }
 
 /// Appends a copy of f to the retired frames, and widens base's box and every
@@ -1473,7 +1482,7 @@ prot fn resize_raw(ptr: unsafe *u8, old_size: usize, new_size: usize, align: usi
             return ptr
         }
 
-        return Global::realloc(ptr, old_size, new_size, align)
+        return realloc_raw(ptr, old_size, new_size, align)
     }
 
     unsafe {
@@ -1569,7 +1578,7 @@ fn alloc_like_scoped(like: unsafe *u8, size: usize, align: usize) -> unsafe *u8 
 fn owned_alloc_like(like: unsafe *u8, size: usize, align: usize) -> unsafe *u8 {
     var unsafe *f = owner_of(like)
     if f == &null {
-        return Global::alloc(size, align)
+        return retired_global_alloc(size, align)
     }
 
     var unsafe *t                 = scope_top
@@ -1659,7 +1668,10 @@ fn realloc_scoped(ptr: unsafe *u8, old_size: usize, new_size: usize, align: usiz
 fn owned_realloc(ptr: unsafe *u8, old_size: usize, new_size: usize, align: usize) -> unsafe *u8 {
     var unsafe *f = owner_of(ptr)
     if f == &null {
-        return Global::realloc(ptr, old_size, new_size, align)
+        return retired_global_block(
+            Global::realloc(ptr, old_size, new_size, align),
+            new_size,
+        )
     }
 
     unsafe {
