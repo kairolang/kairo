@@ -107,8 +107,13 @@
 ///
 /// ----------------------------------------------------------------- ///
 
+ffi "c++" import "llvm/MC/MCSectionMachO.h"
+ffi "c++" import "llvm/Support/Error.h"
+ffi "c++" import "llvm/TargetParser/Triple.h"
+ffi "c++" import "Native/Types.hh" // sref
 ffi "c++" import "vector"
 
+import AST::ASTSupport::FrozenList
 import AST::AttrFacts::AttrFacts
 import AST::Context::DeclContext::{
     DeclContext,
@@ -124,10 +129,14 @@ import AST::DeclFacts::{
     decl_is_imported,
     decl_is_requirement,
     decl_pattern,
+    decl_stored_fields,
     decl_type_owner,
+    is_global_storage,
     peel_ref,
+    tu_of,
 }
 import AST::EnumNiche::enum_niche_kind
+import AST::ExprFacts::callee_decl
 import AST::LangItems::{
     HandlerKind,
     LangAttrs,
@@ -181,11 +190,15 @@ import AST::Node::Expressions::{
     AssignOperatorExpr,
     BinaryOperatorExpr,
     CallExpr,
+    ListLiteralExpr,
+    NamedInitializerExpr,
     OffsetOfExpr,
     SubscriptExpr,
+    TupleLiteralExpr,
     TypeCastExpr,
     UnaryOperatorExpr,
     UnsafeExpr,
+    VariantInitExpr,
 }
 import AST::Node::PrimaryExpressions::{
     ChainExpr,
@@ -229,12 +242,14 @@ import Lexer::Immediate::ImmediateTable
 import Location::SourceLocation::SourceLocation
 import Location::SourceRange::SourceRange
 import Optimize::EnumLayout::EnumLayoutQuery
+import Sema::Check::ClassLifecycle::type_destroys
 import Sema::Check::ConstEval::ConstEval
 import Sema::Check::FieldOrderLint::{
     zst_enum_c_fix,
     zst_not_c_why,
 }
 import Sema::Check::ScopedAllocator::ScopedAllocatorCheck
+import Sema::Check::ScriptRules::ScriptRules
 import Sema::Expand::ScopedAllocator::ScopedAllocatorExpand
 import Sema::Foreign::ForeignInstantiate::ForeignInstantiate
 import Sema::Resolve::NameLookup::NameLookup
@@ -244,6 +259,7 @@ import Sema::Type::TargetFeatures::{
     soft_f80,
 }
 import Sema::Type::TypeUtil::TypeUtil
+import Support::Ascii::string_from_ref
 import Support::NullAddr::is_null_addr
 import Support::Spelling::{
     edit_distance,
@@ -326,6 +342,24 @@ pub fn decl_is_unavailable(sc: *SemaContext, d: *Decl?) -> bool {
     return attr_marking(sc, d, LangAttrs::unavailable()).entry != &null
 }
 
+/// What stands in a section. A section takes one kind, since the object
+/// file gives it one set of permissions.
+enum SectionKind {
+    Code,
+    Writable,
+    Constant,
+    Either, ///< a constant this pass cannot place: it may be written at start.
+}
+
+/// Two kinds that cannot share a section.
+fn kinds_clash(a: SectionKind, b: SectionKind) -> bool {
+    if a == SectionKind::Code || b == SectionKind::Code {
+        return a != b
+    }
+
+    return a != b && a != SectionKind::Either && b != SectionKind::Either
+}
+
 pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     pub var  sc:  *SemaContext
     priv var _tu: TypeUtil
@@ -360,6 +394,14 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     /// run_uses: the operand of the `&` an `unsafe` or an `offsetof` asks a
     /// raw pointer of, set just before that `&` is reached.
     priv var _raw_operand: *Expr? = null
+    /// run_uses: what this file places with `@link_section`, in walk order,
+    /// and the imported functions it uses that are placed: each section
+    /// with what stands in it (_section_kind) and where.
+    priv var _sec_names: [string]
+    priv var _sec_kinds: [SectionKind]
+    priv var _sec_at:    [SourceRange]
+    priv var _imp_names: [string]
+    priv var _imp_at:    [SourceRange]
 
     fn AttributeCheck(self, sc: *SemaContext) {
         self.sc  = sc
@@ -380,6 +422,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     fn run_uses(self) {
         self._mode = 2
         self._walk()
+        self._check_sections()
     }
 
     priv fn _walk(self) {
@@ -1535,9 +1578,9 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     /// `@link_section("name")`: on a free function with a body, or a
     /// variable at file or module scope that is not `thread` or `eval`
     /// (_is_plain_global); the name one plain string literal, printable
-    /// ASCII with no quote or backslash (AttrFacts::is_section_name). The
-    /// section name's form per object format is the backend's: a Mach-O one
-    /// is "segment,section".
+    /// ASCII with no quote or backslash (AttrFacts::is_section_name). A
+    /// Mach-O name is "segment,section" (_check_macho_section), and one
+    /// section holds one kind of thing (_check_sections).
     priv fn _check_link_section(self, d: *Decl, e: *AnnotationEntry) {
         var nm  = LangAttrs::link_section()
         var *f? = dyn_cast<FunctionDecl>(d)
@@ -1577,7 +1620,10 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             return
         }
 
-        if AttrFacts::link_section_value(e).is_empty() {
+        var section = AttrFacts::link_section_value(e)
+        if !section.is_empty() {
+            self._check_macho_section(e, section)
+        } else {
             var at = e->range
             if e->args.size() >= 1 && !is_null_addr(self._arg(e, 0)) {
                 at = self._arg(e, 0)->range
@@ -1588,6 +1634,296 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
                 at,
                 f"{LangAttrs::quoted(nm)} takes one plain string literal, the section, of printable characters with no '\"' or '\\': '{LangAttrs::at(nm)}(\".mydata\")'",
             )
+        }
+    }
+
+    /// A Mach-O section is named as a segment and a section; the backend's
+    /// own parser says whether `e` does.
+    priv fn _check_macho_section(self, e: *AnnotationEntry, const section: string) {
+        var target = self.sc->target_name()
+        if !llvm::Triple(llvm::Triple::normalize(kairo::sref(target))).isOSBinFormatMachO() {
+            return
+        }
+
+        var segment        = llvm::StringRef()
+        var name           = llvm::StringRef()
+        var flags:     u32 = 0
+        var has_flags      = false
+        var stub_size: u32 = 0
+        var err = llvm::MCSectionMachO::ParseSectionSpecifier(
+            kairo::sref(section),
+            &segment,
+            &name,
+            &flags,
+            &has_flags,
+            &stub_size,
+        )
+
+        if err as bool {
+            var text = llvm::toString(std::move(err))
+            var why  = string_from_ref(llvm::StringRef(text))
+            self._bad_arg(
+                e,
+                self._arg(e, 0)->range,
+                f"{LangAttrs::quoted(LangAttrs::link_section())} on this target: {why}; name both, as in '{LangAttrs::at(LangAttrs::link_section())}(\"__DATA,mydata\")'",
+            )
+        }
+    }
+
+    /// `d`, a definition of this file placed in a section.
+    priv fn _note_section(self, d: *Decl) {
+        var e = attr_marking(self.sc, d, LangAttrs::link_section()).entry
+        if e == &null {
+            return
+        }
+
+        var section = AttrFacts::link_section_value(e)
+        var *f?     = dyn_cast<FunctionDecl>(d)
+        var defines = if (f != &null) => (self._is_free_fn(f) && f->has_body() && !f->is_eval())
+                      else => self._is_plain_global(d)
+
+        if section.is_empty() || !defines {
+            return
+        }
+
+        self._sec_names.push(section.copy())
+        self._sec_kinds.push(self._section_kind(d))
+        self._sec_at.push(unwrap!(e)->range)
+    }
+
+    /// An imported function this file uses is declared, section and all, in
+    /// what the backend compiles here.
+    priv fn _note_imported_section(self, d: *Decl) {
+        var *f? = dyn_cast<FunctionDecl>(d)
+        if f == &null {
+            return
+        }
+
+        var *pattern? = decl_pattern(d)
+        var *home?    = tu_of(unwrap!(pattern)->semantic_dc)
+        if home == &null || home == self.sc->tu {
+            return
+        }
+
+        var section = AttrFacts::link_section_value(
+            attr_marking(self.sc, d, LangAttrs::link_section()).entry,
+        )
+
+        if section.is_empty() {
+            return
+        }
+
+        self._imp_names.push(section.copy())
+        self._imp_at.push(f->name.range)
+    }
+
+    priv fn _section_kind(self, d: *Decl) -> SectionKind {
+        var *v? = dyn_cast<VariableDecl>(d)
+        if v == &null {
+            return SectionKind::Code
+        }
+
+        var t = if (v->type_ != &null) => (unwrap!(v->type_)->canonical) else => &null
+        if !Speller::read_only(unwrap!(v)) || type_destroys(self.sc, t) || self._calls_at_start(v->init) {
+            return SectionKind::Writable
+        }
+
+        return if (self._fixed_at_link(v->init, 0)) => (SectionKind::Constant)
+               else => SectionKind::Either
+    }
+
+    /// `e` calls a Kairo function that only runs when the program does, so
+    /// the value is stored then.
+    priv fn _calls_at_start(self, e: *Expr?) -> bool {
+        var *x? = self._tu.strip_parens(e)
+        if x == &null {
+            return false
+        }
+
+        var *bin? = dyn_cast<BinaryOperatorExpr>(x)
+        if bin != &null && bin->resolved_op == &null {
+            return self._calls_at_start(bin->lhs) || self._calls_at_start(bin->rhs)
+        }
+
+        var *cv? = dyn_cast<TypeCastExpr>(x)
+        if cv != &null && cv->resolved_op == &null {
+            return self._calls_at_start(cv->operand)
+        }
+
+        var *c? = dyn_cast<CallExpr>(x)
+        if c == &null || c->ctor_decl != &null {
+            return false
+        }
+
+        var *f? = dyn_cast_if_present<FunctionDecl>(callee_decl(c))
+        return f != &null && !f->is_eval() && !decl_has_ffi_linkage(f)
+    }
+
+    /// The backend evaluates `e` before the program starts, so a constant it
+    /// initializes stays in read-only memory. False where this cannot tell.
+    priv fn _fixed_at_link(self, e: *Expr?, depth: u32) -> bool {
+        var *x? = self._tu.strip_parens(e)
+        if x == &null || depth > 16 {
+            return false
+        }
+
+        if x->type_ != &null && ScriptRules(self.sc).constant(x, x->type_) {
+            return true
+        }
+
+        var *un? = dyn_cast<UnaryOperatorExpr>(x)
+        if un != &null {
+            if un->resolved_op != &null || un->op_token.kind == TokenKind::OpStar {
+                return false
+            }
+
+            // the address of a global is the linker's to fill in
+            if un->op_token.kind == TokenKind::OpAmp {
+                var *n? = dyn_cast_if_present<NamedIdentExpr>(
+                    self._tu.strip_parens(un->operand),
+                )
+
+                var *g?  = if (n != &null) => (n->resolved_decl) else => &null
+                var *gv? = dyn_cast_if_present<VariableDecl>(g)
+                return gv != &null && !gv->is_thread && is_global_storage(gv)
+            }
+
+            return self._fixed_at_link(un->operand, depth + 1)
+        }
+
+        var *bin? = dyn_cast<BinaryOperatorExpr>(x)
+        if bin != &null {
+            return bin->resolved_op == &null
+                && self._fixed_at_link(bin->lhs, depth + 1)
+                && self._fixed_at_link(bin->rhs, depth + 1)
+        }
+
+        var *cv? = dyn_cast<TypeCastExpr>(x)
+        if cv != &null {
+            return cv->resolved_op == &null && self._fixed_at_link(cv->operand, depth + 1)
+        }
+
+        var *named? = dyn_cast<NamedIdentExpr>(x)
+        if named != &null {
+            return self._fixed_name(named->resolved_decl, depth)
+        }
+
+        var *ch? = dyn_cast<ChainExpr>(x)
+        if ch != &null {
+            return ch->steps.size() > 0
+                && self._fixed_name(
+                    ch->steps.get(ch->steps.size() - 1)->resolved_decl,
+                    depth,
+                )
+        }
+
+        var *call? = dyn_cast<CallExpr>(x)
+        if call != &null {
+            var *f? = dyn_cast_if_present<FunctionDecl>(callee_decl(call))
+            return f != &null && f->is_eval() && self._all_fixed(call->args, depth)
+        }
+
+        var *tup? = dyn_cast<TupleLiteralExpr>(x)
+        if tup != &null {
+            return self._all_fixed(tup->elements, depth)
+        }
+
+        var *list? = dyn_cast<ListLiteralExpr>(x)
+        if list != &null {
+            return self._all_fixed(list->elements, depth)
+        }
+
+        var *variant? = dyn_cast<VariantInitExpr>(x)
+        if variant != &null {
+            return self._all_fixed(variant->fields, depth)
+        }
+
+        var *init? = dyn_cast<NamedInitializerExpr>(x)
+        if init == &null {
+            return false
+        }
+
+        // A field left out takes its default, which must be fixed too.
+        var fields = decl_stored_fields(self._tu.record_decl(x->type_))
+        for var i: usize = 0; i < fields.size(); ++i {
+            var *fd? = fields[i]
+            if fd != &null && fd->init != &null && !self._fixed_at_link(fd->init, depth + 1) {
+                return false
+            }
+        }
+
+        for var i: usize = 0; i < init->fields.size(); ++i {
+            if !self._fixed_at_link(init->fields.get(i)->value, depth + 1) {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    priv fn _all_fixed(self, es: FrozenList<*Expr>, depth: u32) -> bool {
+        for var i: usize = 0; i < es.size(); ++i {
+            if !self._fixed_at_link(es[i], depth + 1) {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    priv fn _fixed_name(self, d: *Decl?, depth: u32) -> bool {
+        if isa_and_present<EnumVariantDecl>(d) {
+            return true
+        }
+
+        var *v? = dyn_cast_if_present<VariableDecl>(d)
+        return v != &null
+            && Speller::read_only(unwrap!(v))
+            && self._fixed_at_link(v->init, depth + 1)
+    }
+
+    /// Two kinds in one section (SC144E), at the second one written here
+    /// with a note at the first. Constants and writable variables that
+    /// cannot be told apart share one.
+    priv fn _check_sections(self) {
+        for var i: usize = 0; i < self._sec_names.size(); ++i {
+            var first = SourceRange::invalid()
+            var other = SectionKind::Code
+            for var j: usize = 0; j < self._imp_names.size(); ++j {
+                if self._imp_names[j] == self._sec_names[i]
+                    && self._sec_kinds[i] != SectionKind::Code {
+                    first = self._imp_at[j]
+                    break
+                }
+            }
+
+            for var j: usize = 0; j < i && !first.is_valid(); ++j {
+                if self._sec_names[j] == self._sec_names[i]
+                    && kinds_clash(self._sec_kinds[j], self._sec_kinds[i]) {
+                    first = self._sec_at[j]
+                    other = self._sec_kinds[j]
+                }
+            }
+
+            if !first.is_valid() {
+                continue
+            }
+
+            var what = if (other == SectionKind::Code
+                           || self._sec_kinds[i] == SectionKind::Code) => ("a function and a variable")
+                       else => "read-only and writable data"
+            var b = self.sc->diag->report(
+                DiagID::SC144E,
+                self._sec_at[i].start,
+                f"section '{self._sec_names[i]}' cannot hold both {what}; give one of them a section of its own",
+            )
+
+            b.first(self._sec_at[i])
+            b.note(first.start, f"'{self._sec_names[i]}' holds the other here")->child_first(
+                first,
+            )
+
+            b.emit()
         }
     }
 
@@ -2690,6 +3026,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         }
 
         if self._mode == 2 {
+            self._note_section(n)
             var *ue? = AttrFacts::find(
                 n,
                 LangAttrs::unavailable(),
@@ -2882,6 +3219,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             return
         }
 
+        self._note_imported_section(unwrap!(d))
         self._undefined_use(unwrap!(d), if (name_at.is_valid()) => (name_at) else => at)
         self._report_marked(
             attr_marking(self.sc, d, LangAttrs::deprecated()),

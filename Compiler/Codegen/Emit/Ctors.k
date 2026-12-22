@@ -163,7 +163,7 @@ extend EmitIR {
         )
 
         self._ci_pre = true
-        self._cg->out()->synth_at_start(pre_blk->range, clang::tok::l_brace)
+        self._cg->out()->open_block(pre_blk->range)
         // The base initializers lead S_pre and belong to the slot
         // constructor's mem-initializers, below.
         var lead = self._lead_base_inits(pre_blk->body)
@@ -262,7 +262,7 @@ extend EmitIR {
             self._cg->out()->spell(at, h)
         }
 
-        self._cg->out()->synth_at_start(post_blk->range, clang::tok::l_brace)
+        self._cg->out()->open_block(post_blk->range)
         if !pre_run {
             self._cg->out()->spell(post_blk->range, run_pre + ";")
         }

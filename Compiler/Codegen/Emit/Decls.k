@@ -1360,7 +1360,7 @@ extend EmitIR {
 
         var blk: *CompoundStmt = unwrap!(b)
 
-        self._cg->out()->synth_at_start(blk->range, clang::tok::l_brace)
+        self._cg->out()->open_block(blk->range)
         self._param_guards(f, blk->range)
         self._nonnull_params(f, blk->range)
         if ext != &null && f->is_operator {

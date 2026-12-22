@@ -207,6 +207,23 @@ pub class EmitSink {
         return self.synth(SourceRange::from_bounds(r.start, 1 as u32), k)
     }
 
+    /// A token put in front of what stands at `r`, expanded at its first
+    /// byte and claiming none of the file's. What follows starts on a token
+    /// that takes that byte back, and a claim would walk on, into a comment
+    /// whose line it would then report.
+    fn prefix(self, r: SourceRange, k: clang::tok::TokenKind) {
+        var was = self.is_unanchored()
+        self.unanchored(true)
+        self.synth_at_start(r, k)
+        self.unanchored(was)
+    }
+
+    /// The `{` of the block at `r`: a block Sema made starts on the token of
+    /// its first statement.
+    fn open_block(self, r: SourceRange) {
+        self.prefix(r, clang::tok::l_brace)
+    }
+
     fn synth_at_end(self, r: SourceRange, k: clang::tok::TokenKind) -> bool {
         var n    = r.size()
         var last = r.start

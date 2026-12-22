@@ -135,10 +135,7 @@ import Location::SourceManager::FileID
 import Location::SourceRange::SourceRange
 import Sema::Check::AlwaysInline::always_inline_target_call
 import Sema::Check::CallConv::entered_by_runtime_kind
-import Sema::Check::ClassLifecycle::{
-    LifecycleTri,
-    lifecycle_of,
-}
+import Sema::Check::ClassLifecycle::type_destroys
 import Sema::Check::LaneLevel::{
     LaneOcc,
     lane_by_value,
@@ -310,7 +307,7 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
             return true
         }
 
-        if v->type_ != &null && self._destroys(unwrap!(v->type_)->canonical) {
+        if v->type_ != &null && type_destroys(self.sc, unwrap!(v->type_)->canonical) {
             self._not_in_line_file(v->range, what + " with a destructor")
         }
 
@@ -505,7 +502,7 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
             return true
         }
 
-        if self._destroys(t) {
+        if type_destroys(self.sc, t) {
             self._not_in_line_file(f->range, "a static with a destructor")
         }
 
@@ -514,13 +511,6 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
 
     /// Destroying a value of `t` runs code: its destructor is not trivial,
     /// written or not (a held string or array counts).
-    priv fn _destroys(self, t: *Type?) -> bool {
-        if t == &null || unwrap!(t)->is_dependent() {
-            return false
-        }
-
-        return lifecycle_of(self.sc)->facts_of_type(t).trivial_dtor == LifecycleTri::No
-    }
 
     /// # scopes
 

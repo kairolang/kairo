@@ -1280,6 +1280,46 @@ extend Speller {
         return Speller::sized_pointee(a->element, kairo_only)
     }
 
+    /// `f`'s const or pure attribute, with its trailing space, or "": a
+    /// written promise or -finfer-purity's verdict (FnPurityCheck::settle),
+    /// which is stamped on every link, so each head agrees.
+    /// Either attribute is `willreturn` to the backend, so it is spelled only
+    /// on a function proven to return, a crash included: one inside a
+    /// call that the backend drops or moves would be dropped with it. Never
+    /// under --fp-model=strict: float code reads the rounding mode and sets
+    /// the exception flags, which neither attribute lets it do.
+    pub fn purity_attr(self, f: *Declarations::FunctionDecl?) -> string {
+        if f == &null {
+            return ""
+        }
+
+        var unsafe *c       = f->canonical_decl()
+        var        inferred = f->inferred_purity
+        if inferred == (Declarations::PurityLevel::None as u8) && c != &null {
+            inferred = c->inferred_purity
+        }
+
+        var strict = !is_null_addr(self._cg) && self._cg->opts.strict_fp
+        var proven = !strict
+            && (f->purity_proof == (Declarations::PurityProof::Proven as u8)
+                || c != &null && c->purity_proof == (Declarations::PurityProof::Proven as u8))
+        var is_const = f->is_const_fn
+            || c != &null && c->is_const_fn
+            || inferred == (Declarations::PurityLevel::Const as u8)
+        var is_pure = f->is_pure
+            || c != &null && c->is_pure
+            || inferred == (Declarations::PurityLevel::Pure as u8)
+        // A type pack's elements are the function's inputs, and they arrive
+        // as references (`T&&... xs`, forwarding_pack): reading one reads
+        // the caller's memory, so memory(read) is the most a const function
+        // that takes one may promise clang.
+        if proven && is_const && !Speller::forwarding_pack(DeclFacts::decl_pack_param(f)) {
+            return LowerTargets::attr_const()
+        }
+
+        return if (proven && (is_const || is_pure)) => (LowerTargets::attr_pure()) else => ""
+    }
+
     /// The C++ attributes of `@hot_path` / `@cold_path` / `@pure` / `const fn`
     /// and the calling convention, each with a trailing space, or "". The declaration (InterfaceEmitter)
     /// and the definition (EmitIR) both call this, so the two heads agree.
@@ -1326,37 +1366,7 @@ extend Speller {
             s += LowerTargets::attr_section(sec) + " "
         }
 
-        // -finfer-purity's verdict (FnPurityCheck::settle) is spelled like a
-        // written promise; it is stamped on every link, so each head agrees.
-        // Either attribute is `willreturn` to clang, so it is spelled only
-        // on a function proven to return, a crash included: one inside a
-        // call that clang drops or moves would be dropped with it. Never under
-        // --fp-model=strict: float code reads the rounding mode and sets the
-        // exception flags, which neither attribute lets it do.
-        var inferred = f->inferred_purity
-        if inferred == (Declarations::PurityLevel::None as u8) && c != &null {
-            inferred = c->inferred_purity
-        }
-
-        var strict = !is_null_addr(self._cg) && self._cg->opts.strict_fp
-        var proven = !strict
-            && (f->purity_proof == (Declarations::PurityProof::Proven as u8)
-                || c != &null && c->purity_proof == (Declarations::PurityProof::Proven as u8))
-        var is_const = f->is_const_fn
-            || c != &null && c->is_const_fn
-            || inferred == (Declarations::PurityLevel::Const as u8)
-        var is_pure = f->is_pure
-            || c != &null && c->is_pure
-            || inferred == (Declarations::PurityLevel::Pure as u8)
-        // A type pack's elements are the function's inputs, and they arrive
-        // as references (`T&&... xs`, forwarding_pack): reading one reads
-        // the caller's memory, so memory(read) is the most a const function
-        // that takes one may promise clang.
-        if proven && is_const && !Speller::forwarding_pack(DeclFacts::decl_pack_param(f)) {
-            s += LowerTargets::attr_const()
-        } else if proven && (is_const || is_pure) {
-            s += LowerTargets::attr_pure()
-        }
+        s += self.purity_attr(f)
 
         // The convention, from whichever link wrote it: RedeclMerge holds
         // the chain to one value, so either answers.
@@ -1793,7 +1803,7 @@ extend Speller {
 
     /// Whether nothing writes a global: `const`, `eval` or of a const type.
     /// Exactly the globals the backend declares `const`.
-    static fn read_only(v: *Declarations::VariableDecl) -> bool {
+    pub static fn read_only(v: *Declarations::VariableDecl) -> bool {
         return v->is_const() || v->is_eval() || Speller::const_type(v)
     }
 

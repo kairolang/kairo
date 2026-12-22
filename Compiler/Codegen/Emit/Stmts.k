@@ -20,8 +20,15 @@ ffi "c++" import "clang/Basic/TokenKinds.h"
 ffi "c++" import "vector"
 
 import AST::AttrFacts::AttrFacts
-import AST::DeclFacts::place_has_const_root
-import AST::ExprFacts::strip_parens
+import AST::DeclFacts::{
+    decl_is_imported,
+    decl_pattern,
+    place_has_const_root,
+}
+import AST::ExprFacts::{
+    callee_decl,
+    strip_parens,
+}
 import AST::Kind::DeclKind::to_string
 import AST::Kind::ExprKind::to_string
 import AST::Kind::StmtKind::{
@@ -62,8 +69,11 @@ import AST::Node::Declarations::{
 import AST::Node::Expressions::{
     BinaryOperatorExpr,
     CallExpr,
+    IfExpr,
     ParenExpr,
+    SubscriptExpr,
     TypeCastExpr,
+    UnaryOperatorExpr,
 }
 import AST::Node::PrimaryExpressions::{
     ChainExpr,
@@ -178,9 +188,11 @@ extend EmitIR {
                 self._stmt_node = &null
                 if n != self._se_value {
                     self._stmt_node = strip_parens(n->expr)
+                    self._emit_dropped(n->expr)
+                } else {
+                    self.emit(n->expr)
                 }
 
-                self.emit(n->expr)
                 self._stmt_node = saved_stmt
                 self._cg->out()->synth_at_end(n->range, clang::tok::semi)
             } case StmtKind::DeclStmt {
@@ -340,6 +352,60 @@ extend EmitIR {
     /// catch (T& e) { arm } ...`, each arm's binding a reference to the
     /// exception (PanicLowering typed it), or the type alone when the arm
     /// binds nothing.
+    /// Whether dropping `e`'s value drops a call of a Kairo function spelled
+    /// const or pure. The backend warns about that one, for an attribute
+    /// nobody wrote: a dropped result warns for `@must_use` alone.
+    priv fn _drops_pure(self, e: *Expr?) -> bool {
+        var *x? = strip_parens(e)
+        if x == &null {
+            return false
+        }
+
+        var *i? = dyn_cast<IfExpr>(x)
+        if i != &null {
+            for var k: usize = 0; k < i->else_ifs.size(); ++k {
+                if self._drops_pure(i->else_ifs.get(k)->body) {
+                    return true
+                }
+            }
+
+            return self._drops_pure(i->then_expr) || self._drops_pure(i->else_expr)
+        }
+
+        var d: *Decl? = null
+        if isa<CallExpr>(x) {
+            d = callee_decl(cast<CallExpr>(x))
+        } else if isa<BinaryOperatorExpr>(x) {
+            d = cast<BinaryOperatorExpr>(x)->resolved_op
+        } else if isa<UnaryOperatorExpr>(x) {
+            d = cast<UnaryOperatorExpr>(x)->resolved_op
+        } else if isa<SubscriptExpr>(x) {
+            d = cast<SubscriptExpr>(x)->resolved_op
+        } else if isa<TypeCastExpr>(x) {
+            d = cast<TypeCastExpr>(x)->resolved_op
+        }
+
+        // A C or C++ function keeps what its own header says.
+        var *f? = dyn_cast_if_present<FunctionDecl>(decl_pattern(d))
+        return f != &null && !decl_is_imported(f) && !self._spell.purity_attr(f).is_empty()
+    }
+
+    /// The expression of a statement, whose value nothing reads.
+    prot fn _emit_dropped(self, e: *Expr) {
+        var discard = self._drops_pure(e)
+        if discard {
+            self._cg->out()->prefix(e->range, clang::tok::l_paren)
+            self._cg->out()->prefix(e->range, clang::tok::kw_void)
+            self._cg->out()->prefix(e->range, clang::tok::r_paren)
+            self._cg->out()->prefix(e->range, clang::tok::l_paren)
+        }
+
+        self.emit(e)
+        if discard {
+            self._cg->out()->synth_at_end(e->range, clang::tok::r_paren)
+        }
+    }
+
     priv fn _cxx_try(self, n: *TryCatchStmt) {
         self._cg->out()->spell(n->range, "try")
         self.emit_block(n->try_body)
@@ -373,7 +439,7 @@ extend EmitIR {
             kairo::std::ice_fail("EmitIR: null block reached codegen")
         }
 
-        self._cg->out()->synth_at_start(n->range, clang::tok::l_brace)
+        self._cg->out()->open_block(n->range)
         self._stmts(n, 0)
         self._cg->out()->synth_at_end(n->range, clang::tok::r_brace)
     }

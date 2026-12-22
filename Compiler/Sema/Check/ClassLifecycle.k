@@ -4089,6 +4089,15 @@ pub fn ctor_own_field_write(sc: *SemaContext, fn_: *FunctionDecl?, lhs: *Expr) -
     return f
 }
 
+/// A value of `t` runs a destructor. A dependent type answers false.
+pub fn type_destroys(sc: *SemaContext, t: *Type?) -> bool {
+    if t == &null || unwrap!(t)->is_dependent() {
+        return false
+    }
+
+    return lifecycle_of(sc)->facts_of_type(t).trivial_dtor == LifecycleTri::No
+}
+
 /// THE ClassLifecycle of `sc`'s run: Sema owns it and publishes it on
 /// SemaContext::lifecycle, untyped there because this file imports that one.
 /// Every reader comes through here, so the facts are one memo per TU.

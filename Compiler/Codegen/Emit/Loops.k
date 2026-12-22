@@ -669,7 +669,7 @@ extend EmitIR {
         if !is_null_addr(n->update) {
             var *saved_stmt? = self._stmt_node
             self._stmt_node = strip_parens(n->update)
-            self.emit(n->update)
+            self._emit_dropped(n->update)
             self._stmt_node = saved_stmt
         }
 
