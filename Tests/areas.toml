@@ -1807,6 +1807,19 @@ docs = []
 spec = ["Compiler/Spec/Codegen.md"]
 
 [[area]]
+id = "cg.abi"
+title = "Kairo symbol naming layer"
+summary = "The leaf layer behind Kairo symbol names: base-62 numbers, identifiers and punycode, operator mnemonics and SHA-256."
+pick_when = "Pick when a test imports Compiler/ABI and checks the text or the hash it gives."
+sources = ["Compiler/ABI/**"]
+tests = ["abi/**"]
+codes = []
+neighbours = ["cg.core"]
+breadth = "narrow"
+docs = []
+spec = []
+
+[[area]]
 id = "cg.plan"
 title = "Emit plan and cross-file emission"
 summary = "Which declarations, bodies and instances each translation unit emits: roots, admission, homes of instances, friends and order across files and modules."
