@@ -3544,6 +3544,7 @@ formatter/ffi_ref_return.k	tools.kfmt	cxx.ref-returns
 formatter/ffi_single_decl.k	tools.kfmt	ffi.declarations
 formatter/final_extend.k	tools.kfmt	extend
 formatter/fn_expr_body_paren.k	tools.kfmt	parse.expr
+formatter/gen_softfloat_current.k	lib.num	build.infra
 formatter/head_brace_initializer.k	tools.kfmt	parse.disambiguation,parse.stmt
 formatter/if_expr.k	tools.kfmt	parse.expr.control
 formatter/import_header_comment.k	tools.kfmt	mod.import-forms

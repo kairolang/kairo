@@ -8,7 +8,7 @@
                                       copy of softfloat.k's sfw_* at SfB's
                                       width.
 
-usage: python3 Scripts/gen_softfloat.py [--check]
+usage: python3 Scripts/gen_softfloat.py [--check] [--kfmt PATH]
 """
 import os
 import sys
@@ -18,8 +18,8 @@ NUM = os.path.join(ROOT, 'Lib', 'builtin', 'num')
 
 TEMPLATE = r'''/// --- The Kairo Project ----------------------- Lib/builtin/num/@F@_t.k --- ///
 ///
-///   \brief `@F@`, IEEE 754 @IEEE@, as a library class: the C++ spelling
-///          of the `@F@` type keyword (AST/Node/CanonicalNodes.k).
+/// `@F@`, IEEE 754 @IEEE@, as a library class: the library spelling
+/// of the `@F@` type keyword (AST/Node/CanonicalNodes.k).
 ///
 ///   \detail
 ///     @LAYOUT@
@@ -29,8 +29,8 @@ TEMPLATE = r'''/// --- The Kairo Project ----------------------- Lib/builtin/num
 ///     (decimal text), the same engine at every width. Correctly rounded
 ///     (to nearest, ties to even) everywhere, signed zeros, subnormals,
 ///     infinities; a NaN result is the canonical quiet NaN. Sema types the
-///     operators and casts on `@F@` as it does any float's; the C++ they
-///     lower to (`a + b`, `static_cast<double>(x)`) lands on the members
+///     operators and casts on `@F@` as it does any float's; the operations they
+///     lower to (`a + b`, `x as f64`) land on the members
 ///     here.
 ///
 ///     A float-to-integer cast truncates toward zero and saturates at the
@@ -53,8 +53,9 @@ import string::*
 
 /// The `@F@` type: @IEEE@ in a @STORE@ (bit @TOPBIT@ the sign).
 ///
-/// Aligned to its size, as Kairo lays out @STORE@ (clang's _BitInt is only
-/// 8-aligned; without the attribute the two layouts of `@F@?` differ, P720).
+/// Aligned to @ALIGN@ bytes by the attribute, though `@STORE@` itself is only 8-aligned
+/// (the _BitInt alignment rule); without the attribute the two layouts of `@F@?`
+/// differ.
 @align(@ALIGN@)
 pub class @C@ {
     /// The encoding.
@@ -105,7 +106,7 @@ pub class @C@ {
 
     // The arches clang gives __bf16 (fmt_buf.k says why there is no macro),
     // but wasm: there a bf16 value's mere passing calls compiler-rt's
-    // __truncsfbf2 with the wrong signature (P706), a link warning in every
+    // __truncsfbf2 with the wrong signature, a link warning in every
     // program.
     eval if defined!(__SSE2__) || defined!(__aarch64__) || defined!(__arm__)
          || defined!(__riscv) || defined!(__loongarch__) {
@@ -182,26 +183,14 @@ pub class @C@ {
 
     /// The correctly rounded value of a decimal or hex float literal's
     /// digits: what the compiler emits for `1.5@F@`, `0.1` typed `@F@`, and
-    /// so on (EmitIR's float literal). Not for users: `parse` is.
+    /// so on (EmitIR's float literal). Not for users: `from_str` is.
     pub static fn lit_(p: *const __builtin_c_char, n: usize) -> @C@ {
         var r = @C@()
         var v: u512 = 0
-        unsafe { sf_parse_bits(@C@::fmt_(), p as unsafe *const u8 as *const u8, n, &v) }
+        var stop: usize = 0
+        unsafe { sf_parse_bits(@C@::fmt_(), p as unsafe *const u8 as *const u8, n, &v, &stop) }
         r.bits = v@TOSTORE@
         return r
-    }
-
-    /// Parses `s` (decimal, `0x` hex, `inf`, `infinity`, `nan`, an optional
-    /// sign, `_` between digits), correctly rounded, into `*out`; false
-    /// (out untouched) when `s` is not a float.
-    ///
-    /// \note Not `-> @C@?`: a nullable return from a builtin class with
-    /// this alignment does not compile yet (P721).
-    pub static fn parse(const s: string, out: *@C@) -> bool {
-        var v: u512 = 0
-        if !sf_parse_bits(@C@::fmt_(), s.data(), s.size(), &v) { return false }
-        out->bits = v@TOSTORE@
-        return true
     }
 
     /// |self| as text into out[0..cap) (rt/fmt.h's contract: conv 'g',
@@ -211,9 +200,9 @@ pub class @C@ {
         return sf_format_bits(@C@::fmt_(), self.bits@ASW@, out, cap, prec, conv)
     }
 
-    /// Appends self to `b` as an f-string hole, honouring the sign bit of -0.0 and NaN: what
-    /// `{x}` on an `@F@` lowers to (FStringLowering calls `x.fmt_put_(&buf, spec)`; a put on
-    /// FmtBuf would name the type, P723). Precision, width, fill and alignment come from `spec`;
+    /// Appends self to `b` as an f-string hole, keeping the sign of -0.0 (a NaN prints as nan whatever its sign): what
+    /// `{x}` on an `@F@` lowers to (`x.fmt_put_(&buf, spec)`, a method on the value: a put on
+    /// FmtBuf would have to name the type). Precision, width, fill and alignment come from `spec`;
     /// the `e` base selects exponent form, `E` with the upper flag. The shortest form has at
     /// most @RT@ significant digits; a precision gives at most 600.
     pub fn fmt_put_(const self, b: *FmtBuf, spec: u64) {
@@ -317,6 +306,48 @@ pub class @C@ {
     pub static fn epsilon() -> @C@ { return @C@::from_bits(((@BIAS@ - @M@) as @STORE@) << @M@) }
 
     priv inline static fn exp_mask_() -> @STORE@ { return (((1 as @STORE@) << @E@) - 1) << @M@ }
+}
+
+// Text in the forms `sf_parse` reads: decimal, `0x` hex, `inf`,
+// `infinity`, `nan` (any case), an optional sign, `_` between digits;
+// correctly rounded.
+extend @C@ impl FromStr {
+    /// The value `s` spells, or null when it is not a float.
+    static fn from_str(const s: string) -> @C@? {
+        var v: u512 = 0
+        var stop: usize = 0
+        if !sf_parse_bits(@C@::fmt_(), s.data(), s.size(), &v, &stop) {
+            var none: @C@? = null
+            return none
+        }
+
+        var r = @C@()
+        r.bits = v@TOSTORE@
+        return r
+    }
+
+    /// The value `s` spells; raises a `ParseError` at the byte the parse
+    /// stopped at when it is not a float (`Empty` for an empty `s`).
+    static fn try_from_str(const s: string) panic(ParseError) -> @C@ {
+        var v: u512 = 0
+        var stop: usize = 0
+        if !sf_parse_bits(@C@::fmt_(), s.data(), s.size(), &v, &stop) {
+            panic @C@::parse_error_(s, stop)
+        }
+
+        var r = @C@()
+        r.bits = v@TOSTORE@
+        return r
+    }
+}
+
+extend @C@ {
+    /// Why `s` is not a float, the parse having stopped at byte `stop`.
+    priv static fn parse_error_(const s: string, stop: usize) -> ParseError {
+        var at = if stop > (u32::MAX as usize) => u32::MAX else => stop as u32
+        var kind = if s.size() == 0 => ParseErrorKind::Empty else => ParseErrorKind::InvalidChar
+        return ParseError { at: at, kind: kind }
+    }
 }
 
 // --- the same, as methods of the `@F@` type ----------------------------------
@@ -487,9 +518,14 @@ def splice(text, block):
     return text[:i] + block + text[j:]
 
 
+KFMT = None  # --kfmt
+
+
 def kfmt_path():
     import shutil
     import glob
+    if KFMT:
+        return KFMT
     for c in glob.glob(os.path.join(ROOT, 'build', '*', 'debug', 'bin', 'kfmt')):
         return c
     return shutil.which('kfmt')
@@ -506,31 +542,53 @@ def kfmt(text, name):
     with tempfile.TemporaryDirectory() as d:
         p = os.path.join(d, name)
         open(p, 'w').write(text)
-        r = subprocess.run([k, '--stdout', '--normalize-parens', '--call-width=100', p],
+        r = subprocess.run([k, '--stdout', '--normalize-parens', p],
                            capture_output=True, text=True)
-        return r.stdout if r.returncode == 0 and r.stdout else text
+        if r.returncode != 0 or not r.stdout:
+            sys.exit(f'{k} failed on {name}:\n{r.stderr}')
+        return r.stdout
+
+
+def parse_args(doc):
+    """The command line of a generator here; an unknown argument writes nothing."""
+    import argparse
+    p = argparse.ArgumentParser(description=doc,
+                                formatter_class=argparse.RawDescriptionHelpFormatter,
+                                allow_abbrev=False)
+    p.add_argument('--check', action='store_true', help='write nothing; exit 1 if a file is stale')
+    p.add_argument('--kfmt', help='the kfmt to format with (default: a build of it, else PATH)')
+    return p.parse_args()
+
+
+def emit(outs, args):
+    """Formats each of outs (path -> text), then writes the stale ones, or
+    reports them under --check."""
+    global KFMT
+    KFMT = args.kfmt
+    import shutil
+    if not shutil.which(kfmt_path() or ''):
+        sys.exit('no kfmt: name one with --kfmt')
+    stale = []
+    for p, s in outs.items():
+        s = kfmt(s, os.path.basename(p))
+        old = open(p).read() if os.path.exists(p) else None
+        if old != s:
+            stale.append(p)
+            if not args.check:
+                open(p, 'w').write(s)
+    if args.check and stale:
+        print('stale:', *stale)
+        sys.exit(1)
 
 
 def main():
-    if sys.argv[1:] != ['--check']:
-        sys.exit('gen_softfloat.py: the template has no from_str or try_from_str, so writing would remove them; only --check runs')
-    check = '--check' in sys.argv
+    args = parse_args(__doc__)
     outs = {}
     for n in (256, 512):
         outs[os.path.join(NUM, f'f{n}_t.k')] = gen(n)
     tp = os.path.join(NUM, 'softfloat_text.k')
     outs[tp] = splice(open(tp).read(), sfb_block())
-    outs = {p: kfmt(s, os.path.basename(p)) for p, s in outs.items()}
-    stale = []
-    for p, s in outs.items():
-        old = open(p).read() if os.path.exists(p) else None
-        if old != s:
-            stale.append(p)
-            if not check:
-                open(p, 'w').write(s)
-    if check and stale:
-        print('stale:', *stale)
-        sys.exit(1)
+    emit(outs, args)
 
 
 if __name__ == '__main__':

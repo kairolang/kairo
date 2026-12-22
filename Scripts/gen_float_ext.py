@@ -19,7 +19,7 @@ Each method is one line of C++ in the end: a clang builtin (`__builtin_sqrtf`,
 `kairo_rt_fp_*` templates (Kairo cannot call a builtin clang type-checks per
 call, R057E), or `__builtin_bitcast`.
 
-usage: python3 Scripts/gen_float_ext.py [--check]
+usage: python3 Scripts/gen_float_ext.py [--check] [--kfmt PATH]
 """
 import os
 import sys
@@ -27,7 +27,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NUM = os.path.join(ROOT, 'Lib', 'builtin', 'num')
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gen_softfloat import kfmt  # noqa: E402  (the repo's kfmt invocation)
+from gen_softfloat import emit, parse_args  # noqa: E402  (the repo's kfmt invocation)
 
 # The guards: where clang (and Sema) give the type. The same conditions as
 # Lib/builtin/fmt/fmt_buf.k's put_* and the f256 / f512 classes.
@@ -237,7 +237,7 @@ def extend_block(t, d, indent):
 
 HEADER = '''@BANNER@
 ///
-///   \\brief @BRIEF@
+///@BRIEF@
 ///
 ///   \\detail
 @DETAIL@
@@ -348,7 +348,7 @@ def gen_eager():
 ///     num/f128_ext.k, loaded only where `f128` is spelled.
 ///
 ///     Each type's block exists where the type does (the `eval if` guards,
-///     as fmt/fmt_buf.k's put_*). The bodies are clang builtins: sqrt and
+///     as fmt/fmt_buf.k's put_*). The bodies are compiler builtins: sqrt and
 ///     fma by type (`__builtin_sqrtf`, `__builtin_fmal`, ...), the rest
 ///     through the type-generic `kairo_rt_fp_*` templates in
 ///     rt/intrinsics.h (`__builtin_isnan`, `__builtin_fpclassify`,
@@ -363,7 +363,7 @@ def gen_eager():
 ///     (a CRT that sets 53 bits rounds it at f64 precision). NaN results
 ///     are the hardware's (payloads may propagate), not the canonical NaN
 ///     f256 gives.'''
-    parts = [header('float_ext.k', 'The methods of the native float types: `extend f16` .. `extend f80`.',
+    parts = [header('float_ext.k', ' The methods of the native float types: `extend f16` .. `extend f80`.',
                     detail)]
     parts.append('ffi "c++" import "rt/intrinsics.h"\n\nimport base::intrinsics::*\n')
     odd = '\n'.join(('    ' + l) if l else l for l in FMA_ODD.rstrip('\n').split('\n'))
@@ -376,7 +376,7 @@ def gen_eager():
 
 def gen_f128():
     detail = '''///     `extend f128`: the methods every float has (num/float_ext.k has the
-///     others). abs, copysign and the is_* checks are clang builtins
+///     others). abs, copysign and the is_* checks are compiler builtins
 ///     through rt/intrinsics.h's `kairo_rt_fp_*`; sqrt and fma are the
 ///     softfloat engine (num/softfloat.k) at 128 bits, correctly rounded on
 ///     every target (float_ext_soft_ says why not libm), with the engine's
@@ -388,7 +388,7 @@ def gen_f128():
 ///     `f256`). A file that only receives an f128 from elsewhere and never
 ///     names the type has no methods on it; spelling the type anywhere in
 ///     the file (`var x: f128 = ...`) brings them in.'''
-    parts = [header('f128_ext.k', 'The methods of `f128`: `extend f128`.', detail)]
+    parts = [header('f128_ext.k', ' The methods of `f128`: `extend f128`.', detail)]
     parts.append('ffi "c++" import "rt/intrinsics.h"\n\nimport base::intrinsics::*\nimport num::softfloat::*\n')
     # The helper sits inside the guard with the block: it names f128.
     d = TYPES['f128']
@@ -512,7 +512,7 @@ def gen_f8():
 ///
 ///     Loaded with num/Float8.k, for the files that spell one of the types
 ///     (Preprocessor::_add_wide_floats).'''
-    parts = [header('f8_ext.k', 'The methods of the 8-bit floats: `extend f8e4m3`, `extend f8e5m2`.', detail)]
+    parts = [header('f8_ext.k', '   \\brief The methods of the 8-bit floats: `extend f8e4m3`, `extend f8e5m2`.', detail)]
     parts.append('import base::intrinsics::*\nimport num::Float8::*\n')
     for t in ('f8e4m3', 'f8e5m2'):
         parts.append(f8_block(t, F8[t]))
@@ -521,23 +521,12 @@ def gen_f8():
 
 
 def main():
-    check = '--check' in sys.argv
-    outs = {
+    args = parse_args(__doc__)
+    emit({
         os.path.join(NUM, 'float_ext.k'): gen_eager(),
         os.path.join(NUM, 'f128_ext.k'): gen_f128(),
         os.path.join(NUM, 'f8_ext.k'): gen_f8(),
-    }
-    outs = {p: kfmt(s, os.path.basename(p)) for p, s in outs.items()}
-    stale = []
-    for p, s in outs.items():
-        old = open(p).read() if os.path.exists(p) else None
-        if old != s:
-            stale.append(p)
-            if not check:
-                open(p, 'w').write(s)
-    if check and stale:
-        print('stale:', *stale)
-        sys.exit(1)
+    }, args)
 
 
 if __name__ == '__main__':
