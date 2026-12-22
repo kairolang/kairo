@@ -40,6 +40,11 @@ pub eval MAX_BYTES: u64 = 4096  // without the suffix of a backend
 pub eval MAX_STEPS: u64 = 65536 // of a reader, every backreference followed
 pub eval MAX_DEPTH: u64 = 256   // levels a reader has open at once
 
+/// The places one expression may have, a shared operand counted each time it
+/// stands. Above it there is no name: the text of a few nodes would double
+/// with each level.
+pub eval MAX_PLACES: u64 = 65536
+
 /// A counter stops here, far above every limit.
 priv eval COUNT_CAP: u64 = u32::MAX
 
@@ -236,6 +241,7 @@ priv class Encoder {
     pub var  visits:      u64
     pub var  is_readable: bool     ///< no expression of the copy lost its form to `bare`
     priv var identifiers: [string] // of every node of the copy, empty for one with none
+    priv var places:      [u64]    // of every node of the copy, see `_places`
     priv var holes:       bool
 
     pub fn Encoder(self, holes: bool) {
@@ -493,7 +499,39 @@ priv class Encoder {
             default { self.identifiers.push("") }
         }
 
+        self.places.push(self._places(kind, operands))
         return n
+    }
+
+    /// The places of an expression, and of a list with a computed element: the
+    /// node and what stands in it. 0 for anything else, an evaluated value
+    /// included, which is as large as its data. A count stops just past the
+    /// limit, and a node over it stands only inside another such node or an
+    /// `&&` of a clause that is split into its conjuncts.
+    priv fn _places(const self, kind: Kind, const operands: [Node]) panic(Unencodable) -> u64 {
+        var count: u64 = 0
+        for var i: u32 = 0; i < operands.size() as u32; ++i {
+            var n = operands[i as usize]
+            if is_expression_place(kind, i) {
+                count += greater(self.places[n.index as usize], 1)
+            } else if kind == .Aggregate {
+                count += self.places[n.index as usize]
+            } else {
+                self._bounded(n)
+            }
+        }
+
+        if count != 0 && kind != .Computed {
+            count += 1
+        }
+
+        return lesser(count, MAX_PLACES + 1)
+    }
+
+    priv fn _bounded(const self, n: Node) panic(Unencodable) {
+        if self.places[n.index as usize] > MAX_PLACES {
+            panic Unencodable { why: .Expression }
+        }
     }
 
     /// The qualifiers of `operands` from `start` on, by letter.
@@ -560,6 +598,7 @@ priv class Encoder {
                 }
             }
 
+            self._bounded(n) // the sort walks the text of a member
             var low:  usize = 0
             var high: usize = out.size()
             while low < high {

@@ -394,7 +394,7 @@ pub class Tree {
         self._need("scalar", type_, .Type)
         var letter: char = if (self.kind(type_) == .Basic) => (self.entry(type_)->letter)
                            else => '?'
-        if !is_canonical(letter, digits, negative) {
+        if !is_canonical(letter, digits, negative) || (negative && self._has_no_sign(type_)) {
             stop(
                 f"scalar: '{digits}', negative {negative}, is no spelling for a {self._show(type_)}",
             )
@@ -865,6 +865,33 @@ pub class Tree {
         return self.kind(n) == .Nested && self.entry(n)->letter == 'x'
     }
 
+    /// Whether no value of the type is negative: an unsigned integer, `byte`,
+    /// `bool`, `char` or a float. A path, a foreign type, a parameter, a name
+    /// the list lacks, `c_char` and `c_wchar`, which are signed on some
+    /// targets, are not judged.
+    priv fn _has_no_sign(const self, type_: Node) -> bool {
+        match self.kind(type_) {
+            case .Basic {
+                match self.entry(type_)->letter {
+                    case 'a', 's', 'l', 'x', 'n', 'i' {
+                        return false
+                    }
+                    default { return true }
+                }
+            }
+            case .Named {
+                match *self.text(type_) {
+                    case "byte", "u256", "u512", "c_char8", "c_char16", "f16", "bf16", "f80",
+                         "f128", "f256", "f512", "f8e4m3",  "f8e5m2" {
+                        return true
+                    }
+                    default { return false }
+                }
+            }
+            default { return false }
+        }
+    }
+
     priv fn _is_literal(const self, n: Node) -> bool {
         return self.kind(n) == .Scalar || self.kind(n) == .Aggregate
     }
@@ -983,6 +1010,10 @@ pub class Tree {
     priv fn _qualifiers(const self, const what: string, const qualifiers: [Node]) {
         for var i: usize = 0; i < qualifiers.size(); ++i {
             self._need(what, qualifiers[i], .Qualifier)
+            if self.kind(qualifiers[i]) == .Refused {
+                continue
+            }
+
             for var j: usize = 0; j < i; ++j {
                 if self.entry(qualifiers[i])->letter == self.entry(
                     qualifiers[j],
@@ -1101,32 +1132,23 @@ priv fn is_hex(const digits: string) -> bool {
     return true
 }
 
-/// The one spelling of a value. A string is two digits a byte, anything else
-/// has no leading zero, and only a type that can be negative takes a sign.
-/// `letter` is '?' for a type whose letter does not say.
+/// The one spelling of a value's data. A string is two digits a byte, anything
+/// else has no leading zero, and zero takes no sign. `letter` is '?' for a type
+/// that has none.
 priv fn is_canonical(letter: char, const digits: string, negative: bool) -> bool {
     if !is_hex(digits) {
         return false
     }
 
     if letter == 'e' {
-        return !negative && digits.size() % 2 == 0
+        return digits.size() % 2 == 0
     }
 
     if digits == "0" {
         return !negative
     }
 
-    if digits.is_empty() || digits.data()[0] == '0' as u8 {
-        return false
-    }
-
-    match letter {
-        case 'a', 's', 'l', 'x', 'n', 'i', '?' {
-            return true
-        }
-        default { return !negative }
-    }
+    return !digits.is_empty() && digits.data()[0] != '0' as u8
 }
 
 /// "n" before a negative number, the magnitude in hex, "_".
