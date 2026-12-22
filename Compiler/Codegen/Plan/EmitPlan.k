@@ -466,12 +466,12 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// Rows whose ConformanceRow::assoc_rows _witness_row has followed.
     prot var _assoc_seen: [*ConformanceRow]
 
-    /// Memo for param_by_value: (primary, index) -> answer. Pairs, linear
-    /// scan; a build has tens of generic primaries, not thousands.
-    prot var _pbv_key: [u64]
+    /// Memo for param_by_value: _pbv_ids numbers each record asked about,
+    /// _pbv_memo holds the answer per (number, index, held).
+    prot var _pbv_ids:  llvm::DenseMap<u64, u64>
+    prot var _pbv_memo: llvm::DenseMap<u64, u8>
     /// Records _duck_reach has walked, once each.
     prot var _duck_seen: [*Decl]
-    prot var _pbv_val:   [u8]
     prot var _pbv_depth: usize   = 0
 
     pub var entries: [PlanEntry]

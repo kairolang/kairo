@@ -80,6 +80,7 @@ import Support::Ascii::{
     is_ident_char,
     is_ident_start,
 }
+import Support::FileIO::Path::Path
 import Support::NullAddr::is_null_addr
 
 extend Speller {
@@ -161,9 +162,8 @@ extend Speller {
             return LowerTargets::nua_macro() + " "
         }
 
-        var *ci  = self._cg->ctx->ci
-        var msvc = !is_null_addr(ci) && ci->target.env_name == "msvc"
-        return if (msvc) => ("[[msvc::no_unique_address]] ") else => "[[no_unique_address]] "
+        return if (self._cg->opts.msvc) => ("[[msvc::no_unique_address]] ")
+               else => "[[no_unique_address]] "
     }
 
     /// The member declaration of the `@overlap` field `f`
@@ -568,28 +568,10 @@ extend Speller {
             return "_"
         }
 
-        var path = tu->ctx->sm->get_filename(tu->fid)
-        // basename, then drop the extension.
-        var start: usize = 0
-        for var i: usize = 0; i < path.size(); ++i {
-            if path.data()[i] == ('/' as u8) || path.data()[i] == ('\\' as u8) {
-                start = i + 1
-            }
-        }
-
-        var end = path.size()
-        for var i: usize = start; i < path.size(); ++i {
-            if path.data()[i] == ('.' as u8) {
-                end = i
-                break
-            }
-        }
-
+        // Only the extension comes off, as for an object's name: `a.v1.k` and
+        // `a.v2.k` are two namespaces, and a dotfile keeps a name.
         return Speller::cxx_segment(
-            string(
-                unsafe (((path.data() as unsafe *const u8) + start) as *const u8),
-                end - start,
-            ),
+            Path::stem_of(tu->ctx->sm->get_filename(tu->fid)),
         )
     }
 

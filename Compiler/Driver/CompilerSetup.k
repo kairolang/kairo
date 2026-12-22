@@ -910,7 +910,8 @@ extend CompilerInstance {
         )
 
         // The library tests one name per family: every gnueabihf, gnux32,
-        // gnuabi64 ... spelling is gnu, every musl* is musl, eabihf is eabi.
+        // gnuabi64 ... spelling is gnu, every musl* is musl, eabihf is eabi, and
+        // a versioned msvc (msvc19.30.0) is msvc.
         var env_e = env_tt.getEnvironment()
         if env_tt.isGNUEnvironment() {
             env_nm = "gnu"
@@ -918,6 +919,8 @@ extend CompilerInstance {
             env_nm = "musl"
         } else if env_e == llvm::Triple::EABIHF {
             env_nm = "eabi"
+        } else if env_e == llvm::Triple::MSVC {
+            env_nm = "msvc"
         }
 
         if env_nm.is_empty() {
@@ -1141,6 +1144,29 @@ extend CompilerInstance {
             inv->codegen.profile_use.copy(),
             base,
         )
+    }
+
+    /// The name the debug info gives the C++ integer type `t` (`unsigned long`).
+    /// Only the types a target's size_t / ptrdiff_t can be other than the
+    /// fixed-width pair; "" for the rest.
+    priv static fn _cxx_int_name(t: clang::TargetInfo::IntType) -> string {
+        if t == clang::TargetInfo::UnsignedLong {
+            return "unsigned long"
+        }
+
+        if t == clang::TargetInfo::SignedLong {
+            return "long"
+        }
+
+        if t == clang::TargetInfo::UnsignedInt {
+            return "unsigned int"
+        }
+
+        if t == clang::TargetInfo::SignedInt {
+            return "int"
+        }
+
+        return ""
     }
 
     /// The toolchain prefix: the directory above the one this binary is in
@@ -2485,7 +2511,12 @@ extend CompilerInstance {
             t->int64_is_long      = t->pointer_width == 64 && !tt.isOSWindows()
             t->usize_is_fixed     = !tt.isOSDarwin()
             t->isize_is_fixed     = !tt.isOSDarwin()
-            t->wchar_bits         = if (tt.isOSWindows()) => (16) else => 32
+            if tt.isOSDarwin() {
+                t->size_type_cxx    = "unsigned long"
+                t->ptrdiff_type_cxx = "long"
+            }
+
+            t->wchar_bits = if (tt.isOSWindows()) => (16) else => 32
             t->long_bits = if (tt.isOSWindows() || t->pointer_width != 64) => (32) else => 64
             return
         }
@@ -2525,6 +2556,17 @@ extend CompilerInstance {
 
         t->usize_is_fixed = ti->getSizeType() == want_u
         t->isize_is_fixed = ti->getPtrDiffType(clang::LangAS::Default) == want_s
+        if !t->usize_is_fixed {
+            t->size_type_cxx = CompilerInstance::_cxx_int_name(
+                ti->getSizeType(),
+            )
+        }
+
+        if !t->isize_is_fixed {
+            t->ptrdiff_type_cxx = CompilerInstance::_cxx_int_name(
+                ti->getPtrDiffType(clang::LangAS::Default),
+            )
+        }
 
         var *fmt          = &ti->getLongDoubleFormat()
         var is_x87        = fmt == &llvm::APFloat::x87DoubleExtended()

@@ -1001,7 +1001,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
             }
 
             var name = msg[i..j].copy()
-            var k    = builtin_for_cxx(name)
+            var k    = builtin_for_cxx(name, "", "")
             if k == BuiltinKind::COUNT {
                 out.push_str(name)
             } else {

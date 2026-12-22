@@ -100,6 +100,9 @@ pub class EmitOptions {
     pub var stack_budget: u64 = 0
     /// The triple the C++ is compiled for; "" before the driver resolved it.
     pub var target_triple: string = ""
+    /// The C++ is compiled for the Microsoft C++ ABI (an `msvc`
+    /// environment, with or without a version after it).
+    pub var msvc: bool = false
     /// The objects are linked into an executable here (no --shared, no -c):
     /// every Kairo TU lands in it, so a user `thread` global's offset from
     /// the thread pointer is a link-time constant (Speller::tls_model).
@@ -223,6 +226,7 @@ pub class CodegenContext {
         if !is_null_addr(ctx->ci) {
             self.opts.warn_unproven_shift = ctx->ci->diag.wshift_count_unproven
             self.opts.target_triple  = ctx->ci->target.effective_triple.copy()
+            self.opts.msvc           = ctx->ci->target.ms_abi()
             self.opts.exe_link       = !ctx->ci->linker.shared && !ctx->ci->linker.compile_only
             self.opts.elf            = ctx->ci->target.object_format_kind == ObjectFormat::Elf
             self.opts.wasm           = ctx->ci->target.object_format_kind == ObjectFormat::Wasm

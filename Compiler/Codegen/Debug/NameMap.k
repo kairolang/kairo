@@ -89,6 +89,7 @@ import Sema::Type::TypeUtil::{
     RecordPaths,
     TypeUtil,
 }
+import Support::NullAddr::is_null_addr
 
 /// Every record a Kairo file of the build declares, by the C++ name the
 /// Speller gives it (`::builtin::containers::vector::Vector`): the join
@@ -328,6 +329,21 @@ class DebugNamer {
 
     /// # Types
 
+    /// The builtin the debug-info type name `cxx` is (builtin_for_cxx), or COUNT.
+    /// `usize` is named here where this target's size_t is a type of its own.
+    priv fn _builtin_of(self, const cxx: string) -> BuiltinKind {
+        var *ci = self._sc->ctx->ci
+        if is_null_addr(ci) {
+            return builtin_for_cxx(cxx, "", "")
+        }
+
+        return builtin_for_cxx(
+            cxx,
+            ci->target.size_type_cxx,
+            ci->target.ptrdiff_type_cxx,
+        )
+    }
+
     /// The C++ name of segment `i` and the scopes around it: `::a::b::C`.
     /// "" when a scope is not a plain name (a function, a closure).
     priv fn _key(self, t: *kairo::dbg::NameTree, i: i32) -> string {
@@ -480,7 +496,7 @@ class DebugNamer {
 
         var text = kairo::std::from_std_string<string>(t->text(i))
         if t->parent(i) < 0 && !t->has_args(i) {
-            var b = builtin_for_cxx(text)
+            var b = self._builtin_of(text)
             if b != BuiltinKind::COUNT {
                 return self._sc->types->builtin(b)
             }
@@ -577,7 +593,7 @@ class DebugNamer {
         }
 
         if kairo::dbg::Edit::is_basic(ty) {
-            var b = builtin_for_cxx(
+            var b = self._builtin_of(
                 kairo::std::from_std_string<string>(
                     kairo::dbg::Edit::name_of(ty),
                 ),
@@ -1185,7 +1201,7 @@ class DebugNamer {
         // Base types: each gets a Kairo-spelled twin the Kairo declarations use.
         for var i: usize = 0; i < ed->basic_count(); ++i {
             var unsafe *b = ed->basic(i)
-            var k = builtin_for_cxx(
+            var k = self._builtin_of(
                 kairo::std::from_std_string<string>(
                     kairo::dbg::Edit::name_of(b),
                 ),

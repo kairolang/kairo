@@ -643,6 +643,7 @@ cli/driver/emit_kinds_coroutine_lto.k	drv.pipeline	drv.link,cg.backend
 cli/driver/emit_set_link_rule.k	drv.pipeline	drv.cli,drv.link
 cli/driver/emit_values.k	drv.cli	drv.pipeline
 cli/driver/emit_with_link.k	drv.pipeline	drv.link,cg.backend
+cli/driver/env_macro_msvc_versioned.k	target.windows	drv.cli
 cli/driver/flag_value_forms.k	drv.cli	drv.pipeline
 cli/driver/freestanding_bare_flags.k	target.freestanding	mod.prelude,link.core,drv.target
 cli/driver/freestanding_keeps_libraries.k	target.freestanding	mod.prelude,link.core,os.raw
@@ -1606,6 +1607,7 @@ codegen/emit_headers_witness_bound.k	cxx.view	iface.witnesses,iface.conformance
 codegen/emit_kinds.k	cg.backend	drv.pipeline,drv.cli
 codegen/emit_many_tokens_one_anchor.k	pp.macros	source.locations,cg.core
 codegen/empty_tu/main.k	cg.plan	mod.import-forms,cxx.view
+codegen/entry_stem_dotted.k	cxx.view	mod.paths
 codegen/enums/adt_factories_header.k	cxx.view	enum.adt
 codegen/enums/cast_into_any_int_run.k	conv.casts	enum.plain,panic.crash
 codegen/enums/closed_enum_cast.k	conv.casts	enum.plain,panic.crash
@@ -2479,6 +2481,7 @@ codegen/move_transfer.k	life.special-members	move.check,cxx.args,cxx.calls
 codegen/move_transfer_sites.k	life.special-members	ops.subscript,ops.overloading,generics.instantiation
 codegen/native_headers_run.k	cxx.headers	panic.crash
 codegen/nested_instance_modules/app.k	generics.instantiation	mod.import-forms,cg.plan
+codegen/nested_type_cycle.k	cg.plan	types.cycles
 codegen/nested_type_owner_complete.k	cg.plan	types.cycles,resolve.members
 codegen/never_fn_value_call.k	panic.sets	closures,cg.options
 codegen/no_unwind.k	cxx.exceptions	attrs,cxx.view,cxx.calls
@@ -2873,6 +2876,7 @@ codegen/relocatable/trait.k	layout.relocatable	intrinsics
 codegen/relocatable/transfer_in_class.k	life.special-members	layout.relocatable
 codegen/relocatable/windows.k	target.windows	layout.relocatable
 codegen/relocatable/windows_msvc.k	target.windows	layout.relocatable
+codegen/relocatable/windows_msvc_versioned.k	target.windows	layout.relocatable,layout.zst
 codegen/relocatable_attr.k	layout.relocatable	attrs
 codegen/repeat_literal_ctor_struct_run.k	arrays	expr.literals
 codegen/requirement_returns_nullable_self.k	iface.conformance	null.operators
@@ -3339,7 +3343,9 @@ codegen/zst/requires_sizeof_record_run.k	generics.specialization	layout.zst,requ
 codegen/zst/step_effects_run.k	layout.zst	ptr.kinds,generics.instantiation
 codegen/zst/union_run.k	layout.zst	class.unions
 codegen/zst/vector_run.k	layout.zst	lib.vector
+codegen/zst/vtable_or_base_instance_run.k	layout.zst	class.virtual,generics.instantiation
 debugger/break_on_fn_line.k	cg.options	cg.core,enum.adt
+debugger/darwin_usize_name.k	dbg.info	cg.options
 debugger/debug_info_compile_unit.k	dbg.info	cg.options,opt.pipeline
 debugger/debug_info_hidden.k	dbg.info	opt.pipeline
 debugger/debug_info_kcc_host.k	dbg.info	tools.kcc,interop.include-k

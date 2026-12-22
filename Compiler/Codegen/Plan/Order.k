@@ -511,8 +511,8 @@ extend EmitPlan {
         }
     }
 
-    /// Stable topological sort on Complete edges. Nothing takeable means a
-    /// by-value cycle sema should have rejected (TypeCycleCheck): assert.
+    /// Stable topological sort on Complete edges. A cycle of them has no order,
+    /// which is an ICE: by-value cycles are TypeCycleCheck's to reject.
     ///
     /// Each round takes the LOWEST-index entry none of whose untaken entries it
     /// needs. The edges are asked once each (n^2 _entry_needs calls, each a walk
@@ -597,23 +597,30 @@ extend EmitPlan {
 
             if picked == usize::MAX {
                 // A cycle through an early item (Compiler/Spec/Eval.md#value-nodes) is EvalUsageChecking's
-                // to report; one of records alone, TypeCycleCheck's.
+                // to report.
+                var stuck = usize::MAX
                 for var i: usize = 0; i < n; ++i {
-                    if taken[i] == 0 && (v)[i].eval_item != &null {
+                    if taken[i] != 0 {
+                        continue
+                    }
+
+                    if (v)[i].eval_item != &null {
                         self._ice(
                             unwrap!(v[i].decl)->range,
                             "EmitPlan: no order defines the eval items a declaration's type computes from ahead of it; EvalUsageChecking::_check_order should have reported the cycle",
                         )
                     }
-                }
-            }
 
-            eval if !defined!(NDEBUG) {
-                if !(picked != usize::MAX) {
-                    kairo::std::ice_fail(
-                        r"EmitPlan: Complete-edge cycle in tier 1; TypeCycleCheck should have rejected this in sema",
-                    )
+                    if stuck == usize::MAX {
+                        stuck = i
+                    }
                 }
+
+                // In every build: there is no entry to take.
+                self._ice(
+                    unwrap!(v[stuck].decl)->range,
+                    "EmitPlan: no order defines these declarations; each needs another of them complete first",
+                )
             }
 
             taken[picked] = 1
@@ -701,8 +708,13 @@ extend EmitPlan {
 
             var want: u8    = if ((*pending)[at] == 0) => 2 else => 1
             var next: usize = 0
-            while (*taken)[next] != 0 || (*needs)[at * n + next] != want {
+            while next < n && ((*taken)[next] != 0 || (*needs)[at * n + next] != want) {
                 next += 1
+            }
+
+            // `pending` out of step with `needs`: no pick, so the caller ICEs.
+            if next == n {
+                return usize::MAX
             }
 
             at = next

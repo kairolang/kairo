@@ -244,6 +244,12 @@ pub fn zst_verdict(t: *Type?, depth: u32 = 0) -> ZstVerdict {
         return ZstVerdict::PerInstance
     }
 
+    // an instance lists no base and no method of its own, so its pattern says
+    // whether it holds a vtable pointer or a base
+    if !zst_record_eligible(representative(decl_pattern(rt->decl))) {
+        return ZstVerdict::No
+    }
+
     // a field typed by one of the pattern's own parameters reads its argument
     if rt->args.size() > 0
         || decl_is_instance(rt->decl)

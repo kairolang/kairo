@@ -1158,11 +1158,22 @@ pub fn builtin_info(b: BuiltinKind) -> *BuiltinInfo {
 }
 
 /// The builtin whose C++ spelling is `cxx` (builtin_info's `cxx`, as clang
-/// prints the type), or COUNT. The pointer-width pair is skipped: where it
-/// is a C++ type of its own nothing folds it, and where it is not, the
-/// fixed-width kind of the same spelling is the one name every unit can
-/// agree on.
-pub fn builtin_for_cxx(const cxx: string) -> BuiltinKind {
+/// prints the type), or COUNT. The pointer-width pair is skipped in the
+/// table: where it is not a C++ type of its own, the fixed-width kind of the
+/// same spelling is the one name every unit can agree on. Where it is
+/// (Target::size_type_cxx / ptrdiff_type_cxx, "" otherwise), that name is
+/// the pair's and nothing else's.
+pub fn builtin_for_cxx(const cxx:         string,
+                       const size_cxx:    string,
+                       const ptrdiff_cxx: string) -> BuiltinKind {
+    if !size_cxx.is_empty() && cxx == size_cxx {
+        return BuiltinKind::USize
+    }
+
+    if !ptrdiff_cxx.is_empty() && cxx == ptrdiff_cxx {
+        return BuiltinKind::ISize
+    }
+
     var n = (BuiltinKind::COUNT as u8 as usize)
     for var i: usize = 0; i < n; ++i {
         var k = ((i as u8) as BuiltinKind)

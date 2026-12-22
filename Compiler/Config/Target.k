@@ -303,6 +303,19 @@ pub class TargetOptions {
     /// ptrdiff_t is the same C++ type as i<pointer_width>.
     pub var isize_is_fixed: bool = true
 
+    /// Where size_t / ptrdiff_t is a C++ type of its own (the two flags above are
+    /// false), its name as the debug info spells it (`unsigned long`, `long`):
+    /// the one name builtin_for_cxx reads back as `usize` / `isize`. "" while the
+    /// type is the fixed-width one, or unfilled.
+    pub var size_type_cxx:    string = ""
+    pub var ptrdiff_type_cxx: string = ""
+
+    /// The Microsoft C++ ABI: an `msvc` environment, with or without a
+    /// version after it (`x86_64-pc-windows-msvc19.30.0`).
+    pub fn ms_abi(const self) -> bool {
+        return self.env_name.starts_with("msvc")
+    }
+
     /// What a diagnostic should call the target. The effective triple, or an
     /// explicit "not resolved" rather than an empty string, which in an error
     /// message reads as a compiler bug.

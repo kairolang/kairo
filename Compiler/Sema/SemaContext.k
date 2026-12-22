@@ -1513,20 +1513,12 @@ pub class SemaContext {
         return ci->target.triple.copy()
     }
 
-    /// The compile targets the Microsoft C++ ABI (an `-msvc` triple): its
+    /// The compile targets the Microsoft C++ ABI (TargetOptions::ms_abi): its
     /// parameter destruction differs from Itanium's. Bit-fields are
     /// ms_bitfields' question, true on more targets.
     pub fn ms_abi(self) -> bool {
         var *ci = self.ctx->ci
-        if is_null_addr(ci) {
-            return false
-        }
-
-        if ci->target.effective_triple.size() > 0 {
-            return ci->target.effective_triple.ends_with("-msvc")
-        }
-
-        return ci->target.triple.ends_with("-msvc")
+        return !is_null_addr(ci) && ci->target.ms_abi()
     }
 
     /// Bit-fields are laid out by Microsoft's rule: every `-msvc` target,

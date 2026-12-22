@@ -553,7 +553,7 @@ extend Speller {
 
     /// The C++ is compiled for the Microsoft C++ ABI.
     fn ms_abi(self) -> bool {
-        return self._cg->opts.target_triple.ends_with("-msvc")
+        return self._cg->opts.msvc
     }
 
     /// Copy or move constructor `f` of `owner` is spelled as two: a

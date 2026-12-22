@@ -189,16 +189,15 @@ extend EmitPlan {
 
         // One question per record: an ADT asked as its enum or as its layout
         // record is the same one, so it gets one memo key.
-        var *p? = self.layout_decl(prim)
-        var key = ((if (p != null) => (unwrap!(p) as usize) else => (0 as usize)) as u64) << 8 ^ (idx as u64)
-        if held {
-            key ^= (1 as u64) << 63
-        }
-
-        for var i: usize = 0; i < self._pbv_key.size(); ++i {
-            if self._pbv_key[i] == key {
-                return self._pbv_val[i] != 0
-            }
+        var *p?  = self.layout_decl(prim)
+        var addr = ((if (p != null) => (unwrap!(p) as usize) else => (0 as usize)) as u64)
+        // The record's ordinal, not its address: ordinal, index and `held`
+        // fit one key with no two questions alike and no DenseMap sentinel.
+        var id = self._pbv_ids.try_emplace(addr, self._pbv_ids.size() as u64).first->second
+        var key = id << 33 | (idx as u64) << 1 | (if (held) => (1 as u64) else => (0 as u64))
+        var hit = self._pbv_memo.find(key)
+        if hit != self._pbv_memo.end() {
+            return hit->second != 0
         }
 
         if self._pbv_depth > 32 {
@@ -208,8 +207,7 @@ extend EmitPlan {
         self._pbv_depth += 1
         var ans = self._param_by_value_walk(p, idx, held)
         self._pbv_depth -= 1
-        self._pbv_key.push(key)
-        self._pbv_val.push(ans as u8)
+        self._pbv_memo.try_emplace(key, ans as u8)
         return ans
     }
 
