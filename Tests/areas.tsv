@@ -2609,6 +2609,7 @@ codegen/nullable/narrowed_move_only_return_run.k	move.check	null.narrowing,life.
 codegen/nullable/narrowed_operands.k	null.narrowing	ops.builtin,expr.calls
 codegen/nullable/nonnull_safe_ptr_ir.k	cg.options	ptr.kinds,cg.core,null.operators
 codegen/nullable/nonnull_safe_ptr_run.k	cg.options	ptr.kinds,cg.core,null.operators
+codegen/nullable/nonnull_volatile_run.k	cg.options	ptr.kinds,cg.core,null.operators
 codegen/nullable/null_cast_to_nullable.k	null.operators	conv.casts
 codegen/nullable/null_compare.k	null.operators	ptr.kinds,ops.overloading
 codegen/nullable/null_pointer_targets.k	ptr.kinds	null.operators
@@ -2630,6 +2631,7 @@ codegen/nullable/ported/nullable_move_only_transfer.k	move.check	null.operators,
 codegen/nullable/ported/operators_run.k	null.operators	ops.semantics,lower.sequencing
 codegen/nullable/ported/return_narrowed_move_only.k	move.check	null.narrowing,null.operators
 codegen/nullable/ported/unwrap_trap_run.k	null.operators	panic.crash
+codegen/nullable/ptr_param_cycle/main.k	cg.options	ptr.kinds,mod.import-forms
 codegen/nullable/related_compare_dependent_run.k	null.operators	ptr.kinds,generics.unbounded,generics.instantiation
 codegen/nullable/related_compare_run.k	null.operators	ptr.kinds,conv.casts,generics.unbounded
 codegen/nullable/safe_access.k	null.operators	ptr.kinds,lower.sequencing

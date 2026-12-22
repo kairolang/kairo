@@ -1221,13 +1221,13 @@ extend Speller {
 
     /// A safe `*T` (nonnull_pointer) whose pointee has a size and an
     /// alignment Sema knows: no `void`, no zero-sized type (its pointer may
-    /// dangle at any address), no interface, no array whose extent is open,
-    /// run-time or a generic value. C++ may still not have completed an
-    /// imported pointee; the helper tests that (LowerTargets::sized_ptr).
+    /// dangle at any address), no interface, no instance of a C++ template,
+    /// no array whose extent is open, run-time or a generic value. C++ may
+    /// still not have completed the pointee where it is used; the helpers
+    /// test that (LowerTargets::is_known).
     ///
     /// `kairo_only`: also no pointee that C++ defines (an imported record,
-    /// or an array of one). Such a type may be incomplete where the
-    /// definition is written, and a parameter attribute cannot test for that.
+    /// or an array of one).
     static fn sized_pointer(t: *Type?, kairo_only: bool = false) -> bool {
         return Speller::sized_pointer_pointee(t, kairo_only) != &null
     }
@@ -1266,10 +1266,26 @@ extend Speller {
         }
 
         if isa_and_present<RecordType>(c) {
-            var *d? = cast<RecordType>(unwrap!(c))->decl
-            return d != &null
-                && d->kind != DeclKind::InterfaceDecl
-                && !(kairo_only && DeclFacts::decl_is_imported(d))
+            var *r  = cast<RecordType>(unwrap!(c))
+            var *d? = r->decl
+            if d == &null || d->kind == DeclKind::InterfaceDecl {
+                return false
+            }
+
+            // A C++ template instance, or a record in one: its size is asked
+            // for by instantiating it, which may be an error of its own (a
+            // field of a type C++ has only declared), and no test in C++
+            // turns that error into an answer.
+            var cxx      = DeclFacts::decl_is_imported(d)
+            var instance = r->args.size() > 0 || r->outer != &null
+            var *o?      = d
+            while o != &null {
+                instance = instance || DeclFacts::decl_is_instance(o)
+                cxx      = cxx || DeclFacts::decl_is_cxx_instance(o)
+                o        = DeclFacts::decl_type_owner(o)
+            }
+
+            return !(cxx && (kairo_only || instance))
         }
 
         var *a? = dyn_cast_if_present<FixedArrayType>(c)

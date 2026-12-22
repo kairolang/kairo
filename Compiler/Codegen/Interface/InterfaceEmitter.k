@@ -1188,7 +1188,38 @@ pub class InterfaceEmitter {
         if !self.written.has(HelperBlock::NonNull)
             && (self._cg->opts.nonnull_ptrs || self._cg->opts.align_ptrs) {
             self._cg->out()->unanchored(true)
+            // Under a guard of its own and with no option in it: two headers
+            // built with different options can meet in one file, and the one
+            // that comes second may be the only one to use param_align.
             if header {
+                self._cg->out()->directive(
+                    self._tu_at(),
+                    "#ifndef " + LowerTargets::is_known_guard(),
+                )
+
+                self._cg->out()->directive(
+                    self._tu_at(),
+                    "#define " + LowerTargets::is_known_guard(),
+                )
+            }
+
+            var z  = "decltype(sizeof(0))"
+            var kn = LowerTargets::is_known()
+            var pa = LowerTargets::param_align()
+            self._cg->out()->spell(
+                self._tu_at(),
+                "template <class T> inline constexpr bool " + kn + " = requires { sizeof(T); }; template <class T> requires (!__is_same(T, __remove_cv(T))) inline constexpr bool " + kn + "<T> = " + kn + "<__remove_cv(T)>; template <template <class, " + z + "> class A, class E, " + z + " N> requires (!" + kn + "<E>) inline constexpr bool " + kn + "<A<E, N>> = false;",
+            )
+
+            self._cg->out()->brk()
+            self._cg->out()->spell(
+                self._tu_at(),
+                "template <class T> inline constexpr " + z + " " + pa + " = 1; template <class T> requires " + kn + "<T> inline constexpr " + z + " " + pa + "<T> = alignof(T);",
+            )
+
+            self._cg->out()->brk()
+            if header {
+                self._cg->out()->directive(self._tu_at(), "#endif")
                 self._cg->out()->directive(
                     self._tu_at(),
                     "#ifndef " + LowerTargets::nonnull_ptr_guard(),
@@ -1218,12 +1249,13 @@ pub class InterfaceEmitter {
             }
 
             if self._cg->opts.nonnull_ptrs {
-                facts += "__builtin_assume_dereferenceable(p, sizeof(T)); "
+                // the builtin takes no volatile pointer
+                facts += "__builtin_assume_dereferenceable(const_cast<const void*>(static_cast<const volatile void*>(p)), sizeof(T)); "
             }
 
             self._cg->out()->spell(
                 self._tu_at(),
-                "template <bool Align = true, class T> [[gnu::always_inline]] constexpr T* " + LowerTargets::sized_ptr() + "(T* p) noexcept { if constexpr (requires { sizeof(T); }) { if (!__builtin_is_constant_evaluated()) { " + facts + "} } return p; }",
+                "template <bool Align = true, class T> [[gnu::always_inline]] constexpr T* " + LowerTargets::sized_ptr() + "(T* p) noexcept { if constexpr (::" + kn + "<T>) { if (!__builtin_is_constant_evaluated()) { " + facts + "} } return p; }",
             )
 
             self._cg->out()->brk()

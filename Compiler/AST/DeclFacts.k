@@ -560,6 +560,12 @@ pub fn decl_is_imported(d: *Decl?) -> bool {
     return false
 }
 
+/// `d` is an instance of a C++ template, filled or not: only a successful fill
+/// marks the instance itself as imported.
+pub fn decl_is_cxx_instance(d: *Decl?) -> bool {
+    return decl_is_instance(d) && decl_is_imported(decl_instantiated_from(d))
+}
+
 /// `d` is written with a foreign linkage (`ffi "c"` / `ffi "c++"`, alone or
 /// in an `ffi { }` block, which stamps every child): C or C++ owns its
 /// spelling.

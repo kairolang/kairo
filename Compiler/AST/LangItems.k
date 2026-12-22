@@ -4307,7 +4307,8 @@ pub class LowerTargets {
         return "__kairo_nn"
     }
 
-    /// The header guard around nonnull_ptr and sized_ptr.
+    /// The header guard around nonnull_ptr and sized_ptr, whose text
+    /// follows the options of the file that writes them.
     pub static fn nonnull_ptr_guard() -> string {
         return "__KAIRO_NONNULL"
     }
@@ -4320,6 +4321,27 @@ pub class LowerTargets {
     /// completed, and any constant evaluation, get nothing.
     pub static fn sized_ptr() -> string {
         return "__kairo_ps"
+    }
+
+    /// `::__kairo_kn<T>`: C++ has completed T at the first use in the file.
+    /// It has not where T is a record of an import cycle and the file only
+    /// passes its pointer on. An array record of such an element is answered
+    /// from the element: `sizeof` would instantiate the record, which is an
+    /// error. An instance of a C++ template has no such answer
+    /// (Speller::sized_pointee leaves it out).
+    pub static fn is_known() -> string {
+        return "__kairo_kn"
+    }
+
+    /// The header guard around is_known and param_align, which read the same
+    /// under every option.
+    pub static fn is_known_guard() -> string {
+        return "__KAIRO_KNOWN"
+    }
+
+    /// `::__kairo_pa<T>`: T's alignment, or 1 where T is not is_known.
+    pub static fn param_align() -> string {
+        return "__kairo_pa"
     }
 
     /// The runtime's crash entry with a message (Lib/rt/crash.h): writes it

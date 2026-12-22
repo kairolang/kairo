@@ -76,6 +76,7 @@ import AST::DeclFacts::{
     decl_extension_pattern,
     decl_instantiated,
     decl_instantiated_from,
+    decl_is_cxx_instance,
     decl_is_imported,
     decl_is_instance,
     decl_name_tok,
@@ -1424,7 +1425,7 @@ pub class MemberLookup {
     /// own instantiation, imported), not from substituting into the pattern.
     /// Public because M2 is the other reader.
     static fn filled_by_clang(d: *Decl?) -> bool {
-        return decl_is_instance(d) && decl_is_imported(decl_instantiated_from(d))
+        return decl_is_cxx_instance(d)
     }
 
     static fn primary_is_imported(p: *Decl?) -> bool {

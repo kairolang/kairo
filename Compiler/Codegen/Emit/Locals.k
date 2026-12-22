@@ -735,7 +735,7 @@ extend EmitIR {
     /// The pointee of `p`, a by-value safe `*T` parameter of `f` whose
     /// alignment is stated on the parameter (_align_attr) in an optimized
     /// build, or null. A pointee that C++ defines is left to the helper in
-    /// the body, which tests that the type is complete.
+    /// the body (LowerTargets::sized_ptr).
     prot fn _align_param(self, f: *FunctionDecl, p: *ParamDecl?) -> *Type? {
         if !self._cg->opts.align_ptrs
             || p == &null
@@ -749,18 +749,20 @@ extend EmitIR {
         return Speller::sized_pointer_pointee(p->type_, true)
     }
 
-    /// `__attribute__((align_value(alignof(T))))` after a parameter that
+    /// `__attribute__((align_value(::__kairo_pa<T>)))` after a parameter that
     /// _align_param names, or "". LLVM gets `align N` on the argument, with
-    /// no instruction in the body. Written on the definition only: there the
-    /// pointee is complete, which a declaration in a record's own body
-    /// cannot rely on.
+    /// no instruction in the body. Written on the definition only: a
+    /// declaration can stand in a record's own body, before the pointee is
+    /// complete, and param_align keeps the first answer it gives.
     prot fn _align_attr(self, f: *FunctionDecl, p: *ParamDecl?) -> string {
         var *t? = self._align_param(f, p)
         if t == &null {
             return ""
         }
 
-        return " __attribute__((align_value(alignof(" + self._spell.decl(t, "") + "))))"
+        return " __attribute__((align_value(::" + LowerTargets::param_align() + "<" + self._spell.type_specifier(
+            t,
+        ) + ">)))"
     }
 
     /// The guards of the parameters `f`'s body consumes, first in the body
