@@ -1,5 +1,6 @@
 // An entry ktextract cannot write in full (a full disk, a file size limit) is
-// an error, not an extracted file. inputs/write_error.py sets the limit.
+// an error that leaves neither a part of it nor a changed file.
+// inputs/write_error.py sets the limit.
 
 fn main() -> i32 { return 0 }
 
@@ -12,3 +13,8 @@ fn main() -> i32 { return 0 }
 // CHECK-NOT: extracted:
 // CHECK: Error: failed to write data for 'big'
 // CHECK-NOT: files written
+// CHECK: left: []
+// CHECK: exit 1
+// CHECK: Error: failed to write data for 'big'
+// CHECK-NEXT: left: ['big']
+// CHECK-NEXT: big holds 'orig'

@@ -24,6 +24,7 @@ import sys::error::*
 import sys::fs
 import sys::handle
 import sys::os_str::*
+import sys::rand
 
 // The f-string formatter knows Kairo strings, not a C string: given one it
 // prints the type and address. Every path from the command line or the
@@ -34,7 +35,7 @@ fn ctext(p: unsafe *const c_char) -> string {
 
 // ASCII case-folded compare of the n bytes at start against an upper-case
 // literal of the same length.
-fn eq_fold(bytes: *const u8, start: usize, n: usize, upper: string) -> bool {
+fn eq_fold(bytes: *const u8, start: usize, n: usize, const upper: string) -> bool {
     if upper.size() != n {
         return false
     }
@@ -192,8 +193,9 @@ fn is_separator(c: u8) -> bool {
     }
 }
 
-// The destination is the caller's own path: links in it are followed.
-fn open_destination(path: OsStr) -> handle::Handle? {
+// The destination is the caller's own path: links in it are followed. Null
+// after printing why it cannot be opened.
+fn open_destination(path: OsStr, const shown: string) -> handle::Handle? {
     const bytes: [const u8;] = path.bytes()
     for var i: usize = 1; i <= bytes.size(); ++i {
         if i == bytes.size() || is_separator(bytes[i]) {
@@ -204,7 +206,17 @@ fn open_destination(path: OsStr) -> handle::Handle? {
         }
     }
 
-    return try fs::open(path, fs::OpenOptions { directory: true }) catch => null
+    try {
+        return fs::open(path, fs::OpenOptions { directory: true })
+    } catch e: PermissionDenied {
+        io::println(
+            f"Error: cannot open '{shown}': reading the folder is not permitted",
+        )
+    } catch {
+        io::println(f"Error: cannot create '{shown}'")
+    }
+
+    return null
 }
 
 // One directory step. create_dir_at reports whatever is already there, a link
@@ -334,8 +346,79 @@ fn open_parent(top:          handle::RawHandle,
     return dir
 }
 
-// Truncates or creates 'leaf' in 'dir', never through a link, and fills it.
-// False after printing why.
+// The permission bits of the file that replaces 'leaf': those of the regular
+// file there now, without set-user-id, set-group-id and sticky. The open applies
+// the umask to them (0775 under umask 022 gives 0755), and no call sets a mode
+// through a handle. WASI reports no bits, so nothing is carried over there.
+fn mode_for(dir: handle::RawHandle, leaf: OsStr) -> u16 {
+    eval if !defined!(__wasi__) {
+        try {
+            var old = fs::metadata_at(dir, leaf, false)
+            if old.file_type == fs::FileType::File {
+                return old.mode & (0o777 as u16)
+            }
+        } catch { }
+    }
+
+    return 0o666
+}
+
+priv eval TEMP_TRIES: u32 = 4
+
+// A new file in 'dir' under a name of its own, given in 'temp', or null. The
+// name holds 64 random bits, so neither a file left there nor an archive entry
+// can be expected to have it, and create_new refuses one that does.
+fn create_temp(dir: handle::RawHandle, mode: u16, @inout temp: string) -> handle::Handle? {
+    var random: [u8; 8]
+    for var n: u32 = 0; n < TEMP_TRIES; ++n {
+        try {
+            var bytes: [u8;] = random[0..8]
+            rand::try_fill(&bytes)
+
+            var bits: u64 = 0
+            for b in bytes {
+                bits = (bits << 8) | (b as u64)
+            }
+
+            temp = f".KTEXTRACT-{bits}"
+            return fs::open_at(
+                dir,
+                OsStr::of(temp),
+                fs::OpenOptions {
+                    read:       false,
+                    write:      true,
+                    create_new: true,
+                    nofollow:   true,
+                    mode:       mode,
+                },
+            )
+        } catch e: AlreadyExists { } catch {
+            break
+        }
+    }
+
+    return null
+}
+
+// Writes all of 'data' and closes the file, so that a late error shows too.
+fn fill(@move out: handle::Handle, data: [const u8;]) -> bool {
+    try {
+        var done: usize = 0
+        while done < data.size() {
+            done += handle::write(out.raw(), data[done..data.size()])
+        }
+
+        handle::close(out)
+    } catch {
+        return false
+    }
+
+    return true
+}
+
+// Puts 'data' at 'leaf' in 'dir'. What is there is never opened: the bytes go
+// into a new file beside it, renamed over the name once complete, so a hard link
+// there keeps its content. False after printing why.
 fn write_file(dir:          handle::RawHandle,
               const root:   string,
               const target: string,
@@ -348,18 +431,8 @@ fn write_file(dir:          handle::RawHandle,
         return false
     }
 
-    var out: handle::Handle? = try fs::open_at(
-                                   dir,
-                                   leaf,
-                                   fs::OpenOptions {
-                                       read:     false,
-                                       write:    true,
-                                       create:   true,
-                                       truncate: true,
-                                       nofollow: true,
-                                   },
-                               )
-                               catch => null
+    var temp: string          = ""
+    var out:  handle::Handle? = create_temp(dir, mode_for(dir, leaf), &temp)
 
     if out == null {
         report_step(
@@ -371,17 +444,36 @@ fn write_file(dir:          handle::RawHandle,
         return false
     }
 
+    var written: bool = fill(out, data)
+
+    // a link at the name is refused; renaming over it would not follow it
+    var linked: bool = false
     try {
-        var done: usize = 0
-        while done < data.size() {
-            done += handle::write(out.raw(), data[done..data.size()])
-        }
-    } catch {
-        io::println(f"Error: failed to write data for '{name}'")
-        return false
+        linked = fs::metadata_at(dir, leaf, false).file_type == fs::FileType::Symlink
+    } catch { }
+
+    if written && !linked {
+        try {
+            fs::rename_at(dir, OsStr::of(temp), dir, leaf, false)
+            return true
+        } catch { }
     }
 
-    return true
+    try {
+        fs::remove_at(dir, OsStr::of(temp), false)
+    } catch { }
+
+    if !written && !linked {
+        io::println(f"Error: failed to write data for '{name}'")
+    } else {
+        report_step(
+            name,
+            escape_reason(root, target, target, dir, leaf, false),
+            failure,
+        )
+    }
+
+    return false
 }
 
 pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
@@ -546,14 +638,16 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
     }
 
     // argv is in the ANSI code page on Windows; sys::args has the path as given
-    var top: handle::Handle? = open_destination(args::get(2) ?? OsStr::of(""))
+    var root: string = ctext(output_root)
+    var top: handle::Handle? = open_destination(
+        args::get(2) ?? OsStr::of(""),
+        root,
+    )
 
     if top == null {
-        io::println(f"Error: cannot create '{ctext(output_root)}'")
         return 1
     }
 
-    var root: string = ctext(output_root)
     for entry in table {
         var name: [const u8;] = entry.filename.bytes()
         var leaf: usize       = name.size()

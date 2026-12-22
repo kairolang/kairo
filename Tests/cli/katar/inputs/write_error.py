@@ -1,4 +1,4 @@
-"""A write that fails part way is reported, not counted as extracted.
+"""A write that fails part way is reported and leaves no part of a file behind.
 
 Usage: write_error.py <ktextract> <workdir>
 
@@ -27,9 +27,21 @@ def main():
     arc = os.path.join(work, "a.ktar")
     with open(arc, "wb") as f:
         f.write(data + b"3\nbig0\n%d\n1\n%d\n" % (len(blob), len(data)))
-    p = subprocess.run([tool, arc, os.path.join(work, "dest")], capture_output=True, text=True, preexec_fn=limit)
-    print("exit %d" % p.returncode)
-    sys.stdout.write(p.stdout)
+    # into a new destination, then over an existing file
+    for dest, old in (("dest", None), ("kept", "orig")):
+        dest = os.path.join(work, dest)
+        if old:
+            os.makedirs(dest)
+            with open(os.path.join(dest, "big"), "w") as f:
+                f.write(old)
+        p = subprocess.run([tool, arc, dest], capture_output=True, text=True, preexec_fn=limit)
+        print("exit %d" % p.returncode)
+        sys.stdout.write(p.stdout)
+        left = sorted(os.listdir(dest))
+        print("left: %s" % left)
+        for name in left:
+            with open(os.path.join(dest, name)) as f:
+                print("%s holds %r" % (name, f.read(8)))
     return 0
 
 

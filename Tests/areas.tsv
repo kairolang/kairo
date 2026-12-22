@@ -834,7 +834,9 @@ cli/katar/forged_count.k	tools.katar	-
 cli/katar/link_confinement.k	tools.katar	-
 cli/katar/link_swap.k	tools.katar	-
 cli/katar/messages_text.k	tools.katar	fmt.fstrings,cxx.std-containers
+cli/katar/overwrite.k	tools.katar	-
 cli/katar/path_traversal.k	tools.katar	-
+cli/katar/unreadable_destination.k	tools.katar	-
 cli/katar/utf8_surrogates.k	tools.katar	-
 cli/katar/write_error.k	tools.katar	-
 cli/kcc/clang_pp_corpus.k	tools.kcc	pp.macros
