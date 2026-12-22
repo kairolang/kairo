@@ -66,9 +66,8 @@ import AST::ASTSupport::{
 }
 import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::DeclFacts::{
-    decl_instantiated_from,
+    decl_is_cxx_instance,
     decl_is_imported,
-    decl_is_instance,
 }
 import AST::ExprFacts::setter_store_target
 import AST::Node::Base::{
@@ -955,9 +954,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         // alias, no record Sema can name): C++ itself compares it with a literal
         // 0, so it is left uncast against an int 0.
         var *rd? = TypeUtil(self.sc).record_decl(cmp->type_)
-        var kairo_ord = rd != &null
-            && !decl_is_imported(rd)
-            && (!decl_is_instance(rd) || !decl_is_imported(decl_instantiated_from(rd)))
+        var kairo_ord = rd != &null && !decl_is_imported(rd) && !decl_is_cxx_instance(rd)
         if !kairo_ord {
             var *izero = self.synth.int_literal(n->range, 0, BuiltinKind::I32)
 

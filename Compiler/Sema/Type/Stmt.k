@@ -40,8 +40,8 @@ import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::{
     decl_extension_of,
-    decl_instantiated_from,
     decl_is_ctor,
+    decl_is_cxx_instance,
     decl_is_file_main,
     decl_is_imported,
     decl_is_instance,
@@ -4119,7 +4119,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return true
         }
 
-        return decl_is_instance(d) && decl_is_imported(decl_instantiated_from(d))
+        return decl_is_cxx_instance(d)
     }
 
     /// Move the non-methods member lookup found (hidden friends) to `frees`.

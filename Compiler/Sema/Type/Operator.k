@@ -91,7 +91,7 @@ import AST::Context::SymbolTable::OverloadCell
 import AST::Context::TranslationUnit::TranslationUnit
 import AST::DeclFacts::{
     decl_extension_of,
-    decl_instantiated_from,
+    decl_is_cxx_instance,
     decl_is_imported,
     decl_is_instance,
     decl_pattern,
@@ -708,7 +708,7 @@ pub class <T: type> OperatorTyping {
             return true
         }
 
-        return decl_is_instance(d) && decl_is_imported(decl_instantiated_from(d))
+        return decl_is_cxx_instance(d)
     }
 
     /// `t` is an enum imported from C++. Its comparisons are C++'s

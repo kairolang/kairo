@@ -647,14 +647,16 @@ extend Server {
             // no items, and a process finds them.
             var why: string = ""
             var how         = self.live_side_states_(mine.out, &why)
-            if (d.get_str(d.root, RP_ASIDE) == ASIDE_OK)
+            // Except when the copy refused the text for its own syntax: a
+            // process admits a file past its syntax errors by the same rule
+            // (Worker.k leaves it unchecked), and would find nothing after a
+            // compile of the whole graph. A bare name still has the file's
+            // last good outline, the macros and the words (answer_complete_);
+            // a member has nothing, and is asked again at the next letter.
+            var refused = (d.get_str(d.root, RP_ASIDE) == ASIDE_OK)
                 && (how == AS_UNCHECKED)
-                && refused_for_syntax_(why) {
-                // Except when the copy refused the text for its own syntax:
-                // a process admits a file past its syntax errors by the
-                // same rule (Worker.k leaves it unchecked), and would find
-                // nothing after a compile of the whole graph. Incomplete:
-                // asked again at the next letter.
+                && refused_for_syntax_(why)
+            if refused && mine.member {
                 self.garbage.push(mine.out.copy())
                 self.garbage.push(mine.marked.copy())
                 if !mine.cancelled {
@@ -663,19 +665,15 @@ extend Server {
                         "{\"isIncomplete\":true,\"items\":[]}",
                     )
 
-                    self.completed_(
-                        HOW_LIVE,
-                        if (mine.member) => WHAT_MEMBER.copy() else => WHAT_NAME.copy(),
-                        0,
-                        mine.t0_us,
-                    )
+                    self.completed_(HOW_LIVE, WHAT_MEMBER, 0, mine.t0_us)
                 }
 
                 return
             }
 
-            if (d.get_str(d.root, RP_ASIDE) != ASIDE_OK)
-                || ((how != AS_CHECKED) && (how != AS_PARTIAL)) {
+            if (!refused)
+                && ((d.get_str(d.root, RP_ASIDE) != ASIDE_OK)
+                    || ((how != AS_CHECKED) && (how != AS_PARTIAL))) {
                 self.live_ask_falls_back_(&mine)
                 return
             }
