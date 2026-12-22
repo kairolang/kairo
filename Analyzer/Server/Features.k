@@ -754,6 +754,14 @@ extend Server {
                 return true
             }
 
+            // An error, not null: an editor shows a null as "this cannot be
+            // renamed" and never sends the rename that would give the reason.
+            var why = self.rename_refusal(ei, s, f, row)
+            if !why.is_empty() {
+                self.respond_error(id, ERR_REQUEST_FAILED, why)
+                return true
+            }
+
             var w = JsonWriter()
             self.write_range(
                 &w,
@@ -909,6 +917,14 @@ extend Server {
                 )
 
                 return true
+            }
+
+            if s->as_int(self.nth(s, row, REF_DEF_FILE)) >= 0 {
+                var why = self.rename_refusal(ei, s, f, row)
+                if !why.is_empty() {
+                    self.respond_error(id, ERR_REQUEST_FAILED, why)
+                    return true
+                }
             }
 
             var w = JsonWriter()

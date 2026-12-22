@@ -387,6 +387,10 @@ extend IndexWalker {
             if is_virtual_fn_(cast<Declarations::FunctionDecl>(d)) {
                 flags = flags | DF_VIRTUAL
             }
+
+            if cast<Declarations::FunctionDecl>(d)->body_kind == Declarations::FnBodyKind::None {
+                flags = flags | DF_NOBODY
+            }
         } else if isa<Declarations::FieldDecl>(d) {
             if !cast<Declarations::FieldDecl>(d)->is_static() {
                 flags = 0

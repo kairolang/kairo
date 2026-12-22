@@ -472,6 +472,9 @@ pub const DF_GATED: i64 = 64
 pub const DF_BOUNDED: i64 = 128
 pub const DF_CTOR:    i64 = 256 ///< a constructor: never offered as a member
 pub const DF_VIRTUAL: i64 = 512 ///< a `virtual` or `override` method
+/// A function declared without a body: its definition may be written out
+/// of line in another file of its module, under the same name.
+pub const DF_NOBODY: i64 = 1024
 
 /// An "xb" row of a table: the bounded `extend` block at (`XB_FILE`, a
 /// file index as `DC_TFILE`; `XB_OFF`, its DF_EXT row's `DC_EOFF`) holds

@@ -277,6 +277,119 @@ extend Server {
         return false
     }
 
+    /// Why a rename of the name under ref row `row` of file node `f` in entry
+    /// `ei`'s snapshot `s` would miss uses without saying so; empty when it
+    /// would not. It would when the declaration is not known to be out of
+    /// reach of every other file, and either an entry over WIDE_INDEX_LIMIT,
+    /// which has rows for the open buffers only, holds the declaring file, or
+    /// an entry that could reach that file has no index. An ad-hoc entry is a
+    /// file that can import it like any other, so it counts.
+    fn rename_refusal(self, ei: usize, s: *const JsonDoc, f: u32, row: u32) -> string {
+        var path = s->str(
+            self.nth(
+                s,
+                s->get(f, SK_FILES),
+                s->as_int(self.nth(s, row, REF_DEF_FILE)),
+            ),
+        )
+
+        var why: string = ""
+        for var i: usize = 0; i < self.entries.size(); ++i {
+            if self.entries[i].has_idx
+                && (!self.entries[i].idx.get_bool(
+                    self.entries[i].idx.root,
+                    SK_WIDE,
+                ))
+                && self.entries[i].holds(path) {
+                why = "cannot rename: the project is too large for kals to know every use, so nothing was changed"
+            }
+        }
+
+        // Opening the named file starts its entry's run (did_open touches
+        // the entry that is the file), whether or not one has failed before.
+        for var i: usize = 0; why.is_empty() && (i < self.entries.size()); ++i {
+            if (!self.entries[i].has_idx)
+                && (!self.entries[i].entry.is_empty())
+                && self.could_hold(i, path) {
+                why = f"cannot rename: {self.entries[i].entry} has not been checked yet and may use the name, so nothing was changed; open it and try again"
+            }
+        }
+
+        if why.is_empty() {
+            return why
+        }
+
+        var k = s->as_int(self.nth(s, row, REF_KIND))
+        if k == (tt_type_param() as i64) {
+            return ""
+        }
+
+        var node = self.file_node(ei, path)
+        if node == json_none() {
+            return why // the declaring file's own uses are not all indexed
+        }
+
+        var *o   = &self.entries[ei].idx
+        var line = s->as_int(self.nth(s, row, REF_DEF_LINE))
+        var ch   = s->as_int(self.nth(s, row, REF_DEF_CHAR))
+
+        // The outline has every declaration that is not a local, and no
+        // parameter. A parameter can be named at a call, so it reaches as
+        // far as the innermost declaration around it does.
+        var sym_line: i64 = -1
+        var sym_ch:   i64 = -1
+        var y             = o->first(o->get(node, SK_SYMBOLS))
+        while y != json_none() {
+            var sel = o->get(o->get(y, K_SELECTION_RANGE), K_START)
+            var sl  = o->get_int(sel, K_LINE)
+            var sc  = o->get_int(sel, K_CHARACTER)
+            if k == (tt_parameter() as i64) {
+                var lo = o->get(o->get(y, K_RANGE), K_START)
+                var hi = o->get(o->get(y, K_RANGE), K_END)
+                var fl = o->get_int(lo, K_LINE)
+                var tl = o->get_int(hi, K_LINE)
+                if ((fl < line) || ((fl == line) && (o->get_int(lo, K_CHARACTER) <= ch)))
+                    && ((line < tl) || ((line == tl) && (ch <= o->get_int(hi, K_CHARACTER)))) {
+                    sym_line = sl // the last one around it is the innermost
+                    sym_ch   = sc
+                }
+            } else if (sl == line) && (sc == ch) {
+                sym_line = sl
+                sym_ch   = sc
+            }
+
+            y = o->next(y)
+        }
+
+        if (k == (tt_variable() as i64)) && (sym_line < 0) {
+            return "" // a local
+        }
+
+        if self.private_decl_(ei, path, sym_line, sym_ch) {
+            return ""
+        }
+
+        return why
+    }
+
+    /// The declaration table of `path` has a declaration named at (`line`,
+    /// `ch`) that no other file can name.
+    priv fn private_decl_(self, ei: usize, const path: string, line: i64, ch: i64) -> bool {
+        var ti = self.entries[ei].tb.find(path)
+        if ti == usize::MAX {
+            return false
+        }
+
+        var *t = &self.entries[ei].tb.t[ti]
+        for var r: usize = 0; r < t->line.size(); ++r {
+            if (t->line[r] == line) && (t->ch[r] == ch) && (t->off[r] >= 0) {
+                return (t->vis[r] == VIS_PRIV) && ((t->flags[r] & (DF_VIRTUAL | DF_NOBODY)) == 0)
+            }
+        }
+
+        return false
+    }
+
     priv fn in_list_(self, s: *const JsonDoc, const key: string, const path: string) -> bool {
         var u = s->first(s->get(s->root, key))
         while u != json_none() {

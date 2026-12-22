@@ -822,6 +822,7 @@ cli/kals/slice_edges.k	kals.features	kals.server
 cli/kals/stale_hierarchy.k	kals.features	kals.server
 cli/kals/sweep_leftover_temps.k	kals.server	-
 cli/kals/unsaved_module_pin.k	kals.server	mod.paths,incr.sema
+cli/kals/wide_rename.k	kals.server	kals.features
 cli/kals/win_child_pipes.k	kals.protocol	kals.server
 cli/katar/archive_hardening.k	tools.katar	-
 cli/katar/archive_not_a_file.k	tools.katar	-
