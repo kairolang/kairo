@@ -625,7 +625,8 @@ extend CompilerInstance {
         }
 
         for *k in self._inputs {
-            if k->cls == InputClass::LinkInput && LinkABI::carries_note(k->path) {
+            if k->cls == InputClass::LinkInput
+                && LinkABI::carries_note(k->path, self._effective_triple()) {
                 return true
             }
         }
@@ -822,7 +823,7 @@ extend CompilerInstance {
                 // past the call into undefined code. Only a define given to
                 // every part keeps the two apart.
                 if k->cls == InputClass::LinkInput {
-                    found |= LinkABI::program_attrs(k->path, syms) & ~oom
+                    found |= LinkABI::program_attrs(k->path, triple, syms) & ~oom
 
                     continue
                 }

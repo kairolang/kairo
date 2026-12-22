@@ -54,6 +54,7 @@ ffi "c++" import "Native/Types.hh" // sref
 ffi "c++" import "llvm/ADT/SmallString.h"
 ffi "c++" import "llvm/ADT/StringRef.h"
 ffi "c++" import "llvm/ADT/Twine.h"
+ffi "c++" import "llvm/BinaryFormat/MachO.h"
 ffi "c++" import "llvm/BinaryFormat/Magic.h"
 ffi "c++" import "llvm/Bitcode/BitcodeReader.h"
 ffi "c++" import "llvm/IR/Constants.h"
@@ -63,6 +64,7 @@ ffi "c++" import "llvm/IR/Module.h"
 ffi "c++" import "llvm/Object/Archive.h"
 ffi "c++" import "llvm/Object/COFF.h"
 ffi "c++" import "llvm/Object/IRObjectFile.h"
+ffi "c++" import "llvm/Object/MachOUniversal.h"
 ffi "c++" import "llvm/Object/ObjectFile.h"
 ffi "c++" import "llvm/Support/raw_ostream.h"
 ffi "c++" import "llvm/Support/Error.h"
@@ -182,12 +184,13 @@ pub class LinkABI {
         var allocs: [AllocNote]
         var none:   [string]
         var defs:   u8          = 0
+        var *triple             = &job.target->effective_triple
         for const *o in job.objects {
-            LinkABI::_scan(*o, &notes, &allocs, none, &defs)
+            LinkABI::_scan(*o, *triple, &notes, &allocs, none, &defs)
         }
 
         for const *o in job.lazy_objects {
-            LinkABI::_scan(*o, &notes, &allocs, none, &defs)
+            LinkABI::_scan(*o, *triple, &notes, &allocs, none, &defs)
         }
 
         LinkABI::_check_global_allocator(allocs, &msgs)
@@ -232,11 +235,13 @@ pub class LinkABI {
     /// shared library's handler does not count, it belongs to that library's
     /// own program. An input LLVM cannot read as an object or bitcode says
     /// nothing; lld reports it.
-    pub static fn program_attrs(const path: string, const handlers: [string]) -> u8 {
+    pub static fn program_attrs(const path:     string,
+                                const triple:   string,
+                                const handlers: [string]) -> u8 {
         var notes:  [AbiNote]
         var allocs: [AllocNote]
         var out:    u8          = 0
-        LinkABI::_scan(path, &notes, &allocs, handlers, &out)
+        LinkABI::_scan(path, triple, &notes, &allocs, handlers, &out)
         for *a in allocs {
             if (a->flags & ABI_ALLOC_SETS_GLOBAL) != 0 {
                 out |= 1
@@ -262,12 +267,12 @@ pub class LinkABI {
     /// note record: it was compiled from Kairo code, so its link needs the
     /// Kairo library (CompilerInstance::_link_has_kairo). An unreadable path
     /// is false: lld reports it.
-    pub static fn carries_note(const path: string) -> bool {
+    pub static fn carries_note(const path: string, const triple: string) -> bool {
         var notes:  [AbiNote]
         var allocs: [AllocNote]
         var none:   [string]
         var defs:   u8          = 0
-        LinkABI::_scan(path, &notes, &allocs, none, &defs)
+        LinkABI::_scan(path, triple, &notes, &allocs, none, &defs)
         return notes.size() > 0 || allocs.size() > 0
     }
 
@@ -311,6 +316,7 @@ pub class LinkABI {
     /// of `handlers` it defines (program_attrs). An unreadable input is
     /// lld's to report, not this check's.
     priv static fn _scan(const path:     string,
+                         const triple:   string,
                          @inout out:     [AbiNote],
                          @inout allocs:  [AllocNote],
                          const handlers: [string],
@@ -325,14 +331,60 @@ pub class LinkABI {
             return
         }
 
-        var ref = mb.get()->getMemBufferRef()
-        if ref.getBuffer().starts_with(kairo::sref("!<arch>\n"))
+        var ref = LinkABI::_slice(mb.get()->getMemBufferRef(), triple)
+        // a thin archive names its members' files, and its reader opens them
+        var buf = ref.getBuffer()
+        if (buf.starts_with(kairo::sref("!<arch>\n")) || buf.starts_with(kairo::sref("!<thin>\n")))
             && LinkABI::_scan_archive(path, ref, &out, &allocs, handlers, &defs) {
             return
         }
 
         LinkABI::_scan_buffer(path, ref, &out, &allocs)
         defs |= LinkABI::_defined(ref, handlers)
+    }
+
+    /// The bytes a link for `triple` takes from the file `ref`: the target's
+    /// slice of a universal Mach-O file, which is an object or an archive of
+    /// its own, and all of any other file. Empty when no slice is the
+    /// target's: ld64.lld leaves such a file out.
+    priv static fn _slice(ref:          llvm::MemoryBufferRef,
+                          const triple: string) -> llvm::MemoryBufferRef {
+        var buf = ref.getBuffer()
+        if (llvm::identify_magic(
+            buf,
+        ) as llvm::file_magic::Impl) != llvm::file_magic::macho_universal_binary {
+            return ref
+        }
+
+        var fat = llvm::object::MachOUniversalBinary::create(ref)
+        if !(fat as bool) {
+            llvm::consumeError(fat.takeError())
+            return ref
+        }
+
+        var tt  = llvm::Triple(llvm::Triple::normalize(kairo::sref(triple)))
+        var cpu = llvm::MachO::getCPUType(tt)
+        var sub = llvm::MachO::getCPUSubType(tt)
+        if (cpu as bool) && (sub as bool) {
+            // the subtype's high byte is flags (arm64e's pointer
+            // authentication version), no part of the architecture
+            var arch = ~(llvm::MachO::CPU_SUBTYPE_MASK as u32)
+            for o in fat.get()->objects() {
+                if o.getCPUType() == cpu.get() && (o.getCPUSubType() & arch) == sub.get() {
+                    return llvm::MemoryBufferRef(
+                        buf.substr(o.getOffset() as usize, o.getSize() as usize),
+                        ref.getBufferIdentifier(),
+                    )
+                }
+            }
+        }
+
+        llvm::consumeError(cpu.takeError())
+        llvm::consumeError(sub.takeError())
+        return llvm::MemoryBufferRef(
+            llvm::StringRef(),
+            ref.getBufferIdentifier(),
+        )
     }
 
     /// _scan_buffer over each member of the archive `ref`, reported under
@@ -354,7 +406,31 @@ pub class LinkABI {
         // which does not convert
         var ok: cxx::std::error_code
         var err                      = llvm::errorCodeToError(ok)
-        for c in ar.get()->children(&err) {
+        // LLVM takes a member's size as it is written, and reads a BSD long name
+        // ("#1/N") by it. A member that runs past the archive's end, or such a
+        // name in a thin archive, which holds none, ends the walk: it is lld's
+        // to report. The step to the next member reads the name too, so the
+        // loop must leave before it, which a ranged `for` does not. Such a name
+        // on the first member crashes in Archive::create, as it does in lld.
+        for var it = ar.get()->child_begin(&err); it != ar.get()->child_end(); ++it {
+            var c    = *it
+            var raw  = c.getRawName()
+            var size = c.getSize()
+            if !(raw as bool) || !(size as bool) {
+                llvm::consumeError(raw.takeError())
+                llvm::consumeError(size.takeError())
+                break
+            }
+
+            var past = c.getDataOffset() + size.get() > (ref.getBufferSize() as u64)
+            if ar.get()->isThin() {
+                past = raw.get().starts_with(kairo::sref("#1/"))
+            }
+
+            if past {
+                break
+            }
+
             var cb = c.getMemoryBufferRef()
             if !(cb as bool) {
                 llvm::consumeError(cb.takeError())
@@ -362,6 +438,9 @@ pub class LinkABI {
             }
 
             LinkABI::_scan_buffer(path, cb.get(), &out, &allocs)
+            // every member asked, never the archive's symbol table: it can
+            // leave a member out (bitcode under an ar with no plugin), and
+            // LLVM reads its offsets unchecked
             defs |= LinkABI::_defined(cb.get(), handlers)
         }
 

@@ -646,7 +646,8 @@ extend CompilerInstance {
                 return true
             }
 
-            if k.cls == InputClass::LinkInput && LinkABI::carries_note(k.path) {
+            if k.cls == InputClass::LinkInput
+                && LinkABI::carries_note(k.path, self._effective_triple()) {
                 return true
             }
         }
