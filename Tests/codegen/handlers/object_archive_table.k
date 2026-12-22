@@ -44,3 +44,10 @@ eval if defined!(__KAIRO_CRASH_HANDLER_SET__) {
 // RUN: %kairo --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs --target x86_64-linux-gnu %s %t.d/name.a --type-check-only 2>&1 | %FileCheck %s --check-prefix=NONE --implicit-check-not="handler found" --allow-empty
 // RUN: printf '!<thin>\nc.o/            0           0     0     644     0         `\n#1/9000000000   0           0     0     644     9999999999`\n' > %t.d/thin.a
 // RUN: %kairo --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs --target x86_64-linux-gnu %s %t.d/thin.a --type-check-only 2>&1 | %FileCheck %s --check-prefix=NONE --implicit-check-not="handler found" --allow-empty
+// A thin archive stores the symbol table and the name table in the file.
+// RUN: printf '!<thin>\nc.o/            0           0     0     644     792       `\n/               0           0     0     644     9999999999`\n' > %t.d/thin_table.a
+// RUN: %kairo --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs --target x86_64-linux-gnu %s %t.d/thin_table.a --type-check-only 2>&1 | %FileCheck %s --check-prefix=NONE --implicit-check-not="handler found" --allow-empty
+// RUN: printf '!<thin>\nc.o/            0           0     0     644     792       `\n//              0           0     0     644     9999999999`\n' > %t.d/thin_names.a
+// RUN: %kairo --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs --target x86_64-linux-gnu %s %t.d/thin_names.a --type-check-only 2>&1 | %FileCheck %s --check-prefix=NONE --implicit-check-not="handler found" --allow-empty
+// RUN: printf '!<thin>\nc.o/            0           0     0     644     792       `\n/SYM64/         0           0     0     644     9999999999`\n' > %t.d/thin_table64.a
+// RUN: %kairo --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs --target x86_64-linux-gnu %s %t.d/thin_table64.a --type-check-only 2>&1 | %FileCheck %s --check-prefix=NONE --implicit-check-not="handler found" --allow-empty

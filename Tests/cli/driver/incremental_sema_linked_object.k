@@ -23,8 +23,9 @@ fn main() -> i32 {
 // RUN: cd %t.d && env KAIRO_NO_CACHE=0 %kairo --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs --target x86_64-linux-gnu %s x.o --type-check-only --cache-dir c --incremental-sema --print-incr-status | %FileCheck %s --check-prefix=HIT
 // RUN: %clang_c --target=x86_64-linux-gnu -c %t.d/other.c -o %t.d/x.o
 // RUN: cd %t.d && env KAIRO_NO_CACHE=0 %kairo --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs --target x86_64-linux-gnu %s x.o --type-check-only --cache-dir c --incremental-sema --print-incr-status | %FileCheck %s --check-prefix=MISS
-// The bytes of the record an object that sets the global allocator holds.
-// RUN: printf '\177KABI\002\002' > %t.d/x.o
+// The record an object that sets the global allocator holds.
+// RUN: printf '__attribute__((used, section("__kairo_abi"))) const char note[] = "\\177KABI\\002\\002";\n' > %t.d/set.c
+// RUN: %clang_c --target=x86_64-linux-gnu -c %t.d/set.c -o %t.d/x.o
 // RUN: cd %t.d && env KAIRO_NO_CACHE=0 %kairo --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs --target x86_64-linux-gnu %s x.o --type-check-only --cache-dir c --incremental-sema --print-incr-status | %FileCheck %s --check-prefix=MISS
 // RUN: cd %t.d && env KAIRO_NO_CACHE=0 %kairo --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs --target x86_64-linux-gnu %s x.o --type-check-only --cache-dir c --incremental-sema --print-incr-status | %FileCheck %s --check-prefix=HIT
 // FIRST: incremental: miss: no record

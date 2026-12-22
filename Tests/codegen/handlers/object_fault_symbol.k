@@ -15,7 +15,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // The plan shows what the link would be given, and builds nothing: no Kairo
 // library for any of the targets.
-// REQUIRES: kcc, bundled-sysroot, llvm-ar
+// REQUIRES: kcc, clang, bundled-sysroot, llvm-ar
 // RUN: rm -rf %t.d && mkdir -p %t.d
 // RUN: printf '#ifdef _WIN32\n__declspec(dllexport)\n#endif\nint kairo_rt_signal(void) { return 1; }\n' > %t.d/f.c
 // RUN: printf 'int kairo_rt_signal(void);\nconst char *name = "kairo_rt_signal";\nint g(void) { return kairo_rt_signal(); }\n' > %t.d/use.c
@@ -25,10 +25,10 @@ fn main() -> i32 {
 // ELF: --undefined=kairo_rt_signal {{.*}}object_fault_symbol.o --start-lib '<kairo-library>/*.o' --end-lib {{.*}}elf.so
 
 // A library that only uses the symbol, or holds its name in a string, has no
-// runtime.
-// RUN: %if sysroot-x86_64-linux-gnu %{ %kcc --target=x86_64-linux-gnu -shared -nostdlib %t.d/use.c -o %t.d/use.so && env KAIRO_NO_CACHE=0 env KAIRO_CACHE_DIR=%t.d/cache %kcc -### --target=x86_64-linux-gnu %s %t.d/use.so -o %t.d/x 2>&1 | %FileCheck %s --check-prefix=ELFUSE %}
+// runtime. clang links it: kcc would link the runtime file that has the symbol.
+// RUN: %if sysroot-x86_64-linux-gnu %{ %clang_c --target=x86_64-linux-gnu -shared -nostdlib -fuse-ld=lld %t.d/use.c -o %t.d/use.so && env KAIRO_NO_CACHE=0 env KAIRO_CACHE_DIR=%t.d/cache %kcc -### --target=x86_64-linux-gnu %s %t.d/use.so -o %t.d/x 2>&1 | %FileCheck %s --check-prefix=ELFUSE %}
 // ELFUSE: object_fault_symbol.o {{[^ ]*}}use.so --start-lib '<kairo-library>/*.o' --end-lib
-// RUN: %if sysroot-arm64-macosx %{ %kcc --target=arm64-apple-macos -shared -nostdlib -Wl,-undefined,dynamic_lookup %t.d/use.c -o %t.d/use.dylib && env KAIRO_NO_CACHE=0 env KAIRO_CACHE_DIR=%t.d/cache %kcc -### --target=arm64-apple-macos %s %t.d/use.dylib -o %t.d/x 2>&1 | %FileCheck %s --check-prefix=MACHOUSE %}
+// RUN: %if sysroot-arm64-macosx %{ %clang_c --target=arm64-apple-macos -shared -nostdlib -fuse-ld=lld -Wl,-undefined,dynamic_lookup %t.d/use.c -o %t.d/use.dylib && env KAIRO_NO_CACHE=0 env KAIRO_CACHE_DIR=%t.d/cache %kcc -### --target=arm64-apple-macos %s %t.d/use.dylib -o %t.d/x 2>&1 | %FileCheck %s --check-prefix=MACHOUSE %}
 // MACHOUSE: object_fault_symbol.o {{[^ ]*}}use.dylib --start-lib '<kairo-library>/*.o' --end-lib
 
 // RUN: %if sysroot-arm64-macosx %{ %kcc --target=arm64-apple-macos -shared -nostdlib %t.d/f.c -o %t.d/macho.dylib && env KAIRO_NO_CACHE=0 env KAIRO_CACHE_DIR=%t.d/cache %kcc -### --target=arm64-apple-macos %s %t.d/macho.dylib -o %t.d/x 2>&1 | %FileCheck %s --check-prefix=MACHO %}
