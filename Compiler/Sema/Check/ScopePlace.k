@@ -104,6 +104,9 @@ pub struct BlockLocal {
     /// The tie is a plain address, a view or a record literal's field: any
     /// later use of the local can replace it, so the tie ends there.
     pub var weak: bool = false
+    /// A string known to hold bytes of its own, which die with it. One that is
+    /// a literal or a view of another's text does not.
+    pub var owns: bool = false
 }
 
 /// The index of `d` in `locals`, locals.size() when it is none of them.

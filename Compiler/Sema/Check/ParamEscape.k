@@ -423,7 +423,7 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
             return at
         }
 
-        if n == 0 || f->is_poisoned() || !self._followed(f) {
+        if n == 0 || f->is_poisoned() || !ParamEscapes::followed(f) {
             self._container_stores(f, at)
             self._settle(f, at, shared)
             return at
@@ -679,7 +679,7 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
 
     /// A body this compilation has, run by a direct call: not a virtual
     /// method, whose override may run instead.
-    priv fn _followed(self, f: *FunctionDecl) -> bool {
+    pub static fn followed(f: *FunctionDecl) -> bool {
         if f->body_block == &null && f->body_expr == &null {
             return false
         }

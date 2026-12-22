@@ -622,6 +622,10 @@ pub class Candidate {
     pub var  free:     bool           = false ///< from resolve_mixed's free list: judged with no receiver.
     /// Rejected because the object or an `@inout` argument is const.
     pub var const_reject: bool = false
+    /// Viable only because a bound, not an argument, gave one of its generic
+    /// parameters (ConformanceChecking::deduce_from_bounds): it is set aside
+    /// whenever a candidate without that is viable.
+    pub var bound_deduced: bool = false
     /// Judged in defer mode: a dependent parameter or argument is viable and
     /// unranked instead of unified. Set before _judge, read by it.
     pub var defer:  bool   = false
@@ -1396,6 +1400,7 @@ pub class OverloadResolution {
         }
 
         self._requires_filter(&cs)
+        self._prefer_argument_deduced(&cs)
         if self._unsafe_axis(&cs, at, name) {
             out.outcome = OvlOutcome::NoViable
             return out
@@ -1797,6 +1802,27 @@ pub class OverloadResolution {
         }
 
         b->insert(at.start, "unsafe ", msg)
+    }
+
+    /// A bound supplies a parameter only to a call that no candidate takes
+    /// from its arguments alone, so it never outranks or ties one.
+    priv fn _prefer_argument_deduced(self, cs: *[Candidate]) {
+        var plain = false
+        for var i: usize = 0; i < cs->size(); ++i {
+            plain = plain || (*cs)[i].viable() && !(*cs)[i].bound_deduced
+        }
+
+        if !plain {
+            return
+        }
+
+        for var i: usize = 0; i < cs->size(); ++i {
+            var *c = &(*cs)[i]
+            if c->viable() && c->bound_deduced {
+                c->reject()
+                c->reason = "its generic arguments come from a bound, so a candidate the arguments decide is taken"
+            }
+        }
     }
 
     /// A generic candidate whose `requires` clause is known false for its
@@ -4731,6 +4757,27 @@ pub class OverloadResolution {
             return
         }
 
+        // A parameter no argument mentions comes from the bounds. Not for an
+        // operator, a constructor, a call through a dependent type or one
+        // whose home is a generic record or extension left unnamed: such a
+        // call names no generic arguments and C++ cannot deduce this one.
+        var open_home = receiver == &null
+            && qualifier == &null
+            && (self._of_generic_extension(f)
+                || decl_generic_params(self._method_owner(f)).size() > 0)
+        var bound_why = ""
+        if c->generic
+            && !open_home
+            && !unwrap!(f)->is_imported()
+            && !unwrap!(f)->is_operator
+            && !decl_is_ctor(f)
+            && (receiver == &null || !receiver->is_dependent())
+            && (qualifier == &null || !qualifier->is_dependent())
+            && !c->ded.is_complete(f) {
+            bound_why       = ConformanceChecking(self.sc).deduce_from_bounds(unwrap!(f), &c->ded)
+            c->bound_deduced = c->ded.is_complete(f)
+        }
+
         if c->generic && !c->ded.is_complete(f) {
             c->reject()
             c->reason = "could not deduce every generic parameter from the arguments"
@@ -4742,6 +4789,10 @@ pub class OverloadResolution {
             if gp != &null && !unwrap!(f)->is_operator && !decl_is_ctor(f) {
                 var pn = self.sc->ctx->get_spelling(unwrap!(gp)->name)
                 c->reason += f"; '{pn}' is not deduced, write it, '{self.tu.decl_name(f)}<...>'"
+            }
+
+            if bound_why.size() > 0 {
+                c->reason += "; " + bound_why
             }
 
             return
@@ -4811,8 +4862,27 @@ pub class OverloadResolution {
     /// written list that stops before it does; one still unbound rejects
     /// `c`, naming it. False when `c` is not viable after.
     priv fn _inferred_gap(self, c: *Candidate) -> bool {
-        var *owner? = self.infer_owner
-        var ga      = GenericArgs(self.sc)
+        var *owner?   = self.infer_owner
+        var bound_why = ""
+        if !c->ded.is_complete(owner) {
+            // The record is viable through a bound only where its defaults
+            // alone would leave a parameter open.
+            var gps = decl_generic_params(owner)
+            for var i: usize = 0; i < gps.size(); ++i {
+                var *gp = gps[i]
+                if !is_null_addr(gp)
+                    && !gp->is_pack
+                    && !gp->ffi_has_default
+                    && gp->default_type == &null
+                    && c->ded.lookup(owner, gp->index) == &null {
+                    c->bound_deduced = true
+                }
+            }
+
+            bound_why = ConformanceChecking(self.sc).deduce_from_bounds(unwrap!(owner), &c->ded)
+        }
+
+        var ga = GenericArgs(self.sc)
         ga.report = false
         ga.fill_defaults(unwrap!(owner), &c->ded)
         var *gp? = c->ded.first_unbound(owner)
@@ -4821,6 +4891,10 @@ pub class OverloadResolution {
             var pn = self.sc->ctx->get_spelling(unwrap!(gp)->name)
             var rn = self.tu.decl_name(owner)
             c->reason = f"could not deduce '{pn}' of '{rn}' from the arguments; write it, '{rn}<...>'"
+            if bound_why.size() > 0 {
+                c->reason += "; " + bound_why
+            }
+
             return false
         }
 

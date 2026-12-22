@@ -2078,6 +2078,8 @@ codegen/generic_static_modules/app.k	generics.instantiation	mod.import-forms,sto
 codegen/generics/assoc_param_deduction.k	expr.overloads	iface.assoc-types,expr.calls
 codegen/generics/bodyless_member_spec_run.k	generics.specialization	generics.instantiation,extend
 codegen/generics/bodyless_spec_xmod.k	generics.specialization	mod.import-forms,extend
+codegen/generics/bound_deduce_run.k	expr.overloads	iface.conformance,generics.instantiation
+codegen/generics/bound_deduce_xfile/main.k	expr.overloads	iface.conformance,mod.import-forms
 codegen/generics/bound_deref_operand_witness.k	iface.witnesses	ops.overloading,ptr.kinds
 codegen/generics/deduce_from_named_fn_run.k	expr.overloads	closures,iface.assoc-types
 codegen/generics/deduce_literal_follows_typed_arg_reject.k	expr.overloads	expr.literals
@@ -4409,6 +4411,8 @@ sema/check/addr_to_const_lint.k	ptr.kinds	sema.const
 sema/check/address_of_local_returned.k	generators	lib.slice,life.destruction
 sema/check/address_stored_by_assignment.k	generators	storage.globals,ptr.kinds
 sema/check/address_stored_by_assignment_run.k	generators	storage.globals,ptr.kinds
+sema/check/address_stored_then_number_used.k	generators	storage.globals,ptr.kinds
+sema/check/address_stored_then_number_used_run.k	generators	storage.globals,ptr.kinds
 sema/check/adt_lifecycle_dtor.k	life.destruction	enum.adt,life.special-members
 sema/check/adt_unknown_facts.k	enum.adt	generics.instantiation,life.special-members
 sema/check/alloc_attr_args.k	alloc.create	attrs
@@ -4622,6 +4626,8 @@ sema/check/derives_bound_operators_refused.k	resolve.members	generics.unbounded,
 sema/check/derives_bound_unmet.k	iface.conformance	class.virtual
 sema/check/derives_bounds_forwarded.k	iface.conformance	generics.unbounded,class.virtual
 sema/check/destroy_through_plain_base.k	life.special-members	life.destruction
+sema/check/destructor_object_kept_in_static.k	generators	storage.globals,life.destruction
+sema/check/destructor_object_kept_in_static_run.k	generators	storage.globals,life.destruction
 sema/check/destructure_array_part.k	move.copy	arrays,stmt.bindings
 sema/check/destructure_binders_uncopyable.k	move.check	iter.for-loops
 sema/check/discarded_value.k	stmt.bindings	-
@@ -4632,6 +4638,8 @@ sema/check/duck_fixed_callee_args.k	generics.unbounded	class.crtp,null.narrowing
 sema/check/duck_for_instance_typed_iterable.k	sema.unsupported	iter.for-loops,generics.unbounded
 sema/check/duck_generics_gate.k	lang.gates	generics.unbounded
 sema/check/dynamic_layout_no_vdtor.k	generics.instantiation	class.virtual
+sema/check/element_address_pushed_returned.k	generators	lib.vector,ptr.kinds
+sema/check/element_address_pushed_run.k	generators	lib.vector,ptr.kinds
 sema/check/enum_discriminant_err.k	enum.plain	eval.constants
 sema/check/enum_duplicate_value.k	enum.plain	-
 sema/check/enum_no_zero_default.k	enum.plain	life.init,move.check
@@ -4842,6 +4850,8 @@ sema/check/main_call_module_block.k	expr.calls	script,resolve.names
 sema/check/main_call_void.k	expr.calls	script
 sema/check/main_one_param.k	cg.backend	expr.calls
 sema/check/main_shape.k	script	params.passing,generics.unbounded
+sema/check/match_arm_address_local_run.k	generators	expr.control
+sema/check/match_arm_address_returned.k	generators	expr.control
 sema/check/match_const_pattern_no_op_eq.k	match.patterns	ops.builtin,ops.overloading
 sema/check/member_requires_call.k	requires	resolve.members,generics.instantiation
 sema/check/member_requires_generic_caller.k	requires	resolve.members,iface.conformance
@@ -5019,6 +5029,8 @@ sema/check/spawn_thread_not_supported_contexts.k	sema.unsupported	generators,lan
 sema/check/static_init.k	life.init	storage.globals,stmt.bindings
 sema/check/static_loop_write.k	iter.for-loops	layout.records
 sema/check/std_file_through_symlink.k	mod.prelude	lang.gates,params.passing
+sema/check/string_range_escapes.k	generators	ops.subscript,life.destruction
+sema/check/string_range_local_run.k	generators	ops.subscript,life.destruction
 sema/check/struct_braces_unset_param_array.k	life.init	arrays,generics.instantiation
 sema/check/struct_braces_with_ctor.k	life.init	life.special-members
 sema/check/struct_extend_finally_rejected.k	life.special-members	extend

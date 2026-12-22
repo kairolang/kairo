@@ -44,7 +44,13 @@
 ///     slice (`return v`), borrow it too. Either is often stored and taken
 ///     back in one function, so it is reported only where nothing can undo
 ///     it: returned, itself or held by a local untouched since, or left in
-///     a container that outlives it (PendingStore).
+///     a container that outlives it (PendingStore). So is a range of a string
+///     (`s[6..11]`, a view of the bytes of `s`) that lands in a string, when
+///     `s` is known to own its bytes: a by-value parameter, or a local built
+///     by `+`, an f-string or `.copy()`, or written since. A string another
+///     call returned may be a view of what outlives this function, and is not
+///     followed. A plain read or write of a number
+///     (`n += 1`) touches nothing: no code runs that could undo the store.
 ///
 ///     A closure that captures a local or a by-value parameter by pointer
 ///     (`|*x|`, `|const *x|`, `|*|`, as ClosureCaptures decided) borrows it
@@ -70,7 +76,10 @@
 /// ------------------------------------------------------------------------ ///
 
 import AST::ASTSupport::FrozenList
-import AST::DeclFacts::decl_name_tok
+import AST::DeclFacts::{
+    decl_name_tok,
+    is_global_storage,
+}
 import AST::ExprFacts::is_temporary
 import AST::LangItems::WellKnownType
 import AST::Node::Base::{
@@ -79,6 +88,7 @@ import AST::Node::Base::{
     Type,
 }
 import AST::Node::CanonicalNodes::{
+    BuiltinType,
     RecordType,
     canon_unqual,
 }
@@ -98,19 +108,25 @@ import AST::Node::Declarations::{
 import AST::Node::Expressions::{
     AnonInitializerExpr,
     AssignOperatorExpr,
+    BinaryOperatorExpr,
     CallExpr,
     CaptureMode,
     ClosureExpr,
+    DeleteExpr,
     IfExpr,
     InitField,
     ListLiteralExpr,
+    MatchExpr,
     NamedInitializerExpr,
     RangeExpr,
     SubscriptExpr,
+    TryCatchExpr,
+    UnaryOperatorExpr,
 }
 import AST::Node::PrimaryExpressions::{
     ChainExpr,
     NamedIdentExpr,
+    StringLiteralExpr,
 }
 import AST::Node::Statements::{
     CompoundStmt,
@@ -131,6 +147,7 @@ import Sema::Check::ParamEscape::{
     call_param_arg,
     called_fn,
     param_borrows,
+    param_by_ref,
     self_index,
 }
 import Sema::Check::ScopePlace::{
@@ -150,6 +167,7 @@ import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
 }
+import Sema::Type::OverloadResolution::value_arms_of
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::{
     TypeUtil,
@@ -179,7 +197,8 @@ struct GenBorrow {
 
 /// A view of a local that a container outliving it took (`out.push(v)`):
 /// an error once the local's block ends, unless the local or the
-/// container is used again before that, which may take the view out.
+/// container is used again before that, which may take the view out (_plain
+/// says which uses cannot).
 struct PendingStore {
     pub var at:   *Expr?    = null
     pub var ty:   *Type?    = null
@@ -188,6 +207,174 @@ struct PendingStore {
     pub var into: *Decl?    = null
     /// What is stored, for the message, when neither `at` nor `ty` says.
     pub var kind: string = ""
+}
+
+/// One function ReleaseWalk went into, and whether its `self` was the dying
+/// object or a local.
+struct ReleaseSeen {
+    pub var f:   *FunctionDecl
+    pub var own: bool
+}
+
+/// Whether a destructor may take back a borrow of its object that a static
+/// holds. It may when it, or a function it runs, names a global that can hold
+/// one, stores outside the object, destroys something else with a destructor
+/// of its own, or runs a body that is not followed.
+class ReleaseWalk derives RecursiveASTVisitor<ReleaseWalk> {
+    priv var _tu:   TypeUtil
+    priv var _seen: [ReleaseSeen]
+    /// `self` of the walked body dies with the object: a store in it
+    /// releases nothing.
+    priv var _own:   bool = true
+    priv var _found: bool = false
+
+    fn ReleaseWalk(self, sc: *SemaContext) {
+        self._tu = TypeUtil(sc)
+    }
+
+    fn may_release(self, dtor: *FunctionDecl) -> bool {
+        self._enter(dtor, true)
+        return self._found
+    }
+
+    priv fn _hit(self) {
+        self._found = true
+        self.stop   = true
+    }
+
+    priv fn _enter(self, f: *FunctionDecl, own: bool) {
+        for var i: usize = 0; i < self._seen.size(); ++i {
+            if self._seen[i].f == f && self._seen[i].own == own {
+                return
+            }
+        }
+
+        // shortcut: past 64 functions the answer is "may", raise it when a real destructor needs more
+        if self._seen.size() >= 64 || !ParamEscapes::followed(f) {
+            self._hit()
+            return
+        }
+
+        self._seen.push(ReleaseSeen { f: f, own: own })
+        var s_own = self._own
+        self._own = own
+        if f->body_block != &null {
+            self.dyn()->traverse_block(unwrap!(f->body_block))
+        } else {
+            self.dyn()->dispatch_expr(f->body_expr)
+        }
+
+        self._own = s_own
+    }
+
+    /// Place `e` is storage of the dying object or of a local.
+    priv fn _inside(self, e: *Expr?) -> bool {
+        var none: [*Decl?] = []
+        var r              = place_home(&self._tu, e, none, PlaceRules {})
+        var *p?            = dyn_cast_if_present<ParamDecl>(r.decl)
+        return !r.via_pointer
+            && !r.borrowed
+            && (r.home == PlaceHome::Inner || (self._own && p != &null && p->is_self))
+    }
+
+    /// A value of type `t` runs a destructor when it dies.
+    priv fn _dies(self, t: *Type?) {
+        if ValueSlot::user_dtor(self._tu.record_decl(self._tu.object_of(t))) != &null {
+            self._hit()
+        }
+    }
+
+    /// `d` is a global that can hold a borrow: anything but a number.
+    priv fn _global(self, d: *Decl?) {
+        var *v?        = dyn_cast_if_present<VariableDecl>(d)
+        var *f?        = dyn_cast_if_present<FieldDecl>(d)
+        var t:  *Type? = null
+        if v != &null && is_global_storage(v) {
+            t = v->type_
+            var *vi? = v->init
+            if t == &null && vi != &null {
+                t = vi->type_
+            }
+        } else if f != &null && f->storage == StorageClass::Static {
+            t = f->type_
+        } else {
+            return
+        }
+
+        if !isa_and_present<BuiltinType>(self._tu.object_of(t)) {
+            self._hit()
+        }
+    }
+
+    fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
+        self._global(n->resolved_decl)
+        return true
+    }
+
+    fn visit_chain_expr(self, n: *ChainExpr) -> bool {
+        for var i: usize = 0; i < n->steps.size(); ++i {
+            self._global(n->steps.get(i)->resolved_decl)
+        }
+
+        return true
+    }
+
+    fn visit_variable_decl(self, n: *VariableDecl) -> bool {
+        var *vi? = n->init
+        self._dies(n->type_)
+        if vi != &null {
+            self._dies(vi->type_)
+        }
+
+        return true
+    }
+
+    fn visit_delete_expr(self, n: *DeleteExpr) -> bool {
+        self._hit()
+        return false
+    }
+
+    fn visit_assign_operator_expr(self, n: *AssignOperatorExpr) -> bool {
+        if !self._inside(n->lhs) {
+            self._hit()
+        }
+
+        return true
+    }
+
+    fn visit_unary_operator_expr(self, n: *UnaryOperatorExpr) -> bool {
+        var k = n->op_token.kind
+        if (k == TokenKind::OpPlusPlus || k == TokenKind::OpMinusMinus)
+            && !self._inside(n->operand) {
+            self._hit()
+        }
+
+        return true
+    }
+
+    fn visit_call_expr(self, n: *CallExpr) -> bool {
+        var *f? = called_fn(n)
+        if f == &null {
+            self._hit()
+            return false
+        }
+
+        self._dies(n->type_)
+        var recv  = false
+        var *obj? = call_param_arg(n, f, self_index(f), &recv)
+        var *ch?  = dyn_cast_if_present<ChainExpr>(obj)
+        var own   = recv && self._own
+        if recv && ch != &null && ch->steps.size() > 0 {
+            var *last = ch->steps.get(ch->steps.size() - 1)
+            own = ch->steps.size() == 1
+                && last->access_kind == ChainExpr::AccessKind::Dot
+                && last->hop_type == &null
+                && self._inside(ch->base)
+        }
+
+        self._enter(f, own)
+        return true
+    }
 }
 
 pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck> {
@@ -213,6 +400,11 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
     priv var _params: FrozenList<*ParamDecl>
     /// The views of the current function's locals still in a container.
     priv var _pending: [PendingStore]
+    /// Calls and `&` operands around the expression being walked: code they
+    /// run may reach what is named there.
+    priv var _reach: u32 = 0
+    /// The root of the plain place being walked (_plain); null outside one.
+    priv var _plain_root: *Decl? = null
 
     fn GeneratorEscapeCheck(self, sc: *SemaContext) {
         self.sc  = sc
@@ -280,12 +472,26 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
         var s_params  = self._params
         var s_pending = move(self._pending)
         var s_weak    = self._weak_from
-        self._weak_from = 0
-        self._depth     = 0
-        self._locals    = []
-        self._pending   = []
-        self._ret       = ret
-        self._params    = params
+        var s_reach   = self._reach
+        var *s_plain? = self._plain_root
+        self._weak_from  = 0
+        self._reach      = 0
+        self._plain_root = &null
+        self._depth      = 0
+        self._locals     = []
+        self._pending    = []
+        self._ret        = ret
+        self._params     = params
+        // A by-value parameter can come to hold a borrow like any local.
+        for var i: usize = 0; i < params.size(); ++i {
+            var pd: *Decl = params[i]
+            if self._own_param(pd) {
+                self._locals.push(
+                    BlockLocal { decl: pd, depth: 1, owns: self._owned_text_param(i) },
+                )
+            }
+        }
+
         if block != &null {
             self.dyn()->traverse_block(unwrap!(block))
         } else if value != &null {
@@ -294,12 +500,14 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
             self._check_return(value)
         }
 
-        self._depth     = s_depth
-        self._locals    = s_locals
-        self._ret       = s_ret
-        self._params    = s_params
-        self._pending   = s_pending
-        self._weak_from = s_weak
+        self._depth      = s_depth
+        self._locals     = s_locals
+        self._ret        = s_ret
+        self._params     = s_params
+        self._pending    = s_pending
+        self._weak_from  = s_weak
+        self._reach      = s_reach
+        self._plain_root = s_plain
     }
 
     fn traverse_compound_stmt(self, n: *CompoundStmt) -> *CompoundStmt {
@@ -360,6 +568,7 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
                 origin: b.origin,
                 src:    b.at,
                 weak:   b.soft || b.in_literal,
+                owns:   self._owning_text(n->init),
             },
         )
 
@@ -369,11 +578,13 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
     /// The call's own operands name the container and the local, so its
     /// stores wait until they are walked.
     fn traverse_call_expr(self, n: *CallExpr) -> *CallExpr {
+        self._reach += 1
         var *out = RecursiveASTVisitor<GeneratorEscapeCheck>::traverse_call_expr(
             self,
             n,
         )
 
+        self._reach -= 1
         if !is_null_addr(n) && !n->is_poisoned() {
             self._note_stores(n)
         }
@@ -384,11 +595,73 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
     /// A use of `n` ends what rests on nothing having touched it since: a
     /// weak tie of the local itself or to it, and a view waiting in or of it.
     fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
-        if !is_null_addr(n) && n->resolved_decl != &null {
-            self._touched(n->resolved_decl)
+        if is_null_addr(n) || n->resolved_decl == &null {
+            return true
         }
 
+        if self._reach == 0 && n->resolved_decl == self._plain_root || self._plain(n) {
+            return true
+        }
+
+        self._touched(n->resolved_decl)
         return true
+    }
+
+    fn traverse_unary_operator_expr(self, n: *UnaryOperatorExpr) -> *UnaryOperatorExpr {
+        var taken = !is_null_addr(n) && address_operand(n) != &null
+        if taken {
+            self._reach += 1
+        }
+
+        var *out = RecursiveASTVisitor<GeneratorEscapeCheck>::traverse_unary_operator_expr(
+            self,
+            n,
+        )
+
+        if taken {
+            self._reach -= 1
+        }
+
+        return out
+    }
+
+    fn traverse_chain_expr(self, n: *ChainExpr) -> *ChainExpr {
+        var *s_plain? = self._plain_root
+        if !is_null_addr(n) && self._plain(n) {
+            self._plain_root = place_root_decl(n)
+        }
+
+        var *out = RecursiveASTVisitor<GeneratorEscapeCheck>::traverse_chain_expr(
+            self,
+            n,
+        )
+
+        self._plain_root = s_plain
+        return out
+    }
+
+    fn traverse_subscript_expr(self, n: *SubscriptExpr) -> *SubscriptExpr {
+        var *s_plain? = self._plain_root
+        if !is_null_addr(n) && self._plain(n) {
+            self._plain_root = place_root_decl(n)
+        }
+
+        var *out = RecursiveASTVisitor<GeneratorEscapeCheck>::traverse_subscript_expr(
+            self,
+            n,
+        )
+
+        self._plain_root = s_plain
+        return out
+    }
+
+    /// Place `e` is a number in its root's own storage, read or written with
+    /// no call and no `&` around it: nothing runs that could take a borrow of
+    /// the root back, or replace one the root holds.
+    priv fn _plain(self, e: *Expr) -> bool {
+        return self._reach == 0
+            && isa_and_present<BuiltinType>(self._tu.object_of(e->type_))
+            && self._esc.owned_part(e, true)
     }
 
     priv fn _touched(self, d: *Decl?) {
@@ -434,10 +707,17 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
     /// into a static or an outer local); in the block it ties the local.
     fn traverse_assign_operator_expr(self, n: *AssignOperatorExpr) -> *AssignOperatorExpr {
         if is_null_addr(n) || n->op_token.kind != TokenKind::OpEqual {
-            return RecursiveASTVisitor<GeneratorEscapeCheck>::traverse_assign_operator_expr(
+            var *same = RecursiveASTVisitor<GeneratorEscapeCheck>::traverse_assign_operator_expr(
                 self,
                 n,
             )
+
+            // `s += t` gives a view or a literal bytes of its own.
+            if !is_null_addr(n) && self._tu.is_string(n->lhs->type_) {
+                self._set_owns(n->lhs, true)
+            }
+
+            return same
         }
 
         var b   = self._kept(n->rhs, n->lhs->type_)
@@ -481,6 +761,7 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
             }
         }
 
+        self._set_owns(n->lhs, self._owning_text(n->rhs))
         return out
     }
 
@@ -492,11 +773,32 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
         }
     }
 
+    /// `target` is a local named whole: whether it is a string with bytes of
+    /// its own from here on.
+    priv fn _set_owns(self, target: *Expr?, owns: bool) {
+        var *e? = self._tu.strip_parens(target)
+        if e == &null || !isa<NamedIdentExpr>(e) {
+            return
+        }
+
+        var i = local_index(
+            self._locals,
+            cast<NamedIdentExpr>(e)->resolved_decl,
+        )
+
+        if i < self._locals.size() {
+            self._locals[i].owns = owns
+        }
+    }
+
     /// Local `d` holds `b` from here on, unless what it holds dies first.
     /// `weak`: a later use of `d` may let go of it.
     priv fn _tie(self, d: *Decl?, const b: GenBorrow, weak: bool) {
         var i = local_index(self._locals, d)
-        if i < self._locals.size() && self._locals[i].origin < b.origin {
+        // `s = s[1..]` holds no other local's bytes.
+        if i < self._locals.size()
+            && self._locals[i].origin < b.origin
+            && place_root_decl(b.at) != d {
             self._locals[i].origin = b.origin
             self._locals[i].src    = b.at
             self._locals[i].weak   = weak
@@ -517,13 +819,25 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
             return true
         }
 
+        // A string method that writes gives a view or a literal bytes of its
+        // own first.
+        if self._text_method(f) {
+            var *ch? = dyn_cast_if_present<ChainExpr>(n->callee)
+            var k    = self_index(f)
+            if ch != &null
+                && ch->steps.size() == 1
+                && k < f->params.size()
+                && !f->params[k]->is_const {
+                self._set_owns(ch->base, true)
+            }
+        }
+
         // `pop()` in a method names no `self`.
         var si = self_index(f)
         if si < f->params.size() && !isa<ChainExpr>(n->callee) {
-            for var i: usize = 0; i < self._params.size(); ++i {
-                if self._params[i]->is_self {
-                    self._touched(self._params[i])
-                }
+            var *own? = self._self_param()
+            if own != &null {
+                self._touched(own)
             }
         }
 
@@ -562,6 +876,17 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
         return true
     }
 
+    /// The walked body's `self`; null when it has none.
+    priv fn _self_param(self) -> *Decl? {
+        for var i: usize = 0; i < self._params.size(); ++i {
+            if self._params[i]->is_self {
+                return self._params[i]
+            }
+        }
+
+        return &null
+    }
+
     priv fn _stored_arg(self, n: *CallExpr, f: *FunctionDecl, i: usize) -> *Expr? {
         var recv     = false
         var *arg?    = call_param_arg(n, f, i, &recv)
@@ -575,7 +900,8 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
     }
 
     /// The views of a local that call `n` leaves in an object which outlives
-    /// the local's block, onto _pending.
+    /// the local's block, onto _pending. A container of the walked body's own
+    /// holds what it is handed, an address (`out.push(&v[0])`) as well.
     priv fn _note_stores(self, n: *CallExpr) {
         var *f? = called_fn(n)
         if f == &null {
@@ -596,6 +922,14 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
             var *arg? = call_param_arg(n, f, i, &recv)
             var *to?  = self._param_type(n, f, i)
             var b     = if (recv) => (GenBorrow {}) else => self._view(arg, to)
+            var *addr? = if (!recv && !param_by_ref(f->params[i])) => (address_operand(
+                             arg,
+                         ))
+                         else => &null
+            if b.origin == 0 && addr != &null && !self._tu.is_unsafe_ptr(self._slot(to)) {
+                b = self._address(unwrap!(arg), addr, false)
+            }
+
             if b.origin == 0 {
                 continue
             }
@@ -604,7 +938,9 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
             var *tgt?   = call_param_arg(n, f, fl.sink as usize, &trecv)
             var *place? = address_operand(tgt)
             var *at?    = if (place != &null) => (place) else => tgt
-            var *into?  = place_root_decl(at)
+            // `keep(v)` in a method stores into the caller's own `self`.
+            var *into? = if (trecv && !isa_and_present<ChainExpr>(tgt)) => (self._self_param())
+                         else => place_root_decl(at)
             if into == &null {
                 continue
             }
@@ -614,14 +950,16 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
             if !self._sink_outlives(n, f, fl, b.origin) {
                 var none: [*Decl?] = []
                 var r = place_home(&self._tu, at, none, PlaceRules {})
-                if r.home == PlaceHome::Inner && !r.via_pointer {
+                if (r.home == PlaceHome::Inner || self._own_param(r.decl)) && !r.via_pointer {
                     self._tie(into, b, true)
                 }
 
                 continue
             }
 
-            if self._handed_on(into) {
+            // An address handed to an object that outlives this body is often
+            // popped again through another name.
+            if addr != &null || self._handed_on(into) {
                 continue
             }
 
@@ -640,18 +978,22 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
     /// `f` keeps a borrow of parameter `i`'s argument object in a static. One
     /// of a temporary dangles once the statement ends. One of a local waits
     /// on _pending, as a stored address does: the object used again
-    /// (`a.leave()`) may take it back out, and so may its destructor, so a
-    /// type that declares one is left alone.
+    /// (`a.leave()`) may take it back out, and so may its destructor
+    /// (ReleaseWalk).
     priv fn _kept_object(self, n: *CallExpr, f: *FunctionDecl, i: usize) {
         var b = self._param_borrow(n, f, i, true)
         if !b.temp && b.origin == 0 || b.at == &null {
             return
         }
 
-        var *at?  = self._stored_arg(n, f, i)
-        var *obj? = unwrap!(b.at)->type_
-        if ValueSlot::user_dtor(self._tu.record_decl(obj)) != &null {
-            return
+        var *at?   = self._stored_arg(n, f, i)
+        var *obj?  = unwrap!(b.at)->type_
+        var *dtor? = ValueSlot::user_dtor(self._tu.record_decl(obj))
+        if dtor != &null {
+            var walk = ReleaseWalk(self.sc)
+            if walk.may_release(unwrap!(dtor)) {
+                return
+            }
         }
 
         if b.temp {
@@ -808,33 +1150,100 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
     /// # queries
 
     /// What `e` borrows when it lands in a slot of type `slot` (null: its
-    /// own type). An owning slot (`[T]`, a string, a scalar) takes a copy
-    /// and borrows nothing.
+    /// own type). An owning slot (`[T]`, a scalar) takes a copy and borrows
+    /// nothing; a string takes a range of another as the view it is.
     priv fn _kept(self, e: *Expr?, slot: *Type?) -> GenBorrow {
-        if slot != &null && !self._esc.may_borrow(slot, true) {
+        var text = slot != &null && self._tu.is_string(self._slot(slot))
+        if slot != &null && !text && !self._esc.may_borrow(slot, true) {
             return GenBorrow {}
         }
 
-        // Every arm of an `if` lands in the slot: the one that dies first.
-        var *ie? = dyn_cast_if_present<IfExpr>(self._tu.strip_parens(e))
-        if ie != &null {
-            var out = self._shorter(
-                self._kept(ie->then_expr, slot),
-                self._kept(ie->else_expr, slot),
-            )
-
-            for var i: usize = 0; i < ie->else_ifs.size(); ++i {
-                out = self._shorter(
-                    out,
-                    self._kept(ie->else_ifs.get(i)->body, slot),
-                )
+        // Every arm of an `if`, `match` or `try` lands in the slot: the one
+        // that dies first.
+        var *x?            = self._tu.strip_parens(e)
+        var arms: [*Expr?] = []
+        if x != &null && value_arms_of(unwrap!(x), &arms) {
+            var out = GenBorrow {}
+            for var i: usize = 0; i < arms.size(); ++i {
+                out = self._shorter(out, self._kept(arms[i], slot))
             }
 
             return out
         }
 
+        if text && (x == &null || !self._tu.is_string(self._slot(x->type_))) {
+            return GenBorrow {}
+        }
+
+        // Of the rest only a local passes a string's borrow on: a string a
+        // call returns is taken to be its own.
         var v = self._view(e, slot)
-        return if (v.origin > 0) => (v) else => self._borrow(e)
+        if v.origin > 0 || text && !isa_and_present<NamedIdentExpr>(x) {
+            return v
+        }
+
+        return self._borrow(e)
+    }
+
+    /// `f` is a method of the builtin string.
+    priv fn _text_method(self, f: *FunctionDecl?) -> bool {
+        return self._tu.is_lang_decl(
+            self._tu.method_record(f),
+            WellKnownType::String,
+        )
+    }
+
+    /// Parameter `i` of the walked body is a by-value string of the function
+    /// itself, which owns its argument. A closure's is left alone: it is
+    /// mostly handed views (`words.map(|w| w[1..])`).
+    priv fn _owned_text_param(self, i: usize) -> bool {
+        var *f? = self._fn
+        return f != &null
+            && i < f->params.size()
+            && f->params[i] == self._params[i]
+            && self._tu.is_string(self._slot(self._params[i]->type_))
+    }
+
+    /// `e_in` is a string that holds bytes of its own: `a + b`, an f-string
+    /// with a hole, `s.copy()`, or a local known to. The copy of a literal is
+    /// that literal still.
+    priv fn _owning_text(self, e_in: *Expr?) -> bool {
+        var *e? = self._tu.strip_parens(e_in)
+        if e == &null || !self._tu.is_string(e->type_) {
+            return false
+        }
+
+        if isa<NamedIdentExpr>(e) {
+            var i = local_index(
+                self._locals,
+                cast<NamedIdentExpr>(e)->resolved_decl,
+            )
+
+            return i < self._locals.size() && self._locals[i].owns
+        }
+
+        if isa<StringLiteralExpr>(e) {
+            var *lit = cast<StringLiteralExpr>(e)
+            return lit->is_format() && lit->parts.size() > 0
+        }
+
+        if isa<BinaryOperatorExpr>(e) {
+            return cast<BinaryOperatorExpr>(e)->op_token.kind == TokenKind::OpPlus
+        }
+
+        var *c? = dyn_cast_if_present<CallExpr>(e)
+        var *f? = called_fn(c)
+        if c == &null || f == &null || !self._text_method(f) {
+            return false
+        }
+
+        var fd:  *Decl = f
+        var *ch?       = dyn_cast_if_present<ChainExpr>(c->callee)
+        return self._tu.decl_name(fd) == "copy"
+            && ch != &null
+            && !isa_and_present<StringLiteralExpr>(
+                self._tu.strip_parens(ch->base),
+            )
     }
 
     /// What a slot declared `t` holds, its `?` aside. A declared type is as
@@ -845,7 +1254,8 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
 
     /// A vector or an array that lands as the slice `slot`, or a range of
     /// one (`v[i..j]`, a slice whatever slot takes it): a view of the local
-    /// or by-value parameter it is, or is a part of.
+    /// or by-value parameter it is, or is a part of. So is a range of a local
+    /// string that owns its bytes.
     priv fn _view(self, e_in: *Expr?, slot: *Type?) -> GenBorrow {
         var *e?   = self._tu.strip_parens(e_in)
         var *sub? = dyn_cast_if_present<SubscriptExpr>(e)
@@ -860,7 +1270,9 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
         if e == &null
             || !e->is_lvalue()
             || !(range || self._tu.is_slice(self._slot(slot)))
-            || !(self._tu.is_vector_like(e->type_) || self._tu.viewable_array(e->type_) != &null)
+            || !(self._tu.is_vector_like(e->type_)
+                || self._tu.viewable_array(e->type_) != &null
+                || range && isa<NamedIdentExpr>(e) && self._owning_text(e))
             || !self._esc.owned_part(e, true) {
             return GenBorrow {}
         }
@@ -871,11 +1283,14 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
     }
 
     /// `&x` or `const &x.f`: the local or by-value parameter it points
-    /// into. An `unsafe` pointer is the programmer's to keep, and an element
-    /// of a vector is not followed: its buffer can outlive the variable.
-    priv fn _address(self, e: *Expr, place: *Expr?) -> GenBorrow {
+    /// into. An `unsafe` pointer is the programmer's to keep. `in_place`:
+    /// an element of a vector is not followed, its buffer can outlive the
+    /// variable.
+    priv fn _address(self, e: *Expr, place: *Expr?, in_place: bool = true) -> GenBorrow {
+        var none: [*Decl?] = []
         if self._tu.is_unsafe_ptr(self._tu.strip_nullable(e->type_))
-            || !self._esc.owned_part(place, true) {
+            || !self._esc.owned_part(place, in_place)
+            || (!in_place && place_home(&self._tu, place, none, PlaceRules {}).borrowed) {
             return GenBorrow {}
         }
 
@@ -908,13 +1323,16 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
         return out
     }
 
-    /// `b` borrows the buffer of a vector that another of `fields` takes
-    /// whole (`Pair { v: v, first: p }`): the buffer moves along with it.
+    /// `b` borrows the buffer of a vector or a string that another of
+    /// `fields` takes whole (`Pair { v: v, first: p }`): the buffer moves
+    /// along with it.
     priv fn _moved_along(self, fields: FrozenList<InitField>, const b: GenBorrow) -> bool {
         var *d? = place_root_decl(b.at)
         if d == &null
             || b.at == &null
-            || !self._tu.is_vector_like(unwrap!(b.at)->type_) && self._esc.owned_part(b.at, true) {
+            || !self._tu.is_vector_like(unwrap!(b.at)->type_)
+                && !self._tu.is_string(unwrap!(b.at)->type_)
+                && self._esc.owned_part(b.at, true) {
             return false
         }
 
@@ -969,7 +1387,7 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
             return self._captured(cast<ClosureExpr>(e))
         }
 
-        if isa<IfExpr>(e) {
+        if isa<IfExpr>(e) || isa<MatchExpr>(e) || isa<TryCatchExpr>(e) {
             return self._kept(e, &null)
         }
 

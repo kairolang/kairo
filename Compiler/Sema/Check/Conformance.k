@@ -1291,6 +1291,262 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         return if (x != &null) => (canon_unqual(x)) else => &null
     }
 
+    /// Binds in `ded` each parameter of `owner` that only a bound mentions:
+    /// `T impl To<U>` gives U from the one instance of `To` that T's argument
+    /// conforms to, and a parameter bound this way can feed another bound.
+    /// What is already bound stays, and a default whose instance conforms
+    /// counts as one of the instances. Returns why a bound left a parameter
+    /// open, "" when none did.
+    ///
+    /// Nothing is deduced while an argument of `owner` is the caller's own
+    /// parameter: that call has no instance, and C++ cannot deduce it.
+    pub fn deduce_from_bounds(self, owner: *Decl, ded: *Deduction) -> string {
+        var why = ""
+        var gps = decl_generic_params(owner)
+        for var i: usize = 0; i < gps.size(); ++i {
+            var *gp = gps[i]
+            if is_null_addr(gp) {
+                continue
+            }
+
+            var els: [*Type]
+            if gp->is_pack {
+                ded->pack_elems(owner, gp->index, &els)
+            } else {
+                var *b? = ded->lookup(owner, gp->index)
+                if b != &null {
+                    els.push(unwrap!(b))
+                }
+            }
+
+            for var k: usize = 0; k < els.size(); ++k {
+                if els[k]->is_dependent() {
+                    return why
+                }
+            }
+        }
+
+        var *req? = decl_requires_clause(owner)
+        if req == &null {
+            req = decl_requires_clause(NameLookup::representative(owner))
+        }
+
+        var bounds: [*ConstraintExpr]
+        self._impl_bounds(req, &bounds)
+        var grew = true
+        while grew {
+            grew = false
+            why  = ""
+            for var i: usize = 0; i < bounds.size(); ++i {
+                var *c = bounds[i]
+                if is_null_addr(c->rhs) || c->rhs->canonical == &null {
+                    continue
+                }
+
+                var *x? = self._bound_arg(c, ded)
+                if x == &null || x->is_dependent() {
+                    continue
+                }
+
+                var keep = ded->keep_unbound
+                ded->keep_unbound = true
+                var *sp? = ded->substitute(canon_unqual(c->rhs->canonical))
+                ded->keep_unbound = keep
+                if sp == &null || !unwrap!(canon_unqual(sp))->is_dependent() {
+                    continue
+                }
+
+                var *pat?         = canon_unqual(sp)
+                var hits: [*Type]
+                self._conforming_instances(unwrap!(x), unwrap!(pat), owner, ded, &hits)
+                if hits.size() == 1 {
+                    var had = ded->bindings.size()
+                    ded->unify(pat, hits[0], false)
+                    grew = grew || ded->bindings.size() > had
+                    continue
+                }
+
+                if why.size() > 0 {
+                    why += ", and "
+                }
+
+                why += f"'{self.tu.str(x)}' "
+                if hits.size() == 0 {
+                    why += f"gives no '{self.tu.str(pat)}'"
+                } else {
+                    why += "conforms to "
+                }
+
+                for var k: usize = 0; k < hits.size(); ++k {
+                    if k > 0 {
+                        why += " and "
+                    }
+
+                    why += f"'{self.tu.str(hits[k])}'"
+                }
+            }
+        }
+
+        return why
+    }
+
+    /// The instances of `pat`, an interface with parameters of `owner` still
+    /// open (`To<U>`), that `x` conforms to. Conformance is structural, so
+    /// the open parameters are read off `x`'s members: each requirement's
+    /// signature unified with each member of its name. The defaults of the
+    /// open parameters are tried too. conforms() decides every one.
+    priv fn _conforming_instances(self,
+                                  x:          *Type,
+                                  pat:        *Type,
+                                  owner:      *Decl,
+                                  ded:        *Deduction,
+                                  @inout out: [*Type]) {
+        var *idecl? = self._iface_decl(pat)
+        if idecl == &null {
+            return
+        }
+
+        var reqs: [*Decl]
+        var srcs: [*Type]
+        self._reqs(unwrap!(idecl), pat, &reqs, &srcs)
+        var partial: [*Type]
+        partial.push(pat)
+        for var i: usize = 0; i < reqs.size(); ++i {
+            var *m? = dyn_cast<Declarations::FunctionDecl>(reqs[i])
+            if m == &null || decl_is_ctor_requirement(m) {
+                continue
+            }
+
+            var cands: [*Decl]
+            self.ml.lookup(x, self._name_of(m), &cands)
+            var next: [*Type]
+            for var p: usize = 0; p < partial.size(); ++p {
+                var ds: [*Decl]
+                var ss: [*Type] // the requirement's interface at this partial instance.
+                self._reqs(unwrap!(idecl), partial[p], &ds, &ss)
+                var found = false
+                for var j: usize = 0; j < cands.size(); ++j {
+                    var *q? = self._instance_read_from(
+                        partial[p],
+                        ss[i],
+                        idecl,
+                        m,
+                        cands[j],
+                        x,
+                    )
+
+                    if q != &null {
+                        found = true
+                        if !(unwrap!(q) in next) {
+                            next.push(unwrap!(q))
+                        }
+                    }
+                }
+
+                if !found {
+                    next.push(partial[p])
+                }
+            }
+
+            partial = std::move(next)
+        }
+
+        var defaults = Deduction(self.sc, &null)
+        var gps      = decl_generic_params(owner)
+        for var i: usize = 0; i < gps.size(); ++i {
+            var *gp = gps[i]
+            if is_null_addr(gp)
+                || gp->default_type == &null
+                || unwrap!(gp->default_type)->canonical == &null
+                || ded->lookup(owner, gp->index) != &null {
+                continue
+            }
+
+            var *t? = ded->substitute(unwrap!(gp->default_type)->canonical)
+            if t != &null && !t->is_dependent() {
+                defaults.bind(owner, gp->index, t)
+            }
+        }
+
+        defaults.keep_unbound = true
+        var *dflt? = defaults.substitute(pat)
+        if dflt != &null {
+            partial.push(unwrap!(canon_unqual(dflt)))
+        }
+
+        for var i: usize = 0; i < partial.size(); ++i {
+            var *q = partial[i]
+            if q->is_dependent() || q in out {
+                continue
+            }
+
+            // A conformance with two implementations still names this
+            // instance; the check at the instance reports the clash.
+            var *row? = self.conforms(x, q)
+            if row != &null && (row->ok || row->clash != &null) {
+                out.push(q)
+            }
+        }
+    }
+
+    /// `pat` with the parameters member `cand` of `x` gives it when read as
+    /// requirement `m` of `src`; null when the signatures do not unify or
+    /// nothing is learned.
+    priv fn _instance_read_from(self,
+                                pat:   *Type,
+                                src:   *Type,
+                                idecl: *Declarations::InterfaceDecl?,
+                                m:     *Declarations::FunctionDecl,
+                                cand:  *Decl,
+                                x:     *Type) -> *Type? {
+        var *f? = dyn_cast<Declarations::FunctionDecl>(cand)
+        if f == &null
+            || f->is_poisoned()
+            || self._owned_by_interface(f)
+            || f->params.size() != m->params.size()
+            || f->generic_params.size() != m->generic_params.size() {
+            return &null
+        }
+
+        var d = Deduction(self.sc, &null)
+        for var i: usize = 0; i <= m->params.size(); ++i {
+            var mt: *Type? = null
+            var ct: *Type? = null
+            if i == m->params.size() {
+                mt = self._as_conformer(m->return_type, x, src, idecl, m, f)
+                ct = self._as_candidate(f->return_type, f, x)
+            } else if !is_null_addr(m->params[i])
+                && !is_null_addr(f->params[i])
+                && !m->params[i]->is_self {
+                mt = self._as_conformer(
+                    m->params[i]->type_,
+                    x,
+                    src,
+                    idecl,
+                    m,
+                    f,
+                )
+
+                ct = self._as_candidate(f->params[i]->type_, f, x)
+            }
+
+            if mt != &null
+                && ct != &null
+                && mt->is_dependent()
+                && d.unify(mt, ct, false) == ImplicitRank::None {
+                return &null
+            }
+        }
+
+        d.keep_unbound = true
+        var *q? = d.substitute(pat)
+        if q == &null || canon_unqual(q) == pat {
+            return &null
+        }
+
+        return canon_unqual(q)
+    }
+
     /// The instance a member called on `rec` is emitted with: the call's
     /// own (`inst`) when it has one, else the record's.
     priv fn _member_home(self, inst: *InstanceEntry?, rec: *Type) -> *InstanceEntry? {
