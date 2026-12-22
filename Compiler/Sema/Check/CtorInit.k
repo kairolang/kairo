@@ -60,7 +60,9 @@
 ///     allows it, so an instance whose type has no default is still built:
 ///     a trial that counts such fields as having none and reports nothing
 ///     decides (_split_ctor_dependent); a constructor it rejects is judged
-///     without them.
+///     without them. An instance whose type nothing builds is then SC173E
+///     for each constructor that leaves such a field to its default
+///     (_defer_unset, judged by ExtentInstanceCheck).
 ///
 ///     The bases are built before S_pre runs (EmitIR::_split_ctor), so in
 ///     S_pre a field of a base is an initialized field of the object: it is
@@ -106,8 +108,10 @@ ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::ASTSupport::FrozenList
 import AST::Context::DeclContext::DeclContextKind
+import AST::Context::InstantiationRegistry::ExtentLiteral
 import AST::DeclFacts::{
     decl_generic_params,
+    decl_is_generic,
     decl_is_instance,
 }
 import AST::Kind::StmtKind::StmtKind
@@ -160,6 +164,7 @@ import Sema::Check::ClassLifecycle::{
     lifecycle_of,
 }
 import Sema::Check::ConstEval::ConstEval
+import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
@@ -805,8 +810,10 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
                 continue
             }
 
-            if self._split_ctor_dependent(d, fields, def, index)
-                || self._split_ctor(d, fields, def, index) {
+            var split = self._split_ctor_dependent(d, fields, def, index)
+                || self._split_ctor(d, fields, def, index)
+            self._defer_unset(d, fields, def)
+            if split {
                 index += 1
                 // The in-class declaration carries the facts too: the class
                 // definition is written from it (InterfaceEmitter).
@@ -889,6 +896,67 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         }
 
         return clean
+    }
+
+    /// A field whose default the instance decides, which constructor `f`
+    /// does not build (no dense slot), is value-initialized: recorded under
+    /// its generic for ExtentInstanceCheck. Not for a defaulted or generic
+    /// constructor, which an instance compiles only where it is called.
+    priv fn _defer_unset(self, owner: *Decl, fields: FrozenList<*FieldDecl>, f: *FunctionDecl) {
+        var *reg? = self.sc->instances
+        if reg == &null
+            || !decl_is_generic(owner)
+            || f->body_kind == FnBodyKind::Delete
+            || f->body_kind == FnBodyKind::Default
+            || decl_generic_params(f).size() > 0 {
+            return
+        }
+
+        var writes = CtorFieldWriteFind()
+        if f->body_block != &null {
+            writes.dispatch_stmt(f->body_block)
+        }
+
+        for var i: usize = 0; i < fields.size(); ++i {
+            var *fd = fields[i]
+            if is_null_addr(fd)
+                || fd->is_static()
+                || fd->is_const()
+                || fd->is_anonymous_union
+                || fd->init != &null
+                || fd->type_ == &null
+                || unwrap!(fd->type_)->canonical == &null
+                || !self._tu.default_is_dependent(unwrap!(fd->type_)->canonical) {
+                continue
+            }
+
+            var built = false
+            if f->ci_split != 0 {
+                for var j: usize = 0; j < f->ci_slots.size(); ++j {
+                    if f->ci_slots[j] == fd && f->ci_dense[j] {
+                        built = true
+                    }
+                }
+            }
+
+            if built {
+                continue
+            }
+
+            var x = ExtentLiteral()
+            x.owner = NameLookup::representative(owner)
+            x.type_       = unwrap!(fd->type_)->canonical
+            x.at          = f->name.range
+            x.unset_field = fd
+            x.unset_ctor  = f
+            for var j: usize = 0; j < writes.fields.size(); ++j {
+                if writes.fields[j] == fd {
+                    x.unset_written = true
+                }
+            }
+
+            unwrap!(reg)->add_extent_literal(x)
+        }
     }
 
     /// Analyze one constructor body; true when it was split (facts written).
@@ -2191,8 +2259,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
     /// An array field the constructor may build one element at a time: one
     /// it must initialize, not const (its one write is whole), of a known
     /// length (each element gets a bit), of elements that are not arrays
-    /// (an array element cannot be built in place from one; the whole-write
-    /// path gates the same shape).
+    /// (`init_at` takes an element by value, which an array cannot be).
     priv fn _elem_ok(self, f: *FieldDecl) -> bool {
         if !self._required(f) || f->is_const() || !ctor_init_is_array(f) {
             return false

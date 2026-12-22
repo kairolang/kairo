@@ -13,7 +13,7 @@ tolerated) and writes one MDX page per module/area into the website's docs
 
 Usage:
     python3 Scripts/gen_lib_docs.py [--lib Lib] [--docs <kairo-docs checkout>]
-                                    [--allow-undocumented]
+                                    [--allow-undocumented] [--delete-pages]
 
 `--lib` is a directory holding `builtin/` (core, the implicit prelude), `std/`, `os/`
 and `sys/`. Output: <docs>/library/{index,core/*,std/*,os/*,sys/*}.mdx; os gets one
@@ -24,6 +24,9 @@ are not public); a `sys/*.k.in` template gets a page from its header alone. A sy
 shows where each declaration exists (the `eval if` around it, `@unavailable`) and the
 tiers its module is lost on (`sys/TIERS`, read with Scripts/sys_gen_model.py). `--docs`
 defaults to $KAIRO_DOCS_DIR, else a kairo-docs checkout beside this repository.
+
+A generated page that no source makes any more stops the run before anything is written;
+`--delete-pages` deletes it instead.
 
 Deterministic: same input gives byte-identical output (no timestamps, sorted
 traversal). Exit status is 1 when a `pub` declaration has no doc comment,
@@ -416,7 +419,7 @@ class Parser:
             if i >= n:
                 break
             kw = toks[i].text
-            # os areas sit inside `eval if defined!(..) { }` blocks; core and std keep the old behaviour
+            # os, sys and std declare inside `eval if ... { }` blocks; core keeps the old behaviour
             if self.enter_eval_if and kw == "eval" and i + 1 < n and toks[i + 1].text == "if":
                 i += 1
                 kw = "if"
@@ -1332,12 +1335,17 @@ def main():
     ap.add_argument("--docs", default=os.environ.get("KAIRO_DOCS_DIR") or str(Path(__file__).resolve().parent.parent.parent / "kairo-docs"),
                     help="the kairo-docs checkout (default: $KAIRO_DOCS_DIR, else the sibling of this repository)")
     ap.add_argument("--allow-undocumented", action="store_true")
+    ap.add_argument("--delete-pages", action="store_true", help="delete the generated pages that no source makes any more")
     a = ap.parse_args()
     lib = Path(a.lib)
     out_root = Path(a.docs) / "library"
 
     core_files = [f for f in read_lib(lib, "builtin") if f.rel not in CORE_EXCLUDE]
-    std_files = read_lib(lib, "std")
+    std_files = read_lib(lib, "std", True)
+    for f in std_files:
+        sys_availability(f.items)
+        # the declaration for the targets that have it comes first, so it keeps the plain anchor
+        f.items.sort(key=lambda it: it.avail.startswith("Unavailable"))
     os_files = read_lib(lib, "os", True)
     sys_files, sys_tiers = read_sys(lib) if (lib / "sys").is_dir() else ([], None)
     every = core_files + std_files + os_files + sys_files
@@ -1395,20 +1403,8 @@ def main():
                         and e.item.name not in links:
                     links[e.item.name] = "%s#%s" % (url, e.slug)
 
-    # ---- write
-    written = []
-
-    def write(path, text):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
-        written.append(path)
-
-    for d in ("core", "std", "os", "sys"):
-        dd = out_root / d
-        if dd.is_dir():
-            for p in dd.glob("*.mdx"):
-                if GENERATED_MARK in p.read_text(encoding="utf-8"):
-                    p.unlink()
+    # ---- page texts, written once all of them are known
+    texts = OrderedDict()
 
     core_rows, std_rows = [], []
     for (sect, key), (pg, entries, order) in built.items():
@@ -1427,7 +1423,7 @@ def main():
             desc = STD_BLURBS.get(key, title)
             intro = desc
             std_rows.append((title, key, desc))
-        write(out_root / sect / (key + ".mdx"), emit_page(title, desc, srcs, intro, entries, order))
+        texts[out_root / sect / (key + ".mdx")] = emit_page(title, desc, srcs, intro, entries, order)
 
     def index_page(title, desc, rows, base, order, intro, extra=""):
         L = ["---", "title: %s" % yq(title), "description: %s" % yq(desc), "sidebarLabel: %s" % yq(title),
@@ -1441,11 +1437,11 @@ def main():
             L += [extra, ""]
         return "\n".join(L).rstrip("\n") + "\n"
 
-    write(out_root / "core" / "index.mdx", index_page(
+    texts[out_root / "core" / "index.mdx"] = index_page(
         "Core library", "Reference for Kairo's builtin (core) library, the implicit prelude.", core_rows, "core/", 1,
         "The core library (`Lib/builtin`) is the implicit prelude: every file sees these types, functions and "
         "macros without an import. The compiler lowers `[T]`, `T?`, ranges, f-strings, `panic` results and "
-        "generators to the declarations documented here."))
+        "generators to the declarations documented here.")
     root_extra = ""
     if root_file is not None:
         parts = []
@@ -1456,21 +1452,21 @@ def main():
             parts.append(blk)
         if parts:
             root_extra = "## Root re-exports\n\n" + "\n\n".join(parts)
-    write(out_root / "std" / "index.mdx", index_page(
+    texts[out_root / "std" / "index.mdx"] = index_page(
         "Standard library", "Reference for Kairo's standard library (std).", std_rows, "std/", 2,
         "The standard library (`Lib/std`) is an ordinary Kairo library named `kairo::std`, spelled `std`. "
-        "Nothing in it is implicit: write `import std::io` and call `io::println`.", root_extra))
+        "Nothing in it is implicit: write `import std::io` and call `io::println`.", root_extra)
     os_rows, links = [], {}
     for order, (fam, files) in enumerate(os_families(os_files).items(), 1):
         text, blurb = os_family_page(fam, files, order, links)
-        write(out_root / "os" / (fam + ".mdx"), text)
+        texts[out_root / "os" / (fam + ".mdx")] = text
         os_rows.append(("os::" + fam, fam, blurb))
     if os_rows:
-        write(out_root / "os" / "index.mdx", index_page(
+        texts[out_root / "os" / "index.mdx"] = index_page(
             "Operating system layer", "Reference for the raw platform layer, one page per OS family.", os_rows,
             "os/", 3, "The os library (`Lib/os`) is the raw platform layer: one folder per OS family, present only "
             "when compiling for that OS. A call returns what the OS returns, an error code and never a panic or an "
-            "allocation. Import a name from a family's area, as in `import os::linux::errno::EADV`."))
+            "allocation. Import a name from a family's area, as in `import os::linux::errno::EADV`.")
     sys_rows = []
     for order, f in enumerate(sys_files, 1):
         items = [it for it in f.items if it.pub]
@@ -1482,9 +1478,9 @@ def main():
         if f.template:
             intro.append("The operations are generated for each lane type and width and are not listed here.")
         entries = build_entries(items, {})
-        write(out_root / "sys" / (module + ".mdx"), emit_page(
+        texts[out_root / "sys" / (module + ".mdx")] = emit_page(
             "sys::" + module, blurb, ["Lib/sys/" + f.rel + (".in" if f.template else "")],
-            "\n\n".join(x for x in intro if x), entries, order))
+            "\n\n".join(x for x in intro if x), entries, order)
         sys_rows.append(("sys::" + module, module, blurb))
     if sys_rows:
         tiers = OrderedDict()
@@ -1492,22 +1488,34 @@ def main():
             tiers.setdefault(tier, []).append(name)
         legend = "## Tiers\n\nA module page names the tiers its module is missing from. The targets of each tier:\n\n" + \
             "\n".join("- `%s`: %s" % (t, ", ".join(bs)) for t, bs in tiers.items())
-        write(out_root / "sys" / "index.mdx", index_page(
+        texts[out_root / "sys" / "index.mdx"] = index_page(
             "System layer", "Reference for the portable system layer, one page per module.", sys_rows, "sys/", 4,
             "The sys library (`Lib/sys`) is the portable layer over os: one API, one error model and one handle "
             "model on every target. Each function calls the fastest os function of the target, or a Kairo "
             "stand-in where the target has none. A module that cannot exist on a target fails the build there "
             "with the reason; nothing fails at run time for what a target lacks. A program imports the module it "
-            "uses, as in `import sys::fs`, so it pays for no other.", legend))
-    write(out_root / "index.mdx", index_page(
+            "uses, as in `import sys::fs`, so it pays for no other.", legend)
+    texts[out_root / "index.mdx"] = index_page(
         "Library reference", "Reference for the Kairo core and standard libraries, generated from doc comments.",
         [("Core library", "core", "The implicit prelude: containers, strings, memory, errors, intrinsics."),
          ("Standard library", "std", "Explicitly imported modules: I/O, environment, memory, C types.")]
         + ([("Operating system layer", "os", "The raw platform layer, one page per OS family.")] if os_rows else [])
         + ([("System layer", "sys", "The portable layer over os: files, sockets, processes, threads, clocks.")] if sys_rows else []),
-        "", 0, "Library reference pages are generated from the `///` doc comments in the library sources."))
+        "", 0, "Library reference pages are generated from the `///` doc comments in the library sources.")
 
-    print("wrote %d pages under %s" % (len(written), out_root))
+    # A page nothing makes is more often a declaration the extractor missed than a removed module.
+    gone = [p for d in ("core", "std", "os", "sys") for p in sorted((out_root / d).glob("*.mdx"))
+            if p not in texts and GENERATED_MARK in p.read_text(encoding="utf-8")]
+    if gone and not a.delete_pages:
+        sys.exit("gen_lib_docs: nothing written: no source makes these pages, and only --delete-pages deletes them: %s"
+                 % ", ".join(p.relative_to(a.docs).as_posix() for p in gone))
+    for p in gone:
+        p.unlink()
+    for path, text in texts.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    print("wrote %d pages under %s" % (len(texts), out_root))
     total = 0
     for k, v in undoc.items():
         print("undocumented %-32s %d" % (k, len(v)))

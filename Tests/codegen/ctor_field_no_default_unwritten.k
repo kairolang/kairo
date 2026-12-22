@@ -26,6 +26,6 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // RUN: rm -rf %t.d
 // RUN: { %kairo %s -o %t.exe --cache-dir %t.d 2>&1 || true; } | %FileCheck %s
-// CHECK: ctor_field_no_default_unwritten.k:{{[0-9]+}}:{{[0-9]+}}: error [CL001E]: no matching constructor for initialization of '{{.*}}NoDef'
-// CHECK: ctor_field_no_default_unwritten.k:{{[0-9]+}}:{{[0-9]+}}: error [CL001E]: no matching constructor for initialization of '{{.*}}NoDef'
+// CHECK-DAG: ctor_field_no_default_unwritten.k:{{[0-9]+}}:{{[0-9]+}}: error [SC173E]: field 'key' is not initialized on every path through the constructor of 'Reads<{{.*}}NoDef>', and 'NoDef' has no default constructor
+// CHECK-DAG: ctor_field_no_default_unwritten.k:{{[0-9]+}}:{{[0-9]+}}: error [SC173E]: constructor of 'Leaves<{{.*}}NoDef>' does not initialize field 'key', and 'NoDef' has no default constructor
 // RUN: not %kairo %s -o %t.exe --cache-dir %t.d

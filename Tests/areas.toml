@@ -2212,6 +2212,19 @@ breadth = "broad"
 docs = ["install.mdx"]
 spec = ["Compiler/Spec/BuildSystem.md"]
 
+[[area]]
+id = "lib.docs"
+title = "Library reference generator"
+summary = "Scripts/gen_lib_docs.py: the library reference pages made from the doc comments of Lib, and the pages it refuses to delete."
+pick_when = "The test runs the documentation generator."
+sources = ["Scripts/gen_lib_docs.py"]
+tests = ["cli/lib_docs/**"]
+codes = []
+neighbours = []
+breadth = "narrow"
+docs = ["library/index.mdx"]
+spec = []
+
 # =========================================================================
 # kcc, the linker and sysroots
 # =========================================================================

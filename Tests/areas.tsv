@@ -816,9 +816,14 @@ cli/kals/sweep_leftover_temps.k	kals.server	-
 cli/kals/unsaved_module_pin.k	kals.server	mod.paths,incr.sema
 cli/kals/win_child_pipes.k	kals.protocol	kals.server
 cli/katar/archive_hardening.k	tools.katar	-
+cli/katar/archive_not_a_file.k	tools.katar	-
+cli/katar/forged_count.k	tools.katar	-
+cli/katar/link_confinement.k	tools.katar	-
+cli/katar/link_swap.k	tools.katar	-
 cli/katar/messages_text.k	tools.katar	fmt.fstrings,cxx.std-containers
 cli/katar/path_traversal.k	tools.katar	-
 cli/katar/utf8_surrogates.k	tools.katar	-
+cli/katar/write_error.k	tools.katar	-
 cli/kcc/clang_pp_corpus.k	tools.kcc	pp.macros
 cli/kcc/clang_verify_corpus.k	diag.clang	tools.kcc
 cli/kcc/kcc_adt_factories.k	cxx.view	enum.adt,cxx.args
@@ -960,6 +965,8 @@ cli/lang/no_modules.k	lang.gates	mod.import-forms
 cli/lang/no_unsafe.k	lang.gates	ptr.kinds
 cli/lang/no_yield.k	lang.gates	generators
 cli/lang/unmatched.k	match.lowering	match.patterns,cg.options
+cli/lib_docs/delete_page.k	lib.docs	-
+cli/lib_docs/eval_if_pages.k	lib.docs	-
 cli/limits/cmax_expr_depth.k	lang.gates	parse.expr,parse.recovery
 cli/limits/cmax_scope_depth_library_exempt.k	lang.gates	mod.prelude,lib.string
 cli/limits/cmax_scope_depth_terminates.k	lang.gates	parse.stmt,parse.recovery
@@ -4689,6 +4696,7 @@ sema/check/generic_body_rejections.k	iface.conformance	generics.instantiation,se
 sema/check/generic_closure_gates.k	sema.unsupported	closures,generics.unbounded
 sema/check/generic_ctor_conversion_bounds.k	iface.conformance	conv.user,generics.unbounded,resolve.members
 sema/check/generic_ctor_default.k	life.special-members	-
+sema/check/generic_ctor_dependent_field_unset.k	life.init	generics.instantiation
 sema/check/generic_default_construction_errors.k	generics.unbounded	life.init,iface.conformance
 sema/check/generic_delayed_init.k	life.init	generics.unbounded,move.check
 sema/check/generic_delayed_init_assoc.k	life.init	generics.unbounded,move.check

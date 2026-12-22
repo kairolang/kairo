@@ -3501,7 +3501,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// is known false there, a value predicate or an `impl` conjunct. C++
     /// drops such a member (Speller::member_requires), so what its body
     /// uses is no use of the instance.
-    priv fn _dropped_at(self, m: *Declarations::FunctionDecl, rt: *Type?) -> bool {
+    pub fn dropped_at(self, m: *Declarations::FunctionDecl, rt: *Type?) -> bool {
         if rt == &null || m->requires_clause == &null || m->generic_params.size() > 0 {
             return false
         }
@@ -6732,7 +6732,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             }
 
             for var i: usize = 0; i < ms.size(); ++i {
-                if !is_null_addr(ms[i]) && !self._dropped_at(ms[i], rt) {
+                if !is_null_addr(ms[i]) && !self.dropped_at(ms[i], rt) {
                     uses->dispatch_decl(ms[i])
                 }
             }

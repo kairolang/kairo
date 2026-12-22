@@ -611,6 +611,13 @@ pub class ExtentLiteral {
     /// access from that use site (AccessCheck::check_instance).
     pub var access:   *NamedIdentExpr? = null
     pub var use_site: *Decl?           = null
+    /// A field the constructor `unset_ctor` leaves to its default, whose
+    /// default only an instance decides (`type_`): SC173E at an instance
+    /// where nothing builds that type (CtorInitCheck). `unset_written`:
+    /// the constructor does write it, too late to be its initialization.
+    pub var unset_field:   *Decl? = null
+    pub var unset_ctor:    *Decl? = null
+    pub var unset_written: bool   = false
 
     pub fn ExtentLiteral(self) { }
 }

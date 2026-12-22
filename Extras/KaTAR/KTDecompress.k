@@ -15,13 +15,15 @@
 ffi "c++" import "fstream"
 ffi "c++" import "ios"
 ffi "c++" import "string"
-ffi "c++" import "vector"
-ffi "c++" import "filesystem"
-ffi "c++" import "system_error"
 
 import TableEntry::*
 import std::c_char
 import std::io
+import sys::args
+import sys::error::*
+import sys::fs
+import sys::handle
+import sys::os_str::*
 
 // The f-string formatter knows Kairo strings, not a C string: given one it
 // prints the type and address. Every path from the command line or the
@@ -178,46 +180,208 @@ fn unsafe_name_reason(const name: string) -> string {
     return ""
 }
 
-// Filesystem-level confinement, run per entry right before anything is
-// created. The name check is lexical and cannot see a symlink that already
-// exists in the destination (a previous extraction, or a hostile pre-populated
-// folder), and writing through one lands outside the root. Returns the reason
-// the target is unsafe, or an empty string if it stays under the root.
-fn escape_reason(root: cxx::std::filesystem::path, dest: cxx::std::filesystem::path) -> string {
-    var ec: cxx::std::error_code
-    var root_c = cxx::std::filesystem::weakly_canonical(root, &ec)
-    if ec.value() != 0 {
-        return "cannot resolve destination"
+// The OS opens a whole path and follows a link put into it after any check, so
+// output is reached one component at a time, each from its parent's handle and
+// never through a link.
+
+fn is_separator(c: u8) -> bool {
+    eval if defined!(_WIN32) {
+        return c == ('/' as u8) || c == ('\\' as u8)
+    } else {
+        return c == ('/' as u8)
+    }
+}
+
+// The destination is the caller's own path: links in it are followed.
+fn open_destination(path: OsStr) -> handle::Handle? {
+    const bytes: [const u8;] = path.bytes()
+    for var i: usize = 1; i <= bytes.size(); ++i {
+        if i == bytes.size() || is_separator(bytes[i]) {
+            // what could not be made is reported by the open below
+            try {
+                fs::create_dir(OsStr::from_bytes(bytes[0..i]), 0o777)
+            } catch { }
+        }
     }
 
-    var dest_c = cxx::std::filesystem::weakly_canonical(dest, &ec)
-    if ec.value() != 0 {
+    return try fs::open(path, fs::OpenOptions { directory: true }) catch => null
+}
+
+// One directory step. create_dir_at reports whatever is already there, a link
+// included, without following it, and the open then refuses all but a directory.
+fn enter_dir(parent: handle::RawHandle,
+             name:   OsStr) panic(NotFound, AlreadyExists, PermissionDenied, Unsupported, IoError) -> handle::Handle {
+    try {
+        fs::create_dir_at(parent, name, 0o777)
+    } catch e: AlreadyExists { }
+
+    return fs::open_at(
+        parent,
+        name,
+        fs::OpenOptions { nofollow: true, directory: true },
+    )
+}
+
+fn is_within(path: [const u8;], root: [const u8;]) -> bool {
+    var n: usize = root.size()
+    if n == 0 || path.size() < n || path[0..n] != root {
+        return false
+    }
+
+    return path.size() == n || is_separator(root[n - 1]) || is_separator(path[n])
+}
+
+// Why a step the handle walk refused makes the entry unsafe, or empty when it
+// is an ordinary failure. Looks the paths up again only to word the message.
+// 'link' is the path of the component that failed.
+fn escape_reason(const root:   string,
+                 const target: string,
+                 const link:   string,
+                 parent:       handle::RawHandle,
+                 name:         OsStr,
+                 is_dir_step:  bool) -> string {
+    try {
+        fs::metadata(OsStr::of(target), true)
+    } catch e: NotFound { } catch e: IoError {
+        if e.kind != ErrorKind::NotADirectory {
+            return "cannot resolve target"
+        }
+    } catch {
         return "cannot resolve target"
     }
 
-    var rel = dest_c.lexically_relative(root_c)
-    if rel.empty() {
-        return "resolves outside the destination"
+    try {
+        if fs::metadata_at(parent, name, false).file_type != fs::FileType::Symlink {
+            return ""
+        }
+    } catch {
+        return ""
     }
 
-    var dotdot = cxx::std::filesystem::path(r"..")
-    var cur    = root_c
-    for part in rel {
-        if part == dotdot {
+    try {
+        var real_root = fs::canonicalize(OsStr::of(root))
+        var real      = fs::canonicalize(OsStr::of(link))
+        if !is_within(real.bytes(), real_root.bytes()) {
             return "resolves outside the destination"
         }
 
-        cur /= part
-        // weakly_canonical treats a dangling symlink as a missing path, so a
-        // link to a not-yet-existing outside directory passes the prefix test
-        // and create_directories would then create it; look at each link
-        // itself rather than where it points.
-        if cxx::std::filesystem::is_symlink(cur, &ec) {
-            return "path passes through a symbolic link"
+        // a link to the wrong kind of thing fails as that thing would
+        if (fs::file_type(real.as_os_str(), true) == fs::FileType::Dir) != is_dir_step {
+            return ""
+        }
+    } catch { }
+
+    return "path passes through a symbolic link"
+}
+
+// The message for an entry that could not be placed: the refusal when there is
+// one, else 'failure'.
+fn report_step(const name: string, const why: string, const failure: string) {
+    if why.size() != 0 {
+        io::println(f"Error: refusing unsafe entry '{name}': {why}")
+    } else {
+        io::println(failure)
+    }
+}
+
+// Walks the first 'leaf' bytes of 'name' down from 'top' and creates each
+// directory on the way. Returns the last one, which 'held' keeps open, or null
+// after printing why.
+fn open_parent(top:          handle::RawHandle,
+               const root:   string,
+               const target: string,
+               const name:   string,
+               leaf:         usize,
+               @inout held:  handle::Handle?) -> handle::RawHandle? {
+    var bytes: [const u8;]       = name.bytes()
+    var dir:   handle::RawHandle = top
+    var start: usize             = 0
+
+    for var i: usize = 0; i < leaf; ++i {
+        if !is_separator(bytes[i]) {
+            continue
+        }
+
+        var part = OsStr::from_bytes(bytes[start..i])
+        start = i + 1
+
+        // "." is where the walk already is
+        if part.bytes() == b"." {
+            continue
+        }
+
+        try {
+            var next = enter_dir(dir, part)
+            dir = next.raw()
+            // closes the directory the walk has left
+            held = next
+        } catch {
+            var link = string::from_bytes_unchecked(
+                target.data(),
+                target.size() - bytes.size() + i,
+            )
+
+            report_step(
+                name,
+                escape_reason(root, target, link, dir, part, true),
+                f"Error: cannot create directory for '{name}'",
+            )
+
+            return null
         }
     }
 
-    return ""
+    return dir
+}
+
+// Truncates or creates 'leaf' in 'dir', never through a link, and fills it.
+// False after printing why.
+fn write_file(dir:          handle::RawHandle,
+              const root:   string,
+              const target: string,
+              const name:   string,
+              leaf:         OsStr,
+              data:         [const u8;]) -> bool {
+    var failure: string = f"Error: cannot create '{target}'"
+    if leaf.bytes() == b"." {
+        io::println(failure)
+        return false
+    }
+
+    var out: handle::Handle? = try fs::open_at(
+                                   dir,
+                                   leaf,
+                                   fs::OpenOptions {
+                                       read:     false,
+                                       write:    true,
+                                       create:   true,
+                                       truncate: true,
+                                       nofollow: true,
+                                   },
+                               )
+                               catch => null
+
+    if out == null {
+        report_step(
+            name,
+            escape_reason(root, target, target, dir, leaf, false),
+            failure,
+        )
+
+        return false
+    }
+
+    try {
+        var done: usize = 0
+        while done < data.size() {
+            done += handle::write(out.raw(), data[done..data.size()])
+        }
+    } catch {
+        io::println(f"Error: failed to write data for '{name}'")
+        return false
+    }
+
+    return true
 }
 
 pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
@@ -229,19 +393,21 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
     var archive_path = argv[1]
     var output_root  = argv[2]
 
-    var f = cxx::std::ifstream(
-        archive_path,
-        cxx::std::ios::binary | cxx::std::ios::ate,
-    )
+    // only a regular file has a size: a directory opens as a stream too, and a
+    // pipe would block the open
+    var info: fs::Metadata? = try fs::metadata(args::get(1) ?? OsStr::of(""), true) catch => null
+
+    var f:         cxx::std::ifstream
+    var file_size: usize              = 0
+    if info != null && info.file_type == fs::FileType::File {
+        f.open(archive_path, cxx::std::ios::binary)
+        file_size = info.size as usize
+    }
 
     if !f.is_open() {
         io::println(f"Error: cannot open '{ctext(archive_path)}'")
         return 1
     }
-
-    var file_size: usize = (cxx::std::filesystem::file_size(
-        cxx::std::filesystem::path(archive_path),
-    ) as usize)
 
     // Scan backwards for the third newline to find the trailer start.
     var newline_count: i32 = 0
@@ -276,8 +442,8 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
 
     var entry_count: usize = entry_count_n
 
-    // A table entry takes at least six bytes, so a count the file cannot hold
-    // is forged; reserve() below would otherwise size the buffer from it.
+    // A table entry takes several bytes, so a count past the file's size is
+    // forged. The table grows as entries parse, never sized from the count.
     if entry_count > file_size {
         io::println("Error: malformed archive trailer")
         return 1
@@ -301,7 +467,6 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
     f.seekg(cxx::std::streampos(table_offset as i64))
 
     var table: [TableEntry]
-    table.reserve(entry_count)
 
     for var i : usize = 0; i < (entry_count as usize); i += 1 {
         var namelen_str: cxx::std::string
@@ -380,71 +545,68 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
         }
     }
 
-    var output_dir = cxx::std::filesystem::path(output_root)
-    var mk_ec: cxx::std::error_code
-    cxx::std::filesystem::create_directories(output_dir, &mk_ec)
-    if mk_ec.value() != 0 {
+    // argv is in the ANSI code page on Windows; sys::args has the path as given
+    var top: handle::Handle? = open_destination(args::get(2) ?? OsStr::of(""))
+
+    if top == null {
         io::println(f"Error: cannot create '{ctext(output_root)}'")
         return 1
     }
 
+    var root: string = ctext(output_root)
     for entry in table {
-        // A name with a NUL byte was refused above, so the bytes are the
-        // C string the path is made of.
-        var dest = output_dir / cxx::std::filesystem::path(
-            unsafe (entry.filename.data() as unsafe *const c_char),
+        var name: [const u8;] = entry.filename.bytes()
+        var leaf: usize       = name.size()
+        while leaf > 0 && !is_separator(name[leaf - 1]) {
+            --leaf
+        }
+
+        // the entry's path as the messages print it
+        var target: string = root.copy()
+        if target.size() > 0 && !is_separator(target.data()[target.size() - 1]) {
+            target.push('/')
+        }
+
+        target += entry.filename
+
+        var held: handle::Handle? = null
+        var dir? = open_parent(
+            top.raw(),
+            root,
+            target,
+            entry.filename,
+            leaf,
+            &held,
         )
 
-        var escape = escape_reason(output_dir, dest)
-        if escape.size() != 0 {
-            io::println(
-                f"Error: refusing unsafe entry '{entry.filename}': {escape}",
-            )
-
+        if !dir? {
             return 1
         }
 
-        // A name that is a file in an earlier entry and a directory in this
-        // one makes this fail; that is a bad archive, not an exception.
-        cxx::std::filesystem::create_directories(dest.parent_path(), &mk_ec)
-        if mk_ec.value() != 0 {
-            io::println(
-                f"Error: cannot create directory for '{entry.filename}'",
-            )
-
-            return 1
-        }
-
-        // Re-check after the directories exist: a directory just created or
-        // raced into place must still resolve under the root.
-        escape = escape_reason(output_dir, dest)
-        if escape.size() != 0 {
-            io::println(
-                f"Error: refusing unsafe entry '{entry.filename}': {escape}",
-            )
-
-            return 1
-        }
-
-        var contents: cxx::std::string
+        var contents: [u8]
         contents.resize(entry.length)
 
         f.seekg(cxx::std::streampos(entry.offset as i64))
-        if !f.read(contents.data(), entry.length as isize) {
+        if entry.length > 0
+            && !f.read(
+                unsafe (&contents[0] as unsafe *c_char),
+                entry.length as isize,
+            ) {
             io::println(f"Error: failed to read data for '{entry.filename}'")
 
             return 1
         }
 
-        var out = cxx::std::ofstream(dest, cxx::std::ios::binary)
-        if !out.is_open() {
-            var dest_text = dest.string()
-            io::println(f"Error: cannot create '{ctext(dest_text.c_str())}'")
+        if !write_file(
+            dir,
+            root,
+            target,
+            entry.filename,
+            OsStr::from_bytes(name[leaf..name.size()]),
+            contents,
+        ) {
             return 1
         }
-
-        out.write(contents.data(), entry.length as isize)
-        out.flush()
 
         io::println(f"  extracted: {entry.filename} ({entry.length} bytes) ")
     }

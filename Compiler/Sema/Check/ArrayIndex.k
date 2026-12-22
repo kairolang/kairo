@@ -1499,6 +1499,9 @@ class HoleFault {
 /// one report per instance in the same shape. A type that does not
 /// substitute here is left to C++, whose put refuses it per instance.
 ///
+/// And each field a generic constructor leaves to its default
+/// (CtorInitCheck): SC173E at an instance where nothing builds its type.
+///
 ///   Phase: CHECKED, after PanicEffectChecking: Conformance, which makes
 ///   this TU's instances live, has run.
 pub class ExtentInstanceCheck {
@@ -1619,6 +1622,14 @@ pub class ExtentInstanceCheck {
                 }
 
                 var *x? = d.substitute(lit->type_)
+                if lit->unset_ctor != &null {
+                    if x != &null {
+                        self._unset_field_fault(&cc, e, lit, unwrap!(x))
+                    }
+
+                    continue
+                }
+
                 if lit->div != &null {
                     if x != &null && self._tu.is_zero_sized(x) {
                         self._report_zero_div(&cc, e, lit, unwrap!(x))
@@ -2064,6 +2075,49 @@ pub class ExtentInstanceCheck {
             unwrap!(slot)->explain(&b)
         }
 
+        b.emit()
+    }
+
+    /// SC173E at the instance `e`, reported at the use that made it, when
+    /// nothing builds `x`, the type of a field a constructor of `e`'s
+    /// pattern leaves to its default. A type that can be built with parts
+    /// unset (`bool`, a pointer) is value-initialized and not reported.
+    priv fn _unset_field_fault(self,
+                               cc:  *ConformanceChecking,
+                               e:   *InstanceEntry,
+                               lit: *ExtentLiteral,
+                               x:   *Type) {
+        var sub = Substitution(self.sc)
+        var why = sub.why_no_default(x)
+        if why.is_empty() || sub.can_leave_unset(x) {
+            return
+        }
+
+        // A constructor whose `requires` is false here is no member of it.
+        var *ctor = cast<FunctionDecl>(unwrap!(lit->unset_ctor))
+        if e->decl != &null
+            && cc->dropped_at(
+                ctor,
+                self.sc->types->record(e->decl, unsafe &e->args),
+            ) {
+            return
+        }
+
+        var inst = cc->inst_name(e)
+        var nm = self.sc->ctx->get_spelling(
+            cast<FieldDecl>(unwrap!(lit->unset_field))->name,
+        )
+
+        var at = if (e->use_at.start.is_valid()) => (e->use_at) else => lit->at
+        var what = if (lit->unset_written) => (f"field '{nm}' is not initialized on every path through the constructor of '{inst}', and {why}")
+                   else => f"constructor of '{inst}' does not initialize field '{nm}', and {why}"
+        var b = self.sc->diag->report(DiagID::SC173E, at.start, what)
+        b.first(at, f"'{inst}' is instantiated here")
+        b.note(
+            lit->at.start,
+            f"this constructor leaves '{nm}' to its default; assign it whole on every path before the object is used, or give it an initializer",
+        )->child_first(lit->at)
+        cc->chain_notes(&b, e)
         b.emit()
     }
 
