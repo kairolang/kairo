@@ -63,6 +63,7 @@ import Support::Ascii::{
     find,
     has_at,
     is_ident_char,
+    utf8_next,
 }
 import Support::FileIO::Path::Path
 import Support::NullAddr::is_null_addr
@@ -597,14 +598,15 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
             }
 
             if !has_at(msg, at, key) {
-                out.push(msg.data()[i])
-                i += 1
+                var e = utf8_next(msg, i)
+                out.push_str(msg[i..e])
+                i = e
                 continue
             }
 
             var j:     usize = at + key.size()
+            var from         = j
             var depth: usize = 0
-            var arg          = ""
             while j < msg.size() {
                 var ch = msg.data()[j]
                 if ch == ('<' as u8) || ch == ('(' as u8) || ch == ('[' as u8) {
@@ -616,18 +618,18 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
                     depth -= 1
                 }
 
-                arg.push(ch)
                 j += 1
             }
 
             if j >= msg.size() {
-                out.push(msg.data()[i])
-                i += 1
+                var e = utf8_next(msg, i)
+                out.push_str(msg[i..e])
+                i = e
                 continue
             }
 
             out.push_str(open)
-            out.push_str(arg)
+            out.push_str(msg[from..j])
             out.push_str(close)
             i = j + 1
         }
@@ -651,17 +653,18 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
             }
 
             if !has_at(msg, at, key) {
-                out.push(msg.data()[i])
-                i += 1
+                var e = utf8_next(msg, i)
+                out.push_str(msg[i..e])
+                i = e
                 continue
             }
 
             // the first argument, up to the top-level comma, and the `>`
             // that closes the list
-            var j:       usize = at + key.size()
-            var depth:   usize = 0
-            var first          = ""
-            var in_first       = true
+            var j:     usize = at + key.size()
+            var from         = j
+            var first        = usize::MAX
+            var depth: usize = 0
             while j < msg.size() {
                 var ch = msg.data()[j]
                 if ch == ('<' as u8) || ch == ('(' as u8) {
@@ -670,21 +673,22 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
                     depth -= 1
                 } else if ch == ('>' as u8) {
                     break
-                } else if ch == (',' as u8) && depth == 0 {
-                    in_first = false
-                }
-
-                if in_first {
-                    first.push(ch)
+                } else if ch == (',' as u8) && depth == 0 && first == usize::MAX {
+                    first = j
                 }
 
                 j += 1
             }
 
             if j >= msg.size() {
-                out.push(msg.data()[i])
-                i += 1
+                var e = utf8_next(msg, i)
+                out.push_str(msg[i..e])
+                i = e
                 continue
+            }
+
+            if first == usize::MAX {
+                first = j
             }
 
             j += 1
@@ -692,22 +696,21 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
             var aka = "' (aka '"
             if has_at(msg, j, aka) {
                 var q     = msg.data()[j]
-                var k     = j + aka.size()
-                var named = ""
+                var named = j + aka.size()
+                var k     = named
                 while k < msg.size() && msg.data()[k] != q {
-                    named.push(msg.data()[k])
                     k += 1
                 }
 
                 if k + 1 < msg.size() && msg.data()[k + 1] == (')' as u8) {
-                    out.push_str(named)
+                    out.push_str(msg[named..k])
                     out.push(q)
                     i = k + 2
                     continue
                 }
             }
 
-            out.push_str(first)
+            out.push_str(msg[from..first])
             i = j
         }
 
@@ -731,8 +734,9 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
             }
 
             if !has_at(msg, at, key) {
-                out.push(msg.data()[i])
-                i += 1
+                var e = utf8_next(msg, i)
+                out.push_str(msg[i..e])
+                i = e
                 continue
             }
 
@@ -759,8 +763,9 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
             }
 
             if k == msg.size() || comma == usize::MAX {
-                out.push(msg.data()[i])
-                i += 1
+                var e = utf8_next(msg, i)
+                out.push_str(msg[i..e])
+                i = e
                 continue
             }
 
@@ -984,9 +989,10 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
         var out       = ""
         var i:  usize = 0
         while i < msg.size() {
+            var e = utf8_next(msg, i)
             var c = msg.data()[i]
-            out.push(c)
-            i += 1
+            out.push_str(msg[i..e])
+            i = e
             if c != ('\x27' as u8) {
                 continue
             }
