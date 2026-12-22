@@ -88,7 +88,10 @@ import AST::PrimitiveLimits::{
 }
 import AST::ZeroSized::{
     ZstFieldForm,
+    ZstVerdict,
+    zst_array_form,
     zst_field_form,
+    zst_verdict,
 }
 import Codegen::Emit::Convert
 import Codegen::Emit::Decls
@@ -933,16 +936,22 @@ extend EmitIR {
         if bare {
             self._cg->out()->spell(n->range, "{")
         } else {
-            var ext = if (at->extent_param != &null) => (self._spell._type(
-                          at->extent_param,
-                      ))
-                      else => f"{at->size_bits}"
-            self._cg->out()->spell(
-                n->range,
-                "::" + LowerTargets::array_alias() + "<" + self._spell._type(
-                    elem,
-                ) + ", " + ext + ">{",
-            )
+            // An array that may be zero-sized is the class its parameter, local
+            // and field hold (zst_array_form), built from its elements.
+            if zst_array_form(at) {
+                self._cg->out()->spell(n->range, self._spell._type(at) + "{")
+            } else {
+                var ext = if (at->extent_param != &null) => (self._spell._type(
+                              at->extent_param,
+                          ))
+                          else => f"{at->size_bits}"
+                self._cg->out()->spell(
+                    n->range,
+                    "::" + LowerTargets::array_alias() + "<" + self._spell._type(
+                        elem,
+                    ) + ", " + ext + ">{",
+                )
+            }
         }
 
         // `[x; N]` spells `x` N times: each element is built from it anew
@@ -952,8 +961,13 @@ extend EmitIR {
             }
 
             var *el = n->elements[if (n->repeat) => (0 as usize) else => i]
+            // An element array that is a zero-sized class is an argument of
+            // the outer class's constructor, and a braced list deduces none.
             if isa<InitListExpr>(el) {
-                self._init_list(cast<InitListExpr>(el), true)
+                self._init_list(
+                    cast<InitListExpr>(el),
+                    zst_verdict(elem) != ZstVerdict::Yes,
+                )
             } else {
                 self._value(el, elem)
             }

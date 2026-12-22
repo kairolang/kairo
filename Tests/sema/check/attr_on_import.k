@@ -16,10 +16,6 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// XFAIL until the preprocessor keeps an attribute written before a top-level
-// import: the import is gone before the check runs, so the attribute lands on
-// the next declaration. When it XPASSes, delete the XFAIL.
-// XFAIL: *
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="warning [" --implicit-check-not="error ["
 // CHECK: attr_on_import.k:6:1: error [SC143E]: '@deprecated' does not apply to an import
 // CHECK-NEXT: fix-it:"{{.*}}attr_on_import.k":{6:1-6:13}:""

@@ -41,6 +41,7 @@ import Codegen::Interface::InterfaceEmitter::{
     HelperBlock,
     InterfaceEmitter,
 }
+import Codegen::Interface::Records
 import Codegen::Plan::EmitPlan::{
     ExtScope,
     PlanMode,
@@ -1050,16 +1051,18 @@ extend InterfaceEmitter {
             "struct " + LowerTargets::panic_site_type() + " { " + u + " id; " + u + " line; " + u + " col; const char* file; };",
         )
 
-        // The link unit's table bounds. ELF: the linker's __start_/__stop_,
-        // weak so a program with no site links. Mach-O: section$start/end.
-        // Unresolved: no target read yet (a hand-built invocation), taken
-        // as ELF. COFF: marker records. Any other format has no bounds: no site is ever found,
-        // and nothing is registered.
+        // The link unit's table bounds. ELF and wasm: the linker's
+        // __start_/__stop_, weak so a program with no site links. Mach-O:
+        // section$start/end. Unresolved: no target read yet (a hand-built
+        // invocation), taken as ELF. COFF: marker records. Any other format
+        // has no bounds: no site is ever found, and nothing is registered.
         var fmt = self._site_format()
         var reg = self._site_registers()
         var b0  = "nullptr"
         var b1  = "nullptr"
-        if fmt == ObjectFormat::Elf || fmt == ObjectFormat::Unresolved {
+        if fmt == ObjectFormat::Elf
+            || fmt == ObjectFormat::Wasm
+            || fmt == ObjectFormat::Unresolved {
             b0 = LowerTargets::panic_sites_start()
             b1 = LowerTargets::panic_sites_stop()
             self._cg->out()->spell(
@@ -1162,6 +1165,7 @@ extend InterfaceEmitter {
     priv fn _site_registers(self) -> bool {
         var fmt = self._site_format()
         return fmt == ObjectFormat::Elf
+            || fmt == ObjectFormat::Wasm
             || fmt == ObjectFormat::Unresolved
             || fmt == ObjectFormat::MachO
             || fmt == ObjectFormat::Coff
@@ -1709,58 +1713,28 @@ extend InterfaceEmitter {
         }
     }
 
-    /// An enum is defined here: a plain one with a niche trait, or any ADT.
-    /// A header skips what it includes, as run() does.
+    /// An enum is defined here, at any depth: a plain one with a niche
+    /// trait, or any ADT. A header skips what it includes, as run() does.
     priv fn _needs_niche_helpers(self) -> bool {
-        for var i: usize = 0; i < self._plan->entries.size(); ++i {
-            var *e = &self._plan->entries[i]
-            if e->tier != PlanTier::Definitions
-                || e->scope != &null
-                || e->witness != &null
-                || e->eval_item != &null {
-                continue
-            }
-
-            if !self.defines(e) {
-                continue
-            }
-
-            var *en? = dyn_cast_if_present<Declarations::EnumDecl>(e->decl)
-            if en == &null {
-                continue
-            }
-
-            if en->is_adt || enum_has_niche_trait(en) {
-                return true
-            }
-        }
-
-        return false
+        return self._defines_any(
+            fn (d: *Decl?) -> bool {
+                var *en? = dyn_cast_if_present<Declarations::EnumDecl>(d)
+                return en != &null && (en->is_adt || enum_has_niche_trait(en))
+            },
+            true,
+        )
     }
 
     /// An ADT with a pack-expanded variant is defined here (as
     /// _needs_niche_helpers asks).
     priv fn _needs_pack_union(self) -> bool {
-        for var i: usize = 0; i < self._plan->entries.size(); ++i {
-            var *e = &self._plan->entries[i]
-            if e->tier != PlanTier::Definitions
-                || e->scope != &null
-                || e->witness != &null
-                || e->eval_item != &null {
-                continue
-            }
-
-            if !self.defines(e) {
-                continue
-            }
-
-            var *en? = dyn_cast_if_present<Declarations::EnumDecl>(e->decl)
-            if en != &null && en->is_adt && DeclFacts::adt_pack_variant(en) != &null {
-                return true
-            }
-        }
-
-        return false
+        return self._defines_any(
+            fn (d: *Decl?) -> bool {
+                var *en? = dyn_cast_if_present<Declarations::EnumDecl>(d)
+                return en != &null && en->is_adt && DeclFacts::adt_pack_variant(en) != &null
+            },
+            true,
+        )
     }
 
     /// The qualified extension scope of the String lang record that

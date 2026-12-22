@@ -1503,6 +1503,9 @@ pub class ClangBackend {
             // such crossing or proved both sides agree, so the warning only
             // repeats a checked case in backend spelling. C/C++ inputs keep it.
             self._arg(&*argv, "-Wno-psabi")
+            // Which parameter lists `main` takes is Sema's rule
+            // (_check_main_shape); -Wmain would refuse a lone count again
+            self._arg(&*argv, "-Wno-main")
             // a runtime array's stack storage is a byte VLA, which C++
             // calls an extension; Kairo's own rules already checked it
             self._arg(&*argv, "-Wno-vla-cxx-extension")

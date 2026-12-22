@@ -92,6 +92,40 @@ pub class FileImportIndex {
 
     priv var _bare: [Self::BareItem]
 
+    /// A named macro import that always takes effect: in no block and no
+    /// `eval if` branch still open. Two naming different macros alike are
+    /// R016E.
+    struct Named {
+        var name:  SymbolID
+        var entry: *MacroEntry
+        var at:    SourceRange
+    }
+
+    priv var _fixed: [Self::Named]
+
+    /// How far a block import's bindings reach back (mark, rewind).
+    pub struct Mark {
+        var named:     usize = 0
+        var aliases:   usize = 0
+        var wildcards: usize = 0
+    }
+
+    /// The bindings block imports covered, newest last, for rewind to put
+    /// back: an import inside a block is seen only in that block.
+    struct CoveredName {
+        var name:  SymbolID
+        var prior: *MacroEntry?
+    }
+
+    struct CoveredAlias {
+        var name:  SymbolID
+        var had:   bool       = false
+        var scope: ModulePath
+    }
+
+    priv var _covered_names:   [Self::CoveredName]
+    priv var _covered_aliases: [Self::CoveredAlias]
+
     priv var _sym:  *PreprocessorSymbolTable
     priv var _sm:   *SourceManager
     priv var _tcm:  *TokenCacheManager
@@ -136,6 +170,77 @@ pub class FileImportIndex {
         self._has_dir = self._dir.full_path().size() > 0
     }
 
+    /// Where the bindings stand before a block import.
+    fn mark(self) -> Self::Mark {
+        var m = Self::Mark{}
+        m.named     = self._covered_names.size()
+        m.aliases   = self._covered_aliases.size()
+        m.wildcards = self.wildcards.size()
+        return m
+    }
+
+    /// Drops what was bound since `m`, at the close of the block.
+    fn rewind(self, const m: Self::Mark) {
+        while self.wildcards.size() > m.wildcards {
+            self.wildcards.pop()
+        }
+
+        while self._covered_names.size() > m.named {
+            var *c = &self._covered_names[self._covered_names.size() - 1]
+            if c->prior == &null {
+                self.named.erase(c->name as u64)
+            } else {
+                self.named[c->name as u64] = unwrap!(c->prior)
+            }
+
+            self._covered_names.pop()
+        }
+
+        while self._covered_aliases.size() > m.aliases {
+            var *c = &self._covered_aliases[self._covered_aliases.size() - 1]
+            if c->had {
+                self.module_aliases[c->name as u64] = c->scope.copy()
+            } else {
+                self.module_aliases.erase(c->name as u64)
+            }
+
+            self._covered_aliases.pop()
+        }
+    }
+
+    /// Binds the bare name `name!`; `block`: until the block closes.
+    priv fn _bind_named(self, name: SymbolID, entry: *MacroEntry, block: bool) {
+        if block {
+            var c = Self::CoveredName{}
+            c.name = name
+            var it = self.named.find(name as u64)
+            if it != self.named.end() {
+                c.prior = it->second
+            }
+
+            self._covered_names.push(c)
+        }
+
+        self.named[name as u64] = entry
+    }
+
+    /// Binds the module alias `name` of `name::mac!`; `block` as above.
+    priv fn _bind_alias(self, name: SymbolID, const scope: ModulePath, block: bool) {
+        if block {
+            var c = Self::CoveredAlias{}
+            c.name = name
+            var it = self.module_aliases.find(name as u64)
+            if it != self.module_aliases.end() {
+                c.had   = true
+                c.scope = it->second.copy()
+            }
+
+            self._covered_aliases.push(c)
+        }
+
+        self.module_aliases[name as u64] = scope.copy()
+    }
+
     priv fn _spell(self, t: Token) -> string {
         return TokenText::spelling(t, self._tcm)
     }
@@ -150,12 +255,21 @@ pub class FileImportIndex {
     /// `from` is the scope the import is written in: a `pub` import's
     /// macros are re-exported under it (_reexport).
     ///
-    /// `untaken`: the import is in an `eval if` branch decided false, and is
-    /// marked ImportDecl::untaken: it binds nothing but must still resolve
-    /// (language/eval.mdx, Eval If). One that names a module, its alias or
-    /// all of it (`m::*`) is then only resolved. One that names something in
-    /// the module (`m::f`) is recorded in full, so phase I can check its names.
-    fn record(self, id: *ImportDecl, const from: ModulePath, untaken: bool = false) -> u32 {
+    /// `dead`: the import is in an `eval if` branch decided false. It binds no
+    /// macro and re-exports none, but must still resolve (language/eval.mdx,
+    /// Eval If), and a macro it names is still checked. One that is no macro
+    /// import is marked ImportDecl::untaken: naming a module, its alias or all
+    /// of it (`m::*`) it is only resolved; naming something in the module
+    /// (`m::f`) it keeps its edge, so phase I can check its names.
+    ///
+    /// `open`: the import is in an `eval if` branch only Sema decides.
+    fn record(self,
+              id:         *ImportDecl,
+              const from: ModulePath,
+              dead:       bool = false,
+              open:       bool = false) -> u32 {
+        var untaken = dead && !id->last_seg_is_macro
+        var always  = !open && !id->block_scoped
         /// ## base path segments -> strings
         var segs: [string]
         for var i: usize = 0; i < id->path_segments.size(); ++i {
@@ -177,8 +291,11 @@ pub class FileImportIndex {
             }
 
             if rr.found {
-                self._reexport(id, -1, from, rr.source_scope, 0, true)
-                self.wildcards.push(rr.source_scope)
+                if !dead {
+                    self._reexport(id, -1, from, rr.source_scope, 0, true)
+                    self.wildcards.push(rr.source_scope)
+                }
+
                 id->resolved_fid   = rr.target_fid
                 id->file_seg_count = (rr.seg_count as u32)
                 return rr.target_fid
@@ -198,17 +315,33 @@ pub class FileImportIndex {
             id->untaken = untaken
 
             // always record the module alias too (Foo::{...} still allows Foo::x)
-            self.module_aliases[self._sym->intern(
-                segs[segs.size() - 1].copy(),
-            ) as u64] = rr.full_scope
+            if !dead {
+                self._bind_alias(
+                    self._sym->intern(segs[segs.size() - 1].copy()),
+                    rr.full_scope,
+                    id->block_scoped,
+                )
+            }
+
             id->resolved_fid   = rr.target_fid
             id->file_seg_count = (rr.seg_count as u32)
 
             for var i: usize = 0; i < id->items.size(); ++i {
                 var it = id->items[i]
                 if it.is_wildcard {
-                    self._reexport(id, i as i64, from, rr.source_scope, 0, true)
-                    self.wildcards.push(rr.source_scope.copy())
+                    if !dead {
+                        self._reexport(
+                            id,
+                            i as i64,
+                            from,
+                            rr.source_scope,
+                            0,
+                            true,
+                        )
+
+                        self.wildcards.push(rr.source_scope.copy())
+                    }
+
                     continue
                 }
 
@@ -232,10 +365,25 @@ pub class FileImportIndex {
                     self._macro_alias(name_sym, it.alias)
                 }
 
-                var alias_sym = name_sym
+                if !dead {
+                    self._reexport(
+                        id,
+                        i as i64,
+                        from,
+                        item_scope,
+                        name_sym,
+                        false,
+                    )
+                }
 
-                self._reexport(id, i as i64, from, item_scope, name_sym, false)
-                self._record_named(item_scope, name_sym, alias_sym, it.range)
+                self._record_named(
+                    item_scope,
+                    name_sym,
+                    it.range,
+                    dead,
+                    always,
+                    id->block_scoped,
+                )
             }
 
             return rr.target_fid
@@ -261,9 +409,19 @@ pub class FileImportIndex {
                 self._macro_alias(name_sym, id->alias)
             }
 
-            var alias_sym = name_sym
-            self._reexport(id, -1, from, rr.source_scope, name_sym, false)
-            self._record_named(rr.source_scope, name_sym, alias_sym, id->range)
+            if !dead {
+                self._reexport(id, -1, from, rr.source_scope, name_sym, false)
+            }
+
+            self._record_named(
+                rr.source_scope,
+                name_sym,
+                id->range,
+                dead,
+                always,
+                id->block_scoped,
+            )
+
             id->resolved_fid   = rr.target_fid
             id->file_seg_count = (rr.seg_count as u32)
             return rr.target_fid
@@ -301,9 +459,12 @@ pub class FileImportIndex {
                             self._spell(id->alias),
                         ))
                         else => self._sym->intern(segs[segs.size() - 1].copy())
-        self.module_aliases[alias_key as u64] = rr.full_scope
-        id->resolved_fid                      = rr.target_fid
-        id->file_seg_count                    = (rr.seg_count as u32)
+        if !dead {
+            self._bind_alias(alias_key, rr.full_scope, id->block_scoped)
+        }
+
+        id->resolved_fid   = rr.target_fid
+        id->file_seg_count = (rr.seg_count as u32)
         return rr.target_fid
     }
 
@@ -444,8 +605,10 @@ pub class FileImportIndex {
     priv fn _record_named(self,
                           const scope: ModulePath,
                           name:        SymbolID,
-                          alias:       SymbolID,
-                          loc:         SourceRange) {
+                          loc:         SourceRange,
+                          dead:        bool,
+                          always:      bool,
+                          block:       bool) {
         if self._reexports_only {
             return
         }
@@ -473,7 +636,48 @@ pub class FileImportIndex {
             return
         }
 
-        self.named[alias as u64] = unwrap!(entry)
+        if dead {
+            return
+        }
+
+        var found = unwrap!(entry)
+        if always {
+            for var i: usize = 0; i < self._fixed.size(); ++i {
+                var *first = &self._fixed[i]
+                if first->name == name && first->entry != found {
+                    self._report_two_named(name, loc, first->at)
+                    return
+                }
+            }
+
+            var fixed = Self::Named{}
+            fixed.name  = name
+            fixed.entry = found
+            fixed.at    = loc
+            self._fixed.push(fixed)
+        }
+
+        self._bind_named(name, found, block)
+    }
+
+    /// R016E for a second named import of `name!` that names another macro:
+    /// both were written by hand and no use could pick one.
+    priv fn _report_two_named(self, name: SymbolID, loc: SourceRange, first: SourceRange) {
+        var nm = self._sym_name(name) + "!"
+        var b = self._diag->report(
+            DiagCode(DiagID::R016E),
+            loc.start,
+            f"ambiguous import: macro '{nm}' is brought by two named imports",
+        )
+
+        b.first(loc)
+        b.note(
+            DiagCode(DiagID::R016N),
+            first.start,
+            f"'{nm}' is first imported here",
+        )->child_first(first)
+
+        b.emit()
     }
 
     /// R047E for a named import of `e`, which exists but is out of reach:

@@ -47,6 +47,7 @@ import AST::Node::Types::FixedArrayType
 import Codegen::Interface::Enums
 import Codegen::Interface::Functions
 import Codegen::Interface::InterfaceEmitter::InterfaceEmitter
+import Codegen::Interface::Records
 import Codegen::Plan::EmitPlan::{
     PlanMode,
     PlanTier,
@@ -1375,29 +1376,12 @@ extend InterfaceEmitter {
     /// A record this text defines (as _needs_niche_helpers asks) that gets
     /// _cxx_alloc_ops (_cxx_alloc_here).
     priv fn _needs_cxx_alloc(self) -> bool {
-        for var i: usize = 0; i < self._plan->entries.size(); ++i {
-            var *e = &self._plan->entries[i]
-            if e->tier != PlanTier::Definitions
-                || e->scope != &null
-                || e->witness != &null
-                || e->eval_item != &null {
-                continue
-            }
-
-            if !self.defines(e) {
-                continue
-            }
-
-            if !self._cxx_alloc_here(e->decl) {
-                continue
-            }
-
-            if Speller::is_alloc_record(e->decl) {
-                return true
-            }
-        }
-
-        return false
+        return self._defines_any(
+            fn (d: *Decl?) -> bool {
+                return self._cxx_alloc_here(d) && Speller::is_alloc_record(d)
+            },
+            true,
+        )
     }
 
     /// The C++ name of each variant's factory (_adt_factories), by variant

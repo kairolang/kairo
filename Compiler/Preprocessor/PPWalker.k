@@ -35,7 +35,11 @@ import AST::LangItems::{
     LangMacros,
     LowerTargets,
 }
-import AST::Mixin::Annotation::VisibilityKind
+import AST::Mixin::Annotation::{
+    AnnotationEntry,
+    AnnotationKind,
+    VisibilityKind,
+}
 import AST::Mixin::FFILinkage::LinkageKind
 import AST::Node::Declarations::{
     ImportDecl,
@@ -324,11 +328,17 @@ pub class PPWalker {
     /// An import a block writes (ImportDecl::block_scoped), until the `}`
     /// that closes the block stamps its block_end.
     struct BlockImport {
-        var decl:  *ImportDecl = unset_ptr<ImportDecl>()
-        var depth: i32                                   ///< the block's place in _braces, from 1.
+        var decl:  *ImportDecl           = unset_ptr<ImportDecl>()
+        var depth: i32 ///< the block's place in _braces, from 1.
+        var mark:  FileImportIndex::Mark ///< the macro bindings before it.
     }
 
     priv var _block_imports: [Self::BlockImport] ///< innermost block last.
+
+    /// The attributes written before the import being read. The import
+    /// never reaches the parser, so they go on its ImportDecl here, and the
+    /// attribute check refuses them there.
+    priv var _import_attrs: [AnnotationEntry]
     /// Every `{` the walk has open, outermost first: BRACE_MODULE (a module's
     /// own), BRACE_BRANCH (an `eval if` branch: its declarations are the
     /// enclosing scope's, so it is no scope for a macro either), BRACE_GROUP
@@ -918,6 +928,11 @@ pub class PPWalker {
                 continue
             }
 
+            if k == TokenKind::OpAt && self._import_after_attributes() {
+                self._take_attributes()
+                continue
+            }
+
             if k == TokenKind::KwFfi {
                 self._handle_ffi(VisibilityKind::None, SourceRange::invalid())
                 continue
@@ -1305,7 +1320,9 @@ pub class PPWalker {
 
             while !self._block_imports.is_empty()
                 && (self._block_imports[self._block_imports.size() - 1].depth as usize) > self._braces.size() {
-                self._block_imports[self._block_imports.size() - 1].decl->block_end = t.range
+                var *bi = &self._block_imports[self._block_imports.size() - 1]
+                bi->decl->block_end = t.range
+                self._imports->rewind(bi->mark)
                 self._block_imports.pop()
             }
         }
@@ -1948,6 +1965,7 @@ pub class PPWalker {
                 fid_node->set_visibility(vis, vis_range)
             }
 
+            self._attach_attributes(fid_node)
             self._tu->imports.push(fid_node)
 
             if saw_header {
@@ -2118,6 +2136,106 @@ pub class PPWalker {
 
     //  Imports
 
+    /// Whether the `@` at the cursor opens attributes that an import
+    /// follows. The file-scope lines written the same way are the parser's.
+    priv fn _import_after_attributes(self) -> bool {
+        var at: usize = 0
+        while self._src->peek(at).kind == TokenKind::OpAt {
+            if self._src->peek(at + 1).kind != TokenKind::LitIdentifier {
+                return false
+            }
+
+            var nm = TokenText::spelling(self._src->peek(at + 1), self._tcm)
+            if nm == LangAttrs::set_file_target()
+                || nm == LangAttrs::global_allocator()
+                || nm == LangAttrs::line()
+                || nm == LangAttrs::file() {
+                return false
+            }
+
+            at += 2
+            if self._src->peek(at).kind == TokenKind::OpLParen {
+                var depth: i32 = 1
+                at += 1
+                while depth > 0 {
+                    var k = self._src->peek(at).kind
+                    if k == TokenKind::TkEof {
+                        return false
+                    }
+
+                    if k == TokenKind::OpLParen {
+                        depth += 1
+                    } else if k == TokenKind::OpRParen {
+                        depth -= 1
+                    }
+
+                    at += 1
+                }
+            }
+
+            while self._src->peek(at).kind == TokenKind::TkNewLine {
+                at += 1
+            }
+        }
+
+        var k = self._src->peek(at).kind
+        if k == TokenKind::KwPub || k == TokenKind::KwPriv || k == TokenKind::KwProt {
+            at += 1
+            k = self._src->peek(at).kind
+        }
+
+        return k == TokenKind::KwImport || self._ffi_import_at(at)
+    }
+
+    /// Consumes what _import_after_attributes found, up to the visibility
+    /// or the import, into _import_attrs. No argument is kept: the attribute
+    /// is refused whatever it says.
+    priv fn _take_attributes(self) {
+        while self._src->peek(0).kind == TokenKind::OpAt {
+            var at    = self._src->next()
+            var name  = self._src->next()
+            var range = at.range | name.range
+            if self._src->peek(0).kind == TokenKind::OpLParen {
+                var depth: i32 = 0
+                while !self._src->at_eof() {
+                    var t = self._src->next()
+                    range = range | t.range
+                    if t.kind == TokenKind::OpLParen {
+                        depth += 1
+                    } else if t.kind == TokenKind::OpRParen {
+                        depth -= 1
+                    }
+
+                    if depth == 0 {
+                        break
+                    }
+                }
+            }
+
+            self._import_attrs.push(
+                AnnotationEntry(
+                    AnnotationKind::Attribute,
+                    self._ctx->get_ident_imm(name),
+                    range,
+                ),
+            )
+
+            while self._src->peek(0).kind == TokenKind::TkNewLine {
+                self._src->next()
+            }
+        }
+    }
+
+    /// Moves the pending attributes onto `id`.
+    priv fn _attach_attributes(self, id: *ImportDecl) {
+        for var i: usize = 0; i < self._import_attrs.size(); ++i {
+            var *e = &self._import_attrs[i]
+            id->add_annotation(e->kind, e->name, e->range)
+        }
+
+        self._import_attrs.clear()
+    }
+
     priv fn _handle_import(self,
                            default_vis: VisibilityKind,
                            vis_range:   SourceRange = SourceRange::invalid()) {
@@ -2146,6 +2264,7 @@ pub class PPWalker {
         var cur  = self._cursor()
         var spec = cur.parse_import_spec() // shared grammar (consumes stmt)
         if !spec.ok {
+            self._import_attrs.clear()
             self._recover_to_terminator()
             return
         }
@@ -2155,18 +2274,21 @@ pub class PPWalker {
         // (it is not "untaken" below either). The dependency scan reads the
         // branch the same way (DepScanner::_scan_one_import).
         if self._unchecked_depth > 0 && !spec.last_seg_is_macro {
+            self._import_attrs.clear()
             self._skip_semicolon()
             return
         }
 
         // build the ImportDecl node into the TU (authority for klib)
         var *id = self._build_import_decl(&spec, vis)
+        self._attach_attributes(id)
         self._tu->imports.push(id)
         if in_block {
             id->block_scoped = true
             var bi = Self::BlockImport{}
             bi.decl  = id
             bi.depth = self._block_depth()
+            bi.mark  = self._imports->mark()
             self._block_imports.push(bi)
         }
 
@@ -2180,16 +2302,16 @@ pub class PPWalker {
         //
         // A branch dead for macros is one Sema drops too (the same target
         // decides it): an import there binds nothing (FileImportIndex::
-        // record, `untaken`). One that lists no names is only resolved and
+        // record, `dead`). One that lists no names is only resolved and
         // gets no edge; the dependency scan reads the branch the same way
         // (DepScanner::_track_branch), so its module is in the graph only
         // when a live import reaches it. One that lists names keeps its
         // edge: phase I needs the module to check them.
-        var untaken = self._mdead_depth > 0 && !id->last_seg_is_macro
         var target_fid = self._imports->record(
             id,
             *self._tracker->current_scope(),
-            untaken,
+            self._mdead_depth > 0,
+            self._undecided(),
         )
 
         if id->file_seg_count > 0 && (!id->untaken || id->names_items()) {

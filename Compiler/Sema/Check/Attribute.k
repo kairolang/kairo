@@ -386,6 +386,19 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         }
 
         self.run(tu)
+
+        // An import is no node of the program: the preprocessor keeps it,
+        // with its attributes, in tu->imports.
+        if self._mode != 1 {
+            return
+        }
+
+        for var i: usize = 0; i < tu->imports.size(); ++i {
+            var *id = *tu->imports.get(i)
+            for var j: usize = 0; j < id->annotations.size(); ++j {
+                self._check_decl_attr(id, id->annotations.get(j))
+            }
+        }
     }
 
     /// # names
@@ -2289,6 +2302,20 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             return
         }
 
+        // No attribute applies to an import, whatever its arguments. Its
+        // range is not the line it is written on, so no note points at it.
+        if isa<ImportDecl>(d) {
+            self._misplaced(
+                e,
+                nm,
+                "does not apply to an import",
+                SourceRange::invalid(),
+                "declaration",
+            )
+
+            return
+        }
+
         self._check_arg_forms(e, nm)
 
         var fnd = isa<FunctionDecl>(d)
@@ -2323,20 +2350,6 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         // A file-scope line, which ASTParse takes before any declaration.
         if nm == LangAttrs::set_file_target() {
             self._file_target_misplaced(e)
-            return
-        }
-
-        // No attribute applies to an import. Its range is not the line it is
-        // written on, so no note points at it.
-        if isa<ImportDecl>(d) {
-            self._misplaced(
-                e,
-                nm,
-                "does not apply to an import",
-                SourceRange::invalid(),
-                "declaration",
-            )
-
             return
         }
 

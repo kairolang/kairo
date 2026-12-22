@@ -1825,23 +1825,35 @@ extend InterfaceEmitter {
     /// A type the plan defines here may be zero-sized or holds a member the
     /// zero-sized helpers store: they are written.
     priv fn _needs_zst(self) -> bool {
-        return self._defines_any(false)
+        return self._defines_any(
+            fn (d: *Decl?) -> bool {
+                return zst_decl_uses_helpers(d)
+            },
+            false,
+        )
     }
 
     /// A type the plan defines here has a memberwise constructor.
     priv fn _needs_later(self) -> bool {
-        return self._defines_any(true)
+        return self._defines_any(
+            fn (d: *Decl?) -> bool {
+                return self._writes_memberwise(d)
+            },
+            false,
+        )
     }
 
-    /// _type_any of a type the plan defines here.
-    priv fn _defines_any(self, memberwise: bool) -> bool {
+    /// _type_any of a type the plan puts in this text; with `written`, one
+    /// this text defines (`defines`), not one it includes.
+    prot fn _defines_any(self, want: fn(*Decl?) -> bool, written: bool) -> bool {
         for var i: usize = 0; i < self._plan->entries.size(); ++i {
             var *e = &self._plan->entries[i]
             if e->tier == PlanTier::Definitions
                 && e->scope == &null
                 && e->witness == &null
                 && e->eval_item == &null
-                && self._type_any(e->decl, memberwise) {
+                && (!written || self.defines(e))
+                && self._type_any(e->decl, want) {
                 return true
             }
         }
@@ -1849,11 +1861,10 @@ extend InterfaceEmitter {
         return false
     }
 
-    /// `d`, or a type nested in it, names a zero-sized helper
-    /// (zst_decl_uses_helpers), or with `memberwise` has that constructor.
-    priv fn _type_any(self, d: *Decl?, memberwise: bool) -> bool {
-        var hit = if (memberwise) => (self._writes_memberwise(d)) else => zst_decl_uses_helpers(d)
-        if hit {
+    /// `want` holds of `d` or of a type nested in it: a record's definition
+    /// writes its nested types inside it, so the plan has no entry for one.
+    priv fn _type_any(self, d: *Decl?, want: fn(*Decl?) -> bool) -> bool {
+        if want(d) {
             return true
         }
 
@@ -1867,7 +1878,7 @@ extend InterfaceEmitter {
             if !is_null_addr(nd)
                 && self._is_type(nd)
                 && Speller::rep(nd) == nd
-                && self._type_any(nd, memberwise) {
+                && self._type_any(nd, want) {
                 return true
             }
         }

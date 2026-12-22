@@ -903,6 +903,7 @@ cli/kcc/kcc_panic_site_line_mark.k	panic.sets	source.locations
 cli/kcc/kcc_panic_sites_coff.k	panic.lowering	tools.kcc,cxx.view
 cli/kcc/kcc_panic_two_headers.k	cxx.view	panic.lowering,tools.kcc
 cli/kcc/kcc_panic_two_includes.k	interop.include-k	panic.lowering,cxx.templates
+cli/kcc/kcc_panic_view_wasm.k	panic.lowering	target.wasm,cxx.view
 cli/kcc/kcc_pch_edited_header.k	diag.clang	tools.kcc
 cli/kcc/kcc_plain_enum_c_abi.k	cxx.view	enum.plain,ffi.declarations,attrs,tools.kcc
 cli/kcc/kcc_plain_enum_width.k	cxx.view	enum.plain,null.layout,tools.kcc
@@ -1145,6 +1146,9 @@ codegen/adt/generic_tag_eq.k	enum.adt	ops.overloading,generics.instantiation
 codegen/adt/lifecycle.k	life.special-members	life.destruction,enum.adt
 codegen/adt/match.k	match.patterns	match.lowering,enum.adt
 codegen/adt/move_payload_no_copy_pair.k	enum.adt	life.special-members
+codegen/adt/nested_enum_generic_run.k	enum.adt	cg.core,generics.instantiation
+codegen/adt/nested_enum_only_run.k	enum.adt	cg.core
+codegen/adt/nested_pack_enum_run.k	enum.adt	cg.core
 codegen/adt/noexcept_members.k	enum.adt	panic.sets,cxx.exceptions
 codegen/adt/nongeneric.k	enum.adt	life.special-members,move.copy,layout.records
 codegen/adt/nullable_payload_lifecycle_run.k	enum.adt	life.special-members,null.operators,move.copy
@@ -3280,6 +3284,8 @@ codegen/yield_const_place.k	generators	life.init,params.passing
 codegen/yield_prvalue.k	generators	tuples,life.init
 codegen/zst/abi_ir.k	layout.zst	callconv
 codegen/zst/adt_run.k	layout.zst	enum.adt,match.lowering
+codegen/zst/array_literal_arg_run.k	layout.zst	cg.core,ops.subscript
+codegen/zst/array_literal_nested_run.k	layout.zst	cg.core,ops.subscript
 codegen/zst/arrays_run.k	layout.zst	ops.subscript,lib.slice
 codegen/zst/duck_address_run.k	layout.zst	generics.instantiation
 codegen/zst/duck_local_pointer_run.k	layout.zst	generics.instantiation
@@ -4263,10 +4269,12 @@ preprocessor/fstring_chain_macro_holes.k	fmt.fstrings	pp.macros,strings.literals
 preprocessor/fstring_macro_holes.k	fmt.fstrings	pp.macros
 preprocessor/imp.k	pp.macros	-
 preprocessor/macro_args_span_lines.k	pp.macros	parse.expr
+preprocessor/macro_block_import.k	pp.macros	mod.import-forms
 preprocessor/macro_block_scope.k	pp.macros	eval.if
 preprocessor/macro_block_scope_cycle/main.k	pp.macros	mod.import-forms
 preprocessor/macro_body_tokens.k	pp.macros	ops.semantics,expr.literals
 preprocessor/macro_char_literal_run.k	pp.macros	expr.literals,cg.core
+preprocessor/macro_dead_branch_import.k	pp.macros	eval.if
 preprocessor/macro_default_visibility.k	pp.macros	resolve.visibility,mod.import-forms
 preprocessor/macro_default_visibility_builtin.k	pp.macros	resolve.visibility
 preprocessor/macro_empty_middle_arg.k	pp.macros	parse.expr
@@ -4275,6 +4283,7 @@ preprocessor/macro_ffi_block_transparent.k	pp.macros	ffi.declarations
 preprocessor/macro_ident_import.k	pp.macros	mod.import-forms
 preprocessor/macro_import_by_name.k	mod.import-forms	pp.macros
 preprocessor/macro_int_literal_import.k	pp.macros	expr.literals,mod.import-forms
+preprocessor/macro_named_collision.k	pp.macros	mod.import-forms
 preprocessor/macro_payload_import.k	pp.macros	strings.literals,lex.literals
 preprocessor/macro_prot.k	pp.macros	mod.import-forms,resolve.visibility
 preprocessor/macro_reexport.k	pp.macros	mod.import-forms
@@ -4378,6 +4387,7 @@ sema/check/attr_documented_forms.k	attrs	-
 sema/check/attr_expr_unknown.k	attrs	sema.unsupported
 sema/check/attr_no_warn.k	attrs	conv.casts
 sema/check/attr_on_import.k	attrs	mod.paths
+sema/check/attr_on_import_forms.k	attrs	mod.paths
 sema/check/attr_retired_spellings.k	attrs	attrs.handlers,alloc.scoped,alloc.global
 sema/check/attr_unavailable_errors.k	attrs	class.virtual
 sema/check/attr_unavailable_eval_if.k	attrs	eval.if
@@ -4739,6 +4749,7 @@ sema/check/main_call.k	expr.calls	script,generics.unbounded
 sema/check/main_call_errors.k	expr.calls	script,diag.rendering
 sema/check/main_call_module_block.k	expr.calls	script,resolve.names
 sema/check/main_call_void.k	expr.calls	script
+sema/check/main_one_param.k	cg.backend	expr.calls
 sema/check/main_shape.k	script	params.passing,generics.unbounded
 sema/check/match_const_pattern_no_op_eq.k	match.patterns	ops.builtin,ops.overloading
 sema/check/member_requires_call.k	requires	resolve.members,generics.instantiation
