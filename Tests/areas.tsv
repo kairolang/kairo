@@ -661,6 +661,7 @@ cli/driver/help_dev_flags_hidden.k	drv.info	drv.cli
 cli/driver/help_sections.k	drv.info	drv.cli
 cli/driver/host_cpu_run.k	cg.target-cpu	cg.options
 cli/driver/ice_flushes_diagnostics.k	diag.rendering	drv.pipeline,resolve.names
+cli/driver/ice_flushes_other_tasks.k	diag.rendering	drv.pipeline,pp.macros
 cli/driver/include_k.k	interop.include-k	cxx.headers,cxx.calls,diag.registry
 cli/driver/include_k_fstring_twice.k	interop.include-k	fmt.fstrings
 cli/driver/include_k_interfaces.k	interop.include-k	cxx.args,cxx.types,diag.registry,diag.rendering
@@ -5492,6 +5493,7 @@ sema/ffi/default_arg_const.k	cxx.templates	cxx.types,sema.const
 sema/ffi/default_targ_identity.k	cxx.templates	cxx.types,expr.overloads
 sema/ffi/default_targ_identity_errors.k	cxx.templates	cxx.types,expr.overloads,diag.rendering
 sema/ffi/define_cxx_global_rooted.k	ffi.declarations	cxx.names
+sema/ffi/define_foreign_gap.k	ffi.declarations	sema.unsupported,resolve.redecl
 sema/ffi/delete_ref_operand.k	cxx.ref-returns	cxx.args
 sema/ffi/delete_ref_operand_libc_heap.k	alloc.heap	cxx.args,cxx.ref-returns
 sema/ffi/densemap_u64_class_pointer_find.k	cxx.templates	lib.map-set

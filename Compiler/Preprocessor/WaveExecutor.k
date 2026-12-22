@@ -11,6 +11,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+ffi "c" import "stdlib.h"
 ffi "c++" import "Native/SmallFunction.hh"
 
 import Diagnostic::BufferedDiagSink::BufferedDiagSink
@@ -20,6 +21,7 @@ import Diagnostic::Engine::{
     DiagEngine,
 }
 import Location::SourceManager::SourceManager
+import Native::Thread::diag_capture
 import Preprocessor::DepScanner::{
     DepGraph,
     sorted_fids,
@@ -39,6 +41,42 @@ pub class WaveExecutor {
 
     fn WaveExecutor(self, pool: *ThreadPool) {
         self._pool = pool
+    }
+
+    /// The sinks of the wave on the pool, in dispatch order, or null between
+    /// waves. The list does not grow while it is published.
+    priv static fn _live_sinks() -> *kairo::std::Atomic<unsafe *[*BufferedDiagSink]> {
+        static sinks: kairo::std::Atomic<unsafe *[*BufferedDiagSink]> = kairo::std::Atomic<unsafe *[*BufferedDiagSink]>(
+            &null,
+        )
+
+        return &sinks
+    }
+
+    /// The ICE path: drains, in dispatch order, the failing task's own sink
+    /// and those of the tasks that have finished. A sink another thread is
+    /// still writing is left alone, and nothing waits: the process aborts
+    /// next, and the failing thread may hold what a wait would need.
+    pub static fn drain_for_ice(engine: *DiagEngine, sm: *SourceManager) {
+        // Capture off first, or emit would put each diagnostic straight back.
+        var unsafe *cap = *diag_capture()
+        *diag_capture() = &null
+
+        var unsafe *sinks = WaveExecutor::_live_sinks()->load(
+            kairo::std::MemoryOrder::acquire,
+        )
+
+        if sinks == &null {
+            return
+        }
+
+        for var i: usize = 0; i < sinks->size(); ++i {
+            var sink: *BufferedDiagSink = (*sinks)[i]
+            if unsafe (sink as unsafe *void) == cap
+                || sink->finished.load(kairo::std::MemoryOrder::acquire) {
+                sink->drain_into(engine, sm)
+            }
+        }
     }
 
     /// Runs waves until no fid is ready.
@@ -74,12 +112,23 @@ pub class WaveExecutor {
         while ready.size() > 0 {
             dispatched += ready.size()
             var sinks: [*BufferedDiagSink]
-            for fid in ready {
+            if diag != &null {
+                for var i: usize = 0; i < ready.size(); ++i {
+                    sinks.push(@create BufferedDiagSink())
+                }
+
+                WaveExecutor::_live_sinks()->store(
+                    unsafe &sinks,
+                    kairo::std::MemoryOrder::release,
+                )
+            }
+
+            for var i: usize = 0; i < ready.size(); ++i {
+                var fid                         = ready[i]
                 var mod_path                    = graph->mod_paths[fid].copy()
                 var sink:    *BufferedDiagSink? = null
                 if diag != &null {
-                    sink = @create BufferedDiagSink()
-                    sinks.push(sink)
+                    sink = sinks[i]
                 }
 
                 self._pool->enqueue(
@@ -90,9 +139,16 @@ pub class WaveExecutor {
                                 return
                             }
 
-                            var _cap = DiagCapture(sink)
+                            {
+                                var _cap = DiagCapture(sink)
 
-                            (*task_fn)(fid, mod_path)
+                                (*task_fn)(fid, mod_path)
+                            }
+
+                            sink->finished.store(
+                                true,
+                                kairo::std::MemoryOrder::release,
+                            )
                         },
                     ),
                     1,
@@ -101,6 +157,26 @@ pub class WaveExecutor {
 
             // drain this wave - worker_loop decrements group 1 after each task
             self._pool->wait_group(1)
+
+            // Test hook (Tests/cli/driver/ice_flushes_other_tasks.k): an ICE
+            // with every task of a wave finished and none of their sinks
+            // drained, a point no thread timing moves.
+            if getenv(r"KAIRO_DEBUG_FORCE_WAVE_ICE") != &null {
+                for var i: usize = 0; i < sinks.size(); ++i {
+                    if sinks[i]->error_count() > 0 {
+                        kairo::std::ice_fail(
+                            "forced by KAIRO_DEBUG_FORCE_WAVE_ICE (a test hook)",
+                        )
+                    }
+                }
+            }
+
+            // Unpublished before the drain takes the diagnostics away.
+            WaveExecutor::_live_sinks()->store(
+                &null,
+                kairo::std::MemoryOrder::release,
+            )
+
             for var i: usize = 0; i < sinks.size(); ++i {
                 sinks[i]->drain_into(unwrap!(diag), sm)
                 if !is_null_addr(sinks[i]) {

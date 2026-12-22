@@ -46,6 +46,11 @@ pub struct DiagSortKey {
 }
 
 pub class BufferedDiagSink derives DiagEngineVBase {
+    /// Set (release) by a pool task once it has written its last diagnostic
+    /// here; the ICE path reads it (acquire) before touching another
+    /// thread's sink.
+    pub var finished: kairo::std::Atomic<bool> = kairo::std::Atomic<bool>(false)
+
     priv var _diags:          [*Diagnostic]
     priv var _error_count:    u32           = 0
     priv var _suppress_depth: u32           = 0
@@ -224,7 +229,8 @@ pub class BufferedDiagSink derives DiagEngineVBase {
                 self._error_count += 1
             } case DiagSeverity::Warning {
                 self._warn_count += 1
-            } default { }
+            }
+            default { }
         }
 
         self._diags.push(diag)

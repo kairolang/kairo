@@ -1034,7 +1034,9 @@ pub class SemaContext {
     /// gates (Sema::_hard_stop) do not count them; errored() still does, so
     /// the TU still fails. Writers: I's eager R016E, the use-site R016E
     /// (MemberLookup::report_lazy_ambiguity), N's R020E for an undeclared
-    /// expression head, ChainBinding's member misses (R025E).
+    /// expression head, ChainBinding's member misses (R025E), and
+    /// RedeclMerge's SC116E on a C++ function Kairo cannot define, whose
+    /// definition is sound Kairo that only code generation cannot write.
     pub var contained_errors: u32 = 0
 
     /// This TU's unchecked assumptions, in the order the checks made them,

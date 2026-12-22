@@ -166,7 +166,6 @@ import Config::LibraryRoots::library_roots
 import Config::ResourceLayout::ResourceLayout
 import Config::Target::TargetOptions
 import Diagnostic::BasicConsumer::BasicDiagConsumer
-import Diagnostic::BufferedDiagSink::BufferedDiagSink
 import Diagnostic::Code::DiagCode
 import Diagnostic::Diagnostic::Diagnostic
 import Diagnostic::Engine::DiagEngine
@@ -208,13 +207,13 @@ import Lexer::LineMarks::read_line_marks
 import Location::SourceLocation::SourceLocation
 import Location::SourceManager::SourceManager
 import Native::ObjCache::objcache_hash128_bytes
-import Native::Thread::diag_capture
 import Native::TimeReport::TimeReport
 import Optimize::PassRegistry::{
     kairo_pass_known,
     kairo_pass_names,
 }
 import Preprocessor::Preprocessor::PreProcessor
+import Preprocessor::WaveExecutor::WaveExecutor
 import Resolution::ImportProbe::ImportResolver
 import Resolution::ModulePath::ModulePath
 import Sema::Foreign::BuiltinImport::BuiltinImport
@@ -905,19 +904,8 @@ pub class CompilerInstance {
 
         // The process aborts next: a pinned line would stay on the screen.
         progress_finish()
-        // An ICE inside a walk task: what the task reported is still in its
-        // own sink (DiagCapture, held by WaveExecutor::run; the only holder,
-        // and its sinks are BufferedDiagSinks), so it goes to the engine
-        // here, capture off first or emit would put it straight back. The
-        // other tasks of that wave die with their sinks undrained.
-        var unsafe *cap = *diag_capture()
-        if cap != &null {
-            *diag_capture() = &null
-            (unsafe (cap as unsafe *BufferedDiagSink))->drain_into(
-                self_->_diag,
-                self_->_sm,
-            )
-        }
+        // What the running walk's tasks reported is still in their sinks.
+        WaveExecutor::drain_for_ice(self_->_diag, self_->_sm)
 
         if !is_null_addr(self_->_g_scope) {
             self_->_g_scope->drain_sinks_for_ice(self_->_diag)
