@@ -180,45 +180,47 @@ priv fn punycode(const points: [u32]) -> string? {
         }
     }
 
-    var basic: u64 = out.size() as u64
-    var done:  u64 = basic
-    var total: u64 = points.size() as u64
-    var n:     u64 = 0x80
-    var delta: u64 = 0
-    var bias:  u64 = 72
+    var basic: u64   = out.size() as u64
+    var done:  u64   = basic
+    var total: u64   = points.size() as u64
+    var n:     u64   = 0x80
+    var delta: u64   = 0
+    var bias:  u64   = 72
+    var later: [u64] // the other points by value and then position
+    var coded: [u32] = [u32]::filled(points.size() + 1, 0) // a Fenwick tree of the positions written
+    for var i: usize = 0; i < points.size(); ++i {
+        if points[i] < 0x80 {
+            mark(&coded, i)
+        } else {
+            later.push((points[i] as u64) << 32 | i as u64)
+        }
+    }
+
+    later.sort()
     if basic != 0 {
         out.push('_')
     }
 
-    while done < total {
-        var m: u64 = u64::MAX
-        for var i: usize = 0; i < points.size(); ++i {
-            var c: u64 = points[i]
-            if c >= n && c < m {
-                m = c
-            }
-        }
-
-        if m - n > (u64::MAX - delta) / (done + 1) {
+    var at: usize = 0
+    while at < later.size() {
+        var m: u64 = later[at] >> 32
+        if m - n > (u64::MAX - delta - total) / (done + 1) {
             return null
         }
 
         delta += (m - n) * (done + 1)
         n = m
-        for var i: usize = 0; i < points.size(); ++i {
-            var c: u64 = points[i]
-            if c < n {
-                if delta == u64::MAX {
-                    return null
-                }
+        var smaller: u64   = done // the points below `m`, all of them written
+        var passed:  u64   = 0    // how many of them stand before the last `m`
+        var end:     usize = at
+        while end < later.size() && later[end] >> 32 == m {
+            var before = marked_before(
+                coded,
+                (later[end] & 0xFFFFFFFF) as usize,
+            )
 
-                delta += 1
-            }
-
-            if c != n {
-                continue
-            }
-
+            delta += before - passed
+            passed = before
             var q: u64 = delta
             var k: u64 = 36
             while true {
@@ -242,17 +244,35 @@ priv fn punycode(const points: [u32]) -> string? {
             bias  = adapt(delta, done + 1, done == basic)
             delta = 0
             done += 1
+            end += 1
         }
 
-        if delta == u64::MAX {
-            return null
+        for ; at < end; ++at {
+            mark(&coded, (later[at] & 0xFFFFFFFF) as usize)
         }
 
-        delta += 1
+        delta += smaller - passed + 1
         n += 1
     }
 
     return out
+}
+
+/// Adds `position` to a Fenwick tree of positions.
+priv fn mark(@inout tree: [u32], position: usize) {
+    for var i = position + 1; i < tree.size(); i = (i | (i - 1)) + 1 {
+        tree[i] += 1
+    }
+}
+
+/// How many positions below `position` the tree holds.
+priv fn marked_before(const tree: [u32], position: usize) -> u64 {
+    var count: u64 = 0
+    for var i = position; i != 0; i = i & (i - 1) {
+        count += tree[i]
+    }
+
+    return count
 }
 
 /// 0..25 are a..z, 26..35 are 0..9.
@@ -279,7 +299,8 @@ priv fn adapt(delta: u64, count: u64, first: bool) -> u64 {
 
 /// The mnemonic of an operator as Kairo spells it, null when it has none.
 /// `unary` picks the one-operand `-` and `+`; `*` and `&` have no unary
-/// form, and the other operators ignore it.
+/// form, and the other operators ignore it. `++` and `--` without `l` or `r`
+/// are the prefix forms, as the compiler takes a declaration that has neither.
 pub fn operator_mnemonic(const spelled: string, unary: bool) -> string? {
     if unary {
         if spelled == "-" {
@@ -296,53 +317,53 @@ pub fn operator_mnemonic(const spelled: string, unary: bool) -> string? {
     }
 
     match spelled {
-        case "+"      { return "add" }
-        case "-"      { return "sub" }
-        case "*"      { return "mul" }
-        case "/"      { return "div" }
-        case "%"      { return "rem" }
-        case "^^"     { return "pow" }
-        case "&"      { return "and" }
-        case "|"      { return "or" }
-        case "^"      { return "xor" }
-        case "<<"     { return "shl" }
-        case ">>"     { return "shr" }
-        case "+="     { return "add_set" }
-        case "-="     { return "sub_set" }
-        case "*="     { return "mul_set" }
-        case "/="     { return "div_set" }
-        case "%="     { return "rem_set" }
-        case "^^="    { return "pow_set" }
-        case "&="     { return "and_set" }
-        case "|="     { return "or_set" }
-        case "^="     { return "xor_set" }
-        case "<<="    { return "shl_set" }
-        case ">>="    { return "shr_set" }
-        case "=="     { return "eq" }
-        case "!="     { return "ne" }
-        case "<=>"    { return "cmp" }
-        case "<"      { return "lt" }
-        case ">"      { return "gt" }
-        case "<="     { return "le" }
-        case ">="     { return "ge" }
-        case "!"      { return "not" }
-        case "~"      { return "inv" }
-        case "&&"     { return "land" }
-        case "||"     { return "lor" }
-        case "[]"     { return "index" }
-        case "[]="    { return "index_set" }
-        case "()"     { return "call" }
-        case "->"     { return "arrow" }
-        case "as"     { return "as" }
-        case "in"     { return "in" }
-        case "panic"  { return "panic" }
-        case "await"  { return "await" }
-        case "spawn"  { return "spawn" }
-        case "thread" { return "thread" }
-        case "l++"    { return "inc_pre" }
-        case "r++"    { return "inc_post" }
-        case "l--"    { return "dec_pre" }
-        case "r--"    { return "dec_post" }
-        default       { return null }
+        case "+"         { return "add" }
+        case "-"         { return "sub" }
+        case "*"         { return "mul" }
+        case "/"         { return "div" }
+        case "%"         { return "rem" }
+        case "^^"        { return "pow" }
+        case "&"         { return "and" }
+        case "|"         { return "or" }
+        case "^"         { return "xor" }
+        case "<<"        { return "shl" }
+        case ">>"        { return "shr" }
+        case "+="        { return "add_set" }
+        case "-="        { return "sub_set" }
+        case "*="        { return "mul_set" }
+        case "/="        { return "div_set" }
+        case "%="        { return "rem_set" }
+        case "^^="       { return "pow_set" }
+        case "&="        { return "and_set" }
+        case "|="        { return "or_set" }
+        case "^="        { return "xor_set" }
+        case "<<="       { return "shl_set" }
+        case ">>="       { return "shr_set" }
+        case "=="        { return "eq" }
+        case "!="        { return "ne" }
+        case "<=>"       { return "cmp" }
+        case "<"         { return "lt" }
+        case ">"         { return "gt" }
+        case "<="        { return "le" }
+        case ">="        { return "ge" }
+        case "!"         { return "not" }
+        case "~"         { return "inv" }
+        case "&&"        { return "land" }
+        case "||"        { return "lor" }
+        case "[]"        { return "index" }
+        case "[]="       { return "index_set" }
+        case "()"        { return "call" }
+        case "->"        { return "arrow" }
+        case "as"        { return "as" }
+        case "in"        { return "in" }
+        case "panic"     { return "panic" }
+        case "await"     { return "await" }
+        case "spawn"     { return "spawn" }
+        case "thread"    { return "thread" }
+        case "++", "l++" { return "inc_pre" }
+        case "r++"       { return "inc_post" }
+        case "--", "l--" { return "dec_pre" }
+        case "r--"       { return "dec_post" }
+        default          { return null }
     }
 }

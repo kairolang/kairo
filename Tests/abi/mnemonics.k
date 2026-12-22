@@ -126,8 +126,11 @@ fn main() -> i32 {
     show("=", false)
     // CHECK-NEXT: {{^}}none{{$}}
     show("===", false)
-    // CHECK-NEXT: {{^}}none{{$}}
+    // the prefix forms, written without `l`
+    // CHECK-NEXT: {{^}}inc_pre{{$}}
     show("++", true)
+    // CHECK-NEXT: {{^}}dec_pre{{$}}
+    show("--", true)
     // CHECK-NEXT: {{^}}none{{$}}
     show("?", true)
     // CHECK-NEXT: {{^}}none{{$}}

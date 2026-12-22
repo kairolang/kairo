@@ -68,10 +68,12 @@ pub fn encode(const tree: Tree, top: Node, version: u32 = 0) panic(Unencodable) 
     if first != null {
         var again = Encoder(false)
         var hint  = again.take(e.tree, first, true)
-        var body  = Sink(true)
-        again.write(again.tree.hashed(digits, hint), prefix, &body)
-        if !again.is_over(body) {
-            return body.kept.copy()
+        if again.is_readable {
+            var body = Sink(true)
+            again.write(again.tree.hashed(digits, hint), prefix, &body)
+            if !again.is_over(body) {
+                return body.kept.copy()
+            }
         }
     }
 
@@ -121,6 +123,18 @@ priv fn need_symbol(const tree: Tree, top: Node) {
 
     if tree.is_foreign_parent(top) {
         stop(f"encode: node {top.index} is a C++ function, a parent only")
+    }
+}
+
+/// Whether operand `i` of a node of this kind is an expression.
+priv fn is_expression_place(kind: Kind, i: u32) -> bool {
+    match kind {
+        case .Computed, .Operator, .Field {
+            return true
+        }
+        case .Call { return i > 0 }
+        case .Cast { return i == 1 }
+        default    { return false }
     }
 }
 
@@ -220,14 +234,16 @@ priv class Encoder {
     pub var  steps:       u64
     pub var  depth:       u64
     pub var  visits:      u64
+    pub var  is_readable: bool     ///< no expression of the copy lost its form to `bare`
     priv var identifiers: [string] // of every node of the copy, empty for one with none
     priv var holes:       bool
 
     pub fn Encoder(self, holes: bool) {
-        self.steps  = 0
-        self.depth  = 0
-        self.visits = 0
-        self.holes  = holes
+        self.steps       = 0
+        self.depth       = 0
+        self.visits      = 0
+        self.is_readable = true
+        self.holes       = holes
     }
 
     pub fn is_over(const self, const out: Sink) -> bool {
@@ -235,7 +251,8 @@ priv class Encoder {
     }
 
     /// Copies what `top` reaches, operands first, with the sets in order. With
-    /// `bare` an instance becomes the path it instantiates.
+    /// `bare` an instance becomes the path it instantiates, which in an
+    /// expression can be an extension: the grammar reads no such text.
     pub fn take(self, const from: Tree, top: Node, bare: bool) panic(Unencodable) -> Node {
         var done: {u32: Node}
         var work: [Item]      = [Item { piece: .Path, value: top.index }]
@@ -254,7 +271,8 @@ priv class Encoder {
             if item.piece != .Leave {
                 self.visits += 1
                 work.push(Item { piece: .Leave, value: item.value })
-                for var i: u32 = 0; i < e->count; ++i {
+                var count = if (bare && e->kind == .Instance) => (1 as u32) else => e->count
+                for var i: u32 = 0; i < count; ++i {
                     work.push(
                         Item { piece: .Path, value: from.operand(n, i).index },
                     )
@@ -263,14 +281,21 @@ priv class Encoder {
                 continue
             }
 
-            var operands: [Node]
-            for var i: u32 = 0; i < e->count; ++i {
-                operands.push(done[from.operand(n, i).index])
+            if bare && e->kind == .Instance {
+                done[n.index] = done[from.operand(n, 0).index]
+                continue
             }
 
-            if bare && e->kind == .Instance {
-                done[n.index] = operands[0]
-                continue
+            var operands: [Node]
+            for var i: u32 = 0; i < e->count; ++i {
+                var operand = done[from.operand(n, i).index]
+                operands.push(operand)
+                if is_expression_place(e->kind, i)
+                    && self.tree.is_path(operand)
+                    && self.tree.kind(operand) != .Nested
+                    && self.tree.kind(operand) != .Instance {
+                    self.is_readable = false
+                }
             }
 
             var sets_from: usize = operands.size()

@@ -156,6 +156,20 @@ fn main() -> i32 {
     var say = t.signature(0, [t.parameter(p0)], [clause], t.basic('u'))
     // CHECK-NEXT: {{^}}369 349 302 _KDz4f0e8b16f7fc71a1faaf22e1e48ca28dNFC3zoo3sayp_EDrKXiNtBz_3OwnNtBz_4LoudKXip_BZ_EEu{{$}}
     show(t, t.instance(t.function('F', zoo, "say", say), [pointers(&t, 300)]))
+    // an extension is no expression, and without its arguments the instance in
+    // the clause is one: no hint. In an argument the hint drops, it is no matter
+    var peek = t.computed(t.instance(t.extension(zoo, i32_, []), [i32_]))
+    var on = t.signature(
+        0,
+        [t.parameter(p0)],
+        [t.qualifier('r', [peek])],
+        t.basic('u'),
+    )
+
+    // CHECK-NEXT: {{^}}333 317 302 _KDzffa3a1af82a36063f33cded2efeae3a7C0{{$}}
+    show(t, t.instance(t.function('F', zoo, "on", on), [pointers(&t, 300)]))
+    // CHECK-NEXT: {{^}}333 317 302 _KDz5fc82afff68eb0d21a118d7874bddaf4NFC3zoo5identp_Ep_{{$}}
+    show(t, t.instance(ident, [pointers(&t, 300), peek]))
     // a name that is hashed already stays as it is
     // CHECK-NEXT: {{^}}4149 4105 2 _KDz000000000000...4149{{$}}
     show(
