@@ -208,7 +208,7 @@ def _adt_active(v):
         if k is None:
             return payload, arm
         dataless = [n for n in sorted(values, key=values.get) if n != payload]
-        return (dataless[k], None) if k < len(dataless) else (None, None)
+        return (dataless[k], None) if 0 <= k < len(dataless) else (None, None)
     u = _union_of(v)
     if u is None:
         return None, None

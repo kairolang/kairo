@@ -4828,7 +4828,8 @@ pub class LowerTargets {
     /// A name the ADT record declares itself, spelled as C++ sees it: the
     /// tag, its enum, the tag-only member of a prefix layout, the site slot,
     /// the union alignment, a generic ADT's flags, the member functions, the
-    /// niche pair and a `bool` niche's byte and its reader. A payload member must not be one of them.
+    /// niche pair and a `bool` niche's byte and its reader. A payload member
+    /// must not be one of them.
     pub static fn adt_record_member(const n: string) -> bool {
         return n == LowerTargets::adt_tag_field()
             || n == LowerTargets::adt_tag_type()

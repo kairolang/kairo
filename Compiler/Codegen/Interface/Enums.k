@@ -875,9 +875,12 @@ extend InterfaceEmitter {
 
     /// The Null lang item's surface over the niche-filled record: null is
     /// pattern 0 in the field, present is any other value, and a pattern is
-    /// written to `slot` (_niche_record). `==` answers a null from the null
-    /// tests alone, since a tagged field holding a pattern has no payload to
-    /// compare; two values compare what a test reads, `read`.
+    /// written to `slot` (_niche_record). `==` compares what a test reads,
+    /// `read`: where that is a scalar (or a `bool?`, one byte), two nulls hold
+    /// the same pattern. Any other field has its own `==`, which may read a
+    /// payload a pattern leaves unwritten (a tagged nullable, an enum), so a
+    /// null is answered from the null tests there. A generic field's form is
+    /// chosen per instance.
     priv fn _niche_nullable_member(self,
                                    en:         *Declarations::EnumDecl,
                                    m:          *Declarations::FunctionDecl,
@@ -924,9 +927,13 @@ extend InterfaceEmitter {
                 return "constexpr const " + ft + "& " + val + "() const" + nx + " { return " + mem + "." + fnm + "; }"
             } case Declarations::AdtRole::Equal {
                 var absent = LowerTargets::nullable_is_null() + "()"
+                var same   = read.copy() + " == o." + read
+                var scalar = "__is_scalar(" + ft + ") || __is_same(__remove_cv(" + ft + "), " + nm + "<" + builtin_info(
+                    BuiltinKind::Bool,
+                )->cxx.copy() + ">)"
                 return "constexpr bool operator==(const " + nm + "& o) const" + nx + " " + self._payload_eq_constraint(
                     ft,
-                ) + " { return " + absent + " || o." + absent + " ? " + absent + " == o." + absent + " : " + read + " == o." + read + "; }"
+                ) + " { if constexpr (" + scalar + ") return " + same + "; else return " + absent + " || o." + absent + " ? " + absent + " == o." + absent + " : " + same + "; }"
             } default {
                 0
             }

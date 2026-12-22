@@ -83,15 +83,17 @@
 ///   \par Niche layout
 ///     An ADT with exactly one payload variant, whose payload is one field,
 ///     beside at least one dataless variant, is niche-shaped
-///     (EnumDecl::adt_niche_shape). It is laid out with no tag and no union
-///     (the payload struct is the record's one member) when the field
-///     has at least as many invalid bit patterns as there are dataless
-///     variants (EnumLayoutQuery::niche_of: a pointer's null, a dense plain
-///     enum's or a tagged ADT's spare tag values, what a niche-filled ADT
-///     leaves) and is trivially copied and destroyed, so every special
-///     member stays the defaulted one. Dataless variant j (in declaration
-///     order) is the field's pattern j. For `Opt<*Foo>` that is
-///     `__kairo_Some.v == nullptr` for None, and `sizeof` is a pointer's.
+///     (EnumDecl::adt_niche_shape). It is laid out with no tag when the
+///     field has at least as many invalid bit patterns as there are dataless
+///     variants (EnumLayoutQuery::_field_niche: a `bool`'s bytes past 1, a
+///     pointer's null, a dense plain enum's or a tagged ADT's spare tag
+///     values, what a niche-filled ADT leaves) and is trivially copied and
+///     destroyed, so every special member stays the defaulted one. Dataless
+///     variant j (in declaration order) is the field's pattern j. For
+///     `Opt<*Foo>` that is `__kairo_Some.v == nullptr` for None, and
+///     `sizeof` is a pointer's. The payload struct is the record's one
+///     member, except over a `bool`, where a union lays a byte on it, so
+///     that no `bool` is read where a pattern is stored.
 ///
 ///     A non-generic ADT is decided here (EnumDecl::adt_niche). A generic
 ///     one cannot be: Sema does not see every instance (a generic body's are

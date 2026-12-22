@@ -1,13 +1,11 @@
 // A `bool?` is one byte: the `bool`'s byte holds 0 or 1 while present and 2
 // for null, and each further `?` or dataless variant takes the next value. A
-// `bool` is read only where one was stored, so every position a `bool?` takes
-// behaves as it does at two bytes. The exit status is the number of the first
-// failing case.
+// `bool` is read only where one was stored. A `bool?` is read, copied, compared
+// and matched in each position a value takes. The exit status is the number of
+// the first failing case.
 
 ffi "c++" import "atomic"
 ffi "c++" import "utility"
-
-import std::io
 
 struct Flags { var a: bool?; var b: bool?; var n: u8 }
 class Holder {

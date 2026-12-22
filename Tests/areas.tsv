@@ -2574,6 +2574,7 @@ codegen/nullable/duck_coalesce_untyped_lhs.k	null.operators	generics.unbounded
 codegen/nullable/duck_instance_nullable_upcast_run.k	null.operators	generics.unbounded,class.crtp,conv.primitive,ptr.kinds
 codegen/nullable/duck_narrowed_compare_run.k	null.narrowing	generics.unbounded,class.crtp,null.operators
 codegen/nullable/eq_nested_null.k	null.layout	null.operators
+codegen/nullable/eq_pointer_pins.k	null.layout	null.operators,cg.options
 codegen/nullable/eval_tagged_niche.k	null.layout	enum.adt
 codegen/nullable/finally_narrowed_before.k	null.narrowing	finally,ptr.kinds
 codegen/nullable/finally_narrowed_inside.k	null.narrowing	finally,ptr.kinds
