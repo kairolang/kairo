@@ -847,7 +847,23 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
 
         // dec.second == byte offset in kf. Single-byte primary span;
         // ranges/fixits widen it in _apply_ranges_and_fixits.
-        return self.ksm->get_range(kf, dec.second as usize, 1)
+        return self._range_in_file(kf, dec.second as usize, 1)
+    }
+
+    /// `len` bytes of `kf` from `off`, cut at the end of the file: a length
+    /// read off a C++ name or token says nothing about the Kairo bytes at the
+    /// place it is anchored on.
+    priv fn _range_in_file(self, kf: FileID, off: usize, len: usize) -> SourceRange {
+        var size = self.ksm->get_file_size(kf)
+        if off > size {
+            return SourceRange::invalid()
+        }
+
+        return self.ksm->get_range(
+            kf,
+            off,
+            if (len > size - off) => (size - off) else => len,
+        )
     }
 
     /// Translates one clang CharSourceRange into a Kairo SourceRange in the
@@ -906,7 +922,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
             end = start + 1
         }
 
-        return self.ksm->get_range(kb, start, end - start)
+        return self._range_in_file(kb, start, end - start)
     }
 
     /// `msg` is a "'X' declared here" note whose location in a `.k` file
@@ -2236,7 +2252,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
             return SourceRange::invalid()
         }
 
-        return self.ksm->get_range(
+        return self._range_in_file(
             kf,
             dec.second as usize,
             if (len > 0) => (len) else => 1,

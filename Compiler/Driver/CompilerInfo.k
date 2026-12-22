@@ -538,17 +538,6 @@ extend CompilerInstance {
         var os_name:     llvm::StringRef = llvm_triple.getOSName()
         var environment: llvm::StringRef = llvm_triple.getEnvironmentName()
 
-        var ptr_width: string
-        if llvm_triple.isArch64Bit() {
-            ptr_width = "64-bit"
-        } else if llvm_triple.isArch32Bit() {
-            ptr_width = "32-bit"
-        } else if llvm_triple.isArch16Bit() {
-            ptr_width = "16-bit"
-        } else {
-            ptr_width = "unknown"
-        }
-
         var endian: string = if (llvm_triple.isLittleEndian()) => ("little") else => "big"
 
         var os_family: string
@@ -591,7 +580,10 @@ extend CompilerInstance {
             f"Environment:     {string(unsafe ((environment.data() as unsafe *const u8) as *const u8), environment.size())}",
         )
 
-        io::println(f"Pointer width:   {ptr_width}")
+        io::println(
+            f"Pointer width:   {self.invocation()->target.pointer_width}-bit",
+        )
+
         io::println(f"Endianness:      {endian}")
         io::println(f"OS family:       {os_family}")
         io::println(f"Object format:   {obj_format}")

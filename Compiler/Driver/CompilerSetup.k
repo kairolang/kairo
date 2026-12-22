@@ -2515,14 +2515,16 @@ extend CompilerInstance {
 
         var topts = cxx::std::make_shared<clang::TargetOptions>()
         topts->Triple = tt.getTriple()
+        topts->ABI    = kairo::std::to_std_string(t->mabi)
         var ti = llvm::IntrusiveRefCntPtr<clang::TargetInfo>(
             clang::TargetInfo::CreateTargetInfo(&diags, &*topts),
         )
 
-        // No TargetInfo means clang does not know the triple, and the
-        // lookupTarget check right after this reports P004F and fails the
-        // invocation. Fall back to the ISA so f80 does not add a second,
-        // misleading error on top of that one.
+        // No TargetInfo means clang does not know the triple or its --mabi:
+        // the lookupTarget check right after this reports P004F for the
+        // first, and the backend refuses the second when it starts. Fall
+        // back to the ISA so f80 does not add a second, misleading error on
+        // top of that one.
         if ti.get() == &null {
             t->long_double_is_x87 = t->is_x86
             t->int64_is_long      = t->pointer_width == 64 && !tt.isOSWindows()
@@ -2554,6 +2556,9 @@ extend CompilerInstance {
         // LP64 target, Darwin included, where Int64Type is `long long` --
         // which is exactly the case this exists to tell apart.
         var pw_bits = ti->getPointerWidth(clang::LangAS::Default)
+        // The architecture's width is not the ABI's on x32 and MIPS n32:
+        // 64-bit registers under 32-bit pointers.
+        t->pointer_width = pw_bits as usize
         var want_u: clang::TargetInfo::IntType = clang::TargetInfo::NoInt
         var want_s: clang::TargetInfo::IntType = clang::TargetInfo::NoInt
         if pw_bits == 64 {

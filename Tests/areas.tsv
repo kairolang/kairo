@@ -572,6 +572,7 @@ cli/codegen/unwind_tables.k	cg.options	drv.cli
 cli/diag/allow_code_includes_category.k	diag.rendering	drv.cli,cxx.names
 cli/diag/allow_diag.k	diag.rendering	cxx.names
 cli/diag/allow_never_silences_errors.k	diag.rendering	resolve.names
+cli/diag/backend_note_end_of_file.k	diag.clang	source.locations
 cli/diag/clang_diag_float_literal_type.k	diag.clang	expr.literals,types.primitives
 cli/diag/clang_diag_tables_regenerate.k	build.infra	diag.clang
 cli/diag/cmax_diag_context_lines.k	diag.rendering	resolve.names
@@ -764,6 +765,7 @@ cli/driver/print_symbols.k	resolve.names	drv.info
 cli/driver/print_target_info.k	drv.target	drv.info
 cli/driver/print_target_info_arch_flags.k	drv.target	cg.target-cpu,tools.kcc
 cli/driver/print_target_info_cpu_label.k	cg.target-cpu	drv.info
+cli/driver/print_target_info_ilp32.k	drv.target	drv.info
 cli/driver/print_target_info_no_input.k	drv.info	drv.target,cg.target-cpu,drv.cli
 cli/driver/print_targets.k	drv.target	drv.info
 cli/driver/progress_lines.k	drv.info	drv.pipeline,drv.caches

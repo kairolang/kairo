@@ -146,13 +146,14 @@ pub class TargetOptions {
     /// disagrees with the triple is not a target, so there is no flag.
     ///
     /// Filled by CompilerInstance::_apply_invocation from
-    /// llvm::Triple::getArchPointerBitWidth() on the effective
-    /// triple, after -m32/-m64 have been applied via the Triple's
-    /// 32/64-bit arch variants (the same rewrite clang performs). A
-    /// value of 0 means it was never filled (hand-built invocation
-    /// that skipped _apply_invocation); consumers treat 0 as 64.
-    /// Config/ stays LLVM-free by having the driver write this rather
-    /// than computing it here.
+    /// clang::TargetInfo for the effective triple and --mabi, after
+    /// -m32/-m64 have been applied via the Triple's 32/64-bit arch
+    /// variants (the same rewrite clang performs); from the architecture
+    /// alone when clang does not know the triple or the ABI. A value of 0
+    /// means it was never filled (hand-built invocation that skipped
+    /// _apply_invocation); consumers treat 0 as 64. Config/ stays
+    /// LLVM-free by having the driver write this rather than computing it
+    /// here.
     pub var pointer_width: usize = 0
 
     /// Whether int64_t is `long` rather than `long long`. Not the
