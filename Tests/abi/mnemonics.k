@@ -101,10 +101,10 @@ fn main() -> i32 {
     show("panic", true)
     // CHECK-NEXT: {{^}}await{{$}}
     show("await", true)
-    // CHECK-NEXT: {{^}}new{{$}}
-    show("new", false)
-    // CHECK-NEXT: {{^}}delete{{$}}
-    show("delete", true)
+    // CHECK-NEXT: {{^}}spawn{{$}}
+    show("spawn", true)
+    // CHECK-NEXT: {{^}}thread{{$}}
+    show("thread", true)
     // CHECK-NEXT: {{^}}inc_pre{{$}}
     show("l++", true)
     // CHECK-NEXT: {{^}}inc_post{{$}}
@@ -113,6 +113,11 @@ fn main() -> i32 {
     show("l--", true)
     // CHECK-NEXT: {{^}}dec_post{{$}}
     show("r--", true)
+    // a class cannot declare these two
+    // CHECK-NEXT: {{^}}none{{$}}
+    show("new", false)
+    // CHECK-NEXT: {{^}}none{{$}}
+    show("delete", true)
     // CHECK-NEXT: {{^}}none{{$}}
     show("*", true)
     // CHECK-NEXT: {{^}}none{{$}}

@@ -1,0 +1,850 @@
+root||||zoo
+basic||l
+parameter|1
+signature|1 2||1
+nested|0 3|F||over
+=both|4|6|2|NFC3zoo4overlEl
+basic||x
+parameter|5
+signature|5 6||1
+nested|0 7|F||over
+=both|8|6|2|NFC3zoo4overxEx
+basic||j
+parameter|9
+signature|9 10||1
+nested|0 11|F||over
+=both|12|6|2|NFC3zoo4overjEj
+root||||kairo
+nested|13|m||std
+nested|14|m||io
+basic||e
+parameter|16
+basic||u
+signature|18 17||1
+nested|15 19|F||println
+=both|20|10|4|NFNmNmC5kairo3std2io7printlneEu
+nested|0|m||serialization
+nested|0|t||Config
+parameter|22
+signature|16 23||1
+nested|21 24|F||to_json
+=both|25|13|5|NFNmC3zoo13serialization7to_jsonNtB3_6ConfigEe
+nested|0 3|F||hidden
+=both|26|6|2|NFC3zoo6hiddenlEl
+nested|0|t||Res
+signature|1|q
+nested|27 28|F||speak
+=both|29|7|3|NFNtC3zoo3Res5speakqEl
+nested|0|t||Point
+extension|0 30
+signature|30
+nested|31 32|F||origin
+=both|33|18|6|NFMC3zooNtB2_5Point6originEB7_
+basic||d
+signature|34|q
+nested|31 35|F||length
+=both|36|12|6|NFMC3zooNtB2_5Point6lengthqEd
+nested|0|t||Shape
+impl_extension|0 30 37
+nested|38 35|F||area
+=both|39|17|6|NFXC3zooNtB2_5PointNtB2_5Shape4areaqEd
+root||||geo
+extension|40 30
+nested|41 35|F||norm
+=both|42|11|5|NFMC3geoNtC3zoo5Point4normqEd
+nested|0|t||Box
+generic
+instance|43 44
+extension|0 45
+instance|46 1
+unary|44|R
+unary|48|P
+signature|49|q
+nested|47 50|F||peek
+=both|51|18|8|NFIMC3zooINtB3_3Boxp_ElE4peekqEPRp_
+nested|0|t||Loud
+implements|44 52
+computed|53
+qualifier|54|r
+extension|0 45 55
+instance|56 27
+nested|57 28|F||shout
+=both|58|29|8|NFIMC3zooDrKXip_NtB3_4LoudEEINtB3_3Boxp_ENtB3_3ResE5shoutqEl
+parameter|30
+signature|30 59|g|1
+nested|31 60|O||add
+=both|61|25|6|NOMC3zooNtB2_5Point3addgB7_EB7_
+signature|5|q
+nested|27 62|O||as
+=both|63|7|3|NONtC3zoo3Res2asqEx
+nested|0|t||V
+signature|64|q
+nested|64 65|O||pos
+=both|66|12|5|NONtC3zoo1V3posqEB1_
+signature|18 2|g|1
+nested|27 67|C
+=both|68|8|3|NCNtC3zoo3Res0glEu
+of_path|68|b
+=name|69|8|3|_KDbNCNtC3zoo3Res0glEu
+parameter|27
+named||||move
+qualifier|71|c
+signature|18 70 72|g|1
+nested|27 73|C
+=both|74|15|5|NCNtC3zoo3Res0gB1_EDcw4moveEEu
+nested|27|d
+=both|75|6|3|NdNtC3zoo3Res0
+of_path|75|d
+=name|76|6|3|_KDdNdNtC3zoo3Res0
+of_path|68|k
+=name|77|8|3|_KDkNCNtC3zoo3Res0glEu
+parameter|44
+signature|44 78||1
+nested|0 79|F||ident
+instance|80 1
+=both|81|8|3|INFC3zoo5identp_Ep_lE
+instance|80 34
+=both|82|8|3|INFC3zoo5identp_Ep_dE
+instance|43 1
+signature|44|q
+nested|83 84|F||get
+=both|85|9|4|NFINtC3zoo3BoxlE3getqEp_
+instance|43 83
+signature|18 78|g|1
+nested|86 87|C
+=both|88|17|7|NCINtC3zoo3BoxIB2_lEE0gp_Eu
+signature|9
+nested|0 89|F||scaled
+basic||y
+scalar|91|||4
+instance|90 92
+=both|93|8|3|INFC3zoo6scaledEjKy4_E
+nested|0|t||Ring
+scalar|91|||10
+instance|94 95 1
+signature|9|q
+nested|96 97|F||capacity
+=both|98|11|4|NFINtC3zoo4RingKy10_lE8capacityqEj
+computed|44
+array|1 99
+parameter|100
+signature|1 101||1
+nested|0 102|F||sum
+scalar|91|||3
+instance|103 104
+=both|105|12|5|INFC3zoo3sumAlXp_ElKy3_E
+nested|0 11|F||twice
+call|106 44
+computed|107
+array|1 108
+parameter|109
+signature|1 110||1
+nested|0 111|F||first
+scalar|91|||2
+instance|112 113
+=both|114|20|8|INFC3zoo5firstAlXcNFB2_5twicejEjp_EElKy2_E
+scalar|9|||1
+operation|44 115|||add
+computed|116
+array|1 117
+parameter|118
+signature|1 119||1
+nested|0 120|F||spare
+instance|121 104
+=both|122|16|7|INFC3zoo5spareAlXo3addp_Kj1_EElKy3_E
+nested|0|t||Buf
+scalar|9|||2
+operation|44 124|||mul
+computed|125
+instance|123 126
+signature|127
+nested|0 128|F||make
+instance|129 92
+=both|130|20|8|INFC3zoo4makeEINtB2_3BufKXo3mulp_Kj2_EEKy4_E
+nested|0|t||Color
+parameter|131
+signature|1 132||1
+nested|0 133|F||paint
+scalar|131|||1
+instance|134 135
+=both|136|20|7|INFC3zoo5paintNtB2_5ColorElKBd_1_E
+nested|0|t||Gain
+basic||f
+scalar|138|||3fc00000
+instance|137 139
+signature|138|q
+nested|140 141|F||level
+=both|142|10|4|NFINtC3zoo4GainKf3fc00000_E5levelqEf
+scalar|138|||80000000
+instance|137 143
+nested|144 141|F||level
+=both|145|10|4|NFINtC3zoo4GainKf80000000_E5levelqEf
+nested|0|t||Widget
+scalar|1|||4
+scalar|1|||2
+aggregate|22 147 148
+instance|146 149
+nested|150 28|F||size
+=both|151|19|7|NFINtC3zoo6WidgetKNtB4_6ConfigTl4_l2_EE4sizeqEl
+nested|0|t||Key
+basic||h
+array|153 124
+scalar|153|||1
+scalar|153|||2
+aggregate|154 155 156
+instance|152 157
+=both|158|14|5|INtC3zoo3KeyKAhj2_Th1_h2_EE
+nested|0|t||Mix
+named||||f32x4
+scalar|138|||3f800000
+scalar|138|||0
+aggregate|160 161 162 162 162
+instance|159 163
+=both|164|16|4|INtC3zoo3MixKw5f32x4Tf3f800000_f0_f0_f0_EE
+parameter|44||1
+signature|1 165||1
+nested|0 166|F||tie
+pack|1 34
+instance|167 168
+=both|169|10|3|INFC3zoo3tieJp_ElJldEE
+parameter|1||1
+signature|1 170||1
+nested|0 171|F||total
+=both|172|6|2|NFC3zoo5totalJlEl
+root||||lib
+signature|1
+nested|173 174|F||pick
+instance|175 153
+=both|176|7|3|INFC3lib4pickElhE
+signature|1 78 55||1
+nested|0 177|F||say
+instance|178 27
+=both|179|21|7|INFC3zoo3sayp_EDrKXip_NtB2_4LoudEElNtB2_3ResE
+operation|53|||not
+computed|180
+qualifier|181|r
+signature|1 78 182||1
+nested|0 183|F||say
+instance|184 30
+=both|185|23|8|INFC3zoo3sayp_EDrKXo3notip_NtB2_4LoudEEElNtB2_5PointE
+nested|0 174|F||main
+nested|186|k
+=both|187|7|3|NkNFC3zoo4mainEl0
+signature|1 2|q|1
+nested|187 188|O||call
+=both|189|11|4|NONkNFC3zoo4mainEl04callqlEl
+nested|186|k|1
+signature|18|q
+nested|190 191|O||call
+=both|192|10|4|NONkNFC3zoo4mainEls_04callqEu
+qualifier||y
+signature|1 193
+nested|0 194|F||gen
+=both|195|5|2|NFC3zoo3genEDyEEl
+=both|195|5|2|NFC3zoo3genEDyEEl
+basic||m
+parameter|196
+qualifier||a
+signature|16 197 198||1
+nested|0 199|F||fetch
+=both|200|6|2|NFC3zoo5fetchmEDaEEe
+nested|14|t||IOError
+qualifier|201|p
+signature|1 202
+nested|0 203|F||may
+=both|204|12|5|NFC3zoo3mayEDpNtNmC5kairo3std7IOErrorEEl
+qualifier||u
+signature|16 197 205 202||1
+nested|0 206|F||send
+=both|207|13|5|NFC3zoo4sendmEDpNtNmC5kairo3std7IOErrorEuEEe
+signature|16 197 202 198||1
+nested|0 208|F||pull
+=both|209|13|5|NFC3zoo4pullmEDaEpNtNmC5kairo3std7IOErrorEEe
+parameter|44|r
+nested|0|t||Src
+conformance|44 211
+nested|212|t||Item
+unary|213|Q
+implements|44 211
+computed|215
+qualifier|216|r
+signature|214 210 217||1
+nested|0 218|F||head
+nested|0|t||Cnt
+instance|219 220
+=both|221|32|10|INFC3zoo4headrp_EDrKXip_NtB2_3SrcEEQNtYp_Bn_4ItemNtB2_3CntE
+implements|213 52
+computed|222
+qualifier|216 223|r
+signature|1 78 224||1
+nested|0 225|F||keep
+instance|226 220
+=both|227|39|10|INFC3zoo4keepp_EDrKXiNtYp_NtB2_3Src4ItemNtB2_4LoudKXip_Bp_EElNtB2_3CntE
+nested|0|t||Holder
+instance|228 220
+signature|214|g
+nested|229 230|F||get
+=both|231|24|8|NFINtC3zoo6HolderNtB4_3CntE3getgEQNtYp_NtB4_3Src4Item
+nested|0|t||Buffer
+unary|232|P
+parameter|233
+named||||preserve_most
+qualifier|235|c
+signature|18 234 10 236||2
+nested|0 237|F||grow_slow
+=both|238|15|6|NFC3zoo9grow_slowPNtB1_6BufferjEDcw13preserve_mostEEu
+=both|106|6|2|NFC3zoo5twicejEj
+nested|0|t||Tag
+parameter|239
+signature|1 2 240||2
+nested|0 241|F||tagged
+=both|242|12|5|NFC3zoo6taggedlNtB1_3TagEl
+unary|1|S
+parameter|243
+signature|1 244||1
+nested|0 245|F||slice
+=both|246|7|3|NFC3zoo5sliceSlEl
+unary|153|U
+parameter|247
+signature|18 248 10||2
+nested|0 249|F||fill
+=both|250|8|3|NFC3zoo4fillUhjEu
+scalar|9|||3
+array|34 251
+parameter|252
+unary|16|V
+parameter|254
+map|16 1
+parameter|256
+signature|18 253 255 257||3
+nested|0 258|F||shapes
+=both|259|14|4|NFC3zoo6shapesAdj3_VeWelEu
+parametric|1|||set
+parameter|260
+signature|9 261||1
+nested|0 262|F||uniq
+=both|263|8|3|NFC3zoo4uniqH3setlEEj
+unary|9|V
+parameter|264
+map|9 1
+parameter|266
+parametric|9|||set
+parameter|268
+signature|18 265 267 269||3
+nested|0 270|F||g
+=both|271|13|3|NFC3zoo1gVjWjlH3setjEEu
+parametric|91|||set
+instance|43 272
+=both|273|8|3|INtC3zoo3BoxH3setyEE
+instance|43 91
+parameter|274
+instance|43 9
+implements|276 52
+computed|277
+qualifier|278|r
+signature|18 275 279||1
+nested|0 280|F||g
+=both|281|29|9|NFC3zoo1gINtB1_3BoxyEEDrKXiIB9_jENtB1_4LoudEEu
+named||||byte
+parameter|282
+signature|18 283||1
+nested|0 284|F||raw
+=both|285|7|2|NFC3zoo3raww4byteEu
+unary|1|Q
+parameter|286
+signature|1 287||1
+nested|0 288|F||nul
+=both|289|7|3|NFC3zoo3nulQlEl
+unary|27|P
+unary|290|Q
+parameter|291
+unary|27|R
+unary|293|P
+unary|294|Q
+parameter|295
+basic||b
+signature|297 292 296||2
+nested|0 298|F||same
+=both|299|23|9|NFC3zoo4sameQPNtB1_3ResQPRBd_Eb
+parameter|27|r
+parameter|27|k
+signature|18 300 301||2
+nested|0 302|F||swap
+=both|303|18|6|NFC3zoo4swaprNtB1_3ReskBc_Eu
+nested|0|t||ParseResult
+instance|304 34
+parameter|305
+signature|1 306||1
+nested|0 307|F||rep
+=both|308|13|6|NFC3zoo3repINtB1_11ParseResultdEEl
+nested|305|e||Success
+signature|18 78 2|g|2
+nested|309 310|C
+=both|311|13|5|NCNeINtC3zoo11ParseResultdE7Success0gp_lEu
+of_type|309|n
+=name|312|9|5|_KDnNeINtC3zoo11ParseResultdE7Success
+nested|305|s||tag
+of_type|313|n
+=name|314|9|5|_KDnNsINtC3zoo11ParseResultdE3tag
+nested|305|s||payload
+of_type|315|n
+=name|316|9|5|_KDnNsINtC3zoo11ParseResultdE7payload
+nested|305|s||which
+=both|317|8|4|NsINtC3zoo11ParseResultdE5which
+nested|305|s||destroy
+=both|318|8|4|NsINtC3zoo11ParseResultdE7destroy
+nested|305|s||niche
+=both|319|8|4|NsINtC3zoo11ParseResultdE5niche
+nested|305|s||niche_test
+=both|320|8|4|NsINtC3zoo11ParseResultdE10niche_test
+nested|309|s||place
+=both|321|10|5|NsNeINtC3zoo11ParseResultdE7Success5place
+nested|0|t||Own
+instance|322 27
+nested|323|s||construct_from
+unary|323|R
+parametric|325|||cxx_ref
+instance|324 326
+=both|327|30|10|INsINtC3zoo3OwnNtB5_3ResE14construct_fromH7cxx_refRB2_EE
+root||||builtin
+nested|328|t||Null
+instance|329 1
+nested|330|s||is_null
+=both|331|8|4|NsINtC7builtin4NulllE7is_null
+nested|328|m||containers
+nested|332|m||vector
+nested|333|t||Vector
+instance|334 1
+signature|18|g
+nested|335 336|C
+=both|337|13|6|NCINtNmNmC7builtin10containers6vector6VectorlE0gEu
+nested|335|d
+=both|338|12|6|NdINtNmNmC7builtin10containers6vector6VectorlE0
+function|3|F
+parameter|339
+signature|1 340||1
+nested|0 341|F||cb
+=both|342|8|3|NFC3zoo2cbFlElEl
+signature|1 2 205||1
+function|343|L
+parameter|344
+signature|1 345||1
+nested|0 346|F||cb
+=both|347|8|3|NFC3zoo2cbLlEDuEElEl
+nested|0 343|F||relay
+=both|348|6|2|NFC3zoo5relaylEDuEEl
+function|3|L
+parameter|349
+signature|1 350||1
+nested|0 351|F||cb
+=both|352|8|3|NFC3zoo2cbLlElEl
+signature|1 2 202||1
+function|353|F
+parameter|354
+signature|18 355||1
+nested|0 356|F||run
+=both|357|15|6|NFC3zoo3runFlEDpNtNmC5kairo3std7IOErrorEElEu
+parametric|1|||yield
+signature|358
+function|359|F
+parameter|360
+signature|18 361||1
+nested|0 362|F||drive
+=both|363|9|4|NFC3zoo5driveFEH5yieldlEEu
+nested|0|t||MyErr
+parametric|1 364|||panic
+of_type|365|n
+=name|366|8|4|_KDnH5paniclNtC3zoo5MyErrE
+named||||c_char
+parameter|367
+signature|18 368||1
+nested|0 369|F||put
+=both|370|7|2|NFC3zoo3putw6c_charEu
+named||||i256
+parameter|371
+tuple|371 297
+signature|373 372||1
+nested|0 374|F||wide
+=both|375|11|4|NFC3zoo4widew4i256ETBb_bE
+foreign||||NSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEE
+instance|43 376
+nested|377 84|F||get
+=both|378|10|4|NFINtC3zoo3BoxG62NSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEE3getqEp_
+unary|1|R
+instance|43 379
+nested|380 28|F||get
+=both|381|10|4|NFINtC3zoo3BoxRlE3getqEl
+unary|1|P
+instance|43 382
+=both|383|7|3|INtC3zoo3BoxPlE
+signature|1 78||1
+nested|0 384|F||apply
+signature|1 10||1
+nested|0 386|F||f
+nested|387|t||L
+instance|385 388
+=both|389|17|6|INFC3zoo5applyp_ElNtNFB2_1fjEl1LE
+signature|1 300||1
+function|390|F
+instance|43 391
+nested|392 28|F||get
+=both|393|16|7|NFINtC3zoo3BoxFrNtB4_3ResElE3getqEl
+foreign||||x
+instance|43 394
+nested|395 84|F||get
+=both|396|10|4|NFINtC3zoo3BoxG1xE3getqEp_
+foreign||||Z3runvE3$_0
+instance|43 397
+=both|398|7|3|INtC3zoo3BoxGu14Z3runvE3_0_rbaE
+nested|0 3|F||größe
+=both|399|6|2|NFC3zoou9gre_6ka8ilEl
+nested|0 3|F||é
+=both|400|6|2|NFC3zoou3_9calEl
+nested|0 3|F||it#2
+=both|401|6|2|NFC3zoou6it2_calEl
+root||||foo-bar
+nested|402 3|F||helper
+=both|403|6|2|NFCu10foobar_yca6helperlEl
+nested|0|v||counter
+=both|404|4|2|NvC3zoo7counter
+nested|27|v||total
+=both|405|6|3|NvNtC3zoo3Res5total
+nested|0 174|F||tick
+nested|406|v||calls
+=both|407|7|3|NvNFC3zoo4tickEl5calls
+of_path|407|g
+=name|408|7|3|_KDgNvNFC3zoo4tickEl5calls
+nested|0|v||seen
+=both|409|4|2|NvC3zoo4seen
+of_path|409|i
+=name|410|4|2|_KDiNvC3zoo4seen
+of_path|409|w
+=name|411|4|2|_KDwNvC3zoo4seen
+temporary|404
+=name|412|4|2|_KDr_NvC3zoo7counter
+of_type|27|v
+=name|413|5|3|_KDvNtC3zoo3Res
+nested|0|t||Draw
+construction|146 414||16
+=name|415|11|4|_KDcNtC3zoo6WidgetNtB3_4Drawf_
+of_type|27|t
+=name|416|5|3|_KDtNtC3zoo3Res
+of_type|27|n
+=name|417|5|3|_KDnNtC3zoo3Res
+nested|0|t||Pair
+unary|418|P
+parameter|419
+signature|1 420 205||1
+function|421|L
+parametric|422|||cxx_fn
+of_type|423|n
+=name|424|10|6|_KDnH6cxx_fnLPNtC3zoo4PairEDuEElE
+parametric|27|||cxx_ref
+signature|425 300 205||1
+function|426|L
+parametric|427|||cxx_fn
+of_type|428|n
+=name|429|16|7|_KDnH6cxx_fnLrNtC3zoo3ResEDuEEH7cxx_refBb_EE
+signature|1 205|q
+function|430|L
+parametric|431|||cxx_fn
+parametric|27 432|||cxx_member
+of_type|433|n
+=name|434|11|4|_KDnH10cxx_memberNtC3zoo3ResH6cxx_fnLqEDuEElEE
+adjustment|||-16
+nested|146 67|F||on_event
+thunk|435 436
+=name|437|8|3|_KDhn10_NFNtC3zoo6Widget8on_eventglEu
+adjustment||v|-16|-24
+adjustment|||8
+unary|146|P
+signature|440|q
+nested|146 441|F||clone
+thunk|438 439 442
+=name|443|13|6|_KDHn10_vn18_8_NFNtC3zoo6Widget5cloneqEPBe_
+nested|146|d
+of_path|444|d
+thunk|435 445
+=name|446|6|3|_KDhn10_DdNdNtC3zoo6Widget0
+conformance|30 37
+=both|447|11|4|YNtC3zoo5PointNtB2_5Shape
+nested|447 35|F||area
+=both|448|14|5|NFYNtC3zoo5PointNtB4_5Shape4areaqEd
+nested|0|s||init
+=both|449|4|2|NsC3zoo4init
+nested|27|s||assign_copy
+=both|450|6|3|NsNtC3zoo3Res11assign_copy
+nested|27|s||assign_move
+=both|451|6|3|NsNtC3zoo3Res11assign_move
+nested|187|s||conv
+=both|452|9|4|NsNkNFC3zoo4mainEl04conv
+nested|187|s||invoke
+=both|453|9|4|NsNkNFC3zoo4mainEl06invoke
+nested|404|s||sterm
+=both|454|6|3|NsNvC3zoo7counter5sterm
+nested|4|s||c_entry
+=both|455|8|3|NsNFC3zoo4overlEl7c_entry
+signature|18
+nested|186 456|F|1|helper
+=both|457|8|3|NFNFC3zoo4mainEls_6helperEu
+root|||48|zoo
+nested|458 3|F||over
+=both|459|6|2|NFCsK_3zoo4overlEl
+hashed|80|||3409ef498120804f26f589724a498c96
+=name|460|6|2|_KDz3409ef498120804f26f589724a498c96NFC3zoo5identp_Ep_
+special|27 37|||vftable
+=name|461|12|4|_KDx7vftableNtC3zoo3ResNtBb_5ShapeE
+qualifier|5|j
+signature|1 2 462||1
+nested|0 463|W||probe
+=both|464|7|2|NWC3zoo5probelEDjxEEl
+hole||||1
+unary|465|Q
+=stamp|466|||QZ_
+unary|465|S
+=stamp|467|||SZ_
+unary|465|V
+=stamp|468|||VZ_
+map|465
+=stamp|469|||WZ_
+array|465
+=stamp|470|||AZ_
+tuple|465
+=stamp|471|||TZ_E
+hole||||2
+function|472|F
+=stamp|473|||FZ_
+hole||||0
+parametric|474|||set
+=stamp|475|||H3setZ_E
+parametric|474|||yield
+=stamp|476|||H5yieldZ_E
+parametric|474|||panic_yield
+=stamp|477|||H11panic_yieldZ_E
+parametric|474|||panic
+=stamp|478|||H5panicZ_E
+=stamp|16|||e
+=stamp|282|||w4byte
+instance|334 474
+=stamp|479|||INtNmNmC7builtin10containers6vector6VectorZ_E
+instance|329 474
+=stamp|480|||INtC7builtin4NullZ_E
+nested|328|m||string
+nested|481|t||string
+=stamp|482|||NtNmC7builtin6string6string
+nested|328|t||Tuple2
+instance|483 474
+=stamp|484|||INtC7builtin6Tuple2Z_E
+instance|43 474
+nested|485 84|F||get
+=stamp|486|||NFINtC3zoo3BoxZ_E3getqEp_
+signature|27 70|q|1
+nested|485 487|F||with
+=stamp|488|||NFINtC3zoo3BoxZ_E4withqNtB4_3ResEBm_
+nested|479 87|F||push
+=stamp|489|||NFINtNmNmC7builtin10containers6vector6VectorZ_E4pushgp_Eu
+instance|304 474
+nested|490|s||which
+=stamp|491|||NsINtC3zoo11ParseResultZ_E5which
+instance|322 474
+nested|492|s||construct_from
+hole|||1|0
+instance|493 494
+=stamp|495|||INsINtC3zoo3OwnZ_E14construct_fromZ0_E
+instance|228 474
+nested|496 230|F||get
+=stamp|497|||NFINtC3zoo6HolderZ_E3getgEQNtYp_NtB4_3Src4Item
+instance|80 474
+=stamp|498|||INFC3zoo5identp_Ep_Z_E
+hole|||63|0
+instance|43 499
+unary|500|Q
+parameter|501
+hole|||62|0
+instance|43 503
+parameter|504
+unary|500|P
+parameter|506
+signature|18 502 505 507||3
+nested|500 508|F||two
+=stamp|509|||NFINtC3zoo3BoxZ10_E3twoQB1_IB2_ZZ_EPB1_Eu
+root||||impl
+nested|510|x||N3lib6detail5twiceERKNS_4ItemE
+nested|511|k
+=both|512|6|3|NkNxC4impl30N3lib6detail5twiceERKNS_4ItemE0
+nested|512 188|O||call
+=both|513|10|4|NONkNxC4impl30N3lib6detail5twiceERKNS_4ItemE04callqlEl
+nested|511 456|F||helper
+=both|514|7|3|NFNxC4impl30N3lib6detail5twiceERKNS_4ItemE6helperEu
+nested|511|s||site
+=both|515|6|3|NsNxC4impl30N3lib6detail5twiceERKNS_4ItemE4site
+signature|18 78||1
+nested|0 516|F||apply
+instance|517 512
+=both|518|14|5|INFC3zoo5applyp_EuNkNxC4impl30N3lib6detail5twiceERKNS_4ItemE0E
+nested|186 456|F|18446744073709551615|helper
+=both|519|8|3|NFNFC3zoo4mainElslYGhA16ahyd_6helperEu
+named||||aapcs
+qualifier|520|c
+signature|18 521
+function|522|L
+parameter|523
+signature|18 524||1
+nested|0 525|F||cb
+=both|526|9|3|NFC3zoo2cbLEDcw5aapcsEEuEu
+named||||aapcs_vfp
+qualifier|527|c
+signature|18 528
+function|529|L
+parameter|530
+signature|18 531||1
+nested|0 532|F||cb
+=both|533|9|3|NFC3zoo2cbLEDcw9aapcs_vfpEEuEu
+named||||copy
+qualifier|534|c
+signature|18 535
+function|536|L
+parameter|537
+signature|18 538||1
+nested|0 539|F||cb
+=both|540|9|3|NFC3zoo2cbLEDcw4copyEEuEu
+named||||fastcall
+qualifier|541|c
+signature|18 542
+function|543|L
+parameter|544
+signature|18 545||1
+nested|0 546|F||cb
+=both|547|9|3|NFC3zoo2cbLEDcw8fastcallEEuEu
+signature|18 72
+function|548|L
+parameter|549
+signature|18 550||1
+nested|0 551|F||cb
+=both|552|9|3|NFC3zoo2cbLEDcw4moveEEuEu
+named||||ms_abi
+qualifier|553|c
+signature|18 554
+function|555|L
+parameter|556
+signature|18 557||1
+nested|0 558|F||cb
+=both|559|9|3|NFC3zoo2cbLEDcw6ms_abiEEuEu
+named||||noreturn
+qualifier|560|c
+signature|18 561
+function|562|L
+parameter|563
+signature|18 564||1
+nested|0 565|F||cb
+=both|566|9|3|NFC3zoo2cbLEDcw8noreturnEEuEu
+named||||pascal
+qualifier|567|c
+signature|18 568
+function|569|L
+parameter|570
+signature|18 571||1
+nested|0 572|F||cb
+=both|573|9|3|NFC3zoo2cbLEDcw6pascalEEuEu
+named||||preserve_all
+qualifier|574|c
+signature|18 575
+function|576|L
+parameter|577
+signature|18 578||1
+nested|0 579|F||cb
+=both|580|9|3|NFC3zoo2cbLEDcw12preserve_allEEuEu
+signature|18 236
+function|581|L
+parameter|582
+signature|18 583||1
+nested|0 584|F||cb
+=both|585|9|3|NFC3zoo2cbLEDcw13preserve_mostEEuEu
+named||||preserve_none
+qualifier|586|c
+signature|18 587
+function|588|L
+parameter|589
+signature|18 590||1
+nested|0 591|F||cb
+=both|592|9|3|NFC3zoo2cbLEDcw13preserve_noneEEuEu
+named||||regcall
+qualifier|593|c
+signature|18 594
+function|595|L
+parameter|596
+signature|18 597||1
+nested|0 598|F||cb
+=both|599|9|3|NFC3zoo2cbLEDcw7regcallEEuEu
+named||||regparm1
+qualifier|600|c
+signature|18 601
+function|602|L
+parameter|603
+signature|18 604||1
+nested|0 605|F||cb
+=both|606|9|3|NFC3zoo2cbLEDcw8regparm1EEuEu
+named||||regparm2
+qualifier|607|c
+signature|18 608
+function|609|L
+parameter|610
+signature|18 611||1
+nested|0 612|F||cb
+=both|613|9|3|NFC3zoo2cbLEDcw8regparm2EEuEu
+named||||regparm3
+qualifier|614|c
+signature|18 615
+function|616|L
+parameter|617
+signature|18 618||1
+nested|0 619|F||cb
+=both|620|9|3|NFC3zoo2cbLEDcw8regparm3EEuEu
+named||||stdcall
+qualifier|621|c
+signature|18 622
+function|623|L
+parameter|624
+signature|18 625||1
+nested|0 626|F||cb
+=both|627|9|3|NFC3zoo2cbLEDcw7stdcallEEuEu
+named||||swiftasynccall
+qualifier|628|c
+signature|18 629
+function|630|L
+parameter|631
+signature|18 632||1
+nested|0 633|F||cb
+=both|634|9|3|NFC3zoo2cbLEDcw14swiftasynccallEEuEu
+named||||swiftcall
+qualifier|635|c
+signature|18 636
+function|637|L
+parameter|638
+signature|18 639||1
+nested|0 640|F||cb
+=both|641|9|3|NFC3zoo2cbLEDcw9swiftcallEEuEu
+named||||sysv_abi
+qualifier|642|c
+signature|18 643
+function|644|L
+parameter|645
+signature|18 646||1
+nested|0 647|F||cb
+=both|648|9|3|NFC3zoo2cbLEDcw8sysv_abiEEuEu
+named||||thiscall
+qualifier|649|c
+signature|18 650
+function|651|L
+parameter|652
+signature|18 653||1
+nested|0 654|F||cb
+=both|655|9|3|NFC3zoo2cbLEDcw8thiscallEEuEu
+named||||vectorcall
+qualifier|656|c
+signature|18 657
+function|658|L
+parameter|659
+signature|18 660||1
+nested|0 661|F||cb
+=both|662|9|3|NFC3zoo2cbLEDcw10vectorcallEEuEu

@@ -3,6 +3,10 @@
 // that takes another kind. One run for each, the number of the case is the
 // argument.
 
+import ABI::Mangle::{
+    encode,
+    stamp,
+}
 import ABI::Tree::{
     Node,
     Tree,
@@ -10,6 +14,16 @@ import ABI::Tree::{
 import std
 import sys::args
 import sys::os_str
+
+fn symbol(const t: Tree, n: Node) -> Node {
+    std::println(try encode(t, n) catch => "refused")
+    return n
+}
+
+fn text(const t: Tree, n: Node) -> Node {
+    std::println(try stamp(t, n) catch => "refused")
+    return n
+}
 
 fn malformed(which: i32) {
     var t:       Tree
@@ -117,6 +131,12 @@ fn malformed(which: i32) {
         case 46 { t.hashed("0123", zoo) }
         // CHECK: internal error: symbol tree: special: a special of 0 arguments with no name
         case 47 { t.special("", []) }
+        // CHECK: internal error: symbol tree: encode: node {{[0-9]+}} is neither a path nor a special
+        case 48 { symbol(t, i32_) }
+        // CHECK: internal error: symbol tree: encode: a hole of level 3 in a symbol
+        case 49 { symbol(t, t.instance(zoo, [t.hole(3, .Arguments)])) }
+        // CHECK: internal error: symbol tree: stamp: node {{[0-9]+}} is neither a path nor a type
+        case 50 { text(t, t.adjustment(0)) }
         default { }
     }
 
@@ -137,4 +157,4 @@ fn main() -> i32 {
 // REQUIRES: shell
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -I %S/../../Compiler -o %t.exe
-// RUN: for i in $(seq 0 47); do not --crash %t.exe $i || exit 1; done 2>&1 | %FileCheck --implicit-check-not=accepted %s
+// RUN: for i in $(seq 0 50); do not --crash %t.exe $i || exit 1; done 2>&1 | %FileCheck --implicit-check-not=accepted %s

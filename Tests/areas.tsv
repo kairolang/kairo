@@ -3,7 +3,12 @@ abi/ident.k	cg.abi	-
 abi/ident_vectors.k	cg.abi	-
 abi/mnemonics.k	cg.abi	parse.expr
 abi/sha256.k	cg.abi	-
+abi/stamp.k	cg.abi	-
+abi/tree_limits.k	cg.abi	-
 abi/tree_malformed.k	cg.abi	-
+abi/tree_order.k	cg.abi	-
+abi/tree_refusals.k	cg.abi	-
+abi/tree_vectors.k	cg.abi	-
 alloc/allocator_attr_spelling.k	alloc.scoped	attrs
 alloc/arena_escape_alias_errors.k	alloc.scoped	ops.subscript,lib.vector
 alloc/arena_escape_allowed.k	alloc.scoped	lib.string

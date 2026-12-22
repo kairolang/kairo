@@ -337,8 +337,8 @@ pub fn operator_mnemonic(const spelled: string, unary: bool) -> string? {
         case "in"     { return "in" }
         case "panic"  { return "panic" }
         case "await"  { return "await" }
-        case "new"    { return "new" }
-        case "delete" { return "delete" }
+        case "spawn"  { return "spawn" }
+        case "thread" { return "thread" }
         case "l++"    { return "inc_pre" }
         case "r++"    { return "inc_post" }
         case "l--"    { return "dec_pre" }
