@@ -273,7 +273,11 @@ extend EmitIR {
 
             var wa = self._written_targs(n->callee)
             if wa.size() > 0 {
-                dset += self._spell.args_str(wa)
+                var *ni? = dyn_cast<NamedIdentExpr>(n->callee)
+                dset += self._set_args(
+                    (if (ni != &null) => (ni->candidate_cell) else => &null),
+                    wa,
+                )
             }
 
             self._cg->out()->spell(n->callee->range, dset)
@@ -814,15 +818,13 @@ extend EmitIR {
             } else {
                 var wl = self._written_targs(n->callee)
                 if wl.size() > 0 {
-                    ta = self._spell.args_str(
-                        wl,
-                        &null,
-                        &null,
-                        decl_is_imported(callee),
-                        0,
-                        true,
-                        callee,
-                    )
+                    ta = if (decl_is_imported(callee)) => (self._spell.args_str(
+                             wl,
+                             &null,
+                             &null,
+                             true,
+                         ))
+                         else => self._spell.args_of(wl, callee)
                 }
             }
 
@@ -1171,6 +1173,15 @@ extend EmitIR {
             last->range,
             (if (sep_arrow) => ("->") else => ".") + "template ",
         )
+
+        if !ta.starts_with("<") { // the rest of a void form's name (args_of)
+            self._cg->out()->spell(
+                last->range,
+                self._spell.leaf(last->resolved_decl) + ta,
+            )
+
+            return
+        }
 
         self._member_name(last)
         self._cg->out()->spell(last->range, ta)
@@ -1785,6 +1796,30 @@ extend EmitIR {
         return name
     }
 
+    /// `<...>` of `wa`, the generic arguments written in a call the instance
+    /// resolves among `cell`: as every candidate spells them (Speller::
+    /// args_of), and where two differ, as a generic that holds an object of
+    /// each does.
+    prot fn _set_args(self, cell: *OverloadCell?, const wa: [*Type]) -> string {
+        var s = ""
+        for var i: usize = 0; cell != &null && i < unwrap!(cell)->size(); ++i {
+            var *f? = dyn_cast_if_present<FunctionDecl>(unwrap!(cell)->get(i))
+            if f == &null || f->generic_params.size() == 0 {
+                continue
+            }
+
+            // an extension's member takes the extension's arguments first
+            var one = if (self._is_extension_member(f)) => ("") else => self._spell.args_of(wa, f)
+            if one.size() == 0 || (s.size() > 0 && s != one) {
+                return self._spell.args_str(wa)
+            }
+
+            s = one
+        }
+
+        return if (s.size() > 0) => (s) else => self._spell.args_str(wa)
+    }
+
     /// The generic-argument list written on a callee's name: a bare name's,
     /// or a chain's last step's; null for any other callee.
     priv fn _written_list(self, c: *Expr) -> *FrozenList<ChainType::GenericArg>? {
@@ -2327,52 +2362,11 @@ extend EmitIR {
             return
         } // an lvalue binds to T& as is.
 
-        if self._unit_pointer_arg(a, pt, inst) {
-            return
-        }
-
         if param_is_plain_value(p) && self._value_arg(a, p, f, pt, inst) {
             return
         }
 
         self._value(a, pt, inst)
-    }
-
-    /// `a` bound to a `*T` parameter (`pt`) of an instance whose T is `void`
-    /// and holds an object (Speller::void_param_holds): the instance's `*T`
-    /// points at the unit class, and the argument, a `*void` as written, is
-    /// the opaque pointer, so it is converted. True when it emitted.
-    priv fn _unit_pointer_arg(self, a: *Expr, pt: *Type?, inst: *InstanceEntry?) -> bool {
-        if pt == &null || pt->canonical == &null || inst == &null {
-            return false
-        }
-
-        var *ptr? = dyn_cast_if_present<PointerType>(
-            canon_unqual(pt->canonical),
-        )
-
-        if ptr == &null {
-            return false
-        }
-
-        var *g? = dyn_cast_if_present<GenericParamType>(canon_unqual(unwrap!(ptr)->pointee))
-        if g == &null || unwrap!(g)->is_pack {
-            return false
-        }
-
-        if !Speller::is_unit(self._spell.subst_for(g, inst))
-            || !self._spell.void_param_holds(unwrap!(g)->owner, unwrap!(g)->param_index as usize) {
-            return false
-        }
-
-        self._cg->out()->spell(
-            a->range,
-            "static_cast<" + self._spell._type(pt, inst) + ">(",
-        )
-
-        self._value(a, pt, inst)
-        self._cg->out()->spell(a->range, ")")
-        return true
     }
 
     /// An array place bound to a parameter typed by a generic parameter

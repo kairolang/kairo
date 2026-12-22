@@ -5017,6 +5017,12 @@ pub class LowerTargets {
         return "__kairo_unit"
     }
 
+    /// What the name of a function's void form ends in (Speller::args_of), its
+    /// parameters `at`, as bits by index, the unit class.
+    pub static fn void_form_suffix(at: u64) -> string {
+        return f"__kairo_void{at}"
+    }
+
     pub static fn void_unit_trait() -> string {
         return "__kairo_nv_s"
     }

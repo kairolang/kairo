@@ -1166,20 +1166,10 @@ pub class EmitWitness {
             }
 
             if ne > 0 {
-                var t = "<"
-                for var k: usize = 0; k < ext_args->size(); ++k {
-                    if k > 0 {
-                        t += ", "
-                    }
-
-                    t += self._spell->type_specifier((*ext_args)[k])
-                }
-
+                targs = self._spell->args_of(*ext_args, w)
                 if own.size() > 0 {
-                    t += ", " + own // after the extension's.
+                    targs = targs[0..targs.size() - 1] + ", " + own + ">" // after the extension's.
                 }
-
-                targs = t + ">"
             }
 
             var all = if (m->is_method()) => (self._view_receiver(m, view, fa)) else => ""

@@ -91,6 +91,10 @@ extend InterfaceEmitter {
     /// # Tier 0
 
     priv fn _fwd_decl(self, d: *Decl) {
+        self._spell->each_form(&null, d, fn () { self._fwd_form(d) })
+    }
+
+    priv fn _fwd_form(self, d: *Decl) {
         var s = self._spell->record_head(d)
         match d->kind {
             case DeclKind::ClassDecl {
@@ -234,6 +238,10 @@ extend InterfaceEmitter {
     /// # Tier 1
 
     prot fn _type_def(self, d: *Decl) {
+        self._spell->each_form(&null, d, fn () { self._type_form(d) })
+    }
+
+    priv fn _type_form(self, d: *Decl) {
         match d->kind {
             case DeclKind::ClassDecl {
                 self._record_def(d, "class")
@@ -699,7 +707,11 @@ extend InterfaceEmitter {
                 mat = self._fwd_at(m)
             }
 
-            self._cg->out()->spell(mat, self._method_decl(m, d))
+            self._spell->each_form(
+                &null,
+                m,
+                fn () { self._cg->out()->spell(mat, self._method_decl(m, d)) },
+            )
         }
 
         cur_access = self._subscript_forwarders(d, methods, cur_access, at)
@@ -1241,16 +1253,25 @@ extend InterfaceEmitter {
         }
 
         for var i: usize = 0; i < ff.fns.size(); ++i {
-            self._spell->rename_tparams = ff.fns[i]
-            var ft = self._friend_fn_text(ff.fns[i], (ff.far[i] != 0))
-            // A generator's push form is a second function written from the
-            // same body, so it reaches what the generator reaches.
-            if generator_push_form(ff.fns[i], self._cg->instances) {
-                ft += self._push_friend_text(ff.fns[i], (ff.far[i] != 0))
-            }
+            var *f  = ff.fns[i]
+            var far = ff.far[i] != 0
+            self._spell->rename_tparams = f
+            self._spell->each_form(
+                &null,
+                f,
+                fn () {
+                    var ft = self._friend_fn_text(f, far)
+                    // A generator's push form is a second function written from the
+                    // same body, so it reaches what the generator reaches.
+                    if generator_push_form(f, self._cg->instances) {
+                        ft += self._push_friend_text(f, far)
+                    }
+
+                    self._cg->out()->spell(at, ft)
+                },
+            )
 
             self._spell->rename_tparams = &null
-            self._cg->out()->spell(at, ft)
         }
 
         for var i: usize = 0; i < ff.ifaces.size(); ++i {
@@ -1284,7 +1305,7 @@ extend InterfaceEmitter {
             return self._fn_name(f)
         }
 
-        return "(" + self._spell->qual_name(f) + ")"
+        return "(" + self._spell->qual_name(f) + self._spell->form_name(f) + ")"
     }
 
     /// The push form of generator `f` as a friend (_friend_fn_text).

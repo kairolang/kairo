@@ -499,7 +499,7 @@ extend EmitIR {
             head += self._spell.ext_scope_name(ext) + "::"
         }
 
-        head += self._spell.leaf(n) + "("
+        head += self._spell.decl_leaf(n) + "("
         var ps = self._params_text(n, ext)
         if ps.size() > 0 {
             ps += ", "
@@ -527,7 +527,7 @@ extend EmitIR {
             m,
         )
 
-        head += LowerTargets::attr_always_inline() + "inline bool " + qual + "::" + self._spell.leaf(
+        head += LowerTargets::attr_always_inline() + "inline bool " + qual + "::" + self._spell.decl_leaf(
             m,
         ) + "("
 

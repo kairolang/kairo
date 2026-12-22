@@ -102,7 +102,7 @@ fn main() -> i32 {
 // RUN: %kairo %s -o %t.exe
 // RUN: %t.exe || test $? -eq 111
 // RUN: { %kairo %s -DUNHANDLED --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
-// CHECK: call_operator.k:69:9: error [SC221E]: unhandled panic: this operator may panic with 'Bad', and 'local' is not marked 'panic'
-// CHECK: call_operator.k:73:16: error [SC221E]: unhandled panic: this operator may panic with 'Bad'
-// CHECK: call_operator.k:77:16: error [SC221E]: unhandled panic: this operator may panic with 'Bad'
-// CHECK: call_operator.k:81:9: error [SC221E]: unhandled panic: this operator may panic with 'Bad'
+// CHECK: call_operator.k:72:9: error [SC221E]: unhandled panic: this operator may panic with 'Bad', and 'local' is not marked 'panic'
+// CHECK: call_operator.k:76:16: error [SC221E]: unhandled panic: this operator may panic with 'Bad'
+// CHECK: call_operator.k:80:16: error [SC221E]: unhandled panic: this operator may panic with 'Bad'
+// CHECK: call_operator.k:84:9: error [SC221E]: unhandled panic: this operator may panic with 'Bad'

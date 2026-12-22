@@ -1481,6 +1481,7 @@ codegen/ctor_cxx_field_no_default.k	life.init	cxx.types,life.special-members
 codegen/ctor_field_elems.k	life.init	life.destruction,arrays
 codegen/ctor_field_init.k	life.init	enum.adt,life.special-members,arrays
 codegen/ctor_field_init_dependent.k	life.init	generics.instantiation,iface.assoc-types
+codegen/ctor_field_nested_arrays_run.k	life.init	arrays,life.destruction,eval.constants
 codegen/ctor_field_no_default_type.k	life.init	generics.instantiation
 codegen/ctor_field_no_default_unwritten.k	life.init	generics.instantiation,diag.registry
 codegen/ctor_inherited_field_run.k	life.init	class.virtual,generics.instantiation,life.destruction
@@ -3160,6 +3161,11 @@ codegen/void/erase_asm.k	params.passing	types.primitives,cg.core
 codegen/void/erase_ctor_run.k	params.passing	life.init,types.primitives,lower.sequencing,cg.core
 codegen/void/erase_run.k	params.passing	types.primitives,closures,lower.sequencing,cg.core
 codegen/void/field_run.k	layout.zst	generics.instantiation
+codegen/void/generic_both_ways_cxx.k	generics.instantiation	layout.zst,ptr.kinds,cg.core
+codegen/void/generic_both_ways_dependent_run.k	generics.instantiation	layout.zst,ptr.kinds,generics.unbounded
+codegen/void/generic_both_ways_members_run.k	generics.instantiation	layout.zst,ptr.kinds,types.primitives
+codegen/void/generic_both_ways_run.k	generics.instantiation	layout.zst,ptr.kinds,types.primitives
+codegen/void/generic_both_ways_xmod/main.k	generics.instantiation	layout.zst,ptr.kinds,cg.core
 codegen/void/generic_pointer_deduced_run.k	expr.overloads	generics.instantiation,generics.unbounded,layout.zst,ptr.kinds
 codegen/void/generic_pointer_dependent_run.k	generics.instantiation	layout.zst,ptr.kinds,generics.unbounded
 codegen/void/generic_pointer_run.k	generics.instantiation	layout.zst,ptr.kinds,types.primitives
@@ -3292,6 +3298,7 @@ codegen/yield_prvalue.k	generators	tuples,life.init
 codegen/zst/abi_ir.k	layout.zst	callconv
 codegen/zst/adt_run.k	layout.zst	enum.adt,match.lowering
 codegen/zst/array_literal_arg_run.k	layout.zst	cg.core,ops.subscript
+codegen/zst/array_literal_in_place_run.k	layout.zst	life.init,cg.core
 codegen/zst/array_literal_nested_run.k	layout.zst	cg.core,ops.subscript
 codegen/zst/arrays_run.k	layout.zst	ops.subscript,lib.slice
 codegen/zst/duck_address_run.k	layout.zst	generics.instantiation
@@ -4513,6 +4520,7 @@ sema/check/ctor_field_elems.k	life.init	arrays,sema.const
 sema/check/ctor_field_init.k	life.init	arrays,life.special-members
 sema/check/ctor_generic_bound.k	iface.conformance	life.special-members,generics.instantiation
 sema/check/ctor_inherited_field.k	life.init	class.virtual,arrays
+sema/check/ctor_nested_array_generic_length.k	life.init	arrays,generics.instantiation
 sema/check/ctor_var_field_const_record.k	life.init	sema.const,life.special-members
 sema/check/custom_dtor_category.k	life.special-members	life.destruction,finally
 sema/check/cxx_aggregate_default_ok.k	life.init	cxx.types,life.special-members

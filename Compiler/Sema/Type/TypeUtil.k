@@ -4512,6 +4512,45 @@ pub class TypeUtil {
         return unwrap!(self.sc->foreign)->preferred_alias(r->decl)
     }
 
+    /// The source text of `e`, for a diagnostic.
+    pub fn spelled(self, e: *Expr) -> string {
+        var text = self.sc->ctx->get_spelling(e->range)
+        // A chain whose base is parenthesized (`(*p).b`) has a range that
+        // starts inside the parentheses: each `)` with no `(` before it
+        // gets its `(` back, outside quoted text.
+        var depth: i64   = 0
+        var open:  usize = 0
+        var quote: u8    = 0
+        for var i: usize = 0; i < text.size(); ++i {
+            var c = text.data()[i] as u8
+            if quote != 0 {
+                if c == ('\\' as u8) {
+                    ++i
+                } else if c == quote {
+                    quote = 0
+                }
+            } else if c == ('"' as u8) || c == ('\'' as u8) {
+                quote = c
+            } else if c == ('(' as u8) {
+                depth += 1
+            } else if c == (')' as u8) {
+                if depth == 0 {
+                    open += 1
+                } else {
+                    depth -= 1
+                }
+            }
+        }
+
+        var out = ""
+        for var k: usize = 0; k < open; ++k {
+            out.push('(')
+        }
+
+        out += text
+        return out
+    }
+
     pub fn str(self, t: *Type?) -> string {
         if t == &null {
             return "<unknown>"

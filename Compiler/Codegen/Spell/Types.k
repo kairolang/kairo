@@ -45,6 +45,7 @@ import AST::Node::CanonicalNodes::{
     RecordType,
     builtin_info,
     canon_has_const,
+    canon_quals,
     canon_unqual,
 }
 import AST::Node::Casting::{
@@ -720,18 +721,9 @@ extend Speller {
                 )
 
                 if ma != &null && !is_null_addr(self._cg) && self._cg->may_alias {
-                    var pq   = ""
-                    var *pt? = cast<PointerType>(unwrap!(t))->pointee->canonical
-                    if pt != &null && isa<QualifiedType>(pt) {
-                        var qs = cast<QualifiedType>(pt)->quals
-                        if (qs & QUAL_CONST) != 0 {
-                            pq += "const "
-                        }
-
-                        if (qs & QUAL_VOLATILE) != 0 {
-                            pq += "volatile "
-                        }
-                    }
+                    var pq = Speller::quals_prefix(
+                        canon_quals(cast<PointerType>(unwrap!(t))->pointee->canonical),
+                    )
 
                     return self._join(
                         pq + "typename ::" + LowerTargets::may_alias() + "<" + self.decl(
@@ -742,6 +734,19 @@ extend Speller {
                         ) + ">::t",
                         "*" + name,
                     )
+                }
+
+                // `*T` where `void` is not T's spelling (void_form_param)
+                var *vc? = cast<PointerType>(unwrap!(t))->pointee->canonical
+                var *vg? = dyn_cast_if_present<GenericParamType>(
+                    canon_unqual(vc),
+                )
+
+                if vg != &null {
+                    var vp = self.void_form_param(unwrap!(vg), canon_quals(vc), subst)
+                    if vp.size() > 0 {
+                        return self._join(vp, "*" + name)
+                    }
                 }
 
                 // A pointer to an array points at its record: the one
@@ -1686,7 +1691,8 @@ extend Speller {
                           const qual: string,
                           body:       bool) -> [string] {
         var out: [string]
-        if !Speller::call_names_own_args(f) || Speller::is_fn_spec(f) {
+        // C++ code, which the overload is for, has no unit class to deduce.
+        if !Speller::call_names_own_args(f) || Speller::is_fn_spec(f) || self.in_void_form(f) != 0 {
             return out
         }
 
@@ -2398,6 +2404,20 @@ extend Speller {
             && cast<BuiltinType>(c)->builtin == BuiltinKind::Void
     }
 
+    /// `const ` and `volatile ` for `quals` (canon_quals), before a type.
+    static fn quals_prefix(quals: u8) -> string {
+        var pq = ""
+        if (quals & QUAL_CONST) != 0 {
+            pq += "const "
+        }
+
+        if (quals & QUAL_VOLATILE) != 0 {
+            pq += "volatile "
+        }
+
+        return pq
+    }
+
     static fn unit_spelling() -> string {
         return "::" + LowerTargets::unit_type()
     }
@@ -2538,34 +2558,22 @@ extend Speller {
         return k
     }
 
-    /// A pack argument from `whole_pack_from` on is spelled expanded
-    /// (`T...`) even inside the `for` over that pack; before it, it is one
-    /// element (pack_start, pack_elem). A `void` argument of a Kairo template is
-    /// the unit class, C++ having no object of that type (`unit_void`: off for
-    /// an ADT that holds the unit itself, EnumDecl::adt_void_unit); an imported
-    /// template (`raw_arrays`) was written against C++'s `void`. With `of`, the
-    /// generic the arguments are for, a `void` its parameter only points to is
-    /// C++'s `void` (void_param_holds).
+    /// `<...>` of `args`, arguments of the generic `of` (type_arg). A pack
+    /// argument from `whole_pack_from` on is spelled expanded (`T...`) even
+    /// inside the `for` over that pack; before it, it is one element
+    /// (pack_start, pack_elem). An imported template (`raw_arrays`) was
+    /// written against C++'s `void` and its arrays.
     fn args_str(self,
                 const args:      [*Type],
                 subst:           *InstanceEntry? = null,
                 scope:           *Decl? = null,
                 raw_arrays:      bool = false,
                 whole_pack_from: usize = 0,
-                unit_void:       bool = true,
                 of:              *Decl? = null) -> string {
         var s = "<"
         for var i: usize = 0; i < args.size(); ++i {
             if i > 0 {
                 s += ", "
-            }
-
-            if unit_void
-                && !raw_arrays
-                && Speller::is_unit((args)[i])
-                && (of == &null || self.void_param_holds(of, i)) {
-                s += Speller::unit_spelling()
-                continue
             }
 
             var *g? = dyn_cast_if_present<GenericParamType>(
@@ -2581,11 +2589,38 @@ extend Speller {
             // (`std::array<int[2], 3>` is the type a C++ caller names); a
             // Kairo template's holds a fixed array as its record.
             s += if (raw_arrays) => (self._type((args)[i], subst, scope))
-                 else => self.type_specifier((args)[i], subst, scope)
+                 else => self.type_arg((args)[i], of, i, subst, scope)
         }
 
         s += ">"
         return s
+    }
+
+    /// `a` as argument `i` of the generic `of`: a `void` is the unit class
+    /// where `of` holds an object of it, C++ having none of that type, and
+    /// C++'s `void` where it only points to one (void_param_holds). With no
+    /// `of`, the unit class.
+    fn type_arg(self,
+                a:     *Type,
+                of:    *Decl?,
+                i:     usize,
+                subst: *InstanceEntry? = null,
+                scope: *Decl? = null) -> string {
+        if of == &null || self.void_param_holds(of, i) {
+            return self.value_specifier(a, subst, scope)
+        }
+
+        var *g? = dyn_cast_if_present<GenericParamType>(
+            canon_unqual(a->canonical),
+        )
+
+        var s = if (g != &null) => (self.void_form_param(
+                    unwrap!(g),
+                    canon_quals(a->canonical),
+                    subst,
+                ))
+                else => ""
+        return if (s.size() > 0) => (s) else => self.type_specifier(a, subst, scope)
     }
 
     /// # Dependent-qualified names

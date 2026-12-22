@@ -986,9 +986,8 @@ extend EmitIR {
             return
         }
 
-        self._cg->out()->spell(st->range, "template ")
-        self._name(unwrap!(st->name)->name)
-        var s = "<"
+        var s                = "<"
+        var written: [*Type]
         for var i: usize = 0; i < st->generic_args.size(); ++i {
             if i > 0 {
                 s += ", "
@@ -1003,10 +1002,25 @@ extend EmitIR {
             }
 
             s += self._spell.type_specifier(ga->ty)
+            written.push(if (ga->ty->canonical != &null) => (unwrap!(ga->ty->canonical)) else => ga->ty)
         }
 
         s += ">"
-        self._cg->out()->spell(st->range, s)
+        if st->candidate_cell != &null {
+            s = self._set_args(st->candidate_cell, written)
+        }
+
+        // behind the rest of a void form's name (Speller::args_of)
+        self._cg->out()->spell(st->range, "template ")
+        if s.starts_with("<") {
+            self._name(unwrap!(st->name)->name)
+            self._cg->out()->spell(st->range, s)
+        } else {
+            self._cg->out()->spell(
+                st->range,
+                self._spell.tok_name(unwrap!(st->name)->name, self._owning_fid()) + s,
+            )
+        }
     }
 
     /// Index of the last `::` step before `upto`, or usize(-1).

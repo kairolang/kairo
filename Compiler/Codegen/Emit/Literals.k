@@ -789,7 +789,8 @@ extend EmitIR {
             } case BuiltinKind::F8E5M2 {
                 self._f8_lit(at, ty, digits, true)
                 return
-            } default { }
+            }
+            default { }
         }
 
         self._cg->out()->create_int(at, &*digits)
@@ -954,6 +955,13 @@ extend EmitIR {
             }
         }
 
+        // An element array that is a zero-sized class is an argument of the
+        // outer class's constructor, and a braced list deduces none. One whose
+        // elements are all deferred is built in that constructor too; all of
+        // them or none, or one left as an argument would run first.
+        var zst  = zst_verdict(elem) == ZstVerdict::Yes
+        var late = zst && self._elements_deferred(n)
+
         // `[x; N]` spells `x` N times: each element is built from it anew
         for var i: usize = 0; i < n->length(); ++i {
             if i > 0 {
@@ -961,19 +969,35 @@ extend EmitIR {
             }
 
             var *el = n->elements[if (n->repeat) => (0 as usize) else => i]
-            // An element array that is a zero-sized class is an argument of
-            // the outer class's constructor, and a braced list deduces none.
             if isa<InitListExpr>(el) {
-                self._init_list(
-                    cast<InitListExpr>(el),
-                    zst_verdict(elem) != ZstVerdict::Yes,
-                )
+                if late {
+                    self._deferred_value(el, elem)
+                } else {
+                    self._init_list(cast<InitListExpr>(el), !zst)
+                }
             } else {
                 self._value(el, elem)
             }
         }
 
         self._cg->out()->spell(n->range, "}")
+    }
+
+    /// Every value of the literal `n`, and of the literals in it, is
+    /// deferred (ZstLowering).
+    priv fn _elements_deferred(self, n: *InitListExpr) -> bool {
+        for var i: usize = 0; i < n->elements.size(); ++i {
+            var *el  = n->elements[i]
+            var *il? = dyn_cast<InitListExpr>(el)
+            var *u?  = dyn_cast<UnaryOperatorExpr>(el)
+            var ok = if (il != &null) => (self._elements_deferred(unwrap!(il)))
+                       else => u != &null && u->deferred
+            if !ok {
+                return false
+            }
+        }
+
+        return n->elements.size() > 0
     }
 
     /// `T{ .a = x, .b = y }` in storage order. Designated init needs an
@@ -1271,8 +1295,11 @@ extend EmitIR {
             var gap = arr->extent_param == &null
                 && (il->elements.size() as u64) < (arr->size_bits as u64)
             for var i: usize = 0; i < il->elements.size(); ++i {
+                // a deferred element (ZstLowering) is built here, in place
+                var *el = il->elements[i]
+                var *u? = dyn_cast<UnaryOperatorExpr>(el)
                 self._raw_part(
-                    il->elements[i],
+                    if (u != &null && u->deferred) => (u->operand) else => el,
                     obj.copy() + "[" + f"{i}" + "]",
                     elem,
                     il->range,
@@ -1834,19 +1861,24 @@ extend EmitIR {
     ///
     ///   ::__kairo_later{[&]() noexcept -> T { return v; }}
     prot fn _deferred(self, n: *UnaryOperatorExpr) {
+        self._deferred_value(n->operand, n->type_)
+    }
+
+    /// The value `v` of type `t` in that closure.
+    priv fn _deferred_value(self, v: *Expr, t: *Type?) {
         self._cg->out()->spell(
-            n->range,
+            v->range,
             "::" + LowerTargets::later() + "{" + self._value_closure(
-                self._spell.value_decl(n->type_, ""),
+                self._spell.value_decl(t, ""),
             ),
         )
 
         // the closure's body is a block scope, as a payload's is
         var saved_ns = self._ns_init
         self._ns_init = false
-        self._value(n->operand, n->type_)
+        self._value(v, t)
         self._ns_init = saved_ns
-        self._cg->out()->spell(n->range, "; }}")
+        self._cg->out()->spell(v->range, "; }}")
     }
 
     /// An array where a `[T; N]?` is wanted: `Null<__kairo_arr<T, N>>(a)`,

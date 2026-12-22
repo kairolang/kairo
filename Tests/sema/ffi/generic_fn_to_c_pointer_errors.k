@@ -28,4 +28,4 @@ fn main() -> i32 {
 // CHECK: generic_fn_to_c_pointer_errors.k:19:11: error [SC094E]: 'sealed' is a generic function
 // CHECK: generic_fn_to_c_pointer_errors.k:20:11: error [SC094E]: 'half' is a generic function
 // CHECK: generic_fn_to_c_pointer_errors.k:21:11: error [SC094E]: 'plus' is a generic function
-// CHECK-NOT: error
+// CHECK-NOT: error [

@@ -1276,7 +1276,7 @@ extend EmitIR {
             )
         }
 
-        self.emit(n->base)
+        self._object_ptr(n->base)
         self._cg->out()->spell(n->range, "[")
         if fa != &null {
             self._cg->out()->spell(

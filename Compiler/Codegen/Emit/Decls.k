@@ -467,6 +467,16 @@ extend EmitIR {
     /// out-of-line definition of its scope's static member, receiver first
     /// (`void __kairo_ext_Vec::push(Vec* self, ...)`; no `static` out of line).
     priv fn _free_fn(self, n: *FunctionDecl, ext: *ExtensionDecl?) {
+        // a member goes on to _method, which writes its own forms
+        if ext == &null && Speller::member_owner(n) != &null {
+            self._free_fn_form(n, ext)
+            return
+        }
+
+        self._spell.each_form(&null, n, fn () { self._free_fn_form(n, ext) })
+    }
+
+    priv fn _free_fn_form(self, n: *FunctionDecl, ext: *ExtensionDecl?) {
         if !n->has_body() || AttrFacts::is_unavailable(n) {
             return
         }
@@ -548,7 +558,7 @@ extend EmitIR {
             head += self._spell.ext_scope_name(ext) + "::"
         }
 
-        head += self._spell.leaf(n)
+        head += self._spell.decl_leaf(n)
         head += self._spell.spec_suffix(n) // `p<int>`: the specialization defined.
         head += "("
         head += self._params_text(n, ext)
@@ -727,6 +737,10 @@ extend EmitIR {
 
     /// `RET Owner::name(params) [const|noexcept] { body }`, inside the owner's wrapper.
     priv fn _method(self, m: *FunctionDecl, owner: *Decl?) {
+        self._spell.each_form(owner, m, fn () { self._method_form(m, owner) })
+    }
+
+    priv fn _method_form(self, m: *FunctionDecl, owner: *Decl?) {
         // body-less method whose member specs are all its instances get:
         // the definition is the dispatch alone
         var only = !m->has_body() && Speller::dispatch_only(m, self._cg->instances)
@@ -783,7 +797,7 @@ extend EmitIR {
         } // an eval class's field default (7b).
 
         var is_ctor = self._spell.leaf(m) == self._spell.leaf(owner)
-        var nm      = self._spell.leaf(m)
+        var nm      = self._spell.decl_leaf(m)
         // `op as` spells `operator T`; C++ gives a conversion no return type.
         // An extension's is a named static member with an ordinary one.
         var is_conv = m->is_operator

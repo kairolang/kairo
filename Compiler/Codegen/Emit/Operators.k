@@ -379,6 +379,82 @@ extend EmitIR {
         self._cg->out()->spell(n->range, ")))")
     }
 
+    /// `e`, a pointer, as the operand of a read or a step: through its
+    /// object's type where a void form spells the pointer `void*`
+    /// (Speller::void_form_object).
+    prot fn _object_ptr(self, e: *Expr) {
+        var t = self._spell.void_form_object(e->type_)
+        if t.size() == 0 {
+            self.emit(e)
+            return
+        }
+
+        self._cg->out()->spell(e->range, "static_cast<" + t + "*>(")
+        self.emit(e)
+        self._cg->out()->spell(e->range, ")")
+    }
+
+    /// `n`, a step in place (`p += by`, `p -= by`, `++p`, `p--`: `by` null for
+    /// one) of a pointer a void form spells `void*`. False for any other. The
+    /// unit's stride is 0, so `p` is assigned itself, stepped through its
+    /// object (_object_ptr), and is the value of every form, postfix too. A
+    /// place that is no local is bound once, as _compound_form binds it.
+    priv fn _void_step(self, n: *Expr, p: *Expr, const sign: string, by: *Expr?) -> bool {
+        var t = self._spell.void_form_object(p->type_)
+        if t.size() == 0 {
+            return false
+        }
+
+        var *s   = self._cg->out()
+        var at   = n->range
+        var bind = !self._is_local_place(p)
+        var d    = self._bind_depth
+        var nm   = LowerTargets::wrap_tmp("p", d)
+        var back = bind && self._stmt_node != n && n->value_category == Expr::ValueCategory::LValue
+        if back {
+            s->spell(at, "(*")
+        }
+
+        if bind {
+            self._bind_depth += 1
+            self._form_open(at)
+            s->spell(at, "auto& " + nm + " = (")
+            self.emit(p)
+            s->spell(
+                at,
+                "); " + nm + " = static_cast<" + t + "*>(" + nm + ") " + sign + " (",
+            )
+        } else {
+            s->spell(at, "(")
+            self.emit(p)
+            s->spell(at, " = static_cast<" + t + "*>(")
+            self.emit(p)
+            s->spell(at, ") " + sign + " (")
+        }
+
+        if by != &null {
+            self.emit(unwrap!(by))
+        } else {
+            s->spell(at, "1")
+        }
+
+        s->spell(at, if (bind) => (");") else => "))")
+        if back {
+            s->spell(at, " &" + nm + ";")
+        }
+
+        if bind {
+            self._form_close(at)
+            self._bind_depth = d
+        }
+
+        if back {
+            s->spell(at, ")")
+        }
+
+        return true
+    }
+
     prot fn _unary(self, n: *UnaryOperatorExpr) {
         if n->is_mode_marker {
             self._mode_marker_arg(n)
@@ -443,6 +519,16 @@ extend EmitIR {
 
         if !n->no_wrap && incdec && self._wraps(n->operand->type_) {
             self._incdec_form(n)
+            return
+        }
+
+        if incdec
+            && self._void_step(
+                n,
+                n->operand,
+                (if (k == TokenKind::OpPlusPlus) => ("+") else => "-"),
+                &null,
+            ) {
             return
         }
 
@@ -549,7 +635,12 @@ extend EmitIR {
             self._cg->out()->create(n->op_token)
         }
 
-        self.emit(n->operand)
+        if k == TokenKind::OpStar {
+            self._object_ptr(n->operand)
+        } else {
+            self.emit(n->operand)
+        }
+
         if n->is_postfix() {
             self._cg->out()->create(n->op_token)
         }
@@ -589,6 +680,30 @@ extend EmitIR {
         }
 
         var k = n->op_token.kind
+        // `p + i`, `p - i`, `p - q`
+        if (k == TokenKind::OpPlus || k == TokenKind::OpMinus)
+            && (self._spell.void_form_object(n->lhs->type_).size() > 0
+                || self._spell.void_form_object(n->rhs->type_).size() > 0) {
+            var to = if (self._type_is_pointer(n->type_)) => (self._spell._type(
+                         Speller::strip_ref(n->type_),
+                     ))
+                     else => ""
+            if to.size() > 0 {
+                self._sc(n->range, to)
+            }
+
+            self._cg->out()->spell(n->range, "(")
+            self._object_ptr(n->lhs)
+            self._cg->out()->create(n->op_token)
+            self._object_ptr(n->rhs)
+            self._cg->out()->spell(
+                n->range,
+                if (to.size() > 0) => ("))") else => ")",
+            )
+
+            return
+        }
+
         // float `+ - * /` in an eval context goes through fop, so a NaN
         // result or a zero divisor evaluates as at run time; on x87 at
         // run time too, which would round it twice
@@ -1107,6 +1222,17 @@ extend EmitIR {
                     n->range,
                     "EmitIR: compound assignment on a record; OperatorLowering owns it",
                 )
+            }
+
+            if (n->op_token.kind == TokenKind::OpPlusEqual
+                || n->op_token.kind == TokenKind::OpMinusEqual)
+                && self._void_step(
+                    n,
+                    n->lhs,
+                    (if (n->op_token.kind == TokenKind::OpPlusEqual) => ("+") else => "-"),
+                    n->rhs,
+                ) {
+                return
             }
 
             var ck     = self._compound_op(n->op_token.kind, n->lhs->type_)

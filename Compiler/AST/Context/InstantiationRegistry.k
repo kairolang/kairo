@@ -109,6 +109,7 @@ import AST::Node::Base::{
     Type,
 }
 import AST::Node::CanonicalNodes::{
+    BuiltinKind,
     BuiltinType,
     QualifiedType,
     RecordType,
@@ -117,6 +118,7 @@ import AST::Node::CanonicalNodes::{
 }
 import AST::Node::Casting::{
     cast,
+    dyn_cast_if_present,
     isa,
     isa_and_present,
 }
@@ -933,6 +935,12 @@ pub class InstantiationRegistry {
     /// it. collect() reads this, never the hash table: anything that
     /// iterates the registry gets the same order on every run.
     priv var _order: [*InstanceEntry]
+    /// The generics a `void` argument reaches, with the argument's index
+    /// (void_uses), each once: noted by the mint, and by note_void_args for
+    /// a call that has no instance.
+    priv var _void_seen: llvm::DenseSet<u64>
+    priv var _void_of:   [*Decl]
+    priv var _void_at:   [u32]
     /// The entries drop_entries took out and sweep_dead has not cleared
     /// yet: a live check's, between a retraction and the moment the
     /// replaced trees are freed.
@@ -3173,6 +3181,26 @@ pub class InstantiationRegistry {
             self._extent_lits.push(lits[i])
         }
 
+        // As the literals: a retracted generic's `void` uses go with it.
+        var vof: [*Decl]
+        var vat: [u32]
+        for var i: usize = 0; i < self._void_of.size(); ++i {
+            if !dead->has(unsafe (self._void_of[i] as unsafe *const void)) {
+                vof.push(self._void_of[i])
+                vat.push(self._void_at[i])
+            }
+        }
+
+        self._void_seen.clear()
+        for var i: usize = 0; i < vof.size(); ++i {
+            self._void_seen.insert(
+                (vof[i] as usize as u64) * (64 as u64) + (vat[i] as u64),
+            )
+        }
+
+        self._void_of = vof
+        self._void_at = vat
+
         for var it = self._site_guards.begin(); it != self._site_guards.end(); ++it {
             if it->second.size() > 0
                 && dead->has(unsafe (unwrap!(it->second[0].owner) as unsafe *const void)) {
@@ -3695,6 +3723,7 @@ pub class InstantiationRegistry {
         }
 
         e->dep_args = self._any_dependent(args)
+        self._note_void(primary, args)
         if is_explicit {
             var unsafe **slot = unsafe &self._explicit[primary as usize as u64]
             if *slot == &null {
@@ -3714,6 +3743,63 @@ pub class InstantiationRegistry {
         self._queue(e, InstanceLatch::LayoutSwept)
         self._record(e, fid)
         return e
+    }
+
+    /// `args` are `g`'s from its parameter `first` on, in a call that names
+    /// no instance: the backend instantiates it, and void_uses must list it.
+    pub fn note_void_args(self, g: *Decl?, const args: [*Type], first: usize = 0) {
+        if g == &null {
+            return
+        }
+
+        var any = false
+        for var i: usize = 0; i < args.size(); ++i {
+            any = any || InstantiationRegistry::_is_void(args[i])
+        }
+
+        if !any {
+            return
+        }
+
+        if self._frozen_now() {
+            self._frozen_write("note_void_args")
+        }
+
+        var lock = kairo::std::LockGuard(self._mu)
+        self._note_void(unwrap!(g), args, first)
+    }
+
+    /// Every (generic, argument index) some instance or call of the program
+    /// gives `void`, appended to `of` and `at`.
+    pub fn void_uses(self, @inout of: [*Decl], @inout at: [u32]) {
+        var rlock = RegistryRead(self._read_mutex())
+        for var i: usize = 0; i < self._void_of.size(); ++i {
+            of.push(self._void_of[i])
+            at.push(self._void_at[i])
+        }
+    }
+
+    priv static fn _is_void(t: *Type?) -> bool {
+        var *b? = dyn_cast_if_present<BuiltinType>(canon_unqual(t))
+        return b != &null && b->builtin == BuiltinKind::Void
+    }
+
+    /// Under the lock.
+    priv fn _note_void(self, g: *Decl, const args: [*Type], first: usize = 0) {
+        for var i: usize = 0; i < args.size(); ++i {
+            // Past 64 an index shares a key with the next declaration's.
+            var at = first + i
+            if at >= (64 as usize) || !InstantiationRegistry::_is_void(args[i]) {
+                continue
+            }
+
+            if self._void_seen.insert(
+                (g as usize as u64) * (64 as u64) + (at as u64),
+            ).second {
+                self._void_of.push(g)
+                self._void_at.push(at as u32)
+            }
+        }
     }
 
     /// # Order

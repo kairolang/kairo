@@ -520,7 +520,10 @@ extend Speller {
     /// to say which specialization of `Store` is meant.
     fn spec_suffix(self, d: *Decl?) -> string {
         if !Speller::is_record_spec(d) && !Speller::is_fn_spec(d) {
-            return ""
+            // a record's void form is a partial specialization at its own
+            // parameters; a function's is an overload
+            var fun = isa_and_present<Declarations::FunctionDecl>(d)
+            return if (!fun && self.in_void_form(d) != 0) => (self.own_args(d)) else => ""
         }
 
         var sargs         = DeclFacts::decl_spec_args(d)
@@ -535,7 +538,12 @@ extend Speller {
             args.push(unwrap!(sargs[i]->canonical))
         }
 
-        return self.args_str(args)
+        // C++ matches an argument against the pattern: `*P` is `P*`
+        var off = self.void_names_off
+        self.void_names_off = true
+        var s = self.args_of(args, DeclFacts::decl_instantiated_from(d))
+        self.void_names_off = off
+        return s
     }
 
     /// One segment of an out-of-line member's qualifier: the leaf, then a
@@ -547,12 +555,18 @@ extend Speller {
             return s + self.spec_suffix(d)
         }
 
+        return s + self.own_args(d)
+    }
+
+    /// `<T, Ts...>`: generic record `d`'s own parameters as its arguments,
+    /// or "".
+    fn own_args(self, d: *Decl?) -> string {
         var gps = DeclFacts::decl_generic_params(d)
         if gps.size() == 0 {
-            return s
+            return ""
         }
 
-        s += "<"
+        var s = "<"
         for var j: usize = 0; j < gps.size(); ++j {
             if j > 0 {
                 s += ", "
@@ -564,8 +578,7 @@ extend Speller {
             }
         }
 
-        s += ">"
-        return s
+        return s + ">"
     }
 
     /// `template <class T>` for each generic owner of `owner`, outermost
@@ -654,14 +667,6 @@ extend Speller {
         }
 
         return true
-    }
-
-    /// A `void` argument of `d`'s instances is spelled as the unit class
-    /// (args_str), unless `d` holds the unit itself (EnumDecl::adt_void_unit:
-    /// the Panic lang item, whose payloads name `__kairo_nv<T>`).
-    priv fn _void_arg_is_unit(self, d: *Decl?) -> bool {
-        var *en? = dyn_cast_if_present<Declarations::EnumDecl>(Speller::rep(d))
-        return en == &null || !unwrap!(en)->adt_void_unit
     }
 
     prot fn _record(self, r: *RecordType, subst: *InstanceEntry?, scope: *Decl?) -> string {
@@ -764,7 +769,7 @@ extend Speller {
             )
 
             for var i: usize = 0; i < r->args.size(); ++i {
-                s += ", " + self.type_specifier(r->args[i], subst, scope)
+                s += ", " + self.type_arg(r->args[i], d, i, subst, scope)
             }
 
             return s + ">"
@@ -788,7 +793,6 @@ extend Speller {
                     scope,
                     false,
                     Speller::pack_start(unwrap!(e)->primary),
-                    self._void_arg_is_unit(unwrap!(e)->primary),
                     unwrap!(e)->primary,
                 ),
                 scope,
@@ -808,7 +812,6 @@ extend Speller {
                 scope,
                 false,
                 Speller::pack_start(d),
-                self._void_arg_is_unit(d),
                 d,
             )
         }

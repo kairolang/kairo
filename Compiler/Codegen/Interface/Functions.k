@@ -88,7 +88,7 @@ extend InterfaceEmitter {
         // One spelling, computed once. `op delete` comes back from leaf() as
         // `~Owner` already, so the leading `~` IS the destructor test: there
         // is no second place that knows how a destructor is named.
-        var nm      = self._spell->leaf(m)
+        var nm      = self._spell->decl_leaf(m)
         var is_dtor = m->is_operator && nm.data()[0] == ('~' as u8)
         // `op as` spells `operator T`; C++ gives a conversion no return type.
         // An extension's is a named static member with an ordinary one.
@@ -226,7 +226,7 @@ extend InterfaceEmitter {
             s += "static "
         }
 
-        s += "inline bool " + self._spell->leaf(m) + "("
+        s += "inline bool " + self._spell->decl_leaf(m) + "("
         var ps = self._params(m, false, &null, owner, false)
         if ps.size() > 0 {
             ps += ", "
@@ -425,7 +425,11 @@ extend InterfaceEmitter {
             }
         }
 
-        self._cg->out()->spell(self._at(f), self._free_fn_text(f, ext))
+        self._spell->each_form(
+            &null,
+            f,
+            fn () { self._cg->out()->spell(self._at(f), self._free_fn_text(f, ext)) },
+        )
     }
 
     /// A function declaration. With `ext`, an extension member: a static
@@ -518,9 +522,15 @@ extend InterfaceEmitter {
                 continue
             }
 
-            self._cg->out()->spell(
-                self._at(m),
-                self._free_fn_text(m, sc->exts[k % n]),
+            self._spell->each_form(
+                &null,
+                m,
+                fn () {
+                    self._cg->out()->spell(
+                        self._at(m),
+                        self._free_fn_text(m, sc->exts[k % n]),
+                    )
+                },
             )
         }
 
@@ -881,7 +891,7 @@ extend InterfaceEmitter {
     }
 
     prot fn _fn_name(self, f: *Declarations::FunctionDecl) -> string {
-        return self._spell->leaf(f)
+        return self._spell->decl_leaf(f)
     }
 
     priv fn _body_suffix(self, f: *Declarations::FunctionDecl) -> string {

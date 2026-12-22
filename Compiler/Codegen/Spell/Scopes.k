@@ -960,6 +960,8 @@ extend Speller {
         var ah   = self.auto_hidden
         var il   = self.inline_lanes
         var *rn? = self.rename_tparams
+        var vn   = self.void_names_off
+        self.void_names_off = true
         self.auto_hidden    = false
         self.inline_lanes   = false
         self.rename_tparams = x
@@ -980,6 +982,7 @@ extend Speller {
         self.auto_hidden    = ah
         self.inline_lanes   = il
         self.rename_tparams = rn
+        self.void_names_off = vn
         if !is_null_addr(self._cg) {
             self._cg->may_alias = ma
         }

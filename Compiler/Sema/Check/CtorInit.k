@@ -85,8 +85,8 @@
 ///     Codes: SC001E (placeholder) for every rule but that one; SC116E for
 ///     the shapes the lowering cannot render yet (a generic constructor,
 ///     `try` / `finally` / `inline` / `jump!` in S_pre, a static or
-///     array-typed local carried across, an array field whose element is an
-///     array or whose length is a generic parameter).
+///     array-typed local carried across, an array field with a length that
+///     is a generic parameter).
 ///
 ///   Phase: CHECKS, after InitCheck, before FeatureGateCheck. Reads
 ///          resolved_decl and expression types (`-> !`).
@@ -2305,23 +2305,27 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         return out + " are"
     }
 
-    /// An array field the lowering cannot initialize in place yet: its
-    /// mem-initializer lists the elements, so it needs their count, and
-    /// an element cannot be initialized from an array.
+    /// An array field the lowering cannot initialize in place: its
+    /// mem-initializer lists the elements, so it needs their count at every
+    /// level of an array of arrays.
     priv fn _array_gate(self, f: *FieldDecl, at: SourceRange) {
-        var *a = cast<FixedArrayType>(unwrap!(canon_unqual(unwrap!(f->type_)->canonical)))
-        if a->extent_param != &null {
-            self._gate(
-                at,
-                "initializing an array field whose length is a generic parameter in its constructor",
-            )
-        } else if !is_null_addr(a->element)
-            && canon_unqual(a->element) != &null
-            && unwrap!(canon_unqual(a->element))->kind == TypeKind::FixedArrayType {
-            self._gate(
-                at,
-                "initializing an array field of arrays in its constructor",
-            )
+        var *t? = canon_unqual(unwrap!(f->type_)->canonical)
+        while t != &null && unwrap!(t)->kind == TypeKind::FixedArrayType {
+            var *a = cast<FixedArrayType>(unwrap!(t))
+            if a->extent_param != &null {
+                self._gate(
+                    at,
+                    "initializing an array field whose length is a generic parameter in its constructor",
+                )
+
+                return
+            }
+
+            if is_null_addr(a->element) {
+                return
+            }
+
+            t = canon_unqual(a->element)
         }
     }
 

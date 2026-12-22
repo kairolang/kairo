@@ -45,34 +45,34 @@ pub class StreamCursor
         return self.parse_macro_header()
     }
 
-    fn ig_kind(self) -> TokenKind {
+    pub fn ig_kind(self) -> TokenKind {
         return self._src->peek(0).kind
     }
 
-    fn ig_peek_kind(self) -> TokenKind {
+    pub fn ig_peek_kind(self) -> TokenKind {
         return self._src->peek(1).kind
     }
 
-    fn ig_tok(self) -> Token {
+    pub fn ig_tok(self) -> Token {
         return self._src->peek(0)
     }
 
-    fn ig_bump(self) {
+    pub fn ig_bump(self) {
         self._src->next()
     }
 
-    fn ig_bump_nl(self) {
+    pub fn ig_bump_nl(self) {
         self._src->next()
         while self._src->peek(0).kind == TokenKind::TkNewLine {
             self._src->next()
         }
     }
 
-    fn ig_eof(self) -> bool {
+    pub fn ig_eof(self) -> bool {
         return self._src->at_eof()
     }
 
-    fn ig_err(self, r: SourceRange, const msg: string, code: DiagID) {
+    pub fn ig_err(self, r: SourceRange, const msg: string, code: DiagID) {
         if self._diag == &null {
             return
         }
@@ -81,12 +81,12 @@ pub class StreamCursor
         ig_finish(&b, r)
     }
 
-    fn ig_err_remove(self,
-                     r:             SourceRange,
-                     const msg:     string,
-                     code:          DiagID,
-                     cut:           SourceRange,
-                     const fix_msg: string) {
+    pub fn ig_err_remove(self,
+                         r:             SourceRange,
+                         const msg:     string,
+                         code:          DiagID,
+                         cut:           SourceRange,
+                         const fix_msg: string) {
         if self._diag == &null {
             return
         }
@@ -95,13 +95,13 @@ pub class StreamCursor
         ig_finish_remove(&b, r, cut, fix_msg)
     }
 
-    fn ig_err_insert(self,
-                     r:             SourceRange,
-                     const msg:     string,
-                     code:          DiagID,
-                     at:            SourceRange,
-                     const text:    string,
-                     const fix_msg: string) {
+    pub fn ig_err_insert(self,
+                         r:             SourceRange,
+                         const msg:     string,
+                         code:          DiagID,
+                         at:            SourceRange,
+                         const text:    string,
+                         const fix_msg: string) {
         if self._diag == &null {
             return
         }

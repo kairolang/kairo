@@ -317,11 +317,16 @@ extend Speller {
                     const self_s: string,
                     iface:        *Type?,
                     subst:        *InstanceEntry? = null) -> string {
-        var s = "<" + self_s
-        var v = self.iface_args(iface)
+        var s   = "<" + self_s
+        var v   = self.iface_args(iface)
+        var *r? = dyn_cast_if_present<RecordType>(canon_unqual(iface))
+        var *of? = if (r != &null) => (Speller::rep(
+                       DeclFacts::decl_pattern(Speller::rep(unwrap!(r)->decl)),
+                   ))
+                   else => &null
         for var i: usize = 0; i < v.size(); ++i {
             s += ", "
-            s += self.type_specifier(v[i], subst)
+            s += self.type_arg(v[i], of, i, subst)
         }
 
         return s + ">"
@@ -1716,7 +1721,7 @@ extend Speller {
         }
 
         s += ">"
-        s += self.requires_clause(d)
+        s += self.void_form_requires(d, self.requires_clause(d))
         s += " "
         return s
     }

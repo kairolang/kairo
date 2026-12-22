@@ -63,6 +63,7 @@ import AST::Context::DeclContext::{
     DeclContext,
     DeclContextKind,
 }
+import AST::Context::InstantiationRegistry::InstantiationRegistry
 import AST::Context::SymbolTable::DeclName
 import AST::Context::SymbolTable::OverloadCell
 import AST::DeclFacts::{
@@ -1916,6 +1917,11 @@ pub class <T: type> CallTyping {
             return create_empty_frozen_list<*Type>()
         }
 
+        var reg: *InstantiationRegistry? = self.dyn()->sc->instances
+        if reg != &null {
+            reg->note_void_args(r->decl, r->dep_args)
+        }
+
         return self._frozen_types(r->dep_args)
     }
 
@@ -2551,7 +2557,8 @@ pub class <T: type> CallTyping {
     /// (_agreed_param_type): `take(Box(7))` at `b: Box<i64>`, `bs.push(Box(3))`
     /// on a `[Box<i64>]`, `Box(Box(6))` at `Box<Box<i64>>`. arg_info finds
     /// it typed. Any other argument, and one whose place the candidates
-    /// disagree on, is typed with nothing expected, as it always was.
+    /// disagree on, is typed with nothing expected. A dotted variant is one:
+    /// overload resolution ranks it by its name (dotted_variant_shape).
     priv fn _type_call_args(self,
                             list:         FrozenList<*Expr>,
                             cands:        [const *Decl;],
@@ -2571,9 +2578,13 @@ pub class <T: type> CallTyping {
                 v = e
             }
 
-            var *s?               = self.dyn()->tu.strip_parens(v)
-            var braced            = isa_and_present<NamedInitializerExpr>(s)
+            var s: *Expr? = self.dyn()->tu.strip_parens(v)
+            var ni: *NamedInitializerExpr? = dyn_cast_if_present<NamedInitializerExpr>(
+                s,
+            )
+
             var c:     *CallExpr? = dyn_cast_if_present<CallExpr>(s)
+            var braced            = ni != &null && !ni->is_dotted
             if (c == &null && !braced) || self.dyn()->is_memoized(unwrap!(v)) {
                 continue
             }
@@ -4384,6 +4395,7 @@ pub class <T: type> CallTyping {
 
         if r.outcome == OvlOutcome::Dependent || r.outcome == OvlOutcome::Deferred {
             self._check_forwarded_pack(n, all, args)
+            self._note_written_void(ident, step, all)
             // A range, list, set, map or tuple literal waited for its parameter
             // (range_literal_shape, list_literal_shape) and the instance
             // picks the callee. Where every candidate has one parameter at
@@ -4545,6 +4557,34 @@ pub class <T: type> CallTyping {
         }
 
         return rt
+    }
+
+    /// A call the instance resolves names `void` among its written generic
+    /// arguments: every candidate may be instantiated at it
+    /// (InstantiationRegistry::void_uses). An extension member's list starts
+    /// with the extension's parameters, which are never written.
+    priv fn _note_written_void(self,
+                               id:        *NamedIdentExpr?,
+                               step:      *ChainExpr::Step?,
+                               const all: [*Decl]) {
+        var gl: *FrozenList<ChainType::GenericArg>? = &null
+        if id != &null {
+            gl = &id->generic_args
+        } else if step != &null {
+            gl = &step->generic_args
+        }
+
+        var written: [*Type]
+        if gl == &null || gl->size() == 0 || !explicit_canon_args(unwrap!(gl), &written) {
+            return
+        }
+
+        var reg: *InstantiationRegistry? = self.dyn()->sc->instances
+        for var i: usize = 0; reg != &null && i < all.size(); ++i {
+            var *ext? = decl_extension_of(all[i])
+            var first = if (ext != &null) => (decl_generic_params(unwrap!(ext)).size()) else => (0 as usize)
+            reg->note_void_args(all[i], written, first)
+        }
     }
 
     /// A call with an argument only the instance types (ArgInfo::dependent)

@@ -861,7 +861,7 @@ pub class InterfaceEmitter {
 
         // The unit class (EmitPlan::needs_unit), guarded on its own for the
         // same reason; the Panic preamble writes it too (_unit_block).
-        if self._plan->needs_unit {
+        if self._plan->needs_unit || self._spell->any_void_form() {
             self._cg->out()->unanchored(true)
             self._unit_block()
             self._cg->out()->unanchored(false)
@@ -2442,14 +2442,37 @@ pub class InterfaceEmitter {
         )
 
         self._cg->out()->brk()
-        var t = "template <class G, bool D> struct " + gi + " { "
+        self._gen_iter_form(
+            "template <class G, bool D> struct " + gi,
+            "__type_pack_element<D, __y, __remove_pointer(__y)>",
+            "if constexpr (D) { return **__g.current(); } else { return *__g.current(); }",
+        )
+
+        // a void form's generator of `*T` yields `void*`, which names no object
+        if self._spell->any_void_form() {
+            var p = "__remove_pointer(__remove_pointer(decltype(static_cast<G*>(nullptr)->current())))"
+            var u = Speller::unit_spelling()
+            self._gen_iter_form(
+                "template <class G> requires (__is_void(" + p + ")) struct " + gi + "<G, true>",
+                "__type_pack_element<__is_const(__remove_pointer(__y)), " + u + ", const " + u + ">",
+                "return *static_cast<__e*>(*__g.current());",
+            )
+        }
+    }
+
+    /// _gen_iter_helper's iterator under `head`: `elem` its element's type,
+    /// `read` the body that reads one.
+    priv fn _gen_iter_form(self, const head: string, const elem: string, const read: string) {
+        var gi = LowerTargets::gen_iter()
+        var ge = "::" + LowerTargets::gen_end()
+        var t  = head.copy() + " { "
         t += "using __y = __remove_pointer(decltype(static_cast<G*>(nullptr)->current())); "
-        t += "using __e = __type_pack_element<D, __y, __remove_pointer(__y)>; "
+        t += "using __e = " + elem + "; "
         t += "using value_type = __remove_cv(__e); using reference = __e&; "
         t += "using difference_type = decltype(static_cast<char*>(nullptr) - static_cast<char*>(nullptr)); "
         t += "mutable G __g; bool __live; "
         t += "explicit " + gi + "(G&& g) noexcept : __g(static_cast<G&&>(g)), __live(__g.resume()) {} "
-        t += "reference operator*() const noexcept { if constexpr (D) { return **__g.current(); } else { return *__g.current(); } } "
+        t += "reference operator*() const noexcept { " + read + " } "
         t += gi.copy() + "& operator++() noexcept { __live = __g.resume(); return *this; } "
         t += "void operator++(int) noexcept { __live = __g.resume(); } "
         t += "friend bool operator==(const " + gi + "& i, " + ge + ") noexcept { return !i.__live; } "

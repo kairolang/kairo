@@ -130,7 +130,7 @@ extend EmitIR {
     /// free and does nothing, so its compound forms bind nothing. So is a
     /// bit-field off an object without effects (`b.f`, `p->f`), which no
     /// `auto&` could bind.
-    priv fn _is_local_place(self, e: *Expr) -> bool {
+    prot fn _is_local_place(self, e: *Expr) -> bool {
         var *x = e
         while !is_null_addr(x) && isa<ParenExpr>(x) {
             x = cast<ParenExpr>(x)->inner

@@ -598,6 +598,37 @@ extend Speller {
         return true
     }
 
+    /// The braces that build array type `t` element by element from the
+    /// array `rest` names (`{e[0], e[1]}`, an inner array its own braces):
+    /// a C++ array member is not built from another array. The first leaf
+    /// is read from `first`, which is `rest` or an expression that yields
+    /// the same array after running something once. Anything but an array
+    /// is `first` itself.
+    static fn array_elems(t: *Type?, const first: string, const rest: string) -> string {
+        // only the canonical type holds the length a constant names
+        var *c? = if (t != &null && t->canonical != &null) => (t->canonical) else => t
+        var *a? = dyn_cast_if_present<FixedArrayType>(canon_unqual(c))
+        if a == &null {
+            return first.copy()
+        }
+
+        var s = "{"
+        for var i: u64 = 0; i < a->size_bits; ++i {
+            if i > 0 {
+                s += ", "
+            }
+
+            var head = if (i == 0) => (first.copy()) else => rest.copy()
+            s += Speller::array_elems(
+                a->element,
+                head + f"[{i}]",
+                rest.copy() + f"[{i}]",
+            )
+        }
+
+        return s + "}"
+    }
+
     /// The leading parameter of a tagged transfer constructor
     /// (tagged_transfer): the ADT variant tag, which no constructor a
     /// Kairo class declares takes.

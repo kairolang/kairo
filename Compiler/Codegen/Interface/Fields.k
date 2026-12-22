@@ -502,7 +502,7 @@ extend InterfaceEmitter {
             aini += if (aini.size() == 0) => (" : ") else => ", "
             if arr {
                 ps += "decltype(" + name.copy() + "::" + lf + ") const& " + lf
-                aini += lf.copy() + self._elem_copy(c, lf)
+                aini += lf.copy() + Speller::array_elems(c, lf, lf)
             } else {
                 ps += self._spell->value_decl(f->type_, lf, &null, d)
                 aini += lf.copy() + "(static_cast<decltype(" + lf + ")&&>(" + lf + "))"
@@ -533,27 +533,6 @@ extend InterfaceEmitter {
                 tpl + head + name + "(" + ps + ")" + aini + " {}",
             )
         }
-    }
-
-    /// The braces that copy array `t` from the array `e` names, element by
-    /// element (`{e[0], e[1]}`, an inner array its own braces): a C++ array
-    /// member is not built from another array.
-    priv fn _elem_copy(self, t: *Type?, const e: string) -> string {
-        var *a? = dyn_cast_if_present<FixedArrayType>(canon_unqual(t))
-        if a == &null {
-            return e.copy()
-        }
-
-        var s = "{"
-        for var i: u64 = 0; i < a->size_bits; ++i {
-            if i > 0 {
-                s += ", "
-            }
-
-            s += self._elem_copy(a->element, e.copy() + f"[{i}]")
-        }
-
-        return s + "}"
     }
 
     /// `{t0(), t1()}` for array type `at`, each leaf the next of `f`'s
@@ -747,9 +726,15 @@ extend InterfaceEmitter {
         // array's, moved from a prvalue (a list literal) or copied from an
         // lvalue, or one at a time (`init_at`), and has no `put`:
         // CtorInitCheck allows one write. The field's mem-initializer reads
-        // `take()[i]` per element (EmitIR).
+        // `take()[i]` per element (EmitIR). An element that is itself an array
+        // is not built from one either, so `__mv` / `__cp` list the `__c`
+        // innermost values (brace elision fills the inner arrays), each read
+        // by `__at` in storage order.
         var a = "template <class T, " + sz + " N> struct " + sl + "<T[N]> {"
         a += " using __a = T[N];"
+        a += " using __l = __remove_all_extents(T);"
+        a += " static constexpr " + sz + " __c = sizeof(__a) / sizeof(__l);"
+        a += " template <class A> static constexpr auto& __at(A& u, " + sz + " k) { if constexpr (__array_rank(A) == 1) { return u[k]; } else { return __at(u[k / (sizeof(u[0]) / sizeof(__l))], k % (sizeof(u[0]) / sizeof(__l))); } }"
         a += " template <class I, I... K> struct __q {};"
         a += " struct __b { T v[N]; static void* operator new(" + sz + ", void* p) noexcept { return p; } };"
         a += " struct __h { T v[N]; };"
@@ -761,10 +746,10 @@ extend InterfaceEmitter {
         a += " " + sl + "& operator=(const " + sl + "&) = delete;"
         a += " constexpr ~" + sl + "() { if consteval { delete __p; } else { if (" + st + ") { b.~__b(); } } }"
         a += " constexpr __a& __v() noexcept { if consteval { return __p->v; } else { return b.v; } }"
-        a += " template <" + sz + "... K> constexpr void __mv(__a& u, __q<" + sz + ", K...>) { if consteval { __p = new __h{{static_cast<T&&>(u[K])...}}; } else { new (static_cast<void*>(&b)) __b{{static_cast<T&&>(u[K])...}}; } " + st + " = true; }"
-        a += " template <" + sz + "... K> constexpr void __cp(const __a& u, __q<" + sz + ", K...>) { if consteval { __p = new __h{{u[K]...}}; } else { new (static_cast<void*>(&b)) __b{{u[K]...}}; } " + st + " = true; }"
-        a += " constexpr void " + si + "(__a&& u) { __mv(u, " + LowerTargets::make_index_seq() + "<__q, " + sz + ", N>{}); }"
-        a += " constexpr void " + si + "(const __a& u) { __cp(u, " + LowerTargets::make_index_seq() + "<__q, " + sz + ", N>{}); }"
+        a += " template <" + sz + "... K> constexpr void __mv(__a& u, __q<" + sz + ", K...>) { if consteval { __p = new __h{{static_cast<__l&&>(__at(u, K))...}}; } else { new (static_cast<void*>(&b)) __b{{static_cast<__l&&>(__at(u, K))...}}; } " + st + " = true; }"
+        a += " template <" + sz + "... K> constexpr void __cp(const __a& u, __q<" + sz + ", K...>) { if consteval { __p = new __h{{__at(u, K)...}}; } else { new (static_cast<void*>(&b)) __b{{__at(u, K)...}}; } " + st + " = true; }"
+        a += " constexpr void " + si + "(__a&& u) { __mv(u, " + LowerTargets::make_index_seq() + "<__q, " + sz + ", __c>{}); }"
+        a += " constexpr void " + si + "(const __a& u) { __cp(u, " + LowerTargets::make_index_seq() + "<__q, " + sz + ", __c>{}); }"
         // Element by element (CtorInitCheck): each element is built once,
         // in place, in its own box (no <new>), and the array counts as built
         // when the last one is. A constructor never leaves S_pre with part of
@@ -1189,6 +1174,14 @@ extend InterfaceEmitter {
             return
         }
 
+        self._spell->each_form(
+            owner,
+            &null,
+            fn () { self._static_form(f, owner) },
+        )
+    }
+
+    priv fn _static_form(self, f: *Declarations::FieldDecl, owner: *Decl?) {
         var s = self._spell->owner_template_head(owner)
         s += "inline "
         var folded = f->init_fold == Declarations::FieldFold::Int

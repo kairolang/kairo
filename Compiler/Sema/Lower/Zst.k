@@ -36,7 +36,8 @@
 ///     where it builds the field, so every literal builds its values in
 ///     place, in declared order, with the defaults in their places:
 ///       R { y: f(), a: A() }  ->  R { y: defer f(), a: defer A() }
-///     _defer_fields has when a value may be.
+///     _defer_fields has when a value may be. The elements of a zero-sized
+///     array's literal are deferred alike: its class takes them.
 ///
 ///     The same walk adds `@overlap` to every field the layout overlaps,
 ///     which is what the record printer renders, and stamps
@@ -157,6 +158,10 @@ import AST::ZeroSized::{
 import Codegen::Spell::Spell::Speller
 import Location::SourceRange::SourceRange
 import Optimize::EnumLayout::EnumLayoutQuery
+import Sema::Check::ClassLifecycle::{
+    LifecycleTri,
+    lifecycle_of,
+}
 import Sema::Check::ControlFlowAnalysis::leaves_or_suspends
 import Sema::Lower::LowerStep::LowerStep
 import Sema::Lower::LowerSynth::LowerSynth
@@ -580,6 +585,31 @@ pub class ZstLowering derives ASTWriter<ZstLowering> {
 
     /// # deferred values
 
+    /// A literal of a zero-sized array, in whatever position: the array's
+    /// constructor takes the elements, so each class value and each array is
+    /// deferred to be built once, in it. Where a copy runs no code there is
+    /// nothing to save, and a part built in the order written (raw_ordered)
+    /// is in place.
+    fn transform_init_list_expr(self, n: *InitListExpr) -> *Expr {
+        var *out = ASTWriter<ZstLowering>::transform_init_list_expr(self, n)
+        if out != n || raw_ordered(n) || zst_verdict(n->type_) != ZstVerdict::Yes {
+            return out
+        }
+
+        var facts = lifecycle_of(self.sc)->facts_of_type(canon_unqual(n->type_))
+        if facts.trivially_copyable == LifecycleTri::Yes
+            && facts.trivial_dtor == LifecycleTri::Yes {
+            return n
+        }
+
+        var whole = n->elements.size() > 0 && isa<InitListExpr>(n->elements[0])
+        if !(whole || self._builds_class(n)) || !self._deferrable(n, n->type_) {
+            return n
+        }
+
+        return self._defer(n, n->type_)
+    }
+
     /// The values of `fields`, record initializer `n`'s, deferred where a
     /// constructor or a wrapper takes them, in place.
     ///
@@ -765,8 +795,12 @@ pub class ZstLowering derives ASTWriter<ZstLowering> {
     }
 
     /// `v` deferred (_deferrable held): an array literal's every element,
-    /// anything else as a whole.
+    /// anything else as a whole, once.
     priv fn _defer(self, v: *Expr, t: *Type?) -> *Expr {
+        if isa<UnaryOperatorExpr>(v) && cast<UnaryOperatorExpr>(v)->deferred {
+            return v
+        }
+
         var *c?  = self._slot_type(t)
         var *a?  = dyn_cast_if_present<FixedArrayType>(c)
         var *il? = dyn_cast<InitListExpr>(v)

@@ -500,7 +500,8 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
                        const nm:   string,
                        const why:  string,
                        owner:      SourceRange,
-                       const what: string) {
+                       const what: string,
+                       cut:        SourceRange = SourceRange::invalid()) {
         var an = "'@" + nm + "'"
         var b = self.sc->diag->report(
             DiagID::SC143E,
@@ -513,8 +514,20 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             b.note(owner.start, "the attribute is on this " + what)
         }
 
-        b.remove(e->range, "remove " + an)
+        b.remove(if (cut.is_valid()) => (cut) else => e->range, "remove " + an)
         b.emit()
+    }
+
+    /// `r` and the blanks after it on its line.
+    priv fn _with_blanks(self, r: SourceRange) -> SourceRange {
+        var end  = r.end
+        var next = self.sc->ctx->sm->get_text(SourceRange(end, end.advance(1)))
+        while next == " " || next == "\t" {
+            end  = end.advance(1)
+            next = self.sc->ctx->sm->get_text(SourceRange(end, end.advance(1)))
+        }
+
+        return SourceRange(r.start, end)
     }
 
     /// `e`, the `@unwind` or `@no_unwind` `nm`, on a function `f` that a
@@ -2307,6 +2320,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
 
         // No attribute applies to an import, whatever its arguments. Its
         // range is not the line it is written on, so no note points at it.
+        // The fix-it leaves the import at the start of its line.
         if isa<ImportDecl>(d) {
             self._misplaced(
                 e,
@@ -2314,6 +2328,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
                 "does not apply to an import",
                 SourceRange::invalid(),
                 "declaration",
+                self._with_blanks(e->range),
             )
 
             return

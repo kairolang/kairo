@@ -2173,6 +2173,17 @@ fn plan_untyped_operand(x: *Expr) -> bool {
     }
 }
 
+/// Operator `e` on `a` and `b` works on a plan_untyped_operand, or has an
+/// open result that no operand explains: a C++ `auto operator+`. The operand
+/// that explains one is the call plan_untyped_operand leaves out.
+fn plan_open_op(e: *Expr, a: *Expr, b: *Expr) -> bool {
+    if plan_untyped_operand(a) || plan_untyped_operand(b) {
+        return true
+    }
+
+    return plan_open_type(e->type_) && !plan_open_type(a->type_) && !plan_open_type(b->type_)
+}
+
 /// `e` is an operator on a value nothing types before the instance
 /// (`w.get() + 1` on a C++ template's result), or a C++ operator with an open
 /// result (`auto operator+`), so only the instance knows whether it panics.
@@ -2185,24 +2196,16 @@ pub fn plan_untyped_op(e: *Expr) -> bool {
                 && !u->materialize
                 && !u->deferred
                 && u->op_token.kind != TokenKind::OpAmp
-                && (plan_untyped_operand(u->operand) || plan_open_type(e->type_))
+                && plan_open_op(e, u->operand, u->operand)
         } case ExprKind::BinaryOperatorExpr {
             var *b = cast<BinaryOperatorExpr>(e)
-            return b->type_cmp_lhs == &null
-                && (plan_untyped_operand(b->lhs)
-                    || plan_untyped_operand(b->rhs)
-                    || plan_open_type(e->type_))
+            return b->type_cmp_lhs == &null && plan_open_op(e, b->lhs, b->rhs)
         } case ExprKind::AssignOperatorExpr {
             var *a = cast<AssignOperatorExpr>(e)
-            return a->op_token.kind != TokenKind::OpEqual
-                && (plan_untyped_operand(a->lhs)
-                    || plan_untyped_operand(a->rhs)
-                    || plan_open_type(e->type_))
+            return a->op_token.kind != TokenKind::OpEqual && plan_open_op(e, a->lhs, a->rhs)
         } case ExprKind::SubscriptExpr {
             var *s = cast<SubscriptExpr>(e)
-            return plan_untyped_operand(s->base)
-                || plan_untyped_operand(s->index)
-                || plan_open_type(e->type_)
+            return plan_open_op(e, s->base, s->index)
         } default {
             return false
         }

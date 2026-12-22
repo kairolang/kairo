@@ -61,6 +61,10 @@ pub import Codegen::Spell::Records
 pub import Codegen::Spell::Scopes
 pub import Codegen::Spell::Types
 pub import Codegen::Spell::VoidParams
+import Codegen::Spell::VoidParams::{
+    VoidForm,
+    VoidParamUse,
+}
 import Location::SourceRange::SourceRange
 import Support::NullAddr::unset_ptr
 
@@ -302,6 +306,18 @@ pub class Speller {
     prot var _void_holds: llvm::DenseMap<u64, u8>
     prot var _void_cycle: bool                    = false
     prot var _void_depth: u32                     = 0
+    /// How each generic scanned uses a parameter (_void_use_of), and where
+    /// in the list the answer for a declaration and parameter is.
+    prot var _void_use_at: llvm::DenseMap<u64, u32>
+    prot var _void_uses:   [VoidParamUse]
+    /// The generics with void forms (void_form_bits), and the void forms
+    /// being spelled (each_form).
+    prot var _void_forms:  llvm::DenseMap<u64, u64>
+    prot var _void_filled: bool                     = false
+    prot var _void_open:   [VoidForm]
+    /// While set, a type parameter's pointee is spelled as in the first
+    /// form: for a name every form shares.
+    pub var void_names_off: bool = false
 
     fn Speller(self) { }
 

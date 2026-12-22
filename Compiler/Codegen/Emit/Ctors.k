@@ -228,26 +228,23 @@ extend EmitIR {
             h += if (first) => (" : ") else => ", "
             first = false
             var slot = "." + self._slot_name(i) + "." + LowerTargets::ctor_slot_take() + "()"
-            var ext = self._array_extent(f->type_)
-            if ext == u64::MAX {
-                var src = if (pre_run) => (sa.copy()) else => run_pre.copy()
+            // S_pre runs in the first value read from a slot.
+            var src = if (pre_run) => (sa.copy()) else => run_pre.copy()
+            if self._array_extent(f->type_) == u64::MAX {
                 pre_run = true
                 h += self._spell.leaf(f) + "(" + src + slot + ")"
             } else {
                 // A member array cannot be initialized from an array, only
-                // from its elements, each moved out of the slot's.
-                h += self._spell.leaf(f) + "{"
-                for var k: u64 = 0; k < ext; ++k {
-                    if k > 0 {
-                        h += ", "
-                    }
+                // from its elements, each moved out of the slot's. One with
+                // no elements reads nothing.
+                var elems = Speller::array_elems(
+                    f->type_,
+                    src + slot,
+                    sa.copy() + slot,
+                )
 
-                    var src = if (pre_run) => (sa.copy()) else => run_pre.copy()
-                    pre_run = true
-                    h += src + slot + f"[{k}]"
-                }
-
-                h += "}"
+                pre_run = pre_run || run_pre in elems
+                h += self._spell.leaf(f) + elems
             }
         }
 

@@ -3841,7 +3841,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             }
 
             if unowned {
-                var cn  = self.sc->ctx->get_spelling(site->range)
+                var cn  = self.tu.spelled(site)
                 var cts = self.tu.str(bad)
                 var cin = self.inst_name(e)
                 var ub = self.sc->diag->report(
@@ -3866,7 +3866,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             }
 
             if read == site || taken {
-                var cn  = self.sc->ctx->get_spelling(site->range)
+                var cn  = self.tu.spelled(site)
                 var cts = self.tu.str(bad)
                 var cin = self.inst_name(e)
                 var why = if (elem) => (f"'{cn}' is an element of a pack, which a transfer copies")
@@ -3894,8 +3894,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
             // The storage moved from, as written at the transfer (`*p`); a
             // pack's site is its expansion, so its read names the pack.
-            var nm = self.sc->ctx->get_spelling(
-                if (isa<PackExpansionExpr>(site)) => (read->range) else => site->range,
+            var nm = self.tu.spelled(
+                if (isa<PackExpansionExpr>(site)) => (read) else => site,
             )
 
             var ts   = self.tu.str(bad)
