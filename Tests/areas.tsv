@@ -3457,6 +3457,7 @@ driver/pkg_config_missing_program.k	drv.target	drv.cli
 driver/print_clang_args.k	drv.info	cg.options
 driver/run_lines_no_early_exit_grep.k	build.infra	-
 driver/sema_fuzz_cross.k	build.infra	drv.pipeline
+driver/sema_fuzz_known.k	build.infra	drv.pipeline
 driver/sema_fuzz_script.k	build.infra	drv.pipeline
 driver/sema_fuzz_triage.k	build.infra	drv.pipeline
 driver/source_rewritten_during_build.k	source.locations	drv.pipeline

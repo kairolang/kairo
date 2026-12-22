@@ -267,14 +267,17 @@ class ReleaseWalk derives RecursiveASTVisitor<ReleaseWalk> {
         self._own = s_own
     }
 
-    /// Place `e` is storage of the dying object or of a local.
+    /// Place `e` is storage of the dying object, of a local, or of a global:
+    /// _global judges whether that one can hold a borrow.
     priv fn _inside(self, e: *Expr?) -> bool {
         var none: [*Decl?] = []
         var r              = place_home(&self._tu, e, none, PlaceRules {})
         var *p?            = dyn_cast_if_present<ParamDecl>(r.decl)
         return !r.via_pointer
             && !r.borrowed
-            && (r.home == PlaceHome::Inner || (self._own && p != &null && p->is_self))
+            && (r.home == PlaceHome::Inner
+                || r.home == PlaceHome::Static
+                || (self._own && p != &null && p->is_self))
     }
 
     /// A value of type `t` runs a destructor when it dies.

@@ -72,7 +72,7 @@ no_tests = [
   ".github/workflows/archive-smoke.yml",
   "Scripts/ci/label_issue.py", "Scripts/ci/label_pr.py", "Scripts/ci/sync_labels.py",
   "Scripts/check_test_areas.py", "Scripts/test_scope.py", "Scripts/git-hooks/**",
-  "Scripts/source_checks.py",
+  "Scripts/source_checks.py", ".github/workflows/sema-fuzz.yml",
 ]
 
 [[area]]
@@ -2204,7 +2204,7 @@ id = "build.infra"
 title = "Build and test infrastructure"
 summary = "The staged toolchain tree beside the compiler and the lit configuration, generated check blocks, parity runner and helpers the suite calls."
 pick_when = "Pick only when a test checks the staged tree's layout or the suite's own machinery (lit substitutions, generated checks, parity runner)."
-sources = ["Scripts/stage_tree.py", "Scripts/smoke_release.py", "Tests/lit.cfg.py", "Tests/gen_checks.py", "Tests/gen_checks_selfcheck.py", "Tests/parity_check.py", "Tests/overlay_builtins.py", "Tests/crlf_copy.py", "Tests/lit-tools/**", "Scripts/sema_fuzz.py", "Scripts/parser_fuzz.py"]
+sources = ["Scripts/stage_tree.py", "Scripts/smoke_release.py", "Tests/lit.cfg.py", "Tests/gen_checks.py", "Tests/gen_checks_selfcheck.py", "Tests/parity_check.py", "Tests/overlay_builtins.py", "Tests/crlf_copy.py", "Tests/lit-tools/**", "Scripts/sema_fuzz.py", "Scripts/sema_fuzz_known.txt", "Scripts/parser_fuzz.py"]
 tests = ["cli/stage_tree/**"]
 codes = []
 neighbours = ["drv.target"]

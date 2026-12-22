@@ -1,0 +1,4 @@
+# Findings the weekly Sema fuzz job (.github/workflows/sema-fuzz.yml) does not fail on:
+# compiler bugs that are already on record. One `id  # what it is` per line, the id as the
+# run's SUMMARY.md prints it (<oracle>/<hash> for a mutant, cross/<oracle>/<hash> for --cross).
+# Remove a line once a release has the fix.

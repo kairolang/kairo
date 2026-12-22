@@ -1,0 +1,66 @@
+name: Sema fuzz
+
+# Weekly: the latest release against Scripts/sema_fuzz.py, half the time on mutants of the lit
+# tests and half on generated programs that combine features (--cross). A finding is a compiler
+# bug: a crash, a hang, an internal error, a program Sema accepts and the backend rejects, or one
+# that runs to the wrong exit code. The job fails on a finding Scripts/sema_fuzz_known.txt does not
+# list. Each finding is a directory with its input and signature in the uploaded artifact.
+on:
+  schedule:
+    - cron: "23 4 * * 0"
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: "How long each half runs, in seconds"
+        default: "1500"
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    name: Mutants and feature-crossing programs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      SECONDS_EACH: ${{ inputs.seconds || '1500' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install the latest release
+        run: KAIRO_PREFIX="$RUNNER_TEMP/kairo" sh Scripts/install-release
+
+      # builds whatever the first link needs once, and a broken install fails here
+      - name: Build and run one program
+        run: |
+          cd "$RUNNER_TEMP"
+          echo 'fn main() -> i32 { return 0 }' > hello.k
+          kairo/bin/kairo hello.k -o hello
+          ./hello
+
+      - name: Fuzz mutants of the lit tests
+        run: |
+          python3 Scripts/sema_fuzz.py --kairo "$RUNNER_TEMP/kairo/bin/kairo" \
+            --out "$RUNNER_TEMP/fuzz/mutants" --known Scripts/sema_fuzz_known.txt \
+            --time "$SECONDS_EACH" -j 4
+
+      - name: Fuzz feature-crossing programs
+        if: ${{ !cancelled() }}
+        run: |
+          python3 Scripts/sema_fuzz.py --kairo "$RUNNER_TEMP/kairo/bin/kairo" \
+            --out "$RUNNER_TEMP/fuzz/cross" --known Scripts/sema_fuzz_known.txt \
+            --cross --time "$SECONDS_EACH" -j 4
+
+      - name: List the findings
+        if: always()
+        run: cat "$RUNNER_TEMP"/fuzz/*/SUMMARY.md >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Upload the findings
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sema-fuzz-findings
+          path: ${{ runner.temp }}/fuzz
+          if-no-files-found: ignore

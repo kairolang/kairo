@@ -2220,7 +2220,7 @@ def load_known(path: str | None) -> dict[str, str]:
 def run_cross(a, runner: Runner, out: Path, only: list[str]) -> int:
     root = out / "cross"
     root.mkdir(parents=True, exist_ok=True)
-    count = a.iterations or 100
+    count = a.iterations or (100_000 if a.time else 100)  # --time alone: the clock ends the run
     base_seed = a.seed if a.seed is not None else random.randrange(1 << 30)
     print(f"kairo   {runner.kairo}\ncross   {count} programs from --seed {base_seed}\nout     {root}\n"
           f"jobs    {a.jobs}", flush=True)
@@ -2495,7 +2495,7 @@ def main() -> int:
         handle(text, seed, o, mutations)
 
     total = len(runnable) if a.seeds_only else (a.iterations or None)
-    idx = 0
+    idx = errors = 0
     with cf.ThreadPoolExecutor(a.jobs) as ex:
         pending: set[cf.Future] = set()
         last = 0.0
@@ -2510,6 +2510,7 @@ def main() -> int:
             done, pending = cf.wait(pending, timeout=0.5, return_when=cf.FIRST_COMPLETED)
             for fu in done:
                 if fu.exception():
+                    errors += 1
                     print(f"\nsema_fuzz: worker error: {fu.exception()!r}", file=sys.stderr)
             now = time.monotonic()
             if now - last > 5:
@@ -2553,6 +2554,9 @@ def main() -> int:
         for m, v in sorted(stats["mut"].items()):
             print(f"  {m:12} {v}")
     rows = write_summary(out, load_known(a.known))
+    if errors:
+        print(f"sema_fuzz: {errors} input(s) not checked (worker errors above)", file=sys.stderr)
+        return 1
     return 1 if (any(r["known"] is None for r in rows) if a.known else stats["new"]) else 0
 
 
