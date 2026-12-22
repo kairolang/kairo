@@ -3430,6 +3430,7 @@ driver/bundled_sysroot_apple.k	drv.target	-
 driver/bundled_sysroot_msvc.k	drv.target	target.windows
 driver/crash_backtrace_frames.k	drv.pipeline	panic.crash
 driver/deep_chain_stack.k	drv.pipeline	ops.builtin
+driver/destroy_fuzz_script.k	build.infra	drv.pipeline
 driver/explain_bare_code.k	diag.registry	-
 driver/explain_code.k	diag.registry	-
 driver/explain_sc097_sc226.k	diag.registry	diag.rendering

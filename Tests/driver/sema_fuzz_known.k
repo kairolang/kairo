@@ -26,5 +26,13 @@ fn main() -> i32 { return 0 }
 // RUN: %if !system-windows %{ python3 %S/../../Scripts/sema_fuzz.py --kairo %t/ok.sh --out %t/long --cross --no-build --seed 3 --time 5 -j 4 | %FileCheck %s --check-prefix=LONG %}
 // LONG: 200 programs,
 //
+// A diagnostic in a file under an -I directory of the compile is not a finding; without the -I it is.
+// The stub sits two directories down: the tree above the compiler's bin is its library.
+// RUN: %if !system-windows %{ mkdir -p %t/inc %t/tool/bin && echo 'fn f() {}' > %t/inc/lib.k && { echo '#!/bin/sh'; echo "echo '%t/inc/lib.k:1:1: warning [SC388W]: w'"; } > %t/tool/bin/warn.sh && chmod +x %t/tool/bin/warn.sh %}
+// RUN: %if !system-windows %{ python3 %S/../../Scripts/sema_fuzz.py --kairo %t/tool/bin/warn.sh --out %t/inc-out --repro %t/corpus/inputs/seed.k -- -I %t/inc | %FileCheck %s --check-prefix=INC %}
+// INC: 0 finding(s)
+// RUN: %if !system-windows %{ { python3 %S/../../Scripts/sema_fuzz.py --kairo %t/tool/bin/warn.sh --out %t/inc-out --repro %t/corpus/inputs/seed.k || true; } | %FileCheck %s --check-prefix=FOREIGN %}
+// FOREIGN: sig: 'tc foreign-file SC388W'
+//
 // The compiler is a file that cannot be executed.
 // RUN: %if !system-windows %{ echo > %t/noexec; python3 %S/../../Scripts/sema_fuzz.py --kairo %t/noexec --corpus %t/corpus --out %t/broken --seed 3 --iterations 2 -j 2 > /dev/null 2>&1; test $? -eq 1 %}

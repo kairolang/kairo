@@ -2,3 +2,4 @@
 # compiler bugs that are already on record. One `id  # what it is` per line, the id as the
 # run's SUMMARY.md prints it (<oracle>/<hash> for a mutant, cross/<oracle>/<hash> for --cross).
 # Remove a line once a release has the fix.
+accept/0cd88875d6  # an array length computed past zero (eval call result minus a constant) is CL001E "array is too large" instead of SC498E

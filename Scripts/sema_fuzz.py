@@ -29,8 +29,8 @@ Oracles, most valuable first (`--oracles` picks a subset):
   invariant  the exit status disagrees with whether an error was reported;
              a location outside its file (line or column 0, past EOF); a
              location in a file that is neither the input, a file beside the
-             seed, a library file nor a header; one error printed twice at
-             one location
+             seed or in a directory the flags name, a library file nor a
+             header; one error printed twice at one location
   kals       the language server's diagnostics for a file differ from
              --type-check-only's (opt-in: one server process per worker)
 
@@ -464,7 +464,9 @@ def _loc_check(r: Result, text: str, seed: Seed, runner: Runner, phase: str) -> 
         else:
             ap = os.path.realpath(fn)
             is_header = fn.endswith(_HEADER_EXT) or "/include/" in fn or "/c++/" in fn
-            known = (ap.startswith(str(seed.dir) + os.sep)
+            # the seed's directory and every directory the flags name (-I of the test's RUN: line)
+            roots = [str(seed.dir)] + [re.sub(r"^(-I|--include=)", "", w) for w in seed.flags + runner.extra]
+            known = (any(os.path.isdir(r) and ap.startswith(os.path.realpath(r) + os.sep) for r in roots)
                      or ap.startswith(str(runner.tool_root) + os.sep)
                      or any(ap == str(p.resolve()) for p in seed.inputs)
                      or is_header or fn.startswith("<"))
