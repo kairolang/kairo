@@ -595,6 +595,21 @@ pub class TokenSink derives EmitSink {
         return self._unanchored
     }
 
+    /// A written `{` takes its own byte, once. Any other opener is put in front
+    /// of what the block starts with and takes no byte.
+    override fn open_block(self, r: SourceRange) {
+        var at = (r.start.raw() as u64)
+        if !self._unanchored
+            && r.size() > (0 as u32)
+            && (self._bytes(r.start, 1)[0] as u8) == ('{' as u8)
+            && (!self._used.contains(at) || self._stray_raw(at)) {
+            self.synth_at_start(r, clang::tok::l_brace)
+            return
+        }
+
+        self.prefix(r, clang::tok::l_brace)
+    }
+
     /// Zero-length under debug info: _claim tells a helper's token by it.
     override fn tu_anchor(self, byte0: SourceRange) -> SourceRange {
         if !self._lines {

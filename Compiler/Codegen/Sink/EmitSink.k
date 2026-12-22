@@ -218,10 +218,11 @@ pub class EmitSink {
         self.unanchored(was)
     }
 
-    /// The `{` of the block at `r`: a block Sema made starts on the token of
-    /// its first statement.
-    fn open_block(self, r: SourceRange) {
-        self.prefix(r, clang::tok::l_brace)
+    /// The `{` of the block at `r`. A block Sema made has none of its own and
+    /// starts on the token of its first statement: TokenSink tells the two
+    /// apart.
+    virtual fn open_block(self, r: SourceRange) {
+        self.synth_at_start(r, clang::tok::l_brace)
     }
 
     fn synth_at_end(self, r: SourceRange, k: clang::tok::TokenKind) -> bool {

@@ -65,7 +65,7 @@ fn main() -> i32 {
 // PIN-NEXT: jne
 // PIN-NEXT: movq (%rdi), %rax
 // PIN-NEXT: retq
-// PIN: callq {{.*}}9to_owned_E
+// PIN: jmp {{.*}}9to_owned_E
 // PIN-LABEL: 6k_sizeER{{.*}}>:
 // PIN-NEXT: movq 0x8(%rdi), %rax
 // PIN-NEXT: shrq $0x3, %rax

@@ -389,15 +389,20 @@ extend EmitIR {
     /// The expression of a statement, whose value nothing reads.
     prot fn _emit_dropped(self, e: *Expr) {
         var discard = self._drops_pure(e)
+        // A cast binds tighter than an operator, and a call tighter than it.
+        var grouped = discard && !isa<CallExpr>(e)
         if discard {
             self._cg->out()->prefix(e->range, clang::tok::l_paren)
             self._cg->out()->prefix(e->range, clang::tok::kw_void)
             self._cg->out()->prefix(e->range, clang::tok::r_paren)
+        }
+
+        if grouped {
             self._cg->out()->prefix(e->range, clang::tok::l_paren)
         }
 
         self.emit(e)
-        if discard {
+        if grouped {
             self._cg->out()->synth_at_end(e->range, clang::tok::r_paren)
         }
     }

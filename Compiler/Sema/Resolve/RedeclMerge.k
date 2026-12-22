@@ -2080,16 +2080,22 @@ pub class RedeclMerge {
                 var hm = self._dc_name(home)
                 // A C++ class template's members exist per instance, so no
                 // signature matches here; "does not match" would send the
-                // user hunting for a typo. A static member does match, and the
-                // foreign_gap check after the link reports the same gap.
+                // user hunting for a typo. EmitIR::_foreign_def reports the
+                // same gap for a static member, which does match.
                 if decl_in_cxx_template(owner) {
-                    self._foreign_gap_error(
-                        f,
-                        f"{hm}::{nm}",
-                        "a member of a C++ class template",
-                        unwrap!(owner)->range,
+                    var b = self.sc->diag->report(
+                        DiagID::SC116E,
+                        f->range.start,
+                        f"defining '{hm}::{nm}' in Kairo is not yet supported: it is a member of a C++ class template",
                     )
 
+                    b.first(f->range, "write this definition in C++")
+                    b.note(
+                        DiagCode(DiagID::SC116N),
+                        unwrap!(owner)->range.start,
+                        declared_here(),
+                    )->child_first(unwrap!(owner)->range)
+                    b.emit()
                     f->poison()
                     continue
                 }
@@ -2209,48 +2215,7 @@ pub class RedeclMerge {
             // not part of the member-specification, so it may legally pair
             // with the in-class declaration.
             self._link(nm, hit, f, false)
-
-            // A C++ function that code generation cannot write: reported
-            // here, so a run that stops before code generation has it too.
-            if !f->is_poisoned() && f->has_body() && Speller::defines_foreign(f) {
-                var gap = Speller::foreign_gap(f)
-                if !gap.is_empty() {
-                    var unsafe *cxx = f->first_decl()
-                    self._foreign_gap_error(
-                        f,
-                        Speller::foreign_name(f),
-                        gap,
-                        cxx->range,
-                    )
-
-                    // contained: the definition itself types as any other,
-                    // so the rest of the file is still checked
-                    self.sc->contained_errors += 1
-                }
-            }
         }
-    }
-
-    /// SC116E at `f`, the Kairo definition of the C++ function `name`,
-    /// which is `gap` and so cannot be written; `cxx` is where C++
-    /// declares it.
-    priv fn _foreign_gap_error(self,
-                               f:          *Declarations::FunctionDecl,
-                               const name: string,
-                               const gap:  string,
-                               cxx:        SourceRange) {
-        var b = self.sc->diag->report(
-            DiagID::SC116E,
-            f->range.start,
-            f"defining '{name}' in Kairo is not yet supported: it is {gap}",
-        )
-
-        b.first(f->range, "write this definition in C++")
-        b.note(DiagCode(DiagID::SC116N), cxx.start, declared_here())->child_first(
-            cxx,
-        )
-
-        b.emit()
     }
 
     /// The cell of `f`'s name in `home`, where an out-of-line `f` is
