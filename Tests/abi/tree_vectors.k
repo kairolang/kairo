@@ -209,5 +209,5 @@ fn main() -> i32 {
 // RUN: %kairo %s -I %S/../../Compiler -o %t.exe
 // RUN: %t.exe < %S/inputs/tree_names.txt | %FileCheck %s
 // RUN: %t.exe < %S/inputs/tree_sample.txt | %FileCheck --check-prefix=SAMPLE %s
-// CHECK: {{^}}162 names, 164 stamps, 0 wrong{{$}}
-// SAMPLE: {{^}}712 names, 551 stamps, 0 wrong{{$}}
+// CHECK: {{^}}166 names, 168 stamps, 0 wrong{{$}}
+// SAMPLE: {{^}}702 names, 537 stamps, 0 wrong{{$}}

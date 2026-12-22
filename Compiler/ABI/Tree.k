@@ -121,6 +121,8 @@ pub eval NONE: u32 = u32::MAX
 /// Where a node is about to stand.
 priv enum Place derives u8 {
     Path = 0,
+    Parent,
+    Extended,
     Type,
     Interface,
     Const,
@@ -180,7 +182,8 @@ pub class Tree {
             )
         }
 
-        self._need("nested", parent, .Path)
+        self._need("nested", parent, .Parent)
+        self._need_no_name("nested", ns, name)
         return self.intern(.Nested, ns, dis, name, [parent])
     }
 
@@ -198,14 +201,15 @@ pub class Tree {
             )
         }
 
-        self._need("function", parent, .Path)
+        self._need("function", parent, .Parent)
         self._need("function", signature, .Signature)
+        self._need_no_name("function", ns, name)
         return self.intern(.Nested, ns, dis, name, [parent, signature])
     }
 
     /// `extend type { }` written in `module_path`, with the block's bounds.
     pub fn extension(self, module_path: Node, type_: Node, const qualifiers: [Node]) -> Node {
-        self._need("extension", module_path, .Path)
+        self._need("extension", module_path, .Extended)
         self._need("extension", type_, .Type)
         self._qualifiers("extension", qualifiers)
         return self.intern(
@@ -223,7 +227,7 @@ pub class Tree {
                           type_:            Node,
                           interface_:       Node,
                           const qualifiers: [Node]) -> Node {
-        self._need("impl_extension", module_path, .Path)
+        self._need("impl_extension", module_path, .Extended)
         self._need("impl_extension", type_, .Type)
         self._need("impl_extension", interface_, .Interface)
         self._qualifiers("impl_extension", qualifiers)
@@ -292,6 +296,10 @@ pub class Tree {
             self._need("unary", type_, .Type)
         }
 
+        if letter == 'R' && self.kind(type_) == .Unary && self.entry(type_)->letter == 'R' {
+            stop(f"unary: 'R' over {self._show(type_)}, which is const")
+        }
+
         return self.intern(.Unary, letter, 0, "", [type_])
     }
 
@@ -338,6 +346,13 @@ pub class Tree {
         }
 
         self._list("parametric", arguments, .Argument, .Arguments)
+        if !(arguments.size() == 1 && self._is_hole(arguments[0], .Arguments))
+            && !self._has_shape(name, arguments) {
+            stop(
+                f"parametric: '{name}' with {arguments.size()} arguments, or one of a wrong kind",
+            )
+        }
+
         return self.intern(.Parametric, 0, 0, name, arguments)
     }
 
@@ -398,7 +413,8 @@ pub class Tree {
         return self.intern(.Aggregate, 0, 0, "", with([type_], parts))
     }
 
-    /// A constant computed from generic parameters.
+    /// A constant computed from generic parameters. One that is only a literal
+    /// stands nowhere but in the 'r' qualifier.
     pub fn computed(self, expression: Node) -> Node {
         self._need("computed", expression, .Expression)
         return self.intern(.Computed, 0, 0, "", [expression])
@@ -547,11 +563,18 @@ pub class Tree {
         }
 
         for member in members {
-            self._need("qualifier", member, .Argument)
+            if letter != 'r' {
+                self._need("qualifier", member, .Argument)
+            }
+
             if letter == 'c'
                 && self.kind(member) != .Refused
                 && (self.kind(member) != .Named || !is_contract(*self.text(member))) {
                 stop(f"qualifier: {self._show(member)} is no contract name")
+            }
+
+            if letter == 'r' && self.kind(member) != .Refused && self.kind(member) != .Computed {
+                stop(f"qualifier: {self._show(member)} is no conjunct")
             }
         }
 
@@ -794,13 +817,24 @@ pub class Tree {
         }
 
         match place {
-            case .Path       { return self.is_path(n) }
+            case .Path {
+                return self.is_path(n) && !self.is_foreign_parent(n)
+            }
+            case .Parent     { return self.is_path(n) && !self._panics(n) }
+            case .Extended   { return self._fits(n, .Path) && !self._panics(n) }
             case .Type       { return self.is_type(n) }
             case .Interface {
                 return self.is_path(n) && self._namespace(n) == 't'
+            } case .Const {
+                return kind == .Scalar
+                    || kind == .Aggregate
+                    || (kind == .Computed && !self._is_literal(self.operand(n, 0)))
             }
-            case .Const      { return kind == .Scalar || kind == .Aggregate || kind == .Computed }
             case .Expression {
+                if self.is_foreign_parent(n) {
+                    return false
+                }
+
                 match kind {
                     case .Nested, .Instance, .Generic, .Scalar,     .Aggregate, .Call, .Operator,
                          .Cast,   .Query,    .Field,   .Implements, .Derives {
@@ -819,8 +853,88 @@ pub class Tree {
             case .Adjustment { return kind == .Adjustment }
             case .Target {
                 var letter = self.entry(n)->letter
-                return self.is_path(n) || (kind == .PathSpecial && (letter == 'b' || letter == 'd'))
+                return self._fits(n, .Path)
+                    || (kind == .PathSpecial && (letter == 'b' || letter == 'd'))
             }
+        }
+    }
+
+    /// Whether `n` is a C++ function a Kairo file defines, which has no Kairo
+    /// name and stands only as the parent of one.
+    pub fn is_foreign_parent(const self, n: Node) -> bool {
+        return self.kind(n) == .Nested && self.entry(n)->letter == 'x'
+    }
+
+    priv fn _is_literal(const self, n: Node) -> bool {
+        return self.kind(n) == .Scalar || self.kind(n) == .Aggregate
+    }
+
+    /// Whether `n` is a function with a panic set or an instance of one. The set
+    /// may hold a type the function declares, so the names of what stands in the
+    /// function leave it out.
+    priv fn _panics(const self, n: Node) -> bool {
+        var at = n
+        while self.kind(at) == .Instance {
+            at = self.operand(at, 0)
+        }
+
+        if self.kind(at) != .Nested || self.entry(at)->count < 2 {
+            return false
+        }
+
+        var signature = self.operand(at, 1)
+        for var i: u32 = 0; i < self.entry(signature)->count; ++i {
+            var *e = self.entry(self.operand(signature, i))
+            if e->kind == .Qualifier && e->letter == 'p' {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// Whether `arguments` are what a type of this name takes. One with no
+    /// fixed meaning takes any.
+    priv fn _has_shape(const self, const name: string, const arguments: [Node]) -> bool {
+        var least: usize = 1
+        var most:  usize = 1
+        match name {
+            case "set", "volatile", "yield", "cxx_fn", "cxx_ref", "cxx_rref" { }
+            case "cxx_member", "cxx_array" {
+                least = 2
+                most  = 2
+            } case "panic", "panic_yield" {
+                least = 2
+                most  = usize::MAX
+            }
+            default { return true }
+        }
+
+        if arguments.size() < least || arguments.size() > most {
+            return false
+        }
+
+        for var i: usize = 0; i < arguments.size(); ++i {
+            var n = arguments[i]
+            if !(self.is_type(n) || (name == "cxx_array" && i == 1 && self._is_literal(n))) {
+                return false
+            }
+        }
+
+        var *first = self.entry(arguments[0])
+        if first->kind == .Refused {
+            return true
+        }
+
+        match name {
+            case "cxx_fn" { return first->kind == .Function && first->letter == 'L' }
+            case "cxx_array" {
+                return !self.is_type(arguments[1]) || self.kind(arguments[1]) == .Refused
+            } case "volatile" {
+                return !(first->kind == .Unary && first->letter == 'R')
+                    && !(first->kind == .Parametric && *self.text(arguments[0]) == "volatile")
+            }
+            default       { return true }
         }
     }
 
@@ -831,6 +945,15 @@ pub class Tree {
     priv fn _need(const self, const what: string, n: Node, place: Place) {
         if !self._fits(n, place) {
             stop(f"{what}: {self._show(n)} where {place_name(place)} belongs")
+        }
+    }
+
+    /// A constructor, a destructor and a closure have no name of their own.
+    priv fn _need_no_name(const self, const what: string, ns: char, const name: string) {
+        if (ns == 'C' || ns == 'd' || ns == 'k') && !name.is_empty() {
+            stop(
+                f"{what}: '{name}' in namespace '{ns}', whose children have no name",
+            )
         }
     }
 
@@ -898,6 +1021,8 @@ pub fn stop(what: string) -> ! {
 priv fn place_name(place: Place) -> string {
     match place {
         case .Path       { return "a path" }
+        case .Parent     { return "a parent without a panic set" }
+        case .Extended   { return "a module path" }
         case .Type       { return "a type" }
         case .Interface  { return "an interface" }
         case .Const      { return "a constant" }

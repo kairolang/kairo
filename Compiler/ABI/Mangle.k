@@ -81,7 +81,7 @@ pub fn encode(const tree: Tree, top: Node, version: u32 = 0) panic(Unencodable) 
 /// The text a declaration of the generated code carries: a path or a type with
 /// no prefix, holes allowed. No limit applies.
 pub fn stamp(const tree: Tree, top: Node) panic(Unencodable) -> string {
-    if !tree.is_path(top) && !tree.is_type(top) {
+    if tree.is_foreign_parent(top) || (!tree.is_path(top) && !tree.is_type(top)) {
         stop(f"stamp: node {top.index} is neither a path nor a type")
     }
 
@@ -117,6 +117,10 @@ priv fn need_symbol(const tree: Tree, top: Node) {
         default {
             stop(f"encode: node {top.index} is neither a path nor a special")
         }
+    }
+
+    if tree.is_foreign_parent(top) {
+        stop(f"encode: node {top.index} is a C++ function, a parent only")
     }
 }
 
@@ -497,6 +501,12 @@ priv class Encoder {
         while true {
             var next? = work.pop()
             if next == null {
+                if out.is_empty() {
+                    stop(
+                        f"encode: a '{letter}' qualifier whose members are empty",
+                    )
+                }
+
                 return out
             }
 

@@ -25,12 +25,25 @@ fn text(const t: Tree, n: Node) -> Node {
     return n
 }
 
+/// fn f() of module zoo with these qualifiers.
+fn function(@inout t: Tree, const qualifiers: [Node]) -> Node {
+    return t.function(
+        'F',
+        t.root("zoo"),
+        "f",
+        t.signature(0, [], qualifiers, t.basic('u')),
+    )
+}
+
 fn malformed(which: i32) {
     var t:       Tree
     var zoo           = t.root("zoo")
     var i32_          = t.basic('l')
     var sig           = t.signature(0, [], [], i32_)
     var is_async      = t.qualifier('a', [])
+    var three         = t.scalar(t.basic('j'), "3")
+    var panics        = function(&t, [t.qualifier('p', [i32_])])
+    var cxx           = t.nested('x', t.root("impl"), "g")
     match which {
         // CHECK: internal error: symbol tree: nested: 'f' in namespace 'F', which needs a signature
         case 0  { t.nested('F', zoo, "f") }
@@ -137,6 +150,84 @@ fn malformed(which: i32) {
         case 49 { symbol(t, t.instance(zoo, [t.hole(3, .Arguments)])) }
         // CHECK: internal error: symbol tree: stamp: node {{[0-9]+}} is neither a path nor a type
         case 50 { text(t, t.adjustment(0)) }
+        // CHECK: internal error: symbol tree: nested: 'c' in namespace 'k', whose children have no name
+        case 51 { t.nested('k', zoo, "c") }
+        // CHECK: internal error: symbol tree: nested: 'end' in namespace 'd', whose children have no name
+        case 52 { t.nested('d', zoo, "end") }
+        // CHECK: internal error: symbol tree: function: 'make' in namespace 'C', whose children have no name
+        case 53 { t.function('C', zoo, "make", sig) }
+        // CHECK: internal error: symbol tree: unary: 'R' over node {{.*}}, which is const
+        case 54 { t.unary('R', t.unary('R', i32_)) }
+        // CHECK: internal error: symbol tree: parametric: 'volatile' with 1 arguments, or one of a wrong kind
+        case 55 { t.parametric("volatile", [t.unary('R', i32_)]) }
+        // CHECK: internal error: symbol tree: parametric: 'volatile' with 1 arguments, or one of a wrong kind
+        case 56 { t.parametric("volatile", [t.parametric("volatile", [i32_])]) }
+        // CHECK: internal error: symbol tree: parametric: 'set' with 2 arguments, or one of a wrong kind
+        case 57 { t.parametric("set", [i32_, i32_]) }
+        // CHECK: internal error: symbol tree: parametric: 'yield' with 0 arguments, or one of a wrong kind
+        case 58 { t.parametric("yield", []) }
+        // CHECK: internal error: symbol tree: parametric: 'set' with 1 arguments, or one of a wrong kind
+        case 59 { t.parametric("set", [three]) }
+        // CHECK: internal error: symbol tree: parametric: 'panic' with 1 arguments, or one of a wrong kind
+        case 60 { t.parametric("panic", [i32_]) }
+        // CHECK: internal error: symbol tree: parametric: 'panic_yield' with 1 arguments, or one of a wrong kind
+        case 61 { t.parametric("panic_yield", [i32_]) }
+        // CHECK: internal error: symbol tree: parametric: 'cxx_fn' with 1 arguments, or one of a wrong kind
+        case 62 { t.parametric("cxx_fn", [t.function_value(sig)]) }
+        // CHECK: internal error: symbol tree: parametric: 'cxx_member' with 3 arguments, or one of a wrong kind
+        case 63 { t.parametric("cxx_member", [i32_, i32_, i32_]) }
+        // CHECK: internal error: symbol tree: parametric: 'cxx_array' with 2 arguments, or one of a wrong kind
+        case 64 { t.parametric("cxx_array", [i32_, i32_]) }
+        // CHECK: internal error: symbol tree: parametric: 'cxx_array' with 2 arguments, or one of a wrong kind
+        case 65 { t.parametric("cxx_array", [i32_, t.computed(t.generic(0))]) }
+        // CHECK: internal error: symbol tree: instance: node {{.*}} where a generic argument belongs
+        case 66 { t.instance(zoo, [t.computed(three)]) }
+        // CHECK: internal error: symbol tree: array: node {{.*}} where a constant belongs
+        case 67 { t.array(i32_, t.computed(three)) }
+        // CHECK: internal error: symbol tree: aggregate: node {{.*}} where a constant belongs
+        case 68 { t.aggregate(i32_, [t.computed(t.aggregate(i32_, []))]) }
+        // CHECK: internal error: symbol tree: qualifier: node {{.*}} is no conjunct
+        case 69 { t.qualifier('r', [i32_]) }
+        // CHECK: internal error: symbol tree: qualifier: node {{.*}} is no conjunct
+        case 70 { t.qualifier('r', [three]) }
+        // CHECK: internal error: symbol tree: encode: a 'r' qualifier whose members are empty
+        case 71 {
+            symbol(
+                t,
+                function(
+                    &t,
+                    [t.qualifier('r', [t.computed(t.operation("land", []))])],
+                ),
+            )
+        }
+
+        // CHECK: internal error: symbol tree: nested: node {{.*}} where a parent without a panic set belongs
+        case 72 { t.nested('t', panics, "T") }
+        // CHECK: internal error: symbol tree: function: node {{.*}} where a parent without a panic set belongs
+        case 73 { t.function('F', t.instance(panics, [i32_]), "g", sig) }
+        // CHECK: internal error: symbol tree: extension: node {{.*}} where a module path belongs
+        case 74 { t.extension(panics, i32_, []) }
+        // CHECK: internal error: symbol tree: impl_extension: node {{.*}} where a module path belongs
+        case 75 {
+            t.impl_extension(panics, i32_, t.nested('t', zoo, "Loud"), [])
+        }
+
+        // CHECK: internal error: symbol tree: extension: node {{.*}} where a module path belongs
+        case 76 { t.extension(cxx, i32_, []) }
+        // CHECK: internal error: symbol tree: instance: node {{.*}} where a path belongs
+        case 77 { t.instance(cxx, [i32_]) }
+        // CHECK: internal error: symbol tree: call: node {{.*}} where a path belongs
+        case 78 { t.call(cxx, []) }
+        // CHECK: internal error: symbol tree: computed: node {{.*}} where an expression belongs
+        case 79 { t.computed(cxx) }
+        // CHECK: internal error: symbol tree: of_path: node {{.*}} where a path belongs
+        case 80 { t.of_path('g', cxx) }
+        // CHECK: internal error: symbol tree: thunk: node {{.*}} where the target of a thunk belongs
+        case 81 { t.thunk(t.adjustment(0), cxx) }
+        // CHECK: internal error: symbol tree: encode: node {{[0-9]+}} is a C++ function, a parent only
+        case 82 { symbol(t, cxx) }
+        // CHECK: internal error: symbol tree: stamp: node {{[0-9]+}} is neither a path nor a type
+        case 83 { text(t, cxx) }
         default { }
     }
 
@@ -157,4 +248,4 @@ fn main() -> i32 {
 // REQUIRES: shell
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -I %S/../../Compiler -o %t.exe
-// RUN: for i in $(seq 0 50); do not --crash %t.exe $i || exit 1; done 2>&1 | %FileCheck --implicit-check-not=accepted %s
+// RUN: for i in $(seq 0 83); do not --crash %t.exe $i || exit 1; done 2>&1 | %FileCheck --implicit-check-not=accepted %s

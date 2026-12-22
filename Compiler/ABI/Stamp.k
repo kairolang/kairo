@@ -13,6 +13,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+import ABI::Ident::is_alphabet
 import ABI::Tree::stop
 
 /// The attribute on a declaration of the generated code, `text` from
@@ -61,12 +62,9 @@ priv fn need_stamp(const text: string) {
     }
 
     for var i: usize = 0; i < text.size(); ++i {
-        var c: u8 = text.data()[i]
-        if !((c >= '0' as u8 && c <= '9' as u8)
-            || (c >= 'A' as u8 && c <= 'Z' as u8)
-            || (c >= 'a' as u8 && c <= 'z' as u8)
-            || c == '_' as u8) {
-            stop(f"stamp_attribute: byte {c as u32} at offset {i} of a stamp")
+        var c = text.data()[i] as u32
+        if !is_alphabet(c) {
+            stop(f"stamp_attribute: byte {c} at offset {i} of a stamp")
         }
     }
 }

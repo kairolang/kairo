@@ -145,7 +145,7 @@ pub fn identifier(const name: string, dis: u64 = 0) -> string? {
 }
 
 /// [A-Za-z0-9_], what a name holds unencoded.
-priv fn is_alphabet(c: u32) -> bool {
+pub fn is_alphabet(c: u32) -> bool {
     return (c >= 0x30 && c <= 0x39)
         || (c >= 0x41 && c <= 0x5A)
         || (c >= 0x61 && c <= 0x7A)
