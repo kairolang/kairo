@@ -3,7 +3,7 @@
  *   The C++ side of os::windows: the SDK headers in the one order that
  *   parses on both SDKs (the Windows SDK and mingw-w64), the sentinels and
  *   ioctl numbers that are casts or function-like macros, the extension GUIDs,
- *   the ntdll export no user-mode header declares, and the link dependencies.
+ *   the ntdll exports a user-mode header may lack, and the link dependencies.
  *   Header-only, everything in namespace os.
  *
  *   winsock2.h comes first, which keeps winsock.h (and its redefinitions)
@@ -72,6 +72,15 @@
  * NTSYSAPI is the SDK's dllimport spelling, the same as ntddk.h uses, so the
  * two declarations agree if both are ever seen. */
 extern "C" NTSYSAPI NTSTATUS NTAPI RtlGetVersion(PRTL_OSVERSIONINFOW lpVersionInformation);
+
+/* NtSetInformationFile is exported by ntdll.dll; mingw-w64's winternl.h
+ * declares it, the Windows SDK's does not. Signature from the Windows driver
+ * docs, "NtSetInformationFile function (ntifs.h)". */
+#if defined(_MSC_VER)
+extern "C" NTSYSAPI NTSTATUS NTAPI NtSetInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoStatusBlock,
+                                                        PVOID FileInformation, ULONG Length,
+                                                        FILE_INFORMATION_CLASS FileInformationClass);
+#endif
 
 namespace os {
 

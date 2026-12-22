@@ -1101,7 +1101,8 @@ const FMT_DEBUG: u8 = 16
 /// unpacks it bit for bit. All-defaults is 0.
 ///   bits  0..15 width (0 = none)     bits 16..31 precision + 1 (0 = none)
 ///   bits 32..52 fill codepoint (0 = ' ')   bits 53..54 align (FormatAlign)
-///   bits 55..56 base (0 = 10, 1 = 16, 2 = 8, 3 = 2)   bits 57..61 FMT_* flags
+///   bits 55..56 base (0 = 10, 1 = 16, 2 = 8, 3 = 2; on a float 1 = 'e', 2 = 'f')
+///   bits 57..61 FMT_* flags
 pub fn fmt_pack_spec(width: u64, prec1: u64, fill: u64, align: u64, base: u64, flags: u64) -> u64 {
     return width | prec1 << FMT_SHIFT_PREC | fill << FMT_SHIFT_FILL | align << FMT_SHIFT_ALIGN | base << FMT_SHIFT_BASE | flags << FMT_SHIFT_FLAGS
 }

@@ -1977,7 +1977,8 @@ pub class <T: type> LiteralTyping {
     /// # format specs
     ///
     ///   spec := [[fill] align] ['+'] ['#'] ['0'] [width] ['.' precision] [type]
-    ///   align := '<' | '>' | '^'      type := 'x' | 'X' | 'o' | 'b' | 'e' | 'E' | '?'
+    ///   align := '<' | '>' | '^'
+    ///   type := 'x' | 'X' | 'o' | 'b' | 'e' | 'E' | 'f' | '?'
     ///
     /// Parsed here, packed into one word (LangItems::fmt_pack_spec), validated
     /// against the hole's kind. Reported at the spec's own bytes.
@@ -2156,6 +2157,8 @@ pub class <T: type> LiteralTyping {
                 } case 0x45 /* 'E' */ {
                     base = 1
                     flags |= (FMT_UPPER)
+                } case 0x66 /* 'f' */ {
+                    base = 2
                 } default {
                     var tail = string(
                         unsafe ((spelled.data() as unsafe *const u8) + i) as *const u8,
@@ -2190,6 +2193,16 @@ pub class <T: type> LiteralTyping {
         // the repr form has nothing but its padding to choose
         if (flags & (FMT_DEBUG as u64)) != 0 && !self._address_spec_ok(n, at, t, word, "'?'") {
             return false
+        }
+
+        if type_ch == ('f' as u8) && !is_float {
+            return self._spec_error(
+                n,
+                at,
+                spelled,
+                t,
+                "'f' is fixed notation and applies to floats",
+            )
         }
 
         // Per kind.
@@ -2235,6 +2248,17 @@ pub class <T: type> LiteralTyping {
                     spelled,
                     t,
                     "an integer base applies to integers",
+                )
+            }
+
+            // these two write their own text, which has no fixed notation
+            if type_ch == ('f' as u8) && (kind == FormatKind::F256 || kind == FormatKind::F512) {
+                return self._spec_error(
+                    n,
+                    at,
+                    spelled,
+                    t,
+                    "'f' does not apply to 'f256' or 'f512', which have no fixed notation; 'e' writes an exponent",
                 )
             }
 

@@ -27,9 +27,11 @@ static inline void emit(emitter *em, unsigned char c) {
 }
 
 static void emit_n(emitter *em, const unsigned char *p, size_t n) {
-    size_t room = em->pos < em->cap ? em->cap - em->pos : 0;
-    if (n < room) room = n;
-    memcpy(em->out + em->pos, p, room);
+    /* out + pos is an address only up to cap */
+    if (em->pos < em->cap) {
+        size_t room = em->cap - em->pos;
+        memmove(em->out + em->pos, p, n < room ? n : room); /* p can lie in out, above pos */
+    }
     em->pos += n;
 }
 
@@ -335,17 +337,24 @@ int kairo_rt_fmt_format_float_(unsigned char *out, size_t cap, const fclass *f, 
         exact_ws       w;
         int            ndig = conv == 'g' ? (prec == 0 ? 1 : prec) : prec + 1;
         int            room = ndig;
-        int            n, k;
+        int            lead = 5; /* text ahead of the digits: "0.000" is 'g's longest */
+        int            n, k, heap = 0;
 
         if (conv == 'f') {
             /* v < 2^hi, so it has at most this many digits before the point */
             int hi = f->v.e + f->v.p;
             ndig = prec;
             room = prec + 1 + (hi > 0 ? (int)(hi * 30103L / 100000) : 0);
+            if (f->v.e < 0) lead += (int)(-f->v.e * 30103L / 100000);
         }
-        if (room > (int)sizeof stack_digits) {
+        if (cap >= (size_t)room + (size_t)lead) {
+            /* At the end of out: the text, written from the front, never
+             * overtakes a digit it has not read. */
+            digits = out + (cap - (size_t)room);
+        } else if (room > (int)sizeof stack_digits) {
             digits = kairo_rt_fmt_alloc((size_t)room);
             if (digits == NULL) return 0;
+            heap = 1;
         }
         n = kairo_rt_fmt_exact_fixed_(&f->v, ndig, conv == 'f', digits, &k, &w);
         if (conv == 'g') {
@@ -353,7 +362,7 @@ int kairo_rt_fmt_format_float_(unsigned char *out, size_t cap, const fclass *f, 
         }
         if (conv == 'f') layout_point(&em, digits, n, k, prec);
         else             layout(&em, digits, n, k - 1, conv, ndig);
-        if (digits != stack_digits) kairo_rt_fmt_free(digits);
+        if (heap) kairo_rt_fmt_free(digits);
     }
     return (int)(em.pos < cap ? em.pos : cap);
 }

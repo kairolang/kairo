@@ -96,6 +96,9 @@ eval if defined!(_WIN32) {
     /// is not null.
     pub type OBJECT_ATTRIBUTES = c::OBJECT_ATTRIBUTES
     pub type IO_STATUS_BLOCK = c::IO_STATUS_BLOCK
+    /// What NtSetInformationFile changes; the Windows SDK names one member, the
+    /// numbers are the driver kit's.
+    pub type FILE_INFORMATION_CLASS = c::FILE_INFORMATION_CLASS
 
     // GetFileInformationByHandleEx / SetFileInformationByHandle buffers
 

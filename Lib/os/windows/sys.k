@@ -80,6 +80,24 @@ eval if defined!(_WIN32) {
         )
     }
 
+    /// Changes what `file_information_class` names of the open file: class 10
+    /// renames it from a FILE_RENAME_INFO, whose `RootDirectory` takes a
+    /// directory handle, which the Win32 calls cannot. ntdll. The status is
+    /// the answer; GetLastError is not set.
+    pub inline fn NtSetInformationFile(file_handle:            HANDLE,
+                                       io_status_block:        unsafe *IO_STATUS_BLOCK,
+                                       file_information:       unsafe *void,
+                                       length:                 ULONG,
+                                       file_information_class: FILE_INFORMATION_CLASS) unsafe -> NTSTATUS {
+        return c::NtSetInformationFile(
+            file_handle,
+            io_status_block,
+            file_information,
+            length,
+            file_information_class,
+        )
+    }
+
     // --- handles -----------------------------------------------------------
 
     pub inline fn CloseHandle(object: HANDLE) -> BOOL {

@@ -181,6 +181,7 @@ builtins/copyable_assoc_bound_run.k	iface.conformance	iface.assoc-types,iface.wi
 builtins/cxx_hash_adapter.k	cxx.std-containers	lib.map-set,iface.conformance
 builtins/default_containers_run.k	lib.map-set	lib.vector,generics.instantiation
 builtins/derived_plus_path_no_copy.k	move.check	lib.string,move.copy
+builtins/fmt_alloc_fails.k	lib.fmt	fmt.fstrings
 builtins/fmtbuf_char_pad_run.k	lib.fmt	fmt.fstrings,lib.string
 builtins/fmtbuf_fixed_run.k	lib.fmt	fmt.fstrings
 builtins/fmtbuf_spec_run.k	lib.fmt	fmt.fstrings,lib.string
@@ -196,6 +197,7 @@ builtins/from_pairs_cxx_walk_run.k	lib.map-set	cxx.std-containers,generators
 builtins/from_pairs_iterator_run.k	lib.map-set	lib.iter,generators
 builtins/from_range_iterator_run.k	lib.map-set	lib.iter,generators
 builtins/fstring_finish_run.k	fmt.fstrings	lib.string,lib.fmt
+builtins/fstring_fixed_run.k	fmt.fstrings	lib.fmt
 builtins/fstring_pointer_spec_run.k	fmt.fstrings	lib.fmt,ptr.kinds
 builtins/fstring_record_address_spec_run.k	fmt.fstrings	lib.fmt,attrs
 builtins/fstring_run.k	fmt.fstrings	lib.string,lib.std
@@ -4698,6 +4700,7 @@ sema/check/forwarded_bounds.k	iface.conformance	generics.unbounded,resolve.membe
 sema/check/forwarded_pack_overloads.k	iface.conformance	generics.unbounded,expr.overloads,packs,diag.rendering,resolve.members
 sema/check/fstring_address_spec_diag.k	fmt.fstrings	diag.rendering
 sema/check/fstring_cxx_string_to_cstr_param.k	expr.overloads	cxx.calls,fmt.fstrings,strings.literals
+sema/check/fstring_fixed_diag.k	fmt.fstrings	diag.rendering
 sema/check/fstring_instance_const_conv.k	fmt.fstrings	generics.instantiation,generics.unbounded,sema.const,extend,conv.user
 sema/check/fstring_instance_no_formatter.k	fmt.fstrings	generics.instantiation,generics.unbounded,arrays,null.narrowing
 sema/check/fstring_spec_rules_diag.k	fmt.fstrings	diag.rendering
@@ -6765,6 +6768,7 @@ sys/lib_args_run.k	sys.gen	os.raw
 sys/lib_env_run.k	sys.gen	os.raw
 sys/lib_env_set_run.k	sys.gen	os.raw
 sys/lib_exe_path_run.k	sys.gen	os.raw
+sys/lib_fs_at_dir_wine_run.k	sys.gen	os.raw
 sys/lib_fs_at_path_run.k	sys.gen	os.raw
 sys/lib_fs_at_path_wasi_run.k	sys.gen	os.raw
 sys/lib_fs_at_path_wine_run.k	sys.gen	os.raw

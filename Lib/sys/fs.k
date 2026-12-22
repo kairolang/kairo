@@ -8,11 +8,11 @@
 ///   the handle that means the current directory, and the plain forms are
 ///   those calls on it.
 ///
-///   On Windows `open_at` and `create_dir_at` go through NtCreateFile, which
-///   takes the directory handle itself. NT resolves no "." or ".." there, so a
-///   path holding either, like the other `_at` calls, is turned back into the
-///   handle's path joined with the name, since Win32 takes a path alone:
-///   it works, without the protection against a swap.
+///   On Windows the `_at` calls go through NtCreateFile and
+///   NtSetInformationFile, which take the directory handle itself. NT resolves
+///   no "." or ".." there, so a path holding either is turned back into the
+///   handle's path joined with the name, since Win32 takes a path alone: it
+///   works, without the protection against a swap.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -299,7 +299,11 @@ pub fn create_dir(path: OsStr, mode: u16) panic(FsError!) {
 }
 
 /// Removes `path` under `dir`: a directory, which must be empty, when
-/// `is_dir` holds, else a file or a link.
+/// `is_dir` holds, else a file or a link. Where a handle still has the entry
+/// open, Windows frees the name at once on a file system that can (NTFS from
+/// Windows 10 1809); on another one, and for a path with a "." or ".." part, it
+/// goes as `remove_file` says. Such a path also loses the protection against a
+/// swap there.
 //@ posix, wasi: unlinkat(dir, path, AT_REMOVEDIR * (is_dir as i32))
 //@ windows, uefi, legacy: hand
 //@ wasi:    if standin_pipe::is_pipe(dir.value) || holds_a_file(dir) => raise posix_errno::ENOTDIR
@@ -320,7 +324,8 @@ pub fn remove_dir(path: OsStr) panic(FsError!) {
 /// `to` names unless `no_replace` holds: then an existing `to` raises
 /// `AlreadyExists`. Without replacing, macOS, the BSDs and Linux before
 /// 3.15 link the new name and remove the old one, which a directory cannot
-/// do: that raises `Unsupported`.
+/// do: that raises `Unsupported`. On Windows a path with a "." or ".." part
+/// loses the protection against a swap.
 //@ linux:   renameat2(from_dir, from, to_dir, to, RENAME_NOREPLACE * (no_replace as u32)) | hand
 //@ posix, wasi, windows, uefi, legacy: hand
 //@ wasi:    if standin_pipe::is_pipe(from_dir.value) || standin_pipe::is_pipe(to_dir.value) => raise posix_errno::ENOTDIR
@@ -1137,15 +1142,28 @@ eval if defined!(_WIN32) {
         priv eval END_OF_FILE_INFO:   i32 = 6
         priv eval FIND_INFO_BASIC:    i32 = 1
         priv eval FIND_NAME_MATCH:    i32 = 0
+        priv eval DISPOSITION_INFO:   i32 = 4
+        priv eval DISPOSITION_EX:     i32 = 21
+        priv eval RENAME_INFO:        i32 = 3
+        priv eval NT_RENAME:          i32 = 10
     } else {
         priv eval ATTRIBUTE_TAG_INFO: u32 = 9
         priv eval BASIC_INFO:         u32 = 0
         priv eval END_OF_FILE_INFO:   u32 = 6
         priv eval FIND_INFO_BASIC:    u32 = 1
         priv eval FIND_NAME_MATCH:    u32 = 0
+        priv eval DISPOSITION_INFO:   u32 = 4
+        priv eval DISPOSITION_EX:     u32 = 21
+        priv eval RENAME_INFO:        u32 = 3
+        priv eval NT_RENAME:          u32 = 10
     }
 
     priv eval SHARE_ALL: u32 = 7
+
+    // FileDispositionInfoEx's flags: delete, with POSIX semantics, and a
+    // read-only file too
+    priv eval DELETE_POSIX:    u32 = 0x3
+    priv eval IGNORE_READONLY: u32 = 0x10
 
     // the bit of a reparse tag that says the point names another object
     priv eval NAME_SURROGATE: u32 = 0x20000000
@@ -1280,9 +1298,9 @@ eval if defined!(_WIN32) {
         return OsString::from_bytes(joined)
     }
 
-    // Opens `path` to read what the file system records about it, the link
-    // itself when `follow` does not hold.
-    priv fn open_for_query(path: OsStr, follow: bool) panic(FsError!) -> Handle {
+    // Opens the entry at `path`, a directory too, with the rights `access`: the
+    // link itself when `follow` does not hold.
+    priv fn open_existing(path: OsStr, access: u32, follow: bool) panic(FsError!) -> Handle {
         var w = WPath(path)
         if w.invalid() {
             cold::fail_fs(cold::path_error(w.nul()))
@@ -1295,7 +1313,7 @@ eval if defined!(_WIN32) {
 
         const unsafe *h = unsafe win::CreateFileW(
             unsafe w.c_ptr(),
-            winnt::FILE_READ_ATTRIBUTES,
+            access,
             SHARE_ALL,
             &null,
             win_misc::OPEN_EXISTING,
@@ -1335,11 +1353,11 @@ eval if defined!(_WIN32) {
             cold::fail_fs(winerror::ERROR_INVALID_PARAMETER as i32)
         }
 
-        if dir.value != -100 && !is_absolute(path.bytes()) {
-            if !has_dot_part(path.bytes()) {
-                return nt_open(dir, path, opts)
-            }
+        if takes_handle(dir, path.bytes()) {
+            return nt_open(dir, path, opts)
+        }
 
+        if dir.value != -100 && !is_absolute(path.bytes()) {
             // NT takes "." and ".." as names; under() applies them
             const full = under(dir, path)
             return win32_open(full.as_os_str(), opts)
@@ -1428,8 +1446,8 @@ eval if defined!(_WIN32) {
     // Whether two names reach one file: the volume and the index agree.
     priv fn same_file_windows(a: OsStr, b: OsStr) panic(FsError!) -> bool {
         try {
-            var x = open_for_query(a, true)
-            var y = open_for_query(b, true)
+            var x = open_existing(a, winnt::FILE_READ_ATTRIBUTES, true)
+            var y = open_existing(b, winnt::FILE_READ_ATTRIBUTES, true)
             var ix: win_types::BY_HANDLE_FILE_INFORMATION
             var iy: win_types::BY_HANDLE_FILE_INFORMATION
             if unsafe win::GetFileInformationByHandle(
@@ -1497,9 +1515,14 @@ eval if defined!(_WIN32) {
         return false
     }
 
+    // Whether NtCreateFile can take `b` under `dir` as it stands: it resolves
+    // no "." or "..", and an absolute path takes no directory.
+    priv fn takes_handle(dir: RawHandle, b: [const u8;]) -> bool {
+        return dir.value != -100 && !is_absolute(b) && !has_dot_part(b)
+    }
+
     priv fn create_dir_at_windows(dir: RawHandle, path: OsStr, mode: u16) panic(FsError!) {
-        const b = path.bytes()
-        if dir.value == -100 || is_absolute(b) || has_dot_part(b) {
+        if !takes_handle(dir, path.bytes()) {
             const full = under(dir, path)
             var   w    = WPath(full.as_os_str())
             if w.invalid() {
@@ -1518,6 +1541,7 @@ eval if defined!(_WIN32) {
         nt_at(
             dir,
             path,
+            false,
             winnt::SYNCHRONIZE | winnt::FILE_READ_ATTRIBUTES,
             winternl::FILE_CREATE as u32,
             (winternl::FILE_DIRECTORY_FILE | winternl::FILE_OPEN_FOR_BACKUP_INTENT | winternl::FILE_SYNCHRONOUS_IO_NONALERT | winternl::FILE_OPEN_REPARSE_POINT) as u32,
@@ -1527,43 +1551,12 @@ eval if defined!(_WIN32) {
     // Opens `path` under the directory `dir` with NtCreateFile, the call that
     // takes the handle (Rust std opens with it the same way in
     // remove_dir_all). The name is relative and NT's: "\\" between parts,
-    // at most 32767 units; a name with "." or ".." is sent elsewhere.
-    priv fn nt_at(dir: RawHandle, path: OsStr, access: u32, disposition: u32, options: u32) panic(FsError!) -> Handle {
-        var w = WPath(path, true)
-        if w.invalid() {
-            cold::fail_fs(cold::path_error(w.nul()))
-        }
-
-        const n = w.size()
-        const units = unsafe Slice<const u16>(
-            unsafe (w.c_ptr() as unsafe *const u16),
-            n,
-        )
-
-        var name: [u16]
-        var part: usize = 0
-        for var i: usize = 0; i <= n; ++i {
-            if i == n || units[i] == 0x5C || units[i] == 0x2F {
-                part = i + 1
-            } else {
-                // one separator before each part but the first; empty parts vanish
-                if i == part && name.size() != 0 {
-                    name.push(0x5C)
-                }
-
-                name.push(units[i])
-            }
-        }
-
-        if name.size() == 0 {
-            cold::fail_fs(winerror::ERROR_PATH_NOT_FOUND as i32)
-        }
-
-        if name.size() > 32767 {
-            cold::fail_fs(winerror::ERROR_INVALID_NAME as i32)
-        }
-
-        var us: win_types::UNICODE_STRING
+    // at most 32767 units; a name with "." or ".." is sent elsewhere. With
+    // `keep_end` a closing separator stays, and NT then asks for a directory
+    // as it does of the same separator in a whole path.
+    priv fn nt_at(dir: RawHandle, path: OsStr, keep_end: bool, access: u32, disposition: u32, options: u32) panic(FsError!) -> Handle {
+        var name                           = nt_name(path, keep_end)
+        var us:  win_types::UNICODE_STRING
         us.Length        = (name.size() * 2) as u16
         us.MaximumLength = us.Length
         us.Buffer        = unsafe (&name[0] as unsafe *u16 as unsafe *c_wchar)
@@ -1600,6 +1593,50 @@ eval if defined!(_WIN32) {
         )
     }
 
+    // `path` as NT names it under a handle: "\\" between parts, empty parts
+    // gone, and one closing "\\" where `keep_end` holds and `path` has one.
+    priv fn nt_name(path: OsStr, keep_end: bool) panic(FsError!) -> [u16] {
+        var w = WPath(path, true)
+        if w.invalid() {
+            cold::fail_fs(cold::path_error(w.nul()))
+        }
+
+        const n = w.size()
+        const units = unsafe Slice<const u16>(
+            unsafe (w.c_ptr() as unsafe *const u16),
+            n,
+        )
+
+        var name: [u16]
+        var part: usize = 0
+        for var i: usize = 0; i <= n; ++i {
+            if i == n || units[i] == 0x5C || units[i] == 0x2F {
+                part = i + 1
+            } else {
+                // one separator before each part but the first; empty parts vanish
+                if i == part && name.size() != 0 {
+                    name.push(0x5C)
+                }
+
+                name.push(units[i])
+            }
+        }
+
+        if name.size() == 0 {
+            cold::fail_fs(winerror::ERROR_PATH_NOT_FOUND as i32)
+        }
+
+        if keep_end && (units[n - 1] == 0x5C || units[n - 1] == 0x2F) {
+            name.push(0x5C)
+        }
+
+        if name.size() > 32767 {
+            cold::fail_fs(winerror::ERROR_INVALID_NAME as i32)
+        }
+
+        return name
+    }
+
     priv fn nt_open(dir: RawHandle, path: OsStr, opts: OpenOptions) panic(FsError!) -> Handle {
         var options = winternl::FILE_OPEN_FOR_BACKUP_INTENT as u32
         if !opts.overlapped {
@@ -1625,6 +1662,7 @@ eval if defined!(_WIN32) {
         var opened = nt_at(
             dir,
             path,
+            false,
             opts.to_access() | winnt::SYNCHRONIZE | winnt::FILE_READ_ATTRIBUTES,
             opts.to_nt_disposition() as u32,
             options,
@@ -1667,8 +1705,33 @@ eval if defined!(_WIN32) {
     }
 
     priv fn metadata_at_windows(dir: RawHandle, path: OsStr, follow: bool) panic(FsError!) -> Metadata {
+        // under() answers an empty name
+        if path.size() != 0 && takes_handle(dir, path.bytes()) {
+            need_directory(dir)
+            var options = winternl::FILE_OPEN_FOR_BACKUP_INTENT | winternl::FILE_SYNCHRONOUS_IO_NONALERT
+            if !follow {
+                options = options | winternl::FILE_OPEN_REPARSE_POINT
+            }
+
+            var h = nt_at(
+                dir,
+                path,
+                true,
+                winnt::FILE_READ_ATTRIBUTES | winnt::SYNCHRONIZE,
+                winternl::FILE_OPEN as u32,
+                options as u32,
+            )
+
+            return handle_metadata_windows(h.raw())
+        }
+
         const full = under(dir, path)
-        var   h    = open_for_query(full.as_os_str(), follow)
+        var h = open_existing(
+            full.as_os_str(),
+            winnt::FILE_READ_ATTRIBUTES,
+            follow,
+        )
+
         return handle_metadata_windows(h.raw())
     }
 
@@ -1773,7 +1836,110 @@ eval if defined!(_WIN32) {
         }
     }
 
+    // Marks what `h` holds for deletion, which its close carries out.
+    priv fn mark_deleted(h: RawHandle) -> bool {
+        var info: u8 = 1
+        return unsafe win::SetFileInformationByHandle(
+            unsafe (h.value as usize as win_types::HANDLE),
+            unsafe (DISPOSITION_INFO as win_types::FILE_INFO_BY_HANDLE_CLASS),
+            unsafe (&info as unsafe *void),
+            1,
+        ) != 0
+    }
+
+    // remove_at for a name NT takes under the handle: the entry is opened
+    // there, the link itself when it is one, and marked through that handle.
+    priv fn remove_held(dir: RawHandle, path: OsStr, is_dir: bool) panic(FsError!) {
+        need_directory(dir)
+        var kind = winternl::FILE_NON_DIRECTORY_FILE
+        if is_dir {
+            kind = winternl::FILE_DIRECTORY_FILE
+        }
+
+        const access = winnt::DELETE | winnt::SYNCHRONIZE | winnt::FILE_READ_ATTRIBUTES
+        const options = (kind | winternl::FILE_OPEN_FOR_BACKUP_INTENT | winternl::FILE_SYNCHRONOUS_IO_NONALERT | winternl::FILE_OPEN_REPARSE_POINT) as u32
+        var h = nt_at(
+            dir,
+            path,
+            true,
+            access,
+            winternl::FILE_OPEN as u32,
+            options,
+        )
+
+        // the name goes at once although another handle has the file open
+        var flags = DELETE_POSIX
+        if !is_dir {
+            flags = flags | IGNORE_READONLY
+        }
+
+        if unsafe win::SetFileInformationByHandle(
+            unsafe (h.raw().value as usize as win_types::HANDLE),
+            unsafe (DISPOSITION_EX as win_types::FILE_INFO_BY_HANDLE_CLASS),
+            unsafe (&flags as unsafe *void),
+            4,
+        ) != 0 {
+            return
+        }
+
+        // an older Windows or another file system knows no such class or flag
+        var code = cold::win_code()
+        if code != winerror::ERROR_INVALID_PARAMETER as i32
+            && code != winerror::ERROR_INVALID_FUNCTION as i32
+            && code != winerror::ERROR_NOT_SUPPORTED as i32 {
+            cold::fail_fs(code)
+        }
+
+        if mark_deleted(h.raw()) {
+            return
+        }
+
+        code = cold::win_code()
+        // a read-only file refuses to go: the bit is cleared through a handle that may
+        if !is_dir && code == winerror::ERROR_ACCESS_DENIED as i32 {
+            var writer = nt_at(
+                dir,
+                path,
+                true,
+                access | winnt::FILE_WRITE_ATTRIBUTES,
+                winternl::FILE_OPEN as u32,
+                options,
+            )
+
+            const unsafe *wh = unsafe (writer.raw().value as usize as win_types::HANDLE)
+            var info: win_types::BY_HANDLE_FILE_INFORMATION
+            if unsafe win::GetFileInformationByHandle(wh, unsafe &info) != 0
+                && (info.dwFileAttributes & winnt::FILE_ATTRIBUTE_READONLY) != 0 {
+                // zero times stay as they are, and so would zero attributes
+                var basic: win_types::FILE_BASIC_INFO
+                basic.FileAttributes = info.dwFileAttributes & ~winnt::FILE_ATTRIBUTE_READONLY
+                if basic.FileAttributes == 0 {
+                    basic.FileAttributes = winnt::FILE_ATTRIBUTE_NORMAL
+                }
+
+                unsafe win::SetFileInformationByHandle(
+                    wh,
+                    unsafe (BASIC_INFO as win_types::FILE_INFO_BY_HANDLE_CLASS),
+                    unsafe (&basic as unsafe *void),
+                    sizeof win_types::FILE_BASIC_INFO as u32,
+                )
+
+                if mark_deleted(writer.raw()) {
+                    return
+                }
+            }
+        }
+
+        cold::fail_fs(code)
+    }
+
     priv fn remove_at_windows(dir: RawHandle, path: OsStr, is_dir: bool) panic(FsError!) {
+        // under() answers an empty name
+        if path.size() != 0 && takes_handle(dir, path.bytes()) {
+            remove_held(dir, path, is_dir)
+            return
+        }
+
         const full = under(dir, path)
         var   w    = WPath(full.as_os_str())
         if w.invalid() {
@@ -1812,7 +1978,125 @@ eval if defined!(_WIN32) {
         cold::fail_fs(code)
     }
 
+    // Renames what `h` holds to `name`: under the directory handle `root`, which
+    // only NtSetInformationFile takes, or, with no root, as the Win32 path
+    // `name` is.
+    priv fn rename_handle(h: RawHandle, root: RawHandle?, name: [u16], replace: bool) panic(FsError!) {
+        // FILE_RENAME_INFO ends in the name, and the zeros after it end a path
+        const        bytes  = name.size() * 2
+        const        length = sizeof win_types::FILE_RENAME_INFO + bytes
+        var          buf    = [u64]::with_len((length + 7) / 8)
+        const unsafe *info  = unsafe (&buf[0] as unsafe *u64 as unsafe *win_types::FILE_RENAME_INFO)
+        unsafe {
+            info->ReplaceIfExists = replace as u8
+            info->FileNameLength  = bytes as u32
+            const unsafe *units = &info->FileName[0] as unsafe *void as unsafe *u16
+            for var i: usize = 0; i < name.size(); ++i {
+                units[i] = name[i]
+            }
+        }
+
+        const unsafe *hh = unsafe (h.value as usize as win_types::HANDLE)
+        if root == null {
+            if unsafe win::SetFileInformationByHandle(
+                hh,
+                unsafe (RENAME_INFO as win_types::FILE_INFO_BY_HANDLE_CLASS),
+                unsafe (info as unsafe *void),
+                length as u32,
+            ) == 0 {
+                cold::fs_bool()
+            }
+
+            return
+        }
+
+        unsafe {
+            info->RootDirectory = root.value as usize as win_types::HANDLE
+        }
+
+        var io: win_types::IO_STATUS_BLOCK
+        const status = unsafe win::NtSetInformationFile(
+            hh,
+            unsafe &io,
+            unsafe (info as unsafe *void),
+            length as u32,
+            unsafe (NT_RENAME as win_types::FILE_INFORMATION_CLASS),
+        )
+
+        if status < 0 {
+            cold::fail_fs(cold::nt_code(status))
+        }
+    }
+
+    // rename_at when a side is a name NT takes under its handle: that side goes
+    // through the handle, the other by path.
+    priv fn rename_held(from_dir: RawHandle, from: OsStr, from_held: bool,
+                        to_dir: RawHandle, to: OsStr, to_held: bool, no_replace: bool) panic(FsError!) {
+        // both directories answer first; `to`'s name is checked before `from`'s,
+        // which the opening of the source checks
+        var full: OsString
+        if from_held {
+            need_directory(from_dir)
+        } else {
+            full = under(from_dir, from)
+        }
+
+        var root: RawHandle? = null
+        var name: [u16]
+        if to_held {
+            need_directory(to_dir)
+            root = to_dir
+            name = nt_name(to, true)
+        } else {
+            const path = under(to_dir, to)
+            var   w    = WPath(path.as_os_str())
+            if w.invalid() {
+                cold::fail_fs(cold::path_error(w.nul()))
+            }
+
+            const units = unsafe Slice<const u16>(
+                unsafe (w.c_ptr() as unsafe *const u16),
+                w.size(),
+            )
+
+            for c in units {
+                name.push(c)
+            }
+        }
+
+        // the entry itself, a link as the link
+        const access = winnt::DELETE | winnt::SYNCHRONIZE
+        var source = if from_held => nt_at(
+                         from_dir,
+                         from,
+                         true,
+                         access,
+                         winternl::FILE_OPEN as u32,
+                         (winternl::FILE_OPEN_FOR_BACKUP_INTENT | winternl::FILE_SYNCHRONOUS_IO_NONALERT | winternl::FILE_OPEN_REPARSE_POINT) as u32,
+                     )
+                     else => open_existing(full.as_os_str(), access, false)
+
+        rename_handle(source.raw(), root, name, !no_replace)
+    }
+
     priv fn rename_at_windows(from_dir: RawHandle, from: OsStr, to_dir: RawHandle, to: OsStr, no_replace: bool) panic(FsError!) {
+        // under() answers an empty name
+        const from_held = from.size() != 0 && takes_handle(from_dir, from.bytes())
+        const to_held = to.size() != 0 && takes_handle(to_dir, to.bytes())
+        if from_held || to_held {
+            rename_held(
+                from_dir,
+                from,
+                from_held,
+                to_dir,
+                to,
+                to_held,
+                no_replace,
+            )
+
+            return
+        }
+
         const a  = under(from_dir, from)
         const b  = under(to_dir, to)
         var   wa = WPath(a.as_os_str())
@@ -1839,7 +2123,7 @@ eval if defined!(_WIN32) {
     // symbolic link four offsets and lengths and a flags word, for a mount
     // point the four alone, each followed by the UTF-16 text they index.
     priv fn read_link_windows(path: OsStr) panic(FsError!) -> OsString {
-        var          h        = open_for_query(path, false)
+        var h = open_existing(path, winnt::FILE_READ_ATTRIBUTES, false)
         const unsafe *hh      = unsafe ((h.raw().value as usize) as unsafe *void)
         var          buf      = [u16]::with_len(8192)
         var          got: u32 = 0
@@ -1889,7 +2173,7 @@ eval if defined!(_WIN32) {
     }
 
     priv fn canonicalize_windows(path: OsStr) panic(FsError!) -> OsString {
-        var   h    = open_for_query(path, true)
+        var   h    = open_existing(path, winnt::FILE_READ_ATTRIBUTES, true)
         const full = handle_path(h.raw())
         // the answer comes as \\?\C:\dir or \\?\UNC\server\share: the plain form is returned
         const b = full.bytes()

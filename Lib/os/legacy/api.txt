@@ -49,6 +49,8 @@ fn parameters(u8) -> u32
 fn pci_last_bus() -> i32
 fn pci_read_config(u8, u8, u16) -> u32
 fn peek_key() -> u16
+fn present() -> bool
+fn reachable(unsafe *const void, usize) -> bool
 fn read(u8) -> u8
 fn read_byte() -> u8?
 fn read_chs(u8, u16, u8, u8, u8, unsafe *void) -> u8

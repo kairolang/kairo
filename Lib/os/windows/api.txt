@@ -25103,6 +25103,7 @@ fn NtAssociateWaitCompletionPacket(unsafe *void, HANDLE, HANDLE, HANDLE, unsafe 
 fn NtCancelWaitCompletionPacket(unsafe *void, HANDLE, BOOLEAN) -> NTSTATUS
 fn NtCreateFile(unsafe *HANDLE, ACCESS_MASK, unsafe *OBJECT_ATTRIBUTES, unsafe *IO_STATUS_BLOCK, unsafe *LARGE_INTEGER, ULONG, ULONG, ULONG, ULONG, unsafe *void, ULONG) -> NTSTATUS
 fn NtCreateWaitCompletionPacket(unsafe *void, unsafe *HANDLE, ACCESS_MASK, unsafe *OBJECT_ATTRIBUTES) -> NTSTATUS
+fn NtSetInformationFile(HANDLE, unsafe *IO_STATUS_BLOCK, unsafe *void, ULONG, FILE_INFORMATION_CLASS) -> NTSTATUS
 fn OpenProcessToken(HANDLE, DWORD, unsafe *HANDLE) -> BOOL
 fn PostQueuedCompletionStatus(HANDLE, DWORD, ULONG_PTR, unsafe *OVERLAPPED) -> BOOL
 fn QueryPerformanceCounter(unsafe *LARGE_INTEGER) -> BOOL
@@ -25196,6 +25197,7 @@ type FILE_BASIC_INFO
 type FILE_DISPOSITION_INFO
 type FILE_END_OF_FILE_INFO
 type FILE_ID_BOTH_DIR_INFO
+type FILE_INFORMATION_CLASS
 type FILE_INFO_BY_HANDLE_CLASS
 type FILE_NOTIFY_EXTENDED_INFORMATION
 type FILE_NOTIFY_INFORMATION
@@ -28769,7 +28771,7 @@ type WSAPROTOCOL_INFOW
  fn NtReadCurrentTebUlonglong unsigned long long (unsigned int)
  fn NtReadCurrentTebUshort unsigned short (unsigned int)
  fn NtRenameKey NTSTATUS (HANDLE, PUNICODE_STRING)
- fn NtSetInformationFile NTSTATUS (HANDLE, PIO_STATUS_BLOCK, PVOID, ULONG, FILE_INFORMATION_CLASS)
++fn NtSetInformationFile NTSTATUS (HANDLE, PIO_STATUS_BLOCK, PVOID, ULONG, FILE_INFORMATION_CLASS)
  fn NtSetInformationKey NTSTATUS (HANDLE, KEY_SET_INFORMATION_CLASS, PVOID, ULONG)
  fn NtSetInformationProcess NTSTATUS (HANDLE, PROCESSINFOCLASS, PVOID, ULONG)
  fn NtSetInformationThread NTSTATUS (HANDLE, THREADINFOCLASS, PVOID, ULONG)

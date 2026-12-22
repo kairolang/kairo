@@ -1614,7 +1614,8 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
     /// digits, a sign, a point and an exponent, inside p + 16. With none,
     /// the shortest text that reads back, from the format's round-trip
     /// digits d and exponent digits x: `-d.ddde-xxx` or `-0.000ddd`
-    /// (f64: 17 and 3, so 24, as `-2.2250738585072014e-308`).
+    /// (f64: 17 and 3, so 24, as `-2.2250738585072014e-308`). An `f` hole
+    /// of a magnitude far from 1 is longer than this and grows the buffer.
     priv fn _float_max(self, k: FormatKind, prec1: u64) -> u64 {
         if prec1 != 0 {
             return prec1 - 1 + 16

@@ -512,6 +512,8 @@ def kfmt(text, name):
 
 
 def main():
+    if sys.argv[1:] != ['--check']:
+        sys.exit('gen_softfloat.py: the template has no from_str or try_from_str, so writing would remove them; only --check runs')
     check = '--check' in sys.argv
     outs = {}
     for n in (256, 512):
