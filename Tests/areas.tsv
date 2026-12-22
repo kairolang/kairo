@@ -2253,6 +2253,14 @@ codegen/handlers/crash_handler_inserted_run.k	attrs.handlers	panic.crash
 codegen/handlers/crash_handler_run.k	attrs.handlers	panic.crash
 codegen/handlers/cxx_ops_header.k	attrs.handlers	cxx.view,alloc.global
 codegen/handlers/freestanding_crash_object.k	attrs.handlers	target.freestanding,panic.crash
+codegen/handlers/object_damaged_symbols.k	attrs.handlers	drv.cli
+codegen/handlers/object_embedded_bitcode.k	attrs.handlers	drv.cli,link.macho
+codegen/handlers/object_formats/probe.k	attrs.handlers	drv.cli
+codegen/handlers/object_handlers_run.k	attrs.handlers	panic.crash,drv.cli
+codegen/handlers/object_no_os.k	attrs.handlers	target.freestanding
+codegen/handlers/object_split/main.k	attrs.handlers	panic.crash,drv.cli
+codegen/handlers/object_symbols.k	attrs.handlers	drv.cli
+codegen/handlers/object_weak_coff.k	attrs.handlers	link.coff
 codegen/handlers/oom_handler_never_returns_run.k	attrs.handlers	alloc.create
 codegen/handlers/oom_handler_run.k	attrs.handlers	alloc.create
 codegen/handlers/signal_fault_run.k	attrs.handlers	panic.crash

@@ -6499,8 +6499,8 @@ pub class LowerTargets {
         return "kairo_" + LangAttrs::handler_word(k) + "_handler"
     }
 
-    /// Defined for every Kairo file of a program some file of which writes
-    /// handler `k`'s attribute (PreprocessorOptions::handlers_set); the
+    /// Defined for every Kairo file of a program that has handler `k`
+    /// (PreprocessorOptions::handlers_set says how that is known); the
     /// builtin library tests it with `defined!` and calls handler_symbol.
     pub static fn handler_set_macro(k: HandlerKind) -> string {
         match k {

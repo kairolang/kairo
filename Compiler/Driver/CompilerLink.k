@@ -50,6 +50,7 @@ import Driver::BatchResult::BatchResult
 import Driver::CompilerCache
 import Driver::CompilerInstance::CompilerInstance
 import Driver::CompilerNative
+import Driver::CompilerSetup
 import Driver::InputKinds::{
     InputClass,
     classify_input,
@@ -724,7 +725,9 @@ extend CompilerInstance {
     /// the same walk and for the same reason: the builtin library calls the
     /// program's `@handler(oom)`, `@handler(crash)` or `@handler(signal)` only
     /// in a build that defines the kind's macro, and every TU must agree. On
-    /// with a -D naming the macro, else when a file the inputs reach writes
+    /// with a -D naming the macro, or, for crash and signal, when a linked
+    /// object or archive defines the handler's symbol (LinkABI::program_attrs;
+    /// a `-l` library is not opened), else when a file the inputs reach writes
     /// the attribute at file scope. One inside an `eval if` is not counted:
     /// whether its branch is taken is not known here, and the macro defined
     /// for a handler no file then defines is an undefined symbol at the
@@ -735,8 +738,8 @@ extend CompilerInstance {
     /// The scan reads the import graph the preprocessor would walk, which is
     /// the whole program under --emit-scope=graph; under inputs (kcc -c) it
     /// is only this run's share, and a file set apart needs the flag (a -D
-    /// for a handler). The ABI note check at the link catches a build that
-    /// forgot the allocator's.
+    /// for a handler): the link reads the objects, a compile cannot. The ABI
+    /// note check at the link catches a build that forgot the allocator's.
     priv fn _settle_global_allocator(self) {
         var *pp = &self.invocation()->pp
         // Bit 0 the allocator's macro, bit 1 + k handler k's.
@@ -764,7 +767,19 @@ extend CompilerInstance {
             }
         }
 
-        var found = hand
+        var triple          = self._effective_triple()
+        var syms:  [string]
+        for var k: u8 = 0; k < (HandlerKind::COUNT as u8); ++k {
+            syms.push(
+                LinkABI::c_symbol(
+                    triple,
+                    LowerTargets::handler_symbol(k as HandlerKind),
+                ),
+            )
+        }
+
+        var oom:  u8 = (2 as u8) << (HandlerKind::Oom as u8)
+        var found    = hand
         if pp->global_allocator_set {
             found |= 1
         }
@@ -798,13 +813,16 @@ extend CompilerInstance {
                     break
                 }
 
-                // An object of a file that set it (its ABI note says so): a
+                // An object of a file that set the allocator (its ABI note
+                // says so) or that defines a handler (its symbol table): a
                 // link of separately built objects needs the library built
-                // with the define as much as a graph build does.
+                // with the define as much as a graph build does. Never the
+                // oom macro: oom_retry is `-> !` without it and returns with
+                // it, under one symbol, so an object compiled without it runs
+                // past the call into undefined code. Only a define given to
+                // every part keeps the two apart.
                 if k->cls == InputClass::LinkInput {
-                    if LinkABI::sets_global_allocator(k->path) {
-                        found |= 1
-                    }
+                    found |= LinkABI::program_attrs(k->path, syms) & ~oom
 
                     continue
                 }

@@ -1093,9 +1093,10 @@ def _find_llvm_tool(name):
             return plain
     return None
 
+# %llvm-ar (feature llvm-ar) is found the same way, for tests that need an archive.
 # llvm-dwarfdump's feature is `dwarfdump` (the debug-info tests, Tests/debugger).
 for _tool, _sub, _feat in (("llvm-objdump", "%objdump", "llvm-objdump"), ("llvm-nm", "%nm", "llvm-nm"),
-                           ("llvm-dwarfdump", "%dwarfdump", "dwarfdump")):
+                           ("llvm-dwarfdump", "%dwarfdump", "dwarfdump"), ("llvm-ar", "%llvm-ar", "llvm-ar")):
     _p = _find_llvm_tool(_tool)
     if _p:
         config.available_features.add(_feat)

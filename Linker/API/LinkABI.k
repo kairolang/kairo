@@ -31,6 +31,9 @@
 ///     An object with no note (C, C++, or Kairo code that uses no
 ///     convention) is never part of the comparison.
 ///
+///     The same reader tells the driver which program handlers an object
+///     defines (program_attrs).
+///
 ///     In a native object the note is found by its bytes rather than by
 ///     parsing the object format: one scan reads ELF, Mach-O and COFF
 ///     objects alike. Bitcode (clang's -flto, `kcc -c -emit-llvm`) packs
@@ -51,14 +54,20 @@ ffi "c++" import "Native/Types.hh" // sref
 ffi "c++" import "llvm/ADT/SmallString.h"
 ffi "c++" import "llvm/ADT/StringRef.h"
 ffi "c++" import "llvm/ADT/Twine.h"
+ffi "c++" import "llvm/BinaryFormat/Magic.h"
 ffi "c++" import "llvm/Bitcode/BitcodeReader.h"
 ffi "c++" import "llvm/IR/Constants.h"
 ffi "c++" import "llvm/IR/GlobalVariable.h"
 ffi "c++" import "llvm/IR/LLVMContext.h"
 ffi "c++" import "llvm/IR/Module.h"
 ffi "c++" import "llvm/Object/Archive.h"
+ffi "c++" import "llvm/Object/COFF.h"
+ffi "c++" import "llvm/Object/IRObjectFile.h"
+ffi "c++" import "llvm/Object/ObjectFile.h"
+ffi "c++" import "llvm/Support/raw_ostream.h"
 ffi "c++" import "llvm/Support/Error.h"
 ffi "c++" import "llvm/Support/MemoryBuffer.h"
+ffi "c++" import "llvm/TargetParser/Triple.h"
 ffi "c++" import "system_error"
 ffi "c++" import "vector"
 
@@ -171,12 +180,14 @@ pub class LinkABI {
     static fn check(const job: LinkJob, @inout msgs: [LinkMessage]) {
         var notes:  [AbiNote]
         var allocs: [AllocNote]
+        var none:   [string]
+        var defs:   u8          = 0
         for const *o in job.objects {
-            LinkABI::_scan(*o, &notes, &allocs)
+            LinkABI::_scan(*o, &notes, &allocs, none, &defs)
         }
 
         for const *o in job.lazy_objects {
-            LinkABI::_scan(*o, &notes, &allocs)
+            LinkABI::_scan(*o, &notes, &allocs, none, &defs)
         }
 
         LinkABI::_check_global_allocator(allocs, &msgs)
@@ -208,21 +219,43 @@ pub class LinkABI {
         }
     }
 
-    /// true when an object (or archive) at `path` was compiled from a file
-    /// that sets the global allocator (a record with flag 2): a link of
-    /// objects alone learns the program's allocator is set from this, and
-    /// takes the cached library built to match.
-    pub static fn sets_global_allocator(const path: string) -> bool {
+    /// What the object or archive at `path` says of the whole program, for
+    /// a link that may see none of the source. Bit 0: some file of it was
+    /// compiled setting the global allocator (a record with flag 2). Bit
+    /// 1 + i: it defines the C symbol `handlers[i]`, spelled as the target's
+    /// symbol tables spell it.
+    ///
+    /// An archive member that defines one counts, pulled or not: once the
+    /// program is built to call a handler, that call pulls the member in. A
+    /// COFF or Mach-O link finds the member through the archive's own table,
+    /// so one the table leaves out ends that link with an undefined symbol. A
+    /// shared library's handler does not count, it belongs to that library's
+    /// own program. An input LLVM cannot read as an object or bitcode says
+    /// nothing; lld reports it.
+    pub static fn program_attrs(const path: string, const handlers: [string]) -> u8 {
         var notes:  [AbiNote]
         var allocs: [AllocNote]
-        LinkABI::_scan(path, &notes, &allocs)
+        var out:    u8          = 0
+        LinkABI::_scan(path, &notes, &allocs, handlers, &out)
         for *a in allocs {
             if (a->flags & ABI_ALLOC_SETS_GLOBAL) != 0 {
-                return true
+                out |= 1
             }
         }
 
-        return false
+        return out
+    }
+
+    /// The C function `name` as an object of `triple` spells it: Mach-O and
+    /// 32-bit x86 COFF put an underscore before a C name.
+    pub static fn c_symbol(const triple: string, const name: string) -> string {
+        var tt = llvm::Triple(llvm::Triple::normalize(kairo::sref(triple)))
+        if tt.isOSBinFormatMachO()
+            || (tt.isOSBinFormatCOFF() && tt.getArch() == llvm::Triple::x86) {
+            return "_" + name
+        }
+
+        return name.copy()
     }
 
     /// true when the object (or archive) at `path` carries any Kairo ABI
@@ -232,7 +265,9 @@ pub class LinkABI {
     pub static fn carries_note(const path: string) -> bool {
         var notes:  [AbiNote]
         var allocs: [AllocNote]
-        LinkABI::_scan(path, &notes, &allocs)
+        var none:   [string]
+        var defs:   u8          = 0
+        LinkABI::_scan(path, &notes, &allocs, none, &defs)
         return notes.size() > 0 || allocs.size() > 0
     }
 
@@ -272,9 +307,14 @@ pub class LinkABI {
     }
 
     /// Appends each well-formed note in `path` to `out`, and each
-    /// global-allocator record to `allocs`. An unreadable input is lld's
-    /// to report, not this check's.
-    priv static fn _scan(const path: string, @inout out: [AbiNote], @inout allocs: [AllocNote]) {
+    /// global-allocator record to `allocs`; sets in `defs` the bit of each
+    /// of `handlers` it defines (program_attrs). An unreadable input is
+    /// lld's to report, not this check's.
+    priv static fn _scan(const path:     string,
+                         @inout out:     [AbiNote],
+                         @inout allocs:  [AllocNote],
+                         const handlers: [string],
+                         @inout defs:    u8) {
         var mb = llvm::MemoryBuffer::getFile( // IsText, RequiresNullTerminator
             llvm::Twine(kairo::sref(path)),
             false,
@@ -287,20 +327,23 @@ pub class LinkABI {
 
         var ref = mb.get()->getMemBufferRef()
         if ref.getBuffer().starts_with(kairo::sref("!<arch>\n"))
-            && LinkABI::_scan_archive(path, ref, &out, &allocs) {
+            && LinkABI::_scan_archive(path, ref, &out, &allocs, handlers, &defs) {
             return
         }
 
         LinkABI::_scan_buffer(path, ref, &out, &allocs)
+        defs |= LinkABI::_defined(ref, handlers)
     }
 
     /// _scan_buffer over each member of the archive `ref`, reported under
     /// the archive's `path`. False when LLVM cannot read it as an archive:
     /// the caller scans it whole.
-    priv static fn _scan_archive(const path:    string,
-                                 ref:           llvm::MemoryBufferRef,
-                                 @inout out:    [AbiNote],
-                                 @inout allocs: [AllocNote]) -> bool {
+    priv static fn _scan_archive(const path:     string,
+                                 ref:            llvm::MemoryBufferRef,
+                                 @inout out:     [AbiNote],
+                                 @inout allocs:  [AllocNote],
+                                 const handlers: [string],
+                                 @inout defs:    u8) -> bool {
         var ar = llvm::object::Archive::create(ref)
         if !(ar as bool) {
             llvm::consumeError(ar.takeError())
@@ -319,6 +362,7 @@ pub class LinkABI {
             }
 
             LinkABI::_scan_buffer(path, cb.get(), &out, &allocs)
+            defs |= LinkABI::_defined(cb.get(), handlers)
         }
 
         // a member past a malformed header is lld's to report
@@ -385,6 +429,106 @@ pub class LinkABI {
                 )
             }
         }
+    }
+
+    /// Bit 1 + i for each `handlers[i]` that the relocatable object or
+    /// bitcode `ref` defines with external linkage (weak and hidden count,
+    /// a reference does not).
+    priv static fn _defined(ref: llvm::MemoryBufferRef, const handlers: [string]) -> u8 {
+        // almost no object names one: a byte search before any parse. The
+        // string tables of all four formats and of bitcode hold names whole
+        var buf   = ref.getBuffer()
+        var named = false
+        for const *h in handlers {
+            named = named || buf.contains(kairo::sref(*h))
+        }
+
+        if !named {
+            return 0
+        }
+
+        // ctx outlives the module read from it: declared first. Passed only
+        // for bitcode: given one, LLVM reads the bitcode section of a native
+        // object (fat LTO, -fembed-bitcode) in place of its symbol table, and
+        // after a relocatable link that section covers some of the inputs
+        var ctx: llvm::LLVMContext
+        var cx:  unsafe *llvm::LLVMContext = &null
+        if llvm::isBitcode(buf.bytes_begin(), buf.bytes_end()) {
+            cx = unsafe &ctx
+        }
+
+        var sf = llvm::object::SymbolicFile::createSymbolicFile(
+            ref,
+            llvm::identify_magic(buf),
+            cx,
+        )
+
+        if !(sf as bool) {
+            llvm::consumeError(sf.takeError())
+            return 0
+        }
+
+        // relocatables and bitcode only: a shared library or an import
+        // library's member is another image's
+        var unsafe *file = sf.get().get()
+        var unsafe *obj  = llvm::dyn_cast<llvm::object::ObjectFile>(file)
+        if obj != &null {
+            if !obj->isRelocatableObject() {
+                return 0
+            }
+        } else if llvm::dyn_cast<llvm::object::IRObjectFile>(file) == &null {
+            return 0
+        }
+
+        var unsafe *coff    = llvm::dyn_cast<llvm::object::COFFObjectFile>(file)
+        var        out:  u8 = 0
+        for s in file->symbols() {
+            // one unreadable symbol is an unreadable table, and a damaged ELF
+            // header can give it 2^59 entries, each failing here
+            var flags = s.getFlags()
+            if !(flags as bool) {
+                llvm::consumeError(flags.takeError())
+                break
+            }
+
+            var f     = flags.get()
+            var undef = (f & (llvm::object::BasicSymbolRef::SF_Undefined as u32)) != 0
+            // a COFF weak external is defined when its default symbol lies in
+            // a section, whatever LLVM's flag says: a weak reference's default
+            // is the absolute 0
+            if coff != &null {
+                var unsafe *weak = coff->getCOFFSymbol(s.getRawDataRefImpl()).getWeakExternal()
+                if weak != &null {
+                    var dflt = coff->getSymbol(weak->TagIndex.value())
+                    if !(dflt as bool) {
+                        llvm::consumeError(dflt.takeError())
+                        continue
+                    }
+
+                    undef = dflt.get().getSectionNumber() <= 0
+                }
+            }
+
+            if undef || (f & (llvm::object::BasicSymbolRef::SF_Global as u32)) == 0 {
+                continue
+            }
+
+            var name: llvm::SmallString<64>
+            var os                          = llvm::raw_svector_ostream(&name)
+            var err                         = s.printName(&os)
+            if err as bool {
+                llvm::consumeError(std::move(err))
+                continue
+            }
+
+            for var i: usize = 0; i < handlers.size(); ++i {
+                if name.str() == kairo::sref(handlers[i]) {
+                    out |= (2 as u8) << (i as u8)
+                }
+            }
+        }
+
+        return out
     }
 
     /// true when `buf` holds the record magic at some bit offset. Bitcode
