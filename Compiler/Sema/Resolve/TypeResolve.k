@@ -265,6 +265,7 @@ import Sema::Resolve::GenericArgs::GenericArgs
 import Sema::Resolve::ImportResolution::{
     QualifiedHead,
     qualified_head,
+    report_anchored_pin,
 }
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::{
@@ -4877,7 +4878,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         // `self::util::T`: a file beside this one, when the walk found one;
         // otherwise `self` is the enclosing type, as `Self`.
         if utk == TokenKind::KwSelf && n > 1 {
-            q = self._qualified_type_head(ct, n)
+            q = self._qualified_type_head(ct, n, &mods)
         }
 
         if q.decl != &null {
@@ -4999,7 +5000,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                     }
 
                     if !r.found() && !rooted && n > 1 {
-                        q = self._qualified_type_head(ct, n)
+                        q = self._qualified_type_head(ct, n, &mods)
                         if q.decl != &null {
                             head       = q.decl
                             first_step = q.count
@@ -6831,8 +6832,12 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// module path as written and what shortening it to the module's own
     /// name deletes (T asks only for a head nothing else names, so that
     /// name is a type's only when the file declares one, which the lint's
-    /// file-scope check sees).
-    priv fn _qualified_type_head(self, ct: *ChainType, n: usize) -> QualifiedHead {
+    /// file-scope check sees). Every file of a module several files pin
+    /// goes into `mods`, which the walk searches as one module.
+    priv fn _qualified_type_head(self,
+                                 ct:          *ChainType,
+                                 n:           usize,
+                                 @inout mods: [*DeclContext]) -> QualifiedHead {
         var segs: [string]
         for var i: usize = 0; i < n; ++i {
             var *seg = ct->segments.get(i)
@@ -6846,6 +6851,14 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         var q = qualified_head(self.sc, segs)
         if q.decl == &null {
             return q
+        }
+
+        report_anchored_pin(self.sc, q, ct->segments.get(0)->name->range)
+        if q.decls.size() > 1 {
+            var have = llvm::DenseSet<u64>()
+            for *d in q.decls {
+                NameLookup::module_scopes_once(*d, &have, &mods)
+            }
         }
 
         var *seg0 = ct->segments.get(0)

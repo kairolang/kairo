@@ -37,6 +37,7 @@ ffi "c++" import "Native/Types.hh"
 import Lexer::Immediate::{
     Immediate,
     ImmediateTable,
+    string_chain_bytes,
 }
 import Location::SourceManager::SourceManager
 import Location::SourceRange::SourceRange
@@ -384,6 +385,37 @@ pub class TokenText {
         }
 
         return (*TokenText::resolve(tok, tcm).get_text()).copy()
+    }
+
+    /// what string literal `tok` stands for: its parts joined, escapes
+    /// decoded, a raw part as written. Any other token is its spelling.
+    pub static fn value(tok: Token, tcm: *TokenCacheManager) -> string {
+        var u = unwrap_expansion(tok, tcm)
+        if u.kind != TokenKind::LitString
+            || u.tbl == &null
+            || u.imm >= (MacroSentinel::Threshold as u32) {
+            return TokenText::spelling(tok, tcm)
+        }
+
+        var *tbl        = unwrap!(u.tbl)
+        var bytes: [u8]
+        if !string_chain_bytes(
+            tbl,
+            u.sm,
+            tbl->get<Immediate::StringData>(u.imm),
+            &bytes,
+        ) {
+            return TokenText::spelling(tok, tcm)
+        }
+
+        if bytes.size() == 0 {
+            return ""
+        }
+
+        return string::from_bytes_unchecked(
+            unsafe (unwrap!(bytes.data()) as *const u8),
+            bytes.size(),
+        )
     }
 
     /// raw source slice for a RANGE (not a token).

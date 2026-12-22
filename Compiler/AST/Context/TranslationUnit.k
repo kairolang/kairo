@@ -232,7 +232,9 @@ pub class ParentRef {
 /// One resolved import edge for this TU, in declaration order. Written ONLY by
 /// the PP walk (FileImportIndex), read by the parser disambig fallback (Full
 /// mode) and by Sema/ImportResolution. `target_fid` mirrors `decl`'s
-/// `resolved_fid`: the source-module file the edge points at (0 = ffi/unres).
+/// `resolved_fid`: the source-module file the edge points at (0 = ffi/unres);
+/// an import of a module several files pin has one more edge, with the same
+/// `decl`, to each of the other files.
 /// alias / items / wildcard / visibility all live on the node, not here.
 pub struct ImportEdge {
     pub var target_fid: u32          = 0
@@ -250,6 +252,7 @@ pub struct DeferredMacroError {
     pub var written: SourceRange ///< the invocation as written; differs from `site` inside an expansion.
     pub var code:    u32 ///< the DiagID reported: R013E, or R010E / R010W / R010N.
     pub var message: string ///< a compile_* macro's message; "" for R013E, whose text names the macro.
+    pub var value:   string ///< what `message`, a literal's spelling, stands for (TokenText::value).
     /// The `{` of each `eval if` branch around it, outermost first, where
     /// it is spelled (ConditionalStmt::then_brace): names the branch when
     /// `site` cannot, in a chain a macro made.
@@ -477,10 +480,10 @@ pub class TranslationUnit derives DeclContext {
     pub var panic_sites: [PanicSiteRec]
 
     /// The path of this file's bare `module a::b` declaration, one token per
-    /// segment, or empty. Recorded by the parser in any file; read by
-    /// ModulePinCheck, whose pin_allowed decides where one may appear. In a
-    /// module.k it pins the directory as library `a::b`, and the resolver
-    /// reads that from the file itself, before any parse
+    /// segment, or empty. Recorded by the parser in any file; checked by
+    /// ModulePinCheck. In a module.k it pins the directory as library
+    /// `a::b`; in any other file it is the file's module path. The resolver
+    /// reads it from the file itself, before any parse
     /// (ImportProbe::read_module_pin). `pin_range` spans the declaration.
     pub var pin_segments: ArenaList<Token>
     pub var pin_range:    SourceRange      = SourceRange::invalid()

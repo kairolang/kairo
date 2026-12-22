@@ -612,8 +612,13 @@ pub class PPWalker {
     /// With `qualified`, the import is of a module the file names by that
     /// full path without importing it (DepGraph::qualified): a plain one
     /// that binds no name, for the edge, and that N and T match the path
-    /// against (ImportDecl::qualified_path).
-    fn add_implicit_import(self, target: u32, const qualified: string = "") {
+    /// against (ImportDecl::qualified_path). `extras`, the module's other
+    /// files when several pin it, get an edge of the same import each, as a
+    /// written import's do.
+    fn add_implicit_import(self,
+                           target:          u32,
+                           const qualified: string = "",
+                           extras:          *const [u32]? = null) {
         var rng = SourceRange::invalid()
         if !is_null_addr(self._sm) {
             var loc = self._sm->get_loc(self._fid, 0)
@@ -632,6 +637,14 @@ pub class PPWalker {
         edge.target_fid = target
         edge.decl       = id
         self._tu->import_edges.push(edge)
+        if extras != &null {
+            for const *more in *unwrap!(extras) {
+                var e2 = ImportEdge{}
+                e2.target_fid = *more
+                e2.decl       = id
+                self._tu->import_edges.push(e2)
+            }
+        }
     }
 
     // Not transferable: it owns its output, sources and tracker and is addressed by the parsers it drives; a copy would free them twice.
@@ -2327,6 +2340,14 @@ pub class PPWalker {
             edge.target_fid = target_fid
             edge.decl       = id
             self._tu->import_edges.push(edge)
+
+            // a pinned module's other files: one decl, an edge to each
+            for *more in self._imports->extra_fids {
+                var e2 = ImportEdge{}
+                e2.target_fid = *more
+                e2.decl       = id
+                self._tu->import_edges.push(e2)
+            }
         }
 
         self._skip_semicolon()
@@ -4138,13 +4159,18 @@ pub class PPWalker {
 
     /// `code` at `inv`, inside an `eval if` branch only Sema decides: filed
     /// for EvalIfFolding, which reports it if the branch is kept.
-    priv fn _defer_to_sema(self, inv: *Self::InvocationInfo, code: DiagID, const message: string) {
+    priv fn _defer_to_sema(self,
+                           inv:           *Self::InvocationInfo,
+                           code:          DiagID,
+                           const message: string,
+                           const value:   string = "") {
         var late = DeferredMacroError{}
         late.site    = self._inv_site(inv)
         late.name    = inv->name.range
         late.written = inv->range
         late.code    = code as u32
         late.message = message.copy()
+        late.value   = value.copy()
         for *b in self._branch_braces {
             late.branches.push(*b)
         }
@@ -5055,9 +5081,11 @@ pub class PPWalker {
         }
 
         var message = string()
+        var value   = string()
 
         for var i: usize = 0; i < args[0]->size(); ++i {
             message += self._builtin_token_text(args[0]->get(i))
+            value += TokenText::value(*args[0]->get(i), self._tcm)
         }
 
         var code =      if (level == DiagSeverity::Error) => (DiagID::R010E)
@@ -5067,7 +5095,7 @@ pub class PPWalker {
         // In a branch only Sema decides, the diagnostic belongs to the
         // branch: Sema reports it if the branch is kept.
         if self._undecided() && !is_null_addr(self._tu) {
-            self._defer_to_sema(invoke, code, message)
+            self._defer_to_sema(invoke, code, message, value)
             return out
         }
 

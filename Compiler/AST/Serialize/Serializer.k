@@ -194,6 +194,7 @@ fn io_deferred_macro_error(ar: *ASTArchive, e: *DeferredMacroError) {
     ar->range(&e->written)
     ar->num32(&e->code)
     ar->str(&e->message)
+    ar->str(&e->value)
     var nb = ar->len_(e->branches.size())
     for var k: usize = 0; k < nb; ++k {
         var r = if (ar->reading()) => (SourceRange::invalid()) else => e->branches[k]

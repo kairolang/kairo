@@ -859,10 +859,9 @@ pub class ASTParse
     /// consumes a bare `module a::b` pin and records its path on the TU.
     ///
     /// Recorded, not acted on: what the pin MEANS is the resolver's
-    /// (ImportProbe reads module.k's first declaration itself, without
-    /// a parse), and WHERE it may appear is ModulePinCheck::pin_allowed's
-    /// (module.k only, today). Accepted in every file all the same, so
-    /// that rule can change without touching the parser. Only the
+    /// (ImportProbe reads a file's first declaration itself, without
+    /// a parse), and whether it stands where it counts is
+    /// ModulePinCheck's. Only the
     /// first pin of a file is kept; the range of a second is kept
     /// for ModulePinCheck to report.
     priv fn _parse_module_pin(self) {

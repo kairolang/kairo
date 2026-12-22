@@ -1141,9 +1141,15 @@ pub fn worker_main(const args: [string]) -> i32 {
     if as_module {
         // Where EmitCXXHeader put the entry's header under --emit-headers,
         // by the emitter's own rule.
+        var *imp = unwrap!(ci->imp())
+        var stem = ""
+        if imp->pins_itself(Path(inputs[0])) {
+            stem = Path::stem_of(inputs[0])
+        }
+
         w.field(
             SK_HEADER,
-            header_path_of(unwrap!(ci->imp())->input_module_path(Path(inputs[0]))),
+            header_path_of(imp->input_module_path(Path(inputs[0])), stem),
         )
 
         w.field_int(SK_ERRORS, collector->errors as i64)

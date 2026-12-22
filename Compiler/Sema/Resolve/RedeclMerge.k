@@ -2673,6 +2673,26 @@ pub class RedeclMerge {
         return true
     }
 
+    /// `a` and `b`, of two files of one module several files pin, are one
+    /// function defined twice: both have a body, and the signature and the
+    /// bounds agree. So is a pair of one `where` group, guarded on either
+    /// side: the group's one dispatcher is built from one file's members.
+    /// Overloads, and a declaration in one file defined in the other, are
+    /// not.
+    pub fn defined_twice(self,
+                         a: *Declarations::FunctionDecl,
+                         b: *Declarations::FunctionDecl) -> bool {
+        if !a->has_body() || !b->has_body() {
+            return false
+        }
+
+        if !self._same_signature(a, b) && !self._alpha_same(a, b) {
+            return false
+        }
+
+        return a->has_where() || b->has_where() || self._bounds_differ(a, b).is_empty()
+    }
+
     /// `op as`: the one operator whose return type is part of its identity.
     priv fn _is_conversion(self, f: *Declarations::FunctionDecl) -> bool {
         return f->is_operator && OperatorFacts::op_kind(f) == TokenKind::KwAs

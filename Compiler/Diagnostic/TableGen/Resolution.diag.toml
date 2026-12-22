@@ -1647,11 +1647,18 @@ group = "imports"
     explain = """
     # misplaced `module` pin
 
-    a bare `module name` declaration names the directory as a library. it is read only from the first declaration of a module.k, and at most once.
+    a bare `module name` declaration is read only from the first declaration of a file, and at most once. in a module.k it names the directory as a library; in any other file it is the file's module path, which several files may share. inside a library that path starts with the library's name.
+
+    ## example
+
+    ```kairo
+    // geometry/module.k is `module geo`; in geometry/extra.k:
+    module shapes    // not under `geo`
+    ```
 
     ## how to fix
 
-    keep one bare `module` declaration, first in the module.k; use the block form elsewhere.
+    keep one bare `module` declaration, first in the file; inside a library, start its path with the library's name (`module geo::shapes`).
     """
 
 [R065]

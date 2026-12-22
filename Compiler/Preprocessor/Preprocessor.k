@@ -665,7 +665,11 @@ pub class PreProcessor {
         var qit = self._qualified.get(fid)
         if qit != null {
             for var i: usize = 0; i < qit->size(); ++i {
-                walker->add_implicit_import((*qit)[i].fid, (*qit)[i].path)
+                walker->add_implicit_import(
+                    (*qit)[i].fid,
+                    (*qit)[i].path,
+                    &(*qit)[i].extra_fids,
+                )
             }
         }
 
@@ -1225,6 +1229,10 @@ pub class PreProcessor {
                 var m = QualifiedModule{}
                 m.fid  = (*q)[i].fid
                 m.path = (*q)[i].path.copy()
+                for const *f in (*q)[i].extra_fids {
+                    m.extra_fids.push(*f)
+                }
+
                 self._qualified[fid].push(m)
             }
         }

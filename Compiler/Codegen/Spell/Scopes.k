@@ -56,6 +56,7 @@ import AST::Node::Types::{
     NullableType,
 }
 import AST::OperatorFacts::OperatorFacts
+import AST::VisibilityFacts::pin_stem
 import AST::ZeroSized::{
     ZstVerdict,
     zst_verdict,
@@ -373,7 +374,8 @@ extend Speller {
 
     /// A hoisted local's namespace-scope name (LowerTargets::local_decl),
     /// from the position of its own name: the same in every TU, since it is
-    /// a fact about the source alone.
+    /// a fact about the source alone. A pinned file's stem is in it
+    /// (pin_stem).
     priv fn _local_leaf(self, d: *Decl?, const nm: string) -> string {
         var *r? = Speller::rep(d)
         var at  = DeclFacts::decl_name_tok(r).range.start
@@ -386,7 +388,12 @@ extend Speller {
         }
 
         var lc = sm->get_line_col(at)
-        return LowerTargets::local_decl(nm, lc.line as u32, (lc.column as u32))
+        return LowerTargets::local_decl(
+            nm,
+            lc.line as u32,
+            lc.column as u32,
+            pin_stem(Speller::tu_of(r)),
+        )
     }
 
     /// The module path of a TU as strings: root name + directories + file.
@@ -810,8 +817,15 @@ extend Speller {
     /// `__kairo_ext_<X>__if__<paths>`: it is defined only in the
     /// translation units that use it, and the unconditional scope of the
     /// same target must be one text in all of them.
+    ///
+    /// The struct holds one file's blocks (EmitPlan::_scope_for), so a file
+    /// that pins its module path has its stem in the name: another file of
+    /// the module may extend the same target.
     fn ext_scope_name(self, x: *Declarations::ExtensionDecl) -> string {
-        var base = self._ext_scope_base(x)
+        var base = self._ext_scope_base(x) + LowerTargets::in_file(
+            pin_stem(Speller::tu_of(x)),
+        )
+
         if x->gate != &null {
             return base + "__if__" + unwrap!(x->gate)->scope
         }

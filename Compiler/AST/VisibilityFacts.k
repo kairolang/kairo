@@ -65,7 +65,11 @@ import AST::Node::Casting::{
 import AST::Node::Declarations
 import Config::ResourceLayout::ResourceLayout
 import Resolution::ImportProbe::ImportResolver
-import Resolution::SearchRoot::module_dir_at_or_above
+import Resolution::ModulePath::cxx_segment_of
+import Resolution::SearchRoot::{
+    module_dir_at_or_above,
+    pin_names_library,
+}
 import Support::FileIO::Path::Path
 import Support::NullAddr::is_null_addr
 
@@ -148,6 +152,30 @@ pub fn stamp_tu_visibility(tu: *TranslationUnit?) {
                      ))
                      else => ""
     tu->vis_stamped = true
+}
+
+/// The file stem, as a C++ identifier, of a TU whose own `module a::b` pin
+/// is its module path; "" for every other. Other files may pin the same
+/// path, so what is named by module path alone (a header, an object, a
+/// record, a generated name in the module's namespace) carries the stem
+/// too. Two files pinning one path with one stem are R018E.
+pub fn pin_stem(tu: *TranslationUnit?) -> string {
+    if tu == &null
+        || tu->pin_segments.size() == 0
+        || is_null_addr(tu->ctx)
+        || is_null_addr(tu->ctx->sm) {
+        return ""
+    }
+
+    var file = tu->ctx->sm->get_filename(tu->fid)
+    return if (pin_names_library(file)) => ("") else => cxx_segment_of(Path::stem_of(file))
+}
+
+/// What follows a module path in a key that must name one file: `@<stem>`
+/// for a file that pins its path (pin_stem), else "".
+pub fn pinned_key(tu: *TranslationUnit?) -> string {
+    var stem = pin_stem(tu)
+    return if (stem.is_empty()) => ("") else => "@" + stem
 }
 
 /// `tu`'s module directory, or "" when it is in no module.

@@ -4519,8 +4519,24 @@ pub class LowerTargets {
     /// Two functions' locals of one name, two in sibling blocks, and an
     /// overload pair in one body each get their own, and the name is a
     /// function of the source alone, the same in every TU that spells it.
-    pub static fn local_decl(const name: string, line: u32, col: u32) -> string {
-        return f"__kairo_local_{line}_{col}_{name}"
+    ///
+    /// `stem`, of a file that pins its module path (VisibilityFacts::
+    /// pin_stem), goes in as `f<size>_<stem>` right after the column: another
+    /// file of the module may declare the same name at the same position, and
+    /// an untagged name has `_` there.
+    pub static fn local_decl(const name: string,
+                             line:       u32,
+                             col:        u32,
+                             const stem: string = "") -> string {
+        var tag = if (stem.is_empty()) => ("") else => f"f{stem.size()}_{stem}"
+        return f"__kairo_local_{line}_{col}{tag}_{name}"
+    }
+
+    /// What a generated name that is not positional ends with in a file that
+    /// pins its module path (VisibilityFacts::pin_stem), so two files of one
+    /// module never generate one name; "" for an empty `stem`.
+    pub static fn in_file(const stem: string) -> string {
+        return if (stem.is_empty()) => ("") else => "__in__" + stem
     }
 
     /// `__kairo_mspec_<line>_<col>_<name>`: an extension member that
@@ -4629,8 +4645,27 @@ pub class LowerTargets {
                 continue
             }
 
+            // a pinned file's tag, `f<size>_<stem>`
+            var file        = ""
+            var tagged: u32 = 0
+            if k == 0 && name.data()[at] == ('f' as u8) {
+                at += 1
+                if !LowerTargets::_number(name, &at, &tagged)
+                    || at + 1 + (tagged as usize) >= name.size() {
+                    continue
+                }
+
+                file = name[at + 1..at + 1 + (tagged as usize)].copy()
+                at += 1 + (tagged as usize)
+            }
+
             var nm = name[at + 1..].copy()
-            var back = if (k == 0) => (LowerTargets::local_decl(nm, line, col))
+            var back = if (k == 0) => (LowerTargets::local_decl(
+                           nm,
+                           line,
+                           col,
+                           file,
+                       ))
                        else => LowerTargets::member_spec(nm, line, col)
             if back == name {
                 return nm

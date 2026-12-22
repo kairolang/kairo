@@ -174,7 +174,6 @@ import AST::Node::PrimaryExpressions::{
     ChainExpr,
     IntegerLiteralExpr,
     NamedIdentExpr,
-    StringLiteralExpr,
 }
 import AST::Node::Program::{
     TopLevelItem,
@@ -227,7 +226,6 @@ import Sema::Type::LaneRules::{
 }
 import Sema::Type::TargetFeatures::this_file_line_adds
 import Sema::Type::TypeUtil::TypeUtil
-import Support::FlagSet::FlagSet
 import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import Token::TokenKind::TokenKind
@@ -759,7 +757,13 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             return true
         }
 
-        var *sa  = self._instance_stmt(entry->site, entry->code, entry->message)
+        var error = entry->code == (DiagID::R010E as u32)
+        var *sa = self._instance_stmt(
+            entry->site,
+            entry->code,
+            if (error) => (entry->value.copy()) else => entry->message.copy(),
+        )
+
         var body = ListBuilder<*Stmt>(self.sc->ctx)
         body.push(sa)
         for var k: usize = 0; k < branch->body.size(); ++k {
@@ -767,9 +771,9 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         }
 
         body.freeze_into(&branch->body)
-        if entry->code == (DiagID::R010E as u32) {
+        if error {
+            sa->message = sa->report
             sa->report  = &null
-            sa->message = self._message_literal(entry->written, entry->message)
         }
 
         return true
@@ -923,55 +927,6 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         }
 
         return if (hits == 1) => (found) else => braced
-    }
-
-    /// The literal a compile_error! was written with, as the message of an
-    /// `eval assert`: its source range inside `written`, the invocation
-    /// as written, found by `text` (the literal's spelling). The backend
-    /// spells an assertion's message from its source, so the node carries
-    /// no immediate. Null when the text is not spelled there (a message a
-    /// macro argument supplies): the assertion then has no message.
-    priv fn _message_literal(self, written: SourceRange, const text: string) -> *Expr? {
-        if text.size() < 2 {
-            return &null
-        }
-
-        var src = self.ctx->sm->get_text(written)
-        var n   = text.size()
-        if src.size() < n {
-            return &null
-        }
-
-        for var k: usize = 0; k + n <= src.size(); ++k {
-            var same = true
-            for var j: usize = 0; j < n; ++j {
-                if src.data()[k + j] != text.data()[j] {
-                    same = false
-                    break
-                }
-            }
-
-            if !same {
-                continue
-            }
-
-            var r = SourceRange(
-                written.start.with_offset(k as i64),
-                written.start.with_offset((k + n) as i64),
-            )
-
-            var t = Token()
-            t.kind  = TokenKind::LitString
-            t.range = r
-            return StringLiteralExpr::create(
-                self.sc->ctx,
-                r,
-                t,
-                FlagSet<StringLiteralExpr::StringKind, u8>(),
-            )
-        }
-
-        return &null
     }
 
     /// Entry `i` of TranslationUnit::deferred_macro_errors, reported as the

@@ -4,14 +4,14 @@
 /// it means something.
 ///
 ///   \detail
-///     In a module.k the pin names its directory as library `a::b`; the
-///     resolver reads that from the file itself, before any parse
-///     (SearchRoot.k read_module_pin), and only from its FIRST declaration;
-///     this pass checks the parsed pin is that one (pin_counts). Anywhere
-///     else the parser still accepts the form and records it on
-///     TranslationUnit::pin_segments, and THIS pass decides whether that is
-///     allowed. The decision is one function, pin_allowed, so the parser and
-///     the resolver stay out of it (Compiler/Spec/Imports.md, decision A).
+///     In a module.k the pin names its directory as library `a::b`; in any
+///     other file it is the file's module path, which several files may
+///     share (Compiler/Spec/Imports.md#module-pinning). The resolver reads
+///     it from the file itself, before any parse (SearchRoot.k
+///     read_module_pin), and only from its FIRST declaration; this pass
+///     checks the parsed pin is that one (pin_counts), and that a file
+///     inside a library pins a path under the library's name (the
+///     resolver's foreign_pin_library).
 ///
 ///   Phase: VERIFY (pre-N)
 ///
@@ -26,7 +26,10 @@
 
 import AST::Context::TranslationUnit::TranslationUnit
 import Diagnostic::Registry::DiagID
-import Resolution::SearchRoot::read_module_pin_bytes
+import Resolution::SearchRoot::{
+    pin_names_library,
+    read_module_pin_bytes,
+}
 import Sema::SemaContext::SemaContext
 import Support::FileIO::Path::Path
 import Support::NullAddr::is_null_addr
@@ -38,40 +41,21 @@ pub class ModulePinCheck {
         self.sc = sc
     }
 
-    /// whether `tu` may carry its bare `module a::b` pin.
-    ///
-    /// THE rule, and its only home. Today: in a module.k only, the
-    /// one file whose pin has a meaning (it names the directory as a
-    /// library). Elsewhere the meaning is undecided: an error
-    /// keeps every choice open, where accepting it silently would
-    /// make "does nothing" the meaning code starts relying on. The
-    /// alternatives, each a change to this function and the
-    /// diagnostic in run() alone:
-    ///   (b) the pin names the FILE itself: `utils/strings.k` saying
-    ///       `module text` is `utils::text`. Return true here, and
-    ///       canonical_module_path reads the pin for the leaf.
-    ///   (c) it wraps the rest of the file: `module foo` means
-    ///       `module foo { <the rest> }`. Return true here, and the
-    ///       parser opens the block where it records the pin.
-    /// Keyed on the file NAME, as read_module_pin is (module.k
-    /// exactly), so the two can never disagree about which file a
-    /// pin counts in.
-    static fn pin_allowed(tu: *TranslationUnit) -> bool {
-        if tu->pin_segments.size() == 0 {
-            return true
-        }
-
+    /// whether `tu` is a module.k, whose pin names its directory as a
+    /// library. Asked of the resolver's own rule, so the two can never
+    /// disagree about which file a pin names a library in.
+    static fn in_module_k(tu: *TranslationUnit) -> bool {
         if is_null_addr(tu->ctx) || is_null_addr(tu->ctx->sm) {
-            return true
+            return false
         }
 
-        return Path::filename_of(tu->ctx->sm->get_filename(tu->fid)) == "module.k"
+        return pin_names_library(tu->ctx->sm->get_filename(tu->fid))
     }
 
-    /// whether `tu`'s pin is the one the resolver reads: in a file
-    /// where pin_allowed holds, the parser accepts a pin at ANY
-    /// top-level position, but the resolver takes only the file's
-    /// FIRST declaration (read_module_pin), before any parse.
+    /// whether `tu`'s pin is the one the resolver reads: the parser
+    /// accepts a pin at ANY top-level position, but the resolver takes
+    /// only the file's FIRST declaration (read_module_pin), before any
+    /// parse.
     ///
     /// Answered by running that very scanner over the file, not by
     /// re-deriving its rule from the tree: the PP has already
@@ -119,13 +103,17 @@ pub class ModulePinCheck {
             return
         }
 
+        var in_mod = ModulePinCheck::in_module_k(tu)
+
         // A second pin: the parser kept the first, and the second would
         // otherwise vanish. Placeholder code, as below.
         if tu->pin_extra_range.is_valid() {
+            var what = if (in_mod) => ("a file names at most one library, with its first declaration")
+                       else => "a file has one module path, from its first declaration"
             var x = self.sc->diag->report(
                 DiagID::R064E,
                 tu->pin_extra_range.start,
-                "a second bare `module` declaration; a file names at most one library, with its first declaration",
+                "a second bare `module` declaration; " + what,
             )
 
             x.first(tu->pin_extra_range, "second pin")
@@ -134,24 +122,24 @@ pub class ModulePinCheck {
             x.emit()
         }
 
-        if ModulePinCheck::pin_allowed(tu) {
-            if ModulePinCheck::pin_counts(tu) {
-                return
+        var pname = ""
+        for var i: usize = 0; i < tu->pin_segments.size(); ++i {
+            if i > 0 {
+                pname += "::"
             }
 
-            var pname = ""
-            for var i: usize = 0; i < tu->pin_segments.size(); ++i {
-                if i > 0 {
-                    pname += "::"
-                }
+            pname += tu->ctx->get_spelling(*tu->pin_segments.get(i))
+        }
 
-                pname += tu->ctx->get_spelling(*tu->pin_segments.get(i))
-            }
-
+        // Placeholder code: no real code covers where a declaration may
+        // appear by file (verified against Resolution.diag.toml).
+        if !ModulePinCheck::pin_counts(tu) {
+            var why = if (in_mod) => (f"`module {pname}` is not the first declaration of this module.k, so it does not name the directory; a library's name is read from the first declaration only")
+                      else => f"`module {pname}` is not the first declaration of this file, so it is not the file's module path; a pin is read from the first declaration only"
             var m = self.sc->diag->report(
                 DiagID::R064E,
                 tu->pin_range.start,
-                f"`module {pname}` is not the first declaration of this module.k, so it does not name the directory; a library's name is read from the first declaration only",
+                why,
             )
 
             m.first(tu->pin_range, "not the first declaration")
@@ -160,33 +148,46 @@ pub class ModulePinCheck {
             return
         }
 
-        var name = ""
-        for var i: usize = 0; i < tu->pin_segments.size(); ++i {
-            if i > 0 {
-                name += "::"
-            }
-
-            name += tu->ctx->get_spelling(*tu->pin_segments.get(i))
+        if in_mod || is_null_addr(tu->ctx) || is_null_addr(tu->ctx->sm) {
+            return
         }
 
-        // Placeholder code: no real code covers where a declaration may
-        // appear by file (verified against Resolution.diag.toml).
+        var *res? = tu->ctx->resolver
+        if res == &null {
+            return
+        }
+
+        // Inside a library a file's module path is under the library's
+        // name; a pin elsewhere would put the file in another library's
+        // namespace.
+        var lib = res->foreign_pin_library(
+            Path(tu->ctx->sm->get_filename(tu->fid)),
+        )
+
+        if lib.size() == 0 {
+            return
+        }
+
+        var lname = ""
+        for var i: usize = 0; i < lib.size(); ++i {
+            if i > 0 {
+                lname += "::"
+            }
+
+            lname += lib[i]
+        }
+
         var b = self.sc->diag->report(
             DiagID::R064E,
             tu->pin_range.start,
-            f"a bare `module {name}` is only allowed in a module.k, where it names the directory as a library",
+            f"`module {pname}` is not under library '{lname}', which holds this file; inside a library a file pins a path that starts with the library's name",
         )
 
-        b.first(tu->pin_range, "not a module.k")
-        // Concatenated, not an f-string: the braces are the block form's.
-        b.note(
-            "to declare a module here, use the block form `module " + name + " { ... }`",
-        )
-
+        b.first(tu->pin_range, f"not under '{lname}'")
         b.insert(
-            tu->pin_range.end,
-            " { }",
-            "open the block form, and move what the module holds into it",
+            tu->pin_segments.get(0)->range.start,
+            lname.copy() + "::",
+            f"pin it under '{lname}'",
         )
 
         b.emit()

@@ -43,6 +43,7 @@ import Diagnostic::Registry::DiagID
 import Location::SourceManager::SourceManager
 import Location::SourceRange::SourceRange
 import Preprocessor::ImportPlace::{
+    drop_importer,
     join_import_segments,
     resolve_import_place,
 }
@@ -79,6 +80,11 @@ pub class FileImportIndex {
     /// module aliases for QUALIFIED invocation (`import Foo` -> Foo::mac!,
     /// `import Foo as f` -> f::mac!)
     pub var module_aliases: llvm::DenseMap<u64, ModulePath>
+
+    /// The other files of the module the last record() resolved, when
+    /// several files pin its path (ImportPlace::extra_fids): the walk gives
+    /// each an import edge beside the one to the returned fid.
+    pub var extra_fids: [u32]
 
     /// Items imported WITHOUT a `!` (`import Foo::mac`, `import Foo::{mac}`):
     /// a declaration's spelling, which R013E reads only when a macro of
@@ -268,6 +274,8 @@ pub class FileImportIndex {
               const from: ModulePath,
               dead:       bool = false,
               open:       bool = false) -> u32 {
+        self.extra_fids.clear()
+
         var untaken = dead && !id->last_seg_is_macro
         var always  = !open && !id->block_scoped
         /// ## base path segments -> strings
@@ -778,6 +786,11 @@ pub class FileImportIndex {
             return out
         }
 
+        drop_importer(&place, self._fid)
+        for *f in place.extra_fids {
+            self.extra_fids.push(*f)
+        }
+
         // canonical ++ whatever the import spelled past the file: for a
         // root-relative import this is exactly `segs`.
         var src = copy_strings(place.canonical)
@@ -797,6 +810,10 @@ pub class FileImportIndex {
         // reported with the `self::` that says so.
         if place.legacy_sibling {
             self._legacy_sibling(id, segs, out.seg_count)
+        }
+
+        if id->import_kind != ImportKind::Native {
+            self._anchored_pin(id, segs, out.seg_count, place.fid)
         }
 
         self._drain_collisions()
@@ -832,6 +849,36 @@ pub class FileImportIndex {
         )
 
         b.emit()
+    }
+
+    /// An anchored import of a file that pins its own module path
+    /// (ImportResolver::anchored_pin_refusal). It still resolves to the
+    /// file, so one line does not cascade into unresolved names.
+    priv fn _anchored_pin(self, id: *ImportDecl, const segs: [string], seg_count: usize, fid: u32) {
+        if self._reexports_only {
+            return
+        }
+
+        var written = if (id->import_kind == ImportKind::SelfRelative) => ("self::")
+                      else => "module::"
+        var file: [string]
+        for var i: usize = 0; i < seg_count && i < segs.size(); ++i {
+            file.push(segs[i].copy())
+        }
+
+        written += join_import_segments(file)
+        var why = self._res->anchored_pin_refusal(
+            Path(self._sm->get_filename(fid)),
+            written,
+        )
+
+        if why.is_empty() {
+            return
+        }
+
+        self._diag->report(DiagCode(DiagID::R001E), id->range.start, why).first(
+            id->range,
+        )->emit()
     }
 
     /// `import module::x` in a file with no module.k at or above it.

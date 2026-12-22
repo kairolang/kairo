@@ -81,6 +81,7 @@ import AST::Node::Types::{
 import AST::OperatorFacts::OperatorFacts
 import AST::VisibilityFacts::{
     default_visibility_of,
+    pin_stem,
     tu_module_dir,
 }
 import AST::ZeroSized::{
@@ -1145,9 +1146,10 @@ extend Speller {
         return out
     }
 
-    /// `geo/vec.hh` for the TU's module path.
+    /// `geo/vec.hh` for the TU's module path, `geo/vec.<stem>.k.hh` for a
+    /// file that pins it, since other files may pin it too.
     fn header_path(self, tu: *TranslationUnit?) -> string {
-        return header_path_of(self.module_segments(tu))
+        return header_path_of(self.module_segments(tu), pin_stem(tu))
     }
 
     /// `extern "C" ` for a Kairo-authored `ffi "c"` free function, else "".

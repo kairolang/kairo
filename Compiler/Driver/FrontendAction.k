@@ -127,6 +127,8 @@ import AST::Serialize::Serializer::{
 }
 import AST::VisibilityFacts::{
     is_library_tu,
+    pin_stem,
+    pinned_key,
     stamp_tu_visibility,
 }
 import Codegen::Backend::CodegenAction::{
@@ -4073,7 +4075,11 @@ pub class FrontendAction {
                 // A one-segment path sits beside a C/C++ input's <stem>.o, and
                 // `foo.cc` including `foo.k` is the common case: kairo_object_stem
                 // moves the Kairo object aside, as it did when foo.k was an entry.
-                if rel.size() == 0 {
+                var pin = pin_stem(ctx->tu)
+                if !pin.is_empty() {
+                    // Other files may pin the path: named as its header is.
+                    rel += "." + pin + ".k"
+                } else if rel.size() == 0 {
                     rel = self._ci->kairo_object_stem(self.path.stem())
                 } else if segs.size() == 1 {
                     rel = self._ci->kairo_object_stem(rel.copy())
@@ -5314,7 +5320,7 @@ pub class FrontendAction {
             out = Path(fallback).filename()
         }
 
-        return out
+        return out + pinned_key(tu)
     }
 
     /// The architecture's row of the lane key table, for the compile's target.

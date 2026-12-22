@@ -467,6 +467,24 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                 continue
             }
 
+            var *mods? = self._module_cell_of(st)
+            if mods != &null {
+                var cands: [*Decl]
+                for var k: usize = 0; k < unwrap!(mods)->size(); ++k {
+                    cands.push(unwrap!(unwrap!(mods)->get(k)))
+                }
+
+                a = self._commit(
+                    st,
+                    st->name_range().start.id,
+                    &cands,
+                    &null,
+                    &null,
+                )
+
+                continue
+            }
+
             a = self._offsetof_type_head(n, i, a)
             a = self._bind_step(n, st, a)
         }
@@ -477,6 +495,24 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         }
 
         return out
+    }
+
+    /// The cell N leaves on a `::` step's name for a module several files
+    /// pin (NameResolution::_bind_qualified_head), whose entries are all
+    /// modules; null for any other step.
+    priv fn _module_cell_of(self, st: *ChainExpr::Step) -> *OverloadCell? {
+        if st->name == &null || !unwrap!(st->name)->is_deferred() {
+            return &null
+        }
+
+        var *cell? = unwrap!(st->name)->candidate_cell
+        for var i: usize = 0; i < unwrap!(cell)->size(); ++i {
+            if !isa_and_present<Declarations::ModuleDecl>(unwrap!(cell)->get(i)) {
+                return &null
+            }
+        }
+
+        return cell
     }
 
     /// What the base expression denotes, from N's binding + T's canonical.

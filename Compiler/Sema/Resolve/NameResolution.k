@@ -190,6 +190,7 @@ import Location::SourceRange::SourceRange
 import Sema::Foreign::MacroConst::Suggest::suggest_macro_use
 import Sema::Resolve::ImportResolution::{
     qualified_head,
+    report_anchored_pin,
     report_not_visible,
 }
 import Sema::Resolve::MemberLookup::{
@@ -4596,6 +4597,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             return
         }
 
+        report_anchored_pin(self.sc, q, head->range)
         head->resolved_decl = q.decl
         var u = QualifiedUse{}
         u.origin = q.origin
@@ -4606,6 +4608,26 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             unwrap!(st->name)->resolved_decl = q.decl
             u.at.end                           = unwrap!(st->name)->range.end
             u.cut = SourceRange(head->range.start, unwrap!(st->name)->range.start)
+        }
+
+        // A module several files pin: its last name is left as the cell of
+        // their modules, so ChainBinding walks the rest in all of them, as
+        // for an import of it.
+        if q.decls.size() > 1 {
+            var *cell? = unsafe (self.sc->ctx->alloc_init_sema_cleanup<OverloadCell>() as *OverloadCell?)
+            for *d in q.decls {
+                unwrap!(cell)->append(*d)
+            }
+
+            if q.count == 1 {
+                head->resolved_decl  = &null
+                head->candidate_cell = cell
+            } else {
+                var *last = n->steps.get(q.count - 2)
+                last->resolved_decl = &null
+                unwrap!(last->name)->resolved_decl  = &null
+                unwrap!(last->name)->candidate_cell = cell
+            }
         }
 
         // Shortened, the use starts at the module's own name: only where

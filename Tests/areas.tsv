@@ -99,6 +99,7 @@ bugs/snapshots/dependent_chain_probe.k	parse.disambiguation	resolve.members,gene
 bugs/snapshots/fn_type_only_sig.k	parse.decl	parse.types
 bugs/snapshots/forward_class.k	types.cycles	parse.decl
 bugs/snapshots/generic_spec.k	generics.specialization	parse.types,generics.instantiation
+bugs/snapshots/indexer_drops.k	parse.decl	parse.disambiguation
 bugs/snapshots/nested_module_disambig.k	parse.disambiguation	parse.decl
 bugs/snapshots/paren_expr.k	parse.expr	resolve.names
 bugs/snapshots/semicolon_sep.k	parse.stmt	flow.control,resolve.names
@@ -4284,6 +4285,7 @@ preprocessor/eval_if_decided_literal.k	pp.macros	eval.if
 preprocessor/eval_if_defined_no_ffi.k	pp.macros	eval.if,pp.options
 preprocessor/eval_if_defined_target.k	pp.macros	eval.if,cxx.headers
 preprocessor/eval_if_instance_compile_error.k	eval.if	pp.macros,generics.instantiation
+preprocessor/eval_if_instance_compile_error_message.k	eval.if	pp.macros,diag.clang
 preprocessor/eval_if_instance_compile_error_run.k	eval.if	pp.macros,generics.instantiation
 preprocessor/eval_if_instance_diagnostics.k	eval.if	pp.macros,generics.instantiation,diag.clang
 preprocessor/eval_if_instance_unknown_macro_run.k	eval.if	pp.macros,generics.instantiation,flow.control
@@ -5844,6 +5846,13 @@ sema/imports/module_pins_dup/liba/module.k	mod.paths	-
 sema/imports/module_pins_dup/libb/module.k	mod.paths	-
 sema/imports/module_pins_dup/main.k	mod.paths	-
 sema/imports/module_pins_late.k	mod.paths	-
+sema/imports/module_pins_shared.k	mod.paths	mod.import-forms,cxx.view
+sema/imports/module_pins_shared_anchored.k	mod.paths	mod.import-forms
+sema/imports/module_pins_shared_errors.k	mod.paths	resolve.redecl
+sema/imports/module_pins_shared_names.k	mod.paths	cxx.view
+sema/imports/module_pins_shared_qualified.k	mod.paths	mod.import-forms
+sema/imports/module_pins_shared_same_signature.k	mod.paths	resolve.redecl
+sema/imports/module_pins_shared_where.k	mod.paths	resolve.redecl
 sema/imports/module_pins_symlink.k	mod.paths	-
 sema/imports/module_roots/a.k	mod.paths	-
 sema/imports/module_roots/libfoo/a.k	mod.paths	-

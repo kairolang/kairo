@@ -116,10 +116,12 @@ import Sema::Resolve::NameSuggest::{
     SuggestWant,
     insert_import_fixit,
 }
+import Sema::Resolve::RedeclMerge::RedeclMerge
 import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
 }
+import Support::FileIO::Path::Path
 import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import Token::TokenKind::TokenKind
@@ -325,12 +327,14 @@ pub class ImportResolution {
                 continue
             }
 
-            var *src_tu? = self._source_tu(id->resolved_fid)
-            if src_tu == &null {
-                continue
-            }
+            for *f in self._set_fids(id) {
+                var *src_tu? = self._source_tu(*f)
+                if src_tu == &null {
+                    continue
+                }
 
-            self._fold_reexports(id, overlay, src_tu, id->resolved_fid)
+                self._fold_reexports(id, overlay, src_tu, *f)
+            }
         }
 
         self._flush_merged()
@@ -358,6 +362,12 @@ pub class ImportResolution {
         // Unresolved; PP already errored. Not `fid == 0`: that is the first
         // input, and a module it imports may import it back.
         if id->file_seg_count == 0 {
+            return
+        }
+
+        var set = self._set_fids(id)
+        if set.size() > 1 {
+            self._resolve_set(id, overlay, set)
             return
         }
 
@@ -423,6 +433,260 @@ pub class ImportResolution {
         }
 
         self._fold_plain(id, overlay, src_tu, fid)
+    }
+
+    priv fn _set_fids(self, id: *ImportDecl) -> [u32] {
+        return import_fids(self.sc->tu, id)
+    }
+
+    /// One source file of an import: its TU, table and immediates, all null
+    /// when any is missing.
+    struct Src {
+        var tu:   *TranslationUnit? = null
+        var syms: *SymbolTable?     = null
+        var imms: *ImmediateTable?  = null
+    }
+
+    priv fn _src(self, fid: u32) -> Self::Src {
+        var s        = Self::Src{}
+        var *src_tu? = self._source_tu(fid)
+        if src_tu == &null {
+            return s
+        }
+
+        var *syms? = src_tu->symbols()
+        var *imms? = self.sc->ctx->tcm->get_imm_table_for_fid(fid)
+        if syms == &null || imms == &null {
+            return s
+        }
+
+        s.tu   = src_tu
+        s.syms = syms
+        s.imms = imms
+        return s
+    }
+
+    /// `id` over a module that the files `fids` all pin. A plain import
+    /// binds one handle to each file's module (handles under one name are
+    /// one module, _add), a wildcard takes every file's names, and a name a
+    /// symbol path or a braced item spells comes from the files declaring it.
+    priv fn _resolve_set(self, id: *ImportDecl, overlay: *ImportOverlay, const fids: [u32]) {
+        if id->last_seg_is_macro {
+            return
+        }
+
+        self._check_set_redefinitions(id, fids)
+        var start = (id->file_seg_count as usize)
+        if start < id->path_segments.size() {
+            var first = self.sc->ctx->get_spelling(id->path_segments[start])
+            for *f in self._declaring(fids, first) {
+                var s = self._src(*f)
+                if s.tu != &null {
+                    self._fold_symbol_path(
+                        id,
+                        overlay,
+                        unwrap!(s.tu),
+                        unwrap!(s.syms),
+                        unwrap!(s.imms),
+                        *f,
+                    )
+                }
+            }
+
+            return
+        }
+
+        if id->has_items {
+            for var j: usize = 0; j < id->items.size(); ++j {
+                var it = id->items[j]
+                if !it.is_wildcard && (it.sub_path.size() == 0 || it.is_macro) {
+                    continue
+                }
+
+                var from: [u32]
+                if it.is_wildcard {
+                    for const *f in fids {
+                        from.push(*f)
+                    }
+                } else {
+                    from = self._declaring(
+                        fids,
+                        self.sc->ctx->get_spelling(it.sub_path[0]),
+                    )
+                }
+
+                for *f in from {
+                    var s = self._src(*f)
+                    if s.tu != &null {
+                        self._fold_item(
+                            id,
+                            j,
+                            overlay,
+                            unwrap!(s.syms),
+                            unwrap!(s.imms),
+                            *f,
+                            unwrap!(s.tu),
+                            null,
+                        )
+                    }
+                }
+            }
+
+            return
+        }
+
+        for const *f in fids {
+            var s = self._src(*f)
+            if s.tu == &null {
+                continue
+            }
+
+            if id->is_wildcard {
+                self._fold_wildcard(id, overlay, unwrap!(s.syms), *f, null)
+                self._fold_reexports(id, overlay, unwrap!(s.tu), *f)
+            } else {
+                self._fold_plain(id, overlay, unwrap!(s.tu), *f)
+            }
+        }
+    }
+
+    /// The files of `fids` that declare `name` at top level or re-export
+    /// it; the first file alone when none does, so the miss is reported once.
+    priv fn _declaring(self, const fids: [u32], const name: string) -> [u32] {
+        var out: [u32]
+        for const *f in fids {
+            var s = self._src(*f)
+            if s.tu == &null {
+                continue
+            }
+
+            if SymbolTable::lookup_foreign(s.syms, s.imms, name) != &null
+                || self._reexported_cell(s.tu, unwrap!(s.imms), name) != &null {
+                out.push(*f)
+            }
+        }
+
+        if out.size() == 0 && fids.size() > 0 {
+            out.push(fids[0])
+        }
+
+        return out
+    }
+
+    /// Two files of one pinned module declaring one name share one
+    /// namespace, so it is one entity defined twice: R029E at `id`, with a
+    /// note at each. Functions may overload across the files, so only two
+    /// of one signature that both have a body are reported; module blocks
+    /// are one namespace reopened.
+    priv fn _check_set_redefinitions(self, id: *ImportDecl, const fids: [u32]) {
+        for var a: usize = 0; a < fids.size(); ++a {
+            var sa = self._src(fids[a])
+            if sa.tu == &null {
+                continue
+            }
+
+            var rows: [SymbolTable::Entry]
+            unwrap!(sa.syms)->collect_entries(&rows)
+            for var r: usize = 0; r < rows.size(); ++r {
+                if rows[r].name.kind != DeclNameKind::Identifier || is_null_addr(rows[r].cell) {
+                    continue
+                }
+
+                var nm = rows[r].name.describe(self.sc->g->get_context(fids[a]))
+                for var b: usize = a + 1; b < fids.size(); ++b {
+                    var sb = self._src(fids[b])
+                    var *other? = SymbolTable::lookup_foreign(
+                        sb.syms,
+                        sb.imms,
+                        nm,
+                    )
+
+                    if other == &null || other->size() == 0 || rows[r].cell->size() == 0 {
+                        continue
+                    }
+
+                    var *da? = rows[r].cell->get(0)
+                    var *db? = other->get(0)
+                    if self._may_share(rows[r].cell, unwrap!(other)) {
+                        // overloads may span the files; one signature defined in both may not
+                        var twice = self._defined_twice(rows[r].cell, unwrap!(other))
+                        if twice.size() == 0 {
+                            continue
+                        }
+
+                        da = twice[0]
+                        db = twice[1]
+                    }
+
+                    if da == &null || db == &null {
+                        continue
+                    }
+
+                    var m = self.sc->diag->report(
+                        DiagID::R029E,
+                        id->range.start,
+                        f"'{nm}' is defined in two files of module '{self._module_display_name(id)}', which share one namespace",
+                    )
+
+                    m.first(id->range)
+                    m.note(
+                        DiagCode(DiagID::R029N),
+                        da->range.start,
+                        f"'{nm}' is defined here",
+                    )->child_first(da->range)
+
+                    m.note(DiagCode(DiagID::R029N), db->range.start, "and here")->child_first(
+                        db->range,
+                    )
+
+                    m.emit()
+                }
+            }
+        }
+    }
+
+    /// The first function of `a` and of `b` that are one function defined
+    /// twice (RedeclMerge::defined_twice), as a pair; empty when none are.
+    /// Read off the files' finished signatures: in the importer's own import
+    /// cycle they have none yet, and nothing pairs.
+    priv fn _defined_twice(self, a: *OverloadCell, b: *OverloadCell) -> [*Decl] {
+        var out: [*Decl]
+        var rm           = RedeclMerge(self.sc)
+        for var i: usize = 0; i < a->size(); ++i {
+            var *fa? = dyn_cast_if_present<FunctionDecl>(a->get(i))
+            for var j: usize = 0; fa != &null && j < b->size(); ++j {
+                var *fb? = dyn_cast_if_present<FunctionDecl>(b->get(j))
+                if fb != &null && rm.defined_twice(unwrap!(fa), unwrap!(fb)) {
+                    out.push(unwrap!(a->get(i)))
+                    out.push(unwrap!(b->get(j)))
+                    return out
+                }
+            }
+        }
+
+        return out
+    }
+
+    /// Two cells of one name in two files of a module can stand together:
+    /// both all functions, or both all module blocks.
+    priv fn _may_share(self, a: *OverloadCell, b: *OverloadCell) -> bool {
+        if self._is_function_cell(a) && self._is_function_cell(b) {
+            return true
+        }
+
+        for var i: usize = 0; i < a->size(); ++i {
+            if !isa_and_present<ModuleDecl>(a->get(i)) {
+                return false
+            }
+        }
+
+        for var i: usize = 0; i < b->size(); ++i {
+            if !isa_and_present<ModuleDecl>(b->get(i)) {
+                return false
+            }
+        }
+
+        return true
     }
 
     /// Fold every target the SOURCE TU re-exports (its own pub/prot imports)
@@ -823,86 +1087,15 @@ pub class ImportResolution {
                             src_tu:   *TranslationUnit,
                             block:    *OverloadCell?) {
         for var j: usize = 0; j < id->items.size(); ++j {
-            var it = id->items[j]
-            if it.is_wildcard {
-                if block != &null && !self._is_module_cell(unwrap!(block)) {
-                    var last = id->path_segments[id->path_segments.size() - 1]
-                    self._report_wildcard_over(
-                        self.sc->ctx->get_spelling(last),
-                        it.range,
-                        SourceRange::invalid(),
-                    )
-                } else {
-                    self._fold_wildcard(id, overlay, src_syms, fid, block)
-                }
-
-                continue
-            }
-
-            // `import foo::{mac!, f}`: the macro item is the preprocessor's
-            // (see the `import foo::mac!` case in _resolve_one).
-            if it.sub_path.size() == 0 || it.is_macro {
-                continue
-            }
-
-            var orig_tok    = it.sub_path[it.sub_path.size() - 1]
-            var visible_tok = orig_tok
-            if it.has_alias {
-                visible_tok = it.alias
-            }
-
-            var visible = self.sc->ctx->get_spelling(visible_tok)
-
-            // A multi-segment item (`import foo::{x::Y}`) walks exactly the
-            // same way a symbol-path import does; a single-segment item is
-            // that walk with one step.
-            // Inside a module block the walk starts at the block, as the
-            // walk of `import a::inner::f` does after its `inner` step.
-            var prev_name                = self._module_display_name(id)
-            var prev_at                  = SourceRange::invalid()
-            var first                    = block == &null || self._is_module_cell(unwrap!(block))
-            var cell:     *OverloadCell? = block
-            if block != &null {
-                var last = id->path_segments[id->path_segments.size() - 1]
-                prev_name = self.sc->ctx->get_spelling(last)
-                prev_at   = last.range
-            }
-
-            for var s: usize = 0; s < it.sub_path.size(); ++s {
-                var tok = it.sub_path[s]
-                var nm  = self.sc->ctx->get_spelling(tok)
-                cell = self._walk_segment(
-                    cell,
-                    prev_name,
-                    prev_at,
-                    first,
-                    src_syms,
-                    src_imms,
-                    nm,
-                    tok.range,
-                    src_tu,
-                )
-
-                if cell == &null {
-                    break
-                }
-
-                prev_name = nm.copy()
-                prev_at   = tok.range
-                first     = false
-            }
-
-            if cell == &null {
-                continue
-            }
-
-            self._fold_cell(
+            self._fold_item(
                 id,
+                j,
                 overlay,
-                self._key(visible),
-                cell,
+                src_syms,
+                src_imms,
                 fid,
-                ImportRoute::Named,
+                src_tu,
+                block,
             )
         }
     }
@@ -923,6 +1116,99 @@ pub class ImportResolution {
         }
 
         b.emit()
+    }
+
+    /// Item `j` of `id`'s braces, taken from the file `fid` (_fold_selective).
+    priv fn _fold_item(self,
+                       id:       *ImportDecl,
+                       j:        usize,
+                       overlay:  *ImportOverlay,
+                       src_syms: *SymbolTable,
+                       src_imms: *ImmediateTable,
+                       fid:      u32,
+                       src_tu:   *TranslationUnit,
+                       block:    *OverloadCell?) {
+        var it = id->items[j]
+        if it.is_wildcard {
+            if block != &null && !self._is_module_cell(unwrap!(block)) {
+                var last = id->path_segments[id->path_segments.size() - 1]
+                self._report_wildcard_over(
+                    self.sc->ctx->get_spelling(last),
+                    it.range,
+                    SourceRange::invalid(),
+                )
+            } else {
+                self._fold_wildcard(id, overlay, src_syms, fid, block)
+            }
+
+            return
+        }
+
+        // `import foo::{mac!, f}`: the macro item is the preprocessor's
+        // (see the `import foo::mac!` case in _resolve_one).
+        if it.sub_path.size() == 0 || it.is_macro {
+            return
+        }
+
+        var orig_tok    = it.sub_path[it.sub_path.size() - 1]
+        var visible_tok = orig_tok
+        if it.has_alias {
+            visible_tok = it.alias
+        }
+
+        var visible = self.sc->ctx->get_spelling(visible_tok)
+
+        // A multi-segment item (`import foo::{x::Y}`) walks exactly the
+        // same way a symbol-path import does; a single-segment item is
+        // that walk with one step.
+        // Inside a module block the walk starts at the block, as the
+        // walk of `import a::inner::f` does after its `inner` step.
+        var prev_name                = self._module_display_name(id)
+        var prev_at                  = SourceRange::invalid()
+        var first                    = block == &null || self._is_module_cell(unwrap!(block))
+        var cell:     *OverloadCell? = block
+        if block != &null {
+            var last = id->path_segments[id->path_segments.size() - 1]
+            prev_name = self.sc->ctx->get_spelling(last)
+            prev_at   = last.range
+        }
+
+        for var s: usize = 0; s < it.sub_path.size(); ++s {
+            var tok = it.sub_path[s]
+            var nm  = self.sc->ctx->get_spelling(tok)
+            cell = self._walk_segment(
+                cell,
+                prev_name,
+                prev_at,
+                first,
+                src_syms,
+                src_imms,
+                nm,
+                tok.range,
+                src_tu,
+            )
+
+            if cell == &null {
+                break
+            }
+
+            prev_name = nm.copy()
+            prev_at   = tok.range
+            first     = false
+        }
+
+        if cell == &null {
+            return
+        }
+
+        self._fold_cell(
+            id,
+            overlay,
+            self._key(visible),
+            cell,
+            fid,
+            ImportRoute::Named,
+        )
     }
 
     /// `block` null: every name of the file's own table. Otherwise the
@@ -2497,11 +2783,41 @@ pub fn report_not_visible(sc:         *SemaContext,
 /// import of it, before R079W asks for the import.
 pub const QUALIFIED_USES_SILENT: usize = 3
 
+/// The files `id` of `tu` resolved to: resolved_fid, then the other files
+/// of a module several files pin (Compiler/Spec/Imports.md#module-pinning),
+/// each of which the walk gave an edge of `id`'s own (PPWalker).
+pub fn import_fids(tu: *TranslationUnit?, id: *ImportDecl) -> [u32] {
+    var out: [u32]
+    out.push(id->resolved_fid)
+    if tu == &null {
+        return out
+    }
+
+    for var i: usize = 0; i < tu->import_edges.size(); ++i {
+        var *e = tu->import_edges.get(i)
+        if e->decl == &null || unwrap!(e->decl) != id {
+            continue
+        }
+
+        var have = false
+        for *f in out {
+            have = have || *f == e->target_fid
+        }
+
+        if !have {
+            out.push(e->target_fid)
+        }
+    }
+
+    return out
+}
+
 /// What qualified_head matched: the module a path names with no import.
 pub struct QualifiedHead {
     var decl:   *Decl?       = null ///< the module's file (its module_self).
     var origin: *ImportDecl? = null ///< the walk's import of it.
-    var count:  usize        = 0    ///< the leading names of the path the module spans.
+    var count:  usize        = 0 ///< the leading names of the path the module spans.
+    var decls:  [*Decl] ///< every file's module_self, `decl` first: a pinned module is several files.
 }
 
 /// `segs`, a `::` path as written (`std`, `io`, `println`), against the
@@ -2509,7 +2825,8 @@ pub struct QualifiedHead {
 /// walk's imports with a qualified_path): the longest whose path is a
 /// prefix of `segs`. N asks for an expression head nothing else binds, T
 /// for a type head; each binds the head and the module's other names to
-/// the module's file, and walks the rest as members of it.
+/// the module's file, and walks the rest as members of it, of every file
+/// when several pin the module (`decls`), as an import of it does.
 pub fn qualified_head(sc: *SemaContext, const segs: [string]) -> QualifiedHead {
     var out  = QualifiedHead{}
     var *tu? = sc->tu
@@ -2539,17 +2856,20 @@ pub fn qualified_head(sc: *SemaContext, const segs: [string]) -> QualifiedHead {
                 continue
             }
 
-            var *ctx? = sc->g->get_context(id->resolved_fid)
-            if ctx == &null || ctx->tu == &null {
+            var mods: [*Decl]
+            for *f in import_fids(tu, id) {
+                var *ctx? = sc->g->get_context(*f)
+                if ctx != &null && ctx->tu != &null && unwrap!(ctx->tu)->module_self != &null {
+                    mods.push(unwrap!(unwrap!(ctx->tu)->module_self))
+                }
+            }
+
+            if mods.size() == 0 {
                 break
             }
 
-            var *mod? = unwrap!(ctx->tu)->module_self
-            if mod == &null {
-                break
-            }
-
-            out.decl   = mod
+            out.decl   = mods[0]
+            out.decls  = mods
             out.origin = id
             out.count  = j + 1
             break
@@ -2557,6 +2877,22 @@ pub fn qualified_head(sc: *SemaContext, const segs: [string]) -> QualifiedHead {
     }
 
     return out
+}
+
+/// A `self::` path with no import naming a file that pins its own module
+/// path: R001E at `at`, as the anchored import is (FileImportIndex). The
+/// path still binds, so its uses do not cascade.
+pub fn report_anchored_pin(sc: *SemaContext, const q: QualifiedHead, at: SourceRange) {
+    var *res? = sc->ctx->resolver
+    if q.origin == &null || res == &null || !unwrap!(q.origin)->qualified_path.starts_with("self::") {
+        return
+    }
+
+    var file = sc->ctx->sm->get_filename(unwrap!(q.origin)->resolved_fid)
+    var why  = unwrap!(res)->anchored_pin_refusal(Path(file), unwrap!(q.origin)->qualified_path)
+    if !why.is_empty() {
+        sc->diag->report(DiagID::R001E, at.start, why).first(at)->emit()
+    }
 }
 
 /// R079W: one module named by its full path, with no import of it, more

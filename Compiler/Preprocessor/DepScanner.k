@@ -33,6 +33,7 @@ import Location::SourceManager::{
 }
 import Location::SourceRange::SourceRange
 import Preprocessor::ImportPlace::{
+    drop_importer,
     join_import_segments,
     resolve_import_place,
 }
@@ -317,8 +318,9 @@ pub fn target_defines(be: *ClangBackend?, const name: string) -> u8 {
 /// A module a file names by its full path without importing it
 /// (`std::io::println`): the file, and the path as written up to it.
 pub struct QualifiedModule {
-    var fid:  u32
-    var path: string ///< `std::io`, `self::util`
+    var fid:        u32
+    var path:       string ///< `std::io`, `self::util`
+    var extra_fids: [u32]  ///< the module's other files, when several pin it (ImportPlace).
 }
 
 /// An import in an `eval if` branch the scan decided false for the walk's
@@ -1407,9 +1409,16 @@ pub class DepScanner {
             return
         }
 
-        var dep = Self::DepResult()
-        dep.fid      = place.fid
-        dep.mod_path = self.segments_to_module_path(place.canonical)
+        // A pinned module is every file that pins its path, the importer
+        // aside (FileImportIndex::_resolve): one event for each.
+        drop_importer(&place, from_fid)
+        var targets: [u32]
+        targets.push(place.fid)
+        for *f in place.extra_fids {
+            targets.push(*f)
+        }
+
+        var mod_path = self.segments_to_module_path(place.canonical)
 
         // One the walk only resolves (FileImportIndex::record, `untaken`):
         // in a dead branch, and naming the module, its alias or all of it
@@ -1417,34 +1426,37 @@ pub class DepScanner {
         // An import in a dead branch of an `@unchecked eval if` is that of any
         // shape: the walk skips it unresolved (PPWalker::_handle_import), a Kairo
         // macro may still revive its branch (settle), so it is kept as one.
-        var ev = ScanEvent{}
-        ev.to_fid   = dep.fid
-        ev.mod_path = dep.mod_path.copy()
-        if sb->dead > 0
+        var untaken = sb->dead > 0
             && !spec.last_seg_is_macro
-            && (sb->unchecked_dead > 0 || (!spec.has_items && place.seg_count == segs.size())) {
-            for var i: usize = 0; i < sb->names.size(); ++i {
-                for *n in sb->names[i] {
-                    ev.names.push(n->copy())
+            && (sb->unchecked_dead > 0 || (!spec.has_items && place.seg_count == segs.size()))
+        for *to in targets {
+            var ev = ScanEvent{}
+            ev.to_fid   = *to
+            ev.mod_path = mod_path.copy()
+            if untaken {
+                for var i: usize = 0; i < sb->names.size(); ++i {
+                    for *n in sb->names[i] {
+                        ev.names.push(n->copy())
+                    }
                 }
+
+                ev.kind = SE_UNTAKEN
+                self._push_untaken(
+                    from_fid,
+                    *to,
+                    mod_path,
+                    depth,
+                    ev.names,
+                    graph,
+                )
+
+                sb->rec.events.push(ev)
+                continue
             }
 
-            ev.kind = SE_UNTAKEN
-            self._push_untaken(
-                from_fid,
-                dep.fid,
-                dep.mod_path,
-                depth,
-                ev.names,
-                graph,
-            )
-
             sb->rec.events.push(ev)
-            return
+            self._take_import(from_fid, *to, mod_path, graph, depth)
         }
-
-        sb->rec.events.push(ev)
-        self._take_import(from_fid, dep.fid, dep.mod_path, graph, depth)
     }
 
     /// An untaken import of `from_fid`'s, which visit() reached at `depth`.
@@ -1861,6 +1873,12 @@ pub class DepScanner {
                 SourceRange::invalid(),
             )
 
+            // A pinned module's file naming its own path reaches another
+            // file of the module, as its import would (FileImportIndex).
+            if place.found {
+                drop_importer(&place, fid)
+            }
+
             // A legacy sibling is a plain path only the file's own
             // directory answers: an import of it is an error (R068E).
             if !place.found || place.legacy_sibling || place.fid == fid {
@@ -1893,16 +1911,25 @@ pub class DepScanner {
             var m = QualifiedModule{}
             m.fid  = place.fid
             m.path = written
+            for *f in place.extra_fids {
+                if !self._visiting.contains(*f as u64) {
+                    m.extra_fids.push(*f)
+                }
+            }
+
+            var targets: [u32]
+            targets.push(place.fid)
+            for *f in m.extra_fids {
+                targets.push(*f)
+            }
+
             have->push(m)
+            var mp = self.segments_to_module_path(place.canonical)
+            for *to in targets {
+                self.visit(*to, mp, graph, depth + 1)
 
-            self.visit(
-                place.fid,
-                self.segments_to_module_path(place.canonical),
-                graph,
-                depth + 1,
-            )
-
-            graph->add_edge(fid, place.fid)
+                graph->add_edge(fid, *to)
+            }
         }
     }
 

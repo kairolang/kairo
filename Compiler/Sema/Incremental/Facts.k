@@ -98,7 +98,10 @@ import AST::Node::PrimaryExpressions::{
 import AST::Node::Statements::RangedForStmt
 import AST::Node::Types
 import AST::OperatorFacts::op_decl_name
-import AST::VisibilityFacts::default_visibility_of
+import AST::VisibilityFacts::{
+    default_visibility_of,
+    pinned_key,
+}
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Lexer::Immediate::Immediate
 import Location::SourceLocation::SourceLocation
@@ -218,7 +221,11 @@ pub fn incr_module(ctx: *ASTContext?, psym: *PreprocessorSymbolTable?) -> string
         }
     }
 
-    if out.size() > 0 || is_null_addr(ctx->sm) {
+    if out.size() > 0 {
+        return out + pinned_key(ctx->tu)
+    }
+
+    if is_null_addr(ctx->sm) {
         return out
     }
 

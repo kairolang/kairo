@@ -157,6 +157,7 @@ import AST::Node::Statements::{
     ReturnStmt,
 }
 import AST::Node::Types::GenericParamType
+import AST::VisibilityFacts::pin_stem
 import AST::Visitor::ASTWriter::{
     ASTWriter,
     ListBuilder,
@@ -449,6 +450,14 @@ pub class CallLowering derives ASTWriter<CallLowering> {
                 p->index as usize,
             ),
         ) + self._ordinal(f)
+
+        // The ordinal counts one file's overloads; another file of a pinned
+        // module may overload `f` with a default of the same name.
+        var *cctx? = NameLookup::ctx_of(carrier)
+        if cctx != &null {
+            name += LowerTargets::in_file(pin_stem(cctx->tu))
+        }
+
         var nt = self.synth.ident_for(carrier, at, name) // `at` is in the carrier's file.
 
         var *th = FunctionDecl::create_synth(self.ctx, at, nt, sem)

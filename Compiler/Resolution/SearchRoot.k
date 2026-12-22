@@ -184,6 +184,13 @@ pub fn module_dir_at_or_above(const dir: string) -> string {
     return ""
 }
 
+/// Whether `file` is a module.k, the one file whose pin names its directory
+/// as a library; any other file's pin is its own module path
+/// (Compiler/Spec/Imports.md#module-pinning).
+pub fn pin_names_library(const file: string) -> bool {
+    return Path::filename_of(file) == "module.k"
+}
+
 /// Two roots claiming ONE name is a build error (Compiler/Spec/Imports.md#path-resolution); two roots
 /// where one name is a PREFIX of the other is not, because longest-first
 /// matching in resolve_module_rel decides between them unambiguously.

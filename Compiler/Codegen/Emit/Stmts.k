@@ -123,8 +123,14 @@ const ASSERT_TEXT_MAX: usize = 4096
 /// decoded, or null when `m` is no plain string literal: the constructor
 /// call StringLowering made of it, spanning the literal alone, has it as its
 /// bytes argument. A call that merely takes a literal argument (`f("x")`)
-/// spans more than the literal.
+/// spans more than the literal. A compile_error!'s is the literal itself
+/// (EvalIfFolding::_per_instance_diag).
 fn _message_literal(m: *Expr?) -> *StringLiteralExpr? {
+    var *own? = dyn_cast_if_present<StringLiteralExpr>(m)
+    if own != &null {
+        return own
+    }
+
     var *call? = dyn_cast_if_present<CallExpr>(m)
     if call == &null || call->args.size() == 0 {
         return &null

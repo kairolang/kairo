@@ -104,7 +104,12 @@ pub fn cxx_segment_of(const s: string) -> string {
 /// C++ identifier (cxx_segment_of). The one statement of that layout, for
 /// the emitter (Speller::header_path) and for kals, which tells the clangd
 /// bridge where the header is (Analyzer/Index/Worker.k).
-pub fn header_path_of(segs: [const string;]) -> string {
+///
+/// `stem`: the file stem of a file whose own pin gives it the path. Several
+/// files may pin one path, so each writes `geo/vec.<stem>.k.hh`, a name no
+/// module path, and no `.decl.hh` part of one (Friends::decl_unit_path),
+/// spells: a segment holds no `.`.
+pub fn header_path_of(segs: [const string;], const stem: string = "") -> string {
     var s = ""
     for var i: usize = 0; i < segs.size(); ++i {
         if i > 0 {
@@ -112,6 +117,10 @@ pub fn header_path_of(segs: [const string;]) -> string {
         }
 
         s += cxx_segment_of(segs[i])
+    }
+
+    if !stem.is_empty() {
+        s += "." + cxx_segment_of(stem) + ".k"
     }
 
     s += ".hh"

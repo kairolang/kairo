@@ -28,6 +28,7 @@ import Resolution::ImportProbe::{
     ImportResolver,
     ModuleResolution,
 }
+import Support::FileIO::FileSystem::FileType
 import Support::FileIO::Path::Path
 
 /// The file an import path names, and how it was reached.
@@ -44,6 +45,26 @@ pub struct ImportPlace {
     /// `module::` in a file with no module.k at or above it; the walk
     /// reports R069E.
     var no_module_root: bool = false
+    /// The module's other files, loaded: every file that pins the path
+    /// (Compiler/Spec/Imports.md#module-pinning). Each gets an import edge.
+    var extra_fids: [u32]
+}
+
+/// `place` without the importing file `fid`: a file that pins a path and
+/// imports it gets the module's other files, never an edge to itself.
+pub fn drop_importer(place: *ImportPlace, fid: u32) {
+    var keep: [u32]
+    for *f in place->extra_fids {
+        if *f != fid {
+            keep.push(*f)
+        }
+    }
+
+    if place->fid == fid && keep.size() > 0 {
+        place->fid = keep.remove(0)
+    }
+
+    place->extra_fids = keep
 }
 
 /// `a::b::c` from its segments.
@@ -169,6 +190,16 @@ priv fn _import_place_greedy(res:            *ImportResolver,
                 out.fid       = fid
                 out.seg_count = try_len
                 out.canonical = rr.canonical
+                for *p in rr.pin_set {
+                    var more = sm->load_file(
+                        Path::from_known(*p, FileType::regular_file),
+                    )
+
+                    if more != (u32::MAX as FileID) && more != fid {
+                        out.extra_fids.push(more)
+                    }
+                }
+
                 return out
             }
         }
