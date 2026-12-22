@@ -93,7 +93,7 @@ extend InterfaceEmitter {
         // `op as` spells `operator T`; C++ gives a conversion no return type.
         // An extension's is a named static member with an ordinary one.
         var is_conv = m->is_operator
-            && m->op_token[0].kind == TokenKind::KwAs
+            && OperatorFacts::single_kind(m) == TokenKind::KwAs
             && DeclFacts::decl_extension_of(m) == &null
         var is_method = m->is_method()
 

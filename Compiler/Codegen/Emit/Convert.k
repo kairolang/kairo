@@ -2303,7 +2303,8 @@ extend EmitIR {
     }
 
     /// spell() of `text` with each `<<` and `>>` in it one shift token:
-    /// spell() alone splits both in two, as a template's closing `>>`.
+    /// spell() alone reads a `>>` not between spaces as a template's two
+    /// closing `>`.
     priv fn _spell_shifts(self, at: *Expr, const text: string) {
         var n           = text.size()
         var i:   usize  = 0

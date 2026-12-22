@@ -702,6 +702,11 @@ extend EmitIR {
     /// power of two, both exact, so `v` is the value clang reads at any
     /// width that holds it. Negative (-0.0 included) is `(-L)`.
     priv fn _minted_float(self, at: SourceRange, ty: *Type?, v: f64) {
+        // the two loops below end only for a finite value
+        if !(v - v == 0.0) {
+            self._ice(at, "EmitIR: a minted float literal that is not finite")
+        }
+
         var k   = BuiltinKind::COUNT
         var *c? = canon_unqual(ty)
         if c != &null && isa<BuiltinType>(c) {
@@ -1932,7 +1937,7 @@ extend EmitIR {
             if Speller::param_array_field(fd) {
                 self._ice(
                     e->range,
-                    "EmitIR: braces on a struct with a constructor and an array field sized by a value parameter; InitCheck refuses them",
+                    "EmitIR: braces on a struct with a constructor or a field left unset, and an array field sized by a value parameter; InitCheck refuses them",
                 )
             }
 

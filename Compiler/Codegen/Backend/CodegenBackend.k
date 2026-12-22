@@ -94,7 +94,10 @@ import Codegen::CodegenContext::{
 import Codegen::CodegenICE::codegen_ice
 import Codegen::Debug::NameMap::DebugNameIndex
 // Backend/ is the ONLY directory that imports emitters (see header).
-import Codegen::Emit::EmitIR::EmitIR
+import Codegen::Emit::EmitIR::{
+    EmitIR,
+    tu_start_range,
+}
 import Codegen::Interface::InterfaceEmitter::InterfaceEmitter
 import Codegen::Plan::EmitPlan::{
     EmitPlan,
@@ -540,12 +543,7 @@ pub class CodegenBackend derives TokenFiller {
         // bitcode object takes it after the compile (_append_record).
         if !self._record.is_empty() && !lto_bitcode(self._be->invocation()) {
             var fid = self._kfid
-            var at = if (self._ctx->sm->get_file_size(fid) == 0) => (self._ctx->sm->get_range(
-                         fid,
-                         0,
-                         0,
-                     ))
-                     else => self._ctx->sm->get_range(fid, 0, 1)
+            var at  = tu_start_range(self._ctx->sm, fid)
             var lit = self._record.copy()
             sink->unanchored(true)
             sink->keyword(at, clang::tok::kw_asm)

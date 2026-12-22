@@ -225,6 +225,16 @@ extend EmitIR {
                 continue
             }
 
+            // A C++ array member is built element by element, so each of
+            // its lengths is a number here; array_elems of one that is not
+            // would be `{}`, dropping the slot's value.
+            if Speller::param_array_field(f) {
+                self._ice(
+                    f->name.range,
+                    "EmitIR: a split constructor fills an array field whose length is a value parameter; CtorInitCheck refuses it (SC116E)",
+                )
+            }
+
             h += if (first) => (" : ") else => ", "
             first = false
             var slot = "." + self._slot_name(i) + "." + LowerTargets::ctor_slot_take() + "()"

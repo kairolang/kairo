@@ -502,9 +502,9 @@ extend InterfaceEmitter {
     /// gives the shift (count taken modulo the width) and the saturating float to integer conversion exactly: the
     /// backend's own shift is undefined at a count >= W, and its float to
     /// integer conversion out of range.
-    /// `text` spelled with each `@SHL@` / `@SHR@` as one shift token (a
-    /// `<<` spelled as text is two `<`, EmitSink::spell), `@FWD@` as the
-    /// helpers' head, `@LV@` / `@LM@` / `@LR@` as the three lane records,
+    /// `text` spelled with each `@SHL@` / `@SHR@` as one shift token
+    /// (EmitSink::shift; spell() reads a `>>` not between spaces as two
+    /// closing `>`), `@FWD@` as the helpers' head, `@LV@` / `@LM@` / `@LR@` as the three lane records,
     /// and any other `@word@` (lowercase) as the lane helper of that word.
     priv fn _spell_shifts(self, at: SourceRange, const text: string) {
         var *s   = self._cg->out()

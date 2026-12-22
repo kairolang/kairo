@@ -2262,6 +2262,7 @@ codegen/iter/op_in_tuple_pointer_yield.k	iter.for-loops	tuples,ptr.kinds
 codegen/iter/push_form_ir.k	generators	iter.for-loops
 codegen/iter/push_form_nested_call_run.k	generators	iter.for-loops,closures
 codegen/iter/push_form_order_run.k	generators	iter.for-loops,life.destruction,flow.control
+codegen/iter/push_form_split_ctor_closure_run.k	generators	iter.for-loops,closures,life.init
 codegen/iter/range.k	iter.for-loops	flow.control,conv.primitive
 codegen/iter/range_open_err.k	parse.expr	iter.for-loops
 codegen/iter/range_value.k	iter.for-loops	lower.sequencing,lib.iter
@@ -4977,6 +4978,7 @@ sema/check/spawn_thread_not_supported_contexts.k	sema.unsupported	generators,lan
 sema/check/static_init.k	life.init	storage.globals,stmt.bindings
 sema/check/static_loop_write.k	iter.for-loops	layout.records
 sema/check/std_file_through_symlink.k	mod.prelude	lang.gates,params.passing
+sema/check/struct_braces_unset_param_array.k	life.init	arrays,generics.instantiation
 sema/check/struct_braces_with_ctor.k	life.init	life.special-members
 sema/check/struct_extend_finally_rejected.k	life.special-members	extend
 sema/check/struct_memberwise_class_generic.k	iface.conformance	generics.unbounded,ops.overloading
@@ -5387,6 +5389,7 @@ sema/ffi/cxx_conv_as_written.k	conv.user	cxx.calls,conv.primitive
 sema/ffi/cxx_conv_clang_query.k	conv.user	cxx.calls,tools.kcc,expr.overloads
 sema/ffi/cxx_conv_literal_array.k	cxx.templates	conv.user,strings.literals
 sema/ffi/cxx_enable_if_overload.k	cxx.calls	expr.overloads,cxx.templates
+sema/ffi/cxx_float_default_args_run.k	cxx.calls	expr.literals
 sema/ffi/cxx_float_literal_overload_fit.k	expr.overloads	expr.literals,cxx.calls
 sema/ffi/cxx_fn_template_arg_reject.k	cxx.calls	ops.overloading,expr.calls
 sema/ffi/cxx_for_abstract_elem.k	iter.for-loops	class.virtual,cxx.calls,diag.registry,diag.rendering

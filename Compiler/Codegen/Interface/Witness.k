@@ -106,7 +106,6 @@ import AST::Node::Casting::{
     cast,
     dyn_cast,
     dyn_cast_if_present,
-    dyn_cast_if_present,
     isa,
     isa_and_present,
 }
@@ -1336,7 +1335,7 @@ pub class EmitWitness {
             }
         }
 
-        var k = m->op_token[0].kind
+        var k = OperatorFacts::single_kind(m)
         if !OperatorFacts::is_compound(k)
             && !OperatorFacts::compares(k)
             && !self._self_typed(m, m->return_type) {
@@ -1405,7 +1404,7 @@ pub class EmitWitness {
         WrapForms::witness_op(
             self._cg->out(),
             at,
-            m->op_token[0].kind,
+            OperatorFacts::single_kind(m),
             OperatorFacts::arity(m),
             LowerTargets::witness_receiver_name(),
             self._forward(m),

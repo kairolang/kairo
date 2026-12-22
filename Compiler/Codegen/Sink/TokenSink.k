@@ -101,6 +101,11 @@ pub struct PendingArenaTok {
 /// In TokenSink::_held, a byte whose token is claiming another place (_steal).
 const HELD_LIFTED: u64 = u64::MAX
 
+/// How deep _steal nests before the token it moves goes to the arena without
+/// a walk. Each level holds one byte of the file, so without a cap a long
+/// line could nest past the worker's stack.
+const STEAL_DEPTH_MAX: u32 = 64
+
 /// A token holding a file byte it was not anchored on exactly (TokenSink::
 /// _claim): which token, and the anchor it would claim from again if a
 /// declaration's name needs that byte back.
@@ -216,6 +221,7 @@ pub class TokenSink derives EmitSink {
     /// back (_steal). Keyed as _used is.
     priv var _held:      llvm::DenseMap<u64, u64>
     priv var _held_list: [HeldByte]
+    priv var _stealing:  u32                      = 0 ///< The _steal calls running now.
     priv var _stage:     SinkStage                = SinkStage::Filling
     /// The last punctuator, while it is still the last token: one past its
     /// index (0 for none), its anchor, and the byte it claimed (invalid when
@@ -1051,7 +1057,10 @@ pub class TokenSink derives EmitSink {
         }
 
         self._held[key] = HELD_LIFTED
-        var moved = self._claim_for(h.anchor, h.len, false, h.tok)
+        self._stealing += 1
+        var moved = if (self._stealing > STEAL_DEPTH_MAX) => SourceLocation::invalid()
+                    else => self._claim_for(h.anchor, h.len, false, h.tok)
+        self._stealing -= 1
         if !moved.is_valid() {
             if self._to_arena(h) {
                 self._held.erase(key)

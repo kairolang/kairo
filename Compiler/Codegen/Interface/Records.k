@@ -348,7 +348,7 @@ extend InterfaceEmitter {
                     s += "virtual "
                 }
 
-                s += self._base_access(e->visibility)
+                s += self._base_access()
                 s += " "
                 s += self._spell->_type(e->base)
             }

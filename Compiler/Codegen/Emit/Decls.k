@@ -81,6 +81,7 @@ import AST::Node::Declarations::{
     VisibilityGroupDecl,
 }
 import AST::Node::Statements::CompoundStmt
+import AST::OperatorFacts::OperatorFacts
 import Codegen::Emit::Ctors
 import Codegen::Emit::EmitIR::{
     BodyMark,
@@ -801,7 +802,7 @@ extend EmitIR {
         // `op as` spells `operator T`; C++ gives a conversion no return type.
         // An extension's is a named static member with an ordinary one.
         var is_conv = m->is_operator
-            && m->op_token[0].kind == TokenKind::KwAs
+            && OperatorFacts::single_kind(m) == TokenKind::KwAs
             && decl_extension_of(m) == &null
         var qual = self._spell.owner_qual(owner)
         if is_ctor {

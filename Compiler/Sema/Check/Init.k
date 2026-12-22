@@ -24,9 +24,10 @@
 ///     is not: the constructor is the only way to build one. SC088E. A
 ///     struct is its fields, so braces build one field by field whatever
 ///     constructors it declares, none of them run (its memberwise
-///     constructor, InterfaceEmitter::_memberwise_ctor). Only a struct with
-///     a constructor and an array field whose length is a value parameter
-///     is not compiled that way yet (SC116E). A field the braces leave
+///     constructor, InterfaceEmitter::_memberwise_ctor). A struct that
+///     leaves a field unset is built the same way. With an array field
+///     whose length is a value parameter, neither is compiled that way yet
+///     (SC116E). A field the braces leave
 ///     out starts from its type's default, so the type needs one: a record's
 ///     own declaration answers for its fields (SC371E, below), and a field
 ///     a generic parameter decides is judged here, at the instance the
@@ -79,6 +80,7 @@ import AST::DeclFacts::{
     decl_is_instance,
     decl_pattern,
     holds_unset_fields,
+    record_keeps_unset,
 }
 import AST::ExprFacts::callee_expr_decl
 import AST::Kind::DeclKind::DeclKind
@@ -355,7 +357,8 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
 
         var *ctor? = self._first_ctor(rd)
         if ctor == &null || isa<StructDecl>(rd) {
-            if ctor != &null && !self._memberwise_compiled(e, rd) {
+            var memberwise = ctor != &null || record_keeps_unset(rd)
+            if memberwise && !self._memberwise_compiled(e, rd, ctor != &null) {
                 return
             }
 
@@ -423,11 +426,12 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
         e->poison()
     }
 
-    /// Braces on `rd`, a struct with a constructor, compile: its memberwise
-    /// constructor takes an array field leaf by leaf, so a length that is
-    /// a value parameter (in `rd` or in its pattern, which the backend
-    /// writes the constructor once for) has no leaf count. SC116E there.
-    priv fn _memberwise_compiled(self, e: *Expr, rd: *Decl) -> bool {
+    /// Braces on `rd`, a struct with a constructor or a field left unset,
+    /// compile: they go through its memberwise constructor, which takes an
+    /// array field leaf by leaf, so a length that is a value parameter (in
+    /// `rd` or in its pattern, which the backend writes the constructor once
+    /// for) has no leaf count. SC116E there.
+    priv fn _memberwise_compiled(self, e: *Expr, rd: *Decl, has_ctor: bool) -> bool {
         var *pat? = decl_pattern(rd)
         var fs    = decl_fields(pat)
         for var i: usize = 0; i < fs.size(); ++i {
@@ -435,11 +439,12 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
                 continue
             }
 
-            var nm = self._record_name(rd)
+            var nm   = self._record_name(rd)
+            var what = if (has_ctor) => ("declares a constructor") else => "leaves a field unset"
             var b = self.sc->diag->report(
                 DiagID::SC116E,
                 e->range.start,
-                f"braces on '{nm}', which declares a constructor and has an array field sized by a value parameter, are not yet supported",
+                f"braces on '{nm}', which {what} and has an array field sized by a value parameter, are not yet supported",
             )
 
             b.first(e->range)

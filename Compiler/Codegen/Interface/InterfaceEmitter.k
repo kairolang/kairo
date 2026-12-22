@@ -139,7 +139,10 @@ import Codegen::CodegenContext::{
     LINE_KEYED,
 }
 import Codegen::CodegenICE::codegen_ice
-import Codegen::Emit::EmitIR::EmitIR
+import Codegen::Emit::EmitIR::{
+    EmitIR,
+    tu_start_range,
+}
 import Codegen::Interface::Derived
 import Codegen::Interface::Enums
 import Codegen::Interface::Fields
@@ -2353,20 +2356,12 @@ pub class InterfaceEmitter {
     /// own (a directive, a namespace's closing brace), as the sink places
     /// them (EmitSink::tu_anchor).
     prot fn _tu_at(self) -> SourceRange {
-        // Unreachable for an empty TU (the driver skips it on EmitPlan::
-        // is_empty), but a zero-byte file has no byte 0: anchor at the end
-        // position instead, which a zero-length range may name.
-        var fid = unwrap!(self._cg->tu)->fid
-        if self._cg->ctx->sm->get_file_size(fid) == 0 {
-            return self._cg->ctx->sm->get_range(fid, 0, 0)
-        }
-
-        var byte0 = self._cg->ctx->sm->get_range(fid, 0, 1)
+        var at = tu_start_range(self._cg->ctx->sm, unwrap!(self._cg->tu)->fid)
         if self._cg->sink == &null {
-            return byte0
+            return at
         }
 
-        return self._cg->out()->tu_anchor(byte0)
+        return self._cg->out()->tu_anchor(at)
     }
 
     prot fn _is_type(self, d: *Decl?) -> bool {
@@ -2409,7 +2404,7 @@ pub class InterfaceEmitter {
     /// Every base is public in C++, whatever the edge says: a private base refuses the upcast
     /// Kairo allows through a `derives priv` edge from another file, and makes the checked
     /// downcast return null at run time: a silent miscompile. AccessCheck enforces it in Kairo.
-    prot fn _base_access(self, v: u8) -> string {
+    prot fn _base_access(self) -> string {
         return "public"
     }
 
