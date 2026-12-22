@@ -1,4 +1,4 @@
-/// --- The Kairo Project ----------------------------- Lib/std/net/addr.k --- ///
+/// --- The Kairo Project --------------------------- Lib/std/net/addr.k --- ///
 ///
 ///   The `std::net::addr` module: the address API for IP addresses and ports.
 ///
