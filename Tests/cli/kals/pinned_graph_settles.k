@@ -3,6 +3,7 @@
 // inputs (the module.k files read for a library's pin with them) are over it.
 // Whether the project is indexed is the worker's answer: a server that counts
 // for itself disagrees with it here and asks for another run after every run.
+// A live worker answers as a run does: it indexes the project's files too.
 // A graph that shrinks back under the limit takes one run more, which indexes
 // the files the wide runs did not walk. Driven by
 // inputs/pinned_graph_settles.py over a scripted LSP session.
@@ -20,6 +21,12 @@ fn main() -> i32 {
 // CHECK-NEXT: an edit there: runs 1, project files indexed 1
 // CHECK-NEXT: back under it: runs 2, project files indexed 36
 // CHECK-NEXT: one more edit: runs 1, project files indexed 36
+// CHECK-NEXT: clean shutdown: yes
+// CHECK-NEXT: a project's entry, a live worker
+// CHECK-NEXT: more than 96 inputs, at most 96 of them files: yes
+// CHECK-NEXT: one edit: runs 1, project files indexed 36
+// CHECK-NEXT: grown over the limit: runs 1, project files indexed 1
+// CHECK-NEXT: back under it: runs 1, project files indexed 36
 // CHECK-NEXT: clean shutdown: yes
 // CHECK-NEXT: a file no entry lists, beside a live worker
 // CHECK-NEXT: more than 96 inputs, at most 96 of them files: yes

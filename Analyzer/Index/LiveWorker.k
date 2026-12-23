@@ -182,7 +182,8 @@ class LiveState {
     pub var held_paths: [string]
     pub var held_texts: [string]
 
-    /// The files of the graph, as the last step left it.
+    /// The files of the graph, as the last step left it, and the module.k
+    /// files read for a pin (LiveCheck::files counts the graph's alone).
     pub var deps: [string]
 
     /// Files the last whole check left without rows, or with a part of
@@ -324,7 +325,7 @@ fn live_snapshot(st:    *LiveState,
                  names: *const [string],
                  took:  i64,
                  have:  u64) -> string {
-    var narrow         = st->deps.size() <= WIDE_INDEX_LIMIT
+    var narrow         = live->files <= WIDE_INDEX_LIMIT // as a run counts (Worker.k)
     var files:  string = ""
     var nfiles: usize  = 0
     for var pass: usize = 0; pass < 2; ++pass {
@@ -437,7 +438,7 @@ fn live_snapshot(st:    *LiveState,
     w.field_int(SK_RUN_US, took)
     w.field_int(SK_WALK_US, obs->walk_us)
     w.field_int(SK_WRITE_US, obs->write_us)
-    w.field_uint(SK_UNIT_FIDS, st->deps.size())
+    w.field_uint(SK_UNIT_FIDS, live->files)
     w.end_object()
     w.end_object()
     return w.out.copy()
@@ -1054,7 +1055,7 @@ fn live_finish(st:         *LiveState,
     // buffer among its files, no diagnostic that moved; on a wide graph the
     // other files' rows are not in it) sends its count alone: a core file
     // has hundreds of importers, which is dozens of slices.
-    var narrow = st->deps.size() <= WIDE_INDEX_LIMIT
+    var narrow = live->files <= WIDE_INDEX_LIMIT
     var wrote  = out.copy()
     if bg && (!full) && (!touched) && (!diags_moved) && (!narrow) && (live->pending > 0) {
         wrote = ""
@@ -1091,7 +1092,7 @@ fn live_finish(st:         *LiveState,
 
     w.field_uint(RP_PENDING, live->pending)
     w.field_bool(RP_TOUCHED, touched || full)
-    w.field_uint(RP_FILES, st->deps.size())
+    w.field_uint(RP_FILES, live->files)
     w.field(RP_OUT, wrote)
     w.field_int(RP_US, took)
     // What the re-checks since the last whole check replaced and hold.

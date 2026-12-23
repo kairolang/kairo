@@ -861,14 +861,11 @@ extend Server {
                 if (udi != usize::MAX)
                     && (self.docs.docs[udi].changed_at <= s.rev)
                     && self.docs.docs[udi].syn.parsed {
-                    self.docs.docs[udi].probe_ok_at = self.docs.docs[udi].changed_at
-                    self.entries[ei].dirty          = true
+                    self.keep_next_(udi)
                 }
             }
         }
 
-        var rooted = self.entries[ei].rooted
-        self.entries[ei].rooted       = true
         self.entries[ei].live_pending = pending as usize
         // A slice that re-checked an open buffer changed its rows with no
         // edit of its own: the editor is asked to draw it again, though
@@ -902,7 +899,6 @@ extend Server {
             }
         }
 
-        self.entries[ei].rooted = rooted
         self.garbage.push(out.copy())
         // A change made since is still to be sent: a slice's result is of
         // the text before it.
@@ -971,6 +967,19 @@ extend Server {
         return all
     }
 
+    /// Buffer `di`'s text is to be kept, not tried, from the next request on:
+    /// of every live worker that holds the file, since the others' answers to
+    /// the change may still be out, and none of them asks for a request.
+    fn keep_next_(self, di: usize) {
+        self.docs.docs[di].probe_ok_at = self.docs.docs[di].changed_at
+        for var i: usize = 0; i < self.entries.size(); ++i {
+            if (self.live_of(i) != usize::MAX) && self.entries[i].holds(self.docs.docs[di].path) {
+                self.entries[i].dirty      = true
+                self.entries[i].change_rev = self.rev
+            }
+        }
+    }
+
     /// What the worker's copy found for the buffers `tried` (LiveWorker.k,
     /// live_aside_copy, in `out`) becomes their diagnostics, until they
     /// change again.
@@ -1008,9 +1017,7 @@ extend Server {
             // does not parse is: the worker never sees it.
             var probe = self.docs.docs[di].syn.parsed && self.docs.docs[di].syn.unsure
             if probe && (state != AS_PARTIAL) && (state != AS_UNCHECKED) {
-                self.docs.docs[di].probe_ok_at = self.docs.docs[di].changed_at
-                self.entries[ei].dirty         = true
-                self.entries[ei].change_rev    = self.rev
+                self.keep_next_(di)
             }
 
             // Nothing was found out about it: the syntax pass's errors and

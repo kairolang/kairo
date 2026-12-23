@@ -76,4 +76,5 @@ def session(title, listed, live, steps):
 
 session("a project's entry, a process per run", True, "0",
         [("one edit", 0), ("grown over the limit", LEAVES), ("an edit there", LEAVES), ("back under it", 0), ("one more edit", 0)])
+session("a project's entry, a live worker", True, "1", [("one edit", 0), ("grown over the limit", LEAVES), ("back under it", 0)])
 session("a file no entry lists, beside a live worker", False, "1", [("one edit", 0)])

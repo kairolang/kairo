@@ -227,6 +227,22 @@ extend Server {
         return RunProgram::wait(&pi, -1).ReturnCode
     }
 
+    /// Is entry `ei`'s next run started with `--root`? That indexes every file
+    /// under the project, and the worker drops those rows again when the graph
+    /// is wide (WIDE_INDEX_LIMIT): on the kals graph (418 files) walking them
+    /// was 2.2 s of CPU in a 10 s run. A graph last seen wide is run without
+    /// it; a run that finds it narrow again is rerun with it (finish_index).
+    /// Which it is, the last snapshot says: a count of `files` here holds the
+    /// module.k files read for a pin too, and where the two differ every run
+    /// would ask for another.
+    fn indexes_project_(const self, ei: usize) -> bool {
+        return (!self.entries[ei].has_snap)
+            || self.entries[ei].snap.get_bool(
+                self.entries[ei].snap.root,
+                SK_WIDE,
+            )
+    }
+
     /// The worker command for entry `ei`. `marked_path` / `marked_tmp`
     /// substitute one buffer's text (a completion request's marked copy).
     fn worker_argv(self,
@@ -241,21 +257,7 @@ extend Server {
         argv.push(out.copy())
         argv.push(WA_CWD.copy())
         argv.push(self.entries[ei].dir.copy())
-        // `--root` indexes every file under the project, and the worker
-        // drops those rows again when the graph is wide (WIDE_INDEX_LIMIT):
-        // on the kals graph (418 files) walking them was 2.2 s of CPU in a
-        // 10 s run. A graph last seen wide is run without it; a run that
-        // finds it narrow again is rerun with it (finish_index). Which it
-        // is, the last snapshot says: a count of `files` here holds the
-        // module.k files read for a pin too, and where the two differ every
-        // run would ask for another.
-        self.entries[ei].rooted = (!self.entries[ei].has_snap)
-            || self.entries[ei].snap.get_bool(
-                self.entries[ei].snap.root,
-                SK_WIDE,
-            )
-
-        if self.entries[ei].rooted {
+        if self.indexes_project_(ei) {
             argv.push(WA_ROOT.copy())
             argv.push(self.project.dir.copy())
         }
@@ -352,7 +354,7 @@ extend Server {
         j.started_ms = now_ms()
 
         var wargv = self.worker_argv(ei, j.out, "", "")
-        j.rooted = self.entries[ei].rooted
+        j.rooted = self.indexes_project_(ei)
 
         // The texts this run reads, as worker_argv chose them (it synced
         // every buffer): the same test, so a buffer it did not overlay, read

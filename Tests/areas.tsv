@@ -812,6 +812,7 @@ cli/kals/completion_cancel.k	kals.server	kals.protocol,kals.features
 cli/kals/completion_in_cycle.k	kals.server	kals.features,incr.sema
 cli/kals/cxx_completion_memo.k	kals.features	kals.server,kals.protocol,cxx.std-containers
 cli/kals/eval_if_interface.k	kals.features	iface.conformance,eval.if
+cli/kals/kept_text_every_entry.k	kals.server	incr.sema
 cli/kals/live_teardown_frees_tokens.k	kals.server	incr.sema,lex.tokens,pp.macros
 cli/kals/macro_completion_compiler_path.k	kals.features	pp.macros,mod.import-forms
 cli/kals/macro_completion_default_vis.k	kals.features	pp.macros,resolve.visibility

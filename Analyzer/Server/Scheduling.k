@@ -353,7 +353,7 @@ pub class Job {
     pub var how:        string                 = HOW_RUN.copy() ///< Complete: what computed it (M_KALS_COMPLETED)
     pub var t0_us:      i64                    = 0 ///< Complete: now_us() when the request arrived
     pub var started_ms: i64                    = 0
-    pub var rooted:     bool                   = true ///< Index: run with `--root` (worker_argv)
+    pub var rooted:     bool                   = true ///< Index: run with `--root` (indexes_project_)
 
     /// Index: killed because its entry changed under it (touch). Its
     /// result is dropped, and its exit is not a crash to report.
@@ -460,7 +460,6 @@ pub class Entry {
     pub var has_idx: bool    = false
     pub var idx_rev: u64     = 0     ///< revision `idx` was computed at
     pub var ran:     bool    = false ///< a run finished, with or without a snapshot
-    pub var rooted:  bool    = true  ///< the last worker_argv passed `--root`
 
     pub var dirty:      bool = true
     pub var running:    bool = false
