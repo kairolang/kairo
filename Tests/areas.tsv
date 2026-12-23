@@ -1265,6 +1265,7 @@ codegen/arrays/array_record_pointer_run.k	ptr.kinds	arrays,lib.vector
 codegen/arrays/array_record_tuple_enum_run.k	arrays	tuples,enum.adt,null.operators
 codegen/arrays/array_size_error_run.k	arrays	expr.literals
 codegen/arrays/array_to_generic_slice_param_run.k	arrays	lib.slice,generics.instantiation
+codegen/arrays/binder_init_extent_run.k	arrays	iter.for-loops,cg.backend
 codegen/arrays/dependent_extent_members_run.k	arrays	lib.slice,eval.constants,generics.instantiation
 codegen/arrays/dependent_extent_view_run.k	arrays	lib.slice,generics.instantiation,move.check,ops.overloading
 codegen/arrays/eval_call_extent_generic_members_run.k	arrays	lib.slice,eval.constants,generics.instantiation
@@ -1283,6 +1284,11 @@ codegen/arrays/generic_array_members_run.k	arrays	lib.slice,generics.instantiati
 codegen/arrays/generic_array_receiver_run.k	arrays	iface.witnesses,extend
 codegen/arrays/generic_array_slice_view_run.k	arrays	lib.slice,generics.instantiation
 codegen/arrays/generic_literal_handover_run.k	arrays	move.check,generics.instantiation
+codegen/arrays/index_binder_cxx_fail.k	arrays	lib.bounds,iter.for-loops
+codegen/arrays/index_binder_operator_fail.k	arrays	lib.bounds,iter.for-loops
+codegen/arrays/index_binder_read_ir.k	arrays	lib.bounds,iter.for-loops
+codegen/arrays/index_binder_receiver_fail.k	arrays	lib.bounds,iter.for-loops
+codegen/arrays/index_binder_store_fail.k	arrays	lib.bounds,iter.for-loops
 codegen/arrays/index_check_proven_ir.k	arrays	lib.bounds,cg.core
 codegen/arrays/index_runtime_in_range_run.k	arrays	lib.bounds
 codegen/arrays/index_runtime_read_fail.k	arrays	lib.bounds,panic.crash
@@ -2187,6 +2193,7 @@ codegen/generics/module_block_bounds_run.k	iface.conformance	mod.import-forms,re
 codegen/generics/nullable_param_arg_run.k	expr.overloads	null.operators,generics.instantiation,lib.vector,lib.map-set
 codegen/generics/pack_slice_dependent.k	packs	generics.instantiation
 codegen/generics/param_ctor_args_duck_run.k	generics.unbounded	expr.calls,generics.instantiation
+codegen/generics/param_in_and_coalesce_run.k	iface.conformance	ops.overloading,null.operators
 codegen/generics/param_named_init_duck_run.k	generics.unbounded	generics.instantiation
 codegen/generics/param_named_init_run.k	generics.instantiation	iface.witnesses,generics.unbounded
 codegen/generics/partial_const_instance_reach.k	generics.specialization	cxx.templates,sema.const
@@ -2747,6 +2754,8 @@ codegen/operator_semantics/order_run.k	lower.sequencing	expr.calls
 codegen/operator_semantics/order_run_reject.k	lower.sequencing	ops.semantics
 codegen/operator_semantics/parity.k	ops.semantics	cg.backend
 codegen/operator_semantics/semantics_proof.k	ops.semantics	cxx.view
+codegen/operator_semantics/shift_binder_passed_run.k	ops.semantics	iter.for-loops
+codegen/operator_semantics/shift_binder_write_run.k	ops.semantics	iter.for-loops
 codegen/operator_semantics/shift_count_error.k	ops.semantics	ops.builtin
 codegen/operator_semantics/shift_forms.k	ops.semantics	cg.options
 codegen/operator_semantics/shift_run.k	ops.semantics	target.freestanding
@@ -3286,6 +3295,7 @@ codegen/windows_run/panic_exit.k	target.windows	panic.crash
 codegen/windows_run/signal_exit.k	target.windows	panic.crash
 codegen/windows_run/source_rewrite_while_held.k	target.windows	source.locations
 codegen/windows_run/stderr_empty.k	target.windows	alloc.heap
+codegen/witness/assoc_called_with_place_run.k	iface.assoc-types	iface.witnesses,generics.instantiation
 codegen/witness/assoc_extension_alias_param.k	iface.assoc-types	iface.witnesses,extend
 codegen/witness/assoc_generic.k	iface.assoc-types	iface.witnesses,generics.instantiation
 codegen/witness/assoc_generic_base_default.k	iface.assoc-types	iface.witnesses,iface.composition
@@ -4981,6 +4991,7 @@ sema/check/param_base_rules.k	class.crtp	class.virtual,life.special-members
 sema/check/param_const_addr_read.k	params.passing	sema.const
 sema/check/param_const_fixit_out_of_line.k	params.passing	class.out-of-line
 sema/check/param_ctor_unbounded_errors.k	generics.unbounded	expr.calls,iface.conformance
+sema/check/param_in_and_coalesce.k	iface.conformance	ops.builtin,null.operators
 sema/check/param_never_mutated_loop.k	params.passing	flow.control
 sema/check/pointer_into_temporary.k	generators	lib.slice,life.destruction
 sema/check/pointer_offset_constant_oob.k	arrays	ptr.kinds

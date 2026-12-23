@@ -1175,9 +1175,9 @@ pub class BinaryOperatorExpr derives Expr {
     pub var tag_eq: bool = false
     /// `+`/`-`/`*` whose overflow is proven impossible: C++'s own operator,
     /// not the wrapping form (see UnaryOperatorExpr::no_wrap). On `<<` /
-    /// `>>`: the count is proven in [0, W), so EmitIR leaves its mask out
-    /// (SHIFT spec §4); X sets it for a constant or masked count,
-    /// IterLowering for a range loop's binder.
+    /// `>>`: the count is proven in [0, W), so EmitIR leaves its mask out;
+    /// X sets it for a constant or masked count, ArrayIndex for a range
+    /// loop's binder.
     pub var no_wrap: bool = false
     /// The registry entry of a GENERIC free operator's instance, written by X
     /// with resolved_op. OperatorLowering copies it onto the
@@ -1304,9 +1304,9 @@ pub class AssignOperatorExpr derives Expr {
     /// aggregate with a const member has none). One writer: CtorInitCheck.
     /// Read by EmitIR.
     pub var ci_init: bool = false
-    /// `<<=` / `>>=` whose count is proven in [0, W) (SHIFT spec §4): EmitIR
-    /// leaves the count mask out (see BinaryOperatorExpr::no_wrap). Written by
-    /// X (OperatorTyping, a constant or masked count) and IterLowering.
+    /// `<<=` / `>>=` whose count is proven in [0, W): EmitIR leaves the count
+    /// mask out (see BinaryOperatorExpr::no_wrap). Written by X
+    /// (OperatorTyping, a constant or masked count) and ArrayIndex.
     pub var no_wrap: bool = false
     /// `x = e` to a local some `finally()` ends: REMAKE_* bits, the states
     /// it was reached in (Compiler/Spec/Lowering.md#union-storage-locals).

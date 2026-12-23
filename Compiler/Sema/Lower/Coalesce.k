@@ -216,8 +216,9 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
         // read as the nullable it refers to, as _operand reads it.
         if lt == &null || self.tu.nullable_inner(self.tu.as_value(lt)) == &null {
             // SC065W: a left side that is never null is the value, and the
-            // right side is never evaluated.
-            if lt != &null && !lt->is_dependent() {
+            // right side is never evaluated. Typing gave the `??` a type, so
+            // that holds for every instance of a dependent one too.
+            if lt != &null {
                 return n->lhs
             }
 

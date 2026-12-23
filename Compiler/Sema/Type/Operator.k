@@ -437,6 +437,17 @@ pub class <T: type> OperatorTyping {
             && canon_unqual(lt) != canon_unqual(rt)
     }
 
+    /// `t` is no nullable, and no argument makes it one: only a `: type`
+    /// parameter, or a type C++ computes from one, may still turn out to be.
+    priv fn _never_null(self, t: *Type) -> bool {
+        var tu = &self.dyn()->tu
+        return tu->nullable_inner(t) == &null
+            && (!self._is_dependent(t)
+                || tu->op_checked_head(t) != &null
+                || tu->pointee(t) != &null
+                || tu->record_decl(t) != &null)
+    }
+
     priv fn _is_inequality(self, k: TokenKind) -> bool {
         return k == TokenKind::OpExclaimEqual || k == TokenKind::KwNotEq
     }
@@ -519,7 +530,8 @@ pub class <T: type> OperatorTyping {
     /// operand's. A parameter on the right of a CONCRETE left operand is
     /// refused too (`1 + t`: an `i32` has no `+` taking a T); one beside a
     /// dependent composite (`*T`, `Rep<T>`) is that composite's business
-    /// and still defers. True after reporting.
+    /// and still defers. True after reporting. `in` is the right operand's:
+    /// its caller passes the operands swapped.
     priv fn _refuse_checked(self,
                             n:  *BinaryOperatorExpr,
                             k:  TokenKind,
@@ -1894,8 +1906,7 @@ pub class <T: type> OperatorTyping {
         // that is a BOUNDED parameter is the exception: its bounds say which
         // operators it has, and the user-operator path below binds one.
         // `??`, `===` and `in` are never the left operand's user operator
-        // (`in` is the RIGHT operand's), so they defer on any dependent
-        // operand, bounded or not.
+        // (`in` is the RIGHT operand's), so its bounds do not settle them.
         // `t ?? d` in a generic body, `t: T?`: the arms of its expansion
         // are `T` and `d`'s type, so when those are one type (or `d` is that
         // `T?`) the answer needs no instantiation, and CoalesceLowering can
@@ -2031,6 +2042,11 @@ pub class <T: type> OperatorTyping {
 
         var own_op  = self._is_own_op(k)
         var bounded = own_op && self._bounded(lt)
+        // clang has no `in` and no `??` so an instance cannot answer them.
+        // `x in xs` is xs's own (a T has what its bounds declare), and a
+        // left side that is never null is the whole `??`
+        var settled = k == TokenKind::KwIn && self._never_null(rt)
+            || k == TokenKind::OpQuestionQuestion && self._never_null(lt)
         // `[T; 4]` declares no operator: its slice view's apply, found below
         // as on a concrete array (_operand_array_view). Deferred, the backend
         // compares two arrays' addresses for `==` and has no `in` at all.
@@ -2048,6 +2064,7 @@ pub class <T: type> OperatorTyping {
         var tuple_eq = self._is_equality(k) && lt == rt && self.dyn()->tu.tuple_params(lt, &ps)
         if (self._is_dependent(lt) || self._is_dependent(rt))
             && !bounded
+            && !settled
             && !view_recv
             && !tuple_eq {
             // Two values of one generic ADT instance whose enum declares no
@@ -2125,6 +2142,13 @@ pub class <T: type> OperatorTyping {
         if k == TokenKind::OpQuestionQuestion {
             var inner: *Type? = self.dyn()->tu.nullable_inner(lt)
             if inner == &null {
+                // a null test on a T is an error, not a warning: which
+                // argument it was meant for is not knowable (generics.mdx)
+                if self.dyn()->tu.op_checked_head(lt) != &null {
+                    self._not_nullable_test(n, n->lhs, n->op_token, lt)
+                    return &null
+                }
+
                 self.dyn()->warn(
                     n,
                     DiagID::SC065W,
@@ -3622,7 +3646,14 @@ pub class <T: type> OperatorTyping {
     /// `x in xs`: containment. The RIGHT operand is the receiver: xs's
     /// `op in (self, x)`, or a free `op in (xs, x)`. The iteration form
     /// `op in (self)` shares the name and drops out on arity.
+    /// On a bounds-checked parameter it is what the bounds declare, and no
+    /// free operator is asked when there are none.
     priv fn _type_contains(self, n: *BinaryOperatorExpr, lt: *Type, rt: *Type) -> *Type? {
+        var opaque = self.dyn()->tu.op_checked_head(rt) != &null
+        if opaque && !self._bounded(rt) && self._refuse_checked(n, TokenKind::KwIn, rt, lt) {
+            return &null
+        }
+
         var found         = false
         var args: [*Expr]
         args.push(n->lhs)
@@ -3641,6 +3672,10 @@ pub class <T: type> OperatorTyping {
 
         if found {
             return ut
+        }
+
+        if opaque && self._refuse_checked(n, TokenKind::KwIn, rt, lt) {
+            return &null
         }
 
         self.dyn()->fail(
@@ -4314,7 +4349,7 @@ pub class <T: type> OperatorTyping {
                 return &null
             } case TokenKind::OpQuestion {
                 if n->is_postfix() {
-                    self._not_nullable_test(n, unwrap!(ot))
+                    self._not_nullable_test(n, n->operand, n->op_token, unwrap!(ot))
                     return &null
                 }
 
@@ -4496,18 +4531,19 @@ pub class <T: type> OperatorTyping {
         b.emit()
     }
 
-    /// `x?` on a value that cannot be null. SC066E (no operator for this
-    /// operand type): `?` is the null test and has nothing to test on a
-    /// `T`; a record's own `op ?` was already tried. No fix-it: dropping
-    /// the `?` leaves a non-bool where a condition wanted one, and which
-    /// test was meant is not knowable. The note points at the declaration
-    /// that made it non-nullable, when the operand names one.
-    priv fn _not_nullable_test(self, n: *UnaryOperatorExpr, ot: *Type) {
+    /// `x?` on a value that cannot be null, or `t ?? d` on a value `t` of a
+    /// type parameter. SC066E (no operator for this operand type): the null
+    /// test `tok` has nothing to test on a `T`; a record's own `op ?` was
+    /// already tried. No fix-it: dropping the `?` leaves a non-bool where a
+    /// condition wanted one, and which test was meant is not knowable. The
+    /// note points at the declaration that made it non-nullable, when the
+    /// operand names one.
+    priv fn _not_nullable_test(self, n: *Expr, operand: *Expr, tok: Token, ot: *Type) {
         if n->is_poisoned() {
             return
         }
 
-        var x: *Expr? = self.dyn()->tu.strip_parens(n->operand)
+        var x: *Expr? = self.dyn()->tu.strip_parens(operand)
         var id: *NamedIdentExpr? = if (x != &null
                                        && isa<NamedIdentExpr>(x)) => (cast<NamedIdentExpr>(
                                        x,
@@ -4518,7 +4554,7 @@ pub class <T: type> OperatorTyping {
         var b = self.dyn()->sc->diag->report(
             DiagID::SC066E,
             n->range.start,
-            f"{what} is not nullable; '?' tests a nullable, and '{self.dyn()->tu.str(ot)}' is never null",
+            f"{what} is not nullable; '{self.dyn()->sc->ctx->get_spelling(tok)}' tests a nullable, and '{self.dyn()->tu.str(ot)}' is never null",
         )
 
         b.first(n->range)

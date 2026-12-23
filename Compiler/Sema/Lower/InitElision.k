@@ -30,9 +30,9 @@
 ///         before the loop is done.
 ///       - the body has no `break`, `continue`, `label!` or `jump!` at any
 ///         depth, so no iteration skips the store and the loop ends only
-///         when `i` reaches the length; and nothing in it writes `i`
-///         (BinderWriteScan). A panic or a `return` leaves `a`'s scope, so
-///         nothing reads `a` after one.
+///         when `i` reaches the length; and every mention of `i` in it
+///         is known to be a read (BinderWriteScan::only_reads). A panic or
+///         a `return` leaves `a`'s scope, so nothing reads `a` after one.
 ///
 ///   Phase: LOWER, after ExtentFold, before every other lowering: the loop
 ///   is still a `for` over a range.
@@ -240,10 +240,7 @@ pub class InitElision derives RecursiveASTVisitor<InitElision> {
             return false
         }
 
-        var writes = BinderWriteScan()
-        writes.binders.push(unsafe (unwrap!(i) as *Decl))
-        writes.dyn()->dispatch_stmt(lp->body)
-        if writes.sites.size() != 0 {
+        if !BinderWriteScan::only_reads(self.sc, unsafe (unwrap!(i) as *Decl), lp->body) {
             return false
         }
 

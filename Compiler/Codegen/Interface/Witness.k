@@ -647,6 +647,18 @@ pub class EmitWitness {
             ) + " {};",
         )
 
+        // A reference conforms to nothing. C++ asks for one where it tries a
+        // `T &&` parameter with an lvalue, and the primary's `S *` receiver
+        // would be a hard error inside that check, not a plain false.
+        self._cg->out()->spell(
+            at,
+            self._head(p->iface) + " struct " + self._leaf_witness(p->iface) + self._self_params(
+                p->iface,
+                "",
+                " &",
+            ) + " {};",
+        )
+
         // An array conforms only through a row's full specialization (its
         // view's members, ConformanceRow::view): the primary's members
         // return or take Self by value, and C++ rejects a function returning

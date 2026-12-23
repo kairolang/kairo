@@ -2302,6 +2302,18 @@ pub class TypeUtil {
         return decl_pattern(d)
     }
 
+    /// `t` names a C++ class: imported, or an instance of an imported
+    /// template (`std::string` is a registry shell of basic_string, which
+    /// is not itself marked imported).
+    pub fn is_cxx_record(self, t: *Type?) -> bool {
+        var *d? = self.record_decl(t)
+        if d == &null {
+            return false
+        }
+
+        return decl_is_imported(d) || decl_is_imported(self.pattern_of(d))
+    }
+
     /// `d` is declared in the TU being checked.
     fn in_this_tu(self, d: *Decl) -> bool {
         return NameLookup::ctx_of(d) == self.sc->ctx

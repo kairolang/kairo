@@ -24,11 +24,13 @@
 ///     range, which need no check (SubscriptExpr::in_bounds): a constant
 ///     index below the extent, and the binder of an enclosing
 ///     `for i in lo..hi` / `lo..=hi` whose bounds are constants inside
-///     `0..N`, when the body never writes the binder (BinderWriteScan:
-///     an assignment, `++` / `--`, a mutable `&`, a mutating method).
+///     `0..N`, when every mention of the binder in the body is known to be
+///     a read (BinderWriteScan::only_reads).
 ///     A runtime array `a` gets the second proof alone, for
 ///     `for i in lo..a.size()` with a non-negative constant `lo`: its length
 ///     is fixed when it is built, so an unwritten `i` indexes `a` in range.
+///     The same constant bound proves a shift count: `x << i` needs no mask
+///     (BinaryOperatorExpr::no_wrap) when `i` stays below the width of `x`.
 ///
 ///     SC363E is the same mistake made with a safe pointer: `p + k` or
 ///     `p - k` with a constant `k`, where `p` is `&a[c]` for a constant `c`
@@ -424,6 +426,25 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
         b.emit()
     }
 
+    /// A builtin shift of a `t` whose count is the binder of a recorded loop
+    /// that stays below the width of `t`: the count needs no mask (no_wrap).
+    priv fn _binder_count(self, k: TokenKind, count: *Expr?, t: *Type?) -> bool {
+        if k != TokenKind::OpLessLess
+            && k != TokenKind::OpGreaterGreater
+            && k != TokenKind::OpLessLessEqual
+            && k != TokenKind::OpGreaterGreaterEqual {
+            return false
+        }
+
+        var *v? = self._tu.as_value(t)
+        if v == &null || count == &null {
+            return false
+        }
+
+        var w = self._tu.int_bits(unwrap!(v))
+        return w != 0 && self._binder_bound(unwrap!(count)) <= w as u64
+    }
+
     /// `p + k` on a safe pointer: judged now when the pointer is written in
     /// place, at the end of the pass when it is a local.
     fn visit_binary_operator_expr(self, n: *BinaryOperatorExpr) -> bool {
@@ -431,6 +452,9 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
 
         if n->resolved_op == &null {
             self._zero_divisor(n, n->op_token.kind, n->rhs, n->type_)
+            if self._binder_count(n->op_token.kind, n->rhs, n->type_) {
+                n->no_wrap = true
+            }
         }
 
         var *p? = self._pointer_operand(n)
@@ -502,6 +526,9 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
     fn visit_assign_operator_expr(self, n: *AssignOperatorExpr) -> bool {
         if n->resolved_op == &null && !is_null_addr(n->lhs) {
             self._zero_divisor(n, n->op_token.kind, n->rhs, n->lhs->type_)
+            if self._binder_count(n->op_token.kind, n->rhs, n->lhs->type_) {
+                n->no_wrap = true
+            }
         }
 
         self._written(n->lhs)
@@ -551,10 +578,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
             return true
         }
 
-        var scan = BinderWriteScan()
-        scan.binders.push(unsafe (vd as *Decl))
-        scan.dyn()->dispatch_stmt(n->body)
-        if scan.sites.size() > 0 {
+        if !BinderWriteScan::only_reads(self.sc, unsafe (vd as *Decl), n->body) {
             return true
         }
 

@@ -4448,7 +4448,7 @@ pub class OverloadResolution {
                 && has_opaque_ffi(pt)
                 && (self.tu.c_string_literal(a->expr) != &null
                     || (a->ty != &null
-                        && self._is_cxx_record(
+                        && self.tu.is_cxx_record(
                             canon_unqual(self.tu.as_value(a->ty)),
                         ))) {
                 c->user_convs.push(i)
@@ -6357,23 +6357,11 @@ pub class OverloadResolution {
             return &null
         }
 
-        if !self._is_cxx_record(t) {
+        if !self.tu.is_cxx_record(t) {
             return &null
         }
 
         return t
-    }
-
-    /// `t` names a C++ class: imported, or an instance of an imported
-    /// template (`std::string` is a registry shell of basic_string, which
-    /// is not itself marked imported).
-    priv fn _is_cxx_record(self, t: *Type?) -> bool {
-        var *d? = self.tu.record_decl(t)
-        if d == &null {
-            return false
-        }
-
-        return decl_is_imported(d) || decl_is_imported(self.tu.pattern_of(d))
     }
 
     /// How C++ would reach the record `to` from `a` with ONE
@@ -6427,7 +6415,7 @@ pub class OverloadResolution {
                 return ""
             }
 
-            if !self._is_cxx_record(fu) {
+            if !self.tu.is_cxx_record(fu) {
                 return ""
             }
 

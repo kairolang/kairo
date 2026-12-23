@@ -12,10 +12,9 @@
 ///
 ///     Known means ConstEval folds the extent: literals, `const` and `eval`
 ///     names with constant initializers, and expressions over them. A local
-///     `var` counts too when nothing in its function writes it after its
-///     initializer (BinderWriteScan: an assignment, `++` / `--`, a mutable
-///     `&`, a mutating method): ConstEval reads it as a constant
-///     (ConstEval::frozen). A negative or overflowing value is not folded:
+///     `var` counts too when every mention of it in its function is known to
+///     be a read (BinderWriteScan::only_reads): ConstEval reads it as a
+///     constant (ConstEval::frozen). A negative or overflowing value is not folded:
 ///     the run-time check stops the program as it would without the fold.
 ///
 ///     The fold decides storage only. The type stays the runtime array, so
@@ -124,9 +123,6 @@ pub class ExtentFold derives RecursiveASTVisitor<ExtentFold> {
             return false
         }
 
-        var scan = BinderWriteScan()
-        scan.binders.push(unsafe (v as *Decl))
-        scan.dyn()->dispatch_stmt(unwrap!(f->body_block))
-        return scan.sites.size() == 0
+        return BinderWriteScan::only_reads(self.sc, unsafe (v as *Decl), unwrap!(f->body_block))
     }
 }
