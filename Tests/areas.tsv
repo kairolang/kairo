@@ -806,6 +806,7 @@ cli/init/init_make.k	drv.init	-
 cli/init/init_name.k	drv.init	mod.paths
 cli/init/init_never_overwrites.k	drv.init	drv.pipeline
 cli/init/init_project.k	drv.init	mod.paths
+cli/kals/aside_refused_settles.k	kals.server	incr.sema
 cli/kals/bridge_atomic.k	kals.server	kals.features
 cli/kals/completion_cancel.k	kals.server	kals.protocol,kals.features
 cli/kals/completion_in_cycle.k	kals.server	kals.features,incr.sema
@@ -819,6 +820,7 @@ cli/kals/module_root_made.k	kals.server	mod.paths
 cli/kals/multibyte_text.k	kals.features	kals.server,lex.utf8
 cli/kals/name_list_cap.k	kals.features	-
 cli/kals/nonascii_k_name.k	kals.server	lex.utf8,interop.include-k
+cli/kals/pinned_graph_settles.k	kals.server	mod.paths
 cli/kals/primitive_receiver_completion.k	kals.features	kals.server,extend
 cli/kals/progress_create.k	kals.server	-
 cli/kals/reexport_completion.k	kals.features	resolve.visibility,mod.import-forms

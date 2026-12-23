@@ -245,9 +245,16 @@ extend Server {
         // drops those rows again when the graph is wide (WIDE_INDEX_LIMIT):
         // on the kals graph (418 files) walking them was 2.2 s of CPU in a
         // 10 s run. A graph last seen wide is run without it; a run that
-        // finds it narrow again is rerun with it (finish_index).
-        self.entries[ei].rooted = !(self.entries[ei].ran
-            && (self.entries[ei].files.size() > WIDE_INDEX_LIMIT))
+        // finds it narrow again is rerun with it (finish_index). Which it
+        // is, the last snapshot says: a count of `files` here holds the
+        // module.k files read for a pin too, and where the two differ every
+        // run would ask for another.
+        self.entries[ei].rooted = (!self.entries[ei].has_snap)
+            || self.entries[ei].snap.get_bool(
+                self.entries[ei].snap.root,
+                SK_WIDE,
+            )
+
         if self.entries[ei].rooted {
             argv.push(WA_ROOT.copy())
             argv.push(self.project.dir.copy())
@@ -724,6 +731,13 @@ extend Server {
                     var was = self.docs.docs[k].changed_at
                     self.rev += 1
                     self.docs.docs[k].changed_at = self.rev
+                    // The text is the same: what is known of it still holds.
+                    // A copy that could not be made (live_answer) would else
+                    // be asked for again after every answer.
+                    if self.docs.docs[k].probe_ok_at == was {
+                        self.docs.docs[k].probe_ok_at = self.rev
+                    }
+
                     if self.docs.docs[k].syn.current(was) {
                         self.docs.docs[k].syn.at = self.rev
                         if self.docs.docs[k].syn.started < self.rev {
