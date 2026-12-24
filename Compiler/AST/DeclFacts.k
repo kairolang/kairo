@@ -93,6 +93,7 @@ import AST::Node::Types::{
     FunctionPointerType,
     GenericParamType,
     NullableType,
+    OpaqueFFIType,
     PackExpansionType,
     PointerType,
     TupleType,
@@ -2756,6 +2757,92 @@ pub fn pack_pattern(t: *Type?) -> *Type? {
 /// such a parameter; Kairo spells no C++ reference.
 pub fn param_is_type_pack(p: *Declarations::ParamDecl?) -> bool {
     return param_type_pack_param(p) != &null
+}
+
+/// A value passed to `p` is only read: by value (a copy), `const`, or a
+/// C++ `const T&`. False for `@move`, a `self` that is not `const`, a
+/// pack, and a parameter with no type.
+pub fn param_only_reads(p: *Declarations::ParamDecl?) -> bool {
+    if p == &null || p->is_pack || param_is_type_pack(p) {
+        return false
+    }
+
+    if p->is_self {
+        return p->is_const
+    }
+
+    if p->mode == ParamMode::Move {
+        return false
+    }
+
+    if p->is_const {
+        return true
+    }
+
+    if p->mode != ParamMode::Value || p->type_ == &null {
+        return false
+    }
+
+    var *t = unwrap!(p->type_)
+    var *c? = canon_unqual(
+        if (t->canonical != &null) => (t->canonical) else => t,
+    )
+
+    if c == &null || isa<CXXRValueRefType>(c) {
+        return false
+    }
+
+    if isa<CXXLValueRefType>(c) {
+        var *ref = cast<CXXLValueRefType>(c)->referee
+        return !is_null_addr(ref)
+            && canon_has_const(
+                if (ref->canonical != &null) => (ref->canonical) else => ref,
+            )
+    }
+
+    return true
+}
+
+/// A call of `f` may write the lvalue it is given for `p`: an `@inout`
+/// parameter, a `self` that is not `const`, a C++ `T&`, or a forwarding
+/// `T&&`, which an lvalue binds as `T&`. Any other `T&&` takes no lvalue, a
+/// Kairo pack takes copies, and a `@move` is a move, not a write. A C++ type
+/// kept as text may be a reference, so it may write.
+pub fn param_may_write(f: *Declarations::FunctionDecl?, p: *Declarations::ParamDecl?) -> bool {
+    if p == &null || param_only_reads(p) || p->mode == ParamMode::Move {
+        return false
+    }
+
+    if p->is_self {
+        return f == &null || !f->is_const()
+    }
+
+    if p->mode == ParamMode::Inout {
+        return true
+    }
+
+    if p->type_ == &null {
+        return false
+    }
+
+    var *w = unwrap!(p->type_)
+    var *t? = canon_unqual(
+        if (w->canonical != &null) => (w->canonical) else => w,
+    )
+
+    if t != &null && isa<PackExpansionType>(t) {
+        t = canon_unqual(cast<PackExpansionType>(t)->pattern)
+    }
+
+    if t == &null {
+        return false
+    }
+
+    if isa<CXXLValueRefType>(t) {
+        return !canon_has_const(cast<CXXLValueRefType>(t)->referee)
+    }
+
+    return forwarding_param(f, t) != &null || isa<OpaqueFFIType>(t)
 }
 
 /// The pack-expanded variant of ADT `en` (`Err { e: E }...`), or null.

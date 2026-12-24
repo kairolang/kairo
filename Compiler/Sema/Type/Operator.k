@@ -209,6 +209,7 @@ import Sema::Type::NullnessFlow::{
     null_env_copy,
     null_flow_type_is_nullable,
     null_literal_of,
+    null_param_at,
     null_place_of,
 }
 import Sema::Type::OverloadResolution::{
@@ -1336,6 +1337,7 @@ pub class <T: type> OperatorTyping {
             self.dyn()->sc->implicit_convs[key]        = unwrap!(conv)
             self.dyn()->sc->implicit_conv_targets[key] = unwrap!(hop.target)
             self.dyn()->sc->hop_operands.insert(key)
+            self.dyn()->flow.implied_call(conv, recv, n->range)
             self.dyn()->sc->conversion_hops += 1
         }
 
@@ -3589,6 +3591,24 @@ pub class <T: type> OperatorTyping {
 
         var rt: *Type? = self.dyn()->call_result_type(unwrap!(r.decl), &r)
         self._record(n, &r, r.via_free)
+        // finish_call_args reports the operands of every other operator.
+        var *wf = cast<FunctionDecl>(unwrap!(r.decl))
+        if r.via_free {
+            self.dyn()->flow.passed(
+                n->lhs,
+                wf,
+                null_param_at(wf, 0, false),
+                n->range,
+            )
+        }
+
+        self.dyn()->flow.passed(
+            n->rhs,
+            wf,
+            null_param_at(wf, 1, false),
+            n->range,
+        )
+
         return rt
     }
 

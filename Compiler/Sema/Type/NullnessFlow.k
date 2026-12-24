@@ -46,6 +46,12 @@
 ///         block_leave          (see below)
 ///       after_call             any call: globals, statics and escaped
 ///                              places are Maybe again
+///       passed                 an argument or an operand given to a resolved
+///                              callee, by a call or by what typing makes
+///                              one of (implied_call, converted, iterated)
+///       deferred_call          the same, for a callee an instance picks
+///       generator_made,        a generator keeps what it was given, and its
+///         suspended            caller runs while it is suspended
 ///       weaken, inout_arg,     a write the analysis cannot see the value
 ///         mutable_self_call    of (3.4)
 ///       note_read / read_value a use names a nullable place / the consumer
@@ -70,10 +76,16 @@
 ///     was written, and the memo (one type per node) is never contradicted.
 ///
 ///     WEAKENING (3.4): a write the analysis cannot see the value of makes
-///     a place Maybe, noted with what did it: an `@inout` argument
-///     (inout_arg), a call taking the place's owner as a mutable `self`
-///     (mutable_self_call / operator_call: every path under the receiver,
-///     not the receiver itself), and a pointer. A `&x` is followed from
+///     a place Maybe, noted with what did it: a call that is given the place
+///     for a parameter it may write (param_may_write, for Kairo and C++
+///     callees alike: an `@inout` argument, a C++ `T&`), a call taking the
+///     place's owner as a mutable `self` (every path under the receiver, and
+///     the receiver itself only when the method extends the nullable), and a
+///     pointer. A call is one typing resolves, whether or not it is written:
+///     an operator, a cast, a conversion, a subscript, a `for`, an f-string's
+///     hole. A callee an instance picks writes unless every candidate only
+///     reads. While a generator is suspended its caller may write the place it
+///     was yielded, `self` and the `@inout` arguments. A `&x` is followed from
 ///     where it is typed (address_taken): until a consumer accounts for it
 ///     (the `@inout` marker; a `*const` parameter) it may be anywhere, so
 ///     every later call (after_call) and every write the analysis cannot
@@ -121,6 +133,13 @@
 ///     (_shared), since anything holding a pointer to the variable may
 ///     write it during any call.
 ///
+///     BINDERS: a `match` binder that reads the payload in place
+///     (BinderBorrow::binder_in_place) has a fact under the place matched,
+///     from the arm's start (bind_arm): NonNull until a write there, by the
+///     rules above, makes it Maybe. Reading the binder then is an error. The
+///     place goes on through pointers and elements (null_loose_place); a
+///     write through another pointer to the same value is not seen.
+///
 ///   Phase: TYPE (the analysis, driven by ExprTyper); the classifier is
 ///   also called by LOWER (NullTestLowering).
 ///
@@ -139,11 +158,25 @@ ffi "c++" import "vector"
 
 import AST::ASTSupport::FrozenList
 import AST::Context::DeclContext::DeclContextKind
-import AST::Context::SymbolTable::OverloadCell
-import AST::DeclFacts::peel_ref
+import AST::Context::SymbolTable::{
+    DeclName,
+    OverloadCell,
+}
+import AST::DeclFacts::{
+    decl_extension_of,
+    decl_is_cxx_handoff,
+    decl_pack_param,
+    param_may_write,
+    peel_ref,
+}
+import AST::ExprFacts::{
+    callee_decl,
+    const_lvalue,
+}
 import AST::Kind::StmtKind::StmtKind
 import AST::LangItems::LangAttrs
 import AST::Node::Base::{
+    AstPattern,
     Decl,
     Expr,
     Stmt,
@@ -157,6 +190,8 @@ import AST::Node::CanonicalNodes::{
 }
 import AST::Node::Casting::{
     cast,
+    dyn_cast,
+    dyn_cast_if_present,
     isa,
     isa_and_present,
 }
@@ -170,6 +205,12 @@ import AST::Node::Declarations::{
     VariableDecl,
 }
 import AST::Node::Expressions
+import AST::Node::Expressions::TupleLiteralExpr
+import AST::Node::Patterns::{
+    AlternationPattern,
+    BindingPattern,
+    TupleDestructurePattern,
+}
 import AST::Node::PrimaryExpressions::{
     BooleanLiteralExpr,
     ChainExpr,
@@ -185,10 +226,12 @@ import AST::Node::Types::{
     CXXLValueRefType,
     CXXRValueRefType,
     FunctionPointerType,
+    GenericParamType,
     NullableType,
     PointerType,
 }
 import AST::ParamMode::ParamMode
+import AST::VisibilityFacts::decl_in_library
 import AST::Visitor::RecursiveASTVisitor::{
     RecursiveASTVisitor,
     named_call_arg_value,
@@ -200,7 +243,13 @@ import Sema::Check::CaptureAnalysis::{
     FreeVarScan,
     closure_declares,
 }
+import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::SemaContext::SemaContext
+import Sema::Type::BinderBorrow::{
+    binder_copies,
+    binder_copy_advice,
+    binder_in_place,
+}
 import Sema::Type::TypeUtil::TypeUtil
 import Support::NullAddr::is_null_addr
 import Support::NullAddr::unset_ptr
@@ -351,33 +400,43 @@ pub enum Nullness derives u8 {
 /// Why a place has its state, for the note on an access error.
 pub enum NullWhy derives u8 {
     None = 0,
-    Assigned, ///< a definition or `=` gave it this value (`at`).
-    Tested,   ///< the null test at `at` decided it on this path.
-    Called,   ///< a global, after the call at `at`.
-    Looped,   ///< assigned at `at` inside the loop whose head this is.
-    Inout,    ///< passed `@inout` at `at`: the callee may have written it.
-    MutSelf,  ///< a path under the receiver of the mutable-self call at `at`.
-    Escaped,  ///< a pointer to it, taken at `at`, is out of the analysis's sight.
-    Through,  ///< written through a pointer to it at `at`.
-    Aliased,  ///< the call at `at` runs a closure that holds a pointer to it.
-    Caught,   ///< changed at `at` in a `try` that may have thrown after it.
-    Finally,  ///< changed at `at` after a `finally` whose body runs at `runs`.
-    Ran,      ///< changed at `at` by a `finally` body that ran when its block was left.
+    Assigned,  ///< a definition or `=` gave it this value (`at`).
+    Tested,    ///< the null test at `at` decided it on this path.
+    Called,    ///< a global, after the call at `at`.
+    Looped,    ///< assigned at `at` inside the loop whose head this is.
+    Inout,     ///< passed `@inout` at `at`: the callee may have written it.
+    MutSelf,   ///< a path under the receiver of the mutable-self call at `at`.
+    Escaped,   ///< a pointer to it, taken at `at`, is out of the analysis's sight.
+    Through,   ///< written through a pointer to it at `at`.
+    Aliased,   ///< the call at `at` runs a closure that holds a pointer to it.
+    Caught,    ///< changed at `at` in a `try` that may have thrown after it.
+    Finally,   ///< changed at `at` after a `finally` whose body runs at `runs`.
+    Ran,       ///< changed at `at` by a `finally` body that ran when its block was left.
+    Passed,    ///< given at `at` to a call that may write it.
+    Suspended, ///< within the caller's reach while the function is suspended at `at`.
 }
 
 /// A pointer to `place`, taken by the `&` at `node` (at `at`), that no
 /// consumer has accounted for yet: until one does (an `@inout` marker, a
 /// `*const` parameter), any call may write through it, and so may any
 /// write the analysis cannot place (`*p = ...`).
+/// With `inside` the pointer reaches the paths strictly under `place`
+/// alone (a `self` a suspended generator keeps).
 pub struct NullEscape {
-    var node:  *Expr?      = null
-    var place: [*Decl]
-    var at:    SourceRange
+    var node:   *Expr?      = null
+    var place:  [*Decl]
+    var at:     SourceRange
+    var inside: bool        = false
 }
 
 extend NullEscape impl Copyable {
     pub fn copy(const self) -> NullEscape {
-        return NullEscape { node: self.node, place: self.place.copy(), at: self.at }
+        return NullEscape {
+            node:   self.node,
+            place:  self.place.copy(),
+            at:     self.at,
+            inside: self.inside,
+        }
     }
 }
 
@@ -436,6 +495,20 @@ pub struct NullHeld {
 extend NullHeld impl Copyable {
     pub fn copy(const self) -> NullHeld {
         return NullHeld { e: self.e, range: self.range, fact: self.fact, on_trap: self.on_trap }
+    }
+}
+
+/// A conversion of the value at `place` by an `op as` taking a mutable
+/// `self`, written at `at`, typed once `reads` reads were recorded.
+pub struct NullConv {
+    var place: [*Decl]
+    var at:    SourceRange
+    var reads: u64         = 0
+}
+
+extend NullConv impl Copyable {
+    pub fn copy(const self) -> NullConv {
+        return NullConv { place: self.place.copy(), at: self.at, reads: self.reads }
     }
 }
 
@@ -528,6 +601,7 @@ pub struct NullFrame {
     var traps_base: usize                      = 0
     var escapes:    [NullEscape]                      ///< the enclosing body's, kept for leave().
     var carriers:   [NullCarrier]                     ///< likewise.
+    var yields:     *Type?                     = null ///< likewise (NullnessFlow::yields).
 }
 
 extend NullFrame impl Copyable {
@@ -539,6 +613,7 @@ extend NullFrame impl Copyable {
             traps_base: self.traps_base,
             escapes:    self.escapes.copy(),
             carriers:   self.carriers.copy(),
+            yields:     self.yields,
         }
     }
 }
@@ -677,7 +752,8 @@ pub fn null_env_put(env: *NullEnv, f: NullFact) {
 }
 
 /// Drop the fact of `place` and of every path under it: what an
-/// assignment to `place` does to them before it sets its own.
+/// assignment to `place` does to them before it sets its own. A binder's
+/// stays: it is weakened (null_env_unbind), so its next read is an error.
 pub fn null_env_kill_under(env: *NullEnv, place: *[*Decl]) {
     var any = false
     for var i: usize = 0; i < env->facts.size() && !any; ++i {
@@ -690,7 +766,7 @@ pub fn null_env_kill_under(env: *NullEnv, place: *[*Decl]) {
 
     var keep: [NullFact]
     for var i: usize = 0; i < env->facts.size(); ++i {
-        if !null_fact_under(&env->facts[i], place) {
+        if !null_fact_under(&env->facts[i], place) || null_fact_binds(&env->facts[i]) {
             keep.push(env->facts[i])
         }
     }
@@ -709,17 +785,68 @@ pub fn null_env_weaken_under(env:    *NullEnv,
                              at:     SourceRange) {
     for var i: usize = 0; i < env->facts.size(); ++i {
         var *f = &env->facts[i]
-        if !null_fact_under(f, place) {
-            continue
-        }
-
-        if strict && f->place.size() == place->size() {
+        if null_fact_binds(f) {
+            if !null_binder_hit(null_fact_place(*f), *place, false) {
+                continue
+            }
+        } else if !null_fact_under(f, place) || strict && f->place.size() == place->size() {
             continue
         }
 
         f->state = Nullness::Maybe
         f->why   = why
         f->at    = at
+    }
+}
+
+/// ## binders
+///
+/// A match binder that reads the payload in place is good while nothing
+/// wrote what was matched. Its fact is filed under that place, the binder's
+/// decl last (`self.state` and `v`): NonNull while `v` holds what the arm
+/// matched, Maybe once a write may have changed it.
+
+/// `p` is the place of a binder's fact.
+pub fn null_binds(const p: [*Decl]) -> bool {
+    return p.size() > 1 && !isa<FieldDecl>(p[p.size() - 1])
+}
+
+/// `f` is a binder's fact.
+pub fn null_fact_binds(f: *NullFact) -> bool {
+    return f->place.size() > 1 && !isa<FieldDecl>(f->place[f->place.size() - 1])
+}
+
+/// A write to the place `q` may change what the binder at `p` names: one of
+/// the two holds the other. Assigning a pointer (`assign`) leaves what it
+/// pointed at (null_loose_place) as it was.
+pub fn null_binder_hit(const p: [*Decl], const q: [*Decl], assign: bool) -> bool {
+    var n = p.size() - 1
+    for var i: usize = 0; i < n && i < q.size(); ++i {
+        if p[i] != q[i] {
+            return false
+        }
+    }
+
+    return !(assign && q.size() > 0 && q.size() < n && p[q.size()] == p[q.size() - 1])
+}
+
+/// The binders of `env` that a write to `place` at `at` may change.
+pub fn null_env_unbind(env:         *NullEnv,
+                       const place: [*Decl],
+                       assign:      bool,
+                       why:         NullWhy,
+                       at:          SourceRange) {
+    if env->dead || place.size() == 0 {
+        return
+    }
+
+    for var i: usize = 0; i < env->facts.size(); ++i {
+        var *f = &env->facts[i]
+        if null_fact_binds(f) && null_binder_hit(null_fact_place(*f), place, assign) {
+            f->state = Nullness::Maybe
+            f->why   = why
+            f->at    = at
+        }
     }
 }
 
@@ -980,6 +1107,121 @@ pub fn null_chain_place(c: *ChainExpr, upto: usize, through_safe: bool = false) 
     }
 
     return root
+}
+
+/// The place `e` names as far as a binder's fact follows one: past the point
+/// where null_place_of gives up. What a pointer points at is its decl once
+/// more (`p->f` is `p`, `p`, `f`), and an element, or a step that is no
+/// field, is all of what holds it. Empty where `e` starts at no variable.
+/// `scan` looks up a step the typer has not bound.
+pub fn null_loose_place(e: *Expr?, scan: *NullLoopScan? = null) -> [*Decl] {
+    var out = null_place_of(e)
+    var *x? = null_flow_strip_parens(e)
+    if out.size() > 0 || x == &null {
+        return out
+    }
+
+    if isa<NamedIdentExpr>(x) { // a closure's pointer capture.
+        var *d? = cast<NamedIdentExpr>(x)->resolved_decl
+        if d != &null && (isa<VariableDecl>(d) || isa<ParamDecl>(d)) {
+            out.push(d)
+        }
+
+        return out
+    }
+
+    if isa<Expressions::SubscriptExpr>(x) {
+        return null_loose_place(cast<Expressions::SubscriptExpr>(x)->base, scan)
+    }
+
+    if isa<Expressions::UnwrapExpr>(x) {
+        return null_loose_place(cast<Expressions::UnwrapExpr>(x)->operand, scan)
+    }
+
+    if isa<Expressions::UnaryOperatorExpr>(x) {
+        var *u = cast<Expressions::UnaryOperatorExpr>(x)
+        if u->is_prefix() && u->op_token.kind == TokenKind::OpStar && u->resolved_op == &null {
+            return null_loose_pointee(u->operand, scan)
+        }
+
+        return out
+    }
+
+    if isa<ChainExpr>(x) {
+        var *c = cast<ChainExpr>(x)
+        return null_loose_chain(c, c->steps.size(), scan)
+    }
+
+    return out
+}
+
+/// null_loose_place of what the pointer `p` points at.
+pub fn null_loose_pointee(p: *Expr?, scan: *NullLoopScan? = null) -> [*Decl] {
+    var out = null_loose_place(p, scan)
+    if out.size() > 0 {
+        out.push(out[out.size() - 1])
+    }
+
+    return out
+}
+
+/// null_loose_place of the base of `c` and its first `n` steps.
+pub fn null_loose_chain(c: *ChainExpr, n: usize, scan: *NullLoopScan? = null) -> [*Decl] {
+    var out   = null_loose_place(c->base, scan)
+    var typed = null_place_of(c->base).size() > 0 // the last decl's type is the value's.
+    for var i: usize = 0; i < n && out.size() > 0; ++i {
+        var *st = c->steps.get(i)
+        if st->access_kind == ChainExpr::AccessKind::Arrow {
+            var *b? = null_flow_strip_parens(c->base)
+            // a pointer capture `x`: `*x` is the place of its decl.
+            if !(i == 0
+                && b != &null
+                && isa<NamedIdentExpr>(b)
+                && cast<NamedIdentExpr>(b)->capture_ptr) {
+                out.push(out[out.size() - 1])
+            }
+
+            typed = false
+        }
+
+        if st->is_operator() || st->is_tuple_index() {
+            return out
+        }
+
+        var *d? = st->resolved_decl
+        if d == &null && typed && scan != &null {
+            var m = unwrap!(scan)->members(st, null_scan_decl_type(out[out.size() - 1]))
+            if m.size() == 1 {
+                d = m[0]
+            }
+        }
+
+        if d == &null || !isa<FieldDecl>(d) || cast<FieldDecl>(d)->is_static() {
+            return out
+        }
+
+        out.push(unwrap!(d))
+        typed = true
+    }
+
+    return out
+}
+
+/// null_loose_place of what the last step of the callee `c` is called on.
+pub fn null_loose_receiver(c: *ChainExpr, scan: *NullLoopScan? = null) -> [*Decl] {
+    var k   = c->steps.size() - 1
+    var out = null_loose_chain(c, k, scan)
+    if out.size() > 0 && c->steps.get(k)->access_kind == ChainExpr::AccessKind::Arrow {
+        out.push(out[out.size() - 1])
+    }
+
+    return out
+}
+
+/// `t` is a pointer that what it points at can be written through.
+pub fn null_points_mutable(t: *Type?) -> bool {
+    var *c? = null_flow_through_nullable(t)
+    return c != &null && isa<PointerType>(c) && !canon_has_const(cast<PointerType>(c)->pointee)
 }
 
 /// `into` with every place of `from` it does not hold yet.
@@ -1278,34 +1520,84 @@ pub fn null_scan_cell_returns_value(cell: *OverloadCell?) -> bool {
     return true
 }
 
-/// `d` is a function with no `@inout` parameter.
-pub fn null_scan_no_inout(d: *Decl?) -> bool {
-    if d == &null || !isa<FunctionDecl>(d) {
+/// The parameter of `f` its argument `i` goes to, by position (`recv`:
+/// called through a receiver, so a method's `self` is no argument): the pack
+/// for one in its run, null for one past the last.
+pub fn null_param_at(f: *FunctionDecl, i: usize, recv: bool) -> *ParamDecl? {
+    var k = if (recv && f->is_method()) => (i + 1) else => i
+    if k < f->params.size() && !is_null_addr(f->params[k]) && !f->params[k]->is_pack {
+        return f->params[k]
+    }
+
+    return decl_pack_param(f)
+}
+
+/// A call of `d` may write its argument `i` (param_may_write), or, with
+/// `named`, one given by name, whichever parameter that is. True for a `d`
+/// that says nothing about it (a record: any of its constructors).
+pub fn null_call_writes(d: *Decl?, i: usize, named: bool, recv: bool) -> bool {
+    if d == &null {
+        return true
+    }
+
+    if !isa<FunctionDecl>(d) {
+        var *t? = canon_unqual(null_scan_decl_type(d))
+        if t == &null || !isa<FunctionPointerType>(t) {
+            return true
+        }
+
+        var *fp = cast<FunctionPointerType>(t)
+        for var k: usize = 0; k < fp->params.size(); ++k {
+            if k < fp->modes.size() && fp->modes[k] == ParamMode::Inout
+                || null_ref_writes(fp->params[k]) {
+                return true
+            }
+        }
+
         return false
     }
 
     var *f = cast<FunctionDecl>(d)
-    for var i: usize = 0; i < f->params.size(); ++i {
-        if !is_null_addr(f->params[i]) && f->params[i]->mode == ParamMode::Inout {
-            return false
+    if !named {
+        return param_may_write(f, null_param_at(f, i, recv))
+    }
+
+    for var k: usize = 0; k < f->params.size(); ++k {
+        var *p = f->params[k]
+        if !is_null_addr(p) && !p->is_self && param_may_write(f, p) {
+            return true
         }
     }
 
-    return true
+    return false
 }
 
-pub fn null_scan_cell_no_inout(cell: *OverloadCell?) -> bool {
-    if cell == &null || cell->size() == 0 {
+/// `t`, a parameter of a function type, is a C++ `T&` that is not const.
+pub fn null_ref_writes(t: *Type?) -> bool {
+    var *c? = canon_unqual(t)
+    return c != &null
+        && isa<CXXLValueRefType>(c)
+        && !canon_has_const(cast<CXXLValueRefType>(c)->referee)
+}
+
+/// `d`, the root of a place, is storage the caller of the function shares:
+/// it may write it while the function is suspended.
+pub fn null_shared_with_caller(d: *Decl?) -> bool {
+    if d == &null || !isa<ParamDecl>(d) {
         return false
     }
 
-    for var i: usize = 0; i < cell->size(); ++i {
-        if !null_scan_no_inout(cell->get(i)) {
-            return false
-        }
-    }
+    var *p = cast<ParamDecl>(d)
+    return p->is_self || p->mode == ParamMode::Inout
+}
 
-    return true
+/// `d` is a member an `extend T?` declares: its `self` is the nullable, so
+/// a `self` it may write may become null.
+pub fn null_self_is_nullable(d: *Decl?) -> bool {
+    var *x? = decl_extension_of(d)
+    return x != &null
+        && x->target != &null
+        && null_flow_type_is_nullable(unwrap!(x->target)->canonical)
 }
 
 /// `d` is a method taking a `const self`.
@@ -1320,20 +1612,6 @@ pub fn null_scan_const_method(d: *Decl?) -> bool {
     }
 
     return f->is_const() || f->params[0]->is_const
-}
-
-pub fn null_scan_cell_const(cell: *OverloadCell?) -> bool {
-    if cell == &null || cell->size() == 0 {
-        return false
-    }
-
-    for var i: usize = 0; i < cell->size(); ++i {
-        if !null_scan_const_method(cell->get(i)) {
-            return false
-        }
-    }
-
-    return true
 }
 
 /// `e`, an operand, is known to be a builtin scalar: a numeric, `bool` or
@@ -1596,6 +1874,17 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
     /// > 0: inside a part whose order is not followed; an effect adds to
     /// what a place may have instead of replacing it.
     pub var taint: u32 = 0
+    /// What a type declares by a name, for a step or an operator the typer
+    /// has not reached yet.
+    pub var ml: *MemberLookup? = null
+    /// A `yield` of the scanned body hands over a nullable, so its caller
+    /// may make the place yielded null.
+    pub var yields_null: bool = false
+    /// What the `for` being scanned iterates: a generator made there ends
+    /// with the loop, and one made elsewhere keeps what it was given.
+    priv var _iterable: *Expr? = null
+    /// What is lost next is not lost to a binder (visit_subscript).
+    priv var _reads: bool = false
     /// The carriers live at the loop's head (3.7), and those the body makes.
     pub var carriers: [NullCarrier]
     /// Per candidate: a pointer to it may outlive this pass (an `&` not
@@ -1713,7 +2002,8 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         }
 
         for var i = it->second as usize; i != usize::MAX; i = self._prev[i] {
-            if null_place_under(self.cands[i], *q) {
+            if null_place_under(self.cands[i], *q)
+                || null_binds(self.cands[i]) && null_binder_hit(self.cands[i], *q, false) {
                 out.push(i)
             }
         }
@@ -1840,7 +2130,11 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         var hit = self._under(q)
         for var k: usize = 0; k < hit.size(); ++k {
             var i = hit[k]
-            if self.cands[i].size() == q->size() {
+            if null_binds(self.cands[i]) {
+                if null_binder_hit(self.cands[i], *q, true) {
+                    self._set(i, NULL_SCAN_LOST, at)
+                }
+            } else if self.cands[i].size() == q->size() {
                 self._set(
                     i,
                     if (value) => (NULL_SCAN_VALUE) else => NULL_SCAN_LOST,
@@ -1853,14 +2147,22 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
     }
 
     /// `q` and every path under it (only those strictly under it, when
-    /// `strict`) may hold anything.
-    priv fn _lose(self, q: *[*Decl], strict: bool, at: SourceRange) {
+    /// `strict`) may hold anything. `bound`: so may a binder there.
+    priv fn _lose(self, q: *[*Decl], strict: bool, at: SourceRange, bound: bool = true) {
         if q->size() == 0 {
             return
         }
 
         var hit = self._under(q)
         for var k: usize = 0; k < hit.size(); ++k {
+            if null_binds(self.cands[hit[k]]) {
+                if bound && !self._reads {
+                    self._set(hit[k], NULL_SCAN_LOST, at)
+                }
+
+                continue
+            }
+
             if strict && self.cands[hit[k]].size() == q->size() {
                 continue
             }
@@ -1869,20 +2171,40 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         }
     }
 
-    /// Every place of `set` may hold anything, and stays so at the head.
-    priv fn _lose_sticky(self, @inout set: [[*Decl]], at: SourceRange) {
+    /// What the binders at `q` (null_loose_place) name may have changed.
+    priv fn _unbind(self, const q: [*Decl], assign: bool, at: SourceRange) {
+        if q.size() == 0 {
+            return
+        }
+
+        var place = q.copy()
+        var hit   = self._under(&place)
+        for var k: usize = 0; k < hit.size(); ++k {
+            var i = hit[k]
+            if null_binds(self.cands[i]) && null_binder_hit(self.cands[i], q, assign) {
+                self._set(i, NULL_SCAN_LOST, at)
+            }
+        }
+    }
+
+    /// Every place of `set` (with `strict`, every path strictly under one)
+    /// may hold anything, and stays so at the head.
+    priv fn _lose_sticky(self, @inout set: [[*Decl]], at: SourceRange, strict: bool = false) {
         for var j: usize = 0; j < set.size(); ++j {
             var *q  = &(set)[j]
             var hit = self._under(q)
             for var k: usize = 0; k < hit.size(); ++k {
                 var i = hit[k]
-                if self.sticky[i] == 0 {
+                if self.sticky[i] == 0
+                    && !(strict
+                        && self.cands[i].size() == q->size()
+                        && !null_binds(self.cands[i])) {
                     self.sticky[i]    = 1
                     self.sticky_at[i] = at
                 }
             }
 
-            self._lose(q, false, at)
+            self._lose(q, strict, at)
         }
     }
 
@@ -1925,7 +2247,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         if isa<Expressions::UnaryOperatorExpr>(x) {
             var *u = cast<Expressions::UnaryOperatorExpr>(x)
             if u->is_prefix() && u->op_token.kind == TokenKind::OpAmp {
-                var q = null_place_of(u->operand)
+                var q = self._place(u->operand)
                 if q.size() > 0 {
                     out.push(q)
                     return out
@@ -2046,10 +2368,184 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         return i < self.st.flags.size() && self.st.flags[i] == NULL_SCAN_VALUE
     }
 
-    /// `e` is a receiver a call may take as mutable `self`.
-    priv fn _lose_inside(self, e: *Expr, at: SourceRange) {
-        var q = null_place_of(e)
-        self._lose(&q, true, at)
+    /// ## storage
+
+    /// What a value of type `t` declares by `name`; what an extension of the
+    /// nullable declares comes first, as at a use.
+    priv fn _declared(self, t: *Type?, name: DeclName) -> [*Decl] {
+        var out: [*Decl]
+        if self.ml == &null || t == &null {
+            return out
+        }
+
+        var *v? = peel_ref(t)
+        if null_flow_type_is_nullable(v) {
+            unwrap!(self.ml)->lookup(v, name, &out)
+            if out.size() > 0 {
+                return out
+            }
+
+            v = null_flow_through_nullable(v)
+        }
+
+        unwrap!(self.ml)->lookup(v, name, &out)
+        return out
+    }
+
+    /// The decls the step `st`, on a value of type `t`, may name: what it is
+    /// bound to, else what `t` declares by its name, since the typer binds a
+    /// step off an inferred local only when it types the chain. Empty: not
+    /// known.
+    fn members(self, st: *ChainExpr::Step, t: *Type?) -> [*Decl] {
+        var out: [*Decl]
+        if st->resolved_decl != &null {
+            out.push(unwrap!(st->resolved_decl))
+            return out
+        }
+
+        if st->candidate_cell != &null {
+            var *cell = unwrap!(st->candidate_cell)
+            for var i: usize = 0; i < cell->size(); ++i {
+                out.push(unwrap!(cell->get(i)))
+            }
+
+            return out
+        }
+
+        if st->name == &null || st->is_operator() || st->is_tuple_index() {
+            return out
+        }
+
+        var imm = self.sc->ctx->get_ident_imm(unwrap!(st->name)->name)
+        if imm == u32::MAX {
+            return out
+        }
+
+        return self._declared(t, DeclName::ident(imm))
+    }
+
+    /// The place `e` names (null_place_of), its unbound steps looked up.
+    priv fn _place(self, e: *Expr?) -> [*Decl] {
+        var out = null_place_of(e)
+        var *x? = null_flow_strip_parens(e)
+        if out.size() > 0 || x == &null || !isa<ChainExpr>(x) {
+            return out
+        }
+
+        var *c = cast<ChainExpr>(x)
+        return self._path(c, c->steps.size())
+    }
+
+    /// The place the base of `c` and its first `n` steps name, or an empty one.
+    priv fn _path(self, c: *ChainExpr, n: usize) -> [*Decl] {
+        var none: [*Decl]
+        var out           = self._place(c->base)
+        for var i: usize = 0; i < n && out.size() > 0; ++i {
+            var *st = c->steps.get(i)
+            if st->access_kind != ChainExpr::AccessKind::Dot
+                || st->is_operator()
+                || st->is_tuple_index() {
+                return none
+            }
+
+            var m = self.members(st, null_scan_decl_type(out[out.size() - 1]))
+            if m.size() != 1 || !isa<FieldDecl>(m[0]) || cast<FieldDecl>(m[0])->is_static() {
+                return none
+            }
+
+            out.push(m[0])
+        }
+
+        return out
+    }
+
+    /// A call takes the value at `q` as the `self` of `d`: unless that is
+    /// const, it may write every path under `q`, and `q` itself when `d`
+    /// extends the nullable.
+    priv fn _self_written(self, q: *[*Decl], d: *Decl, at: SourceRange, kept: bool = false) {
+        if !null_scan_const_method(d) {
+            self._given(q, !null_self_is_nullable(d), kept, at)
+        }
+    }
+
+    /// A call may write `q` (with `strict`, only under it); one that makes a
+    /// generator (`kept`) may do so whenever that resumes.
+    priv fn _given(self, q: *[*Decl], strict: bool, kept: bool, at: SourceRange) {
+        if !kept || q->size() == 0 {
+            self._lose(q, strict, at)
+            return
+        }
+
+        var one: [[*Decl]]
+        one.push((*q).copy())
+        self._lose_sticky(&one, at, strict)
+    }
+
+    /// The operator `name` may run on `e`, where the type of `e` has one.
+    priv fn _op_on(self, e: *Expr?, name: DeclName, at: SourceRange) {
+        var q = self._place(e)
+        self._op_at(&q, name, at)
+    }
+
+    /// _op_on, for the value at the place `q`.
+    priv fn _op_at(self, place: *[*Decl], name: DeclName, at: SourceRange) {
+        var q = (*place).copy()
+        if q.size() == 0 || self.touched == &null && self._under(&q).size() == 0 {
+            return
+        }
+
+        var *t? = null_scan_decl_type(q[q.size() - 1])
+        var *v? = null_flow_through_nullable(t)
+        if v == &null || isa<GenericParamType>(v) {
+            self._lose(&q, true, at) // which operator runs is not known yet
+            return
+        }
+
+        var ds = self._declared(t, name)
+        for var i: usize = 0; i < ds.size(); ++i {
+            self._self_written(&q, ds[i], at)
+        }
+    }
+
+    /// `for x in e` runs the `op in` of `e`, or a C++ `begin`, which the scan
+    /// does not look up.
+    priv fn _iterate(self, e: *Expr?, at: SourceRange) {
+        var name = DeclName::op_name(TokenKind::KwIn)
+        var q    = self._place(e)
+        if q.size() > 0 && self._declared(null_scan_decl_type(q[q.size() - 1]), name).size() == 0 {
+            self._lose(&q, true, at)
+            return
+        }
+
+        self._op_on(e, name, at)
+    }
+
+    /// The function is suspended at `at`, `value` (null: none) in its
+    /// caller's hands: what the caller can reach may hold anything after it
+    /// (NullnessFlow::suspended).
+    priv fn _suspend(self, value: *Expr?, at: SourceRange) {
+        var q = self._place(value)
+        if q.size() > 0 {
+            var strict = !self.yields_null
+                || !null_flow_type_is_nullable(
+                    null_scan_decl_type(q[q.size() - 1]),
+                )
+
+            var one: [[*Decl]]
+            one.push(q)
+            self._lose_sticky(&one, at, strict)
+        }
+
+        if self.touched != &null {
+            self._touch(&null)
+            return
+        }
+
+        for var i: usize = 0; i < self.cands.size(); ++i {
+            if self.cands[i].size() > 0 && null_shared_with_caller(self.cands[i][0]) {
+                self._set(i, NULL_SCAN_LOST, at)
+            }
+        }
     }
 
     /// ## expressions
@@ -2081,6 +2577,82 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         return false
     }
 
+    /// Any use of a place may convert it, by an `op as` nothing here writes.
+    fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
+        if !is_null_addr(n) {
+            self._op_on(n, DeclName::op_name(TokenKind::KwAs), n->range)
+        }
+
+        return true
+    }
+
+    fn visit_chain_expr(self, n: *ChainExpr) -> bool {
+        if is_null_addr(n) {
+            return false
+        }
+
+        var as_ = DeclName::op_name(TokenKind::KwAs)
+        var q   = self._place(n)
+        if q.size() > 0 {
+            self._op_at(&q, as_, n->range)
+            return false
+        }
+
+        // A step its value does not declare is found on what the value
+        // converts to (MemberLookup::ConversionHop); one it declares uses the
+        // value as it is.
+        for var i = n->steps.size(); i > 0; --i {
+            var p = self._path(n, i - 1)
+            if p.size() == 0 {
+                continue
+            }
+
+            if self.members(
+                n->steps.get(i - 1),
+                null_scan_decl_type(p[p.size() - 1]),
+            ).size() == 0 {
+                self._op_at(&p, as_, n->range)
+            }
+
+            break
+        }
+
+        var *base? = null_flow_strip_parens(n->base)
+        return !(base != &null && isa<NamedIdentExpr>(base))
+    }
+
+    fn visit_subscript_expr(self, n: *Expressions::SubscriptExpr) -> bool {
+        if is_null_addr(n) {
+            return false
+        }
+
+        self.scan_expr(n->base)
+        self.scan_expr(n->index)
+        self._op_on(
+            n->base,
+            DeclName::op_name(TokenKind::OpLSquare, TokenKind::OpRSquare),
+            n->range,
+        )
+
+        // Only an element that is written is reached by the setter, and what
+        // writes it unbinds the binders (_unbind).
+        self._reads = true
+        self._op_on(n->base, DeclName::subscript_set_name(), n->range)
+        self._reads = false
+        return false
+    }
+
+    fn visit_await_expr(self, n: *Expressions::AwaitExpr) -> bool {
+        if is_null_addr(n) {
+            return false
+        }
+
+        self.scan_expr(n->operand)
+        self._op_on(n->operand, DeclName::op_name(TokenKind::KwAwait), n->range)
+        self._suspend(&null, n->range)
+        return false
+    }
+
     fn visit_assign_operator_expr(self, n: *Expressions::AssignOperatorExpr) -> bool {
         if is_null_addr(n) {
             return false
@@ -2094,7 +2666,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
 
         self.scan_expr(n->rhs)
         self.scan_expr(n->lhs)
-        var q = null_place_of(n->lhs)
+        var q = self._place(n->lhs)
         if k != TokenKind::OpEqual {
             // In place: a narrowed place stays what it is; a record's `op +=`
             // may be a mutable `self`; `*p += 1` writes what `p` carries.
@@ -2103,6 +2675,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
             } else {
                 var cs = self._carried(null_root_decl(n->lhs))
                 self._lose_set(&cs, n->range)
+                self._unbind(null_loose_place(n->lhs, &self), false, n->range)
             }
 
             return false
@@ -2115,10 +2688,12 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
             if d != &null && (isa<VariableDecl>(d) || isa<ParamDecl>(d)) {
                 var r: [*Decl]
                 r.push(d)
-                self._lose(&r, false, n->range)
+                self._lose(&r, false, n->range, false)
                 var cs = self._carried(d)
                 self._lose_set(&cs, n->range)
             }
+
+            self._unbind(null_loose_place(n->lhs, &self), true, n->range)
 
             return false
         }
@@ -2140,19 +2715,32 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         if n->is_prefix() && k == TokenKind::OpAmp {
             // A pointer that may be kept: lost for good, unless it is an
             // `@inout` marker (visit_call_expr skips those).
-            var q = null_place_of(n->operand)
+            var q = self._place(n->operand)
             if q.size() > 0 {
                 var one: [[*Decl]]
                 one.push(q)
                 self._lose_sticky(&one, n->range)
+            } else {
+                self._unbind(
+                    null_loose_place(n->operand, &self),
+                    false,
+                    n->range,
+                )
             }
         } else if k == TokenKind::OpPlusPlus || k == TokenKind::OpMinusMinus {
-            var q = null_place_of(n->operand)
+            var q = self._place(n->operand)
             self._lose(&q, true, n->range)
             if q.size() == 0 {
                 var cs = self._carried(null_root_decl(n->operand))
                 self._lose_set(&cs, n->range)
+                self._unbind(
+                    null_loose_place(n->operand, &self),
+                    false,
+                    n->range,
+                )
             }
+        } else {
+            self._op_on(n->operand, DeclName::op_name(k), n->range)
         }
 
         return true
@@ -2177,10 +2765,17 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         self.scan_expr(n->rhs)
         // A record's operator may take its left side as a mutable `self`.
         if null_literal_of(n->lhs) == &null && null_literal_of(n->rhs) == &null {
-            var q = null_place_of(n->lhs)
+            var q = self._place(n->lhs)
             if q.size() > 0 && !null_scan_is_scalar(null_scan_decl_type(q[q.size() - 1])) {
                 self._lose(&q, true, n->range)
             }
+
+            // `x in xs` runs on `xs`; an extension of `T?` on the nullable
+            self._op_on(
+                if (k == TokenKind::KwIn) => (n->rhs) else => n->lhs,
+                DeclName::op_name(k),
+                n->range,
+            )
         }
 
         return false
@@ -2247,6 +2842,8 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
 
         self.scan_expr(n->callee)
         var *callee? = null_flow_strip_parens(n->callee)
+        var recv     = false
+        var ds       = self._callees(callee, &recv)
         for var i: usize = 0; i < n->args.size(); ++i {
             var *a  = n->args[i]
             var *v? = named_call_arg_value(a)
@@ -2255,11 +2852,15 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
             }
 
             var *mk? = mode_marker_like(a)
-            if mk != &null && self._all_inout_at(callee, i) {
+            if mk != &null && self._all_inout_at(&ds, i, recv) {
                 // The `@inout` marker: a write at the call, no pointer kept.
                 self.scan_expr(mk)
-                var q = null_place_of(mk)
+                var q = self._place(mk)
                 self._lose(&q, false, a->range)
+                if q.size() == 0 {
+                    self._unbind(null_loose_place(mk, &self), false, a->range)
+                }
+
                 continue
             }
 
@@ -2291,38 +2892,73 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
             }
         }
 
-        // An unmarked argument to `@inout` binds (warned): unless no
-        // candidate has an `@inout` parameter, a place passed may be written.
-        if self._may_inout(callee) {
-            for var i: usize = 0; i < n->args.size(); ++i {
-                var *a  = n->args[i]
-                var *v? = named_call_arg_value(a)
-                if v != &null {
-                    a = v
-                }
+        var kept = false
+        for var i: usize = 0; i < ds.size() && !kept; ++i {
+            var *f? = dyn_cast<FunctionDecl>(ds[i])
+            kept = f != &null
+                && f->return_type != &null
+                && unwrap!(f->return_type)->is_yield()
+                && !(self._iterable != &null && unwrap!(self._iterable) as usize == n as usize)
+        }
 
-                var q = null_place_of(a)
-                self._lose(&q, false, n->range)
+        // An argument is written unless every function the call may reach only
+        // reads it; one not known may write any of them.
+        for var i: usize = 0; i < n->args.size(); ++i {
+            var *a     = n->args[i]
+            var *v?    = named_call_arg_value(a)
+            var writes = ds.size() == 0
+            for var k: usize = 0; k < ds.size() && !writes; ++k {
+                writes = null_call_writes(ds[k], i, v != &null, recv)
+            }
+
+            var *x = if (v != &null) => (unwrap!(v)) else => a
+            if writes {
+                var q = self._place(x)
+                self._given(&q, false, kept, n->range)
+                if q.size() == 0 {
+                    self._unbind(null_loose_place(x, &self), false, n->range)
+                }
+            }
+
+            // A pointer given away: the callee may write what it points at.
+            var lp = null_loose_place(x, &self)
+            if lp.size() > 0 && null_points_mutable(null_scan_decl_type(lp[lp.size() - 1])) {
+                self._unbind(null_loose_pointee(x, &self), false, n->range)
             }
         }
+
+        // `b(x)`, `b` a value with an `op ()`.
+        self._op_on(
+            callee,
+            DeclName::op_name(TokenKind::OpLParen, TokenKind::OpRParen),
+            n->range,
+        )
 
         // A method taking a mutable `self` may write any field of its receiver.
         if callee != &null && isa<ChainExpr>(callee) {
             var *c = cast<ChainExpr>(callee)
             var k  = c->steps.size()
-            if k > 0 {
-                var *last = c->steps.get(k - 1)
-                var known_const = if (last->resolved_decl != &null) => (null_scan_const_method(
-                                      last->resolved_decl,
-                                  ))
-                                  else => null_scan_cell_const(
-                                      last->candidate_cell,
-                                  )
+            if k > 0
+                && (c->steps.get(k - 1)->access_kind == ChainExpr::AccessKind::Arrow
+                    || self._path(c, k - 1).size() == 0) {
+                var writes = ds.size() == 0
+                for var i: usize = 0; i < ds.size() && !writes; ++i {
+                    writes = !null_scan_const_method(ds[i])
+                }
 
-                if last->access_kind == ChainExpr::AccessKind::Dot && !known_const {
-                    var q = if (k == 1) => (null_place_of(c->base))
-                            else => null_chain_place(c, k - 2)
+                if writes {
+                    self._unbind(null_loose_receiver(c, &self), false, n->range)
+                }
+            }
+
+            if k > 0 && c->steps.get(k - 1)->access_kind == ChainExpr::AccessKind::Dot {
+                var q = self._path(c, k - 1)
+                if ds.size() == 0 {
                     self._lose(&q, true, n->range)
+                }
+
+                for var i: usize = 0; i < ds.size(); ++i {
+                    self._self_written(&q, ds[i], n->range, kept)
                 }
             }
         }
@@ -2330,97 +2966,56 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         return false
     }
 
-    /// Every candidate of the call through `callee` takes its argument
-    /// `i` `@inout` (so a `&e` there is the marker, not a pointer).
-    priv fn _all_inout_at(self, callee: *Expr?, i: usize) -> bool {
+    /// The declarations the call through `callee` may reach, as far as they
+    /// are known here (empty: not known); `recv`: through a receiver, so a
+    /// method's `self` is no argument.
+    priv fn _callees(self, callee: *Expr?, recv: *bool) -> [*Decl] {
+        var out: [*Decl]
+        *recv = false
         if callee == &null {
-            return false
-        }
-
-        var cell: *OverloadCell? = null
-        var one:  *Decl?         = null
-        var recv                 = false
-        if isa<NamedIdentExpr>(callee) {
-            one  = cast<NamedIdentExpr>(callee)->resolved_decl
-            cell = cast<NamedIdentExpr>(callee)->candidate_cell
-        } else if isa<ChainExpr>(callee) {
-            var *c = cast<ChainExpr>(callee)
-            if c->steps.size() == 0 {
-                return false
-            }
-
-            var *st = c->steps.get(c->steps.size() - 1)
-            one  = st->resolved_decl
-            cell = st->candidate_cell
-            recv = true
-        } else {
-            return false
-        }
-
-        if one != &null {
-            return null_scan_inout_at(one, i, recv)
-        }
-
-        if cell == &null || cell->size() == 0 {
-            return false
-        }
-
-        for var k: usize = 0; k < cell->size(); ++k {
-            if !null_scan_inout_at(cell->get(k), i, recv) {
-                return false
-            }
-        }
-
-        return true
-    }
-
-    /// The call through `callee` may take an argument `@inout`.
-    priv fn _may_inout(self, callee: *Expr?) -> bool {
-        if callee == &null {
-            return true
+            return out
         }
 
         if isa<NamedIdentExpr>(callee) {
             var *id = cast<NamedIdentExpr>(callee)
-            var *d? = id->resolved_decl
-            if d == &null {
-                return !null_scan_cell_no_inout(id->candidate_cell)
-            }
-
-            if isa<FunctionDecl>(d) {
-                return !null_scan_no_inout(d)
-            }
-
-            var *t? = null_scan_decl_type(d)
-            if t != &null && isa_and_present<FunctionPointerType>(canon_unqual(t)) {
-                var *fp = cast<FunctionPointerType>(unwrap!(canon_unqual(t)))
-                for var i: usize = 0; i < fp->modes.size(); ++i {
-                    if fp->modes[i] == ParamMode::Inout {
-                        return true
-                    }
+            if id->resolved_decl != &null {
+                out.push(unwrap!(id->resolved_decl))
+            } else if id->candidate_cell != &null {
+                var *cell = unwrap!(id->candidate_cell)
+                for var i: usize = 0; i < cell->size(); ++i {
+                    out.push(unwrap!(cell->get(i)))
                 }
+            }
 
+            return out
+        }
+
+        if !isa<ChainExpr>(callee) || cast<ChainExpr>(callee)->steps.size() == 0 {
+            return out
+        }
+
+        var *c        = cast<ChainExpr>(callee)
+        var k         = c->steps.size() - 1
+        var t: *Type? = null
+        var q         = self._path(c, k)
+        if q.size() > 0 {
+            t = null_scan_decl_type(q[q.size() - 1])
+        }
+
+        *recv = c->steps.get(k)->access_kind != ChainExpr::AccessKind::ColonColon
+        return self.members(c->steps.get(k), t)
+    }
+
+    /// Every one of `ds` takes its argument `i` `@inout` (so a `&e` there is
+    /// the marker, not a pointer).
+    priv fn _all_inout_at(self, ds: *[*Decl], i: usize, recv: bool) -> bool {
+        for var k: usize = 0; k < ds->size(); ++k {
+            if !null_scan_inout_at((*ds)[k], i, recv) {
                 return false
             }
-
-            return true
         }
 
-        if isa<ChainExpr>(callee) {
-            var *c = cast<ChainExpr>(callee)
-            if c->steps.size() == 0 {
-                return true
-            }
-
-            var *st = c->steps.get(c->steps.size() - 1)
-            if st->resolved_decl != &null {
-                return !null_scan_no_inout(st->resolved_decl)
-            }
-
-            return !null_scan_cell_no_inout(st->candidate_cell)
-        }
-
-        return true
+        return ds->size() > 0
     }
 
     /// ## statements
@@ -2632,7 +3227,9 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
             } case StmtKind::RangedForStmt {
                 var *f  = cast<Statements::RangedForStmt>(s)
                 var lbl = self._take_label()
+                self._iterable = null_flow_strip_parens(f->iterable)
                 self.scan_expr(f->iterable)
+                self._iterate(f->iterable, s->range)
                 self.pending = lbl.copy()
                 self._nested(&null, f->body, &null, true)
             } case StmtKind::MatchStmt {
@@ -2643,7 +3240,11 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
                 for var i: usize = 0; i < m->cases.size(); ++i {
                     var *mc = m->cases.get(i)
                     self.st = s0.copy()
-                    self.scan_expr(mc->guard)
+                    if mc->guard != &null { // false, it goes on to a later arm.
+                        self.scan_expr(mc->guard)
+                        s0 = null_scan_join(&s0, &self.st)
+                    }
+
                     if mc->body != &null {
                         self.scan_stmt(mc->body)
                     }
@@ -2694,6 +3295,12 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
                 if !is_null_addr(u->body) {
                     self.scan_stmt(u->body)
                 }
+            } case StmtKind::YieldStmt {
+                var *y = cast<Statements::YieldStmt>(s)
+                if !is_null_addr(y->value) {
+                    self.scan_expr(y->value)
+                    self._suspend(y->value, s->range)
+                }
             } case StmtKind::FinallyStmt {
                 // Runs when its block is left, after whatever the rest of
                 // the block writes: unordered, and what it loses stays lost.
@@ -2703,13 +3310,33 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
                 self.in_finally = self.in_finally - 1
                 self.taint      = self.taint - 1
             } default {
-                // Anything else (`with`, a destructuring, `yield`, an
-                // assert): its effects, in no particular order.
+                // Anything else (`with`, a destructuring, an assert): its
+                // effects, in no particular order.
                 self.taint = self.taint + 1
                 self.dispatch_stmt(s)
                 self.taint = self.taint - 1
             }
         }
+    }
+}
+
+/// The binders of a pattern.
+class NullBinderScan derives RecursiveASTVisitor<NullBinderScan> {
+    pub var found: [*VariableDecl]
+
+    fn NullBinderScan(self) { }
+
+    fn visit_binding_pattern(self, n: *BindingPattern) -> bool {
+        var *vd? = dyn_cast_if_present<VariableDecl>(n->decl)
+        if vd != &null {
+            self.found.push(vd)
+        }
+
+        return true
+    }
+
+    fn scan(self, p: *AstPattern?) {
+        self.dispatch_pattern(p)
     }
 }
 
@@ -2726,10 +3353,13 @@ pub
 const NULL_READ_REFUSED: u8 = 2
 
 pub class NullnessFlow {
-    pub var sc: *SemaContext = unset_ptr<SemaContext>()
-    pub var tu: *TypeUtil?   = null
+    pub var sc: *SemaContext   = unset_ptr<SemaContext>()
+    pub var tu: *TypeUtil?     = null
+    pub var ml: *MemberLookup? = null
     /// The state here. Mixins read and replace it around branches.
     pub var env: NullEnv
+    /// The element type of the generator being typed, else null.
+    pub var yields: *Type? = null
 
     priv var _frames: [NullFrame]
     priv var _loops:  [NullLoop]
@@ -2756,19 +3386,28 @@ pub class NullnessFlow {
     /// if it is typed again.
     priv var _rest:    llvm::DenseMap<u64, u64>
     priv var _rest_of: llvm::DenseSet<u64>
+    /// The binders with a fact (bind_arm).
+    priv var _bound: llvm::DenseSet<u64>
+    /// The reads typed as a value so far in this function, and the conversions
+    /// whose `op as` took a mutable `self`: a call converts an argument once
+    /// every argument is typed, but in the order written (_ordered).
+    priv var _used:  [NullHeld]
+    priv var _convs: [NullConv]
 
     fn NullnessFlow(self) { }
 
-    fn NullnessFlow(self, sc: *SemaContext, tu: *TypeUtil) {
+    fn NullnessFlow(self, sc: *SemaContext, tu: *TypeUtil, ml: *MemberLookup) {
         self.sc = sc
         self.tu = tu
+        self.ml = ml
     }
 
     /// ## frames
 
     /// A function or closure (`closure`) body begins: nothing is known in
-    /// it. The enclosing body's state is kept for leave().
-    fn enter(self, closure: *Expressions::ClosureExpr? = null) {
+    /// it. The enclosing body's state is kept for leave(). `yields`: a
+    /// generator's element type.
+    fn enter(self, closure: *Expressions::ClosureExpr? = null, yields: *Type? = null) {
         var fr = NullFrame{}
         fr.closure    = closure
         fr.env        = self.env
@@ -2776,6 +3415,13 @@ pub class NullnessFlow {
         fr.traps_base = self._traps.size()
         fr.escapes    = self._escapes.copy()
         fr.carriers   = self._carriers.copy()
+        fr.yields     = self.yields
+        self.yields   = yields
+        if self._frames.is_empty() {
+            self._used  = []
+            self._convs = []
+        }
+
         self._frames.push(fr.copy())
         self.env = NullEnv{}
         if closure != &null {
@@ -2814,10 +3460,19 @@ pub class NullnessFlow {
         }
 
         var scan = NullLoopScan()
-        scan.sc = self.sc
+        self._scan_init(&scan)
         var keep: [NullFact]
         for var i: usize = 0; i < outer->facts.size(); ++i {
             var f = outer->facts[i]
+            // A binder is captured as it is: one still good stays so.
+            if null_fact_binds(&f) {
+                if f.state == Nullness::Maybe {
+                    out.facts.push(f)
+                }
+
+                continue
+            }
+
             if f.global || f.place.size() == 0 || f.state == Nullness::Maybe {
                 continue
             }
@@ -2870,6 +3525,7 @@ pub class NullnessFlow {
         self.env       = fr.env
         self._escapes  = fr.escapes
         self._carriers = fr.carriers
+        self.yields    = fr.yields
         while self._loops.size() > fr.loops_base {
             self._loops.pop()
         }
@@ -2974,12 +3630,12 @@ pub class NullnessFlow {
     /// Every path strictly under `place` may now hold anything, `place`
     /// itself not: a call took it as mutable `self` (3.4), which can write
     /// its fields but not make the value itself null.
-    fn weaken_inside(self, place: *[*Decl], at: SourceRange) {
+    fn weaken_inside(self, place: *[*Decl], at: SourceRange, why: NullWhy = NullWhy::MutSelf) {
         if self.env.dead || place->size() == 0 {
             return
         }
 
-        null_env_weaken_under(&self.env, place, true, NullWhy::MutSelf, at)
+        null_env_weaken_under(&self.env, place, true, why, at)
     }
 
     /// `&e`, typed: `n`, a `*T` to `pointee`. Until a consumer accounts
@@ -3054,33 +3710,115 @@ pub class NullnessFlow {
 
         if canon_has_const(cast<PointerType>(c)->pointee) {
             self.consumed(arg)
+            return
+        }
+
+        // The callee may write what the pointer points at.
+        var *x? = null_flow_strip_parens(arg)
+        var amp = x != &null
+            && isa<Expressions::UnaryOperatorExpr>(x)
+            && cast<Expressions::UnaryOperatorExpr>(x)->op_token.kind == TokenKind::OpAmp
+        null_env_unbind(
+            &self.env,
+            if (amp) => (null_loose_place(cast<Expressions::UnaryOperatorExpr>(unwrap!(x))->operand))
+            else => null_loose_pointee(x),
+            false,
+            NullWhy::Passed,
+            unwrap!(arg)->range,
+        )
+    }
+
+    /// `arg` is given to the parameter `p` of `f` by a call, however the call
+    /// is written: unless the parameter only reads it (param_may_write), the
+    /// call may write it (3.4). The one answer for every call typing resolves.
+    /// An explicit hand-off is a move, which MoveCheck follows.
+    fn passed(self, arg: *Expr?, f: *FunctionDecl, p: *ParamDecl?, at: SourceRange) {
+        if p == &null || !param_may_write(f, p) || decl_is_cxx_handoff(f) {
+            return
+        }
+
+        var inside = p->is_self && !null_self_is_nullable(f)
+        self.call_writes(
+            arg,
+            inside,
+            if (inside) => (NullWhy::MutSelf) else => NullWhy::Passed,
+            at,
+        )
+    }
+
+    /// A call may write `arg` (`inside`: only the paths under it). A
+    /// temporary and a const value hold nothing it can change, and a narrowed
+    /// place is given as its value, which the call cannot make null.
+    fn call_writes(self, arg: *Expr?, inside: bool, why: NullWhy, at: SourceRange) {
+        var *x? = null_flow_strip_parens(arg)
+        if x == &null
+            || x->value_category == Expr::ValueCategory::RValue
+            || x->value_category == Expr::ValueCategory::XValue
+            || const_lvalue(x) {
+            return
+        }
+
+        var place = null_place_of(x)
+        if place.size() == 0 { // `(*p).m()`: the write lands wherever `p` points.
+            self._write_via(x, inside, at)
+        } else if inside || self._as_value(x, &place) {
+            self.weaken_inside(&place, at, why)
+        } else {
+            self.weaken(&place, why, at)
         }
     }
 
-    /// The call `callee` (a chain whose last step is a method taking a
+    /// `x` names the nullable `place` and was read as its value (read_value).
+    priv fn _as_value(self, x: *Expr, place: *[*Decl]) -> bool {
+        return x->type_ != &null
+            && !null_flow_type_is_nullable(x->type_)
+            && null_flow_type_is_nullable(self._place_type(*place))
+    }
+
+    /// The receiver of the method call through `callee`, when it is a place.
+    priv fn _receiver_place(self, callee: *ChainExpr) -> [*Decl] {
+        var k             = callee->steps.size()
+        var none: [*Decl]
+        if k == 0 || callee->steps.get(k - 1)->access_kind != ChainExpr::AccessKind::Dot {
+            return none
+        }
+
+        return if (k == 1) => (null_place_of(callee->base)) else => null_chain_place(callee, k - 2)
+    }
+
+    /// The call `callee` (a chain whose last step is the method `f`, taking a
     /// mutable `self`) may write any field of its receiver (3.4): every
-    /// path under the receiver's place is Maybe after it. A receiver that is
-    /// no place (`(*p).m()`, `p->m()`) is wherever a pointer points.
-    fn mutable_self_call(self, callee: *ChainExpr?, at: SourceRange) {
+    /// path under the receiver's place is Maybe after it, and the place
+    /// itself when `f` extends the nullable. A receiver that is no place
+    /// (`(*p).m()`, `p->m()`) is wherever a pointer points.
+    fn mutable_self_call(self, callee: *ChainExpr?, f: *Decl?, at: SourceRange) {
         if callee == &null || callee->steps.size() == 0 {
             return
         }
 
-        var k              = callee->steps.size()
-        var *last          = callee->steps.get(k - 1)
-        var place: [*Decl]
-        if last->access_kind == ChainExpr::AccessKind::Dot {
-            place = if (k == 1) => (null_place_of(callee->base))
-                    else => null_chain_place(callee, k - 2)
-        }
-
+        var inside = !null_self_is_nullable(f)
+        var place  = self._receiver_place(callee)
         if place.size() > 0 {
-            self.weaken_inside(&place, at)
+            if inside {
+                self.weaken_inside(&place, at)
+            } else {
+                self.weaken(&place, NullWhy::Passed, at)
+            }
+
             return
         }
 
+        null_env_unbind(
+            &self.env,
+            null_loose_receiver(callee),
+            false,
+            NullWhy::MutSelf,
+            at,
+        )
+
+        var k = callee->steps.size()
         // `p->m()`: the receiver is what `p` points at; `(*p).m()` likewise.
-        if k == 1 && last->access_kind == ChainExpr::AccessKind::Arrow {
+        if k == 1 && callee->steps.get(0)->access_kind == ChainExpr::AccessKind::Arrow {
             var th = self._via(callee->base)
             if !th.known {
                 self.write_through()
@@ -3088,18 +3826,526 @@ pub class NullnessFlow {
             }
 
             for var i: usize = 0; i < th.places.size(); ++i {
-                self.weaken_inside(&th.places[i], at)
+                if inside {
+                    self.weaken_inside(&th.places[i], at)
+                } else {
+                    self.weaken(&th.places[i], NullWhy::Through, at)
+                }
             }
 
             return
         }
 
         if k == 1 {
-            self._write_via(callee->base, true, at)
+            self._write_via(callee->base, inside, at)
             return
         }
 
         self.write_through()
+    }
+
+    /// `callee` is a value and a member of it, not a `T::m` or a bare name.
+    priv fn _on_value(self, callee: *Expr?) -> bool {
+        if callee == &null || !isa<ChainExpr>(callee) {
+            return false
+        }
+
+        var *c = cast<ChainExpr>(callee)
+        return c->steps.size() > 0
+            && c->steps.get(c->steps.size() - 1)->access_kind != ChainExpr::AccessKind::ColonColon
+    }
+
+    /// The call `n` waits for an instance to pick one of `cands` (`recv`:
+    /// `self` is no argument of it): an argument is written unless each of
+    /// them only reads it, and so is the receiver.
+    fn deferred_call(self, n: *Expressions::CallExpr, cands: *[*Decl], recv: bool) {
+        var *callee? = null_flow_strip_parens(n->callee)
+        for var k: usize = 0; k < cands->size(); ++k {
+            var *d = (*cands)[k]
+            if !isa<FunctionDecl>(d) {
+                continue
+            }
+
+            var *f = cast<FunctionDecl>(d)
+            for var i: usize = 0; i < n->args.size(); ++i {
+                var *a  = n->args[i]
+                var *v? = named_call_arg_value(a)
+                if v == &null {
+                    self.passed(a, f, null_param_at(f, i, recv), a->range)
+                } else if null_call_writes(d, i, true, recv) {
+                    self.call_writes(v, false, NullWhy::Passed, a->range)
+                }
+            }
+
+            if self._on_value(callee) && f->is_method() && !null_scan_const_method(d) {
+                self.mutable_self_call(cast<ChainExpr>(unwrap!(callee)), d, n->range)
+            }
+        }
+    }
+
+    /// The call of `f` (null: none) that typing resolved at `at`, where no call
+    /// is written (a cast, an implicit conversion, a subscript, an f-string's
+    /// hole), ran on `operand`. The library's own operators reach no global of
+    /// the program and keep no pointer.
+    fn implied_call(self, f: *Decl?, operand: *Expr, at: SourceRange) {
+        if f == &null {
+            return
+        }
+
+        self.operator_call(f, operand, at)
+        if !decl_in_library(f) {
+            self.after_call(at)
+        }
+    }
+
+    /// `e`, whose type a generic body does not know, is formatted by what its
+    /// instance's type declares, which may take a mutable `self`.
+    fn formatted_later(self, e: *Expr) {
+        if null_place_of(e).size() > 0 {
+            self.call_writes(e, true, NullWhy::MutSelf, e->range)
+        }
+
+        self.after_call(e->range)
+    }
+
+    /// `e` is converted by the `op as` `f`. A call does so once its arguments
+    /// are typed, and in the order written, so a value read after `e` in the
+    /// source, but typed before this, is read once `f` ran.
+    fn converted(self, e: *Expr, f: *Decl?) {
+        self.implied_call(f, e, e->range)
+        if f == &null || self.env.dead || null_scan_const_method(f) {
+            return
+        }
+
+        var c = NullConv{}
+        c.place = null_place_of(e)
+        c.at    = e->range
+        c.reads = self._read_list.size() as u64
+        if c.place.size() == 0 {
+            return
+        }
+
+        var i = self._used.size()
+        while i > 0 && self._used[i - 1].range.start > e->range.start {
+            i = i - 1
+            var h = self._used[i].copy()
+            if h.e != &null && !unwrap!(h.e)->is_poisoned() && self._unproven_by(&c, &h.fact, h.range) {
+                self._refuse_at(unwrap!(h.e), h.range, self._as_written(h.fact, &c), &null)
+            }
+        }
+
+        self._convs.push(c)
+    }
+
+    /// The receiver of step `i` of `c`, its base and the steps before, is
+    /// converted by the `op as` `f` (MemberLookup::ConversionHop).
+    fn hop_converted(self, c: *ChainExpr, i: usize, f: *Decl) {
+        if !isa<FunctionDecl>(f) || null_scan_const_method(f) {
+            return
+        }
+
+        var place = if (i == 0) => (null_place_of(c->base)) else => null_chain_place(c, i - 1)
+        if place.size() == 0 {
+            self.write_through()
+        } else {
+            self.weaken_inside(&place, c->range)
+        }
+
+        if !decl_in_library(f) {
+            self.after_call(c->range)
+        }
+    }
+
+    /// The read at `r` of `f`'s place, which `f` proves, comes after the
+    /// conversion `c` in the source, and no test in between proves it again.
+    priv fn _unproven_by(self, c: *NullConv, f: *NullFact, r: SourceRange) -> bool {
+        return c->at.end <= r.start
+            && f->place.size() > c->place.size()
+            && null_fact_under(f, &c->place)
+            && !(f->at.is_valid() && c->at.end <= f->at.start && r.start > f->at.start)
+    }
+
+    priv fn _as_written(self, f_in: NullFact, c: *NullConv) -> NullFact {
+        var f = f_in
+        f.state = Nullness::Maybe
+        f.why   = NullWhy::MutSelf
+        f.at    = c->at
+        return f
+    }
+
+    /// The value of the place of `f` is read by `x`, at `r`; `reads` reads were
+    /// recorded before it. False, and reported, when a conversion written
+    /// before it and typed since may have changed it (converted).
+    priv fn _ordered(self, x: *Expr, r: SourceRange, f: *NullFact, reads: u64) -> bool {
+        for var i: usize = 0; i < self._convs.size(); ++i {
+            var *c = &self._convs[i]
+            if c->reads > reads && self._unproven_by(c, f, r) {
+                self._refuse_at(x, r, self._as_written(*f, c), &null)
+                return false
+            }
+        }
+
+        var h = NullHeld{}
+        h.e     = x
+        h.range = r
+        h.fact  = *f
+        self._used.push(h)
+        return true
+    }
+
+    /// `for x in iterable` is about to run its loop: the `op in`, or the C++
+    /// `begin`, `f` (null: neither) runs on the iterable. The loop's head
+    /// drops what any call may write, a generator's resumption included
+    /// (loop_enter). A generator the iterable makes ends with the loop, so
+    /// what it keeps goes no further (generator_made).
+    fn iterated(self, iterable: *Expr, f: *Decl?, at: SourceRange) {
+        if f != &null && isa<FunctionDecl>(f) && cast<FunctionDecl>(f)->params.size() > 0 {
+            var *fd = cast<FunctionDecl>(f)
+            self.passed(iterable, fd, fd->params[0], at)
+        }
+
+        self.consumed(iterable)
+    }
+
+    /// The call `n` is typed. When it makes a generator, none of the body has
+    /// run: the generator keeps a pointer to each argument it may write, and
+    /// to its receiver, and runs whenever it is resumed. An escape, until a
+    /// `for` over the call itself accounts for it (iterated).
+    fn generator_made(self, n: *Expressions::CallExpr) {
+        var *d? = callee_decl(n)
+        if d == &null
+            || !isa<FunctionDecl>(d)
+            || !unwrap!(self.tu)->is_generator_return(cast<FunctionDecl>(d)->return_type) {
+            return
+        }
+
+        var *f       = cast<FunctionDecl>(d)
+        var *callee? = null_flow_strip_parens(n->callee)
+        var recv     = self._on_value(callee)
+        if recv && f->is_method() && !null_scan_const_method(f) {
+            self._keep(n, self._receiver_place(cast<ChainExpr>(unwrap!(callee))), !null_self_is_nullable(f))
+        }
+
+        for var i: usize = 0; i < n->args.size(); ++i {
+            var *a  = n->args[i]
+            var *v? = named_call_arg_value(a)
+            var *x  = if (v != &null) => (unwrap!(v)) else => a
+            if !null_call_writes(f, i, v != &null, recv) {
+                continue
+            }
+
+            var *p?  = null_param_at(f, i, recv)
+            var *mk? = mode_marker_like(x)
+            self._keep(
+                n,
+                null_place_of(if (mk != &null) => (unwrap!(mk)) else => x),
+                p != &null && p->is_self && !null_self_is_nullable(f),
+            )
+        }
+    }
+
+    /// `node` holds a pointer to `place` (`inside`: written only under it).
+    priv fn _keep(self, node: *Expr, const place: [*Decl], inside: bool) {
+        if place.size() == 0 {
+            return
+        }
+
+        var esc = NullEscape{}
+        esc.node   = node
+        esc.place  = place.copy()
+        esc.at     = node->range
+        esc.inside = inside
+        self._escapes.push(esc)
+    }
+
+    /// The function is suspended at `at`: by an `await`, or a `yield` that hands
+    /// `value` over, by its address when it names storage. Until it resumes
+    /// the caller may write what it was handed, its `self` and its `@inout`
+    /// arguments, and whatever any call may.
+    fn suspended(self, value: *Expr?, at: SourceRange) {
+        if self.env.dead {
+            return
+        }
+
+        if value != &null && !const_lvalue(value) {
+            self._keep(
+                unwrap!(value),
+                null_place_of(value),
+                !null_flow_type_is_nullable(self.yields),
+            )
+        }
+
+        for var i: usize = 0; i < self.env.facts.size(); ++i {
+            var *f = &self.env.facts[i]
+            if f->place.size() > 0
+                && f->state != Nullness::Maybe
+                && (f->global || null_shared_with_caller(f->place[0])) {
+                f->state = Nullness::Maybe
+                f->why   = NullWhy::Suspended
+                f->at    = at
+            }
+        }
+
+        self.write_through()
+    }
+
+    /// ## match binders
+
+    /// The places `scrutinee` is read from: the one it names, what a pointer
+    /// it is reached through is known to point at, and for a binder of an
+    /// enclosing match, what that one was matched in. None for a temporary,
+    /// which nothing else can write.
+    priv fn _matched_in(self, scrutinee: *Expr?) -> [[*Decl]] {
+        var out: [[*Decl]]
+        var *x?            = null_flow_strip_parens(scrutinee)
+        if x == &null {
+            return out
+        }
+
+        if isa<TupleLiteralExpr>(x) { // read element by element, never built.
+            var *t = cast<TupleLiteralExpr>(x)
+            for var i: usize = 0; i < t->elements.size(); ++i {
+                var one = self._matched_in(t->elements[i])
+                null_places_union(&out, &one)
+            }
+
+            return out
+        }
+
+        var place = null_loose_place(x)
+        if place.size() == 0 {
+            return out
+        }
+
+        if self._bound.count(place[0] as usize as u64) != 0 {
+            for var i: usize = 0; i < self.env.facts.size(); ++i {
+                var *f = &self.env.facts[i]
+                if !null_fact_binds(f) || f->place[f->place.size() - 1] != place[0] {
+                    continue
+                }
+
+                var under = null_fact_place(*f)
+                for var j: usize = 1; j < place.size(); ++j {
+                    under.push(place[j])
+                }
+
+                out.push(under)
+            }
+        }
+
+        if null_place_of(x).size() == 0 {
+            var th = self._through(x)
+            null_places_union(&out, &th.places)
+        }
+
+        // Nothing writes a constant, but for what a pointer in it points at.
+        var *root? = dyn_cast<VariableDecl>(place[0])
+        var fixed  = root != &null && root->is_const()
+        for var i: usize = 1; i < place.size(); ++i {
+            fixed = fixed && place[i] != place[i - 1]
+        }
+
+        if !fixed {
+            out.push(place)
+        }
+
+        return out
+    }
+
+    /// A match on `scrutinee` starts, `entry` the state its arms start from.
+    /// A guard may write what a later arm then binds: whether one did is kept
+    /// as the fact of a binder no arm has, filed under the place's own root.
+    fn match_enter(self,
+                   scrutinee: *Expr?,
+                   cases:     *FrozenList<Statements::MatchCase>,
+                   entry:     *NullEnv) {
+        var guarded = false
+        for var i: usize = 0; i < cases->size() && !guarded; ++i {
+            guarded = cases->get(i)->guard != &null
+        }
+
+        if !guarded || entry->dead {
+            return
+        }
+
+        var from = self._matched_in(scrutinee)
+        for var i: usize = 0; i < from.size(); ++i {
+            null_env_put(
+                entry,
+                self._binding(from[i], from[i][0], Nullness::NonNull),
+            )
+        }
+    }
+
+    /// The fact of the binder `d` in the place `from`.
+    priv fn _binding(self, const from: [*Decl], d: *Decl, state: Nullness) -> NullFact {
+        var place = from.copy()
+        place.push(d)
+        var f = NullFact{}
+        f.place  = self._kept(place)
+        f.state  = state
+        f.global = self._shared(from[0])
+        return f
+    }
+
+    /// The binders of the arm `mc` are typed (and again once its guard ran):
+    /// each one that reads `scrutinee` in place holds what was matched, and
+    /// none does once a guard may have written it.
+    fn bind_arm(self, scrutinee: *Expr?, mc: *Statements::MatchCase) {
+        if self.env.dead {
+            return
+        }
+
+        for var i: usize = 0; i < mc->patterns.size(); ++i {
+            self._bind_pattern(mc->patterns[i], scrutinee, mc)
+        }
+    }
+
+    priv fn _bind_pattern(self, p: *AstPattern?, scrutinee: *Expr?, mc: *Statements::MatchCase) {
+        if p == &null {
+            return
+        }
+
+        if isa<AlternationPattern>(p) {
+            var *a = cast<AlternationPattern>(p)
+            for var i: usize = 0; i < a->alternatives.size(); ++i {
+                self._bind_pattern(a->alternatives[i], scrutinee, mc)
+            }
+
+            return
+        }
+
+        var *x? = null_flow_strip_parens(scrutinee)
+        if x != &null && isa<TupleLiteralExpr>(x) && isa<TupleDestructurePattern>(p) {
+            var *t  = cast<TupleLiteralExpr>(x)
+            var *tp = cast<TupleDestructurePattern>(p)
+            if t->elements.size() == tp->elements.size() {
+                for var i: usize = 0; i < tp->elements.size(); ++i {
+                    self._bind_pattern(tp->elements[i], t->elements[i], mc)
+                }
+
+                return
+            }
+        }
+
+        var scan = NullBinderScan()
+        scan.scan(p)
+        if scan.found.size() == 0 {
+            return
+        }
+
+        var from = self._matched_in(scrutinee)
+        for var i: usize = 0; i < from.size(); ++i {
+            var left = self._binding(from[i], from[i][0], Nullness::NonNull)
+            var k    = null_env_find_same(&self.env, &left)
+            if k >= 0 {
+                left = self.env.facts[k as usize]
+            }
+
+            for var j: usize = 0; j < scan.found.size(); ++j {
+                var *vd = scan.found[j]
+                if left.state == Nullness::NonNull && !binder_in_place(unwrap!(self.tu), mc, vd) {
+                    continue
+                }
+
+                var f = self._binding(from[i], vd, left.state)
+                f.why = left.why
+                f.at  = left.at
+                null_env_put(&self.env, f)
+                self._bound.insert(vd as usize as u64)
+            }
+        }
+    }
+
+    /// `e` was read before what follows it was typed, and is used after it: a
+    /// receiver or an operand that a later argument of the same call may have
+    /// changed, what a `for` walks. A value that copies was taken when read.
+    fn still_bound(self, e: *Expr?) {
+        var *x? = null_flow_strip_parens(e)
+        if x == &null || x->is_poisoned() || self._bound.empty() {
+            return
+        }
+
+        if x->type_ != &null && binder_copies(unwrap!(self.tu), x->type_) {
+            return
+        }
+
+        self._binder_read(x, null_root_decl(x))
+    }
+
+    /// `x` reads the variable `d`: when that is a binder, what it names must
+    /// be what its arm matched.
+    priv fn _binder_read(self, x: *Expr, d: *Decl?) {
+        if d == &null || self.env.dead || self._bound.count(d as usize as u64) == 0 {
+            return
+        }
+
+        var hit: i64 = -1
+        for var i: usize = 0; i < self.env.facts.size(); ++i {
+            var *f = &self.env.facts[i]
+            if null_fact_binds(f)
+                && f->place[f->place.size() - 1] == d
+                && f->state == Nullness::Maybe {
+                hit      = i as i64
+                f->state = Nullness::NonNull // one error for one write.
+            }
+        }
+
+        if hit < 0 {
+            return
+        }
+
+        var f     = self.env.facts[hit as usize]
+        var *vd   = cast<VariableDecl>(d)
+        var nm    = unwrap!(self.tu)->decl_name(d)
+        var place = null_fact_place(f)
+        place.pop()
+        var pl = self._loose_name(place)
+        var b = self.sc->diag->report(
+            DiagID::SC001E,
+            x->range.start,
+            f"'{nm}' is read after a change to '{pl}', which it was matched in",
+        )
+
+        b.first(x->range)
+        if f.at.is_valid() {
+            var how = f"'{pl}' may be changed here"
+            if f.why == NullWhy::Called {
+                how = f"'{pl}' is global: this call may change it"
+            } else if f.why == NullWhy::Escaped {
+                how = f"a pointer to '{pl}' is taken here; any call after it, or a write through it, may change '{pl}'"
+            }
+
+            b.note(f.at.start, how)->child_first(f.at)
+        } else if f.global {
+            b.note(f"'{pl}' is global: any call may change it")
+        }
+
+        b.note(
+            vd->name.range.start,
+            f"'{nm}' names the value inside '{pl}', not a copy of it; read it before the change{binder_copy_advice(self.sc, vd)}",
+        )->child_first(vd->name.range)
+        b.emit()
+        x->poison()
+    }
+
+    /// `place` (null_loose_place), as written.
+    priv fn _loose_name(self, const place: [*Decl]) -> string {
+        var s = ""
+        for var i: usize = 0; i < place.size(); ++i {
+            if i > 0 && place[i] == place[i - 1] {
+                s = f"(*{s})"
+                continue
+            }
+
+            if i > 0 {
+                s += "."
+            }
+
+            s += unwrap!(self.tu)->decl_name(place[i])
+        }
+
+        return s
     }
 
     /// ## aliases (3.7)
@@ -3200,6 +4446,7 @@ pub class NullnessFlow {
     /// dereference, `->`, a call of it, a copy into a local, a `*const`
     /// parameter), what it carries has escaped.
     fn note_use(self, n: *Expr, d: *Decl?) {
+        self._binder_read(n, d)
         var k = null_carrier_find(self._carriers, d)
         if k < 0 {
             return
@@ -3344,7 +4591,15 @@ pub class NullnessFlow {
 
     /// `target`, no place, is written (`strict`: only its fields, by a
     /// mutable `self`): what it is reached through may be changed.
-    priv fn _write_via(self, target: *Expr?, strict: bool, at: SourceRange) {
+    priv fn _write_via(self, target: *Expr?, strict: bool, at: SourceRange, assign: bool = false) {
+        null_env_unbind(
+            &self.env,
+            null_loose_place(target),
+            assign,
+            NullWhy::Passed,
+            at,
+        )
+
         var th = self._through(target)
         if !th.known {
             self.write_through()
@@ -3391,29 +4646,30 @@ pub class NullnessFlow {
         var place = null_place_of(lhs)
         if place.size() == 0 {
             self._write_via(lhs, false, lhs->range)
+        } else {
+            null_env_unbind(
+                &self.env,
+                place,
+                false,
+                NullWhy::Assigned,
+                lhs->range,
+            )
         }
     }
 
-    /// The user operator `fd` ran with `operand` as its receiver (its
-    /// left side): a method taking a mutable `self` may write any field of
-    /// it, as mutable_self_call.
+    /// The user operator `fd` ran with `operand` as its receiver: a method
+    /// taking a mutable `self` may write any field of it. A free operator's
+    /// operands are its arguments, which the call's own checks report
+    /// (CallTyping::finish_call_args).
     fn operator_call(self, fd: *Decl?, operand: *Expr, at: SourceRange) {
         if fd == &null || !isa<FunctionDecl>(fd) {
             return
         }
 
         var *f = cast<FunctionDecl>(fd)
-        if !f->is_method() || f->is_const() || f->params[0]->is_const {
-            return
+        if f->is_method() {
+            self.passed(operand, f, f->params[0], at)
         }
-
-        var place = null_place_of(operand)
-        if place.size() == 0 {
-            self._write_via(operand, true, at)
-            return
-        }
-
-        self.weaken_inside(&place, at)
     }
 
     /// A write the analysis cannot place (`*p = v`, `p->f = v`, `xs[i] += 1`):
@@ -3428,7 +4684,7 @@ pub class NullnessFlow {
             null_env_weaken_under(
                 &self.env,
                 &e->place,
-                false,
+                e->inside,
                 NullWhy::Escaped,
                 e->at,
             )
@@ -3548,10 +4804,11 @@ pub class NullnessFlow {
     fn assign(self, lhs: *Expr, rhs: *Expr, at: SourceRange) {
         var place = null_place_of(lhs)
         if place.size() == 0 {
-            self._write_via(lhs, false, at)
+            self._write_via(lhs, false, at, true)
             return
         }
 
+        null_env_unbind(&self.env, place, true, NullWhy::Assigned, at)
         // `q = p`: a local now also carries what the value does (3.7).
         if place.size() == 1 {
             self._carry_into(place[0], rhs, null_scan_decl_type(place[0]))
@@ -3834,6 +5091,13 @@ pub class NullnessFlow {
         self._loops.push(l)
     }
 
+    /// What `scan` reads of the body being typed.
+    priv fn _scan_init(self, scan: *NullLoopScan) {
+        scan->sc          = self.sc
+        scan->ml          = self.ml
+        scan->yields_null = null_flow_type_is_nullable(self.yields)
+    }
+
     /// `scan` set up to follow what comes after `env`, `body` (from its
     /// statement `skip` on) and `value`: its candidates are the places
     /// `env` proves, globals aside (any call ends those anyway), and of many
@@ -3844,7 +5108,7 @@ pub class NullnessFlow {
                       body:  *Stmt?,
                       value: *Expr?,
                       skip:  usize) -> [usize] {
-        scan->sc       = self.sc
+        self._scan_init(scan)
         scan->carriers = self._carriers.copy()
         var rows: [usize]
         for var i: usize = 0; i < env->facts.size(); ++i {
@@ -3889,7 +5153,7 @@ pub class NullnessFlow {
 
         if !known {
             var ask = NullLoopScan()
-            ask.sc       = self.sc
+            self._scan_init(&ask)
             ask.carriers = self._carriers.copy()
             ask.touched  = to
             ask.part     = part
@@ -3965,17 +5229,25 @@ pub class NullnessFlow {
 
     /// Facts any call may end are dropped from `env`: every global, and
     /// every place a pointer escaped to (noted at its `&`). What a loop's
-    /// head and a `catch` arm start from, where a call may come first.
+    /// head and a `catch` arm start from, where a call may come first. A
+    /// binder's fact stays, Maybe.
     priv fn _drop_shared(self, env: *NullEnv) {
         var any = false
-        for var i: usize = 0; i < env->facts.size() && !any; ++i {
-            any = env->facts[i].global
+        for var i: usize = 0; i < env->facts.size(); ++i {
+            var *f = &env->facts[i]
+            if f->global && null_fact_binds(f) && f->state != Nullness::Maybe {
+                f->state = Nullness::Maybe
+                f->why   = NullWhy::Called
+                f->at    = SourceRange()
+            }
+
+            any = any || f->global
         }
 
         if any {
             var keep: [NullFact]
             for var i: usize = 0; i < env->facts.size(); ++i {
-                if !env->facts[i].global {
+                if !env->facts[i].global || null_fact_binds(&env->facts[i]) {
                     keep.push(env->facts[i])
                 }
             }
@@ -3987,7 +5259,7 @@ pub class NullnessFlow {
             null_env_weaken_under(
                 env,
                 &self._escapes[i].place,
-                false,
+                self._escapes[i].inside,
                 NullWhy::Escaped,
                 self._escapes[i].at,
             )
@@ -4190,7 +5462,7 @@ pub class NullnessFlow {
         }
 
         for var i: usize = 0; i < rec->ran.size(); ++i {
-            if rec->ran[i].state == Nullness::Maybe {
+            if rec->ran[i].state == Nullness::Maybe || null_fact_binds(&rec->ran[i]) {
                 continue
             }
 
@@ -4327,6 +5599,11 @@ pub class NullnessFlow {
         }
 
         if f.state == Nullness::NonNull {
+            if !self._ordered(x, x->range, &f, it->second) {
+                self._poison_parens(e, x)
+                return NULL_READ_REFUSED
+            }
+
             if isa<NamedIdentExpr>(x) {
                 cast<NamedIdentExpr>(x)->narrowed_from = x->type_
             } else if isa<Expressions::UnaryOperatorExpr>(x) {
@@ -4446,6 +5723,13 @@ pub class NullnessFlow {
 
         var f = self.get(&place)
         if f.state == Nullness::NonNull {
+            self._ordered(
+                c,
+                SourceRange(c->range.start, st->range.end),
+                &f,
+                self._read_list.size() as u64,
+            )
+
             st->narrowed_from = st->resolved_type
             st->resolved_type = nt
             return NULL_READ_NARROWED
@@ -4642,6 +5926,12 @@ pub class NullnessFlow {
                 return n
             } case NullWhy::MutSelf {
                 n.msg = f"this call takes what holds '{nm}' as a mutable 'self', so it may change '{nm}'"
+                return n
+            } case NullWhy::Passed {
+                n.msg = f"this call may write what it is given here, so it may change '{nm}'"
+                return n
+            } case NullWhy::Suspended {
+                n.msg = f"the function is suspended here, and its caller may change '{nm}' before it resumes"
                 return n
             } case NullWhy::Caught {
                 n.msg = f"'{nm}' may be changed in the 'try' here, before what it catches was thrown"

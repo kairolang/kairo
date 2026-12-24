@@ -292,10 +292,12 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         var clauses: [*ConstraintExpr] = self.dyn()->tu.enter_body(unwrap!(f))
 
         fr.outer_clauses = clauses
-        var frames: *[TyperFrame] = &self.dyn()->frames
+        var *yields?               = fr.yield_elem
+        var frames:  *[TyperFrame] = &self.dyn()->frames
         frames->push(fr)
         self._sync_unsafe_fn()
-        self.dyn()->flow.enter() // a body starts knowing nothing about any nullable.
+        // A body starts knowing nothing about any nullable.
+        self.dyn()->flow.enter(&null, yields)
     }
 
     fn push_closure_frame(self, c: *ClosureExpr?, declared: *Type?) {
@@ -4582,9 +4584,16 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
         self._binder_modes(n)
 
+        self.dyn()->flow.iterated(
+            unwrap!(n->iterable),
+            if (n->iter_op != &null) => (n->iter_op) else => n->cxx_begin_fn,
+            n->range,
+        )
+
         // No condition refines it; it may run zero times, so after it is
         // the head's state joined with each `break`.
         self.dyn()->flow.loop_enter(n->body, &null)
+        self.dyn()->flow.still_bound(n->iterable)
         var head = null_env_copy(self.dyn()->flow.env)
         if !is_null_addr(n->body) {
             self.dyn()->dispatch_stmt(n->body)
@@ -5689,6 +5698,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             )
         }
 
+        self.dyn()->flow.match_enter(n->scrutinee, &n->cases, &entry)
         var bad_null = self.dyn()->match_null_missed(n->null_arm, st)
         var acc      = self.dyn()->flow.dead_env()
         for var i: usize = 0; i < n->cases.size(); ++i {
@@ -5711,7 +5721,12 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                 self.dyn()->type_pattern(mc->patterns[j], col)
             }
 
-            self.dyn()->match_guard(mc)
+            self.dyn()->flow.bind_arm(n->scrutinee, mc)
+            if mc->guard != &null {
+                self.dyn()->match_guard(mc, &entry)
+                self.dyn()->flow.bind_arm(n->scrutinee, mc)
+            }
+
             if mc->body != &null {
                 self.dyn()->dispatch_stmt(unwrap!(mc->body))
             }
@@ -6051,17 +6066,13 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return n
         }
 
-        if elem == &null {
-            return n
-        }
-
         // Either side dependent is the instance's question.
         var *vt? = n->value->type_
-        if elem->is_dependent() || vt != &null && vt->is_dependent() {
-            return n
+        if elem != &null && !elem->is_dependent() && !(vt != &null && vt->is_dependent()) {
+            self.dyn()->check_convertible(n->value, elem)
         }
 
-        self.dyn()->check_convertible(n->value, elem)
+        self.dyn()->flow.suspended(n->value, n->range)
         return n
     }
 }

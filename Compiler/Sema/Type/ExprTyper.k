@@ -171,6 +171,7 @@ import AST::Node::Types::{
 }
 import AST::OperatorFacts::OperatorFacts
 import AST::ParamMode::ParamMode
+import AST::VisibilityFacts::decl_in_library
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Code::DiagCode
 import Diagnostic::DiagBuilder::DiagBuilder
@@ -481,7 +482,7 @@ pub class ExprTyper
         self.ml            = MemberLookup(sc)
         self.cb            = ChainBinding(sc)
         self._scratch_ded  = Deduction(sc, &self.conv)
-        self.flow          = NullnessFlow(sc, &self.tu)
+        self.flow          = NullnessFlow(sc, &self.tu, &self.ml)
         self.discr_enum    = &null
         self.variant_head  = &null
         self.null_compared = &null
@@ -826,12 +827,13 @@ pub class ExprTyper
                 )
 
                 self.flow.after_call(e->range)
+                self.flow.generator_made(cast<Expressions::CallExpr>(e))
                 return ct
             } case ExprKind::SubscriptExpr {
-                return self.type_subscript(
-                    cast<Expressions::SubscriptExpr>(e),
-                    expected,
-                )
+                var *sn  = cast<Expressions::SubscriptExpr>(e)
+                var *st? = self.type_subscript(sn, expected)
+                self.flow.implied_call(sn->resolved_op, sn->base, e->range)
+                return st
             } case ExprKind::NamedIdentExpr {
                 return self._type_ident(cast<NamedIdentExpr>(e), expected)
             } case ExprKind::UnaryOperatorExpr {
@@ -862,7 +864,14 @@ pub class ExprTyper
                 var *bt?       = self.type_binary(bn, expected)
                 self.null_compared = outer_null
                 if bn->resolved_op != &null {
-                    self.flow.operator_call(bn->resolved_op, bn->lhs, e->range)
+                    self.flow.still_bound(bn->lhs)
+                    // `x in xs` runs on `xs`.
+                    self.flow.operator_call(
+                        bn->resolved_op,
+                        if (bn->op_token.kind == TokenKind::KwIn) => (bn->rhs) else => bn->lhs,
+                        e->range,
+                    )
+
                     self.flow.after_call(e->range)
                 }
 
@@ -996,10 +1005,14 @@ pub class ExprTyper
                     return &null
                 }
 
-                return self.type_cast(
-                    cast<Expressions::TypeCastExpr>(e),
-                    expected,
-                )
+                var *tc  = cast<Expressions::TypeCastExpr>(e)
+                var *tt? = self.type_cast(tc, expected)
+                self.flow.implied_call(tc->resolved_op, tc->operand, e->range)
+                if tc->resolved_ctor != &null && !decl_in_library(tc->resolved_ctor) {
+                    self.flow.after_call(e->range)
+                }
+
+                return tt
             } case ExprKind::PackExpansionExpr {
                 self.type_of(
                     cast<Expressions::PackExpansionExpr>(e)->operand,
@@ -2994,6 +3007,7 @@ pub class ExprTyper
         // A builtin rung that also takes the value there (`T -> T?`) is the
         // one applied; the lowering writes a call only for the user rung.
         if self.conv.implicit_builtin(fu, tv) == ImplicitRank::None {
+            self.flow.converted(e, all[0])
             self.sc->implicit_conv_targets[e as usize as u64] = unwrap!(canon_unqual(tv))
             var *inst? = self.conversion_instance(all[0], fu)
             if inst != &null {

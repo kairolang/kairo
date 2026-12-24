@@ -1276,7 +1276,8 @@ priv fn same_method_shape(tu:       *TypeUtil,
         }
 
         var *yt? = unwrap!(y->type_)->canonical
-        if generic && panic_dep(yt) {
+        // a type nested in the base is the instance's: `Sink<f64>::Row`
+        if generic && (panic_dep(yt) || unwrap!(yt)->in_generic_owner()) {
             var *ys? = sub->substitute(yt)
             if ys != &null {
                 yt = ys

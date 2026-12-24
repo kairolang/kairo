@@ -154,6 +154,7 @@ import AST::DeclFacts::{
     decl_is_imported,
     decl_is_requirement,
     param_is_type_pack,
+    param_only_reads,
 }
 import AST::ExprFacts::callee_expr_decl
 import AST::Kind::TypeKind::TypeKind
@@ -1048,60 +1049,6 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
         return c != &null && (isa<CXXLValueRefType>(c) || isa<CXXRValueRefType>(c))
     }
 
-    /// A value passed to `p` is only read: by value (a copy), `const`, or
-    /// a C++ `const T&`.
-    priv fn _reads_param(self, p: *ParamDecl?) -> bool {
-        if p == &null {
-            return false
-        }
-
-        if p->is_pack || param_is_type_pack(p) {
-            return false
-        }
-
-        if p->is_self {
-            return p->is_const
-        }
-
-        if p->mode == ParamMode::Move {
-            return false
-        }
-
-        if p->is_const {
-            return true
-        }
-
-        if p->mode != ParamMode::Value {
-            return false
-        }
-
-        if p->type_ == &null {
-            return false
-        }
-
-        var *c? = canon_unqual(
-            if (unwrap!(p->type_)->canonical != &null) => (unwrap!(p->type_)->canonical) else => p->type_,
-        )
-
-        if c == &null {
-            return false
-        }
-
-        if isa<CXXRValueRefType>(c) {
-            return false
-        }
-
-        if isa<CXXLValueRefType>(c) {
-            var *ref = cast<CXXLValueRefType>(c)->referee
-            return !is_null_addr(ref)
-                && canon_has_const(
-                    if (ref->canonical != &null) => (ref->canonical) else => ref,
-                )
-        }
-
-        return true
-    }
-
     /// # approving nodes
 
     fn visit_call_expr(self, n: *Expressions::CallExpr) -> bool {
@@ -1172,7 +1119,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
                 }
 
                 if i < view.size() {
-                    if self._reads_param(view[i]) {
+                    if param_only_reads(view[i]) {
                         self._approve(a)
                     }
                 } else if f->is_variadic || f->ffi_c_variadic {

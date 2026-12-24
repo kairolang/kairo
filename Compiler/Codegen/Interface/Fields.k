@@ -24,6 +24,7 @@ import AST::Node::Base::{
 }
 import AST::Node::CanonicalNodes::{
     BuiltinKind,
+    RecordType,
     builtin_info,
     canon_unqual,
 }
@@ -342,6 +343,11 @@ extend InterfaceEmitter {
             var zero = "return __kairo_t();"
             if DeclFacts::type_keeps_unset(leaf) {
                 zero = "return " + self._spell->value_init(leaf, &null, d) + ";"
+            } else if f->is_const()
+                && isa_and_present<RecordType>(leaf)
+                && !DeclFacts::list_init_refused(leaf) {
+                // nor has an aggregate with a const number, which braces build
+                zero = "return __kairo_t{};"
             }
 
             // the wrapper evaluates the slot itself, at its value's address
@@ -470,9 +476,12 @@ extend InterfaceEmitter {
             np += 1
         }
 
-        var fields = DeclFacts::decl_stored_fields(d)
+        var bare_const = false
+        var fields     = DeclFacts::decl_stored_fields(d)
         for var i: usize = 0; i < fields.size(); ++i {
             var *f = fields[i]
+            bare_const = bare_const
+                || !is_null_addr(f) && f->is_const() && !DeclFacts::field_has_init(f)
             if is_null_addr(f) || !DeclFacts::field_stays_unset(f) {
                 continue
             }
@@ -515,9 +524,11 @@ extend InterfaceEmitter {
         // explicit instantiation (`template class X<A>;`) builds every
         // other member, and a field whose type is a parameter, which
         // neither names, would take `T m {}` at an argument with no default
-        // (Speller::value_init builds that instance another way).
+        // (Speller::value_init builds that instance another way). So they are
+        // beside a const field with no initializer: neither names it, and only
+        // the memberwise constructor, which does, can build the record.
         var tpl = ""
-        if DeclFacts::decl_is_generic(d) || DeclFacts::decl_in_generic_owner(d) {
+        if DeclFacts::decl_is_generic(d) || DeclFacts::decl_in_generic_owner(d) || bare_const {
             tpl = "template <class = void> "
         }
 

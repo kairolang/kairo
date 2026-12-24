@@ -219,6 +219,9 @@ import Sema::Type::Member::{
 import Sema::Type::NullnessFlow::{
     NULL_READ_NARROWED,
     NULL_READ_REFUSED,
+    NullWhy,
+    null_ref_writes,
+    null_scan_const_method,
 }
 import Sema::Type::OverloadResolution::{
     ARG_C_VARARG,
@@ -946,7 +949,8 @@ pub class <T: type> CallTyping {
             view.push(params[i])
         }
 
-        var elem: usize = 0 // the next argument of the pack's run is element `elem`.
+        var elem:  usize         = 0 // the next argument of the pack's run is element `elem`.
+        var given: [*ParamDecl?]
         for var i: usize = 0; i < args->size(); ++i {
             var *a = &(*args)[i]
             var pi = if (i < r->arg_to_param.size()) => (r->arg_to_param[i]) else => ARG_PACK_TAIL
@@ -975,6 +979,8 @@ pub class <T: type> CallTyping {
                     }
                 }
             }
+
+            given.push(p)
 
             // C's `...` tail takes a literal as its static bytes, `const
             // char *` (printf("%s", "x")). Any other value it cannot carry
@@ -1328,6 +1334,19 @@ pub class <T: type> CallTyping {
                 }
 
                 self.dyn()->check_convertible(a->expr, pt)
+            }
+        }
+
+        // The callee runs once every argument is read. A marked one is
+        // reported where its marker is committed.
+        for var i: usize = 0; i < args->size(); ++i {
+            self.dyn()->flow.still_bound((*args)[i].expr)
+        }
+
+        for var i: usize = 0; i < args->size(); ++i {
+            var *a = &(*args)[i]
+            if !a->marked {
+                self.dyn()->flow.passed(a->expr, f, given[i], a->range)
             }
         }
 
@@ -4396,6 +4415,7 @@ pub class <T: type> CallTyping {
         if r.outcome == OvlOutcome::Dependent || r.outcome == OvlOutcome::Deferred {
             self._check_forwarded_pack(n, all, args)
             self._note_written_void(ident, step, all)
+            self.dyn()->flow.deferred_call(n, &all, has_receiver)
             // A range, list, set, map or tuple literal waited for its parameter
             // (range_literal_shape, list_literal_shape) and the instance
             // picks the callee. Where every candidate has one parameter at
@@ -4504,22 +4524,26 @@ pub class <T: type> CallTyping {
 
         if functor {
             n->functor_op = r.decl
+            self.dyn()->flow.operator_call(r.decl, n->callee, n->range)
         }
 
         self.finish_call_args(unwrap!(r.decl), &args, &r)
+        if step != &null && r.receiver_bound {
+            self.dyn()->flow.still_bound(n->callee)
+        }
+
         // A method taking a mutable `self` may write any field of its
         // receiver (Compiler/Spec/Nullables.md#weakening); a `const self` one cannot.
         if step != &null
             && r.receiver_bound
             && unwrap!(r.decl)->is_method()
-            && !unwrap!(r.decl)->is_const()
-            && !unwrap!(r.decl)->params[0]->is_const {
+            && !null_scan_const_method(r.decl) {
             var ce = dyn_cast_if_present<ChainExpr>(
                 self.dyn()->tu.strip_parens(n->callee),
             )
 
             if ce != &null {
-                self.dyn()->flow.mutable_self_call(ce, n->range)
+                self.dyn()->flow.mutable_self_call(ce, r.decl, n->range)
             }
         }
 
@@ -5261,6 +5285,7 @@ pub class <T: type> CallTyping {
             }
 
             self._finish_args_unselected(args)
+            self.dyn()->flow.deferred_call(n, &cands, true)
             n->value_category = Expr::ValueCategory::RValue
             return rec
         }
@@ -6332,6 +6357,14 @@ pub class <T: type> CallTyping {
             }
 
             self.dyn()->flow.pass_pointer(a, pt)
+            if null_ref_writes(pt) {
+                self.dyn()->flow.call_writes(
+                    a,
+                    false,
+                    NullWhy::Passed,
+                    a->range,
+                )
+            }
         }
 
         if bad {

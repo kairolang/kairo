@@ -686,6 +686,8 @@ pub class <T: type> MemberTyping {
                         self.dyn()->sc->implicit_convs[n as usize as u64] = cast<FunctionDecl>(
                             unwrap!(st->hop_conv),
                         )
+
+                        self.dyn()->flow.hop_converted(n, i, unwrap!(st->hop_conv))
                     }
                 }
             }

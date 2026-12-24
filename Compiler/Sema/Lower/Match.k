@@ -42,8 +42,9 @@
 ///       it, as is a `var x` of a type that cannot be copied, and a `var x`
 ///       of a builtin scalar type that the arm never assigns when nothing in
 ///       the arm can write the scrutinee (_arm_reads_only): a copy and the
-///       reference then read the same value. A guard reads its binders as
-///       `const T&` of its own.
+///       reference then read the same value. Where the arm may write it, a
+///       `const x` that copies as its bytes (BinderBorrow::binder_copies) is
+///       a copy. A guard reads its binders as its own, by the same rule.
 ///     - A `var x` that takes its payload (VariableDecl::moves_payload: the
 ///       match owns its scrutinee and an arm moves `x` out) is `T& x` to
 ///       its occurrence, and a class lvalue scrutinee is then bound by
@@ -111,7 +112,9 @@ import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::{
     adt_variant_at,
     peel_ref,
+    representative,
 }
+import AST::ExprFacts::callee_decl
 import AST::Kind::ExprKind::ExprKind
 import AST::Kind::PatternKind::{
     PatternKind,
@@ -167,6 +170,8 @@ import AST::Node::Expressions::{
     UnaryOperatorExpr,
 }
 import AST::Node::Patterns::{
+    BindingPattern,
+    ConstructorPattern,
     LiteralPattern,
     RangePattern,
 }
@@ -195,6 +200,7 @@ import AST::Node::Types::{
     FixedArrayType,
     PointerType,
 }
+import AST::ParamMode::ParamMode
 import AST::Visitor::ASTWriter::{
     ASTWriter,
     ListBuilder,
@@ -223,6 +229,10 @@ import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
+}
+import Sema::Type::BinderBorrow::{
+    binder_address_taken,
+    binder_copies,
 }
 import Sema::Type::TypeUtil::TypeUtil
 import Support::NullAddr::is_null_addr
@@ -288,6 +298,10 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     priv var _buckets:      usize    = 0
     priv var _qi:           usize    = 0 ///< next queued node to emit.
     priv var _ro_written:   [*Decl?] ///< locals the arm _arm_reads_only scanned assigns.
+    /// The function being lowered, and whether its body only reads
+    /// (_fn_reads_only): null until something asks.
+    priv var _fn:       *FunctionDecl? = null
+    priv var _fn_reads: bool?          = null
 
     // Never transferred: a pass is built where it runs. ASTWriter is
     // copyable, which a non-transferable class may derive and a move-only
@@ -320,10 +334,16 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// Labels are function-scoped, so the match number restarts per function.
     fn transform_function_decl(self, n: *FunctionDecl) -> [*Decl] {
-        var saved = self._fn_matches
+        var saved    = self._fn_matches
+        var *s_fn?   = self._fn
+        var s_reads? = self._fn_reads
         self._fn_matches = 0
+        self._fn         = n
+        self._fn_reads   = null
         var out = ASTWriter<MatchLowering>::transform_function_decl(self, n)
         self._fn_matches = saved
+        self._fn         = s_fn
+        self._fn_reads   = s_reads
         return out
     }
 
@@ -963,7 +983,18 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             // predicted branch instead of a select whose result waits on
             // `c`. A local scrutinee may still become a select, as a copy
             // does.
-            if b.pat->is_const || vd->borrows || (ro && self._reads_in_place(vd, vt)) {
+            // A `const v` of a type a copy costs nothing for keeps the value
+            // it matched: read in place only in an arm that writes nothing,
+            // or whose `&v` is a pointer to the payload itself, taken there or
+            // by a call that keeps it.
+            if b.pat->is_const
+                && !ro
+                && self._copies(vt)
+                && !vd->address_kept
+                && !binder_address_taken(self._cases->get(arm as usize), vd) {
+                vd->type_   = self.sc->types->qualified(vt, QUAL_CONST)
+                vd->storage = StorageClass::Var
+            } else if b.pat->is_const || vd->borrows || (ro && self._reads_in_place(vd, vt)) {
                 vd->type_ = self.sc->types->cxx_lref(
                     self.sc->types->qualified(vt, QUAL_CONST),
                 )
@@ -985,6 +1016,10 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         }
     }
 
+    priv fn _copies(self, t: *Type?) -> bool {
+        return binder_copies(&self.tu, self._ro_canon(t))
+    }
+
     /// A `var` binder that _arm_binders may bind as `const T&`: a builtin
     /// scalar (no constructor, destructor or move to keep), not taking or
     /// borrowing its payload, and never assigned in the arm.
@@ -1004,7 +1039,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// No statement or expression of the arm can change the scrutinee's
     /// storage, so a binder read at its use sees what a copy made at entry
-    /// would hold. Default deny: a call, closure, `&`, user operator or
+    /// would hold. Default deny: a call (but for _ro_call), closure, `&`, overloaded operator or
     /// conversion, any store but to a builtin scalar local, a local of any
     /// other type (its destructor runs user code), and every node kind not
     /// listed. A scalar local is an object of its own, never part of the
@@ -1016,6 +1051,101 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         }
 
         return self._ro_expr(mc->expression)
+    }
+
+    /// `c` calls the very function the match is in, with values that need no
+    /// conversion, and that function only reads: a recursive walk of a tree.
+    priv fn _ro_call(self, c: *CallExpr) -> bool {
+        var *f? = self._fn
+        if f == &null
+            || !isa_and_present<NamedIdentExpr>(self.tu.strip_parens(c->callee))
+            || representative(callee_decl(c)) != representative(f)
+            || c->args.size() != f->params.size()
+            || !self._ro_plain(c->type_) {
+            return false
+        }
+
+        for var i: usize = 0; i < c->args.size(); ++i {
+            var *p = f->params[i]
+            var *a = c->args[i]
+            if p->mode != ParamMode::Value
+                || p->is_pack
+                || !self._ro_plain(p->type_)
+                || self._ro_canon(p->type_) != self._ro_canon(a->type_)
+                || !self._ro_expr(a) {
+                return false
+            }
+        }
+
+        return self._fn_reads_only()
+    }
+
+    /// The whole body of the function being lowered reads only, by the same
+    /// rule; a call of itself in it does when the rest does.
+    priv fn _fn_reads_only(self) -> bool {
+        if self._fn_reads == null {
+            var *f = unwrap!(self._fn)
+            self._fn_reads = true
+            self._fn_reads = !f->is_generator
+                && !f->is_async()
+                && (f->body_block != &null || f->body_expr != &null)
+                && self._ro_stmt(f->body_block)
+                && self._ro_expr(f->body_expr)
+        }
+
+        return self._fn_reads ?? false
+    }
+
+    /// A value of `t` is a number, a `bool`, a `char` or a pointer: passing or
+    /// returning one runs no code.
+    priv fn _ro_plain(self, t: *Type?) -> bool {
+        return self._ro_scalar(t) || isa_and_present<PointerType>(self._ro_canon(t))
+    }
+
+    /// A match whose arms only read, over patterns that run no operator.
+    priv fn _ro_match(self, scrutinee: *Expr, cases: *FrozenList<MatchCase>) -> bool {
+        if !self._ro_expr(scrutinee) {
+            return false
+        }
+
+        for var i: usize = 0; i < cases->size(); ++i {
+            var *mc = cases->get(i)
+            for var j: usize = 0; j < mc->patterns.size(); ++j {
+                if !self._ro_pattern(mc->patterns[j]) {
+                    return false
+                }
+            }
+
+            if !self._ro_expr(mc->guard)
+                || !self._ro_stmt(mc->body)
+                || !self._ro_expr(mc->expression) {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    priv fn _ro_pattern(self, p: *AstPattern) -> bool {
+        match p->kind {
+            case PatternKind::WildcardPattern {
+                return true
+            } case PatternKind::BindingPattern {
+                var *b = cast<BindingPattern>(p)
+                return b->is_const || self._ro_plain(p->type_)
+            } case PatternKind::ConstructorPattern {
+                var *c = cast<ConstructorPattern>(p)
+                for var i: usize = 0; i < c->subpatterns.size(); ++i {
+                    if !self._ro_pattern(c->subpatterns[i]) {
+                        return false
+                    }
+                }
+
+                return true
+            } default {
+                return false
+            }
+        }
     }
 
     /// What `t` means, unqualified: a written type (`var i: i32`) is a
@@ -1072,6 +1202,9 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                 return true
             } case StmtKind::ContinueStmt {
                 return true
+            } case StmtKind::MatchStmt {
+                var *m = cast<MatchStmt>(s)
+                return self._ro_match(m->scrutinee, &m->cases)
             } case StmtKind::ReturnStmt {
                 var *v? = cast<ReturnStmt>(s)->value
                 return v == &null || (self._ro_scalar(v->type_) && self._ro_expr(v))
@@ -1174,6 +1307,11 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                 }
 
                 return self._ro_expr(f->else_expr)
+            } case ExprKind::MatchExpr {
+                var *m = cast<MatchExpr>(e)
+                return self._ro_plain(e->type_) && self._ro_match(m->scrutinee, &m->cases)
+            } case ExprKind::CallExpr {
+                return self._ro_call(cast<CallExpr>(e))
             } case ExprKind::AssignOperatorExpr {
                 var *a = cast<AssignOperatorExpr>(e)
                 return a->resolved_op == &null
@@ -1205,11 +1343,14 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         return true
     }
 
-    /// The guard's own binders: `const T& x = <occurrence>`, never the
-    /// arm's decls, which are declared in the arm block in their own mode.
+    /// The guard's own binders: `const T& x = <occurrence>`, or a copy where
+    /// the guard may write the scrutinee (_copies); never the arm's decls,
+    /// which are declared in the arm block in their own mode.
     priv fn _guard_binders(self, arm: u32, @inout out: [*Stmt]) {
         var *a  = &self._arms[arm as usize]
         var rep = self._t->nodes[a->rep as usize]
+        self._ro_written.clear()
+        var ro = rep.nbind > 0 && self._ro_expr(self._cases->get(arm as usize)->guard)
         for var k: u32 = 0; k < rep.nbind; ++k {
             var b   = self._t->binds[(rep.bind0 + k) as usize]
             var *vd = cast<VariableDecl>(unwrap!(unwrap!(b.pat)->decl))
@@ -1220,9 +1361,9 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                 StorageClass::Var,
             )
 
-            g->type_ = self.sc->types->cxx_lref(
-                self.sc->types->qualified(self._binder_type(vd), QUAL_CONST),
-            )
+            var *vt? = self._binder_type(vd)
+            var *ct? = self.sc->types->qualified(vt, QUAL_CONST)
+            g->type_ = if (!ro && self._copies(vt)) => (ct) else => self.sc->types->cxx_lref(ct)
 
             g->init = self._binder_init(arm, vd)
             out.push(DeclStmt::create(self.ctx, b.pat->range, g))

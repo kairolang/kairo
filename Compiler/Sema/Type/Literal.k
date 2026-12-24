@@ -1819,6 +1819,7 @@ pub class <T: type> LiteralTyping {
                 var debug = (fmt_spec_flags(h.spec) & FMT_DEBUG) != 0
                 h.conv = FormatRule::ranked(repr, conv, debug)
                 if h.conv != &null {
+                    self.dyn()->flow.implied_call(h.conv, e, e->range)
                     h.kind = FormatKind::String
                     var rule = self._fmt_rule()
                     if !rule.conv_takes(e->range, unwrap!(t), unwrap!(h.conv)) {
@@ -1954,6 +1955,7 @@ pub class <T: type> LiteralTyping {
         h.deferred = true
         h.dep      = t
         out.push(h)
+        self.dyn()->flow.formatted_later(e)
         return true
     }
 

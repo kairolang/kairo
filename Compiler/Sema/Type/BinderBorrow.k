@@ -26,6 +26,12 @@
 import AST::Node::Base::{
     Decl,
     Expr,
+    Type,
+}
+import AST::Node::CanonicalNodes::{
+    BuiltinKind,
+    BuiltinType,
+    canon_unqual,
 }
 import AST::Node::Casting::{
     cast,
@@ -34,10 +40,12 @@ import AST::Node::Casting::{
     isa,
 }
 import AST::Node::Declarations::{
+    EnumDecl,
     StorageClass,
     VariableDecl,
 }
 import AST::Node::Expressions::{
+    ClosureExpr,
     ParenExpr,
     SubscriptExpr,
     UnaryOperatorExpr,
@@ -46,17 +54,156 @@ import AST::Node::PrimaryExpressions::{
     ChainExpr,
     NamedIdentExpr,
 }
+import AST::Node::Statements::MatchCase
+import AST::Node::Types::{
+    FunctionPointerType,
+    PointerType,
+}
+import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
+import AST::ZeroSized::plain_enum_zero_sized
 import Diagnostic::DiagBuilder::DiagBuilder
+import Sema::Check::ClassLifecycle::cannot_copy
 import Sema::Check::Conformance::ConformanceChecking
 import Sema::SemaContext::SemaContext
 import Sema::Type::TypeUtil::TypeUtil
 import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 import Token::TokenKind::TokenKind
 
 /// `vd` is a plain binder that borrows: written without `const`, read-only
 /// because its type cannot be copied.
 pub fn is_borrowing_binder(vd: *VariableDecl?) -> bool {
     return vd != &null && vd->borrows && vd->storage != StorageClass::Const
+}
+
+/// A `const` binder of a payload of type `t` may as well hold a copy of it:
+/// a number, a `bool`, a `char`, a pointer, a slice, an enum with no payload
+/// or a nullable of one. MatchLowering then copies it at the arm's entry
+/// where the arm may write the scrutinee, so the binder keeps the value that
+/// was matched.
+pub fn binder_copies(tu: *TypeUtil, t: *Type?) -> bool {
+    var *c? = canon_unqual(t)
+    if c == &null {
+        return false
+    }
+
+    var *inner? = tu->nullable_inner(c)
+    if inner != &null {
+        return binder_copies(tu, inner)
+    }
+
+    if isa<BuiltinType>(c) {
+        return cast<BuiltinType>(c)->builtin != BuiltinKind::Void
+    }
+
+    if isa<PointerType>(c) || isa<FunctionPointerType>(c) || tu->is_slice(c) {
+        return true
+    }
+
+    var *en? = dyn_cast_if_present<EnumDecl>(tu->record_decl(c))
+    return en != &null && !en->is_adt && !plain_enum_zero_sized(en)
+}
+
+/// Whether an arm takes a pointer to one of its binders.
+class BinderAddressScan derives RecursiveASTVisitor<BinderAddressScan> {
+    pub var  found: bool          = false
+    priv var _vd:   *VariableDecl = unset_ptr<VariableDecl>()
+
+    fn BinderAddressScan(self, vd: *VariableDecl) {
+        self._vd = vd
+    }
+
+    fn visit_unary_operator_expr(self, n: *UnaryOperatorExpr) -> bool {
+        if n->op_token.kind == TokenKind::OpAmp && self._inside(n->operand) {
+            self.found = true
+        }
+
+        return !self.found
+    }
+
+    fn visit_closure_expr(self, n: *ClosureExpr) -> bool {
+        for var i: usize = 0; i < n->captures.size(); ++i {
+            var *c = n->captures.get(i)
+            if c->by_ptr && c->name != &null && unwrap!(c->name)->resolved_decl == self._vd {
+                self.found = true
+            }
+        }
+
+        return !self.found
+    }
+
+    /// `e` is the binder or a field of it: `v`, `v.f`, but not `v->f`.
+    priv fn _inside(self, e: *Expr) -> bool {
+        var *x = e
+        while !is_null_addr(x) {
+            if isa<ParenExpr>(x) {
+                x = cast<ParenExpr>(x)->inner
+                continue
+            }
+
+            if !isa<ChainExpr>(x) {
+                break
+            }
+
+            var *c = cast<ChainExpr>(x)
+            for var i: usize = 0; i < c->steps.size(); ++i {
+                if c->steps.get(i)->access_kind != ChainExpr::AccessKind::Dot {
+                    return false
+                }
+            }
+
+            x = unwrap!(c->base)
+        }
+
+        return !is_null_addr(x)
+            && isa<NamedIdentExpr>(x)
+            && cast<NamedIdentExpr>(x)->resolved_decl == self._vd
+    }
+}
+
+/// The arm `mc` takes a pointer to its binder `vd`: `&v`, or a closure's
+/// `|&v|`. It points at the payload, so the binder is no copy.
+pub fn binder_address_taken(mc: *MatchCase, vd: *VariableDecl) -> bool {
+    var scan = BinderAddressScan(vd)
+    if mc->body != &null {
+        scan.dispatch_stmt(unwrap!(mc->body))
+    } else if mc->expression != &null {
+        scan.dispatch_expr(unwrap!(mc->expression))
+    }
+
+    return scan.found
+}
+
+/// The binder `vd` of the arm `mc` names the payload where it lies, so it
+/// reads whatever a write to the scrutinee leaves there: a `const` one that
+/// is no copy (binder_copies), and a `var` one that borrows. One of a generic
+/// parameter's type may, in some instance.
+pub fn binder_in_place(tu: *TypeUtil, mc: *MatchCase, vd: *VariableDecl) -> bool {
+    if vd->type_ == &null {
+        return false
+    }
+
+    if vd->storage != StorageClass::Const {
+        return vd->borrows || vd->borrow_inst
+    }
+
+    return !binder_copies(tu, vd->type_) || binder_address_taken(mc, vd)
+}
+
+/// The way to a value that outlives a change to what `vd` was matched in.
+pub fn binder_copy_advice(sc: *SemaContext, vd: *VariableDecl) -> string {
+    var tu  = TypeUtil(sc)
+    var *c? = tu.as_value(vd->type_)
+    if c == &null || c->is_dependent() {
+        return ""
+    }
+
+    var nm = sc->ctx->get_spelling(vd->name)
+    if ConformanceChecking(sc).copy_method(c) != &null {
+        return f", or keep a copy: 'var mine = {nm}.copy()'"
+    }
+
+    return if (cannot_copy(sc, c)) => ("") else => f", or keep a copy: 'var mine = {nm}'"
 }
 
 /// The borrowing plain binder a change through `e` reaches: `x`, a field

@@ -782,13 +782,13 @@ pub class <T: type> ControlTyping {
         return inner
     }
 
-    /// A `where` guard: bool, and its true set refines the arm (3.6).
-    fn match_guard(self, mc: *MatchCase) {
-        if mc->guard == &null {
-            return
-        }
-
+    /// A `where` guard: bool, and its true set refines the arm (3.6). Where
+    /// it is false the match goes on to a later arm, so what it may write is
+    /// lost to `entry`, the state those start from.
+    fn match_guard(self, mc: *MatchCase, entry: *NullEnv) {
         self.require_bool(unwrap!(mc->guard), "a 'where' guard")
+        var ran = null_env_copy(self.dyn()->flow.env)
+        *entry = self.dyn()->flow.join(entry, &ran)
         self.dyn()->flow.env = self.dyn()->flow.cond_of(unwrap!(mc->guard)).t
     }
 
@@ -902,6 +902,7 @@ pub class <T: type> ControlTyping {
             )
         }
 
+        self.dyn()->flow.match_enter(n->scrutinee, &n->cases, &entry)
         var bad_null          = self.match_null_missed(n->null_arm, st)
         var fl                = self.dyn()->flow.dead_env()
         var arms:    [*Expr?]
@@ -934,7 +935,12 @@ pub class <T: type> ControlTyping {
                 self.dyn()->type_pattern(mc->patterns[j], col)
             }
 
-            self.match_guard(mc)
+            self.dyn()->flow.bind_arm(unwrap!(n->scrutinee), mc)
+            if mc->guard != &null {
+                self.match_guard(mc, &entry)
+                self.dyn()->flow.bind_arm(unwrap!(n->scrutinee), mc)
+            }
+
             if mc->expression != &null {
                 var t: *Type? = self._arm_value(
                     unwrap!(mc->expression),
@@ -1339,6 +1345,7 @@ pub class <T: type> ControlTyping {
             return &null
         }
 
+        self.dyn()->flow.suspended(&null, n->range)
         var args = self.dyn()->tu.record_args(ot)
         if args.size() == 0 {
             return self.dyn()->tu.builtin(BuiltinKind::Void)

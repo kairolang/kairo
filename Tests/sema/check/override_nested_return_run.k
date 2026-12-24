@@ -25,6 +25,10 @@ class <T> Sink {
     pub virtual fn near(self, x: T) -> *Self::Row? {
         return null
     }
+
+    pub virtual fn keep(self, r: Self::Row, m: Self::Mode) -> i32 {
+        return 1
+    }
 }
 
 class First derives Sink<f64> {
@@ -39,6 +43,10 @@ class First derives Sink<f64> {
     pub fn near(self, x: f64) -> *Sink<f64>::Row? {
         return null
     }
+
+    pub override fn keep(self, r: Sink<f64>::Row, m: Self::Mode) -> i32 {
+        return 2
+    }
 }
 
 class Second derives Sink<i32>, Sink<f64> {
@@ -48,6 +56,10 @@ class Second derives Sink<i32>, Sink<f64> {
 
     pub fn row(self, x: f64) -> Sink<f64>::Row {
         return Sink<f64>::Row { v: 6.0 }
+    }
+
+    pub override fn keep(self, r: Sink<f64>::Row, m: Sink<f64>::Mode) -> i32 {
+        return 3
     }
 }
 
@@ -61,6 +73,16 @@ class Third derives Left, Sink<f64> {
     pub fn row(self, x: f64) -> Sink<f64>::Row {
         return Sink<f64>::Row { v: 7.0 }
     }
+}
+
+class <T> Open derives Sink<T> {
+    pub override fn keep(self, r: Sink<T>::Row, m: Self::Mode) -> i32 {
+        return 4
+    }
+}
+
+fn ask_keep(p: *Sink<f64>) -> i32 {
+    return p->keep(Sink<f64>::Row { v: 1.0 }, Sink<f64>::Mode::A)
 }
 
 fn ask(p: *Sink<f64>) -> string {
@@ -196,6 +218,12 @@ fn main() {
     var third  = Third()
     println(f"{ask(&first)}, {ask(&second)}, {ask(&third)}")
     // CHECK: {{^}}true 5, true 6, true 7{{$}}
+    var kept = Open<f64>()
+    println(
+        f"{ask_keep(&first)} {ask_keep(&second)} {ask_keep(&third)} {ask_keep(&kept)}",
+    )
+
+    // CHECK-NEXT: {{^}}2 3 1 4{{$}}
     var cf = CxxFirst()
     var cs = CxxSecond()
     println(f"{ask_double(unsafe &cf)} {ask_more(unsafe &cf)}")
