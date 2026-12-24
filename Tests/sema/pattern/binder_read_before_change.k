@@ -573,6 +573,73 @@ fn of_no_byte_moved(from: Held) -> bool {
     }
 }
 
+// A binder of a nullable of such an enum is a copy.
+enum Perhaps { P { o: One? }, Free, N { s: string } }
+
+fn of_a_nullable_of_no_byte(@inout p: Perhaps) -> bool {
+    match p {
+        case .P(const o) { p = Perhaps::Free; return o? }
+        default { return false }
+    }
+}
+
+// The second guard only reads: what the first one wrote reaches no arm but
+// those a `Name` can go on to.
+fn past_a_guard_that_reads(@inout j: Job) -> i64 {
+    match j.state {
+        case .Name(_) where j.clear() && j.look() == 2 { return 1 }
+        case _ where j.look() == 7 { return 2 }
+        case .Count(const n) { return n }
+        case .At(const p) { return p.x }
+        default { return 0 }
+    }
+}
+
+// Where the guard is true it wrote nothing.
+fn a_guard_that_writes_and_fails(@inout j: Job) -> usize {
+    match j.state {
+        case .Name(const v) where v.size() > 2 || j.clear() && false { return v.size() }
+        default { return 0 }
+    }
+}
+
+fn counted(@inout n: i32) -> bool { n += 1; return true }
+
+fn a_guard_of_another_field(@inout r: Reply) -> usize {
+    match r {
+        case Reply(_, .Name(const v)) where counted(&r.status) { return v.size() }
+        case Reply(_, .At(var p)) where counted(&r.status) { return p.x as usize }
+        case _ { return 0 }
+    }
+}
+
+fn an_earlier_guard_of_another_field(@inout r: Reply) -> usize {
+    match r {
+        case Reply(_, .Name(_)) where counted(&r.status) && r.status == 7 { return 1 }
+        case Reply(_, .At(_)) where counted(&r.status) && r.status == 7 { return 2 }
+        case Reply(_, .Name(const v)) { return v.size() }
+        case Reply(_, .At(var p)) { return p.x as usize }
+        case _ { return 0 }
+    }
+}
+
+enum Outer { In { s: State }, Empty }
+
+fn emptied_outer(@inout o: Outer) -> bool { o = Outer::Empty; return true }
+
+fn a_guard_that_always_fails(@inout o: Outer) -> usize {
+    match o {
+        case .In(const s) {
+            match s {
+                case .Count(_) where emptied_outer(&o) && false { return 1 }
+                case .Name(const v) { return v.size() }
+                default { return 0 }
+            }
+        }
+        default { return 0 }
+    }
+}
+
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: error [

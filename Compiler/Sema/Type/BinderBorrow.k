@@ -39,6 +39,7 @@ import AST::Node::Casting::{
     dyn_cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     EnumDecl,
@@ -97,7 +98,7 @@ pub fn binder_copies(tu: *TypeUtil, t: *Type?) -> bool {
 
     var *inner? = tu->nullable_inner(c)
     if inner != &null {
-        return binder_copies(tu, inner)
+        return binder_copies(tu, inner) || _no_byte(tu, inner)
     }
 
     if isa<BuiltinType>(c) {
@@ -115,7 +116,14 @@ pub fn binder_copies(tu: *TypeUtil, t: *Type?) -> bool {
     }
 
     var *en? = dyn_cast_if_present<EnumDecl>(tu->record_decl(c))
-    return en != &null && !en->is_adt && !plain_enum_zero_sized(en)
+    return en != &null && !en->is_adt && !_no_byte(tu, c)
+}
+
+/// `t` is a plain enum with one variant, stored in no byte.
+priv fn _no_byte(tu: *TypeUtil, t: *Type?) -> bool {
+    return plain_enum_zero_sized(
+        dyn_cast_if_present<EnumDecl>(tu->record_decl(t)),
+    )
 }
 
 /// A match on `e`, a value of type `t`, reads it where it lies: a place whose
@@ -185,9 +193,7 @@ pub fn binder_address_taken(mc: *MatchCase, vd: *VariableDecl) -> bool {
 /// The binder `vd` is of a plain enum with one variant, stored in no byte:
 /// no write changes what it reads.
 pub fn binder_sizeless(tu: *TypeUtil, vd: *VariableDecl) -> bool {
-    return plain_enum_zero_sized(
-        dyn_cast_if_present<EnumDecl>(tu->record_decl(vd->type_)),
-    )
+    return _no_byte(tu, vd->type_)
 }
 
 /// The binder `vd` of the arm `mc` names the payload where it lies, so it
@@ -217,7 +223,11 @@ pub fn binder_kept(tu: *TypeUtil, mc: *MatchCase, vd: *VariableDecl) -> bool {
 pub fn binder_copy_advice(sc: *SemaContext, vd: *VariableDecl) -> string {
     var tu  = TypeUtil(sc)
     var *c? = tu.as_value(vd->type_)
-    if c == &null || c->is_dependent() || isa<FunctionPointerType>(canon_unqual(c)) {
+    if c == &null
+        || c->is_dependent()
+        || isa_and_present<FunctionPointerType>(
+            canon_unqual(tu.strip_nullables(c)),
+        ) {
         return "" // whether an `fn` value can be copied is known when it runs.
     }
 

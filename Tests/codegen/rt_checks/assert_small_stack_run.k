@@ -4,7 +4,7 @@
 // takes more stack than the failure does.
 //
 // --- lit wiring -----------------------------------------------------------
-// REQUIRES: run-x86_64-linux-gnu
+// REQUIRES: kcc, run-x86_64-linux-gnu
 // DEFINE: %{cc} = %kcc --target=x86_64-linux-gnu -O2 -Wl,-z,now -iquote %S/../../../Lib %S/inputs/small_stack.c %S/../../../Lib/rt/check_fail.c
 // RUN: rm -rf %t.d && mkdir -p %t.d
 // RUN: %{cc} %S/../../../Lib/rt/crash.c -o %t.d/rt

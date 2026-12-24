@@ -260,6 +260,7 @@ import Sema::Check::ClassLifecycle::{
     LifecycleTri,
     lifecycle_of,
 }
+import Sema::Check::PatternSpace::PatternSpace
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::SemaContext::SemaContext
 import Sema::Type::BinderBorrow::{
@@ -3697,6 +3698,9 @@ pub class NullnessFlow {
     /// `catch` arms (try_entry).
     priv var _uses:  [NullUse]
     priv var _ended: [NullFact]
+    /// What match_enter() forgot of the guards before it, in this function: the
+    /// guard of a match around that one still answers for it (unwipe).
+    priv var _wiped: [NullFact]
     /// The writes so far that may land wherever a pointer was taken.
     priv var _blind: usize = 0
 
@@ -3728,6 +3732,7 @@ pub class NullnessFlow {
             self._convs = []
             self._uses  = []
             self._ended = []
+            self._wiped = []
             self._blind = 0
         }
 
@@ -4557,11 +4562,55 @@ pub class NullnessFlow {
         return out
     }
 
+    /// The facts that say whether a guard wrote what `scrutinee` names, each
+    /// NonNull: one for each place it is read from and, of a record, one for
+    /// each field, as a struct pattern may bind another field than the guard
+    /// wrote. Each is that of a binder no arm has, the place's own root.
+    priv fn _marks(self, scrutinee: *Expr?) -> [NullFact] {
+        var out: [NullFact]
+        var *x?             = null_flow_strip_parens(scrutinee)
+        if x != &null && isa<TupleLiteralExpr>(x) {
+            var *t = cast<TupleLiteralExpr>(x)
+            for var i: usize = 0; i < t->elements.size(); ++i {
+                var one = self._marks(t->elements[i])
+                for var j: usize = 0; j < one.size(); ++j {
+                    out.push(one[j])
+                }
+            }
+
+            return out
+        }
+
+        var from = self._matched_in(scrutinee)
+        if from.size() == 0 {
+            return out
+        }
+
+        var *rd? = unwrap!(self.tu)->record_decl(
+            null_flow_through_nullable(peel_ref(unwrap!(x)->type_)),
+        )
+
+        var fields: [*FieldDecl]
+        if isa_and_present<StructDecl>(rd) || isa_and_present<ClassDecl>(rd) {
+            fields = PatternSpace(self.sc).instance_fields(rd)
+        }
+
+        for var i: usize = 0; i < from.size(); ++i {
+            out.push(self._binding(from[i], from[i][0], Nullness::NonNull))
+            for var j: usize = 0; j < fields.size(); ++j {
+                var under = from[i].copy()
+                under.push(fields[j])
+                out.push(self._binding(under, from[i][0], Nullness::NonNull))
+            }
+        }
+
+        return out
+    }
+
     /// The state `entry` that the arms of a match on `scrutinee` start from:
-    /// what was matched, in place. A guard may write what a later arm then
-    /// binds: whether one did is kept as the fact of a binder no arm has,
-    /// filed under the place's own root (guard_wrote). The fact an earlier
-    /// match on the same place left says nothing about this one.
+    /// what was matched, in place, and no guard ran yet (_marks). What the
+    /// guards of an earlier match on the same place did says nothing about
+    /// this one.
     fn match_enter(self,
                    scrutinee: *Expr?,
                    cases:     *FrozenList<Statements::MatchCase>,
@@ -4575,20 +4624,32 @@ pub class NullnessFlow {
             return
         }
 
-        var from = self._matched_in(scrutinee)
-        for var i: usize = 0; i < from.size(); ++i {
-            var f = self._binding(from[i], from[i][0], Nullness::NonNull)
-            var k = null_env_find_same(entry, &f)
+        var marks = self._marks(scrutinee)
+        for var i: usize = 0; i < marks.size(); ++i {
+            var k = null_env_find_same(entry, &marks[i])
             if k < 0 && !guarded {
                 continue
             }
 
             if k >= 0 && entry->facts[k as usize].state == Nullness::Maybe {
-                self._ended.push(entry->facts[k as usize]) // a guard around this match still asks (replay).
+                self._wiped.push(entry->facts[k as usize])
             }
 
-            null_env_put(entry, f)
+            null_env_put(entry, marks[i])
             self._matches = true
+        }
+    }
+
+    /// How much match_enter() forgot so far: what unwipe() repeats starts here.
+    fn wipes(self) -> usize {
+        return self._wiped.size()
+    }
+
+    /// `ran` is the state a guard left, typed from `since` (wipes) on: what the
+    /// matches inside it forgot was written before they ran.
+    fn unwipe(self, ran: *NullEnv, since: usize) {
+        for var i = since; i < self._wiped.size(); ++i {
+            null_env_end(ran, &self._wiped[i])
         }
     }
 
@@ -4596,10 +4657,9 @@ pub class NullnessFlow {
     /// binders bound next (bind_arm) are of an arm reached after it.
     fn guard_wrote(self, scrutinee: *Expr?, ran: *NullEnv) -> bool {
         var wrote = false
-        var from  = self._matched_in(scrutinee)
-        for var i: usize = 0; i < from.size(); ++i {
-            var f = self._binding(from[i], from[i][0], Nullness::NonNull)
-            var k = null_env_find_same(ran, &f)
+        var marks = self._marks(scrutinee)
+        for var i: usize = 0; i < marks.size(); ++i {
+            var k = null_env_find_same(ran, &marks[i])
             if k < 0 || ran->facts[k as usize].state != Nullness::Maybe {
                 continue
             }
@@ -4622,18 +4682,71 @@ pub class NullnessFlow {
         return f
     }
 
-    /// The binders of the arm `mc` are typed, and again once its guard
-    /// `ran`: each one that reads `scrutinee` in place holds what was matched,
-    /// and none does once a guard may have written it, but for one that was
-    /// copied before its own guard ran (BinderBorrow::binder_kept).
-    fn bind_arm(self, scrutinee: *Expr?, mc: *Statements::MatchCase, ran: bool = false) {
+    /// The binders of the arm `mc` are typed: each one that reads `scrutinee`
+    /// in place holds what was matched, and none does once an earlier guard may
+    /// have written it. A `var` one is copied after the arm's own guard, so it
+    /// is read in place until that is typed (guard_left), unless its copy is
+    /// taken before (BinderBorrow::binder_kept).
+    fn bind_arm(self, scrutinee: *Expr?, mc: *Statements::MatchCase) {
         if self.env.dead {
             return
         }
 
         for var i: usize = 0; i < mc->patterns.size(); ++i {
-            self._bind_pattern(mc->patterns[i], scrutinee, mc, [], ran)
+            self._bind_pattern(mc->patterns[i], scrutinee, mc, [])
         }
+    }
+
+    /// The arm of `mc` is entered from its guard. A binder the guard may have
+    /// changed is marked so, for the error to name the guard; a good one that
+    /// is a copy is followed no further.
+    fn guard_left(self, mc: *Statements::MatchCase) {
+        var scan = NullBinderScan()
+        for var i: usize = 0; i < mc->patterns.size(); ++i {
+            scan.scan(mc->patterns[i])
+        }
+
+        if scan.found.size() == 0 {
+            return
+        }
+
+        var keep: [NullFact]
+        for var i: usize = 0; i < self.env.facts.size(); ++i {
+            var f = self.env.facts[i]
+            var *vd? = if (null_fact_binds(&f)) => dyn_cast<VariableDecl>(
+                           f.place[f.place.size() - 1],
+                       )
+                       else => &null
+            if vd == &null || !(unwrap!(vd) in scan.found) {
+                keep.push(f)
+                continue
+            }
+
+            f.guard = f.state == Nullness::Maybe
+            if f.guard || binder_in_place(unwrap!(self.tu), mc, unwrap!(vd)) {
+                keep.push(f)
+            }
+        }
+
+        self.env.facts = keep
+    }
+
+    /// What the guards before this arm did (_marks) to the part of `from` that
+    /// `path` starts in.
+    priv fn _left_by_guards(self, const from: [*Decl], const path: [*Decl]) -> NullFact {
+        var left = self._binding(from, from[0], Nullness::NonNull)
+        var k    = null_env_find_same(&self.env, &left)
+        if path.size() > 0 {
+            var under = from.copy()
+            under.push(path[0])
+            var part = self._binding(under, from[0], Nullness::NonNull)
+            var own  = null_env_find_same(&self.env, &part)
+            if own >= 0 {
+                k = own
+            }
+        }
+
+        return if (k >= 0) => self.env.facts[k as usize] else => left
     }
 
     /// `path`: the fields of `scrutinee` that the struct patterns around `p`
@@ -4642,8 +4755,7 @@ pub class NullnessFlow {
                           p:          *AstPattern?,
                           scrutinee:  *Expr?,
                           mc:         *Statements::MatchCase,
-                          const path: [*Decl],
-                          ran:        bool) {
+                          const path: [*Decl]) {
         if p == &null {
             return
         }
@@ -4651,7 +4763,7 @@ pub class NullnessFlow {
         if isa<AlternationPattern>(p) {
             var *a = cast<AlternationPattern>(p)
             for var i: usize = 0; i < a->alternatives.size(); ++i {
-                self._bind_pattern(a->alternatives[i], scrutinee, mc, path, ran)
+                self._bind_pattern(a->alternatives[i], scrutinee, mc, path)
             }
 
             return
@@ -4666,7 +4778,7 @@ pub class NullnessFlow {
                 if !is_null_addr(sp) && sp->field_decl != &null {
                     var under = path.copy()
                     under.push(unwrap!(sp->field_decl))
-                    self._bind_pattern(sp, scrutinee, mc, under, ran)
+                    self._bind_pattern(sp, scrutinee, mc, under)
                 }
             }
 
@@ -4679,13 +4791,7 @@ pub class NullnessFlow {
             var *tp = cast<TupleDestructurePattern>(p)
             if t->elements.size() == tp->elements.size() {
                 for var i: usize = 0; i < tp->elements.size(); ++i {
-                    self._bind_pattern(
-                        tp->elements[i],
-                        t->elements[i],
-                        mc,
-                        [],
-                        ran,
-                    )
+                    self._bind_pattern(tp->elements[i], t->elements[i], mc, [])
                 }
 
                 return
@@ -4700,22 +4806,18 @@ pub class NullnessFlow {
 
         var from = self._matched_in(scrutinee)
         for var i: usize = 0; i < from.size(); ++i {
-            var left = self._binding(from[i], from[i][0], Nullness::NonNull)
-            var k    = null_env_find_same(&self.env, &left)
-            if k >= 0 {
-                left = self.env.facts[k as usize]
-            }
-
-            var at = from[i].copy()
+            var left = self._left_by_guards(from[i], path)
+            var at   = from[i].copy()
             for var j: usize = 0; j < path.size(); ++j {
                 at.push(path[j])
             }
 
             for var j: usize = 0; j < scan.found.size(); ++j {
                 var *vd = scan.found[j]
-                if left.state == Nullness::NonNull && !binder_in_place(unwrap!(self.tu), mc, vd)
-                    || ran && binder_kept(unwrap!(self.tu), mc, vd)
-                    || binder_sizeless(unwrap!(self.tu), vd) {
+                if binder_sizeless(unwrap!(self.tu), vd)
+                    || left.state == Nullness::NonNull
+                        && !binder_in_place(unwrap!(self.tu), mc, vd)
+                        && (mc->guard == &null || binder_kept(unwrap!(self.tu), mc, vd)) {
                     continue
                 }
 
@@ -5967,7 +6069,7 @@ pub class NullnessFlow {
         }
     }
 
-    /// The changes to binders typed so far: what replay() repeats starts here.
+    /// The changes to binders typed so far: what _replay() repeats starts here.
     fn mark(self) -> usize {
         return self._ended.size()
     }
@@ -5985,13 +6087,13 @@ pub class NullnessFlow {
             SourceRange(),
         )
 
-        self.replay(&out, since, self.mark())
+        self._replay(&out, since, self.mark())
         return out
     }
 
     /// The binders the changes from `since` to `until` ended are changed in
     /// `env` too.
-    fn replay(self, env: *NullEnv, since: usize, until: usize) {
+    priv fn _replay(self, env: *NullEnv, since: usize, until: usize) {
         for var i = since; i < until; ++i {
             null_env_end(env, &self._ended[i])
         }
@@ -6143,7 +6245,7 @@ pub class NullnessFlow {
             return out
         }
 
-        self.replay(&out, rec->ended, rec->ended_end)
+        self._replay(&out, rec->ended, rec->ended_end)
         for var i: usize = 0; i < rec->ran.size(); ++i {
             if rec->ran[i].state == Nullness::Maybe || null_fact_binds(&rec->ran[i]) {
                 continue

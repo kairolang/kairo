@@ -532,5 +532,223 @@ fn a_closure(@inout r: Runner) -> i64 {
     }
 }
 
+// A binder of a nullable `fn` value: whether it can be copied is known when it runs.
+enum Later { Run { f: (fn() -> i64)? }, Idle }
+
+class Waiting {
+    pub var act: Later
+    pub var ticks: i64
+
+    fn Waiting(self) { self.act = Later::Idle; self.ticks = 0 }
+    fn tick(self) { self.ticks += 1 }
+}
+
+fn a_nullable_closure(@inout w: Waiting) -> i64 {
+    match w.act {
+        case .Run(const f) {
+            w.tick()
+            return if f? => f() else => -2
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'f' is read after a change to 'w.act', which it was matched in
+// DIAG: note [I900N]: 'f' names the value inside 'w.act', not a copy of it; read it before the change{{$}}
+        }
+        default { return -1 }
+    }
+}
+
+// Another guard between the one that writes and the arm it falls through to.
+fn past_a_guard_that_reads(@inout j: Job) -> i64 {
+    match j.state {
+        case .Count(_) where j.clear() && j.look() == 2 { return 1 }
+        case _ where j.look() == 7 { return 2 }
+        case .Name(const v) { return v.size() as i64 }
+        case .Count(const n) { return n }
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'n' is read after a change to 'j.state', which it was matched in
+// DIAG: note [I900N]: a guard that may change 'j.state' runs before this arm reads 'n' from it; test inside the arm, or match a copy
+        default { return 0 }
+    }
+}
+
+// The guard reads the payload itself: a `var` binder is copied for the arm.
+fn a_var_binder_in_its_guard(@inout j: Job) -> i32 {
+    match j.state {
+        case .At(var p) where j.clear() && p.x == 1 { return 1 }
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'p' is read after a change to 'j.state', which it was matched in
+        default { return 0 }
+    }
+}
+
+fn a_var_binder_after_its_guard(@inout j: Job) -> i32 {
+    match j.state {
+        case .At(var p) where j.clear() { return p.x }
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'p' is read after a change to 'j.state', which it was matched in
+// DIAG: note [I900N]: a guard that may change 'j.state' runs before this arm reads 'p' from it; test inside the arm, or match a copy
+        default { return 0 }
+    }
+}
+
+fn emptied(@inout s: State) -> bool { s = State::Done; return true }
+fn counted(@inout n: i32) -> bool { n += 1; return true }
+
+fn a_field_its_guard_wrote(@inout r: Reply) -> usize {
+    match r {
+        case Reply(_, .Name(const v)) where emptied(&r.body) { return v.size() }
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'r.body', which it was matched in
+// DIAG: note [I900N]: a guard that may change 'r.body' runs before this arm reads 'v' from it; test inside the arm, or match a copy
+        case _ { return 0 }
+    }
+}
+
+fn a_field_an_earlier_guard_wrote(@inout r: Reply) -> usize {
+    match r {
+        case Reply(_, .Name(_)) where counted(&r.status) && emptied(&r.body) && r.status == 7 { return 1 }
+        case Reply(_, .Name(const v)) { return v.size() }
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'r.body', which it was matched in
+// DIAG: note [I900N]: a guard that may change 'r.body' runs before this arm reads 'v' from it; test inside the arm, or match a copy
+        case _ { return 0 }
+    }
+}
+
+fn the_whole_record(@inout r: Reply) -> i32 {
+    match r {
+        case Reply(1, _) where counted(&r.status) && r.status == 7 { return 1 }
+        case const all { return all.status }
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'all' is read after a change to 'r', which it was matched in
+// DIAG: note [I900N]: a guard that may change 'r' runs before this arm reads 'all' from it; test inside the arm, or match a copy
+    }
+}
+
+fn emptied_outer(@inout o: Outer) -> bool { o = Outer::Empty; return true }
+
+// The value matched is itself a binder, and the guard is never true.
+fn by_a_guard_that_always_fails(@inout o: Outer) -> usize {
+    match o {
+        case .In(const s) {
+            match s {
+                case .Name(_) where emptied_outer(&o) && false { return 1 }
+                case .Name(const v) { return v.size() }
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'o', which it was matched in
+// DIAG: note [I900N]: a guard that may change 'o' runs before this arm reads 'v' from it; test inside the arm, or match a copy
+                default { return 0 }
+            }
+        }
+        default { return 0 }
+    }
+}
+
+fn by_the_guard_of_an_inner_match(@inout o: Outer) -> usize {
+    match o {
+        case .In(const s) where s.is_done() == false {
+            match s {
+                case .Name(const v) where emptied_outer(&o) { return v.size() }
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'o', which it was matched in
+                default { return 0 }
+            }
+        }
+        default { return 0 }
+    }
+}
+
+fn matched_by_the_arm(@inout o: Outer) -> bool {
+    match o {
+        case .In(const s) where emptied_outer(&o) && (match o { case .Empty where always() => true default => false }) {
+            return match s { case .Done => true default => false }
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 's' is read after a change to 'o', which it was matched in
+        }
+        default { return false }
+    }
+}
+
+fn always() -> bool { return true }
+
+// The match inside the guard has no guard of its own.
+fn matched_again_without_a_guard(@inout j: Job) -> i64 {
+    match j.state {
+        case .Count(_) where both(j.clear(), match j.state { case .Count(7) => true default => false }) { return 1 }
+        case .Count(const n) { return n }
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'n' is read after a change to 'j.state', which it was matched in
+        default { return -1 }
+    }
+}
+
+// The write is in the guard of a match in the guard of a match in the guard.
+fn three_deep(@inout j: Job) -> usize {
+    match j.state {
+        case .Name(const v) where (match j.state {
+            case .Name(_) where (match j.state { case .Name(_) where j.clear() => true default => false }) => true
+            default => false
+        }) {
+            return v.size()
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'j.state', which it was matched in
+        }
+        default { return 0 }
+    }
+}
+
+fn in_an_arm_of_the_guard(@inout j: Job) -> usize {
+    match j.state {
+        case .Name(const v) where (match j.state { case .Name(_) => j.clear() default => false })
+            && (match j.state { case .Done where j.look() == 1 => true default => false }) {
+            return v.size()
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'j.state', which it was matched in
+        }
+        default { return 0 }
+    }
+}
+
+// The match inside the guard writes and fails: its own arm and the next one.
+fn by_a_guard_of_the_guard(@inout j: Job) -> usize {
+    match j.state {
+        case .Name(const v) where (match j.state { case .Name(_) where j.clear() => false default => true }) { return v.size() }
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'j.state', which it was matched in
+        case .Name(const v) { return v.size() }
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'j.state', which it was matched in
+        default { return 0 }
+    }
+}
+
+fn by_a_negated_guard(@inout j: Job) -> usize {
+    match j.state {
+        case .Name(const v) where !j.clear() { return v.size() }
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'j.state', which it was matched in
+        default { return 0 }
+    }
+}
+
+fn after_a_match_in_the_arm(@inout j: Job) -> usize {
+    match j.state {
+        case .Name(const v) where j.look() == 1 {
+            match j.state {
+                case .Name(_) where j.clear() { }
+                default { }
+            }
+
+            match j.state { default { } }
+            return v.size()
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'j.state', which it was matched in
+        }
+        default { return 0 }
+    }
+}
+
+fn by_a_closure() -> usize {
+    var j = Job()
+    var g = fn ()|*j| -> bool { return j->clear() }
+    match j.state {
+        case .Name(const v) where g() { return v.size() }
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'j.state', which it was matched in
+        default { return 0 }
+    }
+}
+
+fn by_a_pointer() -> usize {
+    var j  = Job()
+    var *p = &j
+    match j.state {
+        case .Name(const v) where p->clear() { return v.size() }
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'j.state', which it was matched in
+        default { return 0 }
+    }
+}
+
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only --cmax-errors=0 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --implicit-check-not="error ["

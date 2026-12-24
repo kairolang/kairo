@@ -79,6 +79,7 @@ import AST::DeclFacts::{
 import AST::ExprFacts::{
     CalleeOpt,
     callee_decl,
+    object_arg,
     strip_parens,
     strip_place,
 }
@@ -313,12 +314,13 @@ pub fn call_param_arg(c: *CallExpr, f: *FunctionDecl, i: usize, receiver: *bool)
         return arg
     }
 
-    if p->is_self {
+    var passed = object_arg(c, f) != &null
+    if p->is_self && !passed {
         *receiver = true
         return c->callee
     }
 
-    return _beside_expansion(c, f, i)
+    return _beside_expansion(c, f, i, passed)
 }
 
 /// The argument parameter `i` of `f` gets from call `c`, whose arguments hold
@@ -328,8 +330,9 @@ pub fn call_param_arg(c: *CallExpr, f: *FunctionDecl, i: usize, receiver: *bool)
 /// pack: its elements are the function's own copies. A plain pack refers to
 /// the caller's objects. Null for one of those, and where a named argument, a
 /// default, a pack of `f` or a second expansion leaves the parameter to the
-/// instance.
-fn _beside_expansion(c: *CallExpr, f: *FunctionDecl, i: usize) -> *Expr? {
+/// instance. `self` takes an argument as well when the object is `passed` as
+/// one (`Type::m(obj, xs...)`).
+fn _beside_expansion(c: *CallExpr, f: *FunctionDecl, i: usize, passed: bool) -> *Expr? {
     var at = usize::MAX
     for var k: usize = 0; k < c->args.size(); ++k {
         var *a? = c->args[k]
@@ -358,7 +361,7 @@ fn _beside_expansion(c: *CallExpr, f: *FunctionDecl, i: usize) -> *Expr? {
             return &null
         }
 
-        if !p->is_self {
+        if !p->is_self || passed {
             nth += (k < i) as usize
             count += 1
         }

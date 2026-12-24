@@ -14,6 +14,7 @@ enum Kind {
     F { d: f64 },
     G { o: One },
     H { w: string },
+    I { m: One? },
 }
 
 class Job {
@@ -42,6 +43,7 @@ fn run(@inout j: Job) -> i64 {
         case .E(const b) where j.over() { return if (b) => 5 else => -5 }
         case .F(const d) where j.over() { return d as i64 }
         case .G(const o) where j.over() { return if (o == One::Only) => 7 else => -7 }
+        case .I(const m) where j.over() { return if m? => 8 else => -8 }
         default {
             return -1
         }
@@ -53,6 +55,9 @@ fn changed_in_the_arm(@inout j: Job) -> bool {
         case .G(const o) {
             j.over()
             return o == One::Only
+        } case .I(const m) {
+            j.over()
+            return m?
         }
         default { return false }
     }
@@ -75,9 +80,13 @@ fn main() -> i32 {
     j.kind = Kind::F { d: 6.5 }
     var f = run(&j)
     j.kind = Kind::G { o: One::Only }
-    println(f"{a} {b} {c} {d} {e} {f} {run(&j)}")
+    var g = run(&j)
+    j.kind = Kind::I { m: One::Only }
+    println(f"{a} {b} {c} {d} {e} {f} {g} {run(&j)}")
     j.kind = Kind::G { o: One::Only }
-    println(f"{changed_in_the_arm(&j)}")
+    var h = changed_in_the_arm(&j)
+    j.kind = Kind::I { m: One::Only }
+    println(f"{h} {changed_in_the_arm(&j)}")
     return 0
 }
 
@@ -90,5 +99,5 @@ fn main() -> i32 {
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -O2 -o %t.exe --cache-dir %t.d/o2
 // RUN: %t.exe | %FileCheck %s --check-prefix=OUT
-//      OUT: 2 3 42 4 5 6 7
-// OUT-NEXT: true
+//      OUT: 2 3 42 4 5 6 7 8
+// OUT-NEXT: true true

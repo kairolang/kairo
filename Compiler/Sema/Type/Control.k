@@ -784,25 +784,12 @@ pub class <T: type> ControlTyping {
         return inner
     }
 
-    /// A `where` guard: bool, and its true set refines the arm (3.6). Where
-    /// it is false the match goes on to a later arm, so what it may write is
-    /// lost to `entry`, the state those start from. Returns the state it left,
-    /// every change it made to a matched value included: a match on the same
-    /// value inside the guard starts again from what it finds there.
-    priv fn _match_guard(self, mc: *MatchCase, entry: *NullEnv) -> NullEnv {
-        var since = self.dyn()->flow.mark()
-        self.require_bool(unwrap!(mc->guard), "a 'where' guard")
-        var ran = null_env_copy(self.dyn()->flow.env)
-        *entry = self.dyn()->flow.join(entry, &ran)
-        self.dyn()->flow.env = self.dyn()->flow.cond_of(unwrap!(mc->guard)).t
-        self.dyn()->flow.replay(&ran, since, self.dyn()->flow.mark())
-        return ran
-    }
-
     /// Case `i` of a match on `scrutinee`, its patterns typed: its binders
-    /// get their facts and its guard is typed. A guard that fails goes on to
-    /// the cases its value may match too, so what it wrote (`fell`) changes
-    /// only their binders.
+    /// get their facts, and its guard is typed: bool, and its true set refines
+    /// the arm (3.6). Where it is false the match goes on to a later arm, so
+    /// what it may write is lost to `entry`, the state those start from. Of
+    /// their binders it changes only those of the cases its value may match
+    /// too (`fell`).
     fn match_bind(self,
                   scrutinee: *Expr,
                   cases:     *FrozenList<MatchCase>,
@@ -823,13 +810,21 @@ pub class <T: type> ControlTyping {
             return
         }
 
-        var ran = self._match_guard(mc, entry)
+        // the binders know what the guards before this one wrote, so a write
+        // found from here on is its own
+        self.dyn()->flow.match_enter(scrutinee, cases, &self.dyn()->flow.env)
+        var since = self.dyn()->flow.wipes()
+        self.require_bool(unwrap!(mc->guard), "a 'where' guard")
+        var ran = null_env_copy(self.dyn()->flow.env)
+        self.dyn()->flow.unwipe(&ran, since)
+        *entry = self.dyn()->flow.join(entry, &ran)
         if self.dyn()->flow.guard_wrote(scrutinee, &ran) {
             fell->push(NullFall { arm: i, env: ran })
             self.dyn()->flow.match_enter(scrutinee, cases, entry)
         }
 
-        self.dyn()->flow.bind_arm(scrutinee, mc, true)
+        self.dyn()->flow.env = self.dyn()->flow.cond_of(unwrap!(mc->guard)).t
+        self.dyn()->flow.guard_left(mc)
     }
 
     /// A scrutinee typed only through a dependent call (`self.dyn()->kind()`

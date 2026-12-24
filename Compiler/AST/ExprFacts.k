@@ -878,6 +878,38 @@ pub fn callee_expr_decl(callee: *Expr,
     return &null
 }
 
+/// `x.m` / `p->m`: the callee holds the object the method runs on. In
+/// `Type::m(obj, ...)` the object is an argument (object_arg).
+pub fn callee_binds_receiver(callee: *Expr?) -> bool {
+    var *ch? = dyn_cast_if_present<ChainExpr>(strip_parens(callee))
+    if ch == &null || ch->steps.size() == 0 {
+        return false
+    }
+
+    return ch->steps.get(ch->steps.size() - 1)->access_kind != ChainExpr::AccessKind::ColonColon
+}
+
+/// The argument call `c` of method `f` runs on: the first one of
+/// `Type::m(obj, ...)`, and the `self` a base initializer starts with. Null
+/// where the callee holds the object (`x.m()`, a `fn` object), where the call
+/// makes it (a construction), and for an `f` without a `self`.
+pub fn object_arg(c: *CallExpr?, f: *FunctionDecl?) -> *Expr? {
+    if c == &null
+        || f == &null
+        || f->params.size() == 0
+        || is_null_addr(f->params[0])
+        || !f->params[0]->is_self
+        || c->args.size() == 0
+        || is_null_addr(c->args[0])
+        || c->ctor_decl != &null
+        || c->functor_op != &null
+        || callee_binds_receiver(c->callee) {
+        return &null
+    }
+
+    return c->args[0]
+}
+
 /// The explicit generic arguments written on the name `callee` calls
 /// (`f<3>()`, `m::f<i32>()`: a chain's last step), through parentheses.
 /// Null for a callee that is neither a name nor a chain. A chain's earlier

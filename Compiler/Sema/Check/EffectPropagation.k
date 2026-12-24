@@ -76,6 +76,7 @@ import AST::DeclFacts::{
 import AST::ExprFacts::{
     CalleeOpt,
     callee_decl,
+    object_arg,
 }
 import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::WellKnownType
@@ -755,19 +756,15 @@ pub fn panic_call_receiver(tu: *TypeUtil,
         }
     }
 
-    // `I::m(x)` / `Box::m(b)`: `self` is the first argument.
-    if f != &null
-        && f->params.size() > 0
-        && !is_null_addr(f->params[0])
-        && f->params[0]->is_self
-        && c->args.size() > 0 {
-        var *a = c->args[0]
-        if !is_null_addr(a) {
-            return panic_recv_value(tu, a->type_)
-        }
+    var *obj? = object_arg(c, f)
+    // shortcut: a construction answers its first argument, which is not its
+    // object. Null is right, once a generic constructor's by-value parameter
+    // is handed over as a function's is (MoveCheck::_pass_dest)
+    if f != &null && c->ctor_decl != &null && c->args.size() > 0 {
+        obj = c->args[0]
     }
 
-    return &null
+    return if (obj != &null) => (panic_recv_value(tu, obj->type_)) else => &null
 }
 
 /// The record `r` is, or derives, whose pattern is `owner`, read through
