@@ -145,8 +145,10 @@ import Sema::Check::ScopePlace::{
     PlaceRoot,
     PlaceRules,
     address_operand,
+    is_deref,
     place_home,
     pointee_home,
+    points,
 }
 import Sema::SemaContext::SemaContext
 import Sema::Type::OverloadResolution::value_arms_of
@@ -1594,8 +1596,13 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
     /// a vector, a map or an array, not through a slice or a pointer.
     /// `in_place`: the bytes are the root's frame storage, so no vector or
     /// map buffer (a move of the container keeps that alive) and no
-    /// reference, whose referent lives elsewhere.
-    pub fn owned_part(self, e_in: *Expr?, in_place: bool = false) -> bool {
+    /// reference, whose referent lives elsewhere. `through`, with `in_place`:
+    /// or what a pointer or a slice on the way refers to, as long as no
+    /// operator of a class is on the way.
+    pub fn owned_part(self,
+                      e_in:     *Expr?,
+                      in_place: bool   = false,
+                      through:  bool   = false) -> bool {
         var *e? = strip_place(e_in)
         while e != &null {
             if isa<NamedIdentExpr>(e) {
@@ -1603,10 +1610,16 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
             }
 
             if isa<ChainExpr>(e) {
-                var *ch = cast<ChainExpr>(e)
+                var *ch    = cast<ChainExpr>(e)
+                var *b?    = ch->base
+                var *from? = if (b != &null) => (b->type_) else => &null
                 for var i: usize = 0; in_place && i < ch->steps.size(); ++i {
                     var *st = ch->steps.get(i)
-                    if st->access_kind != ChainExpr::AccessKind::Dot
+                    var arrow = through
+                        && st->access_kind == ChainExpr::AccessKind::Arrow
+                        && points(&self._tu, from)
+                    from = st->resolved_type
+                    if !arrow && st->access_kind != ChainExpr::AccessKind::Dot
                         || st->hop_type != &null
                         || !isa_and_present<FieldDecl>(st->resolved_decl)
                         || self._refers(st->resolved_decl) {
@@ -1618,6 +1631,15 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
                 continue
             }
 
+            if through && is_deref(unwrap!(e)) {
+                e = strip_place(cast<UnaryOperatorExpr>(e)->operand)
+                if e == &null || !points(&self._tu, e->type_) {
+                    return false
+                }
+
+                continue
+            }
+
             if !isa<SubscriptExpr>(e) {
                 return false
             }
@@ -1626,6 +1648,10 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
             if b == &null
                 || !(!in_place && self._tu.is_vector_like(b->type_)
                     || !in_place && self._tu.is_map_like(b->type_)
+                    || through && self._tu.is_slice(b->type_)
+                    || through
+                        && points(&self._tu, b->type_)
+                        && cast<SubscriptExpr>(e)->resolved_op == &null
                     || self._tu.viewable_array(b->type_) != &null) {
                 return false
             }

@@ -329,6 +329,12 @@ pub const SK_WALK_US:     string = "walk_us"
 pub const SK_WRITE_US:    string = "write_us"
 pub const SK_ASSEMBLE_US: string = "assemble_us"
 pub const SK_UNIT_FIDS:   string = "unit_fids"
+pub const SK_TABLE_US:    string = "table_us" ///< live: the part of `walk_us` in files with no rows
+pub const SK_LAYOUT_US:   string = "layout_us" ///< live: the layout lines, after lowering
+pub const SK_RENDER_US:   string = "render_us" ///< live: the step's diagnostics rendered
+pub const SK_ROW_BYTES:   string = "row_bytes" ///< live: what the worker keeps of file nodes
+pub const SK_TABLE_BYTES: string = "table_bytes" ///< live: of declaration tables
+pub const SK_DIAG_BYTES:  string = "diag_bytes" ///< live: of diagnostic rows
 
 // the document: the entry's target names (Worker.k, write_target_names)
 pub const SK_CLANG_BUILTINS: string = "clangBuiltins" ///< the builtins clang gives the target that a program can name (BuiltinsSet::nameable)

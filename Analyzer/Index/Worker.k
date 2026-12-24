@@ -128,6 +128,10 @@ pub class IndexObserver derives SemaObserver {
     /// in rendering its rows, summed over TUs (threads add up).
     pub var walk_us:  i64 = 0
     pub var write_us: i64 = 0
+    /// The part of `walk_us` spent on files that get a table alone, and the
+    /// time in the layout lines.
+    pub var table_us:  i64 = 0
+    pub var layout_us: i64 = 0
 
     /// Files Sema left unchecked for a syntax error (theirs or an
     /// import's): no rows, so the server knows the index does not cover them.
@@ -158,10 +162,15 @@ pub class IndexObserver derives SemaObserver {
     /// What the walks of one check share (Snapshot.k, ScopeFacts).
     pub var facts: ScopeFacts
 
-    /// A check or a re-check starts: its tables are step `seq`'s, and no
-    /// fact of the one before it is kept (a replaced tree's addresses).
+    /// A check or a re-check starts: its tables are step `seq`'s, the timers
+    /// count it alone, and no fact of the one before it is kept (a replaced
+    /// tree's addresses).
     pub fn begin_step(self, seq: u64) {
-        self.seq = seq
+        self.seq       = seq
+        self.walk_us   = 0
+        self.write_us  = 0
+        self.table_us  = 0
+        self.layout_us = 0
         self.facts.clear()
     }
 
@@ -212,7 +221,9 @@ pub class IndexObserver derives SemaObserver {
                 var table: string = tw->table.copy()
                 @destroy tw
                 var lock = kairo::std::LockGuard(self.mu_)
-                self.walk_us += worker_us() - tw0
+                var dt   = worker_us() - tw0
+                self.walk_us += dt
+                self.table_us += dt
                 self.keep_table_(path, table)
             }
 
@@ -271,7 +282,13 @@ pub class IndexObserver derives SemaObserver {
         }
 
         var held: *IndexWalker = walker
+        var t0                 = worker_us()
         held->fill_layouts_()
+        {
+            var lock = kairo::std::LockGuard(self.mu_)
+            self.layout_us += worker_us() - t0
+        }
+
         self.finish_(held)
     }
 

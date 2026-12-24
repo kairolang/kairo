@@ -44,7 +44,6 @@ ffi "c" import "stdio.h"
 ffi "c" import "stdlib.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
-ffi "c++" import "chrono"
 ffi "c++" import "Native/Shims.hh"
 ffi "c++" import "llvm/ADT/STLExtras.h"
 ffi "c++" import "llvm/ADT/DenseSet.h"
@@ -68,6 +67,10 @@ import Resolution::SearchRoot::{
     read_module_pin,
     read_module_pin_bytes,
 }
+import Sema::Incremental::StepCost::{
+    StepPhase,
+    step_clock_us,
+}
 import Support::Ascii::copy_strings
 import Support::FileIO::Path::Path
 import Support::NullAddr::is_null_addr
@@ -82,13 +85,6 @@ import std::io
 /// its free pages back at once (kairo::heap_trim, a walk of the heap: a
 /// few ms). Below it the pages are reused by the next edit anyway.
 const LIVE_TRIM_BYTES: usize = 64 * 1024 * 1024
-
-priv fn _live_us() -> i64 {
-    var t = cxx::std::chrono::steady_clock::now()
-    return cxx::std::chrono::duration_cast<cxx::std::chrono::microseconds>(
-        t.time_since_epoch(),
-    ).count() as i64
-}
 
 /// One overlay of a LiveCheck, by path. `cur` is the text the live
 /// instance VIEWS (the source manager does not copy): one heap string per
@@ -254,6 +250,7 @@ pub class LiveCheck {
         if self.in_place {
             why = "no live check"
             if self._ci != &null && self._action != &null {
+                unwrap!(self._action)->cost.start()
                 if unwrap!(self._ci->imp())->reads_pin_of(path) {
                     // The import index named libraries by the old pin.
                     why = "a library's pin changed"
@@ -275,6 +272,8 @@ pub class LiveCheck {
                 } else {
                     why = self._refresh(path)
                 }
+
+                self._cost_line()
             }
         }
 
@@ -292,6 +291,15 @@ pub class LiveCheck {
         self.mode = "refresh"
         self._count()
         return true
+    }
+
+    /// KAIRO_LIVE_DEBUG: what the re-checks since cost.start() cost.
+    priv fn _cost_line(self) {
+        if unwrap!(self._action)->cost.on {
+            io::eprintln(
+                f"[live] {unwrap!(self._action)->cost.line(self.rechecked.size())}",
+            )
+        }
     }
 
     /// `past_syntax`: the diagnostics from index `n0` on are the re-parse's.
@@ -578,8 +586,10 @@ pub class LiveCheck {
         }
 
         // The files' diagnostics go with their trees.
-        var kd: [*Diagnostic]
-        var ko: [string]
+        var t                  = unwrap!(self._action)->cost.tick()
+        var read               = unwrap!(self._fd)->diags.size()
+        var kd:  [*Diagnostic]
+        var ko:  [string]
         for var i: usize = 0; i < unwrap!(self._fd)->diags.size(); ++i {
             var owner: string = unwrap!(self._fd)->owners[i].copy()
             if is_name.find(kairo::sref(owner)) == is_name.end() {
@@ -602,6 +612,12 @@ pub class LiveCheck {
         }
 
         unwrap!(self._ci)->diag()->begin_recheck(&kd, &keep)
+        unwrap!(self._action)->cost.add(
+            StepPhase::Forget,
+            &t,
+            read + kd.size() + scopes.size(),
+        )
+
         return unwrap!(self._fd)->diags.size()
     }
 
@@ -642,6 +658,7 @@ pub class LiveCheck {
                      edited:      u32,
                      n0:          usize,
                      tiered:      bool) -> string {
+        var t = unwrap!(self._action)->cost.tick()
         for var i: usize = group.size(); i > 0; --i {
             if !self._reread(group[i - 1], names[i - 1], group[i - 1] == edited) {
                 return "a file could not be re-read"
@@ -704,6 +721,7 @@ pub class LiveCheck {
             }
         }
 
+        unwrap!(self._action)->cost.add(StepPhase::Reread, &t, group.size())
         var moved = unwrap!(self._action)->refresh(group)
         if !moved.is_empty() {
             self.detail = unwrap!(self._action)->refresh_detail.copy()
@@ -721,7 +739,9 @@ pub class LiveCheck {
         var fid:   u32      = u32::MAX
         var set:   [u32]
         var names: [string]
+        var t               = unwrap!(self._action)->cost.tick()
         var no              = self._plan(path, &fid, &set, &names)
+        unwrap!(self._action)->cost.add(StepPhase::Plan, &t, set.size())
         if !no.is_empty() {
             return no
         }
@@ -736,7 +756,9 @@ pub class LiveCheck {
 
         // Out of the instantiation registry, while the old trees can
         // still say which declarations are theirs.
+        t = unwrap!(self._action)->cost.tick()
         var rs = unwrap!(self._action)->retract(set)
+        unwrap!(self._action)->cost.add(StepPhase::Retract, &t, set.size())
         self.dropped_instances = rs.dropped
         self.rearmed_instances = rs.rearmed
         self.fills_owned       = rs.fills_owned
@@ -963,6 +985,7 @@ pub class LiveCheck {
         var out:  [u32]
         var seen        = llvm::DenseSet<u64>()
         var todo: [u32]
+        var t           = unwrap!(self._action)->cost.tick()
         todo.push(fid)
         seen.insert(fid as u64)
         while !todo.is_empty() {
@@ -978,6 +1001,12 @@ pub class LiveCheck {
                 }
             }
         }
+
+        unwrap!(self._action)->cost.add(
+            StepPhase::Closure,
+            &t,
+            seen.size() as usize,
+        )
 
         return out
     }
@@ -1009,13 +1038,18 @@ pub class LiveCheck {
     }
 
     priv fn _queued(self, fid: u32) -> bool {
+        var read: usize = 0
+        var hit         = false
         for var q: u32 in self._q {
+            read += 1
             if q == fid {
-                return true
+                hit = true
+                break
             }
         }
 
-        return false
+        unwrap!(self._action)->cost.count(StepPhase::Queue, read)
+        return hit
     }
 
     /// Re-checks `target` and the queued files it imports, in Sema's
@@ -1070,6 +1104,7 @@ pub class LiveCheck {
             }
         }
 
+        unwrap!(self._action)->cost.count(StepPhase::Queue, self._q.size())
         self._q = rest
         for var n in names {
             self.rechecked.push(n.copy())
@@ -1092,17 +1127,20 @@ pub class LiveCheck {
         var set:   [u32]
         var names: [string]
         var dbg             = getenv(r"KAIRO_LIVE_DEBUG") != &null
-        var t0              = _live_us()
+        var t0              = step_clock_us()
+        var t               = unwrap!(self._action)->cost.tick()
         var no              = self._plan(path, &fid, &set, &names)
         if !no.is_empty() {
             return no
         }
 
-        var t1 = _live_us()
+        var t1 = step_clock_us()
+        unwrap!(self._action)->cost.add(StepPhase::Plan, &t, set.size())
         unwrap!(self._action)->tiered = true
         unwrap!(self._action)->alone  = self.alone
         var rs = unwrap!(self._action)->retract(set)
-        var t2 = _live_us()
+        unwrap!(self._action)->cost.add(StepPhase::Retract, &t, set.size())
+        var t2 = step_clock_us()
         self.dropped_instances = rs.dropped
         self.rearmed_instances = rs.rearmed
         self.fills_owned       = rs.fills_owned
@@ -1124,11 +1162,11 @@ pub class LiveCheck {
 
         self._q = unwrap!(self._action)->group_order_of(set)
         self._edited.push(fid)
-        var t3  = _live_us()
+        var t3  = step_clock_us()
         var out = self._tier_redo(fid, fid)
         if dbg {
             io::eprintln(
-                f"[live] first tier of {set.size()}: plan {t1 - t0} us, retract {t2 - t1} us, queue {t3 - t2} us, re-check {_live_us() - t3} us",
+                f"[live] first tier of {set.size()}: plan {t1 - t0} us, retract {t2 - t1} us, queue {t3 - t2} us, re-check {step_clock_us() - t3} us",
             )
         }
 
@@ -1174,6 +1212,7 @@ pub class LiveCheck {
             return false
         }
 
+        unwrap!(self._action)->cost.start()
         var why = ""
         while (!self._q.is_empty()) && self.rechecked.size() < max_files && why.is_empty() {
             // Towards a preferred file, one step at a time: the first
@@ -1193,6 +1232,7 @@ pub class LiveCheck {
                     // KAIRO_LIVE_PREFER_UNORDERED: without that, as the
                     // control of the proof (the same scripts then take a
                     // full check where a first use moved).
+                    var tp      = unwrap!(self._action)->cost.tick()
                     var want    = self._closure(pf)
                     var in_want = llvm::DenseSet<u64>()
                     for var w: u32 in want {
@@ -1222,6 +1262,7 @@ pub class LiveCheck {
                         }
                     }
 
+                    unwrap!(self._action)->cost.add(StepPhase::Prefer, &tp, want.size())
                     if getenv(r"KAIRO_LIVE_DEBUG") != &null {
                         var how = if (ok) => (f"{want.size()} queued files are its")
                                   else => "an instance it names has no first user yet, the queue's order stands"
@@ -1252,6 +1293,7 @@ pub class LiveCheck {
             why = self._tier_end()
         }
 
+        self._cost_line()
         if !why.is_empty() {
             self._full(why)
             return false
@@ -1674,6 +1716,7 @@ pub class LiveCheck {
             self._ci,
         )
 
+        unwrap!(self._action)->cost.on = dbg
         unwrap!(self._action)->run()
         self.errors   = unwrap!(self._ci)->diag()->error_count()
         self.warnings = unwrap!(self._ci)->diag()->warn_count()

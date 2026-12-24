@@ -247,6 +247,10 @@ import Sema::Incremental::Retract::{
     retract_files,
     verify_retired,
 }
+import Sema::Incremental::StepCost::{
+    StepCost,
+    StepPhase,
+}
 import Sema::Resolve::ImportResolution::ImportResolution
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::Resolve::TypeResolve::TypeResolution
@@ -322,6 +326,8 @@ pub class FrontendAction {
     /// The files the last _check_spec_overlaps reported in: a refresh() may
     /// report in one an earlier slice re-checked.
     pub var overlap_files: [string]
+    /// What the live check's steps cost, its own phases included.
+    pub var cost: StepCost
 
     /// A live check that re-checks an edit's files in SLICES
     /// (LiveCheck::two_tier): retract() is called once for the whole
@@ -1853,6 +1859,7 @@ pub class FrontendAction {
     /// points into one that is in.
     pub fn refresh(self, fids: [const u32;]) -> string {
         self.refresh_detail = ""
+        var t         = self.cost.tick()
         var *fe       = &self._ci->invocation()->frontend
         var sema_opts = PrintOptions::diag()
         var *hc?      = self._ci->headers()
@@ -1891,6 +1898,8 @@ pub class FrontendAction {
             }
         }
 
+        self.cost.add(StepPhase::Attach, &t, fids.size())
+
         // The files' old facts go; _sema_finish appends the new ones. Their
         // declarations' interface hashes are kept by DeclId: a record whose
         // C++ stand-in is adopted must still have the layout it was
@@ -1907,8 +1916,11 @@ pub class FrontendAction {
 
             if mine {
                 _facts_hashes(&self._incr[i], &old_i, &old_v)
+                self.cost.count(StepPhase::Layouts, 1)
             }
         }
+
+        self.cost.add(StepPhase::Layouts, &t, 0)
 
         var kept: [FileFacts]
         for var i: usize = 0; i < self._incr.size(); ++i {
@@ -1925,6 +1937,7 @@ pub class FrontendAction {
         }
 
         self._incr = kept
+        self.cost.add(StepPhase::Facts, &t, self._incr.size())
 
         // Import order over the whole graph, cut down to the files asked for.
         var order: [u32]
@@ -1940,6 +1953,7 @@ pub class FrontendAction {
         groups.build(order, self._global_scope)
         // the edges may have changed since the last run: never a stale table
         self._reach.build(groups.fids, groups.starts, self._global_scope)
+        t = self.cost.tick()
         var effects:   EffectTable
         var ngroups                     = ((groups.starts.size() - 1) as u64)
         var *reg                        = self._global_scope->instances()
@@ -1965,6 +1979,7 @@ pub class FrontendAction {
         reg->relive_log = &null
         reg->relive_at  = &null
         reg->set_floor_rank(group_rank(rank_base, ngroups))
+        self.cost.add(StepPhase::Sema, &t, fids.size())
 
         // An instance's once-only reports belong to its FIRST use in the
         // order files are checked. Two ways a re-check of some files can
@@ -1996,6 +2011,7 @@ pub class FrontendAction {
                     continue
                 }
 
+                self.cost.count(StepPhase::FirstUse, relive.size())
                 for var k: usize = 0; k < relive.size(); ++k {
                     if relive[k] == re
                         && relive_at[k].is_valid()
@@ -2037,6 +2053,8 @@ pub class FrontendAction {
             }
         }
 
+        self.cost.add(StepPhase::FirstUse, &t, 0)
+
         // A C++ stand-in a re-read record adopted keeps the layout clang
         // was given the first time: the record's interface hash, which is
         // its layout, has to be the one it had.
@@ -2050,6 +2068,7 @@ pub class FrontendAction {
                 if self.tiered {
                     if self._tt_old_f.contains(self._incr[i].fid as u64) {
                         _facts_hashes(&self._incr[i], &new_i, &new_v)
+                        self.cost.count(StepPhase::Layouts, 1)
                     }
 
                     continue
@@ -2058,6 +2077,7 @@ pub class FrontendAction {
                 for var fid: u32 in fids {
                     if self._incr[i].fid == fid {
                         _facts_hashes(&self._incr[i], &new_i, &new_v)
+                        self.cost.count(StepPhase::Layouts, 1)
                     }
                 }
             }
@@ -2089,6 +2109,7 @@ pub class FrontendAction {
             }
         }
 
+        self.cost.add(StepPhase::Layouts, &t, 0)
         self._check_spec_overlaps()
         if (!self.tiered) && ((!fe->dump_interface.is_empty()) || (!fe->dump_deps.is_empty())) {
             self._dump_incremental(fe->dump_interface, fe->dump_deps)
@@ -2572,10 +2593,12 @@ pub class FrontendAction {
         var name = self._ci->sm()->get_filename(at.start)
         for var i: usize = 0; i < fdc->order.size(); ++i {
             if fdc->order[i] == name {
+                self.cost.count(StepPhase::FirstUse, i + 1)
                 return i
             }
         }
 
+        self.cost.count(StepPhase::FirstUse, fdc->order.size())
         return usize::MAX
     }
 
@@ -2840,6 +2863,7 @@ pub class FrontendAction {
     /// is placed; imports are acyclic, but should a pass place nothing the rest
     /// go in the old reverse order rather than be dropped.
     priv fn _import_order(self) -> [u32] {
+        var t            = self.cost.tick()
         var n            = self._fids.size()
         var order: [u32]
         // Positions p in the reversed _fids walk (fid = _fids[n - 1 - p]).
@@ -2977,6 +3001,7 @@ pub class FrontendAction {
             }
         }
 
+        self.cost.add(StepPhase::Order, &t, n)
         return order
     }
 
@@ -3327,6 +3352,7 @@ pub class FrontendAction {
                 )
 
                 self._incr.push(facts)
+                self.cost.count(StepPhase::Facts, 1)
                 has_facts = true
             }
 

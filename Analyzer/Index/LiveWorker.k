@@ -86,15 +86,21 @@ import Index::Snapshot::{
     SK_C_FLAGS,
     SK_DEPS,
     SK_DIAGNOSTICS,
+    SK_DIAG_BYTES,
     SK_FILES,
     SK_ITEMS,
+    SK_LAYOUT_US,
     SK_OK,
     SK_PARTIAL,
     SK_PATH,
+    SK_RENDER_US,
+    SK_ROW_BYTES,
     SK_RUN_US,
     SK_TABLES,
     SK_TABLES_ALL,
     SK_TABLES_SEQ,
+    SK_TABLE_BYTES,
+    SK_TABLE_US,
     SK_TIMING,
     SK_UNCHECKED,
     SK_UNIT_FIDS,
@@ -200,6 +206,9 @@ class LiveState {
     pub var d_owner: [string]
     pub var d_rows:  [string]
     pub var d_count: [usize]
+
+    /// What the last step's diagnostics took to render.
+    pub var render_us: i64 = 0
 
     pub fn LiveState(self) = default
 }
@@ -439,6 +448,27 @@ fn live_snapshot(st:    *LiveState,
     w.field_int(SK_WALK_US, obs->walk_us)
     w.field_int(SK_WRITE_US, obs->write_us)
     w.field_uint(SK_UNIT_FIDS, live->files)
+    w.field_int(SK_TABLE_US, obs->table_us)
+    w.field_int(SK_LAYOUT_US, obs->layout_us)
+    w.field_int(SK_RENDER_US, st->render_us)
+    var row_bytes: usize = 0
+    for var i: usize = 0; i < obs->kept_blocks.size(); ++i {
+        row_bytes += obs->kept_blocks[i].size()
+    }
+
+    var table_bytes: usize = 0
+    for var i: usize = 0; i < obs->t_blocks.size(); ++i {
+        table_bytes += obs->t_blocks[i].size()
+    }
+
+    var diag_bytes: usize = 0
+    for var i: usize = 0; i < st->d_rows.size(); ++i {
+        diag_bytes += st->d_rows[i].size()
+    }
+
+    w.field_uint(SK_ROW_BYTES, row_bytes)
+    w.field_uint(SK_TABLE_BYTES, table_bytes)
+    w.field_uint(SK_DIAG_BYTES, diag_bytes)
     w.end_object()
     w.end_object()
     return w.out.copy()
@@ -1039,8 +1069,10 @@ fn live_finish(st:         *LiveState,
         obs->kept_blocks = kb.copy()
     }
 
+    var t1          = live_us()
     var diags_moved = live_render(st, live, full, rechecked)
-    var took        = live_us() - t0
+    st->render_us = live_us() - t1
+    var took = live_us() - t0
 
     // Did this step re-check a buffer the editor holds? Its rows changed
     // with no edit of its own: the server asks the editor to draw it again.

@@ -455,7 +455,12 @@ fn is_cxx_ref(t: *Type?) -> bool {
 /// A value of type `t` is a pointer, a nullable one, or a C++ reference: a
 /// step through it leaves the value's own storage.
 fn refers(tu: *TypeUtil, t: *Type?) -> bool {
-    return is_cxx_ref(t) || tu->pointee(tu->strip_nullable(t)) != &null
+    return is_cxx_ref(t) || points(tu, t)
+}
+
+/// A value of type `t` is a pointer, or a nullable one.
+pub fn points(tu: *TypeUtil, t: *Type?) -> bool {
+    return tu->pointee(tu->strip_nullable(t)) != &null
 }
 
 /// `t[i]` names storage that goes with the `t` it is read from.
@@ -496,7 +501,7 @@ fn classify_root(d: *Decl?, const outer: [*Decl?], const rules: PlaceRules) -> P
     return PlaceRoot { home: PlaceHome::Inner, decl: d, whole: true }
 }
 
-fn is_deref(e: *Expr) -> bool {
+pub fn is_deref(e: *Expr) -> bool {
     if !isa<UnaryOperatorExpr>(e) {
         return false
     }

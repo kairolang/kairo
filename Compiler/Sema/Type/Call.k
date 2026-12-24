@@ -1142,6 +1142,7 @@ pub class <T: type> CallTyping {
             // for a derived object that binds a base `T&` fine.
             if inout && !a->marked {
                 self.dyn()->flow.inout_arg(a->expr, &null)
+                given[i] = null // the write is followed.
                 continue
             }
 
