@@ -642,8 +642,11 @@ extend EmitPlan {
             // arguments (a tuple's elements are by value, so at `need`).
             case TypeKind::FixedArrayType {
                 // a runtime array's element is a template argument of its
-                // owner, view and helpers
+                // owner, view and helpers, which a file that only calls an
+                // imported function with such a parameter names too
                 if cast<FixedArrayType>(c)->runtime_extent {
+                    self.needs_runtime_array = true
+                    self.needs_index_check   = true
                     self._note_array_record(cast<FixedArrayType>(c)->element)
                 }
 

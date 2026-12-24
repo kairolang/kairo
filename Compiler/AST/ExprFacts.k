@@ -507,6 +507,20 @@ pub fn runtime_param_extent(p: *ParamDecl?) -> *Expr? {
     return if (ty == &null || !ty->runtime_extent) => &null else => ty->size_expr
 }
 
+/// Parameter `p` of `f` crosses the boundary as the pointer to its first
+/// element, and no length with it: a runtime-array parameter of an
+/// `ffi "c"` function written in Kairo. Its array type, or null for any
+/// other parameter. An `ffi "c++"` function takes the view, as a Kairo one
+/// does. Rows are not one: RuntimeArrayLowering stops at them.
+pub fn ffi_runtime_array(f: *FunctionDecl?, p: *ParamDecl?) -> *FixedArrayType? {
+    if f == &null || p == &null || f->is_imported() || !f->is_ffi_c() {
+        return &null
+    }
+
+    var *a? = runtime_array_of(unwrap!(p)->type_)
+    return if (a != &null && runtime_array_of(unwrap!(a)->element) == &null) => (a) else => &null
+}
+
 /// The extent of the rows of runtime array local `n`, `n` in `[[T; n]; m]`,
 /// as its declared type writes it; null when its element is no runtime
 /// array.
@@ -872,6 +886,34 @@ pub fn callee_decl(call: *CallExpr?,
     }
 
     return callee_expr_decl(call->callee, opts)
+}
+
+/// Per argument of `n`, a call of `f` by name with its arguments in the
+/// parameters' order (after CallLowering), the parameter it is passed to:
+/// a pack takes several, and `self` is an argument only `with_self`.
+pub fn params_of_args(n: *CallExpr, f: *FunctionDecl, with_self: bool = false) -> [*ParamDecl] {
+    var ps: [*ParamDecl]
+    for var i: usize = 0; i < f->params.size(); ++i {
+        var *p = f->params[i]
+        if !is_null_addr(p) && (with_self || !p->is_self) {
+            ps.push(p)
+        }
+    }
+
+    var out: [*ParamDecl]
+    for p in ps {
+        var takes: usize = 1
+        if p->is_pack {
+            takes = if (n->args.size() + 1 > ps.size()) => (n->args.size() + 1 - ps.size())
+                    else => 0
+        }
+
+        for var k: usize = 0; k < takes; ++k {
+            out.push(p)
+        }
+    }
+
+    return out
 }
 
 /// A call of `__builtin_bitcast` by that name: its callee, or null. That

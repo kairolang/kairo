@@ -465,8 +465,13 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
     /// default, and one whose type has none there is SC371E at the braces
     /// (Substitution::why_omitted_field_has_no_default, which answers
     /// empty for every field `rd`'s own declaration was judged by, and for
-    /// one that may stay unset: MoveCheck follows that to its first read).
+    /// a `var` one that may stay unset: MoveCheck follows that to its first
+    /// read).
     priv fn _check_omitted_fields(self, e: *Expr, rd: *Decl) {
+        var *given = if (isa<NamedInitializerExpr>(e)) => (&cast<NamedInitializerExpr>(
+                         e,
+                     )->fields)
+                     else => &cast<AnonInitializerExpr>(e)->fields
         var fs = Substitution(self.sc).omitted_fields(e, rd)
         for var i: usize = 0; i < fs.size(); ++i {
             var *f  = fs[i]
@@ -487,6 +492,17 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
             )
 
             b.first(e->range)
+            // `{ .f: 1 }`, braces with no type, spells each field with a dot
+            var dot  = if (isa<NamedInitializerExpr>(e)) => "" else => "."
+            var none = given->is_empty()
+            var at = if (none) => (e->range.end.with_offset(-1))
+                     else => given->get(given->size() - 1)->range.end
+            b.insert(
+                at,
+                if (none) => (f"{dot}{fnm}: ...") else => f", {dot}{fnm}: ...",
+                f"give '{fnm}' a value",
+            )
+
             b.note(
                 DiagCode(DiagID::SC371N),
                 f->range.start,

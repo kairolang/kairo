@@ -3186,6 +3186,10 @@ pub class DeclImport {
             mods = mods | Declarations::FnModifier::IsInline
         }
 
+        if fd->hasAttr<clang::FinalAttr>() {
+            mods = mods | Declarations::FnModifier::IsFinal
+        }
+
         kf->modifiers = mods
 
         kf->body_kind = Declarations::FnBodyKind::None

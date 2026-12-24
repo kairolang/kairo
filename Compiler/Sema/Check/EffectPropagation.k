@@ -1183,7 +1183,7 @@ pub fn override_param_same(tu: *TypeUtil,
     return a != &null && b != &null && tu->cxx_same(a, b, true)
 }
 
-/// The virtual and `override` methods of `bc`, filed by name.
+/// The `virtual`, `override` and `final` methods of `bc`, filed by name.
 priv fn virtual_names_of(tu: *TypeUtil, bc: *Declarations::ClassDecl) -> *MethodNames {
     var *names = &tu->sc->virtual_names
     var n      = bc->methods.size()
@@ -1196,7 +1196,8 @@ priv fn virtual_names_of(tu: *TypeUtil, bc: *Declarations::ClassDecl) -> *Method
         var *b = bc->methods[i - 1]
         if is_null_addr(b)
             || b->abi != Declarations::AbiKind::Virtual
-                && b->abi != Declarations::AbiKind::Override {
+                && b->abi != Declarations::AbiKind::Override
+                && !b->is_final() {
             continue
         }
 
@@ -1292,13 +1293,15 @@ priv fn same_method_shape(tu:       *TypeUtil,
 /// method an `override` was meant for when no parameter list matches (SI8).
 /// `out_open` is set when some base's methods cannot be read here (a type
 /// parameter, an unresolved or imported base): a null result then does not
-/// prove that no base declares the method.
+/// prove that no base declares the method. `finals`: the nearest `final`
+/// method instead, virtual or not.
 pub fn overridden_at(tu:       *TypeUtil,
                      cd:       *Declarations::ClassDecl,
                      m:        *Declarations::FunctionDecl,
                      out_base: *(*Type?),
                      loose:    bool,
-                     out_open: *bool) -> *Declarations::FunctionDecl? {
+                     out_open: *bool,
+                     finals:   bool = false) -> *Declarations::FunctionDecl? {
     *out_open = false
     // A constructor not written `override` or `virtual` replaces nothing.
     if m->abi != Declarations::AbiKind::Override
@@ -1381,9 +1384,13 @@ pub fn overridden_at(tu:       *TypeUtil,
                 i += 1
             }
 
-            if is_null_addr(b)
-                || b->abi != Declarations::AbiKind::Virtual
-                    && b->abi != Declarations::AbiKind::Override {
+            if is_null_addr(b) {
+                continue
+            }
+
+            var slot = b->abi == Declarations::AbiKind::Virtual
+                || b->abi == Declarations::AbiKind::Override
+            if finals && !b->is_final() || !finals && !slot {
                 continue
             }
 

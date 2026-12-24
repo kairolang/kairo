@@ -47,6 +47,22 @@ extend i32 {
     }
 }
 
+enum Color {
+    Red,
+    Green,
+}
+
+struct Lamp {
+    @fieldwidth(2) var c: Color
+}
+
+extend Color {
+    fn op l++ (self) -> Color {
+        self = Color::Green
+        return self
+    }
+}
+
 extend bool {
     fn flip(self) -> bool {
         self = !self
@@ -121,6 +137,13 @@ fn main() -> i32 {
     var y = v[1] - Box { v: 1 }
     // CHECK: write_receiver.k:[[@LINE-1]]:{{[0-9]+}}: error [SC420E]: a lane of '__builtin_i32x4' has no address, and 'op -' takes 'self' by reference
     // CHECK: note [I900N]: copy the lane into a variable, or declare 'op -' with 'const self'
+    v[1] += Box { v: 1 }
+    // CHECK: write_receiver.k:[[@LINE-1]]:{{[0-9]+}}: error [SC420E]: a lane of '__builtin_i32x4' has no address, and 'op +=' takes 'self' by reference
+    // CHECK: note [I900N]: copy the lane into a variable, use 'op +=' on it, and store it back
+    var g = Lamp { c: Color::Red }
+    ++g.c
+    // CHECK: write_receiver.k:[[@LINE-1]]:{{[0-9]+}}: error [SC475E]: 'c' is a '@fieldwidth' field and has no address
+    // CHECK: note [I900N]: copy the field into a variable, use 'op ++' on it, and store it back
     var x = 1
     x.bump()
     i32::bump(x)

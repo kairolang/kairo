@@ -1,6 +1,6 @@
 // A temporary beside a write to a lane, a mask lane or a bit-field whose value
 // is read lives to the end of the statement, after the call that takes the
-// value.
+// value. A panic on the right of a split write ends them then.
 
 import std::io::println
 
@@ -34,6 +34,20 @@ class Noisy {
         println(f"ok {self.n}")
         return true
     }
+
+    pub fn bad(const self) panic -> i32 {
+        println(f"bad {self.n}")
+        panic Bad { n: self.n }
+    }
+}
+
+struct Bad {
+    var n: i32
+}
+
+fn split_panics() panic {
+    var v: I4 = [1, 2, 3, 4]
+    (v[1] = Noisy(9).get()) += Noisy(10).bad()
 }
 
 fn id(n: i32) -> i32 {
@@ -68,6 +82,26 @@ fn main() -> i32 {
 
     // CHECK-NEXT: 6 true 3
     println(f"{a} {b} {c}")
+
+    var rows: [I4; 2] = [[1, 2, 3, 4], [5, 6, 7, 8]]
+    // CHECK-NEXT: get 5
+    // CHECK-NEXT: id
+    // CHECK-NEXT: end 5
+    // CHECK-NEXT: 5 5
+    var d = id((rows[0][2] = 9) = Noisy(5).get())
+    println(f"{d} {rows[0][2]}")
+
+    // CHECK-NEXT: get 9
+    // CHECK-NEXT: bad 10
+    // CHECK-NEXT: end 10
+    // CHECK-NEXT: end 9
+    // CHECK-NEXT: caught 10
+    try {
+        split_panics()
+    } catch e: Bad {
+        println(f"caught {e.n}")
+    }
+
     return 0
 }
 

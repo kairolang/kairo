@@ -1,0 +1,61 @@
+// `final` on a method locks its slot for every class below: an override of it
+// is an error at the override, with a note at the `final` method. The keyword
+// is not what makes the override (a method that matches a base's virtual one
+// overrides it without), so each spelling is refused, and a C++ base's
+// `final` counts as a Kairo one's does. A `final` method that has no slot
+// has none to lock, and a method with other parameters overrides nothing.
+
+ffi "c++" import "final_method_overridden.h";
+
+class Base {
+    virtual fn lead(self) -> i32 { return 1 }
+    virtual fn trail(self) -> i32 { return 1 }
+    virtual fn implicit(self) -> i32 { return 1 }
+    virtual fn op +(self, o: i32) -> i32 { return 1 }
+    virtual fn open(self) -> i32 { return 1 }
+    final virtual fn at_once(self) -> i32 { return 1 }
+    final fn plain(self) -> i32 { return 1 }
+}
+
+class Mid derives Base {
+    final override fn lead(self) -> i32 { return 2 }
+    override fn trail(self) final -> i32 { return 2 }
+    final fn implicit(self) -> i32 { return 2 }
+    final override fn op +(self, o: i32) -> i32 { return 2 }
+    override fn open(self) -> i32 { return 2 }
+}
+
+class Leaf derives Mid {
+    override fn lead(self) -> i32 { return 3 }
+    // CHECK: final_method_overridden.k:[[@LINE-1]]:5: error [SC001E]: 'Leaf::lead' cannot override 'Mid::lead', which is 'final'
+    // CHECK: final_method_overridden.k:21:5: note [I900N]: declared 'final' here; no class that derives 'Mid' can override it
+    fn trail(self) -> i32 { return 3 }
+    // CHECK: final_method_overridden.k:[[@LINE-1]]:5: error [SC001E]: 'Leaf::trail' cannot override 'Mid::trail', which is 'final'
+    virtual fn implicit(self) -> i32 { return 3 }
+    // CHECK: final_method_overridden.k:[[@LINE-1]]:5: error [SC001E]: 'Leaf::implicit' cannot override 'Mid::implicit', which is 'final'
+    override fn op +(self, o: i32) -> i32 { return 3 }
+    // CHECK: final_method_overridden.k:[[@LINE-1]]:5: error [SC001E]: 'Leaf::op +' cannot override 'Mid::op +', which is 'final'
+    override fn at_once(self) -> i32 { return 3 }
+    // CHECK: final_method_overridden.k:[[@LINE-1]]:5: error [SC001E]: 'Leaf::at_once' cannot override 'Base::at_once', which is 'final'
+
+    override fn open(self) -> i32 { return 3 }
+    fn plain(self) -> i32 { return 3 }
+    fn lead(self, by: i32) -> i32 { return by }
+}
+
+class FromCxx derives CxxMid {
+    override fn open(self) -> i32 { return 5 }
+    // CHECK: final_method_overridden.k:[[@LINE-1]]:5: error [SC001E]: 'FromCxx::open' cannot override 'CxxMid::open', which is 'final'
+    // CHECK: final_method_overridden.h:8:{{[0-9]+}}: note [I900N]: declared 'final' here; no class that derives 'CxxMid' can override it
+    fn shut(self) -> i32 { return 5 }
+    // CHECK: final_method_overridden.k:[[@LINE-1]]:5: error [SC001E]: 'FromCxx::shut' cannot override 'CxxBase::shut', which is 'final'
+}
+
+class OpenCxx derives CxxBase {
+    override fn open(self) -> i32 { return 5 }
+}
+
+fn main() -> i32 { return 0 }
+
+// --- lit wiring -----------------------------------------------------------
+// RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["

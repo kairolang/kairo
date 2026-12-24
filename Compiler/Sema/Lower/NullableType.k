@@ -1,7 +1,7 @@
 /// --- The Kairo Project -------------------- Sema/Lower/NullableType.k --- ///
 ///
 /// `T?` is `::builtin::Null<T>` to C++, the `null` literal is that
-/// record's null, and `a = e` of a temporary `T` moves `e` once.
+/// record's null, and `a = e` of a temporary object `T` moves `e` once.
 ///
 ///   \detail
 ///     Three rewrites (Compiler/Spec/Nullables.md#the-canonical-type-and-its-record, §5 step 4):
@@ -112,7 +112,12 @@ import AST::Node::PrimaryExpressions::{
     NamedIdentExpr,
     NullLiteralExpr,
 }
-import AST::Node::Types::NullableType
+import AST::Node::Types::{
+    BuiltinType,
+    NullableType,
+    PointerType,
+    RecordType,
+}
 import AST::Visitor::ASTWriter::{
     ASTWriter,
     ListBuilder,
@@ -373,6 +378,14 @@ pub class NullableTypeLowering derives ASTWriter<NullableTypeLowering> {
         var *nt? = dyn_cast_if_present<NullableType>(canon_unqual(lt))
         var *rt? = n->rhs->type_
         if nt == &null || rt == &null || canon_unqual(rt) != nt->inner {
+            return false
+        }
+
+        // A number, a pointer or a tag copies as it moves, so `=` is right.
+        var *held = nt->inner
+        if isa<BuiltinType>(held)
+            || isa<PointerType>(held)
+            || isa<RecordType>(held) && !self.synth.is_class_value(held) {
             return false
         }
 

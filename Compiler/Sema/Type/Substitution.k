@@ -3221,12 +3221,22 @@ pub class Substitution {
     /// Why a brace initializer of the record type `of` that leaves field
     /// `f` out cannot build it: the field then starts from its type's
     /// default, as the implicit default constructor would build it, and
-    /// its type there has none (_why_field_through). Empty for a `const`
-    /// field, as why_field_has_no_default is.
+    /// its type there has none (_why_field_through). A `const` field may not
+    /// stay unset either: nothing can set it after the braces, and the
+    /// record's declaration does not judge it (why_field_has_no_default).
     fn why_omitted_field_has_no_default(self, of: *Type?, f: *FieldDecl) -> string {
         var *rd? = self.tu.default_record(of)
-        if rd == &null || f->storage == StorageClass::Const {
+        if rd == &null {
             return ""
+        }
+
+        if f->storage == StorageClass::Const {
+            return if (self._built_from_nothing(f)) => (self._why_no_default(
+                       self._field_through(of, f),
+                       0,
+                       true,
+                   ))
+                   else => ""
         }
 
         var w = self._why_field_through(canon_unqual(of), rd, f, 0)

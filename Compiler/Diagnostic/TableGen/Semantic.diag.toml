@@ -7997,8 +7997,21 @@ group = "initialization"
     A field whose type has no value to assume (`bool`, a mask, a safe
     pointer `*T`, a closed enum with no variant of value 0, an array of
     those, a record of the same kind) is not this error: it stays unset
-    until it is set, and reading it before that is SC179E at the read. A `const` field with no initializer is not this
-    error either: a brace initializer gives it its one value.
+    until it is set, and reading it before that is SC179E at the read. A
+    `const` field with no initializer is not an error at the record either: a
+    brace initializer gives it its one value. Nothing can set it after that,
+    so braces that leave it out are this error at the braces when its type
+    has no default or no value to assume.
+
+    ```kairo
+    struct Node {
+        const owner: *Tree
+        var n: i32
+    }
+
+    var m = Node{ n: 1 }               // error: 'owner' is left out, and a safe pointer has no default
+    var o = Node{ owner: &t, n: 1 }    // fine
+    ```
 
     A field whose type is a generic parameter is not checked at the generic
     declaration: each instance decides it. An instance whose argument has no
@@ -8107,7 +8120,9 @@ group = "classes"
     only a method declared in the body of a class takes a slot in its dispatch table. a free
     function, and a method declared in an extension, is never virtual and overrides nothing, so
     `virtual` and `override` mean nothing on it. a method with generic parameters of its own is one
-    method for each argument list, and a slot holds one, so it is never virtual either.
+    method for each argument list, and a slot holds one, so it is never virtual either. nor is a
+    constructor or a method with no `self`, which have no object to dispatch on, or a method of an
+    interface, which the conforming type implements with a method of its own.
 
     ```kairo
     virtual fn h() { }               // error: a free function
@@ -8118,6 +8133,12 @@ group = "classes"
 
     class Sink {
         virtual fn <T> put(self, x: T) { }            // error: generic parameters of its own
+        virtual fn Sink(self) { }                     // error: a constructor
+        virtual fn count() -> i32 { return 0 }        // error: no `self`
+    }
+
+    interface Named {
+        virtual fn name(const self) -> string         // error: a method of an interface
     }
     ```
 

@@ -42,6 +42,7 @@
 
 import AST::DeclFacts::{
     decl_extension_of,
+    decl_is_ctor,
     decl_is_ctor_of,
     decl_is_imported,
     decl_is_instance,
@@ -65,6 +66,7 @@ import AST::Node::Declarations::{
     ClassDecl,
     EnumDecl,
     FunctionDecl,
+    InterfaceDecl,
 }
 import AST::Node::Expressions::{
     AttributedExpr,
@@ -242,9 +244,9 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
 
         for var i: usize = 0; i < cd->methods.size(); ++i {
             var *m = cd->methods[i]
-            // A method with generic parameters takes no slot, so it overrides
-            // nothing (_dispatch_without_slot reports the keyword on it).
-            if is_null_addr(m) || m->is_poisoned() || m->generic_params.size() > 0 {
+            // One that takes no slot overrides nothing
+            // (_dispatch_without_slot reports the keyword on it).
+            if is_null_addr(m) || m->is_poisoned() || !self._slotless_kind(m).is_empty() {
                 continue
             }
 
@@ -272,7 +274,7 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
                 m->overrides_virtual = true
             }
 
-            if !keyword && base == &null {
+            if !keyword && base == &null || base != &null && self._overrides_final(cd, m) {
                 continue
             }
 
@@ -319,6 +321,49 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
             b.emit()
         }
 
+        return true
+    }
+
+    /// `m` overrides a `final` method, Kairo's or a C++ one: `final` locks
+    /// the slot for every class below. No fix-it, the body it would delete
+    /// does work the base's does not. True after the error.
+    priv fn _overrides_final(self, cd: *ClassDecl, m: *FunctionDecl) -> bool {
+        var bt:  *Type? = null
+        var open        = false
+        var *f? = overridden_at(&self._tu, cd, m, &bt, false, &open, true)
+        if f == &null {
+            return false
+        }
+
+        var *o? = if (f->semantic_dc != &null) => (unwrap!(f->semantic_dc)->owner_decl())
+                       else => &null
+        var *oc? = dyn_cast_if_present<ClassDecl>(o)
+        // a `final` method that is not virtual itself and has no virtual
+        // above it has no slot to lock, `m` overrides some other base's
+        if f->abi != AbiKind::Virtual
+            && f->abi != AbiKind::Override
+            && (oc == &null || panic_overridden(&self._tu, unwrap!(oc), f) == &null) {
+            return false
+        }
+
+        var nm = if (m->is_operator) => (f"op {OperatorFacts::symbol(m)}")
+                 else => self._tu.decl_name(m)
+        var cn = self._tu.decl_name(cd)
+        var on = self._tu.decl_name(o)
+        var b = self.sc->diag->report(
+            DiagID::SC001E,
+            m->range.start,
+            f"'{cn}::{nm}' cannot override '{on}::{nm}', which is 'final'",
+        )
+
+        b.first(m->range)
+        b.note(
+            f->range.start,
+            f"declared 'final' here; no class that derives '{on}' can override it",
+        )
+
+        b.child_first(f->range)
+        b.emit()
         return true
     }
 
@@ -621,8 +666,8 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
 
     /// `virtual` / `override` where no vtable slot exists: on a method an
     /// extension declares (never virtual, overrides nothing: extends.mdx),
-    /// on one with generic parameters, or on a function no record owns. Left alone the keyword would have
-    /// no effect. `static` on a free function is not checked here.
+    /// or on a function _slotless_kind names. Left alone the keyword would
+    /// have no effect. `static` on a free function is not checked here.
     priv fn _dispatch_without_slot(self, n: *FunctionDecl) {
         if n->abi != AbiKind::Virtual && n->abi != AbiKind::Override {
             return
@@ -643,31 +688,37 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
             return
         }
 
+        var kind = self._slotless_kind(n)
+        if !kind.is_empty() {
+            self._report_dispatch_without_slot(n, kind, &null)
+        }
+    }
+
+    /// What `n` is, as a message names it, when it can take no vtable slot
+    /// wherever it is declared; "" for a method that can. A member of a
+    /// struct or union has lost the keyword in the parser (S112E).
+    priv fn _slotless_kind(self, n: *FunctionDecl) -> string {
         if n->generic_params.size() > 0 {
-            self._report_dispatch_without_slot(
-                n,
-                "a method with generic parameters of its own",
-                &null,
-            )
-
-            return
+            return "a method with generic parameters of its own"
         }
 
-        // a type scope's member is some other check's (an enum or struct
-        // method included), and so is `fn C::f(self)` written at file
-        // scope; only a function no type declares is free
-        if n->is_method() || n->is_out_of_line() {
-            return
+        var *dc?    = n->semantic_dc
+        var *owner? = if (dc != &null) => (dc->owner_decl()) else => &null
+        if isa_and_present<InterfaceDecl>(owner) {
+            return "a method of an interface"
         }
 
-        var *dc? = n->semantic_dc
-        if dc == &null || !dc->is_type_scope() {
-            self._report_dispatch_without_slot(
-                n,
-                "a function that is not a method",
-                &null,
-            )
+        if n->is_method() {
+            return if (decl_is_ctor(n, self.sc->ctx)) => ("a constructor") else => ""
         }
+
+        // `fn C::f()` at file scope answers through its declaration in C
+        if n->is_out_of_line() {
+            return ""
+        }
+
+        return if (dc != &null && dc->is_type_scope()) => ("a method with no 'self'")
+               else => "a function that is not a method"
     }
 
     /// The error for `_dispatch_without_slot`. `what` names the kind of

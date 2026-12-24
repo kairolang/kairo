@@ -1211,6 +1211,25 @@ extend InterfaceEmitter {
             "[[gnu::always_inline]] inline void " + LowerTargets::rta_arg_check() + "(" + z + " have, " + z + " need, const unsigned char* t1) noexcept { if (have != need) [[unlikely]] ::__kairo_rta_die(\"argument has length \", have, false, reinterpret_cast<const char*>(t1), need, \"\"); }",
         )
 
+        // an `ffi "c"` function's runtime array: the pointer alone crosses
+        lines.push(
+            "template <class T> [[gnu::always_inline]] inline ::" + rv + "<T> " + LowerTargets::preamble_helper(
+                PreambleHelper::RtaFfiArg,
+            ) + "(::" + rv + "<T> a, " + z + " need, const unsigned char* t1) noexcept { ::" + LowerTargets::rta_arg_check() + "(a.len, need, t1); return a; }",
+        )
+
+        lines.push(
+            "template <class T> [[gnu::always_inline]] inline T* " + LowerTargets::preamble_helper(
+                PreambleHelper::RtaFfiData,
+            ) + "(::" + rv + "<T> v) noexcept { return v.data; }",
+        )
+
+        lines.push(
+            "template <class T> [[gnu::always_inline]] inline ::" + rv + "<T> " + LowerTargets::preamble_helper(
+                PreambleHelper::RtaFfiView,
+            ) + "(T* d, " + z + " n) noexcept { return ::" + rv + "<T>(d, n); }",
+        )
+
         for var i: usize = 0; i < lines.size(); ++i {
             s->spell(at, lines[i])
             s->brk()

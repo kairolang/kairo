@@ -692,10 +692,11 @@ extend Speller {
     /// (LowerTargets::local_decl), and planned and emitted as any other own
     /// declaration (Compiler/Spec/Codegen.md#emitir, Local declarations). It cannot reach the
     /// function's locals (ClosureCaptures rejects that), so nothing it needs
-    /// is lost by the move. A lowering's record (FinallyLowering's guard) is
-    /// implicit and stays in the body.
+    /// is lost by the move. A function a lowering writes beside a local one
+    /// (a default's thunk) goes with it. A lowering's record
+    /// (FinallyLowering's guard) is implicit and stays in the body.
     static fn is_hoisted_local(d: *Decl?) -> bool {
-        if d == &null || d->is_implicit {
+        if d == &null || d->is_implicit && !isa<Declarations::FunctionDecl>(d) {
             return false
         }
 

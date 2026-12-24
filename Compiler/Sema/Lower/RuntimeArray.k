@@ -63,6 +63,22 @@
 ///     A parameter `p: [T; n]` is a view of the argument. Its length is
 ///     checked first in the body, `arg(count(p), len(n), ...)`.
 ///
+///     An `ffi "c"` function's takes the pointer alone (ffi_runtime_array),
+///     so no length arrives to check. Its body reads a view of its own, of
+///     the length the extent says, and each direct call checks the argument
+///     before it passes the pointer:
+///
+///       beside f          fn length_f_a(n: usize) -> usize { return len(n) }
+///       in the body       var a' = ffi_view(a, length_f_a(n))
+///       f(n', a', k)      ({ var v = ffi_arg<T>(a', length_f_a(n'), ...)
+///                            f(n', ffi_data(v), k) })
+///
+///     n' and a' are locals: SequenceLowering has bound the arguments a
+///     check reads, and left the rest in the call, whose temporaries it
+///     keeps. The length function (ParamDecl::length_fn) is written in f's
+///     file, whose names and literals the extent's tokens index, so a call
+///     in any file reads the extent without a node of it.
+///
 ///   \par Postcondition
 ///     No local declares a runtime extent: its type is the canonical one, and
 ///     its initializer builds it. A global keeps the type as written, which
@@ -84,14 +100,22 @@ ffi "c++" import "Native/Types.hh"
 
 import AST::ASTSupport::FrozenList
 import AST::ExprFacts::{
+    callee_decl,
     checked_array_index,
+    ffi_runtime_array,
+    params_of_args,
     runtime_array_extent,
     runtime_array_of,
     runtime_param_extent,
     runtime_rows_extent,
     runtime_size_base,
+    strip_parens,
 }
-import AST::LangItems::PreambleHelper
+import AST::LangItems::{
+    LowerTargets,
+    PreambleHelper,
+}
+import AST::Mixin::Annotation::VisibilityKind
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -100,6 +124,7 @@ import AST::Node::Base::{
 }
 import AST::Node::CanonicalNodes::{
     BuiltinKind,
+    QUAL_CONST,
     canon_unqual,
 }
 import AST::Node::Casting::{
@@ -125,6 +150,8 @@ import AST::Node::Expressions::{
     ListLiteralExpr,
     SizeOfExpr,
     SubscriptExpr,
+    TypeCastExpr,
+    UnaryOperatorExpr,
 }
 import AST::Node::PrimaryExpressions::NamedIdentExpr
 import AST::Node::Statements::{
@@ -132,13 +159,19 @@ import AST::Node::Statements::{
     DeclStmt,
     ExpressionStmt,
     IndexedForStmt,
+    ReturnStmt,
     WhileLoopStmt,
 }
 import AST::Node::Types::{
     FixedArrayType,
     TypeOfType,
 }
-import AST::Visitor::ASTWriter::ASTWriter
+import AST::RuntimeShape::ExtentRefs
+import AST::VisibilityFacts::pin_stem
+import AST::Visitor::ASTWriter::{
+    ASTWriter,
+    ListBuilder,
+}
 import AST::ZeroSized::{
     ZstVerdict,
     zst_align_queried,
@@ -147,8 +180,10 @@ import AST::ZeroSized::{
 import Codegen::CodegenICE::codegen_ice
 import Location::SourceRange::SourceRange
 import Sema::Expand::ScopedAllocator::ScopedAllocatorExpand
+import Sema::Lower::FnForward::DeclRemap
 import Sema::Lower::LowerStep::LowerStep
 import Sema::Lower::LowerSynth::LowerSynth
+import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
@@ -201,7 +236,9 @@ pub class RuntimeArrayLowering derives ASTWriter<RuntimeArrayLowering> {
             b = dyn_cast<CompoundStmt>(unwrap!(b)->body[0])
         }
 
-        self._param_checks(&n->params, b)
+        self._param_checks(n, &n->params, b)
+        self._ffi_views(n, n->body_block)
+        self._length_fns(n, &out)
         return out
     }
 
@@ -214,33 +251,29 @@ pub class RuntimeArrayLowering derives ASTWriter<RuntimeArrayLowering> {
         )
 
         self._closure = closed
-        self._param_checks(&n->params, n->body_block)
+        self._param_checks(&null, &n->params, n->body_block)
         return out
     }
 
     /// `arg(count(p), len(n), ...)` ahead of body `b` for each parameter
     /// `p: [T; n]`: the argument's length against the extent the parameters
     /// before it give, once, at entry, so a call through a `fn` value is
-    /// checked too.
-    priv fn _param_checks(self, params: *FrozenList<*ParamDecl>, b: *CompoundStmt?) {
+    /// checked too. `of` is the function, null for a closure.
+    priv fn _param_checks(self,
+                          of:     *FunctionDecl?,
+                          params: *FrozenList<*ParamDecl>,
+                          b:      *CompoundStmt?) {
         var checks: [*Stmt]
         for var i: usize = 0; i < params->size(); ++i {
             var *p    = (*params)[i]
             var *ext? = runtime_param_extent(p)
-            if ext == &null {
+            if ext == &null || ffi_runtime_array(of, p) != &null {
                 continue
             }
 
-            var at   = p->name.range
-            var *use = NamedIdentExpr::create(self.sc->ctx, at, p->name)
-            use->resolved_decl  = p
-            use->type_          = p->type_
-            use->value_category = Expr::ValueCategory::LValue
-            var name = self.sc->ctx->get_spelling(p->name)
-            var *text = self.synth.text_ptr(
-                at,
-                f", but parameter '{name}' needs length ",
-            )
+            var at    = p->name.range
+            var *use  = self._param(p)
+            var *text = self._needs_length(p)
 
             var *check = self._rta(
                 at,
@@ -260,6 +293,364 @@ pub class RuntimeArrayLowering derives ASTWriter<RuntimeArrayLowering> {
         if checks.size() > 0 && b != &null {
             ScopedAllocatorExpand::insert_lead(self.sc, unwrap!(b), checks)
         }
+    }
+
+    /// # `ffi "c"` functions
+
+    /// ffi_runtime_array, for a pass that must not miss rows: they would cross
+    /// as a view, which C has no declaration for.
+    priv fn _ffi_array(self, f: *FunctionDecl, p: *ParamDecl) -> *FixedArrayType? {
+        var *ra? = ffi_runtime_array(f, p)
+        if ra == &null
+            && f->is_ffi_c()
+            && !f->is_imported()
+            && runtime_array_of(p->type_) != &null {
+            codegen_ice(
+                self.sc->ctx,
+                p->name.range,
+                "RuntimeArrayLowering: rows as a parameter of an 'ffi \"c\"' function; FeatureGate keeps them out",
+            )
+        }
+
+        return ra
+    }
+
+    /// The declaration of `f` whose extents count: the definition, or the first
+    /// declaration of a function this build does not define.
+    priv static fn _extents_of(f: *FunctionDecl) -> *FunctionDecl {
+        var *r? = dyn_cast_if_present<FunctionDecl>(
+            NameLookup::representative(f),
+        )
+
+        return if (r == &null || r->is_imported()) => (f) else => unwrap!(r)
+    }
+
+    /// The parameters of `g` ahead of runtime array `i` that its extent names,
+    /// which its length function takes in this order.
+    priv static fn _extent_params(g: *FunctionDecl, i: usize) -> [usize] {
+        var named = ExtentRefs()
+        named.dispatch_expr(unwrap!(runtime_param_extent(g->params[i])))
+        var out: [usize]
+        for var j: usize = 0; j < i; ++j {
+            var *q = g->params[j]
+            if q in named.refs {
+                out.push(j)
+            }
+        }
+
+        return out
+    }
+
+    /// The length function of runtime-array parameter `i` of `g`, an
+    /// _extents_of: `len` of its extent over the parameters the extent names,
+    /// each `const`, so a class value is lent. Minted at the first need, in
+    /// whichever file that is; g's own file writes the body (_length_fns).
+    priv fn _length_fn(self, g: *FunctionDecl, i: usize) -> *FunctionDecl {
+        var *p = g->params[i]
+        if p->length_fn != &null {
+            return cast<FunctionDecl>(unwrap!(p->length_fn))
+        }
+
+        var tu = TypeUtil(self.sc)
+        var at = p->name.range
+        var name = LowerTargets::length_fn(
+            tu.decl_name(g),
+            LowerTargets::param_spelling(tu.param_name(p), i),
+        )
+
+        var *cctx? = NameLookup::ctx_of(g)
+        if cctx != &null {
+            name += LowerTargets::in_file(pin_stem(cctx->tu))
+        }
+
+        var *th = FunctionDecl::create_synth(
+            self.sc->ctx,
+            at,
+            self.synth.ident_for(g, at, name),
+            g->semantic_dc,
+        )
+
+        th->semantic_dc = g->semantic_dc
+        th->lexical_dc  = g->lexical_dc
+        th->visibility  = VisibilityKind::Public
+        th->is_implicit = true
+        th->return_type = self.sc->builtin(BuiltinKind::USize)
+
+        var ps = self.list_builder<*ParamDecl>()
+        for j in RuntimeArrayLowering::_extent_params(g, i) {
+            var *q          = g->params[j]
+            var *ra?        = runtime_array_of(q->type_)
+            var ty:  *Type? = q->type_
+            if q->is_pack {
+                ty = q->pack_type
+            } else if ra != &null {
+                ty = ra
+            }
+
+            var *with = ParamDecl::create(
+                self.sc->ctx,
+                q->range,
+                q->name,
+                ty,
+                ps.size() as u32,
+            )
+
+            with->is_const    = true
+            with->semantic_dc = q->semantic_dc
+            with->lexical_dc  = q->lexical_dc
+            ps.push(with)
+        }
+
+        ps.freeze_into(&th->params)
+        p->length_fn = th
+        return th
+    }
+
+    /// The length functions of `g` written beside it, once `g` is lowered.
+    priv fn _length_fns(self, g: *FunctionDecl, @inout out: [*Decl]) {
+        if RuntimeArrayLowering::_extents_of(g) != g {
+            return
+        }
+
+        for var i: usize = 0; i < g->params.size(); ++i {
+            var *p = g->params[i]
+            if self._ffi_array(g, p) == &null {
+                continue
+            }
+
+            var *th   = self._length_fn(g, i)
+            var *ext  = unwrap!(runtime_param_extent(p))
+            var *body = CompoundStmt::create(self.sc->ctx, ext->range)
+            var b     = self.list_builder<*Stmt>()
+            b.push(
+                ReturnStmt::create(self.sc->ctx, ext->range, self._length(ext)),
+            )
+
+            b.freeze_into(&body->body)
+            th->body_block = body
+            out.push(th)
+        }
+    }
+
+    /// The length of runtime-array parameter `i` of `f`: its length function
+    /// called on `held`, the local that stands for each parameter of `f` by
+    /// position. A null one is the parameter itself, which only f's body has
+    /// (`at_call` false).
+    priv fn _ffi_length(self,
+                        f:          *FunctionDecl,
+                        i:          usize,
+                        const held: *[*VariableDecl?],
+                        at:         SourceRange,
+                        at_call:    bool) -> *Expr {
+        var *g   = RuntimeArrayLowering::_extents_of(f)
+        var args = self.list_builder<*Expr>()
+        for j in RuntimeArrayLowering::_extent_params(g, i) {
+            var *with? = (*held)[j]
+            if with == &null && at_call {
+                codegen_ice(
+                    self.sc->ctx,
+                    at,
+                    "RuntimeArrayLowering: an argument an extent names is not bound ahead of its call; SequenceLowering binds it",
+                )
+            }
+
+            args.push(
+                if (with == &null) => (self._param(f->params[j])) else => self._use(
+                    unwrap!(with),
+                    at,
+                ),
+            )
+        }
+
+        return self.synth.free_call(
+            at,
+            self._length_fn(g, i),
+            &args,
+            self.sc->builtin(BuiltinKind::USize),
+        )
+    }
+
+    /// In the body of `ffi "c"` function `f`, each runtime-array parameter is
+    /// the pointer: a view of its length's elements at it, made first, is what
+    /// the body names, and what a later extent reads. There is nothing to
+    /// compare the length with.
+    priv fn _ffi_views(self, f: *FunctionDecl, b: *CompoundStmt?) {
+        if b == &null {
+            return
+        }
+
+        var views: [*Stmt]
+        var held:  [*VariableDecl?]
+        var rm                      = DeclRemap(self.sc->ctx)
+        rm.rename = true
+        for var i: usize = 0; i < f->params.size(); ++i {
+            var *p                   = f->params[i]
+            var *ra?                 = self._ffi_array(f, p)
+            var view: *VariableDecl? = null
+            if ra != &null {
+                var at = p->name.range
+                var *v = self.synth.local(at, "rtview", ra, null)
+                var *made = self._rta(
+                    at,
+                    PreambleHelper::RtaFfiView,
+                    [self._param(p), self._ffi_length(f, i, &held, at, false)],
+                    &null,
+                    ra,
+                )
+
+                self._own(v, unwrap!(ra), made)
+                views.push(DeclStmt::create(self.sc->ctx, at, v))
+                rm.from.push(p)
+                rm.to.push(v)
+                view = v
+            }
+
+            held.push(view)
+        }
+
+        if views.size() == 0 {
+            return
+        }
+
+        rm.remap(unwrap!(b))
+        ScopedAllocatorExpand::insert_lead(self.sc, unwrap!(b), views)
+    }
+
+    /// Direct call `n`, checked here when its callee takes a runtime array as
+    /// the pointer alone (header); `n` itself otherwise. SequenceLowering has
+    /// bound each argument a check reads ahead of `n`
+    /// (SequenceLowering::_length_args), so nothing is reordered here.
+    priv fn _ffi_call(self, n: *CallExpr) -> *Expr {
+        var *f? = dyn_cast_if_present<FunctionDecl>(callee_decl(n))
+        if f == &null || !f->is_ffi_c() {
+            return n
+        }
+
+        var params                  = params_of_args(n, unwrap!(f))
+        var stmts                   = self.list_builder<*Stmt>()
+        var held:  [*VariableDecl?]
+        var takes                   = false
+        var none:  *VariableDecl?   = null
+        for var i: usize = 0; i < f->params.size(); ++i {
+            held.push(none)
+        }
+
+        for var k: usize = 0; k < n->args.size() && k < params.size(); ++k {
+            var **slot = n->args.get(k)
+            var i      = params[k]->index as usize
+            var *ra?   = self._ffi_array(unwrap!(f), params[k])
+            if ra == &null {
+                held[i] = RuntimeArrayLowering::_temp_of(*slot)
+                continue
+            }
+
+            // each view is made ahead of the call, which may move what the
+            // next extent reads into its parameter
+            var *v = self._checked_view(
+                *slot,
+                unwrap!(ra),
+                params[k],
+                self._ffi_length(unwrap!(f), i, &held, (*slot)->range, true),
+            )
+
+            stmts.push(DeclStmt::create(self.sc->ctx, v->range, v))
+            *slot = self._rta(
+                v->range,
+                PreambleHelper::RtaFfiData,
+                [self._use(v, v->range)],
+                &null,
+                self.sc->types->pointer(unwrap!(ra)->element, true),
+            )
+
+            held[i] = v
+            takes   = true
+        }
+
+        if !takes {
+            return n
+        }
+
+        stmts.push(ExpressionStmt::create(self.sc->ctx, n->range, n))
+        return self.synth.stmt_expr(n, &stmts, n->type_)
+    }
+
+    /// The local argument `e` reads, under an `&`, a move or parentheses.
+    priv static fn _temp_of(e: *Expr) -> *VariableDecl? {
+        var *x? = strip_parens(e)
+        while x != &null {
+            var *u? = dyn_cast_if_present<UnaryOperatorExpr>(x)
+            var *c? = dyn_cast_if_present<TypeCastExpr>(x)
+            if u != &null {
+                x = strip_parens(u->operand)
+            } else if c != &null {
+                x = strip_parens(c->operand)
+            } else {
+                break
+            }
+        }
+
+        var *id? = dyn_cast_if_present<NamedIdentExpr>(x)
+        return if (id == &null) => &null
+               else => dyn_cast_if_present<VariableDecl>(id->resolved_decl)
+    }
+
+    /// The local that holds the view of argument `a` of parameter `p`, of
+    /// type `ra`, its length checked against `need`.
+    priv fn _checked_view(self,
+                          a:    *Expr,
+                          ra:   *FixedArrayType,
+                          p:    *ParamDecl,
+                          need: *Expr) -> *VariableDecl {
+        var at = a->range
+
+        // an `inout` argument's `&`: the view is taken of the place itself
+        var *mk?     = dyn_cast_if_present<UnaryOperatorExpr>(a)
+        var *operand = if (mk != &null && mk->is_mode_marker) => (mk->operand) else => a
+
+        // the argument's element type, which names what is in scope here; a
+        // generic callee's `T` is not
+        var *el = ra->element
+        var *have? = dyn_cast_if_present<FixedArrayType>(
+            canon_unqual(operand->type_),
+        )
+
+        if have != &null {
+            el = unwrap!(have)->element
+        }
+
+        if p->is_const {
+            el = unwrap!(self.sc->types->qualified(el, QUAL_CONST))
+        }
+
+        var *view = self._rta(
+            at,
+            PreambleHelper::RtaFfiArg,
+            [operand, need, self._needs_length(p)],
+            el,
+            ra,
+        )
+
+        var *v = self.synth.local(at, "rtview", ra, null)
+        self._own(v, ra, view)
+        return v
+    }
+
+    /// The name of parameter `p`, read.
+    priv fn _param(self, p: *ParamDecl) -> *Expr {
+        var *use = NamedIdentExpr::create(self.sc->ctx, p->name.range, p->name)
+        use->resolved_decl  = p
+        use->type_          = p->type_
+        use->value_category = Expr::ValueCategory::LValue
+        return use
+    }
+
+    /// The middle of the message of a failed length check for `p`.
+    priv fn _needs_length(self, p: *ParamDecl) -> *Expr {
+        var name = self.sc->ctx->get_spelling(p->name)
+        return self.synth.text_ptr(
+            p->name.range,
+            f", but parameter '{name}' needs length ",
+        )
     }
 
     /// # declarations
@@ -475,7 +866,12 @@ pub class RuntimeArrayLowering derives ASTWriter<RuntimeArrayLowering> {
     fn transform_call_expr(self, n: *CallExpr) -> *Expr {
         var *out = ASTWriter<RuntimeArrayLowering>::transform_call_expr(self, n)
         var *a?  = runtime_size_base(n)
-        return if (a == &null) => (out) else => self._count(n->range, unwrap!(a))
+        if a != &null {
+            return self._count(n->range, unwrap!(a))
+        }
+
+        var *call? = dyn_cast_if_present<CallExpr>(out)
+        return if (call == &null) => (out) else => self._ffi_call(unwrap!(call))
     }
 
     /// `sizeof a` is read off the object, `sizeof [T; n]` is `n` elements:
