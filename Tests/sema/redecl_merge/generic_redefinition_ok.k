@@ -1,6 +1,7 @@
 // Generic definitions of one signature whose constraints or return types
-// differ are two overloads, and the build accepts both. So are two that list
-// the same bounds in another order: they are two templates.
+// differ are two overloads, and the build accepts both, a return type written
+// ahead of an expression body too. So are two that list the same bounds in
+// another order: they are two templates.
 
 interface Loud  { fn shout(const self) -> i32 }
 interface Quiet { fn hush(const self) -> i32 }
@@ -19,6 +20,9 @@ fn <T> predicates(x: T) -> i32 requires sizeof T > 0 && sizeof T == 4 { return 2
 
 fn <T> result(x: T) -> i32 { return 1 }
 fn <T> result(x: T) -> i64 { return 2 }
+
+fn <T> written(x: T) -> i32 = 1
+fn <T> written(x: T) -> i64 = 2
 
 fn <T> bare(x: T) -> i32 { return 1 }
 fn <T> bare(x: T) -> i32 requires sizeof T == 4 { return 2 }

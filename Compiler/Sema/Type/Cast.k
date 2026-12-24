@@ -499,13 +499,15 @@ pub class <T: type> CastTyping {
             return target
         }
 
-        // 2b. `(unsafe *X)?` from a pointer: the pointer is cast as to
+        // 2b. `(unsafe *X)?` from a raw pointer: the pointer is cast as to
         // `unsafe *X` and then wrapped (CoalesceLowering), so the node takes
-        // that cast's flags. The rungs below judge the safety.
+        // that cast's flags. The rungs below judge the safety. A safe
+        // pointer's may be the checked downcast of rung 4, whose null is a
+        // miss.
         var held: *Type? = self.dyn()->tu.nullable_inner(target)
         if held != &null
             && self.dyn()->tu.is_unsafe_ptr(held)
-            && self.dyn()->tu.pointee(src) != &null {
+            && self.dyn()->tu.is_unsafe_ptr(unwrap!(src)) {
             self._mark_reinterpret(n, unwrap!(src), unwrap!(held))
         }
 

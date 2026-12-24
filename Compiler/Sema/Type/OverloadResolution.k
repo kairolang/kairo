@@ -128,6 +128,7 @@ import AST::Node::Declarations::{
     EnumDecl,
     FnBodyKind,
     FunctionDecl,
+    GenericParamDecl,
     InheritEdge,
     ParamDecl,
     SpecKind,
@@ -1971,6 +1972,41 @@ pub class OverloadResolution {
 
         var *ext? = decl_extension_of(f)
         return ext != &null && decl_generic_params(ext).size() > 0
+    }
+
+    /// Why the call `ded` binds cannot take `gap`'s default, "" when it can.
+    /// C++ is never given the default, so the call writes every argument out.
+    /// One that depends on its body's own parameters cannot (EmitIR,
+    /// _spells_dep_args) beside a pack of `f`'s, or where an argument is the
+    /// type of a pack's element.
+    priv fn _default_unwritten(self,
+                               f:   *FunctionDecl,
+                               ded: *Deduction,
+                               gap: *GenericParamDecl) -> string {
+        var *ext?         = decl_extension_of(f)
+        var none: [*Type]
+        if (ext == &null || ded->bound_args(unwrap!(ext), &none)) && ded->bound_args(f, &none) {
+            return ""
+        }
+
+        var name = self.sc->ctx->get_spelling(gap->name)
+        var gps  = decl_generic_params(f)
+        for var i: usize = 0; i < gps.size(); ++i {
+            if is_null_addr(gps[i]) {
+                continue
+            }
+
+            if gps[i]->is_pack {
+                return f"in a generic body '{name}' takes no default beside the parameter pack '{self.sc->ctx->get_spelling(gps[i]->name)}'; write the arguments ahead of the pack, '{self.tu.decl_name(f)}<...>'"
+            }
+
+            var *b? = ded->lookup(f, gps[i]->index)
+            if b != &null && pack_pattern(unwrap!(b)) != &null {
+                return f"'{name}' takes no default where an argument is an element of a parameter pack"
+            }
+        }
+
+        return ""
     }
 
     /// [temp.func.order]/2-6: `a` is more specialized than `b` when it is
@@ -4804,10 +4840,18 @@ pub class OverloadResolution {
                 bound_why = ConformanceChecking(self.sc).deduce_from_bounds(unwrap!(f), &c->ded)
             }
 
-            var ga = GenericArgs(self.sc)
+            var *gap? = c->ded.first_unbound(f)
+            var ga    = GenericArgs(self.sc)
             ga.report = false
             ga.fill_defaults(unwrap!(f), &c->ded)
             c->supplied = c->ded.is_complete(f)
+            if c->supplied && gap != &null {
+                c->reason = self._default_unwritten(unwrap!(f), &c->ded, gap)
+                if c->reason.size() > 0 {
+                    c->reject()
+                    return
+                }
+            }
         }
 
         if c->generic && !c->ded.is_complete(f) {

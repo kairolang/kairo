@@ -4709,15 +4709,18 @@ pub class TypeUtil {
                 return pre + self.str(p->pointee)
             }
 
-            // `T??` is the `??` operator, so a nested nullable is written
-            // the only way that parses back to it.
+            // `T??` is the `??` operator and `fn () -> T?` returns a `T?`, so
+            // a nullable of either is written the only way that parses back.
             case TypeKind::NullableType {
                 var *inner = cast<Types::NullableType>(t)->inner
-                if isa_and_present<Types::NullableType>(canon_unqual(inner)) {
-                    return "(" + self.str(inner) + ")?"
+                var s      = self.str(inner)
+                if isa_and_present<Types::NullableType>(canon_unqual(inner))
+                    || s.starts_with("fn (")
+                    || s.starts_with("unsafe fn (") {
+                    return "(" + s + ")?"
                 }
 
-                return self.str(inner) + "?"
+                return s + "?"
             } case TypeKind::VectorType {
                 return "[" + self.str(cast<Types::VectorType>(t)->element) + "]"
             } case TypeKind::SetType {

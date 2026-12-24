@@ -952,9 +952,10 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     /// node is kept as the then-arm with the value as its operand, so
     /// OperatorLowering and EmitIR lower the `T as U?` they were told about.
     ///
-    /// A `(unsafe *U)?` target of a pointer is the exception (CastTyping rung
-    /// 2b): C++ converts no other pointer to `Null<U*>`, so the node casts to
-    /// `U*`, inside a wrap of its own that makes the `?`, lifted or not.
+    /// A `(unsafe *U)?` target of a raw pointer is the exception
+    /// (CastTyping rung 2b): C++ converts no other pointer to `Null<U*>`, so
+    /// the node casts to `U*`, inside a wrap of its own that makes the `?`,
+    /// lifted or not.
     fn transform_type_cast_expr(self, n: *TypeCastExpr) -> *Expr {
         var *out = ASTWriter<CoalesceLowering>::transform_type_cast_expr(
             self,

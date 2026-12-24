@@ -1623,8 +1623,7 @@ pub class RedeclMerge {
 
         // An inferred return (an expression body with no `->`) is known only
         // after the typer; the C++ check sees it.
-        if m->return_type == &null && m->body_kind == Declarations::FnBodyKind::Expr
-            || f->return_type == &null && f->body_kind == Declarations::FnBodyKind::Expr {
+        if self._return_unwritten(m) || self._return_unwritten(f) {
             return true
         }
 
@@ -2014,8 +2013,7 @@ pub class RedeclMerge {
 
         // An inferred return (an expression body with no `->`) is known only
         // after the typer; the C++ type check sees it.
-        if p->return_type == &null && p->body_kind == Declarations::FnBodyKind::Expr
-            || s->return_type == &null && s->body_kind == Declarations::FnBodyKind::Expr {
+        if self._return_unwritten(p) || self._return_unwritten(s) {
             return ""
         }
 
@@ -2572,8 +2570,8 @@ pub class RedeclMerge {
         if self._is_conversion(a) && self._is_conversion(b) {
             var *ra? = self._return_canonical(a)
             var *rb? = self._return_canonical(b)
-            if a->body_kind != Declarations::FnBodyKind::Expr
-                && b->body_kind != Declarations::FnBodyKind::Expr
+            if !self._return_unwritten(a)
+                && !self._return_unwritten(b)
                 && ra != &null
                 && rb != &null
                 && canon_unqual(ra) != canon_unqual(self._alpha_ret(a, b, rb)) {
@@ -2754,10 +2752,7 @@ pub class RedeclMerge {
                           a:   *Declarations::FunctionDecl,
                           b:   *Declarations::FunctionDecl,
                           sub: *Substitution) -> bool {
-        // expr body return type isnt inferred yet, same skip as
-        // _check_return_agrees
-        if a->body_kind != Declarations::FnBodyKind::Expr
-            && b->body_kind != Declarations::FnBodyKind::Expr {
+        if !self._return_unwritten(a) && !self._return_unwritten(b) {
             var *ra? = self._return_canonical(a)
             var *rb? = self._return_canonical(b)
             if ra == &null || rb == &null {
@@ -3561,14 +3556,7 @@ pub class RedeclMerge {
                                  const name: string,
                                  prev:       *Declarations::FunctionDecl,
                                  cur:        *Declarations::FunctionDecl) {
-        // An expr-bodied function's return type is INFERRED and does not
-        // exist until TypeInference, which runs after R. Its null means
-        // "not yet knowable", not "void", so there is nothing to compare.
-        if prev->body_kind == Declarations::FnBodyKind::Expr {
-            return
-        }
-
-        if cur->body_kind == Declarations::FnBodyKind::Expr {
+        if self._return_unwritten(prev) || self._return_unwritten(cur) {
             return
         }
 
@@ -3657,6 +3645,13 @@ pub class RedeclMerge {
     priv static fn _is_cxx_ref(c: *Type) -> bool {
         var *u? = canon_unqual(c)
         return u != &null && (isa<CXXLValueRefType>(u) || isa<CXXRValueRefType>(u))
+    }
+
+    /// `f` is `= expr` with no written return type: it is inferred by
+    /// TypeInference, which runs after R, so its null is "not yet knowable"
+    /// and not "void", and there is nothing to compare.
+    priv fn _return_unwritten(self, f: *Declarations::FunctionDecl) -> bool {
+        return f->body_kind == Declarations::FnBodyKind::Expr && f->return_type == &null
     }
 
     priv fn _return_canonical(self, f: *Declarations::FunctionDecl) -> *Type? {
