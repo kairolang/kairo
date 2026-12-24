@@ -798,7 +798,7 @@ extend EmitIR {
         var ef_loops   = self._ef_loops
         var pf_depth   = self._pf_depth
         var ns_init    = self._ns_init
-        var for_init   = self._in_for_init
+        var *for_init? = self._for_init
         var deduced    = self._deduced_args
         var in_head    = self._req_in_head
         var *ci_fn?    = self._ci_fn
@@ -812,7 +812,7 @@ extend EmitIR {
         self._ef_loops     = 0
         self._pf_depth     = 0
         self._ns_init      = false
-        self._in_for_init  = false
+        self._for_init     = &null
         self._deduced_args = false
         self._req_in_head  = false
         // a carried local is the closure's own copy in here (_capture_list), no slot
@@ -829,7 +829,7 @@ extend EmitIR {
         self._ef_loops     = ef_loops
         self._pf_depth     = pf_depth
         self._ns_init      = ns_init
-        self._in_for_init  = for_init
+        self._for_init     = for_init
         self._deduced_args = deduced
         self._req_in_head  = in_head
         self._ci_fn        = ci_fn

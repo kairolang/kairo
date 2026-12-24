@@ -209,7 +209,9 @@ pub class UnitLowering derives ASTWriter<UnitLowering> {
             ),
         )
 
-        return self.synth.stmt_expr(call, &stmts, call->type_)
+        var *se = self.synth.stmt_expr(call, &stmts, call->type_)
+        cast<StmtExpr>(se)->unit_after = true
+        return se
     }
 
     /// What a statement takes whole through `(...)` and `unsafe`: neither

@@ -170,6 +170,9 @@ fn arms() {
 fn tries() {
     ck("try", head(try may(1).trim() catch => "", n(1)), 41)
     ck("try left", head(try may(9).trim() catch => mk()[0..3], n(1)), 4)
+    ck("try part", head(try may(1)[0..24] catch => "", n(1)), 25)
+    ck("try part left", head(try may(9)[0..24] catch => mk().trim()[0..24], n(1)), 25)
+    ck("try in an arm", head(try may(9) catch => try may(8) catch => mk()[0..24], n(1)), 25)
 }
 
 fn texts() {
