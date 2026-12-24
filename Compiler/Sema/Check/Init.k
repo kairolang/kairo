@@ -472,23 +472,27 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
                          e,
                      )->fields)
                      else => &cast<AnonInitializerExpr>(e)->fields
-        var fs = Substitution(self.sc).omitted_fields(e, rd)
-        for var i: usize = 0; i < fs.size(); ++i {
-            var *f  = fs[i]
-            var fnm = self.sc->ctx->get_spelling(f->name)
+        var left: [*FieldDecl]
+        var whys: [string]
+        for f in Substitution(self.sc).omitted_fields(e, rd) {
             var why = Substitution(self.sc).why_omitted_field_has_no_default(
                 e->type_,
                 f,
             )
 
-            if why.is_empty() {
-                continue
+            if !why.is_empty() {
+                left.push(f)
+                whys.push(why)
             }
+        }
 
+        for var i: usize = 0; i < left.size(); ++i {
+            var *f  = left[i]
+            var fnm = self.sc->ctx->get_spelling(f->name)
             var b = self.sc->diag->report(
                 DiagID::SC371E,
                 e->range.start,
-                f"this initializer leaves out field '{fnm}' of '{self._tu.str(e->type_)}', which then needs a default, and {why}",
+                f"this initializer leaves out field '{fnm}' of '{self._tu.str(e->type_)}', which then needs a default, and {whys[i]}",
             )
 
             b.first(e->range)
@@ -497,9 +501,12 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
             var none = given->is_empty()
             var at = if (none) => (e->range.end.with_offset(-1))
                      else => given->get(given->size() - 1)->range.end
+            // several fix-its at one place in empty braces: each is right alone
+            // and beside the others, in any order
+            var sep = if (left.size() > 1) => ", " else => ""
             b.insert(
                 at,
-                if (none) => (f"{dot}{fnm}: ...") else => f", {dot}{fnm}: ...",
+                if (none) => (f"{dot}{fnm}: ...{sep}") else => f", {dot}{fnm}: ...",
                 f"give '{fnm}' a value",
             )
 

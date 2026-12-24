@@ -1988,64 +1988,12 @@ pub class <T: type> OperatorTyping {
             }
         }
 
-        // `x in xs` with xs a dependent record (`v in self` in `class <T>
-        // Bag`): a viable `op in` taking x is found as on any record. C++ has
-        // no `in`, so it cannot be left to clang. One that takes no argument
-        // (`[T]`'s iteration) is no membership test, and the use defers.
-        if k == TokenKind::KwIn
-            && self._is_dependent(rt)
-            && self.dyn()->tu.record_decl(rt) != &null {
-            var in_found         = false
-            var in_args: [*Expr]
-            in_args.push(n->lhs)
-            var *in_t? = self.resolve_user_op(
-                n,
-                TokenKind::KwIn,
-                TokenKind::TkUnknown,
-                n->rhs,
-                rt,
-                lt,
-                in_args,
-                -1,
-                "op in",
-                &in_found,
-                true,
-            )
-
-            if in_found {
-                return in_t
-            }
-
-            // No `op in` is declared at all, member or free: the instance
-            // would reach clang with an `in` token, so it is the concrete
-            // form's error.
-            var in_cands: [*Decl]
-            var in_frees: [*Decl]
-            self._gather(
-                DeclName::op_name(TokenKind::KwIn, TokenKind::TkUnknown),
-                rt,
-                lt,
-                -1,
-                &in_cands,
-                &in_frees,
-            )
-
-            if in_cands.size() == 0 && in_frees.size() == 0 {
-                self.dyn()->fail(
-                    n,
-                    DiagID::SC066E,
-                    f"'in' needs an 'op in' on '{self.dyn()->tu.str(rt)}' taking a '{self.dyn()->tu.str(lt)}'",
-                )
-
-                return &null
-            }
-        }
-
         var own_op  = self._is_own_op(k)
         var bounded = own_op && self._bounded(lt)
         // clang has no `in` and no `??` so an instance cannot answer them.
-        // `x in xs` is xs's own (a T has what its bounds declare), and a
-        // left side that is never null is the whole `??`
+        // `x in xs` is xs's own (a T has what its bounds declare, a
+        // `Bag<T>` what Bag does), and a left side that is never null is
+        // the whole `??`
         var settled = k == TokenKind::KwIn && self._never_null(rt)
             || k == TokenKind::OpQuestionQuestion && self._never_null(lt)
         // `[T; 4]` declares no operator: its slice view's apply, found below

@@ -1294,7 +1294,8 @@ priv fn same_method_shape(tu:       *TypeUtil,
 /// `out_open` is set when some base's methods cannot be read here (a type
 /// parameter, an unresolved or imported base): a null result then does not
 /// prove that no base declares the method. `finals`: the nearest `final`
-/// method instead, virtual or not.
+/// method that has a slot to lock instead; one that is not virtual itself
+/// and has no virtual above it has none, and `m` overrides another base's.
 pub fn overridden_at(tu:       *TypeUtil,
                      cd:       *Declarations::ClassDecl,
                      m:        *Declarations::FunctionDecl,
@@ -1314,6 +1315,9 @@ pub fn overridden_at(tu:       *TypeUtil,
     var seen = llvm::DenseSet<u64>()
     var todo = llvm::SmallVector<*Type, 2>()
     var sub  = Substitution(tu->sc)
+    // Instances walked. A base cycle whose arguments grow (SC002E) has no
+    // last one.
+    var instances: usize = 0
     for var i: usize = 0; i < cd->derives_list.size(); ++i {
         var *e = cd->derives_list.get(i)
         if is_null_addr(e) || is_null_addr(e->base) || e->base->canonical == &null {
@@ -1347,7 +1351,11 @@ pub fn overridden_at(tu:       *TypeUtil,
             *out_open = true
         }
 
-        if !seen.insert(unwrap!(d) as usize as u64).second {
+        // Each instance is a base of its own: `Sink<i32>` and `Sink<string>`
+        // declare two methods.
+        var generic = decl_generic_params(d).size() > 0
+        var key     = if (generic) => (bt as usize) else => unwrap!(d) as usize
+        if !seen.insert(key as u64).second {
             continue
         }
 
@@ -1356,8 +1364,12 @@ pub fn overridden_at(tu:       *TypeUtil,
             continue
         }
 
-        var generic = decl_generic_params(d).size() > 0
         if generic {
+            instances += 1
+            if instances > 64 {
+                break
+            }
+
             sub.bindings = []
             sub.packs    = []
             sub.bind_from_record(bt)
@@ -1395,6 +1407,10 @@ pub fn overridden_at(tu:       *TypeUtil,
             }
 
             if !same_method_shape(tu, m, b, nm, &sub, generic, loose) {
+                continue
+            }
+
+            if !slot && panic_overridden(tu, unwrap!(bc), b) == &null {
                 continue
             }
 

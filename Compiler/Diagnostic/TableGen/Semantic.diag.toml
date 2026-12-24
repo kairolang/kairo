@@ -1544,6 +1544,17 @@ group = "operators"
     let same = p1 == p2;   // error: no `op ==` on `P`
     ```
 
+    `x in y` asks the type of `y` for an `op in` that takes `x`. in a generic body `t?` and
+    `t ?? d` on a value `t` of a type parameter `T` are this error too: only a `T?` can be null, so
+    there is nothing to test, whatever the argument is.
+
+    ```kairo
+    struct Plain { x: i32 }
+    var has = 1 in plain;               // error: no `op in` on `Plain`
+    fn <T> pick(t: T, d: T) -> T { return t ?? d }    // error: a `T` is never null
+    fn <T> or(t: T?, d: T) -> T { return t ?? d }     // fine
+    ```
+
     a lane vector (`__builtin_f32x4` and the other builtin lane types) takes another operand of its
     own type, and a lane type has no `op` to declare. a scalar beside a lane vector is not
     broadcast, a vector of another lane type or count is not converted, and `==` on a nullable
@@ -1560,7 +1571,8 @@ group = "operators"
 
     ## how to fix
 
-    declare the matching `op` on the type, or convert the operands to types that have it.
+    declare the matching `op` on the type, or convert the operands to types that have it. where a
+    generic value may be null, take a `T?`.
     """
 
 [SC067]
@@ -8001,7 +8013,8 @@ group = "initialization"
     `const` field with no initializer is not an error at the record either: a
     brace initializer gives it its one value. Nothing can set it after that,
     so braces that leave it out are this error at the braces when its type
-    has no default or no value to assume.
+    has no default or no value to assume. The `const` fields of a record it
+    holds are judged by the same rule.
 
     ```kairo
     struct Node {
@@ -8122,7 +8135,8 @@ group = "classes"
     `virtual` and `override` mean nothing on it. a method with generic parameters of its own is one
     method for each argument list, and a slot holds one, so it is never virtual either. nor is a
     constructor or a method with no `self`, which have no object to dispatch on, or a method of an
-    interface, which the conforming type implements with a method of its own.
+    interface, which the conforming type implements with a method of its own. `static` excludes both
+    keywords: a method that takes `self` is not `static`.
 
     ```kairo
     virtual fn h() { }               // error: a free function
@@ -8135,6 +8149,7 @@ group = "classes"
         virtual fn <T> put(self, x: T) { }            // error: generic parameters of its own
         virtual fn Sink(self) { }                     // error: a constructor
         virtual fn count() -> i32 { return 0 }        // error: no `self`
+        virtual static fn size(self) -> i32 { return 0 }   // error: `static` and `virtual`
     }
 
     interface Named {

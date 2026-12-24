@@ -244,9 +244,7 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
 
         for var i: usize = 0; i < cd->methods.size(); ++i {
             var *m = cd->methods[i]
-            // One that takes no slot overrides nothing
-            // (_dispatch_without_slot reports the keyword on it).
-            if is_null_addr(m) || m->is_poisoned() || !self._slotless_kind(m).is_empty() {
+            if is_null_addr(m) || m->is_poisoned() {
                 continue
             }
 
@@ -255,6 +253,12 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
                 && m->is_method()
                 && cd->derives_list.size() > 0
             if !keyword && !can_override {
+                continue
+            }
+
+            // One that takes no slot overrides nothing
+            // (_dispatch_without_slot reports the keyword on it).
+            if !self._slotless_kind(m).is_empty() {
                 continue
             }
 
@@ -337,14 +341,6 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
 
         var *o? = if (f->semantic_dc != &null) => (unwrap!(f->semantic_dc)->owner_decl())
                        else => &null
-        var *oc? = dyn_cast_if_present<ClassDecl>(o)
-        // a `final` method that is not virtual itself and has no virtual
-        // above it has no slot to lock, `m` overrides some other base's
-        if f->abi != AbiKind::Virtual
-            && f->abi != AbiKind::Override
-            && (oc == &null || panic_overridden(&self._tu, unwrap!(oc), f) == &null) {
-            return false
-        }
 
         var nm = if (m->is_operator) => (f"op {OperatorFacts::symbol(m)}")
                  else => self._tu.decl_name(m)

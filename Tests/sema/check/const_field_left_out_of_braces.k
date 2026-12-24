@@ -68,6 +68,41 @@ fn accepted(p: *i32) -> i32 {
 
 fn main() -> i32 { return 0 }
 
+// A `const` number may be left out of the braces, and so may a `const` record
+// whose fields are such numbers. A part with no default is refused at any depth.
+struct Number { const n: i32  var x: i32 }
+struct Version { const major: i32  const minor: i32 }
+struct Release { const v: Version  var x: i32 }
+struct Outer { const r: Release  var x: i32 }
+struct Leaf { const n: i32  const p: *i32 }
+struct Middle { const n: i32  const q: Leaf }
+struct Deep { const f: Middle  var x: i32 }
+struct Moded { const n: i32  const m: Mode }
+struct Row { const f: [Moded; 2]  var x: i32 }
+struct <T> In { const v: T }
+struct <T> Out { const f: In<T>  var x: i32 }
+
+fn numbers() -> i32 {
+    var a = Number { x: 1 }
+    var b = Release { x: 1 }
+    var c = Outer { x: 1 }
+    var d = Out<i32> { x: 1 }
+    return a.x + b.x + c.x + d.x
+}
+
+fn nested() {
+    var a = Deep { x: 1 }
+    var b = Row { x: 1 }
+    var c = Out<bool> { x: 1 }
+}
+
+struct Pair { const b: bool  const c: bool }
+
+// Each fix-it of empty braces is right alone, and so are both together.
+fn empty() {
+    var a = Pair {}
+}
+
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
 // CHECK: const_field_left_out_of_braces.k:44:14: error [SC371E]: this initializer leaves out field 'f' of 'Safe', which then needs a default, and '*i32' is a safe pointer, which is never null, so it has no default
@@ -115,3 +150,18 @@ fn main() -> i32 { return 0 }
 // CHECK: const_field_left_out_of_braces.k:58:20: error [SC371E]: this initializer leaves out field 'f' of 'Flag', which then needs a default, and 'bool' has no zero state: a default would have to guess true or false
 // CHECK-NEXT: fix-it:"{{.*}}":{58:27-58:27}:", .f: ..."
 // CHECK-NEXT: const_field_left_out_of_braces.k:25:15: note [SC371N]: 'f' is declared here without an initializer; give it a value in the braces
+// CHECK: const_field_left_out_of_braces.k:94:13: error [SC371E]: this initializer leaves out field 'f' of 'Deep', which then needs a default, and 'Middle' has no default constructor: the implicit one cannot build field 'q', which has no initializer ('Leaf' has no default constructor: the implicit one cannot build field 'p', which has no initializer ('*i32' is a safe pointer, which is never null, so it has no default))
+// CHECK-NEXT: fix-it:"{{.*}}":{94:24-94:24}:", f: ..."
+// CHECK-NEXT: const_field_left_out_of_braces.k:79:15: note [SC371N]: 'f' is declared here without an initializer; give it a value in the braces
+// CHECK: const_field_left_out_of_braces.k:95:13: error [SC371E]: this initializer leaves out field 'f' of 'Row', which then needs a default, and 'Moded' has no default constructor: the implicit one cannot build field 'm', which has no initializer ('Mode' is an enum with payloads, so no variant is its default)
+// CHECK-NEXT: fix-it:"{{.*}}":{95:23-95:23}:", f: ..."
+// CHECK-NEXT: const_field_left_out_of_braces.k:81:14: note [SC371N]: 'f' is declared here without an initializer; give it a value in the braces
+// CHECK: const_field_left_out_of_braces.k:96:13: error [SC371E]: this initializer leaves out field 'f' of 'Out<bool>', which then needs a default, and 'In<bool>' has no default constructor: the implicit one cannot build field 'v', which has no initializer ('bool' has no zero state: a default would have to guess true or false)
+// CHECK-NEXT: fix-it:"{{.*}}":{96:29-96:29}:", f: ..."
+// CHECK-NEXT: const_field_left_out_of_braces.k:83:18: note [SC371N]: 'f' is declared here without an initializer; give it a value in the braces
+// CHECK: const_field_left_out_of_braces.k:103:13: error [SC371E]: this initializer leaves out field 'b' of 'Pair', which then needs a default, and 'bool' has no zero state: a default would have to guess true or false
+// CHECK-NEXT: fix-it:"{{.*}}":{103:19-103:19}:"b: ..., "
+// CHECK-NEXT: const_field_left_out_of_braces.k:99:15: note [SC371N]: 'b' is declared here without an initializer; give it a value in the braces
+// CHECK: const_field_left_out_of_braces.k:103:13: error [SC371E]: this initializer leaves out field 'c' of 'Pair', which then needs a default, and 'bool' has no zero state: a default would have to guess true or false
+// CHECK-NEXT: fix-it:"{{.*}}":{103:19-103:19}:"c: ..., "
+// CHECK-NEXT: const_field_left_out_of_braces.k:99:30: note [SC371N]: 'c' is declared here without an initializer; give it a value in the braces

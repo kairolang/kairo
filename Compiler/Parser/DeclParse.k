@@ -623,15 +623,16 @@ pub class <T: type> DeclParse {
 
     /// leading modifiers consumed before the decl keyword.
     struct LeadMods {
-        var abi:         Declarations::AbiKind
-        var is_final:    bool                     = false
-        var any:         bool                     = false ///< true if any modifier was consumed.
-        var fn_mods:     Declarations::FnModifier ///< leading `inline`/`eval`, folded into fd->modifiers.
-        var is_const_fn: bool                     = false ///< leading `const` before `fn`: FunctionDecl::is_const_fn.
-        var const_range: SourceRange ///< that `const`, for the fix-it that removes it.
-        var abi_range:   SourceRange ///< the last `static` / `virtual` / `override`: FunctionDecl::abi_at.
-        var final_range: SourceRange ///< `final`, for the fix-it that removes it from a struct or union.
-        var range:       SourceRange
+        var abi:          Declarations::AbiKind
+        var is_final:     bool                     = false
+        var any:          bool                     = false ///< true if any modifier was consumed.
+        var fn_mods:      Declarations::FnModifier ///< leading `inline`/`eval`, folded into fd->modifiers.
+        var is_const_fn:  bool                     = false ///< leading `const` before `fn`: FunctionDecl::is_const_fn.
+        var const_range:  SourceRange ///< that `const`, for the fix-it that removes it.
+        var abi_range:    SourceRange ///< the last `static` / `virtual` / `override`: FunctionDecl::abi_at.
+        var static_range: SourceRange ///< `static`, for the fix-it that removes it beside `virtual` or `override`.
+        var final_range:  SourceRange ///< `final`, for the fix-it that removes it from a struct or union.
+        var range:        SourceRange
     }
 
     /// `requires <expr>` after a declaration head, or null when there is
@@ -868,13 +869,14 @@ pub class <T: type> DeclParse {
     /// its keyword still on the cursor.
     priv fn _consume_leading_modifiers(self, require_decl_head: bool = true) -> Self::LeadMods {
         var m = Self::LeadMods{}
-        m.abi         = Declarations::AbiKind::None
-        m.is_final    = false
-        m.any         = false
-        m.fn_mods     = Declarations::FnModifier::None
-        m.is_const_fn = false
-        m.abi_range   = SourceRange::invalid()
-        m.final_range = SourceRange::invalid()
+        m.abi          = Declarations::AbiKind::None
+        m.is_final     = false
+        m.any          = false
+        m.fn_mods      = Declarations::FnModifier::None
+        m.is_const_fn  = false
+        m.abi_range    = SourceRange::invalid()
+        m.static_range = SourceRange::invalid()
+        m.final_range  = SourceRange::invalid()
 
         var start = self._cur_range()
         m.range = start
@@ -883,9 +885,17 @@ pub class <T: type> DeclParse {
 
         while true {
             if self.dyn()->check(TokenKind::KwStatic) && to_fn {
-                m.abi       = Declarations::AbiKind::Static
-                m.abi_range = self._cur_range()
-                m.any       = true
+                // in either order `virtual` is the one kept, and SC375E
+                // names it: _refuse_static_dispatch on a method with a
+                // `self`, CallConvCheck on one with none
+                m.static_range = self._cur_range()
+                if m.abi != Declarations::AbiKind::Virtual
+                    && m.abi != Declarations::AbiKind::Override {
+                    m.abi       = Declarations::AbiKind::Static
+                    m.abi_range = m.static_range
+                }
+
+                m.any = true
                 self.dyn()->advance()
                 continue
             }
@@ -2550,6 +2560,10 @@ pub class <T: type> DeclParse {
             ).first(start)->emit()
         }
 
+        if has_self_param {
+            self._refuse_static_dispatch(lead)
+        }
+
         // function modifiers: volatile unsafe eval async final panic inline
         // (a trailing `const` is diagnosed there; it is spelled `const self`)
         self._parse_fn_modifiers(fd)
@@ -3581,6 +3595,26 @@ pub class <T: type> DeclParse {
                 break
             }
         }
+    }
+
+    /// `static` beside `virtual` or `override` on a method that takes
+    /// `self`: the two exclude each other, and the method keeps the one
+    /// that `self` agrees with.
+    priv fn _refuse_static_dispatch(self, lead: *Self::LeadMods) {
+        if !lead->static_range.is_valid() || lead->abi == Declarations::AbiKind::Static {
+            return
+        }
+
+        var kw = if (lead->abi == Declarations::AbiKind::Virtual) => ("virtual") else => "override"
+        var b = self.dyn()->diag->report(
+            DiagID::SC375E,
+            lead->static_range.start,
+            f"a method cannot be both 'static' and '{kw}'; one that takes 'self' is not 'static'",
+        )
+
+        b.first(lead->static_range)
+        b.remove(lead->static_range, "remove 'static'")
+        self.dyn()->emit_repaired(&b)
     }
 
     /// diagnoses the C++-style trailing `fn f(self) const` and consumes it.

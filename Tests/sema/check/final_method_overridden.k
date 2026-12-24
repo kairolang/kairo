@@ -55,6 +55,39 @@ class OpenCxx derives CxxBase {
     override fn open(self) -> i32 { return 5 }
 }
 
+// A `final` with no slot in the first base does not answer for the second.
+class Loose {
+    final fn run(self) -> i32 { return 1 }
+    final fn stop(self) -> i32 { return 1 }
+}
+
+class Run {
+    virtual fn run(self) -> i32 { return 2 }
+    virtual fn stop(self) -> i32 { return 2 }
+}
+
+class Fixed derives Run {
+    final override fn run(self) -> i32 { return 3 }
+}
+
+class Both derives Loose, Fixed {
+    override fn run(self) -> i32 { return 4 }
+    // CHECK: final_method_overridden.k:[[@LINE-1]]:5: error [SC001E]: 'Both::run' cannot override 'Fixed::run', which is 'final'
+    override fn stop(self) -> i32 { return 4 }
+}
+
+// Two instances of one generic base are two bases, each with its own method.
+class <T> Sink {
+    final virtual fn put(self, x: T) -> i32 { return 1 }
+    virtual fn take(self, x: T) -> i32 { return 1 }
+}
+
+class Sinks derives Sink<i32>, Sink<string> {
+    fn put(self, x: string) -> i32 { return 2 }
+    // CHECK: final_method_overridden.k:[[@LINE-1]]:5: error [SC001E]: 'Sinks::put' cannot override 'Sink::put', which is 'final'
+    override fn take(self, x: string) -> i32 { return 2 }
+}
+
 fn main() -> i32 { return 0 }
 
 // --- lit wiring -----------------------------------------------------------

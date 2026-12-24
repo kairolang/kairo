@@ -18,6 +18,13 @@ class Shape {
     override fn kept() -> i32 { return 1 }
     // CHECK: virtual_without_object.k:[[@LINE-1]]:5: error [SC375E]: 'kept' cannot be 'override': a method with no 'self' is never virtual and overrides nothing
 
+    static virtual fn first() -> i32 { return 1 }
+    // CHECK: virtual_without_object.k:[[@LINE-1]]:5: error [SC375E]: 'first' cannot be 'virtual': a method with no 'self' is never virtual and overrides nothing
+    // CHECK: fix-it:"{{.*}}":{[[@LINE-2]]:12-[[@LINE-2]]:19}:""
+    virtual static fn second() -> i32 { return 1 }
+    // CHECK: virtual_without_object.k:[[@LINE-1]]:5: error [SC375E]: 'second' cannot be 'virtual': a method with no 'self' is never virtual and overrides nothing
+    // CHECK: fix-it:"{{.*}}":{[[@LINE-2]]:5-[[@LINE-2]]:12}:""
+
     virtual fn area(const self) -> i32 { return self.a }
     static fn count() -> i32 { return 1 }
     virtual fn op finally(self) { }

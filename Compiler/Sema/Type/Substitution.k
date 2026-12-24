@@ -233,6 +233,9 @@ pub class Substitution {
     /// `_unset_prefix`.
     priv var _leave_unset:  bool   = false
     priv var _unset_prefix: string = ""
+    /// The walk is of a `const` field braces leave out, so a `const` field
+    /// inside it is judged by _why_const_left_out too.
+    priv var _const_left_out: bool = false
 
     fn Substitution(self) { }
 
@@ -3122,8 +3125,9 @@ pub class Substitution {
                 continue
             }
 
-            var fnm = self.sc->ctx->get_spelling(f->name)
-            if f->storage == StorageClass::Const {
+            var fnm      = self.sc->ctx->get_spelling(f->name)
+            var is_const = f->storage == StorageClass::Const
+            if is_const && !self._const_left_out {
                 return f"'{nm}' has no default constructor: the implicit one cannot give const field '{fnm}' a value, and it has no initializer"
             }
 
@@ -3135,7 +3139,12 @@ pub class Substitution {
                 self._unset_prefix = pre.copy() + fnm + "."
             }
 
-            var fw = self._why_field_through(of, rd, f, depth + 1)
+            var fw = if (is_const) => (self._why_const_left_out(
+                         of,
+                         f,
+                         depth + 1,
+                     ))
+                     else => self._why_field_through(of, rd, f, depth + 1)
             self._unset_prefix = pre.copy()
             if !fw.is_empty() && self._leave_unset && !self.tu.is_tuple_decl(rd) {
                 var *st? = self._field_through(of, f)
@@ -3231,12 +3240,7 @@ pub class Substitution {
         }
 
         if f->storage == StorageClass::Const {
-            return if (self._built_from_nothing(f)) => (self._why_no_default(
-                       self._field_through(of, f),
-                       0,
-                       true,
-                   ))
-                   else => ""
+            return self._why_const_left_out(of, f, 0)
         }
 
         var w = self._why_field_through(canon_unqual(of), rd, f, 0)
@@ -3248,6 +3252,21 @@ pub class Substitution {
         // first read is delayed init's error (MoveCheck)
         var *st? = self._field_through(of, f)
         return if (st != &null && self.can_leave_unset(st)) => ("") else => w
+    }
+
+    /// Why braces may not leave out `const` field `f` of the record type
+    /// `of`: its type has no default. One answer for a field of the braces'
+    /// own record and for one as deep inside a `const` field they leave out.
+    priv fn _why_const_left_out(self, of: *Type?, f: *FieldDecl, depth: u32) -> string {
+        if !self._built_from_nothing(f) {
+            return ""
+        }
+
+        var was = self._const_left_out
+        self._const_left_out = true
+        var w = self._why_no_default(self._field_through(of, f), depth, true)
+        self._const_left_out = was
+        return w
     }
 
     /// `f` is an instance field with no initializer of any kind, which the
