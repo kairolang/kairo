@@ -8,10 +8,15 @@
 ///   it are re-checked, and the snapshot it writes is installed as a run's
 ///   is (finish_index).
 ///
+///   At most LIVE_MAX_CHILDREN entries hold a worker; another takes the
+///   worker of the entry used least recently that has nothing in flight or
+///   due. That entry goes on answering from its last snapshot and gets a
+///   worker again when it is next run.
+///
 ///   A process per run (Workers.k start_index) stays the fallback and the
-///   crash boundary: for an entry past LIVE_MAX_CHILDREN or one no project
-///   lists, for the revision a worker died or timed out on, and for the rest
-///   of a session in which it keeps dying.
+///   crash boundary: for an entry that finds no worker to take or one no
+///   project lists, for the revision a worker died or timed out on, and while a
+///   worker that keeps dying has its restarts spent (RestartBudget).
 ///
 ///   A BUFFER THAT DOES NOT PARSE is not a run of any kind. Its text is sent
 ///   to the worker to be TRIED AND NOT KEPT (`aside`, Index/LiveWorker.k): a
@@ -35,6 +40,7 @@
 
 
 ffi "c" import "kals_io.h"
+ffi "c" import "stdlib.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "llvm/ADT/StringRef.h"
 ffi "c++" import "llvm/Support/Program.h"
@@ -118,27 +124,84 @@ extend Server {
         return n
     }
 
-    /// Is entry `ei` analysed by a live worker? A project's entries only,
-    /// the first LIVE_MAX_CHILDREN of them to ask: a file checked on its
-    /// own is small, and a process for it costs nothing to keep correct.
+    /// Is entry `ei` analysed by a live worker? A project's entries only:
+    /// a file checked on its own is small, and a process for it costs
+    /// nothing to keep correct. An entry that has no slot takes one here.
     fn live_takes(self, ei: usize) -> bool {
         if (!self.live_on) || self.entries[ei].adhoc || self.entries[ei].entry.is_empty() {
             return false
         }
 
         var k = self.live_of(ei)
-        if k != usize::MAX {
-            return !self.lives[k].failed
+        if k == usize::MAX {
+            var c = LiveChild()
+            c.entry = self.entries[ei].entry.copy()
+            self.lives.push(c)
+            k = self.lives.size() - 1
         }
 
-        if self.lives.size() >= LIVE_MAX_CHILDREN {
+        if self.lives[k].failed || self.lives[k].restarts.out_of(LIVE_MAX_RESTARTS) {
             return false
         }
 
-        var c = LiveChild()
-        c.entry = self.entries[ei].entry.copy()
-        self.lives.push(c)
+        if !self.lives[k].held {
+            self.lives[k].held = self.live_free_slot_(ei)
+        }
+
+        return self.lives[k].held
+    }
+
+    /// Whether there is a slot for entry `ei`'s worker, stopping one if
+    /// need be: of those with nothing in flight whose entry has nothing
+    /// due, the one used least recently. An entry with work due is about to
+    /// use its worker, and taking it would have the two take each other's
+    /// at every change to a file both read, each time a whole check.
+    fn live_free_slot_(self, ei: usize) -> bool {
+        var held:   usize = 0
+        var victim: usize = usize::MAX
+        for var k: usize = 0; k < self.lives.size(); ++k {
+            if !self.lives[k].held {
+                continue
+            }
+
+            held += 1
+            if (!self.lives[k].sent.is_empty())
+                || (!self.lives[k].asks.is_empty())
+                || self.live_due_(k) {
+                continue
+            }
+
+            if (victim == usize::MAX) || (self.lives[k].used < self.lives[victim].used) {
+                victim = k
+            }
+        }
+
+        if held < LIVE_MAX_CHILDREN {
+            return true
+        }
+
+        // Not before the taker may run: the worker would be stopped for
+        // one that only waits.
+        if (victim == usize::MAX) || (!self.can_start(ei)) {
+            return false
+        }
+
+        self.trace("live worker taken from entry=" + self.lives[victim].entry)
+        self.live_stop_(victim)
+        self.lives[victim].held = false
         return true
+    }
+
+    /// Whether the entry of child `k` has a run due or in flight.
+    fn live_due_(const self, k: usize) -> bool {
+        for var i: usize = 0; i < self.entries.size(); ++i {
+            if (self.entries[i].entry == self.lives[k].entry)
+                && (self.entries[i].dirty || self.entries[i].running) {
+                return true
+            }
+        }
+
+        return false
     }
 
     /// Requests of child `k` whose first answer has not come.
@@ -181,6 +244,7 @@ extend Server {
 
         if pid < 0 {
             self.lives[k].failed = true
+            self.lives[k].held   = false
             self.say(
                 MSG_LOG,
                 "live index worker unavailable here: " + self.entries[ei].entry + " is analysed by a process per run",
@@ -194,6 +258,9 @@ extend Server {
         self.lives[k].pid        = pid
         self.lives[k].steps      = 0
         self.lives[k].base_rss   = -1
+        self.lives[k].drained    = 0
+        self.lives[k].drains     = 0
+        self.lives[k].plateau    = 0
         self.lives[k].sent.clear()
         self.lives[k].t        = Transport()
         self.lives[k].t.fd_in  = from_child
@@ -333,6 +400,7 @@ extend Server {
             return false
         }
 
+        self.lives[k].used = a.id
         self.lives[k].asks.push(a.copy())
         self.trace(f"live completion sent id={a.id} " + path)
         return true
@@ -564,6 +632,7 @@ extend Server {
         self.entries[ei].live_changed.clear()
         self.entries[ei].dirty   = false
         self.entries[ei].running = true
+        self.lives[k].used       = s.id
         self.lives[k].sent.push(s.copy())
         self.trace(
             f"live send entry={self.entries[ei].entry} rev={s.rev} id={s.id}",
@@ -578,14 +647,17 @@ extend Server {
     fn live_lost(self, k: usize, const why: string) {
         var entry = self.lives[k].entry.copy()
         self.live_stop_(k)
-        self.lives[k].restarts += 1
         self.lives[k].skip_once = true
         self.trace("live worker " + why + " entry=" + entry)
-        if self.lives[k].restarts >= LIVE_MAX_RESTARTS {
-            self.lives[k].failed = true
+        if self.lives[k].restarts.lose(LIVE_MAX_RESTARTS) {
+            // live_takes sends every run to a process from here, so there
+            // is none left to skip once the budget is forgiven, and the
+            // slot is another entry's to use.
+            self.lives[k].skip_once = false
+            self.lives[k].held      = false
             self.say(
                 MSG_WARNING,
-                "live index worker keeps failing: " + entry + " is analysed by a process per run for the rest of the session",
+                f"live index worker keeps failing: {entry} is analysed by a process per run until {RESTART_FORGIVE_MS / 60000} minutes pass without a failure",
             )
         }
 
@@ -757,6 +829,13 @@ extend Server {
             return
         }
 
+        // A whole check is no drain.
+        if d.get_str(d.root, RP_MODE) == "full" {
+            self.lives[k].drained = 0
+        } else {
+            self.lives[k].drained += d.get_int(d.root, RP_RECHECKED)
+        }
+
         // A slice's snapshot is a file of its own; a slice that changed
         // nothing a snapshot holds sends none.
         var out = d.get_str(d.root, RP_OUT)
@@ -918,8 +997,10 @@ extend Server {
 
         // Recycled between requests once it has grown: a re-check keeps
         // the trees it replaced (Tuning.k).
-        var rss: i64 = unsafe kals_child_rss_mb(self.lives[k].pid)
-        if (self.lives[k].base_rss < 0) || (j.l_mode == "full") {
+        var rss = self.live_rss_(k)
+        // The first check's size and no later one: a whole check inside the
+        // worker is growth, not a new baseline.
+        if self.lives[k].base_rss < 0 {
             self.lives[k].base_rss = rss
         }
 
@@ -931,11 +1012,68 @@ extend Server {
             f"live done entry={self.lives[k].entry} id={id} mode={j.l_mode} rechecked={j.l_rechecked} pending={pending} rss={rss} MB retired={rfi} trees {rmb} MB",
         )
 
+        if !self.lives[k].sent.is_empty() {
+            return
+        }
+
+        // What a drain over much of the graph leaves is what the worker
+        // will hold after every such drain: the first few set the plateau.
+        var drained = self.lives[k].drained
+        self.lives[k].drained = 0
+        if (self.lives[k].drains < LIVE_WIDE_DRAINS)
+            && (drained > 0)
+            && ((drained * 100) >= (d.get_int(d.root, RP_FILES) * LIVE_WIDE_DRAIN_PCT)) {
+            self.lives[k].drains += 1
+            if rss > self.lives[k].plateau {
+                self.lives[k].plateau = rss
+            }
+        }
+
         if (rss > 0)
-            && self.lives[k].sent.is_empty()
             && (rss > (((self.lives[k].base_rss * LIVE_RSS_FACTOR_PCT) / 100) + LIVE_RSS_SLACK_MB)) {
             self.live_recycle_(k, ei)
         }
+    }
+
+    /// The resident MB past which child `k` is restarted while the editor is
+    /// quiet: it has grown past what its wide drains left. Meaningful once
+    /// LIVE_WIDE_DRAINS of them were seen.
+    fn live_idle_limit_(const self, k: usize) -> i64 {
+        var margin = (self.lives[k].base_rss * LIVE_RSS_IDLE_GROWTH_PCT) / 100
+        return self.lives[k].plateau + margin + LIVE_RSS_SLACK_MB
+    }
+
+    /// Child `k`'s resident size in MB, -1 where unknown.
+    /// KALS_DEBUG_LIVE_RSS_MB (`a,b,...`, a test knob) scripts it: the nth
+    /// answer that leaves nothing in flight reads the nth number, and every
+    /// one past the end the last.
+    fn live_rss_(self, k: usize) -> i64 {
+        var unsafe *env = getenv(r"KALS_DEBUG_LIVE_RSS_MB")
+        if env == &null {
+            return unsafe kals_child_rss_mb(self.lives[k].pid)
+        }
+
+        if !self.lives[k].sent.is_empty() {
+            return self.lives[k].rss
+        }
+
+        var spec = string(unsafe ((env as unsafe *const u8) as *const u8))
+        var at          = self.lives[k].scripted
+        var seen: usize = 0
+        var mb:   i64   = 0
+        for var i: usize = 0; i < spec.size(); ++i {
+            if spec.data()[i] != (',' as u8) {
+                mb = (mb * 10) + ((spec.data()[i] - 48) as i64)
+            } else if seen == at {
+                break
+            } else {
+                seen += 1
+                mb = 0
+            }
+        }
+
+        self.lives[k].scripted += 1
+        return mb
     }
 
     /// The states of an aside result, in order, comma-joined (`partial`,
@@ -1071,10 +1209,14 @@ extend Server {
         // Not shown as progress: nothing the user asked for is waiting.
         self.entries[ei].slow = false
         var ran = self.entries[ei].ran
+        // Nobody used the entry: it is no more recent than it was.
+        var used = self.lives[k].used
         if self.live_send(ei) && (self.live_waiting_(k) > 0) {
             self.entries[ei].running = running
             self.entries[ei].dirty   = dirty
         }
+
+        self.lives[k].used = used
 
         self.entries[ei].slow = slow
         self.entries[ei].ran  = ran
@@ -1088,14 +1230,14 @@ extend Server {
         var now = now_ms()
         for var k: usize = 0; k < self.lives.size(); ++k {
             // Grown, and the editor quiet: restart it now, while nobody
-            // waits for it (Tuning.k, LIVE_RSS_IDLE_PCT).
+            // waits for it (Tuning.k, LIVE_RSS_IDLE_GROWTH_PCT).
             if (self.lives[k].pid >= 0)
                 && self.lives[k].sent.is_empty()
                 && (self.lives[k].rss > 0)
-                && (self.lives[k].base_rss > 0)
+                && (self.lives[k].drains >= LIVE_WIDE_DRAINS)
                 && ((now - self.last_change_ms) > LIVE_IDLE_RECYCLE_MS)
                 && ((now - self.lives[k].last_ms) > LIVE_IDLE_RECYCLE_MS)
-                && (self.lives[k].rss > (((self.lives[k].base_rss * LIVE_RSS_IDLE_PCT) / 100) + LIVE_RSS_SLACK_MB)) {
+                && (self.lives[k].rss > self.live_idle_limit_(k)) {
                 for var i: usize = 0; i < self.entries.size(); ++i {
                     if (self.entries[i].entry == self.lives[k].entry)
                         && (!self.entries[i].dirty)

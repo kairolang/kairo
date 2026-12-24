@@ -66,8 +66,16 @@ pub const SYNTAX_SERVER_MAX_RSS_MB: i64 = 400
 pub const SYNTAX_SERVER_TIMEOUT_MS: i64 = 5000
 
 /// Deaths or timeouts of the syntax worker after which the server stops
-/// restarting it and uses a process per pass for the rest of the session.
+/// restarting it and uses a process per pass, until RESTART_FORGIVE_MS
+/// passes without one.
 pub const SYNTAX_SERVER_MAX_RESTARTS: u64 = 8
+
+/// A worker (the syntax worker, or an entry's live worker) that has gone
+/// this long without dying or hanging has its earlier failures forgotten:
+/// a bad hour of editing does not leave the rest of a long session on a
+/// process per run. Shorter: a worker that dies on one text is tried again
+/// sooner; longer: fewer of those restarts.
+pub const RESTART_FORGIVE_MS: i64 = 600000
 
 /// The largest debounce an editor may ask for: a typo in the option must not
 /// switch analysis off.
@@ -165,8 +173,10 @@ pub const BRIDGE_INCLUDE_MAX_READS: usize = 4000
 /// Entries that may hold a live index worker at once. Each is a whole
 /// checked graph kept resident (about 4 GB for a 400-file graph), where a
 /// per-run worker gives its memory back when it exits. An entry past the
-/// cap is analysed by a process per run, as with the option off. Higher:
-/// more entries answer an edit in place; lower: less resident memory.
+/// cap takes the worker of the entry used least recently that is idle, at
+/// the price of one whole check, and is analysed by a process per run only
+/// when none is idle. Higher: more entries answer an edit in place; lower:
+/// less resident memory.
 pub const LIVE_MAX_CHILDREN: usize = 2
 
 /// A live worker is restarted, between requests, once its resident size
@@ -189,7 +199,8 @@ pub const LIVE_RSS_SLACK_MB:   i64 = 256
 pub const LIVE_TIMEOUT_MS: i64 = 300000
 
 /// Deaths or timeouts of an entry's live worker after which the entry is
-/// analysed by a process per run for the rest of the session.
+/// analysed by a process per run, until RESTART_FORGIVE_MS passes without
+/// one.
 pub const LIVE_MAX_RESTARTS: u64 = 4
 
 /// How long a live request waits for the syntax pass's verdict on a changed
@@ -227,13 +238,20 @@ pub const LIVE_ASK_TIMEOUT_MS: i64 = 10000
 /// re-checked; lower: an edit pre-empts sooner.
 pub const LIVE_SLICE_FILES: usize = 4
 
-/// Below LIVE_RSS_FACTOR_PCT a live worker that has grown this much is
-/// restarted too, but only once the editor has been quiet for
+/// Below LIVE_RSS_FACTOR_PCT a live worker is restarted too when it has
+/// grown past its plateau, once the editor has been quiet for
 /// LIVE_IDLE_RECYCLE_MS: the restart's whole check then runs while nobody
-/// is typing, and the next edit finds a worker that is already warm. Lower
-/// percentage: less memory held, a restart at more pauses.
-pub const LIVE_RSS_IDLE_PCT:    i64 = 130
-pub const LIVE_IDLE_RECYCLE_MS: i64 = 4000
+/// is typing, and the next edit finds a worker that is already warm. The
+/// plateau is the largest size left by the worker's first LIVE_WIDE_DRAINS
+/// wide drains, a drain being wide when it re-checked at least
+/// LIVE_WIDE_DRAIN_PCT of the graph's files; a restart at a size the next
+/// such drain brings back gains nothing. Grown: over the plateau by
+/// LIVE_RSS_IDLE_GROWTH_PCT of the first check's size plus the slack.
+/// Before the plateau is known, only LIVE_RSS_FACTOR_PCT restarts.
+pub const LIVE_WIDE_DRAINS:         u32 = 3
+pub const LIVE_WIDE_DRAIN_PCT:      i64 = 25
+pub const LIVE_RSS_IDLE_GROWTH_PCT: i64 = 15
+pub const LIVE_IDLE_RECYCLE_MS:     i64 = 4000
 
 /// Whether the live worker re-checks the editor's open buffers (and what
 /// they import) before the rest of the queue. Off: the queue is drained in

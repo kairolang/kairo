@@ -5,7 +5,7 @@
 fn main() -> i32 { return 0 }
 
 // --- lit wiring -----------------------------------------------------------
-// REQUIRES: long-tests
+// REQUIRES: system-linux, long-tests
 // RUN: python3 %S/inputs/wide_graph.py %lsp_dev %kals 850 200 | %FileCheck %s
 // CHECK: first check settled: yes
 // CHECK-NEXT: leaf edit re-checks at most 3 files: yes

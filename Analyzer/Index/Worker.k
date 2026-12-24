@@ -100,6 +100,12 @@ fn worker_us() -> i64 {
     return d.count() as i64
 }
 
+/// A declaration table the live worker keeps, and the step that walked it.
+pub struct KeptTable {
+    var block: string = ""
+    var seq:   u64    = 0
+}
+
 /// runs the indexer over each wanted TU as Sema finishes checking it.
 pub class IndexObserver derives SemaObserver {
     /// Files to index: an absolute path prefix, and paths named outright (the
@@ -143,21 +149,18 @@ pub class IndexObserver derives SemaObserver {
     /// KEPT, by path, and replaced when the file is walked again, instead
     /// of joined into `out` / `rest`. The process outlives a check, and a
     /// re-check walks only the files it re-checked.
-    pub var keep:        bool     = false
-    pub var kept_paths:  [string]
-    pub var kept_blocks: [string]
+    pub var keep: bool             = false
+    pub var kept: {string: string}
 
     /// The declaration tables (Tables.k), one per Kairo file of the graph,
     /// the library's too: comma-joined for a run; for the live worker kept
     /// by path, each with the step that walked it (`seq`, which the worker
     /// sets before a step), so a snapshot carries the ones its reader has
     /// not got (LiveWorker.k).
-    pub var tables:      string   = ""
-    pub var table_count: usize    = 0
-    pub var seq:         u64      = 0
-    pub var t_paths:     [string]
-    pub var t_blocks:    [string]
-    pub var t_seq:       [u64]
+    pub var tables:      string              = ""
+    pub var table_count: usize               = 0
+    pub var seq:         u64                 = 0
+    pub var t_kept:      {string: KeptTable}
 
     /// What the walks of one check share (Snapshot.k, ScopeFacts).
     pub var facts: ScopeFacts
@@ -319,17 +322,7 @@ pub class IndexObserver derives SemaObserver {
             return
         }
 
-        for var i: usize = 0; i < self.t_paths.size(); ++i {
-            if self.t_paths[i] == path {
-                self.t_blocks[i] = table.copy()
-                self.t_seq[i]    = self.seq
-                return
-            }
-        }
-
-        self.t_paths.push(path.copy())
-        self.t_blocks.push(table.copy())
-        self.t_seq.push(self.seq)
+        self.t_kept[path] = KeptTable { block: table.copy(), seq: self.seq }
     }
 
     priv fn finish_(self, walker: *IndexWalker) {
@@ -347,15 +340,7 @@ pub class IndexObserver derives SemaObserver {
         self.write_us += t2 - t1
         self.keep_table_(wpath, table)
         if self.keep {
-            for var i: usize = 0; i < self.kept_paths.size(); ++i {
-                if self.kept_paths[i] == wpath {
-                    self.kept_blocks[i] = w.out.copy()
-                    return
-                }
-            }
-
-            self.kept_paths.push(wpath.copy())
-            self.kept_blocks.push(w.out.copy())
+            self.kept[wpath] = w.out.copy()
             return
         }
 

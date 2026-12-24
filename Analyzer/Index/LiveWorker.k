@@ -111,6 +111,7 @@ import Index::Snapshot::{
 import Index::Worker::{
     DiagCollector,
     IndexObserver,
+    KeptTable,
     write_target_names,
 }
 import Index::WorkerKeys::*
@@ -144,23 +145,13 @@ fn live_us() -> i64 {
 /// the list (live_aside_copy).
 const ASIDE_EXIT_UNSETTLED: i32 = 3
 
-fn live_has(list: *const [string], const s: string) -> bool {
-    for var i: usize = 0; i < list->size(); ++i {
-        if (*list)[i] == s {
-            return true
-        }
-    }
-
-    return false
-}
-
 /// One request, or several joined (LiveReq::join).
 class LiveReq {
     pub var id:         i64      = -1
     pub var out:        string   = ""
     pub var open_paths: [string]
     pub var open_files: [string]
-    pub var changed:    [string]
+    pub var changed:    {string}
     pub var progress:   string   = ""
     /// Buffers tried and not kept, the files their texts are in, where the
     /// copy writes what it found, and how that went ("" when none was asked
@@ -190,20 +181,22 @@ class LiveState {
 
     /// The files of the graph, as the last step left it, and the module.k
     /// files read for a pin (LiveCheck::files counts the graph's alone).
-    pub var deps: [string]
+    pub var deps: {string}
 
     /// Files the last whole check left without rows, or with a part of
     /// them, for syntax errors in the text it read (the observer's lists,
     /// as a run's snapshot names them). Only a whole check does that: a
     /// re-check in place takes no file that does not parse.
-    pub var unchecked: [string]
-    pub var partial:   [string]
+    pub var unchecked: {string}
+    pub var partial:   {string}
 
     /// Each owner's diagnostics as rendered rows, comma-joined (an owner is
     /// the file whose check delivered them; "" is the driver). Rendered
     /// when the owner is checked and never again: a kept row's positions
     /// are in text that a later edit of ANOTHER file may have replaced.
-    pub var d_owner: [string]
+    /// `d_at` maps an owner to its slot of `d_rows` and `d_count`; a slot
+    /// stays, empty when the owner has no diagnostic, until a whole check.
+    pub var d_at:    {string: usize}
     pub var d_rows:  [string]
     pub var d_count: [usize]
 
@@ -223,43 +216,42 @@ struct LiveInbox {
     var gone: *[i64]     ///< the asks cancelled, by id
 }
 
-/// Renders the diagnostics of `owners` (all of them when `all`) into the
-/// state's per-owner rows.
+/// Empties the slot of `owner` and returns the rows it held.
+fn live_empty_slot(st: *LiveState, const owner: string) -> string {
+    var at = st->d_at.get(owner)
+    if at == null {
+        return ""
+    }
+
+    var k           = *at
+    var was: string = st->d_rows[k].copy()
+    st->d_rows[k]  = ""
+    st->d_count[k] = 0
+    return was
+}
+
+/// Renders the diagnostics of the step's owners (`owners` and the driver; all
+/// of them when `all`) into the state's per-owner slots. No other owner's
+/// rows are read.
 ///
 /// ### Returns
 /// whether any row of those owners is another than it was.
-fn live_render(st: *LiveState, live: *LiveCheck, all: bool, owners: *const [string]) -> bool {
-    var *fd?           = live->file_diags()
-    var before: string = ""
-    for var i: usize = 0; i < st->d_owner.size(); ++i {
-        if all || st->d_owner[i].is_empty() || live_has(owners, st->d_owner[i]) {
-            before += st->d_owner[i].copy() + "\n" + st->d_rows[i] + "\n"
-        }
-    }
+fn live_render(st: *LiveState, live: *LiveCheck, all: bool, owners: *const {string}) -> bool {
+    var *fd? = live->file_diags()
 
+    // What each of the step's owners had. The driver's own are few and located
+    // outside every re-checked file (LiveCheck refuses a refresh otherwise):
+    // rendered again every step.
+    var was: {string: string}
     if all {
-        st->d_owner.clear()
+        st->d_at.clear()
         st->d_rows.clear()
         st->d_count.clear()
     } else {
-        var ko: [string]
-        var kr: [string]
-        var kc: [usize]
-        for var i: usize = 0; i < st->d_owner.size(); ++i {
-            // The driver's own are few and located outside every re-checked
-            // file (LiveCheck refuses a refresh otherwise): rendered again.
-            if st->d_owner[i].is_empty() || live_has(owners, st->d_owner[i]) {
-                continue
-            }
-
-            ko.push(st->d_owner[i].copy())
-            kr.push(st->d_rows[i].copy())
-            kc.push(st->d_count[i])
+        was[""] = live_empty_slot(st, "")
+        for const owner in *owners {
+            was[owner] = live_empty_slot(st, owner)
         }
-
-        st->d_owner = ko.copy()
-        st->d_rows  = kr.copy()
-        st->d_count = kc.copy()
     }
 
     if fd == &null || live->ci() == &null {
@@ -274,8 +266,7 @@ fn live_render(st: *LiveState, live: *LiveCheck, all: bool, owners: *const [stri
     }
 
     for var i: usize = 0; i < fd->diags.size(); ++i {
-        var owner: string = fd->owners[i].copy()
-        if (!all) && (!owner.is_empty()) && (!live_has(owners, owner)) {
+        if (!all) && (!(fd->owners[i] in was)) {
             continue
         }
 
@@ -286,35 +277,37 @@ fn live_render(st: *LiveState, live: *LiveCheck, all: bool, owners: *const [stri
             continue
         }
 
-        var slot = usize::MAX
-        for var k: usize = 0; k < st->d_owner.size(); ++k {
-            if st->d_owner[k] == owner {
-                slot = k
-                break
-            }
-        }
-
-        if slot == usize::MAX {
-            st->d_owner.push(owner.copy())
+        var at = st->d_at.get(fd->owners[i])
+        if at == null {
+            st->d_at[fd->owners[i]] = st->d_rows.size()
             st->d_rows.push(col->out.copy())
             st->d_count.push(1)
         } else {
-            st->d_rows[slot] += ","
-            st->d_rows[slot] += col->out
-            st->d_count[slot] += 1
+            // An emptied slot has no row to put a comma after.
+            var k = *at
+            if st->d_count[k] > 0 {
+                st->d_rows[k] += ","
+            }
+
+            st->d_rows[k] += col->out
+            st->d_count[k] += 1
         }
     }
 
-    // The kept owners come first and in their old order, so the owners
-    // asked for are compared in the order they were rendered in both times.
-    var after: string = ""
-    for var i: usize = 0; i < st->d_owner.size(); ++i {
-        if all || st->d_owner[i].is_empty() || live_has(owners, st->d_owner[i]) {
-            after += st->d_owner[i].copy() + "\n" + st->d_rows[i] + "\n"
+    if all {
+        return true
+    }
+
+    // Every owner rendered above is in `was`.
+    for (const *owner, *rows) in was {
+        var at  = st->d_at.get(*owner)
+        var now = if (at == null) => ("") else => (st->d_rows[*at].copy())
+        if now != *rows {
+            return true
         }
     }
 
-    return before != after
+    return false
 }
 
 /// The snapshot as the per-run worker writes it (Worker.k, worker_main),
@@ -337,18 +330,25 @@ fn live_snapshot(st:    *LiveState,
     var narrow         = live->files <= WIDE_INDEX_LIMIT // as a run counts (Worker.k)
     var files:  string = ""
     var nfiles: usize  = 0
-    for var pass: usize = 0; pass < 2; ++pass {
-        for var i: usize = 0; i < obs->kept_paths.size(); ++i {
-            var named = live_has(names, obs->kept_paths[i])
-            // Buffers first, as a run's observer writes them.
-            if (pass == 0) != named {
-                continue
+    // Buffers first, as a run's observer writes them; a wide graph's snapshot
+    // looks up its buffers and reads no other file's rows.
+    var named: {string}
+    for const n in *names {
+        named.insert(n.copy())
+        var block = obs->kept.get(n)
+        if block != null {
+            if nfiles > 0 {
+                files += ","
             }
 
-            if (!named)
-                && ((!narrow)
-                    || st->root.is_empty()
-                    || (!obs->kept_paths[i].starts_with(st->root))) {
+            files += *block
+            nfiles += 1
+        }
+    }
+
+    if narrow && (!st->root.is_empty()) {
+        for (const *path, *block) in obs->kept {
+            if (*path in named) || (!path->starts_with(st->root)) {
                 continue
             }
 
@@ -356,14 +356,14 @@ fn live_snapshot(st:    *LiveState,
                 files += ","
             }
 
-            files += obs->kept_blocks[i]
+            files += *block
             nfiles += 1
         }
     }
 
     var diags: string = ""
     var nd:    usize  = 0
-    for var i: usize = 0; i < st->d_owner.size(); ++i {
+    for var i: usize = 0; i < st->d_count.size(); ++i {
         if st->d_count[i] == 0 {
             continue
         }
@@ -383,8 +383,8 @@ fn live_snapshot(st:    *LiveState,
     w.field_bool(SK_WIDE, narrow)
     var tables: string = ""
     var nt:     usize  = 0
-    for var i: usize = 0; i < obs->t_paths.size(); ++i {
-        if obs->t_seq[i] <= have {
+    for const *table in obs->t_kept.values() {
+        if table->seq <= have {
             continue
         }
 
@@ -392,7 +392,7 @@ fn live_snapshot(st:    *LiveState,
             tables += ","
         }
 
-        tables += obs->t_blocks[i]
+        tables += table->block
         nt += 1
     }
 
@@ -423,22 +423,22 @@ fn live_snapshot(st:    *LiveState,
     w.field_raw(SK_DIAGNOSTICS, "[" + diags + "]")
     w.key(SK_DEPS)
     w.begin_array()
-    for var k: usize = 0; k < st->deps.size(); ++k {
-        w.str(st->deps[k])
+    for const d in st->deps {
+        w.str(d)
     }
 
     w.end_array()
     w.key(SK_UNCHECKED)
     w.begin_array()
-    for var k: usize = 0; k < st->unchecked.size(); ++k {
-        w.str(st->unchecked[k])
+    for const u in st->unchecked {
+        w.str(u)
     }
 
     w.end_array()
     w.key(SK_PARTIAL)
     w.begin_array()
-    for var k: usize = 0; k < st->partial.size(); ++k {
-        w.str(st->partial[k])
+    for const u in st->partial {
+        w.str(u)
     }
 
     w.end_array()
@@ -452,13 +452,13 @@ fn live_snapshot(st:    *LiveState,
     w.field_int(SK_LAYOUT_US, obs->layout_us)
     w.field_int(SK_RENDER_US, st->render_us)
     var row_bytes: usize = 0
-    for var i: usize = 0; i < obs->kept_blocks.size(); ++i {
-        row_bytes += obs->kept_blocks[i].size()
+    for const *block in obs->kept.values() {
+        row_bytes += block->size()
     }
 
     var table_bytes: usize = 0
-    for var i: usize = 0; i < obs->t_blocks.size(); ++i {
-        table_bytes += obs->t_blocks[i].size()
+    for const *table in obs->t_kept.values() {
+        table_bytes += table->block.size()
     }
 
     var diag_bytes: usize = 0
@@ -531,11 +531,7 @@ fn live_take(box: *LiveInbox) {
 
         var c = d.first(d.get(d.root, RQ_CHANGED))
         while c != json_none() {
-            var p = d.str(c)
-            if !live_has(const &r->changed, p) {
-                r->changed.push(p.copy())
-            }
-
+            r->changed.insert(d.str(c).copy())
             c = d.next(c)
         }
 
@@ -568,9 +564,9 @@ fn live_step(st: *LiveState, live: *LiveCheck, obs: *IndexObserver, r: *LiveReq,
 
     // The buffers: one whose text is not the one held is a change, whether
     // the server said so or not.
-    var changed: [string]
-    for var k: usize = 0; k < r->changed.size(); ++k {
-        changed.push(r->changed[k].copy())
+    var changed: {string}
+    for const c in r->changed {
+        changed.insert(c.copy())
     }
 
     for var k: usize = 0; k < r->open_paths.size(); ++k {
@@ -608,9 +604,7 @@ fn live_step(st: *LiveState, live: *LiveCheck, obs: *IndexObserver, r: *LiveReq,
             live->set_overlay(r->open_paths[k], text)
         }
 
-        if !live_has(const &changed, r->open_paths[k]) {
-            changed.push(r->open_paths[k].copy())
-        }
+        changed.insert(r->open_paths[k].copy())
     }
 
     // A buffer the editor closed: the disk's text again, which is a change
@@ -618,7 +612,7 @@ fn live_step(st: *LiveState, live: *LiveCheck, obs: *IndexObserver, r: *LiveReq,
     var hp: [string]
     var ht: [string]
     for var h: usize = 0; h < st->held_paths.size(); ++h {
-        if live_has(const &r->open_paths, st->held_paths[h]) {
+        if st->held_paths[h] in r->open_paths {
             hp.push(st->held_paths[h].copy())
             ht.push(st->held_texts[h].copy())
             continue
@@ -627,9 +621,7 @@ fn live_step(st: *LiveState, live: *LiveCheck, obs: *IndexObserver, r: *LiveReq,
         live->clear_overlay(st->held_paths[h])
         var disk: string = ""
         if (!LinkFS::read(st->held_paths[h], &disk)) || (disk != st->held_texts[h]) {
-            if !live_has(const &changed, st->held_paths[h]) {
-                changed.push(st->held_paths[h].copy())
-            }
+            changed.insert(st->held_paths[h].copy())
         }
     }
 
@@ -645,7 +637,7 @@ fn live_step(st: *LiveState, live: *LiveCheck, obs: *IndexObserver, r: *LiveReq,
     var full                = false
     var mode:      string   = "refresh"
     var why:       string   = "nothing changed"
-    var rechecked: [string]
+    var rechecked: {string}
     if !st->checked {
         if (!live->check()) || (live->ci() == &null) {
             live_fail(
@@ -666,22 +658,20 @@ fn live_step(st: *LiveState, live: *LiveCheck, obs: *IndexObserver, r: *LiveReq,
         // and was not open when its file was last checked) is checked
         // again to be walked.
         for var k: usize = 0; k < r->open_paths.size(); ++k {
-            if live_has(const &st->deps, r->open_paths[k])
-                && (!live_has(const &obs->kept_paths, r->open_paths[k]))
-                && (!live_has(const &changed, r->open_paths[k])) {
-                changed.push(r->open_paths[k].copy())
+            if (r->open_paths[k] in st->deps) && (!(r->open_paths[k] in obs->kept)) {
+                changed.insert(r->open_paths[k].copy())
             }
         }
 
-        for var k: usize = 0; k < changed.size(); ++k {
+        for const path in changed {
             // A file the graph does not hold: nothing of the result reads
             // it (a file that an import now FINDS is found by that
             // importer's own edit, or by the entry's next full check).
-            if (!live_has(const &st->deps, changed[k])) && (live->errors == 0) {
+            if (!(path in st->deps)) && (live->errors == 0) {
                 continue
             }
 
-            if !live->replace_file(changed[k]) {
+            if !live->replace_file(path) {
                 live_fail(
                     t,
                     r->id,
@@ -701,10 +691,7 @@ fn live_step(st: *LiveState, live: *LiveCheck, obs: *IndexObserver, r: *LiveReq,
             }
 
             for var q: usize = 0; q < live->rechecked.size(); ++q {
-                var name: string = live->rechecked[q].copy()
-                if !live_has(const &rechecked, name) {
-                    rechecked.push(name.copy())
-                }
+                rechecked.insert(live->rechecked[q].copy())
             }
         }
     }
@@ -840,7 +827,7 @@ fn live_aside_copy(st: *LiveState, live: *LiveCheck, obs: *IndexObserver, r: *Li
         var text: string = ""
         whys.push("")
         if stopped
-            || (!live_has(const &st->deps, r->aside_paths[k]))
+            || (!(r->aside_paths[k] in st->deps))
             || (!LinkFS::read(r->aside_files[k], &text)) {
             states.push(AS_NONE.copy())
             continue
@@ -899,14 +886,13 @@ fn live_aside_copy(st: *LiveState, live: *LiveCheck, obs: *IndexObserver, r: *Li
             continue
         }
 
-        for var i: usize = 0; i < obs->kept_paths.size(); ++i {
-            if obs->kept_paths[i] == r->aside_paths[k] {
-                if !files.is_empty() {
-                    files += ","
-                }
-
-                files += obs->kept_blocks[i]
+        var block = obs->kept.get(r->aside_paths[k])
+        if block != null {
+            if !files.is_empty() {
+                files += ","
             }
+
+            files += *block
         }
     }
 
@@ -928,7 +914,7 @@ fn live_aside_copy(st: *LiveState, live: *LiveCheck, obs: *IndexObserver, r: *Li
                 owner = unwrap!(live->ci())->sm()->get_filename(fd->diags[i]->loc)
             }
 
-            if !live_has(const &r->aside_paths, owner) {
+            if !(owner in r->aside_paths) {
                 continue
             }
 
@@ -971,7 +957,7 @@ fn live_finish(st:         *LiveState,
                full_in:    bool,
                const mode: string,
                const why:  string,
-               rechecked:  *const [string],
+               rechecked:  *const {string},
                bg:         bool,
                const out:  string,
                t0:         i64) {
@@ -992,81 +978,43 @@ fn live_finish(st:         *LiveState,
         st->deps.clear()
         var gf = live->graph_files()
         for *f in gf {
-            st->deps.push(f->copy())
+            st->deps.insert(f->copy())
         }
 
         // Rows of a file the graph does not hold.
-        var kp: [string]
-        var kb: [string]
-        for var i: usize = 0; i < obs->kept_paths.size(); ++i {
-            if live_has(const &st->deps, obs->kept_paths[i]) {
-                kp.push(obs->kept_paths[i].copy())
-                kb.push(obs->kept_blocks[i].copy())
-            }
-        }
+        obs->kept.retain(
+            fn (path: *const string, block: *string) -> bool {
+                return *path in st->deps
+            },
+        )
 
-        obs->kept_paths  = kp.copy()
-        obs->kept_blocks = kb.copy()
-        var tp: [string]
-        var tb: [string]
-        var ts: [u64]
-        for var i: usize = 0; i < obs->t_paths.size(); ++i {
-            if live_has(const &st->deps, obs->t_paths[i]) {
-                tp.push(obs->t_paths[i].copy())
-                tb.push(obs->t_blocks[i].copy())
-                ts.push(obs->t_seq[i])
-            }
-        }
+        obs->t_kept.retain(
+            fn (path: *const string, table: *KeptTable) -> bool {
+                return *path in st->deps
+            },
+        )
 
-        obs->t_paths  = tp.copy()
-        obs->t_blocks = tb.copy()
-        obs->t_seq    = ts.copy()
         st->unchecked.clear()
         st->partial.clear()
     }
 
     // A file this step left unchecked has no rows: the ones kept for it
     // are of a text it does not have. One it re-checked whole is whole.
-    var up: [string]
-    var pp: [string]
-    for var i: usize = 0; i < st->unchecked.size(); ++i {
-        if !live_has(rechecked, st->unchecked[i]) {
-            up.push(st->unchecked[i].copy())
-        }
-    }
-
-    for var i: usize = 0; i < st->partial.size(); ++i {
-        if !live_has(rechecked, st->partial[i]) {
-            pp.push(st->partial[i].copy())
-        }
+    for const done in *rechecked {
+        st->unchecked.swap_remove(done)
+        st->partial.swap_remove(done)
     }
 
     for var i: usize = 0; i < obs->unchecked.size(); ++i {
-        if !live_has(const &up, obs->unchecked[i]) {
-            up.push(obs->unchecked[i].copy())
-        }
+        st->unchecked.insert(obs->unchecked[i].copy())
     }
 
     for var i: usize = 0; i < obs->partial.size(); ++i {
-        if !live_has(const &pp, obs->partial[i]) {
-            pp.push(obs->partial[i].copy())
-        }
+        st->partial.insert(obs->partial[i].copy())
     }
 
-    st->unchecked = up.copy()
-    st->partial   = pp.copy()
-    if !st->unchecked.is_empty() {
-        var kp: [string]
-        var kb: [string]
-        for var i: usize = 0; i < obs->kept_paths.size(); ++i {
-            if !live_has(const &st->unchecked, obs->kept_paths[i]) {
-                kp.push(obs->kept_paths[i].copy())
-                kb.push(obs->kept_blocks[i].copy())
-            }
-        }
-
-        obs->kept_paths  = kp.copy()
-        obs->kept_blocks = kb.copy()
+    for const u in st->unchecked {
+        obs->kept.swap_remove(u)
     }
 
     var t1          = live_us()
@@ -1077,8 +1025,8 @@ fn live_finish(st:         *LiveState,
     // Did this step re-check a buffer the editor holds? Its rows changed
     // with no edit of its own: the server asks the editor to draw it again.
     var touched = false
-    for var k: usize = 0; k < rechecked->size(); ++k {
-        if live_has(const &r->open_paths, (*rechecked)[k]) {
+    for const done in *rechecked {
+        if done in r->open_paths {
             touched = true
         }
     }
@@ -1161,10 +1109,9 @@ fn live_slice(st:   *LiveState,
     obs->unchecked.clear()
     obs->partial.clear()
     live->drain(LIVE_SLICE_FILES, prefer)
-    var rechecked: [string]
+    var rechecked: {string}
     for var q: usize = 0; q < live->rechecked.size(); ++q {
-        var name: string = live->rechecked[q].copy()
-        rechecked.push(name.copy())
+        rechecked.insert(live->rechecked[q].copy())
     }
 
     // A slice that could not be re-checked in place re-checked everything.

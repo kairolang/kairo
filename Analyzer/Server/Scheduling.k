@@ -18,6 +18,7 @@ ffi "c++" import "llvm/Support/Program.h"
 ffi "c++" import "optional"
 ffi "c++" import "string"
 ffi "c" import "kals_io.h"
+ffi "c" import "stdlib.h"
 ffi "c++" import "llvm/ADT/SmallVector.h"
 ffi "c++" import "chrono"
 
@@ -142,6 +143,42 @@ pub fn now_us() -> i64 {
     return d.count() as i64
 }
 
+/// A worker's deaths and timeouts, forgiven once RESTART_FORGIVE_MS pass
+/// without one (KALS_DEBUG_RESTART_FORGIVE_MS: a test's shorter wait). A
+/// restart for memory is not counted.
+pub class RestartBudget {
+    pub var spent:   u64 = 0
+    pub var last_ms: i64 = 0 ///< now_ms() of the last one counted
+
+    fn RestartBudget(self) = default
+
+    /// Counts one death; true when that spends `max`.
+    fn lose(self, max: u64) -> bool {
+        if self.quiet_() {
+            self.spent = 0
+        }
+
+        self.spent += 1
+        self.last_ms = now_ms()
+        return self.spent >= max
+    }
+
+    /// Whether `max` are spent and not yet forgiven.
+    fn out_of(const self, max: u64) -> bool {
+        return (self.spent >= max) && (!self.quiet_())
+    }
+
+    priv fn quiet_(const self) -> bool {
+        var        window = RESTART_FORGIVE_MS
+        var unsafe *env   = getenv(r"KALS_DEBUG_RESTART_FORGIVE_MS")
+        if env != &null {
+            window = atoll(env) as i64
+        }
+
+        return (now_ms() - self.last_ms) >= window
+    }
+}
+
 /// The persistent syntax worker's state (SyntaxChild::state).
 pub enum SynWorker derives u8 {
     NotRunning,
@@ -157,13 +194,13 @@ pub enum SynWorker derives u8 {
 pub class SyntaxChild {
     /// NotRunning -> Idle (spawned) or Failed; Idle -> Busy (a request
     /// sent); Busy -> Idle (answered) or, lost (EOF, a timeout), stopped
-    /// and spawned again or Failed past SYNTAX_SERVER_MAX_RESTARTS.
-    /// Failed is for the session: the per-process path takes every pass.
-    pub var state:    SynWorker = SynWorker::NotRunning
-    pub var pid:      i64       = -1 ///< Idle and Busy: the process
+    /// and spawned again, unless that spends its restart budget. Failed
+    /// (no pipes here) is for the session.
+    pub var state:    SynWorker     = SynWorker::NotRunning
+    pub var pid:      i64           = -1 ///< Idle and Busy: the process
     pub var t:        Transport ///< over its pipes (fd_in, fd_out)
-    pub var passes:   u64       = 0 ///< answers since it started: it is recycled (Tuning.k)
-    pub var restarts: u64       = 0 ///< deaths and timeouts: past the cap, the per-process path only
+    pub var passes:   u64           = 0 ///< answers since it started: it is recycled (Tuning.k)
+    pub var restarts: RestartBudget ///< spent: the per-process path only
 
     /// Busy only: the request in flight.
     pub var id:      i64    = 0  ///< its id
@@ -183,7 +220,7 @@ pub class SyntaxChild {
 
     /// No pipes on this platform, or it keeps dying.
     fn failed(const self) -> bool {
-        return self.state == SynWorker::Failed
+        return (self.state == SynWorker::Failed) || self.restarts.out_of(SYNTAX_SERVER_MAX_RESTARTS)
     }
 }
 
@@ -304,18 +341,26 @@ pub class LiveAsk {
     }
 }
 
-/// A live index worker (`kals --worker --index-server`, LiveIndex.k): one
-/// process holding one entry's checked graph.
+/// An entry's live index worker (`kals --worker --index-server`,
+/// LiveIndex.k): one process holding the entry's checked graph. The record
+/// outlives the process, so an entry whose worker another entry takes keeps
+/// its restart budget.
 pub class LiveChild {
-    pub var entry:    string    = ""    ///< the entry file it holds
-    pub var pid:      i64       = -1    ///< -1: not running
-    pub var t:        Transport         ///< over its pipes
-    pub var steps:    u64       = 0     ///< answers since it started
-    pub var restarts: u64       = 0     ///< deaths and timeouts
-    pub var failed:   bool      = false ///< no pipes here, or it keeps dying: a process per run
-    pub var base_rss: i64       = -1    ///< resident MB after its first check
-    pub var rss:      i64       = -1    ///< resident MB after its last answer
-    pub var last_ms:  i64       = 0     ///< now_ms() of its last answer
+    pub var entry:    string        = ""    ///< the entry file it holds
+    pub var pid:      i64           = -1    ///< -1: not running
+    pub var t:        Transport             ///< over its pipes
+    pub var steps:    u64           = 0     ///< answers since it started
+    pub var restarts: RestartBudget         ///< spent: a process per run until forgiven
+    pub var failed:   bool          = false ///< no pipes here: a process per run
+    pub var held:     bool          = false ///< it holds one of the LIVE_MAX_CHILDREN slots
+    pub var used:     i64           = 0     ///< the id of the last request it was sent
+    pub var base_rss: i64           = -1    ///< resident MB after its first check
+    pub var rss:      i64           = -1    ///< resident MB after its last answer
+    pub var scripted: usize         = 0     ///< sizes read from KALS_DEBUG_LIVE_RSS_MB
+    pub var drained:  i64           = 0     ///< files re-checked in place since it was last idle
+    pub var drains:   u32           = 0     ///< wide drains seen, up to LIVE_WIDE_DRAINS
+    pub var plateau:  i64           = 0     ///< the largest resident MB after one of them
+    pub var last_ms:  i64           = 0     ///< now_ms() of its last answer
 
     /// The next run of the entry is a process: the worker died on, or
     /// could not take, the text as it stands.

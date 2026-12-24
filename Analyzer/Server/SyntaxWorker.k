@@ -164,17 +164,16 @@ extend Server {
         var path = self.syn.path.copy()
         var was  = self.syn.busy()
         self.syntax_stop()
-        self.syn.restarts += 1
+        var spent = self.syn.restarts.lose(SYNTAX_SERVER_MAX_RESTARTS)
         self.say(
             MSG_WARNING,
             "syntax worker " + why + ": restarted; this pass runs as a process",
         )
 
-        if self.syn.restarts >= SYNTAX_SERVER_MAX_RESTARTS {
-            self.syn.state = SynWorker::Failed
+        if spent {
             self.say(
                 MSG_WARNING,
-                "syntax worker keeps failing: a process per pass for the rest of the session",
+                f"syntax worker keeps failing: a process per pass until {RESTART_FORGIVE_MS / 60000} minutes pass without a failure",
             )
         } else {
             self.syntax_spawn() // now, so its start overlaps the fallback pass
