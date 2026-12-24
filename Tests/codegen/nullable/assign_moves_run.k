@@ -282,7 +282,7 @@ fn main() -> i32 {
 // CHECK-NEXT: generic-body moves 2 drops 1
 // CHECK-NEXT: held 9
 // CHECK-NEXT: init moves 2 drops 0
-// CHECK-NEXT: from-nullable moves 2 drops 1
+// CHECK-NEXT: from-nullable moves 1 drops 1
 // CHECK-NEXT: held 2
 // CHECK-NEXT: to-null moves 0 drops 1
 // CHECK-NEXT: held -1

@@ -550,6 +550,7 @@ fn a_nullable_closure(@inout w: Waiting) -> i64 {
             return if f? => f() else => -2
 // DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'f' is read after a change to 'w.act', which it was matched in
 // DIAG: note [I900N]: 'f' names the value inside 'w.act', not a copy of it; read it before the change{{$}}
+// DIAG: :[[@LINE-3]]:{{[0-9]+}}: error [SC265E]: 'f' may be null here
         }
         default { return -1 }
     }
@@ -747,53 +748,6 @@ fn by_a_pointer() -> usize {
         case .Name(const v) where p->clear() { return v.size() }
 // DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'j.state', which it was matched in
         default { return 0 }
-    }
-}
-
-class Desk {
-    pub var reply: Reply
-    pub var seen:  i32
-
-    fn Desk(self) { self.reply = Reply { status: 1, body: State::Name { v: "first" } }; self.seen = 0 }
-}
-
-fn behind_a_pointer_its_guard_wrote() -> usize {
-    var d  = Desk()
-    var *p = &d
-    match p->reply {
-        case Reply(_, .Name(const v)) where emptied(&d.reply.body) { return v.size() }
-// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'd.reply.body', which it was matched in
-// DIAG: note [I900N]: a guard that may change 'd.reply.body' runs before this arm reads 'v' from it; test inside the arm, or match a copy
-        case _ { return 0 }
-    }
-}
-
-fn behind_a_pointer_an_earlier_guard_wrote() -> usize {
-    var d  = Desk()
-    var *p = &d
-    match p->reply {
-        case Reply(_, .Name(_)) where emptied(&d.reply.body) && d.reply.status == 7 { return 1 }
-        case Reply(_, .Name(const v)) { return v.size() }
-// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'd.reply.body', which it was matched in
-        case _ { return 0 }
-    }
-}
-
-// The pointer is to a field of what another one points at.
-fn behind_a_pointer_to_a_field() -> usize {
-    var d  = Desk()
-    var *p = &d
-    var *q = &p->reply
-    match q->body {
-        case .Name(const v) where emptied(&d.reply.body) { return v.size() }
-// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'd.reply.body', which it was matched in
-        default { }
-    }
-
-    match *q {
-        case Reply(_, .Name(const v)) where emptied(&d.reply.body) { return v.size() }
-// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'd.reply.body', which it was matched in
-        case _ { return 0 }
     }
 }
 

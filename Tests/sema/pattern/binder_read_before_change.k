@@ -670,15 +670,7 @@ fn behind_a_pointer_a_guard_of_another_field() -> usize {
     }
 }
 
-fn behind_a_pointer_to_a_field() -> usize {
-    var d  = Desk()
-    var *p = &d
-    var *q = &p->reply
-    match q->body {
-        case .Name(const v) where counted(&d.seen) { d.seen = 4; return v.size() }
-        default { return 0 }
-    }
-}
+fn emptied(@inout s: State) -> bool { s = State::Done; return true }
 
 // `p` points at `b` where it is matched.
 fn a_pointer_given_another_value() -> usize {
@@ -689,6 +681,19 @@ fn a_pointer_given_another_value() -> usize {
     match p->reply {
         case Reply(1, .Name(const v)) { a.reply.body = State::Done; return v.size() }
         case Reply(_, .Name(const v)) where b.seen == 0 { a.reply.body = State::Done; return v.size() }
+        case Reply(_, .Name(const v)) where emptied(&a.reply.body) { return v.size() }
+        case _ { return 0 }
+    }
+}
+
+fn an_earlier_guard_at_the_place_a_pointer_left() -> usize {
+    var a  = Desk()
+    var b  = Desk()
+    var *p = &a
+    p = &b
+    match p->reply {
+        case Reply(_, .Name(_)) where emptied(&a.reply.body) && a.reply.status == 7 { return 1 }
+        case Reply(_, .Name(const v)) { return v.size() }
         case _ { return 0 }
     }
 }
