@@ -836,7 +836,9 @@ extend EmitIR {
     /// once, and joins it to the location and the condition as written in a
     /// stack buffer of the runtime's limit. That branch is a cold, noinline
     /// lambda: the buffer is in its frame, not the caller's, and the message
-    /// is never evaluated while the condition holds.
+    /// is never evaluated while the condition holds. A second lambda takes the
+    /// message as its argument, so the temporaries it points into are there
+    /// when its text is read.
     priv fn _assert(self, n: *RuntimeAssertStmt) {
         var *sm  = self._cg->ctx->sm
         var at   = f"kairo: assertion failed at {sm->program_location(n->range.start)}: "
@@ -866,14 +868,12 @@ extend EmitIR {
         self.emit(n->condition)
         self._cg->out()->spell(
             n->range,
-            ")) [&]() __attribute__((cold, noinline)) noexcept { const auto& __kairo_am = (",
+            ")) [&]() __attribute__((cold, noinline)) noexcept { [](const auto& __kairo_am) noexcept { ",
         )
 
-        self.emit(unwrap!(n->message))
-        var sd   = LangMembers::string_data(tw)
-        var sl   = LangMembers::string_size(tw)
-        var body = "); "
-        body += "const unsigned char* __kairo_ad = reinterpret_cast<const unsigned char*>(__kairo_am." + sd + "()); "
+        var sd = LangMembers::string_data(tw)
+        var sl = LangMembers::string_size(tw)
+        var body = "const unsigned char* __kairo_ad = reinterpret_cast<const unsigned char*>(__kairo_am." + sd + "()); "
         body += z.copy() + " __kairo_ak = __kairo_am." + sl + "(); "
         body += "unsigned char __kairo_ab[" + cap + "]; "
         body += z.copy() + " __kairo_an = sizeof(" + lit + ") - 1; "
@@ -883,8 +883,10 @@ extend EmitIR {
         body += "__kairo_ab[__kairo_an++] = 58; __kairo_ab[__kairo_an++] = 32; "
         body += "if (__kairo_ak > " + cap + " - __kairo_an) { __kairo_ak = " + cap + " - __kairo_an; } "
         body += "__builtin_memcpy(__kairo_ab + __kairo_an, __kairo_ad, __kairo_ak); __kairo_an += __kairo_ak; } "
-        body += "::" + exit + "(__kairo_ab, __kairo_an, " + f"{ABORT_EXIT_CODE}" + "); }();"
+        body += "::" + exit + "(__kairo_ab, __kairo_an, " + f"{ABORT_EXIT_CODE}" + "); }("
         self._cg->out()->spell(n->range, body)
+        self.emit(unwrap!(n->message))
+        self._cg->out()->spell(n->range, "); }();")
     }
 
     /// The weight written on one branch of `n`, as a BranchHint: the `if`'s

@@ -78,6 +78,7 @@ import AST::Node::Types::{
     FixedArrayType,
     FunctionPointerType,
     NullableType,
+    OpaqueFFIType,
     PointerType,
     TupleType,
 }
@@ -289,13 +290,14 @@ extend Speller {
     }
 
     /// `t` names a record nested in another type: a name only a complete
-    /// outer type declares. With `hidden`, only a private or protected one, or
-    /// one inside such a type, that the entities of the file `home` have no
-    /// friend's access to (EmitPlan::file_friends).
+    /// outer type declares. With `hidden`, only one that the body of `from`
+    /// cannot spell: a private or protected one, or one inside such a type,
+    /// whose record does not befriend `from` (befriends; null: nothing does),
+    /// or a C++ class no name reaches (_nameless).
     pub static fn names_nested(t:      *Type?,
-                               hidden: bool              = false,
-                               home:   *TranslationUnit? = null,
-                               depth:  u32               = 0) -> bool {
+                               hidden: bool = false,
+                               from:   *Declarations::FunctionDecl? = null,
+                               depth:  u32 = 0) -> bool {
         if t == &null || depth > 32 {
             return false
         }
@@ -306,42 +308,42 @@ extend Speller {
                 return Speller::names_nested(
                     cast<QualifiedType>(unwrap!(c))->inner,
                     hidden,
-                    home,
+                    from,
                     depth + 1,
                 )
             } case TypeKind::PointerType {
                 return Speller::names_nested(
                     cast<PointerType>(unwrap!(c))->pointee,
                     hidden,
-                    home,
+                    from,
                     depth + 1,
                 )
             } case TypeKind::CXXLValueRefType {
                 return Speller::names_nested(
                     cast<CXXLValueRefType>(unwrap!(c))->referee,
                     hidden,
-                    home,
+                    from,
                     depth + 1,
                 )
             } case TypeKind::CXXRValueRefType {
                 return Speller::names_nested(
                     cast<CXXRValueRefType>(unwrap!(c))->referee,
                     hidden,
-                    home,
+                    from,
                     depth + 1,
                 )
             } case TypeKind::FixedArrayType {
                 return Speller::names_nested(
                     cast<FixedArrayType>(unwrap!(c))->element,
                     hidden,
-                    home,
+                    from,
                     depth + 1,
                 )
             } case TypeKind::NullableType {
                 return Speller::names_nested(
                     cast<NullableType>(unwrap!(c))->inner,
                     hidden,
-                    home,
+                    from,
                     depth + 1,
                 )
             } case TypeKind::TupleType {
@@ -350,7 +352,7 @@ extend Speller {
                     if Speller::names_nested(
                         *tt->elements.get(i),
                         hidden,
-                        home,
+                        from,
                         depth + 1,
                     ) {
                         return true
@@ -363,7 +365,7 @@ extend Speller {
                 if Speller::names_nested(
                     ft->return_type,
                     hidden,
-                    home,
+                    from,
                     depth + 1,
                 ) {
                     return true
@@ -373,7 +375,7 @@ extend Speller {
                     if Speller::names_nested(
                         *ft->params.get(i),
                         hidden,
-                        home,
+                        from,
                         depth + 1,
                     ) {
                         return true
@@ -384,11 +386,11 @@ extend Speller {
             } case TypeKind::RecordType {
                 var *rt = cast<RecordType>(unwrap!(c))
                 if rt->outer != &null
-                    && (!hidden || Speller::names_nested(rt->outer, true, home, depth + 1)) {
+                    && (!hidden || Speller::names_nested(rt->outer, true, from, depth + 1)) {
                     return true
                 }
 
-                if Speller::_nested_decl(rt->decl, hidden, home) {
+                if Speller::_nested_decl(rt->decl, hidden, from) {
                     return true
                 }
 
@@ -396,7 +398,7 @@ extend Speller {
                     if Speller::names_nested(
                         *rt->args.get(i),
                         hidden,
-                        home,
+                        from,
                         depth + 1,
                     ) {
                         return true
@@ -404,15 +406,40 @@ extend Speller {
                 }
 
                 return false
+            } case TypeKind::OpaqueFFIType {
+                return hidden && Speller::_nameless(cast<OpaqueFFIType>(unwrap!(c))->text())
             } default {
                 return false
             }
         }
     }
 
+    /// `sp`, the text of an imported type Kairo has no declaration of
+    /// (TypeImport::spelling), is no spelling: a closure's and an unnamed
+    /// class's describes it, a long one is a key (TypeImport::opaque_key), and
+    /// a class declared in a function's body is the one name C++ prints
+    /// unrooted. A builtin's bare name (`std::nullptr_t`) counts too, which
+    /// costs nothing: its end shows nothing.
+    priv static fn _nameless(const sp: string) -> bool {
+        if "(lambda" in sp || "(unnamed" in sp || "(anonymous" in sp || "#" in sp {
+            return true
+        }
+
+        for var i: usize = 0; i < sp.size(); ++i {
+            var ch = sp.data()[i]
+            if !is_ident_char(ch) && ch != ':' as u8 {
+                return false
+            }
+        }
+
+        return !sp.starts_with("::")
+    }
+
     /// names_nested of the record `d` itself. An imported one counts only
     /// when `hidden`, whatever its access: its header declares its name.
-    priv static fn _nested_decl(d: *Decl?, hidden: bool, home: *TranslationUnit?) -> bool {
+    priv static fn _nested_decl(d:      *Decl?,
+                                hidden: bool,
+                                from:   *Declarations::FunctionDecl?) -> bool {
         if d == &null || !hidden && DeclFacts::decl_is_imported(d) {
             return false
         }
@@ -430,7 +457,7 @@ extend Speller {
                     || at->visibility == VisibilityKind::Protected
                     || at->visibility == VisibilityKind::None
                         && default_visibility_of(at) == VisibilityKind::Private)
-                    && (home == &null || DeclFacts::tu_of(dc) != home) {
+                    && !Speller::befriends(dc->owner_decl(), from) {
                 return true
             }
 
@@ -462,6 +489,38 @@ extend Speller {
         }
 
         return false
+    }
+
+    /// `f`, no member of a record or an extension, can be declared ahead of
+    /// a record that befriends it: no nested type stands in its signature. A
+    /// definition of a header's function has its declaration and every
+    /// parameter's type there already, and only the type it returns counts: a
+    /// friend line names it before the method's own scope.
+    pub static fn declared_ahead(f: *Declarations::FunctionDecl) -> bool {
+        if Speller::defines_foreign(f) {
+            return Speller::foreign_gap(f).is_empty() && !Speller::names_nested(f->return_type)
+        }
+
+        return !Speller::signature_nested(f)
+    }
+
+    /// The body of `f` reaches what record `d` keeps private, by `d`'s
+    /// friend lines (EmitPlan::file_friends): in `d`'s own file, a member of
+    /// any type, one of an extension scope `d` befriends (befriends_scope),
+    /// and a function declared_ahead.
+    pub static fn befriends(d: *Decl?, f: *Declarations::FunctionDecl?) -> bool {
+        if f == &null || Speller::tu_of(d) != Speller::tu_of(f) {
+            return false
+        }
+
+        var *x? = DeclFacts::decl_extension_of(f)
+        if x != &null {
+            return Speller::befriends_scope(d, unwrap!(x))
+        }
+
+        var *dc? = f->semantic_dc
+        return Speller::declared_ahead(unwrap!(f))
+            || dc != &null && dc->is_type_scope() && !Speller::defines_foreign(f)
     }
 
     /// `t` canonical and unqualified, through a C++ reference to its

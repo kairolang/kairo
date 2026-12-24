@@ -684,10 +684,7 @@ extend EmitPlan {
                 return
             }
 
-            // Unqualified, it names (or first declares) the struct in d's
-            // namespace: the one place it can, with no prior declaration.
-            var sns = self._spell.scope_ns(e)
-            if !self._same_ns_vec(sns, *ns) {
+            if !Speller::befriends_scope(d, e) {
                 return
             }
 
@@ -768,13 +765,9 @@ extend EmitPlan {
     /// declaration may not.
     priv fn _ff_fn_kind(self, f: *Declarations::FunctionDecl, ns: unsafe *[string]) -> u8 {
         // A definition of a header's function, a C++ class's method too: the
-        // header declares it, and every type it names, ahead of any record.
-        // Not one returning a nested type: that may be private to the C++
-        // class, and a friend line names it before the method's own scope.
+        // header declares it ahead of any record.
         if Speller::defines_foreign(f) && !f->is_poisoned() {
-            return if (Speller::foreign_gap(f).is_empty()
-                       && !Speller::names_nested(f->return_type)) => 2
-                   else => 0
+            return if (Speller::declared_ahead(f)) => 2 else => 0
         }
 
         // A specialization is befriended with its primary: a friend
@@ -786,7 +779,7 @@ extend EmitPlan {
             return 0
         }
 
-        if Speller::signature_nested(f) {
+        if !Speller::declared_ahead(f) {
             return 0
         }
 

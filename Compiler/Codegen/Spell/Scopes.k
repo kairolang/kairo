@@ -759,25 +759,67 @@ extend Speller {
         return self._ns_from(home)
     }
 
-    priv fn _ns_from(self, home: *DeclContext?) -> [string] {
-        var mods = llvm::SmallVector<string, 2>()
-        var *dc? = home
-        while dc != &null {
-            if dc->dc_kind == DeclContextKind::TranslationUnit {
-                break
-            }
-
-            if dc->dc_kind == DeclContextKind::Module {
+    /// The innermost module with a name at or around `dc`, null where only
+    /// the file is: each is a C++ namespace inside the file's own.
+    priv static fn _named_module(dc: *DeclContext?) -> *Declarations::ModuleDecl? {
+        var *at? = dc
+        while at != &null && at->dc_kind != DeclContextKind::TranslationUnit {
+            if at->dc_kind == DeclContextKind::Module {
                 var *m? = dyn_cast_if_present<Declarations::ModuleDecl>(
-                    dc->dc_owner,
+                    at->dc_owner,
                 )
 
                 if m != &null && !m->is_anonymous {
-                    mods.push_back(self.tok_name(m->name, Speller::fid_of(m)))
+                    return m
                 }
             }
 
-            dc = dc->dc_parent
+            at = at->dc_parent
+        }
+
+        return &null
+    }
+
+    /// The template record `d` is an instance or a specialization of, or
+    /// `d` itself, as its representative.
+    pub static fn template_of(d: *Decl?) -> *Decl? {
+        return Speller::rep(DeclFacts::decl_pattern(Speller::rep(d)))
+    }
+
+    /// A friend line of record `d` can name the scope struct of `x`, an
+    /// extension in `d`'s own file. One that extends `d` is named with its
+    /// namespace, whichever that is. Any other is named bare, which declares
+    /// it in `d`'s namespace, so it is one only where that is `x`'s too.
+    pub static fn befriends_scope(d: *Decl?, x: *Declarations::ExtensionDecl) -> bool {
+        var *t? = if (x->target != &null) => (canon_unqual(unwrap!(x->target)->canonical)) else => &null
+        if isa_and_present<RecordType>(t)
+            && Speller::template_of(cast<RecordType>(unwrap!(t))->decl) == Speller::template_of(
+                d,
+            ) {
+            return true
+        }
+
+        var *own? = Speller::dc_of(x)
+        var *a? = if (own != &null) => (Speller::_named_module(own->dc_parent)) else => &null
+        var *b? = if (d != &null) => (Speller::_named_module(d->semantic_dc)) else => &null
+        while a != &null && b != &null {
+            if DeclFacts::decl_name(a) != DeclFacts::decl_name(b) {
+                return false
+            }
+
+            a = Speller::_named_module(a->dc_parent)
+            b = Speller::_named_module(b->dc_parent)
+        }
+
+        return a == &null && b == &null
+    }
+
+    priv fn _ns_from(self, home: *DeclContext?) -> [string] {
+        var mods = llvm::SmallVector<string, 2>()
+        var *m?  = Speller::_named_module(home)
+        while m != &null {
+            mods.push_back(self.tok_name(m->name, Speller::fid_of(m)))
+            m = Speller::_named_module(m->dc_parent)
         }
 
         var *tu? = Speller::tu_of_dc(home)

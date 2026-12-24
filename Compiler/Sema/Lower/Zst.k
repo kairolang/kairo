@@ -160,6 +160,7 @@ import Location::SourceRange::SourceRange
 import Optimize::EnumLayout::EnumLayoutQuery
 import Sema::Check::ClassLifecycle::{
     LifecycleTri,
+    cannot_move,
     lifecycle_of,
 }
 import Sema::Check::ControlFlowAnalysis::leaves_or_suspends
@@ -181,11 +182,14 @@ import Token::TokenKind::TokenKind
 class TempScan derives RecursiveASTVisitor<TempScan> {
     pub var  found:  bool        = false
     priv var _synth: *LowerSynth
+    /// A value whose instance decides what it is counts (instance_object).
+    priv var _generic: bool
     /// The values built in place: the root, and what stands for it.
     priv var _placed: [*Expr]
 
-    fn TempScan(self, synth: *LowerSynth) {
-        self._synth = synth
+    fn TempScan(self, synth: *LowerSynth, generic: bool) {
+        self._synth   = synth
+        self._generic = generic
     }
 
     pub fn holds(self, root: *Expr) -> bool {
@@ -214,11 +218,11 @@ class TempScan derives RecursiveASTVisitor<TempScan> {
         }
 
         // a `T?` holds its `T`
-        var tu = TypeUtil(self._synth->sc)
+        var tu  = TypeUtil(self._synth->sc)
+        var *c? = canon_unqual(tu.strip_nullables(n->type_))
         if n->value_category == Expr::ValueCategory::RValue
-            && self._synth->is_class_value(
-                canon_unqual(tu.strip_nullables(n->type_)),
-            ) {
+            && (self._synth->is_class_value(c)
+                || self._generic && self._synth->instance_object(c)) {
             return self._hit()
         }
 
@@ -629,6 +633,10 @@ pub class ZstLowering derives ASTWriter<ZstLowering> {
     /// shortcut: a record with dependent fields keeps its values where they
     /// are written, defer them once a generic record's members are lowered
     /// per instance
+    ///
+    /// shortcut: beside a field that cannot move, a temporary of type `T` in
+    /// another value ends with that value, hold it ahead of the statement
+    /// once SequenceLowering knows which values are deferred
     priv fn _defer_fields(self, n: *Expr, fields: FrozenList<InitField>) {
         if n->is_poisoned()
             || fields.size() == 0
@@ -673,6 +681,15 @@ pub class ZstLowering derives ASTWriter<ZstLowering> {
             return
         }
 
+        // a value that cannot move is built nowhere but in its field
+        var moves = true
+        for var i: usize = 0; moves && i < at.size(); ++i {
+            moves = !cannot_move(
+                self.sc,
+                self._object_type(declared[at[i]]->type_),
+            )
+        }
+
         var need = false
         var any  = false
         for var i: usize = 0; i < fields.size(); ++i {
@@ -685,7 +702,7 @@ pub class ZstLowering derives ASTWriter<ZstLowering> {
                 continue
             }
 
-            if !self._deferrable(unwrap!(v), declared[at[i]]->type_) {
+            if !self._deferrable(unwrap!(v), declared[at[i]]->type_, moves) {
                 return
             }
 
@@ -716,6 +733,16 @@ pub class ZstLowering derives ASTWriter<ZstLowering> {
         }
 
         return canon_unqual(t->canonical)
+    }
+
+    /// _slot_type, and of an array its elements'.
+    priv fn _object_type(self, t: *Type?) -> *Type? {
+        var c = self._slot_type(t)
+        while isa_and_present<FixedArrayType>(c) {
+            c = canon_unqual(cast<FixedArrayType>(unwrap!(c))->element)
+        }
+
+        return c
     }
 
     /// `v` is the same value wherever it is evaluated, or a place the
@@ -750,19 +777,15 @@ pub class ZstLowering derives ASTWriter<ZstLowering> {
             return true
         }
 
-        var c = self._slot_type(f->type_)
-        while isa_and_present<FixedArrayType>(c) {
-            c = canon_unqual(cast<FixedArrayType>(unwrap!(c))->element)
-        }
-
-        return self.synth.is_class_value(c)
+        return self.synth.is_class_value(self._object_type(f->type_))
     }
 
     /// `v`, the value of a field of type `t`, means the same evaluated in
     /// a function of its own that returns it: control does not leave it, and
     /// it makes no object the rest of the statement could see. An array is
-    /// its elements, as no function returns one.
-    priv fn _deferrable(self, v: *Expr, t: *Type?) -> bool {
+    /// its elements, as no function returns one. With `generic`, an object
+    /// only an instance makes counts too.
+    priv fn _deferrable(self, v: *Expr, t: *Type?, generic: bool = false) -> bool {
         if t == &null
             || v->is_poisoned()
             || unwrap!(t)->is_dependent()
@@ -780,7 +803,7 @@ pub class ZstLowering derives ASTWriter<ZstLowering> {
             }
 
             for var i: usize = 0; i < il->elements.size(); ++i {
-                if !self._deferrable(il->elements[i], a->element) {
+                if !self._deferrable(il->elements[i], a->element, generic) {
                     return false
                 }
             }
@@ -796,7 +819,7 @@ pub class ZstLowering derives ASTWriter<ZstLowering> {
             return false
         }
 
-        var scan = TempScan(&self.synth)
+        var scan = TempScan(&self.synth, generic)
         return !scan.holds(v)
     }
 

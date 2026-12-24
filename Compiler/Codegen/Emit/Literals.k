@@ -1034,7 +1034,7 @@ extend EmitIR {
             if it == self._rt_row.end() {
                 self._ice(
                     e->range,
-                    "EmitIR: an initializer built in the order written reached a prvalue position; only a local's declaration and a borrowed temporary build one (_union_local_decl, _raw_temps)",
+                    "EmitIR: an initializer built in the order written reached a prvalue position; only a local's declaration, held storage and a borrowed temporary build one (_union_local_decl, _remake, _raw_temps)",
                 )
             }
 

@@ -871,7 +871,9 @@ extend EmitPlan {
             if by_template
                 && ar != &null
                 && pr != &null
-                && self._template_of(ar->decl) == self._template_of(pr->decl) {
+                && Speller::template_of(ar->decl) == Speller::template_of(
+                    pr->decl,
+                ) {
                 return true
             }
 
@@ -881,11 +883,6 @@ extend EmitPlan {
         }
 
         return false
-    }
-
-    /// The template a record decl is an instance of, or the decl itself.
-    priv fn _template_of(self, d: *Decl?) -> *Decl? {
-        return Speller::rep(DeclFacts::decl_pattern(Speller::rep(d)))
     }
 
     /// Tier 0 is (fid, offset) order, which puts a specialization written
@@ -938,7 +935,7 @@ extend EmitPlan {
                         continue
                     }
 
-                    var *tj? = self._template_of(dj)
+                    var *tj? = Speller::template_of(dj)
                     for var k: usize = 0; k < named.size(); ++k {
                         if named[k] == tj {
                             at = j
@@ -981,7 +978,7 @@ extend EmitPlan {
         match c->kind {
             case TypeKind::RecordType {
                 var *r = cast<RecordType>(c)
-                out->push(self._template_of(r->decl))
+                out->push(Speller::template_of(r->decl))
                 self._templates_named(r->outer, out, depth + 1)
                 for var i: usize = 0; i < r->args.size(); ++i {
                     self._templates_named(*r->args.get(i), out, depth + 1)

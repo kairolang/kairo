@@ -1616,6 +1616,11 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
                     PlanNeed::Complete,
                 )
 
+                // a temporary built field by field is in union storage
+                if cast<Declarations::FunctionDecl>(d)->raw_temps {
+                    self.needs_union_local = true
+                }
+
                 if !self.needs_nopanic && plan_under_duck(d) {
                     self.needs_nopanic = true
                 }
