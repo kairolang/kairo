@@ -1398,8 +1398,26 @@ pub class OperatorFacts {
         return r->compound
     }
 
+    /// `a <k> b` answered by `f`, the compound assignment of `k`: a copy of
+    /// `a` is written and yielded. TkUnknown is guarded first: `compound_of`
+    /// gives it for `^^`, and `op_kind` for the pow lang item, which has no
+    /// `op_token`.
+    pub static fn derives_from_compound(k: TokenKind, f: *FunctionDecl?) -> bool {
+        var ck = OperatorFacts::compound_of(k)
+        return ck != TokenKind::TkUnknown && OperatorFacts::op_kind(f) == ck
+    }
+
     pub static fn is_compound(k: TokenKind) -> bool {
         return OperatorFacts::compound_base(k) != TokenKind::TkUnknown
+    }
+
+    /// `f` writes its operand by what it is (`op +=`, `op ++`), so declaring
+    /// it `const self` leaves it nothing to do.
+    pub static fn writes_operand(f: *FunctionDecl?) -> bool {
+        var k = OperatorFacts::op_kind(f)
+        return OperatorFacts::is_compound(k)
+            || k == TokenKind::OpPlusPlus
+            || k == TokenKind::OpMinusMinus
     }
 
     /// The `i`th operator a comparison `k` the type does not declare is

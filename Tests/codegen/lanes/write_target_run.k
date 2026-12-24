@@ -139,6 +139,94 @@ fn bits() {
     println(f"bits {c} {d} {e} {f} {g} {h} {y} {b.a} {b.b}")
 }
 
+// The value of the outer write grows the container the lane lies in: the
+// place is formed after it.
+var rows: [I4] = []
+
+fn grow(x: i32) -> i32 {
+    for i in 0..100 {
+        rows.push([0, 0, 0, 0])
+    }
+
+    return x
+}
+
+fn grows() {
+    rows.push([1, 2, 3, 4])
+    (rows[0][2] = 9) = grow(4)
+    println(f"grows {rows[0][0]} {rows[0][2]}")
+    (rows[0][2] = 9) += grow(4)
+    println(f"grows {rows[0][0]} {rows[0][2]}")
+    ++(rows[0][2] = grow(9))
+    println(f"grows {rows[0][0]} {rows[0][2]}")
+}
+
+// A panic in an operand: what was written before it stays, nothing after it
+// runs.
+struct Bad {
+    var n: i32
+}
+
+fn p_at(k: i32) panic -> usize {
+    println("at")
+    if k == 1 {
+        panic Bad { n: k }
+    }
+
+    return 2
+}
+
+fn p_g(k: i32) panic -> i32 {
+    println("g")
+    if k == 2 {
+        panic Bad { n: k }
+    }
+
+    return 9
+}
+
+fn p_h(k: i32) panic -> i32 {
+    println("h")
+    if k == 3 {
+        panic Bad { n: k }
+    }
+
+    return 4
+}
+
+fn panic_store(k: i32) {
+    var v: I4 = [1, 2, 3, 4]
+    try {
+        (v[p_at(k)] = p_g(k)) = p_h(k)
+    } catch e: Bad {
+        println("caught")
+    }
+
+    println(f"{k}: {v[0]} {v[2]}")
+}
+
+fn panic_step(k: i32) {
+    var v: I4 = [1, 2, 3, 4]
+    try {
+        (v[p_at(k)] += p_g(k)) *= p_h(k)
+    } catch e: Bad {
+        println("caught")
+    }
+
+    println(f"{k}: {v[0]} {v[2]}")
+}
+
+// The same writes at compile time.
+eval fn evaluated() -> i32 {
+    var v: I4 = [1, 2, 3, 4]
+    (v[2] = 9) += 1
+    ++(v[1] = 5)
+    var q = ((v[3] = 8) |= 1)
+    return v[2] * 10 + v[1] + q
+}
+
+eval EVALUATED: i32 = evaluated()
+
 fn main() -> i32 {
     stores()
     steps()
@@ -146,15 +234,26 @@ fn main() -> i32 {
     places()
     generic_body(val(0))
     bits()
+    grows()
+    for k in 0..4 {
+        panic_store(k)
+    }
+
+    for k in 0..4 {
+        panic_step(k)
+    }
+
+    println(f"eval {EVALUATED}")
     return 0
 }
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: rm -f %t.O0.exe %t.O2.exe
-// RUN: %kairo %s -I %S -O0 -o %t.O0.exe
+// RUN: %kairo %s -I %S -O0 -o %t.O0.exe 2>&1 | %FileCheck %s --check-prefix=QUIET --allow-empty
 // RUN: %t.O0.exe | %FileCheck %s
 // RUN: %kairo %s -I %S -O2 -o %t.O2.exe
 // RUN: %t.O2.exe | %FileCheck %s
+// QUIET-NOT: warning
 // CHECK: store 1 2 4 4
 // CHECK-NEXT: add 1 2 13 4
 // CHECK-NEXT: over 1 2 4 4
@@ -176,3 +275,39 @@ fn main() -> i32 {
 // CHECK-NEXT: global 1 2 4 4
 // CHECK-NEXT: generic 0 1 4
 // CHECK-NEXT: bits 4 13 10 10 40 41 42 42 0
+// CHECK-NEXT: grows 1 4
+// CHECK-NEXT: grows 1 13
+// CHECK-NEXT: grows 1 10
+// CHECK-NEXT: at
+// CHECK-NEXT: g
+// CHECK-NEXT: h
+// CHECK-NEXT: 0: 1 4
+// CHECK-NEXT: at
+// CHECK-NEXT: caught
+// CHECK-NEXT: 1: 1 3
+// CHECK-NEXT: at
+// CHECK-NEXT: g
+// CHECK-NEXT: caught
+// CHECK-NEXT: 2: 1 3
+// CHECK-NEXT: at
+// CHECK-NEXT: g
+// CHECK-NEXT: h
+// CHECK-NEXT: caught
+// CHECK-NEXT: 3: 1 9
+// CHECK-NEXT: at
+// CHECK-NEXT: g
+// CHECK-NEXT: h
+// CHECK-NEXT: 0: 1 48
+// CHECK-NEXT: at
+// CHECK-NEXT: caught
+// CHECK-NEXT: 1: 1 3
+// CHECK-NEXT: at
+// CHECK-NEXT: g
+// CHECK-NEXT: caught
+// CHECK-NEXT: 2: 1 3
+// CHECK-NEXT: at
+// CHECK-NEXT: g
+// CHECK-NEXT: h
+// CHECK-NEXT: caught
+// CHECK-NEXT: 3: 1 12
+// CHECK-NEXT: eval 115

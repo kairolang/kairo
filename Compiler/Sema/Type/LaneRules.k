@@ -81,6 +81,7 @@ import AST::Node::Types::{
     TypeExpr,
     ValueOp,
 }
+import AST::OperatorFacts::OperatorFacts
 import Diagnostic::BufferedDiagSink::BufferedDiagSink
 import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
@@ -838,7 +839,9 @@ pub class LaneOps {
         if method != &null {
             name = self.tu->decl_name(method)
             why  = f"{why}, and '{name}' takes 'self' by reference"
-            help = f"copy the lane into a variable, or declare '{name}' with 'const self'"
+            var writes = OperatorFacts::writes_operand(method)
+            help = if (writes) => (f"copy the lane into a variable, use '{name}' on it, and store it back")
+                   else => f"copy the lane into a variable, or declare '{name}' with 'const self'"
         }
 
         var b = self.sc->diag->report(DiagID::SC420E, use->range.start, why)

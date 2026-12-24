@@ -316,11 +316,8 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             return c
         }
 
-        // `a + b` from `op +=`: copy, mutate, yield. Guarded on the base:
-        // `compound_of` is TkUnknown for `^^`, and so is op_kind of the pow
-        // lang item, which carries no op_token.
-        var ck = OperatorFacts::compound_of(k)
-        if ck != TokenKind::TkUnknown && OperatorFacts::op_kind(f) == ck {
+        // `a + b` from `op +=`: copy, mutate, yield.
+        if OperatorFacts::derives_from_compound(k, f) {
             return self._derived_sum(n, f)
         }
 

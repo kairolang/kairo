@@ -29,7 +29,7 @@ struct Set4 {
     }
 }
 
-@packed
+@pack(1)
 struct Packed {
     var c: u8
     var s: Set4

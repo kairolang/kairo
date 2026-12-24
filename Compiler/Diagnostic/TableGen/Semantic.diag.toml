@@ -9431,8 +9431,9 @@ group = "lanes"
     # a lane has no address
 
     a lane vector keeps its lanes in a vector register, so `&v[i]` has no address to take. only the vector as a whole has one.
-    a write to a lane yields the lane, and a method, operator or conversion that is not `const self` takes its receiver
-    by address: neither works on a lane.
+    a lane has no address, and neither has what a write to one yields (`v[i] = x`, `v[i] += x`). a method, operator or
+    conversion that is not `const self` takes its receiver by address, so it is not called on a lane of a variable.
+    a lane of a temporary is copied.
 
     ```kairo
     var v: __builtin_f32x4
@@ -10324,17 +10325,18 @@ group = "attributes"
     """
 
 [SC475]
-brief = "address of a '@fieldwidth' field"
+brief = "address of a bit-field"
 group = "attributes"
 
     [SC475.E]
     explain = """
-    # address of a '@fieldwidth' field
+    # address of a bit-field
 
-    a `@fieldwidth(N)` field shares its bytes with the fields next to it and may start in the
-    middle of a byte, so it has no address. `&s.f`, `const &s.f`, `unsafe &s.f`, `offsetof`
-    of it, passing it as an `@inout` argument (`g(&s.f)`), and calling an extension method,
-    operator or conversion that is not `const self` on it (`s.f.m()`) all need one.
+    a `@fieldwidth(N)` field, or a bit-field a C or C++ header declares, shares its bytes with the fields next to it
+    and may start in the middle of a byte, so it has no address, and neither has what a write to it yields. `&s.f`,
+    `const &s.f`, `unsafe &s.f`, `offsetof` of it, passing it as an `@inout` argument (`g(&s.f)`), and calling an
+    extension method, operator or conversion that is not `const self` on it (`s.f.m()`) all need one. a field of a
+    temporary is copied for such a call.
 
     ```kairo
     struct S {
