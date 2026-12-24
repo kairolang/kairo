@@ -284,9 +284,9 @@ pub fn called_fn(c: *CallExpr?) -> *FunctionDecl? {
 
 /// The argument call `c` binds to parameter `i` of `f`, the value of a
 /// named one. For a method's `self`, which no argument names, the callee
-/// chain of `x.m()` with `*receiver` set: its base is the receiver. A pack
-/// expanded over the parameter (`f(xs...)`) is named by itself
-/// (_expanded_over). Null for a defaulted parameter and a pack.
+/// chain of `x.m()` with `*receiver` set: its base is the receiver. In a call
+/// that expands a pack, _beside_expansion answers. Null for a defaulted
+/// parameter and a pack.
 pub fn call_param_arg(c: *CallExpr, f: *FunctionDecl, i: usize, receiver: *bool) -> *Expr? {
     *receiver = false
     if i >= f->params.size() {
@@ -318,15 +318,18 @@ pub fn call_param_arg(c: *CallExpr, f: *FunctionDecl, i: usize, receiver: *bool)
         return c->callee
     }
 
-    return _expanded_over(c, f, i)
+    return _beside_expansion(c, f, i)
 }
 
-/// The `xs` of the one expansion `xs...` in call `c`, when an element of it
-/// is what parameter `i` of `f` gets whatever the pack's length, and it is a
-/// `const` type pack: its elements are the function's own copies. A plain
-/// pack refers to the caller's objects. Null where a named argument, a
-/// default, a pack of `f` or a second expansion leaves that to the instance.
-fn _expanded_over(c: *CallExpr, f: *FunctionDecl, i: usize) -> *Expr? {
+/// The argument parameter `i` of `f` gets from call `c`, whose arguments hold
+/// one expansion `xs...`: those before it take the first parameters and those
+/// after it the last ones, whatever the pack's length. A parameter between
+/// them gets an element, which is named by `xs` where that is a `const` type
+/// pack: its elements are the function's own copies. A plain pack refers to
+/// the caller's objects. Null for one of those, and where a named argument, a
+/// default, a pack of `f` or a second expansion leaves the parameter to the
+/// instance.
+fn _beside_expansion(c: *CallExpr, f: *FunctionDecl, i: usize) -> *Expr? {
     var at = usize::MAX
     for var k: usize = 0; k < c->args.size(); ++k {
         var *a? = c->args[k]
@@ -361,9 +364,12 @@ fn _expanded_over(c: *CallExpr, f: *FunctionDecl, i: usize) -> *Expr? {
         }
     }
 
-    // the arguments after the expansion take the last parameters
-    if nth < at || nth + c->args.size() - at - 1 >= count {
-        return &null
+    if nth < at {
+        return c->args[nth]
+    }
+
+    if nth + c->args.size() - at - 1 >= count {
+        return c->args[nth + c->args.size() - count]
     }
 
     var *xs? = strip_parens(

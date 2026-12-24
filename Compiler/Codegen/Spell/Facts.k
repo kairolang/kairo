@@ -293,7 +293,7 @@ extend Speller {
     /// outer type declares. With `hidden`, only one that the body of `from`
     /// cannot spell: a private or protected one, or one inside such a type,
     /// whose record does not befriend `from` (befriends; null: nothing does),
-    /// or a C++ class no name reaches (_nameless).
+    /// or a C++ class no name reaches (OpaqueFFIType::nameless).
     pub static fn names_nested(t:      *Type?,
                                hidden: bool = false,
                                from:   *Declarations::FunctionDecl? = null,
@@ -407,32 +407,11 @@ extend Speller {
 
                 return false
             } case TypeKind::OpaqueFFIType {
-                return hidden && Speller::_nameless(cast<OpaqueFFIType>(unwrap!(c))->text())
+                return hidden && cast<OpaqueFFIType>(unwrap!(c))->nameless
             } default {
                 return false
             }
         }
-    }
-
-    /// `sp`, the text of an imported type Kairo has no declaration of
-    /// (TypeImport::spelling), is no spelling: a closure's and an unnamed
-    /// class's describes it, a long one is a key (TypeImport::opaque_key), and
-    /// a class declared in a function's body is the one name C++ prints
-    /// unrooted. A builtin's bare name (`std::nullptr_t`) counts too, which
-    /// costs nothing: its end shows nothing.
-    priv static fn _nameless(const sp: string) -> bool {
-        if "(lambda" in sp || "(unnamed" in sp || "(anonymous" in sp || "#" in sp {
-            return true
-        }
-
-        for var i: usize = 0; i < sp.size(); ++i {
-            var ch = sp.data()[i]
-            if !is_ident_char(ch) && ch != ':' as u8 {
-                return false
-            }
-        }
-
-        return !sp.starts_with("::")
     }
 
     /// names_nested of the record `d` itself. An imported one counts only

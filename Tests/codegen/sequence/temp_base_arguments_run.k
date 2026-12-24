@@ -122,6 +122,50 @@ class Total {
     }
 }
 
+/// The number of 'a's in `s`, which another buffer holds none of once the
+/// one behind `s` was released.
+fn count(const s: string) -> i32 {
+    var other = many('b')
+    var k     = 0
+    for var i: usize = 0; i < s.size(); ++i {
+        if s.data()[i] == 'a' as u8 {
+            k += 1
+        }
+    }
+
+    return k + other.size() as i32
+}
+
+fn many(c: char) -> string {
+    var s = string()
+    for var i = 0; i < 40; ++i {
+        s.push(c)
+    }
+
+    return s
+}
+
+class Text {
+    var w: i32
+    fn Text(self, const s: string) {
+        self.w = count(s)
+    }
+}
+
+class Owned {
+    var o: i32
+    fn Owned(self, @move s: string) {
+        self.o = count(s)
+    }
+}
+
+class Texts derives Text, Owned {
+    fn Texts(self) {
+        Text::Text(self, many('a')[0..24])
+        Owned::Owned(self, many('a')[0..30])
+    }
+}
+
 class Views derives Seen {
     var q: i32
     fn Views(self) {
@@ -212,6 +256,8 @@ fn main() -> i32 {
     var b = Both()
     r += ck("n2 seen ~1 n5 count ~4 ", b.a * 100 + b.c, 1346, 9)
     r += ck("n2 n3 seen ~7 body ", Of<D>(7).a, 73, 10)
+    var t = Texts()
+    r += ck("", t.w * 100 + t.o, 6470, 11)
     return r
 }
 

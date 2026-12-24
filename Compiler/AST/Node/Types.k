@@ -963,6 +963,11 @@ pub class OpaqueFFIType derives Type {
     /// target is itself keyed by a canonical spelling. Set once, by
     /// CanonicalTypeStore::alias_opaque.
     pub var alias: *Type? = null
+    /// `text` is the type's label and no spelling of it: a class with no name,
+    /// a closure's, one declared in a function's body, an instance over one
+    /// (TypeImport::_nameless), and a type keyed by a hash
+    /// (TypeImport::opaque_key). Set by CanonicalTypeStore::opaque.
+    pub var nameless: bool = false
 
     /// The original C++ spelling, e.g. "std::FILE", independent of any file.
     pub fn text(self) -> string {
@@ -979,8 +984,9 @@ pub class OpaqueFFIType derives Type {
         node->range = range
         node->init_annotations(&ctx->ast_alloc)
         node->init_spans(&ctx->ast_alloc)
-        node->name  = name
-        node->alias = &null
+        node->name     = name
+        node->alias    = &null
+        node->nameless = false
         return node
     }
 
@@ -990,6 +996,7 @@ pub class OpaqueFFIType derives Type {
         node->recovery_kind = TypeKind::OpaqueFFIType
         node->range         = range
         node->alias         = &null
+        node->nameless      = false
         node->init_annotations(&ctx->ast_alloc)
         node->init_spans(&ctx->ast_alloc)
         return node

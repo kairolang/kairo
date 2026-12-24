@@ -552,11 +552,78 @@ pub class TypeImport {
     fn opaque(self, qt: clang::QualType) -> *Type? {
         var q  = TypeImport::own_quals(qt)
         var uq = if (q != 0) => (qt.getUnqualifiedType()) else => qt
-        var sp = self.spelling(uq)
-        var *t = self.store->opaque(TypeImport::opaque_key(sp.copy()))
+        var *t = self._keyed(uq)
         self._note_opaque_origin(t, uq)
         self._alias_sugared(t, uq)
         return self.store->qualified(t, q)
+    }
+
+    /// The opaque keyed by the spelling of `qt`, which carries no cv.
+    priv fn _keyed(self, qt: clang::QualType) -> *Type {
+        var sp  = self.spelling(qt)
+        var key = TypeImport::opaque_key(sp.copy())
+        return self.store->opaque(
+            key.copy(),
+            key != sp || TypeImport::_nameless(qt),
+        )
+    }
+
+    /// No name reaches `qt` from outside a function's body: it is a class
+    /// with no name, a closure's or one that such a body declares, or is made
+    /// from one (nested in it, a pointer to its member, an instance over it).
+    /// C++ gives these no linkage; one of an unnamed namespace has some, and a
+    /// name. Only an instance over one can still have its template's.
+    priv static fn _nameless(qt: clang::QualType) -> bool {
+        var l = qt->getLinkage()
+        return l == clang::Linkage::None
+            || l == clang::Linkage::VisibleNone
+            || TypeImport::_over_nameless(qt->getAsTagDecl())
+    }
+
+    /// `d`, or a class it is nested in, is an instance over a _nameless type.
+    priv static fn _over_nameless(d: unsafe *const clang::Decl) -> bool {
+        var unsafe *cur = d
+        while cur != &null {
+            var unsafe *spec = llvm::dyn_cast<clang::ClassTemplateSpecializationDecl>(
+                cur,
+            )
+
+            if spec != &null && TypeImport::_any_nameless(spec->getTemplateArgs().asArray()) {
+                return true
+            }
+
+            var unsafe *dc = cur->getDeclContext()
+            if dc == &null || !dc->isRecord() {
+                return false
+            }
+
+            cur = llvm::cast<clang::RecordDecl>(dc)
+        }
+
+        return false
+    }
+
+    /// One of the template arguments `list` is a _nameless type or names a
+    /// member of one (`Reads<&L::v>`).
+    priv static fn _any_nameless(list: llvm::ArrayRef<clang::TemplateArgument>) -> bool {
+        for var i: usize = 0; i < list.size(); ++i {
+            var a    = list[i]
+            var k    = a.getKind()
+            var hits = false
+            if k == clang::TemplateArgument::Type {
+                hits = TypeImport::_nameless(a.getAsType())
+            } else if k == clang::TemplateArgument::Pack {
+                hits = TypeImport::_any_nameless(a.pack_elements())
+            } else if k == clang::TemplateArgument::Declaration {
+                hits = a.getAsDecl()->getFormalLinkage() == clang::Linkage::None
+            }
+
+            if hits {
+                return true
+            }
+        }
+
+        return false
     }
 
     /// Keyed by sugar (`::MP`), `t` stays its own node so a diagnostic
@@ -577,12 +644,11 @@ pub class TypeImport {
 
         var cq = qt.getCanonicalType()
         self._note_opaque_origin(t, cq)
-        var csp = TypeImport::opaque_key(self.spelling(cq))
-        if csp == cast<OpaqueFFIType>(t)->text() {
+        var *c = self._keyed(cq)
+        if c == t {
             return
         }
 
-        var *c = self.store->opaque(csp.copy())
         self._note_opaque_origin(c, cq)
         self.store->alias_opaque(t, c)
     }

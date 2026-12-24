@@ -336,6 +336,7 @@ fn io_opaque_ffi_type(ar: *ASTArchive, n: *Types::OpaqueFFIType) {
         // set only on the canonical store's opaques, which a parsed tree
         // never holds
         ar->sema_none<Type>(n->alias, "OpaqueFFIType::alias")
+        ar->sema_false(n->nameless, "OpaqueFFIType::nameless")
     }
 }
 

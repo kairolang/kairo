@@ -10438,7 +10438,7 @@ group = "initializers"
     explain = """
     # initializer field cannot run in the order written
 
-    initializer fields run in the order they are written. a field whose type cannot be moved is built in place in its slot, and so is a field whose type is known only per instance of a generic body, so it cannot be hoisted ahead of the fields declared before it. when such a field is written ahead of a field declared earlier, the written order cannot be kept: this field and the ones after it run in declaration order instead, and an expression with a side effect would run out of the order it was written in. this is an error rather than a silent reorder.
+    initializer fields run in the order they are written. a field whose type cannot be moved is built in place in its slot, and so are a field whose type is known only per instance of a generic body and a `[x; N]` in the payload of an enum case, so it cannot be hoisted ahead of the fields declared before it. when such a field is written ahead of a field declared earlier, the written order cannot be kept: this field and the ones after it run in declaration order instead, and an expression with a side effect would run out of the order it was written in. this is an error rather than a silent reorder.
 
 
     ## how to fix

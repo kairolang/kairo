@@ -64,6 +64,52 @@ inline auto make_box_of_unnamed(int n) {
     return Box<decltype(make_unnamed(1))>(make_unnamed(n));
 }
 
+// Its name is written with its key.
+inline auto make_keyed(int n) {
+    struct L {
+        int v;
+
+        ~L() { v = -100; }
+
+        int num() const { return v; }
+    };
+
+    struct L x{n};
+    return x;
+}
+
+template <auto M> struct Reads {
+    int v;
+
+    ~Reads() { v = -100; }
+
+    int num() const { return v; }
+};
+
+// An instance over a member of the class.
+inline auto make_reads(int n) {
+    struct L {
+        int v;
+    };
+
+    return Reads<&L::v>{n};
+}
+
+template <class T> struct Outer {
+    struct Inner {
+        T t;
+
+        ~Inner() {}
+
+        int num() const { return t.num(); }
+    };
+};
+
+// A class nested in an instance.
+inline auto make_inner(int n) {
+    return typename Outer<decltype(make_local(1))>::Inner{make_local(n)};
+}
+
 inline auto make_closure(int n) {
     return [n] { return n; };
 }

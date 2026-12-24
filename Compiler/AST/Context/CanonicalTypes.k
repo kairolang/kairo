@@ -1403,8 +1403,9 @@ pub class CanonicalTypeStore {
 
     /// An opaque C++ type, keyed by its spelling. Genuinely a black box:
     /// two FFI headers naming `std::FILE` denote the same thing, and Kairo has
-    /// nothing else to compare.
-    pub fn opaque(self, const spelling: string) -> *Type {
+    /// nothing else to compare. `nameless`: OpaqueFFIType::nameless, which
+    /// the spelling decides.
+    pub fn opaque(self, const spelling: string, nameless: bool = false) -> *Type {
         var h = canon_hash_u64(0, (TypeKind::OpaqueFFIType as u8))
         var n = spelling.size()
         for var i: usize = 0; i < n; ++i {
@@ -1426,10 +1427,11 @@ pub class CanonicalTypeStore {
             buf[i] = spelling.data()[i]
         }
 
-        buf[n]     = (0)
-        ot->sp     = unsafe (buf as kairo::std::ConstPtr<u8>)
-        ot->sp_len = (n as u32)
-        ot->alias  = &null
+        buf[n]       = (0)
+        ot->sp       = unsafe (buf as kairo::std::ConstPtr<u8>)
+        ot->sp_len   = (n as u32)
+        ot->alias    = &null
+        ot->nameless = nameless
         ot->init_annotations(&self._arena)
         ot->init_spans(&self._arena)
 
