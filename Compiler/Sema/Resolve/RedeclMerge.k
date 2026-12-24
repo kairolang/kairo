@@ -4026,6 +4026,12 @@ pub class RedeclMerge {
             self.sc->note_macro_origin(&b, cur)
             b.emit()
             cur->poison()
+            if cur->generic_params.size() > 0 {
+                // contained: no lookup and no 'where' group takes a poisoned
+                // overload, so the file's other groups are still judged
+                self.sc->contained_errors += 1
+            }
+
             return
         }
 

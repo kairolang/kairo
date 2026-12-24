@@ -4507,7 +4507,7 @@ pub class NullnessFlow {
 
     /// The SC265E for the nullable written at `r`, which goes through `what`.
     priv fn _refuse_through(self, r: SourceRange, what: string) {
-        var text = self.sc->ctx->get_spelling(r)
+        var text = unwrap!(self.tu)->spelled(r)
         var b = self.sc->diag->report(
             DiagID::SC265E,
             r.start,

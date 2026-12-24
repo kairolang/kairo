@@ -4562,7 +4562,12 @@ pub class TypeUtil {
 
     /// The source text of `e`, for a diagnostic.
     pub fn spelled(self, e: *Expr) -> string {
-        var text = self.sc->ctx->get_spelling(e->range)
+        return self.spelled(e->range)
+    }
+
+    /// The source text of `r`, a range an expression starts, for a diagnostic.
+    pub fn spelled(self, r: SourceRange) -> string {
+        var text = self.sc->ctx->get_spelling(r)
         // A chain whose base is parenthesized (`(*p).b`) has a range that
         // starts inside the parentheses: each `)` with no `(` before it
         // gets its `(` back, outside quoted text.

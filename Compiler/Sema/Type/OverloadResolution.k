@@ -1860,7 +1860,9 @@ pub class OverloadResolution {
             var cc   = ConformanceChecking(self.sc)
             var r    = ClauseFalse{}
             var what = "its 'requires' clause"
-            if c->ded.is_complete(c->f) && (c->generic || self._at_known_instance(c)) {
+            if cc.clause_of(c->f) != &null
+                && c->ded.is_complete(c->f)
+                && (c->generic || self._at_known_instance(c)) {
                 r = cc.clause_false(c->f, &c->ded)
             }
 

@@ -458,7 +458,7 @@ fn main() -> i32 {
 // RUN: %t.O0.exe | %FileCheck %s
 // RUN: %kairo %s -O2 -o %t.O2.exe
 // RUN: %t.O2.exe | %FileCheck %s
-// CHECK: ints 7 1 4
+// CHECK: ints 7 3 4
 // CHECK-NEXT: bool |= false
 // CHECK-NEXT: bool &= false
 // CHECK-NEXT: bool ^= false

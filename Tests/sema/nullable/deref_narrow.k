@@ -49,5 +49,5 @@ fn captured() -> i32 {
 // RUN: { %kairo --type-check-only --cmax-errors=0 %s 2>&1 || true; } | %FileCheck %s --implicit-check-not='error ['
 // CHECK: deref_narrow.k:10:23: error [SC265E]: '*p' is nullable and no check narrows it: it goes through a dereference, which a null check does not follow; copy it to a local ('var c = *p') and check that
 // CHECK: deref_narrow.k:15:23: error [SC265E]: '*p' is nullable and no check narrows it: it goes through a dereference
-// CHECK: deref_narrow.k:20:23: error [SC265E]: '(*p)' is nullable and no check narrows it: it goes through a dereference
-// CHECK: deref_narrow.k:25:{{[0-9]+}}: error [SC265E]: {{.*}}it goes through a dereference
+// CHECK: deref_narrow.k:20:24: error [SC265E]: '*p' is nullable and no check narrows it: it goes through a dereference
+// CHECK: deref_narrow.k:25:{{[0-9]+}}: error [SC265E]: '(*p).cache' is nullable and no check narrows it: it goes through a dereference, which a null check does not follow; copy it to a local ('var c = (*p).cache') and check that

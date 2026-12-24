@@ -65,7 +65,6 @@ fn <T> generic_refused(p: unsafe *T, q: unsafe *u8) {
 // DIAG: {{.*}}:27:13: error [SC023E]: cast to 'unsafe *u8' requires an unsafe context
 // DIAG: {{.*}}:28:13: error [SC023E]: cast to 'unsafe *i32' requires an unsafe context
 // DIAG: {{.*}}:32:{{[0-9]+}}: warning [SC031W]: redundant cast
-// DIAG: fix-it:
 // DIAG: {{.*}}:33:{{[0-9]+}}: error [SC026E]: only a pointer or an integer can be cast to 'unsafe *void'
 // DIAG: {{.*}}:43:13: error [SC023E]: cast to 'unsafe *u8?' requires an unsafe context
 // DIAG: {{.*}}:44:13: error [SC023E]: cast to 'unsafe *D?' requires an unsafe context

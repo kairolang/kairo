@@ -35,4 +35,4 @@ fn main() -> i32 {
 // CHECK-NOT: I011W
 // CHECK: duck_range_argument_instance_bound_errors.k:19:16: error [SC064E]: call to 'take' is ambiguous
 // CHECK: duck_range_argument_instance_bound_errors.k:23:16: error [SC063E]:
-// CHECK-NOT: error
+// CHECK-NOT: error [

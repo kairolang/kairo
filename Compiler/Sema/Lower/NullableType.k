@@ -100,6 +100,8 @@ import AST::Node::Expressions::{
     IfExpr,
     NamedInitializerExpr,
     ParenExpr,
+    REMAKE_DEAD,
+    REMAKE_MAYBE,
     StmtExpr,
     SubscriptExpr,
     UnaryOperatorExpr,
@@ -356,7 +358,7 @@ pub class NullableTypeLowering derives ASTWriter<NullableTypeLowering> {
         if n->is_poisoned()
             || n->op_token.kind != TokenKind::OpEqual
             || n->resolved_op != &null
-            || n->remake != 0
+            || (n->remake & (REMAKE_DEAD | REMAKE_MAYBE)) != 0
             || n->ci_init
             || n->ci_elem_init
             || ExprFacts::setter_store_target(n) != &null {

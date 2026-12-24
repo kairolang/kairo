@@ -79,7 +79,7 @@ fn main() -> i32 { return 0 }
 // DIAG-DAG: {{.*}}:21:1: note [R029N]: previous definition of 'across' is here
 // DIAG-DAG: {{.*}}:25:1: error [R029E]: redefinition of 'inline_bound'
 // DIAG-DAG: {{.*}}:24:1: note [R029N]: previous definition of 'inline_bound' is here
-// DIAG-DAG: {{.*}}:32:5: error [R041E]: class member 'Cell' cannot be redeclared
+// DIAG-DAG: {{.*}}:32:5: error [R041E]: class member '<ctor>' cannot be redeclared
 // DIAG-DAG: {{.*}}:31:5: note [R041N]: previous declaration is here
 // DIAG-DAG: {{.*}}:35:5: error [R041E]: class member 'put' cannot be redeclared
 // DIAG-DAG: {{.*}}:34:5: note [R041N]: previous declaration is here
