@@ -136,9 +136,16 @@
 ///     BINDERS: a `match` binder that reads the payload in place
 ///     (BinderBorrow::binder_in_place) has a fact under the place matched,
 ///     from the arm's start (bind_arm): NonNull until a write there, by the
-///     rules above, makes it Maybe. Reading the binder then is an error. The
-///     place goes on through pointers and elements (null_loose_place); a
-///     write through another pointer to the same value is not seen.
+///     rules above, makes it Maybe (_unbind). Reading the binder then is an
+///     error. The place goes on through pointers and elements
+///     (null_loose_place); a write through another pointer to the same value
+///     is not seen. The fact changes no type, so no scan guesses it ahead of
+///     the code that decides it: where code runs again, or later than it is
+///     typed, the reads (_uses) and the changes (_ended) met while typing are
+///     compared afterwards. A loop's head is reached with what its back edges
+///     left (loop_leave), a `catch` arm after any change in its `try`
+///     (try_entry), and a `finally` body after any change in the rest of its
+///     block (block_leave). A `yield` ends no binder.
 ///
 ///   Phase: TYPE (the analysis, driven by ExprTyper); the classifier is
 ///   also called by LOWER (NullTestLowering).
@@ -157,7 +164,6 @@ ffi "c++" import "llvm/ADT/DenseSet.h"
 ffi "c++" import "vector"
 
 import AST::ASTSupport::FrozenList
-import AST::Context::DeclContext::DeclContextKind
 import AST::Context::SymbolTable::{
     DeclName,
     OverloadCell,
@@ -166,12 +172,18 @@ import AST::DeclFacts::{
     decl_extension_of,
     decl_is_cxx_handoff,
     decl_pack_param,
+    is_mutable_lref,
+    null_flow_is_global,
     param_may_write,
     peel_ref,
 }
 import AST::ExprFacts::{
     callee_decl,
     const_lvalue,
+    for_by_pointer,
+    member_path,
+    place_subscript,
+    subscript_of,
 }
 import AST::Kind::StmtKind::StmtKind
 import AST::LangItems::LangAttrs
@@ -209,6 +221,7 @@ import AST::Node::Expressions::TupleLiteralExpr
 import AST::Node::Patterns::{
     AlternationPattern,
     BindingPattern,
+    ConstructorPattern,
     TupleDestructurePattern,
 }
 import AST::Node::PrimaryExpressions::{
@@ -243,12 +256,17 @@ import Sema::Check::CaptureAnalysis::{
     FreeVarScan,
     closure_declares,
 }
+import Sema::Check::ClassLifecycle::{
+    LifecycleTri,
+    lifecycle_of,
+}
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::SemaContext::SemaContext
 import Sema::Type::BinderBorrow::{
     binder_copies,
-    binder_copy_advice,
     binder_in_place,
+    match_in_place,
+    refuse_changed_binder,
 }
 import Sema::Type::TypeUtil::TypeUtil
 import Support::NullAddr::is_null_addr
@@ -421,21 +439,24 @@ pub enum NullWhy derives u8 {
 /// `*const` parameter), any call may write through it, and so may any
 /// write the analysis cannot place (`*p = ...`).
 /// With `inside` the pointer reaches the paths strictly under `place`
-/// alone (a `self` a suspended generator keeps).
+/// alone (a `self` a suspended generator keeps). `yielded`: the place was
+/// handed to the generator's caller, which ends no binder matched in it.
 pub struct NullEscape {
-    var node:   *Expr?      = null
-    var place:  [*Decl]
-    var at:     SourceRange
-    var inside: bool        = false
+    var node:    *Expr?      = null
+    var place:   [*Decl]
+    var at:      SourceRange
+    var inside:  bool        = false
+    var yielded: bool        = false
 }
 
 extend NullEscape impl Copyable {
     pub fn copy(const self) -> NullEscape {
         return NullEscape {
-            node:   self.node,
-            place:  self.place.copy(),
-            at:     self.at,
-            inside: self.inside,
+            node:    self.node,
+            place:   self.place.copy(),
+            at:      self.at,
+            inside:  self.inside,
+            yielded: self.yielded,
         }
     }
 }
@@ -498,17 +519,31 @@ extend NullHeld impl Copyable {
     }
 }
 
-/// A conversion of the value at `place` by an `op as` taking a mutable
-/// `self`, written at `at`, typed once `reads` reads were recorded.
+/// A read, by `e`, of a match binder that was good there: `fact` is the
+/// binder's.
+pub struct NullUse {
+    var e:    *Expr?   = null
+    var fact: NullFact
+}
+
+/// A call written at `at` and typed once `reads` reads were recorded, of a
+/// conversion or a receiver's subscript: it takes the value at `place` as a
+/// mutable `self`, and may write any global when `shared`.
 pub struct NullConv {
-    var place: [*Decl]
-    var at:    SourceRange
-    var reads: u64         = 0
+    var place:  [*Decl]
+    var at:     SourceRange
+    var reads:  u64         = 0
+    var shared: bool        = false
 }
 
 extend NullConv impl Copyable {
     pub fn copy(const self) -> NullConv {
-        return NullConv { place: self.place.copy(), at: self.at, reads: self.reads }
+        return NullConv {
+            place:  self.place.copy(),
+            at:     self.at,
+            reads:  self.reads,
+            shared: self.shared,
+        }
     }
 }
 
@@ -545,22 +580,35 @@ pub struct NullNote {
 /// state the rest leaves. `loops` and `frame` are the depths it was
 /// written at: a `break` to a loop below `loops` runs it, a closure body
 /// does not. `ran` holds the facts the body itself set, as it left them.
+/// `uses` to `uses_end` are the body's reads of a binder (_uses), `ended` to
+/// `ended_end` its changes to one (_ended): the rest of the block's follow.
+/// `here` is the state where the `finally` is written, until finally_leave.
 pub struct NullFinally {
-    var block: *Stmt?     = null
-    var body:  *Stmt?     = null
-    var loops: usize      = 0
-    var frame: usize      = 0
-    var ran:   [NullFact]
+    var block:     *Stmt?     = null
+    var body:      *Stmt?     = null
+    var loops:     usize      = 0
+    var frame:     usize      = 0
+    var ran:       [NullFact]
+    var uses:      usize      = 0
+    var uses_end:  usize      = 0
+    var ended:     usize      = 0
+    var ended_end: usize      = 0
+    var here:      NullEnv
 }
 
 extend NullFinally impl Copyable {
     pub fn copy(const self) -> NullFinally {
         return NullFinally {
-            block: self.block,
-            body:  self.body,
-            loops: self.loops,
-            frame: self.frame,
-            ran:   self.ran.copy(),
+            block:     self.block,
+            body:      self.body,
+            loops:     self.loops,
+            frame:     self.frame,
+            ran:       self.ran.copy(),
+            uses:      self.uses,
+            uses_end:  self.uses_end,
+            ended:     self.ended,
+            ended_end: self.ended_end,
+            here:      self.here.copy(),
         }
     }
 }
@@ -618,14 +666,37 @@ extend NullFrame impl Copyable {
     }
 }
 
+/// A loop being typed: the states its `break`s leave. The rest is for the
+/// binders good at its head (`bound`), whose state there the body may change
+/// (loop_leave): the states its `continue`s and its `for`'s update bring back,
+/// how many reads (_uses) and writes through a pointer (_blind) came before
+/// it, and how many jumps each loop around it had (`marks`: breaks, then
+/// continues).
 pub struct NullLoop {
     var breaks: [NullEnv]
-    var label:  string    = "" ///< the loop's label, or empty.
+    var label:  string      = "" ///< the loop's label, or empty.
+    var bound:  [NullFact]
+    var conts:  [NullEnv]
+    var update: NullEnv
+    var uses:   usize       = 0
+    var blind:  usize       = 0
+    var marks:  [usize]
+    var body:   SourceRange
 }
 
 extend NullLoop impl Copyable {
     pub fn copy(const self) -> NullLoop {
-        return NullLoop { breaks: self.breaks.copy(), label: self.label.copy() }
+        return NullLoop {
+            breaks: self.breaks.copy(),
+            label:  self.label.copy(),
+            bound:  self.bound.copy(),
+            conts:  self.conts.copy(),
+            update: self.update.copy(),
+            uses:   self.uses,
+            blind:  self.blind,
+            marks:  self.marks.copy(),
+            body:   self.body,
+        }
     }
 }
 
@@ -753,7 +824,7 @@ pub fn null_env_put(env: *NullEnv, f: NullFact) {
 
 /// Drop the fact of `place` and of every path under it: what an
 /// assignment to `place` does to them before it sets its own. A binder's
-/// stays: it is weakened (null_env_unbind), so its next read is an error.
+/// stays: it is weakened (NullnessFlow::_unbind), so its next read is an error.
 pub fn null_env_kill_under(env: *NullEnv, place: *[*Decl]) {
     var any = false
     for var i: usize = 0; i < env->facts.size() && !any; ++i {
@@ -777,7 +848,8 @@ pub fn null_env_kill_under(env: *NullEnv, place: *[*Decl]) {
 /// The facts of `place` and every path under it (only the paths strictly
 /// under it when `strict`) become Maybe, noted `why` at `at`: what a
 /// write the analysis cannot see the value of does (3.4). The facts are
-/// kept, Maybe, so the access error can say what ended the check.
+/// kept, Maybe, so the access error can say what ended the check. A binder's
+/// is another question (null_binder_hit).
 pub fn null_env_weaken_under(env:    *NullEnv,
                              place:  *[*Decl],
                              strict: bool,
@@ -785,11 +857,9 @@ pub fn null_env_weaken_under(env:    *NullEnv,
                              at:     SourceRange) {
     for var i: usize = 0; i < env->facts.size(); ++i {
         var *f = &env->facts[i]
-        if null_fact_binds(f) {
-            if !null_binder_hit(null_fact_place(*f), *place, false) {
-                continue
-            }
-        } else if !null_fact_under(f, place) || strict && f->place.size() == place->size() {
+        if null_fact_binds(f)
+            || !null_fact_under(f, place)
+            || strict && f->place.size() == place->size() {
             continue
         }
 
@@ -805,11 +875,6 @@ pub fn null_env_weaken_under(env:    *NullEnv,
 /// wrote what was matched. Its fact is filed under that place, the binder's
 /// decl last (`self.state` and `v`): NonNull while `v` holds what the arm
 /// matched, Maybe once a write may have changed it.
-
-/// `p` is the place of a binder's fact.
-pub fn null_binds(const p: [*Decl]) -> bool {
-    return p.size() > 1 && !isa<FieldDecl>(p[p.size() - 1])
-}
 
 /// `f` is a binder's fact.
 pub fn null_fact_binds(f: *NullFact) -> bool {
@@ -830,28 +895,28 @@ pub fn null_binder_hit(const p: [*Decl], const q: [*Decl], assign: bool) -> bool
     return !(assign && q.size() > 0 && q.size() < n && p[q.size()] == p[q.size() - 1])
 }
 
-/// The binders of `env` that a write to `place` at `at` may change.
-pub fn null_env_unbind(env:         *NullEnv,
-                       const place: [*Decl],
-                       assign:      bool,
-                       why:         NullWhy,
-                       at:          SourceRange) {
-    if env->dead || place.size() == 0 {
-        return
+/// `env` holds `f`'s binder changed: `f` takes that fact.
+pub fn null_env_ended(env: *NullEnv, f: *NullFact) -> bool {
+    var i = if (env->dead) => (-1 as i64) else => null_env_find_same(env, f)
+    if i < 0 || env->facts[i as usize].state != Nullness::Maybe {
+        return false
     }
 
-    for var i: usize = 0; i < env->facts.size(); ++i {
-        var *f = &env->facts[i]
-        if null_fact_binds(f) && null_binder_hit(null_fact_place(*f), place, assign) {
-            f->state = Nullness::Maybe
-            f->why   = why
-            f->at    = at
-        }
+    *f = env->facts[i as usize]
+    return true
+}
+
+/// The binder of `f`, a changed one's fact, is changed in `env` too.
+pub fn null_env_end(env: *NullEnv, f: *NullFact) {
+    var i = if (env->dead) => (-1 as i64) else => null_env_find_same(env, f)
+    if i >= 0 {
+        env->facts[i as usize] = *f
     }
 }
 
 /// The env at a merge of `a` and `b`. A dead side contributes nothing. A
-/// place proven on one side only is Maybe after; a Maybe keeps its note.
+/// place proven on one side only is Maybe after; a Maybe keeps its note. A
+/// binder one side alone knows is out of scope.
 /// Both sides hold what they share in one order, so each search starts after
 /// the last hit: from the front, n tests in a row cost n^3.
 pub fn null_env_join(a: *NullEnv, b: *NullEnv) -> NullEnv {
@@ -869,7 +934,7 @@ pub fn null_env_join(a: *NullEnv, b: *NullEnv) -> NullEnv {
         var fa = a->facts[i]
         var j  = null_env_find_same(b, &fa, next)
         if j < 0 {
-            if fa.state == Nullness::Maybe {
+            if fa.state == Nullness::Maybe && !null_fact_binds(&fa) {
                 out.facts.push(fa)
             }
 
@@ -900,7 +965,7 @@ pub fn null_env_join(a: *NullEnv, b: *NullEnv) -> NullEnv {
 
     next = 0
     for var i: usize = 0; i < b->facts.size(); ++i {
-        if b->facts[i].state != Nullness::Maybe {
+        if b->facts[i].state != Nullness::Maybe || null_fact_binds(&b->facts[i]) {
             continue
         }
 
@@ -915,41 +980,6 @@ pub fn null_env_join(a: *NullEnv, b: *NullEnv) -> NullEnv {
     }
 
     return out
-}
-
-/// `d` is a global or a static: a VariableDecl outside every function
-/// body, or one declared `static` in one. Any call may write it (3.8).
-pub fn null_flow_is_global(d: *Decl?) -> bool {
-    if d == &null {
-        return false
-    }
-
-    if isa<ParamDecl>(d) {
-        return false
-    }
-
-    if !isa<VariableDecl>(d) {
-        return true
-    }
-
-    // A `thread` binding is Static storage with is_thread, so it lands here
-    // too: code on the same thread can write it during any call (§3.8).
-    if cast<VariableDecl>(d)->is_static() {
-        return true
-    }
-
-    // A local is never tabled, so it has no semantic context (ASTParse
-    // indexes only scopes with symbol tables); a global sits in its file's
-    // or module's.
-    var *dc? = d->semantic_dc
-    if dc == &null {
-        return false
-    }
-
-    var k = dc->dc_kind
-    return k != DeclContextKind::Function
-        && k != DeclContextKind::Lambda
-        && k != DeclContextKind::Block
 }
 
 /// The decl at the root of the storage `e` names, through parentheses,
@@ -1113,8 +1143,7 @@ pub fn null_chain_place(c: *ChainExpr, upto: usize, through_safe: bool = false) 
 /// where null_place_of gives up. What a pointer points at is its decl once
 /// more (`p->f` is `p`, `p`, `f`), and an element, or a step that is no
 /// field, is all of what holds it. Empty where `e` starts at no variable.
-/// `scan` looks up a step the typer has not bound.
-pub fn null_loose_place(e: *Expr?, scan: *NullLoopScan? = null) -> [*Decl] {
+pub fn null_loose_place(e: *Expr?) -> [*Decl] {
     var out = null_place_of(e)
     var *x? = null_flow_strip_parens(e)
     if out.size() > 0 || x == &null {
@@ -1131,17 +1160,17 @@ pub fn null_loose_place(e: *Expr?, scan: *NullLoopScan? = null) -> [*Decl] {
     }
 
     if isa<Expressions::SubscriptExpr>(x) {
-        return null_loose_place(cast<Expressions::SubscriptExpr>(x)->base, scan)
+        return null_loose_place(cast<Expressions::SubscriptExpr>(x)->base)
     }
 
     if isa<Expressions::UnwrapExpr>(x) {
-        return null_loose_place(cast<Expressions::UnwrapExpr>(x)->operand, scan)
+        return null_loose_place(cast<Expressions::UnwrapExpr>(x)->operand)
     }
 
     if isa<Expressions::UnaryOperatorExpr>(x) {
         var *u = cast<Expressions::UnaryOperatorExpr>(x)
         if u->is_prefix() && u->op_token.kind == TokenKind::OpStar && u->resolved_op == &null {
-            return null_loose_pointee(u->operand, scan)
+            return null_loose_pointee(u->operand)
         }
 
         return out
@@ -1149,15 +1178,15 @@ pub fn null_loose_place(e: *Expr?, scan: *NullLoopScan? = null) -> [*Decl] {
 
     if isa<ChainExpr>(x) {
         var *c = cast<ChainExpr>(x)
-        return null_loose_chain(c, c->steps.size(), scan)
+        return null_loose_chain(c, c->steps.size())
     }
 
     return out
 }
 
 /// null_loose_place of what the pointer `p` points at.
-pub fn null_loose_pointee(p: *Expr?, scan: *NullLoopScan? = null) -> [*Decl] {
-    var out = null_loose_place(p, scan)
+pub fn null_loose_pointee(p: *Expr?) -> [*Decl] {
+    var out = null_loose_place(p)
     if out.size() > 0 {
         out.push(out[out.size() - 1])
     }
@@ -1166,9 +1195,8 @@ pub fn null_loose_pointee(p: *Expr?, scan: *NullLoopScan? = null) -> [*Decl] {
 }
 
 /// null_loose_place of the base of `c` and its first `n` steps.
-pub fn null_loose_chain(c: *ChainExpr, n: usize, scan: *NullLoopScan? = null) -> [*Decl] {
-    var out   = null_loose_place(c->base, scan)
-    var typed = null_place_of(c->base).size() > 0 // the last decl's type is the value's.
+pub fn null_loose_chain(c: *ChainExpr, n: usize) -> [*Decl] {
+    var out = null_loose_place(c->base)
     for var i: usize = 0; i < n && out.size() > 0; ++i {
         var *st = c->steps.get(i)
         if st->access_kind == ChainExpr::AccessKind::Arrow {
@@ -1180,8 +1208,6 @@ pub fn null_loose_chain(c: *ChainExpr, n: usize, scan: *NullLoopScan? = null) ->
                 && cast<NamedIdentExpr>(b)->capture_ptr) {
                 out.push(out[out.size() - 1])
             }
-
-            typed = false
         }
 
         if st->is_operator() || st->is_tuple_index() {
@@ -1189,28 +1215,20 @@ pub fn null_loose_chain(c: *ChainExpr, n: usize, scan: *NullLoopScan? = null) ->
         }
 
         var *d? = st->resolved_decl
-        if d == &null && typed && scan != &null {
-            var m = unwrap!(scan)->members(st, null_scan_decl_type(out[out.size() - 1]))
-            if m.size() == 1 {
-                d = m[0]
-            }
-        }
-
         if d == &null || !isa<FieldDecl>(d) || cast<FieldDecl>(d)->is_static() {
             return out
         }
 
         out.push(unwrap!(d))
-        typed = true
     }
 
     return out
 }
 
 /// null_loose_place of what the last step of the callee `c` is called on.
-pub fn null_loose_receiver(c: *ChainExpr, scan: *NullLoopScan? = null) -> [*Decl] {
+pub fn null_loose_receiver(c: *ChainExpr) -> [*Decl] {
     var k   = c->steps.size() - 1
-    var out = null_loose_chain(c, k, scan)
+    var out = null_loose_chain(c, k)
     if out.size() > 0 && c->steps.get(k)->access_kind == ChainExpr::AccessKind::Arrow {
         out.push(out[out.size() - 1])
     }
@@ -1222,6 +1240,29 @@ pub fn null_loose_receiver(c: *ChainExpr, scan: *NullLoopScan? = null) -> [*Decl
 pub fn null_points_mutable(t: *Type?) -> bool {
     var *c? = null_flow_through_nullable(t)
     return c != &null && isa<PointerType>(c) && !canon_has_const(cast<PointerType>(c)->pointee)
+}
+
+/// `t` is a `*const T`: nothing is written through it.
+pub fn null_points_const(t: *Type?) -> bool {
+    var *c? = null_flow_through_nullable(t)
+    return c != &null && isa<PointerType>(c) && canon_has_const(cast<PointerType>(c)->pointee)
+}
+
+/// Nothing writes `place`: its root is const, and no pointer leads out of it.
+pub fn null_fixed_place(const place: [*Decl]) -> bool {
+    if place.size() == 0 {
+        return false
+    }
+
+    for var i: usize = 1; i < place.size(); ++i {
+        if place[i] == place[i - 1] {
+            return false
+        }
+    }
+
+    var *v? = dyn_cast<VariableDecl>(place[0])
+    var *p? = dyn_cast<ParamDecl>(place[0])
+    return v != &null && v->is_const() || p != &null && p->is_const
 }
 
 /// `into` with every place of `from` it does not hold yet.
@@ -1549,7 +1590,7 @@ pub fn null_call_writes(d: *Decl?, i: usize, named: bool, recv: bool) -> bool {
         var *fp = cast<FunctionPointerType>(t)
         for var k: usize = 0; k < fp->params.size(); ++k {
             if k < fp->modes.size() && fp->modes[k] == ParamMode::Inout
-                || null_ref_writes(fp->params[k]) {
+                || is_mutable_lref(fp->params[k]) {
                 return true
             }
         }
@@ -1570,14 +1611,6 @@ pub fn null_call_writes(d: *Decl?, i: usize, named: bool, recv: bool) -> bool {
     }
 
     return false
-}
-
-/// `t`, a parameter of a function type, is a C++ `T&` that is not const.
-pub fn null_ref_writes(t: *Type?) -> bool {
-    var *c? = canon_unqual(t)
-    return c != &null
-        && isa<CXXLValueRefType>(c)
-        && !canon_has_const(cast<CXXLValueRefType>(c)->referee)
 }
 
 /// `d`, the root of a place, is storage the caller of the function shares:
@@ -1815,25 +1848,23 @@ pub fn mode_marker_like(e: *Expr?) -> *Expr? {
     return u->operand
 }
 
-/// The function `d` takes its argument `i` `@inout` (`recv`: called
-/// through a receiver, so a method's `self` is no argument).
+/// The function `d` takes its argument `i` `@inout` (`recv` as null_param_at).
 pub fn null_scan_inout_at(d: *Decl?, i: usize, recv: bool) -> bool {
     if d == &null || !isa<FunctionDecl>(d) {
         return false
     }
 
-    var *f = cast<FunctionDecl>(d)
-    var k  = i
-    if recv && f->is_method() {
-        k = k + 1
-    }
+    var *p? = null_param_at(cast<FunctionDecl>(d), i, recv)
+    return p != &null && !p->is_pack && p->mode == ParamMode::Inout
+}
 
-    if k >= f->params.size() {
-        return false
-    }
-
-    var *p = f->params[k]
-    return !is_null_addr(p) && p->mode == ParamMode::Inout && !p->is_pack
+/// The function `d` takes its argument `i` as a `*const T`.
+pub fn null_scan_const_at(d: *Decl?, i: usize, recv: bool) -> bool {
+    return d != &null
+        && isa<FunctionDecl>(d)
+        && null_points_const(
+            null_scan_decl_type(null_param_at(cast<FunctionDecl>(d), i, recv)),
+        )
 }
 
 /// The key of the root `d` in NullLoopScan::touched: 0 for no one root.
@@ -1883,8 +1914,8 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
     /// What the `for` being scanned iterates: a generator made there ends
     /// with the loop, and one made elsewhere keeps what it was given.
     priv var _iterable: *Expr? = null
-    /// What is lost next is not lost to a binder (visit_subscript).
-    priv var _reads: bool = false
+    /// A place whose value the code around it uses as it is (_scan_used).
+    priv var _as_is: *Expr? = null
     /// The carriers live at the loop's head (3.7), and those the body makes.
     pub var carriers: [NullCarrier]
     /// Per candidate: a pointer to it may outlive this pass (an `&` not
@@ -2002,8 +2033,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         }
 
         for var i = it->second as usize; i != usize::MAX; i = self._prev[i] {
-            if null_place_under(self.cands[i], *q)
-                || null_binds(self.cands[i]) && null_binder_hit(self.cands[i], *q, false) {
+            if null_place_under(self.cands[i], *q) {
                 out.push(i)
             }
         }
@@ -2130,11 +2160,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         var hit = self._under(q)
         for var k: usize = 0; k < hit.size(); ++k {
             var i = hit[k]
-            if null_binds(self.cands[i]) {
-                if null_binder_hit(self.cands[i], *q, true) {
-                    self._set(i, NULL_SCAN_LOST, at)
-                }
-            } else if self.cands[i].size() == q->size() {
+            if self.cands[i].size() == q->size() {
                 self._set(
                     i,
                     if (value) => (NULL_SCAN_VALUE) else => NULL_SCAN_LOST,
@@ -2147,43 +2173,19 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
     }
 
     /// `q` and every path under it (only those strictly under it, when
-    /// `strict`) may hold anything. `bound`: so may a binder there.
-    priv fn _lose(self, q: *[*Decl], strict: bool, at: SourceRange, bound: bool = true) {
+    /// `strict`) may hold anything.
+    priv fn _lose(self, q: *[*Decl], strict: bool, at: SourceRange) {
         if q->size() == 0 {
             return
         }
 
         var hit = self._under(q)
         for var k: usize = 0; k < hit.size(); ++k {
-            if null_binds(self.cands[hit[k]]) {
-                if bound && !self._reads {
-                    self._set(hit[k], NULL_SCAN_LOST, at)
-                }
-
-                continue
-            }
-
             if strict && self.cands[hit[k]].size() == q->size() {
                 continue
             }
 
             self._set(hit[k], NULL_SCAN_LOST, at)
-        }
-    }
-
-    /// What the binders at `q` (null_loose_place) name may have changed.
-    priv fn _unbind(self, const q: [*Decl], assign: bool, at: SourceRange) {
-        if q.size() == 0 {
-            return
-        }
-
-        var place = q.copy()
-        var hit   = self._under(&place)
-        for var k: usize = 0; k < hit.size(); ++k {
-            var i = hit[k]
-            if null_binds(self.cands[i]) && null_binder_hit(self.cands[i], q, assign) {
-                self._set(i, NULL_SCAN_LOST, at)
-            }
         }
     }
 
@@ -2195,10 +2197,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
             var hit = self._under(q)
             for var k: usize = 0; k < hit.size(); ++k {
                 var i = hit[k]
-                if self.sticky[i] == 0
-                    && !(strict
-                        && self.cands[i].size() == q->size()
-                        && !null_binds(self.cands[i])) {
+                if self.sticky[i] == 0 && !(strict && self.cands[i].size() == q->size()) {
                     self.sticky[i]    = 1
                     self.sticky_at[i] = at
                 }
@@ -2483,8 +2482,205 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
 
     /// The operator `name` may run on `e`, where the type of `e` has one.
     priv fn _op_on(self, e: *Expr?, name: DeclName, at: SourceRange) {
+        if !self._follows(e) {
+            return
+        }
+
         var q = self._place(e)
         self._op_at(&q, name, at)
+    }
+
+    /// A candidate starts at the variable `e` does (`&x`, `*x`: at `x`).
+    /// Without one, nothing the scanned part does to `e` is of interest, and
+    /// what its types declare need not be looked up.
+    priv fn _follows(self, e: *Expr?) -> bool {
+        if self.touched != &null {
+            return true
+        }
+
+        var *x? = null_flow_strip_parens(e)
+        while x != &null {
+            if isa<NamedIdentExpr>(x) {
+                var *d? = cast<NamedIdentExpr>(x)->resolved_decl
+                return d != &null
+                    && self._last.find(unwrap!(d) as usize as u64) != self._last.end()
+            }
+
+            if isa<ChainExpr>(x) {
+                x = null_flow_strip_parens(cast<ChainExpr>(x)->base)
+            } else if isa<Expressions::SubscriptExpr>(x) {
+                x = null_flow_strip_parens(
+                    cast<Expressions::SubscriptExpr>(x)->base,
+                )
+            } else if isa<Expressions::UnaryOperatorExpr>(x) {
+                x = null_flow_strip_parens(
+                    cast<Expressions::UnaryOperatorExpr>(x)->operand,
+                )
+            } else {
+                return false
+            }
+        }
+
+        return false
+    }
+
+    /// The type of the value `e` is, where it is a place or an element one
+    /// holds (what `op []` hands out) or a field of either, or null.
+    priv fn _value_type(self, e: *Expr?) -> *Type? {
+        var *t? = self._type_at(e)
+        var *x? = null_flow_strip_parens(e)
+        if t != &null || x == &null {
+            return t
+        }
+
+        if isa<ChainExpr>(x) {
+            var *c = cast<ChainExpr>(x)
+            return self._step_type(c, c->steps.size())
+        }
+
+        var *s? = subscript_of(x)
+        if s == &null {
+            return &null
+        }
+
+        var ds = self._declared(
+            self._value_type(s->base),
+            DeclName::op_name(TokenKind::OpLSquare, TokenKind::OpRSquare),
+        )
+
+        for var i: usize = 0; i < ds.size(); ++i {
+            var *f? = dyn_cast<FunctionDecl>(ds[i])
+            if f == &null || f->return_type == &null {
+                return &null
+            }
+
+            var *r? = peel_ref(unwrap!(f->return_type)->canonical)
+            if isa_and_present<PointerType>(canon_unqual(r)) {
+                r = cast<PointerType>(unwrap!(canon_unqual(r)))->pointee
+            }
+
+            if i > 0 && canon_unqual(r) != canon_unqual(t) {
+                return &null // which one runs is not known yet
+            }
+
+            t = r
+        }
+
+        return t
+    }
+
+    /// _value_type, for the base of `c` and its first `n` steps.
+    priv fn _step_type(self, c: *ChainExpr, n: usize) -> *Type? {
+        var *t? = self._value_type(c->base)
+        for var i: usize = 0; i < n && t != &null; ++i {
+            var m = self.members(c->steps.get(i), t)
+            if m.size() != 1
+                || !isa<FieldDecl>(m[0])
+                || c->steps.get(i)->access_kind != ChainExpr::AccessKind::Dot {
+                return &null
+            }
+
+            t = null_scan_decl_type(m[0])
+        }
+
+        return t
+    }
+
+    /// The operator `name` may take `e` as a mutable `self`, as far as the
+    /// type of `e` is known here.
+    priv fn _op_writes(self, e: *Expr?, name: DeclName) -> bool {
+        var *t? = self._value_type(e)
+        var *v? = null_flow_through_nullable(peel_ref(t))
+        if v == &null || isa<GenericParamType>(v) {
+            return true
+        }
+
+        var ds = self._declared(t, name)
+        for var i: usize = 0; i < ds.size(); ++i {
+            if !null_scan_const_method(ds[i]) {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// `e` is written, or may be: each subscript on the way to it runs its
+    /// `op []=` (MemberTyping::mark_subscript_use).
+    priv fn _place_form(self, e: *Expr?) {
+        var *x? = place_subscript(e)
+        while x != &null {
+            var *s = unwrap!(subscript_of(x))
+            self._op_on(s->base, DeclName::subscript_set_name(), s->range)
+            x = place_subscript(s->base)
+        }
+    }
+
+    /// The type of the place `e` names, or null.
+    priv fn _type_at(self, e: *Expr?) -> *Type? {
+        var q = self._place(e)
+        return if (q.size() > 0) => (null_scan_decl_type(q[q.size() - 1])) else => &null
+    }
+
+    /// A value of the place `e` goes to one of type `to` as it is: they have
+    /// one type, nullable or not, or `to` is a type parameter it decides.
+    priv fn _fits(self, e: *Expr?, to: *Type?) -> bool {
+        var *v? = null_flow_through_nullable(peel_ref(to))
+        return v != &null
+            && (isa<GenericParamType>(v)
+                || v == null_flow_through_nullable(peel_ref(self._type_at(e))))
+    }
+
+    /// Every one of `ds` takes the place `a` as it is for its argument `i`.
+    priv fn _all_fit(self, ds: *[*Decl], i: usize, recv: bool, a: *Expr) -> bool {
+        for var k: usize = 0; k < ds->size(); ++k {
+            var *f? = dyn_cast<FunctionDecl>((*ds)[k])
+            var *p? = if (f != &null) => (null_param_at(unwrap!(f), i, recv)) else =>&null
+            if p == &null || p->is_pack || !self._fits(a, null_scan_decl_type(p)) {
+                return false
+            }
+        }
+
+        return ds->size() > 0
+    }
+
+    /// Scans `e`. `as_is`: its value is used as it is, so where it is a place
+    /// no `op as` runs on it.
+    priv fn _scan_used(self, e: *Expr?, as_is: bool = true) {
+        if as_is {
+            self._as_is = null_flow_strip_parens(e)
+        }
+
+        self.scan_expr(e)
+    }
+
+    /// The place `e` is used here: an `op as` nothing in the source writes may
+    /// run on it.
+    priv fn _used(self, e: *Expr, q: *[*Decl], at: SourceRange) {
+        if self._as_is != &null && unwrap!(self._as_is) as usize == e as usize {
+            self._as_is = &null
+            return
+        }
+
+        self._op_at(q, DeclName::op_name(TokenKind::KwAs), at)
+    }
+
+    /// The type of the place `e` declares the operator `name`, which then
+    /// takes the place as it is.
+    priv fn _declares(self, e: *Expr?, name: DeclName) -> bool {
+        return self._follows(e) && self._declared(self._type_at(e), name).size() > 0
+    }
+
+    /// _declares, for the binary operator `k`; `!=` may run the `op ==`.
+    priv fn _takes(self, e: *Expr?, k: TokenKind) -> bool {
+        return self._declares(e, DeclName::op_name(k))
+            || k == TokenKind::OpExclaimEqual
+                && self._declares(e, DeclName::op_name(TokenKind::OpEqualEqual))
+    }
+
+    /// _scan_used for the operand of the operator `name`.
+    priv fn _scan_operand(self, e: *Expr?, name: DeclName) {
+        self._scan_used(e, self._declares(e, name))
     }
 
     /// _op_on, for the value at the place `q`.
@@ -2507,11 +2703,23 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         }
     }
 
-    /// `for x in e` runs the `op in` of `e`, or a C++ `begin`, which the scan
-    /// does not look up.
-    priv fn _iterate(self, e: *Expr?, at: SourceRange) {
+    /// The head of `for x in e`: the `op in` of `e` runs, or a C++ `begin`,
+    /// which the scan does not look up.
+    priv fn _iterate(self, n: *Statements::RangedForStmt) {
         var name = DeclName::op_name(TokenKind::KwIn)
-        var q    = self._place(e)
+        var *e?  = n->iterable
+        var at   = n->range
+        self._iterable = null_flow_strip_parens(e)
+        self._scan_operand(e, name)
+        if for_by_pointer(n) || self._op_writes(e, name) {
+            self._place_form(e)
+        }
+
+        if !self._follows(e) {
+            return
+        }
+
+        var q = self._place(e)
         if q.size() > 0 && self._declared(null_scan_decl_type(q[q.size() - 1]), name).size() == 0 {
             self._lose(&q, true, at)
             return
@@ -2579,8 +2787,9 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
 
     /// Any use of a place may convert it, by an `op as` nothing here writes.
     fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
-        if !is_null_addr(n) {
-            self._op_on(n, DeclName::op_name(TokenKind::KwAs), n->range)
+        if !is_null_addr(n) && self._follows(n) {
+            var q = self._place(n)
+            self._used(n, &q, n->range)
         }
 
         return true
@@ -2591,10 +2800,15 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
             return false
         }
 
-        var as_ = DeclName::op_name(TokenKind::KwAs)
-        var q   = self._place(n)
+        var *base? = null_flow_strip_parens(n->base)
+        var enter  = !(base != &null && isa<NamedIdentExpr>(base))
+        if !self._follows(n) {
+            return enter
+        }
+
+        var q = self._place(n)
         if q.size() > 0 {
-            self._op_at(&q, as_, n->range)
+            self._used(n, &q, n->range)
             return false
         }
 
@@ -2611,14 +2825,13 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
                 n->steps.get(i - 1),
                 null_scan_decl_type(p[p.size() - 1]),
             ).size() == 0 {
-                self._op_at(&p, as_, n->range)
+                self._op_at(&p, DeclName::op_name(TokenKind::KwAs), n->range)
             }
 
             break
         }
 
-        var *base? = null_flow_strip_parens(n->base)
-        return !(base != &null && isa<NamedIdentExpr>(base))
+        return enter
     }
 
     fn visit_subscript_expr(self, n: *Expressions::SubscriptExpr) -> bool {
@@ -2626,19 +2839,10 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
             return false
         }
 
-        self.scan_expr(n->base)
+        var at_ = DeclName::op_name(TokenKind::OpLSquare, TokenKind::OpRSquare)
+        self._scan_operand(n->base, at_)
         self.scan_expr(n->index)
-        self._op_on(
-            n->base,
-            DeclName::op_name(TokenKind::OpLSquare, TokenKind::OpRSquare),
-            n->range,
-        )
-
-        // Only an element that is written is reached by the setter, and what
-        // writes it unbinds the binders (_unbind).
-        self._reads = true
-        self._op_on(n->base, DeclName::subscript_set_name(), n->range)
-        self._reads = false
+        self._op_on(n->base, at_, n->range)
         return false
     }
 
@@ -2647,7 +2851,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
             return false
         }
 
-        self.scan_expr(n->operand)
+        self._scan_operand(n->operand, DeclName::op_name(TokenKind::KwAwait))
         self._op_on(n->operand, DeclName::op_name(TokenKind::KwAwait), n->range)
         self._suspend(&null, n->range)
         return false
@@ -2664,8 +2868,13 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
             return false
         } // `f(x: v)`: a named argument.
 
-        self.scan_expr(n->rhs)
-        self.scan_expr(n->lhs)
+        self._scan_used(
+            n->rhs,
+            self._follows(n->rhs) && self._fits(n->rhs, self._type_at(n->lhs)),
+        )
+
+        self._scan_used(n->lhs)
+        self._place_form(n->lhs)
         var q = self._place(n->lhs)
         if k != TokenKind::OpEqual {
             // In place: a narrowed place stays what it is; a record's `op +=`
@@ -2675,7 +2884,6 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
             } else {
                 var cs = self._carried(null_root_decl(n->lhs))
                 self._lose_set(&cs, n->range)
-                self._unbind(null_loose_place(n->lhs, &self), false, n->range)
             }
 
             return false
@@ -2688,12 +2896,10 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
             if d != &null && (isa<VariableDecl>(d) || isa<ParamDecl>(d)) {
                 var r: [*Decl]
                 r.push(d)
-                self._lose(&r, false, n->range, false)
+                self._lose(&r, false, n->range)
                 var cs = self._carried(d)
                 self._lose_set(&cs, n->range)
             }
-
-            self._unbind(null_loose_place(n->lhs, &self), true, n->range)
 
             return false
         }
@@ -2714,36 +2920,52 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         var k = n->op_token.kind
         if n->is_prefix() && k == TokenKind::OpAmp {
             // A pointer that may be kept: lost for good, unless it is an
-            // `@inout` marker (visit_call_expr skips those).
+            // `@inout` marker or goes to a `*const T` (visit_call_expr skips
+            // those).
+            self._scan_used(n->operand)
+            self._place_form(n->operand)
             var q = self._place(n->operand)
-            if q.size() > 0 {
+            if q.size() > 0 && !n->const_addr {
                 var one: [[*Decl]]
                 one.push(q)
                 self._lose_sticky(&one, n->range)
-            } else {
-                self._unbind(
-                    null_loose_place(n->operand, &self),
-                    false,
-                    n->range,
-                )
             }
-        } else if k == TokenKind::OpPlusPlus || k == TokenKind::OpMinusMinus {
+
+            return false
+        }
+
+        if k == TokenKind::OpPlusPlus || k == TokenKind::OpMinusMinus {
+            self._scan_used(n->operand)
+            self._place_form(n->operand)
             var q = self._place(n->operand)
             self._lose(&q, true, n->range)
             if q.size() == 0 {
                 var cs = self._carried(null_root_decl(n->operand))
                 self._lose_set(&cs, n->range)
-                self._unbind(
-                    null_loose_place(n->operand, &self),
-                    false,
-                    n->range,
-                )
             }
-        } else {
-            self._op_on(n->operand, DeclName::op_name(k), n->range)
+
+            return false
         }
 
-        return true
+        // A null test reads no value.
+        if k == TokenKind::OpQuestion
+            || (k == TokenKind::OpExclaim || k == TokenKind::KwNot)
+                && null_flow_type_is_nullable(self._type_at(n->operand)) {
+            self._scan_used(n->operand)
+        } else {
+            self._scan_operand(n->operand, DeclName::op_name(k))
+        }
+
+        self._op_on(n->operand, DeclName::op_name(k), n->range)
+        return false
+    }
+
+    fn visit_unwrap_expr(self, n: *Expressions::UnwrapExpr) -> bool {
+        if !is_null_addr(n) {
+            self._scan_used(n->operand)
+        }
+
+        return false
     }
 
     fn visit_binary_operator_expr(self, n: *Expressions::BinaryOperatorExpr) -> bool {
@@ -2752,7 +2974,8 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         }
 
         var k = n->op_token.kind
-        self.scan_expr(n->lhs)
+        var nulls = null_literal_of(n->lhs) != &null || null_literal_of(n->rhs) != &null
+        self._scan_used(n->lhs, nulls || self._takes(n->lhs, k))
         if k == TokenKind::OpAmpAmp
             || k == TokenKind::KwAnd
             || k == TokenKind::OpPipePipe
@@ -2762,9 +2985,15 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
             return false
         }
 
-        self.scan_expr(n->rhs)
+        self._scan_used(
+            n->rhs,
+            nulls
+                || (if (k == TokenKind::KwIn) => (self._takes(n->rhs, k))
+                    else => self._follows(n->rhs) && self._fits(n->rhs, self._type_at(n->lhs))),
+        )
+
         // A record's operator may take its left side as a mutable `self`.
-        if null_literal_of(n->lhs) == &null && null_literal_of(n->rhs) == &null {
+        if !nulls {
             var q = self._place(n->lhs)
             if q.size() > 0 && !null_scan_is_scalar(null_scan_decl_type(q[q.size() - 1])) {
                 self._lose(&q, true, n->range)
@@ -2804,7 +3033,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
             return false
         }
 
-        self.scan_expr(n->scrutinee)
+        self._scan_used(n->scrutinee)
         self.taint = self.taint + 1
         for var i: usize = 0; i < n->cases.size(); ++i {
             var *mc = n->cases.get(i)
@@ -2843,7 +3072,17 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         self.scan_expr(n->callee)
         var *callee? = null_flow_strip_parens(n->callee)
         var recv     = false
-        var ds       = self._callees(callee, &recv)
+        var known    = self.carriers.size() > 0 || self._follows(callee)
+        for var i: usize = 0; i < n->args.size() && !known; ++i {
+            var *v? = named_call_arg_value(n->args[i])
+            known = self._follows(if (v != &null) => (unwrap!(v)) else => n->args[i])
+        }
+
+        var ds: [*Decl]
+        if known {
+            ds = self._callees(callee, &recv)
+        }
+
         for var i: usize = 0; i < n->args.size(); ++i {
             var *a  = n->args[i]
             var *v? = named_call_arg_value(a)
@@ -2852,19 +3091,26 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
             }
 
             var *mk? = mode_marker_like(a)
+            self._place_form(mk)
             if mk != &null && self._all_inout_at(&ds, i, recv) {
                 // The `@inout` marker: a write at the call, no pointer kept.
-                self.scan_expr(mk)
+                self._scan_used(mk)
                 var q = self._place(mk)
                 self._lose(&q, false, a->range)
-                if q.size() == 0 {
-                    self._unbind(null_loose_place(mk, &self), false, a->range)
-                }
-
                 continue
             }
 
-            self.scan_expr(n->args[i])
+            if self._all_const_at(&ds, i, recv) {
+                self._scan_used(if (mk != &null) => (unwrap!(mk)) else => a)
+                continue // nothing is written through it.
+            }
+
+            if v == &null && self._all_fit(&ds, i, recv, a) {
+                self._scan_used(a)
+            } else {
+                self.scan_expr(n->args[i])
+            }
+
             // A carrier passed on may be kept: what it carries is lost.
             var cs = self._carry_of(a)
             self._lose_sticky(&cs, n->range)
@@ -2915,50 +3161,35 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
             if writes {
                 var q = self._place(x)
                 self._given(&q, false, kept, n->range)
-                if q.size() == 0 {
-                    self._unbind(null_loose_place(x, &self), false, n->range)
-                }
-            }
-
-            // A pointer given away: the callee may write what it points at.
-            var lp = null_loose_place(x, &self)
-            if lp.size() > 0 && null_points_mutable(null_scan_decl_type(lp[lp.size() - 1])) {
-                self._unbind(null_loose_pointee(x, &self), false, n->range)
+                self._place_form(x) // moved out of its container
             }
         }
 
         // `b(x)`, `b` a value with an `op ()`.
-        self._op_on(
-            callee,
-            DeclName::op_name(TokenKind::OpLParen, TokenKind::OpRParen),
-            n->range,
-        )
+        var fn_op = DeclName::op_name(TokenKind::OpLParen, TokenKind::OpRParen)
+        self._op_on(callee, fn_op, n->range)
+        if subscript_of(callee) != &null && self._op_writes(callee, fn_op) {
+            self._place_form(callee)
+        }
 
         // A method taking a mutable `self` may write any field of its receiver.
         if callee != &null && isa<ChainExpr>(callee) {
             var *c = cast<ChainExpr>(callee)
             var k  = c->steps.size()
-            if k > 0
-                && (c->steps.get(k - 1)->access_kind == ChainExpr::AccessKind::Arrow
-                    || self._path(c, k - 1).size() == 0) {
-                var writes = ds.size() == 0
-                for var i: usize = 0; i < ds.size() && !writes; ++i {
-                    writes = !null_scan_const_method(ds[i])
-                }
-
-                if writes {
-                    self._unbind(null_loose_receiver(c, &self), false, n->range)
-                }
-            }
-
             if k > 0 && c->steps.get(k - 1)->access_kind == ChainExpr::AccessKind::Dot {
-                var q = self._path(c, k - 1)
-                if ds.size() == 0 {
+                var q   = self._path(c, k - 1)
+                var may = ds.size() == 0
+                if may {
                     self._lose(&q, true, n->range)
                 }
 
                 for var i: usize = 0; i < ds.size(); ++i {
                     self._self_written(&q, ds[i], n->range, kept)
+                    may = may || !null_scan_const_method(ds[i])
+                }
+
+                if may && member_path(c, k - 1) {
+                    self._place_form(c->base)
                 }
             }
         }
@@ -2994,14 +3225,11 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
             return out
         }
 
-        var *c        = cast<ChainExpr>(callee)
-        var k         = c->steps.size() - 1
-        var t: *Type? = null
-        var q         = self._path(c, k)
-        if q.size() > 0 {
-            t = null_scan_decl_type(q[q.size() - 1])
-        }
-
+        var *c = cast<ChainExpr>(callee)
+        var k  = c->steps.size() - 1
+        var q  = self._path(c, k)
+        var *t? = if (q.size() > 0) => (null_scan_decl_type(q[q.size() - 1]))
+                  else => self._step_type(c, k)
         *recv = c->steps.get(k)->access_kind != ChainExpr::AccessKind::ColonColon
         return self.members(c->steps.get(k), t)
     }
@@ -3018,7 +3246,59 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         return ds->size() > 0
     }
 
+    /// Every one of `ds` takes its argument `i` as a `*const T`.
+    priv fn _all_const_at(self, ds: *[*Decl], i: usize, recv: bool) -> bool {
+        for var k: usize = 0; k < ds->size(); ++k {
+            if !null_scan_const_at((*ds)[k], i, recv) {
+                return false
+            }
+        }
+
+        return ds->size() > 0
+    }
+
     /// ## statements
+
+    /// _iterate and _suspend, inside a part read in no particular order.
+    fn visit_ranged_for_stmt(self, n: *Statements::RangedForStmt) -> bool {
+        if !is_null_addr(n) {
+            self._iterate(n)
+            if !is_null_addr(n->body) {
+                self.dispatch_stmt(n->body)
+            }
+        }
+
+        return false
+    }
+
+    /// _scan_used, likewise, for what is walked next.
+    fn visit_match_stmt(self, n: *Statements::MatchStmt) -> bool {
+        self._as_is = null_flow_strip_parens(n->scrutinee)
+        return true
+    }
+
+    fn visit_variable_decl(self, n: *VariableDecl) -> bool {
+        if self._init_fits(n) {
+            self._as_is = null_flow_strip_parens(n->init)
+        }
+
+        return true
+    }
+
+    /// `var d = init` takes the place `init` as it is.
+    priv fn _init_fits(self, d: *VariableDecl) -> bool {
+        return d->type_ == &null
+            || self._follows(d->init) && self._fits(d->init, null_scan_decl_type(d))
+    }
+
+    fn visit_yield_stmt(self, n: *Statements::YieldStmt) -> bool {
+        if !is_null_addr(n) && !is_null_addr(n->value) {
+            self.scan_expr(n->value)
+            self._suspend(n->value, n->range)
+        }
+
+        return false
+    }
 
     /// The loop a `break` / `continue` with `label` (empty: none) leaves,
     /// as an index into `loops`; -1 when it leaves the scanned loop's
@@ -3140,7 +3420,16 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
                 var *d = cast<Statements::DeclStmt>(s)->decl
                 if !is_null_addr(d) && isa<VariableDecl>(d) {
                     var *v = cast<VariableDecl>(d)
-                    self.scan_expr(v->init)
+                    self._scan_used(v->init, self._init_fits(v))
+                    var *sub? = subscript_of(v->init)
+                    if sub != &null
+                        && !v->is_const()
+                        && isa_and_present<Expressions::RangeExpr>(
+                            null_flow_strip_parens(sub->index),
+                        ) { // `var t = b[0..2]`: a mutable view (StmtTyping::_mark_range_binding)
+                        self._place_form(v->init)
+                    }
+
                     self._declare(d, v->init, s->range)
                     if v->init != &null {
                         self._carry_into(d, v->init)
@@ -3227,14 +3516,12 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
             } case StmtKind::RangedForStmt {
                 var *f  = cast<Statements::RangedForStmt>(s)
                 var lbl = self._take_label()
-                self._iterable = null_flow_strip_parens(f->iterable)
-                self.scan_expr(f->iterable)
-                self._iterate(f->iterable, s->range)
+                self._iterate(f)
                 self.pending = lbl.copy()
                 self._nested(&null, f->body, &null, true)
             } case StmtKind::MatchStmt {
                 var *m = cast<Statements::MatchStmt>(s)
-                self.scan_expr(m->scrutinee)
+                self._scan_used(m->scrutinee)
                 var s0  = self.st.copy()
                 var acc = s0.copy()
                 for var i: usize = 0; i < m->cases.size(); ++i {
@@ -3296,11 +3583,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
                     self.scan_stmt(u->body)
                 }
             } case StmtKind::YieldStmt {
-                var *y = cast<Statements::YieldStmt>(s)
-                if !is_null_addr(y->value) {
-                    self.scan_expr(y->value)
-                    self._suspend(y->value, s->range)
-                }
+                self.visit_yield_stmt(cast<Statements::YieldStmt>(s))
             } case StmtKind::FinallyStmt {
                 // Runs when its block is left, after whatever the rest of
                 // the block writes: unordered, and what it loses stays lost.
@@ -3393,6 +3676,14 @@ pub class NullnessFlow {
     /// every argument is typed, but in the order written (_ordered).
     priv var _used:  [NullHeld]
     priv var _convs: [NullConv]
+    /// The reads of a good binder and the changes that ended one, in this
+    /// function, as typed. They are compared where code runs again or later
+    /// (loop_leave, block_leave), and what a `try` changed is replayed at its
+    /// `catch` arms (try_entry).
+    priv var _uses:  [NullUse]
+    priv var _ended: [NullFact]
+    /// The writes so far that may land wherever a pointer was taken.
+    priv var _blind: usize = 0
 
     fn NullnessFlow(self) { }
 
@@ -3420,6 +3711,9 @@ pub class NullnessFlow {
         if self._frames.is_empty() {
             self._used  = []
             self._convs = []
+            self._uses  = []
+            self._ended = []
+            self._blind = 0
         }
 
         self._frames.push(fr.copy())
@@ -3616,6 +3910,7 @@ pub class NullnessFlow {
         }
 
         null_env_weaken_under(&self.env, place, false, why, at)
+        self._unbind(*place, false, why, at)
         if null_env_find(&self.env, place) < 0
             && null_flow_type_is_nullable(self._place_type(*place)) {
             var f = NullFact{}
@@ -3636,6 +3931,56 @@ pub class NullnessFlow {
         }
 
         null_env_weaken_under(&self.env, place, true, why, at)
+        self._unbind(*place, false, why, at)
+    }
+
+    /// `place` (null_loose_place) is written at `at`: the binders matched in
+    /// what that may change end. `assign`: it takes a new value, which leaves
+    /// what a pointer in it pointed at as it was.
+    priv fn _unbind(self, const place: [*Decl], assign: bool, why: NullWhy, at: SourceRange) {
+        if self.env.dead || place.size() == 0 || self._bound.empty() {
+            return
+        }
+
+        for var i: usize = 0; i < self.env.facts.size(); ++i {
+            var *f = &self.env.facts[i]
+            if null_fact_binds(f) && null_binder_hit(null_fact_place(*f), place, assign) {
+                self._end(f, why, at)
+            }
+        }
+    }
+
+    /// The binder of `f` may have changed.
+    priv fn _end(self, f: *NullFact, why: NullWhy, at: SourceRange) {
+        if f->state == Nullness::Maybe {
+            return
+        }
+
+        f->state = Nullness::Maybe
+        f->why   = why
+        f->at    = at
+        self._ended.push(*f)
+    }
+
+    /// A new value of the variable or field `d` frees what the old one (or an
+    /// element of it) pointed at: a class with an `op ->` and a destructor.
+    priv fn _frees(self, d: *Decl) -> bool {
+        var *tu = unwrap!(self.tu)
+        var *t? = null_flow_through_nullable(null_scan_decl_type(d))
+        var *e? = tu->container_elem(t)
+        while e != &null {
+            t = null_flow_through_nullable(e)
+            e = tu->container_elem(t)
+        }
+
+        if t == &null || t->is_dependent() || tu->record_decl(t) == &null {
+            return false
+        }
+
+        var arrow: [*Decl]
+        unwrap!(self.ml)->lookup(t, DeclName::op_name(TokenKind::OpArrow), &arrow)
+        return arrow.size() > 0
+            && lifecycle_of(self.sc)->facts_of_type(t).trivial_dtor == LifecycleTri::No
     }
 
     /// `&e`, typed: `n`, a `*T` to `pointee`. Until a consumer accounts
@@ -3718,8 +4063,7 @@ pub class NullnessFlow {
         var amp = x != &null
             && isa<Expressions::UnaryOperatorExpr>(x)
             && cast<Expressions::UnaryOperatorExpr>(x)->op_token.kind == TokenKind::OpAmp
-        null_env_unbind(
-            &self.env,
+        self._unbind(
             if (amp) => (null_loose_place(cast<Expressions::UnaryOperatorExpr>(unwrap!(x))->operand))
             else => null_loose_pointee(x),
             false,
@@ -3808,13 +4152,7 @@ pub class NullnessFlow {
             return
         }
 
-        null_env_unbind(
-            &self.env,
-            null_loose_receiver(callee),
-            false,
-            NullWhy::MutSelf,
-            at,
-        )
+        self._unbind(null_loose_receiver(callee), false, NullWhy::MutSelf, at)
 
         var k = callee->steps.size()
         // `p->m()`: the receiver is what `p` points at; `(*p).m()` likewise.
@@ -3909,24 +4247,40 @@ pub class NullnessFlow {
     }
 
     /// `e` is converted by the `op as` `f`. A call does so once its arguments
-    /// are typed, and in the order written, so a value read after `e` in the
-    /// source, but typed before this, is read once `f` ran.
+    /// are typed, and in the order written.
     fn converted(self, e: *Expr, f: *Decl?) {
-        self.implied_call(f, e, e->range)
-        if f == &null || self.env.dead || null_scan_const_method(f) {
+        self._ran_first(e, f, e->range)
+    }
+
+    /// The form of `s`, a receiver, is settled: what it calls runs before the
+    /// arguments, which are typed by then.
+    fn receiver_settled(self, s: *Expressions::SubscriptExpr) {
+        self._ran_first(s->base, s->resolved_op, s->range)
+    }
+
+    /// implied_call, for a call at `at` that typing resolves late: a value read
+    /// after `at` in the source, but typed before this, is read once `f` ran.
+    priv fn _ran_first(self, e: *Expr, f: *Decl?, at: SourceRange) {
+        self.implied_call(f, e, at)
+        if f == &null || self.env.dead {
             return
         }
 
+        self._read_early(e, unwrap!(f), at)
         var c = NullConv{}
-        c.place = null_place_of(e)
-        c.at    = e->range
-        c.reads = self._read_list.size() as u64
-        if c.place.size() == 0 {
+        c.shared = !decl_in_library(f)
+        c.at     = at
+        c.reads  = self._read_list.size() as u64
+        if !null_scan_const_method(f) {
+            c.place = null_place_of(e)
+        }
+
+        if c.place.size() == 0 && !c.shared {
             return
         }
 
         var i = self._used.size()
-        while i > 0 && self._used[i - 1].range.start > e->range.start {
+        while i > 0 && self._used[i - 1].range.start > at.start {
             i = i - 1
             var h = self._used[i].copy()
             if h.e != &null && !unwrap!(h.e)->is_poisoned() && self._unproven_by(&c, &h.fact, h.range) {
@@ -3935,6 +4289,39 @@ pub class NullnessFlow {
         }
 
         self._convs.push(c)
+    }
+
+    /// _ran_first, for the binders: one `f` may have changed is refused where
+    /// it is read after `at`. A vector's own `op []=` only hands out an
+    /// element.
+    priv fn _read_early(self, e: *Expr, f: *Decl, at: SourceRange) {
+        var *tu    = unwrap!(self.tu)
+        var lib    = decl_in_library(f)
+        var *held? = tu->as_value(null_flow_through_nullable(e->type_))
+        if self._bound.empty() || lib && tu->is_vector_like(held) {
+            return
+        }
+
+        var from = self._uses.size()
+        while from > 0 && at.end <= unwrap!(self._uses[from - 1].e)->range.start {
+            from = from - 1
+        }
+
+        var place: [*Decl]
+        if !null_scan_const_method(f) {
+            place = null_loose_place(e)
+        }
+
+        for var i: usize = 0; i < self.env.facts.size(); ++i {
+            var *b = &self.env.facts[i]
+            if b->state == Nullness::Maybe
+                && null_fact_binds(b)
+                && (!lib && b->global
+                    || place.size() > 0 && null_binder_hit(null_fact_place(*b), place, false))
+                && self._refuse_first(b, from, self._uses.size()) {
+                b->state = Nullness::NonNull
+            }
+        }
     }
 
     /// The receiver of step `i` of `c`, its base and the steps before, is
@@ -3960,16 +4347,19 @@ pub class NullnessFlow {
     /// conversion `c` in the source, and no test in between proves it again.
     priv fn _unproven_by(self, c: *NullConv, f: *NullFact, r: SourceRange) -> bool {
         return c->at.end <= r.start
-            && f->place.size() > c->place.size()
-            && null_fact_under(f, &c->place)
+            && (c->shared && f->global
+                || c->place.size() > 0
+                    && f->place.size() > c->place.size()
+                    && null_fact_under(f, &c->place))
             && !(f->at.is_valid() && c->at.end <= f->at.start && r.start > f->at.start)
     }
 
     priv fn _as_written(self, f_in: NullFact, c: *NullConv) -> NullFact {
         var f = f_in
         f.state = Nullness::Maybe
-        f.why   = NullWhy::MutSelf
-        f.at    = c->at
+        f.why = if (c->place.size() > 0 && null_fact_under(&f, &c->place)) => (NullWhy::MutSelf)
+                else => NullWhy::Called
+        f.at = c->at
         return f
     }
 
@@ -4045,23 +4435,25 @@ pub class NullnessFlow {
     }
 
     /// `node` holds a pointer to `place` (`inside`: written only under it).
-    priv fn _keep(self, node: *Expr, const place: [*Decl], inside: bool) {
+    priv fn _keep(self, node: *Expr, const place: [*Decl], inside: bool, yielded: bool = false) {
         if place.size() == 0 {
             return
         }
 
         var esc = NullEscape{}
-        esc.node   = node
-        esc.place  = place.copy()
-        esc.at     = node->range
-        esc.inside = inside
+        esc.node    = node
+        esc.place   = place.copy()
+        esc.at      = node->range
+        esc.inside  = inside
+        esc.yielded = yielded
         self._escapes.push(esc)
     }
 
     /// The function is suspended at `at`: by an `await`, or a `yield` that hands
     /// `value` over, by its address when it names storage. Until it resumes
     /// the caller may write what it was handed, its `self` and its `@inout`
-    /// arguments, and whatever any call may.
+    /// arguments, and whatever any call may. Whether it does is not known, and
+    /// a binder is ended only by a write the source shows.
     fn suspended(self, value: *Expr?, at: SourceRange) {
         if self.env.dead {
             return
@@ -4072,6 +4464,7 @@ pub class NullnessFlow {
                 unwrap!(value),
                 null_place_of(value),
                 !null_flow_type_is_nullable(self.yields),
+                true,
             )
         }
 
@@ -4079,6 +4472,7 @@ pub class NullnessFlow {
             var *f = &self.env.facts[i]
             if f->place.size() > 0
                 && f->state != Nullness::Maybe
+                && !null_fact_binds(f)
                 && (f->global || null_shared_with_caller(f->place[0])) {
                 f->state = Nullness::Maybe
                 f->why   = NullWhy::Suspended
@@ -4086,15 +4480,15 @@ pub class NullnessFlow {
             }
         }
 
-        self.write_through()
+        self.write_through(true)
     }
 
     /// ## match binders
 
     /// The places `scrutinee` is read from: the one it names, what a pointer
     /// it is reached through is known to point at, and for a binder of an
-    /// enclosing match, what that one was matched in. None for a temporary,
-    /// which nothing else can write.
+    /// enclosing match, what that one was matched in. None for a value the
+    /// match copies (match_in_place), which nothing else can write.
     priv fn _matched_in(self, scrutinee: *Expr?) -> [[*Decl]] {
         var out: [[*Decl]]
         var *x?            = null_flow_strip_parens(scrutinee)
@@ -4112,8 +4506,10 @@ pub class NullnessFlow {
             return out
         }
 
+        // A nullable is matched as its inner type, once `null` is answered.
+        var *vt?  = null_flow_through_nullable(peel_ref(x->type_))
         var place = null_loose_place(x)
-        if place.size() == 0 {
+        if place.size() == 0 || !match_in_place(unwrap!(x), vt) {
             return out
         }
 
@@ -4138,14 +4534,7 @@ pub class NullnessFlow {
             null_places_union(&out, &th.places)
         }
 
-        // Nothing writes a constant, but for what a pointer in it points at.
-        var *root? = dyn_cast<VariableDecl>(place[0])
-        var fixed  = root != &null && root->is_const()
-        for var i: usize = 1; i < place.size(); ++i {
-            fixed = fixed && place[i] != place[i - 1]
-        }
-
-        if !fixed {
+        if !null_fixed_place(place) {
             out.push(place)
         }
 
@@ -4197,11 +4586,17 @@ pub class NullnessFlow {
         }
 
         for var i: usize = 0; i < mc->patterns.size(); ++i {
-            self._bind_pattern(mc->patterns[i], scrutinee, mc)
+            self._bind_pattern(mc->patterns[i], scrutinee, mc, [])
         }
     }
 
-    priv fn _bind_pattern(self, p: *AstPattern?, scrutinee: *Expr?, mc: *Statements::MatchCase) {
+    /// `path`: the fields of `scrutinee` that the struct patterns around `p`
+    /// go through, so a write to another field ends no binder of `p`.
+    priv fn _bind_pattern(self,
+                          p:          *AstPattern?,
+                          scrutinee:  *Expr?,
+                          mc:         *Statements::MatchCase,
+                          const path: [*Decl]) {
         if p == &null {
             return
         }
@@ -4209,7 +4604,23 @@ pub class NullnessFlow {
         if isa<AlternationPattern>(p) {
             var *a = cast<AlternationPattern>(p)
             for var i: usize = 0; i < a->alternatives.size(); ++i {
-                self._bind_pattern(a->alternatives[i], scrutinee, mc)
+                self._bind_pattern(a->alternatives[i], scrutinee, mc, path)
+            }
+
+            return
+        }
+
+        if (isa_and_present<StructDecl>(p->resolved_decl)
+            || isa_and_present<ClassDecl>(p->resolved_decl))
+            && isa<ConstructorPattern>(p) {
+            var *c = cast<ConstructorPattern>(p)
+            for var i: usize = 0; i < c->subpatterns.size(); ++i {
+                var *sp = c->subpatterns[i]
+                if !is_null_addr(sp) && sp->field_decl != &null {
+                    var under = path.copy()
+                    under.push(unwrap!(sp->field_decl))
+                    self._bind_pattern(sp, scrutinee, mc, under)
+                }
             }
 
             return
@@ -4221,7 +4632,7 @@ pub class NullnessFlow {
             var *tp = cast<TupleDestructurePattern>(p)
             if t->elements.size() == tp->elements.size() {
                 for var i: usize = 0; i < tp->elements.size(); ++i {
-                    self._bind_pattern(tp->elements[i], t->elements[i], mc)
+                    self._bind_pattern(tp->elements[i], t->elements[i], mc, [])
                 }
 
                 return
@@ -4242,13 +4653,18 @@ pub class NullnessFlow {
                 left = self.env.facts[k as usize]
             }
 
+            var at = from[i].copy()
+            for var j: usize = 0; j < path.size(); ++j {
+                at.push(path[j])
+            }
+
             for var j: usize = 0; j < scan.found.size(); ++j {
                 var *vd = scan.found[j]
                 if left.state == Nullness::NonNull && !binder_in_place(unwrap!(self.tu), mc, vd) {
                     continue
                 }
 
-                var f = self._binding(from[i], vd, left.state)
+                var f = self._binding(at, vd, left.state)
                 f.why = left.why
                 f.at  = left.at
                 null_env_put(&self.env, f)
@@ -4274,59 +4690,93 @@ pub class NullnessFlow {
     }
 
     /// `x` reads the variable `d`: when that is a binder, what it names must
-    /// be what its arm matched.
+    /// be what its arm matched, here and wherever this code runs again
+    /// (_uses). In a closure it is the binder as the closure was made.
     priv fn _binder_read(self, x: *Expr, d: *Decl?) {
         if d == &null || self.env.dead || self._bound.count(d as usize as u64) == 0 {
             return
         }
 
-        var hit: i64 = -1
-        for var i: usize = 0; i < self.env.facts.size(); ++i {
-            var *f = &self.env.facts[i]
-            if null_fact_binds(f)
-                && f->place[f->place.size() - 1] == d
-                && f->state == Nullness::Maybe {
-                hit      = i as i64
-                f->state = Nullness::NonNull // one error for one write.
+        var stale = NullFact{}
+        var known = self._note_binder(&self.env, x, unwrap!(d), &stale)
+        for var k = self._frames.size(); !known && k > 0; --k {
+            var *fr = &self._frames[k - 1]
+            if fr->closure == &null {
+                break
             }
+
+            known = self._note_binder(&fr->env, x, unwrap!(d), &stale)
         }
 
-        if hit < 0 {
-            return
+        if stale.state == Nullness::Maybe && stale.place.size() > 0 {
+            self._refuse_binder(x, &stale)
+        }
+    }
+
+    /// The facts `env` has of the binder `d`, which `x` reads: a good one is
+    /// noted, a changed one is `stale` and good again, so that one write is
+    /// one error. False: it has none.
+    priv fn _note_binder(self, env: *NullEnv, x: *Expr, d: *Decl, stale: *NullFact) -> bool {
+        var known = false
+        for var i: usize = 0; i < env->facts.size(); ++i {
+            var *f = &env->facts[i]
+            if !null_fact_binds(f) || f->place[f->place.size() - 1] != d {
+                continue
+            }
+
+            known = true
+            if f->state == Nullness::Maybe {
+                *stale   = *f
+                f->state = Nullness::NonNull
+                continue
+            }
+
+            var u = NullUse{}
+            u.e    = x
+            u.fact = *f
+            self._uses.push(u)
         }
 
-        var f     = self.env.facts[hit as usize]
-        var *vd   = cast<VariableDecl>(d)
-        var nm    = unwrap!(self.tu)->decl_name(d)
-        var place = null_fact_place(f)
+        return known
+    }
+
+    /// `x` reads the binder of `f` after the change `f` notes.
+    priv fn _refuse_binder(self, x: *Expr, f: *NullFact) {
+        var place = null_fact_place(*f)
+        var *vd   = cast<VariableDecl>(place[place.size() - 1])
         place.pop()
-        var pl = self._loose_name(place)
-        var b = self.sc->diag->report(
-            DiagID::SC001E,
-            x->range.start,
-            f"'{nm}' is read after a change to '{pl}', which it was matched in",
-        )
-
-        b.first(x->range)
-        if f.at.is_valid() {
-            var how = f"'{pl}' may be changed here"
-            if f.why == NullWhy::Called {
-                how = f"'{pl}' is global: this call may change it"
-            } else if f.why == NullWhy::Escaped {
-                how = f"a pointer to '{pl}' is taken here; any call after it, or a write through it, may change '{pl}'"
-            }
-
-            b.note(f.at.start, how)->child_first(f.at)
-        } else if f.global {
-            b.note(f"'{pl}' is global: any call may change it")
+        var pl  = self._loose_name(place)
+        var how = f"'{pl}' may be changed here"
+        if f->why == NullWhy::Called {
+            how = f"'{pl}' is global: this call may change it"
+        } else if f->why == NullWhy::Escaped {
+            how = f"a pointer to '{pl}' is taken here; any call after it, or a write through it, may change '{pl}'"
+        } else if !f->at.is_valid() {
+            how = if (f->global) => (f"'{pl}' is global: any call may change it") else => ""
         }
 
-        b.note(
-            vd->name.range.start,
-            f"'{nm}' names the value inside '{pl}', not a copy of it; read it before the change{binder_copy_advice(self.sc, vd)}",
-        )->child_first(vd->name.range)
-        b.emit()
-        x->poison()
+        refuse_changed_binder(self.sc, x, vd, pl, how, f->at)
+    }
+
+    /// The first read from `uses` to `uses_end` of the binder that `f` says is
+    /// changed runs after the change. One write is one error, so a read
+    /// already refused answers for it. False: nothing reads it there.
+    priv fn _refuse_first(self, f: *NullFact, uses: usize, uses_end: usize) -> bool {
+        for var i = uses; i < uses_end; ++i {
+            var *u = &self._uses[i]
+            if !null_fact_same_place(&u->fact, f) {
+                continue
+            }
+
+            var *x = unwrap!(u->e)
+            if !x->is_poisoned() {
+                self._refuse_binder(x, f)
+            }
+
+            return true
+        }
+
+        return false
     }
 
     /// `place` (null_loose_place), as written.
@@ -4592,10 +5042,10 @@ pub class NullnessFlow {
     /// `target`, no place, is written (`strict`: only its fields, by a
     /// mutable `self`): what it is reached through may be changed.
     priv fn _write_via(self, target: *Expr?, strict: bool, at: SourceRange, assign: bool = false) {
-        null_env_unbind(
-            &self.env,
-            null_loose_place(target),
-            assign,
+        var loose = null_loose_place(target)
+        self._unbind(
+            loose,
+            assign && loose.size() > 0 && !self._frees(loose[loose.size() - 1]),
             NullWhy::Passed,
             at,
         )
@@ -4647,13 +5097,7 @@ pub class NullnessFlow {
         if place.size() == 0 {
             self._write_via(lhs, false, lhs->range)
         } else {
-            null_env_unbind(
-                &self.env,
-                place,
-                false,
-                NullWhy::Assigned,
-                lhs->range,
-            )
+            self._unbind(place, false, NullWhy::Assigned, lhs->range)
         }
     }
 
@@ -4673,10 +5117,15 @@ pub class NullnessFlow {
     }
 
     /// A write the analysis cannot place (`*p = v`, `p->f = v`, `xs[i] += 1`):
-    /// it may land in any place a pointer was taken to.
-    fn write_through(self) {
+    /// it may land in any place a pointer was taken to. `yields`: it is what
+    /// a suspended function's caller may do, which ends no binder.
+    fn write_through(self, yields: bool = false) {
         if self.env.dead {
             return
+        }
+
+        if !yields {
+            self._blind = self._blind + 1
         }
 
         for var i: usize = 0; i < self._escapes.size(); ++i {
@@ -4688,6 +5137,10 @@ pub class NullnessFlow {
                 NullWhy::Escaped,
                 e->at,
             )
+
+            if !yields && !e->yielded {
+                self._unbind(e->place, false, NullWhy::Escaped, e->at)
+            }
         }
 
         // A copy of a pointer capture (`var p = x; *p = v`) is no carrier, so
@@ -4699,6 +5152,14 @@ pub class NullnessFlow {
             }
 
             if !self._ptr_captured(f->place[0]) {
+                continue
+            }
+
+            if null_fact_binds(f) {
+                if !yields {
+                    self._end(f, NullWhy::None, SourceRange())
+                }
+
                 continue
             }
 
@@ -4716,13 +5177,19 @@ pub class NullnessFlow {
         }
 
         for var i: usize = 0; i < self.env.facts.size(); ++i {
-            if !self.env.facts[i].global {
+            var *f = &self.env.facts[i]
+            if !f->global {
                 continue
             }
 
-            self.env.facts[i].state = Nullness::Maybe
-            self.env.facts[i].why   = NullWhy::Called
-            self.env.facts[i].at    = at
+            if null_fact_binds(f) {
+                self._end(f, NullWhy::Called, at)
+                continue
+            }
+
+            f->state = Nullness::Maybe
+            f->why   = NullWhy::Called
+            f->at    = at
         }
 
         self.write_through()
@@ -4808,7 +5275,15 @@ pub class NullnessFlow {
             return
         }
 
-        null_env_unbind(&self.env, place, true, NullWhy::Assigned, at)
+        if !self._bound.empty() {
+            self._unbind(
+                place,
+                !self._frees(place[place.size() - 1]),
+                NullWhy::Assigned,
+                at,
+            )
+        }
+
         // `q = p`: a local now also carries what the value does (3.7).
         if place.size() == 1 {
             self._carry_into(place[0], rhs, null_scan_decl_type(place[0]))
@@ -5067,8 +5542,24 @@ pub class NullnessFlow {
     /// proves `x` at the top of the body whatever the body does to it.
     fn loop_enter(self, body: *Stmt, update: *Expr) {
         var l = NullLoop{}
-        l.label     = self._label.copy()
+        l.label  = self._label.copy()
+        l.update = self.dead_env()
+        l.uses   = self._uses.size()
+        l.blind  = self._blind
+        l.body = if (is_null_addr(body)) => (SourceRange()) else => body->range
         self._label = ""
+        for var i: usize = 0; !self.env.dead && i < self.env.facts.size(); ++i {
+            var *f = &self.env.facts[i]
+            if f->state == Nullness::NonNull && null_fact_binds(f) {
+                l.bound.push(*f)
+            }
+        }
+
+        for var k = self._loops_base(); l.bound.size() > 0 && k < self._loops.size(); ++k {
+            l.marks.push(self._loops[k].breaks.size())
+            l.marks.push(self._loops[k].conts.size())
+        }
+
         if !self.env.dead {
             var scan = NullLoopScan()
             var rows = self._scan_for(&scan, &self.env, body, update, 0)
@@ -5100,8 +5591,11 @@ pub class NullnessFlow {
 
     /// `scan` set up to follow what comes after `env`, `body` (from its
     /// statement `skip` on) and `value`: its candidates are the places
-    /// `env` proves, globals aside (any call ends those anyway), and of many
-    /// only those the part may write. Returns the index of each one's fact.
+    /// `env` proves, globals aside (any call ends those anyway) and what is
+    /// const (nothing writes it), and of many only those the part may write.
+    /// A binder is no candidate: its state changes no type, so what the part
+    /// does to it is settled once the part is typed. Returns the index of each
+    /// one's fact.
     priv fn _scan_for(self,
                       scan:  *NullLoopScan,
                       env:   *NullEnv,
@@ -5113,9 +5607,14 @@ pub class NullnessFlow {
         var rows: [usize]
         for var i: usize = 0; i < env->facts.size(); ++i {
             var *f = &env->facts[i]
-            if !f->global && f->state != Nullness::Maybe {
-                rows.push(i)
+            if f->global
+                || f->state == Nullness::Maybe
+                || null_fact_binds(f)
+                || null_fixed_place(null_fact_place(*f)) && !null_shared_with_caller(f->place[0]) {
+                continue
             }
+
+            rows.push(i)
         }
 
         if rows.size() > NULL_WRITTEN_MIN {
@@ -5230,18 +5729,11 @@ pub class NullnessFlow {
     /// Facts any call may end are dropped from `env`: every global, and
     /// every place a pointer escaped to (noted at its `&`). What a loop's
     /// head and a `catch` arm start from, where a call may come first. A
-    /// binder's fact stays, Maybe.
+    /// binder's fact stays as it is (_scan_for).
     priv fn _drop_shared(self, env: *NullEnv) {
         var any = false
         for var i: usize = 0; i < env->facts.size(); ++i {
-            var *f = &env->facts[i]
-            if f->global && null_fact_binds(f) && f->state != Nullness::Maybe {
-                f->state = Nullness::Maybe
-                f->why   = NullWhy::Called
-                f->at    = SourceRange()
-            }
-
-            any = any || f->global
+            any = any || env->facts[i].global && !null_fact_binds(&env->facts[i])
         }
 
         if any {
@@ -5266,9 +5758,19 @@ pub class NullnessFlow {
         }
     }
 
-    /// The loop is done: the join of the states its `break`s left.
-    fn loop_leave(self) -> NullEnv {
-        var out = self.dead_env()
+    /// The `for`'s update is typed, from the loop's head: the state here is
+    /// what it brings back there.
+    fn loop_updated(self) {
+        if self._loops.size() > self._loops_base() {
+            self._loops[self._loops.size() - 1].update = self.env.copy()
+        }
+    }
+
+    /// The loop is done, its body's end the state here: what follows starts
+    /// from `exit`, the state its head leaves it with, joined with the ones
+    /// its `break`s left.
+    fn loop_leave(self, exit: *NullEnv) -> NullEnv {
+        var out = (*exit).copy()
         if self._loops.size() <= self._loops_base() {
             return out
         }
@@ -5278,45 +5780,117 @@ pub class NullnessFlow {
             out = null_env_join(&out, &l.breaks[i])
         }
 
+        for var i: usize = 0; i < l.bound.size(); ++i {
+            var f = l.bound[i]
+            if !self._comes_back(&l, &f) || self._refuse_first(&f, l.uses, self._uses.size()) {
+                continue
+            }
+
+            // Not read in the loop: what it leaves to has it changed.
+            null_env_end(&out, &f)
+            var base = self._loops_base()
+            for var k = base; k < self._loops.size(); ++k {
+                var *at = &self._loops[k]
+                for var j = l.marks[(k - base) * 2]; j < at->breaks.size(); ++j {
+                    null_env_end(&at->breaks[j], &f)
+                }
+
+                for var j = l.marks[(k - base) * 2 + 1]; j < at->conts.size(); ++j {
+                    null_env_end(&at->conts[j], &f)
+                }
+            }
+        }
+
         return out
+    }
+
+    /// The binder of `f`, good at the head of the loop `l`, may be changed
+    /// when a pass gets back there: `f` is then that change.
+    priv fn _comes_back(self, l: *NullLoop, f: *NullFact) -> bool {
+        var live = !self.env.dead || l->conts.size() > 0
+        if null_env_ended(&self.env, f) || live && null_env_ended(&l->update, f) {
+            return true
+        }
+
+        for var i: usize = 0; i < l->conts.size(); ++i {
+            if null_env_ended(&l->conts[i], f) {
+                return true
+            }
+        }
+
+        if !live || self._blind == l->blind {
+            return false
+        }
+
+        // A pointer the body took: a call before it, on the next pass, may
+        // write through it.
+        for var i: usize = 0; i < self._escapes.size(); ++i {
+            var *e = &self._escapes[i]
+            if !e->yielded
+                && l->body.contains(e->at.start)
+                && null_binder_hit(null_fact_place(*f), e->place, false) {
+                f->state = Nullness::Maybe
+                f->why   = NullWhy::Escaped
+                f->at    = e->at
+                return true
+            }
+        }
+
+        return false
     }
 
     /// `break` (`break label` when `label` is not empty): this state
     /// reaches the end of the loop it leaves. A label naming no loop here
     /// gives it to each (a join only weakens).
     fn on_break(self, const label: string) {
-        var base = self._loops_base()
-        if self._loops.size() > base {
-            if label.size() == 0 {
-                var k = self._loops.size() - 1
-                self._loops[k].breaks.push(self._exit_env(k))
-            } else {
-                var found = false
-                var i     = self._loops.size()
-                while i > base {
-                    i = i - 1
-                    if self._loops[i].label == label {
-                        self._loops[i].breaks.push(self._exit_env(i))
-                        found = true
-                        break
-                    }
-                }
+        self._jump(label, false)
+    }
 
-                if !found {
-                    for var k = base; k < self._loops.size(); ++k {
-                        self._loops[k].breaks.push(self._exit_env(k))
-                    }
-                }
+    /// `continue`, likewise: this state reaches the loop's head, or its update.
+    /// The scan has told the head of every place it may change (loop_enter), so
+    /// only the binders ask for it.
+    fn on_continue(self, const label: string) {
+        self._jump(label, true)
+    }
+
+    priv fn _jump(self, const label: string, again: bool) {
+        var base  = self._loops_base()
+        var found = false
+        var i     = self._loops.size()
+        while i > base && !found {
+            i     = i - 1
+            found = label.size() == 0 || self._loops[i].label == label
+            if found {
+                self._arrive(i, again)
             }
+        }
+
+        for var k = base; !found && k < self._loops.size(); ++k {
+            self._arrive(k, again)
         }
 
         self.diverge()
     }
 
+    /// The state here goes to the loop `k` (an index into _loops).
+    priv fn _arrive(self, k: usize, again: bool) {
+        if !again {
+            self._loops[k].breaks.push(self._exit_env(k))
+        } else if self._loops[k].bound.size() > 0 && !self.env.dead {
+            self._loops[k].conts.push(self._exit_env(k))
+        }
+    }
+
+    /// The changes to binders typed so far: what try_entry replays starts here.
+    fn mark(self) -> usize {
+        return self._ended.size()
+    }
+
     /// Where a `catch` arm starts: after any part of the `try` body (or
-    /// value) ran.
-    fn try_entry(self, entry: *NullEnv, body: *Stmt, value: *Expr) -> NullEnv {
-        return self._after_any(
+    /// value) ran. It is typed, from `entry`, and `since` is the mark() taken
+    /// before it was.
+    fn try_entry(self, entry: *NullEnv, body: *Stmt, value: *Expr, since: usize) -> NullEnv {
+        var out = self._after_any(
             entry,
             body,
             value,
@@ -5324,6 +5898,17 @@ pub class NullnessFlow {
             NullWhy::Caught,
             SourceRange(),
         )
+
+        self._replay(&out, since, self._ended.size())
+        return out
+    }
+
+    /// The binders the changes from `since` to `until` ended are changed in
+    /// `env` too.
+    priv fn _replay(self, env: *NullEnv, since: usize, until: usize) {
+        for var i = since; i < until; ++i {
+            null_env_end(env, &self._ended[i])
+        }
     }
 
     /// What holds where code starts that may run after any part of `body`
@@ -5378,17 +5963,21 @@ pub class NullnessFlow {
     /// any part of the rest of it ran (a panic may leave between any two
     /// statements), so it starts from the state here less every place the
     /// rest may change (_after_any), each noted with the exit it runs at.
-    /// Returns the state here: the code after the `finally` runs before the
-    /// body and continues from it (finally_leave).
-    fn finally_enter(self, block: *Stmt, skip: usize) -> NullEnv {
-        var here = self.env.copy()
-        var end  = block->range
+    /// Returns the record of the body, with the state here: the code after the
+    /// `finally` runs before the body and continues from it (finally_leave).
+    fn finally_enter(self, block: *Stmt, skip: usize) -> NullFinally {
+        var rec = NullFinally{}
+        rec.block = block
+        rec.here  = self.env.copy()
+        rec.uses  = self._uses.size()
+        rec.ended = self._ended.size()
+        var end = block->range
         if end.end.is_valid() {
             end = SourceRange(end.end.retreat(1), end.end) // the closing `}`.
         }
 
         self.env = self._after_any(
-            &here,
+            &rec.here,
             block,
             &null,
             skip,
@@ -5396,19 +5985,20 @@ pub class NullnessFlow {
             end,
         )
 
-        return here
+        return rec
     }
 
-    /// The `finally` body `body` in `block` is typed; `here` is the state
-    /// where the `finally` is written (finally_enter). The code after it
-    /// continues from `here`: the body's writes land only at the block's
-    /// exits (block_leave, on_break), where the body runs.
-    fn finally_leave(self, block: *Stmt, body: *Stmt, const here: NullEnv) {
-        var rec = NullFinally{}
-        rec.block = block
-        rec.body  = body
-        rec.loops = self._loops.size()
-        rec.frame = self._frames.size()
+    /// The `finally` body `body` is typed; `open` is what finally_enter
+    /// returned. The code after it continues from the state where the `finally`
+    /// is written: the body's writes land only at the block's exits
+    /// (block_leave, on_break), where the body runs.
+    fn finally_leave(self, body: *Stmt, const open: NullFinally) {
+        var rec = open.copy()
+        rec.body      = body
+        rec.loops     = self._loops.size()
+        rec.frame     = self._frames.size()
+        rec.uses_end  = self._uses.size()
+        rec.ended_end = self._ended.size()
         if !self.env.dead {
             for var i: usize = 0; i < self.env.facts.size(); ++i {
                 var *f = &self.env.facts[i]
@@ -5424,8 +6014,8 @@ pub class NullnessFlow {
             }
         }
 
+        self.env = rec.here.copy()
         self._finallys.push(rec)
-        self.env = here.copy()
     }
 
     /// `block` ends here: the `finally` bodies typed in it run, the last
@@ -5438,7 +6028,13 @@ pub class NullnessFlow {
                 break
             }
 
+            // The body reads a binder after whatever changed it in the rest of
+            // the block.
             var rec = self._finallys.remove(k)
+            for var i = rec.ended_end; i < self._ended.size(); ++i {
+                self._refuse_first(&self._ended[i], rec.uses, rec.uses_end)
+            }
+
             self.env = self._ran(&self.env, &rec)
         }
     }
@@ -5461,6 +6057,7 @@ pub class NullnessFlow {
             return out
         }
 
+        self._replay(&out, rec->ended, rec->ended_end)
         for var i: usize = 0; i < rec->ran.size(); ++i {
             if rec->ran[i].state == Nullness::Maybe || null_fact_binds(&rec->ran[i]) {
                 continue

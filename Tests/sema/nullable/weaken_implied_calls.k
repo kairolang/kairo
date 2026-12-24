@@ -230,6 +230,80 @@ fn read_before_conversion() -> i32 {
     return 0
 }
 
+// Both forms of the subscript: a use that writes the element takes `op []=`.
+class Cell {
+    pub var v: i32
+
+    fn Cell(self) {
+        self.v = 1
+    }
+
+    fn get(const self) -> i32 {
+        return self.v
+    }
+
+    fn bump(self) -> i32 {
+        self.v += 1
+        return self.v
+    }
+
+    fn add(self, n: i32) -> i32 {
+        self.v += n
+        return self.v
+    }
+}
+
+class Grid {
+    pub var n:   i32?   = 41
+    pub var raw: [Cell]
+
+    fn Grid(self) {
+        self.raw = [Cell()]
+    }
+
+    fn op [] (const self, i: usize) -> *const Cell {
+        return const &self.raw[i]
+    }
+
+    fn op []= (self, i: usize) -> *Cell {
+        self.n = null
+        return &self.raw[i]
+    }
+}
+
+fn element_method() -> i32 {
+    var g = Grid()
+    if g.n? {
+        var k = g[0].bump()
+        return g.n + k
+        // DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC265E]: 'g.n' may be null here
+    }
+
+    return 0
+}
+
+fn element_field() -> i32 {
+    var g = Grid()
+    if g.n? {
+        g[0].v = 2
+        return g.n + 1
+        // DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC265E]: 'g.n' may be null here
+    }
+
+    return 0
+}
+
+// The subscript runs before the argument.
+fn element_argument() -> i32 {
+    var g = Grid()
+    if g.n? {
+        return g[0].add(g.n + 1)
+        // DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC265E]: 'g.n' may be null here
+    }
+
+    return 0
+}
+
 // DIAG-NOT: {{error|warning}}
 
 // --- lit wiring -----------------------------------------------------------

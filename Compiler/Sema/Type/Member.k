@@ -48,6 +48,8 @@ import AST::DeclFacts::{
 import AST::ExprFacts::{
     field_category,
     if_of_lvalues,
+    member_path,
+    place_subscript,
     subscript_of,
     subscript_prefix,
 }
@@ -1374,69 +1376,27 @@ pub class <T: type> MemberTyping {
     /// # the split subscript
 
     /// `e` is used as `ctx` (a SUB_* value): marks every subscript it
-    /// reaches before it is typed, so a split subscript selects its form
-    /// once, when it is typed. Through parens, an `unsafe` prefix written on
-    /// a subscript (subscript_of), `.field` / `.0` steps and a
-    /// subscript's container: writing `x[i].a` or `x[i][j]` writes `x[i]`
-    /// (the container of a place is a place), and a softer use only
-    /// prefers the place form there. Not through `->`, `*p` or a call: what
-    /// they reach is not the container's own storage. `.` never reads
-    /// through a pointer (R027E), so a `.field` path stays in the element.
+    /// reaches (place_subscript) before it is typed, so a split subscript
+    /// selects its form once, when it is typed. Writing `x[i].a` or
+    /// `x[i][j]` writes `x[i]`, and a softer use only prefers the place form
+    /// there.
     fn mark_subscript_use(self, e: *Expr, ctx: u8) {
-        var *cur = e
-        var c    = ctx
-        for var guard: usize = 0; !is_null_addr(cur) && guard < 256; ++guard {
-            var next_cur: *Expr? = self.dyn()->tu.strip_parens(cur)
-            if next_cur == &null {
-                return
+        var c           = ctx
+        var cur: *Expr? = place_subscript(e)
+        while cur != &null {
+            var s: *SubscriptExpr = unwrap!(subscript_of(cur))
+            // A STORE mark is the assignment statement's own: the write
+            // it is keeps it, and writes the container.
+            if s->place_ctx != SUB_STORE && (s->place_ctx == SUB_READ || c == SUB_WRITE) {
+                s->place_ctx = c
             }
 
-            cur = next_cur
-
-            var s: *SubscriptExpr? = subscript_of(cur)
-            if s != &null {
-                // A STORE mark is the assignment statement's own: the write
-                // it is keeps it, and writes the container.
-                if s->place_ctx != SUB_STORE && (s->place_ctx == SUB_READ || c == SUB_WRITE) {
-                    s->place_ctx = c
-                }
-
-                if c != SUB_WRITE && c != SUB_RECV {
-                    c = SUB_SOFT
-                }
-
-                cur = s->base
-                continue
+            if c != SUB_WRITE && c != SUB_RECV {
+                c = SUB_SOFT
             }
 
-            var ch: *ChainExpr? = dyn_cast<ChainExpr>(cur)
-            if ch != &null && ch->base != &null && self.member_path(ch, ch->steps.size()) {
-                cur = unwrap!(ch->base)
-                continue
-            }
-
-            return
+            cur = place_subscript(s->base)
         }
-    }
-
-    /// Steps [0, `upto`) of `ch` are `.field` / `.0` steps: the object
-    /// they reach is a member of the chain's base.
-    fn member_path(self, ch: *ChainExpr, upto: usize) -> bool {
-        if upto > ch->steps.size() {
-            return false
-        }
-
-        for var i: usize = 0; i < upto; ++i {
-            var *st = ch->steps.get(i)
-            if is_null_addr(st)
-                || st->access_kind != ChainExpr::AccessKind::Dot
-                || st->is_operator()
-                || st->generic_args.size() > 0 {
-                return false
-            }
-        }
-
-        return true
     }
 
     /// `x[i]` on a split subscript: `gets` are its `op []` (read) forms,
@@ -1845,7 +1805,7 @@ pub class <T: type> MemberTyping {
 
         var upto = ce->steps.size() - 1
         if ce->steps.get(upto)->access_kind != ChainExpr::AccessKind::Dot
-            || !self.member_path(ce, upto) {
+            || !member_path(unwrap!(ce), upto) {
             return
         }
 
@@ -1883,39 +1843,31 @@ pub class <T: type> MemberTyping {
             && !wf->params[0]->is_const
     }
 
-    /// Every subscript mark_subscript_use reached from `e` as a receiver,
-    /// in the same walk (parens, `.field` / `.0`, a subscript's container),
-    /// keeps the place form when `keep`, else moves to the read form: a
-    /// RECV mark is never left standing.
+    /// Every subscript mark_subscript_use reached from `e` as a receiver, in
+    /// the same walk, keeps the place form when `keep`, else moves to the
+    /// read form. What its `op []` or `op []=` may write is told to the flow
+    /// here, once the form is known (ExprTyper leaves a receiver's out).
     priv fn _settle_walk(self, e: *Expr?, keep: bool) {
-        if keep {
-            return
+        var on:  [*Expr]
+        var cur: *Expr?  = place_subscript(e)
+        while cur != &null {
+            var s: *SubscriptExpr = unwrap!(subscript_of(cur))
+            if s->place_ctx == SUB_RECV {
+                on.push(unwrap!(cur))
+            }
+
+            cur = place_subscript(s->base)
         }
 
-        var cur: *Expr? = e
-        for var guard: usize = 0; cur != &null && guard < 256; ++guard {
-            cur = self.dyn()->tu.strip_parens(cur)
-            if cur == &null {
-                return
+        for var i: usize = 0; !keep && i < on.size(); ++i {
+            var s: *SubscriptExpr = unwrap!(subscript_of(on[i]))
+            if self._holds_place_form(s) {
+                self._demote(s, subscript_prefix(on[i]))
             }
+        }
 
-            var s: *SubscriptExpr? = subscript_of(cur)
-            if s != &null {
-                if self._holds_place_form(s) {
-                    self._demote(s, subscript_prefix(cur))
-                }
-
-                cur = s->base
-                continue
-            }
-
-            var ch: *ChainExpr? = dyn_cast<ChainExpr>(cur)
-            if ch != &null && ch->base != &null && self.member_path(ch, ch->steps.size()) {
-                cur = ch->base
-                continue
-            }
-
-            return
+        for var i = on.size(); i > 0; --i { // the innermost ran first.
+            self.dyn()->flow.receiver_settled(unwrap!(subscript_of(on[i - 1])))
         }
     }
 

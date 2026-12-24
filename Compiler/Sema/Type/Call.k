@@ -74,6 +74,7 @@ import AST::DeclFacts::{
     decl_is_imported,
     decl_requires_clause,
     is_global_storage,
+    is_mutable_lref,
     pack_pattern,
     param_type_pack_param,
     peel_ref,
@@ -83,6 +84,7 @@ import AST::ExprFacts::{
     const_lvalue,
     explicit_canon_args,
     if_of_lvalues,
+    member_path,
     runtime_array_of,
     strip_parens,
 }
@@ -220,7 +222,6 @@ import Sema::Type::NullnessFlow::{
     NULL_READ_NARROWED,
     NULL_READ_REFUSED,
     NullWhy,
-    null_ref_writes,
     null_scan_const_method,
 }
 import Sema::Type::OverloadResolution::{
@@ -3464,7 +3465,7 @@ pub class <T: type> CallTyping {
             if ce->base != &null
                 && ce->steps.size() > 0
                 && ce->steps.get(ce->steps.size() - 1)->access_kind == ChainExpr::AccessKind::Dot
-                && self.dyn()->member_path(ce, ce->steps.size() - 1) {
+                && member_path(ce, ce->steps.size() - 1) {
                 self.dyn()->mark_subscript_use(unwrap!(ce->base), SUB_RECV)
             }
 
@@ -4522,9 +4523,10 @@ pub class <T: type> CallTyping {
             step->candidate_cell = &null
         }
 
+        var winner: *Decl? = r.decl
         if functor {
             n->functor_op = r.decl
-            self.dyn()->flow.operator_call(r.decl, n->callee, n->range)
+            self.dyn()->flow.operator_call(winner, n->callee, n->range)
         }
 
         self.finish_call_args(unwrap!(r.decl), &args, &r)
@@ -4543,7 +4545,7 @@ pub class <T: type> CallTyping {
             )
 
             if ce != &null {
-                self.dyn()->flow.mutable_self_call(ce, r.decl, n->range)
+                self.dyn()->flow.mutable_self_call(ce, winner, n->range)
             }
         }
 
@@ -6357,7 +6359,7 @@ pub class <T: type> CallTyping {
             }
 
             self.dyn()->flow.pass_pointer(a, pt)
-            if null_ref_writes(pt) {
+            if is_mutable_lref(pt) {
                 self.dyn()->flow.call_writes(
                     a,
                     false,

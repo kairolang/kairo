@@ -16,7 +16,8 @@
 ///   \par Boundary
 ///     Called by the class's pattern hooks, Exprs.k and Stmts.k (match),
 ///     Transfers.k (_take_payload); settled by run. Writes `_pattern_scrut`,
-///     `_ctor_depth`, `_binder_scrut`, `_match_binders`, `_taken`.
+///     `_ctor_depth`, `_binder_scrut`, `_match_binders`, `_taken`,
+///     `_pattern_on`, `_unbuilt_tuple`.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -32,6 +33,7 @@ ffi "c++" import "vector"
 
 import AST::ASTSupport::FrozenList
 import AST::Node::Base::{
+    AstPattern,
     Decl,
     Expr,
 }
@@ -39,15 +41,19 @@ import AST::Node::Casting::{
     cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
+    ClassDecl,
     StorageClass,
+    StructDecl,
     VariableDecl,
 }
 import AST::Node::Expressions
 import AST::Node::Patterns::{
     BindingPattern,
     ConstructorPattern,
+    TupleDestructurePattern,
 }
 import AST::Node::PrimaryExpressions::NamedIdentExpr
 import AST::Node::Statements
@@ -67,10 +73,12 @@ import Sema::Check::Move::Places
 import Sema::Check::Move::State::{
     MoveKind,
     MoveState,
+    PlacedBinder,
     move_join,
 }
 import Sema::Check::Move::Transfers
 import Sema::Check::PatternSpace::PatternSpace
+import Sema::Type::BinderBorrow::binder_copies
 import Support::NullAddr::is_null_addr
 
 extend MoveCheck {
@@ -154,11 +162,71 @@ extend MoveCheck {
 
     /// A binder inside it binds part of a payload (_binder_scrut).
     prot fn _walk_constructor_pattern(self, n: *ConstructorPattern) -> *ConstructorPattern {
+        var saved  = self._part_in.copy()
+        var fields = self._part_fields
+        self._part_in = self._part_of(n)
+        self._part_fields = fields
+            && (isa_and_present<StructDecl>(n->resolved_decl)
+                || isa_and_present<ClassDecl>(n->resolved_decl))
         self._ctor_depth += 1
         var out = self._base_traverse_constructor_pattern(n)
 
         self._ctor_depth -= 1
+        self._part_in     = saved.copy()
+        self._part_fields = fields
         return out
+    }
+
+    /// A tuple pattern over a tuple literal, which is never built, matches
+    /// element by element (_note_placed).
+    prot fn _walk_tuple_pattern(self, n: *TupleDestructurePattern) -> *TupleDestructurePattern {
+        var *saved? = self._pattern_on
+        var *t? = dyn_cast_if_present<Expressions::TupleLiteralExpr>(
+            self._tu.strip_parens(saved),
+        )
+
+        var each = t != &null && t->elements.size() == n->elements.size()
+        for var i: usize = 0; i < n->elements.size() && !self.stop; ++i {
+            if each {
+                self._pattern_on = unwrap!(t)->elements[i]
+            }
+
+            self._dispatch_pattern(*n->elements.get(i))
+        }
+
+        self._pattern_on = saved
+        return n
+    }
+
+    /// The part of the scrutinee the pattern `p` is matched against.
+    priv fn _part_of(self, p: *AstPattern) -> string {
+        if self._ctor_depth == 0 || !self._part_fields || p->field_decl == &null {
+            return self._part_in.copy()
+        }
+
+        var nm = self._tu.decl_name(unwrap!(p->field_decl))
+        return if (self._part_in.size() == 0) => (nm) else => f"{self._part_in}.{nm}"
+    }
+
+    /// The binder `vd` of `n` names what it matched where it is, unless it is
+    /// a copy (BinderBorrow::binder_in_place, but for a scalar whose address
+    /// is taken: a move leaves what it held).
+    priv fn _note_placed(self, n: *BindingPattern, vd: *VariableDecl) {
+        if vd->storage == StorageClass::Const && binder_copies(&self._tu, vd->type_)
+            || vd->storage != StorageClass::Const
+                && !(vd->borrows || vd->borrow_inst || vd->moves_payload) {
+            return
+        }
+
+        var key = vd as usize as u64
+        if self._placed_at.find(key) != self._placed_at.end() {
+            return
+        }
+
+        self._placed_at[key] = self._placed.size() as u64
+        self._placed.push(
+            PlacedBinder { scrut: self._pattern_on, path: self._part_of(n) },
+        )
     }
 
     /// `case var v`: the binder is a copy of what it matched (MatchLowering
@@ -178,6 +246,7 @@ extend MoveCheck {
         if vd != &null && self._pattern_scrut != &null {
             self._match_binders.insert(vd as usize as u64)
             self._st.clear(vd, "")
+            self._note_placed(n, vd)
         }
 
         if vd != &null && self._pattern_scrut != &null && self._ctor_depth > 0 {
@@ -239,6 +308,15 @@ extend MoveCheck {
         return out
     }
 
+    /// The scrutinee of a match, a statement's or an expression's. A tuple
+    /// literal there is never built (_walk_tuple_literal).
+    prot fn _walk_scrutinee(self, scrut: *Expr) {
+        var *saved? = self._unbuilt_tuple
+        self._unbuilt_tuple = self._tu.strip_parens(scrut)
+        self.dispatch_expr(scrut)
+        self._unbuilt_tuple = saved
+    }
+
     /// The cases of a match over `scrut`, each an arm from the state the
     /// scrutinee left; the match leaves the join of the arms' exits. A guard
     /// that fails falls through to the next case whose pattern matches the
@@ -286,6 +364,7 @@ extend MoveCheck {
                         fallen: *MoveState) -> bool {
         var *saved? = self._pattern_scrut
         self._pattern_scrut = scrut
+        self._pattern_on    = scrut
         for var i: usize = 0; i < mc->patterns.size(); ++i {
             if self.stop {
                 break

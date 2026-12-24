@@ -380,6 +380,21 @@ pub fn decl_pattern(d: *Decl?) -> *Decl? {
     return if (p != &null) => (p) else => d
 }
 
+/// A value of canonical type `c` is a C++ class object: a class, struct,
+/// union or ADT enum. An enum with no payload is a C++ `enum class`, an
+/// integer that copies as cheaply as it moves.
+pub fn is_class_object(c: *Type?) -> bool {
+    if c == &null || !isa<RecordType>(c) {
+        return false
+    }
+
+    var *en? = dyn_cast_if_present<Declarations::EnumDecl>(
+        decl_pattern(cast<RecordType>(c)->decl),
+    )
+
+    return en == &null || en->is_adt
+}
+
 /// `d`'s pattern has generic parameters. A record type naming it is an
 /// instance even with no arguments: the empty pack of an all-pack type
 /// (`Seq<>`) is the registry instance, never the pattern.
@@ -2596,6 +2611,41 @@ pub fn is_global_storage(v: *Declarations::VariableDecl?) -> bool {
         || dc->is_type_scope()
 }
 
+/// `d` is a global or a static: a VariableDecl outside every function
+/// body, or one declared `static` in one. Any call may write it.
+pub fn null_flow_is_global(d: *Decl?) -> bool {
+    if d == &null {
+        return false
+    }
+
+    if isa<Declarations::ParamDecl>(d) {
+        return false
+    }
+
+    if !isa<Declarations::VariableDecl>(d) {
+        return true
+    }
+
+    // A `thread` binding is Static storage with is_thread, so it lands here
+    // too: code on the same thread can write it during any call.
+    if cast<Declarations::VariableDecl>(d)->is_static() {
+        return true
+    }
+
+    // A local is never tabled, so it has no semantic context (ASTParse
+    // indexes only scopes with symbol tables); a global sits in its file's
+    // or module's.
+    var *dc? = d->semantic_dc
+    if dc == &null {
+        return false
+    }
+
+    var k = dc->dc_kind
+    return k != DeclContextKind::Function
+        && k != DeclContextKind::Lambda
+        && k != DeclContextKind::Block
+}
+
 /// `v` is a local whose fields delayed init follows from its construction
 /// to their first read (MoveCheck): no static storage, no `eval` constant.
 /// A record value it holds may leave a field unset
@@ -2803,6 +2853,14 @@ pub fn param_only_reads(p: *Declarations::ParamDecl?) -> bool {
     return true
 }
 
+/// `t` is a C++ `T&` that is not const: what it refers to can be written.
+pub fn is_mutable_lref(t: *Type?) -> bool {
+    var *c? = canon_unqual(t)
+    return c != &null
+        && isa<CXXLValueRefType>(c)
+        && !canon_has_const(cast<CXXLValueRefType>(c)->referee)
+}
+
 /// A call of `f` may write the lvalue it is given for `p`: an `@inout`
 /// parameter, a `self` that is not `const`, a C++ `T&`, or a forwarding
 /// `T&&`, which an lvalue binds as `T&`. Any other `T&&` takes no lvalue, a
@@ -2838,11 +2896,7 @@ pub fn param_may_write(f: *Declarations::FunctionDecl?, p: *Declarations::ParamD
         return false
     }
 
-    if isa<CXXLValueRefType>(t) {
-        return !canon_has_const(cast<CXXLValueRefType>(t)->referee)
-    }
-
-    return forwarding_param(f, t) != &null || isa<OpaqueFFIType>(t)
+    return is_mutable_lref(t) || forwarding_param(f, t) != &null || isa<OpaqueFFIType>(t)
 }
 
 /// The pack-expanded variant of ADT `en` (`Err { e: E }...`), or null.

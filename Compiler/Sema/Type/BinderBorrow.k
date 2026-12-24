@@ -23,6 +23,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+import AST::DeclFacts::is_class_object
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -62,6 +63,9 @@ import AST::Node::Types::{
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import AST::ZeroSized::plain_enum_zero_sized
 import Diagnostic::DiagBuilder::DiagBuilder
+import Diagnostic::Registry::DiagID
+import Location::SourceRange::SourceRange
+import Sema::Check::CaptureAnalysis::FreeVarScan
 import Sema::Check::ClassLifecycle::cannot_copy
 import Sema::Check::Conformance::ConformanceChecking
 import Sema::SemaContext::SemaContext
@@ -104,6 +108,13 @@ pub fn binder_copies(tu: *TypeUtil, t: *Type?) -> bool {
     return en != &null && !en->is_adt && !plain_enum_zero_sized(en)
 }
 
+/// A match on `e`, a value of type `t`, reads it where it lies: a place whose
+/// type is a class. A number, a plain enum or a temporary is copied before the
+/// first arm, so nothing an arm does changes what a binder holds.
+pub fn match_in_place(e: *Expr, t: *Type?) -> bool {
+    return e->is_lvalue() && is_class_object(canon_unqual(t))
+}
+
 /// Whether an arm takes a pointer to one of its binders.
 class BinderAddressScan derives RecursiveASTVisitor<BinderAddressScan> {
     pub var  found: bool          = false
@@ -114,7 +125,7 @@ class BinderAddressScan derives RecursiveASTVisitor<BinderAddressScan> {
     }
 
     fn visit_unary_operator_expr(self, n: *UnaryOperatorExpr) -> bool {
-        if n->op_token.kind == TokenKind::OpAmp && self._inside(n->operand) {
+        if n->op_token.kind == TokenKind::OpAmp && _binder_root(n->operand, true) == self._vd {
             self.found = true
         }
 
@@ -122,47 +133,34 @@ class BinderAddressScan derives RecursiveASTVisitor<BinderAddressScan> {
     }
 
     fn visit_closure_expr(self, n: *ClosureExpr) -> bool {
-        for var i: usize = 0; i < n->captures.size(); ++i {
+        for var i: usize = 0; i < n->captures.size() && !self.found; ++i {
             var *c = n->captures.get(i)
-            if c->by_ptr && c->name != &null && unwrap!(c->name)->resolved_decl == self._vd {
-                self.found = true
+            if c->by_ptr {
+                self.found = if (c->name != &null) => (unwrap!(c->name)->resolved_decl == self._vd)
+                    else => self._names(n)
             }
         }
 
         return !self.found
     }
 
-    /// `e` is the binder or a field of it: `v`, `v.f`, but not `v->f`.
-    priv fn _inside(self, e: *Expr) -> bool {
-        var *x = e
-        while !is_null_addr(x) {
-            if isa<ParenExpr>(x) {
-                x = cast<ParenExpr>(x)->inner
-                continue
-            }
-
-            if !isa<ChainExpr>(x) {
-                break
-            }
-
-            var *c = cast<ChainExpr>(x)
-            for var i: usize = 0; i < c->steps.size(); ++i {
-                if c->steps.get(i)->access_kind != ChainExpr::AccessKind::Dot {
-                    return false
-                }
-            }
-
-            x = unwrap!(c->base)
+    /// The body of `n`, which captures `|*|`, names the binder.
+    priv fn _names(self, n: *ClosureExpr) -> bool {
+        var free = FreeVarScan()
+        if n->body_block != &null {
+            free.run(n->body_block)
         }
 
-        return !is_null_addr(x)
-            && isa<NamedIdentExpr>(x)
-            && cast<NamedIdentExpr>(x)->resolved_decl == self._vd
+        if n->body_expr != &null {
+            free.dispatch_expr(n->body_expr)
+        }
+
+        return self._vd in free.free
     }
 }
 
 /// The arm `mc` takes a pointer to its binder `vd`: `&v`, or a closure's
-/// `|&v|`. It points at the payload, so the binder is no copy.
+/// `|&v|` or `|*|`. It points at the payload, so the binder is no copy.
 pub fn binder_address_taken(mc: *MatchCase, vd: *VariableDecl) -> bool {
     var scan = BinderAddressScan(vd)
     if mc->body != &null {
@@ -206,44 +204,74 @@ pub fn binder_copy_advice(sc: *SemaContext, vd: *VariableDecl) -> string {
     return if (cannot_copy(sc, c)) => ("") else => f", or keep a copy: 'var mine = {nm}'"
 }
 
-/// The borrowing plain binder a change through `e` reaches: `x`, a field
-/// path or an element of it (`x.f`, `x[i]`), its address (`&x`), parens
-/// aside. Null for anything else.
-pub fn borrowed_binder_of(e: *Expr) -> *VariableDecl? {
+/// `x` reads the binder `vd` after a change to `pl`, which it was matched in;
+/// `how` (or empty) says what changed it, at `at`.
+pub fn refuse_changed_binder(sc:        *SemaContext,
+                             x:         *Expr,
+                             vd:        *VariableDecl,
+                             const pl:  string,
+                             const how: string,
+                             at:        SourceRange) {
+    var nm = sc->ctx->get_spelling(vd->name)
+    var b = sc->diag->report(
+        DiagID::SC001E,
+        x->range.start,
+        f"'{nm}' is read after a change to '{pl}', which it was matched in",
+    )
+
+    b.first(x->range)
+    if at.is_valid() {
+        b.note(at.start, how)->child_first(at)
+    } else if how.size() > 0 {
+        b.note(how)
+    }
+
+    b.note(
+        vd->name.range.start,
+        f"'{nm}' names the value inside '{pl}', not a copy of it; read it before the change{binder_copy_advice(sc, vd)}",
+    )->child_first(vd->name.range)
+    b.emit()
+    x->poison()
+}
+
+/// The variable `e` is, or is reached through: `x`, a field path or an element
+/// of it (`x.f`, `x[i]`), its address (`&x`), parens aside. `within`: only
+/// where `e` is a part of its value, so neither `x->f` nor `x[i]`.
+priv fn _binder_root(e: *Expr, within: bool = false) -> *Decl? {
     var *x = e
     while !is_null_addr(x) {
         if isa<ParenExpr>(x) {
             x = cast<ParenExpr>(x)->inner
-            continue
-        }
+        } else if isa<ChainExpr>(x) {
+            var *c = cast<ChainExpr>(x)
+            for var i: usize = 0; within && i < c->steps.size(); ++i {
+                if c->steps.get(i)->access_kind != ChainExpr::AccessKind::Dot {
+                    return &null
+                }
+            }
 
-        if isa<ChainExpr>(x) {
-            x = unwrap!(cast<ChainExpr>(x)->base)
-            continue
-        }
-
-        if isa<SubscriptExpr>(x) {
+            x = unwrap!(c->base)
+        } else if !within && isa<SubscriptExpr>(x) {
             x = cast<SubscriptExpr>(x)->base
-            continue
-        }
-
-        if isa<UnaryOperatorExpr>(x)
+        } else if !within
+            && isa<UnaryOperatorExpr>(x)
             && cast<UnaryOperatorExpr>(x)->op_token.kind == TokenKind::OpAmp {
             x = cast<UnaryOperatorExpr>(x)->operand
-            continue
+        } else {
+            break
         }
-
-        break
     }
 
-    if is_null_addr(x) || !isa<NamedIdentExpr>(x) {
-        return &null
-    }
+    return if (!is_null_addr(x) && isa<NamedIdentExpr>(x)) => (cast<NamedIdentExpr>(
+               x,
+           )->resolved_decl)
+           else => &null
+}
 
-    var *vd? = dyn_cast_if_present<VariableDecl>(
-        cast<NamedIdentExpr>(x)->resolved_decl,
-    )
-
+/// The borrowing plain binder a change through `e` reaches (_binder_root).
+/// Null for anything else.
+pub fn borrowed_binder_of(e: *Expr) -> *VariableDecl? {
+    var *vd? = dyn_cast_if_present<VariableDecl>(_binder_root(e))
     return if (is_borrowing_binder(vd)) => (vd) else => &null
 }
 

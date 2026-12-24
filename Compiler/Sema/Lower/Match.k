@@ -233,6 +233,7 @@ import Sema::SemaContext::{
 import Sema::Type::BinderBorrow::{
     binder_address_taken,
     binder_copies,
+    match_in_place,
 }
 import Sema::Type::TypeUtil::TypeUtil
 import Support::NullAddr::is_null_addr
@@ -607,7 +608,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
         var *vt? = canon_unqual(peel_ref(e_->type_))
         var *lt? = vt
-        if self._is_class(vt) && e_->is_lvalue() {
+        if match_in_place(e_, vt) {
             lt = if (self._owns) => (self.sc->types->cxx_lref(vt))
                  else => self.sc->types->cxx_lref(
                      self.sc->types->qualified(vt, QUAL_CONST),
@@ -1103,7 +1104,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     }
 
     /// A match whose arms only read, over patterns that run no operator.
-    priv fn _ro_match(self, scrutinee: *Expr, cases: *FrozenList<MatchCase>) -> bool {
+    priv fn _ro_match(self, scrutinee: *Expr?, cases: *FrozenList<MatchCase>) -> bool {
         if !self._ro_expr(scrutinee) {
             return false
         }

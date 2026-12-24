@@ -67,6 +67,7 @@ import AST::DeclFacts::{
     decl_in_cxx_template,
     decl_instantiated_from,
     decl_is_imported,
+    null_flow_is_global,
     peel_ref,
 }
 import AST::ExprFacts::subscript_prefix
@@ -79,6 +80,7 @@ import AST::Node::CanonicalNodes::{
     canon_has_const,
     canon_quals,
     canon_unqual,
+    quals_fit,
 }
 import AST::Node::Casting::{
     cast,
@@ -127,7 +129,6 @@ import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
 }
-import Sema::Type::NullnessFlow::null_flow_is_global
 import Sema::Type::OverloadResolution::has_opaque_ffi
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
@@ -740,7 +741,7 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
 
         // [class.virtual]: the override's class type has the same or less
         // cv-qualification than the base's.
-        if (mq & (~bq)) != 0 {
+        if !quals_fit(mp, bp) {
             return false
         }
 

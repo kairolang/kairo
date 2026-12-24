@@ -213,6 +213,103 @@ fn in_finally() -> i32 {
     return r
 }
 
+// A `for` inside a `try` or a `finally` of the body counts too.
+fn walk_in_finally() -> i32 {
+    var b = Box()
+    var r = 0
+    if b.n? {
+        for var i = 0; i < 2; ++i {
+            finally { for x in b { r += x } }
+            r += b.n
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC265E]: 'b.n' may be null here
+        }
+    }
+
+    return r
+}
+
+fn walk_in_try() -> i32 {
+    var b = Box()
+    var r = 0
+    if b.n? {
+        for var i = 0; i < 2; ++i {
+            r += b.n
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC265E]: 'b.n' may be null here
+            try {
+                for x in b { r += x }
+                may_fail()
+                b.n = 3
+            } catch { r += 10 }
+        }
+    }
+
+    return r
+}
+
+// Both forms of the subscript: a use that writes the element takes `op []=`.
+class Cell {
+    pub var v: i32
+
+    fn Cell(self) {
+        self.v = 1
+    }
+
+    fn get(const self) -> i32 {
+        return self.v
+    }
+
+    fn bump(self) -> i32 {
+        self.v += 1
+        return self.v
+    }
+}
+
+class Grid {
+    pub var n:   i32?   = 41
+    pub var raw: [Cell]
+
+    fn Grid(self) {
+        self.raw = [Cell()]
+    }
+
+    fn op [] (const self, i: usize) -> *const Cell {
+        return const &self.raw[i]
+    }
+
+    fn op []= (self, i: usize) -> *Cell {
+        self.n = null
+        return &self.raw[i]
+    }
+}
+
+fn element_method() -> i32 {
+    var g = Grid()
+    var r = 0
+    if g.n? {
+        for var i = 0; i < 2; ++i {
+            r += g.n
+            // DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC265E]: 'g.n' may be null here
+            r += g[0].bump()
+        }
+    }
+
+    return r
+}
+
+fn element_field() -> i32 {
+    var g = Grid()
+    var r = 0
+    if g.n? {
+        for var i = 0; i < 2; ++i {
+            r += g.n
+            // DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC265E]: 'g.n' may be null here
+            g[0].v = i
+        }
+    }
+
+    return r
+}
+
 // DIAG-NOT: {{error|warning}}
 
 // --- lit wiring -----------------------------------------------------------

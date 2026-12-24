@@ -91,6 +91,7 @@ import AST::DeclFacts::{
     decl_is_imported,
     decl_methods,
     decl_name_tok,
+    null_flow_is_global,
     peel_ref,
 }
 import AST::ExprFacts::{
@@ -226,7 +227,6 @@ import Sema::Type::NullnessFlow::{
     NULL_READ_NARROWED,
     NULL_READ_REFUSED,
     NullnessFlow,
-    null_flow_is_global,
     null_flow_type_is_nullable,
 }
 import Sema::Type::Operator::OperatorTyping
@@ -832,7 +832,11 @@ pub class ExprTyper
             } case ExprKind::SubscriptExpr {
                 var *sn  = cast<Expressions::SubscriptExpr>(e)
                 var *st? = self.type_subscript(sn, expected)
-                self.flow.implied_call(sn->resolved_op, sn->base, e->range)
+                // A receiver's form is not known yet (_settle_walk).
+                if sn->place_ctx != Expressions::PlaceCtx::Recv as u8 {
+                    self.flow.implied_call(sn->resolved_op, sn->base, e->range)
+                }
+
                 return st
             } case ExprKind::NamedIdentExpr {
                 return self._type_ident(cast<NamedIdentExpr>(e), expected)

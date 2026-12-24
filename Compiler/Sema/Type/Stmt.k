@@ -57,6 +57,7 @@ import AST::EnumNiche::{
 import AST::ExprFacts::{
     callee_decl,
     expr_instance_typed,
+    for_by_pointer,
     runtime_array_of,
     strip_parens,
     subscript_of,
@@ -3126,8 +3127,10 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return n
         }
 
-        // The loop's head already assumes whatever the back edge brings.
-        self.dyn()->flow.diverge()
+        self.dyn()->flow.on_continue(
+            if (n->has_label) => (self.dyn()->sc->ctx->get_spelling(n->label)) else => "",
+        )
+
         return n
     }
 
@@ -3457,8 +3460,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             self.dyn()->dispatch_stmt(n->body)
         }
 
-        var brk = self.dyn()->flow.loop_leave()
-        self.dyn()->flow.env = self.dyn()->flow.join(&c.f, &brk)
+        self.dyn()->flow.env = self.dyn()->flow.loop_leave(&c.f)
         return n
     }
 
@@ -3473,7 +3475,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             self.dyn()->dispatch_stmt(n->body)
         }
 
-        self.dyn()->flow.env = self.dyn()->flow.loop_leave()
+        var never = self.dyn()->flow.dead_env()
+        self.dyn()->flow.env = self.dyn()->flow.loop_leave(&never)
         return n
     }
 
@@ -3500,6 +3503,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         if !is_null_addr(n->update) {
             self._mark_store(n->update)
             self.dyn()->type_of(n->update, &null)
+            self.dyn()->flow.loop_updated()
         }
 
         self.dyn()->flow.env = null_env_copy(c.t)
@@ -3507,8 +3511,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             self.dyn()->dispatch_stmt(n->body)
         }
 
-        var brk = self.dyn()->flow.loop_leave()
-        self.dyn()->flow.env = self.dyn()->flow.join(&c.f, &brk)
+        self.dyn()->flow.env = self.dyn()->flow.loop_leave(&c.f)
         return n
     }
 
@@ -4490,15 +4493,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         // there takes its place form on a mutable container. By
         // value, the iterable is the receiver of its `op in`: the place form
         // is taken provisionally and settled once that `op in` is chosen.
-        var by_ptr = false
-        for var bi: usize = 0; bi < n->bindings.size(); ++bi {
-            var *b = n->bindings.get(bi)
-            if !is_null_addr(b) && b->shorthand.has(Statements::BindingShorthand::Pointer) {
-                by_ptr = true
-                break
-            }
-        }
-
+        var by_ptr = for_by_pointer(n)
         self.dyn()->mark_subscript_use(
             unwrap!(n->iterable),
             if (by_ptr) => (SUB_SOFT) else => SUB_RECV,
@@ -4599,8 +4594,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             self.dyn()->dispatch_stmt(n->body)
         }
 
-        var brk = self.dyn()->flow.loop_leave()
-        self.dyn()->flow.env = self.dyn()->flow.join(&head, &brk)
+        self.dyn()->flow.env = self.dyn()->flow.loop_leave(&head)
         return n
     }
 
@@ -5786,12 +5780,19 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         var entry = null_env_copy(self.dyn()->flow.env)
+        var since = self.dyn()->flow.mark()
         if !is_null_addr(n->try_body) {
             self.dyn()->dispatch_stmt(n->try_body)
         }
 
-        var acc       = null_env_copy(self.dyn()->flow.env)
-        var arm_entry = self.dyn()->flow.try_entry(&entry, n->try_body, &null)
+        var acc = null_env_copy(self.dyn()->flow.env)
+        var arm_entry = self.dyn()->flow.try_entry(
+            &entry,
+            n->try_body,
+            &null,
+            since,
+        )
+
         for var i: usize = 0; i < n->arms.size(); ++i {
             var *arm = n->arms.get(i)
             self.type_catch_binder(arm->decl, arm->filter)
@@ -5869,12 +5870,11 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                 continue
             }
 
-            var here = self.dyn()->flow.finally_enter(n, i + 1)
+            var open = self.dyn()->flow.finally_enter(n, i + 1)
             self.dyn()->dispatch_stmt(s) // discard
             self.dyn()->flow.finally_leave(
-                n,
                 cast<Statements::FinallyStmt>(s)->body,
-                here,
+                open,
             )
         }
 

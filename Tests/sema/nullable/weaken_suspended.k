@@ -94,6 +94,30 @@ fn iterated_at_once(m: i32?) -> i32 {
     return 0
 }
 
+struct Failed { pub var code: i32 }
+
+fn may_fail() panic -> i32 { panic Failed { code: 1 } }
+
+class Held {
+    pub var n: i32? = 41
+
+    fn Held(self) { }
+
+    fn yields_in_try(self) -> yield i32 {
+        if self.n? {
+            for var i = 0; i < 2; ++i {
+                var k = self.n + 1
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC265E]: 'self.n' may be null here
+                try {
+                    yield k
+                    may_fail()
+                    self.n = 3
+                } catch { k = 0 }
+            }
+        }
+    }
+}
+
 // DIAG-NOT: {{error|warning}}
 
 // --- lit wiring -----------------------------------------------------------

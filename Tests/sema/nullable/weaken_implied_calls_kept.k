@@ -73,6 +73,74 @@ fn subscript() -> i32 {
     return 0
 }
 
+// Both forms of the subscript: a use that only reads the element takes `op []`.
+class Cell {
+    pub var v: i32
+
+    fn Cell(self) {
+        self.v = 1
+    }
+
+    fn get(const self) -> i32 {
+        return self.v
+    }
+
+    fn op () (const self, x: i32) -> i32 {
+        return x
+    }
+
+    fn op in (const self) -> yield i32 {
+        yield 1
+    }
+}
+
+class Grid {
+    pub var n:   i32?   = 41
+    pub var raw: [Cell]
+
+    fn Grid(self) {
+        self.raw = [Cell()]
+    }
+
+    fn op [] (const self, i: usize) -> *const Cell {
+        return const &self.raw[i]
+    }
+
+    fn op []= (self, i: usize) -> *Cell {
+        self.n = null
+        return &self.raw[i]
+    }
+}
+
+fn an_element_read() -> i32 {
+    var g = Grid()
+    if g.n? {
+        var r = g[0].get() + g[0].v + g[0](1)
+        for x in g[0] {
+            r += x
+        }
+
+        return g.n + r
+    }
+
+    return 0
+}
+
+fn an_element_read_in_loop() -> i32 {
+    var g = Grid()
+    var r = 0
+    if g.n? {
+        for var i = 0; i < 2; ++i {
+            r += g.n + g[0].get() + g[0].v + g[0](1)
+            for x in g[0] {
+                r += x
+            }
+        }
+    }
+
+    return r
+}
+
 fn cast() -> i32 {
     var b = Op()
     if b.n? {
@@ -142,6 +210,35 @@ fn in_loop() -> i32 {
         for var i = 0; i < 2; ++i {
             r += b.n + b[i] + (b as i32)
             for x in b { r += x }
+        }
+    }
+
+    return r
+}
+
+// A place given to a parameter of its own type, or to a `*const` one, is used as
+// it is: no conversion runs, in a loop either.
+class Wide {
+    pub var n: i32? = 41
+
+    fn Wide(self) { }
+
+    @implicit fn op as (self) -> i32 { self.n = null; return 1 }
+    fn look(const self) { }
+}
+
+fn same_type(const w: Wide) { }
+fn through_const(w: *const Wide) { }
+
+fn as_it_is() -> i32 {
+    var w = Wide()
+    var r = 0
+    if w.n? {
+        for var i = 0; i < 2; ++i {
+            r += w.n
+            same_type(w)
+            w.look()
+            through_const(const &w)
         }
     }
 

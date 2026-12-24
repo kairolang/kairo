@@ -1001,8 +1001,8 @@ pub class <T: type> ControlTyping {
         var ok          = true
         // A catch arm may start after any part of the `try` value ran: from
         // the state before it, with every global forgotten (calls).
-        var entry = null_env_copy(self.dyn()->flow.env)
-        var arm_entry = self.dyn()->flow.try_entry(&entry, &null, n->try_expr)
+        var entry          = null_env_copy(self.dyn()->flow.env)
+        var since          = self.dyn()->flow.mark()
         var arms: [*Expr?]
         value_arms_of(n, &arms)
         var down:  *Type?   = self._literal_arms_type(&arms, expected)
@@ -1011,6 +1011,13 @@ pub class <T: type> ControlTyping {
         var t:     *Type?   = self._type_arm(n->try_expr, down, &bare)
         types.push(t)
         var fl = null_env_copy(self.dyn()->flow.env)
+        var arm_entry = self.dyn()->flow.try_entry(
+            &entry,
+            &null,
+            n->try_expr,
+            since,
+        )
+
         ok = self._join_into(&acc, t, n->try_expr, "the 'try' value") && ok
         for var i: usize = 0; i < n->catch_arms.size(); ++i {
             var *arm = n->catch_arms.get(i)

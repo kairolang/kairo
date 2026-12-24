@@ -157,6 +157,318 @@ fn another_element(@inout xs: [State]) -> usize {
     }
 }
 
+fn count(const xs: [State]) -> usize { return xs.size() }
+fn same(const x: State, const s: string) -> bool {
+    match x {
+        case .Name(const v) { return v == s }
+        default { return false }
+    }
+}
+
+// Naming the container, reading an element, a const method, a call that takes
+// it `const`: none is a write, in a loop or out of one.
+fn walked_again(@inout xs: [State]) -> usize {
+    var n: usize = 0
+    match xs[0] {
+        case .Name(const v) {
+            for x in xs {
+                if same(x, v) { n += 1 }
+            }
+
+            for var i: usize = 0; i < xs.size(); ++i {
+                if same(xs[i], v) { n += count(xs) }
+            }
+        }
+        default { }
+    }
+
+    return n
+}
+
+fn of_a_const_vector(const xs: [State]) -> usize {
+    var n: usize = 0
+    match xs[0] {
+        case .Name(const v) {
+            for var i: usize = 0; i < xs.size(); ++i {
+                if same(xs[i], v) { n += 1 }
+            }
+        }
+        default { }
+    }
+
+    return n
+}
+
+fn of_a_map(@inout m: {string: State}) -> usize {
+    var n: usize = 0
+    match m["a"] {
+        case .Name(const v) {
+            for var i = 0; i < 2; ++i {
+                if same(m["b"], v) && "a" in m { n += v.size() }
+            }
+        }
+        default { }
+    }
+
+    return n
+}
+
+extend State {
+    fn is_done(const self) -> bool {
+        match self {
+            case .Done { return true }
+            default { return false }
+        }
+    }
+
+    fn count(self, n: usize) { self = State::Count { n: n as i64 } }
+}
+
+class Row {
+    pub var cells: [State]
+    pub var label: string
+
+    fn Row(self) {
+        self.cells = [State::Done]
+        self.label = ""
+    }
+
+    fn op () (const self, n: usize) -> usize {
+        return n
+    }
+
+    fn op in (const self) -> yield i32 {
+        yield 1
+    }
+}
+
+// A const method, a plain read, a `for` or a call of another element takes the
+// read form of the subscript, in a loop or out of one.
+fn const_method_of_an_element(@inout xs: [State]) -> usize {
+    match xs[0] {
+        case .Name(const v) {
+            if xs[1].is_done() {
+                return v.size()
+            }
+
+            for var i: usize = 0; i < xs.size(); ++i {
+                if xs[i].is_done() {
+                    return v.size()
+                }
+            }
+
+            return v.size()
+        }
+        default { return 0 }
+    }
+}
+
+fn nested_elements(@inout rows: [Row]) -> usize {
+    match rows[0].cells[0] {
+        case .Name(const v) {
+            if rows[1].cells[2].is_done() {
+                return v.size()
+            }
+
+            var n = rows[1].label.size() + rows[1](2)
+            for x in rows[1] {
+                n += v.size()
+            }
+
+            for x in rows[1].cells {
+                n += v.size()
+            }
+
+            return n + v.size()
+        }
+        default { return 0 }
+    }
+}
+
+fn const_method_of_an_entry(@inout m: {string: State}) -> usize {
+    match m["a"] {
+        case .Name(const v) {
+            if m["b"].is_done() {
+                return v.size()
+            }
+
+            return 0
+        }
+        default { return 0 }
+    }
+}
+
+class Grid {
+    pub var raw: [State]
+
+    fn Grid(self) {
+        self.raw = [State::Done]
+    }
+
+    fn op [] (const self, i: usize) -> *const State {
+        return const &self.raw[i]
+    }
+
+    fn op []= (self, i: usize) -> *State {
+        return &self.raw[i]
+    }
+}
+
+fn of_a_class_with_both_forms(@inout g: Grid) -> usize {
+    match g.raw[0] {
+        case .Name(const v) {
+            if g[1].is_done() {
+                return v.size()
+            }
+
+            return 0
+        }
+        default { return 0 }
+    }
+}
+
+// The arguments are read before the method writes.
+fn an_argument_of_another_element(@inout xs: [State]) {
+    match xs[0] {
+        case .Name(const v) { xs[1].count(v.size()) }
+        default { }
+    }
+}
+
+// A number, a `bool` or an enum with no payload is copied when the match starts,
+// an element of a tuple too: no guard and no arm changes what its binder holds.
+enum Color { Red, Green }
+
+class Mix {
+    pub var n:     i32
+    pub var m:     i32?
+    pub var color: Color
+    pub var state: State
+
+    fn Mix(self) { self.n = 1; self.color = Color::Red; self.state = State::Done }
+    fn change(self) -> bool { self.n = 9; self.m = null; self.color = Color::Green; return false }
+}
+
+fn of_a_number(@inout x: Mix) -> i32 {
+    match x.n {
+        case 7 where x.change() { return 0 }
+        case const n where x.change() { return n }
+        case const n {
+            var *p = const &n
+            x.change()
+            return n + *p
+        }
+    }
+}
+
+fn of_a_nullable_number(@inout x: Mix) -> i32 {
+    match x.m {
+        case null { return 0 }
+        case const n where x.change() { return n }
+        case const n { x.change(); return n }
+    }
+}
+
+fn of_a_plain_enum(@inout x: Mix) -> bool {
+    match x.color {
+        case .Red where x.change() { return true }
+        case const c { x.change(); return c == Color::Red }
+    }
+}
+
+fn of_a_tuple(@inout x: Mix) -> i32 {
+    match (x.n, x.color) {
+        case (1, _) where x.change() { return 0 }
+        case (const n, const c) {
+            x.change()
+            return if (c == Color::Red) => n else => 0
+        }
+    }
+}
+
+class Bytes {
+    pub var state: State
+    priv var raw: [i32]
+
+    fn Bytes(self) { self.state = State::Done; self.raw = [] }
+
+    @implicit fn op as (self) -> [i32;] { self.state = State::Done; return self.raw }
+}
+
+fn peek(const b: Bytes) -> usize { return 1 }
+
+fn of_a_class_that_converts(@inout b: Bytes) -> usize {
+    var n: usize = 0
+    match b.state {
+        case .Name(const v) {
+            for var i = 0; i < 2; ++i { n += peek(b) + v.size() }
+        }
+        default { }
+    }
+
+    return n
+}
+
+fn show(p: *const Node) -> usize { return 1 }
+
+fn const_pointer(p: *Node) -> usize {
+    var n: usize = 0
+    match p->state {
+        case .Name(const v) {
+            for var i = 0; i < 3; ++i { n += show(p) + v.size() }
+        }
+        default { }
+    }
+
+    return n
+}
+
+fn left_after_the_change(@inout j: Job) -> usize {
+    match j.state {
+        case .Name(const v) {
+            for var i = 0; i < 3; ++i {
+                if i == 1 {
+                    j.finish()
+                    break
+                }
+
+                if v.size() > 4 { continue }
+            }
+        }
+        default { }
+    }
+
+    return 0
+}
+
+struct Reply { pub var status: i32; pub var body: State = State::Done }
+
+fn another_field(@inout r: Reply) -> usize {
+    match r {
+        case Reply(_, .Name(const v)) {
+            r.status = 5
+            return v.size()
+        }
+        default { return 0 }
+    }
+}
+
+class Tree {
+    pub var root: State
+
+    fn Tree(self) { self.root = State::Done }
+
+    fn chars(const self) -> yield i32 {
+        match self.root {
+            case .Name(const v) {
+                for c in v { yield c as i32 }
+                yield v.size() as i32
+            }
+            default { }
+        }
+    }
+}
+
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: error [

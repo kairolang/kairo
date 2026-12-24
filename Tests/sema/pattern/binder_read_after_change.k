@@ -234,5 +234,229 @@ fn instance() -> bool {
     return generic(&s, 2)
 }
 
+fn reset(p: *Job) { p->state = State::Done }
+
+fn pointer_in_a_container(const ps: [*Job]) -> usize {
+    var n: usize = 0
+    match ps[0]->state {
+        case .Name(const v) {
+            for var i = 0; i < 2; ++i {
+                n += v.size()
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to '(*ps).state', which it was matched in
+                reset(ps[0])
+            }
+        }
+        default { }
+    }
+
+    return n
+}
+
+fn wipe(xs: [State;]) { }
+
+fn a_mutable_slice(@inout xs: [State]) -> usize {
+    var n: usize = 0
+    match xs[0] {
+        case .Name(const v) {
+            for var i = 0; i < 2; ++i {
+                n += v.size()
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'xs', which it was matched in
+                wipe(xs)
+            }
+        }
+        default { }
+    }
+
+    return n
+}
+
+fn by_continue(@inout j: Job) -> usize {
+    var n: usize = 0
+    match j.state {
+        case .Name(const v) {
+            for var i = 0; i < 3; ++i {
+                if i == 0 {
+                    j.finish()
+                    continue
+                }
+
+                n += v.size()
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'j.state', which it was matched in
+            }
+        }
+        default { }
+    }
+
+    return n
+}
+
+fn after_the_loop(@inout j: Job) -> usize {
+    match j.state {
+        case .Name(const v) {
+            for var i = 0; i < 3; ++i { j.finish() }
+            return v.size()
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'j.state', which it was matched in
+        }
+        default { return 0 }
+    }
+}
+
+fn after_an_inner_loop(@inout j: Job) -> usize {
+    var n: usize = 0
+    match j.state {
+        case .Name(const v) {
+            while n < 100 {
+                n += v.size()
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'j.state', which it was matched in
+                for var i = 0; i < 3; ++i { j.finish() }
+            }
+        }
+        default { }
+    }
+
+    return n
+}
+
+struct Failed { pub var code: i32 }
+
+fn may_fail() panic -> i32 { panic Failed { code: 1 } }
+
+fn in_a_catch(@inout j: Job) -> usize {
+    match j.state {
+        case .Name(const v) {
+            try {
+                j.finish()
+                may_fail()
+            } catch {
+                return v.size()
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'j.state', which it was matched in
+            }
+
+            return 0
+        }
+        default { return 0 }
+    }
+}
+
+fn after_a_finally(@inout j: Job) -> usize {
+    match j.state {
+        case .Name(const v) {
+            {
+                finally { j.finish() }
+            }
+
+            return v.size()
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'j.state', which it was matched in
+        }
+        default { return 0 }
+    }
+}
+
+// A new value of a class that owns what its `op ->` points at frees the old one.
+class Owner {
+    priv var p: *Job
+
+    fn Owner(self) { self.p = @create Job() }
+    @move fn Owner(self, other: Self) { self.p = other.p; other.p = @create Job() }
+    fn op -> (self) -> *Job { return self.p }
+    fn op finally (self) { self.p->finish() }
+}
+
+fn an_owner(@inout b: Owner) -> usize {
+    match b->state {
+        case .Name(const v) {
+            b = Owner()
+            return v.size()
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to '(*b).state', which it was matched in
+        }
+        default { return 0 }
+    }
+}
+
+struct Reply { pub var status: i32; pub var body: State = State::Done }
+
+fn the_same_field(@inout r: Reply) -> usize {
+    match r {
+        case Reply(_, .Name(const v)) {
+            r.body = State::Done
+            return v.size()
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'r.body', which it was matched in
+        }
+        default { return 0 }
+    }
+}
+
+extend State {
+    fn finish(self) { self = State::Done }
+    fn is_done(const self) -> bool {
+        match self {
+            case .Done { return true }
+            default { return false }
+        }
+    }
+}
+
+// Another element of the same container: the index is not known, so a method
+// that takes it as a mutable `self` may write the one that was matched.
+fn another_element(@inout xs: [State]) -> usize {
+    match xs[0] {
+        case .Name(const v) {
+            if xs[1].is_done() { return v.size() }
+            xs[1].finish()
+            return v.size()
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'xs', which it was matched in
+        }
+        default { return 0 }
+    }
+}
+
+fn another_element_in_a_loop(@inout xs: [State]) -> usize {
+    var n: usize = 0
+    match xs[0] {
+        case .Name(const v) {
+            for var i: usize = 0; i < xs.size(); ++i {
+                n += v.size()
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'xs', which it was matched in
+                xs[i].finish()
+            }
+        }
+        default { }
+    }
+
+    return n
+}
+
+fn another_entry(@inout m: {string: [State]}) -> usize {
+    match m["a"][0] {
+        case .Name(const v) {
+            m["b"].clear()
+            return v.size()
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'm', which it was matched in
+        }
+        default { return 0 }
+    }
+}
+
+// The entry is made, and the table may move, before the argument is read.
+fn an_argument_of_another_entry(@inout m: {string: [State]}) {
+    match m["a"][0] {
+        case .Name(const v) { m["b"].push(State::Name { v: v.copy() }) }
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'm', which it was matched in
+        default { }
+    }
+}
+
+// The element of a tuple that is an enum with a payload is read where it lies.
+fn a_tuple_element(@inout j: Job, n: i32) -> usize {
+    match (n, j.state) {
+        case (const k, .Name(const v)) {
+            j.finish()
+            return v.size() + (k as usize)
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'j.state', which it was matched in
+        }
+        default { return 0 }
+    }
+}
+
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --implicit-check-not="error ["

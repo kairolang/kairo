@@ -107,6 +107,7 @@ import AST::Node::Expressions
 import AST::Node::Patterns::{
     BindingPattern,
     ConstructorPattern,
+    TupleDestructurePattern,
 }
 import AST::Node::Program::TopLevelKind
 import AST::Node::Statements
@@ -134,6 +135,7 @@ import Sema::Check::Move::State::{
     CondLink,
     MoveState,
     MovedPart,
+    PlacedBinder,
 }
 import Sema::Check::Move::Stmts
 import Sema::Lower::LowerSynth::LowerSynth
@@ -462,7 +464,10 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// each binder they declare inside a constructor pattern
     /// (`.Found(var v)`, `_ctor_depth`) is recorded against it.
     prot var _pattern_scrut: *Expr? = null
-    prot var _ctor_depth:    usize  = 0
+    /// What the pattern being walked is matched against: the scrutinee, or an
+    /// element of it under a tuple literal.
+    prot var _pattern_on: *Expr? = null
+    prot var _ctor_depth: usize  = 0
     /// The scrutinee whose case guard is being walked: the guard runs before
     /// the arm is chosen, so it takes no payload out of it.
     prot var _guard_scrut: *Expr? = null
@@ -470,6 +475,15 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// and every match binder seen.
     prot var _binder_scrut:  llvm::DenseMap<u64, u64>
     prot var _match_binders: llvm::DenseSet<u64>
+    /// The part of the scrutinee the record pattern being walked destructures
+    /// ("a.b"), and whether a subpattern of it is a further part: a field of
+    /// a record is, a payload of a variant is not.
+    prot var _part_in:     string = ""
+    prot var _part_fields: bool   = true
+    /// The binders that name what they matched where it is, and each one's
+    /// index in the list.
+    prot var _placed:    [PlacedBinder]
+    prot var _placed_at: llvm::DenseMap<u64, u64>
     /// The borrowing binders an arm moves out of a match that owns its
     /// scrutinee (_take_payload). They take the payload by move: written
     /// to the binders once every body is walked (run).
@@ -640,6 +654,12 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// Patterns.k, _walk_constructor_pattern.
     fn traverse_constructor_pattern(self, n: *ConstructorPattern) -> *ConstructorPattern {
         return self._walk_constructor_pattern(n)
+    }
+
+    /// Patterns.k, _walk_tuple_pattern.
+    fn traverse_tuple_destructure_pattern(self,
+                                          n: *TupleDestructurePattern) -> *TupleDestructurePattern {
+        return self._walk_tuple_pattern(n)
     }
 
     /// Patterns.k, _walk_binding_pattern.

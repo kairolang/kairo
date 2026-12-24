@@ -76,7 +76,11 @@ import AST::Node::PrimaryExpressions::{
     ChainExpr,
     NamedIdentExpr,
 }
-import AST::Node::Statements::ExpressionStmt
+import AST::Node::Statements::{
+    BindingShorthand,
+    ExpressionStmt,
+    RangedForStmt,
+}
 import AST::Node::Types::{
     CXXLValueRefType,
     ChainType,
@@ -288,6 +292,59 @@ pub fn subscript_of(e: *Expr?) -> *SubscriptExpr? {
     }
 
     return dyn_cast_if_present<SubscriptExpr>(strip_parens(e))
+}
+
+/// Steps [0, `upto`) of `ch` are `.field` / `.0` steps: the object
+/// they reach is a member of the chain's base.
+pub fn member_path(ch: *ChainExpr, upto: usize) -> bool {
+    if upto > ch->steps.size() {
+        return false
+    }
+
+    for var i: usize = 0; i < upto; ++i {
+        var *st = ch->steps.get(i)
+        if is_null_addr(st)
+            || st->access_kind != ChainExpr::AccessKind::Dot
+            || st->is_operator()
+            || st->generic_args.size() > 0 {
+            return false
+        }
+    }
+
+    return true
+}
+
+/// The innermost expression that is a subscript (subscript_of) and whose
+/// element `e` is or is a field of: writing `x[i].a` writes `x[i]`, and,
+/// the container of a place being a place, then what its base is an element
+/// of. Through parentheses and `.field` / `.0` steps, not through `->`,
+/// `*p` or a call: what they reach is not the container's own storage. `.`
+/// never reads through a pointer (R027E), so the path stays in the element.
+/// Null when there is none.
+pub fn place_subscript(e: *Expr?) -> *Expr? {
+    var *x? = strip_parens(e)
+    while x != &null && subscript_of(x) == &null {
+        var *ch? = dyn_cast_if_present<ChainExpr>(x)
+        if ch == &null || !member_path(unwrap!(ch), ch->steps.size()) {
+            return &null
+        }
+
+        x = strip_parens(ch->base)
+    }
+
+    return x
+}
+
+/// A binder of `n` is `*x`: the loop points into the elements.
+pub fn for_by_pointer(n: *RangedForStmt) -> bool {
+    for var i: usize = 0; i < n->bindings.size(); ++i {
+        var *b = n->bindings.get(i)
+        if !is_null_addr(b) && b->shorthand.has(BindingShorthand::Pointer) {
+            return true
+        }
+    }
+
+    return false
 }
 
 /// The base of the element `e` is or is a field of (`p->u` of
