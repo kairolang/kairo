@@ -1865,8 +1865,14 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
         var *f? = self._callee_fn(n)
         // An eval fn calling an eval fn views an array at a slice parameter the same way.
+        // An `eval(maybe) fn` also runs at run time, so there its arguments are
+        // checked as a run-time call's are.
         if self._ctx > 0 && f != &null && f->is_eval() {
             for var i: usize = 0; i < n->args.size(); ++i {
+                if self._maybe_on {
+                    self._compile_time_arg(f, n->args[i])
+                }
+
                 self._array_view_arg(f, i, n->args[i])
             }
         }
@@ -1874,20 +1880,11 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         // An eval call from run-time code is an immediate invocation: C++
         // evaluates its arguments at compile time, strings included.
         if self._ctx == 0 && f != &null && f->is_eval() {
-            var m     = ConstEvalStrings()
-            var fname = self.tu.decl_name(f)
+            var m = ConstEvalStrings()
             for var i: usize = 0; i < n->args.size(); ++i {
                 m.dispatch_expr(n->args[i])
                 self._slice_args(m.slices)
-                // an eval generator's arguments are its `eval for`'s (or SC190E's)
-                var bad: *Expr? = if (f->is_generator) => (&null)
-                                  else => self._first_runtime(n->args[i])
-                if bad != &null && self._run_time_var(unwrap!(bad)) && !(unwrap!(bad) in self._arg_reported) {
-                    self._arg_reported.push(unwrap!(bad))
-                    self._report_runtime(unwrap!(bad), f"an argument of eval function '{fname}'")
-                }
-
-                if bad == &null {
+                if self._compile_time_arg(f, n->args[i]) {
                     self._array_view_arg(f, i, n->args[i])
                 }
             }
@@ -1920,6 +1917,30 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
         b.emit()
         return true
+    }
+
+    /// SC192E for an argument of eval function `f` that reads a run-time value,
+    /// once per expression. False when any part of `a` is not eval-able.
+    priv fn _compile_time_arg(self, f: *Declarations::FunctionDecl, a: *Expr) -> bool {
+        // an eval generator's arguments are its `eval for`'s (or SC190E's)
+        if f->is_generator {
+            return true
+        }
+
+        var *bad? = self._first_runtime(a)
+        if bad == &null {
+            return true
+        }
+
+        if self._run_time_var(unwrap!(bad)) && !(unwrap!(bad) in self._arg_reported) {
+            self._arg_reported.push(unwrap!(bad))
+            self._report_runtime(
+                unwrap!(bad),
+                f"an argument of eval function '{self.tu.decl_name(f)}'",
+            )
+        }
+
+        return false
     }
 
     /// # eval if (a body's, left as `if constexpr`)

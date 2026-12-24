@@ -46,6 +46,7 @@ import AST::DeclFacts::{
     decl_generic_params,
     decl_is_imported,
 }
+import AST::LangItems::tuple_field_name
 import AST::Mixin::Annotation::VisibilityKind
 import AST::Node::Base::{
     Decl,
@@ -439,7 +440,8 @@ pub class ValueSlot {
                         t = self.type_of(e->vops[1], sub)
                     }
                 }
-            } default { }
+            }
+            default { }
         }
 
         return self._scalar(t)
@@ -1151,7 +1153,20 @@ pub class ValueSlot {
         // one that gives no value stays a read of the call, the backend's
         var *bv? = self.built(v0)
         var *v   = if (bv != &null) => (unwrap!(bv)) else => v0
-        var *t?  = self._object_type(v)
+        // A tuple nothing typed has no record to find a field in: its parts
+        // are `_0`, `_1`, ... in order.
+        if ValueSlot::untyped_list(v) && cast<TypeExpr>(v)->vtok == TokenKind::OpLParen {
+            var *tup = cast<TypeExpr>(v)
+            for var i: usize = 0; i < tup->vops.size(); ++i {
+                if tuple_field_name(i) == name {
+                    return tup->vops[i]
+                }
+            }
+
+            return &null
+        }
+
+        var *t? = self._object_type(v)
         if t == &null {
             return &null
         }

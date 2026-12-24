@@ -14,7 +14,8 @@
 ///                                            (TypeCastExpr::nullable_wrap)
 ///       1c. `T? as U?`, no conversion of     judged as `T as U?`; null kept
 ///           the nullable's own               (TypeCastExpr::null_lift)
-///       2. target is `unsafe *X`             reinterpret; U: needs unsafe ctx
+///       2. target is `unsafe *X`             reinterpret; needs unsafe ctx
+///                                            unless the conversion is implicit
 ///          source neither pointer nor int    goes on to 5; SC026E if 5 refuses
 ///       3. target is `*X`, source `*S`,
 ///          S/X derives-related               upcast: static, lint redundant
@@ -62,6 +63,11 @@
 ///     error, not a warning; `int as unsafe *T` needs unsafe; `int as *T` is
 ///     an error; `*T as unsafe *T` needs unsafe, and so does the way back,
 ///     `unsafe *T as *T` (same pointee, cv kept).
+///
+///     Raw -> raw needs unsafe exactly when no implicit conversion does it
+///     (another pointee, a dropped `const`, base to derived). Adding `const`,
+///     `unsafe *void` and derived to base need none. A generic body is judged
+///     on what its bounds prove, as the implicit conversion is.
 ///
 ///     Safe <-> raw goes through a nullable on the safe side, both ways,
 ///     inside `unsafe`: `unsafe *T as *T?` and `*T? as unsafe *T` (or
@@ -473,7 +479,10 @@ pub class <T: type> CastTyping {
             && !self.dyn()->tu.is_integer(src)
 
         if target_unsafe_ptr && self.dyn()->tu.pointee(target) != &null && !no_address {
-            if !self.dyn()->in_unsafe() {
+            // A conversion that is implicit reinterprets nothing, so writing
+            // it asks for no more than leaving it out.
+            if !self.dyn()->in_unsafe()
+                && self.dyn()->conv.implicit(src, target) == ImplicitRank::None {
                 self.dyn()->sc->diag->report(
                     DiagID::SC023E,
                     n->range.start,
@@ -524,6 +533,24 @@ pub class <T: type> CastTyping {
                 // spelling: the checked construction gets a new lowering,
                 // not a new syntax. The pointee was checked by
                 // _safety_cross.
+                // A `T?` target holding a raw pointer makes nothing safe.
+                if self.dyn()->tu.is_unsafe_ptr(
+                    self.dyn()->tu.strip_nullable(target),
+                ) {
+                    if !self.dyn()->in_unsafe()
+                        && self.dyn()->conv.implicit(src, target) == ImplicitRank::None {
+                        self.dyn()->fail(
+                            n,
+                            DiagID::SC023E,
+                            f"cast to '{self.dyn()->tu.str(target)}' requires an unsafe context",
+                        )
+
+                        return &null
+                    }
+
+                    return target
+                }
+
                 if !self.dyn()->in_unsafe() {
                     self.dyn()->sc->diag->report(
                         DiagID::SC023E,

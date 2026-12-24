@@ -2421,14 +2421,14 @@ pub class <T: type> DeclParse {
             // Reported, then kept as the name so the parameters and body
             // still parse and resolve: nothing downstream cascades.
             var at = self.dyn()->current()
+            // the name a macro makes is wrapped: ask for the kind inside
+            var name = token_kind_to_readable_string(self.dyn()->ig_kind())
             self.dyn()->diag->report(
                 DiagID::S047E,
                 at.range.start,
-                f"'{token_kind_to_readable_string(at.kind)}' names a primitive type and cannot name a function",
+                f"'{name}' names a primitive type and cannot name a function",
             ).first(at.range)->emit()
-            at.imm = self.dyn()->ctx->hoisted->intern(
-                token_kind_to_readable_string(at.kind),
-            )
+            at.imm = self.dyn()->ctx->hoisted->intern(name)
 
             at.kind  = TokenKind::LitIdentifier
             fd->name = at

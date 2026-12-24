@@ -88,3 +88,20 @@ group = "optimization"
 
     count in a local and store it to the static after the loop.
     """
+
+[OPT005]
+brief = "runtime array in a loop"
+group = "optimization"
+
+    [OPT005.R]
+    explain = """
+    # runtime array in a loop
+
+    a runtime array declared in a loop body is a new array in each iteration. it is allocated each time, and takes the heap when it does not fit on the stack.
+
+    reported once per declaration. not reported for an array whose length is known when compiling, or one declared in a closure or a nested function.
+
+    ## how to fix
+
+    declare the array before the loop when one length serves every iteration.
+    """

@@ -855,6 +855,34 @@ pub fn null_root_decl(e: *Expr?) -> *Decl? {
     return &null
 }
 
+/// `x ?? y`, the built-in one.
+pub fn null_is_coalesce(x: *Expr) -> bool {
+    if !isa<Expressions::BinaryOperatorExpr>(x) {
+        return false
+    }
+
+    var *b = cast<Expressions::BinaryOperatorExpr>(x)
+    return b->resolved_op == &null && b->op_token.kind == TokenKind::OpQuestionQuestion
+}
+
+/// The step that makes `x` no place a null check follows, as an SC265E names
+/// it: a subscript, or a dereference that is not a pointer capture's. Empty
+/// for anything else.
+pub fn null_unplaced_step(x: *Expr) -> string {
+    if isa<Expressions::SubscriptExpr>(x) {
+        return "a subscript"
+    }
+
+    if isa<Expressions::UnaryOperatorExpr>(x) {
+        var *u = cast<Expressions::UnaryOperatorExpr>(x)
+        if u->is_prefix() && u->op_token.kind == TokenKind::OpStar && null_place_of(x).size() == 0 {
+            return "a dereference"
+        }
+    }
+
+    return ""
+}
+
 /// The place `e` names, or an empty one: a local, parameter or global
 /// (VariableDecl / ParamDecl), or `*x` where `x` is a closure's pointer
 /// capture of one (3.7: the dereference is the variable, so its place is
@@ -4272,17 +4300,21 @@ pub class NullnessFlow {
             return NULL_READ_NONE
         }
 
+        if null_is_coalesce(x) {
+            // never known null, so `only_null` leaves it alone.
+            return self._read_coalesce(e, x, must && !only_null)
+        }
+
         var it = self._reads.find(x as usize as u64)
         if it == self._reads.end() {
-            // `xs[i]` of a `[T?]` is no place: say why no check narrows it,
-            // as `xs[i].cache` does (refuse_unplaced).
-            if !must
-                || !isa<Expressions::SubscriptExpr>(x)
-                || self.narrowed_type(x->type_) == &null {
+            // `xs[i]` of a `[T?]` and `*p` of a `*(T?)` are no places: say why
+            // no check narrows them, as `xs[i].cache` does (refuse_unplaced).
+            var what = null_unplaced_step(x)
+            if !must || what.size() == 0 || self.narrowed_type(x->type_) == &null {
                 return NULL_READ_NONE
             }
 
-            self._refuse_through(x->range, "a subscript")
+            self._refuse_through(x->range, what)
             x->poison()
             self._poison_parens(e, x)
             return NULL_READ_REFUSED
@@ -4326,6 +4358,61 @@ pub class NullnessFlow {
         self._refuse(x, f)
         self._poison_parens(e, x)
         return NULL_READ_REFUSED
+    }
+
+    /// `y ?? z` is non-null where `z` is known to be
+    /// (Compiler/Spec/Nullables.md#coalesce): a consumer that needs the value
+    /// reads it, and `z`, as `T`. It stays the `T?` for one that takes a
+    /// `T?` too (`must` false), so no such use changes type.
+    priv fn _read_coalesce(self, e: *Expr, x: *Expr, must: bool) -> u8 {
+        var *nt? = self.narrowed_type(x->type_)
+        if !must || nt == &null || !self._holds_value(x) {
+            return NULL_READ_NONE
+        }
+
+        self.read_value(cast<Expressions::BinaryOperatorExpr>(x)->rhs, true)
+        x->type_ = nt
+        var *p? = e
+        while p != &null && p != x && isa<Expressions::ParenExpr>(p) {
+            p->type_ = nt
+            p        = cast<Expressions::ParenExpr>(p)->inner
+        }
+
+        return NULL_READ_NARROWED
+    }
+
+    /// Whether the value of `e`, an operand of `??` or the `??` itself, is
+    /// known to be there, and is no nullable.
+    priv fn _holds_value(self, e: *Expr?) -> bool {
+        var *x? = null_flow_strip_parens(e)
+        if x == &null || x->type_ == &null || x->is_poisoned() {
+            return false
+        }
+
+        var *t? = self.narrowed_type(x->type_)
+        if t == &null {
+            return true
+        }
+
+        if null_flow_type_is_nullable(t) {
+            return false
+        }
+
+        if null_is_coalesce(x) {
+            // the left operand's own value is the other result.
+            var *b  = cast<Expressions::BinaryOperatorExpr>(x)
+            var *l? = null_flow_strip_parens(b->lhs)
+            if l == &null {
+                return false
+            }
+
+            var *lt? = self.narrowed_type(l->type_)
+            return lt != &null && !null_flow_type_is_nullable(lt) && self._holds_value(b->rhs)
+        }
+
+        var it = self._reads.find(x as usize as u64)
+        return it != self._reads.end()
+            && self._read_list[((it->second) as usize)].state == Nullness::NonNull
     }
 
     /// The parentheses of `e` down to `x` are poisoned with it.
@@ -4388,8 +4475,8 @@ pub class NullnessFlow {
 
         var *x? = null_flow_strip_parens(c->base)
         while x != &null && what.size() == 0 {
-            if isa<Expressions::SubscriptExpr>(x) {
-                what = "a subscript"
+            what = null_unplaced_step(x)
+            if what.size() > 0 {
                 break
             }
 

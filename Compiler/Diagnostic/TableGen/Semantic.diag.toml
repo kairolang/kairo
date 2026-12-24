@@ -519,8 +519,9 @@ group = "casts"
     explain = """
     # this cast is only allowed inside `unsafe`
 
-    the cast either reinterprets memory (`as unsafe *T`, discarding pointer provenance), turns a
-    raw pointer into a safe one, or is a conversion between scalar types that the conversion rules
+    the cast either reinterprets memory (an `as unsafe *T` that no implicit conversion does: another
+    pointee, dropping `const`, base to derived, an integer to a pointer), turns a raw pointer into a
+    safe one, or is a conversion between scalar types that the conversion rules
     class as unsafe. the compiler cannot prove the result is valid, so the `unsafe` block is where
     you take responsibility for it.
 

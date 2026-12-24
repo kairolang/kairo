@@ -625,7 +625,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         if et == &null || tt->expr->is_poisoned() {
-            if !tt->expr->is_poisoned() {
+            // an overloaded or generic function's name has no one type
+            if !tt->expr->is_poisoned() && !self.dyn()->reject_callable_value(tt->expr) {
                 self.dyn()->sc->diag->report(
                     DiagID::SC270E,
                     t->range.start,
@@ -638,8 +639,9 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return &null
         }
 
-        var c: *Type? = self.dyn()->tu.typeof_operand_type(et)
-        var q: u8     = 0
+        var ft: *Type? = self.fn_value_decay(tt->expr, unwrap!(et))
+        var c:  *Type? = self.dyn()->tu.typeof_operand_type(ft)
+        var q:  u8     = 0
         if t->is_const() {
             q = q | QUAL_CONST
         }
@@ -700,13 +702,13 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     }
 
     /// The inferred slot of `var g = f` (a named function) or `var g = fn
-    /// (...) {...}` (a closure that captures nothing): the `fn` value, not
-    /// the raw `unsafe fn` the expression is typed as (ExprTyper::
-    /// fn_pointer_type, ControlTyping::type_closure). Nobody wrote `unsafe`,
-    /// and `g = <a capturing closure>` later must still be legal. A value
-    /// that IS raw by its declaration (a C struct's callback field, an
-    /// `unsafe fn` variable) keeps its type.
-    priv fn _fn_value_decay(self, init: *Expr, t: *Type) -> *Type? {
+    /// (...) {...}` (a closure that captures nothing), and what `typeof f`
+    /// names: the `fn` value, not the raw `unsafe fn` the expression is typed
+    /// as (ExprTyper::fn_pointer_type, ControlTyping::type_closure). Nobody
+    /// wrote `unsafe`, and `g = <a capturing closure>` later must still be
+    /// legal. A value that IS raw by its declaration (a C struct's callback
+    /// field, an `unsafe fn` variable) keeps its type.
+    fn fn_value_decay(self, init: *Expr, t: *Type) -> *Type? {
         var *c? = canon_unqual(t)
         if c == &null || (!isa<FunctionPointerType>(c)) || !cast<FunctionPointerType>(c)->is_raw {
             return t
@@ -2075,6 +2077,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// conversion or a run-time length's test stands for (ArrayConvert).
     /// Already typed; type_block_stmts places them.
     prot var _lead: [*Stmt]
+    /// The statement being typed that has another before it in its block.
+    priv var _follows: *Stmt? = null
     /// How many arrays took statements of their own, for their names.
     prot var _arrays: usize = 0
     /// _build_array gave a fixed array the repeat literal of a conversion.
@@ -2829,7 +2833,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
             n->type_ = self._shorthand_type( // inferred slot := the value's type (a copy has no cv), `?` applied.
                 unsafe (n as *VariableDecl),
-                self._fn_value_decay(unwrap!(n->init), unwrap!(t)),
+                self.fn_value_decay(unwrap!(n->init), unwrap!(t)),
             )
 
             if self.dyn()->reject_const_vector(unwrap!(n->init), unwrap!(t)) {
@@ -2857,6 +2861,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return n
         }
 
+        // Read before `n` is typed: a block inside it sets its own.
+        var follows = self._follows == unsafe (n as *Stmt)
         self._mark_store(n->expr)
         self._whole_call(n->expr)
         var t: *Type? = self.dyn()->type_of(n->expr, &null)
@@ -2880,10 +2886,12 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             )
 
             b.first(n->expr->range)
-            b.note(
-                n->expr->range.start,
-                "a newline ends a statement: an operator that continues the line above belongs at the end of that line",
-            )
+            if follows && self._opens_as_continuation(n->expr) {
+                b.note(
+                    n->expr->range.start,
+                    "a newline ends a statement: an operator that continues the line above belongs at the end of that line",
+                )
+            }
 
             b.emit()
         } else if t != &null && !n->has_attribute() {
@@ -2891,6 +2899,58 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         return n
+    }
+
+    /// Whether the statement `e` reads as the rest of the line above: it
+    /// opens its line with an operator or `(`, and that line holds code.
+    priv fn _opens_as_continuation(self, e: *Expr) -> bool {
+        var *sm = self.dyn()->sc->ctx->sm
+        var at  = sm->get_line_col(e->range.start)
+        if at.line < 2 || at.column < 1 {
+            return false
+        }
+
+        var fid   = sm->resolve(e->range.start).fid as u32
+        var above = sm->get_line_text(fid, (at.line - 1) as u32)
+        var j     = self._indent_of(above)
+        if j == above.size()
+            || j + 1 < above.size()
+                && above[j] == ('/' as u8)
+                && (above[j + 1] == ('/' as u8) || above[j + 1] == ('*' as u8)) {
+            return false
+        }
+
+        var line  = sm->get_line_text(fid, at.line as u32)
+        var first = self._indent_of(line)
+        var col   = (at.column - 1) as usize
+        if first > col || col >= line.size() {
+            return false
+        }
+
+        // the statement's own range starts inside its parentheses
+        for var k: usize = first; k < col; ++k {
+            if line[k] != ('(' as u8) {
+                return false
+            }
+        }
+
+        var opens = "+-*/%&|^~!<>=?.("
+        for var k: usize = 0; k < opens.size(); ++k {
+            if line[first] == opens[k] {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    priv fn _indent_of(self, const line: string) -> usize {
+        var i: usize = 0
+        while i < line.size() && (line[i] == (' ' as u8) || line[i] == ('\t' as u8)) {
+            ++i
+        }
+
+        return i
     }
 
     /// The statement `e` is a call (through `await` or `!`) of a function
@@ -5780,6 +5840,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             var *s = *n->body.get(i)
             if !isa<Statements::FinallyStmt>(s) {
                 var mark = self._lead.size()
+                self._follows = if (i > 0) => (s) else => null
                 self.dyn()->dispatch_stmt(s) // discard
                 for var k: usize = mark; k < self._lead.size(); ++k {
                     lead.push(self._lead[k])

@@ -1511,7 +1511,7 @@ pub class <T: type> ControlTyping {
         // A closure that captures nothing IS a function: its type is the raw
         // `unsafe fn`, so it goes where a C function pointer is wanted, and
         // widens to a `fn` value anywhere else (Conversion's fn rung). A
-        // `var` it initializes is a `fn` value (StmtTyping::_fn_value_decay).
+        // `var` it initializes is a `fn` value (StmtTyping::fn_value_decay).
         // A generic one is neither: it is only ever called by its name.
         var raw = !generic && self._captures_nothing(n)
         if held != &null && n->generic_owner != &null {
@@ -2625,7 +2625,8 @@ pub class <T: type> ControlTyping {
             return &null
         }
 
-        var ot: *Type? = self.dyn()->tu.typeof_operand_type(t)
+        var ft: *Type? = self.dyn()->fn_value_decay(n->operand, unwrap!(t))
+        var ot: *Type? = self.dyn()->tu.typeof_operand_type(ft)
         n->resolved_type = ot
         self.dyn()->note_type_expr(n, ot)
         return &null

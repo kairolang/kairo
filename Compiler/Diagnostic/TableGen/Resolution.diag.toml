@@ -1589,18 +1589,19 @@ group = "generics"
     explain = "Points at the generic parameter."
 
 [R061]
-brief = "redeclared with different bounds on a generic parameter"
+brief = "redeclared with different constraints"
 group = "redeclaration"
 
     [R061.E]
     explain = """
-    # redeclared with different bounds on a generic parameter
+    # redeclared with different constraints
 
-    a declaration and its definition must name the same bounds on each generic parameter.
+    a declaration and its definition must name the same bounds on each generic parameter, and state the same
+    constraints in their 'requires' clauses.
 
     ## how to fix
 
-    copy the bounds of the first declaration onto the other.
+    copy the bounds and the 'requires' clause of the first declaration onto the other.
     """
 
     [R061.N]
