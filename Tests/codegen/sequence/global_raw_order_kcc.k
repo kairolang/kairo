@@ -32,6 +32,7 @@ pub fn later_v() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
+// REQUIRES: kcc
 // RUN: rm -rf %t.d && mkdir -p %t.d && cd %t.d
 // RUN: printf '#include "%s"\nstatic_assert(__is_same(decltype(global_raw_order_kcc::later), global_raw_order_kcc::PinS &), "");\nint main() {\n  if (global_raw_order_kcc::order() != 12) return 1;\n  if (global_raw_order_kcc::later.v != 2 || global_raw_order_kcc::later.p.v != 1) return 2;\n  global_raw_order_kcc::later.v = 7;\n  return global_raw_order_kcc::later_v() == 7 ? 0 : 3;\n}\n' > %t.d/host.cc
 // RUN: %kcc -std=c++23 -O0 -c %t.d/host.cc -o %t.d/host.o

@@ -151,7 +151,10 @@ import Sema::Type::OverloadResolution::{
 }
 import Sema::Type::Stmt::TyperFrame
 import Sema::Type::TargetFeatures::has_float_format
-import Sema::Type::TypeUtil::bind_temp_edit
+import Sema::Type::TypeUtil::{
+    bind_temp_edit,
+    written_range,
+}
 import Support::NullAddr::unset_ptr
 import Support::UTF8View::UTF8View
 import Token::Token::Token
@@ -2512,8 +2515,9 @@ pub class <T: type> LiteralTyping {
             return
         }
 
+        var at: SourceRange = written_range(self.dyn()->sc, e)
         b->insert(stmt_at, text, "bind the temporary to a 'var' first")
-        b->fix(e->range, name, f"convert '{name}'")
+        b->fix(at, name, f"convert '{name}'")
     }
 
     /// `v` initializes or (`assign`) is assigned to an array of type `t`,

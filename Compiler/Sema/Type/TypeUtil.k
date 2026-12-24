@@ -133,7 +133,10 @@ import Sema::Resolve::NameLookup::{
     SemaLookupResult,
 }
 import Sema::SemaContext::SemaContext
-import Support::Ascii::has_word
+import Support::Ascii::{
+    has_word,
+    is_ident_char,
+}
 import Support::NullAddr::is_null_addr
 import Support::NullAddr::unset_ptr
 import Token::TokenKind::{
@@ -279,10 +282,43 @@ pub fn report_needs_bound(sc:        *SemaContext,
     b.emit()
 }
 
+/// `e` as it is written. The range of a text literal, and so of what begins
+/// with one, starts at the quote: the prefix (`f`, `r`, `b`, or two of them)
+/// is a word of its own that touches it.
+pub fn written_range(sc: *SemaContext, e: *Expr) -> SourceRange {
+    var sm:  *SourceManager = sc->ctx->sm
+    var col                 = sm->get_line_col(e->range.start).column
+    var line                = sm->get_full_line(e->range.start)
+    if col == 0 || line.size() < col || line.data()[col - 1] != ('"' as u8) {
+        return e->range
+    }
+
+    var n: usize = 0
+    while n + 1 < col {
+        var c     = line.data()[col - 2 - n]
+        var lower = c | 0x20
+        if lower != ('f' as u8) && lower != ('r' as u8) && lower != ('b' as u8) {
+            if is_ident_char(c) {
+                return e->range
+            }
+
+            break
+        }
+
+        n += 1
+    }
+
+    if n > 2 {
+        return e->range
+    }
+
+    return SourceRange(e->range.start.retreat(n), e->range.end)
+}
+
 /// The fix-it that gives temporary `e` a name: `var tmp = <e>` on its own
 /// line above the statement at `stmt_at` (the text returned, inserted there),
-/// with `tmp` (`name`) written for `e`. `f`: the function the statement is
-/// in. Empty when the statement does not start its line, where a line insert
+/// with `tmp` (`name`) written for `e` (written_range). `f`: the function
+/// the statement is in. Empty when the statement does not start its line, where a line insert
 /// would split the line's first statement, or no name is free.
 pub fn bind_temp_edit(sc:          *SemaContext,
                       e:           *Expr,
@@ -315,7 +351,7 @@ pub fn bind_temp_edit(sc:          *SemaContext,
         return ""
     }
 
-    return f"var {name} = {sc->ctx->get_spelling(e->range)}\n{indent}"
+    return f"var {name} = {sc->ctx->get_spelling(written_range(sc, e))}\n{indent}"
 }
 
 /// `base`, else `base2`, `base3`, ...: the first that the text of `f` never

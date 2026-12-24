@@ -879,7 +879,7 @@ extend EmitIR {
         if n->init == &null
             || n->type_ == &null
             || unwrap!(n->type_)->canonical == &null
-            || self._in_for_init
+            || self._for_init == n
             || self._cur_fn == &null
             || n->is_thread
             || (n->storage != StorageClass::Var && n->storage != StorageClass::Const) {

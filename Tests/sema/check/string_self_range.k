@@ -103,19 +103,19 @@ fn main() -> i32 {
 // CHECK-NEXT: {{.*}}string_self_range.k:9:13: note [I900N]: 's' gets bytes of its own here
 // CHECK: string_self_range.k:18:9: error [SC484E]: assigning to 's' frees the bytes the new value is a view of
 // CHECK-NEXT: fix-it:"{{.*}}string_self_range.k":{18:17-18:17}:".copy()"
-// CHECK-NEXT: {{.*}}string_self_range.k:17:13: note [I900N]: 's' gets bytes of its own here
+// CHECK-NEXT: {{.*}}string_self_range.k:17:14: note [I900N]: 's' gets bytes of its own here
 // CHECK: string_self_range.k:19:9: error [SC484E]: assigning to 's' frees the bytes the new value is a view of
 // CHECK-NEXT: fix-it:"{{.*}}string_self_range.k":{19:23-19:23}:".copy()"
-// CHECK-NEXT: {{.*}}string_self_range.k:17:13: note [I900N]: 's' gets bytes of its own here
+// CHECK-NEXT: {{.*}}string_self_range.k:17:14: note [I900N]: 's' gets bytes of its own here
 // CHECK: string_self_range.k:20:9: error [SC484E]: assigning to 's' frees the bytes the new value is a view of
 // CHECK-NEXT: fix-it:"{{.*}}string_self_range.k":{20:21-20:21}:".copy()"
-// CHECK-NEXT: {{.*}}string_self_range.k:17:13: note [I900N]: 's' gets bytes of its own here
+// CHECK-NEXT: {{.*}}string_self_range.k:17:14: note [I900N]: 's' gets bytes of its own here
 // CHECK: string_self_range.k:21:9: error [SC484E]: assigning to 's' frees the bytes the new value is a view of
 // CHECK-NEXT: fix-it:"{{.*}}string_self_range.k":{21:17-21:17}:".copy()"
-// CHECK-NEXT: {{.*}}string_self_range.k:17:13: note [I900N]: 's' gets bytes of its own here
+// CHECK-NEXT: {{.*}}string_self_range.k:17:14: note [I900N]: 's' gets bytes of its own here
 // CHECK: string_self_range.k:22:9: error [SC484E]: assigning to 's' frees the bytes the new value is a view of
 // CHECK-NEXT: fix-it:"{{.*}}string_self_range.k":{22:33-22:33}:".copy()"
-// CHECK-NEXT: {{.*}}string_self_range.k:17:13: note [I900N]: 's' gets bytes of its own here
+// CHECK-NEXT: {{.*}}string_self_range.k:17:14: note [I900N]: 's' gets bytes of its own here
 // CHECK: string_self_range.k:27:17: error [SC484E]: assigning to 's' frees the bytes the range is a view of
 // CHECK-NEXT: fix-it:"{{.*}}string_self_range.k":{27:23-27:23}:".copy()"
 // CHECK-NEXT: {{.*}}string_self_range.k:26:13: note [I900N]: 's' gets bytes of its own here

@@ -389,9 +389,11 @@ pub class EmitIR {
     /// The returned value a `return` already wraps in LowerTargets::
     /// nonnull_ptr (_nonnull_return), so _value does not wrap it twice.
     prot var _nn_wrapped: *Expr? = null
-    /// The declaration being written is a C-style `for`'s init, where one
-    /// declaration is all the syntax holds (_for).
-    prot var _in_for_init: bool = false
+    /// The variable a C-style `for` declares, while its declaration is
+    /// written: one declaration is all the syntax holds there (_for). A
+    /// local of a block or a closure inside its initializer is any other
+    /// local.
+    prot var _for_init: *VariableDecl? = null
     /// The condition of the `if` being written, when it is a call: a call of
     /// the Unpredictable lang item there is spelled bare (EmitIR::_call),
     /// since clang drops the hint when anything wraps it.

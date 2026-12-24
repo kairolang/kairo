@@ -102,7 +102,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
+// RUN: { %kairo %s --type-check-only --cmax-errors=0 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
 // CHECK: view_of_temporary_kept.k:61:13: error [SC484E]: a string view that borrows a temporary initializes 'a', but the temporary is destroyed at the end of the statement
 // CHECK-NEXT: fix-it:"{{.*}}view_of_temporary_kept.k":{61:25-61:25}:".copy()"
 // CHECK-NEXT: {{.*}}view_of_temporary_kept.k:61:13: note [I900N]: the string view borrows the temporary 'mk' returns here
@@ -118,14 +118,14 @@ fn main() -> i32 {
 // CHECK-NEXT: {{.*}}view_of_temporary_kept.k:63:13: note [I900N]: the string view borrows the temporary 'mk' returns here
 // CHECK-NEXT: fix-it:"{{.*}}view_of_temporary_kept.k":{63:5-63:5}:"var tmp = mk(1)\n    "
 // CHECK-NEXT: fix-it:"{{.*}}view_of_temporary_kept.k":{63:13-63:18}:"tmp"
-// CHECK: view_of_temporary_kept.k:64:13: error [SC484E]: a string view that borrows a temporary initializes 'e', but the temporary is destroyed at the end of the statement
+// CHECK: view_of_temporary_kept.k:64:14: error [SC484E]: a string view that borrows a temporary initializes 'e', but the temporary is destroyed at the end of the statement
 // CHECK-NEXT: fix-it:"{{.*}}view_of_temporary_kept.k":{64:36-64:36}:".copy()"
 // CHECK-NEXT: {{.*}}view_of_temporary_kept.k:64:14: note [I900N]: the string view borrows this temporary
 // CHECK-NEXT: fix-it:"{{.*}}view_of_temporary_kept.k":{64:5-64:5}:"var tmp = x.copy() + \"!\"\n    "
 // CHECK-NEXT: fix-it:"{{.*}}view_of_temporary_kept.k":{64:14-64:28}:"tmp"
-// CHECK: view_of_temporary_kept.k:65:13: error [SC484E]: a string view that borrows a temporary initializes 'f', but the temporary is destroyed at the end of the statement
+// CHECK: view_of_temporary_kept.k:65:14: error [SC484E]: a string view that borrows a temporary initializes 'f', but the temporary is destroyed at the end of the statement
 // CHECK-NEXT: fix-it:"{{.*}}view_of_temporary_kept.k":{65:32-65:32}:".copy()"
-// CHECK-NEXT: {{.*}}view_of_temporary_kept.k:65:13: note [I900N]: the string view borrows this temporary
+// CHECK-NEXT: {{.*}}view_of_temporary_kept.k:65:14: note [I900N]: the string view borrows this temporary
 // CHECK-NEXT: fix-it:"{{.*}}view_of_temporary_kept.k":{65:5-65:5}:"var tmp = f\"<{x}>\"\n    "
 // CHECK-NEXT: fix-it:"{{.*}}view_of_temporary_kept.k":{65:13-65:21}:"tmp"
 // CHECK: view_of_temporary_kept.k:66:13: error [SC484E]: a string view that borrows a temporary initializes 'g', but the temporary is destroyed at the end of the statement
@@ -153,7 +153,7 @@ fn main() -> i32 {
 // CHECK-NEXT: {{.*}}view_of_temporary_kept.k:70:21: note [I900N]: the string view borrows the temporary 'maybe' returns here
 // CHECK-NEXT: fix-it:"{{.*}}view_of_temporary_kept.k":{70:5-70:5}:"var tmp = maybe(c)\n    "
 // CHECK-NEXT: fix-it:"{{.*}}view_of_temporary_kept.k":{70:21-70:29}:"tmp"
-// CHECK: view_of_temporary_kept.k:71:13: error [SC484E]: a string view that borrows a temporary initializes 'l', but the temporary is destroyed at the end of the statement
+// CHECK: view_of_temporary_kept.k:71:14: error [SC484E]: a string view that borrows a temporary initializes 'l', but the temporary is destroyed at the end of the statement
 // CHECK-NEXT: fix-it:"{{.*}}view_of_temporary_kept.k":{71:38-71:38}:".copy()"
 // CHECK-NEXT: {{.*}}view_of_temporary_kept.k:71:14: note [I900N]: the string view borrows this temporary
 // CHECK-NEXT: fix-it:"{{.*}}view_of_temporary_kept.k":{71:5-71:5}:"var tmp = maybe(c) ?? \"none\"\n    "

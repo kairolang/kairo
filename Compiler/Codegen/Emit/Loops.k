@@ -655,9 +655,10 @@ extend EmitIR {
         )
 
         if n->init != &null && !ahead {
-            self._in_for_init = true
-            self._var_decl(cast<VariableDecl>(unwrap!(ds)->decl))
-            self._in_for_init = false
+            var *vd = cast<VariableDecl>(unwrap!(ds)->decl)
+            self._for_init = vd
+            self._var_decl(vd)
+            self._for_init = &null
         }
 
         self._cg->out()->spell(n->range, ";")
