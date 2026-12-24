@@ -629,7 +629,7 @@ pub class <T: type> DeclParse {
         var fn_mods:      Declarations::FnModifier ///< leading `inline`/`eval`, folded into fd->modifiers.
         var is_const_fn:  bool                     = false ///< leading `const` before `fn`: FunctionDecl::is_const_fn.
         var const_range:  SourceRange ///< that `const`, for the fix-it that removes it.
-        var abi_range:    SourceRange ///< the last `static` / `virtual` / `override`: FunctionDecl::abi_at.
+        var abi_range:    SourceRange ///< the `static` / `virtual` / `override` `abi` was read from: FunctionDecl::abi_at.
         var static_range: SourceRange ///< `static`, for the fix-it that removes it beside `virtual` or `override`.
         var final_range:  SourceRange ///< `final`, for the fix-it that removes it from a struct or union.
         var range:        SourceRange
@@ -4937,8 +4937,9 @@ pub class <T: type> DeclParse {
 
             // Function member in a struct/union body, always parsed in full:
             // dropping tokens would desync the body and turn one bad member
-            // into a cascade. _record_member_refused reports and drops a
-            // member the body may not hold, with exactly one diagnostic.
+            // into a cascade. _record_member_refused reports a member the body
+            // may not hold once and drops it; the method's own parse may have
+            // reported its modifiers (`static` beside `virtual`).
             if is_method_lead {
                 var mr   = self._cur_range()
                 var lead = self._consume_leading_modifiers(false)

@@ -70,6 +70,7 @@ import AST::DeclFacts::{
     decl_generic_params,
     decl_implements,
     decl_is_ctor,
+    decl_is_generic,
     decl_is_imported,
 }
 import AST::ExprFacts::{
@@ -123,6 +124,7 @@ import AST::Node::Types::{
     CXXRValueRefType,
     FunctionPointerType,
     NullableType,
+    OpaqueFFIType,
     PointerType,
 }
 import AST::OperatorFacts::OperatorFacts
@@ -1289,6 +1291,60 @@ priv fn same_method_shape(tu:       *TypeUtil,
     return true
 }
 
+/// The record whose methods and bases `bt`, a base as a class derives it,
+/// has: the specialization that serves the instance, Kairo's or C++'s, else
+/// the primary template. Clang completes a closed C++ instance, where
+/// `typename Id<T>::type` is a type and a nested `Mode` is this instance's
+/// own; its types are Kairo's spelling of the arguments (TypeImport), and
+/// where two arguments are one C++ type, TypeUtil::cxx_same reads them as one.
+/// `known` is false when another record may serve `bt` than the one
+/// answered: its arguments are still open, or clang could not complete it.
+priv fn base_body(tu: *TypeUtil, bt: *Type, known: *bool) -> *Decl? {
+    var *d? = tu->record_decl(bt)
+    if bt->is_dependent() || bt->is_instantiation_dependent() {
+        *known = !specialized(tu, bt)
+    } else {
+        *known = !MemberLookup::filled_by_clang(d) || MemberLookup::ensure_filled(tu->sc, d)
+    }
+
+    return NameLookup::representative(tu->sc->record_body(bt))
+}
+
+/// Some instance of the generic record `bt` names may have a body other
+/// than its primary's. The registry holds no C++ specialization over a value
+/// or a template argument, which imports as an opaque type.
+priv fn specialized(tu: *TypeUtil, bt: *Type) -> bool {
+    var *p? = NameLookup::representative(tu->pattern_of(tu->record_decl(bt)))
+    var specs: [*Decl]
+    if !is_null_addr(tu->sc->instances) {
+        tu->sc->instances->specs_of(p, &specs)
+    }
+
+    if specs.size() > 0 {
+        return true
+    }
+
+    if !decl_is_imported(p) {
+        return false
+    }
+
+    var gps = decl_generic_params(p)
+    for var i: usize = 0; i < gps.size(); ++i {
+        if gps[i]->is_const_param {
+            return true
+        }
+    }
+
+    var args = tu->record_args(bt)
+    for var i: usize = 0; i < args.size(); ++i {
+        if isa_and_present<OpaqueFFIType>(canon_unqual(args[i])) {
+            return true
+        }
+    }
+
+    return false
+}
+
 /// `loose`: name and arity only, the parameter types unread: the base
 /// method an `override` was meant for when no parameter list matches (SI8).
 /// `out_open` is set when some base's methods cannot be read here (a type
@@ -1296,13 +1352,16 @@ priv fn same_method_shape(tu:       *TypeUtil,
 /// prove that no base declares the method. `finals`: the nearest `final`
 /// method that has a slot to lock instead; one that is not virtual itself
 /// and has no virtual above it has none, and `m` overrides another base's.
-pub fn overridden_at(tu:       *TypeUtil,
-                     cd:       *Declarations::ClassDecl,
-                     m:        *Declarations::FunctionDecl,
-                     out_base: *(*Type?),
-                     loose:    bool,
-                     out_open: *bool,
-                     finals:   bool = false) -> *Declarations::FunctionDecl? {
+/// `known_only`, which `finals` implies, is for a caller that refuses `m`:
+/// a base another specialization may serve (base_body) is passed over.
+pub fn overridden_at(tu:         *TypeUtil,
+                     cd:         *Declarations::ClassDecl,
+                     m:          *Declarations::FunctionDecl,
+                     out_base:   *(*Type?),
+                     loose:      bool,
+                     out_open:   *bool,
+                     finals:     bool = false,
+                     known_only: bool = false) -> *Declarations::FunctionDecl? {
     *out_open = false
     // A constructor not written `override` or `virtual` replaces nothing.
     if m->abi != Declarations::AbiKind::Override
@@ -1316,7 +1375,7 @@ pub fn overridden_at(tu:       *TypeUtil,
     var todo = llvm::SmallVector<*Type, 2>()
     var sub  = Substitution(tu->sc)
     // Instances walked. A base cycle whose arguments grow (SC002E) has no
-    // last one.
+    // last one, so past a limit an instance is not read, nor its bases.
     var instances: usize = 0
     for var i: usize = 0; i < cd->derives_list.size(); ++i {
         var *e = cd->derives_list.get(i)
@@ -1346,14 +1405,19 @@ pub fn overridden_at(tu:       *TypeUtil,
             continue
         }
 
-        var *d? = NameLookup::representative(tu->pattern_of(bd0))
-        if decl_is_imported(d) {
+        var known = true
+        var *d?   = base_body(tu, bt, &known)
+        if decl_is_imported(d) || !known {
             *out_open = true
+        }
+
+        if !known && (finals || known_only) {
+            continue
         }
 
         // Each instance is a base of its own: `Sink<i32>` and `Sink<string>`
         // declare two methods.
-        var generic = decl_generic_params(d).size() > 0
+        var generic = decl_is_generic(bd0)
         var key     = if (generic) => (bt as usize) else => unwrap!(d) as usize
         if !seen.insert(key as u64).second {
             continue
@@ -1367,7 +1431,8 @@ pub fn overridden_at(tu:       *TypeUtil,
         if generic {
             instances += 1
             if instances > 64 {
-                break
+                *out_open = true
+                continue
             }
 
             sub.bindings = []
@@ -1443,8 +1508,8 @@ pub fn overridden_at(tu:       *TypeUtil,
 /// panic_overridden, and the base record it was found in, `out_base`, as
 /// `cd` derives it (`B<i32>` for `class D derives B<i32>`): a generic
 /// base's method is read through it (its parameters, its panic set).
-/// A generic base is walked as its pattern (an instance shell holds no
-/// methods), each hop's bases read through the hop's arguments.
+/// A generic base is walked as the body that serves it (base_body), each
+/// hop's bases read through the hop's arguments.
 pub fn panic_overridden_at(tu:       *TypeUtil,
                            cd:       *Declarations::ClassDecl,
                            m:        *Declarations::FunctionDecl,

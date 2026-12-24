@@ -88,6 +88,69 @@ class Sinks derives Sink<i32>, Sink<string> {
     override fn take(self, x: string) -> i32 { return 2 }
 }
 
+// The body that serves the instance says what is `final`: a specialization's
+// own methods, never the primary's.
+class <T> Slot {
+    final virtual fn put(self, x: T) -> i32 { return 1 }
+    virtual fn take(self, x: T) -> i32 { return 1 }
+}
+
+class <> Slot<string> {
+    virtual fn put(self, x: string) -> i32 { return 2 }
+    final virtual fn take(self, x: string) -> i32 { return 2 }
+}
+
+class <P> Slot<*P> {
+    virtual fn put(self, x: *P) -> i32 { return 3 }
+    final virtual fn take(self, x: *P) -> i32 { return 3 }
+}
+
+class OfPrimary derives Slot<i32> {
+    override fn put(self, x: i32) -> i32 { return 4 }
+    // CHECK: final_method_overridden.k:[[@LINE-1]]:5: error [SC001E]: 'OfPrimary::put' cannot override 'Slot::put', which is 'final'
+    override fn take(self, x: i32) -> i32 { return 4 }
+}
+
+class OfFull derives Slot<i32>, Slot<string> {
+    fn put(self, x: string) -> i32 { return 5 }
+    fn take(self, x: string) -> i32 { return 5 }
+    // CHECK: final_method_overridden.k:[[@LINE-1]]:5: error [SC001E]: 'OfFull::take' cannot override 'Slot::take', which is 'final'
+}
+
+class OfPartial derives Slot<*i32> {
+    override fn put(self, x: *i32) -> i32 { return 6 }
+    override fn take(self, x: *i32) -> i32 { return 6 }
+    // CHECK: final_method_overridden.k:[[@LINE-1]]:5: error [SC001E]: 'OfPartial::take' cannot override 'Slot::take', which is 'final'
+}
+
+// A generic class is judged when no specialization can serve its base.
+class <T> Any derives Slot<T> {
+    override fn put(self, x: T) -> i32 { return 7 }
+}
+
+class <T> Same derives Sink<T> {
+    override fn put(self, x: T) -> i32 { return 7 }
+    // CHECK: final_method_overridden.k:[[@LINE-1]]:5: error [SC001E]: 'Same::put' cannot override 'Sink::put', which is 'final'
+}
+
+class CxxOfPrimary derives CxxSlot<i32> {
+    override fn put(self, x: i32) -> i32 { return 8 }
+    // CHECK: final_method_overridden.k:[[@LINE-1]]:5: error [SC001E]: 'CxxOfPrimary::put' cannot override 'CxxSlot::put', which is 'final'
+    override fn take(self, x: i32) -> i32 { return 8 }
+}
+
+class CxxOfFull derives CxxSlot<f64> {
+    override fn put(self, x: f64) -> i32 { return 9 }
+    override fn take(self, x: f64) -> i32 { return 9 }
+    // CHECK: final_method_overridden.k:[[@LINE-1]]:5: error [SC001E]: 'CxxOfFull::take' cannot override 'CxxSlot::take', which is 'final'
+}
+
+class CxxOfPartial derives CxxSlot<unsafe *i32> {
+    override fn put(self, x: unsafe *i32) -> i32 { return 10 }
+    override fn take(self, x: unsafe *i32) -> i32 { return 10 }
+    // CHECK: final_method_overridden.k:[[@LINE-1]]:5: error [SC001E]: 'CxxOfPartial::take' cannot override 'CxxSlot::take', which is 'final'
+}
+
 fn main() -> i32 { return 0 }
 
 // --- lit wiring -----------------------------------------------------------

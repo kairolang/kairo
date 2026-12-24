@@ -103,6 +103,38 @@ fn empty() {
     var a = Pair {}
 }
 
+// A C++ record inside a left-out `const` field is C++'s to judge: `{}` builds
+// an aggregate of `const` numbers, whose default constructor is deleted, at
+// any depth, and none with a reference or a part whose constructor is private.
+struct CxxIn { const c: CxxNumber  var z: i32 }
+struct A0 { const f: CxxNumber  var x: i32 }
+struct A1 { const f: CxxOuter  var x: i32 }
+struct A2 { const f: CxxIn  var x: i32 }
+struct A3 { const f: [CxxNumber; 2]  var x: i32 }
+struct A4 { const f: CxxRow  var x: i32 }
+struct A5 { const f: CxxDerived  var x: i32 }
+struct A6 { const f: CxxBox<i32>  var x: i32 }
+struct R0 { const f: CxxHidden  var x: i32 }
+struct R1 { const f: CxxHolds  var x: i32 }
+struct R2 { const f: CxxBound  var x: i32 }
+
+fn foreign() -> i32 {
+    var a0 = A0 { x: 1 }
+    var a1 = A1 { x: 1 }
+    var a2 = A2 { x: 1 }
+    var a3 = A3 { x: 1 }
+    var a4 = A4 { x: 1 }
+    var a5 = A5 { x: 1 }
+    var a6 = A6 { x: 1 }
+    return a0.x + a1.x + a2.x + a3.x + a4.x + a5.x + a6.x
+}
+
+fn foreign_refused() {
+    var r0 = R0 { x: 1 }
+    var r1 = R1 { x: 1 }
+    var r2 = R2 { x: 1 }
+}
+
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
 // CHECK: const_field_left_out_of_braces.k:44:14: error [SC371E]: this initializer leaves out field 'f' of 'Safe', which then needs a default, and '*i32' is a safe pointer, which is never null, so it has no default
@@ -165,3 +197,12 @@ fn empty() {
 // CHECK: const_field_left_out_of_braces.k:103:13: error [SC371E]: this initializer leaves out field 'c' of 'Pair', which then needs a default, and 'bool' has no zero state: a default would have to guess true or false
 // CHECK-NEXT: fix-it:"{{.*}}":{103:19-103:19}:"c: ..., "
 // CHECK-NEXT: const_field_left_out_of_braces.k:99:30: note [SC371N]: 'c' is declared here without an initializer; give it a value in the braces
+// CHECK: const_field_left_out_of_braces.k:133:14: error [SC371E]: this initializer leaves out field 'f' of 'R0', which then needs a default, and 'CxxHidden' has no default constructor
+// CHECK-NEXT: fix-it:"{{.*}}":{133:23-133:23}:", f: ..."
+// CHECK-NEXT: const_field_left_out_of_braces.k:117:19: note [SC371N]: 'f' is declared here without an initializer; give it a value in the braces
+// CHECK: const_field_left_out_of_braces.k:134:14: error [SC371E]: this initializer leaves out field 'f' of 'R1', which then needs a default, and 'CxxHolds' has no default constructor
+// CHECK-NEXT: fix-it:"{{.*}}":{134:23-134:23}:", f: ..."
+// CHECK-NEXT: const_field_left_out_of_braces.k:118:19: note [SC371N]: 'f' is declared here without an initializer; give it a value in the braces
+// CHECK: const_field_left_out_of_braces.k:135:14: error [SC371E]: this initializer leaves out field 'f' of 'R2', which then needs a default, and 'CxxBound' has no default constructor
+// CHECK-NEXT: fix-it:"{{.*}}":{135:23-135:23}:", f: ..."
+// CHECK-NEXT: const_field_left_out_of_braces.k:119:19: note [SC371N]: 'f' is declared here without an initializer; give it a value in the braces

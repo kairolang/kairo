@@ -2705,8 +2705,8 @@ pub class DeclImport {
 
     /// ForeignLayout::empty_list_init: clang's own check of `T t = {};`.
     /// Quiet: the answer is whether a sequence exists, and a member
-    /// template instantiated on the way must not report into the set. No
-    /// Sema on the set: unknown, false.
+    /// template instantiated on the way must not report into the set. It
+    /// reads no access (_braces_reach). No Sema on the set: unknown, false.
     priv fn _empty_list_init(self, rd: unsafe *clang::CXXRecordDecl) -> bool {
         var unsafe *hs = self._set
         if hs == &null || hs->sema() == &null {
@@ -2729,7 +2729,44 @@ pub class DeclImport {
 
         var ok = cs->CanPerformCopyInitialization(ent, il)
         diags->setSuppressAllDiagnostics(was)
-        return ok && !trap.hasErrorOccurred()
+        return ok && !trap.hasErrorOccurred() && self._braces_reach(rd)
+    }
+
+    /// Every default constructor `T t = {};` calls is public. An aggregate
+    /// whose own is deleted still builds from `{}`: each base, and each field
+    /// with no initializer (of a union, the first field), is built so.
+    priv fn _braces_reach(self, rd: unsafe *clang::CXXRecordDecl) -> bool {
+        if !self._no_default_ctor(rd) {
+            return true
+        }
+
+        if !rd->isAggregate() {
+            return false
+        }
+
+        for b in rd->bases() {
+            var unsafe *br = b.getType()->getAsCXXRecordDecl()
+            if br != &null && !self._braces_reach(br) {
+                return false
+            }
+        }
+
+        if rd->isUnion() && rd->hasInClassInitializer() {
+            return true
+        }
+
+        for f in rd->fields() {
+            var unsafe *fr = f->getType()->getBaseElementTypeUnsafe()->getAsCXXRecordDecl()
+            if !f->hasInClassInitializer() && fr != &null && !self._braces_reach(fr) {
+                return false
+            }
+
+            if rd->isUnion() {
+                break
+            }
+        }
+
+        return true
     }
 
     /// ## templates

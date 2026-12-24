@@ -788,8 +788,9 @@ pub class TypeUtil {
     /// differ only in pointer safety (`*T` and `unsafe *T` are both `T*`,
     /// safety is a Kairo-only fact), compared level by level with the
     /// qualifiers at each level: `*const B` is `const B*`, another type.
-    /// The walk goes through pointees, a nullable's inner type, array and
-    /// tuple elements and a generic record's arguments: `V<*P>` and
+    /// The walk goes through pointees, referees, a nullable's inner type, a
+    /// function type's parameters and result, array and tuple elements and a
+    /// generic record's arguments: `V<*P>` and
     /// `V<unsafe *P>` are one class `V<P*>`, `[*P]` and `[unsafe *P]` one
     /// vector. `*T?` is a Null in C++, never a `T*`, so it stays apart from
     /// `*T`. Top-level qualifiers count; a caller comparing parameters strips
@@ -833,6 +834,30 @@ pub class TypeUtil {
             return self.cxx_same(
                 self._canon(pa->pointee),
                 self._canon(pb->pointee),
+                fold_sizes,
+            )
+        }
+
+        if isa<Types::CXXLValueRefType>(ua) {
+            return self.cxx_same(
+                self._canon(cast<Types::CXXLValueRefType>(ua)->referee),
+                self._canon(cast<Types::CXXLValueRefType>(ub)->referee),
+                fold_sizes,
+            )
+        }
+
+        if isa<Types::CXXRValueRefType>(ua) {
+            return self.cxx_same(
+                self._canon(cast<Types::CXXRValueRefType>(ua)->referee),
+                self._canon(cast<Types::CXXRValueRefType>(ub)->referee),
+                fold_sizes,
+            )
+        }
+
+        if isa<Types::FunctionPointerType>(ua) {
+            return self._cxx_same_fn(
+                cast<Types::FunctionPointerType>(ua),
+                cast<Types::FunctionPointerType>(ub),
                 fold_sizes,
             )
         }
@@ -932,6 +957,38 @@ pub class TypeUtil {
         }
 
         return true
+    }
+
+    /// cxx_same over two function types: everything the canonical key holds
+    /// besides the parameter, result and panic types is equal.
+    priv fn _cxx_same_fn(self,
+                         a:          *Types::FunctionPointerType,
+                         b:          *Types::FunctionPointerType,
+                         fold_sizes: bool) -> bool {
+        if a->is_raw != b->is_raw
+            || a->call_conv != b->call_conv
+            || a->canon_panics != b->canon_panics
+            || a->modes.size() != b->modes.size() {
+            return false
+        }
+
+        for var i: usize = 0; i < a->modes.size(); ++i {
+            if a->modes[i] != b->modes[i] {
+                return false
+            }
+        }
+
+        if a->return_type != b->return_type
+            && !self.cxx_same(
+                self._canon(a->return_type),
+                self._canon(b->return_type),
+                fold_sizes,
+            ) {
+            return false
+        }
+
+        return self._cxx_same_list(a->params, b->params, fold_sizes)
+            && self._cxx_same_list(a->panic_set, b->panic_set, fold_sizes)
     }
 
     /// The binder rule of what a generator yields (`y`, the `T` of

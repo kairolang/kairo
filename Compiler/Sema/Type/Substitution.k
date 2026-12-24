@@ -3013,7 +3013,10 @@ pub class Substitution {
 
         var *xd? = self.tu.record_decl(t)
         var *xl? = decl_layout(xd)
-        if decl_is_imported(xd) && xl != &null && xl->known && xl->no_default_ctor {
+        // the braces build a left-out C++ aggregate from `{}`, which gives a
+        // `const` number its 0 where the default constructor is deleted
+        var braced = self._const_left_out && xl != &null && xl->empty_list_init
+        if decl_is_imported(xd) && xl != &null && xl->known && xl->no_default_ctor && !braced {
             var xn = self.tu.decl_name(xd)
             return f"'{xn}' has no default constructor"
         }
@@ -3054,7 +3057,9 @@ pub class Substitution {
     /// nothing, so it exists exactly when each of them can be: a field with
     /// an initializer, or whose type has a default. A `const` field without
     /// an initializer cannot (a constructor must give it its one value,
-    /// classes.mdx), nor can a C++ value-initialization of one. Empty when
+    /// classes.mdx), unless braces leave out the `const` field that holds the
+    /// record: they build it with no constructor, and _why_const_left_out
+    /// judges the field by its type. Empty when
     /// it exists; otherwise why not, naming the first base or field that
     /// stops it. `rd` is the body that serves the unqualified record type
     /// `of` (TypeUtil::default_record): `of` itself, or the pattern of the

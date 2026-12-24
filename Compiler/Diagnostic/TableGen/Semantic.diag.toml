@@ -1540,8 +1540,11 @@ group = "operators"
     them. records have no builtin `==` or `===`; they compare only through their own operator.
 
     ```kairo
-    struct P { x: i32 }
-    let same = p1 == p2;   // error: no `op ==` on `P`
+    struct P { var x: i32 }
+
+    fn same(p1: P, p2: P) -> bool {
+        return p1 == p2                 // error: no `op ==` on `P`
+    }
     ```
 
     `x in y` asks the type of `y` for an `op in` that takes `x`. in a generic body `t?` and
@@ -1549,10 +1552,14 @@ group = "operators"
     there is nothing to test, whatever the argument is.
 
     ```kairo
-    struct Plain { x: i32 }
-    var has = 1 in plain;               // error: no `op in` on `Plain`
-    fn <T> pick(t: T, d: T) -> T { return t ?? d }    // error: a `T` is never null
-    fn <T> or(t: T?, d: T) -> T { return t ?? d }     // fine
+    struct Plain { var x: i32 }
+
+    fn has(plain: Plain) -> bool {
+        return 1 in plain               // error: no `op in` on `Plain`
+    }
+
+    fn <T> pick(t: T, d: T) -> T { return t ?? d }       // error: a `T` is never null
+    fn <T> either(t: T?, d: T) -> T { return t ?? d }    // fine
     ```
 
     a lane vector (`__builtin_f32x4` and the other builtin lane types) takes another operand of its
@@ -8014,7 +8021,8 @@ group = "initialization"
     brace initializer gives it its one value. Nothing can set it after that,
     so braces that leave it out are this error at the braces when its type
     has no default or no value to assume. The `const` fields of a record it
-    holds are judged by the same rule.
+    holds are judged by the same rule. A C++ record it holds is judged by
+    C++'s: it may be left out when `{}` builds it.
 
     ```kairo
     struct Node {

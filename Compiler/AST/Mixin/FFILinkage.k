@@ -57,7 +57,8 @@ pub class ForeignLayout {
     /// `T t = {};` is well-formed: clang's copy-list-initialization from
     /// an empty list. An aggregate copy-list-initializes every member (an
     /// array every element) from `{}`, so a member whose chosen default
-    /// constructor is explicit refuses it where `T t;` is fine. True for a
+    /// constructor is explicit refuses it where `T t;` is fine, and one with
+    /// a const number takes it where `T t;` does not. True for a
     /// C record; false when no clang Sema could be asked.
     pub var empty_list_init: bool = false
     /// Not assignable even from a derived class: clang's lookup finds no
