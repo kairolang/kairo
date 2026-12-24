@@ -1827,8 +1827,9 @@ pub class OverloadResolution {
     }
 
     /// A generic candidate whose `requires` clause is known false for its
-    /// deduced arguments is not viable (requires.mdx: the clause is a
-    /// compile-time gate), so overloads with complementary clauses never
+    /// deduced arguments, or a member whose clause is known false for the
+    /// instance it is called on, is not viable (requires.mdx: the clause is
+    /// a compile-time gate), so overloads with complementary clauses never
     /// tie. Inline bounds are clause conjuncts (RequiresDesugar), so a
     /// failed `<T impl I>` counts the same, and so does a failed bound of
     /// the extension a member comes from. A clause that cannot be decided
@@ -1858,7 +1859,7 @@ pub class OverloadResolution {
             var cc   = ConformanceChecking(self.sc)
             var r    = ClauseFalse{}
             var what = "its 'requires' clause"
-            if c->generic && c->ded.is_complete(c->f) {
+            if c->ded.is_complete(c->f) && (c->generic || self._at_known_instance(c)) {
                 r = cc.clause_false(c->f, &c->ded)
             }
 
@@ -3688,6 +3689,29 @@ pub class OverloadResolution {
 
         var *owner? = unwrap!(dc)->owner_decl()
         return owner != &null && decl_spec_kind(owner) == SpecKind::Partial
+    }
+
+    /// `c` is a member whose types' parameters are all bound to concrete
+    /// arguments, those of the types around them included. In a generic body
+    /// one is open or unbound, and the bounds answer for the clause.
+    priv fn _at_known_instance(self, c: *Candidate) -> bool {
+        var *dc? = unwrap!(c->f)->semantic_dc
+        if dc == &null || !unwrap!(dc)->is_type_scope() {
+            return false
+        }
+
+        while dc != &null && unwrap!(dc)->is_type_scope() {
+            var *owner?         = unwrap!(dc)->owner_decl()
+            var args:   [*Type]
+            if owner == &null
+                || !c->ded.bound_args(unwrap!(NameLookup::representative(owner)), &args) {
+                return false
+            }
+
+            dc = unwrap!(dc)->dc_parent
+        }
+
+        return true
     }
 
     /// `f` is declared in the body of the pattern `receiver` is a

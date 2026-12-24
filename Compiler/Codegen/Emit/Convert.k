@@ -131,6 +131,10 @@ extend EmitIR {
             return
         }
 
+        if self._fn_into_open_nullable(e, want, subst) {
+            return
+        }
+
         // `*T? -> *B?` through T's `derives` bound: dependent, so _needs_cast
         // leaves it to the instance, where Null has no converting ctor either.
         if self._param_nullable_upcast(e, want) && self._nullable_convert(e, want, subst) {
@@ -710,6 +714,51 @@ extend EmitIR {
         }
 
         return canon_unqual(have) != canon_unqual(w)
+    }
+
+    /// A raw function (a name, a closure with no capture, an `unsafe fn`
+    /// value) at a callee's `(fn ...)?` or `T?` that names the callee's own
+    /// parameters: there is no type here to cast to, and `Null` takes one
+    /// conversion, so the `fn` value of the argument's own signature is made
+    /// first. A `T?` whose `T` no instance names here is left as it is, since
+    /// `T` may be an `unsafe fn`. True when it emitted.
+    priv fn _fn_into_open_nullable(self, e: *Expr?, want: *Type?, subst: *InstanceEntry?) -> bool {
+        if e == &null || want == &null || e->type_ == &null || want->canonical == &null {
+            return false
+        }
+
+        var *h? = dyn_cast_if_present<FunctionPointerType>(
+            canon_unqual(e->type_),
+        )
+
+        var *wc? = canon_unqual(want->canonical)
+        if h == &null
+            || !h->is_raw
+            || wc == &null
+            || !(wc->is_dependent() || wc->is_instantiation_dependent()) {
+            return false
+        }
+
+        var *wt? = self._nullable_inner(wc)
+        if wt != &null && subst != &null && isa<GenericParamType>(wt) {
+            wt = canon_unqual(
+                self._spell.subst_for(cast<GenericParamType>(wt), subst),
+            )
+        }
+
+        var *w? = dyn_cast_if_present<FunctionPointerType>(wt)
+        if w == &null || w->is_raw {
+            return false
+        }
+
+        self._cg->out()->spell(
+            e->range,
+            "::" + LowerTargets::fn_value() + "<" + self._spell.fn_signature(h) + ">(",
+        )
+
+        self._value(e, e->type_)
+        self._cg->out()->spell(e->range, ")")
+        return true
     }
 
     /// A `fn` value converted to a `fn` type with a wider panic effect (a set S into S' with S a subset, or no set into one; Compiler/Spec/Panic.md

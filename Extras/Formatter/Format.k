@@ -3736,7 +3736,7 @@ pub class Formatter {
 
         var c0 = self._calls
         if ty != &null {
-            var te = self._type_end(ty)
+            var te = self._type_end(ty, ty->range.start.raw())
             if te <= self.toks[k].end {
                 return self._v(st, en)
             }
@@ -4049,19 +4049,28 @@ pub class Formatter {
     /// start of whatever follows: a `)` closing the expression around it, the
     /// next line, an initializer), so it ends at the last token before an
     /// unbalanced closer, or a newline, `=` or `;` outside brackets.
+    ///
+    /// The range of `(T)?` starts at `T`, so the parens open before it. `t`
+    /// is an operand here: what stands before them is its operator.
     priv fn _type_doc(self, t: *Type) -> Doc {
-        return self._v(t->range.start.raw(), self._type_end(t))
+        var a = t->range.start.raw()
+        var p = self._sig_before(a)
+        while self._kind_at(p) == TokenKind::OpLParen || self._kind_at(p) == TokenKind::KwUnsafe {
+            a = self.toks[p].start
+            p = self._sig_before(a)
+        }
+
+        return self._v(a, self._type_end(t, a))
     }
 
-    /// Where type `t`'s text ends (see _type_doc).
-    priv fn _type_end(self, t: *Type) -> u32 {
-        var a          = t->range.start.raw()
+    /// Where the text of type `t`, which starts at `a`, ends (see _type_doc).
+    priv fn _type_end(self, t: *Type, a: u32) -> u32 {
         var b          = t->range.end.raw()
         var depth: i32 = 0
         var last       = a
         for var i = self._lb(a); i < self.toks.size(); ++i {
             var x = self.toks[i]
-            if x.start >= b {
+            if x.start >= b && depth == 0 {
                 break
             }
 

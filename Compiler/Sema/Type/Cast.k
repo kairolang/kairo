@@ -495,26 +495,18 @@ pub class <T: type> CastTyping {
                 return &null
             }
 
-            // Between related records the address is a base subobject's,
-            // not the same bits: C++'s static_cast moves it, a reinterpret
-            // does not, and only a first base sits at offset 0. Either
-            // direction: the downcast is the unchecked one the spelling
-            // asks for, but still to the right address.
-            var rsp: *Type? = self.dyn()->tu.pointee(src)
-            var rtp: *Type? = self.dyn()->tu.pointee(target)
-            if rsp != &null && rtp != &null {
-                var rsd = self.dyn()->tu.record_decl(rsp)
-                var rtd = self.dyn()->tu.record_decl(rtp)
-                if rsd != &null && rtd != &null && rsd != rtd {
-                    if Substitution(self.dyn()->sc).derives_from(rsp, rtp)
-                        || Substitution(self.dyn()->sc).derives_from(rtp, rsp) {
-                        n->base_adjust = true
-                    }
-                }
-            }
-
-            n->reinterpret = true
+            self._mark_reinterpret(n, unwrap!(src), target)
             return target
+        }
+
+        // 2b. `(unsafe *X)?` from a pointer: the pointer is cast as to
+        // `unsafe *X` and then wrapped (CoalesceLowering), so the node takes
+        // that cast's flags. The rungs below judge the safety.
+        var held: *Type? = self.dyn()->tu.nullable_inner(target)
+        if held != &null
+            && self.dyn()->tu.is_unsafe_ptr(held)
+            && self.dyn()->tu.pointee(src) != &null {
+            self._mark_reinterpret(n, unwrap!(src), unwrap!(held))
         }
 
         // 3 / 4. pointer casts between related records.
@@ -1293,6 +1285,30 @@ pub class <T: type> CastTyping {
         }
 
         return self.dyn()->tu.str_apart(src, against)
+    }
+
+    /// The flags of a reinterpret of `src` as the raw pointer `target`.
+    ///
+    /// Between related records the address is a base subobject's, not the
+    /// same bits: C++'s static_cast moves it, a reinterpret does not, and
+    /// only a first base sits at offset 0. Either direction: the downcast is
+    /// the unchecked one the spelling asks for, but still to the right
+    /// address.
+    priv fn _mark_reinterpret(self, n: *TypeCastExpr, src: *Type, target: *Type) {
+        var rsp: *Type? = self.dyn()->tu.pointee(src)
+        var rtp: *Type? = self.dyn()->tu.pointee(target)
+        if rsp != &null && rtp != &null {
+            var rsd = self.dyn()->tu.record_decl(rsp)
+            var rtd = self.dyn()->tu.record_decl(rtp)
+            if rsd != &null && rtd != &null && rsd != rtd {
+                if Substitution(self.dyn()->sc).derives_from(rsp, rtp)
+                    || Substitution(self.dyn()->sc).derives_from(rtp, rsp) {
+                    n->base_adjust = true
+                }
+            }
+        }
+
+        n->reinterpret = true
     }
 
     /// `src as target` is `T as T?`, `T` itself not nullable: the one

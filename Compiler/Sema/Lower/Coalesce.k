@@ -951,25 +951,54 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     /// `*T?` -> `if p? => <p's value> as unsafe *T else &null`. The cast
     /// node is kept as the then-arm with the value as its operand, so
     /// OperatorLowering and EmitIR lower the `T as U?` they were told about.
+    ///
+    /// A `(unsafe *U)?` target of a pointer is the exception (CastTyping rung
+    /// 2b): C++ converts no other pointer to `Null<U*>`, so the node casts to
+    /// `U*`, inside a wrap of its own that makes the `?`, lifted or not.
     fn transform_type_cast_expr(self, n: *TypeCastExpr) -> *Expr {
         var *out = ASTWriter<CoalesceLowering>::transform_type_cast_expr(
             self,
             n,
         )
 
-        if !n->null_lift || n->is_poisoned() || n->type_ == &null || is_null_addr(n->operand) {
+        if n->is_poisoned() || n->type_ == &null || is_null_addr(n->operand) {
             return out
+        }
+
+        var *ty   = unwrap!(n->type_)
+        var held? = self.tu.nullable_inner(ty)
+        var rewrap = n->reinterpret && held != &null && self.tu.is_unsafe_ptr(held)
+        if !n->null_lift && !rewrap {
+            return out
+        }
+
+        var lift     = n->null_lift
+        var *cast_to = out
+        if rewrap {
+            var *wrap = TypeCastExpr::create(self.ctx, n->range, out, n->target)
+
+            wrap->type_          = ty
+            wrap->value_category = Expr::ValueCategory::RValue
+            wrap->nullable_wrap  = true
+            wrap->expr_flags     = n->expr_flags
+            n->target = unwrap!(held)
+            n->type_ = held
+            cast_to  = wrap
+        }
+
+        if !lift {
+            return cast_to
         }
 
         n->null_lift = false
         var stmts = self.list_builder<*Stmt>()
         var opd   = self._operand(n->operand, &stmts, "cast")
         n->operand = unwrap!(opd.value)
-        var raw   = self.tu.nullable_inner(n->type_) == &null
+        var raw   = self.tu.nullable_inner(ty) == &null
         var *none = NullLiteralExpr::create(self.ctx, n->range, raw)
-        none->type_          = n->type_
+        none->type_          = ty
         none->value_category = Expr::ValueCategory::RValue
-        var *ie = self._select(n->range, unwrap!(opd.#test), out, none, n->type_)
+        var *ie = self._select(n->range, unwrap!(opd.#test), cast_to, none, ty)
         return self._wrap(out, opd, &stmts, ie)
     }
 

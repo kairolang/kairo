@@ -887,6 +887,16 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         var stmts = self.list_builder<*Stmt>()
         var wrap  = need_bind && self._sequenceable(n)
         if wrap {
+            // One past the last value that can move the storage a place ahead
+            // of it lies in: every value that runs code is bound here, so
+            // such a place is formed in the call (SeqPlan::late).
+            var moves: usize = 0
+            for var k: usize = 0; k < vals.size(); ++k {
+                if vals[k]->type_ != &null && !self.seq.quiet(vals[k]) {
+                    moves = k + 1
+                }
+            }
+
             // Operand zero is the receiver: it evaluates first as written, so it
             // is bound first if it has effects.
             var *ch? = dyn_cast<ChainExpr>(n->callee)
@@ -903,6 +913,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
                     false,
                     self.seq.recv_place(b),
                     "carg",
+                    moves > 0,
                 )
             }
 
@@ -935,6 +946,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
                     true,
                     self.seq.arg_place(vals[k], lrefs[k] != 0),
                     "carg",
+                    k + 1 < moves,
                 )
             }
         }

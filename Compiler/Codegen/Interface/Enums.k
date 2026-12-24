@@ -919,6 +919,9 @@ extend InterfaceEmitter {
                 return "constexpr " + nm + "(const " + ft + "& v)" + nx + " : " + mem + "{v} {}"
             } case Declarations::AdtRole::ValueMove {
                 return "constexpr " + nm + "(" + ft + "&& v)" + nx + " : " + mem + "{static_cast<" + ft + "&&>(v)} {}"
+            } case Declarations::AdtRole::ValueAssign {
+                // Nothing to end: a niche field's destructor is trivial.
+                return "constexpr " + nm + "& " + LowerTargets::nullable_assign_temp() + "(" + ft + "&& v)" + nx + " requires __is_assignable(" + ft + "&, " + ft + "&&) { " + mem + "." + fnm + " = static_cast<" + ft + "&&>(v); return *this; }"
             } case Declarations::AdtRole::IsNull {
                 return "constexpr bool " + LowerTargets::nullable_is_null() + "() const" + nx + " { return " + nt + LowerTargets::niche_trait_test() + "(" + read + ", 0); }"
             } case Declarations::AdtRole::ValueRef {
@@ -1629,6 +1632,18 @@ extend InterfaceEmitter {
                 return "constexpr " + nm + "(const " + t + "& v)" + nx + " requires " + LowerTargets::adt_copyable() + " : " + present_init + "{v} {}"
             } case Declarations::AdtRole::ValueMove {
                 return "constexpr " + nm + "(" + t + "&& v)" + nx + " requires " + LowerTargets::adt_movable() + " : " + present_init + "{static_cast<" + t + "&&>(v)} {}"
+            }
+
+            // Where C++'s own assignment is trivial the extra move is not
+            // observable, and it is one an `eval` body can run.
+            case Declarations::AdtRole::ValueAssign {
+                var moved = "static_cast<" + t + "&&>(v)"
+                return "constexpr " + nm + "& " + LowerTargets::nullable_assign_temp() + "(" + t + "&& v)" + nx + " requires " + LowerTargets::adt_movable() + " { if constexpr (__is_trivially_assignable(" + nm + "&, " + nm + "&&)) { return *this = " + nm + "(" + moved + "); } else { " + LowerTargets::adt_destroy() + "(); " + tag + " = " + tt + "::" + self._tag_leaf(
+                    en,
+                    some,
+                ) + "; new (&" + mem + ") " + self._payload_leaf(
+                    some,
+                ) + "{" + moved + "}; return *this; } }"
             } case Declarations::AdtRole::IsNull {
                 return "constexpr bool " + LowerTargets::nullable_is_null() + "() const" + nx + " { return " + is_null + "; }"
             } case Declarations::AdtRole::ValueRef {

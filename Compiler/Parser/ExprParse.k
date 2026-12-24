@@ -2226,6 +2226,7 @@ pub class <T: type> ExprParse {
 
         var has_paren        = false
         var closed           = false
+        var suffixed         = false
         var ty:       *Type? = null
         {
             type ASTTentativeGuard = T::TentativeGuard
@@ -2243,6 +2244,8 @@ pub class <T: type> ExprParse {
                     self.dyn()->advance() // consume )
                     closed  = true
                     is_type = !self._at_postfix_step()
+                    // `sizeof (*i32)?`: the parentheses are the type's own.
+                    suffixed = is_type && self.dyn()->check(TokenKind::OpQuestion)
                 } else {
                     // `sizeof(a + b)`; an unclosed `sizeof(T` stays a type
                     is_type = !self.at_value_expr_continuation()
@@ -2251,11 +2254,16 @@ pub class <T: type> ExprParse {
                 is_type = !self._at_postfix_step()
             }
 
-            if is_type {
+            if is_type && !suffixed {
                 probe.commit()
             } else {
                 ty = null
             }
+        }
+
+        if suffixed {
+            has_paren = false
+            ty        = self.dyn()->parse_operand_type()
         }
 
         if ty == &null {
