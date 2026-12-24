@@ -188,6 +188,13 @@ pub fn binder_in_place(tu: *TypeUtil, mc: *MatchCase, vd: *VariableDecl) -> bool
     return !binder_copies(tu, vd->type_) || binder_address_taken(mc, vd)
 }
 
+/// The binder `vd` of the arm `mc` holds a value of its own that costs nothing
+/// to copy, so MatchLowering takes it before the arm's guard runs: the arm
+/// reads what the guard was given, whatever the guard writes.
+pub fn binder_kept(tu: *TypeUtil, mc: *MatchCase, vd: *VariableDecl) -> bool {
+    return vd->type_ != &null && binder_copies(tu, vd->type_) && !binder_in_place(tu, mc, vd)
+}
+
 /// The way to a value that outlives a change to what `vd` was matched in.
 pub fn binder_copy_advice(sc: *SemaContext, vd: *VariableDecl) -> string {
     var tu  = TypeUtil(sc)
@@ -205,13 +212,15 @@ pub fn binder_copy_advice(sc: *SemaContext, vd: *VariableDecl) -> string {
 }
 
 /// `x` reads the binder `vd` after a change to `pl`, which it was matched in;
-/// `how` (or empty) says what changed it, at `at`.
+/// `how` (or empty) says what changed it, at `at`. `guarded`: a guard did,
+/// before the arm of `vd` was entered, so no read in the arm comes first.
 pub fn refuse_changed_binder(sc:        *SemaContext,
                              x:         *Expr,
                              vd:        *VariableDecl,
                              const pl:  string,
                              const how: string,
-                             at:        SourceRange) {
+                             at:        SourceRange,
+                             guarded:   bool = false) {
     var nm = sc->ctx->get_spelling(vd->name)
     var b = sc->diag->report(
         DiagID::SC001E,
@@ -226,10 +235,12 @@ pub fn refuse_changed_binder(sc:        *SemaContext,
         b.note(how)
     }
 
-    b.note(
-        vd->name.range.start,
-        f"'{nm}' names the value inside '{pl}', not a copy of it; read it before the change{binder_copy_advice(sc, vd)}",
-    )->child_first(vd->name.range)
+    var way = f"'{nm}' names the value inside '{pl}', not a copy of it; read it before the change{binder_copy_advice(sc, vd)}"
+    if guarded {
+        way = f"a guard that may change '{pl}' runs before this arm reads '{nm}' from it; test inside the arm, or match a copy"
+    }
+
+    b.note(vd->name.range.start, way)->child_first(vd->name.range)
     b.emit()
     x->poison()
 }

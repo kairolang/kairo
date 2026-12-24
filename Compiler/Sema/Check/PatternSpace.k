@@ -102,6 +102,7 @@ import AST::Node::PrimaryExpressions::{
     BooleanLiteralExpr,
     NullLiteralExpr,
 }
+import AST::Node::Statements::MatchCase
 import Sema::Check::ConstEval::ConstEval
 import Sema::SemaContext::SemaContext
 import Sema::Type::TypeUtil::TypeUtil
@@ -733,6 +734,24 @@ pub class PatternSpace {
                 return true
             }
         }
+    }
+
+    /// Can one value reach both cases `a` and `b`? A case with no pattern
+    /// (`default`) matches every value; a case's patterns are alternatives.
+    pub fn cases_may_overlap(self, a: *MatchCase, b: *MatchCase) -> bool {
+        if a->is_default || b->is_default || a->patterns.size() == 0 || b->patterns.size() == 0 {
+            return true
+        }
+
+        for var i: usize = 0; i < a->patterns.size(); ++i {
+            for var k: usize = 0; k < b->patterns.size(); ++k {
+                if self.may_overlap(*a->patterns.get(i), *b->patterns.get(k)) {
+                    return true
+                }
+            }
+        }
+
+        return false
     }
 
     /// # sub-columns

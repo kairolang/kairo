@@ -183,7 +183,10 @@ import Sema::Type::Member::{
     SUB_SOFT,
     SUB_STORE,
 }
-import Sema::Type::NullnessFlow::null_env_copy
+import Sema::Type::NullnessFlow::{
+    NullFall,
+    null_env_copy,
+}
 import Sema::Type::OverloadResolution::{
     ArgInfo,
     OvlOutcome,
@@ -5693,8 +5696,9 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         self.dyn()->flow.match_enter(n->scrutinee, &n->cases, &entry)
-        var bad_null = self.dyn()->match_null_missed(n->null_arm, st)
-        var acc      = self.dyn()->flow.dead_env()
+        var fell:    [NullFall]
+        var bad_null            = self.dyn()->match_null_missed(n->null_arm, st)
+        var acc                 = self.dyn()->flow.dead_env()
         for var i: usize = 0; i < n->cases.size(); ++i {
             var *mc = n->cases.get(i)
             var col: *Type? = self.dyn()->match_arm_enter(
@@ -5715,11 +5719,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                 self.dyn()->type_pattern(mc->patterns[j], col)
             }
 
-            self.dyn()->flow.bind_arm(n->scrutinee, mc)
-            if mc->guard != &null {
-                self.dyn()->match_guard(mc, &entry)
-                self.dyn()->flow.bind_arm(n->scrutinee, mc)
-            }
+            self.dyn()->match_bind(n->scrutinee, &n->cases, i, &entry, &fell)
 
             if mc->body != &null {
                 self.dyn()->dispatch_stmt(unwrap!(mc->body))

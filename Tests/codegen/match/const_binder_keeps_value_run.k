@@ -85,13 +85,13 @@ fn main() -> i32 {
 // RUN: rm -rf %t.d
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -O0 -o %t.exe --cache-dir %t.d/o0
-// RUN: %t.exe | %FileCheck %s --check-prefix=RUN
+// RUN: %t.exe | %FileCheck %s --check-prefix=OUT
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -O2 -o %t.exe --cache-dir %t.d/o2
-// RUN: %t.exe | %FileCheck %s --check-prefix=RUN
+// RUN: %t.exe | %FileCheck %s --check-prefix=OUT
 // RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
-//      RUN: 1 1 65 4
-// RUN-NEXT: 5 6 7
-// RUN-NEXT: 8 9 10
+//      OUT: 1 1 65 4
+// OUT-NEXT: 5 6 7
+// OUT-NEXT: 8 9 10
 // CXX: const signed long kept = __kairo_m0_s.__kairo_Kept.kept;
 // CXX: const signed long & read = __kairo_m0_s.__kairo_Read.read;

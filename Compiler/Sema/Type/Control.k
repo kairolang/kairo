@@ -129,11 +129,13 @@ import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
 import Sema::Check::CaptureAnalysis::FreeVarScan
 import Sema::Check::EffectPropagation::canonical_set
+import Sema::Check::PatternSpace::PatternSpace
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::Type::LaneRules::LaneOps
 import Sema::Type::NullnessFlow::{
     NULL_READ_REFUSED,
     NullEnv,
+    NullFall,
     Nullness,
     null_env_copy,
     null_literal_of,
@@ -784,12 +786,46 @@ pub class <T: type> ControlTyping {
 
     /// A `where` guard: bool, and its true set refines the arm (3.6). Where
     /// it is false the match goes on to a later arm, so what it may write is
-    /// lost to `entry`, the state those start from.
-    fn match_guard(self, mc: *MatchCase, entry: *NullEnv) {
+    /// lost to `entry`, the state those start from. Returns the state it left.
+    priv fn _match_guard(self, mc: *MatchCase, entry: *NullEnv) -> NullEnv {
         self.require_bool(unwrap!(mc->guard), "a 'where' guard")
         var ran = null_env_copy(self.dyn()->flow.env)
         *entry = self.dyn()->flow.join(entry, &ran)
         self.dyn()->flow.env = self.dyn()->flow.cond_of(unwrap!(mc->guard)).t
+        return ran
+    }
+
+    /// Case `i` of a match on `scrutinee`, its patterns typed: its binders
+    /// get their facts and its guard is typed. A guard that fails goes on to
+    /// the cases its value may match too, so what it wrote (`fell`) changes
+    /// only their binders.
+    fn match_bind(self,
+                  scrutinee: *Expr,
+                  cases:     *FrozenList<MatchCase>,
+                  i:         usize,
+                  entry:     *NullEnv,
+                  fell:      *[NullFall]) {
+        var *mc = cases->get(i)
+        for var k: usize = 0; k < fell->size(); ++k {
+            var *f = &(*fell)[k]
+            var ps = PatternSpace(self.dyn()->sc)
+            if ps.cases_may_overlap(cases->get(f->arm), mc) {
+                self.dyn()->flow.guard_wrote(scrutinee, &f->env, true)
+            }
+        }
+
+        self.dyn()->flow.bind_arm(scrutinee, mc)
+        if mc->guard == &null {
+            return
+        }
+
+        var ran = self._match_guard(mc, entry)
+        if self.dyn()->flow.guard_wrote(scrutinee, &ran, false) {
+            fell->push(NullFall { arm: i, env: ran })
+            self.dyn()->flow.match_enter(scrutinee, cases, entry)
+        }
+
+        self.dyn()->flow.bind_arm(scrutinee, mc, true)
     }
 
     /// A scrutinee typed only through a dependent call (`self.dyn()->kind()`
@@ -903,8 +939,9 @@ pub class <T: type> ControlTyping {
         }
 
         self.dyn()->flow.match_enter(n->scrutinee, &n->cases, &entry)
-        var bad_null          = self.match_null_missed(n->null_arm, st)
-        var fl                = self.dyn()->flow.dead_env()
+        var fell:    [NullFall]
+        var bad_null            = self.match_null_missed(n->null_arm, st)
+        var fl                  = self.dyn()->flow.dead_env()
         var arms:    [*Expr?]
         value_arms_of(n, &arms)
         var down:  *Type?   = self._literal_arms_type(&arms, expected)
@@ -935,11 +972,7 @@ pub class <T: type> ControlTyping {
                 self.dyn()->type_pattern(mc->patterns[j], col)
             }
 
-            self.dyn()->flow.bind_arm(unwrap!(n->scrutinee), mc)
-            if mc->guard != &null {
-                self.match_guard(mc, &entry)
-                self.dyn()->flow.bind_arm(unwrap!(n->scrutinee), mc)
-            }
+            self.match_bind(unwrap!(n->scrutinee), &n->cases, i, &entry, &fell)
 
             if mc->expression != &null {
                 var t: *Type? = self._arm_value(

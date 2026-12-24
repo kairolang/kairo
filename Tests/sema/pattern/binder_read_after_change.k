@@ -79,15 +79,19 @@ fn by_its_guard(@inout j: Job) -> usize {
     match j.state {
         case .Name(const v) where j.clear() { return v.size() }
 // DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'j.state', which it was matched in
+// DIAG: note [I900N]: 'j.state' may be changed here
+// DIAG: note [I900N]: a guard that may change 'j.state' runs before this arm reads 'v' from it; test inside the arm, or match a copy
         default { return 0 }
     }
 }
 
 fn by_an_earlier_guard(@inout j: Job) -> i64 {
     match j.state {
-        case .Done where j.clear() { return 1 }
+        case .Count(const n) where j.clear() { return 1 }
         case .Count(const n) { return n }
 // DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'n' is read after a change to 'j.state', which it was matched in
+// DIAG: note [I900N]: 'j.state' may be changed here
+// DIAG: note [I900N]: a guard that may change 'j.state' runs before this arm reads 'n' from it; test inside the arm, or match a copy
         default { return 0 }
     }
 }
@@ -124,7 +128,7 @@ fn nested_match(@inout o: Outer) -> usize {
                 case .Name(const v) {
                     o = Outer::Empty
                     return v.size()
-// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'o.s', which it was matched in
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'o', which it was matched in
                 }
                 default { return 0 }
             }
@@ -184,7 +188,7 @@ fn through_a_pointer(p: *Job) -> usize {
         case .Name(const v) {
             p->finish()
             return v.size()
-// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to '(*p).state', which it was matched in
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'p->state', which it was matched in
         }
         default { return 0 }
     }
@@ -195,7 +199,7 @@ fn an_element(@inout xs: [State]) -> usize {
         case .Name(const v) {
             xs[0] = State::Done
             return v.size()
-// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'xs', which it was matched in
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'xs[0]', which it was matched in
         }
         default { return 0 }
     }
@@ -211,6 +215,7 @@ fn a_global() -> usize {
             say()
             return v.size()
 // DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'shared', which it was matched in
+// DIAG: note [I900N]: 'shared' is global: this call may change it
         }
         default { return 0 }
     }
@@ -242,7 +247,7 @@ fn pointer_in_a_container(const ps: [*Job]) -> usize {
         case .Name(const v) {
             for var i = 0; i < 2; ++i {
                 n += v.size()
-// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to '(*ps).state', which it was matched in
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'ps[0]->state', which it was matched in
                 reset(ps[0])
             }
         }
@@ -260,7 +265,7 @@ fn a_mutable_slice(@inout xs: [State]) -> usize {
         case .Name(const v) {
             for var i = 0; i < 2; ++i {
                 n += v.size()
-// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'xs', which it was matched in
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'xs[0]', which it was matched in
                 wipe(xs)
             }
         }
@@ -367,7 +372,7 @@ fn an_owner(@inout b: Owner) -> usize {
         case .Name(const v) {
             b = Owner()
             return v.size()
-// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to '(*b).state', which it was matched in
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'b->state', which it was matched in
         }
         default { return 0 }
     }
@@ -404,7 +409,7 @@ fn another_element(@inout xs: [State]) -> usize {
             if xs[1].is_done() { return v.size() }
             xs[1].finish()
             return v.size()
-// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'xs', which it was matched in
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'xs[0]', which it was matched in
         }
         default { return 0 }
     }
@@ -416,7 +421,7 @@ fn another_element_in_a_loop(@inout xs: [State]) -> usize {
         case .Name(const v) {
             for var i: usize = 0; i < xs.size(); ++i {
                 n += v.size()
-// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'xs', which it was matched in
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'xs[0]', which it was matched in
                 xs[i].finish()
             }
         }
@@ -431,7 +436,7 @@ fn another_entry(@inout m: {string: [State]}) -> usize {
         case .Name(const v) {
             m["b"].clear()
             return v.size()
-// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'm', which it was matched in
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'm["a"][0]', which it was matched in
         }
         default { return 0 }
     }
@@ -441,7 +446,7 @@ fn another_entry(@inout m: {string: [State]}) -> usize {
 fn an_argument_of_another_entry(@inout m: {string: [State]}) {
     match m["a"][0] {
         case .Name(const v) { m["b"].push(State::Name { v: v.copy() }) }
-// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'm', which it was matched in
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'm["a"][0]', which it was matched in
         default { }
     }
 }
@@ -459,4 +464,4 @@ fn a_tuple_element(@inout j: Job, n: i32) -> usize {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --implicit-check-not="error ["
+// RUN: { %kairo %s --type-check-only --cmax-errors=0 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --implicit-check-not="error ["

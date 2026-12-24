@@ -44,7 +44,10 @@
 ///       the arm can write the scrutinee (_arm_reads_only): a copy and the
 ///       reference then read the same value. Where the arm may write it, a
 ///       `const x` that copies as its bytes (BinderBorrow::binder_copies) is
-///       a copy. A guard reads its binders as its own, by the same rule.
+///       a copy. A guard reads its binders as its own, by the same rule. One
+///       that may write the scrutinee has a binder that copies filled into a
+///       local before it runs, `__kairo_mN_vI`, which the arm reads too: the
+///       payload is not read again.
 ///     - A `var x` that takes its payload (VariableDecl::moves_payload: the
 ///       match owns its scrutinee and an arm moves `x` out) is `T& x` to
 ///       its occurrence, and a class lvalue scrutinee is then bound by
@@ -233,6 +236,7 @@ import Sema::SemaContext::{
 import Sema::Type::BinderBorrow::{
     binder_address_taken,
     binder_copies,
+    binder_kept,
     match_in_place,
 }
 import Sema::Type::TypeUtil::TypeUtil
@@ -252,7 +256,8 @@ pub struct ArmPlan {
     var glabel:  Token         ///< the shared guard block, when guards.size() > 1.
 }
 
-/// A binder slot: `const T* __kairo_mN_pI`, for one decl of one arm.
+/// A local for one decl of one arm: a binder slot, `const T* __kairo_mN_pI`,
+/// or the copy a guarded arm keeps, `T __kairo_mN_vI`.
 pub struct Slot {
     var arm:  u32            = 0
     var decl: *VariableDecl? = null
@@ -287,6 +292,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     priv var _queue:     [u32]
     priv var _arms:      [ArmPlan]
     priv var _slots:     [Slot]
+    priv var _kept:      [Slot]
     priv var _arm_ix:    *VariableDecl?   = null
     priv var _cont:      *VariableDecl?   = null
     priv var _fail:      Token
@@ -559,6 +565,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         }
 
         self._slots        = []
+        self._kept         = []
         self._arm_ix       = &null
         self._cont         = &null
         self._fail         = self._name(LowerTargets::match_fail(self._n))
@@ -820,7 +827,12 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                 any_shared = true
             }
 
-            if !a->reached || !a->slots {
+            if !a->reached {
+                continue
+            }
+
+            self._declare_kept(k as u32, &pre)
+            if !a->slots {
                 continue
             }
 
@@ -894,6 +906,52 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         }
     }
 
+    /// The locals of `arm` that its guard fills before it runs, one for each
+    /// binder it would read again from what the guard may have written.
+    priv fn _declare_kept(self, arm: u32, @inout pre: [*Stmt]) {
+        var *a = &self._arms[arm as usize]
+        if a->guards.size() == 0 || self._guard_reads_only(arm) {
+            return
+        }
+
+        var rep = self._t->nodes[a->rep as usize]
+        for var i: u32 = 0; i < rep.nbind; ++i {
+            var b   = self._t->binds[(rep.bind0 + i) as usize]
+            var *vd = cast<VariableDecl>(unwrap!(unwrap!(b.pat)->decl))
+            if vd->address_kept
+                || !a->slots && !self._in_place(b.occ)
+                || !binder_kept(&self.tu, self._cases->get(arm as usize), vd) {
+                continue
+            }
+
+            var s = Slot{}
+            s.arm  = arm
+            s.decl = vd
+            s.var_ = VariableDecl::create(
+                self.ctx,
+                self._at,
+                self._name(LowerTargets::match_kept(self._n, self._kept.size())),
+                StorageClass::Var,
+            )
+
+            s.var_->type_ = self._binder_type(vd)
+            s.var_->init  = &null
+            pre.push(DeclStmt::create(self.ctx, self._at, s.var_))
+            self._kept.push(s)
+        }
+    }
+
+    /// The occurrence `o` is a part of the scrutinee where it lies, not of a
+    /// copy the match made of it (_bind_scrutinee).
+    priv fn _in_place(self, o: u32) -> bool {
+        var i = o as usize
+        while self._locals[i] == &null {
+            i = self._t->occs[i].parent as usize
+        }
+
+        return isa_and_present<CXXLValueRefType>(unwrap!(self._locals[i])->type_)
+    }
+
     /// A binder's value type: what X typed it, before this pass makes a
     /// `const` binder a reference.
     priv fn _binder_type(self, vd: *VariableDecl) -> *Type? {
@@ -926,10 +984,9 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     }
 
     priv fn _slot(self, arm: u32, vd: *VariableDecl) -> *VariableDecl? {
-        for var i: usize = 0; i < self._slots.size(); ++i {
-            if self._slots[i].arm == arm && self._slots[i].decl == vd {
-                return self._slots[i].var_
-            }
+        var *s? = self._find_slot(&self._slots, arm, vd)
+        if s != &null {
+            return s
         }
 
         kairo::std::ice_fail(
@@ -937,9 +994,30 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         )
     }
 
-    /// `vd`'s initializer for arm `arm`: its occurrence on the
-    /// representative path, or through its slot.
+    priv fn _find_slot(self, list: *[Slot], arm: u32, vd: *VariableDecl) -> *VariableDecl? {
+        for var i: usize = 0; i < list->size(); ++i {
+            if (*list)[i].arm == arm && (*list)[i].decl == vd {
+                return (*list)[i].var_
+            }
+        }
+
+        return &null
+    }
+
+    /// `vd`'s initializer for arm `arm`: the copy its guard kept, or what it
+    /// matched.
     priv fn _binder_init(self, arm: u32, vd: *VariableDecl) -> *Expr {
+        var *kept? = self._find_slot(&self._kept, arm, vd)
+        if kept != &null {
+            return self.synth.use_of(unwrap!(kept), self._at, Expr::ValueCategory::LValue)
+        }
+
+        return self._matched(arm, vd)
+    }
+
+    /// What `vd` matched: its occurrence on the representative path of
+    /// `arm`, or through its slot.
+    priv fn _matched(self, arm: u32, vd: *VariableDecl) -> *Expr {
         var *a = &self._arms[arm as usize]
         if a->slots {
             var *s? = self._slot(arm, vd)
@@ -1344,14 +1422,19 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         return true
     }
 
+    /// The guard of `arm` can change nothing (_ro_expr).
+    priv fn _guard_reads_only(self, arm: u32) -> bool {
+        self._ro_written.clear()
+        return self._ro_expr(self._cases->get(arm as usize)->guard)
+    }
+
     /// The guard's own binders: `const T& x = <occurrence>`, or a copy where
-    /// the guard may write the scrutinee (_copies); never the arm's decls,
-    /// which are declared in the arm block in their own mode.
+    /// the guard may write the scrutinee (_copies, _declare_kept); never the
+    /// arm's decls, which are declared in the arm block in their own mode.
     priv fn _guard_binders(self, arm: u32, @inout out: [*Stmt]) {
         var *a  = &self._arms[arm as usize]
         var rep = self._t->nodes[a->rep as usize]
-        self._ro_written.clear()
-        var ro = rep.nbind > 0 && self._ro_expr(self._cases->get(arm as usize)->guard)
+        var ro  = rep.nbind > 0 && self._guard_reads_only(arm)
         for var k: u32 = 0; k < rep.nbind; ++k {
             var b   = self._t->binds[(rep.bind0 + k) as usize]
             var *vd = cast<VariableDecl>(unwrap!(unwrap!(b.pat)->decl))
@@ -1362,10 +1445,22 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                 StorageClass::Var,
             )
 
-            var *vt? = self._binder_type(vd)
-            var *ct? = self.sc->types->qualified(vt, QUAL_CONST)
-            g->type_ = if (!ro && self._copies(vt)) => (ct) else => self.sc->types->cxx_lref(ct)
+            var *vt?   = self._binder_type(vd)
+            var *ct?   = self.sc->types->qualified(vt, QUAL_CONST)
+            var *kept? = self._find_slot(&self._kept, arm, vd)
+            if kept != &null {
+                out.push(
+                    self._expr_stmt(
+                        self._assign(
+                            self._binder_init(arm, vd),
+                            self._matched(arm, vd),
+                        ),
+                    ),
+                )
+            }
 
+            g->type_ = if (!ro && kept == &null && self._copies(vt)) => (ct)
+                       else => self.sc->types->cxx_lref(ct)
             g->init = self._binder_init(arm, vd)
             out.push(DeclStmt::create(self.ctx, b.pat->range, g))
         }

@@ -67,10 +67,10 @@ fn main() -> i32 {
 // RUN: rm -rf %t.d
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -O0 -o %t.exe --cache-dir %t.d/o0
-// RUN: %t.exe | %FileCheck %s --check-prefix=RUN
+// RUN: %t.exe | %FileCheck %s --check-prefix=OUT
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -O2 -o %t.exe --cache-dir %t.d/o2
-// RUN: %t.exe | %FileCheck %s --check-prefix=RUN
-//      RUN: between
-// RUN-NEXT: 4 4 4
-// RUN-NEXT: 6
+// RUN: %t.exe | %FileCheck %s --check-prefix=OUT
+//      OUT: between
+// OUT-NEXT: 4 4 4
+// OUT-NEXT: 6

@@ -99,6 +99,33 @@ fn a_guard_that_reads(@inout j: Job) -> usize {
     }
 }
 
+// The guard is given a copy, and the arm reads that copy.
+fn a_guard_that_writes(@inout j: Job) -> i64 {
+    match j.state {
+        case .Count(const n) where j.stop() == n as usize { return n }
+        case .At(const p) where j.look() == 1 { return p.x }
+        default { return 0 }
+    }
+}
+
+// A guard that fails goes on to the cases its value may match too, and no
+// value is in two variants.
+fn a_guard_of_another_variant(@inout j: Job) -> usize {
+    match j.state {
+        case .Done where j.stop() == 2 { return 0 }
+        case .Name(const v) { return v.size() }
+        case .Count(const n) { return n as usize }
+        default { return 0 }
+    }
+}
+
+fn a_guard_that_writes_before_a_var(@inout j: Job) -> i64 {
+    match j.state {
+        case .Count(var n) where j.stop() == 1 { n += 1; return n }
+        default { return 0 }
+    }
+}
+
 fn argument_before(@inout j: Job) -> usize {
     match j.state {
         case .Name(const v) { return add("a", v.size()) + j.stop() }

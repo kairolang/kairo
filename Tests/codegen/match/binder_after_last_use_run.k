@@ -2,42 +2,39 @@
 // can be copied. A binder that names the value's payload is a use of it: read
 // later, it leaves the use before it a copy.
 import std::io::println
+ffi "c++" import "string"
 
 enum <T> Holder {
     Some { v: T },
     None,
 }
 
+interface Counted {
+    fn count(const self) -> usize
+}
+
+extend cxx::std::string impl Counted {
+    pub fn count(const self) -> usize { return self.size() }
+}
+
 fn <T> eat(h: Holder<T>) -> usize { return 1 }
-fn <T> show(const v: T) -> string { return f"{v}" }
 
 @no_inline
-fn <T impl Copyable> after_a_call(from: Holder<T>) -> string {
+fn <T impl Counted> after_a_call(from: Holder<T>) -> usize {
     var h = from
     match h {
         case .Some(const v) {
             eat(h)
-            return show(v)
+            return v.count()
         }
-        default { return "none" }
+        default { return 0 }
     }
 }
 
-class Text {
-    pub var s: string
-
-    fn Text(self, const s: string) { self.s = s.copy() }
-
-    fn op as (const self) -> string { return self.s.copy() }
-}
-
-extend Text impl Copyable {
-    pub fn copy(const self) -> Text { return Text(self.s) }
-}
-
 fn main() -> i32 {
-    var t: Holder<Text> = Holder<Text>::Some { v: Text("longer than a string keeps in place") }
-    println(f"[{after_a_call(t)}]")
+    var s                           = cxx::std::string("longer than a string keeps in place")
+    var t: Holder<cxx::std::string> = Holder<cxx::std::string>::Some { v: s }
+    println(f"{after_a_call(t)}")
     return 0
 }
 
@@ -46,8 +43,8 @@ fn main() -> i32 {
 // RUN: rm -rf %t.d
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -O0 -o %t.exe --cache-dir %t.d/o0
-// RUN: %t.exe | %FileCheck %s --check-prefix=RUN
+// RUN: %t.exe | %FileCheck %s --check-prefix=OUT
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -O2 -o %t.exe --cache-dir %t.d/o2
-// RUN: %t.exe | %FileCheck %s --check-prefix=RUN
-//      RUN: [longer than a string keeps in place]
+// RUN: %t.exe | %FileCheck %s --check-prefix=OUT
+// OUT: 35

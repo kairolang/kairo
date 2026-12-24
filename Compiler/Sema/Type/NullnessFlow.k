@@ -265,6 +265,7 @@ import Sema::SemaContext::SemaContext
 import Sema::Type::BinderBorrow::{
     binder_copies,
     binder_in_place,
+    binder_kept,
     match_in_place,
     refuse_changed_binder,
 }
@@ -469,6 +470,7 @@ pub struct NullFact {
     var why:    NullWhy           = NullWhy::None
     var at:     SourceRange
     var global: bool              = false
+    var guard:  bool              = false           ///< a guard changed it, before its arm.
     var runs:   SourceRange                         ///< Finally: the exit where the body runs.
 }
 
@@ -483,6 +485,13 @@ extend NullEnv impl Copyable {
     pub fn copy(const self) -> NullEnv {
         return NullEnv { facts: self.facts.copy(), dead: self.dead }
     }
+}
+
+/// The state the guard of case `arm` left, one that may have written what is
+/// matched (NullnessFlow::guard_wrote).
+pub struct NullFall {
+    var arm: usize   = 0
+    var env: NullEnv
 }
 
 /// A free function: a member call on a dependent receiver reaches C++ as a
@@ -3669,8 +3678,13 @@ pub class NullnessFlow {
     /// if it is typed again.
     priv var _rest:    llvm::DenseMap<u64, u64>
     priv var _rest_of: llvm::DenseSet<u64>
-    /// The binders with a fact (bind_arm).
-    priv var _bound: llvm::DenseSet<u64>
+    /// The binders with a fact (bind_arm), each to its index in _bound_to: the
+    /// scrutinee, or the element of a tuple literal, it was matched in.
+    priv var _bound:    llvm::DenseMap<u64, u64>
+    priv var _bound_to: [*Expr]
+    /// Some match has a binder's fact, or a guard's (match_enter): writes are
+    /// followed for them from there on.
+    priv var _matches: bool = false
     /// The reads typed as a value so far in this function, and the conversions
     /// whose `op as` took a mutable `self`: a call converts an argument once
     /// every argument is typed, but in the order written (_ordered).
@@ -3938,7 +3952,7 @@ pub class NullnessFlow {
     /// what that may change end. `assign`: it takes a new value, which leaves
     /// what a pointer in it pointed at as it was.
     priv fn _unbind(self, const place: [*Decl], assign: bool, why: NullWhy, at: SourceRange) {
-        if self.env.dead || place.size() == 0 || self._bound.empty() {
+        if self.env.dead || place.size() == 0 || !self._matches {
             return
         }
 
@@ -3959,6 +3973,7 @@ pub class NullnessFlow {
         f->state = Nullness::Maybe
         f->why   = why
         f->at    = at
+        f->guard = false
         self._ended.push(*f)
     }
 
@@ -4298,7 +4313,7 @@ pub class NullnessFlow {
         var *tu    = unwrap!(self.tu)
         var lib    = decl_in_library(f)
         var *held? = tu->as_value(null_flow_through_nullable(e->type_))
-        if self._bound.empty() || lib && tu->is_vector_like(held) {
+        if !self._matches || lib && tu->is_vector_like(held) {
             return
         }
 
@@ -4541,9 +4556,10 @@ pub class NullnessFlow {
         return out
     }
 
-    /// A match on `scrutinee` starts, `entry` the state its arms start from.
-    /// A guard may write what a later arm then binds: whether one did is kept
-    /// as the fact of a binder no arm has, filed under the place's own root.
+    /// The state `entry` that the arms of a match on `scrutinee` start from:
+    /// what was matched, in place. A guard may write what a later arm then
+    /// binds: whether one did is kept as the fact of a binder no arm has,
+    /// filed under the place's own root (guard_wrote).
     fn match_enter(self,
                    scrutinee: *Expr?,
                    cases:     *FrozenList<Statements::MatchCase>,
@@ -4563,7 +4579,30 @@ pub class NullnessFlow {
                 entry,
                 self._binding(from[i], from[i][0], Nullness::NonNull),
             )
+
+            self._matches = true
         }
+    }
+
+    /// The guard that left `ran` may have written what `scrutinee` names.
+    /// `into`: the arm about to be bound is reached when that guard fails.
+    fn guard_wrote(self, scrutinee: *Expr?, ran: *NullEnv, into: bool) -> bool {
+        var wrote = false
+        var from  = self._matched_in(scrutinee)
+        for var i: usize = 0; i < from.size(); ++i {
+            var f = self._binding(from[i], from[i][0], Nullness::NonNull)
+            var k = null_env_find_same(ran, &f)
+            if k < 0 || ran->facts[k as usize].state != Nullness::Maybe {
+                continue
+            }
+
+            wrote = true
+            if into {
+                null_env_put(&self.env, ran->facts[k as usize])
+            }
+        }
+
+        return wrote
     }
 
     /// The fact of the binder `d` in the place `from`.
@@ -4577,16 +4616,17 @@ pub class NullnessFlow {
         return f
     }
 
-    /// The binders of the arm `mc` are typed (and again once its guard ran):
-    /// each one that reads `scrutinee` in place holds what was matched, and
-    /// none does once a guard may have written it.
-    fn bind_arm(self, scrutinee: *Expr?, mc: *Statements::MatchCase) {
+    /// The binders of the arm `mc` are typed, and again once its guard
+    /// `ran`: each one that reads `scrutinee` in place holds what was matched,
+    /// and none does once a guard may have written it, but for one that was
+    /// copied before its own guard ran (BinderBorrow::binder_kept).
+    fn bind_arm(self, scrutinee: *Expr?, mc: *Statements::MatchCase, ran: bool = false) {
         if self.env.dead {
             return
         }
 
         for var i: usize = 0; i < mc->patterns.size(); ++i {
-            self._bind_pattern(mc->patterns[i], scrutinee, mc, [])
+            self._bind_pattern(mc->patterns[i], scrutinee, mc, [], ran)
         }
     }
 
@@ -4596,7 +4636,8 @@ pub class NullnessFlow {
                           p:          *AstPattern?,
                           scrutinee:  *Expr?,
                           mc:         *Statements::MatchCase,
-                          const path: [*Decl]) {
+                          const path: [*Decl],
+                          ran:        bool) {
         if p == &null {
             return
         }
@@ -4604,7 +4645,7 @@ pub class NullnessFlow {
         if isa<AlternationPattern>(p) {
             var *a = cast<AlternationPattern>(p)
             for var i: usize = 0; i < a->alternatives.size(); ++i {
-                self._bind_pattern(a->alternatives[i], scrutinee, mc, path)
+                self._bind_pattern(a->alternatives[i], scrutinee, mc, path, ran)
             }
 
             return
@@ -4619,7 +4660,7 @@ pub class NullnessFlow {
                 if !is_null_addr(sp) && sp->field_decl != &null {
                     var under = path.copy()
                     under.push(unwrap!(sp->field_decl))
-                    self._bind_pattern(sp, scrutinee, mc, under)
+                    self._bind_pattern(sp, scrutinee, mc, under, ran)
                 }
             }
 
@@ -4632,7 +4673,13 @@ pub class NullnessFlow {
             var *tp = cast<TupleDestructurePattern>(p)
             if t->elements.size() == tp->elements.size() {
                 for var i: usize = 0; i < tp->elements.size(); ++i {
-                    self._bind_pattern(tp->elements[i], t->elements[i], mc, [])
+                    self._bind_pattern(
+                        tp->elements[i],
+                        t->elements[i],
+                        mc,
+                        [],
+                        ran,
+                    )
                 }
 
                 return
@@ -4660,15 +4707,21 @@ pub class NullnessFlow {
 
             for var j: usize = 0; j < scan.found.size(); ++j {
                 var *vd = scan.found[j]
-                if left.state == Nullness::NonNull && !binder_in_place(unwrap!(self.tu), mc, vd) {
+                if left.state == Nullness::NonNull && !binder_in_place(unwrap!(self.tu), mc, vd)
+                    || ran && binder_kept(unwrap!(self.tu), mc, vd) {
                     continue
                 }
 
                 var f = self._binding(at, vd, left.state)
-                f.why = left.why
-                f.at  = left.at
+                f.why   = left.why
+                f.at    = left.at
+                f.guard = left.state == Nullness::Maybe
                 null_env_put(&self.env, f)
-                self._bound.insert(vd as usize as u64)
+                self._matches = true
+                if self._bound.count(vd as usize as u64) == 0 {
+                    self._bound[vd as usize as u64] = self._bound_to.size() as u64
+                    self._bound_to.push(unwrap!(x))
+                }
             }
         }
     }
@@ -4740,12 +4793,38 @@ pub class NullnessFlow {
         return known
     }
 
+    /// What the binder `vd` was matched in, as written. `place` is the place
+    /// of its fact, `vd` left out: rooted at another variable than the
+    /// scrutinee `vd` was matched in, it is that of the outer match whose
+    /// binder that scrutinee names, or what a pointer in it points at.
+    priv fn _matched_name(self, vd: *VariableDecl, const place: [*Decl]) -> string {
+        var *e = self._bound_to[(self._bound.lookup(vd as usize as u64)) as usize]
+        var n   = null_loose_place(e).size()
+        var *d? = null_root_decl(e)
+        while d != &null && d != place[0] && self._bound.count(d as usize as u64) != 0 {
+            e = self._bound_to[(self._bound.lookup(d as usize as u64)) as usize]
+            n = place.size()
+            d = null_root_decl(e)
+        }
+
+        var s = unwrap!(self.tu)->spelled(e)
+        if d != place[0] || "\n" in s {
+            return self._loose_name(place)
+        }
+
+        for var i = n; i < place.size(); ++i { // under a record pattern.
+            s += f".{unwrap!(self.tu)->decl_name(place[i])}"
+        }
+
+        return s
+    }
+
     /// `x` reads the binder of `f` after the change `f` notes.
     priv fn _refuse_binder(self, x: *Expr, f: *NullFact) {
         var place = null_fact_place(*f)
         var *vd   = cast<VariableDecl>(place[place.size() - 1])
         place.pop()
-        var pl  = self._loose_name(place)
+        var pl  = self._matched_name(vd, place)
         var how = f"'{pl}' may be changed here"
         if f->why == NullWhy::Called {
             how = f"'{pl}' is global: this call may change it"
@@ -4755,7 +4834,7 @@ pub class NullnessFlow {
             how = if (f->global) => (f"'{pl}' is global: any call may change it") else => ""
         }
 
-        refuse_changed_binder(self.sc, x, vd, pl, how, f->at)
+        refuse_changed_binder(self.sc, x, vd, pl, how, f->at, f->guard)
     }
 
     /// The first read from `uses` to `uses_end` of the binder that `f` says is
@@ -5275,7 +5354,7 @@ pub class NullnessFlow {
             return
         }
 
-        if !self._bound.empty() {
+        if self._matches {
             self._unbind(
                 place,
                 !self._frees(place[place.size() - 1]),

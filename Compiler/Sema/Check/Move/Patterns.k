@@ -321,7 +321,7 @@ extend MoveCheck {
     /// scrutinee left; the match leaves the join of the arms' exits. A guard
     /// that fails falls through to the next case whose pattern matches the
     /// same value, so each later arm whose patterns may overlap the guarded
-    /// arm's (PatternSpace::may_overlap) is reached from the guard's false
+    /// arm's (PatternSpace::cases_may_overlap) is reached from the guard's false
     /// state too. `value`: the match yields its arms' values (_match_case).
     prot fn _match_arms(self,
                         cases: *FrozenList<Statements::MatchCase>,
@@ -335,7 +335,7 @@ extend MoveCheck {
             var *mc = cases->get(i)
             self._arm_begin()
             for var k: usize = 0; k < falls.size(); ++k {
-                if self._cases_may_overlap(&ps, cases->get(from[k]), mc) {
+                if ps.cases_may_overlap(cases->get(from[k]), mc) {
                     self._st = move_join(self._st, falls[k])
                 }
             }
@@ -505,26 +505,5 @@ extend MoveCheck {
             self._taken[i]->borrows       = false
             self._taken[i]->moves_payload = true
         }
-    }
-
-    /// Can one value reach both `a` and `b`? A case with no pattern (`default`)
-    /// matches every value; a case's patterns are alternatives.
-    priv fn _cases_may_overlap(self,
-                               ps: *PatternSpace,
-                               a:  *Statements::MatchCase,
-                               b:  *Statements::MatchCase) -> bool {
-        if a->is_default || b->is_default || a->patterns.size() == 0 || b->patterns.size() == 0 {
-            return true
-        }
-
-        for var i: usize = 0; i < a->patterns.size(); ++i {
-            for var k: usize = 0; k < b->patterns.size(); ++k {
-                if ps->may_overlap(*a->patterns.get(i), *b->patterns.get(k)) {
-                    return true
-                }
-            }
-        }
-
-        return false
     }
 }

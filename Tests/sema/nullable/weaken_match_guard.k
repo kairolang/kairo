@@ -27,7 +27,7 @@ fn later_arm(@inout b: Box, k: Kind) -> i32 {
 
 fn later_value(@inout b: Box, k: Kind) -> i32 {
     if !b.n? { return 0 }
-    return match k { case .A where b.clear() => 1 default => b.n }
+    return match k { case .A where b.clear() => 1 default => b.n + 1 }
 // DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC265E]: 'b.n' may be null here
 }
 
