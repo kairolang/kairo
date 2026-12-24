@@ -107,6 +107,7 @@ import AST::ExprFacts::{
     subscript_of,
     subscript_prefix,
     typeof_side,
+    written_root,
 }
 import AST::Kind::DeclKind::to_string
 import AST::Kind::ExprKind::{
@@ -4059,11 +4060,13 @@ pub class <T: type> OperatorTyping {
             return &null
         }
 
-        // `&v[i]`: a lane is no object.
+        // `&v[i]`: a lane is no object, and neither is what a write to one
+        // yields (`&(v[i] = x)`, `&++v[i]`).
+        var *lane? = subscript_of(written_root(n->operand))
         if k == TokenKind::OpAmp
             && n->is_prefix()
-            && sub != &null
-            && LaneOps(self.dyn()->sc, &self.dyn()->tu).lane_address(n, unwrap!(sub)) {
+            && lane != &null
+            && LaneOps(self.dyn()->sc, &self.dyn()->tu).lane_address(n, unwrap!(lane)) {
             self.dyn()->poison_only(n)
             return &null
         }

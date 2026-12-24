@@ -9431,6 +9431,8 @@ group = "lanes"
     # a lane has no address
 
     a lane vector keeps its lanes in a vector register, so `&v[i]` has no address to take. only the vector as a whole has one.
+    a write to a lane yields the lane, and a method, operator or conversion that is not `const self` takes its receiver
+    by address: neither works on a lane.
 
     ```kairo
     var v: __builtin_f32x4
@@ -9439,7 +9441,8 @@ group = "lanes"
 
     ## how to fix
 
-    take `&v`, or copy the lane into a variable and take its address.
+    take `&v`, or copy the lane into a variable and take its address. a method that only reads its receiver is
+    declared `const self`, and is called on a lane as on any value.
     """
 
 [SC421]
@@ -10330,8 +10333,8 @@ group = "attributes"
 
     a `@fieldwidth(N)` field shares its bytes with the fields next to it and may start in the
     middle of a byte, so it has no address. `&s.f`, `const &s.f`, `unsafe &s.f`, `offsetof`
-    of it, passing it as an `@inout` argument (`g(&s.f)`), and calling an extension method on
-    it (`s.f.m()`) or an extension operator that is not `const self` all need one.
+    of it, passing it as an `@inout` argument (`g(&s.f)`), and calling an extension method,
+    operator or conversion that is not `const self` on it (`s.f.m()`) all need one.
 
     ```kairo
     struct S {

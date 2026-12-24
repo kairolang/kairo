@@ -1,0 +1,108 @@
+// A method, operator or conversion that writes `self` takes it by reference. It
+// is not called on a lane of a vector or on a `@fieldwidth` field, which have no
+// address, nor on what a write to one yields. A `const self` one reads a copy,
+// and a variable is written as ever.
+
+type I4 = __builtin_i32x4
+
+class Box {
+    pub var v: i32
+}
+
+struct Holder {
+    var v: I4
+}
+
+struct Narrow {
+    @fieldwidth(8) var f: i32
+}
+
+extend i32 {
+    fn bump(self) {
+        self += 10
+    }
+
+    fn seen(const self) -> i32 {
+        return self
+    }
+
+    @implicit
+    pub fn op as (self) -> Box {
+        self += 1
+        return Box { v: self }
+    }
+
+    pub fn op in (self, x: i32) -> bool {
+        self += 1
+        return self == x
+    }
+}
+
+extend bool {
+    fn flip(self) -> bool {
+        self = !self
+        return self
+    }
+}
+
+fn take(b: Box) { }
+
+fn bump(@inout x: i32) {
+    x += 100
+}
+
+fn main() -> i32 {
+    var v: I4    = [1, 2, 3, 4]
+    var k: usize = 1
+    var h        = Holder { v: [5, 6, 7, 8] }
+    var s        = Narrow { f: 1 }
+    var m        = v == v
+    v[0].bump()
+    // CHECK: write_receiver.k:[[@LINE-1]]:{{[0-9]+}}: error [SC420E]: a lane of '__builtin_i32x4' has no address
+    // CHECK-SAME: and 'bump' takes 'self' by reference
+    v[k].bump()
+    // CHECK: write_receiver.k:[[@LINE-1]]:{{[0-9]+}}: error [SC420E]: a lane
+    h.v[k + 1].bump()
+    // CHECK: write_receiver.k:[[@LINE-1]]:{{[0-9]+}}: error [SC420E]: a lane
+    (v[1]).bump()
+    // CHECK: write_receiver.k:[[@LINE-1]]:{{[0-9]+}}: error [SC420E]: a lane
+    unsafe v[1].bump()
+    // CHECK: write_receiver.k:[[@LINE-1]]:{{[0-9]+}}: error [SC420E]: a lane
+    (unsafe (v[1])).bump()
+    // CHECK: write_receiver.k:[[@LINE-1]]:{{[0-9]+}}: error [SC420E]: a lane
+    (v[1] = 9).bump()
+    // CHECK: write_receiver.k:[[@LINE-1]]:{{[0-9]+}}: error [SC420E]: a lane
+    (++v[1]).bump()
+    // CHECK: write_receiver.k:[[@LINE-1]]:{{[0-9]+}}: error [SC420E]: a lane
+    var f = m[0].flip()
+    // CHECK: write_receiver.k:[[@LINE-1]]:{{[0-9]+}}: error [SC420E]: a lane of '__builtin_m32x4' has no address
+    // CHECK-SAME: and 'flip' takes 'self' by reference
+    var a = v[1] as Box
+    // CHECK: write_receiver.k:[[@LINE-1]]:{{[0-9]+}}: error [SC420E]: a lane
+    take(v[1])
+    // CHECK: write_receiver.k:[[@LINE-1]]:{{[0-9]+}}: error [SC420E]: a lane
+    var c = 3 in v[1]
+    // CHECK: write_receiver.k:[[@LINE-1]]:{{[0-9]+}}: error [SC420E]: a lane
+    (s.f = 9).bump()
+    // CHECK: write_receiver.k:[[@LINE-1]]:{{[0-9]+}}: error [SC475E]: 'f' is a '@fieldwidth' field and has no address
+    unsafe (s.f).bump()
+    // CHECK: write_receiver.k:[[@LINE-1]]:{{[0-9]+}}: error [SC475E]:
+    bump(&(s.f = 9))
+    // CHECK: write_receiver.k:[[@LINE-1]]:{{[0-9]+}}: error [SC475E]:
+    var d = s.f as Box
+    // CHECK: write_receiver.k:[[@LINE-1]]:{{[0-9]+}}: error [SC475E]:
+    take(s.f)
+    // CHECK: write_receiver.k:[[@LINE-1]]:{{[0-9]+}}: error [SC475E]:
+    var x = 1
+    x.bump()
+    (x = 3).bump()
+    (v[1]++).bump()
+    (s.f++).bump()
+    var w  = x as Box
+    var ok = v[1].seen() + (v[2] = 9).seen() + h.v[k].seen() + s.f.seen()
+    // CHECK-NOT: error [
+    return ok + w.v
+}
+
+// --- lit wiring -----------------------------------------------------------
+// RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["

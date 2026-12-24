@@ -267,6 +267,16 @@ pub fn construction_of(e: *Expr?) -> *Expr? {
     return u->operand
 }
 
+/// `e` without its parentheses and every `unsafe` around it.
+pub fn strip_unsafe(e: *Expr?) -> *Expr? {
+    var *x? = strip_parens(e)
+    while x != &null && isa<UnsafeExpr>(x) {
+        x = strip_parens(cast<UnsafeExpr>(x)->operand)
+    }
+
+    return x
+}
+
 /// The subscript `e` is, parentheses aside, with or without an `unsafe`
 /// prefix written directly on it (subscript_prefix): a write through the
 /// prefix marks, types and lowers the subscript under it. Null for
@@ -315,6 +325,39 @@ pub fn strip_place(e: *Expr?) -> *Expr? {
     }
 
     return strip_parens(e)
+}
+
+/// The place a builtin assignment, `++` or `--` writes, parentheses aside;
+/// null for any other expression, a write through a declared operator
+/// included.
+pub fn write_target(e: *Expr?) -> *Expr? {
+    var *x? = strip_parens(e)
+    var *a? = dyn_cast_if_present<AssignOperatorExpr>(x)
+    if a != &null {
+        return if (a->resolved_op == &null) => (a->lhs) else => &null
+    }
+
+    var *u? = dyn_cast_if_present<UnaryOperatorExpr>(x)
+    if u == &null || u->resolved_op != &null {
+        return &null
+    }
+
+    var k = u->op_token.kind
+    return if (k == TokenKind::OpPlusPlus || k == TokenKind::OpMinusMinus) => (u->operand)
+           else => &null
+}
+
+/// The place under every write `e` is: `v[i]` of `++(v[i] = x)`. `e` itself
+/// when it writes nothing.
+pub fn written_root(e: *Expr?) -> *Expr? {
+    var *x? = e
+    var *t? = write_target(x)
+    while t != &null {
+        x = t
+        t = write_target(x)
+    }
+
+    return x
 }
 
 /// `e` is a temporary at the backend: a prvalue or a member of one. An

@@ -29,6 +29,7 @@ import AST::DeclFacts::{
 import AST::ExprFacts::expr_instance_typed
 import AST::ExprFacts::is_temporary
 import AST::ExprFacts::strip_parens
+import AST::ExprFacts::strip_unsafe
 import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::{
     LangMembers,
@@ -70,7 +71,6 @@ import AST::Node::Expressions::{
     ParenExpr,
     TypeCastExpr,
     UnaryOperatorExpr,
-    UnsafeExpr,
     VariantInitExpr,
 }
 import AST::Node::PrimaryExpressions::{
@@ -280,7 +280,7 @@ extend EmitIR {
     /// The declaration the name or chain `e` ends in, the field, parameter
     /// or variable of a place (`b.p`, `self.f`, `p`, `ns::g`), or null.
     prot fn _field_of(self, e: *Expr?) -> *Decl? {
-        var *x?  = self._strip_unsafe(e)
+        var *x?  = strip_unsafe(e)
         var *ni? = dyn_cast_if_present<NamedIdentExpr>(x)
         if ni != &null {
             return ni->resolved_decl
@@ -292,15 +292,6 @@ extend EmitIR {
         }
 
         return ch->steps.get(ch->steps.size() - 1)->resolved_decl
-    }
-
-    priv fn _strip_unsafe(self, e: *Expr?) -> *Expr? {
-        var *x? = strip_parens(e)
-        while x != &null && isa<UnsafeExpr>(x) {
-            x = strip_parens(cast<UnsafeExpr>(x)->operand)
-        }
-
-        return x
     }
 
     priv fn _is_pointer(self, t: *Type?) -> bool {
@@ -347,7 +338,7 @@ extend EmitIR {
     /// records no spelling and so always counts as one, or a parameter of the
     /// FFI function being written, in C's spelling.
     priv fn _c_alias_read(self, e: *Expr?) -> bool {
-        var *x?    = self._strip_unsafe(e)
+        var *x?    = strip_unsafe(e)
         var *call? = dyn_cast_if_present<CallExpr>(x)
         if call != &null {
             var *f? = dyn_cast_if_present<FunctionDecl>(

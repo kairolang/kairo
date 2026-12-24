@@ -52,6 +52,7 @@ import AST::Node::Declarations::{
     EnumDecl,
     EnumVariantDecl,
     FieldDecl,
+    FunctionDecl,
     GenericParamDecl,
     StorageClass,
     StructDecl,
@@ -820,21 +821,33 @@ pub class LaneOps {
     }
 
     /// The lane-address error: `use` needs the address of lane access `sub`, which a lane
-    /// does not have. True: reported.
-    pub fn lane_address(self, use: *Expr, sub: *SubscriptExpr) -> bool {
+    /// does not have; `method` is the one that would take it as the `self` it
+    /// writes. True: reported.
+    pub fn lane_address(self,
+                        use:    *Expr,
+                        sub:    *SubscriptExpr,
+                        method: *FunctionDecl? = null) -> bool {
         var *v? = if (!is_null_addr(sub->base)) => (as_lane(sub->base->type_)) else => &null
         if v == &null {
             return false
         }
 
-        var b = self.sc->diag->report(
-            DiagID::SC420E,
-            use->range.start,
-            f"a lane of '{v->spelling()}' has no address",
-        )
+        var why          = f"a lane of '{v->spelling()}' has no address"
+        var help         = "take '&v', or copy the lane into a variable"
+        var name: string = ""
+        if method != &null {
+            name = self.tu->decl_name(method)
+            why  = f"{why}, and '{name}' takes 'self' by reference"
+            help = f"copy the lane into a variable, or declare '{name}' with 'const self'"
+        }
 
+        var b = self.sc->diag->report(DiagID::SC420E, use->range.start, why)
         b.first(use->range)
-        b.note(use->range.start, "take '&v', or copy the lane into a variable")
+        b.note(use->range.start, help)
+        if method != &null {
+            b.note(method->range.start, f"'{name}' is declared here")
+        }
+
         b.emit()
         use->poison()
         return true

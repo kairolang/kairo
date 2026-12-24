@@ -29,7 +29,8 @@
 ///                                 The same walk reports a use of an `eval`
 ///                                 function or member template no file defines
 ///                                 (_undefined_use), a `@fieldwidth` field's
-///                                 address (SC475E), and the address of a
+///                                 address (SC475E), a lane taken as the `self`
+///                                 a method writes (SC420E), and the address of a
 ///                                 field of a `@packed` or `@pack(N)` record
 ///                                 that is aligned less than its type, taken
 ///                                 by `&`, `@inout`, or as the `self` of a
@@ -125,6 +126,7 @@ import AST::DeclFacts::{
     decl_fields,
     decl_generic_params,
     decl_has_ffi_linkage,
+    decl_in_generic_scope,
     decl_is_free_fn,
     decl_is_imported,
     decl_is_requirement,
@@ -136,7 +138,14 @@ import AST::DeclFacts::{
     tu_of,
 }
 import AST::EnumNiche::enum_niche_kind
-import AST::ExprFacts::callee_decl
+import AST::ExprFacts::{
+    callee_decl,
+    field_category,
+    is_temporary,
+    strip_unsafe,
+    subscript_of,
+    written_root,
+}
 import AST::LangItems::{
     HandlerKind,
     LangAttrs,
@@ -190,6 +199,7 @@ import AST::Node::Expressions::{
     AssignOperatorExpr,
     BinaryOperatorExpr,
     CallExpr,
+    IfExpr,
     ListLiteralExpr,
     NamedInitializerExpr,
     OffsetOfExpr,
@@ -216,6 +226,7 @@ import AST::Node::Types::{
     FunctionPointerType,
     PointerType,
 }
+import AST::OperatorFacts::OperatorFacts
 import AST::ParamMode::{
     ParamMode,
     param_mode_name,
@@ -254,6 +265,7 @@ import Sema::Expand::ScopedAllocator::ScopedAllocatorExpand
 import Sema::Foreign::ForeignInstantiate::ForeignInstantiate
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
+import Sema::Type::LaneRules::LaneOps
 import Sema::Type::TargetFeatures::{
     refuse_soft_f80,
     soft_f80,
@@ -573,13 +585,15 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         return SourceRange(r.start, end)
     }
 
-    /// `e`, the `@unwind` or `@no_unwind` `nm`, on a function `f` that a
+    /// `e`, an unwind attribute saying that nothing unwinds (`never`) or
+    /// that something may, on a function `f` that a
     /// header declares too: such a function has the header's exception
     /// specification (StmtTyping::_stamp_no_unwind), so an attribute that
     /// says otherwise would do nothing. An out-of-line definition is linked to
     /// the header's declaration; an `ffi` function is not, and its
     /// ffi_noexcept is set only where a header declares it `noexcept`.
-    priv fn _check_unwind_header(self, e: *AnnotationEntry, const nm: string, f: *FunctionDecl) {
+    /// True when it refused `e`.
+    priv fn _check_unwind_header(self, e: *AnnotationEntry, never: bool, f: *FunctionDecl) -> bool {
         var unsafe *head  = f->first_decl()
         var        linked = decl_is_imported(unsafe (head as *FunctionDecl?))
         var        sure   = if (linked) => (head->ffi_noexcept) else => f->ffi_noexcept
@@ -596,14 +610,19 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
 
         var c_bare = twin && !sure
         if c_bare {
-            if nm != LangAttrs::unwind() {
-                return
+            if never {
+                return false
             }
-        } else if sure == (nm == LangAttrs::no_unwind()) || (!linked && !sure) {
-            return
+        } else if sure == never || (!linked && !sure) {
+            return false
         }
 
-        var an = LangAttrs::quoted(nm)
+        var word = self._spell(e)
+        if never && word == LangAttrs::unwind() {
+            word += "(" + LangAttrs::unwind_never() + ")"
+        }
+
+        var an = LangAttrs::quoted(word)
         var is =      if (c_bare) => ("has C linkage and no exception specification, so it is nounwind")
                  else if (sure) => ("is 'noexcept'")
                  else => "is not 'noexcept'"
@@ -627,6 +646,37 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         }
 
         b.remove(e->range, "remove " + an)
+        b.emit()
+        return true
+    }
+
+    /// `@no_unwind` on `f` is `@unwind(never)`: a warning with the fix-it.
+    /// Nothing where the pair with `@unwind` is already an error, nor in
+    /// the toolchain's own libraries, which the compiler that builds them may
+    /// not read the new spelling in.
+    priv fn _old_no_unwind(self, e: *AnnotationEntry, f: *FunctionDecl) {
+        if self.sc->in_library() {
+            return
+        }
+
+        var ring: [*Decl]
+        NameLookup::collect_chain(unsafe (f as *Decl), &ring)
+        for var i: usize = 0; i < ring.size(); ++i {
+            if AttrFacts::find_unwind(ring[i], false) != &null {
+                return
+            }
+        }
+
+        var was = LangAttrs::quoted(LangAttrs::no_unwind())
+        var word = LangAttrs::at(LangAttrs::unwind()) + "(" + LangAttrs::unwind_never() + ")"
+        var b = self.sc->diag->report(
+            DiagID::SC001W,
+            e->range.start,
+            f"write '{word}' in place of {was}",
+        )
+
+        b.first(e->range)
+        b.fix(e->range, word, f"write '{word}'")
         b.emit()
     }
 
@@ -2456,7 +2506,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             ok = false
         }
 
-        if AttrFacts::find(f, LangAttrs::unwind()) != &null {
+        if AttrFacts::find_unwind(f, false) != &null {
             self._not_a_handler(
                 e,
                 k,
@@ -2768,7 +2818,15 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
                     "declaration",
                 )
             } else {
-                self._check_unwind_header(e, nm, cast<FunctionDecl>(d))
+                var refused = self._check_unwind_header(
+                    e,
+                    AttrFacts::says_never_unwinds(e, nm),
+                    cast<FunctionDecl>(d),
+                )
+
+                if nm == LangAttrs::no_unwind() && !refused && e->args.size() == 0 {
+                    self._old_no_unwind(e, cast<FunctionDecl>(d))
+                }
             }
 
             return
@@ -3154,7 +3212,17 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     }
 
     fn visit_expr(self, n: *Expr) -> bool {
-        if is_null_addr(n) || self._mode != 1 || !n->has_attribute() {
+        if is_null_addr(n) {
+            return true
+        }
+
+        // an `@implicit op as` that converts `n` takes it as `self`; its call
+        // is no node
+        if self._mode == 2 {
+            self._receiver_operand(self.sc->implicit_conv_of(n), n)
+        }
+
+        if self._mode != 1 || !n->has_attribute() {
             return true
         }
 
@@ -3181,10 +3249,45 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
                 continue
             }
 
+            if isa<FunctionPointerType>(n) && self._spell(e) == LangAttrs::unwind() {
+                self._check_type_unwind(e, cast<FunctionPointerType>(n))
+                continue
+            }
+
             self._check_other_attr(e, n->range, "type", false, false)
         }
 
         return true
+    }
+
+    /// `@unwind` or `@unwind(never)` on a written function type. A raw
+    /// `unsafe fn` may unwind unless it says `never`; a `fn` value never
+    /// does.
+    priv fn _check_type_unwind(self, e: *AnnotationEntry, f: *FunctionPointerType) {
+        self._check_arg_forms(e, LangAttrs::unwind())
+        if e->args.size() != 0 {
+            return
+        }
+
+        var on     = LangAttrs::quoted(LangAttrs::unwind())
+        var remove = "remove " + on
+        if AttrFacts::type_has_unwind(f, true, self.sc->imm_table()) {
+            var off = LangAttrs::at(LangAttrs::unwind()) + "(" + LangAttrs::unwind_never() + ")"
+            var b = self.sc->diag->report(
+                DiagID::SC267E,
+                e->range.start,
+                f"this type is marked both {on} and '{off}'",
+            )
+
+            b.first(e->range)
+            b.remove(e->range, remove.copy())
+            b.emit()
+        } else if !f->is_raw && f->call_conv == 0 {
+            self._unsupported(
+                e,
+                on + " on a 'fn' value type is not implemented; only a raw 'unsafe fn' unwinds",
+            )
+        }
     }
 
     /// # @deprecated and @unavailable uses
@@ -3382,7 +3485,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
 
     /// A specialization serves the instance of generic `f` used at `at`,
     /// or may: one paired with `f` at the call's arguments
-    /// (Speller::fn_spec_for; any paired one when the use is no call), or
+    /// (Speller::served_spec; any paired one when the use is no call), or
     /// one of `f`'s name in a file this one's imports do not reach, which
     /// is not paired yet when this file is checked.
     priv fn _spec_may_serve(self, f: *FunctionDecl, at: SourceRange) -> bool {
@@ -3393,34 +3496,15 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             }
         }
 
-        // in a generic body the arguments are dependent: any paired one may
-        // be the one an instance of that body takes
-        var *prim? = NameLookup::representative(f)
-        var exact  = inst != &null && NameLookup::representative(unwrap!(inst)->primary) == prim
-        for var i: usize = 0; exact && i < unwrap!(inst)->args.size(); ++i {
-            var *a? = unwrap!(inst)->args[i]
-            if a == &null || a->is_dependent() {
-                exact = false
-            }
+        var known = true
+        if Speller::served_spec(f, inst, self.sc->instances, &known) != &null || !known {
+            return true
         }
 
-        if exact {
-            if Speller::fn_spec_for(prim, &unwrap!(inst)->args, self.sc->instances, true) != &null {
-                return true
-            }
-        } else {
-            var specs: [*Decl]
-            Speller::fn_specs_of(prim, &specs, self.sc->instances)
-            if prim != &null {
-                Speller::member_specs_of(unwrap!(prim), &specs, self.sc->instances)
-            }
-
-            if !specs.is_empty() {
-                return true
-            }
-        }
-
-        return self.sc->spec_named_unreached(self._tu.decl_name(f))
+        return self.sc->spec_named_unreached(
+            self._tu.decl_name(f),
+            decl_in_generic_scope(f),
+        )
     }
 
     fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
@@ -3436,6 +3520,10 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             return true
         }
 
+        // what the step at hand is taken from: a variable's storage, or a
+        // temporary
+        var cat = if (is_temporary(strip_unsafe(n->base))) => (Expr::ValueCategory::RValue)
+                  else => Expr::ValueCategory::LValue
         for var i: usize = 0; i < n->steps.size(); ++i {
             var *st = n->steps.get(i)
             if is_null_addr(st) {
@@ -3446,24 +3534,26 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
 
             // `s.f.m()` with m an extension method or interface requirement
             // that is not `const self`: it takes the receiver by reference.
-            // A `const self` one reads a copy of the field
-            // (ExtensionLowering::_addressable).
+            // A `const self` one reads a copy of the field, and so does any
+            // on a field of a temporary (ExtensionLowering::_addressable).
+            // Only the base can be a lane.
             var *m? = dyn_cast_if_present<FunctionDecl>(st->resolved_decl)
-            if self._takes_receiver_by_ref(m) {
-                if i == 0 {
-                    self._bitfield_address(n->base, unwrap!(n->base)->range)
-                } else {
-                    var *rs = n->steps.get(i - 1)
-                    self._bitfield_receiver(
-                        dyn_cast_if_present<FieldDecl>(rs->resolved_decl),
-                        rs->range,
-                    )
-                }
+            if i == 0 {
+                self._receiver_operand(m, n->base)
+            } else if cat == Expr::ValueCategory::LValue && self._takes_receiver_by_ref(m) {
+                var *rs = n->steps.get(i - 1)
+                self._bitfield_receiver(
+                    dyn_cast_if_present<FieldDecl>(rs->resolved_decl),
+                    rs->range,
+                    m,
+                )
             }
 
             if m != &null && m->is_method() {
                 self._packed_method(n, i, unwrap!(m))
             }
+
+            cat = field_category(st, cat)
         }
 
         return true
@@ -3477,6 +3567,15 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         // Pre-order: the callee's use (visit_named_ident_expr,
         // visit_chain_expr) is walked after this, at the same location.
         var *c? = self._tu.strip_parens(n->callee)
+        // `T::m(x, a)`: `x` is the `self` of `m`
+        var *q? = dyn_cast_if_present<ChainExpr>(c)
+        if self._mode == 2 && q != &null && q->steps.size() > 0 && n->args.size() > 0 {
+            var *last = q->steps.get(q->steps.size() - 1)
+            if last->access_kind == ChainExpr::AccessKind::ColonColon {
+                self._receiver_operand(last->resolved_decl, n->args[0])
+            }
+        }
+
         if self._mode == 2 && n->instance != &null && c != &null {
             var loc  = c->range
             var *ch? = dyn_cast<ChainExpr>(c)
@@ -3496,8 +3595,14 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     fn visit_binary_operator_expr(self, n: *BinaryOperatorExpr) -> bool {
         if self._mode == 2 && n->resolved_op != &null {
             self._use(n->resolved_op, n->op_token.range)
-            self._bitfield_operand(n->resolved_op, n->lhs)
-            self._packed_operand(n->resolved_op, n->lhs, n->op_token.range)
+            // `a + b` that an `op +=` answers writes a copy of `a`
+            var *f? = dyn_cast_if_present<FunctionDecl>(n->resolved_op)
+            if !OperatorFacts::derives_from_compound(n->op_token.kind, f) {
+                // `x in c` calls `c`'s `op in`: `c` is its `self`
+                var *recv = if (n->op_token.kind == TokenKind::KwIn) => (n->rhs) else => (n->lhs)
+                self._receiver_operand(n->resolved_op, recv)
+                self._packed_operand(n->resolved_op, recv, n->op_token.range)
+            }
         }
 
         return true
@@ -3506,7 +3611,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     fn visit_assign_operator_expr(self, n: *AssignOperatorExpr) -> bool {
         if self._mode == 2 && n->resolved_op != &null {
             self._use(n->resolved_op, n->op_token.range)
-            self._bitfield_operand(n->resolved_op, n->lhs)
+            self._receiver_operand(n->resolved_op, n->lhs)
             self._packed_operand(n->resolved_op, n->lhs, n->op_token.range)
         }
 
@@ -3516,7 +3621,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     fn visit_unary_operator_expr(self, n: *UnaryOperatorExpr) -> bool {
         if self._mode == 2 && n->resolved_op != &null {
             self._use(n->resolved_op, n->op_token.range)
-            self._bitfield_operand(n->resolved_op, n->operand)
+            self._receiver_operand(n->resolved_op, n->operand)
             self._packed_operand(n->resolved_op, n->operand, n->op_token.range)
         }
 
@@ -3547,17 +3652,40 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         return true
     }
 
-    /// An extension operator or interface requirement `o` that is not
-    /// `const self` takes its left operand `x` by reference; a `const self`
-    /// one reads a copy.
-    priv fn _bitfield_operand(self, o: *Decl?, x: *Expr?) {
-        if x != &null && self._takes_receiver_by_ref(dyn_cast_if_present<FunctionDecl>(o)) {
-            self._bitfield_address(x, x->range)
+    /// An extension method, operator or interface requirement `o` that is not
+    /// `const self` takes its receiver `x` by reference; a `const self` one
+    /// reads a copy. A lane (SC420E) and a `@fieldwidth` field (SC475E) have
+    /// no address, and neither has what a write to one yields, or an `if`
+    /// with such an arm. A temporary (a lane or field of one, `v[i]++`, an
+    /// `if` with a temporary arm) is a copy already.
+    priv fn _receiver_operand(self, o: *Decl?, x: *Expr?) {
+        var *f? = dyn_cast_if_present<FunctionDecl>(o)
+        if x == &null || !self._takes_receiver_by_ref(f) || is_temporary(strip_unsafe(x)) {
+            return
         }
+
+        var *i? = dyn_cast_if_present<IfExpr>(strip_unsafe(x))
+        if i != &null {
+            self._receiver_operand(o, i->then_expr)
+            for var k: usize = 0; k < i->else_ifs.size(); ++k {
+                self._receiver_operand(o, i->else_ifs.get(k)->body)
+            }
+
+            self._receiver_operand(o, i->else_expr)
+            return
+        }
+
+        var *s? = subscript_of(written_root(strip_unsafe(x)))
+        if s != &null
+            && LaneOps(self.sc, &self._tu).lane_address(unwrap!(x), unwrap!(s), f) {
+            return
+        }
+
+        self._bitfield_address(x, x->range, f)
     }
 
-    /// `f` is a method of a type a bit-field can hold (an integer, a bool, a
-    /// plain enum), written as an extension member or as an interface
+    /// `f` is a method of a type a lane or a bit-field can hold (a number, a
+    /// bool, a plain enum), written as an extension member or as an interface
     /// requirement, that takes `self` by reference. Those types have no other
     /// methods.
     priv fn _takes_receiver_by_ref(self, f: *FunctionDecl?) -> bool {
@@ -3582,10 +3710,11 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     }
 
     /// SC475E when `e` names a `@fieldwidth` field (`s.f`, `p->f`, a bare
-    /// `f` in a method): C++ gives a bit-field no address, so no pointer,
-    /// reference or `@inout` argument reaches one.
-    priv fn _bitfield_address(self, e: *Expr?, at: SourceRange) {
-        var *x?              = self._tu.strip_parens(e)
+    /// `f` in a method) or writes one: C++ gives a bit-field no address, so no
+    /// pointer, reference or `@inout` argument reaches one. `method` is the one
+    /// that would take it as the `self` it writes.
+    priv fn _bitfield_address(self, e: *Expr?, at: SourceRange, method: *FunctionDecl? = null) {
+        var *x?              = strip_unsafe(written_root(strip_unsafe(e)))
         var fd:  *FieldDecl? = null
         var *ch?             = dyn_cast_if_present<ChainExpr>(x)
         if ch != &null && ch->steps.size() > 0 {
@@ -3599,24 +3728,45 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             fd = dyn_cast_if_present<FieldDecl>(ni->resolved_decl)
         }
 
-        self._bitfield_receiver(fd, at)
+        self._bitfield_receiver(fd, at, method)
     }
 
     /// SC475E at `at`, a use of the field `fd` that needs its address, when
-    /// `fd` is a `@fieldwidth` one.
-    priv fn _bitfield_receiver(self, fd: *FieldDecl?, at: SourceRange) {
-        if fd == &null || AttrFacts::bitfield_of(fd) == 0 {
+    /// `fd` is a `@fieldwidth` one or a bit-field a header declares.
+    priv fn _bitfield_receiver(self,
+                               fd:     *FieldDecl?,
+                               at:     SourceRange,
+                               method: *FunctionDecl? = null) {
+        if fd == &null {
             return
         }
 
-        var nm = self.sc->ctx->get_spelling(unwrap!(fd)->name)
+        var width = AttrFacts::bitfield_of(fd)
+        if width == 0 && !unwrap!(fd)->is_bitfield {
+            return
+        }
+
+        var nm           = self.sc->ctx->get_spelling(unwrap!(fd)->name)
+        var what: string = "a bit-field"
+        if width != 0 {
+            what = f"a '{LangAttrs::at(LangAttrs::fieldwidth())}' field"
+        }
+
         var b = self.sc->diag->report(
             DiagID::SC475E,
             at.start,
-            f"'{nm}' is a '{LangAttrs::at(LangAttrs::fieldwidth())}' field and has no address",
+            f"'{nm}' is {what} and has no address",
         )
 
         b.first(at)
+        if method != &null {
+            var mn     = self._tu.decl_name(method)
+            var writes = OperatorFacts::writes_operand(method)
+            var help = if (writes) => (f"copy the field into a variable, use '{mn}' on it, and store it back")
+                       else => f"copy the field into a variable, or declare '{mn}' with 'const self'"
+            b.note(at.start, help)
+        }
+
         b.note(unwrap!(fd)->name.range.start, f"'{nm}' is declared here")
         b.emit()
     }
@@ -3718,7 +3868,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
 
     /// SC497E when the user operator `o` takes `x`, written at `call`, as
     /// `self` by reference: a member operator always, an extension one when
-    /// it is not `const self`, which reads a copy (_bitfield_operand).
+    /// it is not `const self`, which reads a copy (_receiver_operand).
     priv fn _packed_operand(self, o: *Decl?, x: *Expr?, call: SourceRange) {
         var *f? = dyn_cast_if_present<FunctionDecl>(o)
         if x == &null || f == &null || !f->is_method() {
@@ -3829,6 +3979,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     fn visit_type_cast_expr(self, n: *TypeCastExpr) -> bool {
         if self._mode == 2 && n->resolved_op != &null {
             self._use(n->resolved_op, n->range)
+            self._receiver_operand(n->resolved_op, n->operand)
             self._packed_operand(n->resolved_op, n->operand, n->range)
         }
 

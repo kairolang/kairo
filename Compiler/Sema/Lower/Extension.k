@@ -78,6 +78,7 @@ import AST::DeclFacts::{
     decl_extension_of,
     decl_generic_params,
 }
+import AST::ExprFacts::write_target
 import AST::Kind::ExprKind::ExprKind
 import AST::LangItems::WellKnownType
 import AST::Node::Base::{
@@ -1015,10 +1016,17 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
         return self.sc->types->pointer(pointee)
     }
 
-    /// True when `e` names an object C++ will take the address of.
+    /// True when `e` names an object C++ will take the address of. A write of
+    /// a place that is none yields none, so `(v[i] = x).m()` reads a copy of the
+    /// lane, as `v[i].m()` does.
     priv fn _addressable(self, e_in: *Expr?) -> bool {
         var *e? = self.tu.strip_parens(e_in)
         if e == &null {
+            return false
+        }
+
+        var *written? = write_target(e)
+        if written != &null && !self._addressable(written) {
             return false
         }
 
