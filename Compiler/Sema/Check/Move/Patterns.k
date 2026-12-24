@@ -78,7 +78,10 @@ import Sema::Check::Move::State::{
 }
 import Sema::Check::Move::Transfers
 import Sema::Check::PatternSpace::PatternSpace
-import Sema::Type::BinderBorrow::binder_copies
+import Sema::Type::BinderBorrow::{
+    binder_copies,
+    binder_sizeless,
+}
 import Support::NullAddr::is_null_addr
 
 extend MoveCheck {
@@ -212,7 +215,8 @@ extend MoveCheck {
     /// a copy (BinderBorrow::binder_in_place, but for a scalar whose address
     /// is taken: a move leaves what it held).
     priv fn _note_placed(self, n: *BindingPattern, vd: *VariableDecl) {
-        if vd->storage == StorageClass::Const && binder_copies(&self._tu, vd->type_)
+        if binder_sizeless(&self._tu, vd)
+            || vd->storage == StorageClass::Const && binder_copies(&self._tu, vd->type_)
             || vd->storage != StorageClass::Const
                 && !(vd->borrows || vd->borrow_inst || vd->moves_payload) {
             return

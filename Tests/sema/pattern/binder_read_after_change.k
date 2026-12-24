@@ -463,5 +463,74 @@ fn a_tuple_element(@inout j: Job, n: i32) -> usize {
     }
 }
 
+fn both(a: bool, b: bool) -> bool { return a && b }
+
+// A guard that writes, then matches the same value again under a guard: the
+// inner match starts from what was written, the outer arms do not.
+fn matched_again_by_its_guard(@inout j: Job) -> usize {
+    match j.state {
+        case .Name(const v) where j.clear() && (match j.state {
+            case .Done where j.look() == 1 => true
+            default => false
+        }) {
+            return v.size()
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'j.state', which it was matched in
+// DIAG: note [I900N]: 'j.state' may be changed here
+        }
+        default { return 0 }
+    }
+}
+
+fn matched_again_by_an_earlier_guard(@inout j: Job) -> i64 {
+    match j.state {
+        case .Count(const n) where both(j.clear(), match j.state {
+            case .Done where j.look() == 1 => true
+            default => false
+        }) { return n * 10 }
+        case .Count(const n) { return n }
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'n' is read after a change to 'j.state', which it was matched in
+// DIAG: note [I900N]: 'j.state' may be changed here
+        default { return -1 }
+    }
+}
+
+fn matched_again_after_an_earlier_guard(@inout j: Job) -> usize {
+    match j.state {
+        case .Name(const v) where j.clear() && j.look() == 2 { return 1 }
+        case .Name(const v) where (match j.state {
+            case .Done where j.look() == 1 => true
+            default => false
+        }) {
+            return v.size()
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'j.state', which it was matched in
+// DIAG: note [I900N]: 'j.state' may be changed here
+        }
+        default { return 0 }
+    }
+}
+
+enum Act { Run { f: fn() -> i64 }, Idle }
+
+class Runner {
+    pub var act: Act
+    pub var ticks: i64
+
+    fn Runner(self) { self.act = Act::Idle; self.ticks = 0 }
+    fn tick(self) { self.ticks += 1 }
+}
+
+// An `fn` value owns the closure it holds, so its binder is no copy.
+fn a_closure(@inout r: Runner) -> i64 {
+    match r.act {
+        case .Run(const f) {
+            r.tick()
+            return f()
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'f' is read after a change to 'r.act', which it was matched in
+// DIAG: note [I900N]: 'f' names the value inside 'r.act', not a copy of it; read it before the change{{$}}
+        }
+        default { return -1 }
+    }
+}
+
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only --cmax-errors=0 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --implicit-check-not="error ["

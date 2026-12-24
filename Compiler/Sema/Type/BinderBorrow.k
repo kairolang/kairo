@@ -66,7 +66,11 @@ import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
 import Sema::Check::CaptureAnalysis::FreeVarScan
-import Sema::Check::ClassLifecycle::cannot_copy
+import Sema::Check::ClassLifecycle::{
+    LifecycleTri,
+    cannot_copy,
+    lifecycle_of,
+}
 import Sema::Check::Conformance::ConformanceChecking
 import Sema::SemaContext::SemaContext
 import Sema::Type::TypeUtil::TypeUtil
@@ -81,10 +85,10 @@ pub fn is_borrowing_binder(vd: *VariableDecl?) -> bool {
 }
 
 /// A `const` binder of a payload of type `t` may as well hold a copy of it:
-/// a number, a `bool`, a `char`, a pointer, a slice, an enum with no payload
-/// or a nullable of one. MatchLowering then copies it at the arm's entry
-/// where the arm may write the scrutinee, so the binder keeps the value that
-/// was matched.
+/// a number, a `bool`, a `char`, a pointer (an `unsafe fn` too), a slice, an
+/// enum with no payload or a nullable of one. MatchLowering then copies it at
+/// the arm's entry where the arm may write the scrutinee, so the binder keeps
+/// the value that was matched.
 pub fn binder_copies(tu: *TypeUtil, t: *Type?) -> bool {
     var *c? = canon_unqual(t)
     if c == &null {
@@ -100,8 +104,14 @@ pub fn binder_copies(tu: *TypeUtil, t: *Type?) -> bool {
         return cast<BuiltinType>(c)->builtin != BuiltinKind::Void
     }
 
-    if isa<PointerType>(c) || isa<FunctionPointerType>(c) || tu->is_slice(c) {
+    if isa<PointerType>(c) || tu->is_slice(c) {
         return true
+    }
+
+    // An `fn` value owns the closure it holds: a copy has captures of its own,
+    // and one that holds a move-only value cannot be made.
+    if isa<FunctionPointerType>(c) {
+        return lifecycle_of(tu->sc)->facts_of_type(c).trivially_copyable == LifecycleTri::Yes
     }
 
     var *en? = dyn_cast_if_present<EnumDecl>(tu->record_decl(c))
@@ -172,12 +182,20 @@ pub fn binder_address_taken(mc: *MatchCase, vd: *VariableDecl) -> bool {
     return scan.found
 }
 
+/// The binder `vd` is of a plain enum with one variant, stored in no byte:
+/// no write changes what it reads.
+pub fn binder_sizeless(tu: *TypeUtil, vd: *VariableDecl) -> bool {
+    return plain_enum_zero_sized(
+        dyn_cast_if_present<EnumDecl>(tu->record_decl(vd->type_)),
+    )
+}
+
 /// The binder `vd` of the arm `mc` names the payload where it lies, so it
 /// reads whatever a write to the scrutinee leaves there: a `const` one that
 /// is no copy (binder_copies), and a `var` one that borrows. One of a generic
 /// parameter's type may, in some instance.
 pub fn binder_in_place(tu: *TypeUtil, mc: *MatchCase, vd: *VariableDecl) -> bool {
-    if vd->type_ == &null {
+    if vd->type_ == &null || binder_sizeless(tu, vd) {
         return false
     }
 
@@ -199,8 +217,8 @@ pub fn binder_kept(tu: *TypeUtil, mc: *MatchCase, vd: *VariableDecl) -> bool {
 pub fn binder_copy_advice(sc: *SemaContext, vd: *VariableDecl) -> string {
     var tu  = TypeUtil(sc)
     var *c? = tu.as_value(vd->type_)
-    if c == &null || c->is_dependent() {
-        return ""
+    if c == &null || c->is_dependent() || isa<FunctionPointerType>(canon_unqual(c)) {
+        return "" // whether an `fn` value can be copied is known when it runs.
     }
 
     var nm = sc->ctx->get_spelling(vd->name)

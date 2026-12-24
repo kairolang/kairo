@@ -266,6 +266,7 @@ import Sema::Type::BinderBorrow::{
     binder_copies,
     binder_in_place,
     binder_kept,
+    binder_sizeless,
     match_in_place,
     refuse_changed_binder,
 }
@@ -4559,7 +4560,8 @@ pub class NullnessFlow {
     /// The state `entry` that the arms of a match on `scrutinee` start from:
     /// what was matched, in place. A guard may write what a later arm then
     /// binds: whether one did is kept as the fact of a binder no arm has,
-    /// filed under the place's own root (guard_wrote).
+    /// filed under the place's own root (guard_wrote). The fact an earlier
+    /// match on the same place left says nothing about this one.
     fn match_enter(self,
                    scrutinee: *Expr?,
                    cases:     *FrozenList<Statements::MatchCase>,
@@ -4569,24 +4571,30 @@ pub class NullnessFlow {
             guarded = cases->get(i)->guard != &null
         }
 
-        if !guarded || entry->dead {
+        if entry->dead || !guarded && !self._matches {
             return
         }
 
         var from = self._matched_in(scrutinee)
         for var i: usize = 0; i < from.size(); ++i {
-            null_env_put(
-                entry,
-                self._binding(from[i], from[i][0], Nullness::NonNull),
-            )
+            var f = self._binding(from[i], from[i][0], Nullness::NonNull)
+            var k = null_env_find_same(entry, &f)
+            if k < 0 && !guarded {
+                continue
+            }
 
+            if k >= 0 && entry->facts[k as usize].state == Nullness::Maybe {
+                self._ended.push(entry->facts[k as usize]) // a guard around this match still asks (replay).
+            }
+
+            null_env_put(entry, f)
             self._matches = true
         }
     }
 
-    /// The guard that left `ran` may have written what `scrutinee` names.
-    /// `into`: the arm about to be bound is reached when that guard fails.
-    fn guard_wrote(self, scrutinee: *Expr?, ran: *NullEnv, into: bool) -> bool {
+    /// The guard that left `ran` may have written what `scrutinee` names: the
+    /// binders bound next (bind_arm) are of an arm reached after it.
+    fn guard_wrote(self, scrutinee: *Expr?, ran: *NullEnv) -> bool {
         var wrote = false
         var from  = self._matched_in(scrutinee)
         for var i: usize = 0; i < from.size(); ++i {
@@ -4597,9 +4605,7 @@ pub class NullnessFlow {
             }
 
             wrote = true
-            if into {
-                null_env_put(&self.env, ran->facts[k as usize])
-            }
+            null_env_put(&self.env, ran->facts[k as usize])
         }
 
         return wrote
@@ -4708,7 +4714,8 @@ pub class NullnessFlow {
             for var j: usize = 0; j < scan.found.size(); ++j {
                 var *vd = scan.found[j]
                 if left.state == Nullness::NonNull && !binder_in_place(unwrap!(self.tu), mc, vd)
-                    || ran && binder_kept(unwrap!(self.tu), mc, vd) {
+                    || ran && binder_kept(unwrap!(self.tu), mc, vd)
+                    || binder_sizeless(unwrap!(self.tu), vd) {
                     continue
                 }
 
@@ -5960,7 +5967,7 @@ pub class NullnessFlow {
         }
     }
 
-    /// The changes to binders typed so far: what try_entry replays starts here.
+    /// The changes to binders typed so far: what replay() repeats starts here.
     fn mark(self) -> usize {
         return self._ended.size()
     }
@@ -5978,13 +5985,13 @@ pub class NullnessFlow {
             SourceRange(),
         )
 
-        self._replay(&out, since, self._ended.size())
+        self.replay(&out, since, self.mark())
         return out
     }
 
     /// The binders the changes from `since` to `until` ended are changed in
     /// `env` too.
-    priv fn _replay(self, env: *NullEnv, since: usize, until: usize) {
+    fn replay(self, env: *NullEnv, since: usize, until: usize) {
         for var i = since; i < until; ++i {
             null_env_end(env, &self._ended[i])
         }
@@ -6136,7 +6143,7 @@ pub class NullnessFlow {
             return out
         }
 
-        self._replay(&out, rec->ended, rec->ended_end)
+        self.replay(&out, rec->ended, rec->ended_end)
         for var i: usize = 0; i < rec->ran.size(); ++i {
             if rec->ran[i].state == Nullness::Maybe || null_fact_binds(&rec->ran[i]) {
                 continue

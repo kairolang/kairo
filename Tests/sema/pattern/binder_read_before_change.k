@@ -496,6 +496,83 @@ class Tree {
     }
 }
 
+// A match starts from the value it finds, whatever an earlier match on the same
+// place, its guards or the code between them did.
+fn matched_twice(@inout j: Job) -> usize {
+    match j.state {
+        case .Name(const v) where v.size() > 100 { return 0 }
+        default { }
+    }
+
+    j.state = State::Name { v: "set between the two" }
+    match j.state {
+        case .Name(const v) { return v.size() }
+        default { return 1 }
+    }
+}
+
+fn matched_after_a_writing_guard(@inout j: Job) -> usize {
+    match j.state {
+        case .Count(const n) where j.stop() == n as usize { return 0 }
+        default { }
+    }
+
+    match j.state {
+        case .Name(const v) { return v.size() }
+        default { return 1 }
+    }
+}
+
+fn matched_again_in_the_arm(@inout j: Job) -> usize {
+    match j.state {
+        case .Count(const n) where n > 5 {
+            j.state = State::Name { v: "set in the arm" }
+            match j.state {
+                case .Name(const v) { return v.size() }
+                default { return 1 }
+            }
+        }
+        default { return 0 }
+    }
+}
+
+fn matched_in_a_guard(@inout j: Job) -> usize {
+    match j.state {
+        case .Count(_) where j.clear() && (match j.state {
+            case .Name(const v) => v.size() > 2
+            default => false
+        }) { return 1 }
+        default { return 0 }
+    }
+}
+
+// An enum of one variant without a payload has one value and no byte.
+enum One { Only }
+
+enum Held { P { o: One }, Free }
+
+extend Held {
+    fn drop_it(self) -> bool { self = Held::Free; return true }
+}
+
+fn eat_held(h: Held) { }
+
+fn of_no_byte(@inout h: Held) -> bool {
+    match h {
+        case .P(const o) where h.drop_it() && false { return o == One::Only }
+        case .P(const o) { h.drop_it(); return o == One::Only }
+        default { return false }
+    }
+}
+
+fn of_no_byte_moved(from: Held) -> bool {
+    var h = from
+    match h {
+        case .P(const o) { eat_held(h); return o == One::Only }
+        default { return false }
+    }
+}
+
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: error [

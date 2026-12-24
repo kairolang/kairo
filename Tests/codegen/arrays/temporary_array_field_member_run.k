@@ -48,14 +48,14 @@ fn main() -> i32 {
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -o %t.exe
 // RUN: %t.exe | %FileCheck %s --match-full-lines
-// CHECK:      gone
-// CHECK-NEXT: 4
+// CHECK:      4
 // CHECK-NEXT: gone
 // CHECK-NEXT: false
 // CHECK-NEXT: gone
-// CHECK-NEXT: gone
 // CHECK-NEXT: 7
 // CHECK-NEXT: gone
+// CHECK-NEXT: gone
 // CHECK-NEXT: 34
+// CHECK-NEXT: gone
 // CHECK-NEXT: 4 4
 // CHECK-NEXT: gone

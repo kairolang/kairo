@@ -190,6 +190,28 @@ union Self_ {
     }
 }
 
+struct Table {
+    var rows: [[const i32;];]
+    var one:  [const i32;]
+    var n:    usize
+}
+
+fn keep_view(@inout slot: [const i32;], q: [const i32;]) {
+    slot = q
+}
+
+fn ok_call_own_part(w: Table) -> usize {
+    var v: [i32] = [1, 2]
+    keep_view(&w.one, v[0..2])
+    return w.n
+}
+
+fn call_behind_slice(w: Table) -> usize {
+    var v: [i32] = [1, 2]
+    keep_view(&w.rows[0], v[0..2])
+    return w.n
+}
+
 fn main() -> i32 {
     return 0
 }
@@ -203,3 +225,4 @@ fn main() -> i32 {
 // CHECK: by_value_param_part_borrow.k:124:14: error [SC484E]: a pointer that borrows 'p' is stored through the parameter 'w', which outlives 'p', but 'p' is destroyed when the function returns
 // CHECK: by_value_param_part_borrow.k:129:12: error [SC484E]: a 'Word' that borrows 'p' is returned from the function, but 'p' is destroyed when the function returns
 // CHECK: by_value_param_part_borrow.k:188:22: error [SC484E]: a pointer that borrows 'p' is stored through the parameter 'self', which outlives 'p', but 'p' is destroyed when the function returns
+// CHECK: by_value_param_part_borrow.k:211:27: error [SC484E]: a slice that borrows 'v' is stored by 'keep_view' past the call, but 'v' is destroyed at the end of its block

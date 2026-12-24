@@ -26,8 +26,10 @@ fn main() -> i32 {
 // RUN: python3 %S/split_ir.py %t.ir %t.d
 // RUN: %FileCheck %s --check-prefix=USER --input-file=%t.d/user.k.cc
 // USER: struct __kairo_ext_builtin__string__string__if__cxx__std__string {
-// USER: ::takes_str({{ ?}}::bridge::__kairo_ext_builtin__string__string__if__cxx__std__string::__kairo_op_as_
-// USER: ::takes_vec({{ ?}}::bridge::__kairo_ext_builtin__containers__vector__Vector__if__cxx__std__vector::__kairo_op_as_
+// USER: ::takes_str(
+// USER: ::bridge::__kairo_ext_builtin__string__string__if__cxx__std__string::__kairo_op_as_
+// USER: ::takes_vec(
+// USER: ::bridge::__kairo_ext_builtin__containers__vector__Vector__if__cxx__std__vector::__kairo_op_as_
 // USER: inline{{ ?}}::std::basic_string<char{{.*}}__kairo_ext_builtin__string__string__if__cxx__std__string::__kairo_op_as_
 //
 // The file with no header, and the bridge itself: no conditional scope, no

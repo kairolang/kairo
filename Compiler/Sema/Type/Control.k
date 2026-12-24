@@ -786,12 +786,16 @@ pub class <T: type> ControlTyping {
 
     /// A `where` guard: bool, and its true set refines the arm (3.6). Where
     /// it is false the match goes on to a later arm, so what it may write is
-    /// lost to `entry`, the state those start from. Returns the state it left.
+    /// lost to `entry`, the state those start from. Returns the state it left,
+    /// every change it made to a matched value included: a match on the same
+    /// value inside the guard starts again from what it finds there.
     priv fn _match_guard(self, mc: *MatchCase, entry: *NullEnv) -> NullEnv {
+        var since = self.dyn()->flow.mark()
         self.require_bool(unwrap!(mc->guard), "a 'where' guard")
         var ran = null_env_copy(self.dyn()->flow.env)
         *entry = self.dyn()->flow.join(entry, &ran)
         self.dyn()->flow.env = self.dyn()->flow.cond_of(unwrap!(mc->guard)).t
+        self.dyn()->flow.replay(&ran, since, self.dyn()->flow.mark())
         return ran
     }
 
@@ -810,7 +814,7 @@ pub class <T: type> ControlTyping {
             var *f = &(*fell)[k]
             var ps = PatternSpace(self.dyn()->sc)
             if ps.cases_may_overlap(cases->get(f->arm), mc) {
-                self.dyn()->flow.guard_wrote(scrutinee, &f->env, true)
+                self.dyn()->flow.guard_wrote(scrutinee, &f->env)
             }
         }
 
@@ -820,7 +824,7 @@ pub class <T: type> ControlTyping {
         }
 
         var ran = self._match_guard(mc, entry)
-        if self.dyn()->flow.guard_wrote(scrutinee, &ran, false) {
+        if self.dyn()->flow.guard_wrote(scrutinee, &ran) {
             fell->push(NullFall { arm: i, env: ran })
             self.dyn()->flow.match_enter(scrutinee, cases, entry)
         }
