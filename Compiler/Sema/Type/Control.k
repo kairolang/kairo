@@ -819,7 +819,7 @@ pub class <T: type> ControlTyping {
         self.dyn()->flow.unwipe(&ran, since)
         *entry = self.dyn()->flow.join(entry, &ran)
         if self.dyn()->flow.guard_wrote(scrutinee, &ran) {
-            fell->push(NullFall { arm: i, env: ran })
+            fell->push(NullFall { arm: i, env: null_env_copy(ran) })
             self.dyn()->flow.match_enter(scrutinee, cases, entry)
         }
 

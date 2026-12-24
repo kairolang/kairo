@@ -77,6 +77,8 @@ import AST::Node::Base::{
     Type,
 }
 import AST::Node::CanonicalNodes::{
+    BuiltinType,
+    RecordType,
     canon_quals,
     canon_unqual,
 }
@@ -113,10 +115,8 @@ import AST::Node::PrimaryExpressions::{
     NullLiteralExpr,
 }
 import AST::Node::Types::{
-    BuiltinType,
     NullableType,
     PointerType,
-    RecordType,
 }
 import AST::Visitor::ASTWriter::{
     ASTWriter,

@@ -166,10 +166,8 @@ import Sema::Type::Conversion::{
     untyped_float_kind,
     untyped_int_kind,
 }
-import Sema::Type::LaneRules::{
-    LaneFormKind,
-    lane_query_kind,
-}
+import Sema::Type::LaneForm::LaneFormKind
+import Sema::Type::LaneRules::lane_query_kind
 import Sema::Type::OverloadResolution::{
     ARG_C_VARARG,
     ARG_PACK_TAIL,

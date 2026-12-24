@@ -583,6 +583,19 @@ fn of_a_nullable_of_no_byte(@inout p: Perhaps) -> bool {
     }
 }
 
+// With a payload that owns what it holds, the call takes `h` away.
+enum Lone { P { o: One }, Free, N { s: string } }
+
+fn eat_lone(h: Lone) { }
+
+fn of_no_byte_moved_away(from: Lone) -> bool {
+    var h = from
+    match h {
+        case .P(const o) { eat_lone(h); return o == One::Only }
+        default { return false }
+    }
+}
+
 // The second guard only reads: what the first one wrote reaches no arm but
 // those a `Name` can go on to.
 fn past_a_guard_that_reads(@inout j: Job) -> i64 {
@@ -637,6 +650,58 @@ fn a_guard_that_always_fails(@inout o: Outer) -> usize {
             }
         }
         default { return 0 }
+    }
+}
+
+class Desk {
+    pub var reply: Reply
+    pub var seen:  i32
+
+    fn Desk(self) { self.reply = Reply { status: 1, body: State::Name { v: "first" } }; self.seen = 0 }
+}
+
+fn behind_a_pointer_a_guard_of_another_field() -> usize {
+    var d  = Desk()
+    var *p = &d
+    match p->reply {
+        case Reply(_, .Name(const v)) where counted(&d.reply.status) { return v.size() }
+        case Reply(_, .Name(const v)) { return v.size() }
+        case _ { return 0 }
+    }
+}
+
+fn behind_a_pointer_to_a_field() -> usize {
+    var d  = Desk()
+    var *p = &d
+    var *q = &p->reply
+    match q->body {
+        case .Name(const v) where counted(&d.seen) { d.seen = 4; return v.size() }
+        default { return 0 }
+    }
+}
+
+// `p` points at `b` where it is matched.
+fn a_pointer_given_another_value() -> usize {
+    var a  = Desk()
+    var b  = Desk()
+    var *p = &a
+    p = &b
+    match p->reply {
+        case Reply(1, .Name(const v)) { a.reply.body = State::Done; return v.size() }
+        case Reply(_, .Name(const v)) where b.seen == 0 { a.reply.body = State::Done; return v.size() }
+        case _ { return 0 }
+    }
+}
+
+// Another field of a generic record, by the arm's guard or an earlier one.
+struct <T> Parcel { pub var code: i32; pub var body: T }
+
+fn a_guard_of_another_generic_field(@inout r: Parcel<State>) -> usize {
+    match r {
+        case Parcel(_, .Name(const v)) where counted(&r.code) && v.size() > 90 { return v.size() }
+        case Parcel(_, .Name(const v)) { return v.size() }
+        case Parcel(_, .At(var p)) where counted(&r.code) { return p.x as usize }
+        case _ { return 0 }
     }
 }
 

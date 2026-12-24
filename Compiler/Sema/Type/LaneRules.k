@@ -89,6 +89,10 @@ import Location::SourceLocation::SourceLocation
 import Location::SourceRange::SourceRange
 import Sema::Check::ConstEval::ConstEval
 import Sema::SemaContext::SemaContext
+import Sema::Type::LaneForm::{
+    LaneForm,
+    LaneFormKind,
+}
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
 import Sema::Type::VariadicEnum::VariadicEnum
@@ -904,36 +908,6 @@ pub class LaneOps {
     }
 }
 
-/// Every `__builtin_simd_` form, in the order of
-/// R020E's note. `Lane` and `Mask` are the two queries that name a type.
-pub enum LaneFormKind derives u8 {
-    Splat,
-    Select,
-    Any,
-    All,
-    Bitmask,
-    Min,
-    Max,
-    Abs,
-    Sqrt,
-    Fma,
-    ReduceAdd,
-    ReduceMul,
-    ReduceMin,
-    ReduceMax,
-    ReduceAnd,
-    ReduceOr,
-    ReduceXor,
-    Shuffle,
-    Lookup,
-    IsVector,
-    IsMask,
-    LaneCount,
-    Lane,
-    Mask,
-    Unknown,
-}
-
 /// `k`'s name after `__builtin_simd_`.
 pub fn lane_form_word(k: LaneFormKind) -> string {
     match k {
@@ -1252,18 +1226,6 @@ pub fn lane_index_node(sc: *SemaContext, e0: *Expr?, depth: u32) -> *Type? {
     }
 
     return &null
-}
-
-/// One `__builtin_simd_<form><V>(args)` call as CallTyping types it.
-/// `v` is the written type argument, or the one an argument fixed.
-/// `dependent`: the type argument is or contains a type parameter, so the
-/// lane-kind rules wait for the instance.
-pub class LaneForm {
-    pub var kind:      LaneFormKind = LaneFormKind::Unknown
-    pub var name:      string
-    pub var v:         *Type?       = null
-    pub var ok:        bool         = false
-    pub var dependent: bool         = false
 }
 
 /// SC425E at `at`: the form or lane query `name` written without the type

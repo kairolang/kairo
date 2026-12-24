@@ -750,5 +750,63 @@ fn by_a_pointer() -> usize {
     }
 }
 
+class Desk {
+    pub var reply: Reply
+    pub var seen:  i32
+
+    fn Desk(self) { self.reply = Reply { status: 1, body: State::Name { v: "first" } }; self.seen = 0 }
+}
+
+fn behind_a_pointer_its_guard_wrote() -> usize {
+    var d  = Desk()
+    var *p = &d
+    match p->reply {
+        case Reply(_, .Name(const v)) where emptied(&d.reply.body) { return v.size() }
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'd.reply.body', which it was matched in
+// DIAG: note [I900N]: a guard that may change 'd.reply.body' runs before this arm reads 'v' from it; test inside the arm, or match a copy
+        case _ { return 0 }
+    }
+}
+
+fn behind_a_pointer_an_earlier_guard_wrote() -> usize {
+    var d  = Desk()
+    var *p = &d
+    match p->reply {
+        case Reply(_, .Name(_)) where emptied(&d.reply.body) && d.reply.status == 7 { return 1 }
+        case Reply(_, .Name(const v)) { return v.size() }
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'd.reply.body', which it was matched in
+        case _ { return 0 }
+    }
+}
+
+// The pointer is to a field of what another one points at.
+fn behind_a_pointer_to_a_field() -> usize {
+    var d  = Desk()
+    var *p = &d
+    var *q = &p->reply
+    match q->body {
+        case .Name(const v) where emptied(&d.reply.body) { return v.size() }
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'd.reply.body', which it was matched in
+        default { }
+    }
+
+    match *q {
+        case Reply(_, .Name(const v)) where emptied(&d.reply.body) { return v.size() }
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'd.reply.body', which it was matched in
+        case _ { return 0 }
+    }
+}
+
+struct <T> Parcel { pub var code: i32; pub var body: T }
+
+fn a_generic_field_an_earlier_guard_wrote(@inout r: Parcel<State>) -> usize {
+    match r {
+        case Parcel(_, .Name(_)) where counted(&r.code) && emptied(&r.body) && r.code == 7 { return 1 }
+        case Parcel(_, .Name(const v)) { return v.size() }
+// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'r.body', which it was matched in
+        case _ { return 0 }
+    }
+}
+
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only --cmax-errors=0 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --implicit-check-not="error ["

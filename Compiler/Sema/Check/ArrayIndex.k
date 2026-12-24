@@ -197,10 +197,12 @@ import Sema::SemaContext::SemaContext
 import Sema::Type::ArgumentDeduction::Deduction
 import Sema::Type::Conversion::Conversion
 import Sema::Type::FormatRule::FormatRule
-import Sema::Type::LaneRules::{
+import Sema::Type::LaneForm::{
     LaneForm,
-    LaneFormFault,
     LaneFormKind,
+}
+import Sema::Type::LaneRules::{
+    LaneFormFault,
     LaneIndexSource,
     LaneOps,
     as_lane,

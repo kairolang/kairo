@@ -292,8 +292,8 @@ import Sema::SemaContext::{
 }
 import Sema::Type::ArgumentDeduction::Deduction
 import Sema::Type::Conversion::float_suffix_kind
+import Sema::Type::LaneForm::LaneFormKind
 import Sema::Type::LaneRules::{
-    LaneFormKind,
     as_lane,
     lane_dependent,
     lane_elem_of,

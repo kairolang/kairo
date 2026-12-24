@@ -107,9 +107,9 @@ import Sema::Check::ClassLifecycle::{
     lifecycle_of,
 }
 import Sema::SemaContext::SemaContext
+import Sema::Type::LaneForm::LaneFormKind
 import Sema::Type::LaneRules::{
     LaneArch,
-    LaneFormKind,
     as_lane,
     held_lanes,
     lane_arch,

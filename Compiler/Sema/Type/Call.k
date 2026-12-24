@@ -209,10 +209,8 @@ import Sema::Type::GenericBodyUse::{
     BodyUse,
     GenericBodyUseScan,
 }
-import Sema::Type::LaneRules::{
-    LaneFormKind,
-    LaneOps,
-}
+import Sema::Type::LaneForm::LaneFormKind
+import Sema::Type::LaneRules::LaneOps
 import Sema::Type::Member::{
     ChainInfo,
     SUB_RECV,
