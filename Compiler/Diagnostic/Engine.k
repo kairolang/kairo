@@ -285,6 +285,11 @@ pub class DiagEngine derives DiagEngineVBase {
     /// more than once (the import scan, then the walk), and each lex
     /// reported its warnings again: one octal escape printed S025W 3 times.
     priv var _delivered: llvm::StringSet<llvm::MallocAllocator> ///< membership only; owns the key bytes
+    /// The filter or the counts hold something no consumer was handed (a
+    /// report a poison scope or a limit held back) or that is not the live
+    /// check's (one from before it): begin_recheck() takes both from the kept
+    /// diagnostics again.
+    priv var _recount: bool = true
     /// The "too many ..." line is printed once per run. Keyed on its own state,
     /// not on _suppressed_count: a prior -A/-w suppression bumps that counter
     /// and would otherwise swallow the limit notice entirely.
@@ -494,7 +499,7 @@ pub class DiagEngine derives DiagEngineVBase {
         // located diagnostics; a location-less one (a driver notice) carries
         // no identity to compare beyond its text.
         if diag->has_loc {
-            var key: string = f"{diag->code.hash()}:{diag->loc.raw()}:{diag->message}"
+            var key = self._key(diag)
             if !self._delivered.insert(kairo::sref(key)).second {
                 if !is_null_addr(diag) {
                     @destroy diag
@@ -510,6 +515,7 @@ pub class DiagEngine derives DiagEngineVBase {
         if diag->has_loc {
             if sev == DiagSeverity::Error || sev == DiagSeverity::Warning {
                 if self.is_poisoned(cat, diag->loc) {
+                    self._recount = true
                     self._suppressed_count += 1
                     if !is_null_addr(diag) { // suppressed: never reaches a consumer
                         @destroy diag
@@ -612,6 +618,7 @@ pub class DiagEngine derives DiagEngineVBase {
 
         if sev == DiagSeverity::Warning && self._warning_limit != 0 {
             if self._warn_count >= self._warning_limit {
+                self._recount = true
                 if self._warn_limit_state == LimitState::Open {
                     self._warn_limit_state = LimitState::Reached
                     var *wlimit_diag = @create Diagnostic(
@@ -646,6 +653,7 @@ pub class DiagEngine derives DiagEngineVBase {
             }
 
             if self._error_limit != 0 && self._errors_delivered >= self._error_limit {
+                self._recount = true
                 if self._error_limit_state == LimitState::Open {
                     self._error_limit_state = LimitState::Reached
                     var *limit_diag = @create Diagnostic(
@@ -822,6 +830,7 @@ pub class DiagEngine derives DiagEngineVBase {
     pub fn add_replayed(self, warns: u32) {
         var lock = kairo::std::LockGuard(self._mu)
         self._warn_count += warns
+        self._recount = true
     }
 
     pub fn has_errors(self) -> bool {
@@ -852,41 +861,52 @@ pub class DiagEngine derives DiagEngineVBase {
     /// checked again in this process (Tooling/LiveCheck.k), taken
     /// back: the duplicate filter and the counts become those of
     /// `kept` (the diagnostics of every file that is NOT re-checked),
-    /// and a poison scope survives only where `keep_poison` says so
-    /// (one flag per scope, in poison_scopes()'s order).
+    /// by taking out `gone` (the files' own) where they were those of
+    /// both, and a poison scope survives only where `keep_poison` says
+    /// so (one flag per scope, in poison_scopes()'s order).
     ///
     /// Without it a re-checked file's unchanged warning is a
     /// duplicate of its own previous report and is dropped, an
     /// old error's poison scope silences offsets that now hold
     /// other text, and the limits count reports that are gone.
-    pub fn begin_recheck(self, kept: *[*Diagnostic], keep_poison: *[u8]) {
+    ///
+    /// ### Returns
+    /// how many diagnostics it read.
+    pub fn begin_recheck(self,
+                         gone:        *[*Diagnostic],
+                         kept:        *[*Diagnostic],
+                         keep_poison: *[u8]) -> usize {
         var lock = kairo::std::LockGuard(self._mu)
-        self._delivered.clear()
-        self._error_count       = 0
-        self._warn_count        = 0
-        self._fatal_count       = 0
-        self._errors_delivered  = 0
-        self._error_limit_state = LimitState::Open
-        self._warn_limit_state  = LimitState::Open
-        for var i: usize = 0; i < kept->size(); ++i {
-            var *d = (*kept)[i]
-            if d->has_loc {
-                var key: string = f"{d->code.hash()}:{d->loc.raw()}:{d->message}"
-                self._delivered.insert(kairo::sref(key))
+        var read = gone->size()
+        if self._recount {
+            self._recount = false
+            self._delivered.clear()
+            self._error_count       = 0
+            self._warn_count        = 0
+            self._fatal_count       = 0
+            self._errors_delivered  = 0
+            self._error_limit_state = LimitState::Open
+            self._warn_limit_state  = LimitState::Open
+            for var i: usize = 0; i < kept->size(); ++i {
+                var *d = (*kept)[i]
+                if d->has_loc {
+                    self._delivered.insert(kairo::sref(self._key(d)))
+                }
+
+                self._tally(d, 1)
             }
 
-            // Every kept diagnostic was delivered once, so it counts against
-            // the cap as well as in the totals.
-            var sev = d->code.severity()
-            if sev == DiagSeverity::Fatal {
-                self._fatal_count += 1
-                self._error_count += 1
-                self._errors_delivered += 1
-            } else if sev == DiagSeverity::Error {
-                self._error_count += 1
-                self._errors_delivered += 1
-            } else if sev == DiagSeverity::Warning {
-                self._warn_count += 1
+            read = kept->size()
+        } else {
+            // The filter keeps the reports a policy dropped, which it drops
+            // again whatever the files say.
+            for var i: usize = 0; i < gone->size(); ++i {
+                var *d = (*gone)[i]
+                if d->has_loc {
+                    self._delivered.erase(kairo::sref(self._key(d)))
+                }
+
+                self._tally(d, -1)
             }
         }
 
@@ -900,6 +920,32 @@ pub class DiagEngine derives DiagEngineVBase {
 
         while self._poisoned.size() > j {
             self._poisoned.pop()
+        }
+
+        return read
+    }
+
+    /// `diag` as the duplicate filter knows it. Its code's hash survives a
+    /// change of severity (_override_severity).
+    priv fn _key(self, diag: *Diagnostic) -> string {
+        return f"{diag->code.hash()}:{diag->loc.raw()}:{diag->message}"
+    }
+
+    /// Adds `by` to the counts a delivered diagnostic is in: against the
+    /// cap as well as in the totals.
+    priv fn _tally(self, d: *Diagnostic, by: i64) {
+        var sev = d->code.severity()
+        if sev == DiagSeverity::Warning {
+            self._warn_count = ((self._warn_count as i64 + by) as u32)
+        }
+
+        if sev == DiagSeverity::Fatal {
+            self._fatal_count = ((self._fatal_count as i64 + by) as u32)
+        }
+
+        if sev == DiagSeverity::Fatal || sev == DiagSeverity::Error {
+            self._error_count      = ((self._error_count as i64 + by) as u32)
+            self._errors_delivered = ((self._errors_delivered as i64 + by) as u32)
         }
     }
 
@@ -926,6 +972,7 @@ pub class DiagEngine derives DiagEngineVBase {
         self._all_diags.clear()
         // a reparse (kairo watch) reports its findings afresh
         self._delivered.clear()
+        self._recount = true
 
         self._error_count       = 0
         self._warn_count        = 0

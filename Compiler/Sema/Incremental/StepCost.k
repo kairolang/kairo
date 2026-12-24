@@ -35,6 +35,7 @@ pub enum StepPhase derives usize {
     Sema,     ///< files checked
     FirstUse, ///< entries compared to judge an instance's first use
     Layouts,  ///< files whose interface hashes were read
+    Overlaps, ///< methods asked for overlapping specializations
     Count,
 }
 
@@ -66,6 +67,8 @@ fn step_phase_name(p: StepPhase) -> string {
             return "first-use"
         } case StepPhase::Layouts {
             return "layouts"
+        } case StepPhase::Overlaps {
+            return "overlaps"
         } default {
             return "?"
         }

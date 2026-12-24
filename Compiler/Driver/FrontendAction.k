@@ -239,6 +239,7 @@ import Sema::Incremental::Facts::{
     FileFacts,
     IncrFacts,
     incr_decl_id,
+    incr_home_fid,
     incr_resolve_deps,
 }
 import Sema::Incremental::Plan::PlanModule
@@ -316,7 +317,8 @@ pub class FrontendAction {
     /// Each Kairo TU's interface facts, taken at Checked under
     /// --dump-interface / --dump-deps and written at the end of _sema. Only
     /// the driver thread appends (_sema_finish runs there).
-    priv var _incr: [FileFacts]
+    priv var _incr:    [FileFacts]
+    priv var _incr_at: llvm::DenseMap<u64, u64> ///< fid (widened) -> its place in _incr
     /// Registry entries the last retract() re-armed (refresh() checks that
     /// its Sema made each live again).
     priv var _rearmed:     [*InstanceEntry]
@@ -357,6 +359,16 @@ pub class FrontendAction {
     priv var _graph:          [u32]             ///< every fid of the graph, an earlier input's too
     pub var  result:          TUResult
     priv var _stage:          TUStage
+    /// Each file's place in _import_order (order_of), and by place the files
+    /// of the graph it imported when the order was taken. Kept until a
+    /// re-read file imports others (refresh()).
+    priv var _place:    llvm::DenseMap<u64, u64>
+    priv var _place_on: [[u32]]
+    /// How many of ForeignRegistry::adopted, from its start, slices of this
+    /// re-check compared: the file of each is done, so it stays as compared.
+    priv var _adopted_ok: usize = 0
+    /// FileDiagConsumer::order turned round, by name (_drain_place).
+    priv var _drain_at: llvm::StringMap<u32>
     /// The import closures of the Sema run in progress, rebuilt as each run
     /// starts; every Sema of the run reads it (SemaContext::imports_reach).
     priv var _reach: ImportReach
@@ -1900,55 +1912,32 @@ pub class FrontendAction {
 
         self.cost.add(StepPhase::Attach, &t, fids.size())
 
-        // The files' old facts go; _sema_finish appends the new ones. Their
-        // declarations' interface hashes are kept by DeclId: a record whose
-        // C++ stand-in is adopted must still have the layout it was
-        // declared with.
+        // The interface hashes the files have now, by DeclId: _sema_finish
+        // replaces their facts in place, and a record whose C++ stand-in is
+        // adopted must still have the layout it was declared with. Of a
+        // tiered re-check, retract() took them.
         var old_i           = llvm::StringMap<u32>()
         var old_v: [string]
-        for var i: usize = 0; i < self._incr.size(); ++i {
-            var mine = false
-            for var fid: u32 in fids {
-                if self._incr[i].fid == fid {
-                    mine = true
-                }
-            }
-
-            if mine {
-                _facts_hashes(&self._incr[i], &old_i, &old_v)
-                self.cost.count(StepPhase::Layouts, 1)
-            }
+        if !self.tiered {
+            self._hash_facts(fids, &old_i, &old_v)
         }
 
         self.cost.add(StepPhase::Layouts, &t, 0)
 
-        var kept: [FileFacts]
-        for var i: usize = 0; i < self._incr.size(); ++i {
-            var drop = false
-            for var fid: u32 in fids {
-                if self._incr[i].fid == fid {
-                    drop = true
-                }
-            }
-
-            if !drop {
-                kept.push(self._incr[i].copy())
-            }
-        }
-
-        self._incr = kept
-        self.cost.add(StepPhase::Facts, &t, self._incr.size())
-
-        // Import order over the whole graph, cut down to the files asked for.
-        var order: [u32]
-        for var f: u32 in self._import_order() {
-            for var fid: u32 in fids {
-                if f == fid {
-                    order.push(f)
-                }
+        // A re-read file with the import lines it had can still import
+        // another file: its first `@create` adds alloc.k
+        // (_add_prelude_imports). The order is then another one.
+        for var fid: u32 in fids {
+            var it = self._place.find(fid as u64)
+            if it != self._place.end()
+                && self._graph_imports(fid) != self._place_on[it->second as usize] {
+                self._place.clear()
+                self._place_on.clear()
+                break
             }
         }
 
+        var order  = self.order_of(fids)
         var groups = ImportGroups()
         groups.build(order, self._global_scope)
         // the edges may have changed since the last run: never a stale table
@@ -2058,31 +2047,29 @@ pub class FrontendAction {
         // A C++ stand-in a re-read record adopted keeps the layout clang
         // was given the first time: the record's interface hash, which is
         // its layout, has to be the one it had.
-        var *freg? = self._ci->foreign_registry()
-        if freg != &null && freg->adopted.size() > 0 {
-            var new_i           = llvm::StringMap<u32>()
-            var new_v: [string]
-            for var i: usize = 0; i < self._incr.size(); ++i {
-                // In slices, the record may have been re-read by an earlier
-                // one: every file a retraction named, as it stands.
-                if self.tiered {
-                    if self._tt_old_f.contains(self._incr[i].fid as u64) {
-                        _facts_hashes(&self._incr[i], &new_i, &new_v)
-                        self.cost.count(StepPhase::Layouts, 1)
-                    }
-
-                    continue
-                }
-
-                for var fid: u32 in fids {
-                    if self._incr[i].fid == fid {
-                        _facts_hashes(&self._incr[i], &new_i, &new_v)
-                        self.cost.count(StepPhase::Layouts, 1)
-                    }
+        var *freg?       = self._ci->foreign_registry()
+        var from:  usize = if (self.tiered) => self._adopted_ok else => 0
+        if freg != &null && freg->adopted.size() > from {
+            // In slices, the record may have been re-read by an earlier
+            // one: the files the records are in, as they stand.
+            var homes: [u32]
+            var seen         = llvm::DenseSet<u64>()
+            for var i: usize = from; self.tiered && i < freg->adopted.size(); ++i {
+                var home = incr_home_fid(freg->adopted[i])
+                if self._tt_old_f.contains(home as u64) && seen.insert(home as u64).second {
+                    homes.push(home)
                 }
             }
 
-            for var i: usize = 0; i < freg->adopted.size(); ++i {
+            var new_i           = llvm::StringMap<u32>()
+            var new_v: [string]
+            if self.tiered {
+                self._hash_facts(homes, &new_i, &new_v)
+            } else {
+                self._hash_facts(fids, &new_i, &new_v)
+            }
+
+            for var i: usize = from; i < freg->adopted.size(); ++i {
                 var id = incr_decl_id(
                     freg->adopted[i],
                     unwrap!(self._ci->pp())->get_symbol_table(),
@@ -2107,6 +2094,8 @@ pub class FrontendAction {
                     return "a record handed to a C++ template changed its layout: " + id
                 }
             }
+
+            self._adopted_ok = freg->adopted.size()
         }
 
         self.cost.add(StepPhase::Layouts, &t, 0)
@@ -2125,6 +2114,7 @@ pub class FrontendAction {
     /// the specialization it names, and once: that one is then poisoned.
     priv fn _check_spec_overlaps(self) {
         self.overlap_files.clear()
+        var t                    = self.cost.tick()
         var *insts               = self._global_scope->instances()
         var prims: [*Decl]
         var found: [SpecOverlap]
@@ -2174,6 +2164,8 @@ pub class FrontendAction {
                 self.overlap_files.push(name.copy())
             }
         }
+
+        self.cost.add(StepPhase::Overlaps, &t, prims.size())
     }
 
     /// Every file that can specialize a method of a class file `home`
@@ -2226,6 +2218,40 @@ pub class FrontendAction {
         }
 
         return true
+    }
+
+    /// `facts` are `fid`'s, in the place of the ones its last check left:
+    /// no other file's are touched, and no file has two. Returns the place.
+    priv fn _put_facts(self, fid: u32, facts: FileFacts) -> usize {
+        self.cost.count(StepPhase::Facts, 1)
+        var it = self._incr_at.find(fid as u64)
+        if it != self._incr_at.end() {
+            self._incr[it->second as usize] = facts
+            return it->second as usize
+        }
+
+        self._incr_at[fid as u64] = (self._incr.size() as u64)
+        self._incr.push(facts)
+        return self._incr.size() - 1
+    }
+
+    /// _facts_hashes of the facts `fids` have now, in the order the first
+    /// check wrote them: two files' hashes under one id join in it.
+    priv fn _hash_facts(self, fids: [const u32;], at: *llvm::StringMap<u32>, vals: *[string]) {
+        var places: [u64]
+        for var fid: u32 in fids {
+            var it = self._incr_at.find(fid as u64)
+            if it != self._incr_at.end() {
+                places.push(it->second)
+            }
+        }
+
+        places.sort()
+        for var p: u64 in places {
+            _facts_hashes(&self._incr[p as usize], at, vals)
+        }
+
+        self.cost.count(StepPhase::Layouts, places.size())
     }
 
     /// every slice of a tiered re-check is done: what refresh()
@@ -2417,18 +2443,55 @@ pub class FrontendAction {
 
     /// `fids` in the order their Sema runs (import order over the graph).
     pub fn order_of(self, fids: [const u32;]) -> [u32] {
-        var want = llvm::DenseSet<u64>()
-        for var f: u32 in fids {
-            want.insert(f as u64)
-        }
+        if self._place.empty() {
+            var order = self._import_order()
+            for var i: usize = 0; i < order.size(); ++i {
+                self._place[order[i] as u64] = (i as u64)
+            }
 
-        var out: [u32]
-        for var f: u32 in self._import_order() {
-            if want.contains(f as u64) {
-                out.push(f)
+            for var f: u32 in order {
+                self._place_on.push(self._graph_imports(f))
             }
         }
 
+        var t           = self.cost.tick()
+        var keys: [u64]
+        for var f: u32 in fids {
+            var it = self._place.find(f as u64)
+            if it != self._place.end() {
+                keys.push(it->second << 32 | (f as u64))
+            }
+        }
+
+        keys.sort()
+        var out: [u32]
+        for var k: u64 in keys {
+            out.push((k & 0xFFFFFFFF) as u32)
+        }
+
+        self.cost.add(StepPhase::Order, &t, out.size())
+        return out
+    }
+
+    /// What _import_order reads of `fid`: the other files of the graph it
+    /// has an import edge to, sorted, one entry per edge.
+    priv fn _graph_imports(self, fid: u32) -> [u32] {
+        var out:  [u32]
+        var *ctx?       = self._global_scope->get_context(fid)
+        if ctx == &null || ctx->tu == &null {
+            return out
+        }
+
+        for var i: usize = 0; i < unwrap!(ctx->tu)->import_edges.size(); ++i {
+            var *e = unwrap!(ctx->tu)->import_edges.get(i)
+            if !is_null_addr(e)
+                && e->target_fid != fid
+                && self._place.find(e->target_fid as u64) != self._place.end() {
+                out.push(e->target_fid)
+            }
+        }
+
+        out.sort()
         return out
     }
 
@@ -2515,25 +2578,17 @@ pub class FrontendAction {
         // The layouts the set's records have, while its facts are the old
         // ones: a slice compares against them whenever it runs.
         if self.tiered {
-            for var i: usize = 0; i < self._incr.size(); ++i {
-                var mine = false
-                for var f: u32 in set {
-                    if self._incr[i].fid == f {
-                        mine = true
-                    }
-                }
-
-                if mine && !self._tt_old_f.contains(self._incr[i].fid as u64) {
-                    self._tt_old_f.insert(self._incr[i].fid as u64)
-                    _facts_hashes(
-                        &self._incr[i],
-                        &self._tt_old_i,
-                        &self._tt_old_v,
-                    )
+            var fresh: [u32]
+            for var f: u32 in set {
+                if self._tt_old_f.insert(f as u64).second {
+                    fresh.push(f)
                 }
             }
+
+            self._hash_facts(fresh, &self._tt_old_i, &self._tt_old_v)
         }
 
+        self._adopted_ok = 0 // retract_files empties the list
         var st = retract_files(
             self._global_scope,
             self._ci->sm(),
@@ -2590,16 +2645,15 @@ pub class FrontendAction {
             return usize::MAX
         }
 
-        var name = self._ci->sm()->get_filename(at.start)
-        for var i: usize = 0; i < fdc->order.size(); ++i {
-            if fdc->order[i] == name {
-                self.cost.count(StepPhase::FirstUse, i + 1)
-                return i
-            }
+        // The list names each file once and only grows.
+        for var i: usize = self._drain_at.size() as usize; i < fdc->order.size(); ++i {
+            self._drain_at.try_emplace(kairo::sref(fdc->order[i]), i as u32)
         }
 
-        self.cost.count(StepPhase::FirstUse, fdc->order.size())
-        return usize::MAX
+        self.cost.count(StepPhase::FirstUse, 1)
+        var name = self._ci->sm()->get_filename(at.start)
+        var it   = self._drain_at.find(kairo::sref(name))
+        return if (it != self._drain_at.end()) => (it->second as usize) else => usize::MAX
     }
 
     /// the files that must join `set` because a file of it
@@ -2707,6 +2761,18 @@ pub class FrontendAction {
         }
 
         return u32::MAX
+    }
+
+    /// `fid` writes `@create` or its like and alloc.k, which declares what
+    /// that calls, is no file of the graph: no file wrote one when the graph
+    /// was loaded.
+    pub fn lacks_alloc_module(self, fid: u32) -> bool {
+        var *ctx? = self._global_scope->get_context(fid)
+        return ctx != &null
+            && ctx->tu != &null
+            && unwrap!(ctx->tu)->has_alloc_sugar
+            && !self._ci->invocation()->pp.no_builtins
+            && self._alloc_module_fid() == u32::MAX
     }
 
     /// The file `fid`'s prelude imports, on `pctx`'s TU: a wildcard import
@@ -3343,7 +3409,8 @@ pub class FrontendAction {
             // The same pin, for incremental Sema's facts: an interface is
             // what the CHECKED tree says, and the lowerings below rewrite it
             // (Compiler/Spec/IncrementalSema.md).
-            var has_facts = false
+            var has_facts       = false
+            var facts_at: usize = 0
             if sem->sc.opts.log_deps && sem->sc.tu != &null {
                 var _ti   = TimeRegion("IncrFacts")
                 var facts = FileFacts{}
@@ -3351,8 +3418,7 @@ pub class FrontendAction {
                     &facts,
                 )
 
-                self._incr.push(facts)
-                self.cost.count(StepPhase::Facts, 1)
+                facts_at  = self._put_facts(ctx->fid, facts)
                 has_facts = true
             }
 
@@ -3422,7 +3488,7 @@ pub class FrontendAction {
             if rec_diag {
                 var named: [u32]
                 ctx->diag_sink.named_fids(ctx->sm, &named)
-                var *ff = &self._incr[self._incr.size() - 1]
+                var *ff = &self._incr[facts_at]
                 for var ni: usize = 0; ni < named.size(); ++ni {
                     if named[ni] != ctx->fid {
                         ff->diag_files.push(ctx->sm->get_filename(named[ni]))
@@ -3446,7 +3512,7 @@ pub class FrontendAction {
             }
 
             if rec_diag {
-                self._incr[self._incr.size() - 1].diag = self._ci->incr_diag_text(
+                self._incr[facts_at].diag = self._ci->incr_diag_text(
                     d0,
                     self._ci->incr_diag_count(),
                 )

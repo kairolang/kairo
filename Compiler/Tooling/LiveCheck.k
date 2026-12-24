@@ -199,6 +199,10 @@ pub class LiveCheck {
     priv var _pre:    usize              = 0 ///< console diagnostics from before the check
     priv var _q:      [u32] ///< two_tier: files queued, in Sema's order
     priv var _edited: [u32] ///< two_tier: files edited since the queue was last empty
+    /// How many diagnostics of _fd each file owns (_own).
+    priv var _owned: llvm::StringMap<u32>
+    /// The files of _q.
+    priv var _in_q: llvm::DenseSet<u64>
     /// The files the last refresh re-checked, by name (empty after a full
     /// check: every file was).
     pub var rechecked: [string]
@@ -585,21 +589,29 @@ pub class LiveCheck {
             is_name.try_emplace(kairo::sref(n), 1 as u32)
         }
 
-        // The files' diagnostics go with their trees.
-        var t                  = unwrap!(self._action)->cost.tick()
-        var read               = unwrap!(self._fd)->diags.size()
-        var kd:  [*Diagnostic]
-        var ko:  [string]
-        for var i: usize = 0; i < unwrap!(self._fd)->diags.size(); ++i {
-            var owner: string = unwrap!(self._fd)->owners[i].copy()
-            if is_name.find(kairo::sref(owner)) == is_name.end() {
-                kd.push(unwrap!(self._fd)->diags[i])
-                ko.push(owner)
+        // The files' diagnostics go with their trees. Most files have none,
+        // and the list is then not read.
+        var t                   = unwrap!(self._action)->cost.tick()
+        var gone: [*Diagnostic]
+        var mine: usize         = 0
+        for var n in names {
+            var it = self._owned.find(kairo::sref(n))
+            if it != self._owned.end() {
+                mine += it->second as usize
+                self._owned.erase(kairo::sref(n))
             }
         }
 
-        unwrap!(self._fd)->diags  = kd.copy()
-        unwrap!(self._fd)->owners = ko
+        var at: usize = 0
+        while gone.size() < mine {
+            if is_name.find(kairo::sref(unwrap!(self._fd)->owners[at])) == is_name.end() {
+                at += 1
+                continue
+            }
+
+            gone.push(unwrap!(self._fd)->diags.remove(at))
+            unwrap!(self._fd)->owners.remove(at)
+        }
 
         // The engine forgets the files too: its duplicate filter, its
         // counts, and the poison scopes inside them.
@@ -611,14 +623,27 @@ pub class LiveCheck {
             keep.push(if (inside) => (0 as u8) else => (1 as u8))
         }
 
-        unwrap!(self._ci)->diag()->begin_recheck(&kd, &keep)
+        var read = unwrap!(self._ci)->diag()->begin_recheck(
+            &gone,
+            &unwrap!(self._fd)->diags,
+            &keep,
+        )
+
         unwrap!(self._action)->cost.add(
             StepPhase::Forget,
             &t,
-            read + kd.size() + scopes.size(),
+            at + mine + read + scopes.size(),
         )
 
         return unwrap!(self._fd)->diags.size()
+    }
+
+    /// Counts the per-file list's entries from `from` on under their
+    /// owners: after every check that added some.
+    priv fn _own(self, from: usize) {
+        for var i: usize = from; i < unwrap!(self._fd)->owners.size(); ++i {
+            self._owned[kairo::sref(unwrap!(self._fd)->owners[i])] += 1
+        }
     }
 
     /// What a re-check of a group of files compares the re-read files with:
@@ -719,6 +744,10 @@ pub class LiveCheck {
                     return "an import was added or removed"
                 }
             }
+
+            if unwrap!(self._action)->lacks_alloc_module(group[i]) {
+                return "the graph has no allocator for @create"
+            }
         }
 
         unwrap!(self._action)->cost.add(StepPhase::Reread, &t, group.size())
@@ -728,6 +757,7 @@ pub class LiveCheck {
             return moved
         }
 
+        self._own(n0)
         return ""
     }
 
@@ -981,6 +1011,11 @@ pub class LiveCheck {
 
     /// The files `fid` imports, however far, that are queued; `fid`
     /// itself first.
+    ///
+    /// The walk ends at a file that is not queued, which imports no queued
+    /// one, however far: a file is queued with every file that imports it
+    /// (_plan), and leaves the queue with the queued files it imports
+    /// (_tier_redo).
     priv fn _closure(self, fid: u32) -> [u32] {
         var out:  [u32]
         var seen        = llvm::DenseSet<u64>()
@@ -990,24 +1025,15 @@ pub class LiveCheck {
         seen.insert(fid as u64)
         while !todo.is_empty() {
             var f = todo.remove(todo.size() - 1)
-            if f == fid || self._queued(f) {
-                out.push(f)
-            }
-
-            var imps = self._imports_of(f)
-            for var t: u32 in imps {
-                if seen.insert(t as u64).second {
-                    todo.push(t)
+            out.push(f)
+            for var i: u32 in self._imports_of(f) {
+                if self._queued(i) && seen.insert(i as u64).second {
+                    todo.push(i)
                 }
             }
         }
 
-        unwrap!(self._action)->cost.add(
-            StepPhase::Closure,
-            &t,
-            seen.size() as usize,
-        )
-
+        unwrap!(self._action)->cost.add(StepPhase::Closure, &t, out.size())
         return out
     }
 
@@ -1038,18 +1064,8 @@ pub class LiveCheck {
     }
 
     priv fn _queued(self, fid: u32) -> bool {
-        var read: usize = 0
-        var hit         = false
-        for var q: u32 in self._q {
-            read += 1
-            if q == fid {
-                hit = true
-                break
-            }
-        }
-
-        unwrap!(self._action)->cost.count(StepPhase::Queue, read)
-        return hit
+        unwrap!(self._action)->cost.count(StepPhase::Queue, 1)
+        return self._in_q.contains(fid as u64)
     }
 
     /// Re-checks `target` and the queued files it imports, in Sema's
@@ -1092,14 +1108,13 @@ pub class LiveCheck {
             return no
         }
 
-        var done = llvm::DenseSet<u64>()
         for var f: u32 in group {
-            done.insert(f as u64)
+            self._in_q.erase(f as u64)
         }
 
         var rest: [u32]
         for var q: u32 in self._q {
-            if !done.contains(q as u64) {
+            if self._in_q.contains(q as u64) {
                 rest.push(q)
             }
         }
@@ -1161,6 +1176,11 @@ pub class LiveCheck {
         }
 
         self._q = unwrap!(self._action)->group_order_of(set)
+        self._in_q.clear()
+        for var q: u32 in self._q {
+            self._in_q.insert(q as u64)
+        }
+
         self._edited.push(fid)
         var t3  = step_clock_us()
         var out = self._tier_redo(fid, fid)
@@ -1638,6 +1658,7 @@ pub class LiveCheck {
         }
 
         self._q.clear()
+        self._in_q.clear()
         self._edited.clear()
         self.pending  = 0
         self.mode     = "full"
@@ -1718,6 +1739,8 @@ pub class LiveCheck {
 
         unwrap!(self._action)->cost.on = dbg
         unwrap!(self._action)->run()
+        self._owned.clear()
+        self._own(0)
         self.errors   = unwrap!(self._ci)->diag()->error_count()
         self.warnings = unwrap!(self._ci)->diag()->warn_count()
         self.files    = unwrap!(self._action)->fids().size()
