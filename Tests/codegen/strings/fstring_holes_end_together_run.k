@@ -1,18 +1,19 @@
-// The temporaries of an f-string's holes live until its value is built, and end
-// there, last made first: before the call that takes the text, before the
-// other arguments are made, and before a declaration's variable is read.
+// A temporary made in a hole of an f-string lives to the end of the statement
+// the f-string stands in, as any other temporary does: through the call that
+// takes the text, and past the arguments and the fields written after it. The
+// last one made ends first.
 
-import std::io
+import std::io::println
 
-class Note {
+class Lock {
     var n: i32
 
-    fn Note(self, n: i32) {
+    fn Lock(self, n: i32) {
         self.n = n
     }
 
     fn op finally(self) {
-        io::println(f"end {self.n}")
+        println(f"release {self.n}")
     }
 
     fn id(const self) -> i32 {
@@ -20,14 +21,31 @@ class Note {
     }
 }
 
+struct P {
+    var a: string
+    var b: i32
+}
+
 fn show(const text: string, n: i32) {
-    io::println(f"{text} then {n}")
+    println(f"{text} then {n}")
+}
+
+fn say(n: i32) -> i32 {
+    println(f"say {n}")
+    return n
 }
 
 fn main() -> i32 {
-    show(f"{Note(1).id()} {Note(2).id()} {Note(3).id()}", Note(4).id())
-    var s = f"{Note(5).id()} {Note(6).id()} {Note(7).id()}"
-    io::println(s)
+    println(f"holding {Lock(1).id()}")
+    println("-")
+    show(f"{Lock(1).id()} {Lock(2).id()} {Lock(3).id()}", Lock(4).id())
+    println("-")
+    var s = f"holding {Lock(5).id()}"
+    println(s)
+    var t = P { a: f"{Lock(6).id()}", b: say(2) }
+    println(f"{t.a} {t.b}")
+    var u = f"{Lock(7).id()} {Lock(8).id()} {Lock(9).id()}"
+    println(u)
     return 0
 }
 
@@ -35,12 +53,21 @@ fn main() -> i32 {
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -o %t.exe
 // RUN: %t.exe | %FileCheck %s --match-full-lines
-// CHECK:      end 3
-// CHECK-NEXT: end 2
-// CHECK-NEXT: end 1
+// CHECK:      holding 1
+// CHECK-NEXT: release 1
+// CHECK-NEXT: -
 // CHECK-NEXT: 1 2 3 then 4
-// CHECK-NEXT: end 4
-// CHECK-NEXT: end 7
-// CHECK-NEXT: end 6
-// CHECK-NEXT: end 5
-// CHECK-NEXT: 5 6 7
+// CHECK-NEXT: release 4
+// CHECK-NEXT: release 3
+// CHECK-NEXT: release 2
+// CHECK-NEXT: release 1
+// CHECK-NEXT: -
+// CHECK-NEXT: release 5
+// CHECK-NEXT: holding 5
+// CHECK-NEXT: say 2
+// CHECK-NEXT: release 6
+// CHECK-NEXT: 6 2
+// CHECK-NEXT: release 9
+// CHECK-NEXT: release 8
+// CHECK-NEXT: release 7
+// CHECK-NEXT: 7 8 9

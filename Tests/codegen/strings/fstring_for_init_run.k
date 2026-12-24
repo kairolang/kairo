@@ -1,7 +1,6 @@
-// An f-string in the declaration of a C-style `for` ends the temporaries of its
-// holes when its text is built, before the loop starts, and a temporary
-// beside it lives until the loop ends. A closure called there ends the
-// temporaries of its own statements.
+// The temporaries of an f-string's holes in the declaration of a C-style `for`
+// live until the loop ends, as a temporary beside the f-string does. A closure
+// called there ends the temporaries of its own statements.
 
 import std::io::println
 
@@ -122,28 +121,28 @@ fn main() -> i32 {
         x += i
     }
 
-    r += ck("n3 ~1 b b ", x, 3, 1)
+    r += ck("n3 b b ~1 ", x, 3, 1)
     x = 0
     for var i = len(f"{g(D(1)) + g(D(2))}"); i < 3; ++i {
         say("b ")
         x += i
     }
 
-    r += ck("g1 g2 ~2 ~1 b b ", x, 3, 2)
+    r += ck("g1 g2 b b ~2 ~1 ", x, 3, 2)
     x = 0
     for var q: string = f"{view(D(4).all(), n(3))[0]}"; q.size() < 3; q.push_str("4") {
         say("b ")
         x += if (q.starts_with("4")) => 1 else => 100
     }
 
-    r += ck("n3 ~4 b b ", x, 2, 3)
+    r += ck("n3 b b ~4 ", x, 2, 3)
     x = 0
     for var i = plus(D(2).all(), len(f"{view(D(1).all(), n(3))[0]}")); i < 5; ++i {
         say("b ")
         x += i
     }
 
-    r += ck("n3 ~1 b b ~2 ", x, 7, 4)
+    r += ck("n3 b b ~1 ~2 ", x, 7, 4)
     x = 0
     for var i = (fn () -> i32 {
         var k = head(view(D(1).all(), n(3)), n(2))
@@ -161,7 +160,7 @@ fn main() -> i32 {
         say("| ")
     }
 
-    r += ck("n3 ~1 b b n3 ~1 b b | ~9 ", x, 6, 6)
+    r += ck("n3 b b ~1 n3 b b ~1 | ~9 ", x, 6, 6)
     return r
 }
 

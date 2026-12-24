@@ -540,9 +540,9 @@ pub class GenericArgs {
         )
     }
 
-    /// Binds in `ded` every parameter of record `rec` that no argument
-    /// deduced and a default fills, as a written list that stops before it
-    /// does (collect): `Vec(1)` of `class <T, A = Heap> Vec` is
+    /// Binds in `ded` every parameter of record or function `rec` that no
+    /// argument deduced and a default fills, as a written list that stops
+    /// before it does (collect): `Vec(1)` of `class <T, A = Heap> Vec` is
     /// `Vec<i32, Heap>`.
     fn fill_defaults(self, rec: *Decl, ded: *Deduction) {
         var gps             = decl_generic_params(rec)
@@ -557,6 +557,15 @@ pub class GenericArgs {
             var open = false
             if t == &null && gp->default_type != &null {
                 t = self.default_arg(rec, gp, &placed, &open)
+                if open {
+                    // it names a parameter of the home (`fn <U = T> m` in
+                    // `class <T> C`), which `ded` binds
+                    var *h? = ded->substitute(unwrap!(gp->default_type)->canonical)
+                    if h != &null {
+                        t = self.slot_value(rec, gp, unwrap!(h), &placed, unwrap!(gp->default_type)->range)
+                    }
+                }
+
                 ded->bind(rec, gp->index, t)
             }
 

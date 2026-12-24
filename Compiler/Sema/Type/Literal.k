@@ -346,10 +346,14 @@ pub class <T: type> LiteralTyping {
     /// `2..`, `..=4`, `..`) in ARGUMENT position is ranked by shape and typed
     /// after selection, as one integer literal is (§5): it takes the element
     /// type of the range its parameter asks for, where typed on its own it
-    /// is a `Range<i32>` that no `Range<usize>` accepts. A range with a
-    /// typed bound has that bound's type and is no shape. `lit_bits` holds
+    /// is a `Range<i32>` that no `Range<usize>` accepts. A closed range with a
+    /// typed bound has that bound's type and is no shape; an open one
+    /// (`..n`, `n..`) has no type of its own and is one. A bound only the
+    /// instance can type (`self.dyn()->n()` in a `: type` body) has none, so
+    /// it leaves the range a shape and fits any element type. `lit_bits` holds
     /// which bounds are written (RANGE_HAS_BEGIN, RANGE_HAS_END) and the
-    /// element range their shapes, in that order.
+    /// element range the bounds' shapes, in that order: fewer shapes
+    /// than written bounds means an instance-typed one.
     fn range_literal_shape(self, e_in: *Expr, a: *ArgInfo) -> bool {
         var e = self.dyn()->tu.strip_parens(e_in)
         if e == &null || !isa_and_present<RangeExpr>(e) {
@@ -373,8 +377,26 @@ pub class <T: type> LiteralTyping {
 
             var *end = unwrap!(ends[i])
             var el   = ArgInfo()
+            form |= if (i == 0) => (RANGE_HAS_BEGIN) else => RANGE_HAS_END
             if !self.literal_shape(end, &el) && !self.literal_expr_shape(end, &el) {
-                return false
+                // Typed with no hint, as type_range types the first bound it
+                // meets. A bound with a type ends the walk here, so a later
+                // one is still typed with this one's as its hint.
+                var *bound? = self.dyn()->operand_type(end, &null)
+                if ExprFacts::expr_instance_typed(end) {
+                    continue
+                }
+
+                // An open range has no type but the one its parameter asks
+                // for, so it stays a shape over its bound's type.
+                if bound == &null || (n->begin != &null && n->end != &null) {
+                    return false
+                }
+
+                var typed = ListShape()
+                typed.ty = bound
+                kids.push(typed)
+                continue
             }
 
             if el.lit != LitKind::Int {
@@ -389,7 +411,6 @@ pub class <T: type> LiteralTyping {
             sh.lit_bits = el.lit_bits
             sh.lit_neg  = el.lit_neg
             kids.push(sh)
-            form |= if (i == 0) => (RANGE_HAS_BEGIN) else => RANGE_HAS_END
         }
 
         a->lit      = LitKind::Range

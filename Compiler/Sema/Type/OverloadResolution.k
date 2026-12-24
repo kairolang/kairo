@@ -622,10 +622,11 @@ pub class Candidate {
     pub var  free:     bool           = false ///< from resolve_mixed's free list: judged with no receiver.
     /// Rejected because the object or an `@inout` argument is const.
     pub var const_reject: bool = false
-    /// Viable only because a bound, not an argument, gave one of its generic
-    /// parameters (ConformanceChecking::deduce_from_bounds): it is set aside
-    /// whenever a candidate without that is viable.
-    pub var bound_deduced: bool = false
+    /// Viable only because a bound or a default, not an argument, gave one of
+    /// its generic parameters (ConformanceChecking::deduce_from_bounds,
+    /// GenericArgs::fill_defaults): it is set aside whenever a candidate
+    /// without that is viable.
+    pub var supplied: bool = false
     /// Judged in defer mode: a dependent parameter or argument is viable and
     /// unranked instead of unified. Set before _judge, read by it.
     pub var defer:  bool   = false
@@ -1400,7 +1401,7 @@ pub class OverloadResolution {
         }
 
         self._requires_filter(&cs)
-        self._prefer_argument_deduced(&cs)
+        self._prefer_unsupplied(&cs)
         if self._unsafe_axis(&cs, at, name) {
             out.outcome = OvlOutcome::NoViable
             return out
@@ -1804,12 +1805,12 @@ pub class OverloadResolution {
         b->insert(at.start, "unsafe ", msg)
     }
 
-    /// A bound supplies a parameter only to a call that no candidate takes
-    /// from its arguments alone, so it never outranks or ties one.
-    priv fn _prefer_argument_deduced(self, cs: *[Candidate]) {
+    /// A bound or a default supplies a parameter only to a call that no
+    /// candidate takes without it, so it never outranks or ties one.
+    priv fn _prefer_unsupplied(self, cs: *[Candidate]) {
         var plain = false
         for var i: usize = 0; i < cs->size(); ++i {
-            plain = plain || (*cs)[i].viable() && !(*cs)[i].bound_deduced
+            plain = plain || (*cs)[i].viable() && !(*cs)[i].supplied
         }
 
         if !plain {
@@ -1818,9 +1819,9 @@ pub class OverloadResolution {
 
         for var i: usize = 0; i < cs->size(); ++i {
             var *c = &(*cs)[i]
-            if c->viable() && c->bound_deduced {
+            if c->viable() && c->supplied {
                 c->reject()
-                c->reason = "its generic arguments come from a bound, so a candidate the arguments decide is taken"
+                c->reason = "a bound or a default gives a generic argument, so a candidate needing neither is taken"
             }
         }
     }
@@ -4757,10 +4758,12 @@ pub class OverloadResolution {
             return
         }
 
-        // A parameter no argument mentions comes from the bounds. Not for an
-        // operator, a constructor, a call through a dependent type or one
-        // whose home is a generic record or extension left unnamed: such a
-        // call names no generic arguments and C++ cannot deduce this one.
+        // A parameter no argument mentions comes from the bounds, then from its
+        // default, as a construction's does (_inferred_gap). Not for an
+        // operator, a constructor or a call whose home is a generic record or
+        // extension left unnamed: such a call names no generic arguments and
+        // C++ cannot deduce this one. A bound through a dependent type has no
+        // instance to read.
         var open_home = receiver == &null
             && qualifier == &null
             && (self._of_generic_extension(f)
@@ -4771,11 +4774,16 @@ pub class OverloadResolution {
             && !unwrap!(f)->is_imported()
             && !unwrap!(f)->is_operator
             && !decl_is_ctor(f)
-            && (receiver == &null || !receiver->is_dependent())
-            && (qualifier == &null || !qualifier->is_dependent())
             && !c->ded.is_complete(f) {
-            bound_why       = ConformanceChecking(self.sc).deduce_from_bounds(unwrap!(f), &c->ded)
-            c->bound_deduced = c->ded.is_complete(f)
+            if (receiver == &null || !receiver->is_dependent())
+                && (qualifier == &null || !qualifier->is_dependent()) {
+                bound_why = ConformanceChecking(self.sc).deduce_from_bounds(unwrap!(f), &c->ded)
+            }
+
+            var ga = GenericArgs(self.sc)
+            ga.report = false
+            ga.fill_defaults(unwrap!(f), &c->ded)
+            c->supplied = c->ded.is_complete(f)
         }
 
         if c->generic && !c->ded.is_complete(f) {
@@ -4875,7 +4883,7 @@ pub class OverloadResolution {
                     && !gp->ffi_has_default
                     && gp->default_type == &null
                     && c->ded.lookup(owner, gp->index) == &null {
-                    c->bound_deduced = true
+                    c->supplied = true
                 }
             }
 
@@ -5990,13 +5998,22 @@ pub class OverloadResolution {
     }
 
     /// The type a range literal has where nothing asks for one: its record
-    /// over the join of its bounds' own defaults, `usize` for `..`.
+    /// over the join of its bounds' defaults or types, `usize` for `..`. Null
+    /// when a bound is typed only per instance (fewer shapes than written
+    /// bounds): the range has no type of its own to deduce from.
     priv fn _range_default(self, a: *ArgInfo) -> *Type? {
+        var written = (a->lit_bits & RANGE_HAS_BEGIN) + (a->lit_bits & RANGE_HAS_END) / RANGE_HAS_END
+        if a->elems_n < written as usize {
+            return &null
+        }
+
         var e: *Type? = null
         for var i: usize = 0; i < a->elems_n; ++i {
-            var *el = &self.list_shapes[a->elems_lo + i]
-            var sub = el->literal_arg()
-            var *t? = self._literal_default(&sub, &null)
+            var *t? = self._shape_default(
+                &self.list_shapes[a->elems_lo + i],
+                &null,
+            )
+
             if t == &null {
                 return &null
             }

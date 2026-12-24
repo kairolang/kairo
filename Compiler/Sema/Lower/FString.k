@@ -40,8 +40,9 @@
 ///     string instance's hold is a borrow too. A string bound after that
 ///     point is not in the bound; the buffer grows for it. A record
 ///     temporary a string hole reads through a pointer
-///     (`*make().text_ptr()`) is bound into the block ahead of the hole, so
-///     it lives until `finish()` like any temporary of a full expression.
+///     (`*make().text_ptr()`) is bound into the block ahead of the hole.
+///     SequenceLowering keeps it, like every temporary a hole makes, to the
+///     end of the statement the f-string stands in.
 ///
 ///   \par Writing into a buffer
 ///     `b.write(f"...")` (FmtBuf::write, `b` a FmtBuf or a pointer to one)
@@ -706,7 +707,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                 // Read twice (its len, then its bytes): one local.
                 var *vd = self.plan.synth.local(at, "arg", str_t, e)
                 // The two-word string is move-only: the hole reads it where
-                // it is (a temporary lives to the end of the block), so it
+                // it is (a temporary lives at least as long as the block), so it
                 // is put at its turn when a later hole could write it.
                 vd->place_ref = self.sc->well_known->two_word()
                 // The temporaries a call in the hole hands by reference to
@@ -1141,7 +1142,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
 
     /// `init` bound to a fresh `__kairo_argN` local in `stmts`, `auto&&`
     /// when `place_ref`; returns the read of it. `lives`: the temporaries of
-    /// `init` live to the end of the f-string (VariableDecl::header_scope).
+    /// `init` outlive its own `;` (VariableDecl::header_scope).
     priv fn _bound(self,
                    at:        SourceRange,
                    t:         *Type?,
@@ -1161,8 +1162,8 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
     /// a prvalue alive, not the object a pointer points into, so the
     /// temporary would end at the hole's own `;` while the puts still read
     /// through it. The temporary is bound into the f-string's block first
-    /// (SeqPlan::extend_receiver_temp) and lives until `finish()`, the end
-    /// of the f-string's full expression.
+    /// (SeqPlan::extend_receiver_temp), and SequenceLowering keeps it to the
+    /// end of the statement.
     priv fn _keep_temp(self, e: *Expr, stmts: *ListBuilder<*Stmt>) {
         var *x? = self.tu.strip_parens(e)
         var *u? = dyn_cast_if_present<UnaryOperatorExpr>(x)
