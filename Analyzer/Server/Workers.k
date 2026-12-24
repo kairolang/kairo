@@ -60,6 +60,7 @@ import Support::Ascii::{
     utf8_ceil,
     utf8_next,
 }
+import Support::FileIO::AtomicFile::now_ns
 import Support::FileIO::Path::Path
 import TextScan::{
     InterfacePlan,
@@ -75,6 +76,14 @@ import Workspace::CompileCommandsLoader::{
     project_file_name,
 }
 import std::io
+
+/// Is the graph of snapshot `doc` within WIDE_INDEX_LIMIT? By the worker's own
+/// count: SK_DEPS holds the pins' module.k files too, and SK_WIDE is false of
+/// every run without `--root`, so by either one a run could ask for another
+/// without end.
+fn graph_is_narrow(doc: *const JsonDoc) -> bool {
+    return doc->get_int(doc->get(doc->root, SK_TIMING), SK_UNIT_FIDS) <= (WIDE_INDEX_LIMIT as i64)
+}
 
 extend Server {
     /// Reads KALS_DEBUG_LAUNCH_FAIL (`index=1,syntax=2`): a test makes a
@@ -216,11 +225,12 @@ extend Server {
         return LaunchResult::Started
     }
 
-    /// Runs `argv` to completion with its output in `log`; its exit code, or
-    /// -1 when it could not start. For kfmt, which answers in milliseconds.
-    fn run_and_wait(self, const argv: [string], const log: string) -> i32 {
+    /// Runs `argv` to completion with its output in `out` and its messages in
+    /// `err`; its exit code, or -1 when it could not start. For kfmt, whose
+    /// output replaces a buffer and so holds nothing else.
+    fn run_and_wait(self, const argv: [string], const out: string, const err: string) -> i32 {
         var pi: llvm::sys::ProcessInfo
-        if !self.launch(argv, log, &pi) {
+        if !RunProgram::start(argv, out, err, &pi).is_empty() {
             return -1
         }
 
@@ -232,15 +242,8 @@ extend Server {
     /// is wide (WIDE_INDEX_LIMIT): on the kals graph (418 files) walking them
     /// was 2.2 s of CPU in a 10 s run. A graph last seen wide is run without
     /// it; a run that finds it narrow again is rerun with it (finish_index).
-    /// Which it is, the last snapshot says: a count of `files` here holds the
-    /// module.k files read for a pin too, and where the two differ every run
-    /// would ask for another.
     fn indexes_project_(const self, ei: usize) -> bool {
-        return (!self.entries[ei].has_snap)
-            || self.entries[ei].snap.get_bool(
-                self.entries[ei].snap.root,
-                SK_WIDE,
-            )
+        return (!self.entries[ei].has_snap) || graph_is_narrow(const &self.entries[ei].snap)
     }
 
     /// The worker command for entry `ei`. `marked_path` / `marked_tmp`
@@ -352,6 +355,7 @@ extend Server {
         j.log        = self.scratch(".log")
         j.rev        = self.rev
         j.started_ms = now_ms()
+        j.began_ns   = now_ns()
 
         var wargv = self.worker_argv(ei, j.out, "", "")
         j.rooted = self.indexes_project_(ei)
@@ -593,6 +597,8 @@ extend Server {
             }
 
             self.say(MSG_WARNING, why)
+            // The entry file may be what is missing.
+            self.disk.seek(self.entries[ei].entry, j->began_ns, now_ms())
             self.analysed_(ei, j, rc)
             self.retry_parked(false)
             return
@@ -609,8 +615,9 @@ extend Server {
             )
         }
 
-        if (!j->rooted) && doc.get_bool(doc.root, SK_WIDE) {
-            self.entries[ei].dirty = true // narrow again: the files under the root were not walked
+        // Narrow again: the files under the root were not walked.
+        if (!j->rooted) && graph_is_narrow(const &doc) {
+            self.entries[ei].dirty = true
         }
 
         // The declaration tables it brought (all of them, or the files
@@ -629,10 +636,12 @@ extend Server {
         var t3 = now_us()
         var t4 = t3
         if (doc.count(doc.get(doc.root, SK_FILES)) > 0) && self.index_installs(ei, const &doc) {
-            self.entries[ei].idx     = doc.copy()
-            self.entries[ei].has_idx = true
-            self.entries[ei].idx_rev = j->rev
-            t4                       = now_us()
+            self.entries[ei].idx       = doc.copy()
+            self.entries[ei].has_idx   = true
+            self.entries[ei].idx_rev   = j->rev
+            self.entries[ei].idx_paths = j->text_paths.copy()
+            self.entries[ei].idx_texts = j->texts.copy()
+            t4                         = now_us()
             self.index_cache(ei)
 
             // Only a buffer this index has rows for: one the graph never
@@ -658,9 +667,15 @@ extend Server {
         )
 
         while d != json_none() {
-            self.entries[ei].files.push(self.entries[ei].snap.str(d))
+            var dep = self.entries[ei].snap.str(d)
+            self.disk.read(dep, j->began_ns)
+            self.entries[ei].files.push(dep)
             d = self.entries[ei].snap.next(d)
         }
+
+        self.disk.seek(self.entries[ei].entry, j->began_ns, now_ms())
+        self.seek_imports_(ei, j->began_ns)
+        self.disk.stale = true
 
         // A stand-alone entry for a file this run turned out to hold is
         // redundant now: the project entry answers for it.
@@ -679,7 +694,9 @@ extend Server {
         // and the rows and diagnostics for it are of the disk's text. When
         // the buffer differs (an ad-hoc file the entry has just adopted, or
         // one a new import reaches) it is as if changed now: older than this
-        // index, and the entry runs again with it overlaid.
+        // index, and the entry runs again with it overlaid. So it is when the
+        // file changed since the run began, whatever the buffer equals now: the
+        // run may have read the text before. The next run is given the buffer.
         for var k: usize = 0; k < self.docs.docs.size(); ++k {
             var kp = self.docs.docs[k].path.copy()
             if !self.entries[ei].holds(kp) {
@@ -687,9 +704,12 @@ extend Server {
             }
 
             var read_it = false
+            var as_read = false
             for var q: usize = 0; q < j->text_paths.size(); ++q {
                 if j->text_paths[q] == kp {
                     read_it = true
+                    self.docs.docs[k].sync()
+                    as_read = self.docs.docs[k].text == j->texts[q]
                 }
             }
 
@@ -752,12 +772,25 @@ extend Server {
             }
 
             if read_it {
+                // Typed after the run was given its text, before the entry was
+                // known to hold the file: the change marked nothing (mark_).
+                // Another entry's answer gives a buffer it held back a new
+                // revision with the same text, which is no reason to run.
+                if (!as_read)
+                    && (self.docs.docs[k].changed_at > j->rev)
+                    && (self.entries[ei].change_rev < self.docs.docs[k].changed_at) {
+                    self.entries[ei].dirty      = true
+                    self.entries[ei].change_rev = self.docs.docs[k].changed_at
+                }
+
                 continue
             }
 
+            self.disk.look(kp, now_ms(), false)
+            var changed = self.disk.found.swap_remove(kp)
             self.docs.docs[k].sync()
             var disk: string = ""
-            if LinkFS::read(kp, &disk) && (disk == self.docs.docs[k].text) {
+            if (!changed) && LinkFS::read(kp, &disk) && (disk == self.docs.docs[k].text) {
                 continue
             }
 
@@ -765,9 +798,36 @@ extend Server {
             self.docs.docs[k].changed_at = self.rev
             self.entries[ei].dirty       = true
             self.entries[ei].change_rev  = self.rev
+            // What else read the file or looked for it is due for it too.
+            if changed {
+                self.mark_(kp, true)
+            }
+
             self.trace(
                 "index read " + kp + " from the disk, not its buffer: run again",
             )
+        }
+
+        // A buffer the run was given and that was closed before the entry was
+        // known to hold the file: closing it marked nothing either, and the
+        // index is of a text that is gone. An entry marked since the run began
+        // runs again anyway.
+        for var q: usize = 0; q < j->text_paths.size(); ++q {
+            var path = j->text_paths[q].copy()
+            if (self.entries[ei].change_rev > j->rev)
+                || (!self.entries[ei].holds(path))
+                || (self.docs.index_of_path(path) != usize::MAX) {
+                continue
+            }
+
+            var disk: string = ""
+            if LinkFS::read(path, &disk) && (disk == j->texts[q]) {
+                continue
+            }
+
+            self.rev += 1
+            self.entries[ei].dirty      = true
+            self.entries[ei].change_rev = self.rev
         }
 
         var t6 = now_us()

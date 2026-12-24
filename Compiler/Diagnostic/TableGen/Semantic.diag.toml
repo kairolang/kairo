@@ -10512,10 +10512,12 @@ group = "lifetimes"
 
     a generator, a slice, a closure or a pointer that captures, views or points into a local, a parameter or a temporary holds an address that stops being valid when that object is destroyed: at the end of its statement for a temporary, at the end of its block for a local, when the function returns for a parameter. returning it, storing it to something that lives longer, or keeping it past that point is an error.
 
+    a range of a `string` (`s[2..]`) and what `view`, `trim` and the other methods that return a part of it give are views of its bytes, so the same holds for them when the string owns those bytes. assigning to a string destroys the bytes it owns first, so `s = s[2..]` is an error too: write `s = s[2..].copy()`. what a function returns owns its bytes when every `return` in it gives text built there, or a literal: `var name = line().trim()` keeps a view of a string that ends with the statement.
+
 
     ## how to fix
 
-    bind a temporary to a `var` first, move or copy the borrowed value into the generator, or keep the value alive for as long as the generator is used. a generator copies in only its plain parameters: `self` and an `@inout`, `@move` or `const` record argument stay the caller's.
+    bind a temporary to a `var` first, copy a view of a string (`line().trim().copy()`), move or copy the borrowed value into the generator, or keep the value alive for as long as the generator is used. a generator copies in only its plain parameters: `self` and an `@inout`, `@move` or `const` record argument stay the caller's.
     """
 
 [SC485]

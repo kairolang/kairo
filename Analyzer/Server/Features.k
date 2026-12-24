@@ -141,7 +141,7 @@ extend Server {
                 // (`unchecked`, section 9), and that file still wants colour.
                 var idx_fresh = (lei != usize::MAX)
                     && self.entries[lei].has_idx
-                    && (self.entries[lei].idx_rev >= self.docs.docs[ldi].changed_at)
+                    && self.indexed_as_is(lei, ldi)
                     && (self.file_node(lei, path) != json_none())
                 if !idx_fresh {
                     // With the last good index's colours on every line the
@@ -269,9 +269,7 @@ extend Server {
             // Macro actions carry positions: only from an index of this text.
             var mf  = json_none()
             var mdi = self.docs.index_of_path(path)
-            if (f != json_none())
-                && ((mdi == usize::MAX)
-                    || (self.entries[ei].idx_rev >= self.docs.docs[mdi].changed_at)) {
+            if (f != json_none()) && ((mdi == usize::MAX) || self.indexed_as_is(ei, mdi)) {
                 mf = f
             }
 
@@ -332,7 +330,7 @@ extend Server {
         // asked about a hierarchy item later is mapped again (item_shift).
         var di    = self.docs.index_of_path(path)
         var sh    = LineShift()
-        var stale = (di != usize::MAX) && (self.entries[ei].idx_rev < self.docs.docs[di].changed_at)
+        var stale = (di != usize::MAX) && (!self.indexed_as_is(ei, di))
         if stale
             && ((method == M_HOVER)
                 || (method == M_DEFINITION)

@@ -420,7 +420,7 @@ fn _kcc_driver_mode(argc: i32, argv: unsafe *(unsafe *c_char)) -> string {
         )
 
         if a.starts_with("--driver-mode=") {
-            mode = a[14..]
+            mode = a[14..].copy()
         }
     }
 

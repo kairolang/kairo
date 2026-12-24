@@ -280,11 +280,18 @@ extend Server {
     /// Why a rename of the name under ref row `row` of file node `f` in entry
     /// `ei`'s snapshot `s` would miss uses without saying so; empty when it
     /// would not. It would when the declaration is not known to be out of
-    /// reach of every other file, and either an entry over WIDE_INDEX_LIMIT,
-    /// which has rows for the open buffers only, holds the declaring file, or
-    /// an entry that could reach that file has no index. An ad-hoc entry is a
-    /// file that can import it like any other, so it counts.
+    /// reach of every other file, and either an entry whose index has rows for
+    /// the open buffers only holds the declaring file, or an entry that could
+    /// reach that file has no index. An ad-hoc entry is a file that can import
+    /// it like any other, so it counts. A file that changed since the index was
+    /// made, on disk up to this moment (DiskWatch.k) or in its buffer, has its
+    /// uses at positions that are not known.
     fn rename_refusal(self, ei: usize, s: *const JsonDoc, f: u32, row: u32) -> string {
+        self.disk_sweep_(now_ms(), true)
+        if !self.disk.found.is_empty() {
+            return "cannot rename: files changed on disk and are not analysed yet, so nothing was changed; try again once they are"
+        }
+
         var path = s->str(
             self.nth(
                 s,
@@ -295,6 +302,7 @@ extend Server {
 
         var why: string = ""
         for var i: usize = 0; i < self.entries.size(); ++i {
+            // over WIDE_INDEX_LIMIT, or just back under it
             if self.entries[i].has_idx
                 && (!self.entries[i].idx.get_bool(
                     self.entries[i].idx.root,
@@ -312,6 +320,21 @@ extend Server {
                 && (!self.entries[i].entry.is_empty())
                 && self.could_hold(i, path) {
                 why = f"cannot rename: {self.entries[i].entry} has not been checked yet and may use the name, so nothing was changed; open it and try again"
+            }
+        }
+
+        // A slow entry answers from the index it has while a run for a change
+        // goes, and only the requested file's own changes are looked at before.
+        for var i: usize = 0; why.is_empty() && (i < self.entries.size()); ++i {
+            var holds = self.entries[i].holds(path)
+            // Of an entry that does not hold the declaring file only the last
+            // run's file list counts. Its index may stay older for good: a wide
+            // graph with no buffer open has no rows to install.
+            var known = if (holds) => self.entries[i].idx_rev else => self.entries[i].snap_rev
+            if self.entries[i].has_idx
+                && (known < self.entries[i].change_rev)
+                && (holds || self.could_hold(i, path)) {
+                why = "cannot rename yet: files that changed are still being checked, so nothing was changed"
             }
         }
 
@@ -595,6 +618,25 @@ extend Server {
         return edge
     }
 
+    /// Is entry `ei`'s index of the text buffer `di` has? Its revision says
+    /// so, or the text it was given: a buffer one entry's worker held back gets
+    /// a new revision with the same text (Workers.k, install), and the index of
+    /// an entry that read that text already is not older for it.
+    fn indexed_as_is(self, ei: usize, di: usize) -> bool {
+        if self.entries[ei].idx_rev >= self.docs.docs[di].changed_at {
+            return true
+        }
+
+        for var q: usize = 0; q < self.entries[ei].idx_paths.size(); ++q {
+            if self.entries[ei].idx_paths[q] == self.docs.docs[di].path {
+                self.docs.docs[di].sync()
+                return self.entries[ei].idx_texts[q] == self.docs.docs[di].text
+            }
+        }
+
+        return false
+    }
+
     /// The shift for a request on buffer `di` answered from entry `ei`'s
     /// index, which is older than the buffer. Inactive when the text that
     /// index read for the buffer is not known (the buffer was not overlaid
@@ -642,9 +684,7 @@ extend Server {
     fn item_shift(self, const path: string) -> LineShift {
         var di = self.docs.index_of_path(path)
         var ei = self.entry_of(path)
-        if (di == usize::MAX)
-            || (ei == usize::MAX)
-            || (self.entries[ei].idx_rev >= self.docs.docs[di].changed_at) {
+        if (di == usize::MAX) || (ei == usize::MAX) || self.indexed_as_is(ei, di) {
             return LineShift()
         }
 
