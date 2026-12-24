@@ -1,121 +1,458 @@
 # Member lookup
 
-Member lookup answers which declarations named `n` are reachable from a type: the type's own members, the extensions that target it, and its bases. It gives a candidate set and nothing more. Overload selection and hiding are specified in [ExprTyping.md](ExprTyping.md#overload-resolution), access in [SemanticChecks.md](SemanticChecks.md), and the binding of a chain step to the result in [TypeResolution.md](TypeResolution.md#chain-binding). What a C++ caller sees of an extension member is specified in [Interop.md](Interop.md).
+Document identifier: KS-TYP-0008
 
-## Member lookup
+Issue: 1.0-w01
 
-### The order of the lookup
+Date: 2026-12-23
 
-The candidates are collected in this order, each declaration once:
+Quality state: draft
 
-1. The members that the record itself declares. The members of an anonymous union field of a Kairo record are not found by name; those of an anonymous struct or union in an imported C++ record are.
-2. The extensions of this declaration and of the primary it is an instance of, so `extend <T> Vec<T>` contributes to `Vec<i32>` whether that instance is implicit or a specialization the user wrote. An implicit instance has the names of the primary, or of the partial specialization selected for it ([Generics.md](Generics.md#partial-selection)).
-3. The bases, in the order they are declared, each with its own bases before the next. Every base is visited once, virtual or not.
+Visibility: public
 
-A type that is not a record, such as `i32`, `[u8]` or `*T`, has only its extensions.
+Applicability: kairo 0.3.5 to 0.3.5, all targets
 
-Inside a closure that captures a binding by pointer (`|*x|`, `|const *x|`, or `|*|` for every name but `self`), the name is a `*T`: a `.` step on it is R027E, and `->` binds on the pointer.
+Supersedes: none
 
-### Merge, not hide
+Author: D. Kartik,
 
-A derived member named `foo` does not hide the `foo` overloads of a base: the lookup unites every matching set. Overload resolution then removes from the merged set a base method that a derived method with the same parameters, the same parameter modes and the same `self` constness overrides or hides (a generic method is never hidden), so a call of an overridden method on a derived object binds the derived class's method and is not an ambiguity (SC064E).
+Kind: language
 
-The merge has two exceptions:
+Page code: MEMBER
 
-- A field or a nested type that the class declares hides a base's member of the same name, unless an extension of the class adds a function of that name. Only overload sets merge.
-- An imported class hides as C++ does: a name that the class itself declares ends the lookup there, unless the header merges the base's name back with a using-declaration. Operators hide in the same way; a using-declaration of any operator in the class keeps all of its operators merged.
+Status: partly implemented (kairo 0.3.5).
 
-### Interfaces
+## 2 Scope
 
-The names of an interface are answered from its composed requirement list ([Interfaces.md](Interfaces.md#interface-algebra)) and never from a walk of its `derives` clause, which would answer `X - Y` with the members of `Y`. The interfaces that the `impl` clause of a record names are not searched: an interface has no default bodies, so each requirement is met by a member that the lookup already finds. A bounded receiver reaches requirements through its bounds ([Interfaces.md](Interfaces.md#associated-types)).
+Member lookup answers which declarations with a given name are reachable from a type. These are the members of the type, the extensions that target it, and the members of its bases. The result is a set of candidates and nothing more.
 
-A method that implements a requirement is an ordinary member: `v.push(x)` resolves the member that implements the `push` requirement of `VectorI` as it resolves any other. The qualified form, `VectorI::push(v, x)`, resolves through the interface instance that declares the requirement ([ExprTyping.md](ExprTyping.md#receiver-seeding)).
+Other pages state these related rules:
 
-### Conversion hop
+a. The choice between overloads and the hiding of a base method: KS-TYP-0001 1.0-w01 3.3.
 
-A member name for which the lookup finds nothing is answered through one `@implicit op as` of the receiver. The hop is asked only after the receiver's own members, extensions and bases yield nothing. A conversion is a candidate only if its result has members of that name and every one of them is a function. The hop is one level: the lookup on the result converts nothing.
+b. The access to a member: KS-TLC-0013.
 
-A `const` receiver uses a `const self` conversion only. A mutable receiver uses a `self` conversion that is a candidate, and a `const self` one otherwise. The choice is by name, before the arguments are seen, and two candidates in the deciding tier are R028E.
+c. The binding of a chain step to the result of the lookup: KS-TYP-0005 1.0-w01 3.4.
 
-An infix binary operator with the converting type as its left operand takes the hop, unless the type has the operator that the form derives from (`op <=>`, `op ==`, a compound `op`); two candidates for an operator are not R028E, and the use is then reported as having no operator. These do not take the hop: unary operators, compound assignment, indexing, `in`, an explicit `x.op==(y)`, `?.` and `?->`, `->` through `op ->`, fields, and the `op as` of a generic extension whose result names the parameters of the extension.
+d. What a C++ caller sees of an extension member: KS-FFI-0001.
 
-### Fixed array members
+## 3 Requirements
 
-A member's `requires` clause is checked at the view's element type, so `[M; N].fill(x)` for an element that is not Copyable is SC153E, as on the slice.
+### 3.1 Member lookup
 
-A `[T; N]` declares no members, so a member that it lacks is looked up on its slice view `[T;]`, or `[const T;]` for a const array or one reached through a const path (a `const` parameter, a field through `const self`, a `*const` pointer). `a.m(args)` then calls `m` on a view over the array's own storage, as `a[0..].m(args)` does, so a mutating member changes the array. The operators that the view declares (`==`, `in`) apply in the same way. A requirement that an array lacks is met the same way: a `const self` requirement is met by the member of the const view `[const T;]`, and a parameter of that view type meets the requirement's `Self`. So `[T; N]` conforms to `Eq` exactly where `T` does. The view is not used for an array whose extent is a generic parameter or for an incomplete C array. Through `?.` and `?->` its members are reached as any member is: the result is null when the receiver is. A conversion that the `?` step itself would name is R025E, with a note at the conversion. An array whose extent is a number and whose element is a type parameter has the view in a generic body, for members and operators alike: `==`, `!=` and `in` there come from the slice's `Eq` extension, so an element type with no `Eq` bound is R051E and one bounded by something else is R025E, and an array argument views as a `[const T;]` parameter as it does in a concrete body.
+#### 3.1.1 The order of the lookup
 
-`size` and `is_empty` are the extent: on a receiver that is a path of fields they fold, so they are usable as an array length and in `eval` contexts ([Eval.md](Eval.md#what-sema-folds)). The members are those of the slice, spelled as on a slice and on a vector (`get`, `at`, `first`, `last`, the searches, the mutators that keep the length); the pointer accessors are `data` and `data_mut`, as on a slice. A member that only a vector has (`push`, `insert`, anything that changes the length) is R025E, which says that the array has a fixed size; its note names the vector. A miss of a const array on a mutating member is the R025E of the const slice. A name that nothing declares is the plain miss.
+MEMBER-1 The lookup collects the candidates in this order, each declaration once:
 
-### The `copy` fallback
+a. The members that the record itself declares.
 
-A lookup of `copy` on a COPY type that declares none finds the requirement of the Copyable lang item ([Interfaces.md](Interfaces.md#rows)). `.` on a pointer reaches it too: `p.copy()` copies the pointer. It is not offered on a dependent type or through `?.`.
+b. The extensions of the declaration of the type, and of the primary that the type is an instance of.
 
-### Argument-dependent lookup
+c. The bases, in the order of their declaration, each base with its own bases before the next base.
 
-The operand of an operator and the argument of an unqualified call associate scopes: the modules that enclose the declaration of the type, up to and not including the file. Pointers, references and nullables are looked through, and generic arguments associate their own scopes. For a C++ namespace every reopening is searched, whichever block the record sits in.
 
-The file is left out on purpose: the top level of a Kairo file is its own module, and including it would make every free function of the declaring file a candidate wherever the type is used. The consequence for C++ is that a type in the global namespace associates no scope, so a global `operator<<` for it is not found this way.
+MEMBER-2 The lookup does not find the members of an anonymous union field of a Kairo record by name.
 
-For operator lookup only, the file scope in which the record is declared is added: an operator is the one thing a file declares for its types, and without this a free `op *` beside a file-scope type would be unreachable from every other file. The candidates are the functions of that name in those scopes, less what member lookup already found. How the sets are combined is specified in [ExprTyping.md](ExprTyping.md).
+MEMBER-3 The lookup finds the members of an anonymous struct or union of an imported C++ record by name.
 
-### Imported using-declarations
+MEMBER-4 An extension of the primary, such as `extend <T> Vec<T>`, contributes to each implicit instance, such as `Vec<i32>`.
 
-A using-declaration at namespace scope in a header, such as `namespace std { using ::sqrt; }`, makes the name a member of that namespace as well as of its home, so `cxx::std::sqrt` finds `::sqrt`. A using-declaration at class scope only merges overloads ([Merge, not hide](#merge-not-hide)). A using-declaration at file scope is not imported.
+MEMBER-5 An extension of the primary does not contribute to an explicit specialisation. A name that only such an extension declares is `R025E` on the specialisation.
 
-## Extensions
+MEMBER-6 An implicit instance has the names of the primary, or of the partial specialisation that is selected for it (see KS-GEN-0002 1.0-w01 3.2.5).
 
-An extension of a record contributes to the record and, when its target is generic, as in `extend <T> Vec<T>`, to every instance by name; which instance's body runs is decided later. An extension of any other type, such as `extend i32` or `extend [u8]`, contributes to exactly that type. A generic extension of a nullable of a record, such as `extend <T> [T]?`, contributes to every `[X]?`, as `extend <T> [T]` does to every `[X]`, and deduction decides the instance.
+MEMBER-7 The lookup visits every base once, virtual or not.
 
-An `extend` may be written in any file where its target type is visible.
+MEMBER-8 A type that is not a record, such as `i32`, `[u8]` or `*T`, has only its extensions.
 
-### Targets
+MEMBER-9 Inside a closure that captures a binding by pointer, the name of the binding is a `*T`.
 
-Five targets are errors at the target, once per block:
+A closure captures a binding by pointer with `|*x|` or `|const *x|`. The form `|*|` captures every name except `self` by pointer.
 
-- a pointer (`*T`, `*const T`, `unsafe *T`, generic or not, and a nullable pointer) is SC282E, since the members of a pointer are those of its pointee, reached with `->`;
-- a function type (`fn(A) -> R`, `unsafe fn`, with a calling convention or without) is SC283E;
-- a bare type parameter (`extend <T> T`, bounded or not, and `extend <T> T?`) is SC284E, since the target matches every type;
-- a union, generic or not and through an alias too, is SC361E;
-- a generic fixed array, such as `extend <T> [T; 2]`, is SC116E.
+MEMBER-10 A `.` step on a name that a closure captures by pointer is `R027E`, and a `->` step on it binds on the pointer.
 
-A container of pointers, `extend <T> [*T]`, is an ordinary target.
+#### 3.1.2 Merge, not hide
 
-A nullable is an ordinary target: `extend i32?`, `extend string?`, `extend Foo?`, `extend <T> [T]?`, `extend <T> Box<T>?`. Its members are the nullable's own: `self` is the `T?`, so `x.m()` reads no value and is legal whether `x` is null or not. Where both `extend T` and `extend T?` declare `m`, `x.m()` on a `T?` is the nullable's and `x?.m()` is that of `T`. A static is reached through an alias (`type OI = i32?`, then `OI::make()`), since `i32?` cannot head a `::` path.
+MEMBER-11 A member of a derived class does not hide the overloads of a base that have the same name: the lookup unites every matching set.
 
-A binary operator (`+ - * / % & | ^ << >> < <= > >=`) in an extension of the nullable of a record that the program declares, where the extension is not generic, is the nullable's own: `a + b` with `a` of type `Foo?` calls it with the operands as they are and reads no value, so there is no narrowing and no nullness error. When `Foo` has that operator too, the use is SC384E, which names both. Every other operator in an extension of a nullable is refused at its declaration (SC001E): any operator on the nullable of a primitive, any operator in a generic block or on the nullable of a vector, map, set, slice or string, `==` and `!=`, `<=>`, and unary and compound operators.
+MEMBER-12 Overload resolution removes a base method from the merged set when a derived method overrides or hides it. A derived method does so when it has these three things in common with the base method:
 
-A static that an extension gives a primitive is reached as `i32::make()` or `void::make()`, when the first `::` step names an extension member that the file sees; otherwise the path is R024E.
+a. The same parameters.
 
-Extensions in the file that declares the type see its `priv` members. An `impl` extension in the file of the interface sees the public members of the type, and its `prot` members when that file is in the module of the type.
+b. The same parameter modes.
 
-### Final extensions
+c. The same constness of `self`.
 
-An `extend` block marked `final` closes its target. Another `extend` block, plain or `impl`, whose target the final block's target matches is ill-formed (SC393E) in a file that sees the final block, by the visibility rule below. A non-generic final block matches its own type only. A generic final block matches every target its pattern unifies with, a generic block's dependent target included. The diagnostic is at the other block, with a note at the final one.
 
-### Visibility
+MEMBER-13 Overload resolution never removes a generic base method as hidden.
 
-An extension contributes to the lookup of a TU if and only if the TU sees its file. Member lookup, operator lookup, the statics of an extension, associated types and conformance all follow this one rule. A TU sees the `extend` blocks of:
+MEMBER-14 A call of an overridden method on a derived object binds the method of the derived class, and the call is not an ambiguity (`SC064E`).
 
-- its own file;
-- every file it imports, and every file those re-export, transitively. The TU's own import edges count in every form, a selective `import m::{x}` and an aliased `import m as n` included. Past them only a re-export carries extensions onward: a `pub import`, or a `prot import` when the TU is in the module of the file that wrote it. A `priv import` further down the chain, or a plain `import`, which is `priv`, carries nothing. An `impl` that arrives only through a private edge cannot meet a bound here either (SC162E, "... is implemented by an extension this file does not import");
-- the file that declares the extended record: an extension of a record that is written beside the record travels with it;
-- the builtin library. The standard library is not implicit: it is seen through its import, as any other file is.
+MEMBER-15 A field or a nested type that a class declares hides a member of a base with the same name, because only overload sets merge.
 
-This set differs from the set of names a TU can see: a `prot` re-export passes names to any importer ([Imports.md](Imports.md#re-exports)), and passes extensions only to a TU of the same module.
+MEMBER-16 A field or a nested type does not hide a base member when an extension of the class adds a function of that name.
 
-A conditional extension ([Generics.md](Generics.md#conditional-extensions)) passes one more test, after the rule above: each path of its condition resolves, in the scope of the asking TU, to the declaration that the extension's own file bound. Operator lookup and conformance apply the same test. The extension's own file sees a block whose paths it does not declare, and a use from outside such a block is SC343E. A member that is missed for want of the path is R025E with the note "an extension of 'string' declares 'cxx_size' only in a file that declares 'cxx::std::string'; this file does not"; a conformance that is missed gets the same note.
+MEMBER-17 An imported class hides by the rule of C++: a name that the class itself declares ends the lookup at that class.
 
-For a member of an extension that the file does not see, the R025E notes "an extension of 'Point' in '<file>' declares 'twice'; import it to use it", with a fix-it that inserts the import after the last import when the file is under the importer's directory. For an extension in another module, the fix-it imports the module when the module re-exports the file; otherwise there is no fix-it, and a note says that the file is not exported.
+MEMBER-18 A using-declaration of the name in an imported class merges the name of the base back into the set.
 
-A generic body reaches members of a type parameter only through its bounds, so what an extension contributes there is a conformance. A conformance at an instantiation is judged with the view of the instantiating TU.
+MEMBER-19 An operator that an imported class declares hides the operators of its bases, as MEMBER-17 states for a name.
 
-## Inheritance
+MEMBER-20 A using-declaration of any operator in an imported class keeps all operators of that class merged.
 
-Derived-to-base is decided on canonical types and is what every implicit upcast, `as` and the downcast hint use. The bases of an instance are the declared bases of its body with its arguments substituted ([Generics.md](Generics.md#instantiation-model)).
+#### 3.1.3 Interfaces
 
-`derives virtual A` makes `A` a virtual base.
+MEMBER-21 The lookup answers a name of an interface from the composed requirement list of the interface (see KS-GEN-0003 1.0-w01 3.2).
 
-A base that is a type parameter ([Generics.md](Generics.md#a-base-that-is-a-type-parameter)) is searched as the record of the argument in an instance, and as the class of the bound otherwise. A class that derives its own parameter is distinguished by instance, so `M<M<X>>` is searched at both levels. The hiding rule of overload resolution treats such a class as deriving every class that derives its bound, so a member found through the parameter is hidden by a member of the class with the same signature.
+MEMBER-22 The lookup never answers a name of an interface from a walk of its `derives` clause.
 
-The visibility of a member is that of the declaration that decides it: the one that writes a visibility keyword, and otherwise the declaration in the class. An out-of-line definition, `fn C::m`, writes no keyword, so a `pub` in the class makes the method public from every file. A keyword on the definition is R071E, with a fix-it that removes it, and the visibility in the class stands. Notes and fix-its about access point at the declaration in the class.
+RATIONALE: A walk of the clause `X - Y` gives the members of `Y`.
+
+MEMBER-23 The lookup does not search the interfaces that the `impl` clause of a record names.
+
+An interface has no default bodies, so a member that the lookup already finds meets each requirement.
+
+MEMBER-24 A bounded receiver reaches requirements through its bounds (see KS-GEN-0003 1.0-w01 3.3).
+
+MEMBER-25 A method that implements a requirement is an ordinary member.
+
+EXAMPLE: The call `v.push(x)` resolves the member that implements the `push` requirement of `VectorI`, as it resolves any other member.
+
+MEMBER-26 The qualified form, such as `VectorI::push(v, x)`, resolves through the interface instance that declares the requirement (see KS-TYP-0001 1.0-w01 3.3.4).
+
+#### 3.1.4 Conversion hop
+
+MEMBER-27 When the lookup finds no member of a name, it answers the name through one `@implicit op as` of the receiver.
+
+MEMBER-28 The lookup tries the conversion only after the members, the extensions and the bases of the receiver yield nothing.
+
+MEMBER-29 A conversion is a candidate only if its result has members of the name and every one of these members is a function.
+
+MEMBER-30 The conversion hop has one level: the lookup on the result converts nothing.
+
+MEMBER-31 A `const` receiver uses only a `const self` conversion.
+
+MEMBER-32 A mutable receiver uses a `self` conversion that is a candidate, and a `const self` conversion when no `self` conversion is one.
+
+MEMBER-33 The lookup chooses the conversion by name, before it reads the arguments.
+
+MEMBER-34 Two candidate conversions of the same constness, where that constness decides, are `R028E`.
+
+MEMBER-35 An infix binary operator takes the conversion hop when the converting type is its left operand.
+
+MEMBER-36 An infix binary operator does not take the hop when the type has the operator that the form derives from.
+
+The operators that a form derives from are `op <=>`, `op ==` and a compound `op`.
+
+MEMBER-37 Two candidate conversions for an infix operator are not `R028E`: the compiler reports that the use has no operator.
+
+MEMBER-38 These uses do not take the conversion hop:
+
+a. A unary operator.
+
+b. A compound assignment.
+
+c. Indexing.
+
+d. The operator `in`.
+
+e. An explicit call of an operator, such as `x.op==(y)`.
+
+f. A `?.` step or a `?->` step.
+
+g. A `->` step through `op ->`.
+
+h. A field.
+
+i. The `op as` of a generic extension whose result names the parameters of the extension.
+
+#### 3.1.5 Fixed array members
+
+MEMBER-39 A `[T; N]` declares no members, so the lookup of a member that the array lacks continues on its slice view `[T;]`.
+
+MEMBER-40 The slice view is `[const T;]` for a const array and for an array that a const path reaches.
+
+A const path is a `const` parameter, a field through `const self`, or a `*const` pointer.
+
+MEMBER-41 A call `a.m(args)` calls `m` on a view of the storage of the array itself, as `a[0..].m(args)` does. A mutating member therefore changes the array.
+
+MEMBER-42 The operators that the view declares, `==` and `in`, apply to the array in the same way.
+
+MEMBER-43 The member of the const view `[const T;]` meets a `const self` requirement that the array lacks.
+
+MEMBER-44 A parameter of the type of the const view meets the `Self` of such a requirement.
+
+MEMBER-45 The type `[T; N]` conforms to `Eq` exactly where `T` conforms to `Eq`.
+
+MEMBER-46 The lookup uses no view for an incomplete C array.
+
+MEMBER-47 Through `?.` and `?->`, the lookup reaches the members of the view as it reaches any member. The result is null when the receiver is null.
+
+MEMBER-48 A conversion that the `?` step itself names is `R025E`, with a note at the conversion.
+
+MEMBER-49 In a generic body, an array has the view when its element is a type parameter and when its extent depends on a generic parameter. The view serves members and operators alike.
+
+MEMBER-50 In a generic body, `==`, `!=` and `in` on an array of a type parameter come from the `Eq` extension of the slice.
+
+MEMBER-51 In a generic body, these operators are `R051E` for an element type with no bound, and `R025E` for one with a bound other than `Eq`.
+
+MEMBER-52 In a generic body, an array argument converts to a `[const T;]` parameter as it does in a concrete body.
+
+MEMBER-53 The compiler checks the `requires` clause of a member at the element type of the view.
+
+EXAMPLE: The call `[M; N].fill(x)` is `SC153E` for an element that is not Copyable, as the same call on the slice is.
+
+MEMBER-54 The members `size` and `is_empty` give the extent of the array.
+
+MEMBER-55 On a receiver that is a path of fields, `size` and `is_empty` fold (see KS-SYN-0002 1.0-w01 3.1.2). They can therefore stand as an array length and in `eval` contexts.
+
+MEMBER-56 The members of an array are those of the slice, with the names that a slice and a vector use.
+
+Among them are `get`, `at`, `first`, `last`, the searches, and the mutators that keep the length. The pointer accessors are `data` and `data_mut`, as on a slice.
+
+MEMBER-57 A member that only a vector has is `R025E`, which says that the array has a fixed size. A note of the diagnostic names the vector.
+
+Such a member is one that changes the length, for example `push` or `insert`.
+
+MEMBER-58 On a const array, a mutating member is the `R025E` of the const slice.
+
+MEMBER-59 A name that nothing declares is `R025E` with no such note.
+
+#### 3.1.6 The `copy` fallback
+
+MEMBER-60 A lookup of `copy` on a COPY type that declares no `copy` finds the requirement of the Copyable lang item (see KS-GEN-0003 1.0-w01 3.1.2).
+
+MEMBER-61 A `.` step on a pointer reaches this `copy` too: `p.copy()` copies the pointer.
+
+MEMBER-62 The lookup does not offer this `copy` on a dependent type or through `?.`.
+
+#### 3.1.7 Argument-dependent lookup
+
+MEMBER-63 The operand of an operator and the argument of an unqualified call associate scopes.
+
+MEMBER-64 The scopes that a type associates are the modules that enclose its declaration, up to and not including the file.
+
+RATIONALE: The top level of a Kairo file is its own module. With the file included, every free function of the declaring file is a candidate wherever a use of the type stands.
+
+MEMBER-65 The lookup of associated scopes passes through pointers, references and nullables.
+
+MEMBER-66 A generic argument associates its own scopes.
+
+MEMBER-67 For a C++ namespace, the lookup searches every reopening, whichever block holds the record.
+
+MEMBER-68 A C++ type in the global namespace associates no scope, so the lookup does not find a global `operator<<` for the type this way.
+
+MEMBER-69 For operator lookup only, the associated scopes include the scope at file level in which the record is declared.
+
+RATIONALE: An operator is the one thing that a file declares for its types. Without this rule, no other file reaches a free `op *` beside a type at the top level of a file.
+
+MEMBER-70 The candidates are the functions of the name in the associated scopes, without those that member lookup already found.
+
+KS-TYP-0001 states how the sets are combined.
+
+#### 3.1.8 Imported using-declarations
+
+MEMBER-71 A using-declaration at namespace scope in a header makes the name a member of that namespace and of its home.
+
+EXAMPLE: With `namespace std { using ::sqrt; }`, the path `cxx::std::sqrt` finds `::sqrt`.
+
+MEMBER-72 A using-declaration at class scope only merges overloads (see 3.1.2).
+
+MEMBER-73 The compiler does not import a using-declaration at the top level of a header, outside every namespace and class.
+
+### 3.2 Extensions
+
+#### 3.2.1 The types an extension contributes to
+
+MEMBER-74 An extension of a record contributes to the record.
+
+MEMBER-75 An extension with a generic target, such as `extend <T> Vec<T>`, contributes to every implicit instance by name. A later step decides which body runs for an instance.
+
+MEMBER-76 An extension of any other type, such as `extend i32` or `extend [u8]`, contributes to exactly that type.
+
+MEMBER-77 A generic extension of a nullable of a record contributes to every nullable of an instance, and deduction decides the instance.
+
+EXAMPLE: The block `extend <T> [T]?` contributes to every `[X]?`, as `extend <T> [T]` does to every `[X]`.
+
+MEMBER-78 An `extend` block can stand in any file where its target type is visible.
+
+#### 3.2.2 Targets
+
+The five targets of MEMBER-79 to MEMBER-83 are errors at the target. The compiler reports each error once for each block.
+
+MEMBER-79 An extension of a pointer is `SC282E`, generic or not. The rule covers `*T`, `*const T`, `unsafe *T` and a nullable pointer.
+
+RATIONALE: The members of a pointer are those of its pointee, and `->` reaches them.
+
+MEMBER-80 An extension of a function type is `SC283E`. The rule covers `fn(A) -> R` and `unsafe fn`, with a calling convention or without.
+
+MEMBER-81 An extension of a bare type parameter is `SC284E`, because the target matches every type. The rule covers `extend <T> T`, bounded or not, and `extend <T> T?`.
+
+MEMBER-82 An extension of a union is `SC361E`, generic or not. The rule covers a union that an alias names.
+
+MEMBER-83 An extension of a generic fixed array, such as `extend <T> [T; 2]`, is `SC116E`.
+
+MEMBER-84 A container of pointers, as in `extend <T> [*T]`, is a legal target.
+
+MEMBER-85 A nullable is a legal target, as in `extend i32?`, `extend string?`, `extend Foo?`, `extend <T> [T]?` and `extend <T> Box<T>?`.
+
+MEMBER-86 The members of an extension of a nullable are those of the nullable itself: `self` is the `T?`. A call `x.m()` therefore reads no value and is legal whether `x` is null or not.
+
+MEMBER-87 Where both `extend T` and `extend T?` declare `m`, `x.m()` on a `T?` is that of the nullable and `x?.m()` is that of `T`.
+
+MEMBER-88 A program reaches a static of an extension of a nullable through an alias, because `i32?` cannot head a `::` path.
+
+EXAMPLE: With `type OI = i32?`, the call `OI::make()` reaches the static `make` of `extend i32?`.
+
+MEMBER-89 A binary operator in an extension of a nullable is an operator of the nullable itself when all of these hold:
+
+a. The operator is one of `+ - * / % & | ^ << >> < <= > >=`.
+
+b. The program declares the record whose nullable is the target.
+
+c. The extension is not generic.
+
+
+MEMBER-90 For such an operator, `a + b` with `a` of type `Foo?` calls it with the operands as they are and reads no value. The use has no narrowing and no nullness error.
+
+MEMBER-91 When `Foo` has such an operator too, the use on a `Foo?` is `SC384E`, which names both operators.
+
+MEMBER-92 Every other operator in an extension of a nullable is `SC380E` at its declaration. These are the refused operators:
+
+a. Any operator on the nullable of a primitive.
+
+b. Any operator in a generic block.
+
+c. Any operator on the nullable of a vector, a map, a set, a slice or a string.
+
+d. The operators `==`, `!=` and `<=>`.
+
+e. A unary operator or a compound operator.
+
+#### 3.2.3 Statics of a primitive
+
+MEMBER-93 A program reaches a static that an extension gives a primitive as `i32::make()` or `void::make()`.
+
+MEMBER-94 The path is legal when its first `::` step names an extension member that the file sees. Otherwise the path is `R024E`.
+
+#### 3.2.4 Access to the members of the type
+
+MEMBER-95 An extension in the file that declares the type sees the `priv` members of the type.
+
+MEMBER-96 An `impl` extension in the file of the interface sees the public members of the type.
+
+MEMBER-97 An `impl` extension in the file of the interface sees the `prot` members of the type when the module of the type holds that file.
+
+#### 3.2.5 Final extensions
+
+MEMBER-98 An `extend` block with the mark `final` closes its target.
+
+MEMBER-99 In a file that sees a final block, another `extend` block whose target matches the target of the final block is `SC393E`. The rule covers a plain block and an `impl` block.
+
+A file sees a block by the rule of 3.2.6.
+
+MEMBER-100 A final block that is not generic matches only its own type.
+
+MEMBER-101 A generic final block matches every target that unifies with its pattern, the dependent target of a generic block included.
+
+MEMBER-102 The diagnostic `SC393E` stands at the other block, with a note at the final block.
+
+MEMBER-136 A `final class` closes itself: an `extend` block of it is `SC393E`, with a note at the class.
+
+#### 3.2.6 Visibility
+
+MEMBER-103 An extension contributes to the lookup of a translation unit if and only if the translation unit sees the file of the extension.
+
+MEMBER-104 Member lookup, operator lookup, the statics of an extension, associated types and conformance all follow MEMBER-103.
+
+MEMBER-105 A translation unit sees the `extend` blocks of these files:
+
+a. Its own file.
+
+b. Every file that it imports.
+
+c. Every file that an imported file re-exports, transitively, within the limits of MEMBER-107.
+
+d. The file that declares the extended record.
+
+e. The files of the builtin library.
+
+
+An extension that stands beside the declaration of its record thus travels with the record.
+
+MEMBER-106 Every form of an import of the translation unit itself counts, a selective `import m::{x}` and an aliased `import m as n` included.
+
+MEMBER-107 Past the imports of the translation unit itself, only a re-export carries extensions further. These forms re-export:
+
+a. A `pub import`.
+
+b. A `prot import`, when the translation unit is in the module of the file that wrote the import.
+
+
+MEMBER-108 A `priv import` further along the chain carries no extension. A plain `import` is `priv`, so it carries none.
+
+MEMBER-109 An `impl` that arrives only through a private import cannot meet a bound in the translation unit (`SC162E`). The message ends with `is implemented by an extension this file does not import`.
+
+MEMBER-110 The standard library is not implicit: a translation unit sees it through its import, as it sees any other file.
+
+MEMBER-111 The files that pass extensions differ from the files that pass names. A `prot` re-export passes names to any importer, and passes extensions only to a translation unit of the same module.
+
+KS-SYN-0003 1.0-w01 3.6 states the rule for names.
+
+MEMBER-112 A conditional extension passes one more test after MEMBER-103 (see KS-GEN-0002 1.0-w01 3.7). Each path of its condition resolves, in the scope of the asking translation unit, to the declaration that the file of the extension bound.
+
+MEMBER-113 Operator lookup and conformance apply the same test to a conditional extension.
+
+MEMBER-114 The file of a conditional extension sees the block also when the file does not declare the paths of the condition.
+
+MEMBER-115 In that file, a use of the block from outside such a block is `SC343E`.
+
+MEMBER-116 A member that the lookup misses because the file does not declare the path is `R025E` with a note.
+
+EXAMPLE: The note is `an extension of 'string' declares 'cxx_size' only in a file that declares 'cxx::std::string'; this file does not`.
+
+MEMBER-117 A conformance that the compiler misses for the same reason gets the same note.
+
+MEMBER-118 For a member of an extension that the file does not see, the `R025E` carries a note, which names the extension and its file.
+
+EXAMPLE: The note is `an extension of 'Point' in '<file>' declares 'twice'; import it to use it`.
+
+MEMBER-119 When the file of the extension is under the directory of the importer, a fix-it inserts the import after the last import.
+
+MEMBER-120 For an extension in another module, the fix-it imports the module when the module re-exports the file.
+
+MEMBER-121 When the other module does not re-export the file, there is no fix-it, and a note says that the module does not export the file.
+
+MEMBER-122 A generic body reaches members of a type parameter only through its bounds. What an extension contributes there is a conformance.
+
+MEMBER-123 The compiler judges a conformance at an instantiation with the view of the translation unit that instantiates.
+
+### 3.3 Inheritance
+
+MEMBER-124 The compiler decides whether a type is derived from a base on canonical types.
+
+MEMBER-125 Every implicit upcast, the cast `as` and the hint for a downcast use this decision.
+
+MEMBER-126 The bases of an instance are the declared bases of its body with its arguments substituted (see KS-GEN-0002 1.0-w01 3.1).
+
+MEMBER-127 The clause `derives virtual A` makes `A` a virtual base.
+
+MEMBER-128 In an instance, the lookup searches a base that is a type parameter as the record of the argument (see KS-GEN-0002 1.0-w01 3.1.4.2).
+
+MEMBER-129 Outside an instance, the lookup searches a base that is a type parameter as the class of the bound.
+
+MEMBER-130 The lookup distinguishes a class that derives its own parameter by instance, so it searches `M<M<X>>` at both levels.
+
+MEMBER-131 The hiding rule of overload resolution treats a class that derives its own parameter as deriving every class that derives its bound.
+
+A member of the class therefore hides a member with the same signature that the lookup finds through the parameter.
+
+### 3.4 Visibility of a member
+
+MEMBER-132 The visibility of a member is that of the declaration that decides it. This is the declaration that writes a visibility keyword, and otherwise the declaration in the class.
+
+MEMBER-133 An out-of-line definition, `fn C::m`, writes no keyword, so a `pub` in the class makes the method public from every file.
+
+MEMBER-134 A visibility keyword on an out-of-line definition is `R071E`, with a fix-it that removes the keyword. The visibility in the class stands.
+
+MEMBER-135 Notes and fix-its about access point at the declaration in the class.

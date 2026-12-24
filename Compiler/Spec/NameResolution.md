@@ -1,40 +1,127 @@
 # Name resolution
 
-This document covers three steps of Sema: expansion, the surface rewrites that run before any name is bound; verification, the structural checks; and name resolution, the binding of every name head. Their place in the order of phases is in [Pipeline.md](Pipeline.md#compilation-phases).
+Document identifier: KS-SYN-0004
 
-## Expansion
+Issue: 1.0-w01
 
-Expansion rewrites the tree so that verification, name resolution and type resolution see one canonical form. It runs after import resolution. In order:
+Date: 2026-12-23
 
-| Form | Effect |
-|---|---|
-| `@no_warn(CODE, ...)` on a declaration | a warning with one of those codes that the parser or Sema reports inside the declaration is dropped ([Diagnostics.md](Diagnostics.md#policy)) |
-| a primitive's associated constant | becomes a literal ([Primitive limits](#primitive-limits)) |
-| a C macro use `NAME!` | becomes a literal with the macro's value ([C macro uses](#c-macro-uses)) |
-| an allocation attribute | becomes a call of a function of the builtin library ([Allocation attributes](#allocation-attributes)) |
-| `eval if` | is folded when its condition folds, and deferred otherwise ([`eval if`](#eval-if)) |
-| `@set_scoped_allocator(A)` on a function, a block, a class or a struct | opens an allocator scope ([Scoped allocators](#scoped-allocators)) |
-| `__builtin_is_declared<P>()` | becomes `true` or `false` ([Declared-query folding](#declared-query-folding)) |
-| an inline generic bound | joins the `requires` clause ([Bounds](#bounds)) |
+Quality state: draft
 
-### Primitive limits
+Visibility: public
 
-Every `<primitive>::NAME` that is one of the associated constants of a primitive, such as `i32::MAX`, `f64::NAN` or `u8::BITS`, becomes the literal it denotes, with its type fixed as a suffix would fix it. No name lookup is involved: a primitive keyword is in no scope, and every value follows from the type and the target. A generic argument such as `Buf<u8::BITS>` is a value argument. A limit that the type lacks, as in `f8e4m3::INFINITY`, is R024E with a note, and so is a name that is no limit at all. A constant wider than 128 bits is SC232E. The limits are replaced first, so `eval if i32::MAX > N` folds.
+Applicability: kairo 0.3.5 to 0.3.5, all targets
 
-### C macro uses
+Supersedes: none
 
-Every `NAME!` that the preprocessor left as a C macro use becomes an integer literal holding the macro's value, with the macro's C type as its type where no context decides one ([Interop.md](Interop.md#macro-constants)). All uses of a file are decided together, from the headers of the file's own `ffi` imports, before `eval if` folds, so `eval if W! > 8` folds. A use whose macro is no integer constant becomes a literal with no value. Its error is reported where the literal is first read, by expression typing or by constant evaluation, so a use in a discarded branch reports nothing and the error is the only one for the use.
+Author: D. Kartik,
 
-### Allocation attributes
+Kind: language
 
-Each allocation attribute stands for a call of a function of the builtin library's allocation module. A file that writes one needs no import for it. A hand-written call of `create` with no import is still R020E. With no builtin library (`--no-builtins`, or a custom `--builtins-dir` without the module), the call is left to ordinary lookup.
+Page code: NAMERES
 
-The attribute is chosen by its name, by what it is applied to (nothing, a type, a construction or an expression) and by the keyword arguments written: `count:`, `size:`, `new_size:` and `align:` as the form requires, and `in:`, which every form accepts.
+Status: partly implemented (kairo 0.3.5).
+
+## 2 Scope
+
+### 2.1 The three steps and their place in the order of phases
+
+This document covers three steps of semantic analysis:
+
+a. Expansion is the set of surface rewrites that run before any name is bound.
+
+b. Verification is the set of structural checks.
+
+c. Name resolution binds every name head.
+
+KS-TLC-0009 1.0-w01 3.2 places the three steps in the order of phases.
+
+## 3 Requirements
+
+### 3.1 Expansion
+
+#### 3.1.1 Order of expansion
+
+NAMERES-1 Expansion rewrites the tree so that verification, name resolution and type resolution see one canonical form.
+
+NAMERES-2 Expansion runs after import resolution, and takes the forms of table 1 in 3.1.1 in the order of its rows.
+
+TABLE 1. Order of expansion
+
+| Form | Effect | Specified in |
+|---|---|---|
+| `@no_warn(CODE, ...)` on a declaration | drops the warnings with these codes inside the declaration | NAMERES-3 |
+| an associated constant of a primitive | becomes a literal | 3.1.2 |
+| a C macro use `NAME!` | becomes a literal with the value of the macro | 3.1.3 |
+| an allocation attribute | becomes a call of a function of the builtin library | 3.1.4 |
+| `eval if` | is folded when its condition folds, and deferred otherwise | 3.1.6 |
+| `@allocator(A)` on a function, a block, a class or a struct | opens an allocator scope | 3.1.5 |
+| `__builtin_is_declared<P>()` | becomes `true` or `false` | 3.1.7 |
+| an inline generic bound | joins the `requires` clause | 3.1.8 |
+
+NAMERES-3 `@no_warn(CODE, ...)` on a declaration drops each warning with one of the listed codes that the parser or Sema reports inside the declaration.
+
+KS-DIA-0001 1.0-w01 3.4.1 specifies the order of the warning filters.
+
+#### 3.1.2 Primitive limits
+
+NAMERES-4 Every `<primitive>::NAME` that is an associated constant of a primitive becomes the literal it denotes. The type of the literal is fixed, as a suffix fixes it.
+
+EXAMPLE: The paths `i32::MAX`, `f64::NAN` and `u8::BITS` are associated constants.
+
+NAMERES-5 The replacement of a primitive limit does no name lookup. A primitive keyword is in no scope, and every value follows from the type and the target.
+
+NAMERES-6 A generic argument that is a primitive limit, such as `Buf<u8::BITS>`, is a value argument.
+
+NAMERES-7 A limit that the type lacks, as in `f8e4m3::INFINITY`, is `R024E` with a note. A name that is no limit at all is `R024E` as well.
+
+NAMERES-8 The limits of the 256-bit and 512-bit integers are exact, as the limits of every other type are.
+
+NAMERES-9 Primitive limits are replaced before any `eval if` is folded, so `eval if i32::MAX > N` folds.
+
+#### 3.1.3 C macro uses
+
+NAMERES-10 Every `NAME!` that the preprocessor left as a C macro use becomes an integer literal that holds the value of the macro.
+
+NAMERES-11 Where no context decides the type of the literal of a C macro use, the type is the C type of the macro.
+
+KS-FFI-0001 1.0-w01 3.1.11 specifies macro constants.
+
+NAMERES-12 All C macro uses of a file are decided together, from the headers of the `ffi` imports of that file.
+
+NAMERES-13 C macro uses are decided before `eval if` folds, so `eval if W! > 8` folds.
+
+NAMERES-14 A use whose macro is no integer constant becomes a literal with no value. The error is reported where the literal is first read, by expression typing or by constant evaluation.
+
+NAMERES-15 A C macro use in a discarded branch reports nothing. A use that is read reports one error only.
+
+#### 3.1.4 Allocation attributes
+
+NAMERES-16 Each allocation attribute stands for a call of a function of the allocation module of the builtin library. A file that writes one needs no import for it.
+
+NAMERES-17 A call of `create` that a file writes by hand with no import is `R020E`.
+
+NAMERES-18 With no allocation module, the call that an attribute stands for is left to ordinary lookup. This is the case under `--no-builtins`, and under a `--builtins-dir` whose library has no such module.
+
+NAMERES-19 An allocation attribute is chosen by these three things:
+
+a. Its name.
+
+b. What it is applied to: nothing, a type, a construction or an expression.
+
+c. The keyword arguments that the use writes.
+
+
+NAMERES-20 The keyword arguments are `count:`, `size:`, `new_size:` and `align:`, as the form requires, and `in:`, which every form accepts.
+
+NAMERES-21 The call for each form is the one that table 2 lists in 3.1.4. In the table, `T` is the type that the attribute is applied to, and `A` is the type that `in:` gives.
+
+TABLE 2. Allocation attributes
 
 | Form | Without `in:` | With `in:` |
 |---|---|---|
-| `@create T(args)`, `T { f: v }` | `create<T>` | `create_in<T, A>` |
-| `@try_create T(args)` | `try_create<T>` | `try_create_in<T, A>` |
+| `@create T(args)`, `@create T { f: v }` | `__builtin_create_storage<T>` | `__builtin_create_storage_in<T, A>` |
+| `@try_create T(args)`, `@try_create T { f: v }` | `__builtin_try_create_storage<T>` | `__builtin_try_create_storage_in<T, A>` |
 | `@destroy p` | `destroy` | `destroy_with<A>` |
 | `@alloc T` | `alloc_storage<T>` | `alloc_in<T, A>` |
 | `@alloc(count: n) T` | `create_slice<T>` | `create_slice_in<T, A>` |
@@ -44,166 +131,596 @@ The attribute is chosen by its name, by what it is applied to (nothing, a type, 
 | `@free(size: n, align: a) p` | `free_raw` | `free_bytes<A>` |
 | `@resize(size: o, new_size: n, align: a) p` | `resize_raw` | `resize_bytes<A>` |
 | `@resize_in_place(size: o, new_size: n, align: a) p` | `resize_raw_in_place` | `resize_in_place<A>` |
-| `@try_resize_in_place(size: o, new_size: n, align: a) p` | `try_resize_raw_in_place` | `try_resize_in_place<A>` |
 
-`T` is the type the attribute is applied to and `A` the type given by `in:`. The `resize_in_place` forms return a `bool`, and the `try_` forms raise `AllocError`. A construction passes its constructor arguments, or its initializer. The initializer of an enum variant (`@create E::V { f: v }`) is a construction of `E`: the storage is that of the enum, and the result is a `*E`. A variant path elsewhere in a type position is a value argument. The type of the operand does not choose the form: `@free p` for a `*T`, an `Uninitialized<T>` or an `UninitializedSlice<T>` is one form, whose target is an overload set that call typing chooses from ([ExprTyping.md](ExprTyping.md#calls)). A type operand is read from an expression (a name, a `::` path or a generic application); any other type is named through an alias.
+NAMERES-22 The two `@resize_in_place` forms return a `bool`.
 
-A use that matches no form is SC364E for the operand, a positional argument on `@create` or `@destroy` included, and SC365E for the arguments. Any other attribute on an expression is SC116E, and `@set_scoped_allocator` on one is SC143E. `@create<T>(args)` and `@destroy<T>(p)` are SC364E ([Ownership.md](Ownership.md#destruction-and-freeing)).
+NAMERES-23 The call of a construction gives the storage. The object is built in that storage from the constructor arguments or the initialiser.
 
-### Scoped allocators
+NAMERES-24 The initialiser of an enum variant, as in `@create E::V { f: v }`, is a construction of `E`. The storage is that of the enum, and the result is a `*E`.
 
-`@set_scoped_allocator(A)` is expanded after `eval if` is folded, so an `eval if` that drops a declaration drops its attribute too.
+NAMERES-25 A variant path elsewhere in a type position is a value argument.
 
-On a function or a block, an allocator scope over `A` is open from the first statement to every exit. Several attributes on one function or block open one scope each, the last written innermost. An expression-bodied function with a written return type is treated as the block it abbreviates; one without is SC366E. In a constructor the scope opens after the base initializers.
+NAMERES-26 The type of the operand does not choose the form of an allocation attribute.
 
-On a class or a struct, the record holds an arena over `A`. The arena is constructed before the other fields and destroyed after them, so it brackets their construction, their destruction and their member-wise assignment. Each method with a body that is not static, in the record or in an `extend` of it, in any file and generic or not, runs with the arena as its allocator scope. A `@move` constructor first takes the arena of its source; a `@copy` constructor only opens the scope. A derived class does not inherit the attribute.
+EXAMPLE: The form `@free p` is one form for a `*T`, an `Uninitialized<T>` and an `UninitializedSlice<T>`. Its target is an overload set, and call typing chooses from it.
 
-A method that cannot open the scope is an error, so that none allocates outside the arena: an expression body with no written return type is SC366E, a `yield` in the body is SC367E, and a method of an `extend` of a record whose `A` is one of the record's generic parameters is SC116E.
+KS-TYP-0001 1.0-w01 3.1.10 specifies the typing of calls.
 
-### `eval if`
+NAMERES-27 A type operand is read from an expression that is a name, a `::` path or a generic application. Any other type is named through an alias.
 
-An `eval if` whose condition folds is replaced by its taken branch, and the declarations of the other branches are discarded ([Eval.md](Eval.md#eval-if)). This happens before verification and name resolution, which never see an untaken branch, and after import resolution, so a condition can read an imported `eval` constant and the macros of imported headers.
+NAMERES-28 A use that matches no form is `SC364E` when the operand is at fault, and `SC365E` when the arguments are at fault. A positional argument on `@create` or `@destroy` is `SC364E`.
 
-`<` disambiguation in an importer reads the names of every branch, before any fold: a generic declared in any branch makes the name generic, as an overload would.
+NAMERES-29 `@allocator` on an expression is `SC143E`.
 
-A condition that needs a type fact (`sizeof`, `alignof`, a triviality fact, or an `eval` constant whose initializer reads one) is deferred ([Eval.md](Eval.md#deferred-conditions)). Verification, name resolution and type resolution see every branch of a deferred `eval if` until it is decided ([TypeResolution.md](TypeResolution.md#late-eval-if-folding)). A declaration-scope condition that folds at neither point is SC230E; in a function body it is left for the backend to decide.
+KS-TLC-0013 1.0-w01 3.1.1.1 and KS-TLC-0013 1.0-w01 3.1.36 specify the other attributes on an expression.
 
-### Declared-query folding
+NAMERES-30 The spellings `@create<T>(args)` and `@destroy<T>(p)` are `SC364E`.
 
-`__builtin_is_declared<P>()` is the one query whose operand may fail to resolve, so it is recognized by its spelling and answered before name resolution or type resolution meet the path. A function declared with that name is SC341E. The query is answered after `eval if` is folded, so a name that only an untaken branch declares is gone. In the condition of an `eval if` the fold answers it itself, without the declarations it dropped, and waits on branches that are still undecided. Every other call becomes the literal `true` or `false`; in the `requires` clause of an extension it becomes the condition of the extension ([Generics.md](Generics.md#conditional-extensions)).
+KS-MEM-0002 1.0-w01 3.1.16 specifies destruction and freeing.
 
-`P` is a path of plain names, and a template is named bare, as in `cxx::std::vector`. Template arguments, a pointer or array type, or call arguments are SC341E. `P` is looked up from the declaration scopes that enclose the call (the body of a type, module blocks, the file) and then among the file's imports, where the names of a C++ header and `cxx` are. In the `requires` clause of an extension it is also looked up in every C++ header of the build. The locals of a function are not asked. A miss is `false` and never an error.
+#### 3.1.5 Scoped allocators
 
-A type, an alias, a class template, a module or namespace, a function, a variable, an enum variant and a method count, and a primitive keyword is always `true`. A record that is only forward-declared does not count. A name that only a branch of a deferred `eval if` declares counts. The answer is that of the file where the call is written, so a generic or `inline` body carries the answer of its defining file into every file that instantiates or inlines it. The query may stand in a file-scope `eval if`, in an `eval` constant and in a function body. In an `eval if` in the body of a type it is SC342E.
+NAMERES-31 `@allocator(A)` is expanded after `eval if` is folded. An `eval if` that drops a declaration therefore drops its attribute too.
 
-### Bounds
+NAMERES-32 On a function or a block, an allocator scope over `A` is open from the first statement to every exit.
 
-An inline bound, `<T impl I>` or `<T derives B>`, is a conjunct of the `requires` clause of its declaration: after expansion the clause is the one statement of the bounds. This holds for every generic declaration of the file, those inside `module` blocks, visibility groups and `eval` blocks included.
+NAMERES-33 Where one function or block has more than one `@allocator` attribute, each opens a scope. The last one written is the innermost.
 
-## Verification
+NAMERES-34 An expression-bodied function with a written return type is treated as the block it abbreviates. One without a written return type is `SC366E`.
 
-Verification runs structural checks over the expanded tree. They need no names and no types, they rewrite nothing, and they are independent, so all of them run and report. Their errors stop the compiler before name resolution.
+NAMERES-35 In a constructor, the allocator scope opens after the base initialisers.
 
-| Check | Codes |
-|---|---|
-| `break` or `continue` outside a loop, or naming no enclosing label; a nested label that reuses an enclosing one; `break`, `continue`, `return`, `yield` or `panic` that leaves a `finally` body; `finally` outside a function body. `match` is transparent: a `break` in an arm targets the enclosing loop. | SC012E, SC013E, SC014E, SC015W, SC239E |
-| a `catch` arm after a bare `catch` in the statement form; two bare `catch` arms | SC008E, SC240E |
-| every `jump!` names a `label!` in the same function; no label is declared twice | SC006E, SC007E |
-| every alternative of a pattern binds the same names; no name is bound twice in one alternative or in one destructuring | SC010E, SC011E |
-| a declared name that is a C++ keyword (SC004E; a top-level type alias in a library file named `short`, `int`, `long`, `float` or `double` is not), that uses a prefix the compiler reserves (SC017E), or that is the name of a primitive type (SC331E); a name in a pattern that C++ reserves is a warning (SC005W) | SC004E, SC005W, SC017E, SC331E |
-| a bare `module a::b` pin stands where it has a meaning | R064E |
+NAMERES-36 On a class or a struct, the record holds an arena over `A`. The arena is constructed before the other fields and destroyed after them.
 
-The patterns of SC005W are `__x` and `_Upper` on every name, and a plain `_lower` on a declaration that C++ code can name. The name of a primitive type always denotes the type. The reason for the naming rules is interop: every Kairo declaration can be named from C++, so its name has to be one that C++ can spell ([Interop.md](Interop.md)).
+NAMERES-37 The arena of a record brackets the construction, the destruction and the member-wise assignment of the other fields.
 
-Unreachable code is not found here: it needs the types of expressions ([SemanticChecks.md](SemanticChecks.md)).
+NAMERES-38 Each method that has a body and is not static runs with the arena of the object as its allocator scope. This holds for a method of the record and for a method of an `extend` of it. The file of the method and generic parameters make no difference.
 
-## Name resolution
+NAMERES-39 A `@move` constructor first takes the arena of its source. A `@copy` constructor only opens the scope.
 
-Name resolution has two halves: it validates declarations, and then it binds names. Its errors do not stop the compiler at once: type resolution still runs ([Pipeline.md](Pipeline.md#hard-stops)).
+NAMERES-40 A derived class does not inherit `@allocator`.
 
-### Declaration validation
+NAMERES-41 A method of an `@allocator` record that cannot open the scope is an error. The errors are these:
 
-The declarations of one name in one scope are examined together:
+a. `SC366E` is an expression body with no written return type.
 
-- The redeclarations of a type and the blocks of a module are linked into one entity, whose definition stands for it.
-- A redefinition is R029E, and declarations of conflicting kinds are an error.
-- An out-of-line definition is attached to the member it defines. A qualifier segment with generic arguments names the type's own parameters, all of them, in order, each declared again after `fn`; the definition then sees those parameters as a member written in the type does.
+b. `SC367E` is a `yield` in the body.
 
-A record that is named with two of `class`, `struct` and `union` across a forward declaration and its definition is R063E at each forward declaration that disagrees, with a fix-it to the keyword of the definition, or of the first forward declaration when there is no definition. There is no fix-it on a declaration that starts with `final` or `abstract`. The declarations that agree are still linked. A `struct S` or `union U` with no body is a forward declaration, as `class C` is, outside `ffi` too. Two bodies are R029E. A record that is only ever forward-declared is complete nowhere: holding it by value is SC227E.
+c. `SC116E` is a method of an `extend` of a record whose `A` is a generic parameter of the record.
 
-Generic parameters of a declaration and its definition align by position. A type pack aligns only with a type pack, and the two declarations are one function up to the names of their parameters.
 
-Specializations take no part: they are linked during type resolution, on their arguments. Redeclarations of functions are merged there as well ([TypeResolution.md](TypeResolution.md#redeclaration-merging)).
+RATIONALE: No method allocates outside the arena.
 
-Modules reopen. Every `module Foo { }` block is a definition, so a module may have several, where a type may have one. Unqualified lookup treats a module scope as all of its blocks. A type name that two blocks of one module share is judged as one name: a forward declaration in one block is linked to its definition in another. This covers the blocks of one TU.
+#### 3.1.6 `eval if`
 
-A name that is followed by `::` and that is both a module and a function in scope (`import util` beside `import other::util`, or a module beside a C function of the same name) names the module. The same name followed by a call is the function.
+NAMERES-42 An `eval if` whose condition folds is replaced by its taken branch, and the declarations of the other branches are discarded.
 
-Declarations in sibling branches of one deferred `eval if` are never a redefinition of each other.
+KS-SYN-0002 1.0-w01 3.2 specifies `eval if`.
 
-### Binding
+NAMERES-43 The fold of an `eval if` happens before verification and name resolution, which never see an untaken branch.
 
-Every name head is bound to a declaration or to an overload set. The lookup order is:
+NAMERES-44 The fold of an `eval if` happens after import resolution. A condition can read an imported `eval` constant and the macros of imported headers.
 
-1. the locals, innermost first;
-2. the imports written in enclosing blocks, innermost first, for a use after the import ([Imports.md](Imports.md#imports-in-a-block));
-3. the enclosing declaration scopes, outward, and the file's imports;
-4. the target of an enclosing `extend`;
-5. the compiler builtins ([Compiler builtins](#compiler-builtins));
-6. otherwise the name is R020E.
+NAMERES-45 The disambiguation of `<` in an importer reads the names of every branch, before any fold. A generic that any branch declares makes the name generic, as an overload does.
 
-A type's header (its generic parameters and their bounds, its `requires` clause, an extension's target, its inherit and impl lists, an enum's underlying type) is looked up from the scope that encloses the declaration, with the header's own generic parameters in scope. The members of its body are not in scope there, and `Self` in a header is the type. In `extend <E impl Item> X<E> impl Iterator { type Item = E }` the header's `Item` is the enclosing scope's, and the body's `Item` is the alias.
+NAMERES-46 A condition is deferred when it needs one of these type facts:
 
-The redeclarations of one entity count as one declaration. Specializations never compete for a name. A true overload set is bound as a whole, and call typing chooses from it.
+a. `sizeof` or `alignof`.
 
-The locals are: parameters; the generic parameters of the enclosing function or type; statement binders (`for`, `catch`, destructuring, `case var n`, context bindings); `var`s of the body, which are declared after their initializer; and named declarations at statement scope (`fn inner`, `class Local`, `type X`), which are declared before their body, so recursion binds. A C-style `for var i = ...` scopes `i` to the loop.
+b. A triviality fact.
 
-A second `const` of one name in one block rebinds the name; both must be `const`, or it is R029E. A body `var _ = e` or `const _ = e` is a discard: it binds no name, so any number of them share a scope without R029E, and a use of `_` never finds one (R020E when nothing else named `_` is visible). Its value is a local all the same and lives to the end of its scope. A parameter named `_` is a discard by the same rule: it binds no name, so a parameter list may hold any number of them without R029E, and a use of `_` in the body is R020E unless something else named `_` is visible. The parameter is still part of the signature: calls pass an argument for it, and C++ callers see a parameter in its position. A name introduced in a body may hide a visible local of the same name, in its own block or in an outer one. Parameters and the binders of the function share the outermost block of the body: a `var` or `const` there with the name of a parameter is R029E. Every binder is declared after the expression it is bound from, so `const (a, b) = (b, a)` reads the old `a` and `b`, and `for xs in xs` iterates the outer `xs`.
+c. An `eval` constant whose initialiser reads one.
 
-`Self` in expression position is bound to the declaration of the enclosing type body: the record, or the extension.
 
-An unqualified miss is a miss in every TU, including one that imports C or C++ headers: an `ffi` import brings real declarations ([Interop.md](Interop.md)).
+NAMERES-47 Verification, name resolution and type resolution see every branch of a deferred `eval if` until it is decided.
 
-Pattern heads are uses of names. A bare identifier in a pattern is never a binder, since binders are written `var x` or `const x`. The heads of `case MAX`, `case Color::Red` and `case Point(...)` are bound like any other expression, and a bare head that misses is R020E; its note suggests `var n`. The alternatives of an arm, or of an `A | B` pattern, share their binders: the first alternative declares, and a later binder of the same name denotes that declaration.
+KS-SYN-0002 1.0-w01 3.2.3 specifies deferred conditions, and KS-TYP-0005 1.0-w01 3.3 specifies the late fold.
 
-A use of a name that more than one branch of a deferred `eval if` declares is bound to all of those declarations until the `eval if` is decided, and then to the survivor.
+NAMERES-48 A condition at declaration scope that folds neither in expansion nor in the late fold is `SC230E`.
 
-Name resolution does not bind the steps of a member chain ([MemberLookup.md](MemberLookup.md)), the head of a `.Variant` pattern, which is bound against the enum of the scrutinee, the field names of a named initializer, or the arguments of an attribute.
+NAMERES-49 In a function body, a condition that does not fold is left for the backend to decide.
 
-When name resolution ends, every name head that can be reached is bound to a declaration or to an overload set, or is marked as already reported.
+#### 3.1.7 Declared-query folding
 
-### Suggestions
+NAMERES-50 `__builtin_is_declared<P>()` is the one query whose operand can fail to resolve. It is recognised by its spelling, and answered before name resolution or type resolution meets the path.
 
-A lookup that fails with R020E (a name), R021E (a type), R025E (a member), R015E (a name a selective import does not find) or R011E (an import path that resolves to no file) is followed by R078N when a candidate is close enough. The candidates are the names visible at the failed lookup, the members of the receiver for a member access, and the files beside the import path for an import.
+NAMERES-51 A function that is declared with the name `__builtin_is_declared` is `SC341E`.
 
-A candidate is close enough when it differs from the written name only in case or underscores, or is at most a third of the name's length in edits away (at least one edit; a name of one letter matches only by case). An edit is an insertion, a deletion, a substitution or a swap of two adjacent characters. Candidates are ranked by, in order: whether a function's parameters fit the call's argument count, the number of edits, and the distance of the scope that declares it.
+NAMERES-52 The query is answered after `eval if` is folded, so a name that only an untaken branch declares is gone.
 
-One clear winner is named in the note with a fix-it that replaces the written name, and a note at its declaration. When several candidates tie, the note lists up to three and carries no fix-it. A better-ranked candidate that the file cannot see (a `priv` member, a file-private function) is named with the reason it is not accessible, and is not offered as a replacement. A private name of a library (builtin, std, os) is never suggested. An exact match in a file of the program that this file reaches only through another file's import is named with a fix-it that adds the `import`.
+NAMERES-53 In the condition of an `eval if`, the fold answers the query itself. It answers without the declarations that it dropped, and waits on branches that are still undecided.
 
-### Out-of-line bodies of imported members
+NAMERES-54 Every other call of the query becomes the literal `true` or `false`. In the `requires` clause of an extension it becomes the condition of the extension.
 
-An out-of-line body whose owner comes from a C++ header, such as `fn S::g` in a Kairo file with `S` declared in the header, is looked up as C++ looks up a member body: the locals; then the owner and its enclosing namespaces, stopping before the file scope of the header and never reading the header's imports; then the scope in which the definition is written. Type heads in such a body follow the same order.
+KS-GEN-0002 1.0-w01 3.7 specifies conditional extensions.
 
-## Lookup rules
+NAMERES-55 `P` is a path of plain names, in which a template is named bare, as in `cxx::std::vector`. Template arguments, a pointer or array type, and call arguments are `SC341E`.
 
-### The explicit-qualifier rule
+NAMERES-56 `P` is looked up from the declaration scopes that enclose the call: the body of a type, module blocks and the file. It is then looked up among the imports of the file, where the names of a C++ header and `cxx` are.
 
-Kairo has no implicit `this->`. A name that a type scope answers, used inside a function or closure body, is a member access with its qualifier left off, and is R049E: the qualifier is `self.` for an instance member and `Self::`, or the name of the type, for a static one. The exception is a name that denotes a scope (a nested type, a type alias, a nested module), because naming a type is not an access through an object: `Nested { .. }` inside a method means `Self::Nested` and is legal.
+NAMERES-57 In the `requires` clause of an extension, `P` is also looked up in every C++ header of the build.
 
-A member hit does not end the lookup. Since a bare name never denotes a member, lookup continues outward past the type scope, to the enclosing namespaces and the file's imports, so a method named `open` can call the imported C function `open`. R049E is reported only when nothing outside answers. Field defaults and the values of enum variants are looked up in the scope of the type body.
+NAMERES-58 The query does not ask the locals of a function.
 
-### Rooted type paths
+NAMERES-59 A miss of the query is `false` and never an error.
 
-The type path of a bound may be rooted, `::m::I`, as an expression path may (`::m::f()`). The head is then looked up from the file only: no generic parameter, local type or member of an `extend` target can be it. Inside `module m`, `impl I` is `m::I` and `impl ::I` is the file's `I`. Only a bound takes a rooted path: the `impl` or `derives` bound of a generic parameter (`fn <T impl ::m::I>`), an inherit list (`class D derives ::m::Base`) and a `requires` constraint (`requires T impl ::m::I`). Elsewhere, as in `var v: ::m::P`, it is S053E.
+NAMERES-60 These count as declared:
 
-### Unqualified member types
+a. A type, an alias and a class template.
 
-A bare nested type, type alias or associated type of the record that `Self` denotes at the use is legal and is warned, SC243W, with a fix-it that inserts `Self::`: nothing at the use says the name is a member. The warning is given once per use, in expression position (`Node { .. }`, `Node::make()`) and in type position, and it does not change what the name is bound to. It applies in any body, so a field type or a method signature in the class body is warned too.
+b. A module or a namespace.
 
-Only the innermost `Self` counts. A sibling of an enclosing type seen from a nested one, the type's own name, an inherited nested type and a nested module are not warned. An inherited nested type written bare in a derived class is not in scope at all: in type position it is R021E ("'Inner' is not a member of 'D'; 'B::Inner' is"), with a fix-it that inserts the qualifier of the base, and in expression position it is R020E. `B::Inner`, `D::Inner` and `Self::Inner` all name it.
+c. A function, a variable and a method.
 
-### Compiler builtins
+d. An enum variant.
 
-A name that the backend knows as a builtin, such as `__builtin_expect` or `__builtin_popcount`, is a foreign function that a file does not have to import.
 
-- A builtin is bound only when every other lookup misses, so a declaration of the same name always wins. It is never reachable through a qualified name or an import.
-- Library builtins (`printf`, `memcpy`) and builtins that depend on a header are not taken: they miss, and resolve through their header. Their `__builtin_` forms, such as `__builtin_memcpy`, are taken.
-- A builtin that Kairo cannot type (one that the backend checks per call, one with no prototype, one whose type only a header declares, one with more than 32 parameters, or one with a parameter or a return type that Kairo cannot express) is R057E at the use.
-- A builtin can be called and nothing else: using one as a value is SC109E. An argument in a position that must be an integer constant is checked at the Kairo argument (SC108E); what counts is an integer, `bool` or `char` literal, `sizeof`, `alignof`, a type-trait test, any of those under unary `-`, `+`, `~` or `!`, and a cast of one to an integer or `bool` type.
+NAMERES-61 For the query, a primitive keyword is always `true`.
 
-### The builtin library
+NAMERES-62 A record that is only forward-declared does not count as declared.
 
-The compiler ships a library root named `builtin`, installed with the toolchain; `--builtins-dir` names another. Every TU outside that root imports it as if by `import builtin::*`. `--no-builtins` leaves the import out and keeps the library out of the build; `--freestanding` keeps both. `--prelude <file>` replaces the import with that file, and then nothing below is loaded on demand. The declarations that the compiler itself relies on, the lang items (the library's string, slice and vector types, the allocation functions and others), are found in the library's own files, never by a lookup from the TU that uses them ([Pipeline.md](Pipeline.md#invariants), invariant 22).
+NAMERES-63 A name that only a branch of a deferred `eval if` declares counts as declared.
 
-Some parts of the library are not part of that import and are loaded for the files that use them:
+NAMERES-64 The answer of the query is that of the file where the call is written. A generic or `inline` body carries the answer of its defining file into every file that instantiates or inlines it.
 
-- the allocation module, for a file that writes an allocation attribute;
-- the `f256` and `f512` types, for a file that spells the type keyword, a literal with its suffix, or the class name (`F256`, `F512`);
-- the methods of `f128`, for a file that spells `f128` or a literal with its suffix;
-- the `f8e4m3` and `f8e5m2` types, which come from the standard library, for a file that spells either keyword or their class names.
+NAMERES-65 The query can stand in a file-scope `eval if`, in an `eval` constant and in a function body. In an `eval if` in the body of a type it is `SC342E`.
 
-The test is the spelling in the file; a class name counts when it does not follow `::` or `.`. A macro that expands to the keyword is not seen: such a file needs the type spelled. A file that only receives an `f128` value and never spells the type has no methods on it.
+#### 3.1.8 Bounds
 
-### Operators on builtin records
+NAMERES-66 An inline bound, `<T impl I>` or `<T derives B>`, is a conjunct of the `requires` clause of its declaration. After expansion, the clause is the one statement of the bounds.
 
-Operators on the builtin records (`[T]`, `{T}`, `{K: V}`, `[T;]`, `string`) resolve as those of any record do ([ExprTyping.md](ExprTyping.md)).
+NAMERES-67 Every generic declaration of the file has its inline bounds joined to its clause. Declarations inside `module` blocks, visibility groups and `eval` blocks are included.
+
+### 3.2 Verification
+
+NAMERES-68 Verification runs structural checks over the expanded tree. The checks need no names and no types, and they rewrite nothing.
+
+NAMERES-69 The checks of verification are independent, so all of them run and report.
+
+NAMERES-70 The errors of verification stop the compiler before name resolution.
+
+NAMERES-71 Verification makes the checks that table 3 lists in 3.2.
+
+TABLE 3. Verification
+
+| Subject | What is reported | Codes |
+|---|---|---|
+| `break`, `continue` | names no enclosing label, or stands outside a loop | `SC012E`, `SC013E` |
+| a nested label | reuses the name of an enclosing label | `SC015W` |
+| a `finally` body | `break`, `continue`, `return`, `yield` or `panic` leaves it | `SC014E` |
+| `finally` | stands outside a function body | `SC239E` |
+| `catch` arms, statement form | two bare `catch` arms, or an arm after a bare `catch` | `SC008E`, `SC240E` |
+| `jump!` | names no `label!` of the same function | `SC006E` |
+| `label!` | is declared twice | `SC007E` |
+| one alternative or one destructuring | binds a name twice | `SC010E` |
+| the alternatives of a pattern | do not bind the same names | `SC011E` |
+| a declared name | is a C++ keyword | `SC004E` |
+| a declared name | uses a prefix that the compiler reserves | `SC017E` |
+| a declared name | is the name of a primitive type | `SC331E`, or `S047E` for a function |
+| a declared name | has a pattern that C++ reserves | `SC005W` |
+| a bare `module a::b` pin | stands where it has no meaning | `R064E` |
+
+NAMERES-72 For the check of `break`, `match` is transparent: a `break` in an arm targets the enclosing loop.
+
+NAMERES-73 In a library file, a top-level type alias named `short`, `int`, `long`, `float` or `double` is not `SC004E`.
+
+NAMERES-74 The errors `SC004E`, `SC017E` and `SC331E` for a declared name are also given when a macro makes the name.
+
+NAMERES-75 The patterns of `SC005W` are `__x` and `_Upper` on every name, and a plain `_lower` on a declaration that C++ code can name.
+
+NAMERES-76 The name of a primitive type always denotes the type.
+
+RATIONALE: Every Kairo declaration can be named from C++, so its name is one that C++ can spell. KS-FFI-0001 1.0-w01 3.3.3 specifies the names that C++ sees.
+
+NAMERES-77 Verification does not find unreachable code, because that check needs the types of expressions.
+
+KS-TLC-0013 1.0-w01 3.1 specifies the check for unreachable code.
+
+### 3.3 Name resolution
+
+#### 3.3.1 The two halves of name resolution
+
+NAMERES-78 Name resolution has two halves: it validates declarations, and then it binds names.
+
+NAMERES-79 The errors of name resolution do not stop the compiler at once, and type resolution still runs.
+
+KS-TLC-0009 1.0-w01 3.3.1 specifies the points where the compiler stops.
+
+#### 3.3.2 Declaration validation
+
+NAMERES-80 Declaration validation examines the declarations of one name in one scope together.
+
+NAMERES-81 The redeclarations of a type, and the blocks of a module, are linked into one entity. The definition of the entity stands for it.
+
+NAMERES-82 A redefinition is `R029E`. Declarations of conflicting kinds are an error.
+
+NAMERES-83 An out-of-line definition is attached to the member that it defines.
+
+NAMERES-84 A segment of the qualifier of an out-of-line definition can have generic arguments. Those arguments name the parameters of the type: all of them, in order, each declared again after `fn`.
+
+NAMERES-85 A definition with the arguments of NAMERES-84 sees the parameters of the type as a member written in the type does.
+
+NAMERES-86 A forward declaration and a definition that name one record with two of `class`, `struct` and `union` are `R063E`. The error is at each forward declaration that disagrees.
+
+NAMERES-87 The fix-it of NAMERES-86 gives the keyword of the definition. With no definition, it gives the keyword of the first forward declaration.
+
+NAMERES-88 The error of NAMERES-86 has no fix-it on a declaration that starts with `final` or `abstract`.
+
+NAMERES-89 In a case of NAMERES-86, the declarations that agree are still linked.
+
+NAMERES-90 A `struct S` or a `union U` with no body is a forward declaration, as `class C` is. This holds outside `ffi` as well. Two bodies are `R029E`.
+
+NAMERES-91 A record that is only ever forward-declared is complete nowhere. Holding it by value is `SC227E`.
+
+NAMERES-92 The generic parameters of a declaration and of its definition align by position, and a type pack aligns only with a type pack. The two declarations are one function up to the names of their parameters.
+
+NAMERES-93 Declaration validation leaves out specialisations. Type resolution links them, on their arguments.
+
+NAMERES-94 Type resolution merges the redeclarations of functions.
+
+KS-TYP-0005 1.0-w01 3.2 specifies redeclaration merging.
+
+NAMERES-95 Modules reopen. Every `module Foo { }` block is a definition, so a module can have more than one definition, where a type can have one.
+
+NAMERES-96 Unqualified lookup treats a module scope as all of its blocks.
+
+NAMERES-97 A type name that two blocks of one module share is judged as one name. A forward declaration in one block is linked to its definition in another block of the same translation unit.
+
+NAMERES-98 Declarations in sibling branches of one deferred `eval if` are never a redefinition of each other.
+
+#### 3.3.3 Binding
+
+##### 3.3.3.1 Lookup order
+
+NAMERES-99 Name resolution binds every name head to a declaration or to an overload set.
+
+NAMERES-100 The lookup of an unqualified name goes through these in order:
+
+a. The locals, innermost first.
+
+b. The imports written in enclosing blocks, innermost first, for a use after the import.
+
+c. The enclosing declaration scopes, outward, and the imports of the file.
+
+d. The target of an enclosing `extend`.
+
+e. The compiler builtins of 3.4.4.
+
+
+KS-SYN-0003 1.0-w01 3.4.6 specifies the imports in a block.
+
+NAMERES-101 A name that no step of NAMERES-100 finds is `R020E`.
+
+NAMERES-102 An unqualified miss is a miss in every translation unit, including one that imports C or C++ headers.
+
+RATIONALE: An `ffi` import brings real declarations. KS-FFI-0001 1.0-w01 3.1 specifies such imports.
+
+##### 3.3.3.2 A name that is both a module and a function
+
+NAMERES-103 A name in scope that is both a module and a function names the module when `::` follows it. The same name followed by a call is the function.
+
+EXAMPLE: The imports `import util` and `import other::util` can give one name both meanings. So can a module beside a C function of the same name.
+
+##### 3.3.3.3 The header of a type, and `Self`
+
+NAMERES-104 These are the header of a type:
+
+a. The generic parameters and their bounds.
+
+b. The `requires` clause.
+
+c. The target of an extension.
+
+d. The inherit and impl lists.
+
+e. The underlying type of an enum.
+
+
+NAMERES-105 The header of a type is looked up from the scope that encloses the declaration, with the generic parameters of the header in scope. The members of the body are not in scope there.
+
+NAMERES-106 In the header of a type, `Self` is the type.
+
+EXAMPLE: In `extend <E impl Item> X<E> impl Iterator { type Item = E }`, the `Item` of the header is that of the enclosing scope. The `Item` of the body is the alias.
+
+NAMERES-107 In an expression, `Self` is bound to the declaration of the enclosing type body: the record, or the extension.
+
+##### 3.3.3.4 Redeclarations and an overload set
+
+NAMERES-108 The redeclarations of one entity count as one declaration.
+
+NAMERES-109 Specialisations never compete for a name.
+
+NAMERES-110 An overload set of distinct functions is bound as a whole, and call typing chooses from it.
+
+##### 3.3.3.5 Locals
+
+NAMERES-111 The locals are these:
+
+a. Parameters.
+
+b. The generic parameters of the enclosing function or type.
+
+c. Statement binders: `for`, `catch`, destructuring, `case var n` and context bindings.
+
+d. Each `var` of the body, which is declared after its initialiser.
+
+e. Named declarations at statement scope, such as `fn inner`, `class Local` and `type X`.
+
+
+NAMERES-112 A named declaration at statement scope is declared before its body, so recursion binds.
+
+NAMERES-113 A C-style `for var i = ...` scopes `i` to the loop.
+
+NAMERES-114 A second `const` of one name in one block rebinds the name. When one of the two is not `const`, the second is `R029E`.
+
+NAMERES-115 A body `var _ = e` or `const _ = e` is a discard. It binds no name, so any number of discards share a scope without `R029E`.
+
+NAMERES-116 A use of `_` never finds a discard. With nothing else named `_` visible, it is `R020E`.
+
+NAMERES-117 The value of a discard is a local and lives to the end of its scope.
+
+NAMERES-118 A parameter named `_` is a discard and binds no name. A parameter list can have any number of them without `R029E`.
+
+NAMERES-119 A use of `_` in the body of a function with a discard parameter is `R020E`, unless something else named `_` is visible.
+
+NAMERES-120 A discard parameter is part of the signature. Calls pass an argument for it, and C++ callers see a parameter in its position.
+
+NAMERES-121 A name that a body introduces can hide a visible local of the same name, in its own block or in an outer one.
+
+NAMERES-122 Parameters and the binders of the function share the outermost block of the body. A `var` or `const` there with the name of a parameter is `R029E`.
+
+NAMERES-123 Every binder is declared after the expression that it is bound from.
+
+EXAMPLE: The binding `const (a, b) = (b, a)` reads the old `a` and `b`. The loop `for xs in xs` iterates over the outer `xs`.
+
+##### 3.3.3.6 Names in a pattern
+
+NAMERES-124 The heads of patterns are uses of names. A bare identifier in a pattern is never a binder, because a binder is written `var x` or `const x`.
+
+NAMERES-125 The heads of `case MAX`, `case Color::Red` and `case Point(...)` are bound as any other expression is.
+
+NAMERES-126 A bare head that misses is `R020E`. Its note suggests `var n`.
+
+NAMERES-127 The alternatives of an arm, or of an `A | B` pattern, share their binders. The first alternative declares a binder, and a later binder of the same name denotes that declaration.
+
+##### 3.3.3.7 Names that the branches of a deferred `eval if` declare
+
+NAMERES-128 More than one branch of a deferred `eval if` can declare one name. A use of that name is bound to all of those declarations until the `eval if` is decided, and then to the survivor.
+
+##### 3.3.3.8 What is bound when name resolution ends
+
+NAMERES-129 Name resolution does not bind these:
+
+a. The steps of a member chain.
+
+b. The head of a `.Variant` pattern, which is bound against the enum of the scrutinee.
+
+c. The field names of a named initialiser.
+
+d. The arguments of an attribute.
+
+
+KS-TYP-0008 1.0-w01 3.1 specifies the lookup of a member step.
+
+NAMERES-130 When name resolution ends, every reachable name head is bound to a declaration or to an overload set, or is marked as already reported.
+
+#### 3.3.4 Suggestions
+
+NAMERES-131 A failed lookup is followed by `R078N` when a candidate is close enough. The failures are these:
+
+a. `R020E`, a name.
+
+b. `R021E`, a type.
+
+c. `R025E`, a member.
+
+d. `R015E`, a name that a selective import does not find.
+
+e. `R011E`, an import path that resolves to no file.
+
+
+NAMERES-132 The candidates of NAMERES-131 are these:
+
+a. The names that are visible at the failed lookup.
+
+b. For a member access, the members of the receiver.
+
+c. For an import, the files beside the import path.
+
+
+NAMERES-133 A candidate is close enough in either of these cases:
+
+a. It differs from the written name only in case or underscores.
+
+b. The number of edits between the two names is within the limit of NAMERES-134.
+
+
+NAMERES-134 The limit on edits is a third of the length of the written name, and at least one edit.
+
+NAMERES-135 A name of one letter matches only by case.
+
+NAMERES-136 For a suggestion, an edit is an insertion, a deletion, a substitution or a swap of two adjacent characters.
+
+NAMERES-137 Candidates are ranked by these, in order:
+
+a. Whether the parameters of a function fit the argument count of the call.
+
+b. The number of edits.
+
+c. The distance of the scope that declares the candidate.
+
+
+NAMERES-138 One clear winner is named in the note, with a fix-it that replaces the written name and a note at its declaration.
+
+NAMERES-139 When candidates tie, the note lists up to three of them and has no fix-it.
+
+NAMERES-140 A better-ranked candidate that the file cannot see is named with the reason why it is not accessible, and is not offered as a replacement. A `priv` member and a file-private function are such candidates.
+
+NAMERES-141 A private name of a library, which is builtin, std or os, is never suggested.
+
+NAMERES-142 An exact match can stand in a file of the program that the current file reaches only through the import of another file. Such a match is named with a fix-it that adds the `import`.
+
+#### 3.3.5 Out-of-line bodies of imported members
+
+NAMERES-143 An out-of-line body whose owner comes from a C++ header is looked up in these places, in order:
+
+a. The locals.
+
+b. The owner and its enclosing namespaces, up to but not including the file scope of the header.
+
+c. The scope in which the definition is written.
+
+
+EXAMPLE: The body of `fn S::g` in a Kairo file is such a body when a header declares `S`.
+
+NAMERES-144 The lookup of NAMERES-143 never reads the imports of the header.
+
+NAMERES-145 The type heads in a body of NAMERES-143 follow the same order.
+
+### 3.4 Lookup rules
+
+#### 3.4.1 The explicit-qualifier rule
+
+NAMERES-146 Kairo has no implicit receiver. A name in the body of a function or closure can be one that a type scope answers. It is then a member access with its qualifier left off, and is `R049E`.
+
+NAMERES-147 The qualifier that NAMERES-146 asks for is `self.` for an instance member. For a static member it is `Self::`, or the name of the type.
+
+NAMERES-148 A name that denotes a scope is an exception to NAMERES-146. A nested type, a type alias and a nested module are such names.
+
+EXAMPLE: The expression `Nested { .. }` inside a method means `Self::Nested` and is legal.
+
+RATIONALE: Naming a type is not an access through an object.
+
+NAMERES-149 A member hit does not end the lookup. The lookup continues outward past the type scope, to the enclosing namespaces and the imports of the file.
+
+EXAMPLE: A method named `open` can call the imported C function `open`.
+
+NAMERES-150 `R049E` is reported only when nothing outside the type answers.
+
+NAMERES-151 Field defaults and the values of enum variants are looked up in the scope of the type body.
+
+#### 3.4.2 Rooted type paths
+
+NAMERES-152 The type path of a bound can be rooted, as in `::m::I`. The head is then looked up from the file only. No generic parameter, local type or member of an `extend` target can be the head.
+
+EXAMPLE: Inside `module m`, `impl I` is `m::I` and `impl ::I` is the `I` of the file.
+
+NAMERES-153 An expression path can be rooted in the same way, as in `::m::f()`.
+
+NAMERES-154 A rooted type path is accepted only in a bound, which is one of these:
+
+a. The `impl` or `derives` bound of a generic parameter, as in `fn <T impl ::m::I>`.
+
+b. An inherit list, as in `class D derives ::m::Base`.
+
+c. A `requires` constraint, as in `requires T impl ::m::I`.
+
+
+NAMERES-155 A rooted type path elsewhere, as in `var v: ::m::P`, is `S053E`.
+
+#### 3.4.3 Unqualified member types
+
+NAMERES-156 A bare nested type, type alias or associated type of the record that `Self` denotes at the use is legal. It is warned, `SC243W`, with a fix-it that inserts `Self::`.
+
+RATIONALE: Nothing at the use says that the name is a member.
+
+NAMERES-157 The warning of NAMERES-156 is given once for each use, in expression position and in type position. It does not change what the name is bound to.
+
+EXAMPLE: The uses `Node { .. }` and `Node::make()` are in expression position.
+
+NAMERES-158 The warning of NAMERES-156 applies in any body, so a field type or a method signature in the class body is warned too.
+
+NAMERES-159 Only the innermost `Self` counts for NAMERES-156. These are not warned:
+
+a. A sibling of an enclosing type that a nested type uses.
+
+b. The name of the type itself.
+
+c. An inherited nested type.
+
+d. A nested module.
+
+
+NAMERES-160 An inherited nested type that is written bare in a derived class is not in scope.
+
+NAMERES-161 In type position, the use of NAMERES-160 is `R021E`, `'Inner' is not a member of 'D'; 'B::Inner' is`. Its fix-it inserts the qualifier of the base.
+
+NAMERES-162 In expression position, the use of NAMERES-160 is `R020E`.
+
+NAMERES-163 For a type `Inner` of a base `B` of `D`, the paths `B::Inner`, `D::Inner` and `Self::Inner` all name it.
+
+#### 3.4.4 Compiler builtins
+
+NAMERES-164 A name that the backend knows as a builtin, such as `__builtin_expect` or `__builtin_popcount`, is a foreign function. A file does not import it.
+
+NAMERES-165 A builtin is bound only when every other lookup misses, so a declaration of the same name always wins.
+
+NAMERES-166 A builtin is never reachable through a qualified name or an import.
+
+NAMERES-167 Library builtins, such as `printf` and `memcpy`, are not bound this way, and neither are builtins that depend on a header. They miss, and resolve through their header.
+
+NAMERES-168 The `__builtin_` form of a library builtin, such as `__builtin_memcpy`, is bound.
+
+NAMERES-169 A builtin that Kairo cannot type is `R057E` at the use. Kairo cannot type these:
+
+a. A builtin that the backend checks per call.
+
+b. A builtin with no prototype.
+
+c. A builtin whose type only a header declares.
+
+d. A builtin with more than 32 parameters.
+
+e. A builtin with a parameter or a return type that Kairo cannot express.
+
+
+NAMERES-170 A builtin can be called and nothing else. A use of one as a value is `SC109E`.
+
+NAMERES-171 An argument in a position that takes an integer constant is checked at the Kairo argument, and any other argument there is `SC108E`. These count as constants:
+
+a. An integer, `bool` or `char` literal.
+
+b. `sizeof`, `alignof` and a type-trait test.
+
+c. Any of these under unary `-`, `+`, `~` or `!`.
+
+d. A cast of any of these to an integer or `bool` type.
+
+e. Integer arithmetic on any of these, such as `8 * alignof T`.
+
+#### 3.4.5 The builtin library
+
+NAMERES-172 The compiler ships a library root named `builtin`, which is installed with the toolchain. `--builtins-dir` names another root.
+
+NAMERES-173 Every translation unit outside the `builtin` root imports it as if by `import builtin::*`.
+
+NAMERES-174 `--no-builtins` leaves the import of NAMERES-173 out and keeps the library out of the build. `--freestanding` keeps both.
+
+NAMERES-175 `--prelude <file>` replaces the import of NAMERES-173 with that file. The parts of NAMERES-178 are then not loaded.
+
+NAMERES-176 The lang items are the declarations that the compiler itself relies on. The string, slice and vector types of the library and its allocation functions are among them.
+
+NAMERES-177 The lang items are found in the files of the library, never by a lookup from the translation unit that uses them. PIPELINE-76 states how they arrive (see KS-TLC-0009 1.0-w01 3.4).
+
+NAMERES-178 Some parts of the library are not part of the import of NAMERES-173 and are loaded for the files that use them. The parts are these:
+
+a. The allocation module, for a file that writes an allocation attribute.
+
+b. The `f256` and `f512` types, for a file that spells the keyword, a literal with its suffix, `F256` or `F512`.
+
+c. The methods of `f128`, for a file that spells `f128` or a literal with its suffix.
+
+d. The `f8e4m3` and `f8e5m2` types, for a file that spells either keyword or the class name of either.
+
+
+NAMERES-179 The test of NAMERES-178 is the spelling in the file. A class name counts when it does not follow `::` or `.`.
+
+NAMERES-180 The test of NAMERES-178 does not see a macro that expands to the keyword. The type is then available only when the file also spells it.
+
+NAMERES-181 A file that only receives an `f128` value and never spells the type has no methods on it.
+
+#### 3.4.6 Operators on builtin records
+
+NAMERES-182 Operators on the builtin records `[T]`, `{T}`, `{K: V}`, `[T;]` and `string` resolve as those of any record do.
+
+KS-TYP-0001 1.0-w01 3.1.15 specifies the operators on builtin records.

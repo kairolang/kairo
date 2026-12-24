@@ -1,8 +1,50 @@
 # Kairo compiler specification
 
-This directory specifies the design of the Kairo compiler: what each phase consumes and produces and the invariants between the phases, the rules and edge cases of semantic analysis, the core that a checked program is lowered to, what C++ code sees of a Kairo declaration, and the formats and command lines that other tools read or write. What a Kairo program means is defined by the [language reference](#language-reference); where the two disagree, the language reference states the intended behaviour and the disagreement is a defect.
+Document identifier: KS-TLC-0011
 
-## Pipeline
+Issue: 1.0-w01
+
+Date: 2026-12-23
+
+Quality state: draft
+
+Visibility: public
+
+Applicability: kairo 0.3.5 to 0.3.5, all targets
+
+Supersedes: none
+
+Author: D. Kartik,
+
+Kind: toolchain
+
+Page code: SPECINDEX
+
+Status: partly implemented (kairo 0.3.5).
+
+## 2 Scope
+
+### 2.1 What this directory specifies
+
+This directory specifies the design of the Kairo compiler. The specification covers these subjects:
+
+a. What each phase consumes and produces, and the invariants between the phases.
+
+b. The rules and edge cases of semantic analysis.
+
+c. The core that a checked program is lowered to.
+
+d. What C++ code sees of a Kairo declaration.
+
+e. The formats and command lines that other tools read or write.
+
+The language reference (see 3.3) defines what a Kairo program means. Where this specification and the language reference disagree, the language reference states the intended behaviour, and the disagreement is a defect.
+
+## 3 Requirements
+
+### 3.1 Pipeline
+
+The diagram shows the phases of the compiler in their order, and beside each phase the page that specifies it.
 
 ```text
 source (.k)
@@ -22,97 +64,124 @@ source (.k)
   -> link                           Linking.md
 ```
 
-The order of the phases and the invariants between them are specified in [Pipeline.md](Pipeline.md).
+KS-TLC-0009 specifies the order of the phases and the invariants between them.
 
-## Documents
+### 3.2 Documents
 
-### Front end
+#### 3.2.1 Front end
 
-| Document | Contents |
-|---|---|
-| [Pipeline.md](Pipeline.md) | Compilation phases, phase barriers, invariants |
-| [Lexing.md](Lexing.md) | Source files, tokens, keywords, literals, the preprocessor, macros |
-| [Parsing.md](Parsing.md) | Statement ends, the two passes, disambiguation, error recovery |
-| [Grammar.ebnf](Grammar.ebnf) | The grammar in EBNF, generated from the tree-sitter grammar |
+Table 1 lists the documents on the front end. The table names each document by its file, without the suffix `.md`.
 
-### Semantic analysis
+TABLE 1. Front end
 
 | Document | Contents |
 |---|---|
-| [Imports.md](Imports.md) | Import forms, path resolution, overlays, re-exports, module pinning |
-| [NameResolution.md](NameResolution.md) | Expansion, verification, name resolution, lookup rules |
-| [MemberLookup.md](MemberLookup.md) | Member lookup, extensions, inheritance |
-| [TypeResolution.md](TypeResolution.md) | Type resolution, redeclaration merging, the late folding of `eval if`, chain binding |
-| [ExprTyping.md](ExprTyping.md) | Expression typing, conversions, overload resolution |
-| [SemanticChecks.md](SemanticChecks.md) | The typed checks and effect propagation |
-| [Ownership.md](Ownership.md) | Copy and move, move-only types, safe pointers |
-| [Generics.md](Generics.md) | The instantiation model, specializations, instances, generics across modules |
-| [Interfaces.md](Interfaces.md) | Conformance, interface algebra, associated types |
+| `Pipeline` (KS-TLC-0009) | Compilation phases, phase barriers, invariants |
+| `Lexing` (KS-LEX-0001) | Source files, tokens, keywords, literals, the preprocessor, macros |
+| `Parsing` (KS-SYN-0001) | Statement ends, the two passes, disambiguation, error recovery |
+| `Grammar.ebnf` | The grammar in EBNF, generated from the tree-sitter grammar |
 
-### Lowering
+#### 3.2.2 Semantic analysis
 
-| Document | Contents |
-|---|---|
-| [Lowering.md](Lowering.md) | The core, the rules of lowering, the lowering families |
-| [Nullables.md](Nullables.md) | `T?`: the type, null tests, nullness analysis |
-| [Panic.md](Panic.md) | The panic model, effect sets, propagation, C++ exceptions |
-| [Eval.md](Eval.md) | Compile-time evaluation |
-| [ScriptMode.md](ScriptMode.md) | Top-level statements |
-| [FormatStrings.md](FormatStrings.md) | How the holes of an f-string are formatted |
+Table 2 lists the documents on semantic analysis. The table names each document by its file, without the suffix `.md`.
 
-### Back end
+TABLE 2. Semantic analysis
 
 | Document | Contents |
 |---|---|
-| [Codegen.md](Codegen.md) | The model of code generation and where the backend decides; Kairo's own optimization passes |
-| [Witnesses.md](Witnesses.md) | Calls through an interface bound |
-| [SemaAgreement.md](SemaAgreement.md) | The check that the backend bound each call to the declaration that Sema chose |
-| [Interop.md](Interop.md) | FFI imports, type mapping, what C++ sees of Kairo, `kcc` |
-| [Linking.md](Linking.md) | What is linked, output shapes, how a sysroot is read |
-| [ArchiveFormat.md](ArchiveFormat.md) | The KaTAR archive format |
+| `Imports` (KS-SYN-0003) | Import forms, path resolution, overlays, re-exports, module pinning |
+| `NameResolution` (KS-SYN-0004) | Expansion, verification, name resolution, lookup rules |
+| `MemberLookup` (KS-TYP-0008) | Member lookup, extensions, inheritance |
+| `TypeResolution` (KS-TYP-0005) | Type resolution, redeclaration merging, the late folding of `eval if`, chain binding |
+| `ExprTyping` (KS-TYP-0001) | Expression typing, conversions, overload resolution |
+| `SemanticChecks` (KS-TLC-0013) | The typed checks and effect propagation |
+| `Ownership` (KS-MEM-0002) | Copy and move, move-only types, safe pointers |
+| `ZeroSizedTypes` (KS-TYP-0007) | Which types have size 0, `void`, layout, addresses, what C++ sees |
+| `RuntimeArrays` (KS-TYP-0003) | Arrays with a run-time length: type, storage, stack limit, parameters |
+| `Generics` (KS-GEN-0002) | The instantiation model, specialisations, instances, generics across modules |
+| `Interfaces` (KS-GEN-0003) | Conformance, interface algebra, associated types |
 
-### Driver, tools and infrastructure
+#### 3.2.3 Lowering
+
+Table 3 lists the documents on lowering. The table names each document by its file, without the suffix `.md`.
+
+TABLE 3. Lowering
 
 | Document | Contents |
 |---|---|
-| [Driver.md](Driver.md) | A run of the driver, flags, toolchain discovery, C and C++ inputs |
-| [Diagnostics.md](Diagnostics.md) | Diagnostic codes, the registry, policy and rendering, backend diagnostics, fix-its |
-| [LanguageServer.md](LanguageServer.md) | `kals`: the project file `kairo_compile.json` and the requests it answers |
-| [SysRoot.md](SysRoot.md) | `ksys`: target names, the layout of a sysroot, `SYSROOT.toml` |
-| [BuildSystem.md](BuildSystem.md) | `build.py`, staged trees, LLVM, release packaging |
-| [SelfHosting.md](SelfHosting.md) | The stages of the bootstrap and the fixed-point check |
-| [Portability.md](Portability.md) | Targets, the target CPU, standards compliance |
+| `Lowering` (KS-TLC-0007) | The core, the rules of lowering, the lowering families |
+| `Nullables` (KS-TYP-0002) | `T?`: the type, null tests, nullness analysis |
+| `Panic` (KS-ERR-0001) | The panic model, effect sets, propagation, C++ exceptions |
+| `Eval` (KS-SYN-0002) | Compile-time evaluation |
+| `ScriptMode` (KS-SYN-0005) | Top-level statements |
+| `FormatStrings` (KS-TLC-0017) | How the holes of an f-string are formatted |
 
-## Language reference
+#### 3.2.4 Back end
 
-The language reference is maintained on the website (https://www.kairolang.org/docs/language/) and mirrored read-only in `Docs/`. The documents here refer to its pages by name, and this table maps a name to its file.
+Table 4 lists the documents on the back end. The table names each document by its file, without the suffix `.md`.
+
+TABLE 4. Back end
+
+| Document | Contents |
+|---|---|
+| `Codegen` (KS-TLC-0001) | Model of code generation, decisions of the backend, optimisation passes of Kairo |
+| `Witnesses` (KS-GEN-0004) | Calls through an interface bound |
+| `SemaAgreement` (KS-TLC-0012) | The check that the backend binds each call as Sema chose |
+| `Interop` (KS-FFI-0001) | FFI imports, type mapping, what C++ sees of Kairo, `kcc` |
+| `Linking` (KS-TLC-0006) | What is linked, output shapes, how a sysroot is read |
+| `ArchiveFormat` (KS-BLD-0001) | The KaTAR archive format |
+
+#### 3.2.5 Driver, tools and infrastructure
+
+Table 5 lists the documents on the driver, the tools and the infrastructure. The table names each document by its file, without the suffix `.md`.
+
+TABLE 5. Driver, tools and infrastructure
+
+| Document | Contents |
+|---|---|
+| `Driver` (KS-TLC-0002) | A run of the driver, flags, toolchain discovery, C and C++ inputs |
+| `Diagnostics` (KS-DIA-0001) | Diagnostic codes, the registry, policy and rendering, backend diagnostics, fix-its |
+| `LanguageServer` (KS-TLC-0005) | `kals`: the project file `kairo_compile.json` and the requests it answers |
+| `SysRoot` (KS-BLD-0005) | `ksys`: target names, the layout of a sysroot, `SYSROOT.toml` |
+| `BuildSystem` (KS-BLD-0002) | `build.py`, staged trees, LLVM, release packaging |
+| `SelfHosting` (KS-BLD-0004) | The stages of the bootstrap and the fixed-point check |
+| `Portability` (KS-TLC-0010) | Targets, the target CPU, standards compliance |
+
+### 3.3 Language reference
+
+The website holds the maintained language reference (https://www.kairolang.org/docs/language/), and `Docs/` holds a read-only mirror of it. The documents of this directory refer to its pages by name. Table 6 gives the file of each named page, without its suffix `.mdx`.
+
+TABLE 6. Language reference
 
 | Page | File |
 |---|---|
-| primitives, conversion classes | `primitives.mdx`, `conversion-lattice.mdx` |
-| variables | `variables.mdx` |
-| pointers | `pointers.mdx` |
-| unsafe | `unsafe.mdx` |
-| structures | `structures.mdx` |
-| classes, lifecycle | `classes.mdx`, `classes-lifecycle.mdx` |
-| extends | `extends.mdx` |
-| closures | `closures.mdx` |
-| functions, parameter modes | `functions-parameter-modes.mdx` |
-| requires, where | `requires.mdx`, `where.mdx` |
-| nullables | `nullables.mdx` |
-| panic | `panic.mdx` |
-| C++ exceptions | `c-cpp-exceptions.mdx` |
-| eval | `eval.mdx` |
-| imports, modules, scripts | `imports.mdx`, `modules.mdx` |
-| interfaces | `interfaces.mdx`, `interfaces-requirements.mdx` |
-| generics | `generics.mdx` |
-| ownership | `ownership.mdx` |
-| C and C++ interoperability | `c-cpp.mdx`, `c-cpp-*.mdx` |
-| C and C++ ABI | `c-cpp-abi.mdx` |
-| diagnostics | `diagnostics.mdx` |
-| macros | `macros.mdx`, `macros-builtin.mdx` |
+| primitives, conversion classes | `primitives`, `conversion-lattice` |
+| variables | `variables` |
+| pointers | `pointers` |
+| unsafe | `unsafe` |
+| structures | `structures` |
+| collections | `collections` |
+| type system | `type-system` |
+| classes, lifecycle | `classes`, `classes-lifecycle` |
+| extends | `extends` |
+| closures | `closures` |
+| functions, parameter modes | `functions-parameters`, `functions-parameter-modes` |
+| requires, where | `requires`, `where` |
+| nullables | `nullables` |
+| panic | `panic` |
+| C++ exceptions | `c-cpp-exceptions` |
+| eval | `eval` |
+| imports, modules, scripts | `imports`, `modules` |
+| interfaces | `interfaces`, `interfaces-requirements` |
+| generics | `generics` |
+| ownership | `ownership` |
+| C and C++ interoperability | `c-cpp`, `c-cpp-*` |
+| C and C++ ABI | `c-cpp-abi` |
+| diagnostics | `diagnostics` |
+| macros | `macros`, `macros-builtin` |
 
-## Conventions
+### 3.4 Conventions
 
-- A page describes the compiler as released, under default flags.
-- Every fact has one home; other documents link to it.
+SPECINDEX-1 A page describes the compiler as released, under default flags.
+
+SPECINDEX-2 Every fact has one home, and the other documents link to it.

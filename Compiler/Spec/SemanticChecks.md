@@ -1,301 +1,1740 @@
 # Semantic checks
 
-This document lists the checks of Sema that have no document of their own, and the solve of panic sets at the typed barrier. Their place in the order of phases is in [Pipeline.md](Pipeline.md#compilation-phases). A check reports and marks what it reported; it does not stop the compiler ([Pipeline.md](Pipeline.md#hard-stops)).
+Document identifier: KS-TLC-0013
 
-## Checks
+Issue: 1.0-w01
 
-### Attributes
+Date: 2026-12-23
 
-Every attribute that is written on a declaration, a statement, an expression or a type either means something where it stands or is an error: unknown (SC145E), misplaced (SC143E), given a bad argument (SC144E), or not supported (SC116E). Some attributes have codes of their own, given with them.
+Quality state: draft
 
-`@relocatable` stands on a class, a struct or a union and takes no arguments, and the record must be relocatable ([Ownership.md](Ownership.md#lifecycle-facts)): SC356E on a record that is polymorphic, whose transfer constructors are deleted, or that holds a base or a field that is not relocatable, with a note at that base or field. A field whose type is a generic parameter is checked for each instance.
+Visibility: public
 
-`@copy` or `@move` on a function with no `self` is SC143E. A `@move` constructor that only reads `other` is SC377W ([Ownership.md](Ownership.md#categories)).
+Applicability: kairo 0.3.4 to 0.3.4, all targets
 
-A use of a `@deprecated` declaration is SC146W, except inside the deprecated declaration itself: a name, a member step, a type segment, an overload, a constructor, and an operator, binary, assignment or unary, with a subscript reported at its `[` and a conversion at the cast. There is one warning per position. A `@deprecated` `@copy` constructor has a second report, SC354W, for the copies that name nothing: a transfer of an lvalue (an initialization, a by-value argument, a field initializer, an assignment, a return of anything but a local or a by-value parameter), a tuple, list, set or map literal, a loop binder, the left operand of a derived binary operator, a yielded const place, and a by-copy capture of a closure. The copy may be that of the type itself, or reach the deprecated constructor through a base, a field, a tuple element, the value of a nullable or the element type of a container. The first note ends at the copied expression and carries a `.copy()` fix-it when the type has a public `copy(const self)` that returns the type. A copy of a value of dependent type is not reported.
+Supersedes: none
 
-`@export` is specified in [Interop.md](Interop.md).
+Author: D. Kartik,
 
-`@unavailable("reason")` applies to a function (including a method, an extension member and a generic function), an `eval` constant, an enum variant or a field, and takes exactly one string literal. Every use of the declaration is SC396E at the use, with a note at the attribute. Uses inside any `@unavailable` declaration are not uses. A function may have no body, and no `@unavailable` function definition reaches the backend; a marked variant or field stays in its type's layout. It is ill-formed on a virtual method or an override. An `@unavailable` member satisfies no interface requirement. Inside an `eval if`, only the taken branch's declarations exist.
+Kind: toolchain
 
-`@init_priority(N)` stands on a variable at file or module scope that is not `thread` or `eval`, and takes one integer literal (SC143E where it is misplaced, SC144E for any other argument). N is from 401 to 65534 in a program and from 102 to 399 in a library; any other N is SC395E, with a fix-it that replaces it with the nearest value in range. The effect is specified in [Linking.md](Linking.md#initialization-order).
+Page code: CHECKS
 
-`@layout(declared)` stands on a class, a struct or an enum with payloads, and `@layout(c)` on a struct only; either on a union, a plain enum or anything that is not a record is SC143E, and any other argument is SC144E. Both keep the declared order of the fields. `@layout(declared)` on a record with `ffi` linkage changes nothing and is SC001W. `@layout(c)` additionally requires every field to be trivial: its type is copied and destroyed as its bytes. A field whose type owns memory or has a destructor, or is an enum, array or nullable that holds one, is SC397E at the field with a note at the attribute. So is a field that holds by value a record the compiler stores in another order than declared, and a field whose type is a generic parameter, or an array or a type constructor of one: the attribute is judged where it is written, before any instance is known. A pointer is trivial.
+Status: partly implemented (kairo 0.3.4).
 
-Each field of a union must be trivial: its type is copied and destroyed as its bytes. A field whose type owns memory or has a destructor, or is an enum, array or nullable that holds one, is SC001E at the field, with a note at the type's declaration. A field whose type is a generic parameter is not judged at the declaration.
+## 2 Scope
 
-### Type cycles
+This document lists the checks of Sema that have no document of their own, and the solve of panic sets at the typed barrier. KS-TLC-0009 1.0-w01 3.2 places the checks and the solve in the order of phases.
 
-A type whose definition requires its own layout is SC002E. Only by-value edges count: value members, bases, the elements of a fixed array, the value of a nullable, the payloads of ADT variants, and generic arguments that are held by value. A pointer edge is satisfied by a forward declaration and does not count, and neither does a vector, map or set: an enum payload that holds one of its own enum keeps its elements out of line and has a finite size. A nullable holds its value in place, so `T?` inside `T` is a cycle. The diagnostic gives the path of the cycle: each step is an SC002N note, and a closing field typed exactly the record carries a `*` fix-it. A by-value edge to a record that is only ever forward-declared is SC227E.
+A check reports, and marks what it reported. It does not stop the compiler, and KS-TLC-0009 1.0-w01 3.3.1 specifies the points where the compiler stops.
 
-A generic argument is a by-value edge only when the parameter it binds is held by value in the record's own layout, which is read from the fields of the generic record. So `class U { var b: Box<U> }` and `struct A { var t: (i32, A) }` are reported.
+These documents specify the related checks:
 
-### Operator declarations
+a. The types of expressions: KS-TYP-0001 1.0-w01 3.1.
 
-These declarations are errors, SC055E unless another code is given:
+b. Lifecycle facts and moves: KS-MEM-0002 1.0-w01 3.1.
 
-- `===` or `=` declared at all, since neither is overloadable;
-- both halves of a compound pair, `op +=` and `op +`;
-- a default argument on an operator;
-- an operand count other than one besides the receiver on an operator that takes one (`op []` included); `op ()` takes any number, zero included, and a call whose argument count matches no `op ()` overload is an ordinary overload-resolution error;
-- a comparison or a containment `op in` that does not return `bool`, and an `op <=>` that does not return `Ordering`;
-- a compound assignment with a result;
-- `op ->` that does not return a safe `*T` or `*const T` (SC113E);
-- `op []` that returns nothing, or that returns an `unsafe *T` (SC114E). An `unsafe *T` result of `op []` or of `op ->` is refused even when it is dependent;
-- an operator that must be a member (`op []`, `op []=`, `op ->`, `op finally`) in an extension; `op as` may be declared in one;
-- an `op panic` whose signature is not `const self` and `-> string` (SC201E).
+c. Conformance: KS-GEN-0003 1.0-w01 3.1.
 
-An operator that shadows one derived from `op <=>` is SC202W.
+d. Panic effects: KS-ERR-0001 1.0-w01 3.2.
 
-An `op []` that returns a safe `*T` or `*const T` is a place operator: a use yields the pointee as an lvalue, const if the pointer was, and `&a[i]` takes the pointer back. Any other result makes it a value operator, whose use is an rvalue.
+e. `eval` contexts: KS-SYN-0002 1.0-w01 3.3.
 
-A type that declares `op []=` has a read form and a place form ([ExprTyping.md](ExprTyping.md#the-split-subscript)). The pair is held to these rules, each SC280E unless noted: `op []=` takes `self` and returns a `*T` or a mutable view `[T;]` (an `unsafe *T` is SC114E); the `op []` beside it returns a `*const T`, a value or a view, and never a `*T`; for one index type both forms name one element; a type that declares `op []=` inherits no place-returning `op []` from a base; and `op []=` is a member, never in an `extend` block and never free (SC055E). An `op []=` with no result is a setter ([ExprTyping.md](ExprTyping.md#the-setter-form-of-op-)). SC281W: a `var t = a[i..j]` binding that took the place form and is only read.
+## 3 Requirements
 
-### Class allocators
+### 3.1 Checks
 
-A class cannot declare its own allocator: every `op new` and every `static fn op delete` is SC149E at its name, whatever its signature. A destructor written `fn op delete(self)` is S090E outside library files, with a fix-it to `finally` ([Ownership.md](Ownership.md#destruction-and-freeing)).
+#### 3.1.1 Attributes
 
-### Packs
+##### 3.1.1.1 Unknown, misplaced and unsupported attributes
 
-Where a type pack, a pack parameter and a pack-expanded variant may appear is SC203E to SC207E. `@inout` or `@move` on a pack parameter is SC204E, with no fix-it.
+CHECKS-1 An attribute on a declaration, a statement, an expression or a type is an error when it has no meaning where it stands. CHECKS-4 states the one exception.
 
-### Shadowing
+CHECKS-2 The errors for an attribute are these:
 
-A local binding that shadows a local of an outer scope of the same type is R048W: that is what an intended assignment that introduced a new binding looks like. A binding of another type is the point of a rebinding and is not warned.
+a. `SC145E` is an unknown attribute.
 
-### Inferred nullables and pointers
+b. `SC143E` is a misplaced attribute.
 
-SC226W reports a `var x = e` whose inferred type is nullable or a pointer when no shorthand says so ([Nullables.md](Nullables.md#declaration-shorthands)).
+c. `SC144E` is an attribute with a bad argument.
 
-### Writes to a `for` binder
+d. `SC116E` is an attribute that is not supported.
 
-SC275W is reported on the first write to the binder of a by-value `for x in v` (an assignment or a compound assignment to `x` or to a field path of it, or `&x` passed to an `@inout` parameter) when no read of `x` follows it in the body: the write can only have been meant for the element. The note SC275N points at the binder, and where the loop accepts a `*x` binder the fix-it inserts `*`, giving `for *x in v`. A method call, a subscript, a `->` step or an argument counts as a read. A `&x` that is not for an `@inout` parameter, any use inside a closure, and a write in a nested loop that also reads `x` silence the warning. Not checked: `for *x`, `const` binders, binders with a written type, elements that are pointers, nullable pointers or C++ references, dependent types, integer ranges, packs and `eval for`.
 
-### Hooks of a generic base
+CHECKS-3 An argument list on an attribute that takes none is `SC144E`, with a fix-it that removes the list.
 
-SC278W is reported on a method of a class that has the name and the parameter count of a hook that its generic base, of the form `B<C>`, declares and calls on the derived type, when no declaration of that name in the base matches the parameter types, the modes and the `self` constness of the method: the base keeps calling its own hook. `*T` and `unsafe *T` count as the same parameter type, and `*T?` as another. There are notes at the hook of the base and at the call, and a fix-it when only pointer safety, nullability or `const` differs. `@no_warn(SC278W)` silences it. Generic methods, operators and parameters of the base that depend on a type parameter are not checked.
+CHECKS-4 `@layout(declared)` on a record with `ffi` linkage changes nothing and is a warning, `SC495W`.
 
-SC001W is reported on a free function that has no body and no definition on its chain, when a function of the same name and parameter count with a body is declared in the same scope and differs from it only in pointer nullability or `const`, with every parameter mode equal. The two are overloads, so a call that picks the bodiless one has nothing to link to. A label marks each differing parameter, a note points at the definition, and a fix-it rewrites the parameter to the definition's type. A method, an operator, a generic, a variadic, an `inline` or `ffi` function, an imported function and a pair in sibling `eval if` branches are not checked. `@no_warn(SC001W)` silences it.
+CHECKS-5 An attribute with codes of its own has them listed with that attribute.
 
-### The const-self lint
+##### 3.1.1.2 `@relocatable`
 
-`-Wconst-self`, which is off by default, reports SC273W "method 'm' never mutates 'self'; declare it 'const self'", with a fix-it that inserts `const`, and SC274W "'@inout' parameter 'p' is never mutated; declare it 'const'", with a fix-it that replaces `@inout` by `const`. The lint claims a method or a parameter only when every use of it is a known read; a call of a method that is itself a candidate counts as one once that method is settled. It considers a function with a body that the TU defines, and not: a generic function, a virtual method or an override, a requirement, an `ffi` function or one with a calling convention, a generator, an `async` or `eval` function, `main`, a `-> !` function, a `const` function, a transfer constructor, or a member of a `where` group or of an ADT. For a method it also leaves out a constructor, a destructor, an assignment operator, an out-of-line definition, a method of a record or extension that implements an interface, and a method outside a class, a struct or an extension. Library files are not checked. The SC274W fix-it edits only the declaration: the `&` of each call has to go as well.
+CHECKS-6 `@relocatable` stands on a class, a struct or a union, and takes no arguments.
 
-### Naming conventions
+CHECKS-7 A record with `@relocatable` shall be relocatable.
 
-SC388W is reported on a declaration whose name breaks the convention of its kind: snake_case for variables, parameters, fields, pattern bindings, functions and methods; UPPER_SNAKE_CASE for constants, which are a `const` at file scope (a script's top level included), every `eval` binding and a generic value parameter; PascalCase for structs, classes, enums, unions, interfaces, type aliases and generic type parameters. A `const` local or field is a variable. The test is on ASCII letters only: a leading or trailing `_`, the `#` escape and digits are ignored, `T` and `HTTPServer` are PascalCase, and `N` conforms to both PascalCase and UPPER_SNAKE_CASE. The message names the kind, the convention and, when the respelling conforms and is not a C++ keyword, the conforming spelling.
+KS-MEM-0002 1.0-w01 3.1.1 specifies when a record is relocatable.
 
-Not checked: a constructor, an operator, `main`, an enum variant, a module, an override, a name C or C++ spells (an `ffi` declaration, an imported one, an `@export` function), a name a macro expansion makes, a parameter of an out-of-line definition (reported once, at the declaration), a constructor written in an extension (SC376E alone), a compiler-made declaration, and library code. `-A SC388` and `@no_warn(SC388W)` silence it; the warning is on by default.
+CHECKS-8 `@relocatable` is `SC356E` on each of these records:
 
-The warning carries fix-its that rename the declaration and every name of the file bound to the same entity: uses, calls, member accesses, type names, explicit generic arguments, named arguments, initializer fields, the other declarations of it, the constructors of a renamed type, and the same parameter of the function's other declarations. The rename is all or nothing: no fix-it is attached when a same-spelled name has nothing bound to it (a dependent use in a generic body), a macro expansion made a use, an override has the same spelling, or the new spelling already names something else in the file. Other files are not edited.
+a. A record that is polymorphic.
 
-### Patterns
+b. A record whose transfer constructors are deleted.
 
-A match that is not exhaustive is SC120E, in the statement form too, with an example of a value that no arm takes. An arm that can never match is SC121E, and such an alternative is SC122E. A match on a `T?` that answers null first is checked over its other arms as a match on `T` ([Nullables.md](Nullables.md#match)). Integer ranges can complete a type. Flags enums and imported C++ enums are open and need a `default`. A match on an `@open` enum that lists every variant is exhaustive, and a `default` after the variants is not dead: it is the arm that the values no variant names take.
+c. A record that holds a base or a field that is not relocatable.
 
-### Return paths
 
-SC104E is reported when the body of a function that returns a value can reach its closing brace, and SC105E for a `-> !` body. A call ends a path when its type is `!`, and a `match` ends one only when it is exhaustive and every arm does. What cannot be judged counts as ending the path, so that no second error follows the first.
+CHECKS-9 In case c of CHECKS-8, the error has a note at that base or field.
 
-### `const fn` and `@pure`
+CHECKS-10 For `@relocatable`, a field whose type is a generic parameter is checked for each instance.
 
-`fn f(...) const` and `@pure` are promises that the backend optimizes on without checking: a call whose result is unused may be deleted, and repeated calls may be merged, for a `@pure` function unless a store intervenes. A broken promise would miscompile silently, so each clause is checked, and every violation is SC200E.
+##### 3.1.1.3 `@copy` and `@move`
 
-- The function: it returns a value; it returns at all (it is not `-> !`); it is not `@unwind`; it is not `virtual`, an `override` or an interface requirement; it is not a generator or `async`; and its result type owns no memory. A function that takes by value a `@relocatable` parameter with a destructor, or a parameter that its body moves on, cannot make either promise. Where removing the written `const` or `@pure` is the fix, the fix-it does so.
-- A `const fn` reads strictly its inputs: no read or write of a global or a static (an `eval` constant is a value, not memory); no dereference (`*p`, `p->x`, `p[i]` on a pointer); no read of a parameter that is passed by reference (`@inout`, `@move`, `self`, a `const` parameter of record type or of type-parameter type (a `const` pack is passed by value and is not one), a by-value parameter of a destructive class); no checked downcast; no volatile read. Any other by-value record parameter is allowed.
-- A `@pure` function writes no memory: no write to a global or a static (a record's static field included), and no assignment through a pointer, through a field of C++ reference type, to `self` or a field of `self`, or to an `@inout` or `@move` parameter. It may read memory, except a volatile. `__builtin_copy` writes only the function's own storage: its destination is the address of a local, of an element of a local array, or of a field of a local reached by `.` steps; a step that names a static field or a field of C++ reference type does not qualify, since the first is static storage and the second is the object the reference refers to.
-- Calls, for both: only of a `const fn`, of a `@pure` function (for `@pure`), of an `eval fn`, of a function of a file compiled earlier that inference proved const or pure, of a C or C++ function that carries the corresponding promise in its header, or of a builtin with no side effect. A user operator, an `op as`, a converting constructor, an implicit conversion through an `@implicit op as` and a `match` pattern that tests a record against a constant are calls and follow the same rule. A call through a function value and a call of an interface requirement are never allowed. An argument left to a parameter's default is an error.
-- Memory that owns, for both: a type owns when its copy or its destructor is not trivial, as a string, a vector, a map, a record that holds one, or a type that depends on a generic parameter. Not allowed: a local of such a type, a value of one made by a call, a construction, a string literal, an f-string, a list, set, map or tuple literal, a variant construction or a conversion, or a by-value copy of an owning lvalue into a parameter. Reading a field of a by-value owning parameter is allowed.
-- Paths that do not return, for both: no `assert`, no `unwrap!` and no asserting downcast; `crash!()` and a call of a `-> !` function are calls of functions that made no promise. A `panic` statement is allowed, since a panic is a return ([Panic.md](Panic.md)).
-- Loops, for both: `for x in e` only over an integer range, a fixed array or a pack, and for a `const fn` not over a slice either.
-- Also not allowed in either: `@cxx::new`, `@cxx::delete`, `@destroy`, `spawn`, `thread` and `await`.
+CHECKS-11 `@copy` or `@move` on anything but a constructor of a class, a struct or a union is `SC143E`. A constructor is a method with `self` that has the name of its type.
 
-A run-time check that the compiler inserts itself, such as the test of an integer division for zero, may stop the program inside such a function; it is allowed. The backend is told of a promise only for a function that is also proven to return: a function with a `while`, a `loop` or a call cycle keeps its checks, and its promise is not passed on.
+CHECKS-12 A `@move` constructor with a body that never writes `other` is `SC377W` when both of these hold for its class:
 
-A `const` array parameter, a record's static field and a field of C++ reference type are memory: reading one is not an input of a `const fn` (SC200E when written, and inference leaves the function at `@pure` at most).
+a. The destructor of the class has a body.
 
-With `-finfer-purity`, which is on by default, the same rules decide silently, for a function that made no promise, whether it keeps one ([Lowering.md](Lowering.md)). Inference leaves out more functions than the check does, among them functions that can panic, generic functions and methods of polymorphic classes.
+b. The class holds an address by value, in its own field or in a field of a base.
 
-### Calling conventions
 
-Where `@preserve_most`, `@preserve_all` and `@preserve_none` may stand is SC134E to SC137E. A convention may not be on code that Kairo does not call itself (a constructor, a destructor, an operator, `main`, a generator, an `async` function, a closure, an `eval fn`); it must be the same across an override set; and every route that a call can take must know it. The conventions exist on x86-64 and AArch64; on another target one is SC137E. A function that C or C++ can see (an `ffi` declaration, or one that is not `priv` by its effective visibility) may carry none (SC136E).
+KS-MEM-0002 1.0-w01 3.1.3 specifies the transfer constructors.
 
-An `override` whose parameter types differ from those of the base method, whose parameter passing differs (an override keeps that of the base method; a note at the base method says so), or whose `self` constness differs is SC150E, when the base has a virtual of that name and parameter count. A `const self` method over a virtual with a plain `self` is another method, and no `override` is written for it.
+##### 3.1.1.4 `@deprecated`
 
-### Inlining
+CHECKS-13 A use of a `@deprecated` declaration is `SC146W`, except inside the deprecated declaration itself. These are uses:
 
-`@no_inline` and `@always_inline` stand on a function or a method; anywhere else either is SC143E, an expression other than a closure included (an attribute whose only target is a function, written before such an expression, is SC143E with a fix-it that removes it), and both on one function, on one declaration or on two declarations of it, is SC400E. Every declaration of a function carries `@always_inline` or none does, as for `inline` (R039E). In LLVM IR they are `noinline` and `alwaysinline`, on every declaration of the function.
+a. A name, a member step and a type segment.
 
-Every call of an `@always_inline` function is inlined, so every call must be one that can be. Each of the following is SC401E, with a note at the attribute:
+b. An overload and a constructor.
 
-- the function has no body: an `ffi` declaration, a declaration that nothing defines, or an interface requirement;
-- it is virtual, or it overrides a virtual method;
-- it is a generator or an `async` function: a call makes the frame, and the body runs when the frame is resumed;
-- a file other than its own can call it (it is an `ffi` function, or it is not `priv` by its effective visibility) and its body is not compiled into its callers: it must be `inline`, unless it is generic. `@always_inline` does not imply `inline`, because `inline` changes what the module exports; the fix-it writes it;
-- a call path from its body comes back to it, directly or through other functions. The path follows the calls, operators and `for` loops whose function is known; a call through a function value, an interface requirement or a virtual slot is not followed;
-- it is used as a value anywhere: passed, stored, or its address taken. Every use other than a call is reported, since a call through the value is indirect wherever the value goes.
+c. A binary, an assignment or a unary operator.
 
-### Overrides of a virtual method
+d. A subscript, which is reported at its `[`.
 
-The return type of an override is compared with that of the method it overrides: SC297E for a Kairo virtual, and SC294E for a C++ one. For a C++ virtual, a pointer to a record is left to the backend, a reference must match exactly, and `-> *T` is accepted over a `T&`. For a Kairo virtual the check accepts: the same type; a pointer, safe or unsafe on either side, to the same record or to one that derives from it, whose pointee is no more const or volatile than that of the base; and a pointer to the same type that is not a record, with the same qualifiers. It rejects any other value type, a value over `void` or the reverse, a pointer to an unrelated record, a nullable pointer to a derived record (`*D?` over `*B?`), and a pointee that is more qualified. The fix-it writes the return type of the base. A method that overrides without the word `override` is compared too. A return type that depends on a type parameter is checked per instance by the backend.
+e. A conversion, which is reported at the cast.
 
-### Allocator scope escapes
 
-SC225W is reported when a pointer from an open `AllocatorScope` visibly outlives it: it is returned, stored to a static or `thread` variable, or stored to a variable declared outside the block of the scope, or through a pointer, a field or an index whose base is one, or through a parameter. The check is within one function and follows pointers only.
+CHECKS-14 `SC146W` is reported once per position.
 
-### Unreachable code
+CHECKS-15 A `@deprecated` `@copy` constructor has a second report, `SC354W`, for the copies that name nothing. These are such copies:
 
-SC003W is reported once per run of statements after one that ends the path, up to the end of the block or a `label!`. What ends a path is as in [Return paths](#return-paths), except that what cannot be judged falls through, so code that may run is never called dead. An infinite loop falls through only when a `break` leaves it. Dead match arms are SC121E. The top level of a script is checked as one block: a declaration between two runs of code is never part of a dead region.
+a. A transfer of an lvalue, as CHECKS-16 lists.
 
-### Jumps in scripts
+b. An element of a tuple, list, set or map literal.
 
-In a script, a top-level `jump!` whose path crosses the line of a deferred binding, forward or back, is SC238E at the jump, with notes at the binding and at the label ([ScriptMode.md](ScriptMode.md)).
+c. A loop binder.
 
-### `where` groups
+d. The left operand of a derived binary operator.
 
-Each `where` dispatch group ([TypeResolution.md](TypeResolution.md#deferred-eval-if-and-where-groups)) is judged as a whole. SC228E: a guard on an interface method, on an `unsafe` overload or on a declaration with no body; a group with no fallback; members that disagree on the return type, `const self`, `inline`, `-> !` or linkage. SC116E: a member that is virtual or an override, is in an extension, or is an operator, a constructor, an out-of-line definition, forward-declared, a generator or `async`, or that has a default argument or is variadic. The panic set of a group is the union of the sets of its members ([Panic.md](Panic.md#inference)). A `where` on an `eval fn` is SC187E ([Eval.md](Eval.md#eval-contexts)).
+e. A yielded const place.
 
-The members of a generic group are equal up to the names of their parameters. They must also agree on those names and on their bounds (SC228E), and two unguarded ones are R029E. A generic group with a pack parameter is SC116E.
+f. A by-copy capture of a closure.
 
-Every guard is a run-time test, a guard on a type alone, such as `sizeof T > 8`, included. Guards that are conjunctions of comparisons of an integer parameter with a constant, and of `bool` parameters, are compared: one that is inside an earlier one is unreachable, one that meets an earlier one with neither inside the other overlaps, and one that never holds is empty, each SC229W. Guards that together cover every value are a fallback.
 
-### Closure captures
+CHECKS-16 For `SC354W`, the transfers of an lvalue are these:
 
-A closure captures its free automatic bindings; statics and globals are named and not captured. With no capture list, each is captured by copy, and a value of a MOVE type is moved in. Under `|*|` or `|const *|` each is captured by pointer. A named list captures as written. `self` is captured implicitly, as the pointer it is. A binding that an enclosing closure holds by pointer is that pointer inside, so an inner capture copies it or converts it.
+a. An initialisation or a field initialiser.
 
-One global is captured: a top-level `var` of a script that is used by a closure written in the top-level code is captured by copy, as a local is, when that closure and every closure around it ask for a copy. `|*|`, `|*x|`, `||` and a list that leaves it out keep it named in place. Inside a closure that copied it, the name is the copy.
+b. A by-value argument.
 
-A free binding that a named list or `||` leaves out is SC152E at its first use, with a note at its declaration and a fix-it that names it. A named function in a body that uses a local of the enclosing function is SC151E.
+c. An assignment.
 
-### Access
+d. A return of anything but a local or a by-value parameter.
 
-`pub`, `priv` and `prot` are enforced on what expression typing chose: every `.`, `->` and `::` step of a chain, the constructor that a construction selected, the fields that a named initializer fills, the nested types that a type path names, and the member operator that an operator expression or a cast selected. Top-level declarations reached from another file, through a module or named as a type, follow the same rule.
 
-`priv` is the declaring file's, every function in it included. `prot` is the module of the declaring file, the tree under the nearest `module.k`, and, for a member, also the classes that derive from its class. An unmarked declaration is `priv`, or `prot` in a module. In the builtin and standard libraries the variables of a class are `priv` and everything else is `pub`. A violation is SC242E, with a fix-it to `pub` (none when the refusal is through a `derives` edge), and SC272W is added when a `prot` was refused only because its file has no `module.k`.
+CHECKS-17 The copy of CHECKS-15 can be that of the type itself. It can also reach the deprecated constructor through a base, a field or a tuple element. The value of a nullable and the element type of a container are such routes as well.
 
-An `extend` is outside code and never a class that derives from anything: an `extend Derived` does not get the `prot` members of the base of `Derived` through `Derived`. It reaches them as any code does, from a file in the module of the file that declares the member. An extension counts as the class of its target only in the target's own file.
+CHECKS-18 The first note of `SC354W` ends at the copied expression. It has a `.copy()` fix-it when the type has a public `copy(const self)` that returns the type.
 
-An edge `derives priv Base` or `derives prot Base` narrows a member of the base reached through the derived class to the file of that class and, for `prot`, its subclasses and the module of that file. This is judged for a member reached through a value and for one named through the class by a `::` path, through an alias of the class or a class that derives it as well.
+CHECKS-19 `SC354W` is not reported for a copy of a value of dependent type.
 
-From a subclass in a file outside the module, a `prot` instance member is reached only through an object of the subclass's own kind (`self`, another object of that class, or of a class that derives it; never a bare `*Base` or a sibling), and a `prot` constructor only as a base initializer. The access rules of an imported C++ member are those of C++.
+##### 3.1.1.5 `@export`
 
-A `priv` or `prot` member implements an interface requirement only for an `impl` declared in its own file, on the record or on an `extend` there ([Interfaces.md](Interfaces.md#conformance-diagnostics)).
+KS-FFI-0001 1.0-w01 3.3.6 specifies `@export`.
 
-### Conditional extensions
+##### 3.1.1.6 `@unavailable`
 
-A conditional extension ([Generics.md](Generics.md#conditional-extensions)) exists only in the files that declare its paths. When its own file does not declare them, the rest of that file is unconditional code, so a use of a member of the block from it is SC343E, with a note at the extension. The members of the block may use each other.
+CHECKS-20 `@unavailable("reason")` takes exactly one string literal, and applies to these:
 
-### Field defaults
+a. A function, which includes a method, an extension member and a generic function.
 
-The default of a field reads only fields that are declared before it (SC178E, which names both, with a note at the later one). A static field is never refused as a source. The initializer of a static reads no instance field (SC177E), and a static with no initializer needs a type that has a default (SC179E). In a generic record, a default that reads an earlier field is SC116E.
+b. An `eval` constant.
 
-### Fields with no default
+c. An enum variant.
 
-A class or struct that declares no constructor is built by its implicit default constructor or by braces, and a field with no initializer starts from its type's default. A field whose type has no default and no value to assume (an enum with payloads, a record with no default constructor, a tuple with such an element, an array of these) is SC371E at the record, once per field, with a note at the field and a fix-it that inserts ` = ...`. The record is then well-formed for the checks that follow: a local of the type, a construction, a base or a field of the type are not a second error. A field whose type has no value to assume (`bool`, a mask, a safe pointer `*T`, an array of those, or a record that declares no constructor and whose own fields are of these kinds) is not an error at the record: the implicit default constructor and braces that leave it out build the record with that field unset, and [Fields left unset](#fields-left-unset) follows it. A `const` field with no initializer stays an error at the use. A base that cannot be built from nothing is SC181E at a class that declares no constructor, and a local, a construction or a class deriving that class is not a second error. A class that declares no constructor and derives a base whose fields may stay unset takes those fields as its own: they are left unset and followed as [Fields left unset](#fields-left-unset) describes, and the base is not SC181E. A class that declares a constructor must still build such a base (SC181E). An instance of a generic record is judged by its own fields: when an argument leaves a field with no default and no value to assume, a use of `Box<Pay>()` is SC250E and `Box<Pay>{}` SC371E, each naming the field; an argument such as `bool` leaves the field unset. A record that is only forward-declared is SC227E at that edge, and a generic record is checked at its pattern with dependent fields not judged. A record that declares a constructor is checked per constructor (SC173E, SC179E, SC181E).
+d. A field.
 
-### Locals with no default
 
-A local declared without an initializer starts from its type's default. A local whose type has none holds no object until a whole assignment (`x = e`) in its scope builds it. Reading it, passing it, capturing it, writing a part of it or calling `finally()` on it on a path that has not assigned it is SC179E at that use, with SC179N at the declaration. Paths join as they do for use after move ([Ownership](Ownership.md)): after a join the local holds an object only when every incoming path assigned it. A whole assignment reached where the local may hold an object destroys that object first; an exit on a path that never assigned it destroys nothing.
+CHECKS-21 Every use of an `@unavailable` declaration is `SC396E` at the use, with a note at the attribute.
 
-A local that nothing in its scope assigns is accepted and never holds an object; any use of it is SC179E at the use. A declaration that a later assignment cannot build is SC179E at the declaration: a static, a global, a `const`, the variable of a C-style `for`, a local of a constructor, of an `eval`, `async` or `finally` body or of a script's top-level statements, and a local assigned inside a `finally` body; and, when something assigns it, a fixed-size array or a record that is only forward-declared. A local with an initializer, or of a type with a default, is not affected.
+CHECKS-22 A use inside any `@unavailable` declaration is not a use for `SC396E`.
 
-### Fields left unset
+CHECKS-23 An `@unavailable` function can omit its body, and the definition of an `@unavailable` function never reaches the backend.
 
-A field of a local that its construction left unset (braces that leave it out, `R()` or `var r: R` of a record that declares no constructor, as [Fields with no default](#fields-with-no-default) describes) holds no value until a store to it (`r.f = e`) or a whole assignment that sets it. Reading the field, or anything that holds it, on a path that has not set it is SC179E at the read, with SC179N at the construction and at the field: a read of the field or of a part of it, a store through it when it is a pointer, a copy, a move or a pass of the record or of an enclosing field, its address, a method call on it, a capture, a return. Paths join as they do for [Locals with no default](#locals-with-no-default): after a join the field is set only when every incoming path set it. Other fields of the record are read freely. Only a local is followed this way: a value that leaves such a field unset anywhere else (an argument, a return value, the operand of `@create`, a global's or a field's initializer, the right side of a store through a pointer or into an element) is used whole where it is built, and is SC179E at the value. A global or a static of such a record type with no initializer is SC179E at its declaration. A record that declares a constructor follows [Constructor initialization](#constructor-initialization) instead.
+CHECKS-24 An `@unavailable` variant or field stays in the layout of its type.
 
-### Base initializers
+CHECKS-25 `@unavailable` is ill-formed on a virtual method and on an override.
 
-`Base::Base(self, args)` is legal only as one of the leading statements of a constructor, for a direct or virtual base, with `self` first, and once per base. Any other call of a constructor by name is SC180E. A base with no default constructor (none declared, a deleted one, or only a transfer constructor) must be initialized by every constructor of a class that derives it (SC181E).
+CHECKS-26 An `@unavailable` member satisfies no interface requirement.
 
-### Constructor initialization
+CHECKS-27 Inside an `eval if`, only the declarations of the taken branch exist.
 
-- A const field with no declared initializer is assigned on every path through each constructor, exactly once and never in a loop (SC172E, SC173E). One with an initializer is never assigned (SC172E), and outside a constructor of its own record no const field is assigned at all (SC171E).
-- A field with no initializer whose type has no default (`bool`, an enum with payloads, a record with no usable default constructor, an array of those) is required in the same way. A C++ record has a usable default constructor when C++ can build it with no arguments: none found, an ambiguous or deleted one, a non-public one, and an aggregate whose implicit default constructor is deleted (a `const` or reference member, a member with no default) leave it without. Such a field is SC173E when a constructor leaves it out, and a local of the type with no initializer follows [Locals with no default](#locals-with-no-default).
-- A one-dimensional array field of known length that is not const may be initialized element by element: `self.f[k] = e` with a constant `k`, every `k` from 0 to N-1 exactly once on every path, outside any loop, and before `f` or `self` is read (SC176E otherwise; an element that is left out is SC173E).
-- An array field is assigned once: its one whole write in a constructor initializes it, on every path or on none (SC173E for some paths only), and a second whole write is SC071E.
-- The bases are constructed before the constructor's own code runs, so a field of a base may be read, written whole or in part, and updated in place from the first statement. A const field or an array field of a base is no more assignable there than anywhere else.
+##### 3.1.1.7 `@init_priority`
 
-The body of a constructor is read in two parts. The first part ends at the last top-level statement that initializes a required field. It runs before the object exists, so in it `self` appears only as `self.f = e`, as a read of a field that is already assigned on every path, or as a use of a field of a base; any other use, a method call on `self` included, is SC175E, and the part holds no `return` (SC174E). SC116E: a generic constructor; an expression-bodied constructor; `try`, `finally`, `label!` and `jump!` in the first part; a static or array local carried across the two parts; and an array field of arrays, or of generic length, initialized in place.
+CHECKS-28 `@init_priority(N)` stands on a variable at file or module scope that is not `thread` or `eval`, and takes one integer literal. A misplaced one is `SC143E`, and any other argument is `SC144E`.
 
-A record with a const field cannot be assigned member by member; a transfer constructor with a body still rebuilds it.
+CHECKS-29 In a program, `N` is from 401 to 65534. In a library, `N` is from 102 to 399.
 
-### Array indices
+CHECKS-30 Any other `N` than CHECKS-29 permits is `SC395E`, with a fix-it that replaces it with the nearest value in range.
 
-A builtin subscript on a fixed array of known extent whose index folds to a value that is negative or not below the extent is SC291E, at the index. An extent that is a generic parameter, an index that is not constant and a slice are not checked. A subscript that is proven in range (a constant index below the extent, or the binder of an enclosing `for i in lo..hi` whose bounds are constants within the extent and whose body never writes the binder) has no run-time check.
+KS-TLC-0006 1.0-w01 3.3 specifies the effect of `@init_priority`.
 
-SC363E: `p + k` or `p - k` with a constant `k`, where `p` is `&a[c]` for a constant `c`, written in place or held in a local that nothing assigns or steps, that lands before `a[0]` or past one past the end.
+##### 3.1.1.8 `@link_section`
 
-### Kind bounds and bases
+CHECKS-31 `@link_section("name")` stands on a free function with a body or on a file-scope variable, and takes one plain string literal. A misplaced one is `SC143E`, and any other argument is `SC144E`.
 
-Beside `impl` and `derives` bounds ([Interfaces.md](Interfaces.md#conformance)), the kind bounds of each live instance are checked: for `T: class`, `struct`, `enum` or `union`, the argument must be a record declared with that keyword, else SC292E at the use, with a note at the bound and the instantiation chain. A dependent argument is left to the instance of the enclosing generic.
+CHECKS-32 The name of `@link_section` is spelled for the object format of the target. The form is `.name` on the Executable and Linkable Format and the Common Object File Format, and `__DATA,name` on Mach-O.
 
-What a class `derives` must be a Kairo class, or a class or struct of an imported C++ header, that is not `final`. A primitive, an enum, a union, a Kairo struct, a pointer type, an interface (the message names `impl`) or a `final` class is SC353E at the edge, with a note at the declaration of the named type. An alias of a class, an instance, a dependent base, a base that is a type parameter and a `priv` edge are accepted. A forward-declared base is SC227E.
+CHECKS-33 `@link_section` does not move the forwarder of an `@export` function.
 
-### Scoped allocators
+CHECKS-34 A section holds functions, read-only data or writable data, and never a mix.
 
-`@set_scoped_allocator` ([NameResolution.md](NameResolution.md#scoped-allocators)) in any position but a function, a block, a class or a struct is SC143E. SC366E: arguments that are not one type, a function with no body or with an expression body and no return type, an `extend` (the fix-it removes the attribute), and a second attribute on one record. A `yield` inside a function or block that carries the attribute is SC367E, with a note at the attribute: a scope that stayed open across a suspension would be in effect for the caller. The check is lexical: a closure or function declared inside does not count, and a generator called inside a scope is accepted. The `A` of a class or struct must be an `ArenaAllocator` (SC162E).
+CHECKS-35 For CHECKS-34, a constant counts as writable data when its value is computed at start or its type has a destructor.
 
-### Unsupported constructs
+CHECKS-36 A mix that the file shows is `SC144E`. A name on Mach-O that is not `segment,section` is `SC144E` as well.
 
-A well-typed construct that the compiler cannot compile is SC116E:
+##### 3.1.1.9 `@layout`
 
-- a ranged `for` over a vector, a set, a map or a string through the builtin fallback, without the `op in` of the type;
-- `label!` and `jump!` in user code;
-- a non-generic ADT enum whose payload's lifecycle is not known until instantiation;
-- an initializer on a field of array type that is not a list literal;
-- a ranged `for` over an array whose length is a generic parameter;
-- `spawn` and `thread` expressions;
-- a call through a pointer to an interface;
-- an `eval { }` block in a function body;
-- destructuring a struct by field name, `var {a, b} = s`;
-- an attribute on an expression other than the allocation attributes;
-- an `eval for` directly in a module or class body;
-- a generic closure, `fn <T>(x: T)`, other than the initializer of a local `var` or `const` with no written type that the declaring body calls by name; at file scope, as an argument or a value, with bounded or value parameters, or inside a generic function or another generic closure it is SC116E;
-- a function or a type declared in a body that names a generic parameter of a declaration around it;
-- an `extend` in a body;
-- an `ffi` block in a function body, a context binding (`x as var r { }`), a `test "name" { }` block, and a pack expansion over a pattern (`Box<T>...`) in the type of a pack parameter or in a type argument;
-- a match test that cannot be compiled.
+CHECKS-37 `@layout(declared)` stands on a class, a struct or an enum with payloads. `@layout(c)` stands on a struct only.
 
-A file-scope `eval { }` block is accepted. A plain enum declared generic is SC197E. An interface written where the type of a value goes (the type of a variable, a parameter, a field or a return, an element or a generic argument of one, a generic argument in an expression, the operand of `sizeof` or `alignof`) is SC332E: an interface is a set of requirements and has no values of its own. A pointer to a `virtual interface` is SC116E, and a pointer to a plain interface is SC332E.
+CHECKS-38 Either form of `@layout` on a union, a plain enum or anything that is not a record is `SC143E`. Any other argument is `SC144E`.
 
-### Flag gates
+CHECKS-39 Both forms of `@layout` keep the declared order of the fields.
 
-The flags that turn a language feature off (`--no-unsafe`, `--no-fp`, `--no-ffi`, `--no-cxx`, `--no-yield`, `--no-modules`) make a use of the feature SC198E, and a declaration that exceeds a `--cmax-*` limit is SC199E ([Driver.md](Driver.md)). `--no-cxx` refuses an `ffi` block or import whose language is C++, in any spelling; `ffi "C"` stays legal. Only the program's own files are checked.
+CHECKS-40 Every field of a record with `@layout(c)` shall be trivial: its type is copied and destroyed as its bytes.
 
-### Field order
+CHECKS-41 Each of these fields of a record with `@layout(c)` is `SC397E` at the field, with a note at the attribute:
 
-OPT003W is reported on a struct, a class or the payload of an enum variant whose declared field order leaves padding that the same fields ordered by alignment, then size, widest first, would remove. The warning gives the size as written and as reordered, and the note OPT003N lists the order; fields that tie keep their order, and behind an enum tag the narrowest-first order is suggested when it is smaller. An enum payload is reported only when reordering lowers the widest payload of the enum. Not reported: unions, `@packed` or `@align` records or fields, `ffi` and imported records, generic records, classes with a base or a virtual method, records with a field of unknown size, and library code.
+a. A field whose type owns memory or has a destructor.
 
-### Structs
+b. A field whose type is an enum, an array or a nullable that holds a type of case a.
 
-A struct is its fields. Copy, move and destruction of a struct are memberwise and run no code of the struct's own, so a struct or union body that declares `@copy`, `@move` or `op finally`, in a visibility group too, is S110E, and so is an `op finally` in an `extend` of a struct. `derives` on a struct is S111E, `virtual` or `override` on a struct, a union or a member of one is S112E, and `final` is S113E. The members of a struct are `pub` wherever it is declared; `priv` or `prot` on one is S114W outside a library.
+c. A field that holds by value a record that the compiler stores in another order than declared.
 
-A struct whose fields are stored in another order than declared, or that holds such a struct by value at any depth, is SC394E at a parameter or the return type of an `ffi "c"` function, by value or through a pointer, with a note at the struct and a fix-it that adds `@layout(declared)`. The check runs in library code too. A struct keeps its declared order when it is `ffi`, `@packed`, `@align`, `@layout(declared)` or `@layout(c)`, or holds a field with a constructor or a destructor.
+d. A field whose type is a generic parameter, or an array or a type constructor of one.
 
-Braces build a struct field by field whatever constructors it declares, and no constructor runs: a field the braces leave out takes its default, or is SC371E when its type has none. Braces on a class that declares a constructor are SC088E. A struct that declares a constructor and has an array field whose length is a value parameter is SC116E at the braces.
 
-A struct whose head lists `impl Eq`, `impl Hash` or `impl Ord` and declares no member for it is given one over its stored fields, in declared order and skipping static fields: `op ==` for `Eq`, and for `Hash` unless `Ord` or a written `op <=>` supplies equality; a lexicographic `op <=>` for `Ord`; and `hash`, which feeds each field to the one hasher, for `Hash`. A member of the same kind written in the body, or in an `extend` (for `hash`), replaces the given one. The given members are public, and are checked as members the program wrote. A field whose type does not implement the interface is SC398E at the field with a note at the `impl`, and the given members are then left without bodies so that nothing else is reported; a pointer field under `Hash` is SC398E. A field whose type depends on a generic parameter is judged for each instance. When the program writes `op ==` or `op <=>` and the compiler would still give a `hash` or `<=>` from every field, the given member would disagree with the written one, and it is SC399E at the `impl` with a note at the written member. A class is given none of these members.
+RATIONALE: The attribute is judged where it is written, before any instance is known. This is the reason for case d of CHECKS-41.
 
-### Program handlers
+CHECKS-42 A pointer is trivial for CHECKS-40.
 
-A program may define one handler of each kind. `@oom_handler` marks the function called when an allocation that does not report failure gets no memory. `@crash_handler` marks the function a crash calls with the message bytes and the exit status. `@signal_handler` marks the function called in place of raising a signal the program raises itself.
+#### 3.1.2 Type cycles
 
-A handler is a free function defined in the program, with a body at file scope. It is not generic, not `eval` or `async`, cannot panic or unwind, carries no `@export`, and is not the entry point. Its signature is fixed: `(size: usize, align: usize) -> !` or `-> bool` for `@oom_handler`; `(msg: *const u8, len: usize, code: i32) -> !` for `@crash_handler`; `(msg: *const u8, len: usize, signal: i32) -> !` for `@signal_handler`. Another signature is SC389E. A second handler of one kind is SC390E.
+CHECKS-43 A type whose definition requires its own layout is `SC002E`.
 
-An `@oom_handler` that returns true has the allocation tried again; false continues to the default out-of-memory path. The handler runs before the function `set_oom_handler` installed. Without an `@oom_handler` a failed allocation crashes, and the optimizer may still remove an unused allocation; with one, a failed allocation retries.
+CHECKS-44 Only by-value edges count for CHECKS-43. These are by-value edges:
 
-A handler's body, and every Kairo function body it reaches through calls, operators and `for` iteration, must not call a function already on the call path and must not allocate. A crash reached from a `@crash_handler`, and a raised signal reached from a `@signal_handler`, count as recursion. Each is SC391E. A call whose body cannot be read (a C or C++ function, a function value, a virtual function, an interface requirement) is SC391W when the calling function is the program's own.
+a. Value members.
 
-On a target with no operating system, the same reachability is computed from the entry point. If the program can run out of memory, crash or raise a signal and defines no handler of that kind, the result depends on the link: with no runtime linked it is SC392E; with a runtime that supplies the default it is SC392W. A hosted target reports neither. On UEFI and on x86 with no operating system the target's runtime supplies the default under `--freestanding` too: the crash output of the os layer is linked when the program uses it, and a handler the program defines replaces it. `--no-oslib` removes that runtime, and the program then needs a `@crash_handler` (SC392E), as does any other target with no operating system and no such layer. A UEFI program enters at `efi_main`, which this check does not read. An `@oom_handler` that may return, in the entry file, makes each allocation a crash for this check. The check runs only when the compilation sees the entry point and is not compile-only.
+b. Bases.
 
-### Checks specified elsewhere
+c. The elements of a fixed array.
 
-Expression typing is in [ExprTyping.md](ExprTyping.md); lifecycle facts and moves in [Ownership.md](Ownership.md#copy-and-move); conformance in [Interfaces.md](Interfaces.md#conformance); panic effects in [Panic.md](Panic.md#effect-sets); and `eval` contexts in [Eval.md](Eval.md#eval-contexts).
+d. The value of a nullable.
 
-## Effect propagation
+e. The payloads of the variants of an ADT.
 
-The panic set of every function and closure declared with a bare `panic` is inferred; what a set contains, and how a call reads the set of its callee, is in [Panic.md](Panic.md#effect-sets). The sets of one import group are solved together at the typed barrier ([Pipeline.md](Pipeline.md#the-typed-barrier)), round after round until no set grows. With no import cycle the group is one TU, and the sets of its callees are already final.
+f. Generic arguments that are held by value.
 
-A recursion at ever larger type arguments, `f<Box<T>>` inside `f<T>`, would add a deeper type each round. Past a nesting limit the set of the function is treated as unknown, and the function is reported ([Panic.md](Panic.md#generic-bodies), SC216E).
 
-A set that cannot be known adds nothing to its caller: a callee in a TU that stopped before it was typed, an undefined prototype with a bare `panic`, or a callee that is not supported.
+CHECKS-45 A pointer edge does not count for CHECKS-43, because a forward declaration satisfies it.
+
+CHECKS-46 A vector, a map or a set does not count for CHECKS-43. An enum payload that holds one of its own enum keeps its elements out of line and has a finite size.
+
+CHECKS-47 A nullable holds its value in place, so `T?` inside `T` is a cycle.
+
+CHECKS-48 The error gives the path of the cycle, and each step is an `SC002N` note. A closing field whose type is exactly the record has a `*` fix-it.
+
+CHECKS-49 A by-value edge to a record that is only ever forward-declared is `SC227E`.
+
+CHECKS-50 A generic argument binds a parameter of a generic record. The argument is a by-value edge only when that record holds the parameter by value in its own layout. This is read from the fields of the generic record.
+
+EXAMPLE: The records `class U { var b: Box<U> }` and `struct A { var t: (i32, A) }` are reported.
+
+#### 3.1.3 Operator declarations
+
+CHECKS-51 Each of these operator declarations is `SC055E`:
+
+a. `===` or `=` declared at all, because neither can be overloaded.
+
+b. Both halves of a compound pair, such as `op +=` and `op +`.
+
+c. A default argument on an operator.
+
+d. An operand count other than one, besides the receiver, on an operator that takes one, such as `op []`.
+
+e. A comparison or a containment `op in` that does not return `bool`.
+
+f. An `op <=>` that does not return `Ordering`.
+
+g. A compound assignment with a result.
+
+h. An operator that is member-only declared in an extension.
+
+
+CHECKS-52 The member-only operators of CHECKS-51 are `op []`, `op []=`, `op ->` and `op finally`. An `op finally` in an `extend` of a struct is `S110E`.
+
+CHECKS-53 An extension can declare `op as`.
+
+CHECKS-54 `op ()` takes any number of operands, zero included. A call whose argument count matches no `op ()` overload is an ordinary error of overload resolution.
+
+CHECKS-55 An `op ->` that does not return a safe `*T` or `*const T` is `SC113E`.
+
+CHECKS-56 An `op []` that returns nothing, or that returns an `unsafe *T`, is `SC114E`.
+
+CHECKS-57 An `unsafe *T` result of `op []` or of `op ->` is refused even when it is dependent.
+
+CHECKS-58 An `op panic` whose signature is not `const self` and `-> string` is `SC201E`.
+
+CHECKS-59 An operator that shadows one derived from `op <=>` is `SC202W`.
+
+CHECKS-60 An `op []` that returns a safe `*T` or `*const T` is a place operator. A use of it yields the pointee as an lvalue, which is const when the pointer was, and `&a[i]` takes the pointer back.
+
+CHECKS-61 Any other result makes `op []` a value operator, whose use is an rvalue.
+
+CHECKS-62 A type that declares `op []=` has a read form and a place form. KS-TYP-0001 1.0-w01 3.1.15.4 specifies the split subscript.
+
+CHECKS-63 The pair of forms is held to these rules, and a breach of a rule is `SC280E` unless the rule gives another code:
+
+a. `op []=` takes `self` and returns a `*T` or a mutable view `[T;]`. An `unsafe *T` is `SC114E`.
+
+b. The `op []` beside it returns a `*const T`, a value or a view, and never a `*T`.
+
+c. For one index type, both forms name one element.
+
+d. A type that declares `op []=` inherits no place-returning `op []` from a base.
+
+e. `op []=` is a member. In an `extend` block, or as a free function, it is `SC055E`.
+
+
+CHECKS-64 An `op []=` with no result is a setter. KS-TYP-0001 1.0-w01 3.1.15.5 specifies the setter form.
+
+CHECKS-65 A `var t = a[i..j]` binding that took the place form and is only read is `SC281W`.
+
+#### 3.1.4 Class allocators
+
+CHECKS-66 A class cannot declare its own allocator. Every `op new` and every `static fn op delete` is `SC149E` at its name, whatever its signature.
+
+CHECKS-67 A destructor written `fn op delete(self)` is `S090E` in every file, with a fix-it to `finally`.
+
+KS-MEM-0002 1.0-w01 3.1.16 specifies destruction and freeing.
+
+#### 3.1.5 Packs
+
+CHECKS-68 A type pack, a pack parameter or a pack-expanded variant in a position that does not take one is an error. The codes are `SC203E`, `SC204E`, `SC205E`, `SC206E` and `SC207E`.
+
+CHECKS-69 `@inout` or `@move` on a pack parameter is `SC204E`, with no fix-it.
+
+#### 3.1.6 Naming conventions
+
+CHECKS-70 A declaration whose name breaks the convention of its kind is `SC388W`. The conventions are these:
+
+a. `snake_case`, for variables, parameters, fields, pattern bindings, functions and methods.
+
+b. `UPPER_SNAKE_CASE`, for constants.
+
+c. `PascalCase`, for structs, classes, enums, unions, interfaces, type aliases and generic type parameters.
+
+
+CHECKS-71 For CHECKS-70, a constant is a `const` at file scope, every `eval` binding and a generic value parameter. File scope includes the top level of a script. A `const` local or field is a variable.
+
+CHECKS-72 The test of CHECKS-70 is on ASCII letters only. A leading or trailing `_`, the `#` escape and digits are ignored.
+
+EXAMPLE: The names `T` and `HTTPServer` are `PascalCase`. The name `N` conforms to both `PascalCase` and `UPPER_SNAKE_CASE`.
+
+CHECKS-73 The message of `SC388W` names the kind and the convention. It also names the conforming spelling when the respelling conforms and is not a C++ keyword.
+
+CHECKS-74 These names are not checked for CHECKS-70:
+
+a. A constructor, an operator, `main`, an enum variant, a module and an override.
+
+b. A name that C or C++ spells: an `ffi` declaration, an imported one or an `@export` function.
+
+c. A name that a macro expansion makes.
+
+d. A parameter of an out-of-line definition, which is reported once, at the declaration.
+
+e. A constructor written in an extension, which is `SC376E` alone.
+
+f. A declaration that the compiler makes.
+
+g. Library code.
+
+
+CHECKS-75 `SC388W` is on by default. `-A SC388` and `@no_warn(SC388W)` silence it.
+
+CHECKS-76 `SC388W` has fix-its that rename the declaration and every name of the file that is bound to the same entity. These are renamed:
+
+a. Uses, calls, member accesses and type names.
+
+b. Explicit generic arguments, named arguments and initialiser fields.
+
+c. The other declarations of the entity.
+
+d. The constructors of a renamed type.
+
+e. The same parameter of the other declarations of the function.
+
+
+CHECKS-77 The rename of CHECKS-76 is all or nothing. No fix-it is attached in any of these cases:
+
+a. A name with the same spelling has nothing bound to it, as a dependent use in a generic body.
+
+b. A macro expansion made a use.
+
+c. An override has the same spelling.
+
+d. The new spelling already names something else in the file.
+
+
+CHECKS-78 The fix-its of `SC388W` do not edit other files.
+
+#### 3.1.7 Shadowing
+
+CHECKS-79 A local binding that shadows a local of an outer scope of the same type is `R048W`. A binding of another type is not warned.
+
+RATIONALE: An intended assignment that introduced a new binding looks like a shadow of the same type. A binding of another type is the point of a rebinding.
+
+CHECKS-80 A type parameter list that reuses the name of a type parameter of a declaration around it is `R081E`. The enclosing declarations are the ones around the list in the source.
+
+#### 3.1.8 Inferred nullables and pointers
+
+CHECKS-81 A `var x = e` whose inferred type is nullable or a pointer is `SC226W` when no shorthand says so.
+
+KS-TYP-0002 1.0-w01 3.1.6 specifies the declaration shorthands.
+
+#### 3.1.9 Writes to a `for` binder
+
+CHECKS-82 The first write to the binder of a by-value `for x in v` is `SC275W` when no read of `x` follows it in the body.
+
+RATIONALE: Such a write has a meaning only for the element.
+
+CHECKS-83 These are writes for CHECKS-82:
+
+a. An assignment or a compound assignment to `x`, or to a field path of it.
+
+b. An `&x` that is passed to an `@inout` parameter.
+
+
+CHECKS-84 The note `SC275N` points at the binder. Where the loop accepts a `*x` binder, the fix-it inserts `*` and gives `for *x in v`.
+
+CHECKS-85 A method call, a subscript, a `->` step and an argument count as reads for CHECKS-82.
+
+CHECKS-86 These uses of `x` silence `SC275W`:
+
+a. An `&x` that is not for an `@inout` parameter.
+
+b. Any use inside a closure.
+
+c. A write in a nested loop that also reads `x`.
+
+
+CHECKS-87 `SC275W` does not check these:
+
+a. `for *x`, `const` binders, binders with a written type and binders that borrow their element.
+
+b. Elements that are pointers, nullable pointers or C++ references.
+
+c. Dependent types.
+
+d. Integer ranges, packs and `eval for`.
+
+#### 3.1.10 Hooks of a generic base
+
+CHECKS-88 A generic base of the form `B<C>` can declare a hook and call it on the derived type. A method of the derived class with the hook's name and parameter count is `SC278W` when the base declares no match for the method.
+
+CHECKS-89 For CHECKS-88, a match is a base declaration of that name with the parameter types, the modes and the `self` constness of the method.
+
+RATIONALE: The base keeps calling its own hook.
+
+CHECKS-90 For CHECKS-88, `*T` and `unsafe *T` count as the same parameter type, and `*T?` counts as another.
+
+CHECKS-91 `SC278W` has notes at the hook of the base and at the call. It has a fix-it when only pointer safety, nullability or `const` differs.
+
+CHECKS-92 `@no_warn(SC278W)` silences the warning.
+
+CHECKS-93 `SC278W` does not check generic methods, operators, and parameters of the base that depend on a type parameter.
+
+#### 3.1.11 Free functions with no body that differ from a definition
+
+CHECKS-94 A free function with no body and no definition on its chain can stand beside a second function in the same scope. The first is `SC488W` when all of these hold for the second:
+
+a. It has the same name and parameter count.
+
+b. It has a body.
+
+c. It differs only in pointer nullability or `const`.
+
+d. Every parameter mode is equal.
+
+
+RATIONALE: The two functions are overloads, so a call that picks the one with no body has nothing to link to.
+
+CHECKS-95 In `SC488W`, a label marks each differing parameter, and a note points at the definition. A fix-it rewrites the parameter to the type of the definition.
+
+CHECKS-96 `SC488W` does not check these:
+
+a. A method, an operator, a generic function and a variadic function.
+
+b. An `inline` function, an `ffi` function and an imported function.
+
+c. A pair in sibling `eval if` branches.
+
+
+CHECKS-97 `@no_warn(SC488W)` silences the warning.
+
+#### 3.1.12 The const-self lint
+
+CHECKS-98 `-Wconst-self`, which is off by default, reports `SC273W` and `SC274W`.
+
+CHECKS-99 `SC273W` is "method 'm' never mutates 'self'; declare it 'const self'", with a fix-it that inserts `const`.
+
+CHECKS-100 `SC274W` is "'@inout' parameter 'p' is never mutated; declare it 'const'", with a fix-it that replaces `@inout` by `const`.
+
+CHECKS-101 The lint claims a method or a parameter only when every use of it is a known read.
+
+CHECKS-102 A call of a method that is itself a candidate of the lint counts as a read once that method is settled.
+
+CHECKS-103 The lint considers only a function with a body that the translation unit defines. It does not consider these:
+
+a. A generic function or a member of a generic type.
+
+b. A virtual method, an override, or a method of a class with a polymorphic base.
+
+c. A requirement.
+
+d. An `ffi` function or one with a calling convention.
+
+e. A generator, or an `async` or `eval` function.
+
+f. `main`, a `-> !` function or a `@cold_path` function.
+
+g. A `const` function, written or inferred.
+
+h. A transfer constructor.
+
+i. A member of a `where` group or of an ADT.
+
+
+CHECKS-104 For a method, the lint also leaves out these:
+
+a. A constructor, a destructor and an assignment operator.
+
+b. An out-of-line definition.
+
+c. A method of a record or extension that implements an interface.
+
+d. A method outside a class, a struct or an extension.
+
+
+CHECKS-105 The lint does not check library files.
+
+CHECKS-106 The fix-it of `SC274W` edits only the declaration. A full correction also removes the `&` of each call.
+
+#### 3.1.13 Patterns
+
+CHECKS-107 A match that is not exhaustive is `SC120E`, in the statement form too. The error has an example of a value that no arm takes.
+
+CHECKS-108 An arm that can never match is `SC121E`, and an alternative that can never match is `SC122E`.
+
+CHECKS-109 A match on a `T?` that answers null first is checked over its other arms as a match on `T`.
+
+KS-TYP-0002 1.0-w01 3.3.6 specifies `match` in the nullness analysis.
+
+CHECKS-110 Integer ranges can complete a type.
+
+CHECKS-111 Flags enums and imported C++ enums are open, and a match on one shall have a `default`.
+
+CHECKS-112 A match on an `@open` enum that lists every variant is exhaustive. A `default` after the variants is not dead: it is the arm for the values that no variant names.
+
+#### 3.1.14 Return paths
+
+CHECKS-113 The body of a function that returns a value and can reach its closing brace is `SC104E`. A `-> !` body that can reach its closing brace is `SC105E`.
+
+CHECKS-114 A call ends a path when its type is `!`.
+
+CHECKS-115 A `match` ends a path only when it is exhaustive and every arm ends the path.
+
+CHECKS-116 What cannot be judged counts as ending the path, so that no second error follows the first.
+
+#### 3.1.15 `const fn` and `@pure`
+
+CHECKS-117 `fn f(...) const` and `@pure` are promises that the backend optimises on without checking. The backend can delete a call whose result is unused, and can merge repeated calls.
+
+CHECKS-118 A store that intervenes between two calls of a `@pure` function keeps the backend from merging them.
+
+CHECKS-119 Each rule of the two promises is checked, and every violation is `SC200E`.
+
+RATIONALE: A broken promise miscompiles with no other sign.
+
+CHECKS-120 A function that makes either promise shall satisfy all of these:
+
+a. It returns a value, and it returns at all: it is not `-> !`.
+
+b. It is not `@unwind`.
+
+c. It is not `virtual`, an `override` or an interface requirement.
+
+d. It is not a generator or `async`.
+
+e. Its result type owns no memory.
+
+
+CHECKS-121 A function cannot make either promise when it takes one of these parameters by value:
+
+a. A `@relocatable` parameter with a destructor.
+
+b. A parameter that its body moves on.
+
+c. Under the Microsoft C++ ABI, any parameter with a destructor.
+
+
+CHECKS-122 Where the removal of the written `const` or `@pure` is the fix, the fix-it removes it.
+
+CHECKS-123 A `const fn` reads only its inputs. These are not permitted in its body:
+
+a. A read or a write of a global or a static. An `eval` constant is a value and not memory.
+
+b. A dereference: `*p`, `p->x`, or `p[i]` on a pointer.
+
+c. A read of a parameter that is passed by reference, as CHECKS-124 lists.
+
+d. A checked downcast.
+
+e. A volatile read.
+
+
+CHECKS-124 For CHECKS-123, these parameters are passed by reference:
+
+a. `@inout` and `@move` parameters, and `self`.
+
+b. A `const` parameter of record type or of type-parameter type.
+
+c. A by-value parameter of a destructive class.
+
+
+CHECKS-125 A `const` pack is passed by value and is not one of the parameters of CHECKS-124. Any other by-value record parameter is allowed.
+
+CHECKS-126 A `@pure` function writes no memory. These are not permitted in its body:
+
+a. A write to a global or a static, which includes a static field of a record.
+
+b. An assignment through a pointer, or through a field of C++ reference type.
+
+c. An assignment to `self` or to a field of `self`.
+
+d. An assignment to an `@inout` or `@move` parameter.
+
+
+CHECKS-127 A `@pure` function can read memory, except a volatile.
+
+CHECKS-128 For CHECKS-126, `__builtin_copy` is permitted when it writes only the storage of the function itself. Its destination is then the address of one of these:
+
+a. A local.
+
+b. An element of a local array.
+
+c. A field of a local that is reached by `.` steps.
+
+
+CHECKS-129 A step that names a static field or a field of C++ reference type does not qualify for CHECKS-128. The first is static storage, and the second is the object that the reference refers to.
+
+CHECKS-130 A function that makes either promise calls only these:
+
+a. A `const fn` or an `eval fn`.
+
+b. A `@pure` function, when the caller is `@pure`.
+
+c. A function of a file compiled earlier that inference proved const or pure.
+
+d. A C or C++ function that has the corresponding promise in its header.
+
+e. A builtin with no side effect.
+
+
+CHECKS-131 These are calls for CHECKS-130, and follow the same rule:
+
+a. A user operator and an `op as`.
+
+b. A converting constructor.
+
+c. An implicit conversion through an `@implicit op as`.
+
+d. A `match` pattern that tests a record against a constant.
+
+
+CHECKS-132 A function that makes either promise never calls through a function value, and never calls an interface requirement.
+
+CHECKS-133 An argument that a call leaves to the default of a parameter is an error in a function that makes either promise.
+
+CHECKS-134 For the two promises, a type owns memory when its copy or its destructor is not trivial. These are such types:
+
+a. A string, a vector and a map.
+
+b. A record that holds one.
+
+c. A type that depends on a generic parameter.
+
+
+CHECKS-135 These are not permitted in a function that makes either promise:
+
+a. A local of a type of CHECKS-134.
+
+b. A value of such a type that a call, a construction, a variant construction or a conversion makes.
+
+c. A value of such a type from a string literal, an f-string, or a list, set, map or tuple literal.
+
+d. A by-value copy of an owning lvalue into a parameter.
+
+
+CHECKS-136 A read of a field of a by-value owning parameter is allowed.
+
+CHECKS-137 These are not permitted in a function that makes either promise:
+
+a. `assert`, `unwrap!` and an asserting downcast.
+
+b. `crash!()` and a call of a `-> !` function, which are calls of functions that made no promise.
+
+
+CHECKS-138 A `panic` statement is allowed in a function that makes either promise, because a panic is a return.
+
+KS-ERR-0001 1.0-w01 3.1 specifies the model of panics.
+
+CHECKS-139 In a function that makes either promise, `for x in e` iterates only over an integer range, a fixed array or a pack. A `@pure` function can iterate over a slice as well.
+
+CHECKS-140 These are not permitted in a function that makes either promise:
+
+a. `@cxx::new`, `@cxx::delete` and `@destroy`.
+
+b. `spawn`, `thread` and `await`.
+
+
+CHECKS-141 A run-time check that the compiler inserts itself is allowed in a function that makes either promise, and can stop the program there. The test of an integer division for zero is such a check.
+
+CHECKS-142 The backend learns of a promise only for a function that is also proven to return. A function with a `while`, a `loop` or a call cycle keeps its checks, and its promise is not passed on.
+
+CHECKS-143 A `const` array parameter, a static field of a record and a field of C++ reference type are memory. A read of one in a `const fn` is `SC200E`.
+
+CHECKS-144 Inference leaves a function that reads memory of this kind at `@pure` at most.
+
+CHECKS-145 With `-finfer-purity`, which is on by default, the same rules decide whether a function that made no promise keeps one. This decision reports nothing.
+
+CHECKS-146 Inference leaves out more functions than the check does. Functions that can panic, generic functions and methods of polymorphic classes are among them.
+
+#### 3.1.16 Calling conventions
+
+CHECKS-147 These rules hold for `@preserve_most`, `@preserve_all` and `@preserve_none`, and a breach is one of `SC134E`, `SC135E`, `SC136E` and `SC137E`:
+
+a. A convention does not stand on code that Kairo does not call itself.
+
+b. A convention is the same across an override set.
+
+c. Every route that a call can take knows the convention.
+
+
+CHECKS-148 Code that Kairo does not call itself is one of these:
+
+a. A constructor, a destructor and an operator.
+
+b. `main`.
+
+c. A generator and an `async` function.
+
+d. A closure.
+
+e. An `eval fn`.
+
+
+CHECKS-149 The conventions exist on x86-64 and AArch64. On another target, a convention is `SC137E`.
+
+CHECKS-150 A convention on a function that C or C++ can see is `SC136E`. Such a function is an `ffi` declaration, or one that is not `priv` by its effective visibility.
+
+#### 3.1.17 Inlining
+
+CHECKS-151 `@no_inline` and `@always_inline` stand on a function or a method. Anywhere else, either is `SC143E`, and an expression other than a closure is such a place.
+
+CHECKS-152 An attribute whose only target is a function, written before an expression other than a closure, is `SC143E` with a fix-it that removes it.
+
+CHECKS-153 Both attributes on one function are `SC400E`, on one declaration or on two declarations of it.
+
+CHECKS-154 Every declaration of a function has `@always_inline` or none does, as for `inline`. A disagreement is `R039E`.
+
+CHECKS-155 In the intermediate representation of LLVM, the two attributes are `noinline` and `alwaysinline`, on every declaration of the function.
+
+CHECKS-156 Every call of an `@always_inline` function is inlined. A function whose calls cannot all be inlined is `SC401E`, with a note at the attribute, in each of these cases:
+
+a. The function has no body. It is an `ffi` declaration, a declaration that nothing defines, or an interface requirement.
+
+b. The function is virtual, or it overrides a virtual method.
+
+c. The function is a generator or an `async` function.
+
+d. A file other than its own can call the function, and its body is not compiled into its callers.
+
+e. A call path from its body comes back to it, directly or through other functions.
+
+f. The function is used as a value anywhere: passed, stored, or its address taken.
+
+
+RATIONALE: A call of a generator or an `async` function makes the frame, and the body runs when the frame is resumed.
+
+CHECKS-157 For case d of CHECKS-156, another file can call an `ffi` function, or a function that is not `priv` by its effective visibility. The body of such a function is compiled into its callers when it is `inline` or generic.
+
+CHECKS-158 `@always_inline` does not imply `inline`, because `inline` changes what the module exports. The fix-it for case d of CHECKS-156 writes `inline`.
+
+CHECKS-159 The path of case e of CHECKS-156 follows the calls, operators and `for` loops whose function is known. It does not follow a call through a function value, an interface requirement or a virtual slot.
+
+CHECKS-160 For case f of CHECKS-156, every use other than a call is reported, because a call through the value is indirect wherever the value goes.
+
+#### 3.1.18 Overrides of a virtual method
+
+CHECKS-161 When the base has a virtual of the same name and parameter count, an `override` is `SC150E` in each of these cases:
+
+a. Its parameter types differ from those of the base method.
+
+b. Its parameter passing differs from that of the base method.
+
+c. The constness of its `self` differs.
+
+
+CHECKS-162 An override keeps the parameter passing of the base method, and a note at the base method states this for case b of CHECKS-161.
+
+CHECKS-163 A `const self` method over a virtual with a plain `self` is another method, and no `override` is written for it.
+
+CHECKS-164 The return type of an override is compared with that of the method that it overrides. A mismatch is `SC297E` for a Kairo virtual and `SC294E` for a C++ one.
+
+CHECKS-165 For a C++ virtual, the check of the return type does this:
+
+a. It leaves a pointer to a record to the backend.
+
+b. It takes only an exact match for a reference.
+
+c. It accepts `-> *T` over a `T&`.
+
+
+CHECKS-166 For a Kairo virtual, the check accepts these return types:
+
+a. The same type.
+
+b. A pointer to the same record, or to one that derives from it, as CHECKS-167 limits.
+
+c. A pointer to the same type that is not a record, with the same qualifiers.
+
+
+CHECKS-167 In case b of CHECKS-166, the pointee is no more const or volatile than that of the base. The pointer can be safe or unsafe on either side.
+
+CHECKS-168 For a Kairo virtual, the check rejects these return types:
+
+a. Any value type other than the same one.
+
+b. A value over `void`, and `void` over a value.
+
+c. A pointer to an unrelated record.
+
+d. A nullable pointer to a derived record, as `*D?` over `*B?`.
+
+e. A pointee that is more qualified.
+
+
+CHECKS-169 The fix-it for the return type of an override writes the return type of the base.
+
+CHECKS-170 The return type of a method that overrides without the word `override` is compared too.
+
+CHECKS-171 The backend checks a return type that depends on a type parameter, per instance.
+
+#### 3.1.19 Allocator scope escapes
+
+CHECKS-172 A pointer from an open `AllocatorScope` that visibly outlives it is `SC225W`.
+
+CHECKS-173 For CHECKS-172, a pointer outlives the scope when it is one of these:
+
+a. Returned.
+
+b. Stored to a static or `thread` variable.
+
+c. Stored to a variable declared outside the block of the scope.
+
+d. Stored through a pointer, a field or an index whose base is a variable of case b or c.
+
+e. Stored through a parameter.
+
+
+CHECKS-174 The check of CHECKS-172 is within one function and follows pointers only.
+
+#### 3.1.20 Unreachable code
+
+CHECKS-175 `SC003W` is reported once for each run of statements after one that ends the path, up to the end of the block or a `label!`.
+
+CHECKS-176 What ends a path is as 3.1.14 states, except that what cannot be judged falls through. Code that can run is therefore never called dead.
+
+CHECKS-177 An infinite loop falls through only when a `break` leaves it.
+
+CHECKS-178 A dead match arm is `SC121E` and not `SC003W`.
+
+CHECKS-179 The top level of a script is checked as one block. A declaration between two runs of code is never part of a dead region.
+
+#### 3.1.21 Jumps in scripts
+
+CHECKS-180 In a script, a top-level `jump!` whose path crosses the line of a deferred binding, forward or back, is `SC238E` at the jump. Notes are at the binding and at the label.
+
+KS-SYN-0005 1.0-w01 3 specifies script mode.
+
+#### 3.1.22 `where` groups
+
+KS-TYP-0005 1.0-w01 3.2.7 specifies how a `where` dispatch group is formed.
+
+CHECKS-181 Each `where` dispatch group is judged as a whole.
+
+CHECKS-182 These are `SC228E`:
+
+a. A guard on an interface method, on an `unsafe` overload or on a declaration with no body.
+
+b. A group with no fallback.
+
+c. Members that disagree on the return type, `const self`, `inline`, `-> !` or linkage.
+
+
+CHECKS-183 A member of a `where` group that is one of these is `SC116E`:
+
+a. A member that is virtual or an override.
+
+b. A member that is in an extension.
+
+c. An operator or a constructor.
+
+d. An out-of-line definition, or a member that is forward-declared.
+
+e. A generator or an `async` function.
+
+f. A member that has a default argument or is variadic.
+
+
+CHECKS-184 The panic set of a `where` group is the union of the sets of its members. KS-ERR-0001 1.0-w01 3.2.2 specifies the inference of panic sets.
+
+CHECKS-185 A `where` on an `eval fn` is `SC187E`. KS-SYN-0002 1.0-w01 3.3 specifies the rules of an `eval fn`.
+
+CHECKS-186 The members of a generic `where` group are equal up to the names of their parameters. A disagreement on those names or on their bounds is `SC228E`, and two unguarded ones are `R029E`.
+
+CHECKS-187 A generic `where` group with a pack parameter is `SC116E`.
+
+CHECKS-188 Every guard is a run-time test, and so is a guard on a type alone, such as `sizeof T > 8`.
+
+CHECKS-189 Guards are compared when they are conjunctions of comparisons of an integer parameter with a constant, and of `bool` parameters. Each of these is `SC229W`:
+
+a. A guard that is inside an earlier one is unreachable.
+
+b. A guard that meets an earlier one, with neither inside the other, overlaps.
+
+c. A guard that never holds is empty.
+
+
+CHECKS-190 Guards of the form of CHECKS-189 that together cover every value are a fallback.
+
+#### 3.1.23 Closure captures
+
+CHECKS-191 A closure captures its free automatic bindings. Statics and globals are named and not captured.
+
+CHECKS-192 With no capture list, each binding is captured by copy, and a value of a `MOVE` type is moved in.
+
+CHECKS-193 Under `|*|` or `|const *|`, each binding is captured by pointer. A named list captures as written.
+
+CHECKS-194 `self` is captured implicitly, as the pointer that it is.
+
+CHECKS-195 A binding that an enclosing closure holds by pointer is that pointer inside. An inner capture copies it or converts it.
+
+CHECKS-196 One global is captured: a top-level `var` of a script that a closure in the top-level code uses. It is captured by copy, as a local is, when that closure and every closure around it ask for a copy.
+
+CHECKS-197 In the case of CHECKS-196, `|*|`, `|*x|`, `||` and a list that leaves the variable out keep it named in place. Inside a closure that copied it, the name is the copy.
+
+CHECKS-198 A free binding that a named list or `||` leaves out is `SC152E` at its first use. The error has a note at the declaration and a fix-it that names the binding.
+
+CHECKS-199 A named function in a body that uses a local of the enclosing function is `SC151E`.
+
+#### 3.1.24 Access
+
+CHECKS-200 `pub`, `priv` and `prot` are enforced on what expression typing chose:
+
+a. Every `.`, `->` and `::` step of a chain.
+
+b. The constructor that a construction selected.
+
+c. The fields that a named initialiser fills.
+
+d. The nested types that a type path names.
+
+e. The member operator that an operator expression or a cast selected.
+
+
+CHECKS-201 Top-level declarations that another file reaches, through a module or named as a type, follow the rule of CHECKS-200 as well.
+
+CHECKS-202 `priv` is the access of the declaring file, every function in it included, and of the class itself. A method of the class reaches a `priv` member wherever the method is defined.
+
+CHECKS-203 `prot` is the access of the module of the declaring file, which is the tree under the nearest `module.k`. For a member, it is also the access of the classes that derive from its class.
+
+CHECKS-204 An unmarked declaration is `priv`, or `prot` in a module.
+
+CHECKS-205 In the libraries shipped with the compiler, the unmarked variables of a class are `priv` and every other unmarked declaration is `pub`.
+
+CHECKS-206 A member of a struct with no visibility keyword is `pub`, wherever the struct is declared.
+
+CHECKS-207 An access violation is `SC242E`, with a fix-it to `pub`. There is no fix-it when the refusal is through a `derives` edge.
+
+CHECKS-208 `SC272W` is added when a `prot` was refused only because its file has no `module.k`.
+
+CHECKS-209 An `extend` is outside code, and never a class that derives from anything. An `extend Derived` does not get the `prot` members of the base of `Derived` through `Derived`.
+
+CHECKS-210 An `extend` reaches the members of CHECKS-209 as any code does, from a file in the module of the file that declares the member.
+
+CHECKS-211 An extension counts as the class of its target only in the file of the target.
+
+CHECKS-212 An edge `derives priv Base` or `derives prot Base` narrows a member of the base that is reached through the derived class. The member is then for the file of that class. Under `prot`, it is also for the subclasses of the class and for the module of that file.
+
+CHECKS-213 The narrowing of CHECKS-212 is judged for a member reached through a value, and for one named through the class by a `::` path. A path through an alias of the class, or through a class that derives it, is judged as well.
+
+CHECKS-214 A subclass in a file outside the module reaches a `prot` instance member only through an object of its own kind. This object is one of these:
+
+a. `self`.
+
+b. Another object of that class, or of a class that derives it.
+
+
+CHECKS-215 For CHECKS-214, a bare `*Base` and a sibling are never objects of the subclass's own kind.
+
+CHECKS-216 A subclass in a file outside the module reaches a `prot` constructor only as a base initialiser.
+
+CHECKS-217 The access rules of an imported C++ member are those of C++.
+
+CHECKS-218 To C++, a `prot` member of a class is `protected:`. It is `public:` when the file of the class is under a `module.k`. C++ has no module access, so Kairo alone keeps the member to the module.
+
+CHECKS-219 A `priv` or `prot` member implements an interface requirement only for an `impl` that is declared in the file of the member. The `impl` stands on the record or on an `extend` there.
+
+KS-GEN-0003 1.0-w01 3.1.4 specifies the diagnostics of conformance.
+
+#### 3.1.25 Conditional extensions
+
+CHECKS-220 A conditional extension exists only in the files that declare its paths.
+
+KS-GEN-0002 1.0-w01 3.7 specifies conditional extensions.
+
+CHECKS-221 The file of a conditional extension can itself not declare the paths of the extension. A use of a member of the block from the rest of that file is then `SC343E`, with a note at the extension.
+
+RATIONALE: The rest of that file is unconditional code.
+
+CHECKS-222 The members of a conditional extension can use each other.
+
+#### 3.1.26 Field defaults
+
+CHECKS-223 The default of a field reads only fields that are declared before it. Any other read is `SC178E`, which names both fields and has a note at the later one.
+
+CHECKS-224 For `SC178E`, a static field is never refused as a source.
+
+CHECKS-225 The initialiser of a static reads no instance field, and such a read is `SC177E`.
+
+CHECKS-226 A static with no initialiser whose type has no default is `SC179E`.
+
+#### 3.1.27 Fields with no default
+
+CHECKS-227 A class or struct that declares no constructor is built by its implicit default constructor or by braces. A field with no initialiser then starts from the default of its type.
+
+CHECKS-228 In a record that declares no constructor, a field whose type has no default is `SC371E`, unless the field can stay unset as CHECKS-229 states.
+
+CHECKS-229 A field can stay unset when its type is one of these:
+
+a. `bool`, or a mask.
+
+b. A safe pointer `*T`.
+
+c. A closed enum with no variant of value 0.
+
+d. An array of these.
+
+e. A class or struct that declares no constructor and whose own fields are of these kinds.
+
+
+CHECKS-230 The error of CHECKS-228 is reported once for each field, with a note at the field and a fix-it that inserts ` = ...`.
+
+CHECKS-231 After the error of CHECKS-228, the record is well-formed for the checks that follow. A local of the type, a construction, a base or a field of the type is not a second error.
+
+CHECKS-232 The implicit default constructor, and braces that leave out a field that can stay unset, build the record with that field unset. The rules of 3.1.29 then follow the field.
+
+CHECKS-233 A `const` field with no initialiser is an error at the use.
+
+CHECKS-234 A base that cannot be built from nothing is `SC181E` at a class that declares no constructor. A local, a construction or a class that derives that class is not a second error.
+
+CHECKS-235 A class that declares no constructor can derive a base whose fields can stay unset. It takes those fields as its own, they are left unset as 3.1.29 describes, and the base is not `SC181E`.
+
+CHECKS-236 A class that declares a constructor and does not build a base of the kind in CHECKS-235 is `SC181E`.
+
+CHECKS-237 An instance of a generic record is judged by its own fields. When an argument leaves a field with no default that cannot stay unset, a use of `Box<Pay>()` is `SC250E` and `Box<Pay>{}` is `SC371E`. Each error names the field.
+
+CHECKS-238 In the case of CHECKS-237, an argument such as `bool` leaves the field unset.
+
+CHECKS-239 For the checks of 3.1.27, a record that is only forward-declared is `SC227E` at that edge.
+
+CHECKS-240 For the checks of 3.1.27, a generic record is checked at its pattern, and dependent fields are not judged there.
+
+CHECKS-241 A record that declares a constructor is checked per constructor, with `SC173E`, `SC179E` and `SC181E`.
+
+#### 3.1.28 Locals with no default
+
+CHECKS-242 A local that is declared without an initialiser starts from the default of its type.
+
+CHECKS-243 A local whose type has no default holds no object until a whole assignment, `x = e`, in its scope builds it.
+
+CHECKS-244 On a path that has not assigned a local of CHECKS-243, each of these is `SC179E` at that use, with `SC179N` at the declaration:
+
+a. Reading it.
+
+b. Passing it.
+
+c. Capturing it.
+
+d. Writing a part of it.
+
+e. Calling `finally()` on it.
+
+
+CHECKS-245 After a join of paths, a local of CHECKS-243 holds an object only when every incoming path assigned it. Paths join as they do for use after move, which KS-MEM-0002 1.0-w01 3.1.6 specifies.
+
+CHECKS-246 A whole assignment that is reached where a local of CHECKS-243 can hold an object destroys that object first. An exit on a path that never assigned the local destroys nothing.
+
+CHECKS-247 A local of CHECKS-243 that nothing in its scope assigns is accepted and never holds an object. Any use of it is `SC179E` at the use.
+
+CHECKS-248 A type parameter has no default when its bounds declare no constructor that takes no arguments. An associated type of a type parameter follows the same rule.
+
+CHECKS-249 With CHECKS-248, a `var t: T` is judged once, in the generic body, and never at an instance. A branch of an `eval if` is left to its instance.
+
+CHECKS-250 A local of CHECKS-248 that nothing in its scope assigns or names is `SC001W` at its declaration.
+
+CHECKS-251 A declaration that a later assignment cannot build is `SC179E` at the declaration. These are such declarations:
+
+a. A static, a global, a `const` and the variable of a C-style `for`.
+
+b. A local of a constructor, or of an `eval`, `async` or `finally` body.
+
+c. A local of the top-level statements of a script.
+
+d. A local that is assigned inside a `finally` body.
+
+e. When something assigns it, a fixed-size array or a record that is only forward-declared.
+
+
+CHECKS-252 The rules of 3.1.28 do not affect a local with an initialiser, or of a type with a default.
+
+#### 3.1.29 Fields left unset
+
+CHECKS-253 A construction can leave a field of a local unset, as 3.1.27 describes. Braces that leave the field out do so, and so do `R()` and `var r: R` of a record that declares no constructor.
+
+CHECKS-254 A field that CHECKS-253 leaves unset holds no value until a store to it, `r.f = e`, or a whole assignment that sets it.
+
+CHECKS-255 A read of such a field, or of anything that holds it, on a path that has not set it is `SC179E` at the read. `SC179N` notes are at the construction and at the field. These are reads:
+
+a. A read of the field or of a part of it.
+
+b. A store through the field when it is a pointer.
+
+c. A copy, a move or a pass of the record or of an enclosing field.
+
+d. The address of the record or of an enclosing field.
+
+e. A method call on the record or on an enclosing field.
+
+f. A capture, or a return.
+
+
+CHECKS-256 Paths join as CHECKS-245 states. After a join, the field is set only when every incoming path set it.
+
+CHECKS-257 The other fields of the record are read freely.
+
+CHECKS-258 Only a local is followed as CHECKS-255 states. Anywhere else, a value that leaves such a field unset is used whole where it is built, and is `SC179E` at the value.
+
+CHECKS-259 The places of CHECKS-258 include these:
+
+a. An argument or a return value.
+
+b. The operand of `@create`.
+
+c. The initialiser of a global or of a field.
+
+d. The right side of a store through a pointer or into an element.
+
+
+CHECKS-260 A global or a static of such a record type with no initialiser is `SC179E` at its declaration.
+
+CHECKS-261 A record that declares a constructor follows 3.1.31 instead of 3.1.29.
+
+#### 3.1.30 Base initialisers
+
+CHECKS-262 `Base::Base(self, args)` is legal only in these conditions:
+
+a. It is one of the leading statements of a constructor.
+
+b. It is for a direct or virtual base.
+
+c. `self` is its first argument.
+
+d. It stands once for each base.
+
+
+CHECKS-263 Any other call of a constructor by name than CHECKS-262 is `SC180E`.
+
+CHECKS-264 A constructor that does not initialise a base with no default constructor is `SC181E`. This holds for every constructor of a class that derives such a base.
+
+CHECKS-265 A base has no default constructor when it declares none, when the one it has is deleted, or when it has only a transfer constructor.
+
+#### 3.1.31 Constructor initialisation
+
+CHECKS-266 A const field with no declared initialiser is assigned on every path through each constructor, exactly once and never in a loop. A breach is `SC172E` or `SC173E`.
+
+CHECKS-267 A const field with a declared initialiser is never assigned, and an assignment is `SC172E`.
+
+CHECKS-268 Outside a constructor of its own record, no const field is assigned. An assignment there is `SC171E`.
+
+CHECKS-269 A field with no initialiser whose type has no default is assigned on every path through each constructor. A constructor that leaves it out is `SC173E`.
+
+CHECKS-270 The first whole write of a field of CHECKS-269 initialises it, and later writes are assignments. A write of a part of the field before the first whole write is `SC175E`.
+
+CHECKS-271 A C++ record has a usable default constructor when C++ can build it with no arguments. These leave it without one:
+
+a. No default constructor that C++ finds.
+
+b. An ambiguous, a deleted or a non-public default constructor.
+
+c. An aggregate with a `const` or reference member, or a member with no default, which deletes its implicit default constructor.
+
+
+CHECKS-272 A field whose type is a C++ record with no constructor of the kind in CHECKS-271 is `SC173E` when a constructor leaves it out. A local of such a type with no initialiser follows 3.1.28.
+
+CHECKS-273 An array field can be initialised element by element, `self.f[k] = e`, when all of these hold:
+
+a. It has one dimension and a known length.
+
+b. It is not const, and its type has no default.
+
+c. Each `k` is a constant, and every `k` up to the last index is written exactly once on every path.
+
+d. No element is written in a loop.
+
+
+CHECKS-274 These are the errors for CHECKS-273:
+
+a. `SC173E` is an element that some path leaves out.
+
+b. `SC175E` is a read of the array, or a use of `self`, before the last element of the array.
+
+c. `SC176E` is an element that is written twice, in a loop or with an index that is not a constant.
+
+
+CHECKS-275 An array field is assigned once. Its one whole write in a constructor initialises it, on every path or on none. A write on some paths only is `SC173E`, and a second whole write is `SC071E`.
+
+CHECKS-276 The bases are constructed before the code of the constructor itself runs. From the first statement, a field of a base can be read, written whole or in part, and updated in place.
+
+CHECKS-277 A const field or an array field of a base is no more assignable in a constructor than anywhere else.
+
+CHECKS-278 The body of a constructor is read in two parts. The first part runs before the object exists. It ends at the later of these:
+
+a. The last top-level statement that assigns a const field or a whole array field.
+
+b. The statement of CHECKS-279, for each other required field and for each array that is built element by element.
+
+
+CHECKS-279 For case b of CHECKS-278, the statement is a top-level one. It is the first after which the field or the array is assigned on every path.
+
+CHECKS-280 In the first part of a constructor, `self` appears only in these forms:
+
+a. `self.f = e`.
+
+b. A read of a field that is already assigned on every path.
+
+c. A use of a field of a base.
+
+
+CHECKS-281 In the first part, any use of `self` other than CHECKS-280 permits is `SC175E`, and a method call on `self` is such a use. A `return` in the first part is `SC174E`.
+
+CHECKS-282 These constructors are `SC116E`:
+
+a. A generic constructor that initialises a const field or a field in place.
+
+b. A constructor with an expression body on a record with a field that requires initialisation.
+
+c. A constructor with `try`, `finally`, an `inline` block, `label!` or `jump!` in the first part.
+
+d. A constructor that carries a static or array local across the two parts.
+
+e. A constructor that initialises in place an array field of arrays, or of generic length.
+
+
+CHECKS-283 A record with a const field cannot be assigned member by member. A transfer constructor with a body still rebuilds it.
+
+#### 3.1.32 Array indices
+
+CHECKS-284 The index of a builtin subscript on a fixed array of known extent can fold to a value outside the array. A value is outside when it is negative or not less than the extent. The error is `SC291E`, at the index.
+
+CHECKS-285 In a write that builds an element of an array field, as CHECKS-273 states, the error of CHECKS-284 is `SC176E` instead.
+
+CHECKS-286 The check of CHECKS-284 leaves out an extent that is a generic parameter, an index that is not constant, and a slice.
+
+CHECKS-287 A subscript that is proven in range has no run-time check. A subscript is proven in range in either of these cases:
+
+a. The index is a constant that is less than the extent.
+
+b. The index is the binder of a loop of CHECKS-288.
+
+
+CHECKS-288 Such a loop is an enclosing `for i in lo..hi` whose bounds are constants within the extent, and whose body never writes the binder.
+
+CHECKS-289 The expressions `p + k` and `p - k` with a constant `k` are `SC363E` when they land before `a[0]`, or past one past the end. In both, `p` is `&a[c]` for a constant `c`.
+
+CHECKS-290 For CHECKS-289, `&a[c]` is written in place, or held in a local that satisfies both of these:
+
+a. Nothing assigns or steps the local.
+
+b. The mutable address of the local is not taken.
+
+#### 3.1.33 Array sizes
+
+CHECKS-291 A fixed array whose size in bytes is larger than the largest object that the target allows is `SC498E`, at its extent. A record element counts at least one byte.
+
+CHECKS-292 A repeat count is checked in the same way as an extent.
+
+CHECKS-293 In a generic body, an array whose element or extent depends on a parameter is checked at each instance.
+
+#### 3.1.34 Kind bounds and bases
+
+KS-GEN-0003 1.0-w01 3.1 specifies the `impl` and `derives` bounds.
+
+CHECKS-294 The kind bounds of each live instance are checked. For `T: class`, `struct`, `enum` or `union`, the argument shall be a record that is declared with that keyword.
+
+CHECKS-295 An argument that breaks CHECKS-294 is `SC292E` at the use, with a note at the bound and the instantiation chain.
+
+CHECKS-296 A dependent argument of a kind bound is left to the instance of the enclosing generic.
+
+CHECKS-297 What a class `derives` shall be a class that is not `final`. The class is a Kairo class, or a class or struct of an imported C++ header.
+
+CHECKS-298 Each of these after `derives` is `SC353E` at the edge, with a note at the declaration of the named type:
+
+a. A primitive, an enum or a union.
+
+b. A Kairo struct.
+
+c. A pointer type.
+
+d. An interface, for which the message names `impl`.
+
+e. A `final` class.
+
+
+CHECKS-299 An alias of a class, an instance, a dependent base, a base that is a type parameter and a `priv` edge are accepted after `derives`.
+
+CHECKS-300 A forward-declared base is `SC227E`.
+
+#### 3.1.35 Scoped allocators
+
+CHECKS-301 `@allocator` in any position but a function, a block, a class or a struct is `SC143E`.
+
+KS-SYN-0004 1.0-w01 3.1.5 specifies the effect of `@allocator`.
+
+CHECKS-302 These are `SC366E`:
+
+a. Arguments of `@allocator` that are not one type.
+
+b. `@allocator` on a function with no body, or with an expression body and no return type.
+
+c. `@allocator` on an `extend`, for which the fix-it removes the attribute.
+
+d. A second `@allocator` on one record.
+
+
+CHECKS-303 A `yield` inside a function or block that has the attribute is `SC367E`, with a note at the attribute.
+
+RATIONALE: A scope that stays open across a suspension is in effect for the caller.
+
+CHECKS-304 The check of CHECKS-303 is lexical. A closure or function that is declared inside does not count, and a generator that is called inside a scope is accepted.
+
+CHECKS-305 The `A` of a class or struct shall be an `ArenaAllocator`. Any other `A` is `SC162E`.
+
+#### 3.1.36 Unsupported constructs
+
+CHECKS-306 A well-typed construct that the compiler cannot compile is `SC116E`. These are such constructs:
+
+a. A ranged `for` over a builtin container that uses the builtin fallback and not the `op in` of the type.
+
+b. `label!` and `jump!` in user code.
+
+c. A non-generic ADT enum whose payload has a lifecycle that is not known until instantiation.
+
+d. An initialiser on an `eval` field of array type.
+
+e. An initialiser that is not a list literal on another field of array type.
+
+f. A ranged `for` over an array whose length is a generic parameter.
+
+g. `spawn` and `thread` expressions.
+
+h. A call through a pointer to an interface.
+
+i. An `eval { }` block in a function body.
+
+j. An attribute on an expression, other than the allocation attributes.
+
+k. An `eval for` directly in a module or class body.
+
+l. A generic closure, `fn <T>(x: T)`, except as CHECKS-310 states.
+
+m. A function or a type declared in a body that names a generic parameter of a declaration around it.
+
+n. An `extend` in a body.
+
+o. An `ffi` block in a function body.
+
+p. A context binding, `x as var r { }`.
+
+q. A `test "name" { }` block.
+
+r. A pack expansion over a pattern, `Box<T>...`, in the type of a pack parameter or in a type argument.
+
+s. A match test that cannot be compiled.
+
+
+CHECKS-307 For case a of CHECKS-306, the builtin containers are a vector, a set, a map and a string.
+
+CHECKS-308 For case e of CHECKS-306, an initialiser that copies an array is `SC083E` first.
+
+CHECKS-309 For case j of CHECKS-306, an attribute that applies only to a function is `SC143E`, unless the expression is a closure.
+
+CHECKS-310 A generic closure is compiled when it is the initialiser of a local `var` or `const` with no written type. The body that declares the local calls it by name.
+
+CHECKS-311 A generic closure is `SC116E` in each of these places and forms:
+
+a. At file scope.
+
+b. As an argument or a value.
+
+c. With bounded or value parameters.
+
+d. Inside a generic function or another generic closure.
+
+
+CHECKS-312 A file-scope `eval { }` block is accepted.
+
+CHECKS-313 A plain enum that is declared generic is `SC197E`.
+
+CHECKS-314 An interface that is written where the type of a value goes is `SC332E`. These are such places:
+
+a. The type of a variable, a parameter, a field or a return.
+
+b. An element or a generic argument of such a type.
+
+c. A generic argument in an expression.
+
+d. The operand of `sizeof` or `alignof`.
+
+
+RATIONALE: An interface is a set of requirements and has no values of its own.
+
+CHECKS-315 A pointer to a `virtual interface` is `SC116E`, and a pointer to a plain interface is `SC332E`.
+
+#### 3.1.37 Flag gates
+
+CHECKS-316 A use of a language feature that a flag turns off is `SC198E`. The flags are `--no-unsafe`, `--no-fp`, `--no-ffi`, `--no-cxx`, `--no-yield` and `--no-modules`.
+
+CHECKS-317 A declaration that exceeds a `--cmax-*` limit is `SC199E`.
+
+KS-TLC-0002 1.0-w01 3 specifies the flags of the driver.
+
+CHECKS-318 `--no-cxx` refuses an `ffi` block or import whose language is C++, in any spelling. `ffi "C"` stays legal.
+
+CHECKS-319 Only the files of the program itself are checked against these flags.
+
+#### 3.1.38 Field order
+
+CHECKS-320 `OPT003W` is reported on a struct, a class or the payload of an enum variant that satisfies both of these:
+
+a. It keeps its declared order.
+
+b. Its order leaves padding that the same fields, ordered by alignment and then by size, widest first, remove.
+
+
+CHECKS-321 `-Wfield-order` also reports a record that the compiler stores in a better order.
+
+CHECKS-322 `OPT003W` gives the size as written and as reordered, and the note `OPT003N` lists the order. Fields that tie keep their order.
+
+CHECKS-323 Behind an enum tag, the order of CHECKS-320 fills the gap first. Each next field is chosen by these tests, in order:
+
+a. The least padding.
+
+b. The widest alignment.
+
+c. The largest size.
+
+
+CHECKS-324 An enum payload is reported only when reordering lowers the widest payload of the enum.
+
+CHECKS-325 `OPT003W` is not reported for these:
+
+a. Unions.
+
+b. `@packed` and `@pack` records, and records with a `@fieldwidth` field.
+
+c. `ffi` and imported records.
+
+d. Generic records.
+
+e. Classes with a base or a virtual method.
+
+f. Records with a field of unknown size.
+
+g. Library code.
+
+#### 3.1.39 Fields of a union
+
+CHECKS-326 Each field of a union shall be trivial: its type is copied and destroyed as its bytes.
+
+CHECKS-327 A field that breaks CHECKS-326 is `SC481E` at the field, with a note at the declaration of the type. Its type owns memory or has a destructor, or is an enum, an array or a nullable that holds one that does.
+
+CHECKS-328 A field of a union whose type is a generic parameter is not judged at the declaration.
+
+#### 3.1.40 Structs
+
+##### 3.1.40.1 Members, bases and modifiers of a struct
+
+CHECKS-329 A struct is its fields. Copy, move and destruction of a struct are memberwise and run no code of the struct itself.
+
+CHECKS-330 A struct or union body that declares `@copy`, `@move` or `op finally` is `S110E`, in a visibility group too. An `op finally` in an `extend` of a struct is `S110E` as well.
+
+CHECKS-331 These modifiers are errors:
+
+a. `derives` on a struct is `S111E`.
+
+b. `virtual` or `override` on a struct, a union or a member of one is `S112E`.
+
+c. `final` is `S113E`.
+
+
+CHECKS-332 The members of a struct are `pub` wherever it is declared.
+
+CHECKS-333 `priv` or `prot` on a member of a struct is obeyed and is `S114W`, except in the libraries shipped with the compiler.
+
+##### 3.1.40.2 Field order at an `ffi "c"` function
+
+CHECKS-334 A struct whose fields are stored in another order than declared is `SC394E` at a parameter or the return type of an `ffi "c"` function. This holds by value and through a pointer, and also for a struct that holds such a struct by value at any depth.
+
+CHECKS-335 The error of CHECKS-334 has a note at the struct and a fix-it that adds `@layout(declared)`.
+
+CHECKS-336 The check of CHECKS-334 runs in library code too.
+
+CHECKS-337 A struct keeps its declared order in each of these cases:
+
+a. It is `ffi`, `@packed`, `@pack`, `@align`, `@layout(declared)` or `@layout(c)`.
+
+b. It has an `@align` or `@fieldwidth` field.
+
+c. It holds a field with a constructor or a destructor.
+
+##### 3.1.40.3 Construction with braces
+
+CHECKS-338 Braces build a struct field by field whatever constructors it declares, and no constructor runs.
+
+CHECKS-339 A field that braces leave out takes its default. A field whose type has no default follows these rules:
+
+a. In a struct with no constructor, a field that can stay unset stays unset.
+
+b. In a struct with no constructor, a field that cannot stay unset is `SC371E` at the declaration.
+
+c. In a struct that declares a constructor, the field is `SC371E` at the braces, whatever its type.
+
+
+CHECKS-340 A const field that stays unset under case a of CHECKS-339 is `SC371E` at the braces.
+
+CHECKS-341 Braces on a class that declares a constructor are `SC088E`.
+
+CHECKS-342 Braces on a struct that declares a constructor and has an array field whose length is a value parameter are `SC116E`.
+
+##### 3.1.40.4 Members given for `Eq`, `Hash` and `Ord`
+
+CHECKS-343 A struct whose head lists `impl Eq`, `impl Hash` or `impl Ord` and declares no member for it is given one over its stored fields. The fields are taken in declared order, and static fields are skipped.
+
+CHECKS-344 The members that CHECKS-343 gives are these:
+
+a. `op ==` for `Eq` or `Hash`, unless `Ord` is listed too or the body writes `op ==` or `op <=>`.
+
+b. A lexicographic `op <=>` for `Ord`.
+
+c. `hash` for `Hash`, which feeds each field to the one hasher.
+
+
+CHECKS-345 A member of the same kind that is written in the body, or in an `extend` of the struct, replaces the given one.
+
+CHECKS-346 The given members are public, and are checked as members that the program wrote.
+
+CHECKS-347 A field whose type does not implement the interface is `SC398E` at the field, with a note at the `impl`. The given members are then left without bodies, so that nothing else is reported.
+
+CHECKS-348 A pointer field under `Hash` is `SC398E`.
+
+CHECKS-349 For CHECKS-347, a field whose type depends on a generic parameter is judged for each instance.
+
+CHECKS-350 The program can write `op ==` or `op <=>` where CHECKS-343 still gives a `hash` or `<=>` from every field. The given member is then `SC399E` at the `impl`, with a note at the written member.
+
+RATIONALE: The given member of CHECKS-350 disagrees with the written one.
+
+CHECKS-351 A class is given none of these members.
+
+#### 3.1.41 Program handlers
+
+##### 3.1.41.1 Kind and signature of a handler
+
+CHECKS-352 A program can define one handler of each kind. The kinds are these:
+
+a. `@handler(oom)` marks the function that is called when an allocation that does not report failure gets no memory.
+
+b. `@handler(crash)` marks the function that a crash calls with the message bytes and the exit status.
+
+c. `@handler(signal)` marks the function that CHECKS-353 describes.
+
+
+CHECKS-353 The function of `@handler(signal)` is called in place of raising a signal that the program raises itself. It is also called for a fatal signal or processor fault that the target delivers to the program.
+
+CHECKS-354 On a hosted target, the signals that the target delivers are `SIGSEGV`, `SIGBUS`, `SIGFPE` and `SIGILL`. On a target with no operating system, they are the exception vectors of the processor.
+
+CHECKS-355 A handler is a free function that is defined in the program, with a body at file scope. A handler shall satisfy all of these:
+
+a. It is not generic, and it is not `eval` or `async`.
+
+b. It cannot panic or unwind.
+
+c. It has no `@export`.
+
+d. It is not the entry point.
+
+
+CHECKS-356 The signature of a handler is fixed:
+
+a. For `@handler(oom)`, `(size: usize, align: usize) -> !` or `(size: usize, align: usize) -> bool`.
+
+b. For `@handler(crash)`, `(msg: *const u8, len: usize, code: i32) -> !`.
+
+c. For `@handler(signal)`, `(msg: *const u8, len: usize, signal: i32) -> !`.
+
+
+CHECKS-357 Any other signature than CHECKS-356 gives is `SC389E`.
+
+CHECKS-358 A second handler of one kind in a file is `SC390E`. One in another file of the program is a duplicate symbol at the link, `L002E`.
+
+##### 3.1.41.2 `@handler(oom)` and a failed allocation
+
+CHECKS-359 After a `@handler(oom)` returns true, the allocation is tried again. When it returns false, the default out-of-memory path continues.
+
+CHECKS-360 The `@handler(oom)` runs before the function that `set_oom_handler` installed.
+
+CHECKS-361 Without a `@handler(oom)`, a failed allocation crashes, and the optimiser can still remove an unused allocation. With one, a failed allocation retries.
+
+##### 3.1.41.3 Recursion and allocation in a handler, and the handlers that a target with no operating system needs
+
+CHECKS-362 The body of a handler, and every Kairo function body that it reaches through calls, operators and `for` iteration, shall satisfy both of these:
+
+a. It does not call a function that is already on the call path.
+
+b. It does not allocate.
+
+
+CHECKS-363 For CHECKS-362, a crash reached from a `@handler(crash)` and a raised signal reached from a `@handler(signal)` count as recursion.
+
+CHECKS-364 A breach of CHECKS-362 is `SC391E`.
+
+CHECKS-365 A call whose body cannot be read is `SC391W` when the calling function is one of the program itself. Such a call is one of a C or C++ function, a function value, a virtual function or an interface requirement.
+
+CHECKS-366 On a target with no operating system, the reachability of CHECKS-362 is computed from the entry point. It finds whether the program can run out of memory, crash or raise a signal and defines no handler of that kind.
+
+CHECKS-367 The result of CHECKS-366 depends on the link. With no runtime linked, it is `SC392E`. With a runtime that supplies the default, it is `SC392W`.
+
+CHECKS-368 A hosted target reports neither `SC392E` nor `SC392W`.
+
+CHECKS-369 The os layer supplies the default handler on the Unified Extensible Firmware Interface, and on x86, aarch64 and riscv64 with no operating system. It does so under `--freestanding` too.
+
+CHECKS-370 The crash output of the os layer is linked when the program uses it. A handler that the program defines replaces it.
+
+CHECKS-371 32-bit Arm with no operating system has no os layer of the kind in CHECKS-369.
+
+CHECKS-372 `--no-oslib` with `--no-builtins` removes the runtime of CHECKS-369. The program is then `SC392E` when it defines no `@handler(crash)`.
+
+CHECKS-373 On any other target with no operating system and no os layer, a program that defines no `@handler(crash)` is `SC392E` as well.
+
+CHECKS-374 The check of CHECKS-366 reads `efi_main` and the `--entry` of an image as it reads `main`.
+
+CHECKS-375 An image that enters at its own `--entry` gets no start code. On the Unified Extensible Firmware Interface of aarch64 and loongarch64, the crash default is a silent trap. There, such an image is `SC392E` when it defines no `@handler(crash)`.
+
+CHECKS-376 A `@handler(signal)` in an image that enters at its own `--entry` never runs, and is `SC001W`.
+
+CHECKS-377 A `@handler(oom)` that can return, in the entry file, makes each allocation a crash for the check of CHECKS-366.
+
+CHECKS-378 The check of CHECKS-366 runs only when the compilation sees the entry point and is not compile-only.
+
+#### 3.1.42 Capped records and bit-fields
+
+CHECKS-384 The type of a field with `@fieldwidth(N)` is an integer, `bool` or a plain enum. Any other type is `SC474E`.
+
+CHECKS-385 A field with `@fieldwidth(N)` has no address. Each of these uses of it is `SC475E`:
+
+a. Taking its address with `&` or `unsafe &`.
+
+b. `offsetof` of it.
+
+c. Giving it to an `@inout` parameter.
+
+
+CHECKS-386 These pairs of layout attributes are `SC476E`:
+
+a. `@packed` and `@pack(N)` on one record.
+
+b. `@fieldwidth(N)` and `@align(N)` on one field.
+
+
+CHECKS-387 A class with `@pack(N)` whose base is aligned above `N` is `SC477E`, because a base keeps its own alignment.
+
+CHECKS-388 A reference to a field of a capped record that is aligned less than its type needs is `SC497E`. The reference is made by `&`, by an `@inout` argument, or by a method that is called on the field.
+
+CHECKS-389 `unsafe &` of the field of CHECKS-388, and a read, a write and an `offsetof` of it, are accepted.
+
+#### 3.1.43 Values that outlive what they borrow
+
+CHECKS-390 A slice, a pointer or a record literal that holds a borrow of a local or a parameter is `SC484E` in each of these cases:
+
+a. The function returns it.
+
+b. It is stored to a static variable.
+
+c. It is stored to a variable that is declared outside the block of the local.
+
+### 3.2 Effect propagation
+
+CHECKS-379 The panic set of every function and closure that is declared with a bare `panic` is inferred.
+
+KS-ERR-0001 1.0-w01 3.2 specifies what a set contains, and how a call reads the set of its callee.
+
+CHECKS-380 The sets of one import group are solved together at the typed barrier, round after round until no set grows.
+
+KS-TLC-0009 1.0-w01 3.3.2 specifies the typed barrier.
+
+CHECKS-381 With no import cycle, a group is one translation unit, and the sets of its callees are already final.
+
+CHECKS-382 A recursion at ever larger type arguments, `f<Box<T>>` inside `f<T>`, adds a deeper type in each round. Past a nesting limit, the set of the function is treated as unknown and the function is reported, `SC216E`.
+
+KS-ERR-0001 1.0-w01 3.2.8 specifies the panic sets of generic bodies.
+
+CHECKS-383 A set that cannot be known adds nothing to its caller. The callee is then one of these:
+
+a. A callee in a translation unit that stopped before it was typed.
+
+b. A callee that is not supported.
