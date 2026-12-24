@@ -1,0 +1,17 @@
+{
+  "default_args": [
+    "-I",
+    "include"
+  ],
+  "entries": [
+    {
+      "args": [
+        "-I",
+        "include"
+      ],
+      "directory": ".",
+      "entry": "source/main.k"
+    }
+  ],
+  "version": 1
+}

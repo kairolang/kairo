@@ -1,6 +1,8 @@
 /// --- The Kairo Project ------------------------ Driver/CompilerInit.k --- ///
 ///
-///   CompilerInstance, part: `kairo --init [dir]`, which starts a project
+///   CompilerInstance, part: what writes a project's files and compiles
+///   nothing. `kairo --emit-project` writes kairo_compile.json
+///   (Support/ProjectFile.k). `kairo --init [dir]` starts a project
 ///   from a template. The compiler only copies: the layout, the files and
 ///   the lines printed afterwards are the template's, read from
 ///   <prefix>/share/kairo/templates/<name>/template.toml. An `extend` of the
@@ -36,11 +38,23 @@ import API::SysrootManifest::{
 import API::Text::LinkText
 import Diagnostic::Registry::DiagID
 import Driver::CompilerInstance::CompilerInstance
+import Driver::InputKinds::{
+    InputClass,
+    classify_input,
+}
 import Support::ExitCodes::{
     EXIT_FAILURE,
     EXIT_OK,
 }
+import Support::FileIO::AtomicFile::{
+    publish_bytes,
+    replace_file,
+}
 import Support::FileIO::Path::Path
+import Support::ProjectFile::{
+    merge_project,
+    project_file_name,
+}
 import std::env
 import std::io
 
@@ -244,8 +258,70 @@ extend CompilerInstance {
         return EXIT_OK
     }
 
-    priv fn _init_fail(self, const msg: string) -> i32 {
-        self.diag()->report(DiagID::U027E, msg.copy()).emit()
+    fn wants_emit_project(self) -> bool {
+        return self.invocation()->args.get_bool("emit-project")
+    }
+
+    /// `--emit-project`: one entry per `.k` input in the project file of the
+    /// current directory, with this command line's checking arguments
+    fn run_emit_project(self) -> i32 {
+        var files: [string]
+        for var i: usize = 0; i < self.invocation()->args.inputs.size(); ++i {
+            var *input = &self.invocation()->args.inputs[i]
+            var kind   = classify_input(input->path, input->lang)
+            if kind.cls == InputClass::Kairo && input->path != "-" {
+                files.push(input->path.copy())
+            }
+        }
+
+        if files.is_empty() {
+            return self._init_fail(
+                "--emit-project: no .k input to make an entry of",
+                DiagID::U001E,
+            )
+        }
+
+        var path = project_file_name()
+        var old  = ""
+        var had  = LinkFS::exists(path)
+        if had && !LinkFS::read(path, &old) {
+            return self._init_fail(
+                f"--emit-project: cannot read '{path}'",
+                DiagID::U001E,
+            )
+        }
+
+        if had && old.is_empty() {
+            return self._init_fail(
+                f"--emit-project: '{path}' is empty; delete it to start a new one",
+                DiagID::U001E,
+            )
+        }
+
+        var text = ""
+        var why  = ""
+        var cmd  = unwrap!(self._cmd)
+        if !merge_project(old, files, cmd->project_words(), &text, &why) {
+            return self._init_fail(
+                f"--emit-project: cannot update '{path}', which is left as it is: {why}",
+                DiagID::U001E,
+            )
+        }
+
+        var written = if had => (replace_file(path, text, &why)) else => publish_bytes(path, text)
+        if !written {
+            return self._init_fail(
+                f"--emit-project: cannot write '{path}' {why}",
+                DiagID::U001E,
+            )
+        }
+
+        io::println(f"{if had => "updated" else => "created"} {path}")
+        return EXIT_OK
+    }
+
+    priv fn _init_fail(self, const msg: string, id: DiagID = DiagID::U027E) -> i32 {
+        self.diag()->report(id, msg.copy()).emit()
         self.flush_errors()
         return EXIT_FAILURE
     }

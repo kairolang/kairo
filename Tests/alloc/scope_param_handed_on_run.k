@@ -63,7 +63,7 @@ class Own {
 
     fn op finally(self) {
         if self.n > 0 {
-            log.push_str(f" ~{self.n}")
+            log.push_string(f" ~{self.n}")
         }
     }
 }
@@ -79,24 +79,24 @@ class Buf {
     @move fn Buf(self, other: Self) = default
 
     fn op finally(self) {
-        log.push_str(f" ~{self.n}")
+        log.push_string(f" ~{self.n}")
     }
 }
 
 fn give(b: Own) {
-    log.push_str(f" give{b.n}")
+    log.push_string(f" give{b.n}")
 }
 
 fn give_buf(b: Buf) {
-    log.push_str(f" give{b.n}")
+    log.push_string(f" give{b.n}")
 }
 
 fn <T> give_any(b: T) {
-    log.push_str(" give")
+    log.push_string(" give")
 }
 
 fn after() {
-    log.push_str(" after")
+    log.push_string(" after")
 }
 
 @allocator(Bump)

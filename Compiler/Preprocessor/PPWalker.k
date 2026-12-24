@@ -1567,16 +1567,28 @@ pub class PPWalker {
     /// The text of a dead branch, from after its `{` to before its `}`:
     /// consumed and not emitted, so nothing in it is expanded, imported or
     /// defined. A branch dead for its macros only is walked instead, and
-    /// _handle_macro_def drops its `macro`s.
+    /// _handle_macro_def drops its `macro`s. Its imports are kept on the
+    /// TU for --print-unsafe: no later stage sees the text
     priv fn _skip_branch_body(self) {
-        var depth = 0
+        var depth  = 0
+        var is_ffi = false
         while !self._src->at_eof() {
-            var k = self._src->peek(0).kind
+            var t = self._src->peek(0)
+            var k = t.kind
             if k == TokenKind::TkEof {
                 return
             }
 
-            if k == TokenKind::OpLBrace {
+            if k == TokenKind::KwFfi && self._src->peek(2).kind == TokenKind::KwImport {
+                self._tu->dropped_ffi.push(t.range)
+                is_ffi = true
+            } else if k == TokenKind::KwImport {
+                if !is_ffi {
+                    self._tu->dropped_imports.push(t.range)
+                }
+
+                is_ffi = false
+            } else if k == TokenKind::OpLBrace {
                 depth += 1
             } else if k == TokenKind::OpRBrace {
                 if depth == 0 {
@@ -2282,6 +2294,7 @@ pub class PPWalker {
         // (it is not "untaken" below either). The dependency scan reads the
         // branch the same way (DepScanner::_scan_one_import).
         if self._unchecked_depth > 0 && !spec.last_seg_is_macro {
+            self._tu->dropped_imports.push(spec.range)
             self._import_attrs.clear()
             self._skip_semicolon()
             return

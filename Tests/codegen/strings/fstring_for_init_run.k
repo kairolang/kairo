@@ -9,7 +9,7 @@ var made:  i32    = 0
 var ended: i32    = 0
 
 fn say(const s: string) {
-    trace.push_str(s)
+    trace.push_string(s)
 }
 
 /// `n` is negative in an object that was moved from: ending one releases
@@ -130,7 +130,7 @@ fn main() -> i32 {
 
     r += ck("g1 g2 b b ~2 ~1 ", x, 3, 2)
     x = 0
-    for var q: string = f"{view(D(4).all(), n(3))[0]}"; q.size() < 3; q.push_str("4") {
+    for var q: string = f"{view(D(4).all(), n(3))[0]}"; q.size() < 3; q.push_string("4") {
         say("b ")
         x += if (q.starts_with("4")) => 1 else => 100
     }

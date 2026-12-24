@@ -23,9 +23,8 @@ import AST::Node::Declarations::ImportKind
 import Interop::Clang::BuiltinsSet::BuiltinsSet
 import Interop::Clang::ClangBackend::ClangBackend
 import Lexer::Immediate::{
-    Immediate,
     ImmediateTable,
-    next_string_segment,
+    string_hole_tokens,
 }
 import Location::SourceManager::{
     FileID,
@@ -48,7 +47,6 @@ import Resolution::ModulePath::ModulePath
 import Resolution::SearchRoot::join_import_segments
 import Support::Ascii::copy_strings
 import Support::FileIO::Path::Path
-import Support::NullAddr::is_null_addr
 import Support::StrongComponents::strong_components
 import Support::TimeReport::TimeRegion
 import Token::IdentifierToken::IdentifierToken
@@ -1165,30 +1163,18 @@ pub class DepScanner {
 
     /// _note_wide_float over the hole tokens of the string literal `tok`
     /// (an f-string, or any segment of an adjacent chain that is one), read
-    /// from `imm`, the table of the lexer that made it. Each hole starts
-    /// with no token before it.
+    /// from `imm`, the table of the lexer that made it
     priv fn _note_fstring_holes(self,
                                 tok:   Token,
                                 imm:   *ImmediateTable,
                                 fid:   u32,
                                 graph: *DepGraph) {
-        var unsafe *seg = imm->get<Immediate::StringData>(tok.imm)
-        while seg != &null {
-            for var h: usize = 0; h < seg->exprs.size(); ++h {
-                var *hole = seg->exprs[h].0
-                var prev  = TokenKind::TkUnknown
-                for var i: usize = 0; !is_null_addr(hole) && i < hole->size(); ++i {
-                    var t = *hole->get(i)
-                    self._note_wide_float(t, prev, fid, graph)
-                    if t.kind == TokenKind::LitString {
-                        self._note_fstring_holes(t, imm, fid, graph)
-                    }
-
-                    prev = t.kind
-                }
-            }
-
-            seg = next_string_segment(imm, seg)
+        var holes: [Token]
+        string_hole_tokens(imm, tok, &holes)
+        var prev = TokenKind::TkUnknown
+        for *t in holes {
+            self._note_wide_float(*t, prev, fid, graph)
+            prev = t->kind
         }
     }
 

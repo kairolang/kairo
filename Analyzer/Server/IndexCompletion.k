@@ -82,10 +82,7 @@ import TextScan::{
     is_file_private_name,
 }
 import Tuning::*
-import Workspace::CompileCommandsLoader::{
-    Project,
-    project_file_name,
-}
+import Workspace::CompileCommandsLoader::Project
 import std::io
 
 // The order of a list is the walker's (Index/CompletionItems.k): locals,

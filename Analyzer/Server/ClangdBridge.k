@@ -71,7 +71,6 @@ import WorkerArgs::*
 import Workspace::CompileCommandsLoader::{
     Project,
     compile_db_name,
-    project_file_name,
 }
 import std::io
 

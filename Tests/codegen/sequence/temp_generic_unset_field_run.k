@@ -36,8 +36,8 @@ class D {
 var trace: string = ""
 
 fn say(const s: string) {
-    trace.push_str(s)
-    trace.push_str(" ")
+    trace.push_string(s)
+    trace.push_string(" ")
 }
 
 fn end(const tag: string, v: i32) {

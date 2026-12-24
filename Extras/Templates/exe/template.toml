@@ -17,3 +17,4 @@ next = [
 "gitignore"           = ".gitignore"
 "Makefile"            = "Makefile"
 "build.cmd"           = "build.cmd"
+"kairo_compile.json"  = "kairo_compile.json"

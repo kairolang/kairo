@@ -189,6 +189,13 @@ priv fn _interface_pch_choices() -> [string] {
     return c
 }
 
+priv fn _print_unsafe_choices() -> [string] {
+    var c: [string]
+    c.push("own")
+    c.push("all")
+    return c
+}
+
 priv fn _profile_choices() -> [string] {
     var c: [string]
     c.push("debug")
@@ -934,6 +941,14 @@ pub fn register_kairo_flags(cmd: *Command) {
     )
 
     cmd->inputs_optional_with("init")
+
+    cmd->define<FlagKind::Bool>(
+        "emit-project",
+        "",
+        "emit-project",
+        "write or update kairo_compile.json, the language server's project file, in the current directory from this command line and exit without compiling",
+        false,
+    )
 
     cmd->section("Target and CPU")
 
@@ -2783,6 +2798,19 @@ pub fn register_kairo_flags(cmd: *Command) {
 
     cmd->mark_hidden("print-sema")
 
+    var print_unsafe = FlagDef::str_c(
+        "print-unsafe",
+        "",
+        "print-unsafe",
+        "stop after type checking and print every unsafe use of the inputs and what they import: =own|=all (own, the bare form, leaves out the bundled library)",
+        "",
+        _print_unsafe_choices(),
+        "own",
+    )
+
+    print_unsafe.value_by_eq = true
+    cmd->define(print_unsafe)
+
     cmd->define<FlagKind::Bool>(
         "print-lowered",
         "",
@@ -4036,6 +4064,43 @@ pub fn register_kairo_flags(cmd: *Command) {
     cmd->mark_unimplemented("c:max-object-size-mb")
     cmd->mark_unimplemented("c:max-borrow-depth")
     cmd->mark_unimplemented("c:max-amt-smartptr-rewrites")
+
+    // What a command line says about its outputs and about the run itself
+    // changes nothing that is checked: --emit-project leaves these out
+    cmd->mark_unchecked("output")
+    cmd->mark_unchecked("compile-only")
+    cmd->mark_unchecked("emit")
+    cmd->mark_unchecked("emit-asm")
+    cmd->mark_unchecked("emit-project")
+    cmd->mark_unchecked("emit-headers")
+    cmd->mark_unchecked("type-check-only")
+    cmd->mark_unchecked("syntax-only")
+    cmd->mark_unchecked("init")
+    cmd->mark_unchecked("language")
+    cmd->mark_unchecked("working-dir")
+    cmd->mark_unchecked("threads")
+    cmd->mark_unchecked("sema-threads")
+    cmd->mark_unchecked("codegen-threads")
+    cmd->mark_unchecked("c:max-threads")
+    cmd->mark_unchecked("cache-dir")
+    cmd->mark_unchecked("module-cache-dir")
+    cmd->mark_unchecked("no-module-cache")
+    cmd->mark_unchecked("incremental-dir")
+    cmd->mark_unchecked("no-cache")
+    cmd->mark_unchecked("force-recompile")
+    cmd->mark_unchecked("save-temps")
+    cmd->mark_unchecked("progress")
+    cmd->mark_unchecked("verbose")
+    cmd->mark_unchecked("quiet")
+    cmd->mark_unchecked("time-passes")
+    cmd->mark_unchecked("time-trace")
+    cmd->mark_unchecked("stats-file")
+    cmd->mark_unchecked("error-format")
+    cmd->mark_unchecked("no-color")
+    cmd->mark_unchecked("amt-report-file")
+    cmd->mark_unchecked("map-file")
+    cmd->mark_unchecked("pdb")
+    cmd->mark_unchecked("implib")
 }
 
 pub fn register_test_flags(cmd: *Command) {

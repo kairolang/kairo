@@ -368,12 +368,13 @@ extend CompilerInstance {
             return true
         }
 
-        self._obj_dir = LinkFS::temp_dir("kairo-obj")
+        self._obj_dir = Path::make_temp_dir("kairo-obj", self._link_out)
         self._obj_tmp = true
         if self._obj_dir.is_empty() {
+            var tried = Path::temp_dirs_text(self._link_out)
             self._diag->report(
                 DiagID::L004F,
-                "cannot create a temporary directory for object files",
+                f"cannot create a temporary directory for object files (tried {tried})",
             ).emit()
             return false
         }
@@ -537,21 +538,28 @@ extend CompilerInstance {
         }
 
         if self._scratch.is_empty() {
-            self._scratch = LinkFS::temp_dir("kairo-obj")
-            if self._scratch.is_empty() {
-                // The objects stay in object_dir().
-                self._scratch_ok = false
-                self._diag->report(
-                    DiagID::L004F,
-                    "cannot create a temporary directory for object files",
-                ).emit()
-                return self.object_dir()
+            // Stale directories are swept in the temporary directories only:
+            // beside the output, a name with this prefix may be the user's
+            self._scratch = Path::make_temp_dir("kairo-obj")
+            if !self._scratch.is_empty() {
+                CompilerInstance::_sweep_stale(
+                    Path::parent_of(self._scratch),
+                    "kairo-obj-",
+                )
+            } else {
+                var out = self._link_output()
+                self._scratch = Path::make_temp_dir("kairo-obj", out)
+                if self._scratch.is_empty() {
+                    // The objects stay in object_dir()
+                    self._scratch_ok = false
+                    var tried = Path::temp_dirs_text(out)
+                    self._diag->report(
+                        DiagID::L004F,
+                        f"cannot create a temporary directory for object files (tried {tried})",
+                    ).emit()
+                    return self.object_dir()
+                }
             }
-
-            CompilerInstance::_sweep_stale(
-                Path::parent_of(self._scratch),
-                "kairo-obj-",
-            )
         }
 
         return self._scratch.copy()
@@ -598,6 +606,11 @@ extend CompilerInstance {
     }
 
     priv fn _remove_scratch(self) {
+        if self._obj_tmp {
+            LinkFS::remove_tree(self._obj_dir)
+            self._obj_tmp = false
+        }
+
         if !self._scratch.is_empty() {
             LinkFS::remove_tree(self._scratch)
             self._scratch = ""

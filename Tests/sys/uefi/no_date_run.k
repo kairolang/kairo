@@ -16,7 +16,7 @@ import sys::os_str::OsStr
 
 fn say(const s: string) {
     var line = s.copy()
-    line.push_str("\n")
+    line.push_string("\n")
     try {
         handle::write(handle::stdout(), OsStr::of(line).bytes())
     } catch { }

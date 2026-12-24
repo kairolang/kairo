@@ -216,6 +216,7 @@ pub struct PointerShorthand {
     pub var depth:     u32         = 0
     pub var is_unsafe: bool        = false
     pub var range:     SourceRange
+    pub var unsafe_at: SourceRange = SourceRange::invalid() ///< where its `unsafe` is spelled
 }
 
 // TODO(DUCK-GENERIC): T uses _consume_mode, _index_skip_block, _index_skip_stmt, _index_skip_to_body, _is_terminator_tok, _peek_mode, pay_close, _reject_mode_binding, _restore_cursor, advance, advance_raw, apply_annotations_to_decl, ... (60). Stage 0 was duck-typed; bound it or keep `: type`.
@@ -3552,6 +3553,12 @@ pub class <T: type> DeclParse {
             } else if self.dyn()->check(TokenKind::KwUnsafe) {
                 fd->modifiers |= Declarations::FnModifier::IsUnsafe
                 fd->unsafe_at = self._cur_range()
+                self.dyn()->note_unsafe(
+                    unsafe (fd as usize),
+                    fd->unsafe_at,
+                    self.dyn()->spelled_range(self.dyn()->current_ptr()),
+                )
+
                 self.dyn()->advance()
             } else if self.dyn()->check(TokenKind::KwEval) {
                 fd->modifiers |= Declarations::FnModifier::IsEval
@@ -3837,6 +3844,7 @@ pub class <T: type> DeclParse {
         if self.dyn()->check(TokenKind::KwUnsafe) && self.dyn()->check_peek(TokenKind::OpStar) {
             sh.range     = self._cur_range()
             sh.is_unsafe = true
+            sh.unsafe_at = self.dyn()->spelled_range(self.dyn()->current_ptr())
             self.dyn()->advance() // consume `unsafe`
         }
 
@@ -4017,7 +4025,7 @@ pub class <T: type> DeclParse {
         var name = self.dyn()->current()
         self.dyn()->advance()
 
-        var vd = Declarations::VariableDecl::create(
+        var vd: *Declarations::VariableDecl = Declarations::VariableDecl::create(
             self.dyn()->ctx,
             start,
             name,
@@ -4030,6 +4038,7 @@ pub class <T: type> DeclParse {
         vd->pointer_depth  = ptr.depth
         vd->pointer_unsafe = ptr.is_unsafe
         vd->pointer_range  = ptr.range
+        self.dyn()->note_unsafe(unsafe (vd as usize), ptr.range, ptr.unsafe_at)
 
         // `var x? = e`: the nullable shorthand. Read before the index-mode
         // skip so both parses see the same name; left for the statement

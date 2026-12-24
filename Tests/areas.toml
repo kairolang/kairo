@@ -2128,11 +2128,11 @@ spec = ["Compiler/Spec/Linking.md"]
 
 [[area]]
 id = "drv.init"
-title = "Project templates"
-summary = "kairo --init: copying a project template, naming it, never overwriting and failing cleanly on unwritable paths."
-pick_when = "Pick when a test runs --init."
-sources = ["Compiler/Driver/CompilerInit.k", "Extras/Templates/**"]
-tests = ["cli/init/**"]
+title = "Project templates and project files"
+summary = "kairo --init: copying a project template, naming it, never overwriting and failing cleanly on unwritable paths. kairo --emit-project: writing and updating kairo_compile.json."
+pick_when = "Pick when a test runs --init or --emit-project."
+sources = ["Compiler/Driver/CompilerInit.k", "Compiler/Support/ProjectFile.k", "Extras/Templates/**"]
+tests = ["cli/init/**", "cli/driver/emit_project*.k"]
 codes = []
 neighbours = ["drv.cli"]
 breadth = "narrow"

@@ -58,9 +58,9 @@ fn <...T> closures(...args: T) -> i32 {
 fn <...T> nested(...args: T) -> string {
     var s = ""
     eval for a in args {
-        s.push_str(f"{size<T>()}:")
-        eval for b in args { s.push_str(f"{size<T>()}") }
-        s.push_str(f":{size<T>()} ")
+        s.push_string(f"{size<T>()}:")
+        eval for b in args { s.push_string(f"{size<T>()}") }
+        s.push_string(f":{size<T>()} ")
     }
     return s
 }

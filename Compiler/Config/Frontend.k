@@ -47,6 +47,13 @@ pub enum FrontendActionKind derives u8 {
     TypeCheckOnly, ///< stop after semantic analysis        (--type-check-only)
 }
 
+/// --print-unsafe: which files' unsafe uses are printed
+pub enum PrintUnsafe derives u8 {
+    Off,
+    Own, ///< every file outside the bundled library
+    All, ///< the bundled library too
+}
+
 /// The --emit set, split once and read by both the frontend (what codegen
 /// writes) and the linker options (whether the run links).
 ///
@@ -217,11 +224,12 @@ pub class FrontendOptions {
     /// --emit-ast-bin=<path>, --ast-roundtrip (or KAIRO_AST_ROUNDTRIP=1 in
     /// the environment, so an unmodified test suite can run under it) and
     /// --verify-ast-roundtrip.
-    pub var emit_ast_bin:         string = ""
-    pub var ast_roundtrip:        bool   = false
-    pub var verify_ast_roundtrip: bool   = false
-    pub var print_ast:            string = ""
-    pub var print_sema:           bool   = false
+    pub var emit_ast_bin:         string      = ""
+    pub var ast_roundtrip:        bool        = false
+    pub var verify_ast_roundtrip: bool        = false
+    pub var print_ast:            string      = ""
+    pub var print_sema:           bool        = false
+    pub var print_unsafe:         PrintUnsafe = PrintUnsafe::Off ///< --print-unsafe[=own|all]; stops at Sema like --type-check-only
     /// A Tooling::SemaObserver, or null. Called with each TU's SemaContext at
     /// SemaPhase::Checked, where --print-sema dumps: names and types are
     /// resolved and no lowering has rewritten the tree yet. Typed `void` here
@@ -432,15 +440,22 @@ pub class FrontendOptions {
         o.emit_ast_bin         = args.get_string("emit-ast-bin")
         o.verify_ast_roundtrip = args.get_bool("verify-ast-roundtrip")
         o.ast_roundtrip        = args.get_bool("ast-roundtrip")
-        if !o.ast_roundtrip {
+        // not under --print-unsafe: a reloaded tree keeps no place a macro
+        // body spells (TranslationUnit::unsafe_at)
+        if !o.ast_roundtrip && !args.is_set("print-unsafe") {
             var unsafe *env_rt = getenv(r"KAIRO_AST_ROUNDTRIP")
             if env_rt != &null && (env_rt[0] as u8) == ('1' as u8) {
                 o.ast_roundtrip = true
             }
         }
 
-        o.print_ast = FrontendOptions::_mode_or(&args, "print-ast", "tree")
-        o.print_sema          = args.get_bool("print-sema")
+        o.print_ast  = FrontendOptions::_mode_or(&args, "print-ast", "tree")
+        o.print_sema = args.get_bool("print-sema")
+        if args.is_set("print-unsafe") {
+            o.print_unsafe = if (args.get_string("print-unsafe") == "all") => (PrintUnsafe::All)
+                             else => PrintUnsafe::Own
+        }
+
         o.print_lowered       = args.get_bool("print-lowered")
         o.print_cg            = args.get_bool("print-cg")
         o.print_ir            = args.get_bool("print-ir")
@@ -507,7 +522,7 @@ pub class FrontendOptions {
             o.action = FrontendActionKind::Preprocess
         } else if args.get_bool("syntax-only") {
             o.action = FrontendActionKind::SyntaxOnly
-        } else if args.get_bool("type-check-only") {
+        } else if args.get_bool("type-check-only") || o.print_unsafe != PrintUnsafe::Off {
             o.action = FrontendActionKind::TypeCheckOnly
         } else if args.get_bool("compile-only") {
             o.action = FrontendActionKind::EmitObjOnly

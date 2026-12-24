@@ -1127,6 +1127,19 @@ pub fn params_of_args(n: *CallExpr, f: *FunctionDecl, with_self: bool = false) -
     return out
 }
 
+/// The name a callee is written with: `f` in `a::f` and `x.f`. Null for one
+/// that ends in none: a value (`make()`), an operator step (`s.op+`), a tuple
+/// index (`t.0`)
+pub fn callee_name(callee: *Expr?) -> *NamedIdentExpr? {
+    var *c?  = strip_parens(callee)
+    var *ch? = dyn_cast_if_present<ChainExpr>(c)
+    if ch != &null && ch->steps.size() > 0 {
+        return ch->steps.get(ch->steps.size() - 1)->name
+    }
+
+    return dyn_cast_if_present<NamedIdentExpr>(c)
+}
+
 /// A call of `__builtin_bitcast` by that name: its callee, or null. That
 /// bitcast is an eval operation for every type; the caller checks the callee
 /// is the library's (decl_in_library), which this file cannot see.

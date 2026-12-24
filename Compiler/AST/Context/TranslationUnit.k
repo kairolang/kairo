@@ -494,6 +494,18 @@ pub class TranslationUnit derives DeclContext {
     /// reader, EmitIR, which writes them to the `__kairo_panic_sites` table.
     pub var panic_sites: [PanicSiteRec]
 
+    /// Where the `unsafe` of a node is spelled, by the node's address, when
+    /// the node cannot say: an expansion's tokens all carry the invocation's
+    /// range, and a `for` binder keeps no range for its shorthand. For a call
+    /// whose callee ends in no name (`make()(2)`), where its `(` is. Written
+    /// by the parser (ASTParse::note_unsafe), read by --print-unsafe
+    pub var unsafe_at: {u64: SourceRange}
+    /// What an `eval if` branch the preprocessor dropped as text holds, for
+    /// --print-unsafe: the parser never sees it. Each ffi import and each
+    /// other import. Written by PPWalker
+    pub var dropped_ffi:     [SourceRange]
+    pub var dropped_imports: [SourceRange]
+
     /// The path of this file's bare `module a::b` declaration, one token per
     /// segment, or empty. Recorded by the parser in any file; checked by
     /// ModulePinCheck. In a module.k it pins the directory as library
@@ -717,6 +729,7 @@ pub class TranslationUnit derives DeclContext {
         self.sema_complete   = 0
         self.extension_decls.clear()
         self.panic_sites.clear()
+        self.unsafe_at.clear()
         // the resolve stage's verdicts; the preprocessor's Poisoned stays
         for var i: usize = 0; i < self.foreign_macro_uses.size(); ++i {
             var *u = self.foreign_macro_uses.get(i)

@@ -62,10 +62,7 @@ import TextScan::{
 }
 import Tuning::*
 import WorkerArgs::*
-import Workspace::CompileCommandsLoader::{
-    Project,
-    project_file_name,
-}
+import Workspace::CompileCommandsLoader::Project
 import std::io
 
 /// True for an LSP Diagnostic code the parser (not Sema) reports: `S<n>`,

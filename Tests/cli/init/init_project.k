@@ -13,6 +13,7 @@
 // CREATED-NEXT: created {{.*}}demo/.gitignore
 // CREATED-NEXT: created {{.*}}demo/Makefile
 // CREATED-NEXT: created {{.*}}demo/build.cmd
+// CREATED-NEXT: created {{.*}}demo/kairo_compile.json
 // CREATED-EMPTY:
 // CREATED-NEXT: next steps:
 // RUN: cd %t/demo && find . -type f | sort | %FileCheck %s --check-prefix=FILES
@@ -22,6 +23,7 @@
 // FILES-NEXT: ./build.cmd
 // FILES-NEXT: ./include/calc.k
 // FILES-NEXT: ./include/module.k
+// FILES-NEXT: ./kairo_compile.json
 // FILES-NEXT: ./source/main.k
 // FILES-NOT: {{.}}
 // RUN: %FileCheck %s --check-prefix=MOD --input-file %t/demo/include/module.k

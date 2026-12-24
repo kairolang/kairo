@@ -593,6 +593,18 @@ _strace = shutil.which("strace")
 if _strace and subprocess.call([_strace, "-qq", "-o", os.devnull, "true"],
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
     config.available_features.add("strace")
+# --- bwrap ----------------------------------------------------------------------
+# `%no_tmp CMD` runs CMD with /tmp and /var/tmp empty and read-only, root's
+# writes included. Tests that use it REQUIRE: bwrap. Absent where bwrap cannot
+# make that view, or where the tree or the tests live under either directory
+_no_tmp = ["bwrap", "--dev-bind", "/", "/", "--tmpfs", "/tmp", "--remount-ro", "/tmp",
+           "--tmpfs", "/var/tmp", "--remount-ro", "/var/tmp"]
+if (shutil.which("bwrap")
+        and not any(os.path.realpath(p).startswith(("/tmp/", "/var/tmp/"))
+                    for p in (kairo_bin, config.test_exec_root))
+        and subprocess.call(_no_tmp + ["true"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0):
+    config.available_features.add("bwrap")
+    config.substitutions.append(("%no_tmp", " ".join(_no_tmp)))
 # --- long-tests ----------------------------------------------------------------
 # Tests that take more than ~30 s (ksys sysroot builds, kcc/runtime-cache
 # rebuilds, huge codegen cases) say `// REQUIRES: long-tests`, so a normal

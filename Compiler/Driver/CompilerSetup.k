@@ -53,7 +53,10 @@ import Config::Diagnostic::{
     ErrorFormat,
     renders_through_basic,
 }
-import Config::Frontend::FrontendActionKind
+import Config::Frontend::{
+    FrontendActionKind,
+    PrintUnsafe,
+}
 import Config::LibraryRoots::library_roots
 import Config::ResourceLayout::ResourceLayout
 import Config::Target::{
@@ -1538,6 +1541,22 @@ extend CompilerInstance {
         return false
     }
 
+    /// --print-unsafe lists what the checks settled; a run that stops before
+    /// Sema would leave the list out without a word
+    priv fn _check_print_unsafe(self) -> bool {
+        var *fe = &self.invocation()->frontend
+        if fe->print_unsafe == PrintUnsafe::Off || !fe->stops_at_parse() {
+            return true
+        }
+
+        var stop = if (fe->is_syntax_only()) => ("--syntax-only") else => "--preprocess"
+        self._diag->report(
+            DiagID::U001E,
+            f"--print-unsafe and {stop} cannot be combined: the list needs the type check, and {stop} stops before it",
+        ).emit()
+        return false
+    }
+
     /// --native's own rules, before any root is resolved: it cannot be
     /// combined with --target (one names this machine, the other a triple
     /// built hermetically), and it is only wired for Linux hosts.
@@ -2146,7 +2165,8 @@ extend CompilerInstance {
         var sysroot_given = !self.invocation()->target.sysroot.is_empty()
         if !self._check_host_flags()
             || !self._check_library_flags()
-            || !self._check_dispatch_flags() {
+            || !self._check_dispatch_flags()
+            || !self._check_print_unsafe() {
             self.invocation()->ok = false
             return
         }

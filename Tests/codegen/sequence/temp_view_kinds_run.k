@@ -12,7 +12,7 @@ var made:  i32    = 0
 var ended: i32    = 0
 
 fn say(const s: string) {
-    trace.push_str(s)
+    trace.push_string(s)
 }
 
 /// `n` is negative in an object that was moved from: ending one releases

@@ -315,11 +315,6 @@ builtins/map/map_shapes_run.k	lib.map-set	layout.records
 builtins/map/map_string_run.k	lib.map-set	lib.string
 builtins/map/set_api_run.k	lib.map-set	-
 builtins/map/try_insert_insert_new.k	lib.map-set	panic.try-catch,null.operators
-builtins/names/old_cstr_deprecated.k	lib.string	lib.text-numbers
-builtins/names/old_push_str_deprecated.k	lib.string	lib.text-numbers
-builtins/names/old_signal_deprecated.k	lib.std	lib.root
-builtins/names/old_try_c_str_deprecated.k	lib.string	lib.text-numbers
-builtins/names/old_with_len_deprecated.k	lib.vector	lib.slice
 builtins/native_conformance.k	iface.conformance	lib.map-set,cxx.types
 builtins/native_conformance_ir.k	iface.witnesses	iface.conformance
 builtins/op_in_adt_enum_run.k	iface.conformance	ops.overloading,lib.vector,lib.map-set,enum.adt
@@ -712,6 +707,7 @@ cli/driver/emit_headers_plain_cxx17.k	cxx.view	drv.pipeline
 cli/driver/emit_headers_ternary_qualified_arm.k	cxx.view	expr.control,cxx.templates
 cli/driver/emit_headers_unwritable.k	cxx.view	drv.pipeline
 cli/driver/emit_kinds_coroutine_lto.k	drv.pipeline	drv.link,cg.backend
+cli/driver/emit_project.k	drv.init	drv.cli
 cli/driver/emit_set_link_rule.k	drv.pipeline	drv.cli,drv.link
 cli/driver/emit_values.k	drv.cli	drv.pipeline
 cli/driver/emit_with_link.k	drv.pipeline	drv.link,cg.backend
@@ -842,6 +838,30 @@ cli/driver/print_target_info_cpu_label.k	cg.target-cpu	drv.info
 cli/driver/print_target_info_ilp32.k	drv.target	drv.info
 cli/driver/print_target_info_no_input.k	drv.info	drv.target,cg.target-cpu,drv.cli
 cli/driver/print_targets.k	drv.target	drv.info
+cli/driver/print_unsafe_cached.k	ast.printer	drv.caches
+cli/driver/print_unsafe_dropped_import.k	ast.printer	drv.cli
+cli/driver/print_unsafe_dropped_text.k	ast.printer	drv.cli
+cli/driver/print_unsafe_errors.k	ast.printer	drv.cli
+cli/driver/print_unsafe_eval_for.k	ast.printer	drv.cli
+cli/driver/print_unsafe_ffi.k	ast.printer	drv.cli
+cli/driver/print_unsafe_ffi_steps.k	ast.printer	drv.cli
+cli/driver/print_unsafe_ffi_values.k	ast.printer	drv.cli
+cli/driver/print_unsafe_generic.k	ast.printer	drv.cli
+cli/driver/print_unsafe_imports.k	ast.printer	drv.cli
+cli/driver/print_unsafe_kinds.k	ast.printer	drv.cli
+cli/driver/print_unsafe_library_input.k	ast.printer	drv.cli
+cli/driver/print_unsafe_line_marks.k	ast.printer	drv.cli
+cli/driver/print_unsafe_macro.k	ast.printer	drv.cli
+cli/driver/print_unsafe_macro_file.k	ast.printer	drv.cli
+cli/driver/print_unsafe_macro_grouped.k	ast.printer	drv.cli
+cli/driver/print_unsafe_macro_hole.k	ast.printer	drv.cli
+cli/driver/print_unsafe_nullable.k	ast.printer	drv.cli
+cli/driver/print_unsafe_stopped_run.k	drv.cli	ast.printer
+cli/driver/print_unsafe_two_inputs.k	ast.printer	drv.cli
+cli/driver/print_unsafe_unseen.k	ast.printer	drv.cli
+cli/driver/print_unsafe_untaken.k	ast.printer	drv.cli
+cli/driver/print_unsafe_untaken_import.k	ast.printer	drv.cli
+cli/driver/print_unsafe_values.k	drv.cli	drv.info
 cli/driver/progress_lines.k	drv.info	drv.pipeline,drv.caches
 cli/driver/progress_stages.k	drv.info	cg.backend,drv.caches
 cli/driver/resource_dir.k	drv.target	tools.kcc
@@ -866,6 +886,8 @@ cli/driver/target_armv7_windows_thumb.k	target.windows	drv.target,cg.backend
 cli/driver/target_canonical.k	drv.target	tools.kcc,drv.caches
 cli/driver/target_env_macro.k	drv.target	tools.kcc
 cli/driver/target_os_floor.k	drv.target	tools.kcc,link.macho
+cli/driver/temp_dir_beside_output.k	drv.pipeline	drv.link
+cli/driver/temp_dir_missing.k	drv.pipeline	drv.link
 cli/driver/threads.k	link.core	drv.cli
 cli/driver/time_trace.k	drv.info	cg.backend
 cli/driver/time_trace_unwritable.k	drv.pipeline	drv.info
@@ -881,6 +903,7 @@ cli/init/init_make.k	drv.init	-
 cli/init/init_name.k	drv.init	mod.paths
 cli/init/init_never_overwrites.k	drv.init	drv.pipeline
 cli/init/init_project.k	drv.init	mod.paths
+cli/init/init_project_file.k	drv.init	kals.server
 cli/kals/aside_refused_settles.k	kals.server	incr.sema
 cli/kals/atomic_methods.k	kals.features	atomics
 cli/kals/bridge_atomic.k	kals.server	kals.features
@@ -897,6 +920,7 @@ cli/kals/disk_project_file.k	kals.server	kals.protocol
 cli/kals/disk_rename.k	kals.server	incr.sema
 cli/kals/disk_rewritten.k	kals.server	incr.sema
 cli/kals/edit_during_first_run.k	kals.server	incr.sema
+cli/kals/emit_project_root.k	kals.server	drv.init,mod.paths
 cli/kals/eval_if_interface.k	kals.features	iface.conformance,eval.if
 cli/kals/formatting_import_braces.k	kals.features	tools.kfmt,mod.paths
 cli/kals/held_import_made.k	kals.server	incr.sema
@@ -1090,6 +1114,7 @@ cli/kcc/kcc_string_c_str.k	cxx.view	strings.literals,tools.kcc
 cli/kcc/kcc_subscript_split.k	ops.subscript	cxx.view,tools.kcc
 cli/kcc/kcc_symlinked_host.k	mod.paths	tools.kcc,interop.include-k
 cli/kcc/kcc_sysroot_extra_cflags.k	drv.target	tools.kcc,cxx.native-inputs
+cli/kcc/kcc_temp_dir_missing.k	tools.kcc	drv.pipeline
 cli/kcc/kcc_thumb_isa.k	tools.kcc	cg.target-cpu,drv.target
 cli/kcc/kcc_unset_field_ctor.k	life.init	cxx.view,life.special-members,ptr.kinds,tools.kcc
 cli/kcc/kcc_unwind_through_kairo.k	cxx.exceptions	panic.sets,cxx.calls
@@ -1165,7 +1190,9 @@ cli/linker/icf_mode.k	link.elf	drv.cli
 cli/linker/image_script_removed.k	link.core	drv.cli,link.elf
 cli/linker/kld_abi_not_compared.k	drv.link	link.core,link.elf,link.coff,link.macho,link.wasm
 cli/linker/kld_abi_number.k	drv.link	link.core,link.elf,link.coff,link.macho
+cli/linker/kld_exit.k	drv.link	link.core,link.elf
 cli/linker/kld_standalone_flavor.k	drv.info	link.core
+cli/linker/kld_temp_dir_missing.k	drv.link	link.core
 cli/linker/ld_flags.k	link.core	drv.cli
 cli/linker/lib_dir.k	link.core	-
 cli/linker/lib_drive_path.k	link.coff	link.core
@@ -1266,9 +1293,12 @@ cli/preprocessor/print_tokens.k	lex.tokens	pp.options
 cli/preprocessor/std_dir.k	mod.paths	mod.prelude
 cli/preprocessor/token_count_library_once.k	lang.gates	pp.options,diag.rendering
 cli/preprocessor/token_count_names_file.k	lang.gates	pp.options,diag.rendering
+cli/stage_tree/archive_name_length.k	build.infra	ksys.providers
 cli/stage_tree/build_link_cache.k	build.infra	link.core
 cli/stage_tree/debug_links.k	build.infra	link.core
 cli/stage_tree/debug_llvm_links.k	build.infra	link.core
+cli/stage_tree/package_modes.k	build.infra	
+cli/stage_tree/package_share_targets.k	build.infra	ksys.providers
 cli/stage_tree/package_sys_complete.k	build.infra	sys.gen
 cli/stage_tree/qemu_limit.k	build.infra	
 cli/stage_tree/reproducible_rebuild.k	build.infra	drv.caches

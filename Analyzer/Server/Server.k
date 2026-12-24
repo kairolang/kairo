@@ -103,7 +103,7 @@ pub fn server_main(const self_path: string) -> i32 {
 
     s->exe = self_path.copy()
     s->read_debug_knobs_()
-    s->tmp = LinkFS::temp_dir("kals")
+    s->tmp = Path::make_temp_dir("kals")
     if s->tmp.is_empty() {
         io::eprintln("kals: cannot create a scratch directory")
         return 1

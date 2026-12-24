@@ -81,7 +81,7 @@ pub class ELFArgs {
             return
         }
 
-        var path = LinkFS::temp_file("kairo-image", "ld")
+        var path = LinkFS::temp_file("kairo-image", "ld", job.output)
         if path.is_empty() || !LinkFS::write(path, text) {
             msgs.push(
                 LinkDiag::make(
@@ -151,7 +151,7 @@ pub class ELFArgs {
                            @inout job:  LinkJob,
                            @inout argv: [string],
                            @inout msgs: [LinkMessage]) {
-        var path = LinkFS::temp_file("kairo-tls", "ld")
+        var path = LinkFS::temp_file("kairo-tls", "ld", job.output)
         if path.is_empty() || !LinkFS::write(path, text) {
             msgs.push(
                 LinkDiag::make(

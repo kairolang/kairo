@@ -163,9 +163,11 @@ import API::LinkABI::{
 }
 import AST::Context::GlobalDisambigTable::GlobalDisambigTable
 import AST::DeclFacts::PackSetOrder
+import AST::Printer::UnsafeUses::UnsafeUses
 import Command::Command::Command
 import Command::FlagRegistry::register_kairo_flags
 import Config::Diagnostic::renders_through_basic
+import Config::Frontend::PrintUnsafe
 import Config::Invocation::CompilerInvocation
 import Config::LibraryRoots::library_roots
 import Config::ResourceLayout::ResourceLayout
@@ -305,6 +307,8 @@ pub class CompilerInstance {
     /// lists them when `incr` is on and for a live check, whose re-checks in
     /// place never change a header set.
     pub var header_inputs: [string]
+    /// --print-unsafe's list, gathered TU by TU and printed by execute()
+    pub var unsafe_uses: UnsafeUses
     /// Contexts taken out of the table and kept: those a live check
     /// replaced when it re-checked their files (detach_for_refresh), and
     /// those release() could not free because the build-wide stores may
@@ -1144,9 +1148,18 @@ pub class CompilerInstance {
 
             if self._stdin_dir.is_empty() {
                 var text: string
-                self._stdin_dir = Path::make_temp_dir("kairo-stdin")
-                if self._stdin_dir.is_empty()
-                    || !Path::read_stdin(&text)
+                var out          = self._link_output()
+                self._stdin_dir = Path::make_temp_dir("kairo-stdin", out)
+                if self._stdin_dir.is_empty() {
+                    var tried = Path::temp_dirs_text(out)
+                    self._diag->report(
+                        DiagID::U001E,
+                        f"cannot create a temporary directory for standard input (tried {tried})",
+                    ).emit()
+                    return false
+                }
+
+                if !Path::read_stdin(&text)
                     || !Path::write_file(
                         Path::join_str(self._stdin_dir, "stdin.k"),
                         text,
@@ -1894,6 +1907,26 @@ pub class CompilerInstance {
             f"CompilerInstance::execute: {self.invocation()->input_files.size()} file(s)",
         )
 
+        // Last, whatever the inputs reported: what is known of a program with
+        // errors is printed too
+        finally {
+            if self.invocation()->frontend.print_unsafe != PrintUnsafe::Off {
+                self.unsafe_uses.print(
+                    self._sm,
+                    self._g_scope,
+                    self._tcm,
+                    self.invocation()->frontend.print_unsafe,
+                )
+
+                if self._diag->error_count() > 0 {
+                    self._diag->report(
+                        DiagID::U001N,
+                        "the program has errors, so the --print-unsafe list may be incomplete: code the checks did not reach is listed by syntax alone",
+                    ).emit()
+                }
+            }
+        }
+
         result.tu_results.reserve(self.invocation()->input_files.size())
 
         // No umbrella region here: every stage below (Load .. Codegen, then
@@ -2050,10 +2083,6 @@ pub class CompilerInstance {
                 self._keep_all(&self._native_objs)
                 self._keep_all(&self._lib_lazy)
                 self._link(&result)
-            }
-
-            if self._obj_tmp && !self.invocation()->linker.save_temps {
-                LinkFS::remove_tree(self._obj_dir)
             }
         } else if !self._link_inputs.is_empty() {
             for *p in self._link_inputs {

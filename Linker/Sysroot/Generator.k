@@ -47,6 +47,7 @@ import API::SysrootManifest::{
 import API::Text::LinkText
 import API::Toolchain::Toolchain
 import Native::Shims::kairo_version
+import Support::FileIO::Path::Path
 import Sysroot::Cache::{
     SysCache,
     SysLock,
@@ -392,7 +393,7 @@ pub class SysGen {
             return out.refuse(f"{rpath}: {recipe.error}", "")
         }
 
-        var log = LinkFS::temp_dir("ksys-validate")
+        var log = Path::make_temp_dir("ksys-validate")
         if log.is_empty() {
             return out.fail(
                 "cannot create a temporary directory for validation",

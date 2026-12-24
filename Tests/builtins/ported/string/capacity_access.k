@@ -304,17 +304,21 @@ fn bytes_slice() {
 
 fn c_string_access() {
     var h = "héllo".view().copy()
-    var t? = h.try_c_str()
-    ck(t?, 90, "try_c_str of a heap string")
     var l = "lit"
-    var tl? = l.try_c_str()
-    ck(tl?, 91, "try_c_str of a literal")
     var v = "héllo".view()
-    var tv? = v.try_c_str()
-    ck(!tv?, 92, "try_c_str of a view is null")
+    const vc = v.c_str()
     var sub = h[0..3].view()
-    var ts? = sub.try_c_str()
-    ck(!ts?, 93, "try_c_str of a range is null")
+    const sc = sub.c_str()
+    const hc = h.c_str()
+    const lc = l.c_str()
+    unsafe {
+        ck(hc.c_ptr() as unsafe *const c_char as unsafe *const u8 == h.data() as unsafe *const u8, 90, "c_str of a heap string is its own data")
+        ck(lc.c_ptr() as unsafe *const c_char as unsafe *const u8 == l.data() as unsafe *const u8, 91, "c_str of a literal is its own data")
+        var unsafe *a = vc.c_ptr() as unsafe *const c_char as unsafe *const u8
+        ck(a != v.data() as unsafe *const u8 && a[v.size()] == 0, 92, "c_str of a view ends in NUL")
+        var unsafe *b = sc.c_ptr() as unsafe *const c_char as unsafe *const u8
+        ck(b != sub.data() as unsafe *const u8 && b[sub.size()] == 0, 93, "c_str of a range ends in NUL")
+    }
     // c_str copies a view, so the terminator is there, and the view stays one.
     var w = "wörld"
     var vv = w[0..3]

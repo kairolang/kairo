@@ -62,6 +62,7 @@ import Server::TextUtil::*
 import Server::Tokens::*
 import Server::Workers::*
 import Support::FileIO::Path::Path
+import Support::ProjectFile::project_file_name
 import TextScan::{
     InterfacePlan,
     Span,
@@ -73,7 +74,6 @@ import Tuning::*
 import Workspace::CompileCommandsLoader::{
     Project,
     compile_db_name,
-    project_file_name,
 }
 import std::io
 

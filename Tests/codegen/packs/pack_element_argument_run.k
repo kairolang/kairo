@@ -48,10 +48,10 @@ fn <...T> nested(...args: T) {
         var s = f"{which<T>()}:"
         eval for b in args {
             var in_ = Seq<T>()
-            s.push_str(f"{which<T>()}{in_.list()}{which<T...>()} ")
+            s.push_string(f"{which<T>()}{in_.list()}{which<T...>()} ")
         }
 
-        s.push_str(f":{which<T>()}")
+        s.push_string(f":{which<T>()}")
         io::println(s)
     }
 }

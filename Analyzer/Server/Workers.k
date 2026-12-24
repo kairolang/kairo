@@ -71,10 +71,7 @@ import TextScan::{
 }
 import Tuning::*
 import WorkerArgs::*
-import Workspace::CompileCommandsLoader::{
-    Project,
-    project_file_name,
-}
+import Workspace::CompileCommandsLoader::Project
 import std::io
 
 /// Is the graph of snapshot `doc` within WIDE_INDEX_LIMIT? By the worker's own

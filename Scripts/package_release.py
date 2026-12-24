@@ -61,6 +61,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
@@ -658,16 +659,31 @@ def default_share() -> Path:
     return SYSROOT_SHARE
 
 
+def check_share_targets(share: Path) -> None:
+    """Dies unless the runtimes recipe of `share` has every target: the step that makes it leaves
+    out those it has no libc headers for and still ends well."""
+    import runtimes_recipe
+    import ship_sysroot_inputs   # lazily: it imports this module back
+    missing = []
+    want = {t.name for t in runtimes_recipe.all_targets(ship_sysroot_inputs, missing=missing)} | set(missing)
+    with open(share / "runtimes-recipe" / "index.toml", "rb") as f:
+        lost = sorted(want - set(tomllib.load(f)["targets"]))
+    if lost:
+        die(f"{share}/runtimes-recipe lacks {len(lost)} targets ({' '.join(lost)}): make it with "
+            "Scripts/ship_sysroot_inputs.py --only runtimes-recipe runtimes-template --runtimes-headers DIR")
+
+
 def check_share_version(share: Path) -> None:
     """Dies unless every family of `share` was generated for the LLVM Lib/llvm-runtimes pins:
     its runtimes recipes are that LLVM's, and a share from another one ships recipes that
-    fail at the first on-demand cross sysroot."""
+    fail at the first on-demand cross sysroot. Then check_share_targets."""
     want = cross_llvm.src_llvm_version(ROOT / "Lib" / "llvm-runtimes")
     got = share_llvm_versions(share)
     if got != {want}:
         die(f"{share}/families/*.toml llvm_version is {', '.join(sorted(got)) or 'unset'}, but "
             f"Lib/llvm-runtimes is LLVM {want}: generate a share tree for that LLVM "
             "(Scripts/ship_sysroot_inputs.py)")
+    check_share_targets(share)
 
 
 def stage_share(dst: Path, src: Path) -> None:
@@ -782,7 +798,17 @@ def check_local_paths(dst: Path) -> None:
                     die(f"{f.relative_to(dst)} holds the absolute path {m.group(0)}...; packaged text carries repo-relative paths")
 
 
+# Windows refuses a path of 260 characters (a directory of 248) unless long paths are switched
+# on, and install.ps1 unpacks below a folder of about 62
+NAME_LIMIT = 185
+
+
 def check_names(names, what: str) -> None:
+    names = list(names)
+    long = sorted((n for n in names if len(n) > NAME_LIMIT), key=len, reverse=True)
+    if long:
+        die(f"{what}: {len(long)} names of more than {NAME_LIMIT} characters, too long to unpack on Windows; "
+            "the longest:" + "".join(f"\n  {len(n)} {n}" for n in long[:3]))
     for n in names:
         # Match below the top directory: a macOS host archive is itself named
         # kairo-<ver>-arm64-apple-macosx11.0/, so its own name would match every member.
@@ -945,7 +971,9 @@ def write_zip(dst: Path, path: Path, pool) -> None:
         if link:
             members.append((p, None))
         elif os.path.isfile(p):
-            members.append((p, zipfile.ZipInfo.from_file(p, os.path.relpath(p, base))))
+            info = zipfile.ZipInfo.from_file(p, os.path.relpath(p, base))
+            info.external_attr = (stat.S_IFREG | shipped_mode(info.external_attr >> 16, False)) << 16
+            members.append((p, info))
     # Tasks in member order: one task per piece of a large file, small files batched.
     tasks, batch, held = [], [], 0
     for i, (p, info) in enumerate(members):
@@ -1039,6 +1067,20 @@ def archive_suffix(triple: str) -> str:
     return ".zip" if windows_or_mac else ".tar.xz"
 
 
+def shipped_mode(mode: int, isdir: bool) -> int:
+    """The one mode rule of both archive writers: a system-wide install must be usable by
+    every user, whatever the packager's umask left on the staged tree."""
+    return 0o755 if isdir or mode & 0o100 else 0o644
+
+
+def _shipped(ti: tarfile.TarInfo) -> tarfile.TarInfo:
+    ti.uid = ti.gid = 0
+    ti.uname = ti.gname = "root"
+    if not ti.issym():
+        ti.mode = shipped_mode(ti.mode, ti.isdir())
+    return ti
+
+
 def archive(dst: Path, triple: str, out: Path) -> Path:
     if archive_suffix(triple) == ".zip":
         from concurrent.futures import ProcessPoolExecutor
@@ -1063,7 +1105,7 @@ def archive(dst: Path, triple: str, out: Path) -> Path:
         xz = subprocess.Popen(["xz", f"-T{threads()}", "-6", "-c"], stdin=subprocess.PIPE, stdout=fh)
         with tarfile.open(fileobj=xz.stdin, mode="w|", bufsize=1 << 20) as t:
             t.inodes = _NoHardLinks()
-            t.add(dst, arcname=dst.name)
+            t.add(dst, arcname=dst.name, filter=_shipped)
         xz.stdin.close()
         if xz.wait() != 0:
             die("xz failed")

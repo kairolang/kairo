@@ -164,6 +164,7 @@ import Codegen::Sink::TextSink::TextSink
 import Codegen::Sink::TokenStreamPrinter::PrintedStreams
 import Codegen::Spell::Spell::Speller
 import Command::FlagTranslator::FlagTranslator
+import Config::Frontend::PrintUnsafe
 import Config::LibraryRoots::library_roots
 import Config::ResourceLayout::ResourceLayout
 import Diagnostic::Code::DiagCode
@@ -984,6 +985,10 @@ pub class FrontendAction {
             var *rt? = if (rc != &null) => (rc->tu) else => &null
             if rt != &null {
                 rt->root_input = f == self._file_id || self._ci->is_root_input(f)
+                // before Sema folds `eval if`: a branch it drops is listed too
+                if self._ci->invocation()->frontend.print_unsafe != PrintUnsafe::Off {
+                    self._ci->unsafe_uses.collect(unwrap!(rt))
+                }
             }
         }
 
@@ -3456,6 +3461,11 @@ pub class FrontendAction {
 
             if self._ci->invocation()->frontend.print_unchecked_assumptions {
                 self._print_unchecked(&sem->sc)
+            }
+
+            if self._ci->invocation()->frontend.print_unsafe != PrintUnsafe::Off
+                && sem->sc.tu != &null {
+                self._ci->unsafe_uses.settle(unwrap!(sem->sc.tu))
             }
 
             // The same pin, for incremental Sema's facts: an interface is

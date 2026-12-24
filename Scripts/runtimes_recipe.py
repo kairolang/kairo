@@ -138,7 +138,9 @@ class Target:
         return self.subst(self.rec["builtins_name"])
 
 
-def all_targets(ship, only=None) -> list[Target]:
+def all_targets(ship, only=None, missing: list | None = None) -> list[Target]:
+    """The targets to derive. One of EXTRA that --headers has no root for is left out, and
+    its name goes into `missing`."""
     import tomllib
     quirks = tomllib.loads(ship.QUIRKS).get("quirk", {})
     out = []
@@ -150,6 +152,8 @@ def all_targets(ship, only=None) -> list[Target]:
             if only and t.name not in only:
                 continue
             if a not in arches and not (HEADERS and (HEADERS / t.name / "SYSROOT.toml").is_file()):
+                if missing is not None:
+                    missing.append(t.name)
                 continue
             out.append(t)
     return out
@@ -578,7 +582,8 @@ def write_all(results: dict, out: Path, src: Path) -> dict:
     """results: target name -> (Target, extract dict). Writes out/ and returns the index.
 
     Every table is deduplicated by content and named after the targets it serves
-    (`<families>-<arches>`, `+`-joined), so a key says at a glance what it covers."""
+    (`<families>-<arches>`, `+`-joined), so a key says at a glance what it covers. One too
+    long for a Windows path is _key_name's short form; the table's head lists its targets."""
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
@@ -654,10 +659,18 @@ def _manifest(d: dict) -> tuple[str, dict]:
     return "\n".join(lines) + "\n", gens
 
 
+# A key names a directory inside the release archive, where every path has to fit
+# package_release.py's NAME_LIMIT
+KEY_LIMIT = 64
+
+
 def _key_name(ts: list) -> str:
     fams = sorted({t.family for t in ts})
     arches = sorted({t.arch for t in ts})
-    return f"{'+'.join(fams)}-{'+'.join(arches)}"
+    key = f"{'+'.join(fams)}-{'+'.join(arches)}"
+    if len(key) > KEY_LIMIT:
+        key = f"{'+'.join(fams)}-{len(arches)}-{hashlib.sha256(key.encode()).hexdigest()[:8]}"
+    return key
 
 
 def _write_index(out: Path, index: dict) -> None:
@@ -724,7 +737,10 @@ def derive(share: Path, src: Path, curated: Path, tree: Path, scratch: Path, onl
     os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
     kit = make_kit(tree, scratch / "kit")
     _src_index(src)             # once, before the worker threads read it
-    targets = all_targets(ship, only)
+    missing = []
+    targets = all_targets(ship, only, missing)
+    if missing:
+        log(f"NOT derived, --headers has no root for them: {' '.join(missing)}")
     results = {}
 
     def one(t):

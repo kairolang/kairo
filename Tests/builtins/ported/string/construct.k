@@ -47,15 +47,14 @@ fn sound(const s: string) -> bool {
         return false
     }
 
-    var z? = s.try_c_str()
-    if z? {
-        unsafe {
-            var unsafe *q = z as unsafe *const u8
-            return q[s.size()] == 0
-        }
+    if s.is_view() {
+        return true
     }
 
-    return s.is_view()
+    unsafe {
+        var unsafe *q = s.c_ptr() as unsafe *const u8
+        return q[s.size()] == 0
+    }
 }
 
 fn default_construct() {
