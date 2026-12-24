@@ -55,7 +55,6 @@ import AST::Node::Casting::{
     isa_and_present,
 }
 import AST::Node::Declarations::{
-    AdtCtorForm,
     EnumDecl,
     FieldDecl,
     FieldFold,
@@ -1750,7 +1749,7 @@ extend EmitIR {
         // The field constructor, braced: a braced list runs its clauses left
         // to right even when it calls a constructor, so the payload's order
         // is the lambda form's (SequenceLowering's contract).
-        if v->adt_ctor == AdtCtorForm::Fields || v->adt_ctor == AdtCtorForm::Both && n->field_ctor {
+        if !n->in_closure() {
             self._cg->out()->spell(n->range, t + "{" + tag)
             for var i: usize = 0; i < n->fields.size(); ++i {
                 self._cg->out()->spell(n->range, ",")

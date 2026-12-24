@@ -670,6 +670,16 @@ extend EmitIR {
             }
         }
 
+        // A nullable moved out of its place (`x as T&&`) goes as it is, as a
+        // record does: a parameter that refers to it refers to that object,
+        // and a cast would build another that ends with the call.
+        var *hc? = canon_unqual(have)
+        if isa_and_present<NullableType>(wu)
+            && isa_and_present<CXXRValueRefType>(hc)
+            && canon_unqual(cast<CXXRValueRefType>(unwrap!(hc))->referee) == wu {
+            return false
+        }
+
         // A record by value is copy-constructed; `static_cast<Rec>(x)` is a
         // temporary and changes value category. Records go as they are.
         if unwrap!(canon_unqual(w))->kind == TypeKind::RecordType {

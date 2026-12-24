@@ -155,7 +155,10 @@ import Diagnostic::BufferedDiagSink::BufferedDiagSink
 import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
-import Sema::Check::BaseInit::base_init_stmt
+import Sema::Check::BaseInit::{
+    CtorReturnFind,
+    base_init_stmt,
+}
 import Sema::Check::ClassLifecycle::{
     ctor_init_is_ctor,
     ctor_init_is_self,
@@ -1344,28 +1347,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             } case StmtKind::ReturnStmt {
                 var *r = cast<Statements::ReturnStmt>(s)
                 self._scan_expr(r->value)
-                if !self._quiet {
-                    var b = self.sc->diag->report(
-                        DiagID::SC174E,
-                        s->range.start,
-                        self._t(
-                            "a constructor cannot return before its last const field is initialized",
-                            "a constructor cannot return before it has initialized its fields",
-                        ),
-                    )
-
-                    b.first(s->range)
-                    b.note(
-                        self._frontier.start,
-                        self._t(
-                            "the last const field is initialized here; the object exists only after it",
-                            "the last field is initialized here; the object exists only after it",
-                        ),
-                    )->child_first(self._frontier)
-                    b.emit()
-                    self._failed = true
-                }
-
+                self._on_return(s->range)
                 self._st.dead = true
             } case StmtKind::PanicStmt {
                 self._scan_stmt(s)
@@ -1555,6 +1537,11 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         var sc = CtorExprScan()
         sc.dispatch_expr(e)
         self._replay(&sc.events)
+        var rf = CtorReturnFind()
+        rf.dispatch_expr(e)
+        for at in rf.at {
+            self._on_return(at)
+        }
     }
 
     priv fn _scan_stmt(self, s: *Stmt?) {
@@ -1565,6 +1552,38 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         var sc = CtorExprScan()
         sc.dispatch_stmt(s)
         self._replay(&sc.events)
+        var rf = CtorReturnFind()
+        rf.dispatch_stmt(s)
+        for at in rf.at {
+            self._on_return(at)
+        }
+    }
+
+    /// A `return` that leaves the constructor before its object exists.
+    priv fn _on_return(self, at: SourceRange) {
+        if self._quiet {
+            return
+        }
+
+        var b = self.sc->diag->report(
+            DiagID::SC174E,
+            at.start,
+            self._t(
+                "a constructor cannot return before its last const field is initialized",
+                "a constructor cannot return before it has initialized its fields",
+            ),
+        )
+
+        b.first(at)
+        b.note(
+            self._frontier.start,
+            self._t(
+                "the last const field is initialized here; the object exists only after it",
+                "the last field is initialized here; the object exists only after it",
+            ),
+        )->child_first(self._frontier)
+        b.emit()
+        self._failed = true
     }
 
     priv fn _replay(self, ev: *[CtorEvent]) {

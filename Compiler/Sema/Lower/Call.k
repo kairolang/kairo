@@ -917,7 +917,8 @@ pub class CallLowering derives ASTWriter<CallLowering> {
                 var *s = &plan[i]
                 if s->kind == PlanKind::Arg
                     && s->param != &null
-                    && self.seq.lref_param(unwrap!(s->param), false) {
+                    && (self.seq.lref_param(unwrap!(s->param), false)
+                        || self.seq.fills(vals[s->index])) {
                     lrefs[s->index] = 1
                 }
             }
@@ -1221,7 +1222,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         b.freeze_into(&lit->elements)
         lit->type_          = pt
         lit->value_category = Expr::ValueCategory::RValue
-        lit->storage        = ListStorage::FullExpr
+        lit->storage        = ListStorage::Pack
         lit->slice_ctor     = self._slice(unwrap!(pt))
         lit->owner_ctor = &null
         return lit

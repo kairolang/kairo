@@ -1380,6 +1380,14 @@ pub class OperatorFacts {
         return r->base
     }
 
+    /// `v op= w` on lane vectors, op the binary operator `base`, is written
+    /// through a name bound to `v` (EmitIR::_lane_assign): a mask holds its
+    /// lanes in a record, and a shift masks its count. Any other is the
+    /// backend's own operator on the vector.
+    pub static fn lane_update_binds(mask: bool, base: TokenKind) -> bool {
+        return mask || base == TokenKind::OpLessLess || base == TokenKind::OpGreaterGreater
+    }
+
     /// The compound assignment built from a binary operator, or TkUnknown.
     pub static fn compound_of(k: TokenKind) -> TokenKind {
         var *r? = operator_row(k)

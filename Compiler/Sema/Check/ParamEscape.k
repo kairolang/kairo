@@ -74,6 +74,7 @@ import AST::DeclFacts::{
     decl_is_instance,
     decl_pattern,
     is_global_storage,
+    param_is_type_pack,
 }
 import AST::ExprFacts::{
     CalleeOpt,
@@ -112,6 +113,7 @@ import AST::Node::Expressions::{
     CaptureMode,
     ClosureExpr,
     NamedInitializerExpr,
+    PackExpansionExpr,
     RangeExpr,
     SubscriptExpr,
     TypeCastExpr,
@@ -282,8 +284,9 @@ pub fn called_fn(c: *CallExpr?) -> *FunctionDecl? {
 
 /// The argument call `c` binds to parameter `i` of `f`, the value of a
 /// named one. For a method's `self`, which no argument names, the callee
-/// chain of `x.m()` with `*receiver` set: its base is the receiver. Null
-/// for a defaulted parameter and a pack.
+/// chain of `x.m()` with `*receiver` set: its base is the receiver. A pack
+/// expanded over the parameter (`f(xs...)`) is named by itself
+/// (_expanded_over). Null for a defaulted parameter and a pack.
 pub fn call_param_arg(c: *CallExpr, f: *FunctionDecl, i: usize, receiver: *bool) -> *Expr? {
     *receiver = false
     if i >= f->params.size() {
@@ -315,7 +318,68 @@ pub fn call_param_arg(c: *CallExpr, f: *FunctionDecl, i: usize, receiver: *bool)
         return c->callee
     }
 
-    return &null
+    return _expanded_over(c, f, i)
+}
+
+/// The `xs` of the one expansion `xs...` in call `c`, when an element of it
+/// is what parameter `i` of `f` gets whatever the pack's length, and it is a
+/// `const` type pack: its elements are the function's own copies. A plain
+/// pack refers to the caller's objects. Null where a named argument, a
+/// default, a pack of `f` or a second expansion leaves that to the instance.
+fn _expanded_over(c: *CallExpr, f: *FunctionDecl, i: usize) -> *Expr? {
+    var at = usize::MAX
+    for var k: usize = 0; k < c->args.size(); ++k {
+        var *a? = c->args[k]
+        if a == &null || named_call_arg_value(a) != &null {
+            return &null
+        }
+
+        if isa_and_present<PackExpansionExpr>(strip_parens(a)) {
+            if at != usize::MAX {
+                return &null
+            }
+
+            at = k
+        }
+    }
+
+    if at == usize::MAX {
+        return &null
+    }
+
+    var nth:   usize = 0
+    var count: usize = 0
+    for var k: usize = 0; k < f->params.size(); ++k {
+        var *p? = f->params[k]
+        if p == &null || p->is_pack || p->has_default || p->default_val != &null {
+            return &null
+        }
+
+        if !p->is_self {
+            nth += (k < i) as usize
+            count += 1
+        }
+    }
+
+    // the arguments after the expansion take the last parameters
+    if nth < at || nth + c->args.size() - at - 1 >= count {
+        return &null
+    }
+
+    var *xs? = strip_parens(
+        cast<PackExpansionExpr>(unwrap!(strip_parens(c->args[at])))->operand,
+    )
+
+    var *id? = dyn_cast_if_present<NamedIdentExpr>(xs)
+    var *pk? = dyn_cast_if_present<ParamDecl>(
+        if (id != &null) => (id->resolved_decl) else => &null,
+    )
+
+    if pk == &null || !pk->is_const || !param_is_type_pack(pk) {
+        return &null
+    }
+
+    return xs
 }
 
 /// The index of `f`'s `self` parameter; 64 when it has none (or it is

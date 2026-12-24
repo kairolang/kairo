@@ -551,6 +551,25 @@ pub fn decl_written_type(d: *Decl?) -> *Type? {
 /// Function, Variable, Struct, Class, Interface, Enum, Union, TypeAlias,
 /// Import.
 
+/// `d` lives in a body: a parameter, a body local, a binder, a generic
+/// parameter or a statement-scope declaration. Everything with no
+/// symbol-table home.
+pub fn decl_is_local(d: *Decl) -> bool {
+    if isa<Declarations::ParamDecl>(d) || isa<Declarations::GenericParamDecl>(d) {
+        return true
+    }
+
+    if !isa<Declarations::VariableDecl>(d) {
+        return false
+    }
+
+    var *dc? = d->semantic_dc
+    return dc == &null
+        || dc->is_function()
+        || dc->dc_kind == DeclContextKind::Block
+        || dc->dc_kind == DeclContextKind::Lambda
+}
+
 pub fn decl_is_imported(d: *Decl?) -> bool {
     if d == &null {
         return false

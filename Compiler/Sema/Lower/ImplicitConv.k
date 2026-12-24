@@ -9,10 +9,14 @@
 ///       var p: Path = s  ->  var p: Path = s as Path
 ///
 ///     A member's `@implicit op as` is a C++ conversion function, which C++
-///     applies at the site by itself. An extension's is a static member of
-///     its scope struct, which C++ never looks up, so the call has to be in
-///     the tree. X recorded where one was accepted and what it converts to
-///     (SemaContext::implicit_convs / implicit_conv_targets); this pass
+///     applies at the site by itself. On a temporary its call is written
+///     out as well: what it returns can point into the temporary
+///     (`[T]` to `[const T;]`), and SequenceLowering keeps the object of a
+///     call it sees until the statement ends. An extension's is a static
+///     member of its scope struct, which C++ never looks up, so the call
+///     has to be in the tree. X recorded where one was accepted and what
+///     it converts to (SemaContext::implicit_convs /
+///     implicit_conv_targets); this pass
 ///     wraps each such expression in the TypeCastExpr an explicit `as` would
 ///     have been, and OperatorLowering and ExtensionLowering turn that into
 ///     the call, as they do for a written cast.
@@ -43,6 +47,7 @@ ffi "c++" import "Native/Types.hh"
 ffi "c++" import "llvm/ADT/DenseMap.h"
 
 import AST::DeclFacts::decl_extension_of
+import AST::ExprFacts::strip_parens
 import AST::Node::Base::{
     Expr,
     Type,
@@ -55,6 +60,7 @@ import AST::Node::Casting::{
     cast,
     dyn_cast,
     dyn_cast_if_present,
+    isa_and_present,
 }
 import AST::Node::Declarations::FunctionDecl
 import AST::Node::Expressions::{
@@ -63,7 +69,10 @@ import AST::Node::Expressions::{
     ImplicitBoundaryCastExpr,
     TypeCastExpr,
 }
-import AST::Node::PrimaryExpressions::ChainExpr
+import AST::Node::PrimaryExpressions::{
+    ChainExpr,
+    StringLiteralExpr,
+}
 import AST::Node::Types::PointerType
 import AST::Visitor::ASTWriter::{
     ASTWriter,
@@ -253,6 +262,12 @@ pub class ImplicitConvLowering derives ASTWriter<ImplicitConvLowering> {
         return c
     }
 
+    /// `e` makes an object of its own. A string literal's bytes are static,
+    /// and C++ converts it to a pointer without one.
+    priv fn _temporary(self, e: *Expr) -> bool {
+        return !e->is_lvalue() && !isa_and_present<StringLiteralExpr>(strip_parens(e))
+    }
+
     pub fn transform_expr(self, e: *Expr?) -> *Expr? {
         var *out? = ASTWriter<ImplicitConvLowering>::transform_expr(self, e)
 
@@ -281,7 +296,9 @@ pub class ImplicitConvLowering derives ASTWriter<ImplicitConvLowering> {
             return out
         }
 
-        if decl_extension_of(conv) == &null && self.sc->hop_operands.count(key) == 0 {
+        if decl_extension_of(conv) == &null
+            && self.sc->hop_operands.count(key) == 0
+            && !self._temporary(out) {
             return out
         }
 

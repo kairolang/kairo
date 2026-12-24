@@ -33,7 +33,6 @@ import AST::Node::Base::{
     Type,
 }
 import AST::Node::CanonicalNodes::{
-    QualifiedType,
     RecordType,
     canon_unqual,
 }
@@ -47,15 +46,6 @@ import AST::Node::Casting::{
 import AST::Node::Declarations
 import AST::Node::Program::TopLevelKind
 import AST::Node::Statements::DeclStmt
-import AST::Node::Types::{
-    CXXLValueRefType,
-    CXXRValueRefType,
-    FixedArrayType,
-    FunctionPointerType,
-    NullableType,
-    PointerType,
-    TupleType,
-}
 import AST::VisibilityFacts::{
     default_visibility_of,
     is_operator_fn,
@@ -783,7 +773,7 @@ extend EmitPlan {
         // class, and a friend line names it before the method's own scope.
         if Speller::defines_foreign(f) && !f->is_poisoned() {
             return if (Speller::foreign_gap(f).is_empty()
-                       && !self._ff_nested(f->return_type, 0)) => 2
+                       && !Speller::names_nested(f->return_type)) => 2
                    else => 0
         }
 
@@ -796,20 +786,8 @@ extend EmitPlan {
             return 0
         }
 
-        if self._ff_nested(f->return_type, 0) || self._ff_nested(f->panic_result, 0) {
+        if Speller::signature_nested(f) {
             return 0
-        }
-
-        for var i: usize = 0; i < f->params.size(); ++i {
-            var *p = f->params[i]
-            if is_null_addr(p) || p->is_self {
-                continue
-            }
-
-            var *pt? = (if (p->is_pack && p->pack_type != &null) => (p->pack_type) else => p->type_)
-            if self._ff_nested(pt, 0) {
-                return 0
-            }
         }
 
         if f->is_noreturn || Speller::c_linkage(f).size() > 0 {
@@ -822,87 +800,6 @@ extend EmitPlan {
         }
 
         return 1
-    }
-
-    /// `t` names a record nested in another type: a name only a complete
-    /// outer type declares, which the befriending record's definition may
-    /// precede.
-    priv fn _ff_nested(self, t: *Type?, depth: u32) -> bool {
-        if t == &null || depth > 32 {
-            return false
-        }
-
-        var *c? = if (t->canonical != &null) => (t->canonical) else => t
-        match unwrap!(c)->kind {
-            case TypeKind::QualifiedType {
-                return self._ff_nested(cast<QualifiedType>(unwrap!(c))->inner, depth + 1)
-            } case TypeKind::PointerType {
-                return self._ff_nested(cast<PointerType>(unwrap!(c))->pointee, depth + 1)
-            } case TypeKind::CXXLValueRefType {
-                return self._ff_nested(
-                    cast<CXXLValueRefType>(unwrap!(c))->referee,
-                    depth + 1,
-                )
-            } case TypeKind::CXXRValueRefType {
-                return self._ff_nested(
-                    cast<CXXRValueRefType>(unwrap!(c))->referee,
-                    depth + 1,
-                )
-            } case TypeKind::FixedArrayType {
-                return self._ff_nested(
-                    cast<FixedArrayType>(unwrap!(c))->element,
-                    depth + 1,
-                )
-            } case TypeKind::NullableType {
-                return self._ff_nested(cast<NullableType>(unwrap!(c))->inner, depth + 1)
-            } case TypeKind::TupleType {
-                var *tt = cast<TupleType>(unwrap!(c))
-                for var i: usize = 0; i < tt->elements.size(); ++i {
-                    if self._ff_nested(*tt->elements.get(i), depth + 1) {
-                        return true
-                    }
-                }
-
-                return false
-            } case TypeKind::FunctionPointerType {
-                var *ft = cast<FunctionPointerType>(unwrap!(c))
-                if self._ff_nested(ft->return_type, depth + 1) {
-                    return true
-                }
-
-                for var i: usize = 0; i < ft->params.size(); ++i {
-                    if self._ff_nested(*ft->params.get(i), depth + 1) {
-                        return true
-                    }
-                }
-
-                return false
-            } case TypeKind::RecordType {
-                var *rt = cast<RecordType>(unwrap!(c))
-                if rt->outer != &null {
-                    return true
-                }
-
-                if rt->decl != &null && !DeclFacts::decl_is_imported(rt->decl) {
-                    var *dc? = unwrap!(Speller::rep(rt->decl))->semantic_dc
-                    if dc != &null
-                        && dc->is_type_scope()
-                        && dc->dc_kind != DeclContextKind::Extension {
-                        return true
-                    }
-                }
-
-                for var i: usize = 0; i < rt->args.size(); ++i {
-                    if self._ff_nested(*rt->args.get(i), depth + 1) {
-                        return true
-                    }
-                }
-
-                return false
-            } default {
-                return false
-            }
-        }
     }
 
     /// Interface `t`'s decl and everything it derives, once each.

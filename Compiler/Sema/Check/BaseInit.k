@@ -36,7 +36,11 @@
 ///     Imported C++ bases are clang's to judge: their constructors are not
 ///     visible to this question (TypeUtil::default_record).
 ///
-///     SC180E (the call rules) and SC181E (a base left uninitialized).
+///     A `return` in an argument would leave the constructor before the
+///     base exists (CtorReturnFind).
+///
+///     SC180E (the call rules), SC181E (a base left uninitialized) and
+///     SC174E (the `return`).
 ///
 ///   Phase: CHECKS, after InitCheck, before CtorInitCheck (which skips the
 ///          statements this pass admits: they run before S_pre does).
@@ -80,12 +84,18 @@ import AST::Node::Declarations::{
     ParamDecl,
     TransferKind,
 }
-import AST::Node::Expressions::CallExpr
+import AST::Node::Expressions::{
+    CallExpr,
+    ClosureExpr,
+}
 import AST::Node::PrimaryExpressions::{
     ChainExpr,
     NamedIdentExpr,
 }
-import AST::Node::Statements::ExpressionStmt
+import AST::Node::Statements::{
+    ExpressionStmt,
+    ReturnStmt,
+}
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Code::DiagCode
 import Diagnostic::NoteText::named_declared_here
@@ -187,6 +197,26 @@ pub class BaseInitSelfFind derives RecursiveASTVisitor<BaseInitSelfFind> {
         }
 
         return true
+    }
+}
+
+/// Every `return` under an expression or a statement that leaves the
+/// constructor around it. One in a closure or in a function declared there is
+/// that body's own.
+pub class CtorReturnFind derives RecursiveASTVisitor<CtorReturnFind> {
+    pub var at: [SourceRange]
+
+    fn visit_return_stmt(self, n: *ReturnStmt) -> bool {
+        self.at.push(n->range)
+        return true
+    }
+
+    fn visit_closure_expr(self, n: *ClosureExpr) -> bool {
+        return false
+    }
+
+    fn traverse_function_decl(self, n: *FunctionDecl) -> *FunctionDecl {
+        return n
     }
 }
 
@@ -536,6 +566,7 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
 
             done.push(unwrap!(base))
             self._args(n, bname)
+            self._no_return(n, bname)
             self._ok.push(n)
         }
     }
@@ -593,6 +624,30 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
             )->child_first(n->callee->range)
             b.emit()
             return
+        }
+    }
+
+    /// The base is built from its arguments, so none of them may leave the
+    /// constructor.
+    priv fn _no_return(self, n: *CallExpr, const bname: string) {
+        var f = CtorReturnFind()
+        for var i: usize = 0; i < n->args.size(); ++i {
+            f.dispatch_expr(n->args[i])
+        }
+
+        for at in f.at {
+            var b = self.sc->diag->report(
+                DiagID::SC174E,
+                at.start,
+                f"a constructor cannot return before its base '{bname}' is built",
+            )
+
+            b.first(at)
+            b.note(
+                n->range.start,
+                f"'{bname}' is built here, once its arguments are evaluated; the object exists only after it",
+            )->child_first(n->callee->range)
+            b.emit()
         }
     }
 

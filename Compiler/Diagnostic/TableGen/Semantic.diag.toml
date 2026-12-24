@@ -4055,18 +4055,18 @@ group = "initialization"
     explain = "Points at the related declaration."
 
 [SC174]
-brief = "constructor returns before its fields are initialized"
+brief = "constructor returns before its object exists"
 group = "initialization"
 
     [SC174.E]
     explain = """
-    # constructor returns before its fields are initialized
+    # constructor returns before its object exists
 
-    a constructor cannot return before it has initialized the fields.
+    a constructor cannot return before its bases are built and it has initialized the fields. a 'return' in an argument of a base initializer, or in the value a field is given, leaves that early too. a 'return' in a closure is the closure's own.
 
     ## how to fix
 
-    initialize them before returning.
+    initialize them before returning. where an argument or a value has no result to give, give it another value in place of the 'return'.
     """
 
 [SC175]

@@ -118,12 +118,12 @@ import API::LinkABI::{
     abi_note_magic,
     call_conv_note_bit,
 }
-import AST::Context::DeclContext::DeclContextKind
 import AST::Context::TranslationUnit::TranslationUnit
 import AST::DeclFacts::{
     decl_extension_of,
     decl_fields,
     decl_is_ctor,
+    decl_is_local,
 }
 import AST::Kind::DeclKind::to_string
 import AST::Kind::ExprKind::to_string
@@ -162,7 +162,6 @@ import AST::Node::Declarations::{
     ExtensionDecl,
     FieldFold,
     FunctionDecl,
-    GenericParamDecl,
     ParamDecl,
     StructDecl,
     TypeAliasDecl,
@@ -1025,26 +1024,8 @@ pub class EmitIR {
         return p != &null && p->is_self
     }
 
-    /// Params, body locals, binders, generic params, and statement-scope
-    /// decls: everything with no symbol-table home.
     prot fn _is_local(self, d: *Decl) -> bool {
-        if isa<ParamDecl>(d) || isa<GenericParamDecl>(d) {
-            return true
-        }
-
-        var *v? = dyn_cast<VariableDecl>(d)
-        if v != &null {
-            var *dc? = d->semantic_dc
-            if dc == &null {
-                return true
-            }
-
-            return dc->is_function()
-                || dc->dc_kind == DeclContextKind::Block
-                || dc->dc_kind == DeclContextKind::Lambda
-        }
-
-        return false
+        return decl_is_local(d)
     }
 
     /// ## Chains

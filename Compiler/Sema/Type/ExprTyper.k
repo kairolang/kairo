@@ -2968,9 +2968,9 @@ pub class ExprTyper
     }
 
     /// `e`, accepted into `to`, converts through a user `@implicit op as`:
-    /// record which (SemaContext::implicit_convs), for FnPurityCheck and,
-    /// when the operator is an extension's, for ImplicitConvLowering, which
-    /// writes the call C++ cannot find. The identity and every builtin rung
+    /// record which (SemaContext::implicit_convs), for FnPurityCheck and for
+    /// ImplicitConvLowering, which writes the call where C++ cannot find it
+    /// (an extension's operator) or `e` is a temporary. The identity and every builtin rung
     /// leave it. A source other than a record has no member: only an
     /// extension can convert it, and only where no builtin rung does.
     priv fn _note_implicit_op(self, e: *Expr, from: *Type, to: *Type) {

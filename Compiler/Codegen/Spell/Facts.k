@@ -76,7 +76,10 @@ import AST::Node::Types::{
     CXXLValueRefType,
     CXXRValueRefType,
     FixedArrayType,
+    FunctionPointerType,
+    NullableType,
     PointerType,
+    TupleType,
 }
 import AST::OperatorFacts::OperatorFacts
 import AST::VisibilityFacts::{
@@ -280,6 +283,182 @@ extend Speller {
 
         if r->outer != &null && self.names_hidden_member(r->outer) {
             return true
+        }
+
+        return false
+    }
+
+    /// `t` names a record nested in another type: a name only a complete
+    /// outer type declares. With `hidden`, only a private or protected one, or
+    /// one inside such a type, that the entities of the file `home` have no
+    /// friend's access to (EmitPlan::file_friends).
+    pub static fn names_nested(t:      *Type?,
+                               hidden: bool              = false,
+                               home:   *TranslationUnit? = null,
+                               depth:  u32               = 0) -> bool {
+        if t == &null || depth > 32 {
+            return false
+        }
+
+        var *c? = if (t->canonical != &null) => (t->canonical) else => t
+        match unwrap!(c)->kind {
+            case TypeKind::QualifiedType {
+                return Speller::names_nested(
+                    cast<QualifiedType>(unwrap!(c))->inner,
+                    hidden,
+                    home,
+                    depth + 1,
+                )
+            } case TypeKind::PointerType {
+                return Speller::names_nested(
+                    cast<PointerType>(unwrap!(c))->pointee,
+                    hidden,
+                    home,
+                    depth + 1,
+                )
+            } case TypeKind::CXXLValueRefType {
+                return Speller::names_nested(
+                    cast<CXXLValueRefType>(unwrap!(c))->referee,
+                    hidden,
+                    home,
+                    depth + 1,
+                )
+            } case TypeKind::CXXRValueRefType {
+                return Speller::names_nested(
+                    cast<CXXRValueRefType>(unwrap!(c))->referee,
+                    hidden,
+                    home,
+                    depth + 1,
+                )
+            } case TypeKind::FixedArrayType {
+                return Speller::names_nested(
+                    cast<FixedArrayType>(unwrap!(c))->element,
+                    hidden,
+                    home,
+                    depth + 1,
+                )
+            } case TypeKind::NullableType {
+                return Speller::names_nested(
+                    cast<NullableType>(unwrap!(c))->inner,
+                    hidden,
+                    home,
+                    depth + 1,
+                )
+            } case TypeKind::TupleType {
+                var *tt = cast<TupleType>(unwrap!(c))
+                for var i: usize = 0; i < tt->elements.size(); ++i {
+                    if Speller::names_nested(
+                        *tt->elements.get(i),
+                        hidden,
+                        home,
+                        depth + 1,
+                    ) {
+                        return true
+                    }
+                }
+
+                return false
+            } case TypeKind::FunctionPointerType {
+                var *ft = cast<FunctionPointerType>(unwrap!(c))
+                if Speller::names_nested(
+                    ft->return_type,
+                    hidden,
+                    home,
+                    depth + 1,
+                ) {
+                    return true
+                }
+
+                for var i: usize = 0; i < ft->params.size(); ++i {
+                    if Speller::names_nested(
+                        *ft->params.get(i),
+                        hidden,
+                        home,
+                        depth + 1,
+                    ) {
+                        return true
+                    }
+                }
+
+                return false
+            } case TypeKind::RecordType {
+                var *rt = cast<RecordType>(unwrap!(c))
+                if rt->outer != &null
+                    && (!hidden || Speller::names_nested(rt->outer, true, home, depth + 1)) {
+                    return true
+                }
+
+                if Speller::_nested_decl(rt->decl, hidden, home) {
+                    return true
+                }
+
+                for var i: usize = 0; i < rt->args.size(); ++i {
+                    if Speller::names_nested(
+                        *rt->args.get(i),
+                        hidden,
+                        home,
+                        depth + 1,
+                    ) {
+                        return true
+                    }
+                }
+
+                return false
+            } default {
+                return false
+            }
+        }
+    }
+
+    /// names_nested of the record `d` itself. An imported one counts only
+    /// when `hidden`, whatever its access: its header declares its name.
+    priv static fn _nested_decl(d: *Decl?, hidden: bool, home: *TranslationUnit?) -> bool {
+        if d == &null || !hidden && DeclFacts::decl_is_imported(d) {
+            return false
+        }
+
+        var *at? = Speller::rep(d)
+        while at != &null {
+            var *dc? = at->semantic_dc
+            if dc == &null || !dc->is_type_scope() || dc->dc_kind == DeclContextKind::Extension {
+                return false
+            }
+
+            if !hidden
+                || DeclFacts::decl_is_imported(at)
+                || (at->visibility == VisibilityKind::Private
+                    || at->visibility == VisibilityKind::Protected
+                    || at->visibility == VisibilityKind::None
+                        && default_visibility_of(at) == VisibilityKind::Private)
+                    && (home == &null || DeclFacts::tu_of(dc) != home) {
+                return true
+            }
+
+            at = dc->owner_decl()
+        }
+
+        return false
+    }
+
+    /// A parameter or a result of `f` names a nested type (names_nested), so
+    /// no record can befriend `f`: the friend line would stand ahead of the
+    /// type.
+    pub static fn signature_nested(f: *Declarations::FunctionDecl) -> bool {
+        if Speller::names_nested(f->return_type) || Speller::names_nested(f->panic_result) {
+            return true
+        }
+
+        for var i: usize = 0; i < f->params.size(); ++i {
+            var *p = f->params[i]
+            if is_null_addr(p) || p->is_self {
+                continue
+            }
+
+            if Speller::names_nested(
+                if (p->is_pack && p->pack_type != &null) => (p->pack_type) else => p->type_,
+            ) {
+                return true
+            }
         }
 
         return false

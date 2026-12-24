@@ -213,8 +213,12 @@ class TempScan derives RecursiveASTVisitor<TempScan> {
             }
         }
 
+        // a `T?` holds its `T`
+        var tu = TypeUtil(self._synth->sc)
         if n->value_category == Expr::ValueCategory::RValue
-            && self._synth->is_class_value(canon_unqual(n->type_)) {
+            && self._synth->is_class_value(
+                canon_unqual(tu.strip_nullables(n->type_)),
+            ) {
             return self._hit()
         }
 
