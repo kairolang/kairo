@@ -1,9 +1,3 @@
-// XFAIL: *
-// Waits on a string API decision: Lib/builtin/string.k makes
-// string's fields private, and a class-value generic parameter must be
-// structural -- C++ requires every member public -- so a Config holding a
-// string is SC183E. Flip back when string is structural again (or the lang
-// item is special-cased).
 pub struct Config {
     pub var size: i32
     pub var label: string
@@ -27,11 +21,11 @@ fn main() -> i32 {
     return 0
 }
 
-// EVAL.md 7e / §11: a string literal in an eval class value argument is a
+// A string literal in an eval class value argument is a
 // value whose identity is its bytes. `Config(4, "small")` is SMALL (lines
 // 17-18 accept); a different string or a different field is a different
 // argument and so a different type.
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
-// CHECK: class_value_string_identity.k:19:41: error [SC028E]: cannot convert 'Widget<Config(4, "small")>' to 'Widget<Config(4, "large")>'
-// CHECK: class_value_string_identity.k:20:41: error [SC028E]: cannot convert 'Widget<Config(4, "small")>' to 'Widget<Config(5, "small")>'
+// CHECK: class_value_string_identity.k:19:41: error [SC028E]: cannot convert 'Widget<Config { size: 4, label: "small" }>' to 'Widget<Config { size: 4, label: "large" }>'
+// CHECK: class_value_string_identity.k:20:41: error [SC028E]: cannot convert 'Widget<Config { size: 4, label: "small" }>' to 'Widget<Config { size: 5, label: "small" }>'

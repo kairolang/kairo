@@ -1145,6 +1145,8 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             return
         }
 
+        cd->cxx_structural = true
+
         for var i: usize = 0; i < cd->methods.size(); ++i {
             var *m = cd->methods[i]
             if is_null_addr(m) || !m->is_operator || m->op_token.size() == 0 {

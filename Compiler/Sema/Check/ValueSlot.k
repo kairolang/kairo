@@ -82,6 +82,7 @@ import AST::Node::Declarations::{
 import AST::Node::Types::{
     FixedArrayType,
     GenericParamType,
+    NullableType,
     PointerType,
     TypeExpr,
     ValueOp,
@@ -1574,9 +1575,31 @@ pub class ValueSlot {
                 return
             }
 
-            var *frd? = self.tu.record_decl(ft)
+            // C++ takes an array or a nullable only when what it holds is
+            // structural
+            var *held? = ft
+            while held != &null {
+                var *arr? = dyn_cast_if_present<FixedArrayType>(held)
+                var *opt? = dyn_cast_if_present<NullableType>(held)
+                if arr != &null {
+                    held = canon_unqual(arr->element)
+                } else if opt != &null {
+                    held = canon_unqual(opt->inner)
+                } else {
+                    break
+                }
+            }
+
+            var *frd? = self.tu.record_decl(held)
+            // builtin string is structural for a value arg, it points at a
+            // constant literal object and C++ sees its fields public
+            var *fcd? = dyn_cast_if_present<ClassDecl>(frd)
+            if fcd != &null && fcd->cxx_structural {
+                continue
+            }
+
             if frd != &null && pt == &null {
-                self.structural(unwrap!(ft), why, at, depth + (1 as u32))
+                self.structural(unwrap!(held), why, at, depth + (1 as u32))
                 if why->size() > 0 {
                     var inner = why->copy()
                     *why = f"its field '{fnm}' is a '{self.tu.decl_name(frd)}', and " + inner

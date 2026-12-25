@@ -216,6 +216,13 @@ extend Speller {
             return vis_pub()
         }
 
+        // The builtin string is a class-type template argument's field, which
+        // C++ takes only with every member public.
+        var *oc? = dyn_cast<Declarations::ClassDecl>(owner)
+        if fd != &null && !fd->is_static() && oc != &null && oc->cxx_structural {
+            return vis_pub()
+        }
+
         return v
     }
 
