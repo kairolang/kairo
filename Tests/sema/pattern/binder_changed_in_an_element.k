@@ -12,6 +12,8 @@ class Job {
     }
 }
 
+const ANOTHER: usize = 1
+
 fn at(i: usize) -> usize {
     return i
 }
@@ -31,6 +33,18 @@ fn one_not_known(@inout j: Job) -> usize {
     match j.jobs[0].state {
         case .Name(const v) {
             j.jobs[at(0)].state = State::Done
+            return v.size()
+            // DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'j.jobs[0].state', which it was matched in
+        }
+        default { return 0 }
+    }
+}
+
+// Only a number written in the brackets tells an element: a name for one does not.
+fn a_constant(@inout j: Job) -> usize {
+    match j.jobs[0].state {
+        case .Name(const v) {
+            j.jobs[ANOTHER].state = State::Done
             return v.size()
             // DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'j.jobs[0].state', which it was matched in
         }

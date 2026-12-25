@@ -99,6 +99,7 @@
 ffi "c++" import "Native/Types.hh"
 
 import AST::ASTSupport::FrozenList
+import AST::DeclFacts::extents_decl
 import AST::ExprFacts::{
     callee_decl,
     checked_array_index,
@@ -315,16 +316,6 @@ pub class RuntimeArrayLowering derives ASTWriter<RuntimeArrayLowering> {
         return ra
     }
 
-    /// The declaration of `f` whose extents count: the definition, or the first
-    /// declaration of a function this build does not define.
-    priv static fn _extents_of(f: *FunctionDecl) -> *FunctionDecl {
-        var *r? = dyn_cast_if_present<FunctionDecl>(
-            NameLookup::representative(f),
-        )
-
-        return if (r == &null || r->is_imported()) => (f) else => unwrap!(r)
-    }
-
     /// The parameters of `g` ahead of runtime array `i` that its extent names,
     /// which its length function takes in this order.
     priv static fn _extent_params(g: *FunctionDecl, i: usize) -> [usize] {
@@ -342,7 +333,7 @@ pub class RuntimeArrayLowering derives ASTWriter<RuntimeArrayLowering> {
     }
 
     /// The length function of runtime-array parameter `i` of `g`, an
-    /// _extents_of: `len` of its extent over the parameters the extent names,
+    /// extents_decl: `len` of its extent over the parameters the extent names,
     /// each `const`, so a class value is lent. Minted at the first need, in
     /// whichever file that is; g's own file writes the body (_length_fns).
     priv fn _length_fn(self, g: *FunctionDecl, i: usize) -> *FunctionDecl {
@@ -408,7 +399,7 @@ pub class RuntimeArrayLowering derives ASTWriter<RuntimeArrayLowering> {
 
     /// The length functions of `g` written beside it, once `g` is lowered.
     priv fn _length_fns(self, g: *FunctionDecl, @inout out: [*Decl]) {
-        if RuntimeArrayLowering::_extents_of(g) != g {
+        if extents_decl(g) != g {
             return
         }
 
@@ -442,7 +433,7 @@ pub class RuntimeArrayLowering derives ASTWriter<RuntimeArrayLowering> {
                         const held: *[*VariableDecl?],
                         at:         SourceRange,
                         at_call:    bool) -> *Expr {
-        var *g   = RuntimeArrayLowering::_extents_of(f)
+        var *g   = extents_decl(f)
         var args = self.list_builder<*Expr>()
         for j in RuntimeArrayLowering::_extent_params(g, i) {
             var *with? = (*held)[j]

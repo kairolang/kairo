@@ -1352,6 +1352,14 @@ pub fn representative(d: *Decl?) -> *Decl? {
     return c
 }
 
+/// The declaration of `f` whose parameters' runtime extents count: the
+/// definition, or the first declaration of a function this build does not
+/// define. Another one may write a parameter's extent differently.
+pub fn extents_decl(f: *Declarations::FunctionDecl) -> *Declarations::FunctionDecl {
+    var *r? = dyn_cast_if_present<Declarations::FunctionDecl>(representative(f))
+    return if (r == &null || r->is_imported()) => (f) else => unwrap!(r)
+}
+
 /// `t` is lang item `k`'s record: its canonical record's decl and `k`'s
 /// are one entity. False when `k` is unbound (`--no-builtins`).
 pub fn is_lang_record(wk: *WellKnownDecls?, t: *Type?, k: WellKnownType) -> bool {

@@ -10844,3 +10844,33 @@ group = "scripts"
 
     [SC499.N]
     explain = "Points at the entry point of the other file: its `fn main`, or the first top-level statement of the script."
+
+[SC504]
+brief = "an interface nested in a type or a function"
+group = "interfaces"
+
+    [SC504.E]
+    explain = """
+    # an interface nested in a type or a function
+
+    an interface stands at module scope, in a module or namespace, or in an `extend` block. a class, struct, union, interface or function body cannot hold one, and neither can a block among a script's top-level statements.
+
+    ```kairo
+    class Shape {
+        interface Area { fn area(const self) -> f64 }
+    }
+    ```
+
+    ## how to fix
+
+    declare the interface at module scope. a type or a function below it still conforms to it and names it in bounds.
+
+    ```kairo
+    interface Area { fn area(const self) -> f64 }
+
+    class Shape {}
+    ```
+    """
+
+    [SC504.N]
+    explain = "Points at the type or the function that holds the interface."

@@ -15,6 +15,19 @@ class Node {
     }
 }
 
+extend State {
+    fn finish(self) {
+        self = State::Done
+    }
+
+    fn is_done(const self) -> bool {
+        match self {
+            case .Done { return true }
+            default    { return false }
+        }
+    }
+}
+
 fn emptied(@inout s: State) -> bool {
     s = State::Done
     return true
@@ -46,6 +59,20 @@ fn all_of_the_other(@inout n: Node) -> usize {
             return v.size()
         }
         case _ { return 0 }
+    }
+}
+
+fn another_element(@inout xs: [State]) -> usize {
+    match xs[0] {
+        case .Name(const v) {
+            if xs[1].is_done() {
+                return v.size()
+            }
+
+            xs[1].finish()
+            return v.size()
+        }
+        default { return 0 }
     }
 }
 
@@ -87,6 +114,8 @@ fn main() -> i32 {
     var a: [State; 2] = [State::Name { v: "zero" }, State::Name { v: "eleven" }]
     var m             = tree()
     println(f"{of_an_array(&a)} {of_a_list_in_an_element(&m)}")
+    var xs: [State] = [State::Name { v: "four" }, State::Name { v: "x" }]
+    println(f"{another_element(&xs)} {xs[0].is_done()} {xs[1].is_done()}")
     return 0
 }
 
@@ -96,3 +125,4 @@ fn main() -> i32 {
 // RUN: %t.exe | %FileCheck %s
 // CHECK: 5 5 5
 // CHECK-NEXT: 6 3
+// CHECK-NEXT: 4 false true
