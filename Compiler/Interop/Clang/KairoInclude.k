@@ -75,6 +75,7 @@ import Interop::Clang::HostInclude::{
     HostIncludeCheck,
 }
 import Optimize::DebugContext::DebugPassContext
+import Optimize::EagerBind::eager_bind
 import Optimize::KairoPass::PassPoint
 import Optimize::PassRegistry::{
     debug_names_pass,
@@ -776,6 +777,15 @@ pub fn execute_with_kairo_includes(ci:             unsafe *clang::CompilerInstan
                 unsafe (&dbg_ctx as unsafe *void),
             )
         }
+    }
+
+    if emits {
+        kairo_register_pass(
+            &ci->getCodeGenOpts(),
+            PassPoint::PipelineStart as u8,
+            eager_bind,
+            &null,
+        )
     }
 
     if emits && ci->getCodeGenOpts().SoftFloat != 0 {
