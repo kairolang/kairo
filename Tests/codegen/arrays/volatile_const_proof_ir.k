@@ -60,12 +60,12 @@ fn main() -> i32 {
 // CHECK-LABEL: define {{.*}}5indexE
 // CHECK:       [[I:%[^ ]+]] = load volatile i64, ptr @{{.*}}2ATE,
 // CHECK:       icmp {{ult|ugt}} i64 [[I]], {{3|4}}
-// CHECK:       __kairo_ix_fail
+// CHECK:       kairo_rt_index_fail
 // CHECK-LABEL: define {{.*}}11index_plainE
-// CHECK-NOT:   __kairo_ix_fail
+// CHECK-NOT:   kairo_rt_index_fail
 // CHECK-LABEL: define {{.*}}8loop_endE
 // CHECK:       load volatile i64, ptr @{{.*}}2ATE,
-// CHECK:       __kairo_ix_fail
+// CHECK:       kairo_rt_index_fail
 // CHECK-LABEL: define {{.*}}5shiftE
 // CHECK:       load volatile i64, ptr @{{.*}}2ATE,
 // CHECK:       and i{{32|64}} {{%[^ ]+}}, 31

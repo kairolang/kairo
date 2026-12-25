@@ -102,7 +102,8 @@ fn main() -> i32 {
 }
 
 // --- lit wiring ---
-// RUN: rm -rf %t && mkdir -p %t && cd %t && %kairo %s -O1 --emit llvm-ir -o %t/out.ll
+// REQUIRES: sysroot-x86_64-linux-musl
+// RUN: rm -rf %t && mkdir -p %t && cd %t && %kairo %s -O1 --target=x86_64-linux-musl --emit llvm-ir -o %t/out.ll
 // RUN: %FileCheck %s --input-file=%t/out.ll
 // CHECK-LABEL: define {{.*}}8by_localEv(
 // CHECK:       [[N:%[^ ]+]] = load volatile i64, ptr %n,
