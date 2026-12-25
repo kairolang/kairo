@@ -227,6 +227,24 @@ pub fn spans(const text: string) -> [Span] {
     return out
 }
 
+/// One past the macro invocation whose `!` is at `bang`: past the bracket
+/// that closes its arguments, or past the `!` alone when no argument list
+/// follows it or the one that does is not closed.
+pub fn invocation_end(const text: string, bang: usize) -> usize {
+    var open = bang + 1
+    while (open < text.size()) && is_blank_byte(text.data()[open]) {
+        open += 1
+    }
+
+    for *s in spans(text) {
+        if (s->open == open) && (s->kind != 3) && (s->close != usize::MAX) {
+            return s->close + 1
+        }
+    }
+
+    return bang + 1
+}
+
 /// The call the cursor at `at` is inside: the offset of its `(`, and how
 /// many top-level commas precede the cursor. `open` is usize::MAX when the
 /// cursor is not inside a call's parentheses.

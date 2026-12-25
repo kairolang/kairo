@@ -68,6 +68,7 @@ import TextScan::{
     bytes_to_string,
     call_at,
     interface_for,
+    invocation_end,
     spans,
 }
 import Tuning::*
@@ -237,14 +238,23 @@ extend Server {
             return
         }
 
-        var marked = (*text)[0..start].copy()
-        marked += completion_marker()
-        marked += (*text)[end..].copy()
-
         var pre          = (*text)[start..at].copy()
         var bang: string = ""
         if !member {
             bang = self.bang_edit_(i, start, end)
+        }
+
+        var marked = (*text)[0..start].copy()
+        marked += completion_marker()
+        if bang.is_empty() {
+            marked += (*text)[end..].copy()
+        } else {
+            // The marker stands for the whole invocation: `marker!(...)` is
+            // an unknown macro (R013E), and that run writes no table of the
+            // file, which its macros are read from before the first check.
+            // The space keeps a word after the `!` out of the marker.
+            marked += " "
+            marked += (*text)[invocation_end(*text, end)..].copy()
         }
 
         // The marker replaces the whole word under the cursor, so a word

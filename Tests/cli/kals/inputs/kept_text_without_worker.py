@@ -38,16 +38,16 @@ try:
     for name in ENTRIES:
         before = runs(c)
         c.open(name, USE)
-        quiet(c, tmp, before)
+        quiet(c, tmp, before, many=100)
     workers = subprocess.run(["pgrep", "-P", str(c.p.pid), "-f", "index-server"], capture_output=True, text=True)
     print("workers:", len(workers.stdout.split()))
     before = runs(c)
     c.open("shared.k", SHARED)
-    quiet(c, tmp, before)
+    quiet(c, tmp, before, many=100)
     for version, text in enumerate((SHARED.replace("x: i32", "x: i32, y: i32"), SHARED + "\n// the same again\n"), 2):
         before, mine = runs(c), runs_of(c, "one.k")
         c.change("shared.k", version, text)
-        quiet(c, tmp, before)
+        quiet(c, tmp, before, many=100)
         wrong = [name for name in ENTRIES if c.diagnostics(name)]
         print("edit %d: runs of one.k %d, errors in %s" % (version - 1, runs_of(c, "one.k") - mine, ", ".join(wrong) or "none"))
     print("clean shutdown:", "yes" if c.stop() == 0 else "no")
