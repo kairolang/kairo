@@ -60,7 +60,7 @@ TOOLS = ["kairo", "kcc", "kld", "kfmt", "ksys", "kals"]
 BEGIN = "<!-- dist:checksums:begin -->"
 END = "<!-- dist:checksums:end -->"
 # Fork commit of the LLVM the previous release's archives (and their llvm-symbolizer) came from.
-PREV_LLVM_PIN = "f71528dff6e1"
+PREV_LLVM_PIN = "e64a70a85b5a"
 BUILD_PEAK = 8 << 30        # the largest build process
 GiB = 1 << 30
 LANES_CAP = 3
