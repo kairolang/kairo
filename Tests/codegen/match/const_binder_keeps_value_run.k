@@ -93,5 +93,5 @@ fn main() -> i32 {
 //      OUT: 1 1 65 4
 // OUT-NEXT: 5 6 7
 // OUT-NEXT: 8 9 10
-// CXX: const signed long kept = __kairo_m0_s.__kairo_Kept.kept;
-// CXX: const signed long & read = __kairo_m0_s.__kairo_Read.read;
+// CXX: const signed long{{( long)?}} kept = __kairo_m0_s.__kairo_Kept.kept;
+// CXX: const signed long{{( long)?}} & read = __kairo_m0_s.__kairo_Read.read;
