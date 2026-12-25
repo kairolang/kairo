@@ -18,6 +18,7 @@
 ffi "c++" import "Native/Types.hh" // sref
 ffi "c++" import "llvm/ADT/Twine.h"
 ffi "c++" import "llvm/BinaryFormat/Magic.h"
+ffi "c++" import "llvm/Object/COFF.h"
 ffi "c++" import "llvm/Object/ELFObjectFile.h"
 ffi "c++" import "llvm/Object/MachOUniversal.h"
 ffi "c++" import "llvm/Object/ObjectFile.h"
@@ -25,10 +26,10 @@ ffi "c++" import "llvm/Support/Error.h"
 ffi "c++" import "llvm/Support/MemoryBuffer.h"
 ffi "c++" import "vector"
 
-import API::ArchiveWalk::walk_archive
 import Config::Linker::LinkerOptions
 import Config::Target::TargetOptions
 import std
+import std::c_char
 
 pub class LinkJob {
     pub var target:  *TargetOptions
@@ -37,16 +38,15 @@ pub class LinkJob {
     /// Objects linked like archive members: only for what is still undefined
     /// (lld's --start-lib/--end-lib). The Kairo library (kairo --kairo-lib)
     /// is linked this way, so a run's own copy of builtin wins and an unused
-    /// std module costs nothing. After `objects`, or under `own_runtime`
-    /// ahead of a shared library among them that has a runtime (push_inputs).
+    /// std module costs nothing. After `objects`, or ahead of the first of
+    /// `runtime_libs` among them (push_inputs).
     pub var lazy_objects: [string]
-    /// The program must run on its own runtime, not on one that a shared
-    /// library brings: set when it defines a `@handler` or sets the global
-    /// allocator.
-    pub var own_runtime: bool = false
-    /// The C symbol, as the target's objects spell it, that a shared library
-    /// with a Kairo runtime defines.
-    pub var runtime_symbol: string
+    /// The files of `objects` that are shared libraries with functions of the
+    /// Kairo runtime, or linker scripts that name one, when the program must run
+    /// on its own and not on theirs: it defines a `@handler`, sets the global
+    /// allocator, or calls the runtime's checks from an archive. The driver names
+    /// them (_settle_runtime).
+    pub var runtime_libs: [string]
     /// The same objects as one archive, for a linker with no --start-lib
     /// (MinGW); "" when there is none.
     pub var lazy_archive: string
@@ -119,9 +119,8 @@ pub class LinkJob {
     /// linker's words `start` and `end` ("" for a linker that takes an
     /// archive).
     ///
-    /// Under `own_runtime` the lazy objects go ahead of the first shared
-    /// library in `objects` that defines `runtime_symbol`. If they came behind
-    /// it, that library would answer for every symbol of the runtime: the
+    /// The lazy objects go ahead of the first of `runtime_libs`. If they came
+    /// behind it, that library would answer for every symbol of the runtime: the
     /// program would run on the library's copy, and its own `@handler`s would
     /// never be called. The plain objects written after that library go ahead
     /// of the lazy ones, which take nothing an object defines; an object's
@@ -131,11 +130,13 @@ pub class LinkJob {
     ///
     /// The cost is an archive behind that library with a runtime copy of its
     /// own (a member linked with -r): the lazy objects define those symbols
-    /// first, and lld reports the member's as duplicates. In every other link
-    /// the written order stands, and the member's copy serves the program.
+    /// first, and lld reports the member's as duplicates. The driver names no
+    /// library then: the written order stands, and the member's copy serves the
+    /// program.
     ///
-    /// A shared library that a linker script names, or that comes as a raw
-    /// linker word (`ld_flags`), is not seen here and keeps its place.
+    /// A linker script that names such a library goes with it. A shared library
+    /// that comes as a raw linker word (`ld_flags`) is not seen here and keeps its
+    /// place.
     pub fn push_inputs(const self,
                        const lazies: [string],
                        const start:  string,
@@ -151,13 +152,8 @@ pub class LinkJob {
 
         var rest: [string] // from the first library with a runtime on
         for const *obj in self.objects {
-            var ahead = true
-            if self.own_runtime {
-                var runs = rest.is_empty()
-                var kind = self._kind(*obj, &runs)
-                ahead = if (rest.is_empty()) => (!runs) else => LinkJob::_is_object(kind)
-            }
-
+            var ahead = if (rest.is_empty()) => (!(*obj in self.runtime_libs))
+                        else => LinkJob::_is_object(*obj)
             if ahead {
                 argv.push(obj->copy())
             } else {
@@ -182,12 +178,10 @@ pub class LinkJob {
         }
     }
 
-    /// What the file at `path` is, by its content: an import library is named
-    /// like an archive. `runs` asks whether it is a shared library with a
-    /// Kairo runtime, and holds the answer. An unreadable file counts as an
-    /// object: one of a plan (-###) is not built yet, and any other is lld's
-    /// to report.
-    priv fn _kind(const self, const path: string, @inout runs: bool) -> llvm::file_magic::Impl {
+    /// Whether the file at `path` is an object, by its content. An unreadable
+    /// file counts as one: one of a plan (-###) is not built yet, and any other
+    /// is lld's to report.
+    priv static fn _is_object(const path: string) -> bool {
         var mb = llvm::MemoryBuffer::getFile( // IsText, RequiresNullTerminator
             llvm::Twine(kairo::sref(path)),
             false,
@@ -195,8 +189,7 @@ pub class LinkJob {
         )
 
         if mb.getError().value() != 0 {
-            runs = false
-            return llvm::file_magic::elf_relocatable
+            return true
         }
 
         var ref = mb.get()->getMemBufferRef()
@@ -205,60 +198,73 @@ pub class LinkJob {
             var fat = llvm::object::MachOUniversalBinary::create(ref)
             if !(fat as bool) {
                 llvm::consumeError(fat.takeError())
-                runs = false
-                return kind
+                return false
             }
 
             // one file holds one kind of image, so the first slice tells
             for o in fat.get()->objects() {
-                ref = llvm::MemoryBufferRef(
+                kind = (llvm::identify_magic(
                     ref.getBuffer().substr(
                         o.getOffset() as usize,
                         o.getSize() as usize,
                     ),
-                    ref.getBufferIdentifier(),
-                )
-
-                kind = (llvm::identify_magic(ref.getBuffer()) as llvm::file_magic::Impl)
+                ) as llvm::file_magic::Impl)
                 break
             }
         }
 
-        runs = runs && LinkJob::_exports(ref, kind, self.runtime_symbol)
-        return kind
+        return kind == llvm::file_magic::elf_relocatable
+            || kind == llvm::file_magic::macho_object
+            || kind == llvm::file_magic::coff_object
+            || kind == llvm::file_magic::wasm_object
+            || kind == llvm::file_magic::bitcode
     }
 
-    /// Whether `ref`, a file of `kind`, is a shared library that defines
-    /// `name` for the images that link it, or stands for one. A reference to
+    /// Bit i when `ref`, a file of `kind`, is a shared library that defines
+    /// `names[i]` for the images that link it, or stands for one. A reference to
     /// it, or the name in a string or in debug information, is no definition.
-    priv static fn _exports(ref:        llvm::MemoryBufferRef,
-                            kind:       llvm::file_magic::Impl,
-                            const name: string) -> bool {
-        var elf = kind == llvm::file_magic::elf_shared_object
-        if !elf && kind != llvm::file_magic::macho_dynamically_linked_shared_lib {
-            // An import library and a .tbd list exports only. In a DLL, which
-            // the MinGW linker takes too, the name can be a private symbol's.
-            return (kind == llvm::file_magic::tapi_file
-                || kind == llvm::file_magic::macho_dynamically_linked_shared_lib_stub
-                || kind == llvm::file_magic::pecoff_executable
-                || (kind == llvm::file_magic::archive && LinkJob::_is_import_library(ref)))
-                && ref.getBuffer().contains(kairo::sref(name))
+    pub static fn exports(ref:         llvm::MemoryBufferRef,
+                          kind:        llvm::file_magic::Impl,
+                          const names: [string]) -> u64 {
+        var elf   = kind == llvm::file_magic::elf_shared_object
+        var dll   = kind == llvm::file_magic::pecoff_executable
+        var table = elf || dll || kind == llvm::file_magic::macho_dynamically_linked_shared_lib
+        // a member of an import library and a .tbd list exports only
+        if !table
+            && kind != llvm::file_magic::tapi_file
+            && kind != llvm::file_magic::macho_dynamically_linked_shared_lib_stub
+            && kind != llvm::file_magic::coff_import_library {
+            return 0
         }
 
-        // the string tables hold names whole: a byte search before the parse
-        if !ref.getBuffer().contains(kairo::sref(name)) {
-            return false
+        // The string tables hold names whole: a byte search before the parse.
+        // Not in a DLL, which spells a 32-bit x86 name without its underscore.
+        var held: u64 = 0
+        for var i: usize = 0; i < names.size() && !dll; ++i {
+            if ref.getBuffer().contains(kairo::sref(names[i])) {
+                held |= (1 as u64) << (i as u64)
+            }
+        }
+
+        if !table || (held == 0 && !dll) {
+            return held
         }
 
         var of = llvm::object::ObjectFile::createObjectFile(ref)
         if !(of as bool) {
             llvm::consumeError(of.takeError())
-            return false
+            return 0
         }
 
         var unsafe *obj = of.get().get()
-        var        it   = llvm::object::symbol_iterator(obj->symbol_begin())
-        var        end  = llvm::object::symbol_iterator(obj->symbol_end())
+        if dll {
+            var unsafe *coff = llvm::dyn_cast<llvm::object::COFFObjectFile>(obj)
+            return if (coff == &null) => 0 as u64
+                   else => LinkJob::_dll_exports(coff, ref.getBuffer(), names)
+        }
+
+        var it  = llvm::object::symbol_iterator(obj->symbol_begin())
+        var end = llvm::object::symbol_iterator(obj->symbol_end())
         if elf {
             // .symtab is gone from a stripped library, and lists hidden names
             var dyn = llvm::cast<llvm::object::ELFObjectFileBase>(obj)->getDynamicSymbolIterators()
@@ -271,6 +277,7 @@ pub class LinkJob {
             )
         }
 
+        var out: u64 = 0
         for ; it != end; ++it {
             var s = *it
             // one unreadable symbol is an unreadable table
@@ -286,38 +293,128 @@ pub class LinkJob {
                 continue
             }
 
-            if word.get() == kairo::sref(name)
-                && (flags.get() & (llvm::object::BasicSymbolRef::SF_Undefined as u32)) == 0
+            if (flags.get() & (llvm::object::BasicSymbolRef::SF_Undefined as u32)) == 0
                 && (flags.get() & (llvm::object::BasicSymbolRef::SF_Global as u32)) != 0 {
-                return true
+                out |= LinkJob::bits_of(word.get(), names)
             }
         }
 
-        return false
+        return out
     }
 
-    priv static fn _is_object(kind: llvm::file_magic::Impl) -> bool {
-        return kind == llvm::file_magic::elf_relocatable
-            || kind == llvm::file_magic::macho_object
-            || kind == llvm::file_magic::coff_object
-            || kind == llvm::file_magic::wasm_object
-            || kind == llvm::file_magic::bitcode
-    }
+    /// Bit i when the DLL `dll`, whose bytes are `buf`, exports `names[i]`. Not
+    /// through export_directories(): LLVM walks the tables by the counts the file
+    /// gives, past its end for a false one, and searches them from the start for
+    /// each export.
+    priv static fn _dll_exports(dll:         unsafe *llvm::object::COFFObjectFile,
+                                buf:         llvm::StringRef,
+                                const names: [string]) -> u64 {
+        var unsafe *dir = dll->getDataDirectory(llvm::COFF::EXPORT_TABLE as u32)
+        if dir == &null {
+            return 0
+        }
 
-    /// Whether the archive `ref` is a COFF import library: import records
-    /// after the few objects that hold the DLL's descriptors. Any other
-    /// member ends the walk, so an ELF or Mach-O archive costs one.
-    priv static fn _is_import_library(ref: llvm::MemoryBufferRef) -> bool {
-        var found = false
-        walk_archive(
-            ref,
-            fn (member: llvm::MemoryBufferRef) |*found| -> bool {
-                var kind = (llvm::identify_magic(member.getBuffer()) as llvm::file_magic::Impl)
-                *found = kind == llvm::file_magic::coff_import_library
-                return kind == llvm::file_magic::coff_object
-            },
+        // the fields of export_directory_table_entry that count and place the names
+        var table = LinkJob::_dll_offset(
+            dll,
+            buf,
+            dir->RelativeVirtualAddress.value(),
+            40,
         )
 
-        return found
+        if table == 0 {
+            return 0
+        }
+
+        var count = LinkJob::_word32(buf, table + 24)
+        var rows = LinkJob::_dll_offset(
+            dll,
+            buf,
+            LinkJob::_word32(buf, table + 32),
+            (count as usize) * 4,
+        )
+
+        if rows == 0 {
+            return 0
+        }
+
+        // 32-bit x86 exports a C name without the underscore its objects put
+        // before it (c_symbol)
+        var x86 = dll->getMachine() == (llvm::COFF::IMAGE_FILE_MACHINE_I386 as u32 as u16)
+        var out: u64 = 0
+        for var i: usize = 0; i < (count as usize); ++i {
+            var at = LinkJob::_dll_offset(
+                dll,
+                buf,
+                LinkJob::_word32(buf, rows + i * 4),
+                1,
+            )
+
+            if at == 0 {
+                continue
+            }
+
+            // before the search for its end: names that each run to the end of
+            // the file make that search quadratic
+            var rest = buf.substr(at)
+            if !rest.starts_with(kairo::sref("kairo_")) {
+                continue
+            }
+
+            var name = rest.substr(0, rest.find((0 as u8) as c_char))
+
+            var word: llvm::SmallString<64>
+            if x86 {
+                word.push_back(('_' as u8) as c_char)
+            }
+
+            word.append(name)
+            out |= LinkJob::bits_of(word.str(), names)
+        }
+
+        return out
+    }
+
+    /// Where the `size` bytes at the address `rva` of `dll` stand in its file
+    /// `buf`; 0 when they are not all in it. A section's header is not checked
+    /// against the file, so what getRvaPtr answers is.
+    priv static fn _dll_offset(dll:  unsafe *llvm::object::COFFObjectFile,
+                               buf:  llvm::StringRef,
+                               rva:  u32,
+                               size: usize) -> usize {
+        var at: usize = 0
+        var err       = dll->getRvaPtr(rva, &at)
+        if err as bool {
+            llvm::consumeError(std::move(err))
+            return 0
+        }
+
+        var off = at - (buf.bytes_begin() as usize)
+        if off >= buf.size() || size > buf.size() - off {
+            return 0
+        }
+
+        return off
+    }
+
+    /// The little-endian u32 at `at` in `buf`.
+    priv static fn _word32(buf: llvm::StringRef, at: usize) -> u32 {
+        var out: u32 = 0
+        for var i: usize = 0; i < 4; ++i {
+            out |= (buf.bytes_begin()[at + i] as u32) << ((i as u32) * 8)
+        }
+
+        return out
+    }
+
+    /// Bit i for `names[i]` when it is `name`; 0 when none is.
+    pub static fn bits_of(name: llvm::StringRef, const names: [string]) -> u64 {
+        for var i: usize = 0; i < names.size(); ++i {
+            if name == kairo::sref(names[i]) {
+                return (1 as u64) << (i as u64)
+            }
+        }
+
+        return 0
     }
 }

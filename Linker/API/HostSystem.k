@@ -33,6 +33,7 @@ import API::FS::LinkFS
 import API::RunProgram::RunProgram
 import API::Text::LinkText
 import API::Toolchain::Toolchain
+import Config::Target::ObjectFormat
 
 /// What lib_needs found in one shared library.
 pub struct HostLibNeeds {
@@ -344,25 +345,217 @@ pub class HostSystem {
 
     /// # Library resolution
 
-    /// The file lld would take for `-l<name>` searching `dirs` in order:
-    /// per directory lib<name>.so, then lib<name>.a (only .a when
-    /// `static_only`). "" when none matches.
-    static fn find_lib(const name: string, const dirs: [string], static_only: bool) -> string {
+    /// The files lld opens for `words`, what a flavour writes for a link's
+    /// -l options, with `dirs` its search path. `stat` is whether lld passes
+    /// over shared libraries at the first word. A library that is not found
+    /// is left out, and `all` is false then.
+    pub static fn find_libs(const words: [string],
+                            const dirs:  [string],
+                            stat:        bool,
+                            const tc:    Toolchain,
+                            @inout all:  bool) -> [string] {
+        var search: [string]
         for const *d in dirs {
-            if !static_only {
-                var so = LinkText::join(d->copy(), f"lib{name}.so")
-                if LinkFS::is_file(so) {
-                    return so
-                }
+            search.push(HostSystem::search_dir(*d, tc))
+        }
+
+        // lld-link looks for any file it is given, the MinGW driver's too, in
+        // the working directory and then in the search path
+        var inputs: [string] = [""]
+        if tc.format == ObjectFormat::Coff {
+            for const *d in search {
+                inputs.push(d->copy())
+            }
+        }
+
+        var found:        [string]
+        var only_archives          = stat
+        for const *w in words {
+            if *w == "-Bstatic" || *w == "-Bdynamic" {
+                only_archives = *w == "-Bstatic"
+                continue
             }
 
-            var ar = LinkText::join(d->copy(), f"lib{name}.a")
-            if LinkFS::is_file(ar) {
-                return ar
+            // where the name of a -l starts
+            var at: usize = 0
+            if LinkText::starts_with(w->copy(), "-weak-l") {
+                at = 7
+            } else if LinkText::starts_with(w->copy(), "-l") {
+                at = 2
+            }
+
+            var p = ""
+            if at == 0 {
+                p = HostSystem::_first_file(inputs, [w->copy()])
+            } else {
+                var name  = LinkText::slice(*w, at, w->size())
+                var files = HostSystem::_lib_files(name, only_archives, tc)
+                p = HostSystem::_first_file(search, files)
+            }
+
+            // a word that is no option names a file on lld-link's line too
+            var file = tc.format == ObjectFormat::Coff
+                && !LinkText::starts_with(w->copy(), "-")
+                && !LinkText::starts_with(w->copy(), "/")
+            if !p.is_empty() {
+                found.push(p)
+            } else if at != 0 || file {
+                all = false
+            }
+        }
+
+        return found
+    }
+
+    /// The first of `files` in the first of `dirs` that has one; "" for none.
+    priv static fn _first_file(const dirs: [string], const files: [string]) -> string {
+        for const *d in dirs {
+            for const *f in files {
+                var p = LinkText::join(d->copy(), f->copy())
+                if LinkFS::is_file(p) {
+                    return p
+                }
             }
         }
 
         return ""
+    }
+
+    /// The file ld64.lld opens for `name`, the install name of a library that the
+    /// Mach-O library `from` re-exports; "" when it finds none. `dirs` are the
+    /// link's library directories and `rpaths` those of `from` and the link.
+    /// shortcut: a framework directory of the link (-F) and an
+    /// @executable_path are not looked in; add them when a library needs one.
+    pub static fn find_reexport(const name:   string,
+                                const from:   string,
+                                const dirs:   [string],
+                                const rpaths: [string],
+                                const tc:     Toolchain) -> string {
+        var stem            = LinkFS::stem(name)
+        var bases: [string]
+        if !LinkText::contains(name, f"/{stem}.framework/") {
+            for const *d in dirs {
+                var base = LinkText::join(
+                    HostSystem::search_dir(*d, tc),
+                    stem.copy(),
+                )
+
+                for const *ext in [".tbd", ".dylib", ".so"] {
+                    bases.push(base.copy() + *ext)
+                }
+            }
+        }
+
+        if LinkText::starts_with(name.copy(), "/") {
+            var root = LinkText::strip_slash(tc.sysroot.copy())
+            bases.push(if (root == "/") => (name.copy()) else => root + name)
+        }
+
+        var own  = LinkFS::parent(LinkFS::real(from.copy()))
+        var here = "@loader_path/"
+        if LinkText::starts_with(name.copy(), here.copy()) {
+            bases.push(
+                LinkText::join(
+                    own.copy(),
+                    LinkText::slice(name, here.size(), name.size()),
+                ),
+            )
+        }
+
+        var run = "@rpath/"
+        if LinkText::starts_with(name.copy(), run.copy()) {
+            for const *r in rpaths {
+                var dir = r->copy()
+                if LinkText::starts_with(dir.copy(), here.copy()) {
+                    dir = LinkText::join(
+                        own.copy(),
+                        LinkText::slice(dir, here.size(), dir.size()),
+                    )
+                }
+
+                bases.push(
+                    LinkText::join(
+                        dir,
+                        LinkText::slice(name, run.size(), name.size()),
+                    ),
+                )
+            }
+        }
+
+        bases.push(name.copy())
+        for const *b in bases {
+            // the library's stub stands ahead of it
+            var stub = LinkText::join(
+                LinkFS::parent(*b),
+                LinkFS::stem(*b) + ".tbd",
+            )
+
+            for const *p in [stub, b->copy()] {
+                if LinkFS::is_file(*p) {
+                    return p->copy()
+                }
+            }
+        }
+
+        return ""
+    }
+
+    /// The directory lld searches for `-L <dir>`. ld.lld puts the --sysroot
+    /// it is given in place of a leading `=`; ld64.lld takes an absolute
+    /// directory from the SDK when the SDK has it.
+    pub static fn search_dir(const dir: string, const tc: Toolchain) -> string {
+        if tc.format == ObjectFormat::Elf && LinkText::starts_with(dir.copy(), "=") {
+            var root = if (tc.pass_sysroot) => (tc.sysroot.copy()) else => ""
+            return root + LinkText::slice(dir, 1, dir.size())
+        }
+
+        if tc.format == ObjectFormat::MachO && LinkText::starts_with(dir.copy(), "/") {
+            var in_sdk = LinkText::strip_slash(tc.sysroot.copy()) + dir
+            if LinkFS::is_dir(in_sdk) {
+                return in_sdk
+            }
+        }
+
+        return dir.copy()
+    }
+
+    /// What lld looks for in one directory for `-l<name>`, in its order; for
+    /// a name that starts with `:`, the file so named.
+    priv static fn _lib_files(const name:    string,
+                              only_archives: bool,
+                              const tc:      Toolchain) -> [string] {
+        if LinkText::starts_with(name.copy(), ":") {
+            return [LinkText::slice(name, 1, name.size())]
+        }
+
+        if tc.format == ObjectFormat::MachO {
+            if LinkText::ends_with(name.copy(), ".o") {
+                return [name.copy()]
+            }
+
+            return [f"lib{name}.tbd", f"lib{name}.dylib", f"lib{name}.so", f"lib{name}.a"]
+        }
+
+        if tc.format == ObjectFormat::Coff {
+            if only_archives {
+                return [f"lib{name}.a", f"{name}.lib"]
+            }
+
+            return [
+                f"lib{name}.dll.a",
+                f"{name}.dll.a",
+                f"lib{name}.a",
+                f"{name}.lib",
+                f"lib{name}.dll",
+                f"{name}.dll",
+            ]
+        }
+
+        if only_archives {
+            return [f"lib{name}.a"]
+        }
+
+        return [f"lib{name}.so", f"lib{name}.a"]
     }
 
     /// Whether `path` names a shared object: foo.so or foo.so.1.2.
@@ -380,6 +573,111 @@ pub class HostSystem {
         var p = LinkFS::real(path.copy())
         var r = LinkText::strip_slash(LinkFS::real(root.copy()))
         return LinkText::starts_with(p.copy(), r.copy() + "/")
+    }
+
+    /// Whether `bytes` are printable ASCII and line breaks only, as a GNU ld
+    /// script is; an ELF object or an ar archive is not.
+    priv static fn _is_text(const bytes: [u8]) -> bool {
+        if bytes.is_empty() {
+            return false
+        }
+
+        for var i: usize = 0; i < bytes.size(); ++i {
+            var c = bytes[i]
+            if c >= (0x7f as u8) {
+                return false
+            }
+
+            if c < (' ' as u8) && c != ('\n' as u8) && c != ('\t' as u8) && c != ('\r' as u8) {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    /// Whether `c` ends a word of a GNU ld script.
+    priv static fn _script_sep(c: u8) -> bool {
+        return c == (' ' as u8)
+            || c == ('\t' as u8)
+            || c == ('\n' as u8)
+            || c == ('\r' as u8)
+            || c == (',' as u8)
+            || c == ('(' as u8)
+            || c == (')' as u8)
+    }
+
+    /// The file operands of the GROUP and INPUT commands of the GNU ld script
+    /// at `path`, those of an AS_NEEDED list inside them included; /* */
+    /// comments are skipped. None for a file that is no script.
+    pub static fn script_operands(const path: string) -> [string] {
+        // a script is a few hundred bytes of text; a library is neither and is
+        // never read whole
+        var bytes: [u8]
+        if LinkFS::size(path) > 4096
+            || !LinkFS::is_file(path)
+            || !LinkFS::read_bytes(path, &bytes)
+            || !HostSystem::_is_text(bytes) {
+            return []
+        }
+
+        var text = ""
+        if !LinkFS::read(path, &text) {
+            return []
+        }
+
+        var toks: [string]
+        var n              = text.size()
+        var i:    usize    = 0
+        while i < n {
+            var c = text.data()[i]
+            if c == ('/' as u8) && i + 1 < n && text.data()[i + 1] == ('*' as u8) {
+                var e = LinkText::find(text, "*/", i + 2)
+                i = if (e >= n) => (n) else => (e + 2)
+                continue
+            }
+
+            if HostSystem::_script_sep(c) {
+                if c == ('(' as u8) || c == (')' as u8) {
+                    toks.push(LinkText::slice(text, i, i + 1))
+                }
+
+                i += 1
+                continue
+            }
+
+            var b = i
+            while i < n && !HostSystem::_script_sep(text.data()[i]) {
+                i += 1
+            }
+
+            toks.push(LinkText::slice(text, b, i))
+        }
+
+        // operands sit between the "(" after GROUP or INPUT and its ")"
+        var out:   [string]
+        var depth: usize    = 0
+        var k:     usize    = 0
+        while k < toks.size() {
+            if depth == 0 {
+                if (toks[k] == "GROUP" || toks[k] == "INPUT")
+                    && k + 1 < toks.size()
+                    && toks[k + 1] == "(" {
+                    depth = 1
+                    k += 1
+                }
+            } else if toks[k] == "(" {
+                depth += 1
+            } else if toks[k] == ")" {
+                depth -= 1
+            } else if toks[k] != "AS_NEEDED" {
+                out.push(toks[k].copy())
+            }
+
+            k += 1
+        }
+
+        return out
     }
 
     /// # DT_VERNEED

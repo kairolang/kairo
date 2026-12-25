@@ -40,7 +40,6 @@ import API::HostSystem::{
     HostSystem,
     PkgConfigError,
 }
-import API::LinkABI::LinkABI
 import API::SysrootManifest::SysrootManifest
 import API::Text::LinkText
 import API::Toolchain::Toolchain
@@ -70,6 +69,7 @@ import Diagnostic::Engine::{
 import Diagnostic::PrettyConsumer::PrettyDiagConsumer
 import Diagnostic::Registry::DiagID
 import Driver::CompilerInstance::CompilerInstance
+import Driver::CompilerLink
 import Driver::CompilerNative
 import Driver::InputKinds::{
     InputClass,
@@ -646,8 +646,7 @@ extend CompilerInstance {
                 return true
             }
 
-            if k.cls == InputClass::LinkInput
-                && LinkABI::carries_note(k.path, self._effective_triple()) {
+            if k.cls == InputClass::LinkInput && self._facts(k.path).note {
                 return true
             }
         }

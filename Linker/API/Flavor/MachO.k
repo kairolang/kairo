@@ -67,7 +67,7 @@ pub class MachOArgs {
             return false
         }
 
-        if o->static_link || tc.static_only {
+        if tc.links_static(o) {
             msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
@@ -160,18 +160,8 @@ pub class MachOArgs {
         /// # search path, user's first
         /// The SDK's usr/lib comes from -syslibroot. A manifest sysroot may list
         /// others, which lld would not find on its own.
-        for const *d in o->lib_dirs {
+        for const *d in tc.search_dirs(o) {
             argv.push(f"-L{*d}")
-        }
-
-        if !tc.toolchain_lib.is_empty() {
-            argv.push(f"-L{tc.toolchain_lib}")
-        }
-
-        if tc.has_manifest {
-            for *d in tc.lib_dirs {
-                argv.push(f"-L{*d}")
-            }
         }
 
         for const *r in o->rpath {
@@ -295,7 +285,7 @@ pub class MachOArgs {
         job.push_inputs(job.lazy_objects, "--start-lib", "--end-lib", &argv)
 
         for const *spec in o->link_libs {
-            MachOArgs::_user_lib(*spec, o, &tc, &argv, &msgs)
+            MachOArgs::user_lib(*spec, o, tc, &argv, &msgs)
         }
 
         if !no_libs {
@@ -357,14 +347,14 @@ pub class MachOArgs {
     /// `-l foo`, `-l static:foo`, `-l dynamic:foo`, `-l weak:foo`,
     /// `-l framework:Foo`, or a path to an archive, object, dylib or .tbd,
     /// which goes in as an input.
-    priv static fn _user_lib(const spec:  string,
-                             o:           *LinkerOptions,
-                             @inout tc:   Toolchain,
-                             @inout argv: [string],
-                             @inout msgs: [LinkMessage]) {
+    pub static fn user_lib(const spec:  string,
+                           o:           *LinkerOptions,
+                           const tc:    Toolchain,
+                           @inout argv: [string],
+                           @inout msgs: [LinkMessage]) {
         var name = spec.copy()
         var mode = ""
-        var c    = LinkText::find(spec, ":", 0)
+        var c    = LinkText::kind_end(spec)
         if c < spec.size() {
             mode = LinkText::slice(spec, 0, c)
             name = LinkText::slice(spec, c + 1, spec.size())

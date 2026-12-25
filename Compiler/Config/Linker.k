@@ -229,6 +229,14 @@ pub class LinkerOptions {
         return self.emit_scope == "inputs" || self.print_scope != 0
     }
 
+    /// The link writes an object for a later link and no program. Only the
+    /// linker's own word asks for one (--ld-flags, kcc's -Wl,).
+    pub fn relocatable(self) -> bool {
+        return "-r" in self.ld_flags
+            || "-relocatable" in self.ld_flags
+            || "--relocatable" in self.ld_flags
+    }
+
     /// clang's -nodefaultlibs: the link takes no libc, C++ library, unwinder
     /// or compiler-rt builtins.
     pub fn no_libs(self) -> bool {

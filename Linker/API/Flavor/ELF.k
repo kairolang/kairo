@@ -167,7 +167,7 @@ pub class ELFArgs {
             && o->link_libs.is_empty()
             && o->dynamic_linker.is_empty()
             && !ELFArgs::any_shared_object(job.objects)
-        var want_stat  = o->static_link || tc.static_only || bare_exe
+        var want_stat  = tc.links_static(o) || bare_exe
         var is_linux   = LinkText::starts_with(tc.os.copy(), "linux")
         var static_pie = want_stat && !shared && o->f_pie == 1
         var pie        = !shared && !want_stat && (o->f_pie == 1 || o->f_pie == -1 && is_linux)
@@ -402,25 +402,7 @@ pub class ELFArgs {
         }
 
         /// # search path, user's first
-        for *d in o->lib_dirs {
-            argv.push(f"-L{*d}")
-        }
-
-        if !tc.toolchain_lib.is_empty() {
-            argv.push(f"-L{tc.toolchain_lib}")
-        }
-
-        if !tc.gcc_dir.is_empty() {
-            argv.push(f"-L{tc.gcc_dir}")
-        }
-
-        for *d in tc.lib_dirs {
-            argv.push(f"-L{*d}")
-        }
-
-        // The host's dirs last: a library the sysroot has (libc, libm) is
-        // always the sysroot's, and only what it lacks is the host's.
-        for *d in tc.host_lib_dirs {
+        for const *d in tc.search_dirs(o) {
             argv.push(f"-L{*d}")
         }
 
@@ -572,7 +554,7 @@ pub class ELFArgs {
         job.push_inputs(job.lazy_objects, "--start-lib", "--end-lib", &argv)
 
         for *spec in o->link_libs {
-            ELFArgs::_user_lib(*spec, want_stat, &argv, &msgs)
+            ELFArgs::user_lib(*spec, want_stat, &argv, &msgs)
         }
 
         if !no_libs {
@@ -622,64 +604,28 @@ pub class ELFArgs {
     }
 
     /// The library files the link names: each -l resolved as lld will resolve
-    /// it (the -L order above), each path given to -l, and each shared object
+    /// it (Toolchain::search_dirs), each path given to -l, and each shared object
     /// named as an input.
     priv static fn _linked_libs(const job: LinkJob,
                                 const tc:  Toolchain,
                                 want_stat: bool) -> [string] {
-        var *o             = job.opts
-        var dirs: [string]
-        for *d in o->lib_dirs {
-            dirs.push(d->copy())
-        }
-
-        if !tc.toolchain_lib.is_empty() {
-            dirs.push(tc.toolchain_lib.copy())
-        }
-
-        if !tc.gcc_dir.is_empty() {
-            dirs.push(tc.gcc_dir.copy())
-        }
-
-        for const *d in tc.lib_dirs {
-            dirs.push(d->copy())
-        }
-
-        for const *d in tc.host_lib_dirs {
-            dirs.push(d->copy())
-        }
-
-        var found: [string]
+        var *o = job.opts
+        // a -l the link refuses is reported where its words are written
+        var words: [string]
+        var msgs:  [LinkMessage]
         for *spec in o->link_libs {
-            var name = spec->copy()
-            var stat = want_stat
-            if LinkText::starts_with(spec->copy(), "static:") {
-                name = LinkText::slice(*spec, 7, spec->size())
-                stat = true
-            } else if LinkText::starts_with(spec->copy(), "dynamic:") {
-                name = LinkText::slice(*spec, 8, spec->size())
-            }
-
-            if name.is_empty() {
-                continue
-            }
-
-            if LinkText::contains(name, "/")
-                || LinkText::ends_with(name.copy(), ".a")
-                || LinkText::ends_with(name.copy(), ".o")
-                || LinkText::ends_with(name.copy(), ".so") {
-                if LinkFS::is_file(name) {
-                    found.push(name)
-                }
-
-                continue
-            }
-
-            var p = HostSystem::find_lib(name, dirs, stat)
-            if !p.is_empty() {
-                found.push(p)
-            }
+            ELFArgs::user_lib(*spec, want_stat, &words, &msgs)
         }
+
+        // one that is not found is lld's to report
+        var all = true
+        var found = HostSystem::find_libs(
+            words,
+            tc.search_dirs(o),
+            want_stat,
+            tc,
+            &all,
+        )
 
         for const *obj in job.objects {
             if HostSystem::is_shared(*obj) && LinkFS::is_file(*obj) {
@@ -766,10 +712,10 @@ pub class ELFArgs {
 
     /// `-l foo`, `-l static:foo`, `-l dynamic:foo`, or a path to an archive,
     /// object or shared library, which goes in as an input.
-    priv static fn _user_lib(const spec:  string,
-                             want_stat:   bool,
-                             @inout argv: [string],
-                             @inout msgs: [LinkMessage]) {
+    pub static fn user_lib(const spec:  string,
+                           want_stat:   bool,
+                           @inout argv: [string],
+                           @inout msgs: [LinkMessage]) {
         var name = spec.copy()
         var mode = ""
         if LinkText::starts_with(spec.copy(), "static:") {
@@ -788,6 +734,12 @@ pub class ELFArgs {
                 ),
             )
 
+            return
+        }
+
+        // `-l :file`: lld looks for a file of that name in the -L directories
+        if LinkText::starts_with(name.copy(), ":") {
+            argv.push(f"-l{name}")
             return
         }
 

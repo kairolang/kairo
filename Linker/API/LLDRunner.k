@@ -135,6 +135,33 @@ pub class LLDRunner {
         return "gnu"
     }
 
+    /// `words` with each response file among them replaced by its words, as the
+    /// lld named `argv0` reads it. A file it cannot read keeps its word.
+    pub static fn read_words(const argv0: string, const words: [string]) -> [string] {
+        // pointers into keep's bytes, which outlives them
+        var keep:  [CStr]
+        var cargv: llvm::SmallVector<kairo::std::ConstPtr<c_char>, 8>
+        for var i: usize = 0; i < words.size(); ++i {
+            keep.push(words[i].c_str())
+            cargv.push_back(keep[i])
+        }
+
+        var name = argv0.c_str()
+        var read = kld_words(words.size() as i32, cargv.data(), 0, name)
+
+        var out: [string]
+        for var i: usize = 0; i < read.size(); ++i {
+            out.push(
+                string::from_bytes_unchecked(
+                    unsafe ((read[i].data() as unsafe *const u8) as *const u8),
+                    read[i].size(),
+                ),
+            )
+        }
+
+        return out
+    }
+
     /// # in process
 
     priv static fn _mu() -> *kairo::std::Mutex {

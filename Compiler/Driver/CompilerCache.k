@@ -525,9 +525,14 @@ extend CompilerInstance {
             key += "\nos-runtime"
         }
 
-        // The runtime's heap object is built two ways (_start_runtime).
+        // The runtime's heap object is built two ways (_start_runtime), and
+        // its panic site tables.
         if self._rt_heap_keeps_libc() {
             key += "\nheaplib=libc"
+        }
+
+        if self.invocation()->linker.no_libs() {
+            key += "\nno-default-libs"
         }
 
         var h   = llvm::xxh3_64bits(kairo::sref(key))
@@ -693,7 +698,7 @@ extend CompilerInstance {
             self._native_objs.pop()
         }
 
-        // the runtime's lazy objects (stack_limit, uefi_main) are the
+        // the runtime's lazy objects (every_tier, uefi_main) are the
         // library's too: every library member is linked lazily, and tmp's
         // paths must not reach this run's link
         for var i: usize = saved_lazy; i < self._lib_lazy.size(); ++i {

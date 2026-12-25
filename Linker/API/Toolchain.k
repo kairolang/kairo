@@ -168,6 +168,12 @@ pub class Toolchain {
 
     /// # Resolution
 
+    /// Whether the link takes every library from its archive: --static, or a
+    /// sysroot that has nothing else.
+    pub fn links_static(const self, o: *LinkerOptions) -> bool {
+        return o->static_link || self.static_only
+    }
+
     pub fn resolve(self, t: *TargetOptions, o: *LinkerOptions, @inout msgs: [LinkMessage]) -> bool {
         var errs0 = LinkDiag::error_count(msgs)
         self.ok = false
@@ -1183,7 +1189,7 @@ pub class Toolchain {
             return
         }
 
-        if o->static_link || self.static_only {
+        if self.links_static(o) {
             msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
@@ -1591,6 +1597,48 @@ pub class Toolchain {
     }
 
     /// # Queries (valid after resolve)
+
+    /// The library directories a link passes lld, first one first: the user's,
+    /// a libc++'s outside the system, GCC's, the sysroot's. The host's come
+    /// last, and on ELF alone: a library the sysroot has (libc, libm) is always
+    /// the sysroot's. All of them stand ahead of a raw `-L` word.
+    pub fn search_dirs(const self, o: *LinkerOptions) -> [string] {
+        var dirs = o->lib_dirs.copy()
+        if !self.toolchain_lib.is_empty() {
+            dirs.push(self.toolchain_lib.copy())
+        }
+
+        if !self.gcc_dir.is_empty() {
+            dirs.push(self.gcc_dir.copy())
+        }
+
+        // an SDK's are lld's own to add (own_dirs)
+        if self.format != ObjectFormat::MachO || self.has_manifest {
+            dirs.append(self.lib_dirs.copy())
+        }
+
+        if self.format == ObjectFormat::Elf {
+            dirs.append(self.host_lib_dirs.copy())
+        }
+
+        return dirs
+    }
+
+    /// The directories lld searches by itself after every one it is given:
+    /// ld64.lld those of the SDK, lld-link those of LIB, which it leaves out
+    /// under the MinGW driver. ld.lld and wasm-ld have none.
+    pub fn own_dirs(const self) -> [string] {
+        if self.format == ObjectFormat::MachO {
+            var root = LinkText::strip_slash(self.sysroot.copy())
+            return [root.copy() + "/usr/lib", root + "/usr/local/lib"]
+        }
+
+        if self.format == ObjectFormat::Coff && self.libc != "mingw" {
+            return Toolchain::_split(LinkFS::env(EnvNames::lib()), ';' as u8)
+        }
+
+        return []
+    }
 
     /// `name` in the crt dir, then the library dirs. Absolute names are
     /// checked as given. "" when not found.

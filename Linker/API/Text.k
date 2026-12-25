@@ -101,6 +101,16 @@ pub class LinkText {
         return n
     }
 
+    /// Where the kind of a -l ends, the colon in `static:foo`; s.size() with
+    /// none. The colon of a drive (`C:/lib/foo.lib`) ends no kind.
+    pub static fn kind_end(const s: string) -> usize {
+        var c = LinkText::find(s, ":", 0)
+        var drive = c == 1
+            && s.size() > 2
+            && (s.data()[2] == ('/' as u8) || s.data()[2] == ('\\' as u8))
+        return if (drive) => (s.size()) else => c
+    }
+
     pub static fn contains(const s: string, const p: string) -> bool {
         if p.is_empty() {
             return true

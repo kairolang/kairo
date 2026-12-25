@@ -262,23 +262,27 @@ pub class UEFIArgs {
         )
 
         for const *spec in job.opts->link_libs {
-            var name  = spec->copy()
-            var colon = LinkText::find(name, ":", 0)
-            if colon < name.size() {
-                name = LinkText::slice(name, colon + 1, name.size())
-            }
-
-            if LinkText::contains(name, "/") || LinkText::ends_with(name.copy(), ".a") {
-                argv.push(name)
-            } else if elf {
-                argv.push(f"-l{name}")
-            } else {
-                argv.push(f"lib{name}.a")
-            }
+            UEFIArgs::user_lib(*spec, elf, &argv)
         }
 
         if !tc.builtins.is_empty() {
             argv.push(tc.builtins.copy())
+        }
+    }
+
+    pub static fn user_lib(const spec: string, elf: bool, @inout argv: [string]) {
+        var name  = spec.copy()
+        var colon = LinkText::kind_end(name)
+        if colon < name.size() {
+            name = LinkText::slice(name, colon + 1, name.size())
+        }
+
+        if LinkText::contains(name, "/") || LinkText::ends_with(name.copy(), ".a") {
+            argv.push(name)
+        } else if elf {
+            argv.push(f"-l{name}")
+        } else {
+            argv.push(f"lib{name}.a")
         }
     }
 }

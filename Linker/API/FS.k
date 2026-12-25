@@ -96,6 +96,15 @@ pub class LinkFS {
         )
     }
 
+    /// The file name of `p` without its last extension.
+    pub static fn stem(const p: string) -> string {
+        var sr = llvm::sys::path::stem(kairo::sref(p))
+        return string::from_bytes_unchecked(
+            unsafe ((sr.data() as unsafe *const u8) as *const u8),
+            sr.size(),
+        )
+    }
+
     /// Entry NAMES directly in `dir`, unsorted. Empty if unreadable.
     pub static fn list_dir(const dir: string) -> [string] {
         var out: [string]

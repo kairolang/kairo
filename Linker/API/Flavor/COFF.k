@@ -172,15 +172,7 @@ pub class COFFArgs {
         }
 
         /// # search path, user's first
-        for const *d in o->lib_dirs {
-            argv.push(f"-libpath:{*d}")
-        }
-
-        if !tc.toolchain_lib.is_empty() {
-            argv.push(f"-libpath:{tc.toolchain_lib}")
-        }
-
-        for *d in tc.lib_dirs {
+        for const *d in tc.search_dirs(o) {
             argv.push(f"-libpath:{*d}")
         }
 
@@ -246,7 +238,7 @@ pub class COFFArgs {
         job.push_inputs(job.lazy_objects, "-start-lib", "-end-lib", &argv)
 
         for const *spec in o->link_libs {
-            COFFArgs::_user_lib(*spec, &argv, &msgs)
+            COFFArgs::user_lib(*spec, &argv, &msgs)
         }
 
         if !no_libs {
@@ -421,12 +413,10 @@ pub class COFFArgs {
     /// library the same way, so static: and dynamic: change nothing and the
     /// search path picks. A path to a .lib, .obj or .res goes in as an
     /// input; a .def goes in as -def.
-    priv static fn _user_lib(const spec:  string,
-                             @inout argv: [string],
-                             @inout msgs: [LinkMessage]) {
+    pub static fn user_lib(const spec: string, @inout argv: [string], @inout msgs: [LinkMessage]) {
         var name = spec.copy()
         var mode = ""
-        var c    = LinkText::find(spec, ":", 0)
+        var c    = LinkText::kind_end(spec)
         if c < spec.size() {
             mode = LinkText::slice(spec, 0, c)
             name = LinkText::slice(spec, c + 1, spec.size())

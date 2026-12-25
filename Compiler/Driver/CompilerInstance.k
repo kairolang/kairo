@@ -156,6 +156,11 @@ import API::EnvNames::{
     no_cache,
 }
 import API::FS::LinkFS
+import API::Link::NamedFiles
+import API::LinkABI::{
+    InputFacts,
+    InputNames,
+}
 import AST::Context::GlobalDisambigTable::GlobalDisambigTable
 import AST::DeclFacts::PackSetOrder
 import Command::Command::Command
@@ -335,14 +340,16 @@ pub class CompilerInstance {
     /// on what other files' headers borrow from it and on which headers
     /// include each other (FrontendAction).
     pub var header_graph: [u32]
-    /// An object of this run has a runtime array: some TU's plan says so,
-    /// a reused object's included, since its key's fill made the plan
-    /// (FrontendAction). Under the bare flags rt/stack_limit.c is compiled
-    /// only then (_runtime_sources).
-    pub var runtime_array_objects: bool = false
-    /// The same for a runtime array, an index check or an `assert` with a
-    /// run-time message, which call into rt/check_fail.c.
-    pub var check_fail_objects: bool = false
+    /// The files the link names beside its inputs: set by _name_files.
+    prot var _named: NamedFiles
+    /// The libraries that the files of the link ask for themselves (_facts), and
+    /// whether _name_files has added them all to `_named`.
+    prot var _libraries:   [string]
+    prot var _files_named: bool     = false
+    /// What each file of the link says (_facts), by path. The answer reads the
+    /// whole file, and the driver has a question at each of several steps.
+    prot var _file_facts: {string: InputFacts}
+    prot var _file_names: InputNames
     /// The sysroot generator refused (or failed) for this --target
     /// (_sysroot_from_generator): the run exits 2 (3 on a failed build)
     /// rather than 1, as `ksys ensure` would (Compiler/Spec/SysRoot.md 8).
@@ -368,7 +375,14 @@ pub class CompilerInstance {
     prot var _rt_cache:          string
     prot var _rt_started:        bool                                              = false
     prot var _rt_prestart_tried: bool                                              = false
-    prot var _link_inputs:       [string] ///< .o/.a/.so given on the command line, in order
+    prot var _rt_parts:          bool                                              = false // _compile_runtime_parts is compiling
+    /// The parts no input is known to call, by their stems: one that does not
+    /// compile is left out.
+    prot var _rt_offered: [string]
+    /// rt/check_fail.c is compiled to call a shared library's crash handler
+    /// (_compile_library_checks).
+    prot var _rt_library_checks: bool     = false
+    prot var _link_inputs:       [string]         ///< .o/.a/.so given on the command line, in order
     /// Every command-line input, classified once by _plan_outputs (in
     /// command-line order, with the -x each was given under). execute() and
     /// the output rules read this; nothing re-derives a kind from a path.
@@ -1776,6 +1790,10 @@ pub class CompilerInstance {
         }
 
         self._discover_includes()
+        if !self._link_out.is_empty() {
+            self._name_files()
+        }
+
         // A C++ input that includes a `.k` makes this Kairo code too.
         if !self._check_supported_target(self._link_has_kairo()) {
             result.aborted = true
@@ -1910,9 +1928,9 @@ pub class CompilerInstance {
         }
 
         // C/C++ inputs follow the run's action (_compile_sources); the
-        // runtime compiles to objects, and only when Kairo objects were
-        // emitted, since an --emit without obj asks for none, or for a bare
-        // link of objects alone (_bare_object_link).
+        // runtime compiles to objects: whole when this run emitted Kairo
+        // objects, since an --emit without obj asks for none, else the files
+        // the link or, under the bare flags, the objects name.
         if !result.aborted && self._diag->error_count() == 0 {
             var _t = TimeRegion("NativeCompile")
             if !self._compile_sources(natives) {
@@ -1920,23 +1938,25 @@ pub class CompilerInstance {
             }
 
             var *fe_rt = &self.invocation()->frontend
-            if !result.aborted
-                && (kairo_inputs > 0 || self._bare_object_link())
+            var emits = kairo_inputs > 0
                 && !fe_rt->stops_before_codegen()
                 && fe_rt->emit_obj
-                && !self.invocation()->linker.inputs_only() {
+                && !self.invocation()->linker.inputs_only()
+            if !result.aborted && emits && !self._bare_runtime() {
                 if !self._compile_runtime() {
+                    result.aborted = true
+                }
+            } else if !result.aborted && (emits || self._links_alone()) {
+                if !self._compile_runtime_parts(result.link_objects(), emits) {
                     result.aborted = true
                 }
             }
 
             if !result.aborted
-                && kairo_inputs == 0
                 && !self._link_out.is_empty()
-                && (self._wants_heap_only() || self._wants_soft_helpers()) {
-                if !self._link_heap_only() {
-                    result.aborted = true
-                }
+                && self._checks_end_in_library(result.link_objects())
+                && !self._compile_library_checks() {
+                result.aborted = true
             }
         }
 

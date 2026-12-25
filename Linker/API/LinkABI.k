@@ -31,8 +31,9 @@
 ///     An object with no note (C, C++, or Kairo code that uses no
 ///     convention) is never part of the comparison.
 ///
-///     The same reader tells the driver which program handlers an object
-///     defines (program_attrs).
+///     The same reader answers the driver's questions about an input
+///     (facts): is it Kairo code, does it set the global allocator, which
+///     handlers does it define and which of the runtime's functions call.
 ///
 ///     In a native object the note is found by its bytes rather than by
 ///     parsing the object format: one scan reads ELF, Mach-O and COFF
@@ -63,15 +64,20 @@ ffi "c++" import "llvm/IR/LLVMContext.h"
 ffi "c++" import "llvm/IR/Module.h"
 ffi "c++" import "llvm/Object/COFF.h"
 ffi "c++" import "llvm/Object/IRObjectFile.h"
+ffi "c++" import "llvm/Object/IRSymtab.h"
+ffi "c++" import "llvm/Object/MachO.h"
 ffi "c++" import "llvm/Object/MachOUniversal.h"
 ffi "c++" import "llvm/Object/ObjectFile.h"
 ffi "c++" import "llvm/Support/raw_ostream.h"
 ffi "c++" import "llvm/Support/Error.h"
 ffi "c++" import "llvm/Support/MemoryBuffer.h"
 ffi "c++" import "llvm/TargetParser/Triple.h"
+ffi "c++" import "llvm/TextAPI/InterfaceFile.h"
+ffi "c++" import "llvm/TextAPI/TextAPIReader.h"
 ffi "c++" import "vector"
 
 import API::ArchiveWalk::walk_archive
+import API::HostSystem::HostSystem
 import API::LinkDiag::{
     LinkDiag,
     LinkMessage,
@@ -83,7 +89,7 @@ import std::c_char
 
 // --- The record's payload --------------------------------------------------
 // One definition for the writer (the compiler's EmitIR::_abi_note) and the
-// reader (_scan). It lives here because the Compiler imports Linker::API,
+// reader (_scan_bytes). It lives here because the Compiler imports Linker::API,
 // never the reverse. The reader scans bytes and never needs the section's
 // name; a generated linker script (ImageScript) names it to drop it.
 
@@ -174,6 +180,68 @@ pub struct AllocNote {
     var flags: u32    = 0
 }
 
+/// What LinkABI::facts looks for in a file of a link for `triple`, as the
+/// target's symbol tables spell it (LinkABI::c_symbol). Every name but
+/// `entry` holds "kairo_".
+pub class InputNames {
+    pub var triple:   string
+    pub var entry:    string   ///< the program's `main`
+    pub var handlers: [string] ///< each handler's function, by its kind
+    pub var calls:    [string] ///< functions of the runtime
+    pub var mark:     string   ///< what the header of a library with a crash handler defines
+}
+
+/// What one file of a link says to the driver (LinkABI::facts).
+pub struct InputFacts {
+    /// Bit 0: some file of it was compiled setting the global allocator. Bit
+    /// 1 + i: it defines `handlers[i]`.
+    pub var attrs: u8 = 0
+    /// Bit i: it leaves `calls[i]` undefined.
+    pub var calls: u64 = 0
+    /// The part of `calls` that is an object's own, not an archive's member,
+    /// which the linker takes only for a name it lacks.
+    pub var own_calls: u64 = 0
+    /// The part of `calls` from objects that define `mark`: C++ code that
+    /// includes the emitted header of a library with a crash handler.
+    pub var host_calls: u64 = 0
+    /// The part of `calls` from any other object. A call can be in both.
+    pub var plain_calls: u64 = 0
+    /// Bit i: it defines `calls[i]`.
+    pub var gives: u64 = 0
+    /// The part of `gives` that is an object's own, not an archive's member.
+    pub var own_gives: u64 = 0
+    /// The part of `gives` that a second definition ahead of it can clash
+    /// with: an object's own, or that of an archive's member that defines
+    /// something outside the runtime too, for which the linker can take it.
+    /// Every other member is taken for no name then, unless its archive is
+    /// linked whole.
+    pub var clashes: u64 = 0
+    /// `attrs` and `gives` for what a shared library defines, asked of the
+    /// library itself or of its import library.
+    pub var lib_attrs: u8   = 0
+    pub var lib_gives: u64  = 0
+    pub var main:      bool = false ///< Kairo code in it defines `main`
+    pub var note:      bool = false ///< it carries an ABI note: compiled from Kairo code
+    pub var names:     bool = false ///< it holds "kairo_"
+    pub var image:     bool = false ///< a shared library or a program, not for this link to complete
+    /// It names files the driver does not find: a linker script that
+    /// HostSystem::script_operands does not read, a Mach-O library that
+    /// re-exports one Link::reexports lacks, or bitcode whose list of libraries
+    /// is damaged.
+    pub var opens: bool = false
+}
+
+/// The libraries that a file of a link names itself (LinkABI::facts).
+pub struct LinkedNames {
+    /// Those lld opens when it links the file or, for an archive, the member:
+    /// `#pragma comment(lib, "foo")` names one in an ELF object or bitcode.
+    pub var libraries: [string]
+    /// The install names of those a Mach-O library re-exports, whose symbols lld
+    /// takes as the library's own, and the directories for an @rpath in one.
+    pub var reexports: [string]
+    pub var rpaths:    [string]
+}
+
 pub class LinkABI {
     /// Every note in `job`'s inputs; an error in `msgs` when two that use
     /// a calling convention were generated by different LLVM majors. Only
@@ -181,15 +249,16 @@ pub class LinkABI {
     static fn check(const job: LinkJob, @inout msgs: [LinkMessage]) {
         var notes:  [AbiNote]
         var allocs: [AllocNote]
-        var none:   [string]
-        var defs:   u8          = 0
-        var *triple             = &job.target->effective_triple
-        for const *o in job.objects {
-            LinkABI::_scan(*o, *triple, &notes, &allocs, none, &defs)
-        }
-
-        for const *o in job.lazy_objects {
-            LinkABI::_scan(*o, *triple, &notes, &allocs, none, &defs)
+        var paths               = job.objects.copy()
+        paths.append(job.lazy_objects.copy())
+        for const *o in paths {
+            LinkABI::_each_object(
+                *o,
+                job.target->effective_triple,
+                fn (ref: llvm::MemoryBufferRef, member: bool)|*| {
+                    LinkABI::_scan_buffer(**o, ref, &*notes, &*allocs)
+                },
+            )
         }
 
         LinkABI::_check_global_allocator(allocs, &msgs)
@@ -221,33 +290,298 @@ pub class LinkABI {
         }
     }
 
-    /// What the object or archive at `path` says of the whole program, for
-    /// a link that may see none of the source. Bit 0: some file of it was
-    /// compiled setting the global allocator (a record with flag 2). Bit
-    /// 1 + i: it defines the C symbol `handlers[i]`, spelled as the target's
-    /// symbol tables spell it.
+    /// What the file at `path` says to the driver, all of it from one read.
+    /// A link can name hundreds of megabytes that hold no Kairo code, so an
+    /// object without "kairo_" is searched once and not parsed: every Kairo
+    /// object has it in its ABI note's section, and so has every
+    /// name in `n` but the entry's, asked of Kairo objects only.
     ///
-    /// An archive member that defines one counts, pulled or not: once the
-    /// program is built to call a handler, that call pulls the member in. A
-    /// COFF or Mach-O link finds the member through the archive's own table,
-    /// so one the table leaves out ends that link with an undefined symbol. A
-    /// shared library's handler does not count, it belongs to that library's
-    /// own program. An input LLVM cannot read as an object or bitcode says
-    /// nothing; lld reports it.
-    pub static fn program_attrs(const path:     string,
-                                const triple:   string,
-                                const handlers: [string]) -> u8 {
+    /// An archive member that defines a handler counts, pulled or not: once
+    /// the program is built to call a handler, that call pulls the member in.
+    /// A COFF or Mach-O link finds the member through the archive's own table,
+    /// so one the table leaves out ends that link with an undefined symbol.
+    ///
+    /// What a shared library defines is told apart. Its handler is not the
+    /// program's, and decides one thing: a C++ host with no handler and no
+    /// Kairo `main` ends its failed checks there (_checks_end_in_library). An
+    /// input LLVM cannot read as an object, an import or bitcode says nothing;
+    /// lld reports it.
+    ///
+    /// `named` gets the libraries the file names itself. With `lazy` an object
+    /// counts as an archive's member, as lld takes one between --start-lib and
+    /// --end-lib.
+    pub static fn facts(const path:   string,
+                        const n:      InputNames,
+                        lazy:         bool,
+                        @inout named: LinkedNames) -> InputFacts {
+        var out = InputFacts{}
+        var got = LinkedNames{}
+        LinkABI::_each_object(
+            path,
+            n.triple,
+            fn (ref: llvm::MemoryBufferRef, member: bool)|*| {
+                if !member && LinkABI::_script_opens(*path, ref.getBuffer()) {
+                    out->opens = true
+                }
+
+                if !LinkABI::_named_libraries(ref, &*got) {
+                    out->opens = true
+                }
+
+                LinkABI::_ask(*path, ref, member || *lazy, *n, &*out)
+            },
+        )
+
+        named = got
+        return out
+    }
+
+    /// Adds to `out` what the object or bitcode `ref` says, an archive's
+    /// `member` or a file.
+    priv static fn _ask(const path: string,
+                        ref:        llvm::MemoryBufferRef,
+                        member:     bool,
+                        const n:    InputNames,
+                        @inout out: InputFacts) {
+        if !LinkABI::_names_kairo(ref.getBuffer()) {
+            return
+        }
+
+        out.names = true
         var notes:  [AbiNote]
         var allocs: [AllocNote]
-        var out:    u8          = 0
-        LinkABI::_scan(path, triple, &notes, &allocs, handlers, &out)
-        for *a in allocs {
+        LinkABI::_scan_buffer(path, ref, &notes, &allocs)
+        out.note = out.note || notes.size() > 0 || allocs.size() > 0
+        for const *a in allocs {
             if (a->flags & ABI_ALLOC_SETS_GLOBAL) != 0 {
-                out |= 1
+                out.attrs |= 1
             }
         }
 
-        return out
+        var kind = (llvm::identify_magic(ref.getBuffer()) as llvm::file_magic::Impl)
+        out.lib_attrs |= (LinkJob::exports(ref, kind, n.handlers) << 1) as u8
+        out.lib_gives |= LinkJob::exports(ref, kind, n.calls)
+        LinkABI::_symbols(
+            ref,
+            member,
+            notes.size() > 0 || allocs.size() > 0,
+            n,
+            &out,
+        )
+    }
+
+    /// Whether `buf` holds "kairo_". A search for the one byte first is
+    /// several times as fast as StringRef's for the word.
+    priv static fn _names_kairo(buf: llvm::StringRef) -> bool {
+        var word = "kairo_"
+        var none = llvm::StringRef::npos
+        var at   = buf.find(('k' as u8) as c_char)
+        while at != none {
+            if buf.substr(at).starts_with(kairo::sref(word)) {
+                return true
+            }
+
+            at = buf.find(('k' as u8) as c_char, at + 1)
+        }
+
+        return false
+    }
+
+    /// Adds to `out` the libraries that the object, bitcode or Mach-O library
+    /// `ref` names; false when it has a list of them that is damaged. One LLVM
+    /// cannot read at all names none: lld reports it.
+    priv static fn _named_libraries(ref: llvm::MemoryBufferRef, @inout out: LinkedNames) -> bool {
+        var kind = (llvm::identify_magic(ref.getBuffer()) as llvm::file_magic::Impl)
+        if kind == llvm::file_magic::bitcode {
+            var file = llvm::getBitcodeFileContents(ref)
+            if !(file as bool) {
+                llvm::consumeError(file.takeError())
+                return true
+            }
+
+            // The table in the file, when its layout is this LLVM's:
+            // readIRSymtab builds one from the whole module, as lld does, when
+            // any other build of LLVM wrote it.
+            var tab = file.get().Symtab
+            if tab.size() >= sizeof(llvm::irsymtab::storage::Header) {
+                var unsafe *head = unsafe (tab.data() as unsafe *const llvm::irsymtab::storage::Header)
+                if head->Version.value() == (llvm::irsymtab::storage::Header::kCurrentVersion as u32)
+                    && head->Modules.Size.value() as usize == file.get().Mods.size() {
+                    return LinkABI::_table_libraries(
+                        tab,
+                        file.get().StrtabForSymtab,
+                        head->DependentLibraries.Offset.value() as usize,
+                        head->DependentLibraries.Size.value() as usize,
+                        &out,
+                    )
+                }
+            }
+
+            var ir = llvm::object::readIRSymtab(ref)
+            if !(ir as bool) {
+                llvm::consumeError(ir.takeError())
+                return true
+            }
+
+            var libs = ir.get().TheReader.getDependentLibraries()
+            for var i: usize = 0; i < libs.size(); ++i {
+                out.libraries.push(LinkABI::_text(libs[i]))
+            }
+
+            return true
+        }
+
+        // a byte search before each parse: most files name none
+        var buf = ref.getBuffer()
+        if kind == llvm::file_magic::tapi_file {
+            if !buf.contains(kairo::sref("reexported"))
+                && !buf.contains(kairo::sref("re-exports")) {
+                return true
+            }
+
+            var tbd = llvm::MachO::TextAPIReader::get(ref)
+            if !(tbd as bool) {
+                llvm::consumeError(tbd.takeError())
+                return true
+            }
+
+            // a stub can hold those of the libraries it re-exports, and the
+            // names they define are in `ref` then
+            var unsafe *file            = tbd.get().get()
+            var        inside: [string]
+            for var i: usize = 0; i < file->documents().size(); ++i {
+                inside.push(
+                    LinkABI::_text(file->documents()[i]->getInstallName()),
+                )
+            }
+
+            for var i: usize = 0; i < file->reexportedLibraries().size(); ++i {
+                var name = LinkABI::_text(
+                    file->reexportedLibraries()[i].getInstallName(),
+                )
+
+                if !(name in inside) {
+                    out.reexports.push(name)
+                }
+            }
+
+            return true
+        }
+
+        var elf = kind == llvm::file_magic::elf_relocatable && buf.contains(kairo::sref(".deplibs"))
+        if !elf
+            && kind != llvm::file_magic::macho_dynamically_linked_shared_lib
+            && kind != llvm::file_magic::macho_dynamically_linked_shared_lib_stub {
+            return true
+        }
+
+        var of = llvm::object::ObjectFile::createObjectFile(ref)
+        if !(of as bool) {
+            llvm::consumeError(of.takeError())
+            return true
+        }
+
+        var unsafe *obj  = of.get().get()
+        var unsafe *mach = llvm::dyn_cast<llvm::object::MachOObjectFile>(obj)
+        if mach != &null {
+            for c in mach->load_commands() {
+                if c.C.cmd == (llvm::MachO::LC_REEXPORT_DYLIB as u32) {
+                    var at = mach->getDylibIDLoadCommand(c).dylib.name
+                    out.reexports.push(
+                        LinkABI::_text(llvm::StringRef(unsafe (c.Ptr + at))),
+                    )
+                } else if c.C.cmd == (llvm::MachO::LC_RPATH as u32) {
+                    var at = mach->getRpathCommand(c).path
+                    out.rpaths.push(
+                        LinkABI::_text(llvm::StringRef(unsafe (c.Ptr + at))),
+                    )
+                }
+            }
+
+            return true
+        }
+
+        for s in obj->sections() {
+            var name = s.getName()
+            if !(name as bool) {
+                llvm::consumeError(name.takeError())
+                continue
+            }
+
+            if name.get() != kairo::sref(".deplibs") {
+                continue
+            }
+
+            var body = s.getContents()
+            if !(body as bool) {
+                llvm::consumeError(body.takeError())
+                continue
+            }
+
+            // strings that each end in a NUL
+            var rest = body.get()
+            while !rest.empty() {
+                var word = rest.substr(0, rest.find((0 as u8) as c_char))
+                if !word.empty() {
+                    out.libraries.push(LinkABI::_text(word))
+                }
+
+                rest = rest.substr(word.size() + 1)
+            }
+        }
+
+        return true
+    }
+
+    /// Adds to `out` the `n` libraries listed at `at` in the symbol table `tab` of
+    /// a bitcode file, whose strings are `strs`; false when some of the list lies
+    /// outside. LLVM's reader checks no offset of it.
+    priv static fn _table_libraries(tab:        llvm::StringRef,
+                                    strs:       llvm::StringRef,
+                                    at:         usize,
+                                    n:          usize,
+                                    @inout out: LinkedNames) -> bool {
+        var size = sizeof(llvm::irsymtab::storage::Str)
+        if n == 0 {
+            return true
+        }
+
+        if strs.empty() || at > tab.size() || n > (tab.size() - at) / size {
+            return false
+        }
+
+        var unsafe *rows = unsafe ((tab.data() + at) as unsafe *const llvm::irsymtab::storage::Str)
+        for var i: usize = 0; i < n; ++i {
+            var from = unsafe (rows[i].Offset.value()) as usize
+            var len  = unsafe (rows[i].Size.value()) as usize
+            if from > strs.size() || len > strs.size() - from {
+                return false
+            }
+
+            out.libraries.push(LinkABI::_text(strs.substr(from, len)))
+        }
+
+        return true
+    }
+
+    priv static fn _text(s: llvm::StringRef) -> string {
+        return string::from_bytes_unchecked(
+            unsafe ((s.data() as unsafe *const u8) as *const u8),
+            s.size(),
+        )
+    }
+
+    /// Whether `buf`, the bytes of `path`, is the text of a linker script that
+    /// names files HostSystem::script_operands does not read: one that includes
+    /// another script, or a long one.
+    priv static fn _script_opens(const path: string, buf: llvm::StringRef) -> bool {
+        if (llvm::identify_magic(buf) as llvm::file_magic::Impl) != llvm::file_magic::unknown {
+            return false
+        }
+
+        return buf.contains(kairo::sref("INCLUDE "))
+            || ((buf.contains(kairo::sref("INPUT")) || buf.contains(kairo::sref("GROUP")))
+                && HostSystem::script_operands(path).is_empty())
     }
 
     /// The C function `name` as an object of `triple` spells it: Mach-O and
@@ -260,19 +594,6 @@ pub class LinkABI {
         }
 
         return name.copy()
-    }
-
-    /// true when the object (or archive) at `path` carries any Kairo ABI
-    /// note record: it was compiled from Kairo code, so its link needs the
-    /// Kairo library (CompilerInstance::_link_has_kairo). An unreadable path
-    /// is false: lld reports it.
-    pub static fn carries_note(const path: string, const triple: string) -> bool {
-        var notes:  [AbiNote]
-        var allocs: [AllocNote]
-        var none:   [string]
-        var defs:   u8          = 0
-        LinkABI::_scan(path, triple, &notes, &allocs, none, &defs)
-        return notes.size() > 0 || allocs.size() > 0
     }
 
     /// An object that inlined System (flag 1) beside one that sets the
@@ -310,16 +631,14 @@ pub class LinkABI {
         }
     }
 
-    /// Appends each well-formed note in `path` to `out`, and each
-    /// global-allocator record to `allocs`; sets in `defs` the bit of each
-    /// of `handlers` it defines (program_attrs). An unreadable input is
-    /// lld's to report, not this check's.
-    priv static fn _scan(const path:     string,
-                         const triple:   string,
-                         @inout out:     [AbiNote],
-                         @inout allocs:  [AllocNote],
-                         const handlers: [string],
-                         @inout defs:    u8) {
+    /// Calls `take` with each object a link for `triple` can take from the file
+    /// at `path`: each member of an archive, for which its second argument is
+    /// true, or the file. Never by the archive's symbol table: it can leave a
+    /// member out (bitcode under an ar with no plugin), and LLVM reads its
+    /// offsets unchecked. An unreadable input is lld's to report.
+    priv static fn _each_object(const path:   string,
+                                const triple: string,
+                                take:         fn(llvm::MemoryBufferRef, bool)) {
         var mb = llvm::MemoryBuffer::getFile( // IsText, RequiresNullTerminator
             llvm::Twine(kairo::sref(path)),
             false,
@@ -334,12 +653,17 @@ pub class LinkABI {
         // a thin archive names its members' files, and its reader opens them
         var buf = ref.getBuffer()
         if (buf.starts_with(kairo::sref("!<arch>\n")) || buf.starts_with(kairo::sref("!<thin>\n")))
-            && LinkABI::_scan_archive(path, ref, &out, &allocs, handlers, &defs) {
+            && walk_archive(
+                ref,
+                fn (member: llvm::MemoryBufferRef) |*| -> bool {
+                    (*take)(member, true)
+                    return true
+                },
+            ) {
             return
         }
 
-        LinkABI::_scan_buffer(path, ref, &out, &allocs)
-        defs |= LinkABI::_defined(ref, handlers)
+        take(ref, false)
     }
 
     /// The bytes a link for `triple` takes from the file `ref`: the target's
@@ -383,28 +707,6 @@ pub class LinkABI {
         return llvm::MemoryBufferRef(
             llvm::StringRef(),
             ref.getBufferIdentifier(),
-        )
-    }
-
-    /// _scan_buffer over each member of the archive `ref`, reported under
-    /// the archive's `path`. False when LLVM cannot read it as an archive:
-    /// the caller scans it whole.
-    priv static fn _scan_archive(const path:     string,
-                                 ref:            llvm::MemoryBufferRef,
-                                 @inout out:     [AbiNote],
-                                 @inout allocs:  [AllocNote],
-                                 const handlers: [string],
-                                 @inout defs:    u8) -> bool {
-        return walk_archive(
-            ref,
-            fn (member: llvm::MemoryBufferRef) |*| -> bool {
-                LinkABI::_scan_buffer(*path, member, &*out, &*allocs)
-                // every member asked, never the archive's symbol table: it can
-                // leave a member out (bitcode under an ar with no plugin), and
-                // LLVM reads its offsets unchecked
-                *defs |= LinkABI::_defined(member, *handlers)
-                return true
-            },
         )
     }
 
@@ -469,26 +771,20 @@ pub class LinkABI {
         }
     }
 
-    /// Bit 1 + i for each `handlers[i]` that the relocatable object or
-    /// bitcode `ref` defines with external linkage (weak and hidden count,
-    /// a reference does not).
-    priv static fn _defined(ref: llvm::MemoryBufferRef, const handlers: [string]) -> u8 {
-        // almost no object names one: a byte search before any parse. The
-        // string tables of all four formats and of bitcode hold names whole
-        var buf   = ref.getBuffer()
-        var named = false
-        for const *h in handlers {
-            named = named || buf.contains(kairo::sref(*h))
-        }
-
-        if !named {
-            return 0
-        }
-
+    /// Adds to `out` the names in `n` that the relocatable object or bitcode
+    /// `ref` defines with external linkage (weak and hidden count) or leaves
+    /// undefined; of a shared library, only that it is one. `noted`: it carries
+    /// an ABI note.
+    priv static fn _symbols(ref:        llvm::MemoryBufferRef,
+                            member:     bool,
+                            noted:      bool,
+                            const n:    InputNames,
+                            @inout out: InputFacts) {
         // ctx outlives the module read from it: declared first. Passed only
         // for bitcode: given one, LLVM reads the bitcode section of a native
         // object (fat LTO, -fembed-bitcode) in place of its symbol table, and
         // after a relocatable link that section covers some of the inputs
+        var buf                            = ref.getBuffer()
         var ctx: llvm::LLVMContext
         var cx:  unsafe *llvm::LLVMContext = &null
         if llvm::isBitcode(buf.bytes_begin(), buf.bytes_end()) {
@@ -503,23 +799,44 @@ pub class LinkABI {
 
         if !(sf as bool) {
             llvm::consumeError(sf.takeError())
-            return 0
+            return
         }
 
-        // relocatables and bitcode only: a shared library or an import
-        // library's member is another image's
         var unsafe *file = sf.get().get()
         var unsafe *obj  = llvm::dyn_cast<llvm::object::ObjectFile>(file)
+        var unsafe *coff = llvm::dyn_cast<llvm::object::COFFObjectFile>(file)
+        // a member of an import library in the long form (dlltool's) is an
+        // object: what it defines leads to the library
+        var imported = false
         if obj != &null {
             if !obj->isRelocatableObject() {
-                return 0
+                out.image = out.image || !member
+                return
+            }
+
+            for s in obj->sections() {
+                if coff == &null {
+                    break
+                }
+
+                var sect = s.getName()
+                if !(sect as bool) {
+                    llvm::consumeError(sect.takeError())
+                    continue
+                }
+
+                imported = imported || sect.get().starts_with(kairo::sref(".idata$"))
             }
         } else if llvm::dyn_cast<llvm::object::IRObjectFile>(file) == &null {
-            return 0
+            return
         }
 
-        var unsafe *coff    = llvm::dyn_cast<llvm::object::COFFObjectFile>(file)
-        var        out:  u8 = 0
+        var calls:  u64 = 0
+        var gives:  u64 = 0
+        var marked      = false
+        var more        = false
+        var attrs:  u8  = 0
+        var runtime     = LinkABI::c_symbol(n.triple, "kairo_rt_")
         for s in file->symbols() {
             // one unreadable symbol is an unreadable table, and a damaged ELF
             // header can give it 2^59 entries, each failing here
@@ -547,7 +864,7 @@ pub class LinkABI {
                 }
             }
 
-            if undef || (f & (llvm::object::BasicSymbolRef::SF_Global as u32)) == 0 {
+            if (f & (llvm::object::BasicSymbolRef::SF_Global as u32)) == 0 {
                 continue
             }
 
@@ -559,14 +876,46 @@ pub class LinkABI {
                 continue
             }
 
-            for var i: usize = 0; i < handlers.size(); ++i {
-                if name.str() == kairo::sref(handlers[i]) {
-                    out |= (2 as u8) << (i as u8)
+            var word = name.str()
+            if undef {
+                var call = LinkJob::bits_of(word, n.calls)
+                out.calls |= call
+                if !member {
+                    out.own_calls |= call
                 }
+
+                calls |= call
+            } else {
+                attrs |= (LinkJob::bits_of(word, n.handlers) << 1) as u8
+                out.main = out.main || (noted && word == kairo::sref(n.entry))
+                marked   = marked || word == kairo::sref(n.mark)
+                var give = LinkJob::bits_of(word, n.calls)
+                gives |= give
+                more = more || (give == 0 && !word.starts_with(kairo::sref(runtime)))
             }
         }
 
-        return out
+        if imported {
+            out.lib_attrs |= attrs
+            out.lib_gives |= gives
+            return
+        }
+
+        out.attrs |= attrs
+        out.gives |= gives
+        if !member {
+            out.own_gives |= gives
+        }
+
+        if !member || more {
+            out.clashes |= gives
+        }
+
+        if marked {
+            out.host_calls |= calls
+        } else {
+            out.plain_calls |= calls
+        }
     }
 
     /// true when `buf` holds the record magic at some bit offset. Bitcode

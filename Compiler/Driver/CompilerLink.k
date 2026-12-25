@@ -28,7 +28,12 @@ import API::Link::{
     Link,
     LinkResult,
 }
-import API::LinkABI::LinkABI
+import API::LinkABI::{
+    InputFacts,
+    InputNames,
+    LinkABI,
+    LinkedNames,
+}
 import API::LinkDiag::{
     LinkDiag,
     LinkMessage,
@@ -38,6 +43,7 @@ import API::LinkJob::LinkJob
 import API::Text::LinkText
 import API::Toolchain::Toolchain
 import AST::LangItems::{
+    GlobalAllocFn,
     HandlerKind,
     LangAttrs,
     LowerTargets,
@@ -70,6 +76,14 @@ import Token::Token::Token
 import Token::TokenKind::TokenKind
 import std::env
 import std::io
+
+/// A file of the runtime an object can call for by itself
+/// (CompilerInstance::_runtime_calls).
+struct RuntimePart {
+    var stem:  string
+    var calls: [string] ///< the functions that ask for it, as C names
+    var more:  [string] ///< its others: it defines them, and a call of one brings no file
+}
 
 extend CompilerInstance {
     /// # Linking
@@ -613,25 +627,506 @@ extend CompilerInstance {
     /// True when the link holds Kairo code and so needs builtin, std and the
     /// runtime (--kairo-lib): a Kairo input, a C/C++ input that includes a .k
     /// (_discover_includes), or an object or archive carrying the ABI note
-    /// (LinkABI::carries_note). kcc passes --kairo-lib on every link, so
+    /// (LinkABI::facts). kcc passes --kairo-lib on every link, so
     /// without this test a pure C or C++ program got the whole library, and
     /// on ELF and wasm mimalloc in place of malloc and operator new:
     /// a clang drop-in must leave such a program's heap, size and behaviour
-    /// alone. A `-l` library is not opened; one that holds Kairo objects
-    /// needs a Kairo input or note-carrying object beside it.
+    /// alone. A static library `-l` finds, or a file a raw linker word names,
+    /// counts as an input (_name_files).
     prot fn _link_has_kairo(self) -> bool {
         if self._compiles_kairo() {
             return true
         }
 
         for *k in self._inputs {
-            if k->cls == InputClass::LinkInput
-                && LinkABI::carries_note(k->path, self._effective_triple()) {
+            if k->cls == InputClass::LinkInput && self._facts(k->path).note {
+                return true
+            }
+        }
+
+        for const *p in self._named.files {
+            // a shared library is no Kairo code of this link
+            var f = self._facts(*p)
+            if f.note && !f.image {
                 return true
             }
         }
 
         return false
+    }
+
+    /// Lists the files the link names beside its inputs, for the questions
+    /// the driver asks of an input: whether it is Kairo code, sets the global
+    /// allocator, defines a handler or calls the runtime.
+    prot fn _name_files(self) {
+        var *inv             = self.invocation()
+        var inputs: [string]
+        for *k in self._inputs {
+            if k->cls == InputClass::LinkInput {
+                inputs.push(k->path.copy())
+            }
+        }
+
+        self._named = Link::named_files(&inv->target, &inv->linker, inputs)
+
+        // a library that one of them asks for can ask for another
+        var asked: usize = 0
+        while true {
+            for const *p in inputs {
+                self._facts(*p)
+            }
+
+            for var i: usize = 0; i < self._named.files.size(); ++i {
+                self._facts(self._named.files[i])
+            }
+
+            if self._libraries.size() == asked {
+                break
+            }
+
+            asked = self._libraries.size()
+            Link::add_libraries(
+                &inv->target,
+                &inv->linker,
+                self._libraries,
+                &self._named,
+            )
+        }
+
+        self._files_named = true
+    }
+
+    /// What the file `path` of this link says, read once. A Mach-O library that
+    /// re-exports others defines what they do.
+    prot fn _facts(self, const path: string) -> InputFacts {
+        if path in self._file_facts {
+            return self._file_facts[path]
+        }
+
+        var *inv  = self.invocation()
+        var named = LinkedNames{}
+        var out = LinkABI::facts(
+            path,
+            *self._asked_names(),
+            path in self._named.lazy,
+            &named,
+        )
+
+        // where a library that re-exports itself ends
+        self._file_facts[path.copy()] = out
+        var all = true
+        for const *p in Link::reexports(&inv->target, &inv->linker, path, named, &all) {
+            var f = self._facts(*p)
+            out.lib_attrs |= f.lib_attrs
+            out.lib_gives |= f.lib_gives
+            out.opens = out.opens || f.opens
+        }
+
+        // _name_files has listed those of every file but the run's own objects
+        out.opens = out.opens || !all || (self._files_named && !named.libraries.is_empty())
+        for const *l in named.libraries {
+            if !(*l in self._libraries) {
+                self._libraries.push(l->copy())
+            }
+        }
+
+        // the link may lack it, so no check can end in its handler
+        if path in self._named.asked {
+            out.lib_attrs = 0
+        }
+
+        self._file_facts[path.copy()] = out
+        return out
+    }
+
+    /// What the object or archive `path` settles for the whole program, as
+    /// _settle_global_allocator's bits: the global allocator, by its ABI note,
+    /// and a crash or signal handler, by its symbol table. Never the oom
+    /// handler: an object compiled without that macro takes a failed
+    /// allocation as the end of the program, and runs on into undefined code
+    /// when a library built with it returns.
+    priv fn _object_attrs(self, const path: string) -> u8 {
+        return self._facts(path).attrs & ~((2 as u8) << (HandlerKind::Oom as u8))
+    }
+
+    /// The names _facts looks for: every handler's, and _runtime_calls' in
+    /// their order, each file's `calls` and then its `more`.
+    priv fn _asked_names(self) -> *InputNames {
+        var *names = &self._file_names
+        if names->calls.is_empty() {
+            names->triple   = self._effective_triple()
+            names->entry    = LinkABI::c_symbol(names->triple, "main")
+            names->handlers = self._handler_symbols()
+            names->mark = LinkABI::c_symbol(
+                names->triple,
+                LowerTargets::library_handler_mark(),
+            )
+
+            for const *part in CompilerInstance::_runtime_calls() {
+                for const *n in part->calls {
+                    names->calls.push(LinkABI::c_symbol(names->triple, *n))
+                }
+
+                for const *n in part->more {
+                    names->calls.push(LinkABI::c_symbol(names->triple, *n))
+                }
+            }
+        }
+
+        return names
+    }
+
+    /// Each handler's symbol as the target's symbol tables spell it, by
+    /// HandlerKind.
+    priv fn _handler_symbols(self) -> [string] {
+        var syms: [string]
+        for var k: u8 = 0; k < (HandlerKind::COUNT as u8); ++k {
+            syms.push(
+                LinkABI::c_symbol(
+                    self._effective_triple(),
+                    LowerTargets::handler_symbol(k as HandlerKind),
+                ),
+            )
+        }
+
+        return syms
+    }
+
+    /// The runtime files an object can call for by itself, each by its stem
+    /// with the functions that ask for it. stack_limit.c calls check_fail.c,
+    /// which ends in crash.c, so each stands before what it calls.
+    priv static fn _runtime_calls() -> [RuntimePart] {
+        return [
+            RuntimePart {
+                stem:  ResourceLayout::stack_limit_stem(),
+                calls: [
+                    LowerTargets::stack_low(),
+                    LowerTargets::stack_slow(),
+                    LowerTargets::stack_set(),
+                ],
+            },
+            RuntimePart {
+                stem:  ResourceLayout::check_fail_stem(),
+                calls: [
+                    LowerTargets::index_fail(),
+                    LowerTargets::array_fail(),
+                    LowerTargets::rta_bytes(),
+                    LowerTargets::assert_fail(),
+                ],
+            },
+            RuntimePart {
+                stem:  ResourceLayout::panic_sites_stem(),
+                calls: [
+                    LowerTargets::rt_sites_register(),
+                    LowerTargets::rt_sites_unregister(),
+                    LowerTargets::rt_sites_find(),
+                    LowerTargets::rt_sites_text(),
+                ],
+            },
+            RuntimePart {
+                stem:  ResourceLayout::crash_stem(),
+                calls: [LowerTargets::rt_crash_exit(), ResourceLayout::crash_symbol()],
+                more:  [LowerTargets::div_zero_fn(), "kairo_rt_crash"],
+            },
+        ]
+    }
+
+    /// The bits of InputFacts::calls for the functions of the runtime file
+    /// `stem`; with `asking`, for those that ask for it only.
+    priv static fn _call_bits(const stem: string, asking: bool = false) -> u64 {
+        var first: u64 = 0
+        for const *part in CompilerInstance::_runtime_calls() {
+            var n   = part->calls.size() as u64
+            var all = n + (part->more.size() as u64)
+            if part->stem == stem {
+                return (((1 as u64) << (if (asking) => n else => all)) - 1) << first
+            }
+
+            first += all
+        }
+
+        return 0
+    }
+
+    /// The runtime files, by their stems, that an input of this run calls
+    /// (_runtime_calls). `objects` are the run's own; the C and C++ objects,
+    /// the inputs and the files _name_files listed are asked with them. The
+    /// symbol tables answer, so an object from a cache, one of another run and
+    /// C++ that includes an emitted header are alike. A name that another
+    /// input defines counts too: the file joins the link lazily, for no
+    /// symbol that is defined.
+    ///
+    /// `offered` gets the rest of the four when lld may read a file that was
+    /// not asked: one that an object or a linker script names unread
+    /// (InputFacts::opens), or the library a `-l` finds after a flag that
+    /// changes the lookup, if a candidate names Kairo's functions. None for a
+    /// relocatable output, whose undefined names are its own link's to answer.
+    prot fn _named_runtime(self, const objects: [string], @inout offered: [string]) -> [string] {
+        var out: [string]
+        if self.invocation()->linker.relocatable() {
+            return out
+        }
+
+        var hits: u64 = 0
+        var open      = false
+        for const *f in self._run_facts(objects) {
+            hits |= f->calls
+            open = open || f->opens || (f->names && !f->image && !self._named.known)
+        }
+
+        for const *part in CompilerInstance::_runtime_calls() {
+            var hit = (hits & CompilerInstance::_call_bits(part->stem, true)) != 0
+            var by_stack = part->stem == ResourceLayout::check_fail_stem()
+                && ResourceLayout::stack_limit_stem() in out
+            var by_check = part->stem == ResourceLayout::crash_stem()
+                && !self._has_crash_handler()
+                && ResourceLayout::check_fail_stem() in out
+            if hit || by_stack || by_check {
+                out.push(part->stem.copy())
+            } else if open {
+                offered.push(part->stem.copy())
+            }
+        }
+
+        return out
+    }
+
+    /// True for a link that takes neither the whole runtime nor the Kairo
+    /// library: no Kairo input, and no --kairo-lib or no Kairo code.
+    prot fn _links_alone(self) -> bool {
+        return !self._link_out.is_empty()
+            && !self.invocation()->linker.prints_subset()
+            && !self._links_kairo_lib()
+    }
+
+    /// Whether the program has a `@handler(crash)`, as settled before any file
+    /// is compiled (_settle_global_allocator). A plan with no Kairo code of its
+    /// own does not settle it, so the files of the link are asked too.
+    priv fn _has_crash_handler(self) -> bool {
+        if (self.invocation()->pp.handlers_set & ((1 as u8) << (HandlerKind::Crash as u8))) != 0 {
+            return true
+        }
+
+        var crash = (2 as u8) << (HandlerKind::Crash as u8)
+        for const *f in self._linked_facts() {
+            if (f->attrs & crash) != 0 {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// Whether a shared library the link names defines a crash handler.
+    priv fn _library_handler(self) -> bool {
+        var crash = (2 as u8) << (HandlerKind::Crash as u8)
+        for const *f in self._linked_facts() {
+            if (f->lib_attrs & crash) != 0 {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// What each file of the link says that this run did not write, in the order
+    /// the linker reads them: those of the raw words, the first _named.raw, then
+    /// the inputs, each with the files it names as a linker script, then the
+    /// rest.
+    priv fn _linked_facts(self) -> [InputFacts] {
+        var out: [InputFacts]
+        for var i: usize = 0; i < self._named.raw; ++i {
+            out.push(self._facts(self._named.files[i]))
+        }
+
+        for *k in self._inputs {
+            if k->cls == InputClass::LinkInput {
+                out.append(self._input_facts(k->path))
+            }
+        }
+
+        for var i = self._named.raw + self._named.scripts.size(); i < self._named.files.size(); ++i {
+            out.push(self._facts(self._named.files[i]))
+        }
+
+        return out
+    }
+
+    /// What the input `path` says, and each file it names when it is a linker
+    /// script.
+    priv fn _input_facts(self, const path: string) -> [InputFacts] {
+        var out: [InputFacts] = [self._facts(path)]
+        for var i: usize = 0; i < self._named.scripts.size(); ++i {
+            if self._named.scripts[i] == path {
+                out.push(self._facts(self._named.files[self._named.raw + i]))
+            }
+        }
+
+        return out
+    }
+
+    /// What each file of the link says: _linked_facts', and those this run
+    /// wrote, `objects` and its C and C++ objects. A plan has none of its own,
+    /// and takes an input it would compile for a caller of the checks: a C++
+    /// source for one that includes a library's header, a Kairo one that writes
+    /// `fn main(` for the entry.
+    /// shortcut: a plan takes a script beside a C++ input for a file with no
+    /// `main`; parse the input when a plan must know scripts.
+    priv fn _run_facts(self, const objects: [string]) -> [InputFacts] {
+        var out   = self._linked_facts()
+        var built = objects.copy()
+        for const *o in self._native_objs {
+            // the runtime's own are not the program's calls
+            if !(*o in self._rt_objs) {
+                built.push(o->copy())
+            }
+        }
+
+        for const *p in built {
+            out.push(self._facts(*p))
+        }
+
+        if !built.is_empty() {
+            return out
+        }
+
+        var fns = CompilerInstance::_call_bits(
+            ResourceLayout::check_fail_stem(),
+        )
+
+        for *k in self._inputs {
+            if k->discovered {
+                continue
+            }
+
+            // not `calls`: a plan names a runtime file only for a known call
+            var f = InputFacts{}
+            if k->cls == InputClass::Source && !k->is_c_family_c() {
+                f.own_calls  = fns
+                f.host_calls = fns
+            } else if k->cls == InputClass::Kairo {
+                f.own_calls   = fns
+                f.plain_calls = fns
+                f.main        = LinkFS::contains_bytes(k->path, "fn main(")
+            }
+
+            out.push(f)
+        }
+
+        return out
+    }
+
+    /// Whether a check that fails in this program ends in the crash handler of
+    /// a shared library: the library has one, the program has none, and C++
+    /// code of the link that includes the header of such a library
+    /// (LowerTargets::library_handler_mark) calls the checks' functions. The
+    /// link then takes rt/check_fail.c built to call it
+    /// (_compile_library_checks). Not in a program with a Kairo `main`: its
+    /// `crash!` ends in its own runtime, and so does its failed check.
+    /// `objects` are the run's own Kairo objects.
+    ///
+    /// Which members of an archive are linked is lld's to know. So a member
+    /// decides only when nothing else in the link calls them, a member that is
+    /// not linked included: in doubt the program's own runtime ends the check.
+    /// shortcut: a file that includes the headers of two libraries, one of
+    /// them with a handler, ends every check it has in the handler; and an
+    /// archive that holds rt/check_fail.c gives the program that copy. The
+    /// checks need a function for each if a program must tell them apart.
+    prot fn _checks_end_in_library(self, const objects: [string]) -> bool {
+        if self._has_crash_handler() || !self._library_handler() {
+            return false
+        }
+
+        var fns = CompilerInstance::_call_bits(
+            ResourceLayout::check_fail_stem(),
+        )
+
+        var host   = false
+        var member = false
+        var other  = false
+        for const *f in self._run_facts(objects) {
+            if f->main {
+                return false
+            }
+
+            host   = host || (f->own_calls & f->host_calls & fns) != 0
+            member = member || (f->host_calls & fns) != 0
+            other  = other || (f->plain_calls & fns) != 0
+        }
+
+        return host || (member && !other)
+    }
+
+    /// Gives `obj`, the object of the runtime file `stem`, its place in `job`,
+    /// before any other object and after _settle_runtime: among the lazy objects,
+    /// whose place LinkJob::push_inputs decides. There a member the link takes
+    /// from an archive has its calls answered, and a program that calls none
+    /// leaves a library that keeps its own checks with them.
+    ///
+    /// An object of the link instead where that order cannot help:
+    /// rt/check_fail.c when _own_checks says so, and rt/crash.c when the link asks
+    /// for it by name and another file can answer: an archive that has it, a
+    /// shared library that has it ahead of the lazy objects, or a file the driver
+    /// does not read. The archive's copy may install no fault handlers. The link
+    /// then asks for no name: that would take the archive's member beside the
+    /// object. Nor does it when an object of the link has the functions already.
+    /// shortcut: two archives keep the object lazy (_held), and the name asked
+    /// for takes a copy of rt/crash.c built by itself, which installs no fault
+    /// handler: one whose member holds that file and more, and one with the file
+    /// among the raw words where a member of an archive there calls it. The link
+    /// may take those members first, and two copies would clash. To know which
+    /// it takes needs lld's own symbol resolution.
+    prot fn _place_runtime(self,
+                           @inout job:    LinkJob,
+                           const stem:    string,
+                           const obj:     string,
+                           const objects: [string]) {
+        var member = false
+        var object = stem == ResourceLayout::check_fail_stem() && self._own_checks(objects, &member)
+        if stem == ResourceLayout::crash_stem() && !job.undefined.is_empty() {
+            var fns   = CompilerInstance::_call_bits(stem)
+            var clash = self._held(false) != 0
+            var files = self._linked_facts()
+            var own   = false
+            object = self._unread(objects)
+            for var i: usize = 0; i < files.size(); ++i {
+                var ahead = clash || i < self._named.raw
+                own = own || (files[i].own_gives & fns) != 0
+                object = object
+                    || (files[i].gives & fns) != 0
+                    || (ahead && (files[i].lib_gives & fns) != 0)
+            }
+
+            object = object && (self._held(true, true) & fns) == 0
+            if object || own {
+                job.undefined = []
+            }
+        }
+
+        if object && stem == ResourceLayout::crash_stem() {
+            // ahead of rt/check_fail.c, whose call would take an archive's
+            // member among the raw words first
+            job.objects.insert(0, obj.copy())
+        } else if object {
+            job.add_object(obj.copy())
+        } else {
+            job.lazy_objects.push(obj.copy())
+        }
+    }
+
+    /// `objs` as the archive `name` of this run, for a linker that takes lazy
+    /// objects no other way; "", reported, when it cannot be written.
+    priv fn _lazy_archive(self, const name: string, const objs: [string]) -> string {
+        var ar = Path::join_str(self.object_dir(), name.copy())
+        if LinkFS::write_archive(ar, objs) {
+            return ar
+        }
+
+        self._diag->report(
+            DiagID::L007E,
+            f"cannot write the runtime's archive {ar}",
+        ).emit()
+        return ""
     }
 
     /// True when the run compiles Kairo code, so the Kairo backend's cc1
@@ -672,28 +1167,154 @@ extend CompilerInstance {
             && self._link_has_kairo()
     }
 
-    /// What the link must know of the runtime, once _settle_global_allocator
-    /// has run: whether the program needs its own (LinkJob::own_runtime), and
-    /// the symbols to ask the linker for by name (LinkJob::undefined). Under a
-    /// `@handler(signal)` that is the one that brings in rt/crash.c's object:
-    /// its constructor installs the fault handlers, and a program with a
-    /// `@handler(crash)` too calls nothing in it.
+    /// Whether lld opens a file the driver cannot name or does not read, for this
+    /// link with `objects`, the run's own: it may be a shared library with a
+    /// runtime.
+    priv fn _unread(self, const objects: [string]) -> bool {
+        if !self._named.known {
+            return true
+        }
+
+        for const *f in self._run_facts(objects) {
+            if f->opens {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// The functions of the runtime (InputFacts::calls) that a file of the link
+    /// defines where a second definition ahead of it can clash. With `raw`, also
+    /// those of an archive that is linked whole, and those of any raw word's when
+    /// an object among the raw words calls them: lld takes the member then,
+    /// before it reads the inputs.
+    /// With `members` a call from an archive's member there counts too, as such
+    /// an object can take the member.
+    priv fn _held(self, raw: bool, members: bool = false) -> u64 {
+        var out:   u64 = 0
+        var calls: u64 = 0
+        var files      = self._linked_facts()
+        var *named     = &self._named
+        for var i: usize = 0; i < named->raw; ++i {
+            calls |= if (members || named->files[i] in named->whole) => files[i].calls
+                     else => files[i].own_calls
+        }
+
+        for var i: usize = 0; i < files.size(); ++i {
+            out |= files[i].clashes
+            if raw && named->all_whole {
+                out |= files[i].gives
+            } else if raw && i < named->raw {
+                out |= if (named->files[i] in named->whole) => files[i].gives
+                       else => files[i].gives & calls
+            }
+        }
+
+        return out
+    }
+
+    /// Whether the link must take rt/check_fail.c as an object: the program needs
+    /// its own copy, and a shared library that has the functions would answer in
+    /// place of a lazy one. An object of the program that calls them needs it, and
+    /// a Kairo `main`: a check that fails in the library then ends in the
+    /// program's runtime, on ELF, though the program calls none and so takes no
+    /// lazy object. Never without the default libraries: the file needs
+    /// rt/crash.c, and that the C library.
     ///
-    /// Asked exactly when `lazies`, the link's lazy objects, hold that
-    /// object. One linked whole needs no asking, and ld64.lld and lld-link
-    /// refuse a name nothing defines. It stays lazy: a relocatable input may
-    /// hold a copy already, and without the handler a link with no C library
-    /// cannot take it. Never on wasm, where the object installs nothing.
+    /// `member` is set when an archive's member calls them. The lazy objects
+    /// answer it, ahead of the library (LinkJob::runtime_libs), and a program
+    /// that does not link the member leaves the library its own checks. Not when
+    /// the library comes ahead of that archive, in a raw word or among the
+    /// inputs, or when the lazy objects must stay behind it (_held): the member
+    /// may not be linked, and in doubt the program's own runtime ends the check.
+    /// So does it when the driver does not know every file of the link (_unread):
+    /// one of them counts as a library that has the functions. What stays unknown
+    /// is what NamedFiles::known and InputFacts::opens name. A file of that kind
+    /// that is linked and holds rt/check_fail.c itself clashes with the object.
+    /// shortcut: the library's copy answers in two cases. An archive that has a
+    /// member with rt/check_fail.c and more keeps the object out, whether the
+    /// link takes that member or not: behind the library, that hits a member's
+    /// call, an object's own and a Kairo `main` that calls none. And a member of
+    /// an archive ahead of the library can be linked for the very function it
+    /// calls. A library named by a `-l` that is no raw word, after the archives,
+    /// comes behind the lazy objects, which then answer every call; a Kairo
+    /// `main` that calls none has no such way out. To know which members are
+    /// linked takes lld's own symbol resolution.
+    priv fn _own_checks(self, const objects: [string], @inout member: bool) -> bool {
+        var *opts = &self.invocation()->linker
+        if opts->no_libs() || opts->relocatable() {
+            return false
+        }
+
+        var fns = CompilerInstance::_call_bits(
+            ResourceLayout::check_fail_stem(),
+        )
+
+        var files  = self._run_facts(objects)
+        var unread = self._unread(objects)
+        var lib    = false
+        var raw    = false
+        for var i: usize = 0; i < files.size(); ++i {
+            if (files[i].lib_gives & fns) != 0 {
+                lib = true
+                raw = raw || i < self._named.raw
+            }
+        }
+
+        // whether a library has answered before the lazy objects or the file at
+        // hand; a file that is not read has no place in the order
+        lib = lib || unread
+        var behind = raw || unread || (lib && self._held(false) != 0)
+        var need   = false
+        for const *f in files {
+            var called = (f->calls & ~f->own_calls & fns) != 0
+            member = member || called
+            need   = need || f->main || (f->own_calls & fns) != 0 || (called && behind)
+            behind = behind || (f->lib_gives & fns) != 0
+        }
+
+        // an input that defines them itself would clash with a second object
+        return need && lib && (self._held(true) & fns) == 0
+    }
+
+    /// What the link must know of the runtime, once _settle_global_allocator
+    /// has run: the shared libraries whose runtime must not serve the program
+    /// (LinkJob::runtime_libs), none when the lazy objects can clash with a file
+    /// of the runtime that an input holds, and the symbols to ask the linker for
+    /// by name (LinkJob::undefined). Under a `@handler(signal)` that is the one
+    /// that brings in rt/crash.c's object: its constructor installs the fault
+    /// handlers, and a program with a `@handler(crash)` too calls nothing in it.
+    ///
+    /// Asked when `lazies`, the link's lazy objects, hold that object, until
+    /// _place_runtime makes it an object of the link. One linked whole needs no
+    /// asking, and ld64.lld and lld-link refuse a name nothing defines. It stays
+    /// lazy where it can: a relocatable input may hold a copy already, and
+    /// without the handler a link with no C library cannot take it. Never on
+    /// wasm, where the object installs nothing.
     prot fn _settle_runtime(self, const lazies: [string], @inout job: LinkJob) {
         var *pp    = &self.invocation()->pp
         var signal = (1 as u8) << (HandlerKind::Signal as u8)
         var triple = self._effective_triple()
         var tt     = llvm::Triple(llvm::Triple::normalize(kairo::sref(triple)))
-        job.own_runtime = pp->handlers_set != 0 || pp->global_allocator_set
-        job.runtime_symbol = LinkABI::c_symbol(
-            triple,
-            ResourceLayout::crash_symbol(),
-        )
+        var member = false
+        self._own_checks([], &member)
+        if (member || pp->handlers_set != 0 || pp->global_allocator_set) && self._held(false) == 0 {
+            for *k in self._inputs {
+                if k->cls != InputClass::LinkInput {
+                    continue
+                }
+
+                var serves = false
+                for const *f in self._input_facts(k->path) {
+                    serves = serves || f->lib_gives != 0
+                }
+
+                if serves {
+                    job.runtime_libs.push(k->path.copy())
+                }
+            }
+        }
 
         if (pp->handlers_set & signal) == 0 || tt.isWasm() {
             return
@@ -702,7 +1323,10 @@ extend CompilerInstance {
         var crash = ResourceLayout::rt_object("", ResourceLayout::crash_stem())
         for const *o in lazies {
             if o->ends_with(crash) {
-                job.undefined.push(job.runtime_symbol.copy())
+                job.undefined.push(
+                    LinkABI::c_symbol(triple, ResourceLayout::crash_symbol()),
+                )
+
                 break
             }
         }
@@ -720,7 +1344,7 @@ extend CompilerInstance {
     }
 
     /// The --heaplib a link of no Kairo code asked for: true for kairo,
-    /// which gives the program the runtime's heap alone (_link_heap_only).
+    /// which gives the program the runtime's heap (_compile_runtime_parts).
     /// A link that holds Kairo code takes the runtime whole whatever the
     /// flag says; under libc its mimalloc is built without the override
     /// (_start_runtime), so C and C++ keep the C library's heap. Under a
@@ -734,8 +1358,8 @@ extend CompilerInstance {
     }
 
     /// Whether a link with no Kairo input must bring the soft-float helpers
-    /// itself (_link_heap_only): neither the runtime's compile nor the Kairo
-    /// library does.
+    /// itself (_compile_runtime_parts): neither the whole runtime nor the
+    /// Kairo library brings them.
     prot fn _wants_soft_helpers(self) -> bool {
         return self.invocation()->soft_float()
             && !self._links_kairo_lib()
@@ -754,17 +1378,18 @@ extend CompilerInstance {
     /// the builtin and earlier inputs were already compiled.
     ///
     /// On with --global-allocator-set or a -D naming the macro (same
-    /// meaning), or when a linked object's ABI note says its file set it,
-    /// else when a file the inputs reach writes `@global_allocator(` at
-    /// file scope (_program_attrs).
+    /// meaning), or when the ABI note of a linked object, one in a static
+    /// library `-l` finds included, says its file set it, else when a file
+    /// the inputs reach writes `@global_allocator(` at file scope
+    /// (_program_attrs).
     ///
     /// The handler macros (LowerTargets::handler_set_macro) are settled by
     /// the same walk and for the same reason: the builtin library calls the
     /// program's `@handler(oom)`, `@handler(crash)` or `@handler(signal)` only
     /// in a build that defines the kind's macro, and every TU must agree. On
-    /// with a -D naming the macro, or, for crash and signal, when a linked
-    /// object or archive defines the handler's symbol (LinkABI::program_attrs;
-    /// a `-l` library is not opened), else when a file the inputs reach writes
+    /// with a -D naming the macro, or when a linked object or archive, a static
+    /// library `-l` finds too (_name_files), defines the crash or signal
+    /// handler's symbol (_object_attrs), else when a file the inputs reach writes
     /// the attribute at file scope. One inside an `eval if` is not counted:
     /// whether its branch is taken is not known here, and the macro defined
     /// for a handler no file then defines is an undefined symbol at the
@@ -804,19 +1429,14 @@ extend CompilerInstance {
             }
         }
 
-        var triple          = self._effective_triple()
-        var syms:  [string]
-        for var k: u8 = 0; k < (HandlerKind::COUNT as u8); ++k {
-            syms.push(
-                LinkABI::c_symbol(
-                    triple,
-                    LowerTargets::handler_symbol(k as HandlerKind),
-                ),
-            )
+        var found = hand
+        for const *p in self._named.files {
+            // a shared library's allocator and handlers are its own
+            if !self._facts(*p).image {
+                found |= self._object_attrs(*p)
+            }
         }
 
-        var oom:  u8 = (2 as u8) << (HandlerKind::Oom as u8)
-        var found    = hand
         if pp->global_allocator_set {
             found |= 1
         }
@@ -850,16 +1470,10 @@ extend CompilerInstance {
                     break
                 }
 
-                // An object of a file that set the allocator (its ABI note
-                // says so) or that defines a handler (its symbol table): a
-                // link of separately built objects needs the library built
-                // with the define as much as a graph build does. Never the
-                // oom macro: oom_retry is `-> !` without it and returns with
-                // it, under one symbol, so an object compiled without it runs
-                // past the call into undefined code. Only a define given to
-                // every part keeps the two apart.
+                // A link of separately built objects needs the library built
+                // with the define as much as a graph build does.
                 if k->cls == InputClass::LinkInput {
-                    found |= LinkABI::program_attrs(k->path, triple, syms) & ~oom
+                    found |= self._object_attrs(k->path)
 
                     continue
                 }
@@ -1246,6 +1860,17 @@ extend CompilerInstance {
             }
         }
 
+        self._settle_runtime(self._lib_lazy, &job)
+        var kobjs = result.link_objects()
+        for *obj in self._lib_lazy {
+            var stem = Path::stem_of(*obj)
+            if obj->ends_with(ResourceLayout::rt_object("", stem.copy())) {
+                self._place_runtime(&job, stem, *obj, kobjs)
+            } else {
+                job.lazy_objects.push(obj->copy())
+            }
+        }
+
         // The argument record first: Mach-O runs initializers in link order,
         // and a global's initializer may read the arguments.
         var start = ResourceLayout::start_record_stem()
@@ -1257,7 +1882,6 @@ extend CompilerInstance {
 
         // MinGW's CRT runs .ctors from the last entry to the first, so the
         // objects go in reverse for one priority's to run in source order.
-        var kobjs = result.link_objects()
         for var i: usize = 0; i < kobjs.size(); ++i {
             var j = if (mingw) => (kobjs.size() - 1 - i) else => i
             job.add_object(kobjs[j])
@@ -1273,27 +1897,18 @@ extend CompilerInstance {
             job.add_object(*obj)
         }
 
-        for *obj in self._lib_lazy {
-            job.lazy_objects.push(obj->copy())
-        }
-
-        self._settle_runtime(self._lib_lazy, &job)
-
         // MinGW's driver takes lazy objects only as an archive. The Kairo
-        // library comes with one, which holds the runtime's own lazy objects
-        // (stack_limit); without the library they get one here.
+        // library comes with one.
         job.lazy_archive = self._lib_archive.copy()
-        if mingw && job.lazy_archive.is_empty() && job.lazy_objects.size() > 0 {
-            var ar = Path::join_str(self.object_dir(), "libkairo-lazy.a")
-            if !LinkFS::write_archive(ar, job.lazy_objects) {
-                self._diag->report(
-                    DiagID::L007E,
-                    f"cannot write the runtime's archive {ar}",
-                ).emit()
+        if mingw && job.lazy_archive.is_empty() && !job.lazy_objects.is_empty() {
+            job.lazy_archive = self._lazy_archive(
+                "libkairo-lazy.a",
+                job.lazy_objects,
+            )
+
+            if job.lazy_archive.is_empty() {
                 return
             }
-
-            job.lazy_archive = ar.copy()
         }
 
         // Emission is synchronous (ExecuteAction closes the output through
