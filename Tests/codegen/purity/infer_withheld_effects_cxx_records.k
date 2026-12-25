@@ -37,7 +37,7 @@ class Derived derives Counted { pub var z: i32 = 1 }
     return p->v
 }
 
-@pure fn static_thread() -> i32 {
+fn static_thread() -> i32 {
     return PerThread::t
 }
 
@@ -89,7 +89,7 @@ fn main() -> i32 {
 // CHECK-NEXT: address operator 2
 // REQUIRES: clang
 // RUN: rm -rf %t.d && rm -f %t.exe
-// RUN: %kairo %s -O2 -o %t.exe --cache-dir %t.d/infer
+// RUN: %kairo %s -O2 -finfer-purity -o %t.exe --cache-dir %t.d/infer
 // RUN: %t.exe | %FileCheck %s
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -O2 -fno-infer-purity -o %t.exe --cache-dir %t.d/off

@@ -1522,10 +1522,12 @@ extend Speller {
     }
 
     /// May the emitted code carry `f`'s purity marks, the attribute and the
-    /// speculatable value? A library function's always; a user file's only
-    /// with -finfer-purity, a written promise included.
-    pub fn may_mark(self, f: *Declarations::FunctionDecl?) -> bool {
-        return decl_in_library(f) || !is_null_addr(self._cg) && self._cg->opts.user_purity
+    /// speculatable value? Never where the check withheld them
+    /// (FunctionDecl::emits_purity). Else a library function's always; a user
+    /// file's only with -finfer-purity, a written promise included.
+    pub fn may_mark(self, f: *Declarations::FunctionDecl) -> bool {
+        return f->emits_purity()
+            && (decl_in_library(f) || !is_null_addr(self._cg) && self._cg->opts.user_purity)
     }
 
     /// `f`'s const or pure attribute, with its trailing space, or "": a

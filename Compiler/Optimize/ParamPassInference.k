@@ -513,7 +513,8 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
         // may be marked `[[gnu::const]]`, memory(none): a
         // `const T&` would be a read of the caller's memory that clang may
         // move across a store to it. By value, C++ passes the record
-        // as a fresh caller copy, which clang lets the callee read.
+        // as a fresh caller copy, which clang lets the callee read. By value
+        // is right whatever the verdict, so a withheld one counts too.
         var unsafe *canon = f->canonical_decl()
         if f->is_const_fn || f->inferred_purity == (PurityLevel::Const as u8) {
             return false

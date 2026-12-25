@@ -57,6 +57,7 @@ import AST::Mixin::TemplateParams::ForeignFill
 import AST::Node::Base::{
     Decl,
     Expr,
+    Stmt,
     Type,
 }
 import AST::Node::CanonicalNodes::{

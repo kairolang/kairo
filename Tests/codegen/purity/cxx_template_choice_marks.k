@@ -1,8 +1,8 @@
 // A copy of a C++ class keeps the mark its function earns when C++ overload
 // resolution picks the trivial copy, though the class has a constructor
-// template. A conversion of a C++ enum runs no operator, and an explicit
-// specialization's own attribute counts. A copy or an operator that a template
-// may take leaves no mark.
+// template. A conversion of a C++ enum runs no operator. A copy or an operator
+// that a template may take leaves no mark, and neither does a call of a method,
+// whatever its attribute says: another header may specialize or overload it.
 
 ffi "c++" import "inputs/template_choice.hh"
 
@@ -62,7 +62,6 @@ fn main() -> i32 {
 // RUN: { %kairo %s -finfer-purity --print-ir-no-deps 2>&1 || true; } | %FileCheck %s
 // CHECK-DAG: __attribute{{(__)?}}((const)) signed int picky(
 // CHECK-DAG: __attribute{{(__)?}}((const)) signed int number(
-// CHECK-DAG: __attribute{{(__)?}}((pure)) signed int kept(
 // RUN: { %kairo %s -finfer-purity --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=NEG
-// NEG-NOT: (({{const|pure}})) {{signed int|bool}} {{copies|assigns|joins|compares|gets}}(
+// NEG-NOT: (({{const|pure}})) {{signed int|bool}} {{copies|assigns|joins|compares|gets|kept}}(
 // NEG: signed int main(

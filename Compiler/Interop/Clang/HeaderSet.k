@@ -64,6 +64,8 @@ ffi "c++" import "Native/Types.hh"
 ffi "c++" import "Native/ClangScope.hh"
 ffi "c++" import "clang/AST/ASTContext.h"
 ffi "c++" import "clang/AST/ASTConsumer.h"
+ffi "c++" import "clang/AST/DeclFriend.h"
+ffi "c++" import "clang/AST/DeclTemplate.h"
 ffi "c++" import "clang/Basic/Diagnostic.h"
 ffi "c++" import "clang/Basic/DiagnosticOptions.h"
 ffi "c++" import "clang/Basic/FileEntry.h"
@@ -841,6 +843,118 @@ pub class HeaderSet {
 
         for r in res {
             if !llvm::isa<clang::NamespaceDecl>(r) {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// Do these headers open the namespace `path`, outermost segment first?
+    /// clang's lookup answers, so an inline namespace around it is seen
+    /// through, as when `namespace m {` reopens `v::m`. What it holds is not
+    /// asked. PRE: no stand-in is spelled yet: TypeExport opens the namespaces
+    /// of Kairo's own modules in this AST. True when there is no AST to ask.
+    pub fn opens_namespace(self, const path: [string]) -> bool {
+        if !self._ready() || !self._ci->hasASTContext() {
+            return true
+        }
+
+        var slock = kairo::std::LockGuard(self._sema_mu)
+        return HeaderSet::_opens(
+            unsafe (self._ci->getASTContext().getTranslationUnitDecl() as unsafe *clang::DeclContext),
+            path,
+            0,
+        )
+    }
+
+    /// opens_namespace for the segments of `path` from `at` on, in `dc`.
+    priv static fn _opens(dc: unsafe *clang::DeclContext, const path: [string], at: usize) -> bool {
+        if at == path.size() {
+            return true
+        }
+
+        var *a = &dc->getParentASTContext()
+        var res = dc->lookup(
+            clang::DeclarationName(unsafe &a->Idents.get(kairo::sref(path[at]))),
+        )
+
+        for r in res {
+            var unsafe *ns = llvm::dyn_cast<clang::NamespaceDecl>(r)
+            if ns != &null
+                && HeaderSet::_opens(
+                    unsafe (ns as unsafe *clang::DeclContext),
+                    path,
+                    at + 1,
+                ) {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// Do these headers declare, anywhere, a function that takes over an
+    /// operator C++ defines for every class: a free unary `&` or a comma? One
+    /// in a namespace and a friend only its class shows count: a using
+    /// directive or a type the operand's is made of brings it in. True when
+    /// there is no AST to ask.
+    pub fn overloads_class_operator(self) -> bool {
+        if !self._ready() || !self._ci->hasASTContext() {
+            return true
+        }
+
+        var slock = kairo::std::LockGuard(self._sema_mu)
+        return HeaderSet::_overloads(
+            unsafe (self._ci->getASTContext().getTranslationUnitDecl() as unsafe *clang::DeclContext),
+        )
+    }
+
+    /// overloads_class_operator for what `dc` declares.
+    priv static fn _overloads(dc: unsafe *clang::DeclContext) -> bool {
+        for d in dc->decls() {
+            var kind = d->getKind()
+            if kind == clang::Decl::Namespace
+                || kind == clang::Decl::LinkageSpec
+                || kind == clang::Decl::Export
+                || llvm::isa<clang::RecordDecl>(d) {
+                if HeaderSet::_overloads(llvm::cast<clang::DeclContext>(d)) {
+                    return true
+                }
+
+                continue
+            }
+
+            if kind == clang::Decl::ClassTemplate {
+                var unsafe *ct = llvm::cast<clang::ClassTemplateDecl>(d)
+                if HeaderSet::_overloads(ct->getTemplatedDecl()) {
+                    return true
+                }
+
+                continue
+            }
+
+            // the template's function too
+            var unsafe *f = d->getAsFunction()
+            if kind == clang::Decl::Friend {
+                var unsafe *fr = llvm::cast<clang::FriendDecl>(d)->getFriendDecl()
+                if fr == &null {
+                    continue // a friend class
+                }
+
+                f = fr->getAsFunction()
+            }
+
+            if f == &null {
+                continue
+            }
+
+            // a method's one parameter is the right side of a binary `&`
+            var oo = f->getOverloadedOperator()
+            if oo == clang::OO_Comma
+                || oo == clang::OO_Amp
+                    && f->getNumParams() == 1
+                    && !llvm::isa<clang::CXXMethodDecl>(f) {
                 return true
             }
         }

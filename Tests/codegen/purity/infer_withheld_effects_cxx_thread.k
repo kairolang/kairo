@@ -4,7 +4,7 @@ ffi "c++" import "inputs/withheld_effects/calls.hh"
 
 import std::io::println
 
-@pure @no_inline fn cxx_thread_read(n: i32) -> i32 {
+@no_inline fn cxx_thread_read(n: i32) -> i32 {
     return cxx_first + n
 }
 
@@ -21,7 +21,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: clang
 // RUN: rm -rf %t.d && rm -f %t.exe
-// RUN: %kairo %s -O2 -o %t.exe --cache-dir %t.d/infer
+// RUN: %kairo %s -O2 -finfer-purity -o %t.exe --cache-dir %t.d/infer
 // RUN: %t.exe | %FileCheck %s
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -O2 -fno-infer-purity -o %t.exe --cache-dir %t.d/off

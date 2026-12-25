@@ -342,6 +342,15 @@ pub class TranslationUnit derives DeclContext {
     /// too. Only such a file's `main` is the program's entry
     /// (Speller::is_main); any other `main` is the function `ns::main`.
     pub var root_input: bool = false
+    /// A C++ header of the build may declare a function that C++ prefers to
+    /// the one Sema resolved, for a call in this file or of a function of it:
+    /// one opens the file's C++ namespace, or one overloads an operator that is
+    /// built in for every class (HeaderSet::overloads_class_operator). Set by
+    /// the driver before Sema, once every header set is parsed: false without
+    /// -finfer-purity, where only the library is marked (Speller::may_mark),
+    /// and true in a file it did not visit. FnPurity marks no function on such
+    /// a call.
+    pub var cxx_rivals: bool = true
     /// --check-past-syntax-errors only: each function whose block body had
     /// syntax errors the parser kept inside its braces (the body ends at the
     /// brace the text pairs with its opener), outermost bodies only, and how

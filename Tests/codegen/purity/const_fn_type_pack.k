@@ -28,8 +28,7 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s -finfer-purity --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
-// CXX-DAG: ((pure)) signed int fwd(T && ... args)
-// CXX-DAG: ((const)) signed int caller(signed int a, signed int b)
+// CXX-NOT: (({{const|pure}})) signed int {{fwd|caller}}(
 
 // RUN: { %kairo %s -finfer-purity --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=NEG
 // NEG-NOT: ((const)) signed int fwd(

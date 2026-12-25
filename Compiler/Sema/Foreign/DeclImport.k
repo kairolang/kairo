@@ -2109,6 +2109,15 @@ pub class DeclImport {
                 var        *kv = cast<Declarations::VariableDecl>(kd)
                 kv->type_     = ti->_import(v->getType())
                 kv->is_thread = v->getTLSKind() != clang::VarDecl::TLS_None
+                if kv->is_thread {
+                    var unsafe *def = v->getInitializingDeclaration()
+                    if def != &null
+                        && def->getEvaluatedStmt() != &null
+                        && !def->hasConstantInitialization() {
+                        kv->ffi_first_use = true
+                    }
+                }
+
                 self._define_constexpr_var(v, kv)
             } case clang::Decl::Field {
                 var unsafe *f  = llvm::cast<clang::FieldDecl>(d)
@@ -2228,12 +2237,12 @@ pub class DeclImport {
             e = p->getDefaultArg()
         }
 
-        if e == &null
-            || pt->isReferenceType()
-            || pt->isDependentType()
-            || e->isValueDependent()
-            || e->isTypeDependent()
-            || e->containsErrors() {
+        if e == &null || e->isValueDependent() || e->isTypeDependent() || e->containsErrors() {
+            return
+        }
+
+        kp->cxx_default.runs = !e->isEvaluatable(*self.cctx) && e->HasSideEffects(*self.cctx, true)
+        if pt->isReferenceType() || pt->isDependentType() {
             return
         }
 
@@ -2689,6 +2698,12 @@ pub class DeclImport {
     /// member, so a class with neither is not asked about. Quiet, as
     /// _empty_list_init is: a lookup may instantiate a member template.
     priv fn _plain_transfer(self, rd: unsafe *clang::CXXRecordDecl) -> bool {
+        var unsafe *hs = self._set
+        if hs == &null || hs->sema() == &null {
+            return false
+        }
+
+        var slock = kairo::std::LockGuard(*hs->sema_lock())
         if !rd->isTriviallyCopyable() {
             return false
         }
@@ -2704,12 +2719,6 @@ pub class DeclImport {
             return true
         }
 
-        var unsafe *hs = self._set
-        if hs == &null || hs->sema() == &null {
-            return false
-        }
-
-        var        slock  = kairo::std::LockGuard(*hs->sema_lock())
         var unsafe *cs    = hs->sema()
         var        *diags = &cs->getDiagnostics()
         var        was    = diags->getSuppressAllDiagnostics()

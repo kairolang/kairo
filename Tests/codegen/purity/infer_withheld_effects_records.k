@@ -14,22 +14,22 @@ struct R {
 
 struct W { var r: R }
 
-@pure fn alone() -> i32 {
+fn alone() -> i32 {
     var r: R
     return r.v
 }
 
-@pure fn in_array() -> i32 {
+fn in_array() -> i32 {
     var r: [R; 2]
     return r[1].v
 }
 
-@pure fn in_tuple() -> i32 {
+fn in_tuple() -> i32 {
     var t: (R, i32)
     return t.0.v
 }
 
-@pure fn in_record() -> i32 {
+fn in_record() -> i32 {
     var w: W
     return w.r.v
 }
@@ -65,7 +65,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: clang
 // RUN: rm -rf %t.d && rm -f %t.exe
-// RUN: %kairo %s -O2 -o %t.exe --cache-dir %t.d/infer
+// RUN: %kairo %s -O2 -finfer-purity -o %t.exe --cache-dir %t.d/infer
 // RUN: %t.exe | %FileCheck %s
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -O2 -fno-infer-purity -o %t.exe --cache-dir %t.d/off

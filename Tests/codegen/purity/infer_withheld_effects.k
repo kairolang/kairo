@@ -1,8 +1,8 @@
 // A call of a const or @pure function runs as often as it is written when its
 // body runs code no expression of it shows: a field default, a base's
 // constructor, the initializer of thread storage, a default argument, a copy,
-// or an overload an instance chooses. The counts are the same by default
-// and with -fno-infer-purity.
+// or an overload an instance chooses. The counts are the same with
+// -finfer-purity and with -fno-infer-purity.
 ffi "c++" import "inputs/withheld_effects/calls.hh"
 
 import self::inputs::withheld_effects::operand::*
@@ -38,21 +38,21 @@ class Dv derives B0 { pub var z: i32 = 1 }
 struct D { pub var x: i32 = hit() }
 thread lazy: i32 = hit()
 
-@pure @no_inline fn field_default(n: i32) -> i32 {
+@no_inline fn field_default(n: i32) -> i32 {
     var d = D()
     return d.x + n
 }
 
-@pure @no_inline fn base_ctor(n: i32) -> i32 {
+@no_inline fn base_ctor(n: i32) -> i32 {
     var d = Dv()
     return d.z + n
 }
 
-@pure @no_inline fn thread_read(n: i32) -> i32 {
+@no_inline fn thread_read(n: i32) -> i32 {
     return lazy + n
 }
 
-@pure @no_inline fn cxx_default(n: i32) -> i32 {
+@no_inline fn cxx_default(n: i32) -> i32 {
     return dflt(n)
 }
 
@@ -61,11 +61,11 @@ thread lazy: i32 = hit()
     return d.v + n
 }
 
-@pure @no_inline fn operand_copy(const a: Operand, const b: Operand) -> i32 {
+@no_inline fn operand_copy(const a: Operand, const b: Operand) -> i32 {
     return a + b
 }
 
-@pure @no_inline fn param_assign(p: C, const b: C) -> i32 {
+@no_inline fn param_assign(p: C, const b: C) -> i32 {
     p = b
     return p.x
 }
@@ -146,7 +146,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: clang
 // RUN: rm -rf %t.d && rm -f %t.exe
-// RUN: %kairo %s -O2 -o %t.exe --cache-dir %t.d/infer
+// RUN: %kairo %s -O2 -finfer-purity -o %t.exe --cache-dir %t.d/infer
 // RUN: %t.exe | %FileCheck %s
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -O2 -fno-infer-purity -o %t.exe --cache-dir %t.d/off

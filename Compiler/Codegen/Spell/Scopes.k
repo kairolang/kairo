@@ -747,6 +747,11 @@ extend Speller {
         return self._ns_from(self._home_dc(unwrap!(d)))
     }
 
+    /// The namespace of what `tu` declares at file scope, as C++ spells it.
+    pub fn file_namespace(self, tu: *TranslationUnit) -> [string] {
+        return self._ns_from(tu)
+    }
+
     /// The namespace N of `x`'s scope struct: the scope its members are
     /// qualified from (_home_dc), read off the extension itself, so a scope
     /// has a namespace even before a member is picked.

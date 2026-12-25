@@ -1276,6 +1276,8 @@ pub class FrontendAction {
                 tops.push(tsp.top_segment(tctx->tu))
             }
 
+            // the closure takes `tsets`
+            var sets = tsets.copy()
             Speller::decide_tops(
                 &tops,
                 fn (c: string) -> bool {
@@ -1288,6 +1290,45 @@ pub class FrontendAction {
                     return false
                 },
             )
+
+            // Which files a header may add a rival function to
+            // (TranslationUnit::cxx_rivals), asked here for the same reason. A
+            // later input's headers are not read yet, and what a C++ file
+            // declares ahead of a .k it includes is never seen: every file then.
+            // Without -finfer-purity only the library is marked
+            // (Speller::may_mark), and no class of a header is walked for it.
+            var asks = self._ci->invocation()->lang.infer_purity == 1
+            var rivals = asks
+                && (self._ci->kairo_only_input_count() > 1 || self._ci->kairo_feeds_includes())
+            for var k: usize = 0; asks && k < sets.size() && !rivals; ++k {
+                rivals = sets[k]->overloads_class_operator()
+            }
+
+            for var tf: u32 in self._graph {
+                var *tctx? = self._global_scope->get_context(tf)
+                if tctx == &null || tctx->tu == &null {
+                    continue
+                }
+
+                var *ttu = unwrap!(tctx->tu)
+                ttu->cxx_rivals = rivals
+                if !asks || rivals {
+                    continue
+                }
+
+                var tcg = CodegenContext(
+                    tctx,
+                    &null,
+                    unwrap!(self._ci->pp())->get_symbol_table(),
+                    self._global_scope->instances(),
+                )
+
+                var tsp = Speller(&tcg)
+                var ns  = tsp.file_namespace(ttu)
+                for var k: usize = 0; k < sets.size() && !ttu->cxx_rivals; ++k {
+                    ttu->cxx_rivals = sets[k]->opens_namespace(ns)
+                }
+            }
         }
 
         // Clang builtins, the fourth source of unqualified names. Here because

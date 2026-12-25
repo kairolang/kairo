@@ -308,8 +308,8 @@ fn main() -> i32 {
 // RUN: %t.exe | %FileCheck %s --check-prefixes=ALL,INFER
 // RUN: %kairo %s -finfer-purity -O2 -o %t.O2.exe --cache-dir %t.d/o2
 // RUN: %t.O2.exe | %FileCheck %s --check-prefixes=ALL,INFER
-// ALL-DAG: written=1
-// ALL-DAG: reads_global=1
+// INFER-DAG: written=1
+// INFER-DAG: reads_global=1
 // INFER-DAG: clean=1
 // INFER-DAG: calls_clean=1
 // INFER-DAG: literal_divisor=1
@@ -359,9 +359,11 @@ fn main() -> i32 {
 // ALL-DAG: closure=0
 // ALL-DAG: capturing=0
 
-// Without inference only a written promise has a level.
+// Without inference no function is marked.
 // RUN: %kairo %s -fno-infer-purity -o %t.off.exe --cache-dir %t.d/off
 // RUN: %t.off.exe | %FileCheck %s --check-prefixes=ALL,OFF
+// OFF-DAG: written=0
+// OFF-DAG: reads_global=0
 // OFF-DAG: clean=0
 // OFF-DAG: calls_clean=0
 // OFF-DAG: argument=0

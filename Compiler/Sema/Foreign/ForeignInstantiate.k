@@ -1360,6 +1360,33 @@ pub class ForeignInstantiate {
         return fd->isExternC() && fd->getExceptionSpecType() == clang::EST_None
     }
 
+    /// Whether the imported function `f` is one of the C library's that clang
+    /// knows by name (`abs`, `strlen`) and takes a fixed number of arguments.
+    /// Under the set lock, as decl_purity: the answer walks the redeclaration
+    /// chain.
+    pub static fn decl_c_library(f: *FunctionDecl?) -> bool {
+        var unsafe *cd = decl_clang(f)
+        if cd == &null {
+            return false
+        }
+
+        var unsafe *fd = llvm::dyn_cast_or_null<clang::FunctionDecl>(
+            unsafe (cd as unsafe *clang::Decl),
+        )
+
+        if fd == &null {
+            return false
+        }
+
+        var unsafe *hs = unsafe (decl_origin_set(f) as unsafe *HeaderSet)
+        if hs == &null {
+            return fd->isExternC() && !fd->isVariadic() && fd->getBuiltinID() != 0
+        }
+
+        var slock = kairo::std::LockGuard(*hs->sema_lock())
+        return fd->isExternC() && !fd->isVariadic() && fd->getBuiltinID() != 0
+    }
+
     /// The path that clang's own type printer would write for the instance
     /// `shell`, from the preferred_name attribute of its template
     /// (`cxx::std::string_view` for `basic_string_view<char>`), "" when the
