@@ -33,7 +33,10 @@ import API::Flavor::MinGW::MinGWArgs
 import API::Flavor::UEFI::UEFIArgs
 import API::Flavor::Wasm::WasmArgs
 import API::HostSystem::HostSystem
-import API::LLDRunner::LLDRunner
+import API::LLDRunner::{
+    LLDRun,
+    LLDRunner,
+}
 import API::LinkABI::{
     LinkABI,
     LinkedNames,
@@ -292,36 +295,6 @@ pub class Link {
 
         var is_link = tc.format == ObjectFormat::Coff && (tc.libc == "msvc" || tc.libc == "uefi")
         return if (is_link) => ("lld-link") else => "ld.lld"
-    }
-
-    /// The static libraries the link names other than as an input. None but
-    /// --force-load's when a raw linker word leaves open which file lld takes.
-    priv static fn _static_libs(const job: LinkJob, const tc: Toolchain) -> [string] {
-        var *o    = job.opts
-        var found = NamedFiles{}
-        if Link::_keeps_lookup(o->ld_flags) {
-            Link::_open(
-                o,
-                tc,
-                Link::_lib_words(o, tc),
-                Link::_starts_static(o, tc),
-                true,
-                &found,
-            )
-        } else if tc.format == ObjectFormat::MachO {
-            found.files = o->force_load.copy()
-        }
-
-        var libs: [string]
-        for const *p in found.files {
-            var is_archive = LinkText::ends_with(p->copy(), ".a")
-                || LinkText::ends_with(p->copy(), ".lib")
-            if is_archive && !(*p in job.objects) {
-                libs.push(p->copy())
-            }
-        }
-
-        return libs
     }
 
     /// Whether lld starts out passing over shared libraries. wasm-ld starts
@@ -705,14 +678,19 @@ pub class Link {
     /// one spelling for each switch between shared and static libraries and for
     /// each around whole archives, `-L`, `-l`, `-T` and `-framework=` joined to
     /// their value, `--whole=` before an archive that a flag of its own takes
-    /// whole, and no value that names no input.
+    /// whole, and no value that names no input. Nor a file in ELF's `binary`
+    /// format: lld copies its bytes, whatever they are.
     priv static fn _words(const flags: [string], const tc: Toolchain) -> [string] {
-        var out:  [string]
-        var held           = ""
-        var skip: usize    = 0
+        var out:   [string]
+        var held            = ""
+        var skip:  usize    = 0
+        var data            = false // the input format is `binary`
+        var format          = false // the next word names it
         for const *f in flags {
             if skip > 0 {
                 skip -= 1
+                data   = if (format) => (*f == "binary") else => data
+                format = false
                 continue
             }
 
@@ -720,6 +698,12 @@ pub class Link {
             if held.is_empty() {
                 skip = Link::_values(w, tc)
                 if skip > 0 {
+                    format = w in ["-b", "-format", "--format"]
+                    continue
+                }
+
+                if w.starts_with("--format=") || w.starts_with("-format=") {
+                    data = w.ends_with("=binary")
                     continue
                 }
 
@@ -771,7 +755,9 @@ pub class Link {
                 w = "-" + w
             }
 
-            out.push(w)
+            if !data || (w.starts_with("-") && !w.starts_with("-l")) {
+                out.push(w)
+            }
         }
 
         return out
@@ -902,6 +888,147 @@ pub class Link {
         return true
     }
 
+    /// Runs lld on `argv` for `job`. `unsure` is LinkABI::check's answer: with
+    /// one, an object that the link may leave out disagrees, and only lld knows
+    /// whether it takes it. This one link then lists the files, and the ones in
+    /// the list are compared after it. A refusal leaves no program, as a failed
+    /// link: the file at the output's path before it is gone too. The import
+    /// library and the PDB that lld wrote beside it stay.
+    pub static fn run_lld(const job:    LinkJob,
+                          @inout argv:  [string],
+                          const unsure: string,
+                          @inout msgs:  [LinkMessage]) -> LLDRun {
+        var flavor = LLDRunner::flavor_of(argv[0])
+        var coff = flavor == "link"
+            || (flavor == "gnu" && job.target->object_format_kind == ObjectFormat::Coff)
+        var hide = !unsure.is_empty() && Link::_list_files(&argv, flavor, coff)
+        var run  = LLDRunner::run(&argv, job.kld_path, job.out_of_process)
+        if !run.spawn_error.is_empty() || unsure.is_empty() {
+            return run
+        }
+
+        var errs  = LinkDiag::error_count(msgs)
+        var taken = Link::_files_taken(&run, coff, hide)
+        if !taken.is_empty() {
+            LinkABI::check_taken(job, taken, &msgs)
+        } else if run.ret == 0 {
+            // lld's words for the list are no interface. A program is not
+            // refused on a guess; a test for each flavor of lld fails when
+            // they change.
+            msgs.push(
+                LinkDiag::make(
+                    LinkSeverity::Warning,
+                    f"cannot read the linker's list of files, so this link is not checked for: {unsure}",
+                ),
+            )
+        }
+
+        if LinkDiag::error_count(msgs) != errs {
+            LinkFS::remove(job.efi_elf)
+            LinkFS::remove(job.output)
+        }
+
+        return run
+    }
+
+    /// Lists in `job` the files of `named` for LinkABI::check. One that a raw
+    /// linker word gives by its path is in the link as an input is.
+    pub static fn list_named(@inout job: LinkJob, const named: NamedFiles) {
+        for const *p in named.files {
+            if *p in job.objects {
+                continue
+            }
+
+            if *p in job.opts->ld_flags && !(*p in named.lazy) {
+                job.raw_files.push(p->copy())
+            } else {
+                job.named_files.push(p->copy())
+            }
+        }
+    }
+
+    /// Reads into `job` what LinkABI::check asks of a link that is given as the
+    /// linker's own words, those of `flavor` (LLDRunner::flavor_of): the output
+    /// and the files. No Toolchain is resolved: lld looks for a library only
+    /// where the words say.
+    pub static fn read_words(@inout job: LinkJob, const words: [string], const flavor: string) {
+        var coff = flavor == "link"
+        var tc   = Toolchain()
+        tc.format = ObjectFormat::Elf
+        if coff || (flavor == "gnu" && LLDRunner::names_pe_emulation(words)) {
+            tc.format = ObjectFormat::Coff
+            tc.libc   = if (coff) => ("msvc") else => "mingw"
+        } else if flavor == "darwin" {
+            tc.format = ObjectFormat::MachO
+        } else if flavor == "wasm" {
+            tc.format = ObjectFormat::Wasm
+        }
+
+        job.target->object_format_kind = tc.format
+        var mingw = tc.format == ObjectFormat::Coff && !coff
+        var kind  = ".exe" // of the file lld-link names after its first input
+        for var i: usize = 0; i < words.size(); ++i {
+            var w     = words[i].copy()
+            var lower = w.to_ascii_lower()
+            var value = if (i + 1 < words.size()) => (words[i + 1].copy()) else => ""
+            if coff
+                && (LinkText::starts_with(lower.copy(), "/out:")
+                    || LinkText::starts_with(lower.copy(), "-out:")) {
+                job.output = LinkText::slice(w, 5, w.size())
+            } else if coff && lower in ["/dll", "-dll"] {
+                kind = if (kind.is_empty()) => "" else => ".dll"
+            } else if coff
+                && (LinkText::slice(lower, 1, 5) == "def:"
+                    || LinkText::slice(lower, 1, 7) == "driver") {
+                kind = "" // a name of its own, or .sys: not guessed
+            } else if mingw && w in ["-out-implib", "-output-def"] {
+                ++i
+            } else if mingw && (w.starts_with("-out-implib=") || w.starts_with("-output-def=")) {
+                continue
+            } else if !coff && w in ["-o", "--output"] {
+                job.output = value.copy()
+                ++i
+            } else if LinkText::starts_with(w.copy(), "--output=") {
+                job.output = LinkText::slice(w, 9, w.size())
+            } else if flavor == "darwin" && w == "-arch" {
+                job.target->effective_triple = f"{value}-apple-macos"
+                ++i
+            } else if flavor == "darwin" && w == "-syslibroot" {
+                tc.sysroot = value.copy()
+                ++i
+            } else if LinkText::starts_with(w.copy(), "--sysroot=") {
+                tc.sysroot      = LinkText::slice(w, 10, w.size())
+                tc.pass_sysroot = true
+            } else if !coff && flavor != "darwin" && LinkText::starts_with(w.copy(), "-o") {
+                job.output = LinkText::slice(w, 2, w.size())
+            }
+        }
+
+        // lld's default
+        if job.output.is_empty() && mingw {
+            job.output = if ("-shared" in words || "--shared" in words) => ("a.dll") else => "a.exe"
+        } else if job.output.is_empty() && !coff {
+            job.output = "a.out"
+        }
+
+        job.opts->ld_flags = words.copy()
+        var named = NamedFiles{}
+        Link::_open(
+            job.opts,
+            tc,
+            [],
+            Link::_starts_static(job.opts, tc),
+            Link::_keeps_lookup(words),
+            &named,
+        )
+
+        if job.output.is_empty() && !kind.is_empty() && !named.files.is_empty() {
+            job.output = LinkFS::stem(named.files[0]) + kind
+        }
+
+        Link::list_named(&job, named)
+    }
+
     pub static fn execute(@inout job:  LinkJob,
                           @inout argv: [string],
                           @inout res:  LinkResult) -> bool {
@@ -922,7 +1049,7 @@ pub class Link {
         // The objects' ABI notes, before lld spends a link on objects that
         // cannot be combined (LinkABI).
         var errs_abi = LinkDiag::error_count(res.messages)
-        LinkABI::check(job, &res.messages)
+        var unsure   = LinkABI::check(job, &res.messages)
         if LinkDiag::error_count(res.messages) != errs_abi {
             return false
         }
@@ -940,7 +1067,8 @@ pub class Link {
             return false
         }
 
-        var run = LLDRunner::run(&argv, job.kld_path, job.out_of_process)
+        var errs0 = LinkDiag::error_count(res.messages)
+        var run   = Link::run_lld(job, &argv, unsure, &res.messages)
         if !run.spawn_error.is_empty() {
             res.messages.push(
                 LinkDiag::make(LinkSeverity::Fatal, run.spawn_error),
@@ -949,12 +1077,15 @@ pub class Link {
             return false
         }
 
-        res.ran         = true
-        res.in_process  = run.in_process
-        res.ret         = run.ret
-        res.stdout_text = run.stdout_text.copy()
+        res.ran        = true
+        res.in_process = run.in_process
+        res.ret        = run.ret
 
-        var errs0 = LinkDiag::error_count(res.messages)
+        // What run_lld found stands before lld's own errors, and beside them: a
+        // symbol that a failed link lacks can be one that the other ABI names
+        // differently.
+        var errs1 = LinkDiag::error_count(res.messages)
+        res.stdout_text = run.stdout_text.copy()
         if job.verbatim_stderr {
             res.stderr_text = run.stderr_text.copy()
         } else {
@@ -972,7 +1103,7 @@ pub class Link {
 
         // verbatim: lld's own error lines are in stderr_text, not messages,
         // so the failure still needs one message of its own
-        if run.ret != 0 && LinkDiag::error_count(res.messages) == errs0 {
+        if run.ret != 0 && LinkDiag::error_count(res.messages) == errs1 {
             var text = f"the linker exited with status {run.ret} without reporting an error"
             if job.verbatim_stderr && !LinkText::trim(run.stderr_text).is_empty() {
                 text = f"linker command failed with exit code {run.ret}"
@@ -1019,6 +1150,86 @@ pub class Link {
         }
 
         return res.ok
+    }
+
+    /// Adds to `argv` the flag that has its linker list each file it takes. False
+    /// when the command line has it: the list is then the caller's to see.
+    priv static fn _list_files(@inout argv: [string], const flavor: string, coff: bool) -> bool {
+        var flag            = "--trace"
+        var flags: [string] = ["--trace", "-trace", "-t"]
+        if coff {
+            // -Xlink= passes the MinGW driver, whose own prints a line more
+            flag  = if (flavor == "gnu") => ("-Xlink=-verbose") else => "-verbose"
+            flags = ["-verbose", "--verbose", "/verbose", "-xlink=-verbose"]
+        } else if flavor == "darwin" {
+            flag  = "-t"
+            flags = ["-t"]
+        }
+
+        for const *a in argv {
+            // lld-link reads its flags in any case; ELF's -T is no -t
+            var word = if (coff) => (a->to_ascii_lower()) else => a->copy()
+            if word in flags {
+                return false
+            }
+        }
+
+        argv.push(flag)
+        return true
+    }
+
+    /// The lines of `run`'s output that list the files the linker takes, for
+    /// LinkABI::check_taken; with `hide` they are taken out of the output. ELF's,
+    /// Mach-O's and wasm's lld prints a file to stdout, `lib.a` or `lib.a(x.o)`.
+    /// COFF's prints what it does to stderr, with its own name ahead and no
+    /// severity.
+    priv static fn _files_taken(@inout run: LLDRun, coff: bool, hide: bool) -> [string] {
+        var list: [string]
+        var rest           = ""
+        var text = if (coff) => (run.stderr_text.copy()) else => run.stdout_text.copy()
+        for *line in LinkText::split_lines(text) {
+            var listed = if (coff) => (LinkDiag::is_log(*line)) else => Link::_names_file(*line)
+            // of COFF's words the ones LinkABI::_taken reads
+            if listed && (!coff || ": Reading " in *line || ": Loaded " in *line) {
+                list.push(line->copy())
+            }
+
+            if !listed || !hide {
+                rest += *line
+                rest += "\n"
+            }
+        }
+
+        if coff {
+            run.stderr_text = rest
+        } else {
+            run.stdout_text = rest
+        }
+
+        return list
+    }
+
+    /// Whether `line` is the path of a file, or of an archive with a member's
+    /// name in parentheses after it.
+    priv static fn _names_file(const line: string) -> bool {
+        if LinkFS::is_file(line) {
+            return true
+        }
+
+        if !line.ends_with(")") {
+            return false
+        }
+
+        var at = LinkText::find(line, "(", 0)
+        while at < line.size() {
+            if LinkFS::is_file(LinkText::slice(line, 0, at)) {
+                return true
+            }
+
+            at = LinkText::find(line, "(", at + 1)
+        }
+
+        return false
     }
 
     /// After a link against the glibc floor: each host shared library that

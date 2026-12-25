@@ -92,7 +92,7 @@ pub class RunProgram {
             return ""
         }
 
-        var why = string(
+        var why = string::from_bytes_unchecked(
             unsafe ((emsg.data() as unsafe *const u8) as *const u8),
             emsg.size(),
         )

@@ -1679,7 +1679,7 @@ extend CompilerInstance {
                 && LinkText::find(m->text.copy(), "duplicate symbol: ", 0) < m->text.size()
                 && LinkText::find(m->text.copy(), sym.copy(), 0) < m->text.size()
             if !hit {
-                out.push(LinkDiag::make(m->severity, m->text))
+                out.push(std::move(*m))
                 continue
             }
 
@@ -1877,7 +1877,7 @@ extend CompilerInstance {
         var start = ResourceLayout::start_record_stem()
         for *obj in self._native_objs {
             if Path::stem_of(*obj) == start {
-                job.add_object(*obj)
+                job.add_built(*obj)
             }
         }
 
@@ -1885,18 +1885,20 @@ extend CompilerInstance {
         // objects go in reverse for one priority's to run in source order.
         for var i: usize = 0; i < kobjs.size(); ++i {
             var j = if (mingw) => (kobjs.size() - 1 - i) else => i
-            job.add_object(kobjs[j])
+            job.add_built(kobjs[j])
         }
 
         for *obj in self._native_objs {
             if Path::stem_of(*obj) != start {
-                job.add_object(*obj)
+                job.add_built(*obj)
             }
         }
 
         for *obj in self._link_inputs {
             job.add_object(*obj)
         }
+
+        Link::list_named(&job, self._named)
 
         // MinGW's driver takes lazy objects only as an archive. The Kairo
         // library comes with one.
@@ -1983,7 +1985,7 @@ extend CompilerInstance {
         }
     }
 
-    /// LinkMessage -> the L002 codes. Verbose and Debug only
+    /// LinkMessage -> the L002 codes, L008 for LinkABI's. Verbose and Debug only
     /// under -v. The first undefined symbol of a link that misses
     /// --kairo-lib (_misses_kairo_lib) names the flag, once per link.
     prot fn _report_link(self, const msgs: [LinkMessage]) {
@@ -1993,7 +1995,8 @@ extend CompilerInstance {
             if m->severity == LinkSeverity::Fatal {
                 self._diag->report(DiagID::L002F, m->text.copy()).emit()
             } else if m->severity == LinkSeverity::Error {
-                var b = self._diag->report(DiagID::L002E, m->text.copy())
+                var id = if (m->abi) => DiagID::L008E else => DiagID::L002E
+                var b  = self._diag->report(id, m->text.copy())
                 if !hinted && m->text.starts_with("undefined symbol") {
                     hinted = true
                     if self._misses_kairo_lib() {

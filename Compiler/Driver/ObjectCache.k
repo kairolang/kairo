@@ -70,6 +70,11 @@ ffi "c++" import "vector"
 
 import API::EnvNames::EnvNames
 import API::FS::*
+import API::LinkABI::{
+    KAIRO_ABI_NUMBER,
+    cache_record_abi_key,
+    cache_record_magic,
+}
 import Codegen::Backend::SemaAgreeReport::agree_text_whole
 import Driver::CacheFormat::{
     CACHE_SCHEMA,
@@ -111,12 +116,6 @@ import Support::Tuning::{
     CACHE_OBJECTS_MAX_BYTES,
     CACHE_PARTIAL_MAX_AGE_NS,
     CACHE_RECENT_STORE_NS,
-}
-
-/// The first line of every record: what objcache_record finds must start
-/// with it, or the section is not ours.
-fn cache_record_magic() -> string {
-    return "kairo-cache-record"
 }
 
 /// One cache entry (a file, or a directory when `tree`), for the size
@@ -666,6 +665,8 @@ pub class ObjectCache {
     }
 
     /// The record `key`'s object carries (Compiler/Spec/Incremental.md#keys-in-the-object).
+    /// The ABI number comes right after the schema: kld reads it there, and
+    /// takes a record without one for an object older than the number.
     pub fn record(self,
                   const key:      string,
                   const modname:  string,
@@ -673,6 +674,7 @@ pub class ObjectCache {
                   const stream:   string) -> string {
         var r = cache_record_magic() + "\n"
         r += f"schema {CACHE_SCHEMA}\n"
+        r += cache_record_abi_key() + f"{KAIRO_ABI_NUMBER}\n"
         r += "F " + self.f_hash + "\n"
         r += "O " + key + "\n"
         r += "module " + modname + "\n"

@@ -211,8 +211,9 @@ pub class HostSystem {
                 panic PkgConfigError { message: f"{prog_name} was not found on PATH" }
             }
 
-            prog = string(
-                unsafe ((found.get().c_str() as unsafe *const u8) as *const u8),
+            prog = string::from_bytes_unchecked(
+                unsafe ((found.get().data() as unsafe *const u8) as *const u8),
+                found.get().size(),
             )
         } else if !LinkFS::is_file(prog_name) {
             panic PkgConfigError { message: f"{prog_name} does not exist" }
@@ -869,7 +870,7 @@ pub class HostSystem {
         }
 
         // `d` is a file image, not text: copy the bytes, never a checked range.
-        return string(
+        return string::from_bytes_unchecked(
             unsafe (((unwrap!(d.data()) as unsafe *const u8) + (start as usize)) as *const u8),
             (p - start) as usize,
         )

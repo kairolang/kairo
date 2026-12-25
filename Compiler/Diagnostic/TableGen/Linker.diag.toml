@@ -187,3 +187,18 @@ group = "linker"
 
     rebuild the library, or check that the directory is writable.
     """
+
+[L008]
+brief = "objects built for different ABIs"
+group = "linker"
+
+    [L008.E]
+    explain = """
+    # objects built for different ABIs
+
+    two objects of the link cannot work together, because they were compiled for different ABIs. The Kairo compiler writes into each object what it must share with the others: the Kairo ABI number, whether its allocations go to the program's global allocator, and the LLVM version when it uses a calling convention such as `@preserve_most`. An object that names no Kairo ABI number comes from a compiler older than the number.
+
+    ## how to fix
+
+    rebuild the object the message names, with the compiler or the option it names. When it names a calling convention, rebuild both objects with one compiler. When it says to use the compiler that built an object, that compiler is newer than this one: compile the whole program with it, or rebuild the object with this one. A member of a static library is named `library(member)`: rebuild the library.
+    """

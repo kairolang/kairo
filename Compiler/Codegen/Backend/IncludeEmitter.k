@@ -96,6 +96,8 @@ pub class IncludedDecls {
     priv var _bodies: llvm::DenseSet<u64>
     /// #include lines already entered (system headers, ffi header sets).
     priv var _lines: [string]
+    /// Whether the host TU has its ABI number record (EmitIR::abi_host_number).
+    priv var _abi_number: bool = false
 
     fn IncludedDecls(self) { }
 
@@ -108,6 +110,14 @@ pub class IncludedDecls {
         self._scopes.clear()
         self._bodies.clear()
         self._lines.clear()
+        self._abi_number = false
+    }
+
+    /// True the first time the ABI number record is offered.
+    fn admit_abi_number(self) -> bool {
+        var first = !self._abi_number
+        self._abi_number = true
+        return first
     }
 
     /// `e`'s key in `_keys`: its instance or decl, with its tier in the low
@@ -526,6 +536,13 @@ pub class IncludeEmitter {
             Slice<const *FunctionDecl>(bodies.data(), bodies.size()),
             vars,
         )
+
+        // The host's object lays foo.k's types out and calls its functions, so
+        // it names the ABI it is built for as foo.o does. A Kairo TU compiled
+        // against the interface PCH writes its own (EmitIR::emit_tu).
+        if !program && seen->admit_abi_number() {
+            ir.abi_host_number(unwrap!(ctx->tu))
+        }
 
         for var i: usize = 0; i < sink->system_headers.size(); ++i {
             var l = "#include <" + sink->system_headers[i] + ">"

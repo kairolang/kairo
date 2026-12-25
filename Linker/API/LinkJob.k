@@ -35,6 +35,9 @@ pub class LinkJob {
     pub var target:  *TargetOptions
     pub var opts:    *LinkerOptions
     pub var objects: [string]       ///< objects and archives, link order
+    /// The ones of `objects` this run compiled; LinkABI::check names them
+    /// as the compiler's rather than by a temporary path.
+    pub var built: [string]
     /// Objects linked like archive members: only for what is still undefined
     /// (lld's --start-lib/--end-lib). The Kairo library (kairo --kairo-lib)
     /// is linked this way, so a run's own copy of builtin wins and an unused
@@ -83,6 +86,11 @@ pub class LinkJob {
     /// Files the plan wrote for lld to read (a generated linker script);
     /// removed once the link has run.
     pub var temp_files: [string]
+    /// Read before the link (LinkABI::check), and none of them in `objects`: the
+    /// files that raw linker words name by their paths, and every other one of
+    /// Link::named_files, which may not be in the link (Link::list_named).
+    pub var raw_files:   [string]
+    pub var named_files: [string]
     /// Filled by the plan, read after the link (Link::execute): the shared
     /// libraries this link takes from outside the sysroot, and the sysroot's
     /// glibc ("floor" mode only; "" otherwise), which their GLIBC_ version
@@ -113,6 +121,20 @@ pub class LinkJob {
         }
 
         self.objects.push(path.copy())
+    }
+
+    /// add_object of an object this run compiled.
+    pub fn add_built(self, const path: string) {
+        self.add_object(path)
+        self.built.push(path.copy())
+    }
+
+    /// The files that are in the link whatever it needs, an archive for the
+    /// members it takes.
+    fn given_files(const self) -> [string] {
+        var out = self.objects.copy()
+        out.append(self.raw_files.copy())
+        return out
     }
 
     /// Appends the inputs in link order: `objects`, then `lazies` between the
@@ -153,7 +175,7 @@ pub class LinkJob {
         var rest: [string] // from the first library with a runtime on
         for const *obj in self.objects {
             var ahead = if (rest.is_empty()) => (!(*obj in self.runtime_libs))
-                        else => LinkJob::_is_object(*obj)
+                        else => LinkJob::_holds_object(*obj)
             if ahead {
                 argv.push(obj->copy())
             } else {
@@ -181,7 +203,7 @@ pub class LinkJob {
     /// Whether the file at `path` is an object, by its content. An unreadable
     /// file counts as one: one of a plan (-###) is not built yet, and any other
     /// is lld's to report.
-    priv static fn _is_object(const path: string) -> bool {
+    priv static fn _holds_object(const path: string) -> bool {
         var mb = llvm::MemoryBuffer::getFile( // IsText, RequiresNullTerminator
             llvm::Twine(kairo::sref(path)),
             false,
@@ -213,11 +235,26 @@ pub class LinkJob {
             }
         }
 
+        return LinkJob::is_object(kind)
+    }
+
+    /// An object or bitcode: a file whose code the link completes.
+    pub static fn is_object(kind: llvm::file_magic::Impl) -> bool {
         return kind == llvm::file_magic::elf_relocatable
             || kind == llvm::file_magic::macho_object
             || kind == llvm::file_magic::coff_object
             || kind == llvm::file_magic::wasm_object
             || kind == llvm::file_magic::bitcode
+    }
+
+    /// A shared library, or a file that stands for one.
+    pub static fn is_shared(kind: llvm::file_magic::Impl) -> bool {
+        return kind == llvm::file_magic::elf_shared_object
+            || kind == llvm::file_magic::coff_import_library
+            || kind == llvm::file_magic::macho_dynamically_linked_shared_lib
+            || kind == llvm::file_magic::macho_dynamically_linked_shared_lib_stub
+            || kind == llvm::file_magic::tapi_file
+            || kind == llvm::file_magic::pecoff_executable
     }
 
     /// Bit i when `ref`, a file of `kind`, is a shared library that defines
@@ -229,11 +266,7 @@ pub class LinkJob {
         var elf   = kind == llvm::file_magic::elf_shared_object
         var dll   = kind == llvm::file_magic::pecoff_executable
         var table = elf || dll || kind == llvm::file_magic::macho_dynamically_linked_shared_lib
-        // a member of an import library and a .tbd list exports only
-        if !table
-            && kind != llvm::file_magic::tapi_file
-            && kind != llvm::file_magic::macho_dynamically_linked_shared_lib_stub
-            && kind != llvm::file_magic::coff_import_library {
+        if !LinkJob::is_shared(kind) {
             return 0
         }
 
@@ -246,6 +279,7 @@ pub class LinkJob {
             }
         }
 
+        // a member of an import library and a .tbd list exports only
         if !table || (held == 0 && !dll) {
             return held
         }

@@ -30,6 +30,7 @@ ffi "c++" import "llvm/Support/FileSystem.h"
 ffi "c++" import "llvm/Support/MemoryBuffer.h"
 ffi "c++" import "llvm/Support/xxhash.h"
 
+import API::LinkABI::is_cache_record_section
 import Native::Shims::kairo_build_id
 import std::c_char
 import std::env
@@ -222,9 +223,7 @@ pub fn objcache_record_bytes(bytes: llvm::StringRef) -> string {
             continue
         }
 
-        if name.get() != kairo::sref(".kairo.cache")
-            && name.get() != kairo::sref("__cache")
-            && name.get() != kairo::sref(".kcache") {
+        if !is_cache_record_section(name.get()) {
             continue
         }
 
@@ -234,7 +233,11 @@ pub fn objcache_record_bytes(bytes: llvm::StringRef) -> string {
             return ""
         }
 
-        return string(data.get())
+        // it names files, whose paths are any bytes
+        return string::from_bytes_unchecked(
+            unsafe ((data.get().data() as unsafe *const u8) as *const u8),
+            data.get().size(),
+        )
     }
 
     return ""

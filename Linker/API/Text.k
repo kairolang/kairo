@@ -25,7 +25,8 @@ pub class LinkText {
         return out
     }
 
-    /// `s` over [b, e), clamped. Empty when the range is.
+    /// `s` over [b, e), clamped. Empty when the range is. Bytes, not
+    /// characters: a path or a linker's message need not be UTF-8.
     pub static fn slice(const s: string, b: usize, e: usize) -> string {
         var end = e
         if end > s.size() {
@@ -36,7 +37,10 @@ pub class LinkText {
             return ""
         }
 
-        return s[b..end].copy()
+        return string::from_bytes_unchecked(
+            unsafe ((s.data() + b) as *const u8),
+            end - b,
+        )
     }
 
     pub static fn starts_with(s: string, p: string) -> bool {
