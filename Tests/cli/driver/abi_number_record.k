@@ -34,6 +34,12 @@ fn main() -> i32 {
 // RUN: %if sysroot-wasm32-wasi %{ env KAIRO_NO_CACHE=0 %kairo %s -c --target=wasm32-wasi -o %t.d/wasm.o --cache-dir %t.d/c4 %}
 // RUN: %if sysroot-wasm32-wasi %{ python3 %S/inputs/abi_records.py %t.d/wasm.o | %FileCheck %s --check-prefix=WASM %}
 // WASM: wasm.o: allocator records 1, number records 1 [{{[1-9][0-9]*}}], facts [5], cache records []
+// A shared library keeps the record of each object in it, also where the link
+// drops what nothing refers to, as -O2 does.
+// RUN: %if sysroot-x86_64-linux-gnu %{ printf 'pub fn one() -> i32 { return 1 }\n' > %t.d/lib.k %}
+// RUN: %if sysroot-x86_64-linux-gnu %{ %kairo %t.d/lib.k --shared --target=x86_64-linux-gnu -O2 -o %t.d/lib.so --cache-dir %t.d/c6 %}
+// RUN: %if sysroot-x86_64-linux-gnu %{ python3 %S/inputs/abi_records.py %t.d/lib.so | %FileCheck %s --check-prefix=SO %}
+// SO: lib.so: {{.*}} number records {{[1-9][0-9]*}} [
 // Bitcode has it as a global.
 // RUN: %kairo %s -c --emit llvm-ir -o %t.d/m.ll --cache-dir %t.d/c5
 // RUN: %FileCheck %s --check-prefix=IR --input-file=%t.d/m.ll --implicit-check-not='x i8] c"\7FKABI\03'

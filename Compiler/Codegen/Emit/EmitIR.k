@@ -770,6 +770,7 @@ pub class EmitIR {
             section,
             symbol,
             f"{ABI_NOTE_KIND_NUMBER}, {KAIRO_ABI_NUMBER}, {facts}",
+            retain: true,
         )
     }
 
@@ -785,15 +786,18 @@ pub class EmitIR {
 
     /// One ABI note record: the byte array `symbol` in the note's `section`,
     /// LinkABI's magic and then `payload`, the kind and what follows it as
-    /// the text of a C++ initializer.
+    /// the text of a C++ initializer. `retain`: a linked file keeps it too;
+    /// `used` alone does not hold it against an ELF link's --gc-sections.
     priv fn _abi_record(self,
                         tu:            *TranslationUnit,
                         const section: string,
                         const symbol:  string,
-                        const payload: string) {
+                        const payload: string,
+                        retain:        bool = false) {
+        var keep = if (retain) => "gnu::used, gnu::retain" else => "gnu::used"
         self._cg->out()->spell(
             tu_start_range(self._cg->ctx->sm, tu->fid),
-            "[[gnu::used, gnu::section(\"" + section + "\")]] static const unsigned char " + symbol + "[] = { " + self._abi_magic_cxx() + payload + " };",
+            "[[" + keep + ", gnu::section(\"" + section + "\")]] static const unsigned char " + symbol + "[] = { " + self._abi_magic_cxx() + payload + " };",
         )
 
         self._cg->out()->brk()

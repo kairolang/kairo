@@ -61,8 +61,9 @@ fn musl_cflags_auto() -> [string] {
     var v: [string]
     v.push("-pipe")
     v.push("-fomit-frame-pointer")
-    v.push("-fno-unwind-tables")
-    v.push("-fno-asynchronous-unwind-tables")
+    // A backtrace from a signal handler steps through an interrupted libc
+    // function written in C, at any instruction of it.
+    v.push("-fasynchronous-unwind-tables")
     v.push("-ffunction-sections")
     v.push("-fdata-sections")
     v.push("-Wno-pointer-to-int-cast")
@@ -204,6 +205,22 @@ pub class MuslProvider derives SysrootProvider {
 
         for *f in ctx->recipe.list("libc", "cflags") {
             base.push(f->copy())
+        }
+
+        // A 32-bit Arm unwind table names libunwind's personality routine. A
+        // strong reference pulls libunwind into every static program, and a
+        // dynamic libc would leave it undefined.
+        if ma == "arm" {
+            var weak = obj.copy() + "/src/internal/unwind_weak.h"
+            if !LinkFS::write(
+                weak,
+                "#ifndef __ASSEMBLER__\n__asm__(\x22.weak __aeabi_unwind_cpp_pr0\x22);\n__asm__(\x22.weak __aeabi_unwind_cpp_pr1\x22);\n#endif\n",
+            ) {
+                return out.fail(f"cannot write {weak}", "")
+            }
+
+            base.push("-include")
+            base.push(weak)
         }
 
         var logs = ctx->log_dir.copy() + "/cc"

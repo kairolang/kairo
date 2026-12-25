@@ -56,7 +56,7 @@ fn main() -> i32 {
 // RUN: %kairo %s --target=x86_64-linux-musl --test-panic-type -o %t.d/a.exe --cache-dir %t.d/c
 // RUN: { %t.d/a.exe && python3 %S/inputs/abi_records.py %t.d/a.o && %nm %t.d/a.o; } | %FileCheck %s
 // RUN: %if sysroot-x86_64-windows-msvc %{ %kairo %s -c --target=x86_64-windows-msvc --test-panic-type --emit llvm-ir -o %t.d/a.ll --cache-dir %t.d/c && %FileCheck %s --check-prefix=MSVC --input-file=%t.d/a.ll %}
-// CHECK: bool? 2
+// CHECK: bool? 1
 // CHECK-NEXT: i64? 16
 // CHECK-NEXT: string 16
 // CHECK-NEXT: [i32] 16

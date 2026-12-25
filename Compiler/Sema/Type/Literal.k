@@ -2277,17 +2277,6 @@ pub class <T: type> LiteralTyping {
                 )
             }
 
-            // these two write their own text, which has no fixed notation
-            if type_ch == ('f' as u8) && (kind == FormatKind::F256 || kind == FormatKind::F512) {
-                return self._spec_error(
-                    n,
-                    at,
-                    spelled,
-                    t,
-                    "'f' does not apply to 'f256' or 'f512', which have no fixed notation; 'e' writes an exponent",
-                )
-            }
-
             if (flags & (FMT_ALT as u64)) != 0 {
                 return self._spec_error(
                     n,

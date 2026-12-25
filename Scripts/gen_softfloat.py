@@ -194,7 +194,7 @@ pub class @C@ {
     }
 
     /// |self| as text into out[0..cap) (rt/fmt.h's contract: conv 'g',
-    /// 'e' or 'E', prec < 0 for the shortest round-trip digits); returns the
+    /// 'e', 'E' or 'f', prec < 0 for the shortest round-trip digits); returns the
     /// bytes written. The sign is the caller's (fmt_put_).
     pub fn format_into_(const self, out: unsafe *u8, cap: usize, prec: i32, conv: u8) -> i32 {
         return sf_format_bits(@C@::fmt_(), self.bits@ASW@, out, cap, prec, conv)
@@ -203,14 +203,17 @@ pub class @C@ {
     /// Appends self to `b` as an f-string hole, keeping the sign of -0.0 (a NaN prints as nan whatever its sign): what
     /// `{x}` on an `@F@` lowers to (`x.fmt_put_(&buf, spec)`, a method on the value: a put on
     /// FmtBuf would have to name the type). Precision, width, fill and alignment come from `spec`;
-    /// the `e` base selects exponent form, `E` with the upper flag. The shortest form has at
-    /// most @RT@ significant digits; a precision gives at most 600.
+    /// the `e` base selects exponent form, `E` with the upper flag, and `f` fixed notation. The
+    /// shortest form has at most @RT@ significant digits; a precision gives at most 600, and
+    /// `f` writes zeros in the places past them.
     pub fn fmt_put_(const self, b: *FmtBuf, spec: u64) {
         var prec = FmtBuf::prec_(spec)
         var digits: usize = (if prec >= 0 => prec as usize else => 0) + 2 * (sf_rt_digits(@C@::fmt_()) as usize) + 24
+        var conv = FmtBuf::conv_(spec)
+        if conv == 102 { digits += sf_fixed_room(@C@::fmt_(), self.bits@ASW@) }
         var slot = b->number_slot_(spec, digits)
         var n: i32 = 0
-        unsafe { n = self.format_into_(unsafe &b->data[slot], digits, prec as i32, FmtBuf::conv_(spec)) }
+        unsafe { n = self.format_into_(unsafe &b->data[slot], digits, prec as i32, conv) }
         b->number_at_(slot, n as usize, (self.bits >> @TOPBIT@) != 0, spec)
     }
 
