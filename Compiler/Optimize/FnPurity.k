@@ -110,6 +110,16 @@
 ///     verdict: a new node kind is added here and to the function named, and
 ///     a function that answers "known" at its end is wrong.
 ///
+///     A node that names no function is no proof that none runs when an
+///     operand's type comes from C++, whether it is written by its own name
+///     or an alias's: overload resolution may choose a template the tree does
+///     not show. So a copy, a move, an assignment and an end of a C++ class,
+///     alone or inside a Kairo type, are known only when clang's lookup found
+///     the trivial member (_owns), the operators of a C++ enum are not known
+///     without the function called (_builtin), and neither is `&` of either
+///     (_own_address). A call, and an operator of a C++ class, name the
+///     function overload resolution chose, templates among the candidates.
+///
 ///       every expression   its kind (_known_expr); its type holds no
 ///                          volatile memory at any depth (_holds_volatile).
 ///       literals           nothing more; an f-string is refused
@@ -131,14 +141,15 @@
 ///                          a fixed array or a lane vector; both operands;
 ///                          the pointee; the element's type.
 ///       a unary operator   the function called, else the operand is
-///                          _simple; `*` a pointer; `&` an operand with no
+///                          _builtin; `*` a pointer; `&` an operand with no
 ///                          `operator&` of its own or of a base
 ///                          (_own_address); `++`, `--` a write.
-///       a binary operator  the function called, else both operands _simple;
-///                          a divisor by its value in its own type.
-///       an assignment      the function called, else for `=` that the C++
-///                          class takes its own type, for the others both
-///                          sides _simple; the target (_write).
+///       a binary operator  the function called, else both operands
+///                          _builtin; a divisor by its value in its own type.
+///       an assignment      the function called, else for `=` that the value
+///                          is only its bytes (_owns) and a C++ class takes
+///                          its own type, for the others both sides _builtin;
+///                          the target (_write).
 ///       a cast             the function or constructor called, else that it
 ///                          is the operand itself, a nullable around it or
 ///                          between two _simple types; that it marks no
@@ -149,14 +160,17 @@
 ///                          one; that function's own verdict; clang's for
 ///                          the C++ specialization selected; every parameter
 ///                          has its argument (_placed_copies); every
-///                          argument's copy; the value and the place it
+///                          argument's copy, unless the parameter is passed by
+///                          reference (_arg_copy); the value and the place it
 ///                          gives (_made, _through).
 ///       a value built      its type is known; every constructor, base and
 ///                          field initializer that runs, each by its own
 ///                          verdict or its constant (_run_defaults,
 ///                          _default); a constructor with a parameter is
 ///                          not known.
-///       `if` as a value    every condition _simple; the arms.
+///       `if` as a value    every condition _simple; the arms; that the value
+///                          is only its bytes.
+///       a block as a value its statements; that the value is only its bytes.
 ///       a statement        its kind, a condition _simple, and that a
 ///                          value it discards is only its bytes
 ///                          (_known_stmt).
@@ -372,6 +386,7 @@ import AST::OperatorFacts::OperatorFacts
 import AST::ParamMode::ParamMode
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Codegen::Spell::Spell::Speller
+import Codegen::Spell::Types::ParamPass
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
 import Native::ClangPurity::{
@@ -1631,8 +1646,10 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
                  ExprKind::AlignOfExpr,          ExprKind::OffsetOfExpr,
                  ExprKind::TypeTraitExpr,        ExprKind::UnsafeExpr,
                  ExprKind::PackExpansionExpr,    ExprKind::ParenExpr,
-                 ExprKind::NamedArgExpr,         ExprKind::StmtExpr {
+                 ExprKind::NamedArgExpr {
                 return true
+            } case ExprKind::StmtExpr {
+                return !self._owns(n->type_)
             } case ExprKind::InitListExpr {
                 return n->type_ != &null && !self._cxx_record(n->type_)
             } case ExprKind::ImplicitBoundaryCastExpr {
@@ -1666,7 +1683,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
                     }
                 }
 
-                return self._simple(self._expr_type(c->condition))
+                return self._simple(self._expr_type(c->condition)) && !self._owns(n->type_)
             } default {
                 return false
             }
@@ -1687,9 +1704,9 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             && self._known_expr(n)
     }
 
-    /// A value a built-in operator takes: a number, a `bool`, a `char`, a
-    /// plain enum, a lane vector or a pointer. On any other type an operator
-    /// is a function somebody wrote.
+    /// A value of a type no class is part of: a number, a `bool`, a `char`,
+    /// a plain enum, a lane vector or a pointer. A condition on one, and a
+    /// conversion between two, are built in: C++ lets nobody overload either.
     priv fn _simple(self, t: *Type?) -> bool {
         var *v? = self._tu.object_of(t)
         return v != &null
@@ -1698,6 +1715,14 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
                 || self._tu.is_nullptr_t(v)
                 || as_lane(v) != &null
                 || plain_enum_of(v) != &null)
+    }
+
+    /// A value whose operators are the built-in ones: _simple, and no enum C
+    /// or C++ declares. C++ code may overload the operators of such an enum,
+    /// by a template too, and the node names none.
+    priv fn _builtin(self, t: *Type?) -> bool {
+        var *en? = plain_enum_of(self._tu.object_of(t))
+        return self._simple(t) && (en == &null || !decl_is_imported(en))
     }
 
     priv fn _known_unary(self, u: *Expressions::UnaryOperatorExpr) -> bool {
@@ -1714,7 +1739,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             } case TokenKind::OpPlusPlus, TokenKind::OpMinusMinus, TokenKind::OpPlus,
                    TokenKind::OpMinus,    TokenKind::OpTilde,      TokenKind::KwCompl,
                    TokenKind::OpExclaim,  TokenKind::KwNot,        TokenKind::OpQuestion {
-                return self._simple(t)
+                return self._builtin(t)
             } default {
                 return false
             }
@@ -1730,9 +1755,8 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             return false
         }
 
-        var *en? = plain_enum_of(v)
-        if en != &null {
-            return !decl_is_imported(en)
+        if plain_enum_of(v) != &null {
+            return self._builtin(v)
         }
 
         var *d? = self._tu.record_decl(v)
@@ -1779,12 +1803,12 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
                  TokenKind::OpLess,         TokenKind::OpLessEqual,        TokenKind::OpGreater,
                  TokenKind::OpGreaterEqual, TokenKind::OpLessEqualGreater, TokenKind::OpAmpAmp,
                  TokenKind::KwAnd,          TokenKind::OpPipePipe,         TokenKind::KwOr {
-                return self._simple(self._expr_type(b->lhs))
-                    && self._simple(self._expr_type(b->rhs))
+                return self._builtin(self._expr_type(b->lhs))
+                    && self._builtin(self._expr_type(b->rhs))
             } default {
                 return self._arithmetic(b->op_token.kind)
-                    && self._simple(self._expr_type(b->lhs))
-                    && self._simple(self._expr_type(b->rhs))
+                    && self._builtin(self._expr_type(b->lhs))
+                    && self._builtin(self._expr_type(b->rhs))
             }
         }
     }
@@ -1823,8 +1847,8 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         }
 
         return self._arithmetic(OperatorFacts::compound_base(a->op_token.kind))
-            && self._simple(self._expr_type(a->lhs))
-            && self._simple(self._expr_type(a->rhs))
+            && self._builtin(self._expr_type(a->lhs))
+            && self._builtin(self._expr_type(a->rhs))
     }
 
     /// A conversion with a function behind it is that call. The others give
@@ -3093,9 +3117,12 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             && is_cxx_ref_canonical(unwrap!(fd->type_)->canonical)
     }
 
-    /// A value of `t` is more than its bytes: its copy or its destructor
-    /// runs code (a string, a vector, a record holding one, a type that
-    /// depends on a generic parameter and so may be either).
+    /// A value of `t` is more than its bytes: its copy, its assignment or its
+    /// destructor runs code (a string, a vector, a record holding one, a type
+    /// that depends on a generic parameter and so may be either). Every place
+    /// that copies, moves, assigns or ends a value asks this one function. A
+    /// silent walk also takes it of a type whose copy may be a constructor
+    /// template's to make (LifecycleFacts::plain_transfer).
     priv fn _owns(self, t: *Type?) -> bool {
         if t == &null {
             return false
@@ -3111,14 +3138,15 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         }
 
         var *lc = lifecycle_of(self.sc)
-        if self._tu.is_tuple(c) {
-            var tf = lc->facts_of_type_concrete(c, "FnPurityCheck")
-            return tf.trivial_dtor != LifecycleTri::Yes
-                || tf.trivially_copyable != LifecycleTri::Yes
-        }
+        var f = if self._tu.is_tuple(c) => lc->facts_of_type_concrete(
+                    c,
+                    "FnPurityCheck",
+                )
+                else => lc->facts_of_type(c)
 
-        var f = lc->facts_of_type(c)
-        return f.trivial_dtor != LifecycleTri::Yes || f.trivially_copyable != LifecycleTri::Yes
+        return f.trivial_dtor != LifecycleTri::Yes
+            || f.trivially_copyable != LifecycleTri::Yes
+            || self._silent() && f.plain_transfer != LifecycleTri::Yes
     }
 
     /// `e` makes a new value: one that owns memory breaks both promises.
@@ -3179,7 +3207,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
                 continue
             }
 
-            self._arg_copy(p, *n->args.get(ai as usize))
+            self._arg_copy(f, p, *n->args.get(ai as usize))
         }
     }
 
@@ -3207,24 +3235,34 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             var j    = if recv => i + 1 else => i
             var *arg = *n->args.get(i)
             if !pack && j < f->params.size() {
-                self._arg_copy(f->params[j], arg)
+                self._arg_copy(f, f->params[j], arg)
             } else if self._owns(self._expr_type(arg)) {
                 self._fail = true
             }
         }
     }
 
-    /// `arg` is handed to `p`. A silent walk takes every value of an owning
-    /// type for a copy: one made here has failed it already.
-    priv fn _arg_copy(self, p: *ParamDecl, arg: *Expr?) {
+    /// `arg` is handed to `p` of `f`. A `const` one the backend passes by
+    /// reference (Speller::decl_param_pass) is not copied; the `const` alone
+    /// does not make it one, and C++ copies a `const T` argument like any
+    /// other. A silent walk takes every value of an owning type for a copy:
+    /// one made here has failed it already.
+    priv fn _arg_copy(self, f: *FunctionDecl, p: *ParamDecl, arg: *Expr?) {
         var *a? = self._tu.strip_parens(arg)
-        if a == &null {
+        if a == &null || p->type_ == &null {
             self._unknown()
             return
         }
 
-        if p->is_const || p->mode != ParamMode::Value {
+        if p->mode != ParamMode::Value {
             return
+        }
+
+        if p->is_const {
+            var pass = Speller::decl_param_pass(p, f)
+            if pass == ParamPass::ConstRef || pass == ParamPass::TypeParamRef {
+                return
+            }
         }
 
         if self._silent() {
@@ -3292,7 +3330,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             }
 
             if !p->is_self {
-                self._arg_copy(p, next)
+                self._arg_copy(unwrap!(f), p, next)
             }
 
             next = last
@@ -3394,7 +3432,8 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         return if s->member_spec_of != &null => &null else => s
     }
 
-    /// `f` is a method of a generic record that has specializations, called
+    /// `f` is a method of a record that is, or is nested in, a generic one
+    /// with specializations, called
     /// where the record's arguments may be a generic body's own: the
     /// instance decides which record, and so which method, it is.
     priv fn _owner_varies(self, f: *FunctionDecl) -> bool {
@@ -3404,13 +3443,17 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             return false
         }
 
-        var *o? = unwrap!(f->semantic_dc)->owner_decl()
-        if o == &null || decl_generic_params(o).size() == 0 {
-            return false
+        var specs: [*Decl]
+        var *dc?           = f->semantic_dc
+        while dc != &null {
+            var *o? = unwrap!(dc)->owner_decl()
+            if o != &null {
+                self.sc->instances->specs_of(representative(o), &specs)
+            }
+
+            dc = unwrap!(dc)->parent_context()
         }
 
-        var specs: [*Decl]
-        self.sc->instances->specs_of(representative(o), &specs)
         return !specs.is_empty()
     }
 

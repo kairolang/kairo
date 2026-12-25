@@ -2573,6 +2573,7 @@ pub class DeclImport {
             lay.polymorphic          = cxx_v->isPolymorphic()
             lay.abstract_            = cxx_v->isAbstract()
             lay.trivially_copyable   = cxx_v->isTriviallyCopyable()
+            lay.plain_transfer       = self._plain_transfer(cxx_v)
             lay.trivial_dtor         = cxx_v->hasTrivialDestructor()
             lay.trivial_default_ctor = cxx_v->hasTrivialDefaultConstructor()
             lay.no_default_ctor      = self._no_default_ctor(cxx_v)
@@ -2598,6 +2599,7 @@ pub class DeclImport {
             lay.trivial_for_calls = lay.trivial_for_calls || cxx_v->hasAttr<clang::TrivialABIAttr>()
         } else {
             lay.trivially_copyable   = true
+            lay.plain_transfer       = true
             lay.trivial_dtor         = true
             lay.trivial_default_ctor = true
             lay.trivial_for_calls    = true
@@ -2680,6 +2682,62 @@ pub class DeclImport {
                         )
 
         return if (hidden) => self._hidden_member(m) else => self._unusable_member(m, false)
+    }
+
+    /// ForeignLayout::plain_transfer. Only a member template, the class's own
+    /// or one a using-declaration names, can take the place of a trivial
+    /// member, so a class with neither is not asked about. Quiet, as
+    /// _empty_list_init is: a lookup may instantiate a member template.
+    priv fn _plain_transfer(self, rd: unsafe *clang::CXXRecordDecl) -> bool {
+        if !rd->isTriviallyCopyable() {
+            return false
+        }
+
+        var open = false
+        for m in rd->decls() {
+            open = open
+                || llvm::isa<clang::FunctionTemplateDecl>(m)
+                || llvm::isa<clang::UsingDecl>(m)
+        }
+
+        if !open {
+            return true
+        }
+
+        var unsafe *hs = self._set
+        if hs == &null || hs->sema() == &null {
+            return false
+        }
+
+        var        slock  = kairo::std::LockGuard(*hs->sema_lock())
+        var unsafe *cs    = hs->sema()
+        var        *diags = &cs->getDiagnostics()
+        var        was    = diags->getSuppressAllDiagnostics()
+        diags->setSuppressAllDiagnostics(true)
+        var trap  = clang::DiagnosticErrorTrap(&*diags)
+        var konst = (clang::Qualifiers::Const as u64) as u32
+        var ok = self._plain_member(cs->LookupCopyingConstructor(rd, 0))
+            && self._plain_member(cs->LookupCopyingConstructor(rd, konst))
+            && self._plain_member(cs->LookupMovingConstructor(rd, 0))
+            && self._plain_member(cs->LookupCopyingAssignment(rd, 0, false, 0))
+            && self._plain_member(
+                cs->LookupCopyingAssignment(rd, konst, false, 0),
+            )
+            && self._plain_member(cs->LookupMovingAssignment(rd, 0, false, 0))
+        diags->setSuppressAllDiagnostics(was)
+        return ok && !trap.hasErrorOccurred()
+    }
+
+    /// The special member clang's lookup picked runs no code, or is deleted
+    /// and so runs nowhere. `T b = a` passes an explicit constructor over,
+    /// which the lookup does not.
+    priv fn _plain_member(self, m: unsafe *clang::CXXMethodDecl) -> bool {
+        if m == &null {
+            return false
+        }
+
+        var unsafe *c = llvm::dyn_cast<clang::CXXConstructorDecl>(m)
+        return (m->isDeleted() || m->isTrivial()) && (c == &null || !c->isExplicit())
     }
 
     /// ForeignLayout::no_dtor, or with `hidden` hidden_dtor. clang's own

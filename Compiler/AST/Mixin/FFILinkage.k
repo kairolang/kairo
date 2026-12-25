@@ -41,13 +41,20 @@ pub enum LinkageKind derives u8 {
 /// ClassLifecycle (polymorphism and triviality of an imported record) and
 /// EnumLayoutLowering (its size and alignment).
 pub class ForeignLayout {
-    pub var known:                bool = false ///< false: dependent or incomplete; nothing below is valid.
-    pub var size_bytes:           u64  = 0
-    pub var align_bytes:          u64  = 0
-    pub var has_vfptr:            bool = false
-    pub var polymorphic:          bool = false
-    pub var abstract_:            bool = false
-    pub var trivially_copyable:   bool = false
+    pub var known:              bool = false ///< false: dependent or incomplete; nothing below is valid.
+    pub var size_bytes:         u64  = 0
+    pub var align_bytes:        u64  = 0
+    pub var has_vfptr:          bool = false
+    pub var polymorphic:        bool = false
+    pub var abstract_:          bool = false
+    pub var trivially_copyable: bool = false
+    /// Every copy, move and assignment of one object from another of its
+    /// type is the trivial one, by clang's own overload resolution: a
+    /// trivially copyable class may still have a constructor or `operator=`
+    /// template that takes an lvalue or an rvalue of it before the trivial
+    /// member does. True for a C record; false when no clang Sema could be
+    /// asked about a class with such a template.
+    pub var plain_transfer:       bool = false
     pub var trivial_dtor:         bool = false
     pub var trivial_default_ctor: bool = false
     /// Certainly not default-constructible: clang's default-constructor

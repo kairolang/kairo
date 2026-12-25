@@ -52,12 +52,24 @@ pub fn clang_decl_purity(decl: unsafe *const void) -> u8 {
     // member lookup sees both.
     var unsafe *chain = unsafe (fd as unsafe *const clang::Redeclarable<clang::FunctionDecl>)
     var        pure   = false
+    // An explicit specialization of a member of a class template has a body
+    // of its own. clang keeps the template's attributes on the declaration it
+    // instantiated in the class, and those say nothing of that body: only one
+    // written on the specialization does.
+    var own = fd->getMemberSpecializationInfo() != &null
+        && fd->getTemplateSpecializationKind() == clang::TSK_ExplicitSpecialization
     for r in chain->redecls() {
-        if r->hasAttr<clang::ConstAttr>() {
+        if own && !r->isOutOfLine() {
+            continue
+        }
+
+        var unsafe *c = r->getAttr<clang::ConstAttr>()
+        if c != &null && !(own && c->isInherited()) {
             return 1
         }
 
-        if r->hasAttr<clang::PureAttr>() {
+        var unsafe *p = r->getAttr<clang::PureAttr>()
+        if p != &null && !(own && p->isInherited()) {
             pure = true
         }
     }
