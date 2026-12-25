@@ -10,6 +10,7 @@ inline int limit = 4;
 
 inline thread_local int counted = event();
 inline thread_local int constant = 3;
+inline int &alias = limit;
 
 struct Pair {
     int v = 2;

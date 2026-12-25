@@ -18,7 +18,8 @@
 ///
 ///     A body that breaks the promise therefore miscompiles silently, so the
 ///     promise is checked here, in the Kairo body, where the user can be
-///     pointed at the offending line. Every rule is SC200E. The rules are
+///     pointed at the offending line. Every rule is SC200E or, where
+///     rule_code's table says so, SC200W and no mark. The rules are
 ///     the attributes' contract, one by one (Compiler/Spec/SemanticChecks.md
 ///     "FnPurityCheck" has the list with the reasons):
 ///
@@ -114,13 +115,11 @@
 ///     is overridden without a word (_in_polymorphic).
 ///
 ///     A callee counts as read only when it is certain that its body runs.
-///     In a generic body that takes more than the list: C++ resolves an
-///     operation again for each instance when anything in it depends on a
-///     parameter, so a call, an operator, a conversion, a construction, a
-///     copy or the end of a value is known only when no type in it, of an
-///     operand, a step or the result, mentions a parameter of the scope or a
-///     record that does, when no name in it is a generic type's, and the
-///     function it names is not generic itself (_varies, _served).
+///     So a generic function and a member of a generic type get no mark,
+///     whatever the body says (_certain): C++ resolves its operations again
+///     for each instance, and a specialization, which may stand in any file,
+///     runs another body under the pattern's mark. A call of one is known
+///     only when its arguments name a specialization (_served).
 ///
 ///     A node that names no function is no proof that none runs when an
 ///     operand's type comes from C++, whether it is written by its own name
@@ -166,15 +165,15 @@
 ///                          is the operand itself, a nullable around it or
 ///                          between two _simple types; that it marks no
 ///                          moved-from local.
-///       a call             that it is certain which body runs (_served): the
-///                          specialization its arguments choose, or none
-///                          when several may, a file out of reach writes
-///                          one, a class may override it, or it is a C/C++
-///                          function, which another header may overload or
-///                          specialize, unless it is clang's builtin or the C
-///                          library's (_c_library_call), or a header opens
-///                          the C++ namespace of the function's file
-///                          (_rivalled); that function's own verdict, or
+///       a call             that it is certain which body runs (_served): a
+///                          function that is not generic, or the
+///                          specialization its arguments name, but none a
+///                          class may override, no C/C++ function, which
+///                          another header may overload or specialize, unless
+///                          it is clang's builtin or the C library's
+///                          (_c_library_call), and none of a file whose C++
+///                          namespace a header opens (_rivalled); that
+///                          function's own verdict, or
 ///                          clang's; every parameter has its argument
 ///                          (_placed_copies); every argument's copy, unless the parameter is passed by
 ///                          reference (_arg_copy); the value and the place it
@@ -316,7 +315,6 @@ import AST::DeclFacts::{
     param_is_plain_value,
     peel_ref,
     plain_enum_of,
-    representative,
     tu_of,
     type_may_be_destructive,
     value_param_rule,
@@ -371,7 +369,6 @@ import AST::Node::Declarations::{
     PurityProof,
     SpecKind,
     TransferKind,
-    TypeAliasDecl,
     VariableDecl,
 }
 import AST::Node::Expressions
@@ -443,6 +440,64 @@ pub enum PurityWalk derives u8 {
     Prove,     ///< a silent walk that records the body's unbounded loops and its callees (settle).
 }
 
+/// Which rule of a written promise a body breaks (rule_code).
+pub enum PurityRule derives u8 {
+    Always = 0, ///< a rule with no row of its own.
+    Construct, ///< a constructor that no call shows: a local's, a field's, an element's, a base's.
+    FieldDefault,   ///< the initializer of a field that a construction leaves out.
+    Specialization, ///< a specialization that answers the call and promises nothing.
+    CxxDefault,     ///< the default of a C++ parameter.
+    ThreadUse,      ///< a `thread` variable whose initializer runs at its first use.
+    StaticLocal,    ///< a `static` or `thread` local whose initializer is no constant.
+    Volatile,       ///< a part of a volatile object, a volatile parameter, `->` to a volatile.
+    Assign,         ///< the assignment of a value of an owning type.
+    GivenRead,      ///< in a const fn, a read of the place a call or a user `op []` gives.
+    Operand,        ///< the copy of an operand of a user operator or a conversion.
+    Copy,           ///< the copy of an argument that is a place, and no name, path or element.
+    GivenWrite,     ///< a write to the place a call or a user `op []` gives.
+}
+
+/// The table of the rules: SC200E where breaking one is an error, SC200W where
+/// it is a warning. The function that gets the warning keeps its promise for
+/// its callers, and neither it nor a caller gets a mark
+/// (FunctionDecl::purity_withheld). A function that promised nothing is
+/// inferred by the same table.
+priv fn rule_code(r: PurityRule) -> DiagID {
+    match r {
+        case PurityRule::Always {
+            return DiagID::SC200E
+        } case PurityRule::Construct {
+            return DiagID::SC200W
+        } case PurityRule::FieldDefault {
+            return DiagID::SC200W
+        } case PurityRule::Specialization {
+            return DiagID::SC200W
+        } case PurityRule::CxxDefault {
+            return DiagID::SC200E
+        } case PurityRule::ThreadUse {
+            return DiagID::SC200W
+        } case PurityRule::StaticLocal {
+            return DiagID::SC200W
+        } case PurityRule::Volatile {
+            return DiagID::SC200W
+        } case PurityRule::Assign {
+            return DiagID::SC200W
+        } case PurityRule::GivenRead {
+            return DiagID::SC200W
+        } case PurityRule::Operand {
+            return DiagID::SC200E
+        } case PurityRule::Copy {
+            return DiagID::SC200E
+        } case PurityRule::GivenWrite {
+            return DiagID::SC200E
+        }
+    }
+}
+
+priv fn rule_refuses(r: PurityRule) -> bool {
+    return rule_code(r) == DiagID::SC200E
+}
+
 pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     pub var  sc:  *SemaContext
     priv var _tu: TypeUtil
@@ -466,6 +521,9 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// the function keeps its level and gets no mark.
     priv var _withheld: bool            = false
     priv var _deps:     [*FunctionDecl]
+    /// The entries of _deps, by index, that decide the mark alone (_spare).
+    priv var _spared:  llvm::DenseMap<u64, u8>
+    priv var _sparing: bool                    = false
     /// The fixpoints' rows by the first link of each function's chain, and
     /// per row the rows that read its verdict (_readers).
     priv var _row_of:  llvm::DenseMap<u64, u64>
@@ -489,17 +547,17 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     pub var n_crash:     usize = 0
     /// _settled's answer per callee file: 1 settled, 2 not.
     priv var _settled_fid: llvm::DenseMap<u64, u8>
-    /// Per function (its representative) whether it may have specializations
-    /// and per type whether it holds volatile memory: 1 yes, 2 no.
-    priv var _spec_known: llvm::DenseMap<u64, u8>
-    priv var _vol_known:  llvm::DenseMap<u64, u8>
-    /// Errors the Check walk has reported. _target_reported: the
+    /// Per type whether it holds volatile memory: 1 yes, 2 no.
+    priv var _vol_known: llvm::DenseMap<u64, u8>
+    /// Errors and warnings the Check walk has reported. _target_quiet: the
     /// assignment or step just visited had its target's write reported, so
     /// _dispatch_target walks that target with _quiet set: a write is not
-    /// also a read, a dereference or an index of the same place.
-    priv var _n_reported:      usize = 0
-    priv var _target_reported: bool  = false
-    priv var _quiet:           bool  = false
+    /// also a read, a dereference or an index of the same place. 1 keeps
+    /// back the warnings, after a warning, and 2 the errors too.
+    priv var _n_reported:   usize = 0
+    priv var _n_warned:     usize = 0
+    priv var _target_quiet: u8    = 0
+    priv var _quiet:        u8    = 0
     /// The Check walk is inside these fields' initializers, outermost first,
     /// for the construction at _built_at: what breaks a rule there is
     /// reported at the construction, with a note at the initializer.
@@ -582,6 +640,15 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         self._f     = saved_f
         self._level = saved_m
         return false
+    }
+
+    /// The one silent walk of a function, for Infer and Prove alike: what its
+    /// head gives or takes is asked with the body.
+    priv fn _walk_fn(self, f: *FunctionDecl) {
+        self._check_head(f)
+        if !self._fail {
+            self._walk_body(f)
+        }
     }
 
     priv fn _walk_body(self, n: *FunctionDecl) {
@@ -752,7 +819,6 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             levels.push(lvl)
             self._mark(f, PurityProof::Pending)
             self._speculate(f, false)
-            self._withhold(f, false)
         }
 
         if fns.is_empty() {
@@ -770,6 +836,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         var crashes: [bool]
         var held:    [bool]
         self._deps.clear()
+        self._spared.clear()
         self._walk = PurityWalk::Prove
         for var i: usize = 0; i < fns.size(); ++i {
             var *f = fns[i]
@@ -781,32 +848,24 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             self._bad_call  = false
             self._traps     = f->is_unsafe()
             self._crash     = false
-            // an operator of a class that names no function runs none only
-            // while no header overloads it
-            self._withheld = self._rivalled(f)
-            for var j: usize = 0; j < f->params.size(); ++j {
-                var *p = f->params[j]
-                if runtime_param_extent(p) != &null {
-                    self._crashes()
-                }
-
-                // the end of the value is the instance's
-                self._withheld = self._withheld
-                    || p->mode == ParamMode::Value
-                        && !p->is_self
-                        && !self._by_const_ref(f, p)
-                        && self._tu.pointee(self._tu.object_of(p->type_)) == &null
-                        && self._varies_type(p->type_)
-            }
-
-            // A class may override the method, with no word at either when the
-            // virtual is a C++ base's; and the result is made in the body.
-            self._withheld = self._withheld
+            // An operator of a class that names no function runs none only
+            // while no header overloads it. A specialization of a pattern, in
+            // whatever file, takes the pattern's mark in C++. A class may
+            // override a method with no word at either when the virtual is a
+            // C++ base's.
+            // The Check walk may have withheld the mark already.
+            self._withheld = !f->emits_purity()
+                || self._rivalled(f)
+                || !self._certain(f)
                 || self._in_polymorphic(f)
                 || self._addresses_self(f)
-                || f->return_type != &null && self._varies_type(f->return_type)
+            for var j: usize = 0; j < f->params.size(); ++j {
+                if runtime_param_extent(f->params[j]) != &null {
+                    self._crashes()
+                }
+            }
 
-            self._walk_body(f)
+            self._walk_fn(f)
             traps.push(self._traps)
             crashes.push(self._crash)
             held.push(self._withheld)
@@ -834,7 +893,17 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         var due: [bool]
         due.resize(fns.size(), true)
         var changed = true
-        while changed {
+        // Once nothing else is proven, a callee that decides the mark alone
+        // is waited on no more: the caller is proven without one.
+        var last = false
+        while changed || !last {
+            if !changed {
+                last = true
+                for var i: usize = 0; i < fns.size(); ++i {
+                    due[i] = true
+                }
+            }
+
             changed = false
             for var i: usize = 0; i < fns.size(); ++i {
                 var *f = fns[i]
@@ -854,6 +923,8 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
                     var p = self._proof_of(self._deps[k])
                     if p == PurityProof::Crashes {
                         crash = true
+                    } else if p != PurityProof::Proven && last && self._is_spared(k) {
+                        hold = true
                     } else if p != PurityProof::Proven {
                         all = false
                         break
@@ -915,11 +986,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         self._f     = f
         self._level = level
         self._fail  = false
-        self._check_head(f)
-        if !self._fail {
-            self._walk_body(f)
-        }
-
+        self._walk_fn(f)
         self._f     = &null
         self._level = PurityLevel::None
         return !self._fail
@@ -1099,6 +1166,10 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         }
 
         if p == PurityProof::Pending {
+            if self._sparing {
+                self._spared[self._deps.size() as u64] = 1
+            }
+
             self._deps.push(f)
             return
         }
@@ -1111,6 +1182,33 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         }
 
         self._bad_call = true
+    }
+
+    /// As _edge, for a call by a rule that only warns: the caller keeps its
+    /// level and its proof, and gets no mark unless `f` keeps the promise too.
+    priv fn _spare(self, f: *FunctionDecl, n: *Expressions::CallExpr?) {
+        if self._walk != PurityWalk::Prove {
+            return
+        }
+
+        var bad = self._bad_call
+        self._bad_call = !self._callable(f, n)
+        if !self._bad_call {
+            self._sparing = true
+            self._edge(f, n)
+            self._sparing = false
+        }
+
+        if self._bad_call {
+            self._unknown()
+            self._traps = true
+        }
+
+        self._bad_call = bad
+    }
+
+    priv fn _is_spared(self, k: usize) -> bool {
+        return self._spared.find(k as u64) != self._spared.end()
     }
 
     /// The intrinsics of _is_intrinsic that hold for every argument: the
@@ -1672,61 +1770,6 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         self._withheld = self._withheld || self._walk == PurityWalk::Prove
     }
 
-    /// An instance of the walked generic body decides what `n` does: C++
-    /// resolves a call, an operator, a conversion, a construction and a copy
-    /// again for each instance when a type in it depends on a parameter. So
-    /// the type of every operand and of every step of a path is asked, and
-    /// whether a member's record is generic: a specialization may declare
-    /// another of its name. The name of a type has no type of its own, so it
-    /// is asked what it names (_varies_name). visit_expr asks this of every
-    /// node, so an operation is asked with everything in it.
-    priv fn _varies(self, n: *Expr) -> bool {
-        if !self._in_instance() {
-            return false
-        }
-
-        if n->type_ != &null && self._varies_type(n->type_) {
-            return true
-        }
-
-        var *id? = dyn_cast<NamedIdentExpr>(n)
-        if id != &null {
-            return id->resolved_decl == &null
-                || self._varies_name(unwrap!(id->resolved_decl))
-                || n->type_ == &null
-                    && (isa_and_present<ParamDecl>(id->resolved_decl)
-                        || isa_and_present<VariableDecl>(id->resolved_decl))
-        }
-
-        var *ch? = dyn_cast<ChainExpr>(n)
-        if ch == &null {
-            return n->type_ == &null
-        }
-
-        for var i: usize = 0; i < ch->steps.size(); ++i {
-            var *st = ch->steps.get(i)
-            if st->resolved_type != &null && self._varies_type(st->resolved_type)
-                || st->resolved_decl != &null
-                    && (decl_in_generic_scope(unwrap!(st->resolved_decl))
-                        || self._varies_name(unwrap!(st->resolved_decl))) {
-                return true
-            }
-        }
-
-        return false
-    }
-
-    /// `d` is a type parameter, or a type that may be another in each instance
-    /// of the walked pattern: a generic one, one in a generic scope or an alias
-    /// of one. `Self` names the type it stands in.
-    priv fn _varies_name(self, d: *Decl) -> bool {
-        var *alias? = dyn_cast<TypeAliasDecl>(d)
-        return isa<GenericParamDecl>(d)
-            || alias != &null && self._varies_type(alias->aliased)
-            || self._tu.is_type_decl(d)
-                && (decl_generic_params(d).size() > 0 || decl_in_generic_scope(d))
-    }
-
     /// The walked body is a pattern: a generic function's, or one in a generic
     /// scope.
     priv fn _in_instance(self) -> bool {
@@ -1744,9 +1787,21 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         return c == &null || c->is_open_arg() || c->is_instantiation_dependent()
     }
 
+    /// A silent walk found rule `r` broken. One that only warns costs the mark
+    /// and leaves the verdict.
+    priv fn _breaks(self, r: PurityRule) {
+        if rule_refuses(r) {
+            self._fail = true
+            return
+        }
+
+        self._unknown()
+        self._traps = self._traps || self._walk == PurityWalk::Prove
+    }
+
     /// Both silent walks start from "has an effect": an expression of a form
     /// _known_expr has no case for gets no mark, and one of a kind it does
-    /// not name has no level either.
+    /// not name is not inferred to have a level either.
     fn visit_expr(self, n: *Expr) -> bool {
         if self._level == PurityLevel::None || is_null_addr(n) {
             return true
@@ -1761,8 +1816,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             self._hands(n)
         }
 
-        if self._silent()
-            && (!self._known_expr(n) || self._holds_volatile(n->type_) || self._varies(n)) {
+        if self._silent() && (!self._known_expr(n) || self._holds_volatile(n->type_)) {
             self._unknown()
         }
 
@@ -1827,7 +1881,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
 
                 return self._simple(self._expr_type(c->condition)) && !self._owns(n->type_)
             } default {
-                self._fail = self._fail || self._silent()
+                self._fail = self._fail || self._walk == PurityWalk::Infer
                 return false
             }
         }
@@ -2072,7 +2126,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
                     self._expr_type(cast<IndexedForStmt>(n)->cond),
                 )
             } default {
-                self._fail = self._fail || self._silent()
+                self._fail = self._fail || self._walk == PurityWalk::Infer
                 return false
             }
         }
@@ -2377,11 +2431,11 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
 
         self._write_target(n->lhs, n->range)
 
-        // The type's copy or move assignment is code. visit_expr has asked
-        // about a type an instance decides.
+        // The type's copy or move assignment is code. A type an instance
+        // decides has none that is certain, and a pattern gets no mark.
         var *to? = self._expr_type(n->lhs)
         if n->resolved_op == &null
-            && !self._target_reported
+            && self._target_quiet == 0
             && !self._varies_type(to)
             && self._owns(to) {
             self._report(
@@ -2389,6 +2443,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
                 "assign a '" + self._tu.str(
                     to,
                 ) + "': the assignment ends the old value and copies or moves the new one",
+                PurityRule::Assign,
             )
         }
 
@@ -2396,7 +2451,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     }
 
     /// The target is walked after its node's visit (pre-order), so the
-    /// visit's verdict on the write is still fresh in _target_reported.
+    /// visit's verdict on the write is still fresh in _target_quiet.
     fn traverse_assign_operator_expr(self,
                                      n: *Expressions::AssignOperatorExpr) -> *Expressions::AssignOperatorExpr {
         if self.dyn()->walkup_assign_operator_expr(n) == false {
@@ -2541,7 +2596,11 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
 
         self._traps = self._traps || self._walk == PurityWalk::Prove
         if self._level == PurityLevel::Const {
-            self._deref(at, "read through a reference another function gives")
+            self._deref(
+                at,
+                "read through a reference another function gives",
+                PurityRule::GivenRead,
+            )
         }
     }
 
@@ -2863,7 +2922,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             self._crashes()
         }
 
-        if t == &null || self._varies_type(t) || self._silent() && self._holds_volatile(t) {
+        if t == &null || self._silent() && self._holds_volatile(t) {
             self._unknown()
         }
 
@@ -2886,6 +2945,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
                     "initialize '" + self._tu.decl_name(
                         n,
                     ) + "' on its first call: every later call reads what that one left",
+                    PurityRule::StaticLocal,
                 )
             }
         } else if n->init == &null && !n->starts_empty && !n->init_elided && !n->is_eval() {
@@ -2933,7 +2993,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         }
 
         for var i: usize = 0; i < runs->ctors.size(); ++i {
-            self._callee(at, runs->ctors[i])
+            self._callee(at, runs->ctors[i], &null, PurityRule::Construct)
             if !self._bare(runs->ctors[i]) {
                 self._unknown()
             }
@@ -3013,7 +3073,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             }
         }
 
-        self._callee(at, th)
+        self._callee(at, th, &null, PurityRule::FieldDefault)
     }
 
     /// Walks the initializer of `f`, the body of `th` once lowered. One
@@ -3182,6 +3242,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
                 "use the 'thread' variable '" + self._tu.decl_name(
                     d,
                 ) + "': its initializer runs at the first use in each thread",
+                PurityRule::ThreadUse,
             )
         }
     }
@@ -3355,6 +3416,8 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
                     "use the default of parameter '" + self._tu.decl_name(
                         p,
                     ) + "': it is code this function runs without showing it",
+                    if p->default_val != &null || p->default_thunk != &null => PurityRule::Always
+                    else => PurityRule::CxxDefault,
                 )
 
                 continue
@@ -3391,7 +3454,9 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             }
 
             self._unknown()
-            self._fail = self._fail || cxx && p->cxx_default.runs
+            if cxx && p->cxx_default.runs {
+                self._breaks(PurityRule::CxxDefault)
+            }
         }
 
         for var i: usize = 0; i < n->args.size(); ++i {
@@ -3409,8 +3474,9 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// reference (Speller::decl_param_pass) is not copied; the `const` alone
     /// does not make it one, and C++ copies a `const T` argument like any
     /// other. A silent walk takes every value of an owning type for a copy:
-    /// one made here has failed it already.
-    priv fn _arg_copy(self, f: *FunctionDecl, p: *ParamDecl, arg: *Expr?) {
+    /// one made here has failed it already. `operand`: of a user operator or a
+    /// conversion.
+    priv fn _arg_copy(self, f: *FunctionDecl, p: *ParamDecl, arg: *Expr?, operand: bool = false) {
         var *a? = self._tu.strip_parens(arg)
         if a == &null || p->type_ == &null {
             self._unknown()
@@ -3425,18 +3491,36 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             return
         }
 
-        if self._silent() {
-            // a parameter of the callee's own generic type is the argument's
-            var *t? = p->type_
-            if t == &null || t->canonical == &null || unwrap!(t->canonical)->is_dependent() {
-                t = a->type_
-            }
+        var named = isa<NamedIdentExpr>(a)
+            || isa<ChainExpr>(a)
+            || isa<Expressions::SubscriptExpr>(a)
+        var rule = PurityRule::Copy
+        if operand {
+            rule = PurityRule::Operand
+        } else if named && !p->is_const {
+            rule = PurityRule::Always
+        }
 
+        // a parameter of the callee's own generic type is the argument's
+        var *t? = p->type_
+        if t == &null || t->canonical == &null || unwrap!(t->canonical)->is_dependent() {
+            t = a->type_
+        }
+
+        // a pointer to a type parameter depends on it, and owns nothing
+        if rule != PurityRule::Always && self._tu.pointee(self._tu.object_of(t)) != &null {
+            return
+        }
+
+        if self._silent() {
             if t == &null {
                 self._unknown()
             }
 
-            self._fail = self._fail || self._owns(t)
+            if self._owns(t) {
+                self._breaks(rule)
+            }
+
             return
         }
 
@@ -3449,6 +3533,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             "copy a '" + self._tu.str(
                 a->type_,
             ) + "' into a parameter: the copy allocates, and its destructor frees",
+            rule,
         )
     }
 
@@ -3505,7 +3590,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             }
 
             if !p->is_self {
-                self._arg_copy(unwrap!(f), p, next)
+                self._arg_copy(unwrap!(f), p, next, true)
             }
 
             next = last
@@ -3516,8 +3601,12 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// A call of `d` (a function, an operator, a constructor) at `at`:
     /// true when it may be made. A non-function callee (a record's implicit
     /// construction) is not a call. `n` is the call's node, null for a call
-    /// no node shows.
-    priv fn _callee(self, at: SourceRange, d: *Decl?, n: *Expressions::CallExpr? = null) -> bool {
+    /// no node shows, and `rule` says then why the call is made.
+    priv fn _callee(self,
+                    at:   SourceRange,
+                    d:    *Decl?,
+                    n:    *Expressions::CallExpr? = null,
+                    rule: PurityRule              = PurityRule::Always) -> bool {
         var *g? = dyn_cast_if_present<FunctionDecl>(d)
         if g == &null {
             self._unknown()
@@ -3529,6 +3618,19 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             // The promise stands on the verdict of the body `d` names.
             self._unknown()
             f = g
+        }
+
+        // The call names a promise, and what answers it may have made none.
+        var why = rule
+        if why == PurityRule::Always
+            && (f != g || n != &null && unwrap!(n)->cxx_spec != &null)
+            && self._callable(unwrap!(g)) {
+            why = PurityRule::Specialization
+        }
+
+        if self._silent() && !rule_refuses(why) {
+            self._spare(unwrap!(f), n)
+            return true
         }
 
         if self._walk == PurityWalk::Prove {
@@ -3556,16 +3658,14 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             return false
         }
 
-        self._call(at, "'" + self._tu.decl_name(d) + "'")
-        return false
+        self._call(at, "'" + self._tu.decl_name(d) + "'", why)
+        return !rule_refuses(why)
     }
 
-    /// The function whose body the call `n` of `f` runs: the specialization
-    /// its arguments choose, else `f`. Null when it may be another: in a
-    /// generic body, of a generic function, of a method a class may override or
-    /// of a C/C++ function, when a header may add one of `f`'s name
-    /// (_rivalled), or when a file this one does not import writes a
-    /// specialization of it.
+    /// The function whose body the call `n` of `f` runs: `f`, or the
+    /// specialization of it that the call's arguments name. Null when it may
+    /// be another: `f` is generic, in a generic scope or virtual, a C/C++
+    /// function, or one of a file whose names a header may add to (_rivalled).
     priv fn _served(self, f: *FunctionDecl, n: *Expressions::CallExpr?) -> *FunctionDecl? {
         // C++ picks the overload and the specialization among every header of
         // the program: one that only another file imports may declare a better
@@ -3578,19 +3678,13 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             return &null
         }
 
-        if self._certain(f) {
+        // The library's bit operations are generic, and a specialization of one
+        // answers its calls in every file.
+        if self._certain(f) || self._is_intrinsic(f) && !self._specialized(f) {
             return f
         }
 
         if self._in_instance() || f->abi == AbiKind::Virtual || f->abi == AbiKind::Override {
-            return &null
-        }
-
-        if !self._may_specialize(f) {
-            return f
-        }
-
-        if self._spec_unreached(f) {
             return &null
         }
 
@@ -3604,16 +3698,22 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             ),
         )
 
-        if !known {
-            return &null
-        }
-
-        if s == &null {
-            return f
-        }
-
         // a class method's is chosen by the method's own body
-        return if s->member_spec_of != &null => &null else => s
+        return if s == &null || unwrap!(s)->member_spec_of != &null => &null else => s
+    }
+
+    /// A specialization may answer a call of generic `f`: a file that is parsed
+    /// writes one of `f` or of a function of its name, or the run has files that
+    /// are not. At any arguments: C++ has one type for some that Kairo tells
+    /// apart.
+    priv fn _specialized(self, f: *FunctionDecl) -> bool {
+        if self.sc->opts.several_actions {
+            return true
+        }
+
+        var specs: [*Decl]
+        Speller::fn_specs_of(f, &specs, self.sc->instances)
+        return !specs.is_empty() || self.sc->spec_named_unreached(self._tu.decl_name(f), false)
     }
 
     /// C++ may find a header's function where Sema found one of `f`'s file
@@ -3670,40 +3770,6 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         }
 
         return true
-    }
-
-    /// `f` has a specialization, or a file this one does not import writes
-    /// one of its name. Only a generic function and a method of a generic
-    /// record can have one.
-    priv fn _may_specialize(self, f: *FunctionDecl) -> bool {
-        var *prim? = representative(f)
-        if prim == &null {
-            return true
-        }
-
-        if decl_generic_params(prim).size() == 0 && !decl_in_generic_scope(prim) {
-            return false
-        }
-
-        var key = prim as usize as u64
-        var it  = self._spec_known.find(key)
-        if it != self._spec_known.end() {
-            return it->second == (1 as u8)
-        }
-
-        var specs: [*Decl]
-        Speller::fn_specs_of(prim, &specs, self.sc->instances)
-        Speller::member_specs_of(unwrap!(prim), &specs, self.sc->instances)
-        var yes = !specs.is_empty() || self._spec_unreached(f)
-        self._spec_known[key] = if (yes) => (1) else => 2
-        return yes
-    }
-
-    priv fn _spec_unreached(self, f: *FunctionDecl) -> bool {
-        return self.sc->spec_named_unreached(
-            self._tu.decl_name(f),
-            decl_in_generic_scope(f),
-        )
     }
 
     /// `__builtin_copy(dst, src, n)` under `@pure` whose `dst` is the address
@@ -3932,9 +3998,15 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// const fn's read rules would otherwise report the same place as a
     /// read (`g = x` as "read the global 'g'").
     priv fn _write_target(self, target: *Expr?, at: SourceRange) {
-        var before = self._n_reported
+        var errors   = self._n_reported
+        var warnings = self._n_warned
         self._write(target, at)
-        self._target_reported = self._n_reported != before
+        self._target_quiet = 0
+        if self._n_reported != errors {
+            self._target_quiet = 2
+        } else if self._n_warned != warnings {
+            self._target_quiet = 1
+        }
     }
 
     /// Walks an assignment's target or a step's operand, quiet when its
@@ -3942,11 +4014,11 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// included (`p[g] = x`): its statement already has an error.
     priv fn _dispatch_target(self, e: *Expr?) {
         var saved = self._quiet
-        if self._target_reported {
-            self._quiet = true
+        if self._target_quiet > self._quiet {
+            self._quiet = self._target_quiet
         }
 
-        self._target_reported = false
+        self._target_quiet = 0
         if e != &null {
             self.dyn()->dispatch_expr(e)
         }
@@ -3982,7 +4054,13 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             if u->resolved_op != &null
                 || (u->op_token.kind != TokenKind::OpPlusPlus
                     && u->op_token.kind != TokenKind::OpMinusMinus) {
-                self._deref(at, "assign through a pointer")
+                var star = u->op_token.kind == TokenKind::OpStar
+                    && u->fix == Expressions::UnaryOperatorExpr::Fix::Prefix
+                self._deref(
+                    at,
+                    "assign through a pointer",
+                    if star => PurityRule::Always else => PurityRule::GivenWrite,
+                )
             }
 
             return
@@ -3991,8 +4069,14 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         if isa<Expressions::SubscriptExpr>(e) {
             var *s = cast<Expressions::SubscriptExpr>(e)
             // A user `op []` gives a place, which may be anywhere.
-            if s->resolved_op != &null || self._tu.pointee(self._expr_type(s->base)) != &null {
-                self._deref(at, "assign through a pointer")
+            var through = self._tu.pointee(self._expr_type(s->base)) != &null
+            if s->resolved_op != &null || through {
+                self._deref(
+                    at,
+                    "assign through a pointer",
+                    if through => PurityRule::Always else => PurityRule::GivenWrite,
+                )
+
                 return
             }
 
@@ -4008,9 +4092,13 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             var *rd? = cast<NamedIdentExpr>(e)->resolved_decl
             // a name for the place its initializer gives
             var *v? = dyn_cast_if_present<VariableDecl>(rd)
-            if v != &null && self._names_place(v) {
+            if v != &null && self._names_place(v) && !names_global_storage(rd) {
                 if v->init == &null {
-                    self._deref(at, "assign through a pointer")
+                    self._deref(
+                        at,
+                        "assign through a pointer",
+                        PurityRule::GivenWrite,
+                    )
                 } else {
                     self._write(v->init, at)
                 }
@@ -4019,7 +4107,12 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             }
 
             if v == &null && !isa_and_present<ParamDecl>(rd) && !names_global_storage(rd) {
-                self._deref(at, "assign through a pointer")
+                self._deref(
+                    at,
+                    "assign through a pointer",
+                    PurityRule::GivenWrite,
+                )
+
                 return
             }
 
@@ -4089,7 +4182,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         }
 
         // What a call or any other expression gives is not this function's.
-        self._deref(at, "assign through a pointer")
+        self._deref(at, "assign through a pointer", PurityRule::GivenWrite)
     }
 
     /// # reporting
@@ -4107,28 +4200,45 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         return if (f->is_operator) => (f->range) else => f->name.range
     }
 
-    /// The error, with a note on the function's head that says what it
-    /// promised. `what`: the sentence after "<f> is const, so it cannot".
-    priv fn _report(self, at: SourceRange, const what: string) {
+    /// The error or the warning of `rule` (rule_code), with a note on the
+    /// function's head that says what it promised. `what`: the sentence after
+    /// "<f> is const, so it cannot". Whatever a field's initializer does is
+    /// that rule's. The tree a warning is found on is not the one settle()
+    /// walks, so the mark is withheld here.
+    priv fn _report(self,
+                    at:         SourceRange,
+                    const what: string,
+                    rule:       PurityRule = PurityRule::Always) {
         if self._silent() {
-            self._fail = true
+            self._breaks(rule)
             return
         }
 
-        if self._quiet {
-            return
-        }
-
-        ++self._n_reported
         var *f?    = self._f
-        var head   = self._head_range(unwrap!(f))
         var hidden = !self._defaults.is_empty()
-        var site   = if (hidden) => (self._built_at) else => at
-        var b = self.sc->diag->report(
-            DiagID::SC200E,
-            site.start,
-            self._who() + " is " + self._promise() + ", so it cannot " + what,
-        )
+        var code = rule_code(if hidden => PurityRule::FieldDefault else => rule)
+        var warns = code != DiagID::SC200E
+        if warns {
+            self._withhold(unwrap!(f), true)
+        }
+
+        if self._quiet == 2 || warns && self._quiet == 1 {
+            return
+        }
+
+        var text = self._who() + " is " + self._promise() + ", so it cannot " + what
+        if warns {
+            ++self._n_warned
+            text.push_str(
+                "; " + self._who() + " is not optimized as " + self._promise(),
+            )
+        } else {
+            ++self._n_reported
+        }
+
+        var head = self._head_range(unwrap!(f))
+        var site = if (hidden) => (self._built_at) else => at
+        var b    = self.sc->diag->report(code, site.start, text)
 
         b.first(site)
         if hidden {
@@ -4199,12 +4309,13 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// `e` is read or written: every access to volatile memory is a side
     /// effect, so neither promise allows one. True when it was one.
     priv fn _volatile(self, at: SourceRange, e: *Expr?, const verb: string) -> bool {
-        var what = self._volatile_what(e)
+        var rule = PurityRule::Volatile
+        var what = self._volatile_what(e, &rule)
         if what.is_empty() {
             return false
         }
 
-        self._report(at, verb.copy() + " " + what)
+        self._report(at, verb.copy() + " " + what, rule)
         return true
     }
 
@@ -4213,8 +4324,10 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// array of volatile and a dereference by the access's own type, and a
     /// path by every step of it and by what each `->` points at. What a
     /// path or an element starts from is an expression of its own, which
-    /// answers for itself, so one access gets one error.
-    priv fn _volatile_what(self, e: *Expr?) -> string {
+    /// answers for itself, so one access gets one error. `rule` becomes Always
+    /// for the variable, the field, the element or the pointee that is
+    /// declared volatile itself.
+    priv fn _volatile_what(self, e: *Expr?, rule: *PurityRule) -> string {
         var *x? = self._tu.strip_parens(e)
         if x == &null {
             return ""
@@ -4230,6 +4343,10 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             }
 
             if self._is_volatile(t) {
+                if v != &null {
+                    self._itself(t, rule)
+                }
+
                 return "the volatile '" + self._tu.decl_name(d) + "'"
             }
 
@@ -4246,6 +4363,10 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
                 var *st  = ch->steps.get(i - 1)
                 var *fd? = dyn_cast_if_present<FieldDecl>(st->resolved_decl)
                 if fd != &null && self._is_volatile(fd->type_) {
+                    if i == ch->steps.size() {
+                        self._itself(fd->type_, rule)
+                    }
+
                     return "the volatile field '" + self._tu.decl_name(fd) + "'"
                 }
 
@@ -4271,6 +4392,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             if s->resolved_op == &null
                 && self._is_volatile(x->type_)
                 && !self._is_volatile(self._expr_type(s->base)) {
+                self._itself(x->type_, rule)
                 return "a volatile array element"
             }
 
@@ -4283,11 +4405,19 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
                 && u->op_token.kind == TokenKind::OpStar
                 && u->fix == Expressions::UnaryOperatorExpr::Fix::Prefix
                 && self._is_volatile(x->type_) {
+                self._itself(x->type_, rule)
                 return "volatile memory through a pointer"
             }
         }
 
         return ""
+    }
+
+    /// What a C++ reference of type `t` refers to is not declared here.
+    priv fn _itself(self, t: *Type?, rule: *PurityRule) {
+        if t != &null && canon_has_volatile(unwrap!(t)->canonical) {
+            *rule = PurityRule::Always
+        }
     }
 
     priv fn _is_volatile(self, t: *Type?) -> bool {
@@ -4382,11 +4512,17 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         return false
     }
 
-    priv fn _deref(self, at: SourceRange, const what: string) {
-        self._report(at, what)
+    priv fn _deref(self,
+                   at:         SourceRange,
+                   const what: string,
+                   rule:       PurityRule = PurityRule::Always) {
+        self._report(at, what, rule)
     }
 
-    priv fn _call(self, at: SourceRange, const callee: string) {
+    priv fn _call(self,
+                  at:           SourceRange,
+                  const callee: string,
+                  rule:         PurityRule = PurityRule::Always) {
         if self._silent() {
             self._fail = true
             return
@@ -4396,6 +4532,6 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
                  else => "a const fn, a " + LangAttrs::at(
                      LangAttrs::pure_fn(),
                  ) + " fn, an eval fn or a side-effect-free intrinsic"
-        self._report(at, "call " + callee + ", which is not " + ok)
+        self._report(at, "call " + callee + ", which is not " + ok, rule)
     }
 }

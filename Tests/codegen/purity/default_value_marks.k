@@ -1,7 +1,7 @@
 // A function that builds a value keeps the mark its body earns when every
 // field it leaves out has a constant initializer, and gets none when one of
-// those initializers has an effect. One that only reads memory makes the
-// function pure, not const.
+// those initializers has an effect. One that reads memory keeps the function
+// from being const.
 
 var ticks = 0
 var level = 3
@@ -65,7 +65,6 @@ fn main() -> i32 {
 // CHECK-DAG: __attribute{{(__)?}}((const)) signed int plain(
 // CHECK-DAG: __attribute{{(__)?}}((const)) signed int outer(
 // CHECK-DAG: __attribute{{(__)?}}((const)) signed int outer_call(
-// CHECK-DAG: __attribute{{(__)?}}((pure)) signed int reads_of(
 // RUN: { %kairo %s -finfer-purity --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=NEG
 // NEG-NOT: (({{const|pure}})) signed int {{ticks_of|ticks_call}}(
 // NEG-NOT: ((const)) signed int reads_of(

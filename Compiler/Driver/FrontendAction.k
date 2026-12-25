@@ -1292,14 +1292,11 @@ pub class FrontendAction {
             )
 
             // Which files a header may add a rival function to
-            // (TranslationUnit::cxx_rivals), asked here for the same reason. A
-            // later input's headers are not read yet, and what a C++ file
-            // declares ahead of a .k it includes is never seen: every file then.
+            // (TranslationUnit::cxx_rivals), asked here for the same reason.
             // Without -finfer-purity only the library is marked
             // (Speller::may_mark), and no class of a header is walked for it.
-            var asks = self._ci->invocation()->lang.infer_purity == 1
-            var rivals = asks
-                && (self._ci->kairo_only_input_count() > 1 || self._ci->kairo_feeds_includes())
+            var asks   = self._ci->invocation()->lang.infer_purity == 1
+            var rivals = false
             for var k: usize = 0; asks && k < sets.size() && !rivals; ++k {
                 rivals = sets[k]->overloads_class_operator()
             }

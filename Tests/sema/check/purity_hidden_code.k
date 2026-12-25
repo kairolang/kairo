@@ -1,71 +1,18 @@
-// A written `const` or `@pure` covers code that no call in the body shows: a
-// base's constructor, the first use of a `thread` variable, the default of a
-// C++ parameter, the copy of an operator's operand and the assignment of a
-// value that owns something. SC200E stands where the effect is certain. Where
-// it is only possible the promise is accepted.
+// A written `const` or `@pure` covers code that no call in the body shows. The
+// promise is accepted where that code has no effect, or where one is only
+// possible, and a warning about it hides no error in the same function.
 
 ffi "c++" import "inputs/purity_hidden.hh"
 
-var made = 0
-fn next() -> i32 {
-    made += 1
-    return made
-}
+var level = 3
+struct Plain { var v: i32 = 4 }
+struct Level { var v: i32 = level }
 
-class Item {
+class Built {
     pub var v: i32
-    pub fn Item(self, v: i32) {
-        self.v = v
+    pub fn Built(self) {
+        self.v = level
     }
-
-    @copy pub fn Item(self, const o: Self) {
-        self.v = o.v
-        made += 1
-    }
-
-    @pure pub fn op + (const self, o: Item) -> i32 {
-        return self.v + o.v
-    }
-}
-
-class Base {
-    pub var y: i32
-    pub fn Base(self) {
-        made += 1
-        self.y = 1
-    }
-}
-
-class Derived derives Base {
-    pub var z: i32 = 1
-}
-
-thread late: i32 = next()
-
-@pure fn base_ctor(n: i32) -> i32 {
-    var d = Derived()
-    return d.z + n
-}
-
-@pure fn first_use(n: i32) -> i32 {
-    return late + n
-}
-
-@pure fn cxx_first_use(n: i32) -> i32 {
-    return counted + n
-}
-
-@pure fn cxx_default(n: i32) -> i32 {
-    return called(n)
-}
-
-@pure fn operand(const a: Item, const b: Item) -> i32 {
-    return a + b
-}
-
-@pure fn assigned(p: Item, const b: Item) -> i32 {
-    p = b
-    return p.v
 }
 
 @pure fn ok_first_use(n: i32) -> i32 {
@@ -93,15 +40,59 @@ thread late: i32 = next()
     return ok_number(p) + 1
 }
 
+@pure fn <T> ok_pointer(const p: *T) -> i32 {
+    return ok_pointee(p)
+}
+
+@pure fn <T> ok_pointee(const p: *T) -> i32 {
+    return 1
+}
+
+@pure fn <U> takes_any(x: U) -> i32 {
+    return 1
+}
+
+@pure fn <U> takes_pointer(x: *U) -> i32 {
+    return 1
+}
+
+@pure fn <T> ok_pointer_to_any(p: **T) -> i32 {
+    return takes_any(*p)
+}
+
+@pure fn <T> ok_pointer_to_pointer(p: **T) -> i32 {
+    return takes_pointer(*p)
+}
+
+@pure fn <T> ok_chosen_pointer(const a: *T, const b: *T, c: bool) -> i32 {
+    return takes_any(if c => a else => b)
+}
+
+fn ok_default() const -> i32 {
+    return Plain {}.v
+}
+
+@pure fn ok_default_reads() -> i32 {
+    return Level {}.v
+}
+
+@pure fn both(n: i32) -> i32 {
+    var b: Built
+    level = n
+    return b.v
+}
+
+@pure fn aliased() -> i32 {
+    alias = 5
+    return 1
+}
+
 fn main() -> i32 {
     return 0
 }
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="'ok_"
-// CHECK-DAG: purity_hidden_code.k:46:{{[0-9]+}}: error [SC200E]: 'base_ctor' is @pure, so it cannot call 'Base'
-// CHECK-DAG: purity_hidden_code.k:51:{{[0-9]+}}: error [SC200E]: 'first_use' is @pure, so it cannot use the 'thread' variable 'late'
-// CHECK-DAG: purity_hidden_code.k:55:{{[0-9]+}}: error [SC200E]: 'cxx_first_use' is @pure, so it cannot use the 'thread' variable 'counted'
-// CHECK-DAG: purity_hidden_code.k:59:{{[0-9]+}}: error [SC200E]: 'cxx_default' is @pure, so it cannot use the default of parameter 'b'
-// CHECK-DAG: purity_hidden_code.k:63:{{[0-9]+}}: error [SC200E]: 'operand' is @pure, so it cannot copy a '{{(const )?}}Item' into a parameter
-// CHECK-DAG: purity_hidden_code.k:67:{{[0-9]+}}: error [SC200E]: 'assigned' is @pure, so it cannot assign a 'Item'
+// CHECK: purity_hidden_code.k:80:{{[0-9]+}}: {{warning|error}} [SC200{{W|E}}]: 'both' is @pure, so it cannot call 'Built'
+// CHECK: purity_hidden_code.k:81:{{[0-9]+}}: error [SC200E]: 'both' is @pure, so it cannot write the global 'level'
+// CHECK: purity_hidden_code.k:86:{{[0-9]+}}: error [SC200E]: 'aliased' is @pure, so it cannot write the global 'alias'

@@ -1737,7 +1737,7 @@ pub fn register_kairo_flags(cmd: *Command) {
     cmd->mark_hidden("destructive-moves")
     cmd->define<FlagKind::Feature>(
         "infer-purity",
-        "infer `fn f() const` / `@pure` for functions that keep the promise without saying so, and emit __attribute__((const)) / __attribute__((pure)) for them (off; -finfer-purity turns it on, and without it no function of a user file gets either attribute and inference only answers the check of a written promise; -fno-infer-purity stops inference too)",
+        "infer `fn f() const` / `@pure` for functions that keep the promise without saying so, and emit __attribute__((const)) / __attribute__((pure)) for them (off; with one Kairo input -finfer-purity turns it on, and without it no function of a user file gets either attribute and inference only answers the check of a written promise; -fno-infer-purity stops inference too)",
     )
 
     cmd->section("Code generation and optimisation")

@@ -4629,6 +4629,11 @@ group = "purity"
       through a pointer, no read of a parameter passed by reference
       (`@inout`, `@move`, `const p: Record`, a fixed array, `self`);
     - a pure function writes no memory outside its own locals;
+    - neither runs code with an effect that its body does not show: the
+      constructor of a value it makes, the specialization a call's type
+      arguments choose, the default of a parameter a call leaves out, or the
+      initializer of a `thread` variable it reads;
+    - neither reads a volatile field: every read of one is an effect;
     - both call only const fns, @pure fns, eval fns and the side-effect-free
       intrinsics, never a function value or an interface requirement; make
       no value that owns memory (a string, a vector, an f-string, a by-value
@@ -4637,9 +4642,49 @@ group = "purity"
 
     `panic` is a return, and is allowed.
 
+    where breaking one of these rules is a warning, it is SC200W.
+
     ## how to fix
 
     remove the operation or the promise.
+    """
+
+    [SC200.W]
+    explain = """
+    # operation that keeps a promise from being used
+
+    a const or pure function promised not to do this.
+
+    the function does something that `const` or `@pure` rules out, most often
+    in code that its body does not show: the constructor of a value it makes, the
+    initializer of a field, the specialization that a call chooses. the program
+    is built, and the promise still lets other const and @pure functions call
+    this one. it is not used to optimize: neither this function nor a function
+    that calls it is given `[[gnu::const]]` or `[[gnu::pure]]`, so every
+    call is made and nothing is lost.
+
+    ## example
+
+    ```kairo
+    var made = 0
+    struct Id {
+        var v: i32
+        fn Id(self) {
+            made += 1
+            self.v = made
+        }
+    }
+
+    @pure fn fresh() -> i32 {
+        var id: Id    // warning: 'fresh' cannot call 'Id'
+        return id.v
+    }
+    ```
+
+    ## how to fix
+
+    remove the operation, or remove the promise. a constructor that keeps the
+    promise can be an `eval fn`.
     """
 
 [SC201]

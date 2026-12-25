@@ -1828,7 +1828,25 @@ pub class CompilerInstance {
         self.invocation()->lang.own_entry      = rt_n > 0 && self._own_entry()
         self.invocation()->lang.crash_silent = self.invocation()->lang.own_entry
             && self._crash_silent()
-        if !self._link_out.is_empty() && self._links_kairo_lib() {
+        var links_lib = !self._link_out.is_empty() && self._links_kairo_lib()
+        var actions: usize = if links_lib => 1 else => 0
+        for *k in self._inputs {
+            if k->cls == InputClass::Kairo {
+                actions += 1
+            }
+        }
+
+        self.invocation()->lang.several_actions = actions > 1
+        // -finfer-purity's marks rest on every header of the program
+        // (TranslationUnit::cxx_rivals). An input is compiled before a later one's
+        // are read, and what a C++ file declares ahead of a `.k` it includes is
+        // never seen: such a run is one without the flag.
+        if self.invocation()->lang.infer_purity == 1
+            && (self.kairo_only_input_count() > 1 || self.kairo_feeds_includes()) {
+            self.invocation()->lang.infer_purity = -1
+        }
+
+        if links_lib {
             if !self._kairo_lib() {
                 result.aborted = true
                 return result
