@@ -58,6 +58,7 @@ import Codegen::Emit::Convert
 import Codegen::Emit::Decls
 import Codegen::Emit::EmitIR::EmitIR
 import Codegen::Emit::Exprs
+import Codegen::Emit::Literals
 import Codegen::Emit::Locals
 import Codegen::Emit::Stmts
 import Codegen::Spell::Spell::Speller
@@ -356,7 +357,7 @@ extend EmitIR {
                 var *saved_stmt? = self._stmt_node
                 self._stmt_node = &null
                 self._cg->out()->spell(s->range, "return ")
-                self.emit(cast<ExpressionStmt>(s)->expr)
+                self._block_value(cast<ExpressionStmt>(s))
                 self._cg->out()->spell(s->range, ";")
                 self._stmt_node = saved_stmt
             } else {

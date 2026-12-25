@@ -2184,7 +2184,7 @@ pub class <T: type> CastTyping {
     }
 
     fn _lint_redundant(self, n: *TypeCastExpr, src: *Type, target: *Type?) {
-        if self._operand_is_generic_call(n->operand) {
+        if self.dyn()->cast_decides || self._operand_is_generic_call(n->operand) {
             return
         }
 

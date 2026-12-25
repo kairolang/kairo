@@ -57,6 +57,7 @@ import AST::DeclFacts::{
     field_has_init,
     no_value_to_assume,
 }
+import AST::ExprFacts::init_fields
 import AST::Kind::TypeKind::TypeKind
 import AST::Node::Base::{
     Decl,
@@ -97,11 +98,8 @@ import AST::Node::Declarations::{
     TypeAliasDecl,
 }
 import AST::Node::Expressions::{
-    AnonInitializerExpr,
     CallExpr,
     ConstraintExpr,
-    InitField,
-    NamedInitializerExpr,
 }
 import AST::Node::Types::{
     CXXLValueRefType,
@@ -181,6 +179,10 @@ pub class UnsetParts {
     pub var paths:  [string]
     pub var fields: [*FieldDecl]
     pub var whys:   [string]
+    /// The braces that leave the part unset only where the specialization
+    /// declaring its field serves the instance; null for a part unset in the
+    /// declaration the value was checked against.
+    pub var by_spec: [*Expr?]
 
     fn UnsetParts(self) { }
 
@@ -194,6 +196,7 @@ pub class UnsetParts {
         self.paths.push(path.copy())
         self.fields.push(f)
         self.whys.push(why.copy())
+        self.by_spec.push(&null)
     }
 
     /// Back to its first `n` parts.
@@ -202,6 +205,7 @@ pub class UnsetParts {
             self.paths.pop()
             self.fields.pop()
             self.whys.pop()
+            self.by_spec.pop()
         }
     }
 }
@@ -2853,10 +2857,7 @@ pub class Substitution {
     /// The fields of `rd` the brace initializer `e` leaves out, matched by
     /// name as EmitIR matches a record's fields to the braces.
     fn omitted_fields(self, e: *Expr, rd: *Decl) -> [*FieldDecl] {
-        var given: FrozenList<InitField> = if (isa<NamedInitializerExpr>(
-                                               e,
-                                           )) => (cast<NamedInitializerExpr>(e)->fields)
-                                           else => cast<AnonInitializerExpr>(e)->fields
+        var given                       = init_fields(e)
         var names: llvm::StringMap<u64>
         for var j: usize = 0; j < given.size(); ++j {
             names.try_emplace(

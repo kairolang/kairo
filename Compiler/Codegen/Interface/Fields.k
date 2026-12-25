@@ -284,18 +284,45 @@ extend InterfaceEmitter {
     ///             if constexpr (__is_same(__remove_cvref(__kairo_m0), __kairo_mw)) { return 7; }
     ///             else if constexpr (...__kairo_mz...) { return __kairo_t(); }
     ///             else { return ::__kairo_now(static_cast<__kairo_m0&&>(__kairo_v0)); } }()) {}
+    ///
+    /// One declaration of several (Speller::slots_named) is also built by
+    /// field name: a generic body cannot know which declaration serves the
+    /// instance, nor so the order of its slots. An enumerator says where
+    /// each field's slots start here, and a second constructor hands every
+    /// slot its value, the tag where the list has none.
+    ///
+    ///   enum __kairo_own : size_t { __kairo_at_x = 0 };
+    ///   template <class... A> constexpr explicit P(::__kairo_named<A...>&& s) noexcept
+    ///       : P(__kairo_mw{}, ::__kairo_named_to<signed int>(::__kairo_named_slot<0, __kairo_mw>(&s))) {}
     prot fn _memberwise_ctor(self, d: *Decl, at: SourceRange) {
-        var mw      = LowerTargets::memberwise_tag()
-        var mz      = LowerTargets::memberwise_zero()
-        var hd      = ""
-        var ps      = ""
-        var ini     = ""
-        var k:  u64 = 0
-        // A class's bases lead, each copied from its value.
+        var mw        = LowerTargets::memberwise_tag()
+        var mz        = LowerTargets::memberwise_zero()
+        var hd        = ""
+        var ps        = ""
+        var ini       = ""
+        var given     = ""
+        var k:    u64 = 0
+        // A class's bases lead, each copied from its value. Only a generic
+        // value argument has a value per base, and such a class declares a
+        // constructor: braces name fields alone, so a base of theirs takes
+        // its default, spelled where C++ has none.
+        var ctor  = self._spell->declares_ctor(d)
         var bases = DeclFacts::decl_bases(d)
         for var i: usize = 0; i < bases.size() && isa<Declarations::ClassDecl>(d); ++i {
             var *e = bases.get(i)
             if is_null_addr(e) || is_null_addr(e->base) {
+                continue
+            }
+
+            if !ctor {
+                if DeclFacts::type_keeps_unset(e->base) {
+                    ini += (if (ini.size() == 0) => (" : ") else => ", ") + self._spell->_type(
+                        e->base,
+                        &null,
+                        d,
+                    ) + "(" + self._spell->value_init(e->base, &null, d) + ")"
+                }
+
                 continue
             }
 
@@ -306,6 +333,7 @@ extend InterfaceEmitter {
             )
 
             ini += f"(static_cast<__kairo_m{k}&&>(__kairo_v{k}))"
+            given += ", ::" + LowerTargets::memberwise_slot() + f"<{k}, " + mw + ">(&__kairo_s)"
             k += 1
         }
 
@@ -316,6 +344,7 @@ extend InterfaceEmitter {
         var packs  = ""
         var seqs   = ""
         var made   = ""
+        var at_of  = ""
         var fields = DeclFacts::decl_stored_fields(d)
         for var i: usize = 0; i < fields.size(); ++i {
             var *f = fields[i]
@@ -323,6 +352,11 @@ extend InterfaceEmitter {
             if n == 0 {
                 continue
             }
+
+            at_of += (if (at_of.size() == 0) => ("") else => ", ") + LowerTargets::memberwise_at(
+                self._spell->leaf(f),
+                Speller::slot_shape(f),
+            ) + f" = {k}"
 
             var leaf: *Type? = canon_unqual(unwrap!(f->type_)->canonical)
             var arr          = isa_and_present<FixedArrayType>(leaf)
@@ -352,6 +386,17 @@ extend InterfaceEmitter {
 
             // the wrapper evaluates the slot itself, at its value's address
             var wrapped = zst_field_form(f) == ZstFieldForm::Wrapped
+            for var j: u64 = 0; j < n; ++j {
+                var slot = if (arr
+                               && !wrapped
+                               && !Speller::param_array_field(
+                                   f,
+                               )) => ("::" + LowerTargets::memberwise_elem() + f"<{k}, {k + j}, " + mw + f">(&__kairo_s, {j})")
+                           else => "::" + LowerTargets::memberwise_slot() + f"<{k + j}, " + mw + ">(&__kairo_s)"
+                given += ", " + (if (wrapped || Speller::param_array_field(f)) => (slot)
+                                 else => "::" + LowerTargets::memberwise_to() + "<" + lt + ">(" + slot + ")")
+            }
+
             if Speller::param_array_field(f) {
                 var ix = f"__kairo_i{k}"
                 var pk = LowerTargets::memberwise_pick(k)
@@ -370,6 +415,25 @@ extend InterfaceEmitter {
                 ) + "{" + el + "...}"
                 k += 1
                 continue
+            }
+
+            // how many leaves each inner array has: a C++ unit's flags may ask for its
+            // braces, and the text is the same in every unit
+            var inner: [u64]
+            var left         = n
+            var *part? = dyn_cast_if_present<FixedArrayType>(
+                canon_unqual(unwrap!(f->type_)->canonical),
+            )
+
+            while part != &null && !wrapped {
+                left = left / (part->size_bits as u64)
+                part = dyn_cast_if_present<FixedArrayType>(
+                    canon_unqual(part->element),
+                )
+
+                if part != &null {
+                    inner.push(left)
+                }
             }
 
             var vals = ""
@@ -399,7 +463,16 @@ extend InterfaceEmitter {
                 var pick = "[&]<class __kairo_t = " + lt + ">() -> __kairo_t { if constexpr (__is_same(__remove_cvref(" + m + "), " + mw + ")) { " + own + " } else if constexpr (__is_same(__remove_cvref(" + m + "), " + mz + ")) { " + zero + " } else { return ::" + LowerTargets::later_now() + "(static_cast<" + m + "&&>(" + v + ")); } }"
                 pick = if (wrapped) => ("::" + LowerTargets::later() + "{" + pick + "}")
                        else => pick + "()"
-                vals += if (j == 0) => (pick) else => ", " + pick
+                vals += if (j == 0) => ("") else => ", "
+                for of in inner {
+                    vals += if (j % of == 0) => ("{") else => ""
+                }
+
+                vals += pick
+                for of in inner {
+                    vals += if ((j + 1) % of == 0) => ("}") else => ""
+                }
+
                 k += 1
             }
 
@@ -431,6 +504,15 @@ extend InterfaceEmitter {
             at,
             tags + hd + "constexpr " + name + "(" + mw + ps + ") noexcept" + ini + " {}",
         )
+
+        if !Speller::slots_named(d, self._cg->instances) {
+            return
+        }
+
+        var who = if (given.size() == 0) => ("") else => " __kairo_s"
+        var by = "enum " + LowerTargets::memberwise_own() + " : " + sz + " { " + at_of + " };"
+        by += " template <class... __kairo_a> constexpr explicit " + name.copy() + "(::" + LowerTargets::memberwise_named() + "<__kairo_a...>&&" + who + ") noexcept : " + name + "(" + mw + "{}" + given
+        self._cg->out()->spell(at, by + ") {}")
     }
 
     /// # A record that leaves a field unset

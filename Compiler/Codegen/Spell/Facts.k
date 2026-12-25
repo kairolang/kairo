@@ -1790,6 +1790,30 @@ extend Speller {
             && Speller::param_extent(canon_unqual(unwrap!(f->type_)->canonical))
     }
 
+    /// A value of type `v` for a field of type `t` is a number for one that
+    /// holds a number, in a `?` or not. A generic body hands it over in its own
+    /// type: the declaration that serves an instance may give the field another
+    /// type than `t`, and through `t` the value could lose digits or widen past it.
+    /// `all`: the floats that are library classes (f256, f512, f8) count too.
+    pub static fn number_slot(v: *Type?, t: *Type?, all: bool = false) -> bool {
+        var *c? = canon_unqual(t)
+        var *n? = dyn_cast_if_present<NullableType>(c)
+        if n != &null {
+            c = canon_unqual(n->inner)
+        }
+
+        var *a? = dyn_cast_if_present<BuiltinType>(canon_unqual(v))
+        var *b? = dyn_cast_if_present<BuiltinType>(c)
+        return a != &null
+            && b != &null
+            && (builtin_info(a->builtin)->is_integer()
+                || Speller::ieee_float(v)
+                || all && builtin_info(a->builtin)->is_float())
+            && (builtin_info(b->builtin)->is_integer()
+                || Speller::ieee_float(c)
+                || all && builtin_info(b->builtin)->is_float())
+    }
+
     /// How many values a struct's memberwise constructor takes for field
     /// `f` (InterfaceEmitter::_memberwise_ctor), in the order the record
     /// stores its fields: none for a static field or an anonymous union,
@@ -1819,6 +1843,25 @@ extend Speller {
         }
 
         return n
+    }
+
+    /// The lengths of array field `f`, outermost first (`3x2`), "n" where a
+    /// value parameter gives one, "" for any other field: what the slots'
+    /// name says of the shape (LowerTargets::memberwise_at).
+    pub static fn slot_shape(f: *Declarations::FieldDecl) -> string {
+        if Speller::param_array_field(f) {
+            return "n"
+        }
+
+        var s = ""
+        var *t? = if (f->type_ != &null) => (canon_unqual(unwrap!(f->type_)->canonical)) else => &null
+        var *a? = dyn_cast_if_present<FixedArrayType>(t)
+        while a != &null {
+            s += (if (s.size() == 0) => ("") else => "x") + f"{a->size_bits as u64}"
+            a = dyn_cast_if_present<FixedArrayType>(canon_unqual(a->element))
+        }
+
+        return s
     }
 
     /// `d` declares a constructor, a deleted one included: its C++ class

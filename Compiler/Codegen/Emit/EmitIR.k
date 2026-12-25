@@ -244,6 +244,19 @@ pub struct AgreeIdentMemo {
     pub var n:    u32    = 0
 }
 
+/// The element `el` of a `[x; N]` in generic braces that is written once, as a
+/// function each of its N places calls (Literals.k: _with_repeats).
+pub struct RepeatedElement {
+    pub var el:    *Expr
+    pub var typed: *Expr?
+    /// The type of the array's elements.
+    pub var want: *Type?
+    /// As _init_list's; "" where the class is asked (_asked).
+    pub var own: string
+    /// As _slot_value's.
+    pub var copy: bool
+}
+
 /// Where a declaration that stands for the whole file goes: its first
 /// byte, or the empty range at 0 of an empty file, which has no byte 0.
 pub fn tu_start_range(sm: *SourceManager, fid: FileID) -> SourceRange {
@@ -315,6 +328,21 @@ pub class EmitIR {
     /// The innermost statement expression's value statement
     /// (stmt_expr_value): read, so never a _stmt_node.
     prot var _se_value: *ExpressionStmt? = null
+    /// While _choice writes a number as one of the constants it can be: the
+    /// type of the number, how many constants are written, and the value
+    /// statement of the block being written, which is such a number too.
+    prot var _way_type: *Type?           = null
+    prot var _way_next: i32              = 0
+    prot var _way_tail: *ExpressionStmt? = null
+    /// The repeated elements of the braces being written that are functions
+    /// (_with_repeats), the number in each one's name, and the next number.
+    prot var _rep_elems: [*Expr]
+    prot var _rep_names: [u32]
+    prot var _rep_next:  u32     = 0
+    /// The number types of the field being written, a bit per BuiltinKind: those it
+    /// has in the declarations that serve an instance, and CLASS_KIND (_kinds_of).
+    /// 0: a field of another type, or none is being written.
+    prot var _field_kinds: u64 = 0
     /// A namespace-scope initializer is being emitted in place: no statement
     /// expression is allowed there, so a binding form is the body of a
     /// lambda called on the spot instead (no capture: nothing at namespace

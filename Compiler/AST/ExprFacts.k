@@ -54,6 +54,7 @@ import AST::Node::Declarations::{
     VariableDecl,
 }
 import AST::Node::Expressions::{
+    AnonInitializerExpr,
     AssignOperatorExpr,
     BinaryOperatorExpr,
     CallExpr,
@@ -61,8 +62,10 @@ import AST::Node::Expressions::{
     EvalExpr,
     IfExpr,
     ImplicitBoundaryCastExpr,
+    InitField,
     ListLiteralExpr,
     MatchExpr,
+    NamedInitializerExpr,
     ParenExpr,
     RangeExpr,
     StmtExpr,
@@ -145,6 +148,40 @@ pub fn value_arms_of(e: *Expr, arms: *[*Expr?]) -> bool {
     }
 
     return true
+}
+
+/// The expression whose value `e` gives through parentheses and blocks;
+/// with `lone` only through a block that is nothing else. The block of a
+/// lowered `try` is the value itself.
+pub fn given_value(e: *Expr?, lone: bool) -> *Expr? {
+    var *x? = strip_parens(e)
+    while isa_and_present<StmtExpr>(x) && cast<StmtExpr>(unwrap!(x))->tried == &null {
+        var *b = cast<StmtExpr>(unwrap!(x))->body
+        var n  = b->body.size()
+        var *s? = if (n == 1 || n > 1 && !lone) => (dyn_cast_if_present<ExpressionStmt>(
+                      b->body[n - 1],
+                  ))
+                  else => &null
+        if s == &null {
+            break
+        }
+
+        x = strip_parens(s->expr)
+    }
+
+    return x
+}
+
+/// The values brace initializer `e` names, in the order written; none for any
+/// other expression.
+pub fn init_fields(e: *Expr?) -> FrozenList<InitField> {
+    var *n? = dyn_cast_if_present<NamedInitializerExpr>(e)
+    if n != &null {
+        return n->fields
+    }
+
+    var *a? = dyn_cast_if_present<AnonInitializerExpr>(e)
+    return if (a != &null) => (a->fields) else => FrozenList<InitField>()
 }
 
 /// The literal of `m`, an `assert` message after StringLowering, its bytes

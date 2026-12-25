@@ -442,6 +442,11 @@ pub class ExprTyper
     /// _type_arm sets both, CastTyping::_lint_widening writes the second).
     pub var arm:      *Expr? = &null
     pub var arm_bare: *Type? = &null
+    /// The value being typed is given to a field of a generic record. A
+    /// specialization in any file may give the field another type, and a cast in
+    /// the value decides the number its instance gets: none is redundant
+    /// (CastTyping::_lint_redundant). Set by ControlTyping::_init_fields.
+    pub var cast_decides: bool = false
     /// The conditions of the `eval if`s around the statement being typed,
     /// innermost last (StmtTyping::traverse_conditional_stmt). Read by
     /// check_convertible: a value into a parameter one of them tests is the

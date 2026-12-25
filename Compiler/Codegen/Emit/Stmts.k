@@ -111,6 +111,7 @@ import Codegen::Emit::Ctors
 import Codegen::Emit::Decls
 import Codegen::Emit::EmitIR::EmitIR
 import Codegen::Emit::Exprs
+import Codegen::Emit::Literals
 import Codegen::Emit::Locals
 import Codegen::Emit::Loops
 import Codegen::Emit::Names
@@ -159,7 +160,7 @@ extend EmitIR {
                     self._stmt_node = strip_parens(n->expr)
                     self._emit_dropped(n->expr)
                 } else {
-                    self.emit(n->expr)
+                    self._block_value(n)
                 }
 
                 self._stmt_node = saved_stmt

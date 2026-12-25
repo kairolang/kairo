@@ -191,6 +191,9 @@ pub class CodegenContext {
     /// needs_may_alias), so the preamble defines LowerTargets::may_alias and
     /// the Speller spells the pointee through it. Written by EmitPlan::run.
     pub var may_alias: bool = false
+    /// The text is for a C++ unit (a written header, a `.k` file a C++ file
+    /// includes), which has the user's own warning flags.
+    pub var for_cxx: bool = false
 
 
     fn CodegenContext(self) {

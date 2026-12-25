@@ -1957,17 +1957,23 @@ fn _ctorless_kairo_record(rd: *Decl?) -> bool {
         return false
     }
 
+    return !record_declares_ctor(rd)
+}
+
+/// The class or struct `rd` declares a constructor of any kind, a transfer
+/// or a deleted one included; an enum's own are none.
+pub fn record_declares_ctor(rd: *Decl?) -> bool {
     var ms = decl_methods(rd)
     for var i: usize = 0; i < ms.size(); ++i {
         var *m = ms[i]
         if !is_null_addr(m)
             && m->adt_role == Declarations::AdtRole::None
             && decl_is_ctor_of(m, rd) {
-            return false
+            return true
         }
     }
 
-    return true
+    return false
 }
 
 /// `depth` bounds the walk: a by-value cycle is TypeCycleCheck's error,

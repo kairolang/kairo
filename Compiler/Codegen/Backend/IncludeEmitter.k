@@ -479,6 +479,7 @@ pub class IncludeEmitter {
 
         plan->entries = fresh
 
+        cgp->for_cxx = !program
         var ir = EmitIR(cgp)
         var ie = InterfaceEmitter(cgp, plan)
         ie.ir = &ir

@@ -1407,7 +1407,7 @@ extend EmitIR {
     /// non-transferable one included, with nothing copied. `[&]` reaches
     /// the arm's locals; at namespace scope nothing needs capturing, and no
     /// capture-default is allowed there.
-    priv fn _if_arm(self, e: *Expr?, t: *Type?) {
+    prot fn _if_arm(self, e: *Expr?, t: *Type?) {
         var arm_never = e != &null && e->type_ != &null && self._is_never_type(unwrap!(e->type_))
         if !arm_never || t == &null || self.tu_is_void(t) {
             self._value(e, t)

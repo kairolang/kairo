@@ -4116,21 +4116,15 @@ pub class TypeUtil {
     /// an imported C++ record (clang decides), an enum, a
     /// dependent type.
     fn default_record(self, t: *Type?) -> *Decl? {
-        var *rd? = self.record_decl(t)
-        if rd == &null {
+        var *d? = self.record_decl(t)
+        if d == &null || decl_is_instance(d) && decl_is_imported(decl_pattern(d)) {
             return &null
         }
 
-        // An instance is built by the body that serves it: a selected
-        // partial's constructors and fields, else the primary's.
-        if decl_is_instance(rd) {
-            if decl_is_imported(decl_pattern(rd)) {
-                return &null
-            }
-
-            rd = self.sc->body_of(rd)
-        }
-
+        // built by the body that serves it, a dependent `F<*T>` too when
+        // its arguments already select a partial: that body's constructors
+        // and fields
+        var *rd? = self.sc->record_body(t)
         if rd == &null || decl_is_imported(rd) {
             return &null
         }

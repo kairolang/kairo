@@ -1511,6 +1511,9 @@ pub class ClangBackend {
             // a runtime array's stack storage is a byte VLA, which C++
             // calls an extension; Kairo's own rules already checked it
             self._arg(&*argv, "-Wno-vla-cxx-extension")
+            // `[x; N]` of a constant is one designator for the N elements,
+            // which C++ calls an extension
+            self._arg(&*argv, "-Wno-c99-designator")
             for *a in self._cfg.user_cc1 {
                 self._arg(&*argv, (*a))
             }

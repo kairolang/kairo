@@ -297,6 +297,7 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
 
     st.dropped      = drop.size()
     st.dropped_list = drop.copy()
+    reg->forget_owner_uses()
     reg->drop_entries(&drop)
     reg->drop_mixin_sites(&rewalk)
     for var i: usize = 0; i < rewalk.size(); ++i {

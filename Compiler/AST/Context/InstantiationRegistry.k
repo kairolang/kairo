@@ -86,16 +86,21 @@ import AST::Context::CanonicalTypes::{
     canon_hash_ptr,
     canon_hash_u64,
 }
-import AST::Context::DeclContext::DeclContextKind
+import AST::Context::DeclContext::{
+    DC_DECLS_SLAB,
+    DeclContextKind,
+}
 import AST::Context::DepLog::dep_log_current
 import AST::DeclFacts::{
     decl_generic_params,
     decl_is_imported,
+    decl_is_instance,
     decl_is_requirement,
     decl_pattern,
     decl_requires_clause,
     decl_set_has_partials,
     decl_spec_args,
+    decl_spec_kind,
     payload_enum_of,
     representative,
     tuple_decl_of,
@@ -143,6 +148,7 @@ import AST::Node::Expressions::{
     AlignOfExpr,
     BinaryOperatorExpr,
     ConstraintExpr,
+    InitField,
     ParenExpr,
     SizeOfExpr,
     UnaryOperatorExpr,
@@ -264,6 +270,13 @@ pub class ConformanceRow derives HeapOwner {
     /// conformance with two implementations, which C++ cannot hold (ODR).
     pub var hidden: *Decl?           = null
     pub var clash:  *ConformanceRow? = null
+    /// A DETACHED row only: no TU can use a conformance here, yet the C++
+    /// concept alone would hold, since it sees a member that is not public or
+    /// is `@unavailable`, takes a constructor by conversion and leaves a
+    /// generic requirement out. An instance whose `eval if` asks for it
+    /// carries the row (InstanceEntry::rows), and its specialization, with no
+    /// member but the mark (LowerTargets::witness_refused), turns the test false.
+    pub var refused: bool = false
     /// Parallel to `witnesses` once WitnessBodyLowering ran for the row
     /// (`bodies_done`; empty before): the member's body as lowered Kairo
     /// where the conformer meets the requirement with no member to call (an
@@ -606,8 +619,11 @@ pub class ExtentLiteral {
     pub var fills: bool        = false
     pub var at:    SourceRange
     /// The node its SiteGuards are filed under.
-    pub var site: u64  = 0
-    pub var hole: bool = false
+    pub var site: u64 = 0
+    /// The method with a `requires` clause the site is in: an instance
+    /// whose arguments make the clause false has no such method.
+    pub var member: *Decl? = null
+    pub var hole:   bool   = false
     /// A lane form whose type argument only an instance knows: its
     /// LaneFormKind + 1, 0 for any other site; `type_` is that argument.
     pub var lane_form: u8 = 0
@@ -646,6 +662,15 @@ pub class ExtentLiteral {
     pub var unset_field:   *Decl? = null
     pub var unset_ctor:    *Decl? = null
     pub var unset_written: bool   = false
+    /// Braces on a generic record, `type_`: checked here against the fields
+    /// of one declaration, judged at an instance another one serves (a
+    /// specialization declares its own).
+    pub var braces: *Expr? = null
+    /// Of `braces`: the fields as written, which lowering reorders and
+    /// rewrites before a later TU reads this, and the reads of what a
+    /// specialization's own fields leave unset.
+    pub var given:       FrozenList<InitField>
+    pub var unset_reads: FrozenList<SpecUnsetRead>
 
     pub fn ExtentLiteral(self) { }
 }
@@ -686,6 +711,15 @@ pub class MixinSite {
     pub fn MixinSite(self) { }
 }
 
+/// `read` uses a value `braces` built, before anything sets `field`: a
+/// field of a specialization that the braces leave out. Only an instance
+/// that specialization serves has the field, so it judges the read (SC179E).
+pub struct SpecUnsetRead {
+    pub var braces: *Expr?      = null
+    pub var field:  *FieldDecl? = null
+    pub var read:   *Expr?      = null
+}
+
 /// What a member template's body reaches on one receiver
 /// (InstanceEntry::on_owners).
 pub class OwnerReach {
@@ -695,6 +729,14 @@ pub class OwnerReach {
     pub var reached: [*InstanceEntry] ///< as InstanceEntry::reached, for this receiver only.
 
     pub fn OwnerReach(self) { }
+}
+
+/// A receiver of a member template no check of its body has seen yet
+/// (InstantiationRegistry::take_owner_uses).
+pub struct OwnerUse {
+    pub var entry: *InstanceEntry
+    pub var at:    usize          ///< its index in the entry's on_owners.
+    pub var site:  SourceRange    ///< the use.
 }
 
 /// One concrete instance of a generic type. Both halves of "an
@@ -1021,6 +1063,8 @@ pub class InstantiationRegistry {
     priv var _dropped: [*InstanceEntry]
     /// The rows sweep_dead took out of the tables and has not cleared yet.
     priv var _dead_rows: [*ConformanceRow]
+    /// What add_owner recorded and take_owner_uses has not handed out.
+    priv var _owner_uses: [OwnerUse]
     /// Every ExtentLiteral, in record order. Few: only literals over a
     /// value-parameter extent.
     priv var _extent_lits: [ExtentLiteral]
@@ -1608,6 +1652,27 @@ pub class InstantiationRegistry {
         return self._select(primary, args, out_args, &sel)
     }
 
+    /// select_partial for the arguments a dependent use `r` of a primary is
+    /// written with. Null too for an instance, whose entry keeps its
+    /// selection, and for a specialization's own type.
+    pub fn partial_of_use(self, r: *RecordType, out_args: *[*Type?]) -> *Decl? {
+        var *d? = r->decl
+        if d == &null
+            || r->args.size() == 0
+            || decl_is_instance(d)
+            || decl_spec_kind(d) == SpecKind::Explicit
+            || decl_spec_kind(d) == SpecKind::Partial {
+            return &null
+        }
+
+        var args: [*Type]
+        for var i: usize = 0; i < r->args.size(); ++i {
+            args.push(r->args[i])
+        }
+
+        return self.select_partial(representative(d), &args, out_args)
+    }
+
     /// # Conformance conjuncts (PartialOracle)
 
     /// `e`'s selection waits on a conformance conjunct.
@@ -2026,7 +2091,7 @@ pub class InstantiationRegistry {
         }
 
         var *g = cast<GenericParamType>(t)
-        return g->is_pack && g->owner == spec
+        return g->is_pack && g->element_of == &null && g->owner == spec
     }
 
     /// `binds` (a successful _matches of `spec`) are `spec`'s own
@@ -2456,7 +2521,9 @@ pub class InstantiationRegistry {
                     return false
                 }
 
-                if isa<GenericParamType>(a) && cast<GenericParamType>(a)->is_pack {
+                if isa<GenericParamType>(a)
+                    && cast<GenericParamType>(a)->is_pack
+                    && cast<GenericParamType>(a)->element_of == &null {
                     return false
                 }
 
@@ -2666,8 +2733,9 @@ pub class InstantiationRegistry {
 
         var lock = kairo::std::LockGuard(self._mu)
         var *row = self._row_copy(r)
-        row->hidden = r->hidden
-        row->clash  = r->clash
+        row->hidden  = r->hidden
+        row->clash   = r->clash
+        row->refused = r->refused
         return row
     }
 
@@ -2907,10 +2975,13 @@ pub class InstantiationRegistry {
         }
     }
 
-    /// Member template `e` is used on the receiver `owners` are
+    /// Member template `e` is used, from `site`, on the receiver `owners` are
     /// (OwnerReach::owners): its index in on_owners the first time, when the
     /// caller walks the body for it, usize::MAX every later time.
-    pub fn add_owner(self, e: *InstanceEntry, const owners: [*InstanceEntry]) -> usize {
+    pub fn add_owner(self,
+                     e:            *InstanceEntry,
+                     const owners: [*InstanceEntry],
+                     site:         SourceRange) -> usize {
         if self._frozen_now() {
             self._frozen_write("add_owner")
         }
@@ -2934,7 +3005,44 @@ pub class InstantiationRegistry {
         }
 
         e->on_owners.push(fresh)
-        return e->on_owners.size() - 1
+        var at = e->on_owners.size() - 1
+        self._owner_uses.push(OwnerUse { entry: e, at: at, site: site })
+        return at
+    }
+
+    /// The receivers recorded for the member templates in `of`, each handed
+    /// out once, appended to `out` in first-use order. The rest stay: the
+    /// file that declares such a member may not have been checked yet.
+    pub fn take_owner_uses(self, const of: [*Decl], out: *[OwnerUse]) {
+        if self._frozen_now() {
+            self._frozen_write("take_owner_uses")
+        }
+
+        var want = llvm::DenseSet<u64>()
+        for var k: usize = 0; k < of.size(); ++k {
+            want.insert(of[k] as usize as u64)
+        }
+
+        var lock             = kairo::std::LockGuard(self._mu)
+        var left: [OwnerUse]
+        for var i: usize = 0; i < self._owner_uses.size(); ++i {
+            var u   = self._owner_uses[i]
+            var *p? = u.entry->primary
+            if p != &null && want.count(unwrap!(p) as usize as u64) > 0 {
+                out->push(u)
+            } else {
+                left.push(u)
+            }
+        }
+
+        self._owner_uses = left
+    }
+
+    /// Drops every receiver not handed out: a retraction, which clears each
+    /// entry's on_owners.
+    pub fn forget_owner_uses(self) {
+        var lock = kairo::std::LockGuard(self._mu)
+        self._owner_uses.clear()
     }
 
     /// `e`'s on_owners[at], appended to `owners` and `out`, a copy as
@@ -2993,7 +3101,13 @@ pub class InstantiationRegistry {
             var *r   = (*rows)[i]
             var have = false
             for var k: usize = 0; k < e->rows.size(); ++k {
-                if e->rows[k] == r {
+                var *o = e->rows[k]
+                // Each ask makes a refused row anew (row_detached).
+                if o == r
+                    || r->refused
+                        && o->refused
+                        && o->conformer == r->conformer
+                        && o->iface == r->iface {
                     have = true
                     break
                 }
@@ -4261,8 +4375,10 @@ pub class InstantiationRegistry {
 
     /// Record `at` in `fid` as where `e`'s panic set was formed, if no
     /// request earlier in the one-thread order has (PanicSets::note_formed;
-    /// the register-cliff remark's anchor).
-    pub fn note_formed(self, e: *InstanceEntry?, fid: u32, at: SourceRange) {
+    /// the register-cliff remark's anchor). `own`, the result of a function
+    /// of a file whose remarks are shown, comes before every other former: a
+    /// library that forms the same set is imported first and reports nothing.
+    pub fn note_formed(self, e: *InstanceEntry?, fid: u32, at: SourceRange, own: bool) {
         if self._frozen_now() {
             self._frozen_write("note_formed")
         }
@@ -4275,6 +4391,10 @@ pub class InstantiationRegistry {
         var kr:  u64 = 0
         var ks:  u64 = 0
         self._mint_key(&kr, &ks)
+        if !own {
+            kr |= (1 as u64) << 62 // past every rank
+        }
+
         if e->formed_fid != u32::MAX && !Self::_key_less(kr, ks, e->formed_rank, e->formed_seq) {
             return
         }
@@ -4474,7 +4594,7 @@ pub class InstantiationRegistry {
         n->name  = p->name
         n->init_annotations(&self._arena)
         n->init_dc(dck, ctx, p->semantic_dc, n)
-        n->dc_decls.set_allocator(&self._arena) // NOT the fid's ast_alloc (see file header).
+        n->dc_decls.set_allocator(&self._arena, DC_DECLS_SLAB) // NOT the fid's ast_alloc (see file header).
         n->init_redecl()
         n->is_this_definition = true           // a definition-in-waiting; M2 fills it.
         n->is_implicit        = true

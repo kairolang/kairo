@@ -81,6 +81,7 @@ import AST::DeclFacts::{
     decl_generic_params,
     decl_is_ctor,
     decl_is_imported,
+    decl_name,
     decl_spec_kind,
     forwarding_param,
     pack_pattern,
@@ -90,12 +91,14 @@ import AST::DeclFacts::{
 }
 import AST::ExprFacts::{
     array_length_kinds_differ,
+    given_value,
     needs_parens_before_postfix,
     strip_parens,
     value_arms_of,
 }
 import AST::LangItems::{
     LangAttrs,
+    LowerTargets,
     WellKnownType,
 }
 import AST::Node::Base::{
@@ -139,15 +142,19 @@ import AST::Node::Declarations::{
 }
 import AST::Node::Expressions::{
     BinaryOperatorExpr,
+    CallExpr,
     ClosureExpr,
+    PanicOpExpr,
     PlaceCtx,
     RangeExpr,
+    StmtExpr,
     SubscriptExpr,
     UnaryOperatorExpr,
 }
 import AST::Node::PrimaryExpressions::{
     FloatingLiteralExpr,
     IntegerLiteralExpr,
+    NamedIdentExpr,
     NullLiteralExpr,
 }
 import AST::Node::Types::{
@@ -447,7 +454,7 @@ pub class ArgInfo {
     pub var inner_ty:    *Type?              = null
     pub var inner_cat:   Expr::ValueCategory = Expr::ValueCategory::RValue
     pub var inner_const: bool                = false
-    fn ArgInfo(self) { }
+    pub fn ArgInfo(self) { }
 
     fn copy(const self) -> ArgInfo {
         var r = ArgInfo()
@@ -7366,6 +7373,23 @@ pub fn literal_expr_shape_of(e_in: *Expr, a: *ArgInfo) -> bool {
     return true
 }
 
+/// `a` as the untyped integer that `e`, untyped integer literals or arithmetic
+/// over them, comes to, negative steps included; false for anything else.
+pub fn literal_result_of(e: *Expr, a: *ArgInfo) -> bool {
+    var v: i64 = 0
+    if !_fold_lit_int(e, &v, 0, true) {
+        return false
+    }
+
+    a->lit      = LitKind::Int
+    a->lit_neg  = v < 0
+    a->lit_lo   = (if (v < 0) => (-v) else => v) as u64
+    a->lit_hi   = 0
+    a->lit_big  = false
+    a->lit_bits = 0
+    return true
+}
+
 /// The rank of the arms `arms` when each folds (_fold_lit_int) or is a
 /// folded one negated; a block or typed arm does not. `out` is the
 /// magnitude that decides what fits: the largest arm, or with a negative
@@ -7411,8 +7435,9 @@ priv fn _fold_arms(arms: *[*Expr?], out: *i64, neg: *bool) -> bool {
 /// Fold `e_in` into `out` when it is untyped integer literals under
 /// builtin binary integer operators, every step non-negative and below
 /// 2^62, so no step overflows i64; anything else is not folded (and
-/// stays the i32 arithmetic it was).
-priv fn _fold_lit_int(e_in: *Expr, out: *i64, depth: u32) -> bool {
+/// stays the i32 arithmetic it was). With `neg` a step may be negative, by
+/// a minus or a `~` too.
+priv fn _fold_lit_int(e_in: *Expr, out: *i64, depth: u32, neg: bool = false) -> bool {
     if depth > 32 {
         return false
     }
@@ -7438,6 +7463,19 @@ priv fn _fold_lit_int(e_in: *Expr, out: *i64, depth: u32) -> bool {
         return true
     }
 
+    if neg && isa_and_present<UnaryOperatorExpr>(e) {
+        var u    = cast_present<UnaryOperatorExpr>(e)
+        var flip = u->op_token.kind == TokenKind::OpTilde
+        if u->resolved_op != &null
+            || !flip && u->op_token.kind != TokenKind::OpMinus
+            || !_fold_lit_int(u->operand, out, depth + 1, neg) {
+            return false
+        }
+
+        *out = if (flip) => (-*out - 1) else => -*out
+        return *out > -lim
+    }
+
     if !isa_and_present<BinaryOperatorExpr>(e) {
         return false
     }
@@ -7449,7 +7487,7 @@ priv fn _fold_lit_int(e_in: *Expr, out: *i64, depth: u32) -> bool {
 
     var l: i64 = 0
     var r: i64 = 0
-    if !_fold_lit_int(b->lhs, &l, depth + 1) || !_fold_lit_int(b->rhs, &r, depth + 1) {
+    if !_fold_lit_int(b->lhs, &l, depth + 1, neg) || !_fold_lit_int(b->rhs, &r, depth + 1, neg) {
         return false
     }
 
@@ -7474,18 +7512,19 @@ priv fn _fold_lit_int(e_in: *Expr, out: *i64, depth: u32) -> bool {
 
         res = if (k == TokenKind::OpSlash) => (l / r) else => l % r
     } else if k == TokenKind::OpLessLess || k == TokenKind::OpGreaterGreater {
-        if r < 0 || r > 62 || l < 0 {
+        if r < 0 || r > 62 || l < 0 && !neg {
             return false
         }
 
         if k == TokenKind::OpGreaterGreater {
             res = l >> r
         } else {
-            if l >= lim >> r {
+            var m = if (l < 0) => (-l) else => l
+            if m >= lim >> r {
                 return false
             }
 
-            res = l << r
+            res = if (l < 0) => (-(m << r)) else => m << r
         }
     } else if k == TokenKind::OpAmp {
         res = l & r
@@ -7500,12 +7539,134 @@ priv fn _fold_lit_int(e_in: *Expr, out: *i64, depth: u32) -> bool {
     // Never negative: each leaf takes the parameter's type once
     // selected, so an unsigned one would see a value its ranking never
     // saw (`-(4) + 8` at a usize is SC075E at the `4`).
-    if res >= lim || res < 0 {
+    if res >= lim || res <= -lim || !neg && res < 0 {
         return false
     }
 
     *out = res
     return true
+}
+
+/// The arms of choice `e` that give a value.
+pub fn giving_arms_of(e: *Expr, out: *[*Expr?]) -> bool {
+    var arms: [*Expr?]
+    if !value_arms_of(e, &arms) {
+        return false
+    }
+
+    for var i: usize = 0; i < arms.size(); ++i {
+        if !isa_and_present<PanicOpExpr>(given_value(arms[i], false)) {
+            out->push(arms[i])
+        }
+    }
+
+    return true
+}
+
+/// The builtin operator `k` on numbers, as the K of LowerTargets::memberwise_op:
+/// `+ - * / % & | ^` are 0 to 7, `<< >>` 10 and 11. -1 for any other.
+pub fn number_operator(k: TokenKind) -> i32 {
+    match k {
+        case TokenKind::OpPlus {
+            return 0
+        } case TokenKind::OpMinus {
+            return 1
+        } case TokenKind::OpStar {
+            return 2
+        } case TokenKind::OpSlash {
+            return 3
+        } case TokenKind::OpPercent {
+            return 4
+        } case TokenKind::OpAmp {
+            return 5
+        } case TokenKind::OpPipe {
+            return 6
+        } case TokenKind::OpCaret {
+            return 7
+        } case TokenKind::OpLessLess {
+            return 10
+        } case TokenKind::OpGreaterGreater {
+            return 11
+        } default {
+            return -1
+        }
+    }
+}
+
+/// The values the number `e` is worked out from, into `leaves`: its literals and
+/// its typed numbers, through operators, parentheses, blocks and the arms of an
+/// `if`, a `match` or a `try`. True where the type of `e` can be that of the field
+/// it was written for and says nothing of another field: `e` is an operator,
+/// whose leaves do. A call is a leaf of the type it has, one of a generic function
+/// typed by the field too: that function runs in the one type.
+///
+/// Left out are the count of a shift, which no field has to take, and a value
+/// lowering made. The check of braces against a specialization
+/// (ExtentInstanceCheck::_value_fits) and the marks EmitIR writes for the same
+/// braces (_operator_marks) both read it, before lowering and after.
+pub fn number_leaves(ctx: *ASTContext, e: *Expr?, leaves: *[*Expr]) -> bool {
+    var *x? = given_value(e, false)
+    var a   = ArgInfo()
+    if x == &null {
+        return false
+    }
+
+    if literal_shape_of(ctx, unwrap!(x), &a) {
+        leaves->push(unwrap!(x))
+        return false
+    }
+
+    var *u? = dyn_cast_if_present<UnaryOperatorExpr>(x)
+    if u != &null
+        && u->is_prefix()
+        && u->resolved_op == &null
+        && (u->op_token.kind == TokenKind::OpMinus || u->op_token.kind == TokenKind::OpTilde) {
+        number_leaves(ctx, u->operand, leaves)
+        return true
+    }
+
+    var *b? = dyn_cast_if_present<BinaryOperatorExpr>(x)
+    if b != &null && b->resolved_op == &null && number_operator(b->op_token.kind) >= 0 {
+        number_leaves(ctx, b->lhs, leaves)
+        if number_operator(b->op_token.kind) < 10 {
+            number_leaves(ctx, b->rhs, leaves)
+        }
+
+        return true
+    }
+
+    var arms: [*Expr?]
+    if value_arms_of(unwrap!(x), &arms) {
+        for var i: usize = 0; i < arms.size(); ++i {
+            number_leaves(ctx, arms[i], leaves)
+        }
+
+        return false
+    }
+
+    var *s? = dyn_cast_if_present<StmtExpr>(x)
+    if s != &null {
+        return number_leaves(ctx, s->tried, leaves)
+    }
+
+    var *n? = dyn_cast_if_present<NamedIdentExpr>(x)
+    var *v? = if (n != &null) => (dyn_cast_if_present<VariableDecl>(n->resolved_decl)) else => &null
+    if v != &null {
+        var nm = decl_name(v, ctx)
+        if LowerTargets::holds_operand(nm) {
+            return number_leaves(ctx, v->init, leaves)
+        }
+
+        if nm.starts_with(LowerTargets::reserved_prefix()) {
+            return false
+        }
+    }
+
+    if !isa<PanicOpExpr>(unwrap!(x)) {
+        leaves->push(unwrap!(x))
+    }
+
+    return false
 }
 
 /// The one type untyped number literals `arms` meet at with nothing expected

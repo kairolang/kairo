@@ -52,6 +52,7 @@ import Sema::Check::Move::State::{
     MoveKind,
     move_kind_empty,
     path_within,
+    read_touches,
 }
 import Sema::Type::BinderBorrow::refuse_changed_binder
 
@@ -207,6 +208,13 @@ extend MoveCheck {
         // after a redeclaration re-armed the binding's report.
         if n->is_poisoned() {
             return
+        }
+
+        for var k: usize = 0; k < self._st.spec_unset.size(); ++k {
+            var *mp = &self._st.spec_unset[k]
+            if mp->d == d && read_touches(mp->path, path) {
+                self._keep_spec_read(mp->site, mp->field, n)
+            }
         }
 
         var i = self._st.overlap_of(d, path)

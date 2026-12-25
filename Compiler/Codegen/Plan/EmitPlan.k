@@ -148,6 +148,7 @@ import AST::Node::Expressions::{
     TypeCastExpr,
     TypeTraitExpr,
     UnaryOperatorExpr,
+    in_braces,
     raw_ordered,
 }
 import AST::Node::PrimaryExpressions::{
@@ -529,6 +530,10 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// are InterfaceEmitter::_needs_zst's). Only then, so other TUs keep
     /// their text.
     pub var needs_zst: bool = false
+    /// Braces in a generic body hand their values to more than one declaration of
+    /// a record, or are built in place for one: they name the helpers a memberwise
+    /// constructor does (InterfaceEmitter::_needs_later). Only then, as needs_zst.
+    pub var needs_later: bool = false
     /// A declaration the plan expands tests `derives` in its requires
     /// clause (Speller::names_derives), so its head may name LowerTargets::
     /// derives_concept: the preamble must define it. Only then, so other
@@ -1131,6 +1136,13 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
 
         if !self.needs_zst {
             self._note_zst_expr(e)
+        }
+
+        if !self.needs_later
+            && (e->kind == ExprKind::NamedInitializerExpr
+                || e->kind == ExprKind::AnonInitializerExpr) {
+            self.needs_later = in_braces(e)
+                || Speller::serving(e->type_, self._cg->instances).size() > 1
         }
 
         if e->kind == ExprKind::CallExpr && cast<CallExpr>(e)->fmt_dyn {

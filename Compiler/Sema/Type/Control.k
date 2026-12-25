@@ -55,6 +55,7 @@ import AST::ExprFacts::{
     construction_of,
     expr_instance_typed,
     generic_closure_of,
+    strip_parens,
     subscript_of,
     value_arms_of,
 }
@@ -101,6 +102,7 @@ import AST::Node::Declarations::{
     VariableDecl,
 }
 import AST::Node::Expressions
+import AST::Node::Expressions::ListLiteralExpr
 import AST::Node::Patterns::{
     AlternationPattern,
     ConstructorPattern,
@@ -124,6 +126,7 @@ import AST::Node::Types::{
     TypeOfType,
 }
 import AST::ParamMode::ParamMode
+import AST::Visitor::ASTWriter::ListBuilder
 import Diagnostic::Code::DiagCode
 import Diagnostic::NoteText::declared_here
 import Diagnostic::Registry::DiagID
@@ -1893,14 +1896,22 @@ pub class <T: type> ControlTyping {
             }
 
             f->field_decl = fd
+            f->typed      = f->value
             var *ft? = if (fd->type_ != &null) => (unwrap!(fd->type_)->canonical) else => &null
             if ft != &null {
                 ft = self.dyn()->ded_scratch()->member_through(rec, ft)
             }
 
+            var decides = self.dyn()->cast_decides
+            self.dyn()->cast_decides = rec->is_dependent()
             self.dyn()->push_null_target(unwrap!(f->value), fd->type_, fd)
             self.dyn()->type_of(f->value, ft)
             self.dyn()->pop_null_target()
+            self.dyn()->cast_decides = decides
+            if rec->is_dependent() {
+                f->typed = self._list_apart(unwrap!(f->value))
+            }
+
             if self.dyn()->reject_slice_literal(unwrap!(f->value), "stored in a field", ft) {
                 ok = false
                 continue
@@ -1935,6 +1946,31 @@ pub class <T: type> ControlTyping {
         }
 
         return rec
+    }
+
+    /// List literal `e` as a list of its own, and so each list in it: lowering
+    /// writes into the elements of the one in the tree, and InitField::typed keeps
+    /// them as they are here. Any other value is `e`.
+    priv fn _list_apart(self, e: *Expr) -> *Expr {
+        var *l? = dyn_cast_if_present<ListLiteralExpr>(strip_parens(e))
+        if l == &null {
+            return e
+        }
+
+        var *ctx = self.dyn()->sc->ctx
+        var *own = ListLiteralExpr::create(ctx, l->range)
+        var xs   = ListBuilder<*Expr>(ctx)
+        for var i: usize = 0; i < l->elements.size(); ++i {
+            xs.push(self._list_apart(l->elements[i]))
+        }
+
+        xs.freeze_into(&own->elements)
+        own->repeat_count  = l->repeat_count
+        own->repeat_n      = l->repeat_n
+        own->repeat_known  = l->repeat_known
+        own->repeat_extent = l->repeat_extent
+        own->adopt_sema(l)
+        return own
     }
 
     /// The initializer gives the field `spelled` of `nm` (a record, or a
