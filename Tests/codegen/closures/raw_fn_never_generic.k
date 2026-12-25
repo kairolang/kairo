@@ -40,4 +40,7 @@ fn main() -> i32 {
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -o %t.exe
 // RUN: %t.exe | %FileCheck %s
+// RUN: rm -f %t.exe
+// RUN: %kairo %s -O2 -funwind -o %t.exe
+// RUN: %t.exe | %FileCheck %s
 // CHECK: 2 2 1 2 8

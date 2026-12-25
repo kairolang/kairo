@@ -1360,24 +1360,6 @@ pub class ForeignInstantiate {
         return fd->isExternC() && fd->getExceptionSpecType() == clang::EST_None
     }
 
-    /// Whether the imported record `r` is declared in an `extern "C"` context.
-    /// The record is asked, not a field of it, which keeps no clang declaration
-    /// (DeclFacts::decl_clang). Under the set lock, as decl_purity.
-    pub static fn is_c_record(r: *Decl) -> bool {
-        var unsafe *cd = unsafe (decl_clang(r) as unsafe *clang::Decl)
-        if cd == &null {
-            return false
-        }
-
-        var unsafe *hs = unsafe (decl_origin_set(r) as unsafe *HeaderSet)
-        if hs == &null {
-            return cd->getDeclContext()->isExternCContext()
-        }
-
-        var slock = kairo::std::LockGuard(*hs->sema_lock())
-        return cd->getDeclContext()->isExternCContext()
-    }
-
     /// Whether the imported function `f` is one of the C library's that clang
     /// knows by name (`abs`, `strlen`) and takes a fixed number of arguments.
     /// Under the set lock, as decl_purity: the answer walks the redeclaration

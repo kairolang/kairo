@@ -23,11 +23,12 @@ class Plain {
 var global: Plain
 
 fn once() -> usize {
-    static st:   Plain
-    const  early       = fn () -> usize { return st.k.s.size() }
-    var    n           = early()
+    static st:    Plain
+    static whole: Plain = Plain { k: Kept("whole") }
+    const  early        = fn () -> usize { return st.k.s.size() }
+    var    n            = early()
     st = Plain { k: Kept("x") }
-    return n + st.k.s.size()
+    return n + st.k.s.size() + whole.k.s.size()
 }
 
 fn local() -> usize {

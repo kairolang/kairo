@@ -182,6 +182,8 @@ class LiveState {
     /// The files of the graph, as the last step left it, and the module.k
     /// files read for a pin (LiveCheck::files counts the graph's alone).
     pub var deps: {string}
+    /// The last of these: no file of the graph, so never with rows.
+    pub var pins: {string}
 
     /// Files the last whole check left without rows, or with a part of
     /// them, for syntax errors in the text it read (the observer's lists,
@@ -590,9 +592,13 @@ fn live_step(st: *LiveState, live: *LiveCheck, obs: *IndexObserver, r: *LiveReq,
         }
 
         if at == usize::MAX {
-            // A buffer opened with the text the disk has changes nothing.
+            // A buffer opened with the text the disk has changes nothing, unless
+            // the last check read the file before the disk had that text.
             var disk: string = ""
-            var same = st->checked && LinkFS::read(r->open_paths[k], &disk) && (disk == text)
+            var same = st->checked
+                && LinkFS::read(r->open_paths[k], &disk)
+                && (disk == text)
+                && !live->read_otherwise(r->open_paths[k], text)
             st->held_paths.push(r->open_paths[k].copy())
             st->held_texts.push(text.copy())
             live->set_overlay(r->open_paths[k], text)
@@ -656,9 +662,11 @@ fn live_step(st: *LiveState, live: *LiveCheck, obs: *IndexObserver, r: *LiveReq,
     } else {
         // A buffer of the graph that has no rows (it is outside the root
         // and was not open when its file was last checked) is checked
-        // again to be walked.
+        // again to be walked. A module.k read for its pin alone never has any.
         for var k: usize = 0; k < r->open_paths.size(); ++k {
-            if (r->open_paths[k] in st->deps) && (!(r->open_paths[k] in obs->kept)) {
+            if (r->open_paths[k] in st->deps)
+                && (!(r->open_paths[k] in st->pins))
+                && (!(r->open_paths[k] in obs->kept)) {
                 changed.insert(r->open_paths[k].copy())
             }
         }
@@ -973,9 +981,13 @@ fn live_finish(st:         *LiveState,
 
     if full {
         st->deps.clear()
-        var gf = live->graph_files()
-        for *f in gf {
-            st->deps.insert(f->copy())
+        st->pins.clear()
+        var gf = live->graph_files() // the graph's own first
+        for var k: usize = 0; k < gf.size(); ++k {
+            st->deps.insert(gf[k].copy())
+            if k >= live->files {
+                st->pins.insert(gf[k].copy())
+            }
         }
 
         // Rows of a file the graph does not hold.

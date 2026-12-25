@@ -862,7 +862,14 @@ eval if backend!(uefi, legacy16, legacy) {
     // directory). A plain function pointer: trivially destructible, so a
     // program with sys::fs gets no start-up or exit code for it. Callers
     // load it once and call it only when it is set.
-    prot type WatchHook = unsafe fn(u8, isize, isize, [const u8;], isize, [const u8;], bool)
+    // No exception leaves it, so a call links no C++ exception runtime. A
+    // compiler that refuses `@unwind(never)` on a type takes the plain type.
+    eval if defined!(__kairo_unwind_fn_types__) {
+        prot type WatchHook = @unwind(never) unsafe fn(u8, isize, isize, [const u8;], isize, [const u8;], bool)
+    } else {
+        prot type WatchHook = unsafe fn(u8, isize, isize, [const u8;], isize, [const u8;], bool)
+    }
+
     prot static watch_hook: WatchHook? = null
 
     // A change through the open file `h`.

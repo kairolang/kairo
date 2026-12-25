@@ -148,6 +148,9 @@ pub class <T> FFILinkage {
     pub var ffi_c_variadic:      bool               = false ///< C `...` after the last declared parameter.
     pub var ffi_explicit:        bool               = false ///< `explicit` ctor / conversion.
     pub var ffi_noexcept:        bool               = false
+    /// ForeignInstantiate::decl_c_unspecified as the import found it, for
+    /// EmitIR, which runs after `clang_decl` is gone.
+    pub var ffi_c_unspecified: bool = false
     /// A Kairo definition of a function a header declares with C linkage and no
     /// exception specification: the header's declaration is nounwind, so the
     /// definition terminates a C++ exception at its own frame (EmitIR) rather
@@ -176,6 +179,10 @@ pub class <T> FFILinkage {
     pub var layout:       ForeignLayout
     pub var ffi_is_union: bool          = false
     pub var ffi_is_final: bool          = false
+    /// Declared in an `extern "C"` context: a C header's record, whose function
+    /// pointers are C's. Written when the record is made (DeclImport), since
+    /// EmitIR reads it after `clang_decl` is gone.
+    pub var ffi_c_record: bool = false
     /// `struct` / `class` / `union` / `enum` when this tag's name is HIDDEN
     /// by an ordinary name in its scope (`struct timezone` beside `extern
     /// long timezone`, C++ [basic.scope.hiding]); "" otherwise. C++ then

@@ -99,7 +99,6 @@ import Codegen::Emit::Names
 import Codegen::Emit::Operators
 import Codegen::Emit::Stmts
 import Codegen::Spell::Spell::Speller
-import Sema::Foreign::ForeignInstantiate::ForeignInstantiate
 import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
@@ -1129,7 +1128,7 @@ extend EmitIR {
         var unsafe *head = d->first_decl()
         var        *h?   = unsafe (head as *FunctionDecl?)
         return decl_is_imported(h)
-            && (unwrap!(h)->ffi_noexcept || ForeignInstantiate::decl_c_unspecified(h))
+            && (unwrap!(h)->ffi_noexcept || unwrap!(h)->ffi_c_unspecified)
     }
 
     /// A parameter or the result of the FFI function `d` is C's `int (*)[2]`.

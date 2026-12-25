@@ -1416,10 +1416,12 @@ pub class DeclImport {
                          at:     SourceRange,
                          name:   Token,
                          parent: *DeclContext) -> *Decl {
+        var in_c = rd->getDeclContext()->isExternCContext()
         if rd->isUnion() {
             var *u = Declarations::UnionDecl::create(t->ctx, at, name, parent)
 
             u->ffi_is_union = true
+            u->ffi_c_record = in_c
             if rd->isCompleteDefinition() {
                 u->mark_definition()
             }
@@ -1439,6 +1441,7 @@ pub class DeclImport {
         if is_class || rd->isClass() {
             var *c = Declarations::ClassDecl::create(t->ctx, at, name, parent)
 
+            c->ffi_c_record = in_c
             if rd->isCompleteDefinition() {
                 c->mark_definition()
             }
@@ -1453,6 +1456,7 @@ pub class DeclImport {
 
         var *s = Declarations::StructDecl::create(t->ctx, at, name, parent)
 
+        s->ffi_c_record = in_c
         if rd->isCompleteDefinition() {
             s->mark_definition()
         }
@@ -3324,6 +3328,7 @@ pub class DeclImport {
             || fd->getExceptionSpecType() == clang::EST_NoexceptTrue
             || fd->getExceptionSpecType() == clang::EST_DynamicNone
             || fd->getExceptionSpecType() == clang::EST_NoThrow
+        kf->ffi_c_unspecified = fd->isExternC() && fd->getExceptionSpecType() == clang::EST_None
         if is_ctor {
             var unsafe *c = llvm::cast<clang::CXXConstructorDecl>(fd)
             kf->ffi_explicit = c->isExplicit()

@@ -711,10 +711,11 @@ fn worker_fail(const out_path: string, const why: string) -> i32 {
 }
 
 /// `kals --worker <out> --syntax-only <file> ...`: `file` parsed on its own,
-/// with its buffer overlaid. No import is resolved and nothing is checked,
-/// so this costs one file's lex, preprocess and parse; its answer is the
-/// parser's diagnostics, whether the text parses, and the lexical tokens
-/// (keywords, literals, comments) for an editor to draw while it does not.
+/// with its buffer overlaid. An import is looked for by its place alone, the
+/// file it names is not parsed and nothing is checked, so this costs one file's
+/// lex, preprocess and parse; its answer is the parser's diagnostics, whether
+/// the text parses, and the lexical tokens (keywords, literals, comments) for
+/// an editor to draw while it does not.
 ///
 ///   { "ok": true, "parsed": bool, "diagnostics": [ as above ], "tokens": [ ... ] }
 fn syntax_main(const out_path: string,
@@ -777,6 +778,7 @@ fn syntax_answer(const file:   string,
     }
 
     ci->initialize(Path::cwd())
+    unwrap!(ci->imp())->ignore_pins() // the pass runs at every edit
     var saved = ci->diag()->take_consumers()
     ci->diag()->add_consumer(collector)
     // No limit on errors, set here because the syntax server builds its
@@ -1200,8 +1202,8 @@ pub fn worker_main(const args: [string]) -> i32 {
         w.str(ci->sm()->get_filename(unit.fids[k]))
     }
 
-    // The module.k files read for a library's name: inputs of the result
-    // that no file of the graph is.
+    // A module.k read for a library's name, and a file passed over for its
+    // pin: inputs of the result that are not files of the graph.
     for *f in unwrap!(ci->imp())->pin_files() {
         var held = false
         for var k: usize = 0; k < unit.fids.size(); ++k {

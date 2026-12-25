@@ -21,3 +21,6 @@ fn main() -> i32 {
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -O2 -o %t.exe
 // RUN: %t.exe; test $? -eq 12
+// RUN: rm -f %t.exe
+// RUN: %kairo %s -O2 -funwind -o %t.exe
+// RUN: %t.exe; test $? -eq 12

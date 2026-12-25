@@ -16,13 +16,13 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: clang, kcc
 // RUN: rm -rf %t.d && mkdir -p %t.d
-// RUN: cd %S/inputs/access_cxx_view && %kairo vault.k -finfer-purity -c -o %t.d/vault.o --cache-dir %t.d/c1 --print-ir-no-deps 2>/dev/null > %t.d/own.ir
+// RUN: cd %S/inputs/access_cxx_view && %kairo vault.k -c -o %t.d/vault.o --cache-dir %t.d/c1 --print-ir-no-deps 2>/dev/null > %t.d/own.ir
 // RUN: tr -d '[:space:]' < %t.d/own.ir | %FileCheck %s --check-prefix=VIEW
-// RUN: cd %S/inputs/access_cxx_view && %kairo app.k -finfer-purity -c -o %t.d/app.o --cache-dir %t.d/c2 --print-ir-no-deps 2>/dev/null > %t.d/app.ir
+// RUN: cd %S/inputs/access_cxx_view && %kairo app.k -c -o %t.d/app.o --cache-dir %t.d/c2 --print-ir-no-deps 2>/dev/null > %t.d/app.ir
 // RUN: tr -d '[:space:]' < %t.d/app.ir | %FileCheck %s --check-prefix=VIEW
-// RUN: cd %S/inputs/access_cxx_view && %kairo vault.k -finfer-purity --type-check-only --emit-headers %t.d/h
+// RUN: cd %S/inputs/access_cxx_view && %kairo vault.k --type-check-only --emit-headers %t.d/h
 // RUN: cat %t.d/h/*.hh | tr -d '[:space:]' | %FileCheck %s --check-prefix=VIEW
-// RUN: cd %S/inputs/access_cxx_view && %kcc -Xkairo -finfer-purity -E host.cpp -o %t.d/host.ii
+// RUN: cd %S/inputs/access_cxx_view && %kcc -E host.cpp -o %t.d/host.ii
 // RUN: tr -d '[:space:]' < %t.d/host.ii | %FileCheck %s --check-prefix=VIEW
 //
 // The class, whitespace removed (each view renders its own): the access
@@ -31,7 +31,7 @@
 // class-scope operator new / delete block (public: ... private:, §75,
 // Compiler/Spec/Codegen.md#c-allocation-operators); the own and importer
 // IR have none. Everything after it is the one text in every view.
-// VIEW: classVault{{{(public:.*private:)?}}signedintsecret=7;protected:signedintshared=11;public:Vault()noexcept;private:Vault(signedints)noexcept;__attribute{{(__)?}}((pure))signedintpeek()constnoexcept;public:__attribute{{(__)?}}((pure))signedintopen()constnoexcept;friendsignedinthelper(::vault::Vault*v)noexcept;friendsignedintinline_read(::vault::Vault*v)noexcept;template<class__kairo_ft0>friendsignedintgen_read(::vault::Vault*v,::__kairo_param<__kairo_ft0>t)noexcept;friend::vault::Vaultmake(signedints)noexcept;};
+// VIEW: classVault{{{(public:.*private:)?}}signedintsecret=7;protected:signedintshared=11;public:Vault()noexcept;private:Vault(signedints)noexcept;signedintpeek()constnoexcept;public:signedintopen()constnoexcept;friendsignedinthelper(::vault::Vault*v)noexcept;friendsignedintinline_read(::vault::Vault*v)noexcept;template<class__kairo_ft0>friendsignedintgen_read(::vault::Vault*v,::__kairo_param<__kairo_ft0>t)noexcept;friend::vault::Vaultmake(signedints)noexcept;};
 //
 // RUN: cd %S/inputs/access_cxx_view && %kairo app.k -o %t.d/app --cache-dir %t.d/c3
 // RUN: %t.d/app

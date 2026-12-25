@@ -4188,6 +4188,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// and a `sqrt` (errno) does not, exactly as under our -fmath-errno. For a
     /// function template it is the specialization the call `n` selected that
     /// answers.
+    /// Asked in Sema only: the header sets are gone before codegen.
     ///
     /// Never clang_decl_purity directly: this check runs on a pool
     /// thread while another may be filling an instance in the same clang

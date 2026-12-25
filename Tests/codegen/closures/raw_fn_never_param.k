@@ -48,6 +48,9 @@ fn main() -> i32 {
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -O2 -o %t.exe
 // RUN: %t.exe | %FileCheck %s
+// RUN: rm -f %t.exe
+// RUN: %kairo %s -O2 -funwind -o %t.exe
+// RUN: %t.exe | %FileCheck %s
 // CHECK: plain 6
 // CHECK-NEXT: closure 8
 // RUN: { %kairo %s -DREJECT --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=NO --implicit-check-not="error ["

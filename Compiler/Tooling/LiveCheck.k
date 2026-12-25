@@ -59,11 +59,17 @@ import Driver::CompilerGraph
 import Driver::CompilerInstance::CompilerInstance
 import Driver::CompilerRecovery
 import Driver::FrontendAction::FrontendAction
+import Driver::InputSet::InputsRead
 import Driver::TUStage::TUStage
 import Native::GlobalRecycler::GlobalRecycler
+import Native::ObjCache::{
+    objcache_hash128,
+    objcache_hash128_bytes,
+}
 import Resolution::ImportProbe::ImportResolver
 import Resolution::ModulePath::ModulePath
 import Resolution::SearchRoot::{
+    pin_names_library,
     read_module_pin,
     read_module_pin_bytes,
 }
@@ -253,8 +259,9 @@ pub class LiveCheck {
             why = "no live check"
             if self._ci != &null && self._action != &null {
                 unwrap!(self._action)->cost.start()
-                if unwrap!(self._ci->imp())->reads_pin_of(path) {
-                    // The import index named libraries by the old pin.
+                if pin_names_library(path) && unwrap!(self._ci->imp())->reads_pin_of(path) {
+                    // The import index named libraries by the old pin. An
+                    // edit of any other pin is _pin_moved's to find.
                     why = "a library's pin changed"
                 } else if self.two_tier {
                     why = self._tier_begin(path)
@@ -1510,6 +1517,39 @@ pub class LiveCheck {
         return k != usize::MAX && (self._ov[k].next != &null || self._ov[k].gone)
     }
 
+    /// Did this instance read `path` with other bytes than `text`? False for
+    /// a file it has not read.
+    pub fn read_otherwise(self, const path: string, const text: string) -> bool {
+        if self._ci == &null {
+            return false
+        }
+
+        var *sm  = unwrap!(self._ci)->sm()
+        var buf? = sm->get_buffer(sm->find_fid(Path(path)))
+        if buf == null || !buf.is_valid() {
+            return false
+        }
+
+        return objcache_hash128_bytes(buf.data(), buf.size()) != objcache_hash128(
+            kairo::sref(text),
+        )
+    }
+
+    /// Every file the checks of this instance read, for an InputSet: a
+    /// buffer's hash is of the buffer. Empty before the first check.
+    ///
+    /// Headers, pins and directories are named, not hashed, and recording
+    /// them hashes what the disk holds then. So a caller records once after a
+    /// full check and brings that record up to a re-check in place with
+    /// InputSet::update.
+    pub fn inputs(self) -> InputsRead {
+        if self._ci == &null {
+            return InputsRead()
+        }
+
+        return unwrap!(self._ci)->inputs_read()
+    }
+
     /// Every file of the checked graph, by name, the entry first (as
     /// Tooling::ParsedUnit::fids names them).
     pub fn graph_files(self) -> [string] {
@@ -1522,8 +1562,8 @@ pub class LiveCheck {
             out.push(self._ci->sm()->get_filename(f))
         }
 
-        // The module.k files read for a library's name are inputs of the
-        // result too, though no file of the graph is one of them.
+        // A module.k read for a library's name and a file passed over for its
+        // pin are inputs of the result too, though not files of the graph.
         for var f in unwrap!(self._ci->imp())->pin_files() {
             var held = false
             for var g in out {

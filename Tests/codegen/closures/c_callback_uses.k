@@ -111,6 +111,12 @@ fn main() -> i32 {
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -O2 -o %t.exe
 // RUN: %t.exe | %FileCheck %s
+// RUN: rm -f %t.exe
+// RUN: %kairo %s -O0 -funwind -o %t.exe
+// RUN: %t.exe | %FileCheck %s
+// RUN: rm -f %t.exe
+// RUN: %kairo %s -O2 -funwind -o %t.exe
+// RUN: %t.exe | %FileCheck %s
 // CHECK: table 2 4
 // CHECK-NEXT: field 8 6 10 12
 // CHECK-NEXT: written -4

@@ -779,6 +779,17 @@ pub fn decl_origin_fid(d: *Decl?) -> u32 {
     return 0
 }
 
+/// `d` is an imported record declared in an `extern "C"` context
+/// (FFILinkage::ffi_c_record).
+pub fn decl_is_c_record(d: *Decl?) -> bool {
+    if d == &null {
+        return false
+    }
+
+    ffi_linkage_of!(d, return, ->ffi_c_record)
+    return false
+}
+
 pub fn decl_cxx_spelling(d: *Decl?) -> string {
     if d == &null {
         return ""

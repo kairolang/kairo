@@ -3,7 +3,7 @@
 // copied from it is a nonzero divisor. A `@pure` function that divides by the
 // copy can crash, so it does not get the attribute that lets the backend drop
 // a call.
-// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s
+// RUN: { %kairo %s -finfer-purity --print-ir-no-deps 2>&1 || true; } | %FileCheck %s
 
 const RAW:   volatile i32 = 4
 const COPY:  i32          = RAW

@@ -1642,10 +1642,10 @@ pub class FrontendAction {
         // a header edit is a miss though no Kairo file changed. From the
         // sets, not the SourceManager: a header clang read but no Kairo
         // declaration names has no fid there (kfid 0).
-        if self._ci->incr.on {
+        if self._ci->incr.on || fe->live_check {
             for var hs: unsafe *HeaderSet in self._graph_header_sets() {
                 for var i: usize = 0; i < hs->files.size(); ++i {
-                    self._ci->incr.hdr_files.push(hs->files[i].path.copy())
+                    self._ci->header_inputs.push(hs->files[i].path.copy())
                 }
             }
         }
@@ -4276,7 +4276,7 @@ pub class FrontendAction {
             }
         }
 
-        var obj_dir = self._ci->object_dir()
+        var obj_dir = self._ci->work_dir()
 
         // Every TU loads the same headers: the whole graph's sets, in graph
         // order, as one PCH (CodegenPCH). Normally already built on the pool
@@ -4964,7 +4964,13 @@ pub class FrontendAction {
                 var hit = !fe->force_recompile
                     && !j->time_macro
                     && j->companions_reused()
-                    && ocache.fetch(j->key, j->outs[0], &why, &found)
+                    && ocache.fetch(
+                        j->key,
+                        j->outs[0],
+                        self._ci->kept_path(j->outs[0]),
+                        &why,
+                        &found,
+                    )
 
                 // The object's Sema agreement findings, said again (the
                 // post-pass, _agree_emit) as the compile that stored them
@@ -5348,7 +5354,7 @@ pub class FrontendAction {
                     && !ocache.store(c->key, c->written[0], "") {
                     kairo::Logger::info(
                         kairo::Logger::Stage::Driver,
-                        f"incremental: not stored {c->outs[0]}: the object does not carry its key, or the store could not be written",
+                        f"incremental: not stored {self._ci->final_path(c->outs[0])}: the object does not carry its key, or the store could not be written",
                     )
                 }
 
@@ -5379,7 +5385,7 @@ pub class FrontendAction {
             for var k: usize = 0; k < job->written.size(); ++k {
                 kairo::Logger::info(
                     kairo::Logger::Stage::Driver,
-                    f"emitted {job->written[k]}",
+                    f"emitted {self._ci->final_path(job->written[k])}",
                 )
             }
 
@@ -5391,7 +5397,9 @@ pub class FrontendAction {
                         continue
                     }
 
-                    io::eprintln(f"kairo: wrote {job->written[k]}")
+                    io::eprintln(
+                        f"kairo: wrote {self._ci->final_path(job->written[k])}",
+                    )
                 }
             }
         }
@@ -5470,6 +5478,14 @@ pub class FrontendAction {
 
         for var j: *CodegenJob? in jobs {
             if j != &null {
+                eval if !defined!(NDEBUG) {
+                    if j->ctx->codegen_alloc.capacity() != 0 {
+                        kairo::std::ice_fail(
+                            f"codegen: {j->path} kept its token lists past its compile",
+                        )
+                    }
+                }
+
                 @destroy j
             }
         }
@@ -5667,7 +5683,13 @@ pub class FrontendAction {
         var found = ""
         if !self._ci->invocation()->frontend.force_recompile
             && !c->time_macro
-            && ocache->fetch(c->key, c->outs[0], &why, &found) {
+            && ocache->fetch(
+                c->key,
+                c->outs[0],
+                self._ci->kept_path(c->outs[0]),
+                &why,
+                &found,
+            ) {
             c->reused = true
             c->ok     = true
             c->written.push(c->outs[0].copy())
@@ -6787,6 +6809,8 @@ pub class FrontendAction {
             var b_sem:   usize = 0
             var b_scr:   usize = 0
             var b_str:   usize = 0
+            var cg_held: usize = 0
+            var cg_all:  usize = 0
             var top_fid: u32   = 0
             var top_b:   usize = 0
             for var fid: u32 in self._fids {
@@ -6801,6 +6825,8 @@ pub class FrontendAction {
                 b_sem += c->sema_alloc.profile().bytes_allocated
                 b_scr += c->scratch_alloc.profile().bytes_allocated
                 b_str += c->string_alloc.profile().bytes_allocated
+                cg_held += c->codegen_alloc.capacity()
+                cg_all += c->codegen_alloc.profile().bytes_allocated
                 var one = c->mem_profile().0
                 if one > top_b {
                     top_b   = one
@@ -6811,6 +6837,10 @@ pub class FrontendAction {
             var mb: usize = 1024 * 1024
             io::eprintln(
                 f"[stats] mem: by arena MB: pp {b_pp / mb} index {b_ix / mb} ast {b_ast / mb} sema {b_sem / mb} scratch {b_scr / mb} string {b_str / mb}",
+            )
+
+            io::eprintln(
+                f"[stats] mem: codegen arenas:      {cg_held} B held of {cg_all} B allocated",
             )
 
             io::eprintln(

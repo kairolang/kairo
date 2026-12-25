@@ -126,6 +126,12 @@ fn main() -> i32 {
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -O2 -o %t.exe
 // RUN: %t.exe | %FileCheck %s
+// RUN: rm -f %t.exe
+// RUN: %kairo %s -O0 -funwind -o %t.exe
+// RUN: %t.exe | %FileCheck %s
+// RUN: rm -f %t.exe
+// RUN: %kairo %s -O2 -funwind -o %t.exe
+// RUN: %t.exe | %FileCheck %s
 // CHECK: if 6 6 6
 // CHECK-NEXT: match 6 -3
 // CHECK-NEXT: try -3
