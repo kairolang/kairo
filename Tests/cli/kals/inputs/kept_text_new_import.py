@@ -33,12 +33,15 @@ try:
         before = runs(c)
         c.open(name, FILES[name])
         quiet(c, tmp, before)
-    steps = (("import added", ADDED), ("a parameter more", ADDED.replace("x: i32", "x: i32, y: i32")), ("and gone again", ADDED))
+    steps = (("import added", ADDED), ("a parameter more", ADDED.replace("x: i32", "x: i32, y: i32")), ("and gone again", ADDED),
+             ("a macro call half typed", ADDED.replace("three!()", "three!(1)")), ("and typed", ADDED + "\n"))
     for version, (what, text) in enumerate(steps, 2):
-        before = runs(c)
+        before, start = runs(c), len(c.notes)
         c.change("shared.k", version, text)
         n = quiet(c, tmp, before)
-        print("%s: %s, main.k has errors: %s" % (what, "settled" if n.isdigit() else n, "yes" if c.diagnostics("main.k") else "no"))
+        whole = sum(m["method"] == "$/kals/analysed" and m["params"].get("mode") == "full" for m in c.notes[start:])
+        wrong = [name for name in ("main.k", "shared.k") if c.diagnostics(name)]
+        print("%s: whole checks %s, errors in %s" % (what, whole if n.isdigit() else n, ", ".join(wrong) or "none"))
     print("clean shutdown:", "yes" if c.stop() == 0 else "no")
 finally:
     shutil.rmtree(root, ignore_errors=True)

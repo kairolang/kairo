@@ -271,6 +271,7 @@ pub const K_TOOLTIP:            string = "tooltip"
 // diagnostics, code actions, commands, progress
 pub const K_DIAGNOSTICS:         string = "diagnostics"
 pub const K_SEVERITY:            string = "severity"
+pub const SEVERITY_ERROR:        i64    = 1 ///< K_SEVERITY of an error (LSP DiagnosticSeverity)
 pub const K_SOURCE:              string = "source"
 pub const K_RELATED_INFORMATION: string = "relatedInformation"
 pub const K_TITLE:               string = "title"

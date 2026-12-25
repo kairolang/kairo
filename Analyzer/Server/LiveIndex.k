@@ -1152,27 +1152,9 @@ extend Server {
                 st = doc.next(st)
             }
 
-            // A text that parsed as far as the syntax pass could tell
-            // (unsure) and that the copy checked whole, or about which it
-            // found out nothing: it is to be KEPT, on the next request.
-            // So is one the copy refused for what a whole check does (an
-            // import added). Partial, or refused for its syntax, it is held
-            // back as a text that does not parse is: the worker never sees it.
-            var probe = self.docs.docs[di].syn.parsed && self.docs.docs[di].syn.unsure
-            if probe
-                && (state != AS_PARTIAL)
-                && ((state != AS_UNCHECKED) || (!refused_for_syntax_(why))) {
-                self.keep_next_(di)
-            }
-
-            // Nothing was found out about it: the syntax pass's errors and
-            // the last run's stand, as without a live worker.
-            if (state != AS_CHECKED) && (state != AS_PARTIAL) && (state != AS_UNCHECKED) {
-                continue
-            }
-
             var diags: string = ""
             var n:     usize  = 0
+            var wrong: bool   = false // an error is among them
             var x             = doc.first(doc.get(doc.root, SK_DIAGNOSTICS))
             while x != json_none() {
                 if doc.get_str(x, SK_PATH) == (*tried)[q] {
@@ -1180,11 +1162,32 @@ extend Server {
                         diags += ","
                     }
 
-                    diags += doc.dump(doc.get(x, SK_DIAG))
+                    var d = doc.get(x, SK_DIAG)
+                    diags += doc.dump(d)
+                    wrong = wrong || (doc.get_int(d, K_SEVERITY) == SEVERITY_ERROR)
                     n += 1
                 }
 
                 x = doc.next(x)
+            }
+
+            // A text that parsed as far as the syntax pass could tell
+            // (unsure) and that the copy checked whole, or about which it
+            // found out nothing: it is to be KEPT, on the next request.
+            // So is a sound one the copy refused for what takes a whole check
+            // (an import added). Partial, or refused with an error of its own
+            // (its syntax, a macro's arguments half typed), it is held back as
+            // a text that does not parse is: the worker never sees it.
+            var probe = self.docs.docs[di].syn.parsed && self.docs.docs[di].syn.unsure
+            var sound = (state != AS_UNCHECKED) || ((!wrong) && (!refused_for_syntax_(why)))
+            if probe && (state != AS_PARTIAL) && sound {
+                self.keep_next_(di)
+            }
+
+            // Nothing was found out about it: the syntax pass's errors and
+            // the last run's stand, as without a live worker.
+            if (state != AS_CHECKED) && (state != AS_PARTIAL) && (state != AS_UNCHECKED) {
+                continue
             }
 
             self.docs.docs[di].side_has   = true

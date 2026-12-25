@@ -691,15 +691,13 @@ pub class LiveCheck {
         // A queued file's text is the one it had, so what the edit's own step
         // found for the imports holds for it.
         var anew = edited != u32::MAX
-        unwrap!(self._action)->cost.count(StepPhase::Imports, if (anew) => (1 as usize) else => (0 as usize))
         for var i: usize = 0; i < group.size(); ++i {
-            if !unwrap!(unwrap!(self._ci)->pp())->preprocess_one(
-                group[i],
-                before->mods[i],
-                anew && (i == 0),
-            ) {
+            unwrap!(self._action)->cost.count(StepPhase::Imports, if (anew) => (1 as usize) else => (0 as usize))
+            if !unwrap!(unwrap!(self._ci)->pp())->preprocess_one(group[i], before->mods[i], anew) {
                 return "the preprocessor refused a file"
             }
+
+            anew = false
         }
 
         // Every hoisted table before any full parse: a file's parser reads
