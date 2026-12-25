@@ -67,10 +67,7 @@ import Resolution::SearchRoot::{
     read_module_pin,
     read_module_pin_bytes,
 }
-import Sema::Incremental::StepCost::{
-    StepPhase,
-    step_clock_us,
-}
+import Sema::Incremental::StepCost::StepPhase
 import Support::Ascii::copy_strings
 import Support::FileIO::Path::Path
 import Support::NullAddr::is_null_addr
@@ -79,6 +76,7 @@ import Tooling::ParseAPI::{
     entry_module_path,
     release_all,
 }
+import Tooling::SemaObserver::SemaObserver
 import std::io
 
 /// Freed arena bytes from which a live check asks the allocator to give
@@ -690,8 +688,16 @@ pub class LiveCheck {
             }
         }
 
+        // A queued file's text is the one it had, so what the edit's own step
+        // found for the imports holds for it.
+        var anew = edited != u32::MAX
+        unwrap!(self._action)->cost.count(StepPhase::Imports, if (anew) => (1 as usize) else => (0 as usize))
         for var i: usize = 0; i < group.size(); ++i {
-            if !unwrap!(unwrap!(self._ci)->pp())->preprocess_one(group[i], before->mods[i]) {
+            if !unwrap!(unwrap!(self._ci)->pp())->preprocess_one(
+                group[i],
+                before->mods[i],
+                anew && (i == 0),
+            ) {
                 return "the preprocessor refused a file"
             }
         }
@@ -755,6 +761,22 @@ pub class LiveCheck {
         if !moved.is_empty() {
             self.detail = unwrap!(self._action)->refresh_detail.copy()
             return moved
+        }
+
+        // _plan read the extensions of the text the edit replaced. One it
+        // adds is seen by the file of the record it extends, which was then
+        // not retracted, nor were its importers. A copy reports the edited
+        // file alone and does not ask.
+        if edited != u32::MAX && !self.aside {
+            var one:   [u32]
+            var homes: [u32]
+            one.push(edited)
+            unwrap!(self._action)->refresh_extends(one, &homes)
+            for var h: u32 in homes {
+                if !(h in group) && !self._in_q.contains(h as u64) {
+                    return "the edit extends a record of a file outside its refresh set"
+                }
+            }
         }
 
         self._own(n0)
@@ -854,6 +876,7 @@ pub class LiveCheck {
         var bytes = unwrap!(self._ci)->release_retired(poison)
         self.freed_files += n
         self.freed_bytes += bytes
+        self._say_freed()
         // A core file's set is a quarter of the process: back to the
         // system at once, not as later allocations happen to pass by (a
         // host reads the resident size; Analyzer/Tuning.k, LIVE_RSS_*).
@@ -954,6 +977,15 @@ pub class LiveCheck {
         if total > 0 && getenv(r"KAIRO_LIVE_SCAN_TRAP") != &null {
             fflush(kairo::std_err())
             raise(5) // SIGTRAP: a debugger stops here and goes on
+        }
+    }
+
+    /// Tells the observer that trees it was shown are gone.
+    priv fn _say_freed(self) {
+        if self.observer != &null {
+            unsafe {
+                (self.observer as unsafe *SemaObserver)->on_freed()
+            }
         }
     }
 
@@ -1125,8 +1157,15 @@ pub class LiveCheck {
             self.rechecked.push(n.copy())
         }
 
-        // This slice settled an overlap whose report is in a file an earlier
-        // slice re-checked: its diagnostics changed too.
+        if !self._q.is_empty() {
+            return ""
+        }
+
+        // The last slice: an overlap can be reported in a file an earlier one
+        // re-checked, whose diagnostics changed too then.
+        var at = unwrap!(self._fd)->diags.size()
+        unwrap!(self._action)->check_spec_overlaps()
+        self._own(at)
         for *n in unwrap!(self._action)->overlap_files {
             if !(*n in self.rechecked) {
                 self.rechecked.push(n->copy())
@@ -1141,21 +1180,17 @@ pub class LiveCheck {
         var fid:   u32      = u32::MAX
         var set:   [u32]
         var names: [string]
-        var dbg             = getenv(r"KAIRO_LIVE_DEBUG") != &null
-        var t0              = step_clock_us()
         var t               = unwrap!(self._action)->cost.tick()
         var no              = self._plan(path, &fid, &set, &names)
         if !no.is_empty() {
             return no
         }
 
-        var t1 = step_clock_us()
         unwrap!(self._action)->cost.add(StepPhase::Plan, &t, set.size())
         unwrap!(self._action)->tiered = true
         unwrap!(self._action)->alone  = self.alone
         var rs = unwrap!(self._action)->retract(set)
         unwrap!(self._action)->cost.add(StepPhase::Retract, &t, set.size())
-        var t2 = step_clock_us()
         self.dropped_instances = rs.dropped
         self.rearmed_instances = rs.rearmed
         self.fills_owned       = rs.fills_owned
@@ -1182,15 +1217,7 @@ pub class LiveCheck {
         }
 
         self._edited.push(fid)
-        var t3  = step_clock_us()
-        var out = self._tier_redo(fid, fid)
-        if dbg {
-            io::eprintln(
-                f"[live] first tier of {set.size()}: plan {t1 - t0} us, retract {t2 - t1} us, queue {t3 - t2} us, re-check {step_clock_us() - t3} us",
-            )
-        }
-
-        return out
+        return self._tier_redo(fid, fid)
     }
 
     /// The queue is empty: what one refresh of the whole set decides at
@@ -1644,7 +1671,13 @@ pub class LiveCheck {
             )
         }
 
-        self._drop()
+        // Said here and not by _drop, which the end of this object runs too:
+        // its observer may be gone by then.
+        if self._ci != &null {
+            self._drop()
+            self._say_freed()
+        }
+
         if dbg {
             var rb: usize = 0
             var rn: usize = 0

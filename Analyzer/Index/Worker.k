@@ -162,19 +162,23 @@ pub class IndexObserver derives SemaObserver {
     pub var seq:         u64                 = 0
     pub var t_kept:      {string: KeptTable}
 
-    /// What the walks of one check share (Snapshot.k, ScopeFacts).
+    /// What the walks share, over the steps of a live worker too (Snapshot.k,
+    /// ScopeFacts).
     pub var facts: ScopeFacts
 
-    /// A check or a re-check starts: its tables are step `seq`'s, the timers
-    /// count it alone, and no fact of the one before it is kept (a replaced
-    /// tree's addresses).
+    /// A check or a re-check starts: its tables are step `seq`'s, and the
+    /// timers count it alone.
     pub fn begin_step(self, seq: u64) {
         self.seq       = seq
         self.walk_us   = 0
         self.write_us  = 0
         self.table_us  = 0
         self.layout_us = 0
-        self.facts.clear()
+    }
+
+    /* OVERRIDE */
+    pub fn on_freed(self) {
+        self.facts.clear() // kept by address (ScopeFacts)
     }
 
     priv var mu_: kairo::std::Mutex
@@ -217,6 +221,12 @@ pub class IndexObserver derives SemaObserver {
         if (!named) && (self.root.is_empty() || (!path.starts_with(self.root))) {
             // Outside what is indexed (the library): no rows, but its
             // declarations are what the indexed files name and complete.
+            // Rows kept from when it was open are of its last text.
+            if self.keep {
+                var lock = kairo::std::LockGuard(self.mu_)
+                self.kept.swap_remove(path)
+            }
+
             if (!sc->ctx->syntax_skipped) && (!unwrap!(sc->tu)->is_foreign) {
                 var tw0 = worker_us()
                 var *tw = @create IndexWalker(sc)
@@ -1115,7 +1125,9 @@ pub fn worker_main(const args: [string]) -> i32 {
     w.begin_object()
     w.field_bool(SK_OK, true)
     var files = observer->out.copy()
-    var wide  = unit.fids.size() <= WIDE_INDEX_LIMIT
+    // Without a root only the open buffers were walked, however few files
+    // the graph has.
+    var wide = (unit.fids.size() <= WIDE_INDEX_LIMIT) && (!observer->root.is_empty())
     if wide && (observer->rest_count > 0) {
         if observer->count > 0 {
             files += ","

@@ -30,6 +30,7 @@ pub enum StepPhase derives usize {
     Order,    ///< files put in import order
     Forget,   ///< diagnostics (and their owners) read
     Reread,   ///< files re-read, preprocessed, indexed and parsed
+    Imports,  ///< times the search directories were read again for the imports
     Attach,   ///< files given their header and prelude imports
     Facts,    ///< files whose facts were written or copied
     Sema,     ///< files checked
@@ -57,6 +58,8 @@ fn step_phase_name(p: StepPhase) -> string {
             return "forget"
         } case StepPhase::Reread {
             return "reread"
+        } case StepPhase::Imports {
+            return "imports"
         } case StepPhase::Attach {
             return "attach"
         } case StepPhase::Facts {

@@ -186,6 +186,11 @@ class ReplayObserver derives SemaObserver {
     pub fn on_lowered(self, sc: *SemaContext) {
         self.say_("lowered", sc)
     }
+
+    /* OVERRIDE */
+    pub fn on_freed(self) {
+        io::eprintln("incr-replay:   trees freed")
+    }
 }
 
 /// The buffers of an overlay session (--incr-replay-overlay): the text of

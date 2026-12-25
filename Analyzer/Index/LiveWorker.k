@@ -380,7 +380,7 @@ fn live_snapshot(st:    *LiveState,
     w.begin_object()
     w.field_bool(SK_OK, true)
     w.field_raw(SK_FILES, "[" + files + "]")
-    w.field_bool(SK_WIDE, narrow)
+    w.field_bool(SK_WIDE, narrow && (!st->root.is_empty()))
     var tables: string = ""
     var nt:     usize  = 0
     for const *table in obs->t_kept.values() {
@@ -815,11 +815,8 @@ fn live_aside(st:   *LiveState,
 fn live_aside_copy(st: *LiveState, live: *LiveCheck, obs: *IndexObserver, r: *LiveReq) -> bool {
     live->past_syntax = true
     live->aside       = true
-    // This copy's re-check makes trees of its own: no fact of the
-    // process it was copied from is its.
-    obs->facts.clear()
-    obs->named    = r->aside_paths.copy()
-    obs->progress = ""
+    obs->named        = r->aside_paths.copy()
+    obs->progress     = ""
     var states: [string]
     var whys:   [string]
     var stopped          = false

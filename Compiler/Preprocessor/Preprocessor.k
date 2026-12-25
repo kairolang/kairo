@@ -864,10 +864,16 @@ pub class PreProcessor {
     /// **Precondition:** `fid` must have been forgotten first (CompilerInstance::invalidate
     /// does this), otherwise the walked-set check refuses and this is a
     /// no-op returning false.
-    pub fn preprocess_one(self, fid: u32, const mod_path: ModulePath) -> bool {
-        // the files may have changed since the graph was resolved (a language
-        // server's live check): this walk resolves its imports afresh
-        self._resolver->forget_answers()
+    ///
+    /// `anew`: the files may have changed since the graph was resolved (a
+    /// language server's live check), so this walk resolves its imports afresh.
+    /// That reads the search directories again: once does for all the files
+    /// one edit re-walks.
+    pub fn preprocess_one(self, fid: u32, const mod_path: ModulePath, anew: bool = true) -> bool {
+        if anew {
+            self._resolver->forget_answers()
+        }
+
         var walked = self._walk_one(fid, mod_path.copy())
         self._report_library_caps()
         return walked

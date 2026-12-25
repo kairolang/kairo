@@ -1109,7 +1109,11 @@ extend Server {
     fn keep_next_(self, di: usize) {
         self.docs.docs[di].probe_ok_at = self.docs.docs[di].changed_at
         for var i: usize = 0; i < self.entries.size(); ++i {
-            if (self.live_of(i) != usize::MAX) && self.entries[i].holds(self.docs.docs[di].path) {
+            var k = self.live_of(i)
+            // The record outlives a worker another entry took.
+            if (k != usize::MAX)
+                && self.lives[k].held
+                && self.entries[i].holds(self.docs.docs[di].path) {
                 self.entries[i].dirty      = true
                 self.entries[i].change_rev = self.rev
             }
@@ -1137,10 +1141,12 @@ extend Server {
             }
 
             var state: string = ""
+            var why:   string = ""
             var st            = doc.first(doc.get(doc.root, AS_STATES))
             while st != json_none() {
                 if doc.get_str(st, SK_PATH) == (*tried)[q] {
                     state = doc.get_str(st, AS_STATE)
+                    why   = doc.get_str(st, AS_WHY)
                 }
 
                 st = doc.next(st)
@@ -1149,10 +1155,13 @@ extend Server {
             // A text that parsed as far as the syntax pass could tell
             // (unsure) and that the copy checked whole, or about which it
             // found out nothing: it is to be KEPT, on the next request.
-            // Partial or unchecked, it is held back as a text that
-            // does not parse is: the worker never sees it.
+            // So is one the copy refused for what a whole check does (an
+            // import added). Partial, or refused for its syntax, it is held
+            // back as a text that does not parse is: the worker never sees it.
             var probe = self.docs.docs[di].syn.parsed && self.docs.docs[di].syn.unsure
-            if probe && (state != AS_PARTIAL) && (state != AS_UNCHECKED) {
+            if probe
+                && (state != AS_PARTIAL)
+                && ((state != AS_UNCHECKED) || (!refused_for_syntax_(why))) {
                 self.keep_next_(di)
             }
 

@@ -325,8 +325,8 @@ pub class FrontendAction {
     priv var _rearmed_was: [string]         ///< parallel: what each was, for the reason
     /// More about the last refresh()'s refusal (which instance), for a log.
     pub var refresh_detail: string = ""
-    /// The files the last _check_spec_overlaps reported in: a refresh() may
-    /// report in one an earlier slice re-checked.
+    /// The files the last check_spec_overlaps reported in: with a queue, ones
+    /// an earlier slice re-checked.
     pub var overlap_files: [string]
     /// What the live check's steps cost, its own phases included.
     pub var cost: StepCost
@@ -1582,7 +1582,7 @@ pub class FrontendAction {
             group_rank(rank_base, ngroups),
         )
 
-        self._check_spec_overlaps()
+        self.check_spec_overlaps()
         if fe->print_imports {
             self._dump_overlays()
         }
@@ -2099,7 +2099,10 @@ pub class FrontendAction {
         }
 
         self.cost.add(StepPhase::Layouts, &t, 0)
-        self._check_spec_overlaps()
+        if !self.tiered {
+            self.check_spec_overlaps()
+        }
+
         if (!self.tiered) && ((!fe->dump_interface.is_empty()) || (!fe->dump_deps.is_empty())) {
             self._dump_incremental(fe->dump_interface, fe->dump_deps)
         }
@@ -2112,7 +2115,13 @@ pub class FrontendAction {
     /// files that specialize one method need not import each other, so no
     /// group's own Sema sees them all. An overlap is reported in the file of
     /// the specialization it names, and once: that one is then poisoned.
-    priv fn _check_spec_overlaps(self) {
+    ///
+    /// Every specialized method of the build is asked, so a re-check in slices
+    /// does it once, with its queue empty (LiveCheck::_tier_redo): a file that
+    /// specializes a method is queued with its importers, each of them could
+    /// specialize it too, and until the last is done nothing is settled
+    /// (_specs_known).
+    pub fn check_spec_overlaps(self) {
         self.overlap_files.clear()
         var t                    = self.cost.tick()
         var *insts               = self._global_scope->instances()

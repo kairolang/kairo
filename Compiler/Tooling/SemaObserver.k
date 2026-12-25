@@ -51,4 +51,11 @@ pub class SemaObserver {
     /// The tree is the lowered one: read declarations an earlier call recorded,
     /// never walk it as the user's text.
     pub virtual fn on_lowered(self, sc: *SemaContext) { }
+
+    /// Trees an earlier call saw are freed (a live check's: LiveCheck), all
+    /// of them or the ones its re-checks replaced. A later declaration may be
+    /// given the address of one that is gone, so an observer that keeps
+    /// anything by a node's address drops it here. Driver thread, with no
+    /// other call running.
+    pub virtual fn on_freed(self) { }
 }
