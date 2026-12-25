@@ -626,11 +626,12 @@ pub class RuntimeArrayLowering derives ASTWriter<RuntimeArrayLowering> {
         return v
     }
 
-    /// The name of parameter `p`, read.
+    /// The name of parameter `p`, read. Its type is the resolved one: as written, a
+    /// fixed array has no length yet and a slice is no class.
     priv fn _param(self, p: *ParamDecl) -> *Expr {
         var *use = NamedIdentExpr::create(self.sc->ctx, p->name.range, p->name)
-        use->resolved_decl  = p
-        use->type_          = p->type_
+        use->resolved_decl = p
+        use->type_          = unwrap!(p->type_)->canonical
         use->value_category = Expr::ValueCategory::LValue
         return use
     }
