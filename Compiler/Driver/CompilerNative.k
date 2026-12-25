@@ -1277,7 +1277,7 @@ extend CompilerInstance {
             // The same classifier as a command-line input: rt holds C and
             // C++ only, and a stray header or README must not compile.
             var k = classify_input(
-                string(
+                string::from_bytes_unchecked(
                     unsafe ((p.data() as unsafe *const u8) as *const u8),
                     p.size(),
                 ),
@@ -1794,7 +1794,7 @@ extend CompilerInstance {
 
                 var p = it->path()
                 out.push(
-                    string(
+                    string::from_bytes_unchecked(
                         unsafe ((p.data() as unsafe *const u8) as *const u8),
                         p.size(),
                     ),

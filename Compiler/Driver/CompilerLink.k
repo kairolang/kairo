@@ -712,7 +712,7 @@ extend CompilerInstance {
             &named,
         )
 
-        // where a library that re-exports itself ends
+        // stored before the loop: a library that re-exports itself comes back here
         self._file_facts[path.copy()] = out
         var all = true
         for const *p in Link::reexports(&inv->target, &inv->linker, path, named, &all) {
@@ -892,11 +892,12 @@ extend CompilerInstance {
     }
 
     /// True for a link that takes neither the whole runtime nor the Kairo
-    /// library: no Kairo input, and no --kairo-lib or no Kairo code.
+    /// library: no Kairo input, and no --kairo-lib, no Kairo code or no cache
+    /// to build the library in.
     prot fn _links_alone(self) -> bool {
         return !self._link_out.is_empty()
             && !self.invocation()->linker.prints_subset()
-            && !self._links_kairo_lib()
+            && (!self._links_kairo_lib() || CompilerInstance::_cache_root().is_empty())
     }
 
     /// Whether the program has a `@handler(crash)`, as settled before any file

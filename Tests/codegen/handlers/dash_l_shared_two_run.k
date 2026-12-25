@@ -15,7 +15,7 @@ fn main() { }
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: kcc, default-sysroot, host-linux
 // RUN: rm -rf %t.d && mkdir -p %t.d
-// DEFINE: %{runs} = { for c in 0 1 2; do %t.d/app $c; echo "status $?"; done; } 2>&1
+// DEFINE: %{runs} = { for c in 0 1 2; do %t.d/app $c 2>&1; echo "status $?"; done; }
 // RUN: %kairo %S/inputs/dash_l_checks.k --shared -o %t.d/libchecks.so --cache-dir %t.d/c
 // RUN: %kairo %S/inputs/dash_l_shared.k -I %S/inputs --shared --emit-headers=%t.d/h -o %t.d/libshared.so --cache-dir %t.d/c
 // RUN: %kcc -std=c++23 -I %t.d/h %S/inputs/dash_l_shared_two.cc -L %t.d -lchecks -lshared -Wl,-rpath,%t.d -o %t.d/app

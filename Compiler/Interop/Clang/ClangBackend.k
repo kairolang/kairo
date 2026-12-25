@@ -762,6 +762,8 @@ pub class ClangBackend {
             var unsafe *ci = @cxx::new clang::CompilerInstance(inv)
             ci->setVirtualFileSystem(self._vfs)
             ci->createDiagnostics(unsafe &printer, false)
+            // clang writes its count of the errors past the printer
+            ci->setVerboseOutputStream(&os)
             if ci->hasDiagnostics() {
                 ci->setTarget(
                     clang::TargetInfo::CreateTargetInfo(

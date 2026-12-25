@@ -12,7 +12,7 @@ fn main() { }
 // OBJ: {{ld.lld .*[^b] '<kairo-library>/check_fail\.o' .*\.o .*-lshared}}
 // LAZY: {{ld.lld .*dash_l_shared_main\.o [^ ]*checks\.a --start-lib '<kairo-library>/\*\.o' --end-lib .*-lshared}}
 // AHEAD: {{ld.lld .*dash_l_shared_main\.o [^ ]*checks\.a --start-lib '<kairo-library>/\*\.o' --end-lib [^ ]*libshared\.so}}
-// ROOT: {{ld.lld .*[^b] '<kairo-library>/check_fail\.o' .*\.o .*-linroot}}
+// ROOT: {{ld.lld .*/lib '<kairo-library>/check_fail\.o' .*\.o .*-linroot}}
 // PLAIN-NOT: check_fail
 // PLAIN: {{<kairo-library>/\*\.o}}
 // PLAIN-NOT: check_fail

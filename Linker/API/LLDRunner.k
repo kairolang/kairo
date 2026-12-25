@@ -208,12 +208,12 @@ pub class LLDRunner {
         err_os.flush()
 
         res.ret = r.retCode
-        res.stdout_text = string(
+        res.stdout_text = string::from_bytes_unchecked(
             unsafe ((out_buf.data() as unsafe *const u8) as *const u8),
             out_buf.size(),
         )
 
-        res.stderr_text = string(
+        res.stderr_text = string::from_bytes_unchecked(
             unsafe ((err_buf.data() as unsafe *const u8) as *const u8),
             err_buf.size(),
         )

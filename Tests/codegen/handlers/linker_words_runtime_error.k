@@ -4,6 +4,12 @@
 // file is an error when an input calls it, here a Kairo object with an index
 // check.
 
+// with no os layer a check with no handler to end in traps, and calls nothing
+@handler(crash)
+fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
+    while true { }
+}
+
 @export("util_at")
 ffi "c" fn util_at(i: usize) -> i32 {
     var a: [i32; 4] = [1, 2, 3, 4]

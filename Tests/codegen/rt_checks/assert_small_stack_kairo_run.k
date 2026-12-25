@@ -5,7 +5,7 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: run-x86_64-linux-gnu
 // RUN: rm -rf %t.d && mkdir -p %t.d
-// RUN: %kairo %s %S/inputs/small_stack_assert.c --target=x86_64-linux-gnu -O2 -Wl,-z,now -o %t.d/app
+// RUN: %kairo %s %S/inputs/small_stack_assert.c --target=x86_64-linux-gnu -O2 --linker-arg=-z --linker-arg=now -o %t.d/app
 // RUN: %t.d/app > %t.d/out 2>&1; test $? -eq 134
 // RUN: %FileCheck %s < %t.d/out
 

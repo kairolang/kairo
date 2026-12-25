@@ -7,7 +7,7 @@
 
 fn main() { }
 
-// HOST: {{lld.* .*<kairo-library>/check_fail\.o.* host\.o(bj)? .*handler\.(dll|a)}}
+// HOST: {{lld.* .*host\.o(bj)? .*handler\.(dll|a) .*<kairo-library>/(check_fail\.o|libkairo\.a)}}
 // NONE: {{lld.* .*host\.o(bj)? }}
 
 // --- lit wiring -----------------------------------------------------------

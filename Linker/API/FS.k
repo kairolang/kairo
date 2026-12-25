@@ -401,7 +401,7 @@ pub class LinkFS {
         }
 
         var ts = t.generic_string()
-        return string(
+        return string::from_bytes_unchecked(
             unsafe ((ts.data() as unsafe *const u8) as *const u8),
             ts.size(),
         )
@@ -532,8 +532,9 @@ pub class LinkFS {
             return ""
         }
 
-        return string(
-            unsafe ((found.get().c_str() as unsafe *const u8) as *const u8),
+        return string::from_bytes_unchecked(
+            unsafe ((found.get().data() as unsafe *const u8) as *const u8),
+            found.get().size(),
         )
     }
 
