@@ -815,7 +815,11 @@ pub class ExprTyper
                     expected,
                 )
             } case ExprKind::ChainExpr {
-                return self.type_chain(cast<ChainExpr>(e), expected)
+                var *cn    = cast<ChainExpr>(e)
+                var *over? = self.flow.chain_begins(cn)
+                var *nt?   = self.type_chain(cn, expected)
+                self.flow.chain_typed(cn, over)
+                return nt
             } case ExprKind::CallExpr {
                 // Any call may write any global (Compiler/Spec/Nullables.md#globals). After the
                 // call: its own arguments were read before it ran.
@@ -836,7 +840,8 @@ pub class ExprTyper
                 var *sn  = cast<Expressions::SubscriptExpr>(e)
                 var *st? = self.type_subscript(sn, expected)
                 // A receiver's form is not known yet (_settle_walk).
-                if sn->place_ctx != Expressions::PlaceCtx::Recv as u8 {
+                if sn->place_ctx != Expressions::PlaceCtx::Recv as u8
+                    && !self.flow.starts_chain(sn) {
                     self.flow.subscripted(sn)
                 }
 

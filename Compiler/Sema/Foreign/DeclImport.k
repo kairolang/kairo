@@ -153,6 +153,38 @@ pub class HeaderTarget {
     fn HeaderTarget(self) { }
 }
 
+/// The clang declaration of the outermost union, unnamed or the record itself,
+/// that holds the imported field `d` within its record: two fields with the
+/// same one share bytes (fields of an unnamed struct in it too, which do not).
+/// Null for a field in no union, and for one no C++ header declares.
+pub fn clang_union_of(d: *Decl) -> unsafe *void {
+    var unsafe *cd               = unsafe (decl_clang(d) as unsafe *clang::Decl)
+    var        out: unsafe *void = &null
+    if cd == &null {
+        return out
+    }
+
+    var unsafe *dc = cd->getDeclContext()
+    while dc != &null {
+        var unsafe *rd = llvm::dyn_cast<clang::RecordDecl>(dc)
+        if rd == &null {
+            break
+        }
+
+        if rd->isUnion() {
+            out = unsafe (rd as unsafe *void)
+        }
+
+        if !rd->isAnonymousStructOrUnion() {
+            break
+        }
+
+        dc = dc->getParent()
+    }
+
+    return out
+}
+
 /// What a DeclImport is importing for. Set once per importer: a header
 /// walk (HeaderIndex) never becomes a fill, and a fill is begin_fill ..
 /// end_fill on its own importer (ForeignInstantiate, under `_mu`).

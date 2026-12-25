@@ -87,6 +87,21 @@ fn beside_it_in_the_member(@inout j: Job) -> i64 {
     }
 }
 
+union Link { pub var a: *Job; pub var b: *Job }
+
+fn behind_another_member() -> i64 {
+    var j = Job()
+    var u = Link { a: &j }
+    match u.a->store.both.state {
+        case .Two(const a) {
+            u.b->store.both.state = State::Off
+            return a.x + a.y
+            // DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'a' is read after a change to 'u.a->store.both.state', which it was matched in
+        }
+        default { return 0 }
+    }
+}
+
 fn where_a_member_points(@inout j: Job) -> i64 {
     match j.store.both.state {
         case .Two(const a) {

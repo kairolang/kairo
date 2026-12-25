@@ -203,6 +203,7 @@ import AST::Node::Base::{
 }
 import AST::Node::CanonicalNodes::{
     BuiltinType,
+    RecordType,
     canon_has_const,
     canon_quals,
     canon_unqual,
@@ -270,6 +271,7 @@ import Sema::Check::ClassLifecycle::{
     lifecycle_of,
 }
 import Sema::Check::PatternSpace::PatternSpace
+import Sema::Foreign::DeclImport::clang_union_of
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::SemaContext::SemaContext
 import Sema::Type::BinderBorrow::{
@@ -945,10 +947,13 @@ pub fn null_place_hops(const p: [*Decl], from: usize, to: usize) -> bool {
     return false
 }
 
-/// `d` is a member of a union, stored in the same bytes as each other one.
+/// `d` is a member of a union, stored in the same bytes as each other one: a
+/// C++ record's fields include those of a union without a name in it.
 pub fn null_union_member(d: *Decl) -> bool {
     var *dc? = d->semantic_dc
-    return isa<FieldDecl>(d) && dc != &null && isa_and_present<UnionDecl>(dc->owner_decl())
+    return isa<FieldDecl>(d)
+        && dc != &null
+        && (isa_and_present<UnionDecl>(dc->owner_decl()) || clang_union_of(d) != &null)
 }
 
 /// How many elements the record of the element `d` has: a tuple's, or
@@ -999,10 +1004,17 @@ pub fn null_fact_marks(f: *NullFact) -> bool {
 }
 
 /// A write to the place `q` may change what the binder at `p` names: one of
-/// the two holds the other, or they lie in two members of one union. Two
+/// the two holds the other, or they lie in two members of one union, or
+/// behind them: the members may hold one pointer. Two
 /// elements of different numbers do not meet. Assigning a pointer (`assign`)
-/// leaves what it pointed at (null_loose_place) as it was.
-pub fn null_binder_hit(const p: [*Decl], const q: [*Decl], assign: bool) -> bool {
+/// leaves what it pointed at (null_loose_place) as it was; so does a new value
+/// of a record of pointers and numbers (`flat`), for a binder matched in a
+/// record or an enum that one of the pointers leads to: `q` holds neither, and
+/// lies in neither where no step of it is the first one behind the pointer.
+pub fn null_binder_hit(const p: [*Decl],
+                       const q: [*Decl],
+                       assign:  bool,
+                       flat:    bool = false) -> bool {
     var n = p.size() - 1
     for var i: usize = 0; i < n && i < q.size(); ++i {
         if p[i] != q[i] {
@@ -1023,14 +1035,35 @@ pub fn null_binder_hit(const p: [*Decl], const q: [*Decl], assign: bool) -> bool
             return i > 0
                 && null_union_member(p[i])
                 && null_union_member(q[i])
-                && !null_place_hops(p, i, n)
-                && !null_place_hops(q, i, q.size())
+                && clang_union_of(p[i]) == clang_union_of(q[i])
+                && null_place_hops(p, i, n) == null_place_hops(q, i, q.size())
         }
     }
 
     var k = q.size()
     while k < n && (isa<StructDecl>(p[k]) || null_element_arity(p[k]) == TUPLE_MAX_ARITY) {
         ++k // a new list leaves what the pointers in it pointed at.
+    }
+
+    if assign && flat && null_place_hops(p, k, n) {
+        var h = n // the first step in what the last pointer leads to.
+        while p[h - 1] != p[0] {
+            --h
+        }
+
+        var apart = h < n && null_element_arity(p[h]) == 0 && !null_union_member(p[h])
+        for var i: usize = 0; i < q.size() && apart; ++i {
+            apart = q[i] != p[h] // else that may hold `q`.
+        }
+
+        for var i = h; i < n && apart; ++i {
+            var *f? = dyn_cast<FieldDecl>(p[i])
+            if f != &null
+                && f->type_ != &null
+                && isa_and_present<RecordType>(canon_unqual(unwrap!(f->type_)->canonical)) {
+                return false
+            }
+        }
     }
 
     return !(assign && k < n && null_place_hops(p, k, k + 1))
@@ -1369,6 +1402,22 @@ pub fn null_in_element(const p: [*Decl]) -> bool {
     return false
 }
 
+/// The instance field that the typed `.` step `st` names in what it is taken
+/// on, else null: a `->`, an operator, a member found through a conversion.
+pub fn null_step_field(st: *ChainExpr::Step) -> *Decl? {
+    var *d? = st->resolved_decl
+    if st->access_kind != ChainExpr::AccessKind::Dot
+        || st->is_operator()
+        || st->hop_conv != &null
+        || d == &null
+        || !isa<FieldDecl>(d)
+        || cast<FieldDecl>(d)->is_static() {
+        return &null
+    }
+
+    return d
+}
+
 /// The place `e` names, as null_place_of, and in an element of a list or a
 /// tuple too (null_loose_place). Empty where it is not that alone: behind a
 /// pointer, in an element of a map.
@@ -1391,13 +1440,7 @@ pub fn null_held_place(tu: *TypeUtil, e: *Expr?) -> [*Decl] {
 
         var *c = cast<ChainExpr>(x)
         for var i: usize = 0; i < c->steps.size(); ++i {
-            var *st = c->steps.get(i)
-            var *d? = st->resolved_decl
-            if st->access_kind != ChainExpr::AccessKind::Dot
-                || st->is_operator()
-                || d == &null
-                || !isa<FieldDecl>(d)
-                || cast<FieldDecl>(d)->is_static() {
+            if null_step_field(c->steps.get(i)) == &null {
                 return []
             }
         }
@@ -1505,12 +1548,6 @@ pub fn null_place_in(const place: [*Decl], const fields: [*Decl]) -> [*Decl] {
     }
 
     return out
-}
-
-/// `t` is a pointer that what it points at can be written through.
-pub fn null_points_mutable(t: *Type?) -> bool {
-    var *c? = null_flow_through_nullable(t)
-    return c != &null && isa<PointerType>(c) && !canon_has_const(cast<PointerType>(c)->pointee)
 }
 
 /// `t` is a `*const T`: nothing is written through it.
@@ -3966,9 +4003,14 @@ pub class NullnessFlow {
     /// its match began (_matched_in). A guard may move one before a later arm.
     priv var _aims:     llvm::DenseMap<u64, u64>
     priv var _aim_list: [[*Decl]]
-    /// While a list's `op []` counts as run: the one element it hands out
+    /// While a list's `op []` counts as run: what it hands out of the list
     /// (_handed_out).
-    priv var _element: *Decl? = null
+    priv var _element: [*Decl]
+    /// Likewise, for `xs[i] = v`: the list, whose element takes a new value.
+    priv var _stored: *Expr? = null
+    /// The subscript that the chain being typed starts with, until it is typed
+    /// (chain_begins).
+    priv var _over: *Expressions::SubscriptExpr? = null
     /// Some match has a binder's fact, or a guard's (match_enter): writes are
     /// followed for them from there on.
     priv var _matches: bool = false
@@ -4289,21 +4331,21 @@ pub class NullnessFlow {
     /// `place` (null_loose_place) is written at `at`: the binders matched in
     /// what that may change end. `assign`: it takes a new value, which leaves
     /// what a pointer in it pointed at as it was. `by`: how it is known.
+    /// `flat`: _flat, for `assign`.
     priv fn _unbind(self,
                     const place: [*Decl],
                     assign:      bool,
                     why:         NullWhy,
                     at:          SourceRange,
-                    by:          NullBy = NullBy::Name) {
+                    by:          NullBy = NullBy::Name,
+                    flat:        bool   = false) {
         if self.env.dead || place.size() == 0 || !self._matches {
             return
         }
 
-        var q = place.copy()
-        if self._element != &null {
-            q.push(unwrap!(self._element))
-        }
-
+        var q = null_place_in(place, self._element)
+        var fresh = assign || self._stored != &null && !self._frees(self._stored)
+        var bytes = if (self._stored != &null) => (fresh && self._flat(self._stored)) else => flat
         for var i: usize = 0; i < self.env.facts.size(); ++i {
             var *f = &self.env.facts[i]
             if by == NullBy::Maybe && f->via || by == NullBy::Aim && !f->via {
@@ -4315,8 +4357,8 @@ pub class NullnessFlow {
             }
 
             var p = null_fact_place(*f)
-            if null_binder_hit(p, q, assign)
-                || by == NullBy::Name && self._hit_in_element(p, q, assign) {
+            if null_binder_hit(p, q, fresh, bytes)
+                || by == NullBy::Name && self._hit_in_element(p, q, fresh) {
                 self._end(f, why, at)
             }
         }
@@ -4364,11 +4406,10 @@ pub class NullnessFlow {
         self._ended.push(*f)
     }
 
-    /// A new value of the variable or field `d` frees what the old one (or an
-    /// element of it) pointed at: a class with an `op ->` and a destructor.
-    priv fn _frees(self, x: *Expr?) -> bool {
+    /// The type of `x`, a list's as that of its elements.
+    priv fn _innermost(self, x: *Expr?) -> *Type? {
         if x == &null {
-            return false
+            return &null
         }
 
         var *tu = unwrap!(self.tu)
@@ -4379,6 +4420,53 @@ pub class NullnessFlow {
             e = tu->container_elem(t)
         }
 
+        return t
+    }
+
+    /// `x`, or an element of it, is a record of nothing but pointers and
+    /// numbers, which copies and dies as its bytes: a new value of it leaves
+    /// what those pointed at.
+    priv fn _flat(self, x: *Expr?) -> bool {
+        var *tu = unwrap!(self.tu)
+        var *t? = self._innermost(x)
+        if t == &null || t->is_dependent() {
+            return false
+        }
+
+        var *rd? = tu->pattern_of(tu->record_decl(t))
+        var life = lifecycle_of(self.sc)->facts_of_type(t)
+        if !isa_and_present<StructDecl>(rd)
+            || life.trivial_dtor != LifecycleTri::Yes
+            || life.trivially_copyable != LifecycleTri::Yes {
+            return false
+        }
+
+        var fields = PatternSpace(self.sc).instance_fields(rd)
+        for var i: usize = 0; i < fields.size(); ++i {
+            var *ft? = fields[i]->type_
+            if ft == &null {
+                return false
+            }
+
+            var *c? = canon_unqual(
+                null_flow_through_nullable(
+                    Substitution(self.sc).member_through(t, ft->canonical),
+                ),
+            )
+
+            if !isa_and_present<PointerType>(c) && !isa_and_present<BuiltinType>(c) {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    /// A new value of the variable or field `d` frees what the old one (or an
+    /// element of it) pointed at: a class with an `op ->` and a destructor.
+    priv fn _frees(self, x: *Expr?) -> bool {
+        var *tu = unwrap!(self.tu)
+        var *t? = self._innermost(x)
         if t == &null || t->is_dependent() || tu->record_decl(t) == &null {
             return false
         }
@@ -4677,26 +4765,110 @@ pub class NullnessFlow {
         self._ran_first(e, f, e->range)
     }
 
-    /// The form of `s`, a receiver, is settled: what it calls runs before the
-    /// arguments, which are typed by then.
-    fn receiver_settled(self, s: *Expressions::SubscriptExpr) {
-        self._element = self._handed_out(s)
+    /// The form of `s`, a receiver in `whole`, is settled: what it calls runs
+    /// before the arguments, which are typed by then.
+    fn receiver_settled(self, s: *Expressions::SubscriptExpr, whole: *Expr?) {
+        self._element = self._handed_out(s, self._chain_from(whole, s))
         self._ran_first(s->base, s->resolved_op, s->range)
-        self._element = &null
+        self._element = []
     }
 
-    /// The element `s` names with a literal, else null: a list's `op []` lets
-    /// its caller write that one alone.
-    priv fn _handed_out(self, s: *Expressions::SubscriptExpr) -> *Decl? {
-        var *d? = null_list_element(unwrap!(self.tu), s)
-        return if (isa_and_present<FieldDecl>(d)) => d else => &null
+    /// The chain in `whole` that starts with `s`, or null.
+    priv fn _chain_from(self, whole: *Expr?, s: *Expressions::SubscriptExpr) -> *ChainExpr? {
+        var *x? = null_flow_strip_parens(whole)
+        while x != &null {
+            var *sub? = subscript_of(x)
+            if sub != &null {
+                x = null_flow_strip_parens(sub->base)
+                continue
+            }
+
+            if !isa<ChainExpr>(x) {
+                return &null
+            }
+
+            var *c = cast<ChainExpr>(x)
+            if subscript_of(c->base) == s {
+                return c
+            }
+
+            x = null_flow_strip_parens(c->base)
+        }
+
+        return &null
     }
 
-    /// implied_call of the `op []` of `s`.
-    fn subscripted(self, s: *Expressions::SubscriptExpr) {
-        self._element = self._handed_out(s)
+    /// What a list's `op []` lets its caller write, for the `s` that `c` (null:
+    /// no chain) starts with: the element and the fields `c` names of it. Its
+    /// steps are typed. Nothing for what is no list.
+    priv fn _handed_out(self, s: *Expressions::SubscriptExpr, c: *ChainExpr?) -> [*Decl] {
+        var *tu          = unwrap!(self.tu)
+        var *d?          = null_list_element(tu, s)
+        var out: [*Decl]
+        if d == &null {
+            return out
+        }
+
+        out.push(unwrap!(d))
+        if c == &null || s->type_ == &null || tu->is_slice(peel_ref(s->type_)) {
+            return out // a range: its fields are no element's.
+        }
+
+        for var i: usize = 0; i < c->steps.size(); ++i {
+            var *f? = null_step_field(c->steps.get(i))
+            if f == &null {
+                break
+            }
+
+            out.push(unwrap!(f))
+        }
+
+        return out
+    }
+
+    /// implied_call of the `op []` of `s`, which `c` starts with, or no chain.
+    fn subscripted(self, s: *Expressions::SubscriptExpr, c: *ChainExpr? = null) {
+        self._element = self._handed_out(s, c)
+        if self._element.size() > 0 && s->place_ctx == Expressions::PlaceCtx::Store as u8 {
+            self._stored = s->base
+        }
+
         self.implied_call(s->resolved_op, s->base, s->range)
-        self._element = &null
+        self._element = []
+        self._stored  = &null
+    }
+
+    /// The chain `c` is about to be typed. The `op []` of a subscript it starts
+    /// with waits for its steps, which say what is written (chain_typed).
+    /// Returns what chain_typed takes back.
+    fn chain_begins(self, c: *ChainExpr) -> *Expressions::SubscriptExpr? {
+        var *was? = self._over
+        var *s?   = subscript_of(c->base)
+        if s != &null {
+            self._over = s
+        }
+
+        return was
+    }
+
+    /// `s`, typed here, is what the chain being typed starts with.
+    fn starts_chain(self, s: *Expressions::SubscriptExpr) -> bool {
+        if self._over != s {
+            return false
+        }
+
+        self._over = &null
+        return true
+    }
+
+    /// `c` is typed; `was` is what chain_begins returned for it.
+    fn chain_typed(self, c: *ChainExpr, was: *Expressions::SubscriptExpr?) {
+        var *s? = subscript_of(c->base)
+        if s != &null && self._over == &null {
+            self.subscripted(unwrap!(s), c)
+        }
+
+        self._over = was
     }
 
     /// implied_call, for a call at `at` that typing resolves late: a value read
@@ -5959,13 +6131,15 @@ pub class NullnessFlow {
     priv fn _write_via(self, target: *Expr?, strict: bool, at: SourceRange, assign: bool = false) {
         var loose  = null_loose_place(unwrap!(self.tu), target)
         var leaves = assign && !self._frees(target)
-        self._unbind(loose, leaves, NullWhy::Passed, at)
+        var flat   = leaves && self._matches && self._flat(target)
+        self._unbind(loose, leaves, NullWhy::Passed, at, NullBy::Name, flat)
         self._unbind(
             self._certain(target),
             leaves,
             NullWhy::Passed,
             at,
             NullBy::Aim,
+            flat,
         )
 
         var th = self._through(target)
@@ -6229,7 +6403,14 @@ pub class NullnessFlow {
         }
 
         if self._matches {
-            self._unbind(place, !self._frees(lhs), NullWhy::Assigned, at)
+            self._unbind(
+                place,
+                !self._frees(lhs),
+                NullWhy::Assigned,
+                at,
+                NullBy::Name,
+                self._flat(lhs),
+            )
         }
 
         // `q = p`: a local now also carries what the value does (3.7).

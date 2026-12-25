@@ -1,10 +1,17 @@
 // Two elements of a list named by different numbers do not meet: a binder matched in one
-// outlives a write to the other. One matched through a pointer in a list outlives a new list.
+// outlives a write to the other. One matched in a field of an element outlives a write to
+// another field of it, and one matched through a pointer in a list outlives a new list.
 
 import std::io::println
 
 enum State { Name { v: string }, Done }
 struct Reply { pub var status: i32; pub var body: State = State::Done }
+
+struct Card {
+    pub var status: i32      = 1
+    pub var body:   State    = State::Done
+    pub var notes:  [string] = []
+}
 
 class Node {
     pub var reply: Reply
@@ -125,6 +132,33 @@ fn a_worklist(root: *Node) -> usize {
     return n
 }
 
+fn another_field_of_it(@inout xs: [Card]) -> usize {
+    match xs[0].body {
+        case .Name(const v) {
+            xs[0].status = 2
+            xs[0].status += 1
+            xs[0].notes.push("n")
+            return v.size() + xs[0].notes.size()
+        }
+        case _ { return 0 }
+    }
+}
+
+fn another_field_of_each(@inout xs: [Card]) -> usize {
+    var n: usize = 0
+    for i in 0 as usize..xs.size() {
+        match xs[i].body {
+            case .Name(const v) {
+                xs[i].status += 1
+                n += v.size()
+            }
+            case _ { }
+        }
+    }
+
+    return n
+}
+
 fn tree() -> Node {
     var n = Node("root")
     for i in 0 as usize..2 {
@@ -147,6 +181,15 @@ fn main() -> i32 {
     var three = Node("three")
     var x     = Node("x")
     println(f"{a_new_list_of_pointers(&three, &x)} {a_worklist(&three)}")
+    var cards: [Card] = [
+        Card { body: State::Name { v: "four" } },
+        Card { body: State::Name { v: "x" } },
+    ]
+
+    println(
+        f"{another_field_of_it(&cards)} {another_field_of_each(&cards)} {cards[0].status}",
+    )
+
     return 0
 }
 
@@ -158,3 +201,4 @@ fn main() -> i32 {
 // CHECK-NEXT: 6 3
 // CHECK-NEXT: 4 false true
 // CHECK-NEXT: 6 5
+// CHECK-NEXT: 5 5 4

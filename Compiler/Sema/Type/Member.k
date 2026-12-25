@@ -1815,6 +1815,7 @@ pub class <T: type> MemberTyping {
         self._settle_walk(
             ce->base,
             self._takes_self(if (hop != &null) => (hop) else => w),
+            ce,
         )
     }
 
@@ -1822,13 +1823,13 @@ pub class <T: type> MemberTyping {
     /// `op in` `w` (RangedForStmt::iter_op). Null is an iteration with no
     /// user operator (an array, a slice): a read.
     fn settle_iterable_subscript(self, iterable: *Expr, w: *Decl?) {
-        self._settle_walk(iterable, self._takes_self(w))
+        self._settle_walk(iterable, self._takes_self(w), iterable)
     }
 
     /// `x[i](a)`: as settle_receiver_subscript, for the function object's
     /// `op ()` `w` (CallExpr::functor_op). Null is a `fn` value: a read.
     fn settle_object_subscript(self, callee: *Expr, w: *Decl?) {
-        self._settle_walk(callee, self._takes_self(w))
+        self._settle_walk(callee, self._takes_self(w), callee)
     }
 
     /// `w` is a method taking a mutable `self`. Null (no method was
@@ -1847,7 +1848,8 @@ pub class <T: type> MemberTyping {
     /// the same walk, keeps the place form when `keep`, else moves to the
     /// read form. What its `op []` or `op []=` may write is told to the flow
     /// here, once the form is known (ExprTyper leaves a receiver's out).
-    priv fn _settle_walk(self, e: *Expr?, keep: bool) {
+    /// `whole` is the expression `e` was found in.
+    priv fn _settle_walk(self, e: *Expr?, keep: bool, whole: *Expr?) {
         var on:  [*Expr]
         var cur: *Expr?  = place_subscript(e)
         while cur != &null {
@@ -1867,7 +1869,7 @@ pub class <T: type> MemberTyping {
         }
 
         for var i = on.size(); i > 0; --i { // the innermost ran first.
-            self.dyn()->flow.receiver_settled(unwrap!(subscript_of(on[i - 1])))
+            self.dyn()->flow.receiver_settled(unwrap!(subscript_of(on[i - 1])), whole)
         }
     }
 
