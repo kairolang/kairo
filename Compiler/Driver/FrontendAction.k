@@ -6844,7 +6844,7 @@ pub class FrontendAction {
             return
         }
 
-        if self._ci->invocation()->lang.infer_purity == 0 {
+        if self._ci->invocation()->lang.infer_purity != 1 {
             return
         }
 

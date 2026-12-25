@@ -1080,7 +1080,9 @@ extend EmitIR {
         }
 
         var unsafe *c = d->canonical_decl()
-        if self._cg->opts.strict_fp || !(d->speculatable || c != &null && c->speculatable) {
+        if self._cg->opts.strict_fp
+            || !self._spell.may_mark(d)
+            || !(d->speculatable || c != &null && c->speculatable) {
             return false
         }
 

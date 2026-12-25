@@ -51,6 +51,11 @@ int library_code() {
     return 1;
 }
 }  // namespace kairo
+#else
+// a C++ library's own names: one that only starts with kairo, and one too short
+// to be of anything
+void kairo_init_heap() {}
+extern "C" void _ZT() {}
 #endif
 
 #if defined(BOTH)

@@ -60,8 +60,8 @@
 ///       - `-> !` and `@cold_path`: the cold edge, where the copy is paid
 ///         at most once and the caller-held temporary a reference needs
 ///         is one more cleanup on every crash path;
-///       - a const function, written or inferred (`[[gnu::const]]`
-///         is memory(none), and a reference parameter is memory);
+///       - a const function, written or inferred: where it is marked
+///         `[[gnu::const]]` it is memory(none), and a reference parameter is memory;
 ///       - a transfer constructor, a split constructor (CtorInitLowering's
 ///         slots carry the parameters), a `where` dispatch member, an
 ///         allocator operator, an ADT's generated member, `eval`, `main`.
@@ -509,8 +509,8 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
             return false
         }
 
-        // A const function (written, or inferred by -finfer-purity, which
-        // runs just before this pass) is `[[gnu::const]]`, memory(none): a
+        // A const function (written, or inferred just before this pass)
+        // may be marked `[[gnu::const]]`, memory(none): a
         // `const T&` would be a read of the caller's memory that clang may
         // move across a store to it. By value, C++ passes the record
         // as a fresh caller copy, which clang lets the callee read.

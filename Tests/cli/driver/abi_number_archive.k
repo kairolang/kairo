@@ -1,6 +1,7 @@
 // The objects that a link takes from a static library are compared as the ones it
 // is given are, and a message names the member. One the link does not take says
-// nothing, and neither does a shared library: it may offer a C interface alone.
+// nothing, and neither does a shared library that the program uses only C
+// functions of.
 
 fn main() -> i32 {
     return 0

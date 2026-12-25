@@ -8,7 +8,7 @@
 // RUN: rm -rf %t.d && mkdir -p %t.d
 // RUN: %kairo %S/windows.k --emit=llvm-ir -O1 --target=x86_64-windows-msvc --cache-dir %t.d/ir 2>&1 | %FileCheck %s --check-prefix=QUIET --allow-empty
 // RUN: %FileCheck %s --check-prefix=IR < %t.d/ir/windows.ll
-// RUN: %kairo %S/windows.k --print-ir --target=x86_64-windows-msvc | %FileCheck %s --check-prefix=CXX
+// RUN: %kairo %S/windows.k -finfer-purity --print-ir --target=x86_64-windows-msvc | %FileCheck %s --check-prefix=CXX
 // CXX-NOT: trivial_abi
 // CXX:     class Handle {
 // CXX-NEXT: public: using __kairo_relocatable = Handle;

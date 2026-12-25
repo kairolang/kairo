@@ -67,7 +67,11 @@
 ///     `panic` is a return (a tagged result value, no unwinding), so a
 ///     `panic` statement is allowed; what it builds follows the rules above.
 ///
-///   \par Inference (-finfer-purity)
+///   \par Inference
+///     It runs unless -fno-infer-purity. Without -finfer-purity a verdict
+///     only answers the check of a written promise, and no function of a
+///     user file is spelled with an attribute or the speculatable mark,
+///     written or inferred (Speller::may_mark).
 ///     settle() runs this same rule set, silent, over every eligible function
 ///     of the TU that made no promise, as a greatest fixpoint over the call
 ///     graph: every candidate starts at const, and each round lowers one

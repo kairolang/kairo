@@ -79,6 +79,9 @@ pub class EmitOptions {
     /// operation and its exception flags are a result, so no function is
     /// spelled const or pure (Speller::fn_attrs) or says it may run ahead.
     pub var strict_fp: bool = false
+    /// -finfer-purity: a user file's functions may be spelled const or pure
+    /// and speculatable (Speller::may_mark).
+    pub var user_purity: bool = false
     /// --freestanding: no loader runs a constructor before main, so the
     /// panic sites link on first use (Helpers.k).
     pub var freestanding: bool = false
@@ -243,6 +246,7 @@ pub class CodegenContext {
             self.opts.nonnull_ptrs          = ctx->ci->codegen.nonnull_ptrs()
             self.opts.align_ptrs            = ctx->ci->codegen.opt_level > 0
             self.opts.strict_fp             = ctx->ci->codegen.fp_model == "strict"
+            self.opts.user_purity           = ctx->ci->lang.infer_purity == 1
             self.opts.freestanding          = ctx->ci->lang.freestanding
             self.opts.no_os                 = ctx->ci->target.no_os()
             self.opts.runtime_linked        = ctx->ci->lang.runtime_linked

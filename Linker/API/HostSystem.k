@@ -37,10 +37,11 @@ import Config::Target::ObjectFormat
 
 /// What lib_needs found in one shared library.
 pub struct HostLibNeeds {
-    var ok:        bool   = false ///< an ELF shared object that could be read
-    var soname:    string         ///< DT_SONAME, else the file's real basename
-    var max_glibc: string         ///< highest GLIBC_<v> it needs, "" for none
-    var libcxx:    bool   = false ///< a DT_NEEDED names the shared libc++
+    var ok:        bool     = false ///< an ELF shared object that could be read
+    var soname:    string           ///< DT_SONAME, else the file's real basename
+    var max_glibc: string           ///< highest GLIBC_<v> it needs, "" for none
+    var needed:    [string]         ///< each DT_NEEDED
+    var libcxx:    bool     = false ///< one of them is the shared libc++
 }
 
 /// Why `HostSystem::pkg_config` could not answer: pkg-config is missing or
@@ -683,8 +684,8 @@ pub class HostSystem {
 
     /// # DT_VERNEED
 
-    /// The highest GLIBC_<version> `path` needs, its soname and whether it
-    /// loads libc++. A linker script (libc.so is one) or any non-ELF file comes back !ok; so does a
+    /// The highest GLIBC_<version> `path` needs, its soname and the libraries it
+    /// loads. A linker script (libc.so is one) or any non-ELF file comes back !ok; so does a
     /// truncated one, rather than reading past its end.
     static fn lib_needs(const path: string) -> HostLibNeeds {
         var r    = HostLibNeeds{}
@@ -803,9 +804,10 @@ pub class HostSystem {
                     if tag == 1 || tag == 14 { // DT_NEEDED, DT_SONAME
                         var val = HostSystem::_rd(d, e + esz / 2, ((if (w64) => (8) else => 4) as u64), be)
                         var so = HostSystem::_cstr(d, str_off, str_len, val)
-                        if tag == 1 && LinkText::starts_with(so.copy(), "libc++.so") {
-                            r.libcxx = true
-                        } else if tag == 14 && !so.is_empty() {
+                        if tag == 1 {
+                            r.libcxx = r.libcxx || LinkText::starts_with(so.copy(), "libc++.so")
+                            r.needed.push(so)
+                        } else if !so.is_empty() {
                             r.soname = so.copy()
                         }
                     }

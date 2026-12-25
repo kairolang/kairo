@@ -34,10 +34,10 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 
-// BEGIN-GENERATED-CHECKS(CXX) mode=cxx focus=Vault,Sealed,Plain dump=--print-ir-no-deps -- regenerate with Tests/gen_checks.py, do not hand-edit
+// BEGIN-GENERATED-CHECKS(CXX) mode=cxx args=-finfer-purity focus=Vault,Sealed,Plain dump=--print-ir-no-deps -- regenerate with Tests/gen_checks.py, do not hand-edit
 // REQUIRES: clang
 // RUN: rm -rf %t.cxx.d
-// RUN: { %kairo %s -c --cache-dir %t.cxx.d --print-ir-no-deps 2>/dev/null || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s -finfer-purity -c --cache-dir %t.cxx.d --print-ir-no-deps 2>/dev/null || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: // ============== CODEGEN C++: {{.*}}oop/access_public_ir.k ==============
 // CXX: namespace {{[A-Za-z0-9_]+}} {
 // CXX-NEXT:     class Vault;

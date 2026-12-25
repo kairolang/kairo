@@ -84,6 +84,7 @@ import AST::Node::Types::{
 }
 import AST::OperatorFacts::OperatorFacts
 import AST::VisibilityFacts::{
+    decl_in_library,
     default_visibility_of,
     pin_stem,
     tu_module_dir,
@@ -1520,6 +1521,13 @@ extend Speller {
         return Speller::sized_pointee(a->element, kairo_only)
     }
 
+    /// May the emitted code carry `f`'s purity marks, the attribute and the
+    /// speculatable value? A library function's always; a user file's only
+    /// with -finfer-purity, a written promise included.
+    pub fn may_mark(self, f: *Declarations::FunctionDecl?) -> bool {
+        return decl_in_library(f) || !is_null_addr(self._cg) && self._cg->opts.user_purity
+    }
+
     /// `f`'s const or pure attribute, with its trailing space, or "": a
     /// written promise or -finfer-purity's verdict (FnPurityCheck::settle),
     /// which is stamped on every link, so each head agrees.
@@ -1529,7 +1537,7 @@ extend Speller {
     /// under --fp-model=strict: float code reads the rounding mode and sets
     /// the exception flags, which neither attribute lets it do.
     pub fn purity_attr(self, f: *Declarations::FunctionDecl?) -> string {
-        if f == &null {
+        if f == &null || !self.may_mark(f) {
             return ""
         }
 

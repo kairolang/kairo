@@ -314,7 +314,8 @@ pub class AbiUnit {
     /// Whether a compiler that writes no number built it, or a part of it.
     /// Such a part shows as an allocator record no number goes with. A linker
     /// drops the records of a compiler that does not mark them as retained, and
-    /// leaves a shared library with the runtime's licence text alone.
+    /// leaves a shared library with the runtime's licence text alone. One without
+    /// that text either is taken for a library of another language.
     fn has_old(const self) -> bool {
         return self.old_cache
             || self.allocs > self.numbered
@@ -940,8 +941,7 @@ pub class LinkABI {
     /// error for the first object that breaks it. `units` are compared as
     /// neighbours, so the two named are as close in the link as they can be:
     /// the program's own object rather than the library's. The shared libraries
-    /// come after the objects, each beside the last object, when that one has a
-    /// number.
+    /// come after the objects, each beside the last object, when there is one.
     priv static fn _check_number(const units: [AbiUnit],
                                  open:        bool,
                                  @inout msgs: [LinkMessage]) -> bool {
@@ -954,7 +954,7 @@ pub class LinkABI {
                 continue
             }
 
-            if u->shared && (last == n || units[last].high == 0) {
+            if u->shared && last == n {
                 break
             }
 
@@ -1447,6 +1447,9 @@ pub class LinkABI {
             return
         }
 
+        var self_name          = ""
+        var needs:    [string]
+        var known = LinkABI::_loader_names(image, triple, &self_name, &needs)
         var wants = llvm::StringSet<llvm::MallocAllocator>()
         var shows = llvm::StringSet<llvm::MallocAllocator>()
         LinkABI::_each_kairo_name(
@@ -1455,15 +1458,17 @@ pub class LinkABI {
             fn (name: llvm::StringRef, lacks: bool, open: bool)|*| {
                 if lacks {
                     wants->insert(name)
-                } else if open {
+                } else {
                     shows->insert(name)
                 }
             },
         )
 
         for const *lib in libs {
-            var mixed = false
-            var own   = false
+            // the linker can leave out one that the image takes no name from
+            var loaded = !known || LinkABI::_is_loaded(needs, *lib, triple)
+            var mixed  = false
+            var own    = false
             LinkABI::_each_kairo_name(
                 *lib,
                 triple,
@@ -1476,7 +1481,7 @@ pub class LinkABI {
                     *mixed = wants->erase(name) || *mixed
                     // the library's own uses of the name go to the image's, a copy
                     // of the library's variable among them
-                    *mixed = *mixed || (open && shows->contains(name))
+                    *mixed = *mixed || (*loaded && open && shows->contains(name))
                     *own   = *own || LinkABI::_is_library_name(name)
                 },
             )
@@ -1490,6 +1495,84 @@ pub class LinkABI {
                 }
             }
         }
+    }
+
+    /// The names by which a loader knows the image at `path` (`own`) and the
+    /// libraries it opens for it. False when the file has none to read.
+    priv static fn _loader_names(const path:   string,
+                                 const triple: string,
+                                 @inout own:   string,
+                                 @inout needs: [string]) -> bool {
+        var elf = HostSystem::lib_needs(path)
+        if elf.ok {
+            own = elf.soname.copy()
+            needs.append(std::move(elf.needed))
+            return true
+        }
+
+        var found = false
+        LinkABI::_each_object(
+            path,
+            triple,
+            fn (ref: llvm::MemoryBufferRef, member: bool)|*| {
+                *found = LinkABI::_dylib_names(ref, &*own, &*needs)
+            },
+        )
+
+        return found
+    }
+
+    /// _loader_names of the Mach-O image `ref`.
+    priv static fn _dylib_names(ref:          llvm::MemoryBufferRef,
+                                @inout own:   string,
+                                @inout needs: [string]) -> bool {
+        var of = llvm::object::ObjectFile::createObjectFile(ref)
+        if !(of as bool) {
+            llvm::consumeError(of.takeError())
+            return false
+        }
+
+        var unsafe *mach = llvm::dyn_cast<llvm::object::MachOObjectFile>(
+            of.get().get(),
+        )
+
+        if mach == &null {
+            return false
+        }
+
+        for c in mach->load_commands() {
+            var id = c.C.cmd == (llvm::MachO::LC_ID_DYLIB as u32)
+            if !id
+                && c.C.cmd != (llvm::MachO::LC_LOAD_DYLIB as u32)
+                && c.C.cmd != (llvm::MachO::LC_LOAD_WEAK_DYLIB as u32)
+                && c.C.cmd != (llvm::MachO::LC_REEXPORT_DYLIB as u32) {
+                continue
+            }
+
+            var at   = mach->getDylibIDLoadCommand(c).dylib.name
+            var name = LinkABI::_text(llvm::StringRef(unsafe (c.Ptr + at)))
+            if id {
+                own = name
+            } else {
+                needs.push(name)
+            }
+        }
+
+        return true
+    }
+
+    /// Whether the library at `path` is one of `needs`. An ELF library with no
+    /// name of its own goes by its path, or by its file's name when -l found it.
+    priv static fn _is_loaded(const needs:  [string],
+                              const path:   string,
+                              const triple: string) -> bool {
+        if path in needs || LinkFS::filename(path) in needs {
+            return true
+        }
+
+        var own            = ""
+        var rest: [string]
+        return LinkABI::_loader_names(path, triple, &own, &rest) && own in needs
     }
 
     /// LinkJob::each_global for the Kairo names of the image at `path`.
@@ -1526,7 +1609,13 @@ pub class LinkABI {
 
     /// Whether `name`, a mangled one, is of namespace kairo: library code.
     priv static fn _is_library_name(name: llvm::StringRef) -> bool {
-        return name.contains(kairo::sref("5kairo"))
+        var at = name.find(kairo::sref("5kairo"))
+        // a digit before it makes it a longer name that starts with kairo
+        while at != llvm::StringRef::npos && at > 0 && llvm::isDigit(name.data()[at - 1]) {
+            at = name.find(kairo::sref("5kairo"), at + 1)
+        }
+
+        return at != llvm::StringRef::npos
     }
 
     /// Whether `name`, as an image's symbol table spells it, can be a Kairo
@@ -1553,6 +1642,10 @@ pub class LinkABI {
         } else if s.starts_with(kairo::sref("T")) || s.starts_with(kairo::sref("G")) {
             // a vtable, type info or guard, then what it is of; the runtime has
             // the type info of a builtin type and of a pointer to one
+            if s.size() < 2 {
+                return false
+            }
+
             s = s.drop_front(2)
             var of = s.ltrim(kairo::sref("PK"))
             if of.starts_with(kairo::sref("D")) || (!of.empty() && llvm::isLower(of.front())) {

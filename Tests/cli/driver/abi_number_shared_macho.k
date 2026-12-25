@@ -25,6 +25,14 @@
 // BOTH: error [L008E]: [[A:[^ ]*libweak[.]dylib]] was built for Kairo ABI 1, but {{[^ ]*}}both.o for Kairo ABI 255; rebuild [[A]]
 // RUN: test ! -e %t.d/both.exe
 
+// One that the linker leaves out, since the program takes nothing from it, is not.
+// RUN: %{cxx} -DNUMBER=255 -DPROGRAM=4 -o %t.d/own.o
+// RUN: { %{link} %t.d/own.o %t.d/libweak.dylib -o %t.d/own.exe 2>&1 || true; } | %FileCheck %s --check-prefix=OWN
+// OWN: error [L008E]: [[A:[^ ]*libweak[.]dylib]] was built for Kairo ABI 1, but {{[^ ]*}}own.o for Kairo ABI 255; rebuild [[A]]
+// RUN: test ! -e %t.d/own.exe
+// RUN: %{link} %t.d/own.o --ld-flags=-dead_strip_dylibs %t.d/libweak.dylib -o %t.d/own.exe
+// RUN: test -e %t.d/own.exe
+
 // RUN: %{link} %t.d/c.o %t.d/libone.dylib -o %t.d/c.exe
 // RUN: test -e %t.d/c.exe
 // RUN: %{link} %t.d/c.o -L %t.d -l weak -o %t.d/c-l.exe

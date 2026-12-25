@@ -304,9 +304,9 @@ fn main() -> i32 {
 // REQUIRES: clang
 // RUN: rm -rf %t.d
 // RUN: rm -f %t.exe %t.O2.exe %t.off.exe
-// RUN: %kairo %s -o %t.exe --cache-dir %t.d/o0
+// RUN: %kairo %s -finfer-purity -o %t.exe --cache-dir %t.d/o0
 // RUN: %t.exe | %FileCheck %s --check-prefixes=ALL,INFER
-// RUN: %kairo %s -O2 -o %t.O2.exe --cache-dir %t.d/o2
+// RUN: %kairo %s -finfer-purity -O2 -o %t.O2.exe --cache-dir %t.d/o2
 // RUN: %t.O2.exe | %FileCheck %s --check-prefixes=ALL,INFER
 // ALL-DAG: written=1
 // ALL-DAG: reads_global=1
@@ -367,7 +367,7 @@ fn main() -> i32 {
 // OFF-DAG: argument=0
 
 // The value says so where it is made from the name, and nowhere else.
-// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX --implicit-check-not='divides, ::__kairo_spec' --implicit-check-not='doubled, ::__kairo_spec'
+// RUN: { %kairo %s -finfer-purity --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX --implicit-check-not='divides, ::__kairo_spec' --implicit-check-not='doubled, ::__kairo_spec'
 // CXX-DAG: f_clean = ::__kairo_fn<bool(const signed int *)>( {{.*}}clean, ::__kairo_spec
 // CXX-DAG: ask( ::__kairo_fn<bool(const signed int *)>( {{.*}}clean, ::__kairo_spec
 // CXX-DAG: f_divides = static_cast< ::__kairo_fn<bool(const signed int *)>>( {{.*}}divides);

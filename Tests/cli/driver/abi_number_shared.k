@@ -76,6 +76,31 @@ fn main() -> i32 {
 // RUN: %{so} %t.d/hidden.o -o %t.d/lib/libhidden.so
 // RUN: %{link} %S/inputs/abi_shared_both.k %t.d/lib/libhidden.so -o %t.d/hidden.exe
 // RUN: %t.d/hidden.exe
+// So does one that the linker leaves out, since the program takes nothing from it.
+// One that it leaves in is refused under each name the program can have for it.
+// RUN: %{cxx} -DNUMBER=254 -DPROGRAM=4 -o %t.d/own.o
+// RUN: %{link} %t.d/own.o --ld-flags=--as-needed %t.d/lib/libboth.so -o %t.d/dropped.exe
+// RUN: %t.d/dropped.exe
+// RUN: %{so} -Wl,-soname,libother.so.1 %t.d/both.o -o %t.d/lib/libnamed.so
+// RUN: { %{link} %t.d/own.o %t.d/lib/libboth.so -o %t.d/own.exe 2>&1 || true; } | %FileCheck %s --check-prefix=OWN
+// RUN: { %{link} %t.d/own.o -L %t.d/lib -l both -o %t.d/own.exe 2>&1 || true; } | %FileCheck %s --check-prefix=OWN
+// RUN: { %{link} %t.d/own.o %t.d/lib/libnamed.so -o %t.d/own.exe 2>&1 || true; } | %FileCheck %s --check-prefix=OWN
+// OWN: error [L008E]: [[A:[^ ]*own[.]o]] was built for Kairo ABI 254, but {{[^ ]*}}lib{{both|named}}.so for Kairo ABI 255; rebuild [[A]]
+// RUN: test ! -e %t.d/own.exe
+// The library uses the program's copy even when the program itself cannot use
+// another's.
+// RUN: %{cxx} -DNUMBER=254 -DPROGRAM=4 -fvisibility=protected -o %t.d/own.o
+// RUN: { %{link} %t.d/own.o %t.d/lib/libboth.so -o %t.d/own.exe 2>&1 || true; } | %FileCheck %s --check-prefix=OWN
+// RUN: test ! -e %t.d/own.exe
+
+// An object with no number: a library that has one is refused, and one that has
+// none is of the same age.
+// RUN: %{cxx} -DALLOC -DPROGRAM=2 -o %t.d/aged.o
+// RUN: { %{link} %t.d/aged.o %t.d/lib/libnew.so -o %t.d/aged.exe 2>&1 || true; } | %FileCheck %s --check-prefix=AGED
+// AGED: error [L008E]: [[A:[^ ]*aged[.]o]] was built by a Kairo compiler that records no ABI number, but {{[^ ]*}}libnew.so for Kairo ABI 255; rebuild [[A]]
+// RUN: test ! -e %t.d/aged.exe
+// RUN: %{link} %t.d/aged.o %t.d/lib/libold.so -o %t.d/aged.exe
+// RUN: test -e %t.d/aged.exe
 
 // A library with this compiler's number, one with no Kairo code, and a C++ one
 // that runs on Kairo's heap (kcc -heaplib=kairo).

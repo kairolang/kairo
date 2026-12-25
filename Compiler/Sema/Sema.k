@@ -1418,8 +1418,9 @@ pub class Sema {
         // call, so a pointer operator left here is the builtin one.
         self._lowering<ZstLowering>("ZstLowering")
 
-        // -finfer-purity: const / pure for the functions that keep the
-        // promise unwritten, by FnPurityCheck's own rules, as a greatest
+        // Inference: const / pure (in the emitted code only with
+        // -finfer-purity) for the functions that keep the promise
+        // unwritten, by FnPurityCheck's own rules, as a greatest
         // fixpoint over this TU's call graph (callees in TUs already done
         // count with their verdict). Then, with or without it, the
         // termination proof of every function with a level: the C++
