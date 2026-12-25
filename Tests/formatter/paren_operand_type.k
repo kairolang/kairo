@@ -14,5 +14,5 @@ fn casts(v: unsafe *void, o: i32?) {
     var f = 3   as (i64)
 }
 
-fn <T> same(x: T) requires typeof T   == (i32?)? {
+fn <T> same(x: T) requires typeof T == (i32?)? {
 }

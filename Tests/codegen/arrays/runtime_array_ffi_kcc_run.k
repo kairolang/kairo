@@ -9,7 +9,7 @@ fn main() -> i32 {
 // --- lit wiring ---
 // REQUIRES: kcc, default-sysroot
 // RUN: rm -rf %t.d && mkdir -p %t.d && cd %t.d
-// RUN: %kcc -c %S/inputs/runtime_array_ffi_kcc/host.cc -o %t.d/host.o
-// RUN: %kcc -c %S/inputs/runtime_array_ffi_kcc/words.k -o %t.d/words.o
-// RUN: %kcc %t.d/host.o %t.d/words.o -o %t.d/main
+// RUN: env KAIRO_NO_CACHE=0 %kcc -c %S/inputs/runtime_array_ffi_kcc/host.cc -o %t.d/host.o
+// RUN: env KAIRO_NO_CACHE=0 %kcc -c %S/inputs/runtime_array_ffi_kcc/words.k -o %t.d/words.o
+// RUN: env KAIRO_NO_CACHE=0 %kcc %t.d/host.o %t.d/words.o -o %t.d/main
 // RUN: %t.d/main
