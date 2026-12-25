@@ -96,12 +96,32 @@ fn by_a_copy_of_the_pointer(c: bool) -> usize {
     }
 }
 
+fn of_an_element() -> usize {
+    var xs:    [Job]      = [Job("four"), Job("one")]
+    var t:     (Job, i32) = (Job("four"), 1)
+    var *p                = &xs[0]
+    var *other            = &xs[1]
+    var *q                = &t.0
+    match xs[0].state {
+        case .Name(const v) {
+            p->seen = 2
+            bump(&q->reply.status)
+            other->next  = p
+            q->seen      = 2
+            other->state = State::Done
+            return v.size()
+        }
+        case _ { return 0 }
+    }
+}
+
 fn main() -> i32 {
     var right = assigned() == 4
         && passed() == 4
         && by_a_method() == 4
         && beside_the_payload() == 4
         && by_a_copy_of_the_pointer(true) == 4
+        && of_an_element() == 4
     return if right => 0 else => 1
 }
 

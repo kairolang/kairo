@@ -87,5 +87,69 @@ fn caught(@inout j: Job) -> usize {
     }
 }
 
+fn some() -> usize? {
+    return 3
+}
+
+fn die() -> ! {
+    crash!("die")
+}
+
+// The right side of '??' runs only where the left one is null.
+fn written_before_a_right_side(@inout j: Job) -> usize {
+    match j.state {
+        case .Name(const v) {
+            j.clear()
+            var n = some() ?? die()
+            return v.size() + n
+            // DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'j.state', which it was matched in
+        }
+        default { return 0 }
+    }
+}
+
+fn written_before_a_crash(@inout j: Job, known: usize?) -> usize {
+    match j.state {
+        case .Name(const v) {
+            j.clear()
+            var n = known ?? crash!("none")
+            return v.size() + n
+            // DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'j.state', which it was matched in
+        }
+        default { return 0 }
+    }
+}
+
+fn written_in_its_guard(@inout j: Job, go: bool?) -> usize {
+    match j.state {
+        case .Name(const v) where j.clear() && (go ?? die()) {
+            return v.size()
+            // DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'j.state', which it was matched in
+        }
+        default { return 0 }
+    }
+}
+
+fn written_by_the_right_side(@inout j: Job) -> usize {
+    match j.state {
+        case .Name(const v) {
+            var n = some() ?? (if j.clear() => 1 else => 2)
+            return v.size() + n
+            // DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'j.state', which it was matched in
+        }
+        default { return 0 }
+    }
+}
+
+fn written_by_one_that_never_returns(@inout j: Job) -> usize {
+    match j.state {
+        case .Name(const v) {
+            var n = some() ?? j.fail()
+            return v.size() + n
+        }
+        default { return 0 }
+    }
+}
+
 // --- lit wiring ---
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --implicit-check-not="error ["

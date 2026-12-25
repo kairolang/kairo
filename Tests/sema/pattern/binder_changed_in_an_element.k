@@ -108,5 +108,38 @@ fn where_two_point(@inout a: [*Job; 2]) -> usize {
     }
 }
 
+// A new value of a class that owns what its `op ->` points at frees the old one.
+class Owner {
+    priv var p: *Job
+
+    pub fn Owner(self) {
+        self.p = @create Job()
+    }
+
+    @move pub fn Owner(self, other: Self) {
+        self.p  = other.p
+        other.p = @create Job()
+    }
+
+    pub fn op -> (self) -> *Job {
+        return self.p
+    }
+
+    fn op finally (self) {
+        @destroy self.p
+    }
+}
+
+fn a_new_list_of_owners(@inout os: [Owner]) -> usize {
+    match os[0]->state {
+        case .Name(const v) {
+            os = []
+            return v.size()
+            // DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'os[0]->state', which it was matched in
+        }
+        default { return 0 }
+    }
+}
+
 // --- lit wiring ---
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --implicit-check-not="error ["

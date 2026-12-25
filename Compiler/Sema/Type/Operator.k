@@ -1660,8 +1660,8 @@ pub class <T: type> OperatorTyping {
         // read (`v[0] - 1` with `v[0]: u32&`) is a u32, and handed the
         // reference the literal stayed i32 and the pair did not unify.
         if l_lit && !r_lit {
-            var next_rt: *Type? = self.dyn()->type_of(
-                n->rhs,
+            var next_rt: *Type? = self._type_right(
+                n,
                 self.cast_operand_expected(n->rhs, pass_down),
             )
 
@@ -1710,8 +1710,8 @@ pub class <T: type> OperatorTyping {
 
             lt = next_lt
 
-            var next_rt: *Type? = self.dyn()->type_of(
-                n->rhs,
+            var next_rt: *Type? = self._type_right(
+                n,
                 if (numeric_ctx) => (self._ref_value(lt))
                 else => self._coalesce_down(k, lt, pass_down),
             )
@@ -1725,8 +1725,8 @@ pub class <T: type> OperatorTyping {
 
             lt = next_lt
 
-            var next_rt: *Type? = self.dyn()->type_of(
-                n->rhs,
+            var next_rt: *Type? = self._type_right(
+                n,
                 self.cast_operand_expected(
                     n->rhs,
                     if (numeric_ctx && pass_down == &null) => (lt)
@@ -2923,6 +2923,24 @@ pub class <T: type> OperatorTyping {
 
         self.dyn()->flow.env = self.dyn()->flow.join(&r.t, &r.f)
         self.dyn()->flow.store_cond(n, r)
+    }
+
+    /// Types the right side of `n`, expected to be a `down`. That of a `??`
+    /// runs only where the left one is null: the state after it is the join
+    /// with the one that skips it.
+    priv fn _type_right(self, n: *BinaryOperatorExpr, down: *Type?) -> *Type? {
+        if n->op_token.kind != TokenKind::OpQuestionQuestion {
+            return self.dyn()->type_of(n->rhs, down)
+        }
+
+        var skips        = null_env_copy(self.dyn()->flow.env)
+        var t:    *Type? = self.dyn()->type_of(n->rhs, down)
+        self.dyn()->flow.env = self.dyn()->flow.join(
+            &skips,
+            &self.dyn()->flow.env,
+        )
+
+        return t
     }
 
     /// The ADT enum a value of `t` is: the pattern, for an instance of a

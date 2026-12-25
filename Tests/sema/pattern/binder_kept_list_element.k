@@ -1,5 +1,5 @@
 // Two elements of a list named by different numbers do not meet: a binder matched in one
-// outlives a write to the other.
+// outlives a write to the other. One matched through a pointer in a list outlives a new list.
 
 import std::io::println
 
@@ -97,6 +97,34 @@ fn of_a_list_in_an_element(@inout n: Node) -> usize {
     }
 }
 
+fn a_new_list_of_pointers(a: *Node, b: *Node) -> usize {
+    var ps: [*Node] = [a, b]
+    match ps[0]->reply.body {
+        case .Name(const v) {
+            ps = [b]
+            return v.size() + ps.size()
+        }
+        case _ { return 0 }
+    }
+}
+
+fn a_worklist(root: *Node) -> usize {
+    var work: [[*Node]] = [[root]]
+    var n:    usize     = 0
+    while work.size() > 0 {
+        var i = work.size() - 1
+        match work[i][0]->reply.body {
+            case .Name(const v) {
+                work = []
+                n += v.size()
+            }
+            case _ { work = [] }
+        }
+    }
+
+    return n
+}
+
 fn tree() -> Node {
     var n = Node("root")
     for i in 0 as usize..2 {
@@ -116,6 +144,9 @@ fn main() -> i32 {
     println(f"{of_an_array(&a)} {of_a_list_in_an_element(&m)}")
     var xs: [State] = [State::Name { v: "four" }, State::Name { v: "x" }]
     println(f"{another_element(&xs)} {xs[0].is_done()} {xs[1].is_done()}")
+    var three = Node("three")
+    var x     = Node("x")
+    println(f"{a_new_list_of_pointers(&three, &x)} {a_worklist(&three)}")
     return 0
 }
 
@@ -126,3 +157,4 @@ fn main() -> i32 {
 // CHECK: 5 5 5
 // CHECK-NEXT: 6 3
 // CHECK-NEXT: 4 false true
+// CHECK-NEXT: 6 5
