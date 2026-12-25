@@ -163,6 +163,7 @@ import AST::Node::Expressions::{
     AssignOperatorExpr,
     BinaryOperatorExpr,
     CallExpr,
+    CrashCause,
     IfExpr,
     MatchExpr,
     ParenExpr,
@@ -2575,7 +2576,9 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         var name = if (pol == UnmatchedPolicy::Unreachable) => (LowerTargets::clang_unreachable())
                    else => LowerTargets::clang_trap()
         var none = self.list_builder<*Expr>()
-        return self._expr_stmt(self._call(self._builtin(name), &none))
+        var *c   = self._call(self._builtin(name), &none)
+        cast<CallExpr>(c)->crash = CrashCause::Unmatched
+        return self._expr_stmt(c)
     }
 
     priv fn _builtin(self, const name: string) -> *FunctionDecl {

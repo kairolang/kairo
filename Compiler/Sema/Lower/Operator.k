@@ -97,6 +97,7 @@ import AST::Node::Expressions::{
     AssignOperatorExpr,
     BinaryOperatorExpr,
     CallExpr,
+    CrashCause,
     OpRewrite,
     ParenExpr,
     REMAKE_DEAD,
@@ -803,7 +804,12 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             self.synth.crash_if(
                 at,
                 miss,
-                self.synth.crash_call(at, text, "OperatorLowering"),
+                self.synth.crash_call(
+                    at,
+                    text,
+                    "OperatorLowering",
+                    CrashCause::Downcast,
+                ),
             ),
         )
 
@@ -828,7 +834,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         return self.synth.crash_if(
             at,
             unwrap!(miss),
-            self.synth.crash_call(at, text, "OperatorLowering"),
+            self.synth.crash_call(at, text, "OperatorLowering", CrashCause::EnumCast),
         )
     }
 

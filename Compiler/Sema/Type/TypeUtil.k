@@ -2905,7 +2905,7 @@ pub class TypeUtil {
     }
 
     /// `rd` is the well-known record `k` or an instance of it.
-    fn is_lang_decl(self, rd: *Decl?, k: WellKnownType) -> bool {
+    pub fn is_lang_decl(self, rd: *Decl?, k: WellKnownType) -> bool {
         var *d? = self.sc->well_known->get(k)
         if d == &null || rd == &null {
             return false

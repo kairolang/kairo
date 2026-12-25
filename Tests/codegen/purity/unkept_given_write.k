@@ -32,7 +32,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="[SC200W]"
+// RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
 // CHECK: unkept_given_write.k:13:{{[0-9]+}}: error [SC200E]: 'written' is @pure, so it cannot assign through a pointer
 // CHECK: unkept_given_write.k:20:{{[0-9]+}}: error [SC200E]: 'of_a_call' is @pure, so it cannot assign through a pointer
 // CHECK: unkept_given_write.k:27:{{[0-9]+}}: error [SC200E]: 'through_plain' is @pure, so it cannot call 'plain'

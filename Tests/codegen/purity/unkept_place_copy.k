@@ -28,7 +28,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="[SC200W]"
+// RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
 // CHECK: unkept_place_copy.k:11:{{[0-9]+}}: error [SC200E]: 'written' is @pure, so it cannot copy a 'Item' into a parameter
 // CHECK: unkept_place_copy.k:17:{{[0-9]+}}: error [SC200E]: 'of_a_choice' is @pure, so it cannot copy a 'Item' into a parameter
 // CHECK: unkept_place_copy.k:23:{{[0-9]+}}: error [SC200E]: 'through_plain' is @pure, so it cannot call 'plain'

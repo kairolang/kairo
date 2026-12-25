@@ -24,9 +24,3 @@ pub class Item {
 pub fn plain(p: *Item) -> i32 {
     return take(*p)
 }
-
-@pure
-@no_inline
-pub fn kept(x: i32) -> i32 {
-    return x + 1
-}

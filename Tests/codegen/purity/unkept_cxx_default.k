@@ -23,6 +23,6 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="[SC200W]"
+// RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
 // CHECK: unkept_cxx_default.k:12:{{[0-9]+}}: error [SC200E]: 'written' is @pure, so it cannot use the default of parameter 'a'
 // CHECK: unkept_cxx_default.k:18:{{[0-9]+}}: error [SC200E]: 'through_plain' is @pure, so it cannot call 'plain'

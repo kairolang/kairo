@@ -8,9 +8,3 @@ pub fn count() -> i32 {
 pub fn plain() -> i32 {
     return called()
 }
-
-@pure
-@no_inline
-pub fn kept(x: i32) -> i32 {
-    return x + 1
-}

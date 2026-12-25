@@ -24,9 +24,3 @@ pub class Item {
 pub fn plain(const a: Item, const b: Item) -> i32 {
     return a + b
 }
-
-@pure
-@no_inline
-pub fn kept(x: i32) -> i32 {
-    return x + 1
-}

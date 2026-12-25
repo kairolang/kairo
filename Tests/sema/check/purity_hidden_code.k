@@ -1,6 +1,6 @@
 // A written `const` or `@pure` covers code that no call in the body shows. The
 // promise is accepted where that code has no effect, or where one is only
-// possible, and a warning about it hides no error in the same function.
+// possible, and an error about it hides no other error in the same function.
 
 ffi "c++" import "inputs/purity_hidden.hh"
 
@@ -93,6 +93,6 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="'ok_"
-// CHECK: purity_hidden_code.k:80:{{[0-9]+}}: {{warning|error}} [SC200{{W|E}}]: 'both' is @pure, so it cannot call 'Built'
+// CHECK: purity_hidden_code.k:80:{{[0-9]+}}: error [SC200E]: 'both' is @pure, so it cannot call 'Built'
 // CHECK: purity_hidden_code.k:81:{{[0-9]+}}: error [SC200E]: 'both' is @pure, so it cannot write the global 'level'
 // CHECK: purity_hidden_code.k:86:{{[0-9]+}}: error [SC200E]: 'aliased' is @pure, so it cannot write the global 'alias'

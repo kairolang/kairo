@@ -1,16 +1,14 @@
 // The first call gives a `static` local its value, and every later call reads
-// that one. A function that promised `const` or `@pure` and does so gets a
-// warning and keeps the promise for its callers. It has no mark, nor has a
-// function that promised nothing and does so, nor a caller of either in any
-// file, so each call is made as it is written.
+// that one. That is an error in a function that promised `const` or `@pure`,
+// and so is the call of an unpromised function that does it.
 
 import self::inputs::unkept::static_local::*
-import std::io::println
 
 @pure
 @no_inline
-fn through_written() -> i32 {
-    return written()
+fn written() -> i32 {
+    static s: i32 = level
+    return s
 }
 
 @pure
@@ -19,33 +17,23 @@ fn through_plain() -> i32 {
     return plain()
 }
 
+@pure
 @no_inline
-fn unpromised() -> i32 {
-    return written()
+fn from_a_choice_and_places() -> i32 {
+    static s: i32  = if level > 1 => 1 else => 2
+    static a: *i32 = &own
+    static e: *i32 = &row[level]
+    return s
 }
 
 fn main() -> i32 {
-    written()
-    plain()
-    raise()
-    println(
-        f"{written()} {plain()} {through_written()} {through_plain()} {unpromised()}",
-    )
-
     return 0
 }
 
 // --- lit wiring -----------------------------------------------------------
-// REQUIRES: clang
-// RUN: %kairo %s --type-check-only 2>&1 | %FileCheck %s --check-prefix=SAYS --implicit-check-not="error [" --implicit-check-not="[SC200W]"
-// SAYS: static_local.k:10:{{[0-9]+}}: warning [SC200W]: 'written' is @pure, so it cannot initialize 's' on its first call{{.*}}; 'written' is not optimized as @pure
-// RUN: %kairo %s -finfer-purity --print-ir 2>&1 | %FileCheck %s --check-prefix=MARKS --implicit-check-not="{{const|pure}})) signed int {{([a-z_]+::)*(written|plain|through_written|through_plain|unpromised)}}("
-// MARKS: ((pure)) signed int {{([a-z_]+::)*}}kept(
-// MARKS: signed int main(
-// RUN: rm -rf %t.d
-// RUN: rm -f %t.exe %t.o2.exe
-// RUN: %kairo %s -finfer-purity -O0 -o %t.exe --cache-dir %t.d/o0
-// RUN: %t.exe | %FileCheck %s
-// RUN: %kairo %s -finfer-purity -O2 -o %t.o2.exe --cache-dir %t.d/o2
-// RUN: %t.o2.exe | %FileCheck %s
-// CHECK: 1 1 1 1 1
+// RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
+// CHECK: unkept_static_local.k:10:{{[0-9]+}}: error [SC200E]: 'written' is @pure, so it cannot initialize 's' on its first call
+// CHECK: unkept_static_local.k:17:{{[0-9]+}}: error [SC200E]: 'through_plain' is @pure, so it cannot call 'plain'
+// CHECK: unkept_static_local.k:23:{{[0-9]+}}: error [SC200E]: 'from_a_choice_and_places' is @pure, so it cannot initialize 's' on its first call
+// CHECK: unkept_static_local.k:24:{{[0-9]+}}: error [SC200E]: 'from_a_choice_and_places' is @pure, so it cannot initialize 'a' on its first call
+// CHECK: unkept_static_local.k:25:{{[0-9]+}}: error [SC200E]: 'from_a_choice_and_places' is @pure, so it cannot initialize 'e' on its first call

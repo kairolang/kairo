@@ -13,25 +13,7 @@ fn next() -> i32 {
 
 pub thread late: i32 = next()
 
-@pure
-@no_inline
-pub fn written() -> i32 {
-    return late
-}
-
-@pure
-@no_inline
-pub fn of_cxx() -> i32 {
-    return counted
-}
-
 @no_inline
 pub fn plain() -> i32 {
     return late
-}
-
-@pure
-@no_inline
-pub fn kept(x: i32) -> i32 {
-    return x + 1
 }

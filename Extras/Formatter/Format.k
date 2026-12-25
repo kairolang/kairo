@@ -5023,7 +5023,11 @@ pub class Formatter {
 
         if isa<TypeCastExpr>(e) {
             var *c = cast<TypeCastExpr>(e)
-            if c->mode != CastMode::Default || is_null_addr(c->target) {
+            // A type's range starts after its attributes and the qualifiers
+            // behind them, so such a cast is kept as written.
+            if c->mode != CastMode::Default
+                || is_null_addr(c->target)
+                || c->target->has_attribute() {
                 return self._ev(e)
             }
 

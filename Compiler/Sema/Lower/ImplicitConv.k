@@ -9,14 +9,14 @@
 ///       var p: Path = s  ->  var p: Path = s as Path
 ///
 ///     A member's `@implicit op as` is a C++ conversion function, which C++
-///     applies at the site by itself. On a temporary its call is written
-///     out as well: what it returns can point into the temporary
-///     (`[T]` to `[const T;]`), and SequenceLowering keeps the object of a
-///     call it sees until the statement ends. An extension's is a static
-///     member of its scope struct, which C++ never looks up, so the call
-///     has to be in the tree. X recorded where one was accepted and what
-///     it converts to (SemaContext::implicit_convs /
-///     implicit_conv_targets); this pass
+///     applies at the site by itself. It is written out all the same in an
+///     initializer that other files read (_shared), and on a temporary: what
+///     it returns can point into the temporary (`[T]` to `[const T;]`), and
+///     SequenceLowering keeps the object of a call it sees until the
+///     statement ends. An extension's is a static member of its scope struct,
+///     which C++ never looks up, so the call has to be in the tree. X
+///     recorded where one was accepted and what it converts to
+///     (SemaContext::implicit_convs / implicit_conv_targets); this pass
 ///     wraps each such expression in the TypeCastExpr an explicit `as` would
 ///     have been, and OperatorLowering and ExtensionLowering turn that into
 ///     the call, as they do for a written cast.
@@ -49,6 +49,7 @@ ffi "c++" import "llvm/ADT/DenseMap.h"
 import AST::DeclFacts::decl_extension_of
 import AST::ExprFacts::strip_parens
 import AST::Node::Base::{
+    Decl,
     Expr,
     Type,
 }
@@ -62,7 +63,11 @@ import AST::Node::Casting::{
     dyn_cast_if_present,
     isa_and_present,
 }
-import AST::Node::Declarations::FunctionDecl
+import AST::Node::Declarations::{
+    FieldDecl,
+    FunctionDecl,
+    VariableDecl,
+}
 import AST::Node::Expressions::{
     CallExpr,
     CastMode,
@@ -93,6 +98,12 @@ import Sema::SemaContext::{
 pub class ImplicitConvLowering derives ASTWriter<ImplicitConvLowering> {
     pub var  sc:    *SemaContext
     priv var synth: LowerSynth
+    /// Inside an initializer that other files read too: a field's, which runs
+    /// where the record is built, or a `thread` variable's, which runs at its
+    /// first use. FnPurityCheck judges both there, from the tree alone, since
+    /// the record of the conversion is this file's: a member's is written out
+    /// as well.
+    priv var _shared: bool = false
 
     fn ImplicitConvLowering(self, sc: *SemaContext) {
         self.sc    = sc
@@ -110,6 +121,26 @@ pub class ImplicitConvLowering derives ASTWriter<ImplicitConvLowering> {
 
         var run_tu = unwrap!(self.sc->tu)
         ASTWriter<ImplicitConvLowering>::run(self, run_tu)
+    }
+
+    pub fn transform_field_decl(self, n: *FieldDecl) -> [*Decl] {
+        var outer = self._shared
+        self._shared = true
+        var out = ASTWriter<ImplicitConvLowering>::transform_field_decl(self, n)
+        self._shared = outer
+        return out
+    }
+
+    pub fn transform_variable_decl(self, n: *VariableDecl) -> [*Decl] {
+        var outer = self._shared
+        self._shared = outer || n->is_thread
+        var out = ASTWriter<ImplicitConvLowering>::transform_variable_decl(
+            self,
+            n,
+        )
+
+        self._shared = outer
+        return out
     }
 
     /// `b.windows(2)`, its last step a member of what `b` converts to
@@ -297,6 +328,7 @@ pub class ImplicitConvLowering derives ASTWriter<ImplicitConvLowering> {
         }
 
         if decl_extension_of(conv) == &null
+            && !self._shared
             && self.sc->hop_operands.count(key) == 0
             && !self._temporary(out) {
             return out

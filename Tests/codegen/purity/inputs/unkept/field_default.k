@@ -20,39 +20,44 @@ pub var level = 3
 
 pub struct Level { pub var v: i32 = level }
 
-@pure
-@no_inline
-pub fn written() -> i32 {
-    var d = D { y: 1 }
-    return d.x
+fn some() const -> i32? {
+    return 4
 }
 
-@pure
-@no_inline
-pub fn by_a_call() -> i32 {
-    var d = D()
-    return d.x
+pub struct Must { pub var v: i32 = unwrap!(some()) }
+
+pub enum Hue derives i32 {
+    Red   = 1,
+    Green = 4,
 }
 
-@pure
-@no_inline
-pub fn in_a_field() -> i32 {
-    return Outer {}.d.x
+pub struct Tinted { pub var h: Hue = unwrap!(some()) as Hue }
+
+pub class Base {
+    pub var v: i32 = 1
+
+    pub virtual fn kind(const self) -> i32 {
+        return 1
+    }
 }
 
-@no_inline
-pub fn of_a_global() const -> i32 {
-    return Level {}.v
+pub class Derived derives Base {
+    pub override fn kind(const self) -> i32 {
+        return 2
+    }
 }
+
+pub var held = Derived {}
+
+@pure
+fn base() -> *Base {
+    return &held
+}
+
+pub struct Narrowed { pub var d: *Derived = base() as *Derived }
 
 @no_inline
 pub fn plain() -> i32 {
     var d = D { y: 1 }
     return d.x
-}
-
-@pure
-@no_inline
-pub fn kept(x: i32) -> i32 {
-    return x + 1
 }

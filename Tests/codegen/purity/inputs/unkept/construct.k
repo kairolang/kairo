@@ -24,41 +24,6 @@ pub class Base {
 
 pub class Derived derives Base { pub var z: i32 = 1 }
 
-@pure
-@no_inline
-pub fn written() -> i32 {
-    var r: R
-    return r.v
-}
-
-@pure
-@no_inline
-pub fn in_a_field() -> i32 {
-    var h: Holder
-    return h.r.v
-}
-
-@pure
-@no_inline
-pub fn in_an_array() -> i32 {
-    var r: [R; 2]
-    return r[1].v
-}
-
-@pure
-@no_inline
-pub fn in_a_tuple() -> i32 {
-    var t: (R, i32)
-    return t.0.v
-}
-
-@pure
-@no_inline
-pub fn in_a_base() -> i32 {
-    var d: Derived
-    return d.z
-}
-
 @no_inline
 pub fn plain() -> i32 {
     var r: R

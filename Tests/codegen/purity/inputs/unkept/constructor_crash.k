@@ -5,13 +5,6 @@ pub struct R {
     }
 }
 
-@pure
-@no_inline
-pub fn written() -> i32 {
-    var r: R
-    return 1
-}
-
 @no_inline
 pub fn plain() -> i32 {
     var r: R

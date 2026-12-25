@@ -52,6 +52,17 @@ fn reads_of(x: i32) -> i32 {
     return r.r + x
 }
 
+// No such construction ends.
+struct Again {
+    var w: i32
+    var x: i32 = Again { w: 1 }.x
+}
+
+@no_inline
+fn again(x: i32) -> i32 {
+    return Again { w: x }.x
+}
+
 fn main() -> i32 {
     if plain(1) + outer(1) + outer_call(1) + ticks_call(1) + reads_of(1) != 24 {
         return 1
@@ -66,5 +77,5 @@ fn main() -> i32 {
 // CHECK-DAG: __attribute{{(__)?}}((const)) signed int outer(
 // CHECK-DAG: __attribute{{(__)?}}((const)) signed int outer_call(
 // RUN: { %kairo %s -finfer-purity --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=NEG
-// NEG-NOT: (({{const|pure}})) signed int {{ticks_of|ticks_call}}(
+// NEG-NOT: (({{const|pure}})) signed int {{ticks_of|ticks_call|again}}(
 // NEG-NOT: ((const)) signed int reads_of(

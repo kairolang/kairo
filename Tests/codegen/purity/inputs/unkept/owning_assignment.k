@@ -16,21 +16,8 @@ pub class Item {
     }
 }
 
-@pure
-@no_inline
-pub fn written(p: Item, const b: Item) -> i32 {
-    p = b
-    return p.x
-}
-
 @no_inline
 pub fn plain(p: Item, const b: Item) -> i32 {
     p = b
     return p.x
-}
-
-@pure
-@no_inline
-pub fn kept(x: i32) -> i32 {
-    return x + 1
 }
