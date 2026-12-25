@@ -271,7 +271,10 @@ import Sema::Check::ClassLifecycle::{
     lifecycle_of,
 }
 import Sema::Check::PatternSpace::PatternSpace
-import Sema::Foreign::DeclImport::clang_union_of
+import Sema::Foreign::DeclImport::{
+    clang_fields_overlap,
+    clang_in_union,
+}
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::SemaContext::SemaContext
 import Sema::Type::BinderBorrow::{
@@ -668,15 +671,17 @@ extend NullCarrier impl Copyable {
 
 /// Where a write through a pointer lands: `known`, the places a
 /// carrier carries (none: storage no place is under); else anywhere a
-/// pointer escaped to, and in `places`, each of them in an element.
+/// pointer escaped to, and in `places`, each of them in an element. `placed`:
+/// in those alone, though no null fact is filed under an element.
 pub struct NullThrough {
     var known:  bool      = false
+    var placed: bool      = false
     var places: [[*Decl]]
 }
 
 extend NullThrough impl Copyable {
     pub fn copy(const self) -> NullThrough {
-        return NullThrough { known: self.known, places: self.places.copy() }
+        return NullThrough { known: self.known, placed: self.placed, places: self.places.copy() }
     }
 }
 
@@ -953,7 +958,7 @@ pub fn null_union_member(d: *Decl) -> bool {
     var *dc? = d->semantic_dc
     return isa<FieldDecl>(d)
         && dc != &null
-        && (isa_and_present<UnionDecl>(dc->owner_decl()) || clang_union_of(d) != &null)
+        && (isa_and_present<UnionDecl>(dc->owner_decl()) || clang_in_union(d))
 }
 
 /// How many elements the record of the element `d` has: a tuple's, or
@@ -1010,7 +1015,9 @@ pub fn null_fact_marks(f: *NullFact) -> bool {
 /// leaves what it pointed at (null_loose_place) as it was; so does a new value
 /// of a record of pointers and numbers (`flat`), for a binder matched in a
 /// record or an enum that one of the pointers leads to: `q` holds neither, and
-/// lies in neither where no step of it is the first one behind the pointer.
+/// lies in neither where no step of it is the first one behind the pointer. The
+/// steps say so only from a variable of this function on: what a pointer, a
+/// `self` or an `@inout` leads to may lie in anything.
 pub fn null_binder_hit(const p: [*Decl],
                        const q: [*Decl],
                        assign:  bool,
@@ -1035,7 +1042,7 @@ pub fn null_binder_hit(const p: [*Decl],
             return i > 0
                 && null_union_member(p[i])
                 && null_union_member(q[i])
-                && clang_union_of(p[i]) == clang_union_of(q[i])
+                && clang_fields_overlap(p[i], q[i])
                 && null_place_hops(p, i, n) == null_place_hops(q, i, q.size())
         }
     }
@@ -1045,7 +1052,11 @@ pub fn null_binder_hit(const p: [*Decl],
         ++k // a new list leaves what the pointers in it pointed at.
     }
 
-    if assign && flat && null_place_hops(p, k, n) {
+    if assign
+        && flat
+        && !null_shared_with_caller(q[0])
+        && !null_place_hops(q, 0, q.size())
+        && null_place_hops(p, k, n) {
         var h = n // the first step in what the last pointer leads to.
         while p[h - 1] != p[0] {
             --h
@@ -4006,8 +4017,9 @@ pub class NullnessFlow {
     /// While a list's `op []` counts as run: what it hands out of the list
     /// (_handed_out).
     priv var _element: [*Decl]
-    /// Likewise, for `xs[i] = v`: the list, whose element takes a new value.
-    priv var _stored: *Expr? = null
+    /// Likewise, for the `op []=` of an element that is assigned or updated: the
+    /// write that follows says which part of the element changes.
+    priv var _told: bool = false
     /// The subscript that the chain being typed starts with, until it is typed
     /// (chain_begins).
     priv var _over: *Expressions::SubscriptExpr? = null
@@ -4339,13 +4351,11 @@ pub class NullnessFlow {
                     at:          SourceRange,
                     by:          NullBy = NullBy::Name,
                     flat:        bool   = false) {
-        if self.env.dead || place.size() == 0 || !self._matches {
+        if self.env.dead || place.size() == 0 || !self._matches || self._told {
             return
         }
 
         var q = null_place_in(place, self._element)
-        var fresh = assign || self._stored != &null && !self._frees(self._stored)
-        var bytes = if (self._stored != &null) => (fresh && self._flat(self._stored)) else => flat
         for var i: usize = 0; i < self.env.facts.size(); ++i {
             var *f = &self.env.facts[i]
             if by == NullBy::Maybe && f->via || by == NullBy::Aim && !f->via {
@@ -4357,8 +4367,8 @@ pub class NullnessFlow {
             }
 
             var p = null_fact_place(*f)
-            if null_binder_hit(p, q, fresh, bytes)
-                || by == NullBy::Name && self._hit_in_element(p, q, fresh) {
+            if null_binder_hit(p, q, assign, flat)
+                || by == NullBy::Name && self._hit_in_element(p, q, assign) {
                 self._end(f, why, at)
             }
         }
@@ -4435,7 +4445,10 @@ pub class NullnessFlow {
 
         var *rd? = tu->pattern_of(tu->record_decl(t))
         var life = lifecycle_of(self.sc)->facts_of_type(t)
-        if !isa_and_present<StructDecl>(rd)
+        var own = isa_and_present<StructDecl>(rd)
+            || isa_and_present<ClassDecl>(rd)
+                && cast<ClassDecl>(unwrap!(rd))->derives_list.size() == 0
+        if !own
             || life.trivial_dtor != LifecycleTri::Yes
             || life.trivially_copyable != LifecycleTri::Yes {
             return false
@@ -4462,8 +4475,9 @@ pub class NullnessFlow {
         return true
     }
 
-    /// A new value of the variable or field `d` frees what the old one (or an
-    /// element of it) pointed at: a class with an `op ->` and a destructor.
+    /// A new value of `x` changes what the old one (or an element of it) led to:
+    /// a class with an `op ->`, which may own that, or hold it. One of nothing
+    /// but pointers and numbers (_flat) does neither.
     priv fn _frees(self, x: *Expr?) -> bool {
         var *tu = unwrap!(self.tu)
         var *t? = self._innermost(x)
@@ -4473,8 +4487,7 @@ pub class NullnessFlow {
 
         var arrow: [*Decl]
         unwrap!(self.ml)->lookup(t, DeclName::op_name(TokenKind::OpArrow), &arrow)
-        return arrow.size() > 0
-            && lifecycle_of(self.sc)->facts_of_type(t).trivial_dtor == LifecycleTri::No
+        return arrow.size() > 0 && !self._flat(x)
     }
 
     /// `&e`, typed: `n`, a `*T` to `pointee`. Until a consumer accounts
@@ -4663,7 +4676,7 @@ pub class NullnessFlow {
         if k == 1 && callee->steps.get(0)->access_kind == ChainExpr::AccessKind::Arrow {
             var th = self._via(callee->base)
             if !th.known {
-                self.write_through(th.places.size() > 0)
+                self.write_through(th.placed)
             }
 
             self._land(&th.places, [], inside, NullWhy::Through, at)
@@ -4829,13 +4842,12 @@ pub class NullnessFlow {
     /// implied_call of the `op []` of `s`, which `c` starts with, or no chain.
     fn subscripted(self, s: *Expressions::SubscriptExpr, c: *ChainExpr? = null) {
         self._element = self._handed_out(s, c)
-        if self._element.size() > 0 && s->place_ctx == Expressions::PlaceCtx::Store as u8 {
-            self._stored = s->base
-        }
-
+        self._told = self._element.size() > 0
+            && s->place_ctx == Expressions::PlaceCtx::Write as u8
+            && decl_in_library(s->resolved_op)
         self.implied_call(s->resolved_op, s->base, s->range)
         self._element = []
-        self._stored  = &null
+        self._told    = false
     }
 
     /// The chain `c` is about to be typed. The `op []` of a subscript it starts
@@ -6123,6 +6135,8 @@ pub class NullnessFlow {
             out.known = !null_in_element(out.places[i])
         }
 
+        // one given a pointer that is not followed may point anywhere.
+        out.placed = out.places.size() > 0 && self._points_at_all(p)
         return out
     }
 
@@ -6144,7 +6158,7 @@ pub class NullnessFlow {
 
         var th = self._through(target)
         if !th.known {
-            self.write_through(th.places.size() > 0)
+            self.write_through(th.placed)
         }
 
         var fields = null_fields_behind(unwrap!(self.tu), target)
@@ -6210,7 +6224,7 @@ pub class NullnessFlow {
     /// A write the analysis cannot place (`*p = v`, `p->f = v`, `xs[i] += 1`):
     /// it may land in any place a pointer was taken to. `placed`: no binder ends
     /// here. A suspended function's caller did it, or it lands in elements that
-    /// are known (NullThrough).
+    /// are known, whose binders end there (NullThrough::placed).
     fn write_through(self, placed: bool = false) {
         if self.env.dead {
             return

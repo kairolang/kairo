@@ -206,6 +206,7 @@ import Sema::Type::Member::{
 import Sema::Type::NullnessFlow::{
     NULL_READ_NARROWED,
     NullCond,
+    Nullness,
     null_env_copy,
     null_flow_type_is_nullable,
     null_literal_of,
@@ -2927,14 +2928,21 @@ pub class <T: type> OperatorTyping {
 
     /// Types the right side of `n`, expected to be a `down`. That of a `??`
     /// runs only where the left one is null: the state after it is the join
-    /// with the one that skips it.
+    /// with the one that skips it, where the left side holds a value.
     priv fn _type_right(self, n: *BinaryOperatorExpr, down: *Type?) -> *Type? {
         if n->op_token.kind != TokenKind::OpQuestionQuestion {
             return self.dyn()->type_of(n->rhs, down)
         }
 
-        var skips        = null_env_copy(self.dyn()->flow.env)
-        var t:    *Type? = self.dyn()->type_of(n->rhs, down)
+        var skips = null_env_copy(self.dyn()->flow.env)
+        self.dyn()->flow.put_state(
+            &skips,
+            n->lhs,
+            Nullness::NonNull,
+            n->lhs->range,
+        )
+
+        var t: *Type? = self.dyn()->type_of(n->rhs, down)
         self.dyn()->flow.env = self.dyn()->flow.join(
             &skips,
             &self.dyn()->flow.env,

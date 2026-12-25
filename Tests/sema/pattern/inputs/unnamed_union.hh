@@ -16,3 +16,13 @@ struct Rec {
         long long large;
     };
 };
+
+struct Pack {
+    union {
+        struct {
+            Two pair;
+            int beside;
+        };
+        long long raw;
+    };
+};

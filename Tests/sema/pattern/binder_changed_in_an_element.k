@@ -193,6 +193,60 @@ fn a_new_list_of_owners(@inout os: [Owner]) -> usize {
     }
 }
 
+// So does one of a class whose `op ->` points into itself.
+struct Pair {
+    pub var x: i64
+    pub var y: i64
+}
+
+struct Two {
+    pub var p: Pair
+}
+
+class Cell {
+    pub var held: Two
+    pub fn Cell(self, n: i64) {
+        self.held = Two { p: Pair { x: n, y: n } }
+    }
+
+    pub fn op -> (const self) -> *const Two {
+        return const &self.held
+    }
+}
+
+fn a_new_cell() -> i64 {
+    var c = Cell(5)
+    match c->p {
+        case const p {
+            c = Cell(9)
+            return p.x
+            // DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'p' is read after a change to 'c->p', which it was matched in
+        }
+    }
+}
+
+fn a_new_cell_in_a_list() -> i64 {
+    var cs: [Cell] = [Cell(5)]
+    match cs[0]->p {
+        case const p {
+            cs[0] = Cell(9)
+            return p.x
+            // DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'p' is read after a change to 'cs[0]->p', which it was matched in
+        }
+    }
+}
+
+fn a_new_list_of_cells() -> i64 {
+    var cs: [Cell] = [Cell(5)]
+    match cs[0]->p {
+        case const p {
+            cs = []
+            return p.x
+            // DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'p' is read after a change to 'cs[0]->p', which it was matched in
+        }
+    }
+}
+
 // A record that holds a matched value of its own may be what its pointer leads to.
 struct Loop {
     pub var next:  *Loop? = null
@@ -230,6 +284,53 @@ fn a_record_reached_through_itself() -> i64 {
             h.box = Box { to: null, n: 9 }
             return b.n
             // DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'b' is read after a change to
+        }
+    }
+}
+
+// What a method, a pointer or an '@inout' is given may lie in what its own pointer leads to.
+struct Link {
+    pub var to: *Ring?
+    pub var n:  i64
+}
+
+struct Mid {
+    pub var link: Link
+}
+
+class Ring {
+    pub var mid: Mid = Mid { link: Link { to: null, n: 5 } }
+    pub fn Ring(self) { }
+}
+
+extend Mid {
+    fn changed(self) -> i64 {
+        match unwrap!(self.link.to)->mid {
+            case const m {
+                self.link = Link { to: null, n: 9 }
+                return m.link.n
+                // DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'm' is read after a change to
+            }
+        }
+    }
+}
+
+fn by_a_pointer(r: *Mid) -> i64 {
+    match unwrap!(r->link.to)->mid {
+        case const m {
+            r->link = Link { to: null, n: 9 }
+            return m.link.n
+            // DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'm' is read after a change to
+        }
+    }
+}
+
+fn by_an_inout(@inout r: Mid) -> i64 {
+    match unwrap!(r.link.to)->mid {
+        case const m {
+            r.link = Link { to: null, n: 9 }
+            return m.link.n
+            // DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'm' is read after a change to
         }
     }
 }

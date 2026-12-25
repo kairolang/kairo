@@ -150,5 +150,40 @@ fn kept_by_a_struct(@inout o: Job) -> usize {
     }
 }
 
+fn picked(j: *Job) -> *Job {
+    return j
+}
+
+// One given a pointer that is not followed may point anywhere.
+fn given_another() -> usize {
+    var xs: [Job] = [Job(), Job()]
+    var k         = Job()
+    var *q        = &xs[0]
+    q = picked(&k)
+    match k.state {
+        case .Name(const v) {
+            q->state = State::Done
+            return v.size()
+            // DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'k.state', which it was matched in
+        }
+        default { return 0 }
+    }
+}
+
+fn given_another_and_a_method() -> usize {
+    var xs: [Job] = [Job(), Job()]
+    var k         = Job()
+    var *q        = &xs[0]
+    q = picked(&k)
+    match k.state {
+        case .Name(const v) {
+            q->clear()
+            return v.size()
+            // DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'k.state', which it was matched in
+        }
+        default { return 0 }
+    }
+}
+
 // --- lit wiring ---
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --implicit-check-not="error ["

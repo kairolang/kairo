@@ -63,11 +63,34 @@ fn an_element_that_is_one(j: *Job, k: *Job) -> usize {
     }
 }
 
+class Ref {
+    priv var p: *Job
+    pub fn Ref(self, j: *Job) {
+        self.p = j
+    }
+
+    pub fn op -> (const self) -> *Job {
+        return self.p
+    }
+}
+
+fn a_class_with_an_arrow(j: *Job, k: *Job) -> usize {
+    var r = Ref(j)
+    match r->state {
+        case .Name(const v) {
+            r = Ref(k)
+            return v.size()
+        }
+        default { return 0 }
+    }
+}
+
 fn main() -> i32 {
     var j = Job("four")
     var k = Job("x")
     println(f"{a_tuple(&j, &k)} {a_struct(&j, &k)}")
     println(f"{an_element(&j, &k)} {an_element_that_is_one(&j, &k)}")
+    println(f"{a_class_with_an_arrow(&j, &k)}")
     return 0
 }
 
@@ -77,3 +100,4 @@ fn main() -> i32 {
 // RUN: %t.exe | %FileCheck %s
 // CHECK: 6 6
 // CHECK-NEXT: 4 6
+// CHECK-NEXT: 4

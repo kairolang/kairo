@@ -159,6 +159,21 @@ fn another_field_of_each(@inout xs: [Card]) -> usize {
     return n
 }
 
+fn the_next_state_of_each(@inout xs: [Card]) -> usize {
+    var n: usize = 0
+    for i in 0 as usize..xs.size() {
+        match xs[i].body {
+            case .Name(const v) {
+                n += v.size()
+                xs[i].body = State::Name { v: f"{v}+{v}" }
+            }
+            case _ { }
+        }
+    }
+
+    return n
+}
+
 fn tree() -> Node {
     var n = Node("root")
     for i in 0 as usize..2 {
@@ -190,6 +205,10 @@ fn main() -> i32 {
         f"{another_field_of_it(&cards)} {another_field_of_each(&cards)} {cards[0].status}",
     )
 
+    println(
+        f"{the_next_state_of_each(&cards)} {the_next_state_of_each(&cards)}",
+    )
+
     return 0
 }
 
@@ -202,3 +221,4 @@ fn main() -> i32 {
 // CHECK-NEXT: 4 false true
 // CHECK-NEXT: 6 5
 // CHECK-NEXT: 5 5 4
+// CHECK-NEXT: 5 12

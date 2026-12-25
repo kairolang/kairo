@@ -153,15 +153,12 @@ pub class HeaderTarget {
     fn HeaderTarget(self) { }
 }
 
-/// The clang declaration of the outermost union, unnamed or the record itself,
-/// that holds the imported field `d` within its record: two fields with the
-/// same one share bytes (fields of an unnamed struct in it too, which do not).
-/// Null for a field in no union, and for one no C++ header declares.
-pub fn clang_union_of(d: *Decl) -> unsafe *void {
-    var unsafe *cd               = unsafe (decl_clang(d) as unsafe *clang::Decl)
-    var        out: unsafe *void = &null
+/// The imported field `d` is a member of a union, or lies in one within its
+/// record: an unnamed one's members are fields of the record around it.
+pub fn clang_in_union(d: *Decl) -> bool {
+    var unsafe *cd = unsafe (decl_clang(d) as unsafe *clang::Decl)
     if cd == &null {
-        return out
+        return false
     }
 
     var unsafe *dc = cd->getDeclContext()
@@ -172,7 +169,7 @@ pub fn clang_union_of(d: *Decl) -> unsafe *void {
         }
 
         if rd->isUnion() {
-            out = unsafe (rd as unsafe *void)
+            return true
         }
 
         if !rd->isAnonymousStructOrUnion() {
@@ -182,7 +179,39 @@ pub fn clang_union_of(d: *Decl) -> unsafe *void {
         dc = dc->getParent()
     }
 
-    return out
+    return false
+}
+
+/// The fields `a` and `b` of one record may lie in the same bytes: the innermost
+/// record that holds both, unnamed ones included, is a union. The fields of an
+/// unnamed struct in a union lie side by side. True where no C++ header declares
+/// them.
+pub fn clang_fields_overlap(a: *Decl, b: *Decl) -> bool {
+    var unsafe *ca = unsafe (decl_clang(a) as unsafe *clang::Decl)
+    var unsafe *cb = unsafe (decl_clang(b) as unsafe *clang::Decl)
+    if ca == &null || cb == &null {
+        return true
+    }
+
+    var unsafe *dc = ca->getDeclContext()
+    while dc != &null {
+        var unsafe *rd = llvm::dyn_cast<clang::RecordDecl>(dc)
+        if rd == &null {
+            break
+        }
+
+        if dc->Encloses(cb->getDeclContext()) {
+            return rd->isUnion()
+        }
+
+        if !rd->isAnonymousStructOrUnion() {
+            break
+        }
+
+        dc = dc->getParent()
+    }
+
+    return false
 }
 
 /// What a DeclImport is importing for. Set once per importer: a header
