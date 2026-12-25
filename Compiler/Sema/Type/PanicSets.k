@@ -369,7 +369,9 @@ pub class PanicTypeIds derives PackSetOrder {
                     s += p
                 }
 
-                return s + ")>"
+                // `@unwind(never) unsafe fn` is another C++ type.
+                s += if (f->is_noexcept) => (") noexcept>") else => ")>"
+                return s
             } case TypeKind::RecordType {
                 var *r  = cast<RecordType>(c)
                 var *d? = r->decl

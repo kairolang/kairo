@@ -84,6 +84,7 @@ import AST::DeclFacts::{
     decl_name,
     decl_spec_kind,
     forwarding_param,
+    never_raw_fn,
     pack_pattern,
     param_is_type_pack,
     param_type_pack_param,
@@ -338,12 +339,13 @@ pub class ListShape {
     pub var lit_lo:   u64     = 0
     pub var lit_hi:   u64     = 0
     pub var lit_big:  bool    = false
-    pub var lit_bits: u32     = 0             ///< Big_bits of a literal wider than 128 bits.
+    pub var lit_bits: u32     = 0 ///< Big_bits of a literal wider than 128 bits.
     pub var lit_neg:  bool    = false
-    pub var lit_name: string  = ""            ///< LitKind::Variant: the name after the dot.
-    pub var lit_text: string  = ""            ///< As ArgInfo::lit_text.
-    pub var ty:       *Type?  = null          ///< set when the element is not an untyped literal.
-    pub var kids_lo:  usize   = 0             ///< a nested list literal's own elements.
+    pub var lit_name: string  = "" ///< LitKind::Variant: the name after the dot.
+    pub var lit_text: string  = "" ///< As ArgInfo::lit_text.
+    pub var ty:       *Type?  = null ///< set when the element is not an untyped literal.
+    pub var expr:     *Expr?  = null ///< set with `ty`: a name may go where its type does not.
+    pub var kids_lo:  usize   = 0 ///< a nested list literal's own elements.
     pub var kids_n:   usize   = 0
     fn ListShape(self) { }
 
@@ -358,6 +360,7 @@ pub class ListShape {
         r.lit_name = self.lit_name.copy()
         r.lit_text = self.lit_text.copy()
         r.ty       = self.ty
+        r.expr     = self.expr
         r.kids_lo  = self.kids_lo
         r.kids_n   = self.kids_n
         return r
@@ -2719,10 +2722,18 @@ pub class OverloadResolution {
     }
 
     /// How a pointer argument `a` converted to `tx` compares with the same
-    /// argument converted to `ty`: 1 better, -1 worse, 0 unordered. Two
-    /// orderings of [over.ics.rank], both between conversions Kairo ranks
-    /// alike at Converted:
+    /// argument converted to `ty`: 1 better, -1 worse, 0 unordered. Three
+    /// orderings of [over.ics.rank], each between conversions Kairo ranks
+    /// alike:
     ///
+    /// - Function pointers (3.2.1): `@unwind(never) unsafe fn` beats
+    ///   `unsafe fn` for an argument that reaches both, a function that
+    ///   cannot unwind. C++ takes its `noexcept` parameter for it, so the
+    ///   other choice would run another function than the one checked. An
+    ///   argument that is no raw pointer (`&null`) orders only two types of
+    ///   one signature. An `@unwind(never)` pointer converts to `unsafe fn`
+    ///   and to a `fn` value, where a plain one is exact at the first: the
+    ///   raw type beats the value for it too.
     /// - Pointee cv (3.2.1): `*B` beats `*const B`, the first a subsequence
     ///   of the second plus a qualification conversion. A derived pointer
     ///   reaches both, so `cast(p)` with `cast(*Stmt)` beside `cast(*const
@@ -2752,6 +2763,41 @@ pub class OverloadResolution {
             if tx == &null || ty == &null || tx == ty {
                 return 0
             }
+        }
+
+        var *fx? = dyn_cast_if_present<FunctionPointerType>(canon_unqual(tx))
+        var *fy? = dyn_cast_if_present<FunctionPointerType>(canon_unqual(ty))
+        if fx != &null && fy != &null {
+            var at: *Type? = null
+            if a != &null && unwrap!(a)->ty != &null {
+                at = canon_unqual(
+                    self.tu.strip_nullable(self.tu.as_value(unwrap!(a)->ty)),
+                )
+            }
+
+            var *fa? = dyn_cast_if_present<FunctionPointerType>(at)
+            var raw  = fa != &null && fa->is_raw
+            if fa != &null && fa->is_noexcept && fx->is_raw != fy->is_raw {
+                return if (fx->is_raw) => (1) else => -1
+            }
+
+            if fx->is_noexcept != fy->is_noexcept {
+                var never  = fx->is_noexcept
+                var *may?  = if (never) => (ty) else => tx
+                var *held? = if (never) => (tx) else => ty
+                if !raw
+                    && self.sc->types->fn_with_raw(
+                        canon_unqual(may),
+                        true,
+                        true,
+                    ) != canon_unqual(held) {
+                    return 0
+                }
+
+                return if (never) => (1) else => -1
+            }
+
+            return 0
         }
 
         var *px? = dyn_cast_if_present<PointerType>(canon_unqual(tx))
@@ -5690,6 +5736,17 @@ pub class OverloadResolution {
             )
 
             if u == ImplicitRank::None {
+                var *nt? = self._never_arg(a, pt)
+                if nt != &null {
+                    u = c->ded.unify_call_arg(c->f, pt, nt, lvalue, a->is_const)
+                    // as good as the name's own way to the deduced type
+                    if u == ImplicitRank::Exact {
+                        u = unwrap!(self.conv)->noexcept_value(a->expr, a->ty, nt)
+                    }
+                }
+            }
+
+            if u == ImplicitRank::None {
                 // a view of the argument (`[T; 4]` as `[T;]`, `[T;]` or
                 // `[T]` as `[const T;]`) is structural: it holds of a generic
                 // body's parameter as of a concrete type, and unification
@@ -5757,6 +5814,13 @@ pub class OverloadResolution {
             r = ImplicitRank::Converted
         }
 
+        // A function's name at an `@unwind(never)` parameter: the value as it
+        // is, as to C++, when no exception leaves the function (_ptr_order),
+        // a conversion when its C++ name does not say so.
+        if r == ImplicitRank::None {
+            r = unwrap!(self.conv)->noexcept_value(a->expr, a->ty, pt)
+        }
+
         return r
     }
 
@@ -5799,7 +5863,12 @@ pub class OverloadResolution {
             return self._rank_literal_arg(a, want, cxx)
         }
 
-        return unwrap!(self.conv)->implicit_arg(a->ty, want, a->cat, a->is_const)
+        var r = unwrap!(self.conv)->implicit_arg(a->ty, want, a->cat, a->is_const)
+        if r == ImplicitRank::None {
+            r = unwrap!(self.conv)->noexcept_value(a->expr, a->ty, want)
+        }
+
+        return r
     }
 
     /// A literal is a PRVALUE of whatever type it takes. Against a reference
@@ -6251,7 +6320,10 @@ pub class OverloadResolution {
         }
 
         if el->ty != &null {
-            return unwrap!(self.conv)->implicit(el->ty, elem)
+            var r = unwrap!(self.conv)->implicit(el->ty, elem)
+            return if (r == ImplicitRank::None) => (
+                unwrap!(self.conv)->noexcept_value(el->expr, el->ty, elem)
+            ) else => r
         }
 
         return ImplicitRank::None
@@ -6505,6 +6577,21 @@ pub class OverloadResolution {
         }
 
         return self.tu.is_c_string_param(canon_unqual(rr))
+    }
+
+    /// The `@unwind(never)` form of `a`'s type, which the parameter `pt` of
+    /// that form deduces from, when `a` goes there by name
+    /// (Conversion::noexcept_value); null otherwise.
+    priv fn _never_arg(self, a: *ArgInfo, pt: *Type?) -> *Type? {
+        var *pf? = never_raw_fn(self.tu.strip_nullable(self.tu.as_value(pt)))
+        var *af? = dyn_cast_if_present<FunctionPointerType>(canon_unqual(a->ty))
+        if pf == &null || !pf->is_noexcept || af == &null || !af->is_raw {
+            return &null
+        }
+
+        var *nt? = self.sc->types->fn_with_raw(af, true, true)
+        return if (unwrap!(self.conv)->noexcept_value(a->expr, a->ty, nt) != ImplicitRank::None) => (nt)
+               else => &null
     }
 
     /// The type a by-value parameter of an imported template deduces from

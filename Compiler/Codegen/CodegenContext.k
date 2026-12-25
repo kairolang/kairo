@@ -61,9 +61,9 @@ pub class EmitOptions {
     /// build has undefined behavior, so a wrong assumption stops at its own
     /// line in the build that is debugged.
     pub var check_assume: bool = false
-    /// -O0: a call of a raw `unsafe fn` stays C++'s own call of a pointer
-    /// that may throw, whose landing pad terminates. An optimized build
-    /// makes it a `noexcept` one (EmitIR::_raw_call_open).
+    /// -O0: a call of an `@unwind(never) unsafe fn` is C++'s call of a
+    /// pointer that may throw, so it has a landing pad, and a C record's
+    /// field is called as any raw one is (EmitIR::_raw_call_open).
     pub var raw_calls_trap_unwind: bool = false
     /// -fnonnull-safe-pointers: a safe `*T` parameter, returned value and
     /// field read is handed to the optimizer as non-null, through

@@ -967,6 +967,7 @@ pub class TypeUtil {
                          fold_sizes: bool) -> bool {
         if a->is_raw != b->is_raw
             || a->call_conv != b->call_conv
+            || a->is_noexcept != b->is_noexcept
             || a->canon_panics != b->canon_panics
             || a->modes.size() != b->modes.size() {
             return false
@@ -4979,6 +4980,12 @@ pub class TypeUtil {
                 // A convention implies raw, so its type is written without
                 // `unsafe`: `fn (u64) @preserve_most -> u64`.
                 var s = if (f->is_raw && f->call_conv == 0) => ("unsafe fn (") else => "fn ("
+                if f->is_noexcept {
+                    s = LangAttrs::at(
+                        LangAttrs::unwind(),
+                    ) + "(" + LangAttrs::unwind_never() + ") " + s
+                }
+
                 for var i: usize = 0; i < f->params.size(); ++i {
                     if i > 0 {
                         s += ", "

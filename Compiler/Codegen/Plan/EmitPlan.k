@@ -1210,6 +1210,12 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
             self.needs_value_param = true
         }
 
+        // A name at such a type may be a `::__kairo_fn_of` entry (EmitIR::_named_as).
+        if (e->kind == ExprKind::NamedIdentExpr || e->kind == ExprKind::ChainExpr)
+            && DeclFacts::never_raw_fn(e->type_) != &null {
+            self.needs_value_param = true
+        }
+
         if runtime_array_of(e->type_) != &null {
             self.needs_runtime_array = true
             self.needs_index_check   = true

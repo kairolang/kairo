@@ -711,9 +711,10 @@ extend EmitIR {
         }
 
         // A closure is a Kairo frame like any function: noexcept unless
-        // -funwind. A closure cannot carry `@unwind` yet (an attribute
-        // before `fn` in expression position is an expression attribute).
-        if !self._cg->opts.unwind {
+        // -funwind, and there too as an `@unwind(never)` pointer. A closure
+        // cannot carry `@unwind` yet (an attribute before `fn` in expression
+        // position is an expression attribute).
+        if !self._cg->opts.unwind || unwrap!(fp)->is_noexcept {
             head += " noexcept"
         }
 
@@ -747,6 +748,15 @@ extend EmitIR {
             }
 
             wrap = ""
+            // A parameter of its own may be a plain pointer where the type it
+            // goes to has a `noexcept` one (Conversion::name_rank).
+            for var i: usize = 0; i < n->params.size(); ++i {
+                var *pt? = n->params[i]->type_
+                if pt != &null && canon_unqual(pt->canonical) != canon_unqual(unwrap!(fp)->params[i]) {
+                    wrap = "reinterpret_cast<" + self._spell._type(n->type_) + ">"
+                    break
+                }
+            }
         }
 
         // The head owns the bytes ahead of the body only. Anchored on the whole

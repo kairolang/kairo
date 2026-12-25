@@ -117,7 +117,19 @@ priv static            fl_map:     usize                                = 0
 priv static            sl_map:     [usize; FL_COUNT]
 priv static            heads:      [unsafe *Block; FL_COUNT * SL_COUNT]
 
-priv static grow_hook: unsafe fn(usize) -> (unsafe *u8, usize) = no_grow
+// The heap's grow hooks, Kairo's shape and C's. No exception crosses a call of
+// one: a pointer that may unwind makes the program link the C++ exception
+// runtime. A compiler that refuses `@unwind(never)` on a type takes the plain
+// spelling.
+eval if defined!(__kairo_unwind_fn_types__) {
+    prot type GrowHook = @unwind(never) unsafe fn(usize) -> (unsafe *u8, usize)
+    prot type CGrowHook = @unwind(never) unsafe fn(usize, unsafe *usize) -> unsafe *u8
+} else {
+    prot type GrowHook = unsafe fn(usize) -> (unsafe *u8, usize)
+    prot type CGrowHook = unsafe fn(usize, unsafe *usize) -> unsafe *u8
+}
+
+priv static grow_hook: GrowHook = no_grow
 
 priv fn no_grow(min_bytes: usize) -> (unsafe *u8, usize) {
     return (&null, 0)
@@ -672,7 +684,7 @@ pub class StaticHeap impl FullAllocator {
     ///
     /// StaticHeap::set_grow(more)
     /// ```
-    pub static fn set_grow(hook: unsafe fn(usize) -> (unsafe *u8, usize)) {
+    pub static fn set_grow(hook: GrowHook) {
         grow_hook = hook
     }
 
@@ -701,7 +713,7 @@ pub class StaticHeap impl FullAllocator {
 eval if defined!(__KAIRO_SYSTEM_STATIC_HEAP__) {
     // where the runtime's grow hook gets more memory: (min_bytes, &len) ->
     // ptr, the tuple-free shape C can define
-    priv static grow_c: unsafe fn(usize, unsafe *usize) -> unsafe *u8 = no_grow_c
+    priv static grow_c: CGrowHook = no_grow_c
 
     priv fn no_grow_c(min_bytes: usize, len: unsafe *usize) -> unsafe *u8 {
         return &null
@@ -782,7 +794,7 @@ eval if defined!(__KAIRO_SYSTEM_STATIC_HEAP__) {
 
     // set_grow for C: `hook(min_bytes, &len)` returns the region and stores
     // its length, or returns null
-    ffi "c" fn kairo_static_heap_set_grow(hook: unsafe fn(usize, unsafe *usize) -> unsafe *u8) {
+    ffi "c" fn kairo_static_heap_set_grow(hook: CGrowHook) {
         grow_c = hook
         StaticHeap::set_grow(c_grow)
     }

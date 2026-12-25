@@ -280,6 +280,7 @@ fn io_function_pointer_type(ar: *ASTArchive, n: *Types::FunctionPointerType) {
     ar->type_list<Type>(&n->panic_set)
     eval if !defined!(NDEBUG) {
         ar->sema_false(n->canon_panics, "FunctionPointerType::canon_panics")
+        ar->sema_false(n->is_noexcept, "FunctionPointerType::is_noexcept")
         ar->sema_none<Type>(
             n->panic_result,
             "FunctionPointerType::panic_result",

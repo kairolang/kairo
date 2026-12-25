@@ -576,6 +576,15 @@ pub class Deduction derives Substitution {
                     return ImplicitRank::None
                 }
 
+                // As C++ deduces ([temp.deduct.call]/4): the argument itself
+                // may be `noexcept` where P is not, which ranks as the
+                // conversion it is at a concrete P (Conversion::implicit); a
+                // type inside another is the same type.
+                var sheds = af->is_noexcept && !pf->is_noexcept
+                if pf->is_raw && pf->is_noexcept != af->is_noexcept && (pf->is_noexcept || !top) {
+                    return ImplicitRank::None
+                }
+
                 for var i: usize = 0; i < pf->params.size(); ++i {
                     if self.unify(pf->params[i], af->params[i], false) == ImplicitRank::None {
                         return ImplicitRank::None
@@ -586,13 +595,15 @@ pub class Deduction derives Substitution {
                     return ImplicitRank::None
                 }
 
-                if pf->return_type == &null {
-                    return ImplicitRank::Exact
-                }
+                var r = if (pf->return_type == &null) => (ImplicitRank::Exact)
+                        else => self.unify(
+                            pf->return_type,
+                            af->return_type,
+                            false,
+                        )
 
-                return self._inner(
-                    self.unify(pf->return_type, af->return_type, false),
-                )
+                return if (sheds && r != ImplicitRank::None) => (ImplicitRank::Converted)
+                       else => self._inner(r)
             } case TypeKind::RecordType {
                 var *pr = cast<RecordType>(unwrap!(param))
                 var *ar = cast<RecordType>(unwrap!(arg))

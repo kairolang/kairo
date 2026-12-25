@@ -1110,6 +1110,9 @@ pub class CanonicalTypeStore {
     /// R` is the `__kairo_fn` value, three words, which holds either. Two
     /// canonicals, because the C++ spelling (an ABI) differs; a raw one
     /// widens to the value implicitly, never back (Conversion's fn rung).
+    ///
+    /// `nx` is `@unwind(never) unsafe fn`, `R(*)(A) noexcept`, another C++
+    /// type again; only a raw type has it.
     pub fn func(self,
                 params: *[*Type],
                 modes:  unsafe *[ParamMode],
@@ -1117,7 +1120,8 @@ pub class CanonicalTypeStore {
                 panics: bool = false,
                 pset:   unsafe *[*Type] = &null,
                 raw:    bool = false,
-                cc:     u8 = 0) -> *Type {
+                cc:     u8 = 0,
+                nx:     bool = false) -> *Type {
         var n: usize = 0
         if !is_null_addr(params) {
             n = params->size()
@@ -1149,6 +1153,7 @@ pub class CanonicalTypeStore {
 
         h = canon_hash_u64(h, if (raw) => (1 as u64) else => (0))
         h = canon_hash_u64(h, cc)
+        h = canon_hash_u64(h, if (raw && nx) => (1 as u64) else => (0))
 
         var lock = kairo::std::LockGuard(self._mu)
         var *hit? = self._probe_func(
@@ -1162,6 +1167,7 @@ pub class CanonicalTypeStore {
             ns,
             raw,
             cc,
+            raw && nx,
         )
 
         if hit != &null {
@@ -1175,6 +1181,7 @@ pub class CanonicalTypeStore {
         ft->is_unprototyped = false
         ft->is_raw          = raw
         ft->call_conv       = cc
+        ft->is_noexcept     = raw && nx
         ft->init_annotations(&self._arena)
         ft->init_spans(&self._arena)
 
@@ -1860,16 +1867,18 @@ pub class CanonicalTypeStore {
     }
 
     /// `t`'s twin with `raw` set: the same signature and effect, the
-    /// other spelling. `t` itself when it is not a canonical `fn` type or
-    /// already is that kind.
-    pub fn fn_with_raw(self, t: *Type?, raw: bool) -> *Type? {
+    /// other spelling. `nx` asks for the `@unwind(never)` raw one. `t`
+    /// itself when it is not a canonical `fn` type or already is that kind.
+    pub fn fn_with_raw(self, t: *Type?, raw: bool, nx: bool = false) -> *Type? {
         if t == &null || t->kind != TypeKind::FunctionPointerType {
             return t
         }
 
         var *f = cast<FunctionPointerType>(t)
         // A convention's type is always raw: it has no `fn` value twin.
-        if f->is_unprototyped || f->is_raw == raw || f->call_conv != 0 {
+        if f->is_unprototyped
+            || (f->is_raw == raw && (!nx || f->is_noexcept))
+            || (f->call_conv != 0 && !nx) {
             return t
         }
 
@@ -1893,6 +1902,7 @@ pub class CanonicalTypeStore {
             unsafe &pset,
             raw,
             f->call_conv,
+            nx || f->is_noexcept,
         )
     }
 
@@ -1906,7 +1916,8 @@ pub class CanonicalTypeStore {
                         pset:   unsafe *[*Type],
                         ns:     usize,
                         raw:    bool,
-                        cc:     u8) -> *Type? {
+                        cc:     u8,
+                        nx:     bool) -> *Type? {
         var *b? = self._bucket(h)
         if b == &null {
             return &null
@@ -1936,6 +1947,10 @@ pub class CanonicalTypeStore {
             }
 
             if f->call_conv != cc {
+                continue
+            }
+
+            if f->is_noexcept != nx {
                 continue
             }
 

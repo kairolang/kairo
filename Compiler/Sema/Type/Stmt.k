@@ -35,6 +35,7 @@ ffi "c++" import "vector"
 ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::ASTSupport::FrozenList
+import AST::AttrFacts::AttrFacts
 import AST::Context::DeclContext::DeclContext
 import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::Context::SymbolTable::DeclName
@@ -176,7 +177,10 @@ import Sema::Type::ArrayConvert::{
     to_array_cast,
     to_array_name,
 }
-import Sema::Type::Conversion::ImplicitRank
+import Sema::Type::Conversion::{
+    Conversion,
+    ImplicitRank,
+}
 import Sema::Type::Member::{
     SUB_BIND,
     SUB_RECV,
@@ -1459,90 +1463,51 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
     }
 
-    /// Whether the function is spelled `noexcept` (FunctionDecl::no_unwind),
-    /// decided once for the whole redeclaration chain, because C++ requires
-    /// every declaration of a function to agree and an attribute may be
-    /// written on only one of them:
-    ///   - `@no_unwind` on any link: noexcept, even under -funwind;
-    ///   - else `@unwind` on any link, or -funwind: not noexcept, so a C++
-    ///     exception from a callee passes through this frame;
-    ///   - else noexcept: a C++ exception reaching the frame terminates.
-    /// An out-of-line definition of a header's function takes the header's
-    /// specification instead, over both attributes and -funwind. A function
-    /// with ffi linkage, or one imported from a header, is C/C++'s own
-    /// declaration: `noexcept` when the header that declares it says so
-    /// (ffi_noexcept), and never by default. Both attributes on one function
-    /// is SC267E. Names probed, never interned: a name this file never
-    /// spelled is on no decl.
+    /// Writes FunctionDecl::no_unwind, whether the function is spelled
+    /// `noexcept` (Conversion::spelled_noexcept), on the whole redeclaration
+    /// chain, because C++ requires every declaration of a function to agree
+    /// and an attribute may be written on only one of them. `@unwind` and
+    /// `@unwind(never)` (or `@no_unwind`) on one function is SC267E.
     priv fn _stamp_no_unwind(self, n: *FunctionDecl) {
+        var spell = self.dyn()->conv.spelled_noexcept(n)
         if n->has_ffi_linkage() || n->clang_decl != &null {
-            // `@no_unwind` on a definition no header declares is the whole
-            // spec; on a header's twin the header's (or EmitIR's terminate
-            // frame) already is.
-            var no_id = self.dyn()->sc->imm_table()->find_ident(
-                LangAttrs::no_unwind(),
-            )
-
-            n->no_unwind = n->ffi_noexcept
-                || n->clang_decl == &null
-                    && !n->ffi_header_twin
-                    && n->has_body()
-                    && no_id != u32::MAX
-                    && n->has_attribute_named(no_id)
+            n->no_unwind = spell
             return
         }
 
-        var no_unwind_id = self.dyn()->sc->imm_table()->find_ident(
-            LangAttrs::no_unwind(),
-        )
-
-        var unwind_id = self.dyn()->sc->imm_table()->find_ident(
-            LangAttrs::unwind(),
-        )
-
+        var ring:  [*Decl]
         var no_at: *FunctionDecl? = null
         var un_at: *FunctionDecl? = null
-        var ring:  [*Decl]
-        NameLookup::collect_chain(unsafe (n as *Decl), &ring)
-        for var i: usize = 0; i < ring.size(); ++i {
-            var *cur = cast<FunctionDecl>(ring[i])
-            if no_unwind_id != u32::MAX
-                && cur->has_attribute_named(no_unwind_id)
-                && no_at == &null {
-                no_at = cur
-            }
-
-            if unwind_id != u32::MAX && cur->has_attribute_named(unwind_id) && un_at == &null {
-                un_at = cur
-            }
-        }
+        // Typed: an `@inout` argument binds only where the callee is known.
+        var conv: *Conversion = &self.dyn()->conv
+        conv->unwind_links(n, &ring, &no_at, &un_at)
 
         // Reported once, from the link that carries `@unwind`.
-        if no_at != &null && un_at == n {
-            var nm = self.dyn()->tu.decl_name(n)
+        var *off? = no_at
+        if off != &null && un_at == n {
+            var nm  = self.dyn()->tu.decl_name(n)
+            var tbl = self.dyn()->sc->imm_table()
+            var old = AttrFacts::find(off, LangAttrs::no_unwind(), tbl) != &null
+            var word = if (old) => (LangAttrs::no_unwind())
+                       else => LangAttrs::unwind() + "(" + LangAttrs::unwind_never() + ")"
+            var never_ = LangAttrs::quoted(word)
             var b = self.dyn()->sc->diag->report(
                 DiagID::SC267E,
                 n->range.start,
-                f"'{nm}' is marked both {LangAttrs::quoted(LangAttrs::unwind())} and {LangAttrs::quoted(LangAttrs::no_unwind())}",
+                f"'{nm}' is marked both {LangAttrs::quoted(LangAttrs::unwind())} and {never_}",
             )
 
             b.first(n->range)
             b.note(
                 DiagCode(DiagID::SC267N),
-                no_at->range.start,
-                LangAttrs::quoted(
-                    LangAttrs::no_unwind(),
-                ) + " is here; it wins: the function is 'noexcept'",
-            )->child_first(no_at->range)
+                off->range.start,
+                never_ + " is here; it wins: the function is 'noexcept'",
+            )->child_first(off->range)
             b.emit()
         }
 
-        // A definition of a header's function is C++'s declaration with a
-        // body: the header's specification holds, whatever the definition says.
-        var spell = no_at != &null || un_at == &null && !self.dyn()->sc->unwind_all_on()
         var unsafe *head = n->first_decl()
         if decl_is_imported(unsafe (head as *FunctionDecl?)) {
-            spell = head->ffi_noexcept
             n->ffi_header_twin = ForeignInstantiate::decl_c_unspecified(
                 unsafe (head as *FunctionDecl?),
             )

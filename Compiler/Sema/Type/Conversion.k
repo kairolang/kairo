@@ -41,16 +41,19 @@ ffi "c++" import "llvm/ADT/APFloat.h"
 ffi "c++" import "vector"
 
 import AST::ASTSupport::FrozenList
+import AST::AttrFacts::AttrFacts
 import AST::Context::ASTContext::ASTContext
 import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::{
     decl_extension_of,
     decl_is_imported,
     decl_requires_clause,
+    never_raw_fn,
 }
 import AST::ExprFacts::{
     callee_decl,
     runtime_array_of,
+    value_arms_of,
 }
 import AST::Node::Base::{
     Decl,
@@ -84,7 +87,10 @@ import AST::Node::Declarations::{
     InterfaceDecl,
 }
 import AST::Node::Expressions
-import AST::Node::PrimaryExpressions::NamedIdentExpr
+import AST::Node::PrimaryExpressions::{
+    NamedIdentExpr,
+    NullLiteralExpr,
+}
 import AST::Node::Types::{
     CXXLValueRefType,
     CXXRValueRefType,
@@ -98,6 +104,7 @@ import AST::OperatorFacts::OperatorFacts
 import AST::ParamMode::ParamMode
 import Native::Shims::read_float_text
 import Sema::Check::FloatFold::float_zero
+import Sema::Foreign::ForeignInstantiate::ForeignInstantiate
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
@@ -989,6 +996,7 @@ pub class Conversion {
             }
 
             if self.implicit(el->type_, elems[i]) == ImplicitRank::None
+                && self.noexcept_value(el, el->type_, elems[i]) == ImplicitRank::None
                 && !self.tuple_literal_fits(el, elems[i]) {
                 return false
             }
@@ -1501,6 +1509,12 @@ pub class Conversion {
                 return ImplicitRank::None
             }
 
+            // As a C++17 `noexcept` pointer: a raw one that may unwind is
+            // no `@unwind(never)` one, the other way is implicit.
+            if tf->is_noexcept && ff->is_raw && !ff->is_noexcept {
+                return ImplicitRank::None
+            }
+
             return if (self._fn_effect_widens(ff, tf)
                        && !self.raw_effect_differs(ff, tf)) => (ImplicitRank::Converted)
                    else => ImplicitRank::None
@@ -1545,8 +1559,13 @@ pub class Conversion {
 
     /// `a` and `b` are one signature (parameters, modes, result) and `a`'s
     /// panic effect is within `b`'s: `a` does not panic, or both do and
-    /// `a`'s set is a subset of `b`'s.
-    priv fn _fn_effect_widens(self, a: *FunctionPointerType, b: *FunctionPointerType) -> bool {
+    /// `a`'s set is a subset of `b`'s. `named`: a function named where a
+    /// `b` is wanted, whose own `unsafe fn` parameter also takes what an
+    /// `@unwind(never)` one of `b` gives it.
+    priv fn _fn_effect_widens(self,
+                              a:     *FunctionPointerType,
+                              b:     *FunctionPointerType,
+                              named: bool = false) -> bool {
         if a->return_type != b->return_type || a->params.size() != b->params.size() {
             return false
         }
@@ -1556,7 +1575,8 @@ pub class Conversion {
         }
 
         for var i: usize = 0; i < a->params.size(); ++i {
-            if a->params[i] != b->params[i] {
+            if a->params[i] != b->params[i]
+                && !(named && self._never_twin(a->params[i], b->params[i])) {
                 return false
             }
 
@@ -1590,6 +1610,218 @@ pub class Conversion {
         }
 
         return true
+    }
+
+    /// # functions that do not unwind
+
+    /// `never` is the `@unwind(never)` form of the raw function type `t`.
+    priv fn _never_twin(self, t: *Type, never: *Type) -> bool {
+        var *f? = dyn_cast<FunctionPointerType>(t)
+        return f != &null
+            && f->is_raw
+            && !f->is_noexcept
+            && self.sc->types->fn_with_raw(f, true, true) == never
+    }
+
+    /// The links of `n`'s redeclaration chain, `ring`, that say nothing
+    /// unwinds (`never`) and that something may (`may`).
+    fn unwind_links(self,
+                    n:            *FunctionDecl,
+                    @inout ring:  [*Decl],
+                    @inout never: *FunctionDecl?,
+                    @inout may:   *FunctionDecl?) {
+        var *tbl = self.sc->imm_table()
+        NameLookup::collect_chain(unsafe (n as *Decl), &ring)
+        for var i: usize = 0; i < ring.size(); ++i {
+            var *cur = cast<FunctionDecl>(ring[i])
+            if never == &null && AttrFacts::find_unwind(cur, true, tbl) != &null {
+                never = cur
+            }
+
+            if may == &null && AttrFacts::find_unwind(cur, false, tbl) != &null {
+                may = cur
+            }
+        }
+    }
+
+    /// Whether `n` is spelled `noexcept`. StmtTyping writes this answer into
+    /// FunctionDecl::no_unwind, but only once it types `n`, and a name is a
+    /// value before that. A function with ffi linkage, or one a header
+    /// declares, is `noexcept` when the header says so, over any attribute
+    /// and -funwind; on a definition no header declares, `@unwind(never)` is
+    /// the whole specification. Any other function is `noexcept` with
+    /// `@unwind(never)` on a link, and without it when no link says
+    /// `@unwind` and the compile is not -funwind.
+    fn spelled_noexcept(self, n: *FunctionDecl) -> bool {
+        if n->has_ffi_linkage() || n->clang_decl != &null {
+            return n->ffi_noexcept
+                || n->clang_decl == &null
+                    && !n->ffi_header_twin
+                    && n->has_body()
+                    && AttrFacts::find_unwind(n, true, self.sc->imm_table()) != &null
+        }
+
+        var unsafe *head = n->first_decl()
+        if decl_is_imported(unsafe (head as *FunctionDecl?)) {
+            return head->ffi_noexcept
+        }
+
+        var ring:  [*Decl]
+        var never: *FunctionDecl? = null
+        var may:   *FunctionDecl? = null
+        self.unwind_links(n, &ring, &never, &may)
+        return never != &null || may == &null && !self.sc->unwind_all_on()
+    }
+
+    /// No exception leaves a call of `f`: it is spelled `noexcept`, or it is a
+    /// C function of a header or the definition of one.
+    fn never_unwinds(self, f: *FunctionDecl) -> bool {
+        var unsafe *head = f->first_decl()
+        return self.spelled_noexcept(f)
+            || decl_is_imported(unsafe (head as *FunctionDecl?))
+                && ForeignInstantiate::decl_c_unspecified(
+                    unsafe (head as *FunctionDecl?),
+                )
+    }
+
+    /// How `f` goes to an `@unwind(never)` pointer by its name: `Exact` when
+    /// no exception leaves it, `Converted` when it is written in Kairo without
+    /// `@unwind` but its C++ name is not `noexcept` (an `ffi` function,
+    /// -funwind), `None` otherwise.
+    priv fn _never_rank(self, f: *FunctionDecl) -> ImplicitRank {
+        if self.never_unwinds(f) {
+            return ImplicitRank::Exact
+        }
+
+        var unsafe *head = f->first_decl()
+        if decl_is_imported(unsafe (head as *FunctionDecl?)) {
+            return ImplicitRank::None
+        }
+
+        var ring:  [*Decl]
+        var never: *FunctionDecl? = null
+        var may:   *FunctionDecl? = null
+        self.unwind_links(f, &ring, &never, &may)
+        return if (may == &null) => (ImplicitRank::Converted) else => ImplicitRank::None
+    }
+
+    /// How the function `f` of type `ff`, or a closure that captures nothing
+    /// (`f` null), goes by its name to the raw pointer `tf`: one signature and
+    /// panic effect, except that `tf` and its function-pointer parameters may
+    /// be `@unwind(never)` where `ff`'s are not.
+    fn name_rank(self,
+                 f:  *FunctionDecl?,
+                 ff: *FunctionPointerType,
+                 tf: *FunctionPointerType) -> ImplicitRank {
+        if !ff->is_raw
+            || !tf->is_raw
+            || ff->call_conv != tf->call_conv
+            || !self._fn_effect_widens(ff, tf, true)
+            || ff->canon_panics != tf->canon_panics
+            || ff->panic_set.size() != tf->panic_set.size() {
+            return ImplicitRank::None
+        }
+
+        var r = ImplicitRank::Exact
+        if tf->is_noexcept && !ff->is_noexcept {
+            r =      if (f != &null) => (self._never_rank(unwrap!(f)))
+                else if (self.sc->unwind_all_on()) => (ImplicitRank::Converted)
+                else => ImplicitRank::Exact
+        }
+
+        if r == ImplicitRank::Exact && !self._fn_effect_widens(ff, tf) {
+            return ImplicitRank::Converted
+        }
+
+        return r
+    }
+
+    /// How `e`, of type `from`, goes to `to` where the types alone do not
+    /// convert: `to` is an `@unwind(never)` pointer, or one that takes such a
+    /// pointer, and `e` names a function or is a closure that captures nothing
+    /// (name_rank), itself or in every arm of a value `if`, `match`, `try` or
+    /// `??`. A function's own type does not say that it cannot unwind: it would
+    /// name a different C++ type in every instance deduced from the name.
+    /// ExprTyper::take_noexcept gives the names their type at `to`.
+    fn noexcept_value(self, e: *Expr?, from: *Type?, to: *Type?) -> ImplicitRank {
+        var *lr? = dyn_cast_if_present<CXXLValueRefType>(to)
+        if lr != &null && !canon_has_const(lr->referee) {
+            return ImplicitRank::None
+        }
+
+        var *want? = self.tu.as_value(to)
+        var *tf?   = never_raw_fn(self.tu.strip_nullable(want))
+        return if (tf != &null) => (self._named_value(e, from, unwrap!(want), unwrap!(tf)))
+               else => ImplicitRank::None
+    }
+
+    /// noexcept_value of `e` at `want`, which is `tf` or `tf?`.
+    priv fn _named_value(self,
+                         e:    *Expr?,
+                         from: *Type?,
+                         want: *Type,
+                         tf:   *FunctionPointerType) -> ImplicitRank {
+        // `unsafe f` names `f`
+        var *x? = self.tu.strip_parens(e)
+        while isa_and_present<Expressions::UnsafeExpr>(x) {
+            x = self.tu.strip_parens(
+                cast<Expressions::UnsafeExpr>(unwrap!(x))->operand,
+            )
+        }
+
+        if x == &null {
+            return ImplicitRank::None
+        }
+
+        var *nl? = dyn_cast<NullLiteralExpr>(x)
+        if nl != &null {
+            return if (nl->is_ref || self.tu.nullable_inner(want) != &null) => (ImplicitRank::Exact)
+                   else => ImplicitRank::None
+        }
+
+        var arms: [*Expr?]
+        var *bin?          = dyn_cast<Expressions::BinaryOperatorExpr>(x)
+        if bin != &null && bin->op_token.kind == TokenKind::OpQuestionQuestion {
+            var *left? = self.tu.nullable_inner(
+                self.tu.as_value(bin->lhs->type_),
+            )
+
+            if left == &null || self.implicit(left, want) == ImplicitRank::None {
+                return ImplicitRank::None
+            }
+
+            arms.push(bin->rhs)
+        } else if !value_arms_of(unwrap!(x), &arms) {
+            var *ff? = dyn_cast_if_present<FunctionPointerType>(
+                canon_unqual(from),
+            )
+
+            var *f? = dyn_cast_if_present<FunctionDecl>(self.tu.name_decl(x))
+            if ff == &null || (f == &null && !isa<Expressions::ClosureExpr>(x)) {
+                return ImplicitRank::None
+            }
+
+            return self.name_rank(f, unwrap!(ff), tf)
+        }
+
+        var r = ImplicitRank::Exact
+        for var i: usize = 0; i < arms.size(); ++i {
+            var *a? = arms[i]
+            if a == &null || self.implicit(a->type_, want) != ImplicitRank::None {
+                continue
+            }
+
+            var ar = self._named_value(a, a->type_, want, tf)
+            if ar == ImplicitRank::None {
+                return ar
+            }
+
+            if ar == ImplicitRank::Converted {
+                r = ar
+            }
+        }
+
+        return r
     }
 
     /// A slice or a vector of T seen as the slice `to` of `const T`: the

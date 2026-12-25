@@ -950,8 +950,41 @@ pub class <T: type> CastTyping {
         if tfn != &null
             && isa<FunctionPointerType>(tfn)
             && isa_and_present<FunctionPointerType>(canon_unqual(src))
-            && self.dyn()->conv.implicit(src, target) != ImplicitRank::None {
+            && (self.dyn()->conv.implicit(src, target) != ImplicitRank::None
+                || self.dyn()->take_noexcept(n->operand, src, target)) {
             self._lint_widening(n, src, target, expected)
+            return target
+        }
+
+        // A raw `unsafe fn` that may unwind as an `@unwind(never)` one: the
+        // program's word that no exception leaves it, so only in an unsafe
+        // context.
+        var *ufn? = dyn_cast_if_present<FunctionPointerType>(canon_unqual(src))
+        var *nfn? = dyn_cast_if_present<FunctionPointerType>(tfn)
+
+        if ufn != &null
+            && nfn != &null
+            && nfn->is_noexcept
+            && ufn->is_raw
+            && !ufn->is_noexcept
+            && self.dyn()->conv.implicit(
+                self.dyn()->sc->types->fn_with_raw(ufn, true, true),
+                target,
+            ) != ImplicitRank::None {
+            if !self.dyn()->in_unsafe() {
+                self.dyn()->sc->diag->report(
+                    DiagID::SC023E,
+                    n->range.start,
+                    f"cast to '{self.dyn()->tu.str(target)}' requires an unsafe context",
+                ).first(n->range)->note(
+                    n->range.start,
+                    "wrap the expression in 'unsafe ( ... )'; an exception from a call through the result is undefined behavior",
+                )->emit()
+                n->poison()
+                return &null
+            }
+
+            n->reinterpret = true
             return target
         }
 

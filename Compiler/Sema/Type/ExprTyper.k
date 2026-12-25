@@ -97,6 +97,7 @@ import AST::DeclFacts::{
 import AST::ExprFacts::{
     needs_parens_before_postfix,
     runtime_array_of,
+    value_arms_of,
 }
 import AST::Kind::DeclKind::{
     DeclKind,
@@ -2433,7 +2434,7 @@ pub class ExprTyper
             }
 
             var *ded = self.ded_scratch()
-            if ded->unify(pat, tf, false) == ImplicitRank::None || ded->is_complete(f) {
+            if ded->unify(pat, tf, true) == ImplicitRank::None || ded->is_complete(f) {
                 return false
             }
         }
@@ -2517,7 +2518,7 @@ pub class ExprTyper
                 }
 
                 var *ded = self.ded_scratch()
-                if ded->unify(pat, tf, false) == ImplicitRank::None {
+                if ded->unify(pat, tf, true) == ImplicitRank::None {
                     continue
                 }
 
@@ -2537,7 +2538,11 @@ pub class ExprTyper
             }
 
             if raw && ft != tf {
-                continue
+                var *nf? = dyn_cast<FunctionPointerType>(ft)
+                if nf == &null
+                    || self.conv.name_rank(f, unwrap!(nf), unwrap!(tf)) == ImplicitRank::None {
+                    continue
+                }
             }
 
             if !raw && self.conv.implicit(ft, tf) == ImplicitRank::None {
@@ -3319,6 +3324,48 @@ pub class ExprTyper
         return self.conv.implicit(tt, to) != ImplicitRank::None
     }
 
+    /// `e` goes to `to` as Conversion::noexcept_value says: each name,
+    /// closure and null in it, and each expression around them, is typed as
+    /// `to` is, so codegen writes a name as a pointer of the type it has there
+    /// (EmitIR::_fn_ref_adapter), in an arm and in a generic call alike. False,
+    /// with nothing changed, when it does not.
+    fn take_noexcept(self, e: *Expr?, from: *Type?, to: *Type?) -> bool {
+        if self.conv.noexcept_value(e, from, to) == ImplicitRank::None {
+            return false
+        }
+
+        self._retype_named(e, unwrap!(self.tu.as_value(to)))
+        return true
+    }
+
+    /// Types `e`, and what a value of it is made of, as `want`; a part that
+    /// converts by its own type keeps it.
+    priv fn _retype_named(self, e: *Expr?, want: *Type) {
+        if e == &null || self.conv.implicit(e->type_, want) != ImplicitRank::None {
+            return
+        }
+
+        var *bare? = self.tu.strip_nullable(want)
+        var nullable = self.tu.nullable_inner(e->type_) != &null || isa<NullLiteralExpr>(e)
+        e->type_ = if (nullable) => (want) else => unwrap!(bare)
+        if isa<Expressions::ParenExpr>(e) {
+            self._retype_named(cast<Expressions::ParenExpr>(e)->inner, want)
+        } else if isa<Expressions::UnsafeExpr>(e) {
+            self._retype_named(cast<Expressions::UnsafeExpr>(e)->operand, want)
+        } else if isa<Expressions::BinaryOperatorExpr>(e) {
+            self._retype_named(
+                cast<Expressions::BinaryOperatorExpr>(e)->rhs,
+                want,
+            )
+        } else {
+            var arms: [*Expr?]
+            value_arms_of(unwrap!(e), &arms)
+            for var i: usize = 0; i < arms.size(); ++i {
+                self._retype_named(arms[i], want)
+            }
+        }
+    }
+
     /// SC310W: the expression `&x`, a `*T`, converted where a pointer to
     /// const is expected. `const &x` says the pointer is read-only at the
     /// site; the fix-it inserts the `const`. Not for the `@inout` marker,
@@ -3467,6 +3514,10 @@ pub class ExprTyper
             return true
         }
 
+        if self.take_noexcept(e, from, to) {
+            return true
+        }
+
         if self._convert_tuple_literal(e, to) {
             return true
         }
@@ -3534,6 +3585,37 @@ pub class ExprTyper
             b.note(
                 e->range.start,
                 "a raw function pointer holds no wrapper that widens the set; convert to a 'fn' value, or declare the same set",
+            )
+
+            b.emit()
+            e->poison()
+            return false
+        }
+
+        var *nxp? = dyn_cast_if_present<FunctionPointerType>(
+            canon_unqual(self.tu.strip_nullable(to)),
+        )
+
+        if ffp != &null
+            && nxp != &null
+            && nxp->is_noexcept
+            && ffp->is_raw
+            && !ffp->is_noexcept
+            && self.conv.implicit(
+                self.sc->types->fn_with_raw(ffp, true, true),
+                to,
+            ) != ImplicitRank::None {
+            var ts = self.tu.str(to)
+            var b = self.sc->diag->report(
+                DiagID::SC028E,
+                e->range.start,
+                f"cannot convert '{self.tu.str(from)}' to '{ts}': it may unwind",
+            )
+
+            b.first(e->range)
+            b.note(
+                e->range.start,
+                f"only a function that cannot unwind converts by itself; for any other value write 'unsafe (value as {ts})'",
             )
 
             b.emit()

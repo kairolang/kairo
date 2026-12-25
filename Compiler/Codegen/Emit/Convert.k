@@ -25,6 +25,7 @@ import AST::DeclFacts
 import AST::DeclFacts::{
     decl_is_imported,
     decl_pattern,
+    never_raw_fn,
 }
 import AST::ExprFacts::expr_instance_typed
 import AST::ExprFacts::is_temporary
@@ -98,6 +99,7 @@ import Codegen::Emit::Names
 import Codegen::Emit::Operators
 import Codegen::Emit::Stmts
 import Codegen::Spell::Spell::Speller
+import Sema::Foreign::ForeignInstantiate::ForeignInstantiate
 import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
@@ -246,7 +248,7 @@ extend EmitIR {
         var raw = self._is_raw_fn(want)
         if raw {
             var *d? = self._fn_ref_decl(e)
-            if d != &null && decl_is_imported(d) {
+            if d != &null && decl_is_imported(d) && !self._named_otherwise(unwrap!(d), want) {
                 self.emit(e)
                 return
             }
@@ -856,12 +858,10 @@ extend EmitIR {
                 return false
             }
 
-            var *x? = e
-            while x != &null && isa<ParenExpr>(x) {
-                x = cast<ParenExpr>(x)->inner
-            }
-
-            targs = self._spell.args_of(self._written_targs(unwrap!(x)), d)
+            targs = self._spell.args_of(
+                self._written_targs(unwrap!(strip_unsafe(e))),
+                d,
+            )
         }
 
         var *h? = dyn_cast_if_present<FunctionPointerType>(
@@ -881,7 +881,9 @@ extend EmitIR {
         // A bare `T` (`fs.push(f)`) is no function type: the instance casts
         // the argument to its own, which a C or C++ function in another
         // spelling has no conversion to.
-        var bare = w == &null && dep && (self._fn_alias_sig(d) || self._ffi_array_sig(d))
+        var alias = self._fn_alias_sig(d)
+        var other = self._named_otherwise(unwrap!(d), e->type_)
+        var bare = w == &null && dep && (alias || other || self._ffi_array_sig(d))
         if bare {
             w = h
         }
@@ -918,10 +920,21 @@ extend EmitIR {
         }
 
         var ffi_ret = !w->is_raw && self._spell.ffi_array_ptr(d, d->return_type).size() > 0
+        if other && !alias && targs.size() == 0 {
+            var *at? = want
+            if dep {
+                at = &null
+            }
+
+            self._named_as(unwrap!(e), unwrap!(d), unwrap!(h), any, at)
+            return true
+        }
+
         // A C or C++ function over an integer type Kairo spells otherwise
         // (`DWORD`). Where C++ deduces the parameter it takes any pointer,
-        // and the function goes as it is.
-        if !any && !ffi_ret && !bare && (dep || !self._fn_alias_sig(d)) {
+        // and the function goes as it is; an `@unwind(never)` one it is not
+        // is an entry there too.
+        if !any && !ffi_ret && !bare && !other && (dep || !alias) {
             return false
         }
 
@@ -930,7 +943,12 @@ extend EmitIR {
             want = e->type_
         }
 
-        var nx      = if (self._cg->opts.unwind) => ("") else => " noexcept"
+        // The adapter unwinds as the function it calls does; one that is an
+        // `@unwind(never)` pointer or in a `fn` value ends an exception.
+        var nx = if (h->is_noexcept
+                     || self._no_throw(d)
+                     || !w->is_raw && !self._cg->opts.unwind) => (" noexcept")
+                 else => ""
         var *ret_t? = if (h->panic_result != &null) => (h->panic_result) else => h->return_type
         var ps      = ""
         var fa      = ""
@@ -1000,6 +1018,118 @@ extend EmitIR {
         )
 
         return true
+    }
+
+    /// `d`, named where the raw pointer `t` is wanted, has another C++ type
+    /// than `t`: `t` is `noexcept` and `d`'s declaration is not (a C function,
+    /// -funwind), or a parameter of `t` is a `noexcept` function pointer and
+    /// `d`'s is a plain one. C++ converts neither; Sema allowed both
+    /// (Conversion::name_rank).
+    priv fn _named_otherwise(self, d: *FunctionDecl, t: *Type?) -> bool {
+        var *tc? = if (t != &null && t->canonical != &null) => (t->canonical) else => t
+        var *nt? = self._nullable_inner(canon_unqual(tc))
+        var *h?  = never_raw_fn(if (nt != &null) => (nt) else => tc)
+        if h == &null || h->params.size() != d->params.size() {
+            return false
+        }
+
+        var unsafe *head = d->first_decl()
+        var        *hd?  = unsafe (head as *FunctionDecl?)
+        if h->is_noexcept
+            && !d->no_unwind
+            && !d->ffi_noexcept
+            && !(decl_is_imported(hd) && unwrap!(hd)->ffi_noexcept) {
+            return true
+        }
+
+        for var i: usize = 0; i < d->params.size(); ++i {
+            var *dt? = d->params[i]->type_
+            var *dp? = dyn_cast_if_present<FunctionPointerType>(
+                if (dt != &null) => (canon_unqual(dt->canonical)) else => &null,
+            )
+
+            var *hp? = dyn_cast_if_present<FunctionPointerType>(
+                canon_unqual(h->params[i]),
+            )
+
+            if dp != &null && hp != &null && hp->is_noexcept && !dp->is_noexcept {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// Writes `d`, named by `e`, as a pointer of the type `h`, which its C++
+    /// type is not (_named_otherwise), then converts it to `want` when that is
+    /// given and another type. The pointer is `d`'s own address. The
+    /// conditional on __builtin_constant_p is how clang takes a
+    /// reinterpret_cast in a constant expression, so an `eval` or a `static`
+    /// holds one.
+    ///
+    /// Where `d` may be thrown through and `h` may not (-funwind), or passes a
+    /// parameter in another way (`by_ref`), it is
+    /// `::__kairo_fn_of<d, h>::get()`, a function that calls `d`: one address
+    /// in the whole program, and it terminates if an exception reaches it.
+    priv fn _named_as(self,
+                      e:      *Expr,
+                      d:      *FunctionDecl,
+                      h:      *FunctionPointerType,
+                      by_ref: bool,
+                      want:   *Type?) {
+        var nx = if (h->is_noexcept) => (" noexcept") else => ""
+        var to = self._spell.raw_fn_type(h, nx)
+        var f  = self._spell.qual_name(d)
+        // the declaration's own type picks an overload; a C function has none
+        if !d->is_ffi_c() {
+            var ps = ""
+            for var i: usize = 0; i < d->params.size(); ++i {
+                ps += (if (i > 0) => (", ") else => "") + self._spell.param_decl(
+                    d->params[i],
+                    "",
+                    &null,
+                    &null,
+                    d,
+                )
+            }
+
+            var *r? = if (h->panic_result != &null) => (h->panic_result) else => h->return_type
+            f = "static_cast<::" + LowerTargets::raw_fn() + "<" + Speller::call_conv_attr(
+                h->call_conv,
+            ) + self._spell.decl(r, "(" + ps + ")") + ">>(&" + f + ")"
+        } else {
+            f = "&" + f
+        }
+
+        var s = ""
+        if by_ref || h->is_noexcept && self._cg->opts.unwind && !self._no_throw(d) {
+            s = "::" + LowerTargets::fn_value_of() + "<" + f + ", " + self._spell.fn_signature(
+                h,
+            ) + nx + ">::get()"
+        } else {
+            var c = "reinterpret_cast<" + to + ">(" + f + ")"
+            s = "(__builtin_constant_p(" + c + ") ? " + c + " : " + c + ")"
+        }
+
+        var *wt? = want
+        if wt != &null && canon_unqual(wt->canonical) != h {
+            s = "static_cast<" + self._spell._type(unwrap!(wt)) + ">(" + s + ")"
+        }
+
+        self._cg->out()->spell(e->range, s)
+    }
+
+    /// No exception leaves `d`: it is `noexcept`, or a C function of a header
+    /// or the definition of one.
+    priv fn _no_throw(self, d: *FunctionDecl) -> bool {
+        if d->no_unwind || d->ffi_noexcept {
+            return true
+        }
+
+        var unsafe *head = d->first_decl()
+        var        *h?   = unsafe (head as *FunctionDecl?)
+        return decl_is_imported(h)
+            && (unwrap!(h)->ffi_noexcept || ForeignInstantiate::decl_c_unspecified(h))
     }
 
     /// A parameter or the result of the FFI function `d` is C's `int (*)[2]`.
@@ -1175,12 +1305,8 @@ extend EmitIR {
     /// arguments are the last name's; a qualifier that takes arguments, or
     /// goes through a value or a witness, is not one.
     priv fn _fn_ref_generic(self, e: *Expr) -> *FunctionDecl? {
-        var *x = e
-        while !is_null_addr(x) && isa<ParenExpr>(x) {
-            x = cast<ParenExpr>(x)->inner
-        }
-
-        if is_null_addr(x) {
+        var *x? = strip_unsafe(e)
+        if x == &null {
             return &null
         }
 
@@ -1241,12 +1367,8 @@ extend EmitIR {
     /// The non-generic free function or static member `e` names as a
     /// value (`f`, `ns::f`, `T::make`), or null.
     priv fn _fn_ref_decl(self, e: *Expr) -> *FunctionDecl? {
-        var *x = e
-        while !is_null_addr(x) && isa<ParenExpr>(x) {
-            x = cast<ParenExpr>(x)->inner
-        }
-
-        if is_null_addr(x) {
+        var *x? = strip_unsafe(e)
+        if x == &null {
             return &null
         }
 
@@ -1770,6 +1892,7 @@ extend EmitIR {
         // conversion, so it lowers as one: an effect-widening wrap where
         // the panic results differ, the exactness static_cast otherwise.
         if n->mode != CastMode::Unsafe
+            && !n->reinterpret
             && !is_null_addr(n->target)
             && n->target->canonical != &null
             && n->operand->type_ != &null
@@ -1784,6 +1907,35 @@ extend EmitIR {
 
             if isa_and_present<FunctionPointerType>(tfn) {
                 self._value(n->operand, n->target)
+                return
+            }
+        }
+
+        // A raw `unsafe fn` reinterpreted. A function's name is first the pointer
+        // of the name's own type: an entry that takes a `const T` parameter by
+        // value where the function takes a reference (_fn_ref_adapter). A `?`
+        // target is a class, which the pointer converts to after the retype.
+        if (n->mode == CastMode::Unsafe || n->reinterpret)
+            && !is_null_addr(n->target)
+            && n->target->canonical != &null
+            && self._is_raw_fn(n->operand->type_) {
+            var *held? = self._nullable_inner(
+                canon_unqual(n->target->canonical),
+            )
+
+            var named = self._fn_ref_decl(n->operand) != &null
+                || self._fn_ref_generic(n->operand) != &null
+            if named || isa_and_present<FunctionPointerType>(held) {
+                var to = self._spell._type(n->target, &null)
+                var pre = if (held != &null) => ("static_cast<" + to.copy() + ">(reinterpret_cast<" + self._spell._type(unwrap!(held)) + ">(")
+                          else => ("reinterpret_cast<" + to.copy() + ">(")
+                self._cg->out()->spell(n->operand->range, pre)
+                self._value(n->operand, n->operand->type_)
+                self._cg->out()->spell(
+                    n->operand->range,
+                    if (held != &null) => ("))") else => ")",
+                )
+
                 return
             }
         }

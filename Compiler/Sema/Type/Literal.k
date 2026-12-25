@@ -326,6 +326,7 @@ pub class <T: type> LiteralTyping {
             sh.lit_name = el.lit_name.copy()
             sh.lit_text = el.lit_text.copy()
             sh.ty       = el.ty
+            sh.expr     = el.expr
             sh.kids_lo  = el.elems_lo
             sh.kids_n   = el.elems_n
             kids.push(sh)

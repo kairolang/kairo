@@ -67,6 +67,7 @@ import AST::ASTSupport::{
     FrozenList,
     create_empty_frozen_list,
 }
+import AST::AttrFacts::AttrFacts
 import AST::Context::ASTContext::ASTContext
 import AST::Context::DeclContext::{
     DeclContext,
@@ -4129,7 +4130,37 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             unsafe &pset,
             n->is_raw || n->call_conv != 0,
             n->call_conv,
+            AttrFacts::type_has_unwind(n, true, self.sc->imm_table()),
         )
+    }
+
+    /// `@unwind(never)` is written on `t` or on a type an alias of it names: a
+    /// `fn` value's canonical does not carry it, and its raw form must. The
+    /// bound ends a cyclic alias, which is diagnosed elsewhere.
+    priv fn _written_never(self, t: *Type?) -> bool {
+        var *at?  = t
+        var *tbl? = self.sc->imm_table()
+        for var i: u32 = 0; i < 32 && at != &null && tbl != &null; ++i {
+            if AttrFacts::type_has_unwind(unwrap!(at), true, unwrap!(tbl)) {
+                return true
+            }
+
+            var *ct?  = dyn_cast_if_present<ChainType>(at)
+            var *seg? = if (ct != &null) => (unwrap!(ct)->last()) else => &null
+            var *ta? = if (seg != &null) => (
+                dyn_cast_if_present<Declarations::TypeAliasDecl>(unwrap!(seg)->resolved_decl)
+            ) else => &null
+
+            if ta == &null {
+                return false
+            }
+
+            // the alias is written in its own file's words
+            at  = unwrap!(ta)->aliased
+            tbl = AttrFacts::table_of(unwrap!(ta), tbl)
+        }
+
+        return false
     }
 
     /// An `ffi "c"` function's `fn` parameters and result are raw: a
@@ -4152,6 +4183,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             unwrap!(p->type_)->canonical = self.sc->types->fn_with_raw(
                 unwrap!(p->type_)->canonical,
                 true,
+                self._written_never(p->type_),
             )
         }
 
@@ -4159,6 +4191,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             unwrap!(n->return_type)->canonical = self.sc->types->fn_with_raw(
                 unwrap!(n->return_type)->canonical,
                 true,
+                self._written_never(n->return_type),
             )
         }
     }

@@ -905,6 +905,7 @@ pub class Substitution {
                     unsafe &pset,
                     f->is_raw,
                     f->call_conv,
+                    f->is_noexcept,
                 )
             } case TypeKind::QualifiedType {
                 var *q  = cast<QualifiedType>(t)
@@ -1328,6 +1329,7 @@ pub class Substitution {
                            unsafe &pset,
                            f->is_raw,
                            f->call_conv,
+                           f->is_noexcept,
                        )
             } case TypeKind::AssocType {
                 // `Self::Node` read through a receiver: only the BASE is

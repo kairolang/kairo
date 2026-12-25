@@ -2779,6 +2779,31 @@ pub fn peel_ref(t: *Type?) -> *Type? {
     return t
 }
 
+/// The raw function type `t` that is `@unwind(never)` itself or takes a
+/// function pointer that is; null for any other type.
+pub fn never_raw_fn(t: *Type?) -> *FunctionPointerType? {
+    var *f? = dyn_cast_if_present<FunctionPointerType>(canon_unqual(t))
+    if f == &null || !f->is_raw {
+        return &null
+    }
+
+    if f->is_noexcept {
+        return f
+    }
+
+    for var i: usize = 0; i < f->params.size(); ++i {
+        var *p? = dyn_cast_if_present<FunctionPointerType>(
+            canon_unqual(f->params[i]),
+        )
+
+        if p != &null && p->is_noexcept {
+            return f
+        }
+    }
+
+    return &null
+}
+
 /// The template parameter `S` when `t` is a C++ forwarding reference of
 /// `f`: `S&&` with `S` a cv-unqualified type parameter of `f` itself, not of
 /// an enclosing class template ([temp.deduct.call]/3). Null otherwise. An

@@ -937,11 +937,12 @@ extend InterfaceEmitter {
         )
 
         self._cg->out()->brk()
-        // A call through one, optimized: the same pointer typed noexcept, so
-        // the call needs no landing pad. Deduced from the pointer, whose type
-        // may be a C header's own spelling. A variadic type matches no
-        // specialization and is called as it is. Always written: the header
-        // guard is shared by headers built at different -O levels.
+        // The pointer a call is made through where it is not the pointer's own
+        // type (EmitIR::_raw_call_open): a C record's field as a noexcept one,
+        // a noexcept one as one that may throw. Deduced from the pointer,
+        // whose type may be a C header's own spelling. A variadic type matches
+        // no specialization and is called as it is. Always written: the
+        // header guard is shared by headers built at different -O levels.
         var rt = LowerTargets::raw_call_type()
         self._cg->out()->spell(
             at,
@@ -952,6 +953,12 @@ extend InterfaceEmitter {
         self._cg->out()->spell(
             at,
             "template <class R, class... A> struct " + rt + "<R(A...)> { using t = R(A...) noexcept; };",
+        )
+
+        self._cg->out()->brk()
+        self._cg->out()->spell(
+            at,
+            "template <class R, class... A> struct " + rt + "<R(A...) noexcept> { using t = R(A...); };",
         )
 
         self._cg->out()->brk()

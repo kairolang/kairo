@@ -111,8 +111,9 @@ pub fn strip_parens(e: *Expr?) -> *Expr? {
 }
 
 /// The value arms of an `if`, `match` or `try` expression in source
-/// order (null: a block arm); false for any other expression. The one
-/// list the three typers and literal_expr_shape's ranking read.
+/// order (null: a block arm); false for any other expression. The one list
+/// the typers, literal_expr_shape's ranking and
+/// Conversion::noexcept_value read.
 pub fn value_arms_of(e: *Expr, arms: *[*Expr?]) -> bool {
     var ie: *IfExpr? = dyn_cast_if_present<IfExpr>(e)
 

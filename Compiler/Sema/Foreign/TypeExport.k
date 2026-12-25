@@ -405,10 +405,15 @@ pub class TypeExport {
                 ps.push_back(q)
             }
 
+            var epi = clang::FunctionProtoType::ExtProtoInfo()
+            if ft->is_noexcept {
+                epi.ExceptionSpec.Type = clang::EST_BasicNoexcept
+            }
+
             var fn_ = self.cctx->getFunctionType(
                 rq,
                 llvm::ArrayRef<clang::QualType>(ps),
-                clang::FunctionProtoType::ExtProtoInfo(),
+                epi,
             )
 
             return self.cctx->getPointerType(fn_)
