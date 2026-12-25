@@ -801,7 +801,7 @@ pub class <T: type> ControlTyping {
             var *f = &(*fell)[k]
             var ps = PatternSpace(self.dyn()->sc)
             if ps.cases_may_overlap(cases->get(f->arm), mc) {
-                self.dyn()->flow.guard_wrote(scrutinee, &f->env)
+                self.dyn()->flow.guard_wrote(scrutinee, cases, &f->env)
             }
         }
 
@@ -818,7 +818,7 @@ pub class <T: type> ControlTyping {
         var ran = null_env_copy(self.dyn()->flow.env)
         self.dyn()->flow.unwipe(&ran, since)
         *entry = self.dyn()->flow.join(entry, &ran)
-        if self.dyn()->flow.guard_wrote(scrutinee, &ran) {
+        if self.dyn()->flow.guard_wrote(scrutinee, cases, &ran) {
             fell->push(NullFall { arm: i, env: null_env_copy(ran) })
             self.dyn()->flow.match_enter(scrutinee, cases, entry)
         }

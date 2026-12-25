@@ -190,10 +190,13 @@ pub fn binder_address_taken(mc: *MatchCase, vd: *VariableDecl) -> bool {
     return scan.found
 }
 
-/// The binder `vd` is of a plain enum with one variant, stored in no byte:
-/// no write changes what it reads.
+/// The binder `vd` is of a plain enum with one variant or another type stored
+/// in no byte that copies as its bytes: no write changes what it reads.
 pub fn binder_sizeless(tu: *TypeUtil, vd: *VariableDecl) -> bool {
-    return _no_byte(tu, vd->type_)
+    var *c? = canon_unqual(vd->type_)
+    return _no_byte(tu, c)
+        || tu->is_zero_sized(c)
+            && lifecycle_of(tu->sc)->facts_of_type(c).trivially_copyable == LifecycleTri::Yes
 }
 
 /// The binder `vd` of the arm `mc` names the payload where it lies, so it

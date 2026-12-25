@@ -401,15 +401,14 @@ extend State {
     }
 }
 
-// Another element of the same container: the index is not known, so a method
-// that takes it as a mutable `self` may write the one that was matched.
+// Another literal index names another element: a method that writes to that one
+// leaves the one that was matched.
 fn another_element(@inout xs: [State]) -> usize {
     match xs[0] {
         case .Name(const v) {
             if xs[1].is_done() { return v.size() }
             xs[1].finish()
             return v.size()
-// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: 'v' is read after a change to 'xs[0]', which it was matched in
         }
         default { return 0 }
     }

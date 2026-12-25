@@ -138,14 +138,15 @@
 ///     from the arm's start (bind_arm): NonNull until a write there, by the
 ///     rules above, makes it Maybe (_unbind). Reading the binder then is an
 ///     error. The place goes on through pointers and elements
-///     (null_loose_place); a write through another pointer to the same value
-///     is not seen. The fact changes no type, so no scan guesses it ahead of
-///     the code that decides it: where code runs again, or later than it is
-///     typed, the reads (_uses) and the changes (_ended) met while typing are
-///     compared afterwards. A loop's head is reached with what its back edges
-///     left (loop_leave), a `catch` arm after any change in its `try`
-///     (try_entry), and a `finally` body after any change in the rest of its
-///     block (block_leave). A `yield` ends no binder.
+///     (null_loose_place). Where a pointer is certain to point at one place
+///     (NullFact::to), a match through it files its binders there too (`via`),
+///     and a write certain to land there ends them. The fact changes no type,
+///     so no scan guesses it ahead of the code that decides it: where code runs
+///     again, or later than it is typed, the reads (_uses) and the changes
+///     (_ended) met while typing are compared afterwards. A loop's head is
+///     reached with what its back edges left (loop_leave), a `catch` arm after
+///     any change in its `try` (try_entry), and a `finally` body after any
+///     change in the rest of its block (block_leave). A `yield` ends no binder.
 ///
 ///   Phase: TYPE (the analysis, driven by ExprTyper); the classifier is
 ///   also called by LOWER (NullTestLowering).
@@ -163,7 +164,10 @@ ffi "c++" import "llvm/ADT/DenseMap.h"
 ffi "c++" import "llvm/ADT/DenseSet.h"
 ffi "c++" import "vector"
 
-import AST::ASTSupport::FrozenList
+import AST::ASTSupport::{
+    FrozenList,
+    create_empty_frozen_list,
+}
 import AST::Context::SymbolTable::{
     DeclName,
     OverloadCell,
@@ -186,7 +190,10 @@ import AST::ExprFacts::{
     subscript_of,
 }
 import AST::Kind::StmtKind::StmtKind
-import AST::LangItems::LangAttrs
+import AST::LangItems::{
+    LangAttrs,
+    TUPLE_MAX_ARITY,
+}
 import AST::Node::Base::{
     AstPattern,
     Decl,
@@ -214,6 +221,7 @@ import AST::Node::Declarations::{
     FunctionDecl,
     ParamDecl,
     StructDecl,
+    UnionDecl,
     VariableDecl,
 }
 import AST::Node::Expressions
@@ -238,6 +246,7 @@ import AST::Node::Statements
 import AST::Node::Types::{
     CXXLValueRefType,
     CXXRValueRefType,
+    FixedArrayType,
     FunctionPointerType,
     GenericParamType,
     NullableType,
@@ -271,6 +280,7 @@ import Sema::Type::BinderBorrow::{
     match_in_place,
     refuse_changed_binder,
 }
+import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
 import Support::NullAddr::is_null_addr
 import Support::NullAddr::unset_ptr
@@ -437,6 +447,14 @@ pub enum NullWhy derives u8 {
     Suspended, ///< within the caller's reach while the function is suspended at `at`.
 }
 
+/// How a write is known to land in a place: it names it, it goes through a
+/// pointer certain to point there (NullFact::to), or through one that may.
+pub enum NullBy derives u8 {
+    Name = 0,
+    Aim,
+    Maybe,
+}
+
 /// A pointer to `place`, taken by the `&` at `node` (at `at`), that no
 /// consumer has accounted for yet: until one does (an `@inout` marker, a
 /// `*const` parameter), any call may write through it, and so may any
@@ -474,6 +492,12 @@ pub struct NullFact {
     var global: bool              = false
     var guard:  bool              = false           ///< a guard changed it, before its arm.
     var runs:   SourceRange                         ///< Finally: the exit where the body runs.
+    /// What the pointer `place` holds points at, while it is NonNull and that
+    /// is certain: all of this one place. Empty: not known.
+    var to: FrozenList<*Decl>
+    /// A binder's: `place` is what a pointer it was matched through pointed
+    /// at. Only a write that is certain to land there ends it.
+    var via: bool = false
 }
 
 /// The state at one program point. `dead` is the state after a divergence:
@@ -631,11 +655,12 @@ extend NullFinally impl Copyable {
 pub struct NullCarrier {
     var decl:   *Decl?    = null
     var places: [[*Decl]]
+    var inside: bool      = false ///< it may point at a part of one of them.
 }
 
 extend NullCarrier impl Copyable {
     pub fn copy(const self) -> NullCarrier {
-        return NullCarrier { decl: self.decl, places: self.places.copy() }
+        return NullCarrier { decl: self.decl, places: self.places.copy(), inside: self.inside }
     }
 }
 
@@ -746,14 +771,14 @@ pub fn null_fact_under(f: *NullFact, root: *[*Decl]) -> bool {
     return true
 }
 
-/// `a` and `b` are facts of one place.
-pub fn null_fact_same_place(a: *NullFact, b: *NullFact) -> bool {
-    if a->place.size() != b->place.size() {
+/// `a` and `b`, places in the arena, are the same.
+pub fn null_kept_eq(a: *const FrozenList<*Decl>, b: *const FrozenList<*Decl>) -> bool {
+    if a->size() != b->size() {
         return false
     }
 
-    for var i: usize = 0; i < a->place.size(); ++i {
-        if a->place[i] != b->place[i] {
+    for var i: usize = 0; i < a->size(); ++i {
+        if (*a)[i] != (*b)[i] {
             return false
         }
     }
@@ -761,14 +786,24 @@ pub fn null_fact_same_place(a: *NullFact, b: *NullFact) -> bool {
     return true
 }
 
-/// The place of `f`.
-pub fn null_fact_place(const f: NullFact) -> [*Decl] {
+/// `a` and `b` are facts of one place.
+pub fn null_fact_same_place(a: *NullFact, b: *NullFact) -> bool {
+    return null_kept_eq(const &a->place, const &b->place)
+}
+
+/// The place `p`, out of the arena.
+pub fn null_unkept(p: *const FrozenList<*Decl>) -> [*Decl] {
     var out: [*Decl]
-    for var i: usize = 0; i < f.place.size(); ++i {
-        out.push(f.place[i])
+    for var i: usize = 0; i < p->size(); ++i {
+        out.push((*p)[i])
     }
 
     return out
+}
+
+/// The place of `f`.
+pub fn null_fact_place(const f: NullFact) -> [*Decl] {
+    return null_unkept(const &f.place)
 }
 
 /// `p` is `root` or a path under it.
@@ -822,11 +857,18 @@ pub fn null_env_find_same(env: *NullEnv, f: *NullFact, from: usize = 0) -> i64 {
 }
 
 /// `env` with `f` as `f.place`'s fact, the old one replaced. Paths under
-/// it keep theirs: a test does not change them.
+/// it keep theirs: a test does not change them, nor what a pointer points at.
 pub fn null_env_put(env: *NullEnv, f: NullFact) {
     var i = null_env_find_same(env, &f)
     if i >= 0 {
+        var old = env->facts[i as usize]
         env->facts[i as usize] = f
+        if f.why == NullWhy::Tested
+            && f.state == Nullness::NonNull
+            && old.state == Nullness::NonNull {
+            env->facts[i as usize].to = old.to
+        }
+
         return
     }
 
@@ -860,7 +902,8 @@ pub fn null_env_kill_under(env: *NullEnv, place: *[*Decl]) {
 /// under it when `strict`) become Maybe, noted `why` at `at`: what a
 /// write the analysis cannot see the value of does (3.4). The facts are
 /// kept, Maybe, so the access error can say what ended the check. A binder's
-/// is another question (null_binder_hit).
+/// is another question (null_binder_hit). `strict` leaves a pointer at
+/// `place` proven, but it may point elsewhere.
 pub fn null_env_weaken_under(env:    *NullEnv,
                              place:  *[*Decl],
                              strict: bool,
@@ -868,9 +911,12 @@ pub fn null_env_weaken_under(env:    *NullEnv,
                              at:     SourceRange) {
     for var i: usize = 0; i < env->facts.size(); ++i {
         var *f = &env->facts[i]
-        if null_fact_binds(f)
-            || !null_fact_under(f, place)
-            || strict && f->place.size() == place->size() {
+        if null_fact_binds(f) || !null_fact_under(f, place) {
+            continue
+        }
+
+        if strict && f->place.size() == place->size() {
+            f->to.truncate(0)
             continue
         }
 
@@ -887,23 +933,102 @@ pub fn null_env_weaken_under(env:    *NullEnv,
 /// decl last (`self.state` and `v`): NonNull while `v` holds what the arm
 /// matched, Maybe once a write may have changed it.
 
+/// One of the steps `from` up to `to` of the place `p` goes through a pointer
+/// (null_loose_place).
+pub fn null_place_hops(const p: [*Decl], from: usize, to: usize) -> bool {
+    for var i = from; i < to && i < p.size(); ++i {
+        if i > 0 && p[i] == p[0] {
+            return true
+        }
+    }
+
+    return false
+}
+
+/// `d` is a member of a union, stored in the same bytes as each other one.
+pub fn null_union_member(d: *Decl) -> bool {
+    var *dc? = d->semantic_dc
+    return isa<FieldDecl>(d) && dc != &null && isa_and_present<UnionDecl>(dc->owner_decl())
+}
+
+/// How many elements the record of the element `d` has: a tuple's, or
+/// TUPLE_MAX_ARITY for one of a list (null_list_element). 0 for any other decl.
+pub fn null_element_arity(d: *Decl) -> usize {
+    var *dc? = d->semantic_dc
+    var *owner? = if (isa<FieldDecl>(d) && dc != &null) => (dc->owner_decl()) else => &null
+    return if (isa_and_present<StructDecl>(owner)) => (cast<StructDecl>(unwrap!(owner))->tuple_arity as usize) else => 0
+}
+
+/// The element of a vector or an array that `s` names, as a decl that every
+/// list shares: the field of that number of the widest tuple, or its record
+/// where `s` has no literal to say which. Null for what is no list.
+pub fn null_list_element(tu: *TypeUtil, s: *Expressions::SubscriptExpr) -> *Decl? {
+    var *t? = canon_unqual(peel_ref(s->base->type_))
+    if t == &null || !isa<FixedArrayType>(t) && !tu->is_vector_like(t) {
+        return &null
+    }
+
+    var *all? = dyn_cast_if_present<StructDecl>(
+        tu->sc->tuple_pattern(TUPLE_MAX_ARITY),
+    )
+
+    var *i? = null_flow_strip_parens(s->index)
+    if all == &null || !isa_and_present<IntegerLiteralExpr>(i) {
+        return all
+    }
+
+    var *n = cast<IntegerLiteralExpr>(unwrap!(i))
+    if n->imm == &null
+        || n->is_big()
+        || n->get_value_hi() != (0 as u64)
+        || n->get_value_lo() >= all->fields.size() as u64 {
+        return all
+    }
+
+    return all->fields[n->get_value_lo() as usize]
+}
+
 /// `f` is a binder's fact.
 pub fn null_fact_binds(f: *NullFact) -> bool {
     return f->place.size() > 1 && !isa<FieldDecl>(f->place[f->place.size() - 1])
 }
 
+/// `f`, a binder's fact, is a guard's mark (NullnessFlow::_marks).
+pub fn null_fact_marks(f: *NullFact) -> bool {
+    return f->place[f->place.size() - 1] == f->place[0]
+}
+
 /// A write to the place `q` may change what the binder at `p` names: one of
-/// the two holds the other. Assigning a pointer (`assign`) leaves what it
-/// pointed at (null_loose_place) as it was.
+/// the two holds the other, or they lie in two members of one union. Two
+/// elements of different numbers do not meet. Assigning a pointer (`assign`)
+/// leaves what it pointed at (null_loose_place) as it was.
 pub fn null_binder_hit(const p: [*Decl], const q: [*Decl], assign: bool) -> bool {
     var n = p.size() - 1
     for var i: usize = 0; i < n && i < q.size(); ++i {
         if p[i] != q[i] {
-            return false
+            var a = null_element_arity(p[i])
+            var b = null_element_arity(q[i])
+            if a > 0 && b > 0 { // two elements may hold one pointer.
+                return null_place_hops(p, i, n) && null_place_hops(q, i, q.size())
+            }
+
+            if isa<StructDecl>(p[i]) && b > 0 || isa<StructDecl>(q[i]) && a > 0 {
+                continue // any element, that one too.
+            }
+
+            if a + b > 0 || isa<StructDecl>(p[i]) || isa<StructDecl>(q[i]) {
+                return true // one place gives up where the other goes on.
+            }
+
+            return i > 0
+                && null_union_member(p[i])
+                && null_union_member(q[i])
+                && !null_place_hops(p, i, n)
+                && !null_place_hops(q, i, q.size())
         }
     }
 
-    return !(assign && q.size() > 0 && q.size() < n && p[q.size()] == p[q.size() - 1])
+    return !(assign && q.size() < n && null_place_hops(p, q.size(), q.size() + 1))
 }
 
 /// `env` holds `f`'s binder changed: `f` takes that fact.
@@ -927,7 +1052,8 @@ pub fn null_env_end(env: *NullEnv, f: *NullFact) {
 
 /// The env at a merge of `a` and `b`. A dead side contributes nothing. A
 /// place proven on one side only is Maybe after; a Maybe keeps its note. A
-/// binder one side alone knows is out of scope.
+/// binder one side alone knows is out of scope. What a guard wrote in a place
+/// reached through a pointer counts only when both sides wrote it.
 /// Both sides hold what they share in one order, so each search starts after
 /// the last hit: from the front, n tests in a row cost n^3.
 pub fn null_env_join(a: *NullEnv, b: *NullEnv) -> NullEnv {
@@ -955,8 +1081,20 @@ pub fn null_env_join(a: *NullEnv, b: *NullEnv) -> NullEnv {
         next = (j as usize) + 1
 
         var fb = b->facts[j as usize]
+        if fa.via && fa.state != fb.state && null_fact_marks(&fa) {
+            out.facts.push(
+                if (fa.state == Nullness::NonNull) => (fa) else => fb,
+            )
+
+            continue
+        }
+
         var st = null_join_state(fa.state, fb.state)
         if st == fa.state {
+            if !null_kept_eq(const &fa.to, const &fb.to) {
+                fa.to.truncate(0)
+            }
+
             out.facts.push(fa)
             continue
         }
@@ -1151,10 +1289,12 @@ pub fn null_chain_place(c: *ChainExpr, upto: usize, through_safe: bool = false) 
 }
 
 /// The place `e` names as far as a binder's fact follows one: past the point
-/// where null_place_of gives up. What a pointer points at is its decl once
-/// more (`p->f` is `p`, `p`, `f`), and an element, or a step that is no
-/// field, is all of what holds it. Empty where `e` starts at no variable.
-pub fn null_loose_place(e: *Expr?) -> [*Decl] {
+/// where null_place_of gives up. A step through a pointer is the first decl
+/// once more (`p->f` is `p`, `p`, `f`), `t.0` is a field of the tuple's
+/// record, `xs[0]` of a list has a decl too (null_list_element), and any other
+/// element, or a step that is no field, is all of what holds it. Empty where
+/// `e` starts at no variable.
+pub fn null_loose_place(tu: *TypeUtil, e: *Expr?) -> [*Decl] {
     var out = null_place_of(e)
     var *x? = null_flow_strip_parens(e)
     if out.size() > 0 || x == &null {
@@ -1171,17 +1311,24 @@ pub fn null_loose_place(e: *Expr?) -> [*Decl] {
     }
 
     if isa<Expressions::SubscriptExpr>(x) {
-        return null_loose_place(cast<Expressions::SubscriptExpr>(x)->base)
+        var *s = cast<Expressions::SubscriptExpr>(x)
+        out = null_loose_place(tu, s->base)
+        var *d? = null_list_element(tu, s)
+        if out.size() > 0 && d != &null {
+            out.push(unwrap!(d))
+        }
+
+        return out
     }
 
     if isa<Expressions::UnwrapExpr>(x) {
-        return null_loose_place(cast<Expressions::UnwrapExpr>(x)->operand)
+        return null_loose_place(tu, cast<Expressions::UnwrapExpr>(x)->operand)
     }
 
     if isa<Expressions::UnaryOperatorExpr>(x) {
         var *u = cast<Expressions::UnaryOperatorExpr>(x)
         if u->is_prefix() && u->op_token.kind == TokenKind::OpStar && u->resolved_op == &null {
-            return null_loose_pointee(u->operand)
+            return null_loose_pointee(tu, u->operand)
         }
 
         return out
@@ -1189,25 +1336,25 @@ pub fn null_loose_place(e: *Expr?) -> [*Decl] {
 
     if isa<ChainExpr>(x) {
         var *c = cast<ChainExpr>(x)
-        return null_loose_chain(c, c->steps.size())
+        return null_loose_chain(tu, c, c->steps.size())
     }
 
     return out
 }
 
 /// null_loose_place of what the pointer `p` points at.
-pub fn null_loose_pointee(p: *Expr?) -> [*Decl] {
-    var out = null_loose_place(p)
+pub fn null_loose_pointee(tu: *TypeUtil, p: *Expr?) -> [*Decl] {
+    var out = null_loose_place(tu, p)
     if out.size() > 0 {
-        out.push(out[out.size() - 1])
+        out.push(out[0])
     }
 
     return out
 }
 
 /// null_loose_place of the base of `c` and its first `n` steps.
-pub fn null_loose_chain(c: *ChainExpr, n: usize) -> [*Decl] {
-    var out = null_loose_place(c->base)
+pub fn null_loose_chain(tu: *TypeUtil, c: *ChainExpr, n: usize) -> [*Decl] {
+    var out = null_loose_place(tu, c->base)
     for var i: usize = 0; i < n && out.size() > 0; ++i {
         var *st = c->steps.get(i)
         if st->access_kind == ChainExpr::AccessKind::Arrow {
@@ -1217,15 +1364,15 @@ pub fn null_loose_chain(c: *ChainExpr, n: usize) -> [*Decl] {
                 && b != &null
                 && isa<NamedIdentExpr>(b)
                 && cast<NamedIdentExpr>(b)->capture_ptr) {
-                out.push(out[out.size() - 1])
+                out.push(out[0])
             }
         }
 
-        if st->is_operator() || st->is_tuple_index() {
+        if st->is_operator() {
             return out
         }
 
-        var *d? = st->resolved_decl
+        var *d? = st->resolved_decl // of `t.0` the field of the tuple's record.
         if d == &null || !isa<FieldDecl>(d) || cast<FieldDecl>(d)->is_static() {
             return out
         }
@@ -1237,11 +1384,68 @@ pub fn null_loose_chain(c: *ChainExpr, n: usize) -> [*Decl] {
 }
 
 /// null_loose_place of what the last step of the callee `c` is called on.
-pub fn null_loose_receiver(c: *ChainExpr) -> [*Decl] {
+pub fn null_loose_receiver(tu: *TypeUtil, c: *ChainExpr) -> [*Decl] {
     var k   = c->steps.size() - 1
-    var out = null_loose_chain(c, k)
+    var out = null_loose_chain(tu, c, k)
     if out.size() > 0 && c->steps.get(k)->access_kind == ChainExpr::AccessKind::Arrow {
-        out.push(out[out.size() - 1])
+        out.push(out[0])
+    }
+
+    return out
+}
+
+/// The fields `e` names behind the pointer it is reached through: `f` and `g`
+/// of `p->f.g`. None behind a second pointer, which may lead anywhere.
+pub fn null_fields_behind(tu: *TypeUtil, e: *Expr?) -> [*Decl] {
+    var loose         = null_loose_place(tu, e)
+    var out:  [*Decl]
+    for var i: usize = 1; i < loose.size(); ++i {
+        if (loose[i] == loose[0]) != (i == 1) {
+            return []
+        }
+
+        if i > 1 {
+            out.push(loose[i])
+        }
+    }
+
+    return out
+}
+
+/// How many patterns that take a value apart lie one in the other in `p`.
+/// Read before `p` is typed; one of an enum's variants (`.V(..)`) is a leaf.
+pub fn null_pattern_depth(p: *AstPattern?) -> usize {
+    if p == &null {
+        return 0
+    }
+
+    var subs        = create_empty_frozen_list<*AstPattern>()
+    var step: usize = 1
+    if isa<AlternationPattern>(p) {
+        subs = cast<AlternationPattern>(p)->alternatives
+        step = 0
+    } else if isa<TupleDestructurePattern>(p) {
+        subs = cast<TupleDestructurePattern>(p)->elements
+    } else if isa<ConstructorPattern>(p) && !cast<ConstructorPattern>(p)->is_dotted {
+        subs = cast<ConstructorPattern>(p)->subpatterns
+    }
+
+    var deep: usize = 0
+    for var i: usize = 0; i < subs.size(); ++i {
+        var one = null_pattern_depth(subs[i]) + step
+        if one > deep {
+            deep = one
+        }
+    }
+
+    return deep
+}
+
+/// The place of the fields `fields` of `place`.
+pub fn null_place_in(const place: [*Decl], const fields: [*Decl]) -> [*Decl] {
+    var out = place.copy()
+    for var i: usize = 0; i < fields.size(); ++i {
+        out.push(fields[i])
     }
 
     return out
@@ -1266,7 +1470,7 @@ pub fn null_fixed_place(const place: [*Decl]) -> bool {
     }
 
     for var i: usize = 1; i < place.size(); ++i {
-        if place[i] == place[i - 1] {
+        if place[i] == place[0] {
             return false
         }
     }
@@ -1418,6 +1622,10 @@ pub
 const NULL_SCAN_VALUE: u8 = 2
 pub
 const NULL_SCAN_LOST: u8 = 4
+/// It was changed in place (`p += 1`): as null as it was, but a pointer there
+/// points elsewhere.
+pub
+const NULL_SCAN_MOVED: u8 = 8
 
 /// One path's effect on each candidate place, by index; `at` is where the
 /// candidate was last lost on it. A dead path (it returned, broke out, or
@@ -1458,7 +1666,7 @@ extend NullScanLoop impl Copyable {
 /// proven value; Null survives only being left alone.
 pub fn null_scan_kept(state: Nullness, fl: u8) -> bool {
     if state == Nullness::Null {
-        return fl == NULL_SCAN_KEPT
+        return (fl & (NULL_SCAN_VALUE | NULL_SCAN_LOST)) == 0
     }
 
     return (fl & NULL_SCAN_LOST) == 0
@@ -2193,10 +2401,23 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         var hit = self._under(q)
         for var k: usize = 0; k < hit.size(); ++k {
             if strict && self.cands[hit[k]].size() == q->size() {
+                self._moved(hit[k])
                 continue
             }
 
             self._set(hit[k], NULL_SCAN_LOST, at)
+        }
+    }
+
+    /// Candidate `i` is changed in place, on top of what else a path did to it.
+    priv fn _moved(self, i: usize) {
+        if self.collect {
+            self.all.flags[i] = self.all.flags[i] | NULL_SCAN_MOVED
+        }
+
+        if !self.st.dead {
+            null_scan_pad(&self.st, i + 1)
+            self.st.flags[i] = self.st.flags[i] | NULL_SCAN_MOVED
         }
     }
 
@@ -2375,7 +2596,8 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         }
 
         var i = self.local_cand[k as usize]
-        return i < self.st.flags.size() && self.st.flags[i] == NULL_SCAN_VALUE
+        return i < self.st.flags.size()
+            && (self.st.flags[i] | NULL_SCAN_MOVED) == (NULL_SCAN_VALUE | NULL_SCAN_MOVED)
     }
 
     /// ## storage
@@ -3684,6 +3906,13 @@ pub class NullnessFlow {
     /// scrutinee, or the element of a tuple literal, it was matched in.
     priv var _bound:    llvm::DenseMap<u64, u64>
     priv var _bound_to: [*Expr]
+    /// scrutinee -> index in _aim_list: what the pointers in it pointed at where
+    /// its match began (_matched_in). A guard may move one before a later arm.
+    priv var _aims:     llvm::DenseMap<u64, u64>
+    priv var _aim_list: [[*Decl]]
+    /// While a list's `op []` counts as run: the one element it hands out
+    /// (_handed_out).
+    priv var _element: *Decl? = null
     /// Some match has a binder's fact, or a guard's (match_enter): writes are
     /// followed for them from there on.
     priv var _matches: bool = false
@@ -3806,6 +4035,8 @@ pub class NullnessFlow {
                 continue
             }
 
+            // `j` in the body may be a copy, which the pointer does not point at.
+            f.to.truncate(0)
             keep.push(f)
             scan.cands.push(null_fact_place(f))
         }
@@ -3920,17 +4151,34 @@ pub class NullnessFlow {
         self.env = self.dead_env()
     }
 
+    /// An expression of type `!` was typed: what it wrote reaches no read after
+    /// it, so the binders are good where the other paths left them so.
+    fn no_return(self) {
+        for var i: usize = 0; i < self.env.facts.size(); ++i {
+            var *f = &self.env.facts[i]
+            if null_fact_binds(f) {
+                f->state = Nullness::NonNull
+            }
+        }
+    }
+
     /// `place`, and every path under it, may now hold anything (3.4): it
     /// was passed `@inout`, or a pointer to it was written through. Noted
     /// `why` at `at`. A nullable place with no fact gets a Maybe one, so
     /// the access error names this write rather than the declaration.
     fn weaken(self, place: *[*Decl], why: NullWhy, at: SourceRange) {
+        self._lose(place, why, at)
+        self._unbind(*place, false, why, at)
+    }
+
+    /// weaken(), but for the binders.
+    priv fn _lose(self, place: *[*Decl], why: NullWhy, at: SourceRange) {
         if self.env.dead || place->size() == 0 {
             return
         }
 
+        self._repointed(*place)
         null_env_weaken_under(&self.env, place, false, why, at)
-        self._unbind(*place, false, why, at)
         if null_env_find(&self.env, place) < 0
             && null_flow_type_is_nullable(self._place_type(*place)) {
             var f = NullFact{}
@@ -3954,17 +4202,59 @@ pub class NullnessFlow {
         self._unbind(*place, false, why, at)
     }
 
+    /// The fields `fields` of one of `places` are written (`strict`: only what
+    /// is under them, by a mutable `self`), through a pointer or a closure that
+    /// carries them all. The null facts of each place go, and the binders
+    /// matched in those fields of it.
+    priv fn _land(self,
+                  places:       *[[*Decl]],
+                  const fields: [*Decl],
+                  strict:       bool,
+                  why:          NullWhy,
+                  at:           SourceRange) {
+        for var i: usize = 0; !self.env.dead && i < places->size(); ++i {
+            var *q = &(*places)[i]
+            if strict {
+                null_env_weaken_under(&self.env, q, true, NullWhy::MutSelf, at)
+            } else {
+                self._lose(q, why, at)
+            }
+
+            self._unbind(
+                null_place_in(*q, fields),
+                false,
+                if (strict) => (NullWhy::MutSelf) else => why,
+                at,
+                NullBy::Maybe,
+            )
+        }
+    }
+
     /// `place` (null_loose_place) is written at `at`: the binders matched in
     /// what that may change end. `assign`: it takes a new value, which leaves
-    /// what a pointer in it pointed at as it was.
-    priv fn _unbind(self, const place: [*Decl], assign: bool, why: NullWhy, at: SourceRange) {
+    /// what a pointer in it pointed at as it was. `by`: how it is known.
+    priv fn _unbind(self,
+                    const place: [*Decl],
+                    assign:      bool,
+                    why:         NullWhy,
+                    at:          SourceRange,
+                    by:          NullBy = NullBy::Name) {
         if self.env.dead || place.size() == 0 || !self._matches {
             return
         }
 
+        var q = place.copy()
+        if self._element != &null {
+            q.push(unwrap!(self._element))
+        }
+
         for var i: usize = 0; i < self.env.facts.size(); ++i {
             var *f = &self.env.facts[i]
-            if null_fact_binds(f) && null_binder_hit(null_fact_place(*f), place, assign) {
+            if by == NullBy::Maybe && f->via || by == NullBy::Aim && !f->via {
+                continue
+            }
+
+            if null_fact_binds(f) && null_binder_hit(null_fact_place(*f), q, assign) {
                 self._end(f, why, at)
             }
         }
@@ -3985,9 +4275,13 @@ pub class NullnessFlow {
 
     /// A new value of the variable or field `d` frees what the old one (or an
     /// element of it) pointed at: a class with an `op ->` and a destructor.
-    priv fn _frees(self, d: *Decl) -> bool {
+    priv fn _frees(self, x: *Expr?) -> bool {
+        if x == &null {
+            return false
+        }
+
         var *tu = unwrap!(self.tu)
-        var *t? = null_flow_through_nullable(null_scan_decl_type(d))
+        var *t? = null_flow_through_nullable(peel_ref(x->type_))
         var *e? = tu->container_elem(t)
         while e != &null {
             t = null_flow_through_nullable(e)
@@ -4020,6 +4314,7 @@ pub class NullnessFlow {
             return
         }
 
+        self._repointed(place)
         var esc = NullEscape{}
         esc.node  = n
         esc.place = place
@@ -4085,12 +4380,14 @@ pub class NullnessFlow {
             && isa<Expressions::UnaryOperatorExpr>(x)
             && cast<Expressions::UnaryOperatorExpr>(x)->op_token.kind == TokenKind::OpAmp
         self._unbind(
-            if (amp) => (null_loose_place(cast<Expressions::UnaryOperatorExpr>(unwrap!(x))->operand))
-            else => null_loose_pointee(x),
+            if (amp) => (null_loose_place(unwrap!(self.tu), cast<Expressions::UnaryOperatorExpr>(unwrap!(x))->operand))
+            else => null_loose_pointee(unwrap!(self.tu), x),
             false,
             NullWhy::Passed,
             unwrap!(arg)->range,
         )
+
+        self._unbind(self._aim(x), false, NullWhy::Passed, unwrap!(arg)->range, NullBy::Aim)
     }
 
     /// `arg` is given to the parameter `p` of `f` by a call, however the call
@@ -4173,7 +4470,14 @@ pub class NullnessFlow {
             return
         }
 
-        self._unbind(null_loose_receiver(callee), false, NullWhy::MutSelf, at)
+        self._unbind(null_loose_receiver(unwrap!(self.tu), callee), false, NullWhy::MutSelf, at)
+        self._unbind(
+            self._reached_by(unwrap!(callee), callee->steps.size() - 1),
+            false,
+            NullWhy::MutSelf,
+            at,
+            NullBy::Aim,
+        )
 
         var k = callee->steps.size()
         // `p->m()`: the receiver is what `p` points at; `(*p).m()` likewise.
@@ -4184,14 +4488,7 @@ pub class NullnessFlow {
                 return
             }
 
-            for var i: usize = 0; i < th.places.size(); ++i {
-                if inside {
-                    self.weaken_inside(&th.places[i], at)
-                } else {
-                    self.weaken(&th.places[i], NullWhy::Through, at)
-                }
-            }
-
+            self._land(&th.places, [], inside, NullWhy::Through, at)
             return
         }
 
@@ -4276,7 +4573,23 @@ pub class NullnessFlow {
     /// The form of `s`, a receiver, is settled: what it calls runs before the
     /// arguments, which are typed by then.
     fn receiver_settled(self, s: *Expressions::SubscriptExpr) {
+        self._element = self._handed_out(s)
         self._ran_first(s->base, s->resolved_op, s->range)
+        self._element = &null
+    }
+
+    /// The element `s` names with a literal, else null: a list's `op []` lets
+    /// its caller write that one alone.
+    priv fn _handed_out(self, s: *Expressions::SubscriptExpr) -> *Decl? {
+        var *d? = null_list_element(unwrap!(self.tu), s)
+        return if (isa_and_present<FieldDecl>(d)) => d else => &null
+    }
+
+    /// implied_call of the `op []` of `s`.
+    fn subscripted(self, s: *Expressions::SubscriptExpr) {
+        self._element = self._handed_out(s)
+        self.implied_call(s->resolved_op, s->base, s->range)
+        self._element = &null
     }
 
     /// implied_call, for a call at `at` that typing resolves late: a value read
@@ -4330,7 +4643,7 @@ pub class NullnessFlow {
 
         var place: [*Decl]
         if !null_scan_const_method(f) {
-            place = null_loose_place(e)
+            place = null_loose_place(unwrap!(self.tu), e)
         }
 
         for var i: usize = 0; i < self.env.facts.size(); ++i {
@@ -4509,8 +4822,9 @@ pub class NullnessFlow {
     /// The places `scrutinee` is read from: the one it names, by the pointer
     /// where it names one, and for a binder of an enclosing match, what that one
     /// was matched in. None for a value the match copies (match_in_place), which
-    /// nothing else can write.
-    priv fn _matched_in(self, scrutinee: *Expr?) -> [[*Decl]] {
+    /// nothing else can write. With `via`, instead what the pointers it goes
+    /// through point at, where that was certain as its match began.
+    priv fn _matched_in(self, scrutinee: *Expr?, via: bool) -> [[*Decl]] {
         var out: [[*Decl]]
         var *x?            = null_flow_strip_parens(scrutinee)
         if x == &null {
@@ -4520,7 +4834,7 @@ pub class NullnessFlow {
         if isa<TupleLiteralExpr>(x) { // read element by element, never built.
             var *t = cast<TupleLiteralExpr>(x)
             for var i: usize = 0; i < t->elements.size(); ++i {
-                var one = self._matched_in(t->elements[i])
+                var one = self._matched_in(t->elements[i], via)
                 null_places_union(&out, &one)
             }
 
@@ -4529,7 +4843,7 @@ pub class NullnessFlow {
 
         // A nullable is matched as its inner type, once `null` is answered.
         var *vt?  = null_flow_through_nullable(peel_ref(x->type_))
-        var place = null_loose_place(x)
+        var place = null_loose_place(unwrap!(self.tu), x)
         if place.size() == 0 || !match_in_place(unwrap!(x), vt) {
             return out
         }
@@ -4537,37 +4851,67 @@ pub class NullnessFlow {
         if self._bound.count(place[0] as usize as u64) != 0 {
             for var i: usize = 0; i < self.env.facts.size(); ++i {
                 var *f = &self.env.facts[i]
-                if !null_fact_binds(f) || f->place[f->place.size() - 1] != place[0] {
+                if !null_fact_binds(f)
+                    || f->via != via
+                    || f->place[f->place.size() - 1] != place[0] {
                     continue
                 }
 
                 var under = null_fact_place(*f)
                 for var j: usize = 1; j < place.size(); ++j {
-                    under.push(place[j])
+                    under.push(
+                        if (place[j] == place[0]) => under[0] else => place[j],
+                    )
                 }
 
                 out.push(under)
             }
         }
 
-        if !null_fixed_place(place) {
+        if via {
+            place = self._aim_of(unwrap!(x))
+        }
+
+        if place.size() > 0 && !null_fixed_place(place) {
             out.push(place)
         }
 
         return out
     }
 
+    /// What the pointers in `x`, a scrutinee, point at (_certain), as it was the
+    /// first time this was asked: its match begins there. Empty for a place no
+    /// pointer leads to.
+    priv fn _aim_of(self, x: *Expr) -> [*Decl] {
+        var it = self._aims.find(x as usize as u64)
+        if it != self._aims.end() {
+            return self._aim_list[((it->second) as usize)].copy()
+        }
+
+        var out: [*Decl]
+        if null_place_of(x).size() == 0 {
+            out = self._certain(x)
+        }
+
+        self._aims[x as usize as u64] = (self._aim_list.size() as u64)
+        self._aim_list.push(out.copy())
+        return out
+    }
+
     /// The facts that say whether a guard wrote what `scrutinee` names, each
     /// NonNull: one for each place it is read from and, of a record, one for
     /// each field, as a struct pattern may bind another field than the guard
-    /// wrote. Each is that of a binder no arm has, the place's own root.
-    priv fn _marks(self, scrutinee: *Expr?) -> [NullFact] {
+    /// wrote, as deep as the patterns of `cases` go. Each is that of a binder
+    /// no arm has, the place's own root.
+    priv fn _marks(self,
+                   scrutinee: *Expr?,
+                   cases:     *FrozenList<Statements::MatchCase>) -> [NullFact] {
         var out: [NullFact]
         var *x?             = null_flow_strip_parens(scrutinee)
         if x != &null && isa<TupleLiteralExpr>(x) {
             var *t = cast<TupleLiteralExpr>(x)
             for var i: usize = 0; i < t->elements.size(); ++i {
-                var one = self._marks(t->elements[i])
+                var one = self._marks(t->elements[i], cases)
                 for var j: usize = 0; j < one.size(); ++j {
                     out.push(one[j])
                 }
@@ -4576,33 +4920,62 @@ pub class NullnessFlow {
             return out
         }
 
-        var from = self._matched_in(scrutinee)
+        var from = self._matched_in(scrutinee, true)
+        var vias = from.size()
+        var own  = self._matched_in(scrutinee, false)
+        for var i: usize = 0; i < own.size(); ++i {
+            from.push(own[i].copy())
+        }
+
         if from.size() == 0 {
             return out
         }
 
-        // An instance's own declaration lists no fields.
-        var *rd? = unwrap!(self.tu)->pattern_of(
-            unwrap!(self.tu)->record_decl(
-                null_flow_through_nullable(peel_ref(unwrap!(x)->type_)),
-            ),
-        )
-
-        var fields: [*FieldDecl]
-        if isa_and_present<StructDecl>(rd) || isa_and_present<ClassDecl>(rd) {
-            fields = PatternSpace(self.sc).instance_fields(rd)
-        }
-
-        for var i: usize = 0; i < from.size(); ++i {
-            out.push(self._binding(from[i], from[i][0], Nullness::NonNull))
-            for var j: usize = 0; j < fields.size(); ++j {
-                var under = from[i].copy()
-                under.push(fields[j])
-                out.push(self._binding(under, from[i][0], Nullness::NonNull))
+        var deep: usize = 0
+        for var i: usize = 0; i < cases->size(); ++i {
+            var *mc = cases->get(i)
+            for var j: usize = 0; j < mc->patterns.size(); ++j {
+                var one = null_pattern_depth(mc->patterns[j])
+                if one > deep {
+                    deep = one
+                }
             }
         }
 
+        for var i: usize = 0; i < from.size(); ++i {
+            self._mark(from[i], unwrap!(x)->type_, deep, i < vias, &out)
+        }
+
         return out
+    }
+
+    /// _marks of the place `at`, of type `t`, and of its fields, `deep` levels.
+    priv fn _mark(self, const at: [*Decl], t: *Type?, deep: usize, via: bool, out: *[NullFact]) {
+        out->push(self._binding(at, at[0], Nullness::NonNull, via))
+        var *rt? = null_flow_through_nullable(peel_ref(t))
+        // An instance's own declaration lists no fields.
+        var *rd? = unwrap!(self.tu)->pattern_of(unwrap!(self.tu)->record_decl(rt))
+        if deep == 0 || !isa_and_present<StructDecl>(rd) && !isa_and_present<ClassDecl>(rd) {
+            return
+        }
+
+        var fields = PatternSpace(self.sc).instance_fields(rd)
+        for var i: usize = 0; i < fields.size(); ++i {
+            var *ft?  = fields[i]->type_
+            var under = at.copy()
+            under.push(fields[i])
+            self._mark(
+                under,
+                if (ft != &null) => (Substitution(self.sc).member_through(
+                    rt,
+                    ft->canonical,
+                ))
+                else => &null,
+                deep - 1,
+                via,
+                out,
+            )
+        }
     }
 
     /// The state `entry` that the arms of a match on `scrutinee` start from:
@@ -4622,7 +4995,7 @@ pub class NullnessFlow {
             return
         }
 
-        var marks = self._marks(scrutinee)
+        var marks = self._marks(scrutinee, cases)
         for var i: usize = 0; i < marks.size(); ++i {
             var k = null_env_find_same(entry, &marks[i])
             if k < 0 && !guarded {
@@ -4633,6 +5006,8 @@ pub class NullnessFlow {
                 self._wiped.push(entry->facts[k as usize])
             }
 
+            // One matched by its name as well is followed as that.
+            marks[i].via = marks[i].via && (k < 0 || entry->facts[k as usize].via)
             null_env_put(entry, marks[i])
             self._matches = true
         }
@@ -4653,9 +5028,12 @@ pub class NullnessFlow {
 
     /// The guard that left `ran` may have written what `scrutinee` names: the
     /// binders bound next (bind_arm) are of an arm reached after it.
-    fn guard_wrote(self, scrutinee: *Expr?, ran: *NullEnv) -> bool {
+    fn guard_wrote(self,
+                   scrutinee: *Expr?,
+                   cases:     *FrozenList<Statements::MatchCase>,
+                   ran:       *NullEnv) -> bool {
         var wrote = false
-        var marks = self._marks(scrutinee)
+        var marks = self._marks(scrutinee, cases)
         for var i: usize = 0; i < marks.size(); ++i {
             var k = null_env_find_same(ran, &marks[i])
             if k < 0 || ran->facts[k as usize].state != Nullness::Maybe {
@@ -4670,10 +5048,15 @@ pub class NullnessFlow {
     }
 
     /// The fact of the binder `d` in the place `from`.
-    priv fn _binding(self, const from: [*Decl], d: *Decl, state: Nullness) -> NullFact {
+    priv fn _binding(self,
+                     const from: [*Decl],
+                     d:          *Decl,
+                     state:      Nullness,
+                     via:        bool     = false) -> NullFact {
         var place = from.copy()
         place.push(d)
         var f = NullFact{}
+        f.via    = via
         f.place  = self._kept(place)
         f.state  = state
         f.global = self._shared(from[0])
@@ -4730,18 +5113,20 @@ pub class NullnessFlow {
     }
 
     /// What the guards before this arm did (_marks) to the part of `from` that
-    /// `path` starts in.
+    /// `path` leads to, as far as there is a mark along it.
     priv fn _left_by_guards(self, const from: [*Decl], const path: [*Decl]) -> NullFact {
-        var left = self._binding(from, from[0], Nullness::NonNull)
-        var k    = null_env_find_same(&self.env, &left)
-        if path.size() > 0 {
-            var under = from.copy()
-            under.push(path[0])
+        var left  = self._binding(from, from[0], Nullness::NonNull)
+        var k     = null_env_find_same(&self.env, &left)
+        var under = from.copy()
+        for var i: usize = 0; i < path.size(); ++i {
+            under.push(path[i])
             var part = self._binding(under, from[0], Nullness::NonNull)
             var own  = null_env_find_same(&self.env, &part)
-            if own >= 0 {
-                k = own
+            if own < 0 {
+                break
             }
+
+            k = own
         }
 
         return if (k >= 0) => self.env.facts[k as usize] else => left
@@ -4796,22 +5181,47 @@ pub class NullnessFlow {
             }
         }
 
+        if isa<TupleDestructurePattern>(p) {
+            var *tp = cast<TupleDestructurePattern>(p)
+            var *rd? = dyn_cast_if_present<StructDecl>(
+                self.sc->tuple_pattern(tp->elements.size()),
+            )
+
+            if rd != &null {
+                for var i: usize = 0; i < tp->elements.size(); ++i {
+                    var under = path.copy()
+                    under.push(rd->fields[i])
+                    self._bind_pattern(tp->elements[i], scrutinee, mc, under)
+                }
+
+                return
+            }
+        }
+
         var scan = NullBinderScan()
         scan.scan(p)
-        if scan.found.size() == 0 {
+        if x == &null || scan.found.size() == 0 {
             return
         }
 
-        var from = self._matched_in(scrutinee)
+        self._bind_in(scan.found, unwrap!(x), mc, path, true)
+        self._bind_in(scan.found, unwrap!(x), mc, path, false)
+    }
+
+    /// The binders `found` of a pattern of `mc` get their facts in each place
+    /// `x` is matched in (_matched_in, `via` and all), under `path`.
+    priv fn _bind_in(self,
+                     const found: [*VariableDecl],
+                     x:           *Expr,
+                     mc:          *Statements::MatchCase,
+                     const path:  [*Decl],
+                     via:         bool) {
+        var from = self._matched_in(x, via)
         for var i: usize = 0; i < from.size(); ++i {
             var left = self._left_by_guards(from[i], path)
-            var at   = from[i].copy()
-            for var j: usize = 0; j < path.size(); ++j {
-                at.push(path[j])
-            }
-
-            for var j: usize = 0; j < scan.found.size(); ++j {
-                var *vd = scan.found[j]
+            var at   = null_place_in(from[i], path)
+            for var j: usize = 0; j < found.size(); ++j {
+                var *vd = found[j]
                 if binder_sizeless(unwrap!(self.tu), vd)
                     || left.state == Nullness::NonNull
                         && !binder_in_place(unwrap!(self.tu), mc, vd)
@@ -4819,7 +5229,7 @@ pub class NullnessFlow {
                     continue
                 }
 
-                var f = self._binding(at, vd, left.state)
+                var f = self._binding(at, vd, left.state, via)
                 f.why   = left.why
                 f.at    = left.at
                 f.guard = left.state == Nullness::Maybe
@@ -4827,7 +5237,7 @@ pub class NullnessFlow {
                 self._matches = true
                 if self._bound.count(vd as usize as u64) == 0 {
                     self._bound[vd as usize as u64] = self._bound_to.size() as u64
-                    self._bound_to.push(unwrap!(x))
+                    self._bound_to.push(x)
                 }
             }
         }
@@ -4906,7 +5316,7 @@ pub class NullnessFlow {
     /// binder that scrutinee names, or what a pointer in it points at.
     priv fn _matched_name(self, vd: *VariableDecl, const place: [*Decl]) -> string {
         var *e = self._bound_to[(self._bound.lookup(vd as usize as u64)) as usize]
-        var n   = null_loose_place(e).size()
+        var n   = null_loose_place(unwrap!(self.tu), e).size()
         var *d? = null_root_decl(e)
         while d != &null && d != place[0] && self._bound.count(d as usize as u64) != 0 {
             e = self._bound_to[(self._bound.lookup(d as usize as u64)) as usize]
@@ -4920,10 +5330,19 @@ pub class NullnessFlow {
         }
 
         for var i = n; i < place.size(); ++i { // under a record pattern.
-            s += f".{unwrap!(self.tu)->decl_name(place[i])}"
+            s += f".{self._part_name(place[i])}"
         }
 
         return s
+    }
+
+    /// The field `d` as a chain names it: an element of a tuple by its number.
+    priv fn _part_name(self, d: *Decl) -> string {
+        if null_element_arity(d) > 0 {
+            return f"{cast<FieldDecl>(d)->index}"
+        }
+
+        return unwrap!(self.tu)->decl_name(d)
     }
 
     /// `x` reads the binder of `f` after the change `f` notes.
@@ -4969,8 +5388,17 @@ pub class NullnessFlow {
     priv fn _loose_name(self, const place: [*Decl]) -> string {
         var s = ""
         for var i: usize = 0; i < place.size(); ++i {
-            if i > 0 && place[i] == place[i - 1] {
+            if i > 0 && place[i] == place[0] {
                 s = f"(*{s})"
+                continue
+            }
+
+            if isa<StructDecl>(place[i]) { // some element (null_list_element).
+                continue
+            }
+
+            if i > 0 && null_element_arity(place[i]) == TUPLE_MAX_ARITY {
+                s += f"[{self._part_name(place[i])}]"
                 continue
             }
 
@@ -4978,7 +5406,7 @@ pub class NullnessFlow {
                 s += "."
             }
 
-            s += unwrap!(self.tu)->decl_name(place[i])
+            s += self._part_name(place[i])
         }
 
         return s
@@ -5069,6 +5497,7 @@ pub class NullnessFlow {
 
     priv fn _escape_set(self, node: *Expr, const set: [[*Decl]], at: SourceRange) {
         for var i: usize = 0; i < set.size(); ++i {
+            self._repointed(set[i])
             var esc = NullEscape{}
             esc.node  = node
             esc.place = (set)[i].copy()
@@ -5141,6 +5570,7 @@ pub class NullnessFlow {
 
         var set = self.carry_of(value)
         if set.size() == 0 {
+            self._repointed([d])
             return
         }
 
@@ -5159,6 +5589,161 @@ pub class NullnessFlow {
         }
 
         null_places_union(&self._carriers[k as usize].places, &set)
+        if !self._points_at_all(value) {
+            self._repointed([d])
+        }
+    }
+
+    /// The pointer `value` points at all of each place carry_of() gives for
+    /// it: `&place`, or a carrier that does.
+    priv fn _points_at_all(self, value: *Expr?) -> bool {
+        var *x? = null_flow_strip_parens(value)
+        if isa_and_present<NamedIdentExpr>(x) {
+            return !self._inside(cast<NamedIdentExpr>(unwrap!(x))->resolved_decl)
+        }
+
+        return isa_and_present<Expressions::UnaryOperatorExpr>(x)
+            && null_place_of(
+                cast<Expressions::UnaryOperatorExpr>(unwrap!(x))->operand,
+            ).size() > 0
+    }
+
+    /// The local at `place` may be given any pointer: a carrier there may
+    /// point at a part of what it carries from here on.
+    priv fn _repointed(self, const place: [*Decl]) {
+        if place.size() != 1 {
+            return
+        }
+
+        var k = null_carrier_find(self._carriers, place[0])
+        if k >= 0 {
+            self._carriers[k as usize].inside = true
+        }
+    }
+
+    /// The carrier `d` may point at a part of what it carries.
+    priv fn _inside(self, d: *Decl?) -> bool {
+        var k = null_carrier_find(self._carriers, d)
+        return k >= 0 && self._carriers[k as usize].inside
+    }
+
+    /// The place the pointer `p` points at all of here, where that is certain
+    /// (NullFact::to), or an empty one.
+    priv fn _aim(self, p: *Expr?) -> [*Decl] {
+        var *x? = null_flow_strip_parens(p)
+        if isa_and_present<Expressions::UnwrapExpr>(x) {
+            return self._aim(cast<Expressions::UnwrapExpr>(unwrap!(x))->operand)
+        }
+
+        if isa_and_present<Expressions::UnaryOperatorExpr>(x) {
+            var *u = cast<Expressions::UnaryOperatorExpr>(unwrap!(x))
+            if u->is_prefix() && u->op_token.kind == TokenKind::OpAmp && u->resolved_op == &null {
+                return self._certain(u->operand)
+            }
+        }
+
+        return self._aim_at(self._certain(x))
+    }
+
+    /// _aim() of the pointer at `place`.
+    priv fn _aim_at(self, const place: [*Decl]) -> [*Decl] {
+        if self.env.dead || place.size() == 0 {
+            return []
+        }
+
+        var at = place.copy()
+        var i  = null_env_find(&self.env, &at)
+        if i < 0 || self.env.facts[i as usize].state != Nullness::NonNull {
+            return []
+        }
+
+        return null_unkept(const &self.env.facts[i as usize].to)
+    }
+
+    /// The place `e` names, as null_place_of, but through each pointer it is
+    /// certain where that points (_aim). Empty where one is not, and for an
+    /// element.
+    priv fn _certain(self, e: *Expr?) -> [*Decl] {
+        var out = null_place_of(e)
+        var *x? = null_flow_strip_parens(e)
+        if out.size() > 0 || x == &null {
+            return out
+        }
+
+        if isa<Expressions::UnwrapExpr>(x) {
+            return self._certain(cast<Expressions::UnwrapExpr>(x)->operand)
+        }
+
+        if isa<Expressions::UnaryOperatorExpr>(x) {
+            var *u = cast<Expressions::UnaryOperatorExpr>(x)
+            if u->is_prefix() && u->op_token.kind == TokenKind::OpStar && u->resolved_op == &null {
+                return self._aim(u->operand)
+            }
+        }
+
+        if isa<ChainExpr>(x) {
+            var *c = cast<ChainExpr>(x)
+            return self._reached_by(c, c->steps.size())
+        }
+
+        return out
+    }
+
+    /// _certain() of what step `n` of `c` is taken on, or of all of `c` when
+    /// `n` is past its last step.
+    priv fn _reached_by(self, c: *ChainExpr, n: usize) -> [*Decl] {
+        var out: [*Decl]
+        for var i: usize = 0; i <= n; ++i {
+            if i == n && n == c->steps.size() {
+                break
+            }
+
+            var *st = c->steps.get(i)
+            if st->access_kind == ChainExpr::AccessKind::Arrow {
+                out = if (i == 0) => (self._aim(c->base)) else => self._aim_at(out)
+            } else if st->access_kind != ChainExpr::AccessKind::Dot {
+                return []
+            } else if i == 0 {
+                out = self._certain(c->base)
+            }
+
+            if i == n || out.size() == 0 {
+                return out
+            }
+
+            var *d? = st->resolved_decl
+            if st->is_operator()
+                || d == &null
+                || !isa<FieldDecl>(d)
+                || cast<FieldDecl>(d)->is_static() {
+                return []
+            }
+
+            out.push(unwrap!(d))
+        }
+
+        return out
+    }
+
+    /// What the pointer at `place` points at once it is given `value` (_aim).
+    /// Not followed for one that code out of sight may give another value: a
+    /// global's, a captured one's, one in the caller's reach.
+    priv fn _given_aim(self, const place: [*Decl], value: *Expr?) -> [*Decl] {
+        var *t? = null_flow_through_nullable(self._place_type(place))
+        if t == &null
+            || !isa<PointerType>(t)
+            || self._shared(place[0])
+            || null_shared_with_caller(place[0]) {
+            return []
+        }
+
+        for var i: usize = 0; i < place.size(); ++i {
+            if null_union_member(place[i]) { // a write to another member is one to it.
+                return []
+            }
+        }
+
+        return self._aim(value)
     }
 
     /// Where a write to `target` lands, when `target` is no place.
@@ -5228,12 +5813,15 @@ pub class NullnessFlow {
     /// `target`, no place, is written (`strict`: only its fields, by a
     /// mutable `self`): what it is reached through may be changed.
     priv fn _write_via(self, target: *Expr?, strict: bool, at: SourceRange, assign: bool = false) {
-        var loose = null_loose_place(target)
+        var loose  = null_loose_place(unwrap!(self.tu), target)
+        var leaves = assign && !self._frees(target)
+        self._unbind(loose, leaves, NullWhy::Passed, at)
         self._unbind(
-            loose,
-            assign && loose.size() > 0 && !self._frees(loose[loose.size() - 1]),
+            self._certain(target),
+            leaves,
             NullWhy::Passed,
             at,
+            NullBy::Aim,
         )
 
         var th = self._through(target)
@@ -5242,14 +5830,12 @@ pub class NullnessFlow {
             return
         }
 
-        for var i: usize = 0; i < th.places.size(); ++i {
-            var q = th.places[i].copy()
-            if strict {
-                self.weaken_inside(&q, at)
-            } else {
-                self.weaken(&q, NullWhy::Through, at)
-            }
+        var fields = null_fields_behind(unwrap!(self.tu), target)
+        if fields.size() > 0 && self._inside(loose[0]) {
+            fields = []
         }
+
+        self._land(&th.places, fields, strict, NullWhy::Through, at)
     }
 
     /// The call through `callee`, a function value, ran: a closure that
@@ -5266,14 +5852,12 @@ pub class NullnessFlow {
         }
 
         self.unescape(x)
-        for var i: usize = 0; i < set.size(); ++i {
-            self.weaken(&set[i], NullWhy::Aliased, at)
-        }
+        self._land(&set, [], false, NullWhy::Aliased, at)
     }
 
     /// `lhs` is written in place (`a += b`, `++a`): a place keeps what it
-    /// holds (a narrowed one is written through its value); anything else
-    /// is a write the analysis cannot place.
+    /// holds (a narrowed one is written through its value), but a pointer
+    /// moves; anything else is a write the analysis cannot place.
     fn modified(self, lhs: *Expr?) {
         if lhs == &null {
             return
@@ -5284,6 +5868,10 @@ pub class NullnessFlow {
             self._write_via(lhs, false, lhs->range)
         } else {
             self._unbind(place, false, NullWhy::Assigned, lhs->range)
+            var i = null_env_find(&self.env, &place)
+            if i >= 0 {
+                self.env.facts[i as usize].to.truncate(0)
+            }
         }
     }
 
@@ -5325,7 +5913,13 @@ pub class NullnessFlow {
             )
 
             if !yields && !e->yielded {
-                self._unbind(e->place, false, NullWhy::Escaped, e->at)
+                self._unbind(
+                    e->place,
+                    false,
+                    NullWhy::Escaped,
+                    e->at,
+                    NullBy::Maybe,
+                )
             }
         }
 
@@ -5342,7 +5936,7 @@ pub class NullnessFlow {
             }
 
             if null_fact_binds(f) {
-                if !yields {
+                if !yields && !f->via {
                     self._end(f, NullWhy::None, SourceRange())
                 }
 
@@ -5369,7 +5963,10 @@ pub class NullnessFlow {
             }
 
             if null_fact_binds(f) {
-                self._end(f, NullWhy::Called, at)
+                if !f->via {
+                    self._end(f, NullWhy::Called, at)
+                }
+
                 continue
             }
 
@@ -5429,27 +6026,53 @@ pub class NullnessFlow {
         // `var p = &x`, `var clear = fn ()|*x| { ... }`: a carrier (3.7).
         self._carry_into(v, v->init, unwrap!(v->type_)->canonical)
 
-        if !null_flow_type_is_nullable(unwrap!(v->type_)->canonical) {
-            return
-        }
-
         if null_flow_is_global(v) {
             return
         }
 
-        var f = NullFact{}
-        if v->init == &null {
+        var place: [*Decl]
+        place.push(v)
+        if v->init != &null {
+            self._give(
+                &place,
+                unwrap!(v->init),
+                null_flow_type_is_nullable(unwrap!(v->type_)->canonical),
+                v->range,
+            )
+        } else if null_flow_type_is_nullable(unwrap!(v->type_)->canonical) {
+            var f = NullFact{}
             f.state = Nullness::Null
             f.why   = NullWhy::Assigned
             f.at    = v->range
-        } else {
-            f = self.value_state(v->init, v->range)
+            f.place = self._kept(place)
+            self._set(f, &place)
+        }
+    }
+
+    /// `place` holds the value `rhs` from here (`nullable`: it is a `T?`).
+    priv fn _give(self, place: *[*Decl], rhs: *Expr, nullable: bool, at: SourceRange) {
+        var f = NullFact{}
+        if nullable {
+            f = self.value_state(rhs, at)
         }
 
-        var place: [*Decl]
-        place.push(v)
-        f.place = self._kept(place)
-        self._set(f, &place)
+        // A pointer that may be null stays so, wherever it points.
+        var to = self._given_aim(*place, rhs)
+        if to.size() > 0 && (!nullable || f.state == Nullness::NonNull) {
+            f.state = Nullness::NonNull
+            f.why   = NullWhy::Assigned
+            f.at    = at
+            f.to    = self._kept(to)
+        } else if !nullable {
+            if !self.env.dead {
+                null_env_kill_under(&self.env, place)
+            }
+
+            return
+        }
+
+        f.place = self._kept(*place)
+        self._set(f, place)
     }
 
     /// `lhs = rhs`, typed. A nullable place takes `rhs`'s state; any place
@@ -5462,12 +6085,7 @@ pub class NullnessFlow {
         }
 
         if self._matches {
-            self._unbind(
-                place,
-                !self._frees(place[place.size() - 1]),
-                NullWhy::Assigned,
-                at,
-            )
+            self._unbind(place, !self._frees(lhs), NullWhy::Assigned, at)
         }
 
         // `q = p`: a local now also carries what the value does (3.7).
@@ -5476,16 +6094,12 @@ pub class NullnessFlow {
         }
 
         var *x? = null_flow_strip_parens(lhs)
-        if x != &null && null_flow_type_is_nullable(x->type_) {
-            var f = self.value_state(rhs, at)
-            f.place = self._kept(place)
-            self._set(f, &place)
-            return
-        }
-
-        if !self.env.dead {
-            null_env_kill_under(&self.env, &place)
-        }
+        self._give(
+            &place,
+            rhs,
+            x != &null && null_flow_type_is_nullable(x->type_),
+            at,
+        )
     }
 
     /// `f_in` is the fact of `place` from here.
@@ -5894,6 +6508,10 @@ pub class NullnessFlow {
             var i  = (*rows)[j]
             var *f = &env->facts[i]
             var fl = r->flags[j]
+            if fl != NULL_SCAN_KEPT {
+                f->to.truncate(0)
+            }
+
             if null_scan_kept(f->state, fl) {
                 lost.push(-1)
                 continue
@@ -6004,7 +6622,7 @@ pub class NullnessFlow {
             }
         }
 
-        if !live || self._blind == l->blind {
+        if !live || f->via || self._blind == l->blind {
             return false
         }
 

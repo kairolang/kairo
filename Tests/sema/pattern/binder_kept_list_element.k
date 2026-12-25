@@ -1,0 +1,98 @@
+// Two elements of a list named by different numbers do not meet: a binder matched in one
+// outlives a write to the other.
+
+import std::io::println
+
+enum State { Name { v: string }, Done }
+struct Reply { pub var status: i32; pub var body: State = State::Done }
+
+class Node {
+    pub var reply: Reply
+    pub var kids:  [Node]
+
+    fn Node(self, const s: string) {
+        self.reply = Reply { status: 1, body: State::Name { v: s.copy() } }
+    }
+}
+
+fn emptied(@inout s: State) -> bool {
+    s = State::Done
+    return true
+}
+
+fn in_the_arm(@inout n: Node) -> usize {
+    match n.kids[0].reply {
+        case Reply(_, .Name(const v)) {
+            n.kids[1].reply.body = State::Done
+            return v.size()
+        }
+        case _ { return 0 }
+    }
+}
+
+fn in_the_guard(@inout n: Node) -> usize {
+    match n.kids[0].reply.body {
+        case .Name(const v) where emptied(&n.kids[1].reply.body) {
+            return v.size()
+        }
+        case _ { return 0 }
+    }
+}
+
+fn all_of_the_other(@inout n: Node) -> usize {
+    match n.kids[0].reply.body {
+        case .Name(const v) {
+            n.kids[1] = Node("another")
+            return v.size()
+        }
+        case _ { return 0 }
+    }
+}
+
+fn of_an_array(@inout a: [State; 2]) -> usize {
+    match a[1] {
+        case .Name(const v) {
+            a[0] = State::Done
+            return v.size()
+        }
+        case _ { return 0 }
+    }
+}
+
+fn of_a_list_in_an_element(@inout n: Node) -> usize {
+    match n.kids[0].kids[0].reply.body {
+        case .Name(const v) {
+            n.kids[1].kids.clear()
+            n.kids[0].kids[1].reply.status = 2
+            return v.size()
+        }
+        case _ { return 0 }
+    }
+}
+
+fn tree() -> Node {
+    var n = Node("root")
+    for i in 0 as usize..2 {
+        n.kids.push(Node("first"))
+        n.kids[i].kids.push(Node("one"))
+        n.kids[i].kids.push(Node("two"))
+    }
+
+    return n
+}
+
+fn main() -> i32 {
+    var n = tree()
+    println(f"{in_the_arm(&n)} {in_the_guard(&n)} {all_of_the_other(&n)}")
+    var a: [State; 2] = [State::Name { v: "zero" }, State::Name { v: "eleven" }]
+    var m             = tree()
+    println(f"{of_an_array(&a)} {of_a_list_in_an_element(&m)}")
+    return 0
+}
+
+// --- lit wiring ---
+// RUN: rm -f %t.exe
+// RUN: %kairo %s -o %t.exe
+// RUN: %t.exe | %FileCheck %s
+// CHECK: 5 5 5
+// CHECK-NEXT: 6 3

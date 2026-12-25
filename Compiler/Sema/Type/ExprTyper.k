@@ -640,6 +640,9 @@ pub class ExprTyper
             0 // an earlier pass diagnosed.
         } else {
             t = self._dispatch(e, expected)
+            if t != &null && self.tu.is_never(t) {
+                self.flow.no_return()
+            }
         }
 
         self.finish(e, t)
@@ -834,7 +837,7 @@ pub class ExprTyper
                 var *st? = self.type_subscript(sn, expected)
                 // A receiver's form is not known yet (_settle_walk).
                 if sn->place_ctx != Expressions::PlaceCtx::Recv as u8 {
-                    self.flow.implied_call(sn->resolved_op, sn->base, e->range)
+                    self.flow.subscripted(sn)
                 }
 
                 return st
