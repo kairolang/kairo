@@ -1298,13 +1298,29 @@ pub class ForeignInstantiate {
     /// read a half-written link and called through null. Only the
     /// set lock, not `_mu`: nothing here allocates on the Kairo side, and
     /// taking the set lock alone keeps the `_mu`-then-set order intact.
-    pub static fn decl_purity(f: *Decl) -> u8 {
+    ///
+    /// `spec`, when not null, is the clang specialization the call selected
+    /// (CallExpr::cxx_spec) and `spec_set` its HeaderSet: the answer is that
+    /// function's. A template with no selected specialization answers 0. A
+    /// specialization is read only through `f`'s own set, whose release is
+    /// seen on `f`.
+    pub static fn decl_purity(f:        *Decl,
+                              spec:     unsafe *void = &null,
+                              spec_set: unsafe *void = &null) -> u8 {
         var unsafe *cd = decl_clang(f)
         if cd == &null {
             return 0
         }
 
         var unsafe *hs = unsafe (decl_origin_set(f) as unsafe *HeaderSet)
+        if spec != &null {
+            if unsafe (spec_set as unsafe *HeaderSet) != hs {
+                return 0
+            }
+
+            cd = spec
+        }
+
         if hs == &null {
             return clang_decl_purity(cd)
         }

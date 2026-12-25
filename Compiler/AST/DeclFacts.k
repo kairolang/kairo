@@ -2138,9 +2138,21 @@ pub fn union_first_default(f: *Declarations::FieldDecl) -> bool {
         return false
     }
 
-    var *t? = f->type_
-    var *c? = if (unwrap!(t)->canonical != &null) => (unwrap!(t)->canonical) else => t
-    c = canon_unqual(c)
+    return stores_default(f->type_)
+}
+
+/// A value of type `t` with no initializer starts as a stored zero, null or
+/// first variant, and no code runs for it: a scalar, a pointer, a nullable
+/// or a plain enum.
+pub fn stores_default(t: *Type?) -> bool {
+    if t == &null {
+        return false
+    }
+
+    var *c? = canon_unqual(
+        if (t->canonical != &null) => (t->canonical) else => t,
+    )
+
     if c == &null {
         return false
     }

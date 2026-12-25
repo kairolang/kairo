@@ -57,6 +57,7 @@ import AST::DeclFacts::{
     enum_without_zero,
     field_has_init,
     no_value_to_assume,
+    stores_default,
 }
 import AST::ExprFacts::init_fields
 import AST::Kind::TypeKind::TypeKind
@@ -222,6 +223,9 @@ pub class DefaultRuns {
     /// A C++ constructor that is not trivial runs, or the record nests too
     /// deep to follow.
     pub var unseen: bool = false
+    /// A part whose default none of the rules here covers: a payload enum, a
+    /// type parameter's type, a record with no body to read.
+    pub var unknown: bool = false
 
     pub fn DefaultRuns(self) { }
 
@@ -3306,10 +3310,13 @@ pub class Substitution {
     /// Adds to `out` what a value of type `t` built from nothing runs: the
     /// constructor `t` declares for it, or, through the implicit one, each
     /// field's initializer and what every base and every other field runs.
-    /// Nothing for a type whose default is a stored value.
+    /// Nothing for a type whose default is a stored value (stores_default);
+    /// `unknown` for one no rule here covers.
     pub fn add_default_runs(self, t: *Type?, out: *DefaultRuns, depth: u32 = 0) {
-        var *u? = canon_unqual(t)
+        // a declaration's type is as written, a node's is canonical
+        var *u? = self.tu.object_of(t)
         if u == &null {
+            out->unknown = true
             return
         }
 
@@ -3328,6 +3335,10 @@ pub class Substitution {
         if (!isa_and_present<ClassDecl>(d))
             && (!isa_and_present<StructDecl>(d))
             && !isa_and_present<UnionDecl>(d) {
+            if !stores_default(u) && as_lane(u) == &null && !self.tu.is_nullptr_t(u) {
+                out->unknown = true
+            }
+
             return
         }
 
@@ -3342,6 +3353,7 @@ pub class Substitution {
         }
 
         if rd == &null {
+            out->unknown = true
             return
         }
 

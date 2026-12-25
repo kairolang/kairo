@@ -37,7 +37,9 @@ pub fn clang_decl_purity(decl: unsafe *const void) -> u8 {
     var unsafe *d  = unsafe (decl as unsafe *const clang::Decl)
     var unsafe *ft = llvm::dyn_cast<clang::FunctionTemplateDecl>(d)
     if ft != &null {
-        d = ft->getTemplatedDecl()
+        // the template's own attributes say nothing of an explicit
+        // specialization, and the call may be of one
+        return 0
     }
 
     var unsafe *fd = llvm::dyn_cast_or_null<clang::FunctionDecl>(d)

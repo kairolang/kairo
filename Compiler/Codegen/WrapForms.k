@@ -53,9 +53,10 @@ pub class WrapForms {
 
     /// `/` or `%` where the instance gives only one of `a` and `b` its type:
     /// `if constexpr (both are integers) { ... } else `, the integer arm
-    /// checked as int_arm checks two of one type. It computes in the type
-    /// C++ gives the pair and returns the value, or, with `store`, writes it
-    /// to `a` and returns that place.
+    /// checked as int_arm checks two of one type. It computes in the type of
+    /// both when that is one type, however narrow (`MIN / -1` wraps in it),
+    /// else in their common type, and returns the value, or, with `store`,
+    /// writes it to `a` and returns that place.
     pub static fn mixed_div(s:       *EmitSink,
                             at:      SourceRange,
                             k:       TokenKind,
@@ -68,7 +69,7 @@ pub class WrapForms {
         var tb = "__remove_cvref(decltype(" + b + "))"
         s->spell(
             at,
-            "if constexpr (__is_integral(" + ta + ") && __is_integral(" + tb + ")) { using " + tt + " = decltype(" + a + " / " + b + "); ",
+            "if constexpr (__is_integral(" + ta + ") && __is_integral(" + tb + ")) { using " + tt + " = __remove_cvref(decltype(true ? " + a + " : " + b + ")); ",
         )
 
         WrapForms::_unsigned(s, at, d)

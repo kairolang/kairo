@@ -2325,7 +2325,7 @@ pub class TypeUtil {
     /// `[T; N]` only: the one container that is still structural. Vector,
     /// HashSet and Slice are lang records; their element comes out of
     /// container_elem, off the record's arguments.
-    fn element_of(self, t: *Type?) -> *Type? {
+    pub fn element_of(self, t: *Type?) -> *Type? {
         var *u? = canon_unqual(t)
         if u == &null {
             return &null
