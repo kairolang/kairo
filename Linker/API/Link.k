@@ -910,7 +910,9 @@ pub class Link {
         var errs  = LinkDiag::error_count(msgs)
         var taken = Link::_files_taken(&run, coff, hide)
         if !taken.is_empty() {
-            LinkABI::check_taken(job, taken, &msgs)
+            // a failed link can leave an older file at the output's path
+            var image = if (run.ret == 0) => (job.output.copy()) else => ""
+            LinkABI::check_taken(job, image, taken, &msgs)
         } else if run.ret == 0 {
             // lld's words for the list are no interface. A program is not
             // refused on a guess; a test for each flavor of lld fails when

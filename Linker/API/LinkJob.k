@@ -26,6 +26,7 @@ ffi "c++" import "llvm/Support/Error.h"
 ffi "c++" import "llvm/Support/MemoryBuffer.h"
 ffi "c++" import "vector"
 
+import API::ArchiveWalk::walk_archive
 import Config::Linker::LinkerOptions
 import Config::Target::TargetOptions
 import std
@@ -297,6 +298,27 @@ pub class LinkJob {
                    else => LinkJob::_dll_exports(coff, ref.getBuffer(), names)
         }
 
+        var out: u64 = 0
+        LinkJob::each_global(
+            obj,
+            fn (name: llvm::StringRef, lacks: bool, open: bool)|*| {
+                if !lacks {
+                    *out |= LinkJob::bits_of(name, *names)
+                }
+            },
+        )
+
+        return out
+    }
+
+    /// Calls `take` with each name that the program or shared library `obj` shows
+    /// to other images, and with two facts of it. `lacks`: the image leaves it
+    /// undefined. `open`: the loader can bind the image's own uses of it to the
+    /// definition of another image, which it does for ELF's default visibility and
+    /// for a weak definition of Mach-O's.
+    pub static fn each_global(obj:  unsafe *llvm::object::ObjectFile,
+                              take: fn(llvm::StringRef, bool, bool)) {
+        var elf = llvm::dyn_cast<llvm::object::ELFObjectFileBase>(obj) != &null
         var it  = llvm::object::symbol_iterator(obj->symbol_begin())
         var end = llvm::object::symbol_iterator(obj->symbol_end())
         if elf {
@@ -311,7 +333,6 @@ pub class LinkJob {
             )
         }
 
-        var out: u64 = 0
         for ; it != end; ++it {
             var s = *it
             // one unreadable symbol is an unreadable table
@@ -327,13 +348,19 @@ pub class LinkJob {
                 continue
             }
 
-            if (flags.get() & (llvm::object::BasicSymbolRef::SF_Undefined as u32)) == 0
-                && (flags.get() & (llvm::object::BasicSymbolRef::SF_Global as u32)) != 0 {
-                out |= LinkJob::bits_of(word.get(), names)
+            var f = flags.get()
+            if (f & (llvm::object::BasicSymbolRef::SF_Global as u32)) == 0 {
+                continue
             }
-        }
 
-        return out
+            var open = if (elf) => (llvm::object::ELFSymbolRef(s).getOther() & 3) == 0 // STV_DEFAULT
+                       else => (f & (llvm::object::BasicSymbolRef::SF_Weak as u32)) != 0
+            take(
+                word.get(),
+                (f & (llvm::object::BasicSymbolRef::SF_Undefined as u32)) != 0,
+                open,
+            )
+        }
     }
 
     /// Bit i when the DLL `dll`, whose bytes are `buf`, exports `names[i]`. Not
@@ -450,5 +477,35 @@ pub class LinkJob {
         }
 
         return 0
+    }
+
+    /// Whether lld compiles code of the file at `path`: it is bitcode, or an
+    /// archive with a member that is. False for one that cannot be read.
+    pub static fn holds_bitcode(const path: string) -> bool {
+        var mb = llvm::MemoryBuffer::getFile( // IsText, RequiresNullTerminator
+            llvm::Twine(kairo::sref(path)),
+            false,
+            false,
+        )
+
+        if mb.getError().value() != 0 {
+            return false
+        }
+
+        var ref = mb.get()->getMemBufferRef()
+        var kind = (llvm::identify_magic(ref.getBuffer()) as llvm::file_magic::Impl)
+        var found = kind == llvm::file_magic::bitcode
+        if kind == llvm::file_magic::archive {
+            walk_archive(
+                ref,
+                fn (member: llvm::MemoryBufferRef) |*found| -> bool {
+                    var is = (llvm::identify_magic(member.getBuffer()) as llvm::file_magic::Impl)
+                    *found = is == llvm::file_magic::bitcode
+                    return !*found
+                },
+            )
+        }
+
+        return found
     }
 }

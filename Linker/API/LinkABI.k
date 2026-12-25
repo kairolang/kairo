@@ -49,6 +49,10 @@
 ///     number from one of a part without. Bit 8 holds for it when each of its
 ///     number records has it and it has no part without a number.
 ///
+///     A shared library may offer a C interface alone, whatever Kairo objects
+///     are inside it. It is compared when its Kairo code and the program's are
+///     mixed, which the names of the finished program tell (_add_mixed).
+///
 ///     An object with flag 1 linked with one with flag 2 (the same one too)
 ///     allocates around the program's allocator: refused, naming the object
 ///     to rebuild.
@@ -85,6 +89,7 @@ ffi "c++" import "Native/Types.hh" // sref
 ffi "c++" import "llvm/ADT/SmallString.h"
 ffi "c++" import "llvm/ADT/StringExtras.h"
 ffi "c++" import "llvm/ADT/StringRef.h"
+ffi "c++" import "llvm/ADT/StringSet.h"
 ffi "c++" import "llvm/ADT/Twine.h"
 ffi "c++" import "llvm/BinaryFormat/MachO.h"
 ffi "c++" import "llvm/BinaryFormat/Magic.h"
@@ -281,17 +286,20 @@ pub struct AllocNote {
 /// What one object, or one member of a static library, says of the Kairo ABI
 /// it was built for. An object `ld -r` made says it once per part.
 pub class AbiUnit {
-    pub var name:      string         ///< the path, or `lib.a(member)`
+    pub var name:      string ///< the path, or `lib.a(member)`
     pub var built:     bool   = false ///< this run compiled it (LinkJob::built)
-    pub var low:       u32    = 0     ///< the lowest number in it, 0 for none
-    pub var high:      u32    = 0     ///< the highest
-    pub var allocs:    usize  = 0     ///< global-allocator records
-    pub var numbered:  usize  = 0     ///< those a number record says go with it
+    pub var low:       u32    = 0 ///< the lowest number in it, 0 for none
+    pub var high:      u32    = 0 ///< the highest
+    pub var allocs:    usize  = 0 ///< global-allocator records
+    pub var numbered:  usize  = 0 ///< those a number record says go with it
     pub var old_cache: bool   = false ///< an object cache record with no number
     pub var damaged:   bool   = false ///< a record in the note's section is
     pub var no_oom:    bool   = false ///< a number record without ABI_FACT_OOM_SET
-    pub var member:    usize  = 0     ///< as AbiNote::member
+    pub var member:    usize  = 0 ///< as AbiNote::member
     pub var open:      bool   = false ///< as AbiNote::open
+    pub var shared:    bool   = false ///< a shared library, compared with the link's objects alone
+    pub var mixed:     bool   = true ///< false for one whose Kairo code runs apart from the program's (_add_mixed)
+    pub var notices:   bool   = false ///< it has the section of rt/mimalloc.c's licence text
 
     fn add(self, number: u32) {
         if self.low == 0 || number < self.low {
@@ -304,9 +312,13 @@ pub class AbiUnit {
     }
 
     /// Whether a compiler that writes no number built it, or a part of it.
-    /// Such a part shows as an allocator record no number goes with.
+    /// Such a part shows as an allocator record no number goes with. A linker
+    /// drops the records of a compiler that does not mark them as retained, and
+    /// leaves a shared library with the runtime's licence text alone.
     fn has_old(const self) -> bool {
-        return self.old_cache || self.allocs > self.numbered
+        return self.old_cache
+            || self.allocs > self.numbered
+            || (self.shared && self.notices && self.high == 0)
     }
 
     fn is_kairo(const self) -> bool {
@@ -321,9 +333,9 @@ pub struct AbiRecords {
     var of_k:   bool          = false ///< a number record says it is a .k's
     var notes:  [AbiNote]
     var allocs: [AllocNote]
-    var units:  [AbiUnit]             ///< the Kairo objects; a shared library is none
-    var taken:  [TakenMember]         ///< of the archives, C ones too
-    var files:  [string]              ///< the archives `taken` is from
+    var units:  [AbiUnit] ///< the Kairo objects, and the shared libraries _add_shared adds
+    var taken:  [TakenMember] ///< of the archives, C ones too
+    var files:  [string] ///< the archives `taken` is from
 }
 
 /// An archive's member that the linker's list has. Members of one name have the
@@ -403,8 +415,9 @@ pub class LinkABI {
     /// Before the link: an error in `msgs` when two objects that are in it for
     /// certain disagree (_judge). What an archive's members and the lazy
     /// objects say decides only when the linker takes them, which it alone
-    /// knows. Returns what such a disagreement is, else "": with one, the link
-    /// must list the files it takes, for check_taken.
+    /// knows, and what a shared library says when the program is mixed with it
+    /// (_add_mixed). Returns what such a disagreement is, else "": with one, the
+    /// link must list the files it takes, for check_taken.
     pub static fn check(const job: LinkJob, @inout msgs: [LinkMessage]) -> string {
         var sure    = AbiRecords{}
         var all     = AbiRecords{}
@@ -418,6 +431,10 @@ pub class LinkABI {
                 path,
                 *triple,
                 fn (ref: llvm::MemoryBufferRef, member: bool)|*| {
+                    if !member {
+                        LinkABI::_add_shared(*path, ref, &*all)
+                    }
+
                     if !LinkABI::_is_compared(*job, *path, ref) {
                         return
                     }
@@ -451,7 +468,11 @@ pub class LinkABI {
     /// two of the objects it took disagree. Only when those it took for certain
     /// agree, a warning when one that `list` leaves open does not (_is_open).
     /// `list` holds the linker's lines (Link::_files_taken) and is not empty.
-    static fn check_taken(const job: LinkJob, const list: [string], @inout msgs: [LinkMessage]) {
+    /// `image` is the file the link wrote, "" when it failed.
+    static fn check_taken(const job:   LinkJob,
+                          const image: string,
+                          const list:  [string],
+                          @inout msgs: [LinkMessage]) {
         var r      = AbiRecords{}
         var remaps = LinkABI::_remaps(job)
         for const *o in job.given_files() {
@@ -470,6 +491,10 @@ pub class LinkABI {
 
         for *n in r.notes {
             n->open = LinkABI::_is_open(r.taken, n->member, 2)
+        }
+
+        if !image.is_empty() {
+            LinkABI::_add_mixed(image, job.target->effective_triple, list, &r)
         }
 
         if !LinkABI::_judge(r, false, &msgs) {
@@ -914,15 +939,23 @@ pub class LinkABI {
     /// One Kairo ABI number in every Kairo object of the link; false with one
     /// error for the first object that breaks it. `units` are compared as
     /// neighbours, so the two named are as close in the link as they can be:
-    /// the program's own object rather than the library's.
+    /// the program's own object rather than the library's. The shared libraries
+    /// come after the objects, each beside the last object, when that one has a
+    /// number.
     priv static fn _check_number(const units: [AbiUnit],
                                  open:        bool,
                                  @inout msgs: [LinkMessage]) -> bool {
         var last = units.size() // the one before, of those that count
-        for var i: usize = 0; i < units.size(); ++i {
+        var n    = units.size()
+        for var at: usize = 0; at < 2 * n; ++at {
+            var i  = at % n
             var *u = &units[i]
-            if u->open && !open {
+            if u->shared != (at >= n) || !u->mixed || (u->open && !open) {
                 continue
+            }
+
+            if u->shared && (last == n || units[last].high == 0) {
+                break
             }
 
             var text = ""
@@ -932,7 +965,7 @@ pub class LinkABI {
                 text = f"{u->name} holds objects built for Kairo ABI {u->low} and for Kairo ABI {u->high}; rebuild them with one compiler"
             } else if u->high > 0 && u->has_old() {
                 text = f"{u->name} holds an object built by a Kairo compiler that records no ABI number and one for Kairo ABI {u->high}; rebuild them with one compiler"
-            } else if last < units.size() && units[last].high != u->high {
+            } else if last < n && units[last].high != u->high {
                 // the lower number is the older object; none is 0
                 var *p = &units[last]
                 text = if (p->high < u->high) => (LinkABI::_two_numbers(*p, *u))
@@ -944,7 +977,9 @@ pub class LinkABI {
                 return false
             }
 
-            last = i
+            if !u->shared {
+                last = i
+            }
         }
 
         return true
@@ -1007,7 +1042,7 @@ pub class LinkABI {
 
     /// Appends the records of each object in `path` to `r` (_is_compared). Of an
     /// archive's members and of a `lazy` object only those that `list` says the
-    /// linker took (_taken); an empty list has everything.
+    /// linker took (_taken); an empty list has everything, a shared library too.
     priv static fn _scan(const job:  LinkJob,
                          const path: string,
                          lazy:       bool,
@@ -1024,6 +1059,10 @@ pub class LinkABI {
             path,
             job.target->effective_triple,
             fn (ref: llvm::MemoryBufferRef, member: bool)|*| {
+                if !member && list->is_empty() {
+                    LinkABI::_add_shared(*path, ref, &*r)
+                }
+
                 if !LinkABI::_is_compared(*job, *path, ref) {
                     return
                 }
@@ -1272,8 +1311,7 @@ pub class LinkABI {
         if !llvm::isBitcode(buf.bytes_begin(), buf.bytes_end()) {
             LinkABI::_scan_records(path, buf, true, false, &r, &u)
             LinkABI::_scan_sections(path, ref, &r, &u)
-            // A shared library may offer a C interface alone, whatever
-            // Kairo objects are inside it: its numbers are not compared.
+            // the numbers of a shared library are _add_shared's
             if !LinkJob::is_shared(
                 llvm::identify_magic(buf) as llvm::file_magic::Impl,
             ) {
@@ -1357,6 +1395,183 @@ pub class LinkABI {
         r.units.push(u)
     }
 
+    /// Whether `ref` is a shared library whose names an image's symbol table
+    /// tells apart from its own. A DLL's are in the image's import table.
+    priv static fn _is_dylib(ref: llvm::MemoryBufferRef) -> bool {
+        var kind = llvm::identify_magic(ref.getBuffer()) as llvm::file_magic::Impl
+        return kind == llvm::file_magic::elf_shared_object
+            || kind == llvm::file_magic::macho_dynamically_linked_shared_lib
+    }
+
+    /// Adds what `ref`, the file at `path`, says of its numbers when it is a
+    /// shared library with Kairo code.
+    priv static fn _add_shared(const path: string,
+                               ref:        llvm::MemoryBufferRef,
+                               @inout r:   AbiRecords) {
+        if !LinkABI::_is_dylib(ref) {
+            return
+        }
+
+        var u    = AbiUnit{}
+        var rest = AbiRecords{}
+        u.shared = true
+        LinkABI::_scan_sections(path, ref, &rest, &u)
+        LinkABI::_add_unit(path, false, ref, &u, &r)
+    }
+
+    /// Adds the shared libraries in `list` to `r`, with whether the Kairo code of
+    /// each is mixed with that of `image`, the file the link wrote. `image` is
+    /// read only when the number of one of them differs.
+    priv static fn _add_mixed(const image:  string,
+                              const triple: string,
+                              const list:   [string],
+                              @inout r:     AbiRecords) {
+        var libs:  [string]                  // in the order the loader searches them
+        var before          = r.units.size()
+        r.built = false
+        for const *line in list {
+            LinkABI::_each_object(
+                *line,
+                triple,
+                fn (ref: llvm::MemoryBufferRef, member: bool)|*| {
+                    if !member && LinkABI::_is_dylib(ref) && !(**line in *libs) {
+                        libs->push((*line)->copy())
+                        LinkABI::_add_shared(**line, ref, &*r)
+                    }
+                },
+            )
+        }
+
+        var none: [LinkMessage]
+        if r.units.size() == before || LinkABI::_check_number(r.units, true, &none) {
+            return
+        }
+
+        var wants = llvm::StringSet<llvm::MallocAllocator>()
+        var shows = llvm::StringSet<llvm::MallocAllocator>()
+        LinkABI::_each_kairo_name(
+            image,
+            triple,
+            fn (name: llvm::StringRef, lacks: bool, open: bool)|*| {
+                if lacks {
+                    wants->insert(name)
+                } else if open {
+                    shows->insert(name)
+                }
+            },
+        )
+
+        for const *lib in libs {
+            var mixed = false
+            var own   = false
+            LinkABI::_each_kairo_name(
+                *lib,
+                triple,
+                fn (name: llvm::StringRef, lacks: bool, open: bool)|*| {
+                    if lacks {
+                        return
+                    }
+
+                    // the image takes the name from the first library that has it
+                    *mixed = wants->erase(name) || *mixed
+                    // the library's own uses of the name go to the image's, a copy
+                    // of the library's variable among them
+                    *mixed = *mixed || (open && shows->contains(name))
+                    *own   = *own || LinkABI::_is_library_name(name)
+                },
+            )
+
+            for *u in r.units {
+                if u->shared && u->name == *lib {
+                    // With no number, the marks are the runtime's, which a C++ library
+                    // on Kairo's heap has too. The code of namespace kairo that a Kairo
+                    // library carries tells it apart, unless it hides that code.
+                    u->mixed = mixed && (own || u->high > 0 || u->damaged)
+                }
+            }
+        }
+    }
+
+    /// LinkJob::each_global for the Kairo names of the image at `path`.
+    priv static fn _each_kairo_name(const path:   string,
+                                    const triple: string,
+                                    take:         fn(llvm::StringRef, bool, bool)) {
+        LinkABI::_each_object(
+            path,
+            triple,
+            fn (ref: llvm::MemoryBufferRef, member: bool)|*| {
+                LinkABI::_kairo_names(ref, *take)
+            },
+        )
+    }
+
+    /// _each_kairo_name of the image `ref`.
+    priv static fn _kairo_names(ref: llvm::MemoryBufferRef, take: fn(llvm::StringRef, bool, bool)) {
+        var of = llvm::object::ObjectFile::createObjectFile(ref)
+        if !(of as bool) {
+            llvm::consumeError(of.takeError())
+            return
+        }
+
+        var unsafe *obj = of.get().get()
+        LinkJob::each_global(
+            obj,
+            fn (name: llvm::StringRef, lacks: bool, open: bool)|*| {
+                if LinkABI::_is_kairo_name(name) {
+                    (*take)(name, lacks, open)
+                }
+            },
+        )
+    }
+
+    /// Whether `name`, a mangled one, is of namespace kairo: library code.
+    priv static fn _is_library_name(name: llvm::StringRef) -> bool {
+        return name.contains(kairo::sref("5kairo"))
+    }
+
+    /// Whether `name`, as an image's symbol table spells it, can be a Kairo
+    /// function's or variable's: a mangled name that is not the C++ runtime's.
+    /// One of C++ code reads the same.
+    priv static fn _is_kairo_name(name: llvm::StringRef) -> bool {
+        var s = name
+        if !s.consume_front(kairo::sref("__Z")) && !s.consume_front(kairo::sref("_Z")) {
+            return false
+        }
+
+        // operator new and delete
+        for const *word in ["nw", "na", "dl", "da"] {
+            if s.starts_with(kairo::sref(*word)) {
+                return false
+            }
+        }
+
+        if s.starts_with(kairo::sref("Th"))
+            || s.starts_with(kairo::sref("Tv"))
+            || s.starts_with(kairo::sref("Tc")) {
+            // a thunk: the offsets, then the function
+            s = s.ltrim(kairo::sref("Tchvnr0123456789_"))
+        } else if s.starts_with(kairo::sref("T")) || s.starts_with(kairo::sref("G")) {
+            // a vtable, type info or guard, then what it is of; the runtime has
+            // the type info of a builtin type and of a pointer to one
+            s = s.drop_front(2)
+            var of = s.ltrim(kairo::sref("PK"))
+            if of.starts_with(kairo::sref("D")) || (!of.empty() && llvm::isLower(of.front())) {
+                return false
+            }
+        }
+
+        // what is local to a function, a nested name and its qualifiers
+        s = s.ltrim(kairo::sref("Z"))
+        if s.consume_front(kairo::sref("N")) {
+            s = s.ltrim(kairo::sref("rVKRO"))
+        }
+
+        // std, its abbreviations among them
+        return !s.starts_with(kairo::sref("S"))
+            && !s.starts_with(kairo::sref("10__cxxabiv1"))
+            && !s.starts_with(kairo::sref("9__gnu_cxx"))
+    }
+
     /// What the native object `ref` says of itself: the note's section and the
     /// object cache's, one of each per part of an object `ld -r` made. Bytes
     /// that are no object (a linker script, an import library's member) say
@@ -1405,6 +1620,9 @@ pub class LinkABI {
                 continue
             }
 
+            u.notices = u.notices
+                || name.get() == kairo::sref(".kairo.notices")
+                || name.get() == kairo::sref("__kairo_notices")
             var note = LinkABI::_is_note_section(name.get())
                 || (pe && name.get() == kairo::sref(sec).take_front(8))
             if !note && !is_cache_record_section(name.get()) {

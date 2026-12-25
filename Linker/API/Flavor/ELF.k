@@ -302,7 +302,17 @@ pub class ELFArgs {
             argv.push("norelro")
         }
 
-        if o->now {
+        // The first call through a lazy PLT entry runs the loader's resolver,
+        // which saves the C convention's argument registers and no others: a
+        // caller of a `@preserve_most` function in an object of any compiler
+        // may keep a value in one. So a link for a loader that binds lazily
+        // says `-z now`; musl's never does, and a static link or an image has
+        // no loader. The user's `-z lazy` comes later on the line, and lld
+        // takes the last.
+        var lazy_loader = (shared || dyn_exe)
+            && o->image.is_empty()
+            && (tc.libc == "glibc" || tc.libc == "bsd")
+        if o->now || lazy_loader {
             argv.push("-z")
             argv.push("now")
         }

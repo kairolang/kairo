@@ -83,7 +83,7 @@ pub class LinkerOptions {
     pub var rpath_link:     [string] ///< --rpath-link (repeatable)
     pub var ld_flags:       [string] ///< --ld-flags (repeatable)
     pub var export_dynamic: bool     = false
-    pub var now:            bool     = false ///< -z now (full RELRO)
+    pub var now:            bool     = false ///< --now: -z now where the link would not say it
     pub var z_noexecstack:  bool     = false
 
     /// # ELF/Linux feature toggles

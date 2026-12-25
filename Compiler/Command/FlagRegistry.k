@@ -1818,7 +1818,7 @@ pub fn register_kairo_flags(cmd: *Command) {
     // ELF/Linux specific
     cmd->define<FlagKind::Feature>(
         "relro",
-        "partial RELRO: -z relro (ELF only; add --now for full RELRO)",
+        "partial RELRO: -z relro (ELF only; full with -z now, see --now)",
     )
 
     cmd->define<FlagKind::Feature>(
@@ -2226,7 +2226,7 @@ pub fn register_kairo_flags(cmd: *Command) {
         "now",
         "",
         "now",
-        "full RELRO: resolve all symbols at load time (-z now, ELF)",
+        "resolve all symbols at load time (-z now, ELF; the default of a dynamic glibc or BSD link)",
         false,
     )
 
