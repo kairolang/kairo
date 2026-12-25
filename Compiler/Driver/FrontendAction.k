@@ -379,6 +379,9 @@ pub class FrontendAction {
     /// Found through an include, not named on the command line
     /// (InputKind::discovered): its object never goes to -o.
     pub var discovered: bool = false
+    /// The Kairo library's own action (_build_kairo_lib). The inputs' actions
+    /// run after it, and their Sema reads the header sets it built.
+    pub var before_inputs: bool = false
 
     pub fn FrontendAction(
         self,
@@ -535,10 +538,8 @@ pub class FrontendAction {
         // codegen reads only the merged PCH and the sets' text. With one Kairo
         // input and no C++ input including a .k, no later action needs them, so
         // they are freed before the fan-out instead of at exit: ~200 MB each,
-        // the bulk of the peak. Any later read is counted, not silent.
-        if self._ci->kairo_only_input_count() == 1
-            && !self._ci->kairo_feeds_includes()
-            && self._ci->headers() != &null {
+        // the bulk of the peak.
+        if self._is_last_header_reader() {
             var _tr = TimeRegion("HeaderRelease")
             unwrap!(self._ci->headers())->drain_all(self._ci->diag(), self._ci->sm())
             unwrap!(self._ci->headers())->release_all()
@@ -573,6 +574,17 @@ pub class FrontendAction {
             kairo::Logger::Stage::Driver,
             f"FrontendAction: done '{self.path.full_path()}' ({self.result.elapsed_ms:.2}ms)",
         )
+    }
+
+    /// No later action's Sema reads the header sets, so this one may free
+    /// them: it is the one Kairo input's, no C++ input includes a `.k`, and
+    /// no input follows it. An imported declaration keeps a pointer into its
+    /// set's clang AST, and nothing checks that pointer before it is read.
+    priv fn _is_last_header_reader(self) -> bool {
+        return !self.before_inputs
+            && self._ci->kairo_only_input_count() == 1
+            && !self._ci->kairo_feeds_includes()
+            && self._ci->headers() != &null
     }
 
     pub fn stage(self) -> TUStage {
@@ -1502,11 +1514,8 @@ pub class FrontendAction {
         // fallback for a fill or a deduction its first set cannot spell, and only during that TU's Sema. So it is freed once the last
         // TU owning it has run its group, instead of at exit (~200 MB each).
         // One action only: a later input's graph may own it too.
-        var early_release = self._ci->kairo_only_input_count() == 1
-            && !self._ci->kairo_feeds_includes()
-            && self._ci->headers() != &null
-            && !fe->live_check
-        var set_owners = llvm::DenseMap<u64, u64>()
+        var early_release = self._is_last_header_reader() && !fe->live_check
+        var set_owners    = llvm::DenseMap<u64, u64>()
         if early_release {
             for var fid: u32 in self._fids {
                 var *octx? = self._global_scope->get_context(fid)

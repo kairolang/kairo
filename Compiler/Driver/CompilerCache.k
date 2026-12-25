@@ -676,6 +676,7 @@ extend CompilerInstance {
             @destroy action
         }
 
+        action->before_inputs = true
         action->run()
         if action->result.had_fatal || self._diag->error_count() != errs {
             return false

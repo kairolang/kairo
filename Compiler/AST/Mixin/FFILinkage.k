@@ -113,8 +113,8 @@ pub class <T> FFILinkage {
     /// # Imported-from-clang facts (null/zero on Kairo-authored decls)
 
     /// The clang decl this was imported from, in the owning HeaderSet's
-    /// ASTContext. LIVE only while that set's phase-A instance is alive
-    /// (until every importer passes Checked); nulled by HeaderSet::release.
+    /// ASTContext. Valid only until HeaderSetCache::release_all, which does
+    /// not null it: only Sema and the passes that end before that may read it.
     /// Typed *void: this mixin cannot name clang.
     pub var clang_decl: unsafe *void = &null
     /// Unified Symbol Resolution string. Stable across clang instances: the
@@ -246,10 +246,5 @@ pub class <T> FFILinkage {
     fn clear_ffi_linkage(self) {
         self.ffi_linkage        = LinkageKind::None
         self._ffi_linkage_range = SourceRange::invalid()
-    }
-
-    /// HeaderSet::release: the phase-A ASTContext is gone.
-    fn drop_clang_decl(self) {
-        self.clang_decl = &null
     }
 }

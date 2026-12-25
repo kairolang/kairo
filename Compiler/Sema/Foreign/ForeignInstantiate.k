@@ -1310,8 +1310,8 @@ pub class ForeignInstantiate {
         }
 
         // Not alive(): that may revive a released set, a rebuild this read
-        // must never trigger. A released set nulls its decls' clang_decl,
-        // so a non-null one is live; the mutex itself always is.
+        // must never trigger. Nor is it needed: a set that declarations point
+        // into is released only by release_all, once no Sema reads them.
         var slock = kairo::std::LockGuard(*hs->sema_lock())
         return clang_decl_purity(cd)
     }
@@ -1627,7 +1627,7 @@ pub class ForeignInstantiate {
         // and no `_mu`, so a call of a non-`auto` function costs one
         // uncontended lock): DeduceReturnType below, on another thread,
         // rewrites fd's type with setType, so even this read races it
-        // unlocked. A non-null clang_decl means the set is live.
+        // unlocked. The set is live: decl_purity says why.
         {
             var pre = kairo::std::LockGuard(*hs->sema_lock())
             if fd->getDescribedFunctionTemplate() != &null || fd->isDependentContext() {

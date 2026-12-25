@@ -758,8 +758,9 @@ pub class HeaderSet {
     }
 
     /// A set released early (HeaderSetCache::release_all before codegen)
-    /// that something still asks for its AST: counted, and reported
-    /// once at exit (HeaderSetCache::report_late_uses), never silent.
+    /// that something still asks for its AST: counted, and reported once
+    /// after code generation (FrontendAction::run). A read through a kept
+    /// clang_decl does not come here.
     priv static fn _note_late(released: bool) {
         if released {
             header_set_late_uses()->fetch_add(1)

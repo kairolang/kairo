@@ -174,6 +174,14 @@ static inline char *kairo_rt_mi_realpath(const char *fname, char *resolved) {
 #pragma clang diagnostic pop
 #endif
 
+/* Kairo images in one process share the allocation entry points, and each
+ * starts and ends its own copy of mimalloc: the key whose destructor ends a
+ * thread's heap never leaves its image, or a library that is unloaded takes
+ * another's key with it. */
+#if defined(__ELF__) && !defined(__KAIRO_SYSTEM_STATIC_HEAP__)
+__asm__(".hidden _mi_heap_default_key");
+#endif
+
 /* mimalloc's MIT notice, embedded so a program Kairo links needs no separate
  * attribution: the license asks that the notice accompany "all copies or
  * substantial portions of the Software", and this file puts mimalloc in every
