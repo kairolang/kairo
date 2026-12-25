@@ -2943,6 +2943,10 @@ pub class <T: type> OperatorTyping {
         )
 
         var t: *Type? = self.dyn()->type_of(n->rhs, down)
+        if t != &null && self.dyn()->tu.is_never(t) { // only the path that skips it goes on.
+            self.dyn()->flow.diverge()
+        }
+
         self.dyn()->flow.env = self.dyn()->flow.join(
             &skips,
             &self.dyn()->flow.env,

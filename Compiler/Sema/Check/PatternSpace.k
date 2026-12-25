@@ -693,10 +693,10 @@ pub class PatternSpace {
     }
 
     /// Can one value match both `p` and `q`, two patterns of one column?
-    /// Decided on the heads only, so false is exact: two variants of a
-    /// closed enum, `true` and `false`, integer ranges that do not meet.
-    /// Anything else may overlap (a wildcard, a record, an opaque value: two
-    /// spellings of one value have different keys).
+    /// False is exact: two variants of a closed enum, `true` and `false`,
+    /// integer ranges that do not meet, or such two in one column of a record,
+    /// a tuple or a payload. Anything else may overlap (a wildcard, an opaque
+    /// value: two spellings of one value have different keys).
     pub fn may_overlap(self, p: *AstPattern?, q: *AstPattern?) -> bool {
         if p != &null && p->kind == PatternKind::AlternationPattern {
             var *a = cast<AlternationPattern>(unwrap!(p))
@@ -725,15 +725,31 @@ pub class PatternSpace {
 
         match a.kind {
             case CtorKind::Variant {
-                return a.index == b.index
+                return a.index == b.index && self._columns_overlap(p, q, a.arity)
             } case CtorKind::Bool {
                 return a.lo == b.lo
             } case CtorKind::Int {
                 return a.lo <= b.hi && b.lo <= a.hi
+            } case CtorKind::Record {
+                return self._columns_overlap(p, q, a.arity)
             } default {
                 return true
             }
         }
+    }
+
+    /// may_overlap of each two sub-columns of `p` and `q`, which test one
+    /// constructor: both match a value only where every column of it does.
+    priv fn _columns_overlap(self, p: *AstPattern?, q: *AstPattern?, arity: u32) -> bool {
+        var a = self.sub_columns(p, arity)
+        var b = self.sub_columns(q, arity)
+        for var i: usize = 0; i < a.size(); ++i {
+            if !self.may_overlap(a[i], b[i]) {
+                return false
+            }
+        }
+
+        return true
     }
 
     /// Can one value reach both cases `a` and `b`? A case with no pattern

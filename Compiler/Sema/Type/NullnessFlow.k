@@ -271,10 +271,6 @@ import Sema::Check::ClassLifecycle::{
     lifecycle_of,
 }
 import Sema::Check::PatternSpace::PatternSpace
-import Sema::Foreign::DeclImport::{
-    clang_fields_overlap,
-    clang_in_union,
-}
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::SemaContext::SemaContext
 import Sema::Type::BinderBorrow::{
@@ -518,11 +514,11 @@ extend NullEnv impl Copyable {
     }
 }
 
-/// The state the guard of case `arm` left, one that may have written what is
-/// matched (NullnessFlow::guard_wrote).
+/// What the guard of case `arm` may have written of the matched value
+/// (NullnessFlow::guard_wrote).
 pub struct NullFall {
-    var arm: usize   = 0
-    var env: NullEnv
+    var arm:   usize      = 0
+    var wrote: [NullFact]
 }
 
 /// A free function: a member call on a dependent receiver reaches C++ as a
@@ -865,8 +861,10 @@ pub fn null_env_find_same(env: *NullEnv, f: *NullFact, from: usize = 0) -> i64 {
 
 /// `env` with `f` as `f.place`'s fact, the old one replaced. Paths under
 /// it keep theirs: a test does not change them, nor what a pointer points at.
-pub fn null_env_put(env: *NullEnv, f: NullFact) {
-    var i = null_env_find_same(env, &f)
+/// `from`: where the search for the old one starts (null_env_find_same).
+/// Returns the index of `f`.
+pub fn null_env_put(env: *NullEnv, f: NullFact, from: usize = 0) -> usize {
+    var i = null_env_find_same(env, &f, from)
     if i >= 0 {
         var old = env->facts[i as usize]
         env->facts[i as usize] = f
@@ -876,10 +874,11 @@ pub fn null_env_put(env: *NullEnv, f: NullFact) {
             env->facts[i as usize].to = old.to
         }
 
-        return
+        return i as usize
     }
 
     env->facts.push(f)
+    return env->facts.size() - 1
 }
 
 /// Drop the fact of `place` and of every path under it: what an
@@ -955,10 +954,41 @@ pub fn null_place_hops(const p: [*Decl], from: usize, to: usize) -> bool {
 /// `d` is a member of a union, stored in the same bytes as each other one: a
 /// C++ record's fields include those of a union without a name in it.
 pub fn null_union_member(d: *Decl) -> bool {
+    var *f? = dyn_cast<FieldDecl>(d)
+    if f == &null {
+        return false
+    }
+
+    for var i: usize = 0; i < f->cxx_unnamed.size(); ++i {
+        if f->cxx_unnamed[i] % 2 == 1 {
+            return true
+        }
+    }
+
     var *dc? = d->semantic_dc
-    return isa<FieldDecl>(d)
-        && dc != &null
-        && (isa_and_present<UnionDecl>(dc->owner_decl()) || clang_in_union(d))
+    return dc != &null && isa_and_present<UnionDecl>(dc->owner_decl())
+}
+
+/// `a` and `b` are fields that may lie in the same bytes: the innermost record
+/// that holds both, one without a name included, is a union. The fields of an
+/// unnamed struct in a union lie side by side.
+pub fn null_fields_overlap(a: *Decl, b: *Decl) -> bool {
+    var *x?  = dyn_cast<FieldDecl>(a)
+    var *y?  = dyn_cast<FieldDecl>(b)
+    var *dc? = a->semantic_dc
+    if x == &null || y == &null || dc == &null || dc != b->semantic_dc {
+        return false // two bases have no field in common bytes.
+    }
+
+    var n: usize = 0
+    while n < x->cxx_unnamed.size()
+        && n < y->cxx_unnamed.size()
+        && x->cxx_unnamed[n] == y->cxx_unnamed[n] {
+        ++n
+    }
+
+    return if (n > 0) => (x->cxx_unnamed[n - 1] % 2 == 1)
+           else => isa_and_present<UnionDecl>(dc->owner_decl())
 }
 
 /// How many elements the record of the element `d` has: a tuple's, or
@@ -1040,9 +1070,7 @@ pub fn null_binder_hit(const p: [*Decl],
             }
 
             return i > 0
-                && null_union_member(p[i])
-                && null_union_member(q[i])
-                && clang_fields_overlap(p[i], q[i])
+                && null_fields_overlap(p[i], q[i])
                 && null_place_hops(p, i, n) == null_place_hops(q, i, q.size())
         }
     }
@@ -4042,6 +4070,8 @@ pub class NullnessFlow {
     priv var _wiped: [NullFact]
     /// The writes so far that may land wherever a pointer was taken.
     priv var _blind: usize = 0
+    /// How many guards are being typed, one within the other (arm_entered).
+    pub var guards: usize = 0
 
     fn NullnessFlow(self) { }
 
@@ -4343,14 +4373,16 @@ pub class NullnessFlow {
     /// `place` (null_loose_place) is written at `at`: the binders matched in
     /// what that may change end. `assign`: it takes a new value, which leaves
     /// what a pointer in it pointed at as it was. `by`: how it is known.
-    /// `flat`: _flat, for `assign`.
+    /// `flat`: _flat, for `assign`. `aim`: where the write by this name
+    /// lands, when that is certain (_misses).
     priv fn _unbind(self,
                     const place: [*Decl],
                     assign:      bool,
                     why:         NullWhy,
                     at:          SourceRange,
                     by:          NullBy = NullBy::Name,
-                    flat:        bool   = false) {
+                    flat:        bool   = false,
+                    const aim:   [*Decl] = []) {
         if self.env.dead || place.size() == 0 || !self._matches || self._told {
             return
         }
@@ -4367,11 +4399,41 @@ pub class NullnessFlow {
             }
 
             var p = null_fact_place(*f)
-            if null_binder_hit(p, q, assign, flat)
-                || by == NullBy::Name && self._hit_in_element(p, q, assign) {
+            if (null_binder_hit(p, q, assign, flat)
+                || by == NullBy::Name && self._hit_in_element(p, q, assign))
+                && !(aim.size() > 0 && self._misses(p[p.size() - 1], aim, assign, flat)) {
                 self._end(f, why, at)
             }
         }
+    }
+
+    /// A write that is certain to land in `aim` leaves the binder `d` alone: each
+    /// pointer that `d` was matched through was certain to point at one place, for
+    /// which `d` has a fact too (NullFact::via), and none of them is hit. The name
+    /// of a pointer given another value since the match leads elsewhere.
+    priv fn _misses(self, d: *Decl, const aim: [*Decl], assign: bool, flat: bool) -> bool {
+        var q            = null_place_in(aim, self._element)
+        var named: usize = 0
+        var via:   usize = 0
+        for var i: usize = 0; i < self.env.facts.size(); ++i {
+            var *f = &self.env.facts[i]
+            if !null_fact_binds(f) || f->place[f->place.size() - 1] != d {
+                continue
+            }
+
+            var p = null_fact_place(*f)
+            if f->via {
+                if null_binder_hit(p, q, assign, flat) {
+                    return false
+                }
+
+                via += 1
+            } else if null_place_hops(p, 0, p.size() - 1) {
+                named += 1
+            }
+        }
+
+        return via > 0 && via == named
     }
 
     /// null_binder_hit of the binder at `p`, which was matched through a pointer
@@ -4662,14 +4724,18 @@ pub class NullnessFlow {
             return
         }
 
-        self._unbind(null_loose_receiver(unwrap!(self.tu), callee), false, NullWhy::MutSelf, at)
+        var aim = self._reached_by(unwrap!(callee), callee->steps.size() - 1)
         self._unbind(
-            self._reached_by(unwrap!(callee), callee->steps.size() - 1),
+            null_loose_receiver(unwrap!(self.tu), callee),
             false,
             NullWhy::MutSelf,
             at,
-            NullBy::Aim,
+            NullBy::Name,
+            false,
+            aim,
         )
+
+        self._unbind(aim, false, NullWhy::MutSelf, at, NullBy::Aim)
 
         var k = callee->steps.size()
         // `p->m()`: the receiver is what `p` points at; `(*p).m()` likewise.
@@ -5286,22 +5352,57 @@ pub class NullnessFlow {
             return
         }
 
-        var marks = self._marks(scrutinee, cases)
+        // The marks lie in `entry` in this order, so each search starts after
+        // the last hit.
+        var marks       = self._marks(scrutinee, cases)
+        var next: usize = 0
         for var i: usize = 0; i < marks.size(); ++i {
-            var k = null_env_find_same(entry, &marks[i])
-            if k < 0 && !guarded {
+            var k = null_env_find_same(entry, &marks[i], next)
+            if k < 0 {
+                if guarded {
+                    entry->facts.push(marks[i])
+                    self._matches = true
+                }
+
                 continue
             }
 
-            if k >= 0 && entry->facts[k as usize].state == Nullness::Maybe {
-                self._wiped.push(entry->facts[k as usize])
+            var old = entry->facts[k as usize]
+            if old.state == Nullness::Maybe {
+                self._wiped.push(old)
             }
 
             // One matched by its name as well is followed as that.
-            marks[i].via = marks[i].via && (k < 0 || entry->facts[k as usize].via)
-            null_env_put(entry, marks[i])
-            self._matches = true
+            marks[i].via             = marks[i].via && old.via
+            entry->facts[k as usize] = marks[i]
+            self._matches            = true
+            next                     = (k as usize) + 1
         }
+    }
+
+    /// An arm's body begins. The marks (_marks) say what a guard wrote to the
+    /// arms after it, which start from another state, so the body goes on without
+    /// them. Those in a guard stay, as the match around it may have made them.
+    fn arm_entered(self) {
+        var any = false
+        for var i: usize = 0; self.guards == 0 && i < self.env.facts.size() && !any; ++i {
+            var *f = &self.env.facts[i]
+            any = null_fact_binds(f) && null_fact_marks(f)
+        }
+
+        if !any {
+            return
+        }
+
+        var keep: [NullFact]
+        for var i: usize = 0; i < self.env.facts.size(); ++i {
+            var *f = &self.env.facts[i]
+            if !null_fact_binds(f) || !null_fact_marks(f) {
+                keep.push(*f)
+            }
+        }
+
+        self.env.facts = keep
     }
 
     /// How much match_enter() forgot so far: what unwipe() repeats starts here.
@@ -5317,25 +5418,37 @@ pub class NullnessFlow {
         }
     }
 
-    /// The guard that left `ran` may have written what `scrutinee` names: the
-    /// binders bound next (bind_arm) are of an arm reached after it.
+    /// The marks (_marks) of what the guard that left `ran` may have written of
+    /// `scrutinee`.
     fn guard_wrote(self,
                    scrutinee: *Expr?,
                    cases:     *FrozenList<Statements::MatchCase>,
-                   ran:       *NullEnv) -> bool {
-        var wrote = false
-        var marks = self._marks(scrutinee, cases)
+                   ran:       *NullEnv) -> [NullFact] {
+        var wrote: [NullFact]
+        var marks             = self._marks(scrutinee, cases)
+        var next:  usize      = 0
         for var i: usize = 0; i < marks.size(); ++i {
-            var k = null_env_find_same(ran, &marks[i])
-            if k < 0 || ran->facts[k as usize].state != Nullness::Maybe {
+            var k = null_env_find_same(ran, &marks[i], next)
+            if k < 0 {
                 continue
             }
 
-            wrote = true
-            null_env_put(&self.env, ran->facts[k as usize])
+            next = (k as usize) + 1
+            if ran->facts[k as usize].state == Nullness::Maybe {
+                wrote.push(ran->facts[k as usize])
+            }
         }
 
         return wrote
+    }
+
+    /// A guard may have written `wrote` (guard_wrote): the binders bound next
+    /// (bind_arm) are of an arm reached after it.
+    fn after_guard(self, wrote: *[NullFact]) {
+        var next: usize = 0
+        for var i: usize = 0; i < wrote->size(); ++i {
+            next = null_env_put(&self.env, (*wrote)[i], next)
+        }
     }
 
     /// The fact of the binder `d` in the place `from`.
@@ -6146,15 +6259,18 @@ pub class NullnessFlow {
         var loose  = null_loose_place(unwrap!(self.tu), target)
         var leaves = assign && !self._frees(target)
         var flat   = leaves && self._matches && self._flat(target)
-        self._unbind(loose, leaves, NullWhy::Passed, at, NullBy::Name, flat)
+        var aim    = self._certain(target)
         self._unbind(
-            self._certain(target),
+            loose,
             leaves,
             NullWhy::Passed,
             at,
-            NullBy::Aim,
+            NullBy::Name,
             flat,
+            aim,
         )
+
+        self._unbind(aim, leaves, NullWhy::Passed, at, NullBy::Aim, flat)
 
         var th = self._through(target)
         if !th.known {

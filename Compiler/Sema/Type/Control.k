@@ -135,6 +135,7 @@ import Sema::Type::LaneRules::LaneOps
 import Sema::Type::NullnessFlow::{
     NULL_READ_REFUSED,
     NullEnv,
+    NullFact,
     NullFall,
     Nullness,
     null_env_copy,
@@ -299,6 +300,10 @@ pub class <T: type> ControlTyping {
         bare.push(found)
         self.dyn()->arm      = outer
         self.dyn()->arm_bare = &null
+        if t != &null && self.dyn()->tu.is_never(t) { // this arm leaves no value and no state.
+            self.dyn()->flow.diverge()
+        }
+
         return t
     }
 
@@ -801,12 +806,13 @@ pub class <T: type> ControlTyping {
             var *f = &(*fell)[k]
             var ps = PatternSpace(self.dyn()->sc)
             if ps.cases_may_overlap(cases->get(f->arm), mc) {
-                self.dyn()->flow.guard_wrote(scrutinee, cases, &f->env)
+                self.dyn()->flow.after_guard(&f->wrote)
             }
         }
 
         self.dyn()->flow.bind_arm(scrutinee, mc)
         if mc->guard == &null {
+            self.dyn()->flow.arm_entered()
             return
         }
 
@@ -814,17 +820,27 @@ pub class <T: type> ControlTyping {
         // found from here on is its own
         self.dyn()->flow.match_enter(scrutinee, cases, &self.dyn()->flow.env)
         var since = self.dyn()->flow.wipes()
+        self.dyn()->flow.guards += 1
         self.require_bool(unwrap!(mc->guard), "a 'where' guard")
+        self.dyn()->flow.guards -= 1
         var ran = null_env_copy(self.dyn()->flow.env)
         self.dyn()->flow.unwipe(&ran, since)
         *entry = self.dyn()->flow.join(entry, &ran)
-        if self.dyn()->flow.guard_wrote(scrutinee, cases, &ran) {
-            fell->push(NullFall { arm: i, env: null_env_copy(ran) })
+        var wrote: [NullFact] = self.dyn()->flow.guard_wrote(
+            scrutinee,
+            cases,
+            &ran,
+        )
+
+        if wrote.size() > 0 {
+            self.dyn()->flow.after_guard(&wrote)
+            fell->push(NullFall { arm: i, wrote: wrote.copy() })
             self.dyn()->flow.match_enter(scrutinee, cases, entry)
         }
 
         self.dyn()->flow.env = self.dyn()->flow.cond_of(unwrap!(mc->guard)).t
         self.dyn()->flow.guard_left(mc)
+        self.dyn()->flow.arm_entered()
     }
 
     /// A scrutinee typed only through a dependent call (`self.dyn()->kind()`

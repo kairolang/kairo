@@ -153,67 +153,6 @@ pub class HeaderTarget {
     fn HeaderTarget(self) { }
 }
 
-/// The imported field `d` is a member of a union, or lies in one within its
-/// record: an unnamed one's members are fields of the record around it.
-pub fn clang_in_union(d: *Decl) -> bool {
-    var unsafe *cd = unsafe (decl_clang(d) as unsafe *clang::Decl)
-    if cd == &null {
-        return false
-    }
-
-    var unsafe *dc = cd->getDeclContext()
-    while dc != &null {
-        var unsafe *rd = llvm::dyn_cast<clang::RecordDecl>(dc)
-        if rd == &null {
-            break
-        }
-
-        if rd->isUnion() {
-            return true
-        }
-
-        if !rd->isAnonymousStructOrUnion() {
-            break
-        }
-
-        dc = dc->getParent()
-    }
-
-    return false
-}
-
-/// The fields `a` and `b` of one record may lie in the same bytes: the innermost
-/// record that holds both, unnamed ones included, is a union. The fields of an
-/// unnamed struct in a union lie side by side. True where no C++ header declares
-/// them.
-pub fn clang_fields_overlap(a: *Decl, b: *Decl) -> bool {
-    var unsafe *ca = unsafe (decl_clang(a) as unsafe *clang::Decl)
-    var unsafe *cb = unsafe (decl_clang(b) as unsafe *clang::Decl)
-    if ca == &null || cb == &null {
-        return true
-    }
-
-    var unsafe *dc = ca->getDeclContext()
-    while dc != &null {
-        var unsafe *rd = llvm::dyn_cast<clang::RecordDecl>(dc)
-        if rd == &null {
-            break
-        }
-
-        if dc->Encloses(cb->getDeclContext()) {
-            return rd->isUnion()
-        }
-
-        if !rd->isAnonymousStructOrUnion() {
-            break
-        }
-
-        dc = dc->getParent()
-    }
-
-    return false
-}
-
 /// What a DeclImport is importing for. Set once per importer: a header
 /// walk (HeaderIndex) never becomes a fill, and a fill is begin_fill ..
 /// end_fill on its own importer (ForeignInstantiate, under `_mu`).
@@ -2433,8 +2372,9 @@ pub class DeclImport {
             return
         }
 
-        var fields: [*Declarations::FieldDecl]
-        self._collect_fields(t, def, &fields, ti)
+        var fields:  [*Declarations::FieldDecl]
+        var unnamed: [u32]
+        self._collect_fields(t, def, &fields, &unnamed, ti)
         if isa<Declarations::StructDecl>(kd) {
             cast<Declarations::StructDecl>(kd)->fields.from_vec(
                 const &fields,
@@ -2467,7 +2407,8 @@ pub class DeclImport {
 
         var fields:  [*Declarations::FieldDecl]
         var methods: [*Declarations::FunctionDecl]
-        self._collect_fields(t, def, &fields, ti)
+        var unnamed: [u32]
+        self._collect_fields(t, def, &fields, &unnamed, ti)
         for m in def->methods() {
             if m->isImplicit() && !m->isUserProvided() {
                 continue
@@ -2547,18 +2488,26 @@ pub class DeclImport {
         self._layout(def, kd)
     }
 
+    /// The fields of `def`, which lies in the unnamed records `unnamed`
+    /// (FieldDecl::cxx_unnamed), added to `out` in the order of the header.
     priv fn _collect_fields(self,
-                            t:          *HeaderTarget,
-                            def:        unsafe *clang::RecordDecl,
-                            @inout out: [*Declarations::FieldDecl],
-                            ti:         *TypeImport) {
+                            t:              *HeaderTarget,
+                            def:            unsafe *clang::RecordDecl,
+                            @inout out:     [*Declarations::FieldDecl],
+                            @inout unnamed: [u32],
+                            ti:             *TypeImport) {
         for f in def->fields() {
             if f->isAnonymousStructOrUnion() {
                 // Its members were declared into THIS record's scope
                 // (scope_for sees through the transparent context).
                 var unsafe *inner = f->getType()->getAsRecordDecl()
                 if inner != &null {
-                    self._collect_fields(t, inner, &out, ti)
+                    unnamed.push(
+                        (out.size() as u32) * 2 + (if (inner->isUnion()) => (1 as u32) else => 0),
+                    )
+
+                    self._collect_fields(t, inner, &out, &unnamed, ti)
+                    unnamed.pop()
                 }
 
                 continue
@@ -2572,7 +2521,9 @@ pub class DeclImport {
                 continue
             }
 
-            out.push(cast<Declarations::FieldDecl>(kf))
+            var *field = cast<Declarations::FieldDecl>(kf)
+            field->cxx_unnamed.from_vec(const &unnamed, t->ctx)
+            out.push(field)
         }
     }
 
