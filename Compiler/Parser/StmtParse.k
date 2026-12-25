@@ -633,7 +633,8 @@ pub class <T: type> StmtParse {
                 }
 
                 return self._parse_inline_block()
-            } default { } // any other kind falls out to the ident / decl / expression checks below.
+            }
+            default { } // any other kind falls out to the ident / decl / expression checks below.
         }
 
         /// # label! / jump! intrinsics:  ident '!' '(' ident ')'
@@ -2378,7 +2379,7 @@ pub class <T: type> StmtParse {
     }
 
     /// parses a try/catch statement; _attach_finally adds a `finally` after it.
-    /// Grammar:  'try' block ('catch' catch_filter? block)+
+    /// Grammar:  'try' block (NL* 'catch' catch_filter? block)+
     /// catch_filter := identifier (':' type)?
     ///
     /// At least one catch arm is expected; absence is reported but recovered.
@@ -2402,7 +2403,7 @@ pub class <T: type> StmtParse {
 
         var arms: llvm::SmallVector<Statements::CatchArm, 4>
 
-        while self.dyn()->check(TokenKind::KwCatch) {
+        while self.dyn()->_skip_nl_if_next(TokenKind::KwCatch) {
             var arm = self._parse_catch_arm()
             if arm.body == &null {
                 self._sync_stmt(Self::StmtSyncCtx::Block, 0)
