@@ -84,11 +84,11 @@ fn main(argc: i32) -> i32 {
 // REQUIRES: clang
 // RUN: rm -rf %t.d
 // RUN: rm -f %t.exe %t.o2.exe
-// RUN: %kairo -fduck-generics %s -O0 -o %t.exe --cache-dir %t.d/o0
+// RUN: %kairo -fduck-generics %s -finfer-purity -O0 -o %t.exe --cache-dir %t.d/o0
 // RUN: %t.exe | %FileCheck %s
 // RUN: %t.exe 1 > %t.out 2>&1; test $? -eq 134
 // RUN: %FileCheck %s --input-file=%t.out --check-prefix=ZERO
-// RUN: %kairo -fduck-generics %s -O2 -o %t.o2.exe --cache-dir %t.d/o2
+// RUN: %kairo -fduck-generics %s -finfer-purity -O2 -o %t.o2.exe --cache-dir %t.d/o2
 // RUN: %t.o2.exe | %FileCheck %s
 // RUN: %t.o2.exe 1 > %t.o2a.out 2>&1; test $? -eq 134
 // RUN: %FileCheck %s --input-file=%t.o2a.out --check-prefix=ZERO

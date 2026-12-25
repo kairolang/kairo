@@ -3368,7 +3368,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             return f
         }
 
-        if self.sc->spec_named_unreached(self._tu.decl_name(f)) {
+        if self._spec_unreached(f) {
             return &null
         }
 
@@ -3415,16 +3415,15 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     }
 
     /// `f` has a specialization, or a file this one does not import writes
-    /// one of its name. Only a generic function and a method can have one.
+    /// one of its name. Only a generic function and a method of a generic
+    /// record can have one.
     priv fn _may_specialize(self, f: *FunctionDecl) -> bool {
         var *prim? = representative(f)
         if prim == &null {
             return true
         }
 
-        var *dc? = f->semantic_dc
-        if decl_generic_params(prim).size() == 0
-            && (dc == &null || !unwrap!(dc)->is_type_scope()) {
+        if decl_generic_params(prim).size() == 0 && !decl_in_generic_scope(prim) {
             return false
         }
 
@@ -3437,9 +3436,16 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         var specs: [*Decl]
         Speller::fn_specs_of(prim, &specs, self.sc->instances)
         Speller::member_specs_of(unwrap!(prim), &specs, self.sc->instances)
-        var yes = !specs.is_empty() || self.sc->spec_named_unreached(self._tu.decl_name(f))
+        var yes = !specs.is_empty() || self._spec_unreached(f)
         self._spec_known[key] = if (yes) => (1) else => 2
         return yes
+    }
+
+    priv fn _spec_unreached(self, f: *FunctionDecl) -> bool {
+        return self.sc->spec_named_unreached(
+            self._tu.decl_name(f),
+            decl_in_generic_scope(f),
+        )
     }
 
     /// `__builtin_copy(dst, src, n)` under `@pure` whose `dst` is the address
