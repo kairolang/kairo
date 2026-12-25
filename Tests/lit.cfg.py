@@ -198,8 +198,11 @@ config.substitutions.append(("%llvm_tree", _sh(os.path.dirname(_llvm_bin))))
 config.kairo_bin = kairo_bin
 # `kairo-static`: the compiler under test is a static ELF program, as a musl
 # build is. A dynamic one names its loader in its first page.
-with open(kairo_bin, "rb") as _f:
-    _head = _f.read(4096)
+try:
+    with open(kairo_bin, "rb") as _f:
+        _head = _f.read(4096)
+except OSError:  # listing tests (--show-tests) needs no compiler, and a CI runner has none
+    _head = b""
 if _head.startswith(b"\x7fELF") and b"/ld-" not in _head:
     config.available_features.add("kairo-static")
 config.tool_dir = _sh(os.path.dirname(kairo_bin))

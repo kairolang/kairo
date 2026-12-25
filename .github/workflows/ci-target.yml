@@ -200,6 +200,8 @@ jobs:
             cp -r "build/cross-llvm/${{ inputs.triple }}/llvm/include/." build/rel/test-tools/llvm-gen-include/
             cp -r Lib/llvm-runtimes/clang/include/. build/rel/test-tools/clang-include/
             cp -r Lib/llvm-runtimes/lld/include/. build/rel/test-tools/lld-include/
+            # The sysroot recipes are checked against the fork's LLVM version.
+            cp Lib/llvm-runtimes/cmake/Modules/LLVMVersion.cmake build/rel/test-tools/
             cp -r "build/cross-llvm/${{ inputs.triple }}/llvm/tools/clang/include/." build/rel/test-tools/clang-gen-include/
             # obj/ is build scratch the tests never read. A Darwin root is private:
             # the lit job fetches it again rather than take it from the artifact.
@@ -393,10 +395,12 @@ jobs:
           [ -n "$host" ] || { echo "::error::no shipping LLVM tree runs on this host (Scripts/cross_llvm.py host_tree)"; exit 1; }
           llvm=build/cross-llvm/$host/llvm
           mkdir -p Lib/llvm-runtimes/llvm/include Lib/llvm-runtimes/clang/include Lib/llvm-runtimes/lld/include \
+            Lib/llvm-runtimes/cmake/Modules \
             "$llvm/include" "$llvm/tools/clang/include" "$llvm/lib/clang" "$llvm/bin"
           cp -r rel/test-tools/llvm-include/. Lib/llvm-runtimes/llvm/include/
           cp -r rel/test-tools/clang-include/. Lib/llvm-runtimes/clang/include/
           cp -r rel/test-tools/lld-include/. Lib/llvm-runtimes/lld/include/
+          cp rel/test-tools/LLVMVersion.cmake Lib/llvm-runtimes/cmake/Modules/
           cp -r rel/test-tools/llvm-gen-include/. "$llvm/include/"
           cp -r rel/test-tools/clang-gen-include/. "$llvm/tools/clang/include/"
           cp -r rel/lib/clang/. "$llvm/lib/clang/"

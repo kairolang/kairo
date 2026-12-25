@@ -74,11 +74,6 @@
 #include <llvm/Support/raw_ostream.h>
 #endif
 
-#if defined(__APPLE__)
-#include <mach/mach.h>
-#include <mach/task_info.h>
-#endif
-
 namespace kairo {
 
 /// A local the optimizer must materialize on every store. The timer-overhead

@@ -58,8 +58,6 @@
 
 #if defined(_WIN32)
 #include "Win32.hh"   // never <windows.h> here: see Win32.hh
-#elif defined(__APPLE__)
-#include <mach-o/dyld.h>
 #elif defined(__linux__)
 #include <unistd.h>
 #elif defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)

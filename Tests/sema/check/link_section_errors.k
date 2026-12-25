@@ -49,7 +49,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
+// RUN: { %kairo %s --target=x86_64-linux-musl --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
 // CHECK-DAG: link_section_errors.k:12:1: error [SC144E]: '@link_section' takes one plain string literal, the section, of printable characters with no '"' or '\': '@link_section(".mydata")'
 // CHECK-DAG: link_section_errors.k:15:15: error [SC144E]: '@link_section' takes one plain string literal, the section, of printable characters with no '"' or '\': '@link_section(".mydata")'
 // CHECK-DAG: link_section_errors.k:18:15: error [SC144E]: '@link_section' takes one plain string literal, the section, of printable characters with no '"' or '\': '@link_section(".mydata")'
