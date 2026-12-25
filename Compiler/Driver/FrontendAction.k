@@ -5432,7 +5432,7 @@ pub class FrontendAction {
                     self._ci->runtime_array_objects = true
                 }
 
-                if plan->needs_runtime_array || plan->needs_index_check {
+                if plan->needs_runtime_array || plan->needs_index_check || plan->needs_assert_fail {
                     self._ci->check_fail_objects = true
                 }
             }

@@ -95,6 +95,7 @@ import AST::ExprFacts::{
     checked_array_index,
     checked_lane_index,
     lane_form_callee,
+    message_literal,
     runtime_array_of,
     strip_parens,
 }
@@ -158,6 +159,7 @@ import AST::Node::Statements::{
     ConditionalStmt,
     IterKind,
     RangedForStmt,
+    RuntimeAssertStmt,
 }
 import AST::Node::Types::{
     FixedArrayType,
@@ -536,6 +538,10 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// (checked_array_index): the preamble must define LowerTargets::
     /// index_check. Only then, so other TUs keep their text.
     pub var needs_index_check: bool = false
+    /// A body has an `assert` whose message is known only at run time
+    /// (EmitIR::_assert): the preamble declares LowerTargets::assert_fail, and
+    /// the link needs rt/check_fail.c (FrontendAction).
+    pub var needs_assert_fail: bool = false
     /// A runtime array is declared or named here: the preamble writes
     /// Interop::_rta_helpers (and index_check and the allocator's, which it
     /// calls).
@@ -1430,6 +1436,14 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
             self.needs_runtime_array = true
             self.needs_index_check   = true
             self._note_unit(unwrap!(ra)->element)
+        }
+
+        return true
+    }
+
+    fn visit_runtime_assert_stmt(self, n: *RuntimeAssertStmt) -> bool {
+        if n->message != &null && message_literal(n->message) == &null {
+            self.needs_assert_fail = true
         }
 
         return true

@@ -77,6 +77,7 @@ import AST::Node::Expressions::{
 import AST::Node::PrimaryExpressions::{
     ChainExpr,
     NamedIdentExpr,
+    StringLiteralExpr,
 }
 import AST::Node::Statements::{
     BindingShorthand,
@@ -144,6 +145,33 @@ pub fn value_arms_of(e: *Expr, arms: *[*Expr?]) -> bool {
     }
 
     return true
+}
+
+/// The literal of `m`, an `assert` message after StringLowering, its bytes
+/// decoded, or null when `m` is no plain string literal: the constructor
+/// call StringLowering made of it, spanning the literal alone, has it as its
+/// bytes argument. A call that merely takes a literal argument (`f("x")`)
+/// spans more than the literal. A compile_error!'s is the literal itself
+/// (EvalIfFolding::_per_instance_diag).
+pub fn message_literal(m: *Expr?) -> *StringLiteralExpr? {
+    var *own? = dyn_cast_if_present<StringLiteralExpr>(m)
+    if own != &null {
+        return own
+    }
+
+    var *call? = dyn_cast_if_present<CallExpr>(m)
+    if call == &null || call->args.size() == 0 {
+        return &null
+    }
+
+    var *a  = *call->args.get(0)
+    var *c? = dyn_cast<TypeCastExpr>(a)
+    if c != &null {
+        a = c->operand
+    }
+
+    var *lit? = dyn_cast<StringLiteralExpr>(a)
+    return if (lit != &null && lit->range == call->range) => (lit) else => &null
 }
 
 /// `e` binds looser than a postfix form appended to it, so an edit that

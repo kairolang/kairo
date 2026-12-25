@@ -575,9 +575,8 @@ extend CompilerInstance {
 
             // uefi_main's efi_main joins only when the program has none;
             // the rest of a UEFI runtime links whole, --freestanding too.
-            // The every-tier objects join only for a symbol an object names:
-            // stack_limit's cold path calls __kairo_rta_bytes, which a
-            // program with no runtime array does not define.
+            // The every-tier objects join only for a symbol an object names,
+            // so an image takes none it does not call.
             var stem = Path::stem_of(self._rt_objs[i])
             var lazy_one = stem == "uefi_main" || ResourceLayout::every_tier(stem)
             if lazy_one || (lazy && !uefi) {
@@ -1031,15 +1030,16 @@ extend CompilerInstance {
     ///
     /// With neither the builtin library nor the os layer in the build (the
     /// bare flags, _bare_runtime) nothing calls into a runtime but a runtime
-    /// array and an index check, and none is compiled, whatever roots the
-    /// command line names, except the every-tier files they call.
+    /// array, an index check and an `assert` with a run-time message, and
+    /// none is compiled, whatever roots the command line names, except the
+    /// every-tier files they call.
     ///
     /// Those (ResourceLayout::every_tier) need no C library and are compiled
     /// on every tier: a runtime array, a check and a panic are the same
     /// feature on each. Under the bare flags, rt/stack_limit.c only for an
-    /// object with a runtime array, rt/check_fail.c for one with a runtime
-    /// array or an index check, and rt/panic_sites.c never, having no panic
-    /// without the builtin library. Both flags are known after code
+    /// object with a runtime array, rt/check_fail.c for one with any of the
+    /// three, and rt/panic_sites.c never, having no panic without the builtin
+    /// library. Both flags are known after code
     /// generation, so that tier starts no runtime early (prestart_runtime).
     /// Soft floats still take their helpers (_builtins_sources).
     prot fn _runtime_sources(self) -> [InputKind] {

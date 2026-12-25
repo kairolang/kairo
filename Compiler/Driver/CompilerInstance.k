@@ -340,8 +340,8 @@ pub class CompilerInstance {
     /// (FrontendAction). Under the bare flags rt/stack_limit.c is compiled
     /// only then (_runtime_sources).
     pub var runtime_array_objects: bool = false
-    /// The same for a runtime array or an index check, which call into
-    /// rt/check_fail.c.
+    /// The same for a runtime array, an index check or an `assert` with a
+    /// run-time message, which call into rt/check_fail.c.
     pub var check_fail_objects: bool = false
     /// The sysroot generator refused (or failed) for this --target
     /// (_sysroot_from_generator): the run exits 2 (3 on a failed build)
