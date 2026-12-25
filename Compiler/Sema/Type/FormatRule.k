@@ -190,6 +190,10 @@ pub class FormatRule {
         var *d? = self.tu->record_decl(v)
         if d == &null {
             *why = f"a value of type '{self.tu->str(v)}' has no formatter"
+            if isa_and_present<FixedArrayType>(canon_unqual(v)) {
+                why->push_str("; format its elements")
+            }
+
             return false
         }
 

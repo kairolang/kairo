@@ -4628,7 +4628,7 @@ pub class <T: type> OperatorTyping {
             "remove the '*'",
         )
 
-        var *v? = dyn_cast_if_present<NamedIdentExpr>(
+        var v: *NamedIdentExpr? = dyn_cast_if_present<NamedIdentExpr>(
             self.dyn()->tu.strip_parens(n->operand),
         )
 

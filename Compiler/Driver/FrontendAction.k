@@ -6979,6 +6979,20 @@ fn sema_lockstep(sems: *[unsafe *Sema], front: bool) -> bool {
             }
         }
 
+        // Every member's bodies typed before any member's checks that read
+        // the body of what a call names (Sema::type_bodies).
+        if phases[p] == SemaPhase::Typed && n > 1 {
+            for var i: usize = 0; i < n; ++i {
+                var unsafe *si = (*sems)[i]
+                if si->stopped() || si->sc.phase != SemaPhase::TypesResolved {
+                    continue
+                }
+
+                sema_sub(8, i)
+                si->type_bodies()
+            }
+        }
+
         // Every member's typed checks before any member's Conformance, as
         // a front on a worker runs them: Conformance walks live instances'
         // bodies, which may sit in another member, and a body whose typed

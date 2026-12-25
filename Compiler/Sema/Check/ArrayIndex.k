@@ -66,6 +66,13 @@
 ///     those above, the transfers and binder writes MoveCheck left to the
 ///     instance, and each `try`, whose arms PanicEffectChecking compares.
 ///
+///     What such a branch calls is live by nobody, since the backend
+///     instantiates it from the branch, so no live instance judges its
+///     holes, divisions and literals. SureCode lists, per generic function,
+///     those of its sites and calls that every call of it reaches, and
+///     ExtentInstanceCheck follows them from each instance a non-generic
+///     use names with a fixed array argument (_follow).
+///
 ///   Phase: CHECK (after ExprTyper and CtorInitCheck); ExtentInstanceCheck
 ///   in the late checks.
 ///
@@ -80,6 +87,7 @@
 
 ffi "c++" import "llvm/ADT/DenseMap.h"
 ffi "c++" import "llvm/ADT/DenseSet.h"
+ffi "c++" import "Native/Placement.hh" // construct_at, via ArenaCleanups::make
 ffi "c++" import "vector"
 
 import AST::Context::InstantiationRegistry::{
@@ -88,6 +96,7 @@ import AST::Context::InstantiationRegistry::{
     InstanceEntry,
     InstanceLatch,
     SiteGuard,
+    SureSite,
 }
 import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::{
@@ -96,6 +105,7 @@ import AST::DeclFacts::{
     is_global_storage,
 }
 import AST::ExprFacts::{
+    callee_decl,
     callee_generic_args,
     explicit_canon_args,
     runtime_array_of,
@@ -142,6 +152,7 @@ import AST::Node::Expressions::{
     SizeOfExpr,
     SubscriptExpr,
     TryCatchExpr,
+    TypeCastExpr,
     UnaryOperatorExpr,
 }
 import AST::Node::PrimaryExpressions::{
@@ -153,6 +164,7 @@ import AST::Node::PrimaryExpressions::{
 import AST::Node::Statements::{
     CompoundStmt,
     ConditionalStmt,
+    DeclStmt,
     IterKind,
     RangedForStmt,
     TryCatchStmt,
@@ -177,12 +189,18 @@ import Diagnostic::Code::DiagCode
 import Diagnostic::NoteText::named_declared_here
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
+import Memory::ArenaAllocator::ArenaAllocator
+import Memory::ArenaCleanups::ArenaCleanups
 import Sema::Check::Conformance::ConformanceChecking
 import Sema::Check::ConstEval::ConstEval
 import Sema::Check::EffectPropagation::{
     PanicKnown,
+    panic_callee_fn,
+    panic_dep,
+    panic_generator,
     panic_in_duck,
     panic_set_of_fn,
+    panic_yield_step,
     pset_add,
     pset_names,
 }
@@ -249,6 +267,8 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
     /// The transfers and binder writes left to the instance in the functions
     /// seen so far (FunctionDecl::move_reuse_site, binder_write_site).
     priv var _moves: llvm::DenseSet<u64>
+    /// The holes, divisors and list literals recorded so far, by `site`.
+    priv var _sites: llvm::DenseSet<u64>
 
     fn ArrayIndexCheck(self, sc: *SemaContext) {
         self.sc  = sc
@@ -824,6 +844,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
             }
         }
 
+        self._sites.insert(site.site)
         self.sc->instances->add_extent_literal(site)
         for var j: usize = 0; j < open.size(); ++j {
             open[j].owner = o
@@ -1014,6 +1035,23 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
             n,
         )
 
+        // A call of an async function or a generator runs none of its body, and
+        // a C++ exception may leave an `@unwind` function at any expression.
+        if decl_is_generic(n)
+            && !n->is_async()
+            && !panic_generator(&self._tu, n)
+            && n->no_unwind
+            && !is_null_addr(self.sc->instances) {
+            var sure = SureCode(&self._sites, &self._tu, n->is_panic())
+            sure.walk(n)
+            if sure.found.size() > 0 {
+                self.sc->instances->set_sure_sites(
+                    unwrap!(NameLookup::representative(n)),
+                    sure.found,
+                )
+            }
+        }
+
         self._owners.pop()
         return r
     }
@@ -1144,6 +1182,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
             x.type_ = h->dep
             x.at    = n->parts[i]->range
             x.hole  = true
+            self._sites.insert(n->parts[i] as usize as u64)
             self._record(&x, n->parts[i] as usize as u64)
         }
 
@@ -1476,6 +1515,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
         x.count = n->length()
         x.fills = n->repeat_extent
         x.at    = n->range
+        self._sites.insert(n as usize as u64)
         self._record(&x, n as usize as u64)
         return true
     }
@@ -1499,6 +1539,256 @@ fn zero_division_word(n: *Expr?) -> string {
     }
 
     return "division"
+}
+
+/// How many functions ExtentInstanceCheck follows from one use: a generic
+/// that names ever larger instances of itself has no last one.
+eval FOLLOW_MAX: usize = 256
+
+/// The SureSites of one generic function: its body in the order it runs, up
+/// to the first run-time condition. Each side of an `eval if` is read under
+/// its condition, and what follows one side's `return` under the other's.
+/// Nothing is sure to run after a call that never returns or, in a `panic`
+/// function, after one that may panic.
+///
+/// A closure's body is left out: nothing here knows whether it is called.
+///
+/// shortcut: a site in or after a run-time `if`, a loop, a `match` or a
+/// `try` is left out, and so is a method of a generic record, since nothing
+/// here knows whether a program runs it.
+class SureCode derives RecursiveASTVisitor<SureCode> {
+    pub var  found:   [SureSite]
+    priv var _sites:  *llvm::DenseSet<u64>
+    priv var _tu:     *TypeUtil
+    priv var _panics: bool                     ///< the function is `panic`: a call may leave it.
+    priv var _path:   [SiteGuard]
+    priv var _depth:  u32                  = 0 ///< the `eval if`s the walk is in.
+
+    fn SureCode(self, sites: *llvm::DenseSet<u64>, tu: *TypeUtil, panics: bool) {
+        self._sites  = sites
+        self._tu     = tu
+        self._panics = panics
+    }
+
+    fn walk(self, f: *FunctionDecl) {
+        if f->body_block != &null {
+            self.dispatch_stmt(f->body_block)
+        } else {
+            self.dispatch_expr(f->body_expr)
+        }
+    }
+
+    priv fn _side(self, c: *ConditionalStmt, k: GuardKind) {
+        var g = SiteGuard()
+        g.kind = k
+        g.cond = c->cond
+        self._path.push(g)
+    }
+
+    priv fn _cut(self, to: usize) {
+        while self._path.size() > to {
+            self._path.pop()
+        }
+    }
+
+    /// Side `s` of `c`. False when the code after `c` does not run on
+    /// every path through it: the side ends the function, or goes on only
+    /// under a condition of its own.
+    priv fn _passes(self, c: *ConditionalStmt, k: GuardKind, s: *Stmt?) -> bool {
+        var at = self._path.size()
+        self._side(c, k)
+        self.dispatch_stmt(s)
+        var out = !self.stop && self._path.size() == at + 1
+        self.stop = false
+        self._cut(at)
+        return out
+    }
+
+    fn traverse_conditional_stmt(self, n: *ConditionalStmt) -> *ConditionalStmt {
+        if !n->is_eval || is_null_addr(n->cond) {
+            self.stop = true
+            return n
+        }
+
+        self._depth += 1
+        var then_ = self._passes(n, GuardKind::WhenTrue, n->then_)
+        var else_ = self._passes(n, GuardKind::WhenFalse, n->else_)
+        self._depth -= 1
+        if !then_ && !else_ {
+            self.stop = true
+        } else if !then_ {
+            self._side(n, GuardKind::WhenFalse)
+        } else if !else_ {
+            self._side(n, GuardKind::WhenTrue)
+        }
+
+        return n
+    }
+
+    fn dispatch_stmt(self, s: *Stmt?) -> *Stmt? {
+        if s == &null || self.stop {
+            return s
+        }
+
+        var k = s->kind
+        if k == StmtKind::DeclStmt && !isa_and_present<VariableDecl>(cast<DeclStmt>(unwrap!(s))->decl) {
+            return s
+        }
+
+        if k == StmtKind::CompoundStmt
+            || k == StmtKind::ExpressionStmt
+            || k == StmtKind::DeclStmt
+            || k == StmtKind::ReturnStmt
+            || k == StmtKind::ConditionalStmt
+            || k == StmtKind::UnsafeBlockStmt
+            || k == StmtKind::DestructuringDeclStmt {
+            RecursiveASTVisitor<SureCode>::dispatch_stmt(self, s)
+            self.stop = self.stop || k == StmtKind::ReturnStmt
+        } else {
+            self.stop = true
+        }
+
+        return s
+    }
+
+    /// An operand that may not be evaluated ends the walk; a node is filed
+    /// once every operand of it has been.
+    fn dispatch_expr(self, e: *Expr?) -> *Expr? {
+        if e == &null || self.stop {
+            return e
+        }
+
+        var *n = unwrap!(e)
+        if n->kind == ExprKind::SizeOfExpr
+            || n->kind == ExprKind::AlignOfExpr
+            || n->kind == ExprKind::ClosureExpr {
+            return e
+        }
+
+        if n->is_poisoned() || !self._runs_whole(n) {
+            self.stop = true
+            return e
+        }
+
+        RecursiveASTVisitor<SureCode>::dispatch_expr(self, n)
+        if self.stop {
+            return e
+        }
+
+        var s = SureSite()
+        s.path   = self._path.copy()
+        s.at     = n->range
+        s.branch = self._depth > 0
+        if self._sites->contains(n as usize as u64) {
+            s.site = n as usize as u64
+            self.found.push(s.copy())
+        }
+
+        var *c? = dyn_cast<CallExpr>(n)
+        if c != &null && c->dep_args.size() > 0 {
+            s.site = 0
+            s.callee = callee_decl(unwrap!(c))
+            s.args = c->dep_args
+            self.found.push(s)
+        }
+
+        self.stop = self._tu->is_never(n->type_) || self._panics && self._may_panic(n)
+        return e
+    }
+
+    /// Whether `e` itself, its operands aside, may leave the function by a
+    /// panic: a call or a user operator that is not known never to.
+    priv fn _may_panic(self, e: *Expr) -> bool {
+        match e->kind {
+            case ExprKind::CallExpr {
+                return self._fn_may_panic(panic_callee_fn(cast<CallExpr>(e)))
+            } case ExprKind::UnaryOperatorExpr {
+                var *u = cast<UnaryOperatorExpr>(e)
+                return u->op_token.kind != TokenKind::OpAmp
+                    && self._op_may_panic(
+                        u->resolved_op,
+                        u->operand,
+                        u->operand,
+                    )
+            } case ExprKind::BinaryOperatorExpr {
+                var *b = cast<BinaryOperatorExpr>(e)
+                return self._op_may_panic(b->resolved_op, b->lhs, b->rhs)
+            } case ExprKind::AssignOperatorExpr {
+                var *a = cast<AssignOperatorExpr>(e)
+                return self._op_may_panic(a->resolved_op, a->lhs, a->rhs)
+            } case ExprKind::SubscriptExpr {
+                var *s = cast<SubscriptExpr>(e)
+                return self._op_may_panic(s->resolved_op, s->base, s->index)
+            } case ExprKind::TypeCastExpr {
+                var *t = cast<TypeCastExpr>(e)
+                return self._op_may_panic(
+                    t->resolved_op,
+                    t->operand,
+                    t->operand,
+                )
+            } default {
+                return false
+            }
+        }
+    }
+
+    /// An operator with no function chosen is the language's own, unless an
+    /// operand's type is the instance's: the operator is chosen there.
+    priv fn _op_may_panic(self, op_: *Decl?, a: *Expr, b: *Expr) -> bool {
+        if op_ == &null {
+            return self._open(a) || self._open(b)
+        }
+
+        return self._fn_may_panic(dyn_cast_if_present<FunctionDecl>(op_))
+    }
+
+    priv fn _fn_may_panic(self, f: *FunctionDecl?) -> bool {
+        var s: [*Type]
+        return panic_yield_step(self._tu, f) || panic_set_of_fn(self._tu, f, &s) != PanicKnown::No
+    }
+
+    priv fn _open(self, e: *Expr) -> bool {
+        if is_null_addr(e) {
+            return true
+        }
+
+        var *t? = canon_unqual(e->type_)
+        return t == &null || panic_dep(t) && !isa<PointerType>(t)
+    }
+
+    /// Nothing a type holds is run.
+    fn dispatch_type(self, t: *Type?) -> *Type? {
+        return t
+    }
+
+    /// Whether evaluating `e` evaluates every operand of it.
+    priv fn _runs_whole(self, e: *Expr) -> bool {
+        match e->kind {
+            case ExprKind::BinaryOperatorExpr {
+                var k = cast<BinaryOperatorExpr>(e)->op_token.kind
+                return k != TokenKind::OpAmpAmp
+                    && k != TokenKind::KwAnd
+                    && k != TokenKind::OpPipePipe
+                    && k != TokenKind::KwOr
+                    && k != TokenKind::OpQuestionQuestion
+            } case ExprKind::CallExpr {
+                return cast<CallExpr>(e)->safe_result == &null
+            } case ExprKind::IntegerLiteralExpr,   ExprKind::FloatingLiteralExpr,
+                   ExprKind::StringLiteralExpr,    ExprKind::CharacterLiteralExpr,
+                   ExprKind::BooleanLiteralExpr,   ExprKind::NullLiteralExpr,
+                   ExprKind::ListLiteralExpr,      ExprKind::TupleLiteralExpr,
+                   ExprKind::NamedInitializerExpr, ExprKind::AnonInitializerExpr,
+                   ExprKind::ChainExpr,            ExprKind::NamedIdentExpr,
+                   ExprKind::SubscriptExpr,        ExprKind::UnaryOperatorExpr,
+                   ExprKind::AssignOperatorExpr,   ExprKind::TypeCastExpr,
+                   ExprKind::UnsafeExpr,           ExprKind::ParenExpr,
+                   ExprKind::NamedArgExpr,         ExprKind::ImplicitBoundaryCastExpr {
+                return true
+            } default {
+                return false
+            }
+        }
+    }
 }
 
 /// A deferred hole with no formatter at one instance: its value's type
@@ -1580,6 +1870,7 @@ pub class ExtentInstanceCheck {
         // dependent entry, a use inside a generic body at no instance of the
         // program, is never handed out.
         var all: [*InstanceEntry]
+        reg->sure_owners(&owners)
         reg->pending(InstanceLatch::ExtentChecked, &all, u64::MAX, &owners)
         for var i: usize = 0; i < all.size(); ++i {
             var *e = all[i]
@@ -1611,7 +1902,16 @@ pub class ExtentInstanceCheck {
             // Asked before the claim: a generic whose TU has not recorded
             // its literals yet (a later member of an import cycle) leaves
             // the entry for that TU.
-            if lits.size() == 0 || !reg->claim(e, InstanceLatch::ExtentChecked) {
+            if lits.size() == 0 && !reg->has_sure_sites(owner)
+                || !reg->claim(e, InstanceLatch::ExtentChecked) {
+                continue
+            }
+
+            if self._starts(e) {
+                self._follow(&cc, &rule, &ovl, &ml, &all_lits, &by_owner, e)
+            }
+
+            if lits.size() == 0 {
                 continue
             }
 
@@ -1753,6 +2053,170 @@ pub class ExtentInstanceCheck {
                 self._report_holes(&cc, e, &holes)
             }
         }
+    }
+
+    /// Whether `e` is followed (_follow): a function a non-generic use names,
+    /// with a fixed array argument, the one type a branch is decided for.
+    priv fn _starts(self, e: *InstanceEntry) -> bool {
+        if e->via != &null || !isa_and_present<FunctionDecl>(e->primary) {
+            return false
+        }
+
+        for var i: usize = 0; i < e->args.size(); ++i {
+            if isa_and_present<FixedArrayType>(canon_unqual(e->args[i])) {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// Judges what a call of live `root` is sure to run behind the `eval if`
+    /// branches it takes (SureSite), through the functions called there: the
+    /// holes, divisions and list literals, each by the rule of a live
+    /// instance's, reported at `root`'s use with a note per hop. A function
+    /// reached so stays as live as it was: the copy of its entry made here
+    /// carries the use and the hops for the report alone.
+    priv fn _follow(self,
+                    cc:   *ConformanceChecking,
+                    rule: *FormatRule,
+                    ovl:  *OverloadResolution,
+                    ml:   *MemberLookup,
+                    all:  *[ExtentLiteral],
+                    by:   *llvm::DenseMap<u64, [u64]>,
+                    root: *InstanceEntry) {
+        var *reg                   = self.sc->instances
+        var arena                  = ArenaAllocator(4096)
+        var made                   = ArenaCleanups()
+        var seen                   = llvm::DenseSet<u64>()
+        var todo: [*InstanceEntry]
+        // Parallel: live by this use too, so its own check reports what no
+        // `eval if` guards.
+        var live: [bool]
+        todo.push(root)
+        live.push(true)
+        seen.insert(root as usize as u64)
+        for var i: usize = 0; i < todo.size() && i < FOLLOW_MAX; ++i {
+            var *e              = todo[i]
+            var none:  [*Type?]
+            var *body?          = cc->instance_body(e, &none)
+            var *f              = unwrap!(NameLookup::representative(body))
+
+            var sites: [SureSite]
+            reg->sure_sites(f, &sites)
+            if sites.size() == 0 {
+                continue
+            }
+
+            // A call's arguments and a site's type read a pack differently
+            // (Substitution::bind_instance_args).
+            var calls = Deduction(self.sc, &null)
+            calls.bind_instance_args(e->primary, e->args, false)
+            var d = Deduction(self.sc, &null)
+            d.bind_instance_args(e->primary, e->args, true)
+            var bad:    [*ExtentLiteral]
+            var bad_at: [*FixedArrayType]
+            var holes:  [HoleFault]
+            for var j: usize = 0; j < sites.size(); ++j {
+                var *s = &sites[j]
+                if !cc->takes_path(&s->path, &calls) {
+                    continue
+                }
+
+                if s->callee != &null {
+                    var *n? = cc->called_instance(e, s, &calls)
+                    if n == &null
+                        || n->is_explicit
+                        || !isa_and_present<FunctionDecl>(n->primary)
+                        || seen.contains(unwrap!(n) as usize as u64) {
+                        continue
+                    }
+
+                    seen.insert(unwrap!(n) as usize as u64)
+                    var *v = unsafe (made.make<InstanceEntry>(&arena) as *InstanceEntry)
+                    v->primary = n->primary
+                    v->decl    = n->decl
+                    v->args    = n->args.copy()
+                    v->use_at  = root->use_at
+                    v->via     = e
+                    v->via_at  = s->at
+                    todo.push(v)
+                    live.push(
+                        live[i] && !s->branch || n->depth > 0 && n->use_at == root->use_at,
+                    )
+
+                    continue
+                }
+
+                var *lit? = self._literal_at(all, by, f, s->site)
+                if lit == &null {
+                    continue
+                }
+
+                // A live instance's own check leaves out only a hole under a
+                // condition it cannot decide.
+                if live[i] && (!lit->hole || cc->site_ruled_out(s->site, &d) == 0) {
+                    continue
+                }
+
+                var *x? = d.substitute(lit->type_)
+                if x == &null || x->is_dependent() || x->is_instantiation_dependent() {
+                    continue
+                }
+
+                if lit->hole {
+                    ml->index_extensions()
+                    var h = HoleFault()
+                    if self._hole_fault(rule, ovl, unwrap!(lit), unwrap!(x), &h) {
+                        holes.push(h)
+                    }
+                } else if lit->div != &null {
+                    if self._tu.is_zero_sized(x) {
+                        self._report_zero_div(cc, e, unwrap!(lit), unwrap!(x))
+                    }
+                } else {
+                    var *a? = dyn_cast<FixedArrayType>(unwrap!(canon_unqual(x)))
+                    if a != &null
+                        && a->has_number()
+                        && self._extent_error(unwrap!(a), unwrap!(lit)) != "" {
+                        bad.push(unwrap!(lit))
+                        bad_at.push(unwrap!(a))
+                    }
+                }
+            }
+
+            if bad.size() > 0 {
+                self._report(cc, e, &bad, &bad_at)
+            }
+
+            if holes.size() > 0 {
+                self._report_holes(cc, e, &holes)
+            }
+        }
+
+        made.run()
+    }
+
+    /// The hole, divisor or list literal of `owner` recorded at `site`. An
+    /// array's written length may be recorded there as well.
+    priv fn _literal_at(self,
+                        all:   *[ExtentLiteral],
+                        by:    *llvm::DenseMap<u64, [u64]>,
+                        owner: *Decl,
+                        site:  u64) -> *ExtentLiteral? {
+        var it = by->find(owner as usize as u64)
+        if it == by->end() {
+            return &null
+        }
+
+        for var i: usize = 0; i < it->second.size(); ++i {
+            var *lit = &(*all)[it->second[i] as usize]
+            if lit->site == site && !lit->array_size {
+                return lit
+            }
+        }
+
+        return &null
     }
 
     /// SC221E at the untyped member call `lit` records, where the method it

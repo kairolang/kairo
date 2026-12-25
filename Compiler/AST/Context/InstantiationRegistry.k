@@ -559,6 +559,34 @@ pub class SiteGuard {
     pub fn SiteGuard(self) { }
 }
 
+/// A place in a generic function's body that every call of an instance
+/// reaches once the instance takes the `eval if` branches in `path`: a
+/// recorded ExtentLiteral, or a call whose arguments only an instance knows
+/// (`callee`). No run-time condition is on the way (ArrayIndexCheck's
+/// SureCode), so what is wrong there is wrong in every program that calls
+/// the instance.
+pub class SureSite {
+    pub var path:   [SiteGuard] ///< each the condition of an `eval if`, outermost first.
+    pub var site:   u64               = 0 ///< ExtentLiteral::site; 0 for a call.
+    pub var callee: *Decl?            = null
+    pub var args:   FrozenList<*Type> ///< the call's CallExpr::dep_args.
+    pub var at:     SourceRange       = SourceRange::invalid()
+    pub var branch: bool              = false ///< inside an `eval if`, so not live by it.
+
+    pub fn SureSite(self) { }
+
+    pub fn copy(const self) -> Self {
+        var out = SureSite()
+        out.path   = self.path.copy()
+        out.site   = self.site
+        out.callee = self.callee
+        out.args   = self.args
+        out.at     = self.at
+        out.branch = self.branch
+        return out
+    }
+}
+
 /// A site in a generic body judged only at an instance: a list literal
 /// that is a fixed array whose extent is a value parameter's (`var a:
 /// [i32; N] = [1, 2, 3]`), whose length is checked once N is known, or
@@ -1001,6 +1029,9 @@ pub class InstantiationRegistry {
     priv var _mixin_sites: [MixinSite]
     /// The SiteGuards of each site, by its node's address, outermost first.
     priv var _site_guards: llvm::DenseMap<u64, [SiteGuard]>
+    /// The SureSites of each generic function that has one, by its
+    /// representative's address, in the order they run.
+    priv var _sure_sites: llvm::DenseMap<u64, [SureSite]>
     /// Per InstanceLatch (indexed by its value), the entries its sweep may
     /// still act on, by their primary's address: what pending() hands out.
     /// The three live-entry sweeps' are queued by mark_live, LayoutSwept's
@@ -1457,6 +1488,41 @@ pub class InstantiationRegistry {
 
         var lock = kairo::std::LockGuard(self._mu)
         self._site_guards[site].push(g)
+    }
+
+    pub fn set_sure_sites(self, fn_: *Decl, sites: [SureSite]) {
+        if self._frozen_now() {
+            self._frozen_write("set_sure_sites")
+        }
+
+        var lock = kairo::std::LockGuard(self._mu)
+        self._sure_sites[fn_ as usize as u64] = sites
+    }
+
+    pub fn has_sure_sites(self, fn_: *Decl?) -> bool {
+        var rlock = RegistryRead(self._read_mutex())
+        return fn_ != &null && self._sure_sites.contains(unwrap!(fn_) as usize as u64)
+    }
+
+    /// The SureSites of generic function `fn_`, appended to `out`.
+    pub fn sure_sites(self, fn_: *Decl, out: *[SureSite]) {
+        var rlock = RegistryRead(self._read_mutex())
+        var it    = self._sure_sites.find(fn_ as usize as u64)
+        if it == self._sure_sites.end() {
+            return
+        }
+
+        for var i: usize = 0; i < it->second.size(); ++i {
+            out->push(it->second[i].copy())
+        }
+    }
+
+    /// Every generic function with a SureSite, appended to `out`.
+    pub fn sure_owners(self, out: *[*Decl]) {
+        var rlock = RegistryRead(self._read_mutex())
+        for var it = self._sure_sites.begin(); it != self._sure_sites.end(); ++it {
+            out->push(unsafe ((it->first as usize as unsafe *Decl) as *Decl))
+        }
     }
 
     /// Every SiteGuard of `site`, outermost first, appended to `out`.
@@ -3385,6 +3451,25 @@ pub class InstantiationRegistry {
                 && dead->has(unsafe (unwrap!(it->second[0].owner) as unsafe *const void)) {
                 it->second.clear()
             }
+        }
+
+        var gone: [u64]
+        for var it = self._sure_sites.begin(); it != self._sure_sites.end(); ++it {
+            if dead->has(unsafe ((it->first as usize) as unsafe *const void)) {
+                gone.push(it->first)
+                continue
+            }
+
+            it->second.retain(
+                fn (s: *const SureSite) |dead| -> bool {
+                    return s->callee == &null
+                        || !dead->has(unsafe (unwrap!(s->callee) as unsafe *const void))
+                },
+            )
+        }
+
+        for var i: usize = 0; i < gone.size(); ++i {
+            self._sure_sites.erase(gone[i])
         }
 
         var shells = llvm::DenseSet<u64>()

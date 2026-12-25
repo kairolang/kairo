@@ -193,8 +193,8 @@ import std::io
 /// run, which leave the phase at TypesResolved), and a hard stop, after
 /// which the phase still names the stage that stopped.
 ///
-///        Running -> TypesPreDone -> FrontDone, in that order, and any of them
-///        -> Stopped, which is final: run_to refuses a Stopped Sema, because a
+///        Running -> TypesPreDone -> BodiesTyped -> FrontDone, in that order,
+///        and any of them -> Stopped, which is final: run_to refuses a Stopped Sema, because a
 ///        continuation would carry it on past its stop (into T over names N
 ///        could not bind, which is cascade noise by _hard_stop's policy).
 ///
@@ -204,6 +204,7 @@ import std::io
 pub enum SemaRun derives u8 {
     Running = 0,  ///< none of the below yet.
     TypesPreDone, ///< resolve_types_pre ran; ChainBinding may follow.
+    BodiesTyped,  ///< type_bodies ran; a check may read a callee's body.
     FrontDone,    ///< the typed checks before Conformance ran.
     Stopped,      ///< a stage's hard stop ended a run_to.
 }
@@ -270,7 +271,7 @@ pub class Sema {
     }
 
     /// The forward transitions, one step each: Running -> TypesPreDone ->
-    /// FrontDone. A skipped or repeated step is a driver schedule bug (a
+    /// BodiesTyped -> FrontDone. A skipped or repeated step is a driver schedule bug (a
     /// second T pre-pass would re-resolve every type; typed checks before it
     /// read types nothing resolved).
     priv fn _advance_run(self, to: SemaRun) {
@@ -744,7 +745,7 @@ pub class Sema {
     /// before the TU declaring `LabeledStmt derives Stmt` had resolved that
     /// edge, and the base's members were missing (R025E).
     pub fn resolve_types_pre(self) {
-        // Ran already (TypesPreDone, FrontDone), or stopped: a stop before T
+        // Ran already (TypesPreDone or later), or stopped: a stop before T
         // never reaches here (the lockstep asks first), one in T is after it.
         if self._run != SemaRun::Running {
             eval if !defined!(NDEBUG) {
@@ -811,6 +812,7 @@ pub class Sema {
         var _t = TimeRegion("Checks")
         self.sc.require_phase(SemaPhase::TypesResolved)
         if self._run != SemaRun::FrontDone {
+            self.type_bodies()
             self._typed_checks_front()
             self._advance_run(SemaRun::FrontDone)
             // The phase stays TypesResolved: run_to's Typed gate then stops
@@ -832,8 +834,19 @@ pub class Sema {
         return true
     }
 
-    /// Every typed check before ConformanceChecking, in schedule order.
-    priv fn _typed_checks_front(self) {
+    /// The typed checks up to the first that reads the body of a function
+    /// called in another file, in schedule order. Its own step for an import
+    /// cycle's lockstep (sema_lockstep): each TU of the group runs this before
+    /// any goes on, because a callee whose body is not typed yet looks as if
+    /// it keeps nothing it is given.
+    pub fn type_bodies(self) {
+        if self._run != SemaRun::TypesPreDone {
+            return
+        }
+
+        self.sc.require_phase(SemaPhase::TypesResolved)
+        var _deps = DepLogScope(unwrap!(self.sc.tu)->dep_log)
+
         // The methods of an `@allocator` class or struct, and of
         // every `extend` of one, open the object's arena: after T, which
         // knows each extension's target; before X, which types the guards
@@ -1001,12 +1014,18 @@ pub class Sema {
         // REQUIRES ExprTyper (bindings, types) and ClassLifecycle (a MOVE
         // capture is moved in).
         self._pass<ClosureCaptures>("ClosureCaptures")
+        self._advance_run(SemaRun::BodiesTyped)
+    }
 
+    /// The typed checks after type_bodies and before ConformanceChecking, in
+    /// schedule order.
+    priv fn _typed_checks_front(self) {
         // A generator, or a closure capturing by pointer, kept past the life
         // of what it borrows (SC001E). REQUIRES ExprTyper: resolved callees,
         // `is_generator` and arg_map; ClosureCaptures: each closure's pointer
-        // captures. Before every lowering, which rewrites receiver
-        // temporaries and `for` headers.
+        // captures, both in every TU of the import cycle (type_bodies).
+        // Before every lowering, which rewrites receiver temporaries and
+        // `for` headers.
         self._pass<GeneratorEscapeCheck>("GeneratorEscape")
 
         // `@move` arguments: movability, and use-after-move over each body.

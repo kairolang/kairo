@@ -278,8 +278,8 @@ extend MoveCheck {
     /// a type not known statically for a typed one. A C++ exception arm
     /// catches what C++ code throws, at points the walk does not see, so
     /// the entry joins the state before the body and after it, as it does
-    /// when no point was recorded. `walked` is the join of the arms before
-    /// this one: what they reported stays reported.
+    /// when no point was recorded. What `walked`, the body and the arms before
+    /// this one, reported stays reported.
     prot fn _arm_entry_of(self,
                           const before: MoveState,
                           const after:  MoveState,
