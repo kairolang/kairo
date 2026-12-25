@@ -1479,7 +1479,13 @@ pub class ValueSlot {
     /// (SemaContext::record_body: an instance's pattern, or the partial
     /// or explicit spec selected for it), and each field's type is read
     /// through `t`'s arguments: `Cfg<*i32>`'s `x: T` is a `*i32`.
-    pub fn structural(self, t: *Type, why: *string, at: *(*Decl?), depth: u32) {
+    /// `in_opt`: `t` is held in a nullable somewhere above.
+    pub fn structural(self,
+                      t:      *Type,
+                      why:    *string,
+                      at:     *(*Decl?),
+                      depth:  u32,
+                      in_opt: bool = false) {
         if depth > (8 as u32) {
             return
         }
@@ -1578,13 +1584,15 @@ pub class ValueSlot {
             // C++ takes an array or a nullable only when what it holds is
             // structural
             var *held? = ft
+            var under  = in_opt
             while held != &null {
                 var *arr? = dyn_cast_if_present<FixedArrayType>(held)
                 var *opt? = dyn_cast_if_present<NullableType>(held)
                 if arr != &null {
                     held = canon_unqual(arr->element)
                 } else if opt != &null {
-                    held = canon_unqual(opt->inner)
+                    under = true
+                    held  = canon_unqual(opt->inner)
                 } else {
                     break
                 }
@@ -1595,11 +1603,19 @@ pub class ValueSlot {
             // constant literal object and C++ sees its fields public
             var *fcd? = dyn_cast_if_present<ClassDecl>(frd)
             if fcd != &null && fcd->cxx_structural {
+                // only type with a destructor that gets here, so a nullable
+                // of it (or of a record holding one) is no literal type
+                if under {
+                    *why = f"its field '{fnm}' is a 'string' held in a nullable, and a nullable of a type with a destructor is no compile-time value"
+                    *at = f
+                    return
+                }
+
                 continue
             }
 
             if frd != &null && pt == &null {
-                self.structural(unwrap!(held), why, at, depth + (1 as u32))
+                self.structural(unwrap!(held), why, at, depth + (1 as u32), under)
                 if why->size() > 0 {
                     var inner = why->copy()
                     *why = f"its field '{fnm}' is a '{self.tu.decl_name(frd)}', and " + inner

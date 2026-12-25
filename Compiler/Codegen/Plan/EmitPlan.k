@@ -625,6 +625,9 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// the records needing it (an entry with eval_item), and declared ahead
     /// of all of tier 1 (InterfaceEmitter); EmitIR then skips them.
     pub var early: [*Decl]
+    /// What the early bodies name at run time (EarlyNeeds::decls): those of
+    /// tier 2 are declared ahead of tier 1 instead.
+    pub var early_decls: [*Decl]
     /// Order edges among tier-1 entries that involve an early item:
     /// _eo_who[i] is written after _eo_dep[i].
     prot var _eo_who: [*Decl]

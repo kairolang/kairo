@@ -16,6 +16,22 @@ pub struct Pair {
     }
 }
 
+pub struct Nest {
+    pub var inner: Config
+    eval fn Nest(self, s: string) {
+        self.inner = Config(1, s)
+    }
+}
+
+pub class <eval N: Nest> Deep {
+    pub fn Deep(self) { }
+    pub fn total(const self) -> usize { return N.inner.label.size() }
+}
+
+pub fn total_deep(d: Deep<Nest("nest")>) -> usize {
+    return d.total()
+}
+
 pub class <eval P: Pair> Tag {
     pub fn Tag(self) { }
     pub fn total(const self) -> usize { return P.two[0].size() * (10 as usize) + P.two[1].size() }

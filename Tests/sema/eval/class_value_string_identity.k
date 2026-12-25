@@ -21,7 +21,7 @@ fn main() -> i32 {
     return 0
 }
 
-// A string literal in an eval class value argument is a
+// EVAL.md 7e / §11: a string literal in an eval class value argument is a
 // value whose identity is its bytes. `Config(4, "small")` is SMALL (lines
 // 17-18 accept); a different string or a different field is a different
 // argument and so a different type.

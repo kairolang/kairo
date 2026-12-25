@@ -26,9 +26,10 @@
 ///   `wait`: the caller sees the same completions either way.
 ///
 ///   The poller keeps the addresses of every `Source`, `Op` and buffer it is
-///   given until the operation is reported or the source detached. The
-///   queues of pending operations run through the `Op`s themselves, so it
-///   allocates nothing but, on WASI, the table of what one wait watches,
+///   given until the operation is reported or the source detached. A
+///   connect's address is the exception: it is used only during the submit.
+///   The queues of pending operations run through the `Op`s themselves, so
+///   it allocates nothing but, on WASI, the table of what one wait watches,
 ///   which `attach` grows.
 ///
 ///   Written by hand. The ring handling follows liburing's and Zig's
@@ -120,6 +121,7 @@ eval if defined!(__linux__) {
 }
 
 eval if defined!(__UEFI__) {
+    import os::uefi::uefibasetype as efi_base
     import module::standin::sock
 }
 
@@ -494,8 +496,11 @@ pub class Poller {
 
         /// Starts connecting the socket of `src` to `addr`, the OS's form of
         /// an address (`sys::net::OsAddr::bytes()`); `Finished` when it is
-        /// connected. On Windows the socket is bound to the wildcard address
-        /// of its family first when it is not bound.
+        /// connected. `addr` is used only during the call, so it may be a
+        /// temporary. A second connect on a socket whose first is pending
+        /// fails at once, as a `Failed` completion. On Windows the socket is
+        /// bound to the wildcard address of its family first when it is not
+        /// bound.
         pub fn submit_connect(self, @inout src: Source, @inout rec: Op, addr: [const u8;]) unsafe panic(NetError!) {
             const unsafe *o = unsafe &rec
             load(unsafe &src, o, WRITE, null)
@@ -939,14 +944,29 @@ eval if !(defined!(_WIN32) && !defined!(__UEFI__)) {
     }
 
     // A submit where the handle does not block: made now when nothing is
-    // queued ahead of it, else queued.
+    // queued ahead of it, else queued. A connect is never queued untried:
+    // its address is the caller's only until the submit returns.
     priv inline fn submit_ready(@inout c: Core, o: unsafe *Op) unsafe {
         var unsafe *head = o->src->rhead
         if o->dir == WRITE {
             head = o->src->whead
         }
 
-        if head == &null && attempt(o) {
+        // a second connect behind a pending one fails here: a call to the
+        // system could take the pending one's error from the socket
+        @unlikely
+        if o->how == CONNECT && head != &null && head->how == CONNECT {
+            eval if defined!(__UEFI__) {
+                o->code = cold::efi_code(efi_base::EFI_ALREADY_STARTED as usize)
+            } else if backend!(linux, darwin, freebsd, netbsd, wasip2) {
+                o->code = posix_errno::EALREADY
+            }
+
+            finish(&c, o)
+            return
+        }
+
+        if (head == &null || o->how == CONNECT) && attempt(o) {
             finish(&c, o)
             return
         }
@@ -2229,6 +2249,38 @@ eval if defined!(__linux__) {
             o->src->pending = o->src->pending - 1
             cold::fail_net(posix_errno::EBUSY)
         }
+
+        @unlikely
+        if o->how == CONNECT {
+            ring_send_connect(&c, o)
+        }
+    }
+
+    // Sends the connect just written, and the sqes before it, now: its
+    // address is the caller's only until the submit returns, and the kernel
+    // has copied what it needs once it takes the sqe
+    // (IORING_FEAT_SUBMIT_STABLE).
+    @no_inline
+    priv fn ring_send_connect(@inout c: Core, o: unsafe *Op) unsafe panic(NetError!) {
+        const at = c.ring.tail - 1
+        ring_enter(&c, 0, null)
+        @unlikely
+        if c.ring.sent <= at {
+            ring_full(&c)
+        }
+
+        @unlikely
+        if c.ring.sent <= at {
+            // refused: made a no-op, so the address is not read later
+            const unsafe *s = c.ring.sqes + ((at as u32 & c.ring.sq_mask) as usize)
+            s->opcode       = 0
+            s->addr         = 0
+            s->off          = 0
+            s->user_data    = 0
+            o->state        = IDLE
+            o->src->pending = o->src->pending - 1
+            cold::fail_net(posix_errno::EBUSY)
+        }
     }
 
     priv fn os_cancel(@inout c: Core, src: unsafe *Source, o: unsafe *Op) unsafe {
@@ -2891,9 +2943,22 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
                 return false
             }
 
+            // ConnectEx does not say that it copies the address before it
+            // returns, and the caller's lasts no longer: the Op's copy does
+            const n = o->wbuf.size()
+            if n > sizeof OsArea {
+                code = winerror_misc::WSAEINVAL
+                return false
+            }
+
+            const unsafe *from = unsafe &o->wbuf[0]
+            for var i: usize = 0; i < n; ++i {
+                o->area.b[i] = *(from + i)
+            }
+
             // ConnectEx needs a bound socket: the wildcard of its family,
             // unless the caller bound it (WSAEINVAL then, ignored)
-            const unsafe *to           = unsafe &o->wbuf[0]
+            const unsafe *to           = unsafe &o->area.b[0]
             var          any: [u8; 28]
             for var i: usize = 0; i < 28; ++i {
                 any[i] = 0
@@ -2915,7 +2980,7 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
                 fn_ptr,
                 s,
                 to as unsafe *const win_types::SOCKADDR,
-                cold::clamp_i32(o->wbuf.size()),
+                cold::clamp_i32(n),
                 &null,
                 0,
                 &null,

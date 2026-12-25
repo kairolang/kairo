@@ -1,4 +1,4 @@
-import lib::*
+import self::lib::*
 
 // `Widget<SMALL>` is `Widget<Config(4, "small")>` when
 // SMALL is that constructor call over those literals -- also when SMALL is
