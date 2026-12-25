@@ -24,8 +24,9 @@
  *            to one;
  *          - anything else starts with the static buffer alone.
  *     3. the static constructors (.init_array), since no loader runs them;
- *     4. main, with no arguments as in free_start.c (argc 0, argv and envp
- *        null), whose status is returned to the image's start code.
+ *     4. main, with the arguments of the loader's command line (args.h,
+ *        copied before step 2; argument 0 alone without one) and envp null,
+ *        whose status is returned to the image's start code.
  *
  *   It also keeps the boot drive (legacy.hh): DL at the entry of 16-bit
  *   code, else the Multiboot loader's boot device.
@@ -42,6 +43,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "args.h"
 #include "float_env.h"
 #include "legacy.hh"
 #include "start_tls.h"
@@ -327,11 +329,13 @@ extern "C" int os_legacy_start_c(uint32_t magic, uint32_t info) noexcept {
     (void)info;
     map();
 #else
+    /* command line copied before the heap gets any memory */
+    os_args_multiboot(&os_args_table, magic, info);
     map(magic, info);
 #endif
     os_thread_boot();
     os_run_ctors();
-    int status = os_legacy_main(0, nullptr, nullptr);
+    int status = os_legacy_main(os_args_count(), os_args_vector(), nullptr);
     /* every other thread stops with main */
     os_thread_shutdown();
     return status;

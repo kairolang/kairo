@@ -1,8 +1,8 @@
 import self::lib::*
 
 // Equal strings are one value, so a Widget spelled here is the type lib.k
-// names and its functions link: a literal, the empty string, a literal of
-// 300 bytes both elements of an array of strings and a string one struct down.
+// names and its functions link: a literal, the empty string, a literal of 300
+// bytes, both elements of an array of strings, and a string one struct down.
 
 fn main() -> i32 {
     var a = Widget<Config(1, "sm" "all")>()

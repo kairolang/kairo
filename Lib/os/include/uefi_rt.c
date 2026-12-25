@@ -26,6 +26,8 @@
  *               put back before the image returns to the firmware. Once
  *               boot services are gone the runtime's own vectors take
  *               every trap there.
+ *     args      the arguments (args.h), read at the entry: the UEFI
+ *               Shell's, else the image's path and LoadOptions.
  *     tables    os_uefi_acpi_rsdp (acpi.h reads the tables from it) and
  *               os_uefi_fdt find the firmware's ACPI tables and device
  *               tree (the scheduler's cores, the UART).
@@ -43,11 +45,14 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "args.h"
 #include "fdt_hz.h"
 #include "rt/crash.h"
 
 #if __has_include(<Uefi.h>)
 #include <Uefi.h>
+#include <Protocol/LoadedImage.h>
+#include <Protocol/ShellParameters.h>
 #define OS_UEFI_FIRMWARE 1
 #endif
 
@@ -143,10 +148,34 @@ void os_uefi_vectors(int on) {
 #endif
 }
 
+#ifdef OS_UEFI_FIRMWARE
+/* The image's arguments (args.h): the UEFI Shell's, already split, else the
+ * image's path and then LoadOptions. Out of line, so os_uefi_enter stays the
+ * few instructions every entry runs before anything else. */
+__attribute__((noinline)) static void os_uefi_args(void) {
+    EFI_BOOT_SERVICES             *bs     = ((EFI_SYSTEM_TABLE *)os_uefi_system_table)->BootServices;
+    EFI_GUID                       shell  = EFI_SHELL_PARAMETERS_PROTOCOL_GUID;
+    EFI_GUID                       loaded = EFI_LOADED_IMAGE_PROTOCOL_GUID;
+    EFI_SHELL_PARAMETERS_PROTOCOL *sp     = 0;
+    EFI_LOADED_IMAGE_PROTOCOL     *li     = 0;
+    if (bs->HandleProtocol(os_uefi_image, &shell, (void **)&sp) == EFI_SUCCESS && sp && sp->Argc && sp->Argv) {
+        for (UINTN i = 0; i < sp->Argc; ++i) {
+            os_args_split(&os_args_table, sp->Argv[i], sp->Argv[i] ? (size_t)-1 : 0, 1, OS_ARGS_WHOLE);
+        }
+        return;
+    }
+    if (bs->HandleProtocol(os_uefi_image, &loaded, (void **)&li) != EFI_SUCCESS || !li) {
+        return;
+    }
+    os_args_path(&os_args_table, (const unsigned char *)li->FilePath);
+    os_args_split(&os_args_table, li->LoadOptions, os_args_text(li->LoadOptions, li->LoadOptionsSize), 1, OS_ARGS_SHELL);
+}
+#endif
+
 /* What every entry does first, after the vector units: keeps the image
  * handle and the system table where the runtime and os::uefi find them,
- * turns the firmware's watchdog off, and points the fault vectors at the
- * runtime's. */
+ * turns the firmware's watchdog off, reads the arguments, and points the
+ * fault vectors at the runtime's. */
 void os_uefi_enter(void *image, void *system_table) {
     os_uefi_image        = image;
     os_uefi_system_table = system_table;
@@ -157,6 +186,7 @@ void os_uefi_enter(void *image, void *system_table) {
     EFI_SYSTEM_TABLE *st = system_table;
     if (st && st->BootServices) {
         st->BootServices->SetWatchdogTimer(0, 0, 0, NULL);
+        os_uefi_args();
     }
 #endif
     os_uefi_vectors(1);
@@ -289,8 +319,6 @@ static size_t os_uefi_exit_boot_services_fw(void) { return (size_t)-1; }
 /* Made on the boot core with boot services up, directly: the scheduler
  * calls them from its own start and from inside the firmware gate. */
 #if defined(OS_UEFI_FIRMWARE)
-#include <Protocol/LoadedImage.h>
-
 static EFI_BOOT_SERVICES *os_uefi_bs(void) {
     EFI_SYSTEM_TABLE *st = os_uefi_system_table;
     return !os_uefi_exited && st ? st->BootServices : 0;

@@ -462,14 +462,28 @@ unsigned char *kairo_rt_heap_realloc(unsigned char *ptr, size_t old_size, size_t
 
 /* --- thread exit: the scope stack's storage ------------------------------- */
 
-#if !defined(__KAIRO_SYSTEM_STATIC_HEAP__)
-
 typedef _Bool (*scope_release_fn)(void *record, _Bool last);
 
 /* release is the record's first member; false: not yet, call again */
 static _Bool scope_release_call(void *record, _Bool last) { return (*(scope_release_fn *)record)(record, last); }
 
-#if defined(_WIN32)
+#if defined(__KAIRO_SYSTEM_STATIC_HEAP__)
+
+/* The os layer's thread exit (Lib/os/include/thread_rt.c) makes the call once,
+ * after the thread's destructors */
+static _Thread_local void *scope_record;
+
+void kairo_rt_scope_at_thread_exit(void *record) { scope_record = record; }
+
+void kairo_rt_scope_thread_end(void) {
+    void *record = scope_record;
+    if (record != NULL) {
+        scope_record = NULL;
+        (void)scope_release_call(record, 1);
+    }
+}
+
+#elif defined(_WIN32)
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -591,4 +605,3 @@ void kairo_rt_scope_at_thread_exit(void *record) {
 void kairo_rt_scope_at_thread_exit(void *record) { (void)record; }
 
 #endif
-#endif /* !__KAIRO_SYSTEM_STATIC_HEAP__ */

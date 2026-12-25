@@ -8016,6 +8016,7 @@ sys/win_poll_file_run.k	sys.gen	os.raw
 sys/win_tty_run.k	sys.gen	os.raw
 sys/windows_wine_fs_run.k	sys.gen	os.raw
 sys/windows_wine_run.k	sys.gen	os.raw
+test	primary	secondary
 unit/arena_cleanups.k	compiler.base	tooling.api
 unit/arena_heap_owners.k	compiler.base	tooling.api,ast.core
 unit/arena_list.k	compiler.base	tooling.api

@@ -47,25 +47,46 @@ fn main() -> i32 {
 // IR-NEXT: }
 // IR-NEXT: , 4, ::builtin::string::string( ::__kairo_slit_5_{{[0-9a-f]+}}.b, 5, 5)
 // IR-NEXT: }
-// IR-NEXT: > a =
-// IR:      ::class_value_string_arg::Widget< ::class_value_string_arg::Config {
+// IR-NEXT: > a = ::class_value_string_arg::Widget< ::class_value_string_arg::Config {
+// IR-NEXT: typename::class_value_string_arg::Config::__kairo_mw {
+// IR-NEXT: }
+// IR-NEXT: , 4, ::builtin::string::string( ::__kairo_slit_5_{{[0-9a-f]+}}.b, 5, 5)
+// IR-NEXT: }
+// IR-NEXT: >();
+// IR-NEXT: ::class_value_string_arg::Widget< ::class_value_string_arg::Config {
 // IR-NEXT: typename::class_value_string_arg::Config::__kairo_mw {
 // IR-NEXT: }
 // IR-NEXT: , 4, ::builtin::string::string( ::__kairo_slit_5_{{[0-9a-f]+}}.b, 5, 5)
 // IR-NEXT: }
 // IR-NEXT: > b = a;
-// IR:      ::class_value_string_arg::Widget< ::class_value_string_arg::Config {
+// IR-NEXT: ::class_value_string_arg::Widget< ::class_value_string_arg::Config {
+// IR-NEXT: typename::class_value_string_arg::Config::__kairo_mw {
+// IR-NEXT: }
+// IR-NEXT: , 4, ::builtin::string::string( ::__kairo_slit_5_{{[0-9a-f]+}}.b, 5, 5)
+// IR-NEXT: }
+// IR-NEXT: > c = b;
+// IR-NEXT: ::class_value_string_arg::Widget< ::class_value_string_arg::Config {
 // IR-NEXT: typename::class_value_string_arg::Config::__kairo_mw {
 // IR-NEXT: }
 // IR-NEXT: , 2, ::builtin::string::string( ::__kairo_slit_3_{{[0-9a-f]+}}.b, 3, 2)
 // IR-NEXT: }
-// IR-NEXT: > d =
-// IR:      ::class_value_string_arg::Widget< ::class_value_string_arg::Config {
+// IR-NEXT: > d = ::class_value_string_arg::Widget< ::class_value_string_arg::Config {
+// IR-NEXT: typename::class_value_string_arg::Config::__kairo_mw {
+// IR-NEXT: }
+// IR-NEXT: , 2, ::builtin::string::string( ::__kairo_slit_3_{{[0-9a-f]+}}.b, 3, 2)
+// IR-NEXT: }
+// IR-NEXT: >();
+// IR-NEXT: ::class_value_string_arg::Widget< ::class_value_string_arg::Config {
 // IR-NEXT: typename::class_value_string_arg::Config::__kairo_mw {
 // IR-NEXT: }
 // IR-NEXT: , 1, ::builtin::string::string( ::__kairo_slit_300_{{[0-9a-f]+}}.b, 300, 300)
 // IR-NEXT: }
-// IR-NEXT: > l =
+// IR-NEXT: > l = ::class_value_string_arg::Widget< ::class_value_string_arg::Config {
+// IR-NEXT: typename::class_value_string_arg::Config::__kairo_mw {
+// IR-NEXT: }
+// IR-NEXT: , 1, ::builtin::string::string( ::__kairo_slit_300_{{[0-9a-f]+}}.b, 300, 300)
+// IR-NEXT: }
+// IR-NEXT: >();
 
 // REQUIRES: clang
 // RUN: rm -rf %t.d

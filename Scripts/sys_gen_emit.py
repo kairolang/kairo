@@ -483,7 +483,8 @@ class Gen:
         if cand.kind == "expr":
             self.null_rule(fn, cand.expr, path, cand.line)
             note["call"], note["kind"] = f"=> {cand.expr}", "expr"
-            return [ret(self.qual(t, cand.expr, names, path, cand.line))], []
+            value = self.qual(t, cand.expr, names, path, cand.line)
+            return [ret(value)] if fn.ret else [value, "return"], []      # no value to return, still has to run
 
         cap = f.capture
         self.used[f.sig().split("(")[0]] = f

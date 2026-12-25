@@ -12,8 +12,9 @@
  *   main's status: 0 is EFI_SUCCESS; any other value v is EFI_ERROR | v
  *   (the high bit, which the UEFI spec reserves for errors, over v's 32
  *   bits), so firmware and the shell see a failure and the low bits keep
- *   the program's own code. main gets no arguments, as with no OS
- *   (free_start.c); os::uefi::image has the image handle and system table.
+ *   the program's own code. main gets the image's arguments (args.h, read
+ *   by uefi_rt.c at the entry) and a null envp; os::uefi::image has the
+ *   image handle and system table.
  *
  *   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
  *   Copyright (c) 2026 Dhruvan Kartik
@@ -23,12 +24,14 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "args.h"
+
 int main(int argc, char **argv, char **envp);
 
 size_t efi_main(void *image, void *system_table) {
     (void)image;
     (void)system_table;
-    int status = main(0, 0, 0);
+    int status = main(os_args_count(), os_args_vector(), 0);
     if (status == 0) {
         return 0;
     }

@@ -1,9 +1,9 @@
-// A BIOS program whose main takes argc, argv and envp: there is no command
-// line, so the start code passes 0 and two null pointers, on 32-bit and
+// A BIOS program whose main takes argc, argv and envp: with no command
+// line the start code passes argument 0 alone and a null envp, on 32-bit and
 // 64-bit Multiboot2 images and in 16-bit code. (inputs/main_args_program.k)
 
-// CHECK: argc=0 argv null=true envp null=true, done
-// TWO: argc=0 argv null=true, done
+// CHECK: argc=1 argv null=false envp null=true, done
+// TWO: argc=1 argv null=false, done
 
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: qemu-system-x86

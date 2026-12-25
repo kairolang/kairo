@@ -6,11 +6,27 @@
 ///   program's entry recorded before any initializer ran
 ///   (os/include/start_record.hh), and on Windows and WASI the OS gives them
 ///   at any time. A library loaded into a program that is not Kairo's sees
-///   none on Linux, macOS and the BSDs. A target with no OS has none.
+///   none on Linux, macOS and the BSDs.
 ///
 ///   On Linux, macOS, the BSDs and WASI an argument is the bytes it was
 ///   given. On Windows the OS hands over one command line, split here by
 ///   the rules the C runtime uses.
+///
+///   With no OS the start code reads them from the loader before the
+///   program runs, and they are main's argv (os/include/args.h):
+///
+///   - UEFI: the UEFI Shell's arguments, else the image's LoadOptions as
+///     UTF-16, split as the Shell splits a line. LoadOptions that is not
+///     text gives no arguments. The bytes are WTF-8, as on Windows.
+///   - x86 with no OS: the Multiboot or Multiboot2 command line, split as
+///     GRUB writes it. A boot sector or a flat image has none.
+///   - QEMU's virt boards: the device tree's /chosen/bootargs, split the
+///     same way.
+///
+///   Argument 0 is the program's name. Where the loader gives none it is
+///   the image's path on UEFI and empty elsewhere, so the first argument is
+///   always number 1. At most 4096 bytes and 256 arguments are kept, and
+///   only whole ones.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -20,6 +36,8 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+import builtin::ctypes::c_char
+import os::arch::args as arch_args
 import module::os_str::*
 
 eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
@@ -66,9 +84,9 @@ pub fn get(i: usize) -> OsStr? {
     return list[i].as_os_str()
 }
 
-// Appends the arguments the OS has for this process.
+// Appends the arguments the OS or the loader has for this program.
 //@ linux, darwin, freebsd, netbsd, windows, wasi: hand
-//@ else: nop
+//@ uefi, legacy, freestanding: => load_noos(&out)
 prot fn load(@inout out: [OsString])
 
 // --- by hand ----------------------------------------------------------------
@@ -84,15 +102,33 @@ priv fn split_nul(block: [const u8;], @inout out: [OsString]) {
     }
 }
 
-eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
-    // argv as the program's entry recorded it, not a copy: its strings live
-    // as long as the process.
-    priv fn load_recorded(@inout out: [OsString]) {
-        const        n   = posix_libc::start_arg_count()
-        const unsafe **v = posix_libc::start_arg_values()
+eval if backend!(linux, darwin, freebsd, netbsd, uefi, legacy16, legacy, freestanding) {
+    // Appends the `n` C strings at `v`.
+    priv fn load_vector(n: i32, v: unsafe *unsafe *c_char, @inout out: [OsString]) {
         for var i: i32 = 0; i < n; ++i {
             out.push(unsafe OsString::from_c(unsafe *(v + i as usize)))
         }
+    }
+}
+
+eval if backend!(uefi, legacy16, legacy, freestanding) {
+    priv fn load_noos(@inout out: [OsString]) {
+        // wasm32 and other freestanding targets have no loader to ask
+        eval if arch_args::PRESENT {
+            load_vector(arch_args::count(), arch_args::vector(), &out)
+        }
+    }
+}
+
+eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
+    // argv as the program's entry recorded it: its strings live as long as
+    // the process.
+    priv fn load_recorded(@inout out: [OsString]) {
+        load_vector(
+            posix_libc::start_arg_count(),
+            posix_libc::start_arg_values(),
+            &out,
+        )
     }
 }
 

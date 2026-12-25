@@ -19,9 +19,9 @@
  *        (thread_rt.c);
  *     3. the main thread's thread-local storage (thread_rt.c);
  *     4. the static constructors (.init_array), since no loader runs them;
- *     5. main, with no arguments as in free_start.c (argc 0, argv and envp
- *        null); then every other thread stopped and the power off with
- *        main's status (virt_rt.c).
+ *     5. main, with the arguments of the tree's /chosen/bootargs (args.h,
+ *        copied before step 2) and envp null; then every other thread
+ *        stopped and the power off with main's status (virt_rt.c).
  *
  *   Linked when the entry is the default one. A program that names its own
  *   entry (--entry) gets none of this: its heap is the static buffer. Nor
@@ -35,6 +35,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "args.h"
 #include "fdt_hz.h"
 #include "float_env.h"
 #include "start_tls.h"
@@ -58,11 +59,6 @@ extern char _end[];
 }
 
 namespace {
-
-/* RAM's base on the board, where QEMU puts the tree for a bare-metal image */
-#if defined(__aarch64__)
-constexpr uintptr_t RAM_BASE = 0x40000000;
-#endif
 
 /* [lo, hi) to the heap, minus [cut_lo, cut_hi) */
 void give(uint64_t lo, uint64_t hi, uint64_t cut_lo, uint64_t cut_hi) {
@@ -128,18 +124,16 @@ void heap_from(uintptr_t fdt) {
 extern "C" [[noreturn]] void os_virt_start(uintptr_t a0, uintptr_t a1) noexcept {
     os_float_env_default();
     os_trap_install();
-#if defined(__aarch64__)
-    (void)a1;
-    heap_from(os_fdt_ok(reinterpret_cast<const void *>(a0)) ? a0 : RAM_BASE);
-#else
+#if !defined(__aarch64__)
     os_thread_set_boot_hart(a0);
-    if (a1) {
-        heap_from(a1);
-    }
 #endif
+    uintptr_t fdt = os_fdt_of_virt(a0, a1);
+    /* bootargs copied before the heap gets any memory */
+    os_args_fdt(&os_args_table, reinterpret_cast<const void *>(fdt));
+    heap_from(fdt);
     os_thread_boot();
     os_run_ctors();
-    int status = os_virt_main(0, nullptr, nullptr);
+    int status = os_virt_main(os_args_count(), os_args_vector(), nullptr);
     /* every other thread stops with main */
     os_thread_shutdown();
     os_virt_off(status);

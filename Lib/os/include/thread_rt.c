@@ -5094,6 +5094,7 @@ static void os_idle_main_fn(void *unused) {
 
 void os_thread_start(void);
 void os_tls_run_dtors(void);
+void kairo_rt_scope_thread_end(void);
 
 
 /* One block for a thread: guard page (x86_64, see above), canary, stack,
@@ -5281,6 +5282,22 @@ static int os_sched_start(void) {
     return 1;
 }
 
+#if defined(__kairo_env_code16__)
+/* 16-bit code links no rt/heap.c: the scope stack's record is kept here, as
+ * heap.c keeps it elsewhere. release is the record's first member */
+static _Thread_local void *os_scope_record;
+
+void kairo_rt_scope_at_thread_exit(void *record) { os_scope_record = record; }
+
+void kairo_rt_scope_thread_end(void) {
+    void *record = os_scope_record;
+    if (record) {
+        os_scope_record = 0;
+        (void)(*(_Bool (**)(void *, _Bool))record)(record, 1);
+    }
+}
+#endif
+
 /* A new thread's first C: the rest of the switch, interrupts on, entry,
  * then the end. */
 __attribute__((used, noreturn)) void os_thread_start(void) {
@@ -5293,6 +5310,7 @@ __attribute__((used, noreturn)) void os_thread_start(void) {
     self->entry(self->arg);
     os_canary_check(self);
     os_tls_run_dtors();
+    kairo_rt_scope_thread_end(); /* frees the thread's scope stack */
     mi_thread_done();
     __atomic_add_fetch(&os_dying, 1, __ATOMIC_RELEASE);
     __atomic_store_n(&self->done, 1, __ATOMIC_RELEASE);

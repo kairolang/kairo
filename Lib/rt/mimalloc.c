@@ -48,6 +48,10 @@
   #if !defined(_WASI_EMULATED_PROCESS_CLOCKS)
     #define _WASI_EMULATED_PROCESS_CLOCKS
   #endif
+  /* wasi-libc reads the environment on the first getenv and allocates to do
+   * it; that allocation starts mimalloc, whose options would call getenv
+   * again. MIMALLOC_* variables have no effect on WASI. */
+  #define MI_NO_GETENV 1
 #endif
 
 /* NetBSD is not overridden either: its static libc.a keeps malloc in jemalloc.o

@@ -23,8 +23,13 @@ fn main() -> i32 {
 // IR-NEXT: }
 // IR-NEXT: , 4, ::builtin::string::string( ::__kairo_slit_5_{{[0-9a-f]+}}.b, 5, 5)
 // IR-NEXT: }
-// IR-NEXT: > a =
-// IR:      ::lib::Widget< ::lib::Config {
+// IR-NEXT: > a = ::lib::Widget< ::lib::Config {
+// IR-NEXT: typename::lib::Config::__kairo_mw {
+// IR-NEXT: }
+// IR-NEXT: , 4, ::builtin::string::string( ::__kairo_slit_5_{{[0-9a-f]+}}.b, 5, 5)
+// IR-NEXT: }
+// IR-NEXT: >();
+// IR-NEXT: ::lib::Widget< ::lib::Config {
 // IR-NEXT: typename::lib::Config::__kairo_mw {
 // IR-NEXT: }
 // IR-NEXT: , 4, ::builtin::string::string( ::__kairo_slit_5_{{[0-9a-f]+}}.b, 5, 5)

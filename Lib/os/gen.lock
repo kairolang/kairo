@@ -93,7 +93,7 @@ wasi = 472
 windows = 25021
 
 [outputs]
-"Lib/os/arch/api.txt" = "1a12b7a400a4f442f42f999a954ec0d68f5d17da46ce180e338b746d3743dc6f"
+"Lib/os/arch/api.txt" = "7c09d372592e0e92d172e40cc0f014664e3418a467a19d0986514be46519e029"
 "Lib/os/arch/arm.k" = "ed842f5dfbb336ef53ed912fbca0a03627523adf6b3efa795bacdf7ed156f3b2"
 "Lib/os/arch/x86.k" = "0e283cdb329ae8564a4b00407adedeeb028b21ad19f8cb476aa1a99b8f232bbe"
 "Lib/os/darwin/api.txt" = "7aa9000c346d86806d119bc1e8d407a2d163c4c444fc06c39fda65a33a0b37a8"

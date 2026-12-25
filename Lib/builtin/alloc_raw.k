@@ -598,20 +598,17 @@ fn scope_release(record: unsafe *void, last: bool) -> bool {
 }
 
 /// The thread's exit record, made and hooked at the first storage the stack
-/// allocates. &null on the os layer, whose thread exit runs key destructors
-/// before the thread_local ones.
+/// allocates.
 @cold_path @no_inline
 fn scope_exit_record() -> unsafe *ScopeExit {
-    eval if !defined!(__KAIRO_SYSTEM_STATIC_HEAP__) {
-        if scope_exit == &null {
-            unsafe {
-                var unsafe *x = scope_storage(sizeof ScopeExit, alignof ScopeExit) as unsafe *ScopeExit
-                x->release = scope_release
-                x->chunks  = &null
-                x->retired = &null
-                scope_exit = x
-                kairo_rt_scope_at_thread_exit(x as unsafe *void)
-            }
+    if scope_exit == &null {
+        unsafe {
+            var unsafe *x = scope_storage(sizeof ScopeExit, alignof ScopeExit) as unsafe *ScopeExit
+            x->release = scope_release
+            x->chunks  = &null
+            x->retired = &null
+            scope_exit = x
+            kairo_rt_scope_at_thread_exit(x as unsafe *void)
         }
     }
 

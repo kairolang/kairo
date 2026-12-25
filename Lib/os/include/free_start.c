@@ -37,6 +37,8 @@
  *                         main gets argc, argv and envp
  *     another OS          no arguments; main's status is returned
  *
+ *   With no OS and on UEFI main's argc and argv are args.h's (envp null).
+ *
  *   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
  *   Copyright (c) 2026 Dhruvan Kartik
  *
@@ -87,6 +89,10 @@ size_t os_free_start(void *image, void *system_table) {
 #endif
 
 int main(int argc, char **argv, char **envp);
+
+#if !defined(OS_TLS_HOSTED)
+#include "args.h"
+#endif
 
 #if OS_FREE_TLS == 2
 void os_thread_boot_block(unsigned char *mem); /* thread_rt.c */
@@ -187,9 +193,13 @@ int os_free_start(void) { return os_free_run(0, 0, 0); }
 
 int os_free_start_c(uint32_t magic, uint32_t info) __attribute__((used));
 int os_free_start_c(uint32_t magic, uint32_t info) {
+#if !defined(__kairo_env_code16__)
+    os_args_multiboot(&os_args_table, magic, info);
+#else
     (void)magic;
     (void)info;
-    return os_free_run(0, 0, 0);
+#endif
+    return os_free_run(os_args_count(), os_args_vector(), 0);
 }
 
 /* SSE on before the first compiled code, then the C half with the
@@ -201,9 +211,8 @@ __asm__(".text\n"
 #elif defined(__x86_64__)
 
 int os_free_start(uint32_t magic, uint32_t info) {
-    (void)magic;
-    (void)info;
-    return os_free_run(0, 0, 0);
+    os_args_multiboot(&os_args_table, magic, info);
+    return os_free_run(os_args_count(), os_args_vector(), 0);
 }
 
 #else
@@ -212,9 +221,8 @@ __attribute__((noreturn)) void os_virt_off(int status); /* virt_rt.c */
 
 __attribute__((noreturn)) void os_free_start(uintptr_t a0, uintptr_t a1) {
     os_vector_units_on();
-    (void)a0;
-    (void)a1;
-    os_virt_off(os_free_run(0, 0, 0));
+    os_args_fdt(&os_args_table, (const void *)os_fdt_of_virt(a0, a1));
+    os_virt_off(os_free_run(os_args_count(), os_args_vector(), 0));
 }
 
 #endif
