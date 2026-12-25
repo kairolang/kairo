@@ -4175,7 +4175,8 @@ pub class TypeUtil {
                 continue
             }
 
-            if p->default_val == &null && !p->has_default {
+            // A module lowered first has moved the default into its function.
+            if p->default_val == &null && p->default_thunk == &null && !p->has_default {
                 return false
             }
         }

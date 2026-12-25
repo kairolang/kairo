@@ -622,6 +622,42 @@ pub class ExtentLiteral {
     pub fn ExtentLiteral(self) { }
 }
 
+/// A cast from a mixin base down to the class one of its arguments names,
+/// which nothing checks at run time (`&self as *X` in `K<X>`, X `derives
+/// K<X>`). CastTyping records each; MixinObjectCheck holds every object the
+/// program makes to it.
+pub class MixinCast {
+    pub var base: *Decl?      = null ///< representative of the source's pattern (`K`).
+    pub var arg:  u32         = 0 ///< the argument of `base` that names the target.
+    pub var at:   SourceRange = SourceRange::invalid()
+    pub var node: u64         = 0 ///< the cast's address: once per cast, and gone with its tree.
+    pub var from: string ///< the two types, as written there.
+    pub var to:   string
+
+    pub fn MixinCast(self) { }
+}
+
+/// A place that makes an object with a `K<Q>` in it that no Q contains, for
+/// a Q deriving `K<Q>`: an error once the program has a MixinCast from K at
+/// that argument. The cast may be in a later file than the place, so a
+/// place stays filed: until its tree, or the instance's walk, goes.
+pub class MixinSite {
+    pub var at:    SourceRange     = SourceRange::invalid()
+    pub var node:  u64             = 0 ///< the declaration's or expression's address.
+    pub var entry: *InstanceEntry? = null ///< the instance whose body it is in; null for a place outside every generic.
+    pub var hint:  string ///< the label at `at`.
+    pub var told:  u64             = 0 ///< the `node` of the cast it was reported with; 0 before.
+    /// Parallel, one element per such part: its pattern's representative,
+    /// the argument that is the class, the message, and the two types.
+    pub var bases:  [*Decl]
+    pub var args:   [u32]
+    pub var msgs:   [string]
+    pub var parts:  [string]
+    pub var wholes: [string]
+
+    pub fn MixinSite(self) { }
+}
+
 /// What a member template's body reaches on one receiver
 /// (InstanceEntry::on_owners).
 pub class OwnerReach {
@@ -769,6 +805,9 @@ pub class InstanceEntry derives HeapOwner {
     /// Its pattern's list literals over a value-parameter extent were
     /// counted against the extent at its arguments (ArrayIndexCheck).
     pub var extent_checked: bool = false
+    /// How many walks of its body MixinObjectCheck has made: one at its own
+    /// arguments, then one per element of `on_owners`.
+    pub var mixin_walks: u32 = 0
     /// Its layout facts (adt_shape, adt_size, type_ids, payload_offset)
     /// are final, or it is no generic ADT's instance: later sweeps skip it.
     pub var layout_swept: bool = false
@@ -957,6 +996,9 @@ pub class InstantiationRegistry {
     /// Every ExtentLiteral, in record order. Few: only literals over a
     /// value-parameter extent.
     priv var _extent_lits: [ExtentLiteral]
+    /// Every MixinCast, and every MixinSite not reported.
+    priv var _mixin_casts: [MixinCast]
+    priv var _mixin_sites: [MixinSite]
     /// The SiteGuards of each site, by its node's address, outermost first.
     priv var _site_guards: llvm::DenseMap<u64, [SiteGuard]>
     /// Per InstanceLatch (indexed by its value), the entries its sweep may
@@ -1321,6 +1363,91 @@ pub class InstantiationRegistry {
         for var i: usize = 0; i < self._extent_lits.size(); ++i {
             out->push(self._extent_lits[i])
         }
+    }
+
+    pub fn add_mixin_cast(self, x: MixinCast) {
+        if self._frozen_now() {
+            self._frozen_write("add_mixin_cast")
+        }
+
+        var lock = kairo::std::LockGuard(self._mu)
+        for var i: usize = 0; i < self._mixin_casts.size(); ++i {
+            if self._mixin_casts[i].node == x.node {
+                return
+            }
+        }
+
+        self._mixin_casts.push(x)
+    }
+
+    /// The program has a MixinCast.
+    pub fn has_mixin_casts(self) -> bool {
+        var rlock = RegistryRead(self._read_mutex())
+        return self._mixin_casts.size() > 0
+    }
+
+    /// The MixinCast from `base` at argument `arg` that comes first in the
+    /// sources, into `out`; false when there is none. Not the first
+    /// recorded: the fronts that record them run side by side.
+    pub fn mixin_cast_of(self, base: *Decl, arg: u32, out: *MixinCast) -> bool {
+        var rlock = RegistryRead(self._read_mutex())
+        var found = false
+        for var i: usize = 0; i < self._mixin_casts.size(); ++i {
+            var *c = &self._mixin_casts[i]
+            if c->base != base
+                || c->arg != arg
+                || found && out->at.start.raw() <= c->at.start.raw() {
+                continue
+            }
+
+            found     = true
+            out->base = c->base
+            out->arg  = c->arg
+            out->at   = c->at
+            out->node = c->node
+            out->from = c->from.copy()
+            out->to   = c->to.copy()
+        }
+
+        return found
+    }
+
+    pub fn add_mixin_site(self, x: MixinSite) {
+        if self._frozen_now() {
+            self._frozen_write("add_mixin_site")
+        }
+
+        var lock = kairo::std::LockGuard(self._mu)
+        for var i: usize = 0; i < self._mixin_sites.size(); ++i {
+            if self._mixin_sites[i].node == x.node && self._mixin_sites[i].entry == x.entry {
+                return
+            }
+        }
+
+        self._mixin_sites.push(x)
+    }
+
+    /// The places of a take_mixin_sites, filed again.
+    pub fn put_mixin_sites(self, l: [MixinSite]) {
+        if self._frozen_now() {
+            self._frozen_write("put_mixin_sites")
+        }
+
+        var lock = kairo::std::LockGuard(self._mu)
+        self._mixin_sites = l
+    }
+
+    /// Every MixinSite, in the order they were filed; none stays here. The
+    /// one caller, on the driver thread, puts them back (put_mixin_sites).
+    pub fn take_mixin_sites(self) -> [MixinSite] {
+        if self._frozen_now() {
+            self._frozen_write("take_mixin_sites")
+        }
+
+        var lock = kairo::std::LockGuard(self._mu)
+        var out  = std::move(self._mixin_sites)
+        self._mixin_sites = []
+        return out
     }
 
     pub fn add_site_guard(self, site: u64, g: SiteGuard) {
@@ -3202,6 +3329,37 @@ pub class InstantiationRegistry {
             self._extent_lits.push(lits[i])
         }
 
+        // A mixin cast or place goes with its tree, or with its base's.
+        self._mixin_casts.retain(
+            fn (c: *const MixinCast) |dead| -> bool {
+                return !dead->has(unsafe (c->node as usize as unsafe *const void))
+                    && !dead->has(unsafe (unwrap!(c->base) as unsafe *const void))
+            },
+        )
+
+        self._mixin_sites.retain(
+            fn (s: *const MixinSite) |dead| -> bool {
+                for var k: usize = 0; k < s->bases.size(); ++k {
+                    if dead->has(unsafe (s->bases[k] as unsafe *const void)) {
+                        return false
+                    }
+                }
+
+                return !dead->has(
+                    unsafe (s->node as usize as unsafe *const void),
+                )
+            },
+        )
+
+        // Reported with a cast that is gone: another may take its place.
+        for var i: usize = 0; i < self._mixin_sites.size(); ++i {
+            if dead->has(
+                unsafe (self._mixin_sites[i].told as usize as unsafe *const void),
+            ) {
+                self._mixin_sites[i].told = 0
+            }
+        }
+
         // As the literals: a retracted generic's `void` uses go with it.
         var vof: [*Decl]
         var vat: [u32]
@@ -3452,6 +3610,32 @@ pub class InstantiationRegistry {
         for var it = self._formed_in.begin(); it != self._formed_in.end(); ++it {
             Self::_without(&it->second, &gone)
         }
+
+        self._without_mixin_sites(&gone)
+    }
+
+    /// Takes out the places in the bodies of `l`, instances that are walked
+    /// again.
+    pub fn drop_mixin_sites(self, l: *[*InstanceEntry]) {
+        if self._frozen_now() {
+            self._frozen_write("drop_mixin_sites")
+        }
+
+        var lock = kairo::std::LockGuard(self._mu)
+        var of   = llvm::DenseSet<u64>()
+        for var i: usize = 0; i < l->size(); ++i {
+            of.insert((*l)[i] as usize as u64)
+        }
+
+        self._without_mixin_sites(&of)
+    }
+
+    priv fn _without_mixin_sites(self, of: *llvm::DenseSet<u64>) {
+        self._mixin_sites.retain(
+            fn (s: *const MixinSite) |of| -> bool {
+                return s->entry == &null || !of->contains(unwrap!(s->entry) as usize as u64)
+            },
+        )
     }
 
     /// `list` without the entries whose address is in `gone`.

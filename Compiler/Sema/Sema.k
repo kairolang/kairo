@@ -86,6 +86,7 @@ import Sema::Check::Init::InitCheck
 import Sema::Check::InterfaceComposition::InterfaceComposition
 import Sema::Check::LaneLevel::LaneLevelCheck
 import Sema::Check::Memberwise::MemberwiseCheck
+import Sema::Check::MixinObject::MixinObjectCheck
 import Sema::Check::Move::MoveCheck::MoveCheck
 import Sema::Check::NamingFixIts::NamingFixIts
 import Sema::Check::OperatorSignature::OperatorSignatureCheck
@@ -1102,6 +1103,11 @@ pub class Sema {
         // instance (SC079E). REQUIRES ArrayIndexCheck's records of every TU
         // this one imports and Conformance's live instances.
         self._pass<ExtentInstanceCheck>("ExtentInstances")
+
+        // An object with a mixin base cast down to a class it is no part of.
+        // REQUIRES CastTyping's records of every TU this one imports,
+        // ClosureCaptures and Conformance's live instances.
+        self._pass<MixinObjectCheck>("MixinObjects")
 
         // Last: well-typed constructs the lowerings cannot render yet. An
         // error here keeps the schedule out of the lowerings, which ICE on

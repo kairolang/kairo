@@ -2140,6 +2140,14 @@ group = "casts"
 
     a safe `as` between pointers keeps the pointee meaningful: it may adjust along a class hierarchy, but cannot relate unrelated pointees, erase the pointee type, or make a raw pointer safe with a different pointee.
 
+    in a generic body `p as *T` needs no check only where the type of `p` names `T` itself, as a mixin base does (`*K<T>` with `T derives K<T>`). `T derives B` makes every `T` a `B`, but a `*B` may point to a `B` of another class.
+
+    ```kairo
+    fn <T derives B> down(p: *B) -> *T { return p as *T }    // error
+    fn <T derives B> down(p: *B) -> *T? { return p as *T? }  // B has a virtual method: checked, null when it is no T
+    fn <T derives B> down(p: *B) -> *T { return unsafe (p as unsafe *T as *T) }  // your claim that it is a T
+    ```
+
     a cast between a nullable pointer and a raw one keeps the pointee too: `*T?` becomes `unsafe *T` or `unsafe *void`, and `unsafe *T` becomes `*T?`. a different pointee is a second cast between raw pointers.
 
     ```kairo
@@ -10564,6 +10572,7 @@ group = "lifetimes"
 
     a range of a `string` (`s[2..]`) and what `view`, `trim` and the other methods that return a part of it give are views of its bytes, so the same holds for them when the string owns those bytes. assigning to a string destroys the bytes it owns first, so `s = s[2..]` is an error too: write `s = s[2..].copy()`. what a function returns owns its bytes when every `return` in it gives text built there, or a literal: `var name = line().trim()` keeps a view of a string that ends with the statement.
 
+    a default that is such a view is judged like the argument it stands for: each call that leaves it out and keeps it is an error. the same holds where no call is written: a constructor that leaves out a base or a field, and `H()`, `H {}` or `var x: H` of a type with no constructor, take the defaults of each base and field they build. a local `var x: H` is an error only when some path reads `x`, or a part of it, before `x = ...` gives it a whole value, or when an `op finally` that ends the first value may read the view.
 
     ## how to fix
 

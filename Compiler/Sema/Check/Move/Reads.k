@@ -41,6 +41,7 @@ import AST::Node::Declarations::{
 }
 import AST::Node::PrimaryExpressions::NamedIdentExpr
 import Diagnostic::Registry::DiagID
+import Sema::Check::GeneratorEscape::GeneratorEscapeCheck
 import Sema::Check::Move::Callees
 import Sema::Check::Move::Lifecycle
 import Sema::Check::Move::MoveCheck::MoveCheck
@@ -154,6 +155,23 @@ extend MoveCheck {
         }
     }
 
+    /// `n` reads `d`, a local whose defaults may still be in place and keep a
+    /// view of a temporary: GeneratorEscapeCheck's error, once a declaration.
+    priv fn _read_default(self, n: *NamedIdentExpr, d: *Decl) {
+        var key = d as usize as u64
+        if !(d in self._st.dead_defaults) || self.sc->dead_defaults.count(key) == 0 {
+            return
+        }
+
+        self.sc->dead_defaults.erase(key)
+        GeneratorEscapeCheck(self.sc).report_read(
+            cast<VariableDecl>(d),
+            n->range,
+        )
+
+        self.n_errored += 1
+    }
+
     /// The transfer that waits is the match's own: a binder of it takes the
     /// payload of `s` (_take_payload).
     priv fn _pends(self, s: *Expr?) -> bool {
@@ -194,6 +212,7 @@ extend MoveCheck {
         var i = self._st.overlap_of(d, path)
         if i == usize::MAX {
             self._read_placed(n, d)
+            self._read_default(n, d)
             return
         }
 

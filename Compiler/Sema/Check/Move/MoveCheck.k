@@ -586,6 +586,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         self._in_typeof = true
         self._uneval += 1
         var before = self._st.copy()
+        self._st.dead_defaults.clear() // only the type is asked for
         RecursiveASTVisitor<MoveCheck>::traverse_type_of_type(self, n)
         // Read but never run, like `typeof e` (Exprs.k): no move in it happens.
         self._st = before

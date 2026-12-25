@@ -36,6 +36,13 @@
 ///     local or a temporary above; `@create Box<Pin>()` is reported here, a
 ///     constructor destroys the parts it has built when a later one fails.
 ///
+///     The same places are the ones that make a `K<Q>` outside the class Q
+///     that derives it (MixinPart): mixin_objects and instance_mixin_objects
+///     collect those for MixinObjectCheck, and with them the objects the list
+///     above leaves out: the copy a `for`, `case` or `catch` binder makes, a
+///     closure's copy of a parameter that refers to the caller's object, and
+///     what `@create` builds.
+///
 ///     An Unknown fact (a dependent type outside an instance) is never
 ///     reported: the instance is asked instead.
 ///
@@ -73,6 +80,7 @@ ffi "c++" import "llvm/ADT/DenseSet.h"
 
 import AST::ASTSupport::FrozenList
 import AST::DeclFacts::{
+    decl_is_generic,
     decl_is_imported,
     decl_is_instance,
     decl_name,
@@ -95,33 +103,45 @@ import AST::Node::Casting::{
     cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     ClassDecl,
+    EnumDecl,
     FieldDecl,
     FunctionDecl,
     ParamDecl,
     StorageClass,
     StructDecl,
     TransferKind,
+    UnionDecl,
     VariableDecl,
 }
 import AST::Node::Expressions::{
     AnonInitializerExpr,
     AssignOperatorExpr,
     CallExpr,
+    CaptureMode,
+    ClosureExpr,
     CxxNewExpr,
     IfExpr,
     ImplicitBoundaryCastExpr,
     ListLiteralExpr,
+    MatchExpr,
     NamedInitializerExpr,
     ParenExpr,
+    TryCatchExpr,
     TupleLiteralExpr,
     UnsafeExpr,
 }
+import AST::Node::Patterns::BindingPattern
 import AST::Node::Statements::{
+    Binding,
     ConditionalStmt,
+    DestructuringDeclStmt,
+    RangedForStmt,
     ReturnStmt,
+    TryCatchStmt,
 }
 import AST::ParamMode::ParamMode
 import AST::Visitor::RecursiveASTVisitor::{
@@ -143,14 +163,31 @@ import Sema::Check::ClassLifecycle::{
 }
 import Sema::Check::FfiRefReturn::is_cxx_ref_canonical
 import Sema::Check::ScopePlace::place_root_decl
+import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
+}
+import Sema::Type::MixinPart::{
+    MixinPart,
+    MixinParts,
 }
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
 import Support::FlagSet::FlagSet
 import Support::NullAddr::is_null_addr
+
+/// A place that holds a value with loose mixin parts (MixinPart), or a class
+/// that has wrong ones.
+pub class MixinHeld {
+    pub var at:       SourceRange = SourceRange::invalid()
+    pub var node:     u64         = 0 ///< its declaration's or expression's address.
+    pub var what:     string ///< "variable 'k' holds a 'K<Q>' by value"; the class's label.
+    pub var is_class: bool        = false
+    pub var parts:    [MixinPart]
+
+    pub fn MixinHeld(self) { }
+}
 
 pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
     pub var  sc:  *SemaContext
@@ -164,6 +201,10 @@ pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
     /// destroyable. Only the first failure of the instance is kept.
     priv var _moves:    bool = false
     priv var _reported: bool = false
+    /// Mixin mode (mixin_objects): the rule is MixinParts', and every place
+    /// goes to `_held`. Null in the other modes.
+    priv var _parts: *MixinParts?  = null
+    priv var _held:  *[MixinHeld]? = null
     /// The generic whose body the instance walk is in (the note's place).
     priv var _generic: *Decl? = null
     /// The function whose body the walk is in (ctor_own_field_write).
@@ -226,6 +267,34 @@ pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
         self._moves = false
     }
 
+    /// Every place of this TU, outside what only an instance decides, that
+    /// holds a value with a loose mixin part, and every class with a wrong
+    /// one, appended to `out`.
+    fn mixin_objects(self, parts: *MixinParts, out: *[MixinHeld]) {
+        self._parts = parts
+        self._held  = out
+        self.run()
+        self._parts = null
+        self._held  = null
+    }
+
+    /// mixin_objects for what `body` holds at the instance `sub` binds.
+    fn instance_mixin_objects(self,
+                              body:  *Decl?,
+                              sub:   *Substitution,
+                              parts: *MixinParts,
+                              out:   *[MixinHeld],
+                              skip:  *llvm::DenseSet<u64>) {
+        var none: [LifecycleFailure]
+        self._parts = parts
+        self._held  = out
+        self._skip  = skip
+        self._instance(body, sub, "", &none, true)
+        self._skip  = null
+        self._parts = null
+        self._held  = null
+    }
+
     priv fn _instance(self,
                       body:        *Decl?,
                       sub:         *Substitution,
@@ -246,7 +315,8 @@ pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
         } else if isa<StructDecl>(body) {
             var *n = cast<StructDecl>(unwrap!(body))
             self._members(&n->fields, &n->methods, with_fields)
-        } else if isa<FunctionDecl>(body) {
+        } else if isa<FunctionDecl>(body)
+            || self._held != &null && (isa<EnumDecl>(body) || isa<UnionDecl>(body)) {
             self.dispatch_decl(body)
         }
 
@@ -321,7 +391,7 @@ pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
 
     fn visit_variable_decl(self, n: *VariableDecl) -> bool {
         self._take(n->init)
-        if n->storage == StorageClass::Eval
+        if n->storage == StorageClass::Eval && self._held == &null
             || n->place_ref
             || n->borrows
             || n->raw_slot
@@ -348,6 +418,13 @@ pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
     fn visit_param_decl(self, n: *ParamDecl) -> bool {
         self._take(n->default_val)
         if n->is_self || !param_by_value(n) {
+            return true
+        }
+
+        // a transfer constructor's `other` is the caller's object
+        if self._held != &null
+            && self._fn != &null
+            && unwrap!(self._fn)->transfer != TransferKind::NotTransfer {
             return true
         }
 
@@ -391,6 +468,20 @@ pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
 
         if self._moves {
             self._declared_unmovable(d, unwrap!(it), verb)
+            return
+        }
+
+        if self._held != &null {
+            var ps = self._loose_parts(unwrap!(it))
+            if ps.size() > 0 {
+                self._hold(
+                    at,
+                    d as usize as u64,
+                    f"{self._label(d)} {verb} a '{self._tu.str(it)}' by value",
+                    ps,
+                )
+            }
+
             return
         }
 
@@ -634,6 +725,20 @@ pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
         }
 
         var key = e as usize as u64
+        if self._held != &null {
+            var ps = self._loose_parts(unwrap!(it))
+            if ps.size() > 0 && (!self._taken.contains(key) || self._heap.contains(key)) {
+                self._hold(
+                    e->range,
+                    key,
+                    f"this expression makes a '{self._tu.str(it)}'",
+                    ps,
+                )
+            }
+
+            return
+        }
+
         if self._heap.contains(key) {
             self._constructed(e, unwrap!(it))
             return
@@ -684,6 +789,165 @@ pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
             it,
         )
     }
+
+    /// # mixin mode
+
+    fn visit_class_decl(self, n: *ClassDecl) -> bool {
+        if self._held == &null || self._sub != &null || decl_is_imported(n) || n->is_poisoned() {
+            return true
+        }
+
+        var none: [*Type]
+        var *t? = self.sc->types->record(
+            NameLookup::representative(n),
+            unsafe &none,
+        )
+
+        if t == &null || unwrap!(t)->is_dependent() || decl_is_generic(n) {
+            return true
+        }
+
+        var ps: [MixinPart]
+        unwrap!(self._parts)->wrong_bases(unwrap!(t), &ps)
+        if ps.size() > 0 {
+            self._hold(
+                n->name.range,
+                n as usize as u64,
+                f"class '{decl_name(n, self.sc->ctx)}'",
+                ps,
+                true,
+            )
+        }
+
+        return true
+    }
+
+    fn visit_ranged_for_stmt(self, n: *RangedForStmt) -> bool {
+        self._binders(&n->bindings)
+        return true
+    }
+
+    fn visit_destructuring_decl_stmt(self, n: *DestructuringDeclStmt) -> bool {
+        self._binders(&n->bindings)
+        return true
+    }
+
+    fn visit_try_catch_stmt(self, n: *TryCatchStmt) -> bool {
+        for var i: usize = 0; i < n->arms.size(); ++i {
+            self._binder(n->arms.get(i)->decl)
+        }
+
+        return true
+    }
+
+    fn visit_try_catch_expr(self, n: *TryCatchExpr) -> bool {
+        for var i: usize = 0; i < n->catch_arms.size(); ++i {
+            self._binder(n->catch_arms.get(i)->decl)
+        }
+
+        return self._branches_value(n)
+    }
+
+    fn visit_match_expr(self, n: *MatchExpr) -> bool {
+        return self._branches_value(n)
+    }
+
+    fn visit_binding_pattern(self, n: *BindingPattern) -> bool {
+        self._binder(n->decl)
+        return true
+    }
+
+    /// A capture by copy of a parameter that refers to the caller's object,
+    /// or of a binder that borrows, is an object of its own. Of any other
+    /// variable it copies what that variable's declaration already shows.
+    fn visit_closure_expr(self, n: *ClosureExpr) -> bool {
+        if self._held == &null || !n->caps_resolved {
+            return true
+        }
+
+        for var i: usize = 0; i < n->held.size(); ++i {
+            var *h    = n->held.get(i)
+            var *use? = h->first_use
+            if h->via_ptr
+                || h->mode == CaptureMode::Ptr
+                || h->mode == CaptureMode::ConstPtr
+                || use == &null
+                || h->decl == &null {
+                continue
+            }
+
+            var *p? = dyn_cast_if_present<ParamDecl>(h->decl)
+            var *v? = dyn_cast_if_present<VariableDecl>(h->decl)
+            if (p == &null || p->is_self || param_by_value(p))
+                && (v == &null || !v->borrows && !v->place_ref) {
+                continue
+            }
+
+            var *it? = self._value_type(use->type_)
+            if it == &null {
+                continue
+            }
+
+            var ps = self._loose_parts(unwrap!(it))
+            if ps.size() > 0 {
+                self._hold(
+                    use->range,
+                    use as usize as u64,
+                    f"this closure keeps a copy of '{decl_name(unwrap!(h->decl), self.sc->ctx)}', a '{self._tu.str(it)}'",
+                    ps,
+                )
+            }
+        }
+
+        return true
+    }
+
+    /// The value of a `match` or `try` used as an expression, copied out of
+    /// the arm that ran.
+    priv fn _branches_value(self, e: *Expr) -> bool {
+        if self._held != &null {
+            self._value(e)
+        }
+
+        return true
+    }
+
+    priv fn _binders(self, l: *FrozenList<Binding>) {
+        for var i: usize = 0; i < l->size(); ++i {
+            self._binder(l->get(i)->decl)
+        }
+    }
+
+    /// `d`, the declaration a binder introduces, which no walk visits as a
+    /// variable of its own.
+    priv fn _binder(self, d: *Decl?) {
+        if self._held != &null && isa_and_present<VariableDecl>(d) {
+            self.visit_variable_decl(cast<VariableDecl>(unwrap!(d)))
+        }
+    }
+
+    priv fn _loose_parts(self, it: *Type) -> [MixinPart] {
+        var ps: [MixinPart]
+        unwrap!(self._parts)->held_in(it, &ps)
+        return ps
+    }
+
+    priv fn _hold(self,
+                  at:          SourceRange,
+                  node:        u64,
+                  const what:  string,
+                  const parts: [MixinPart],
+                  is_class:    bool = false) {
+        var h = MixinHeld()
+        h.at       = at
+        h.node     = node
+        h.what     = what.copy()
+        h.is_class = is_class
+        h.parts    = parts.copy()
+        unwrap!(self._held)->push(h)
+    }
+
+    /// # taken values
 
     /// Mark `e`'s object as taken over by a declaration, through the
     /// forms that pass a value on unchanged.

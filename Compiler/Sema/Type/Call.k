@@ -208,6 +208,7 @@ import Sema::Type::Conversion::ImplicitRank
 import Sema::Type::GenericBodyUse::{
     BodyUse,
     GenericBodyUseScan,
+    mentions,
 }
 import Sema::Type::LaneForm::{
     LaneForm,
@@ -1482,7 +1483,7 @@ pub class <T: type> CallTyping {
                     var probe = GenericBodyUseScan(r->ded.bindings, use, views)
                     hit = probe.bound_param(pt) && probe.param == scan.param
                 } else {
-                    hit = scan.mentions(pt, scan.param)
+                    hit = mentions(pt, scan.param)
                 }
 
                 if hit {

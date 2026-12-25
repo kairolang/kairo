@@ -646,7 +646,7 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
 
         self._at[key] = at
         var shared = self._shareable(f)
-        if shared && self._load(f, at) {
+        if shared && !self._own_tu(f) && self._load(f, at) {
             return at
         }
 
@@ -805,15 +805,34 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
     /// # sharing across TUs
     ///
     /// A summary reads only its function's own tree, the summaries of what
-    /// it calls, and build-wide tables (lang items, canonical types), so
-    /// once the function's TU has finished Sema it is the same from every
-    /// TU, except where it took an empty summary for a call back into a
-    /// walk still running: that one depends on which function the walk
-    /// started from, and so does everything that reads it (SUM_LOCAL).
+    /// it calls, and build-wide tables (lang items, canonical types), so it
+    /// is the same from every TU, except where it took an empty summary for
+    /// a call back into a walk still running: that one depends on which
+    /// function the walk started from, and so does everything that reads it
+    /// (SUM_LOCAL).
 
-    /// `f`'s tree changes no more: its TU ran Sema to Complete, or is C or
-    /// C++ (no Kairo body). Not an instance, nor a function inside one,
-    /// whose body the TU that minted it fills after its home TU finished.
+    /// Summarizes `f`, a function of the TU being checked, for the TUs that
+    /// call it. They are checked once `f` is lowered, and a lowered body hides
+    /// what a store carries behind the calls and casts that move it.
+    /// shortcut: a SUM_LOCAL one is not published and its caller still walks
+    /// the lowered body, publish what a group of recursive functions agrees on
+    /// when that hides a store
+    pub fn publish(self, f: *FunctionDecl) {
+        if self._shareable(f) {
+            self._summary(f)
+        }
+    }
+
+    /// `f` is written in the TU being checked, which no lowering has run on.
+    priv fn _own_tu(self, f: *FunctionDecl) -> bool {
+        var *c? = decl_ctx(f)
+        return c != &null && c->tu != &null && c->tu == self._tu.sc->tu
+    }
+
+    /// `f`'s tree is the one to summarize: its TU is the one being checked,
+    /// ran Sema to Complete, or is C or C++ (no Kairo body). Not an instance,
+    /// nor a function inside one, whose body the TU that minted it fills
+    /// after its home TU finished.
     priv fn _shareable(self, f: *FunctionDecl) -> bool {
         var *c? = decl_ctx(f)
         if c == &null || unwrap!(c)->tu == &null {
@@ -821,7 +840,9 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
         }
 
         var *tu = unwrap!(unwrap!(c)->tu)
-        if !tu->is_foreign && __builtin_atomic_load(&tu->sema_complete, MemoryOrder::Acquire) == 0 {
+        if !tu->is_foreign
+            && !self._own_tu(f)
+            && __builtin_atomic_load(&tu->sema_complete, MemoryOrder::Acquire) == 0 {
             return false
         }
 
@@ -856,6 +877,15 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
         if !pure {
             self._local_dep = true
             return
+        }
+
+        // A file checked again replaces what its last check published.
+        if self._own_tu(f) {
+            __builtin_atomic_store(
+                &f->escape_state,
+                0 as u8,
+                MemoryOrder::Relaxed,
+            )
         }
 
         // shortcut: more than 8 parameters is never shared, rare enough

@@ -23,7 +23,9 @@
 ///                                            miss (SC001W), S polymorphic
 ///       3b. target is `*X`, X a generic      the CRTP downcast: static, no
 ///           parameter whose `derives`        vtable, no `unsafe`; a `: type`
-///           bound reaches S                  X is C++'s to check (D1)
+///           bound reaches S, and S names X   X is C++'s to check (D1)
+///           (`Mixin<X>`). S without X         SC091E: a T is an S, but an S
+///           (`T derives B` from `*B`)         need not be a T
 ///       4. target is `*X?`, same relation    checked downcast, null on miss
 ///       5. static ladder: lattice I/W (lint) / E / U / X -> plain enum <->
 ///          exact underlying -> `op as` on the source -> one-param ctor on
@@ -90,7 +92,9 @@
 
 ffi "c++" import "vector"
 
+import AST::ASTSupport::FrozenList
 import AST::Context::DeclContext::DeclContext
+import AST::Context::InstantiationRegistry::MixinCast
 import AST::Context::SymbolTable::DeclName
 import AST::Context::SymbolTable::OverloadCell
 import AST::DeclFacts::{
@@ -120,6 +124,7 @@ import AST::Node::Casting::{
 import AST::Node::Declarations::{
     EnumDecl,
     FunctionDecl,
+    GenericParamDecl,
     GenericParamKindBound,
     IntConst,
     ParamDecl,
@@ -163,6 +168,7 @@ import Sema::Type::Conversion::{
     ConvClass,
     ImplicitRank,
 }
+import Sema::Type::GenericBodyUse::mentions
 import Sema::Type::LaneRules::{
     LaneCast,
     LaneOps,
@@ -593,17 +599,25 @@ pub class <T: type> CastTyping {
 
                 // 3b. the CRTP downcast: `&self as *X` in a base whose X is
                 //     bounded `derives Mixin<X>`. The bound proves every X
-                //     is a Mixin<X>, so the target is known statically and
-                //     the cast is C++'s static_cast (EmitIR's default kind),
-                //     with no vtable and no `unsafe`. A reinterpret there is
-                //     wrong: a mixin that is not the first
-                //     base sits at a nonzero offset.
+                //     is a Mixin<X>, and the object is a Mixin<X> made for
+                //     X, so the target is known statically and the cast is
+                //     C++'s static_cast (EmitIR's default kind), with no
+                //     vtable and no `unsafe`. A reinterpret there is
+                //     wrong: a mixin that is not the first base sits at a
+                //     nonzero offset. A source that does not name X says
+                //     nothing about which class the object is.
                 if !to_nullable && sd != &null && self._bound_downcast(unwrap!(sp), tp) {
+                    if !self._is_duck(tp) && self._param_arg(unwrap!(sp), tp) == usize::MAX {
+                        self._other_class_cast(n, unwrap!(src), unwrap!(target), unwrap!(sp), tp)
+                        return &null
+                    }
+
                     if (canon_quals(sp) & ~canon_quals(tp)) != 0 {
                         self._qual_cast_error(n, src, unwrap!(target))
                         return &null
                     }
 
+                    self._note_mixin_cast(n, unwrap!(src), unwrap!(target), unwrap!(sp), tp)
                     return target
                 }
 
@@ -1770,9 +1784,33 @@ pub class <T: type> CastTyping {
         return self.dyn()->enum_backing(e)
     }
 
-    /// Two pointers of one safety whose chains meet on one canonical once
-    /// every level's cv is stripped: the only thing a cast between them can
-    /// change is qualifiers.
+    /// The declaration of the bare generic parameter pointee `tp` names;
+    /// null for a pack or any other type.
+    priv fn _param_decl(self, tp: *Type) -> *GenericParamDecl? {
+        var *g? = dyn_cast_if_present<GenericParamType>(canon_unqual(tp))
+        if g == &null || g->is_pack || g->owner == &null {
+            return &null
+        }
+
+        var gps = decl_generic_params(g->owner)
+        if (g->param_index as usize) >= gps.size() {
+            return &null
+        }
+
+        var *gp = gps[g->param_index as usize]
+        if is_null_addr(gp) {
+            return &null
+        }
+
+        return gp
+    }
+
+    /// Pointee `tp` is a `: type` parameter, whose uses are C++'s to check.
+    priv fn _is_duck(self, tp: *Type) -> bool {
+        var *gp? = self._param_decl(tp)
+        return gp != &null && gp->kind_bound == GenericParamKindBound::Duck
+    }
+
     /// Pointee `tp` is a bare generic parameter X that every instance makes
     /// a class derived from record pointee `sp`: one of X's `derives`
     /// bounds is `sp` or reaches it (`X derives Stmts<X>` with `Stmts<T>
@@ -1782,22 +1820,11 @@ pub class <T: type> CastTyping {
     /// instance, never as a reinterpret. The upcast, `*X` to that base, is
     /// the implicit conversion's (Substitution::bound_derives_from).
     priv fn _bound_downcast(self, sp: *Type, tp: *Type) -> bool {
-        var *g? = dyn_cast_if_present<GenericParamType>(canon_unqual(tp))
-        if g == &null || g->is_pack || g->owner == &null {
+        if self._param_decl(tp) == &null {
             return false
         }
 
-        var gps = decl_generic_params(g->owner)
-        if (g->param_index as usize) >= gps.size() {
-            return false
-        }
-
-        var *gp = gps[g->param_index as usize]
-        if is_null_addr(gp) {
-            return false
-        }
-
-        if gp->kind_bound == GenericParamKindBound::Duck {
+        if self._is_duck(tp) {
             return true
         }
 
@@ -1807,6 +1834,81 @@ pub class <T: type> CastTyping {
         )
     }
 
+    /// The first argument of record pointee `sp` that names the parameter
+    /// pointee `tp` is (`Mixin<X>` for X); usize::MAX when none does.
+    priv fn _param_arg(self, sp: *Type, tp: *Type) -> usize {
+        var *g? = dyn_cast_if_present<GenericParamType>(canon_unqual(tp))
+        var args: FrozenList<*Type> = self.dyn()->tu.record_args(sp)
+        for var i: usize = 0; i < args.size(); ++i {
+            if mentions(args[i], g) {
+                return i
+            }
+        }
+
+        return usize::MAX
+    }
+
+    /// The static cast `n` from `*K<X>` to `*X` takes the object for part of
+    /// an X, so every object with a `K<Q>` has to be one: MixinObjectCheck
+    /// asks that of the program, given the cast.
+    priv fn _note_mixin_cast(self,
+                             n:      *TypeCastExpr,
+                             src:    *Type,
+                             target: *Type,
+                             sp:     *Type,
+                             tp:     *Type) {
+        var arg: usize = self._param_arg(sp, tp)
+        var base: *Decl? = NameLookup::representative(
+            self.dyn()->tu.pattern_of(self.dyn()->tu.record_decl(sp)),
+        )
+
+        if self._is_duck(tp) || arg == usize::MAX || base == &null {
+            return
+        }
+
+        var x = MixinCast()
+        x.base = base
+        x.arg  = arg as u32
+        x.at   = n->range
+        x.node = n as usize as u64
+        x.from = self._src_name(n->null_lift, n->operand, src)
+        x.to   = self.dyn()->tu.str(target)
+        self.dyn()->sc->instances->add_mixin_cast(x)
+    }
+
+    /// SC091E: `T derives B` makes every T a B, but `sp`, a B that does not
+    /// name T, may be the B of another class. The note gives the form that
+    /// does say it: the checked cast when B has a runtime type to check, the
+    /// claim in `unsafe` when it has none.
+    priv fn _other_class_cast(self,
+                              n:      *TypeCastExpr,
+                              src:    *Type,
+                              target: *Type,
+                              sp:     *Type,
+                              tp:     *Type) {
+        var from: string = self._src_name(n->null_lift, n->operand, src)
+        var to:   string = self.dyn()->tu.str(target)
+        var base: string = self.dyn()->tu.str(canon_unqual(sp))
+        var leaf: string = self.dyn()->tu.str(canon_unqual(tp))
+        var virt: bool = self.dyn()->tu.is_polymorphic(
+            self.dyn()->tu.record_decl(sp),
+        )
+
+        self.dyn()->sc->diag->report(
+            DiagID::SC091E,
+            n->range.start,
+            f"cannot cast '{from}' to '{to}': every '{leaf}' is a '{base}', but a '{base}' need not be a '{leaf}'",
+        ).first(n->range)->note(
+            n->range.start,
+            if (virt) => (f"'as {to}?' checks the class of the object and is null when it is not a '{leaf}'")
+            else => f"'{base}' has no virtual method, so the class of the object cannot be checked; 'unsafe (p as unsafe {to} as {to})' is your claim that it is a '{leaf}'",
+        )->emit()
+        n->poison()
+    }
+
+    /// Two pointers of one safety whose chains meet on one canonical once
+    /// every level's cv is stripped: the only thing a cast between them can
+    /// change is qualifiers.
     priv fn _same_pointer_shape(self, a: *Type, b: *Type) -> bool {
         var au: *Type? = canon_unqual(a)
         var bu: *Type? = canon_unqual(b)

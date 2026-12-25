@@ -2563,19 +2563,9 @@ pub class Substitution {
         while at < work.size() && work.size() < 256 {
             var *cur = work[at]
             at += 1
-            var *body? = self.sc->record_body(cur)
-            if body == &null {
-                continue
-            }
-
-            var bases = self._bases_of(NameLookup::representative(body))
+            var bases = self.direct_bases(cur)
             for var i: usize = 0; i < bases.size(); ++i {
-                var *c? = self.base_through(cur, bases.get(i))
-
-                if c == &null {
-                    continue
-                }
-
+                var *c  = bases[i]
                 var dup = false
                 for var k: usize = 0; k < work.size(); ++k {
                     if self._same_record(work[k], c) {
@@ -2588,10 +2578,30 @@ pub class Substitution {
                     continue
                 }
 
-                work.push_back(unwrap!(c))
+                work.push_back(c)
                 out.push(c)
             }
         }
+    }
+
+    /// The base records record type `of` names itself, in declaration
+    /// order, each read through `of` (base_through).
+    pub fn direct_bases(self, of: *Type) -> [*Type] {
+        var out:   [*Type]
+        var *body?         = self.sc->record_body(of)
+        if body == &null {
+            return out
+        }
+
+        var bases = self._bases_of(NameLookup::representative(body))
+        for var i: usize = 0; i < bases.size(); ++i {
+            var *c? = self.base_through(of, bases.get(i))
+            if c != &null {
+                out.push(unwrap!(c))
+            }
+        }
+
+        return out
     }
 
     /// The record edge `e` of record type `of` names, read through `of`'s
@@ -2878,11 +2888,11 @@ pub class Substitution {
     /// is a record that declares no constructor). Nothing for a field built
     /// another way (an initializer, `const`, static).
     fn collect_unset_field(self, of: *Type?, f: *FieldDecl, const path: string) {
-        if !self._built_from_nothing(f) || f->storage == StorageClass::Const {
+        if !self.built_from_nothing(f) || f->storage == StorageClass::Const {
             return
         }
 
-        var *st? = self._field_through(of, f)
+        var *st? = self.field_through(of, f)
         if st == &null || !self.can_leave_unset(st) {
             return
         }
@@ -2945,7 +2955,7 @@ pub class Substitution {
     }
 
     /// Field `f`'s type read through the record type `of`'s arguments.
-    priv fn _field_through(self, of: *Type?, f: *FieldDecl) -> *Type? {
+    fn field_through(self, of: *Type?, f: *FieldDecl) -> *Type? {
         if f->type_ == &null || unwrap!(f->type_)->canonical == &null {
             return &null
         }
@@ -3126,7 +3136,7 @@ pub class Substitution {
         var fs = decl_fields(rd)
         for var i: usize = 0; i < fs.size(); ++i {
             var *f = fs[i]
-            if !self._built_from_nothing(f) {
+            if !self.built_from_nothing(f) {
                 continue
             }
 
@@ -3152,7 +3162,7 @@ pub class Substitution {
                      else => self._why_field_through(of, rd, f, depth + 1)
             self._unset_prefix = pre.copy()
             if !fw.is_empty() && self._leave_unset && !self.tu.is_tuple_decl(rd) {
-                var *st? = self._field_through(of, f)
+                var *st? = self.field_through(of, f)
                 if st != &null && self._unset_leaf(st, depth + 1) {
                     self.unset.cut(n0)
                     self.unset.add(pre.copy() + fnm, f, fw)
@@ -3183,7 +3193,7 @@ pub class Substitution {
     /// changes is the same at every instance. So of such a record only a
     /// field a generic parameter decides is judged here, at an instance.
     priv fn _why_field_through(self, of: *Type?, rd: *Decl, f: *FieldDecl, depth: u32) -> string {
-        if !self._built_from_nothing(f) || f->type_ == &null || unwrap!(f->type_)->canonical == &null {
+        if !self.built_from_nothing(f) || f->type_ == &null || unwrap!(f->type_)->canonical == &null {
             return ""
         }
 
@@ -3219,7 +3229,7 @@ pub class Substitution {
     /// default.
     fn why_field_has_no_default(self, f: *FieldDecl) -> string {
         if f->storage == StorageClass::Const
-            || !self._built_from_nothing(f)
+            || !self.built_from_nothing(f)
             || f->type_ == &null
             || unwrap!(f->type_)->canonical == &null {
             return ""
@@ -3255,7 +3265,7 @@ pub class Substitution {
 
         // a record that declares no constructor may leave it unset: its
         // first read is delayed init's error (MoveCheck)
-        var *st? = self._field_through(of, f)
+        var *st? = self.field_through(of, f)
         return if (st != &null && self.can_leave_unset(st)) => ("") else => w
     }
 
@@ -3263,20 +3273,20 @@ pub class Substitution {
     /// `of`: its type has no default. One answer for a field of the braces'
     /// own record and for one as deep inside a `const` field they leave out.
     priv fn _why_const_left_out(self, of: *Type?, f: *FieldDecl, depth: u32) -> string {
-        if !self._built_from_nothing(f) {
+        if !self.built_from_nothing(f) {
             return ""
         }
 
         var was = self._const_left_out
         self._const_left_out = true
-        var w = self._why_no_default(self._field_through(of, f), depth, true)
+        var w = self._why_no_default(self.field_through(of, f), depth, true)
         self._const_left_out = was
         return w
     }
 
     /// `f` is an instance field with no initializer of any kind, which the
     /// implicit default constructor has to build from nothing.
-    priv fn _built_from_nothing(self, f: *FieldDecl?) -> bool {
+    fn built_from_nothing(self, f: *FieldDecl?) -> bool {
         if f == &null || f->is_anonymous_union {
             return false
         }

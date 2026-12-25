@@ -95,6 +95,10 @@ extend MoveCheck {
 
         self._st.forget(n)
         self._declared.push(n)
+        if !self._st.dead && self.sc->dead_defaults.count(n as usize as u64) != 0 {
+            self._st.dead_defaults.push(n)
+        }
+
         // Declared with no object in it (_delays_init): unbuilt on every
         // path from here, until a whole assignment builds it (_remake).
         if n->starts_empty && self._ends.has(n) {
