@@ -121,6 +121,7 @@ import AST::Node::Declarations::{
     EnumDecl,
     FunctionDecl,
     GenericParamKindBound,
+    IntConst,
     ParamDecl,
     TransferKind,
 }
@@ -1243,6 +1244,7 @@ pub class <T: type> CastTyping {
                         // choice, and OperatorLowering turns the cast into the
                         // construction it is.
                         n->resolved_ctor = r.decl
+                        n->inout_rivals  = r.inout_rivals
                         r.ded.bind_from_record(
                             self.dyn()->tu.strip_nullable(target),
                         )
@@ -1670,6 +1672,17 @@ pub class <T: type> CastTyping {
         return ted
     }
 
+    /// A variant of `en` has the value `c`.
+    priv fn _has_variant_of(self, en: *EnumDecl, const c: IntConst) -> bool {
+        for var i: usize = 0; i < en->variants.size(); ++i {
+            if en->variants[i]->value.neg == c.neg && en->variants[i]->value.mag == c.mag {
+                return true
+            }
+        }
+
+        return false
+    }
+
     /// `v as E` into closed plain enum `en`: a constant `n`'s operand
     /// must be one of E's values (SC001E otherwise); anything else is
     /// checked at run time (TypeCastExpr::enum_check). A variant whose own
@@ -1693,11 +1706,15 @@ pub class <T: type> CastTyping {
             return
         }
 
-        for var i: usize = 0; i < en->variants.size(); ++i {
-            var *v = en->variants[i]
-            if v->value.neg == c.neg && v->value.mag == c.mag {
-                return
+        if self._has_variant_of(unwrap!(en), c) {
+            // checked only where the run time is known to compute no variant:
+            // an 'eval' takes no check, and an operand may have no type yet
+            var r = ce.value_of(n->operand)
+            if r.ok && (r.overflow || !self._has_variant_of(unwrap!(en), r)) {
+                n->enum_check = en
             }
+
+            return
         }
 
         var *d  = unsafe (en as *Decl)

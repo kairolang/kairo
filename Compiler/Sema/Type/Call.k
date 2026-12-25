@@ -4480,6 +4480,7 @@ pub class <T: type> CallTyping {
         // initialized from it is still typed by the instance
         if defer {
             self.finish_call_args(unwrap!(r.decl), &args, &r)
+            n->inout_rivals = r.inout_rivals
             self._warn_unmarked(&args, &r)
             self.dyn()->mark_unknown(n)
             return &null
@@ -4533,6 +4534,7 @@ pub class <T: type> CallTyping {
             self.dyn()->flow.still_bound(n->callee)
         }
 
+        n->inout_rivals = r.inout_rivals
         // A method taking a mutable `self` may write any field of its
         // receiver (Compiler/Spec/Nullables.md#weakening); a `const self` one cannot.
         if step != &null
@@ -5303,6 +5305,7 @@ pub class <T: type> CallTyping {
 
         r.ded.bind_from_record(rec)
         self.finish_call_args(unwrap!(r.decl), &args, &r)
+        n->inout_rivals = r.inout_rivals
         self._warn_unmarked(&args, &r)
         self._write_arg_map(n, r.decl, args, &r)
         // A generic constructor's bounds bind the caller's parameters as a

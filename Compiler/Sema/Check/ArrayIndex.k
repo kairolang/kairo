@@ -564,7 +564,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
             return true
         }
 
-        var lo = self._ce.eval_int(r->begin)
+        var lo = self._ce.value_of(r->begin)
         if !lo.ok || lo.overflow || lo.neg {
             return true
         }
@@ -574,7 +574,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
             rt = self._ce.runtime_size_of(r->end)
         }
 
-        var hi = self._ce.eval_int(r->end)
+        var hi = self._ce.value_of(r->end)
         if rt == &null
             && (!hi.ok || hi.overflow || hi.neg || (r->is_inclusive && hi.mag == u64::MAX)) {
             return true
@@ -691,7 +691,9 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
         }
 
         if (!c.neg) && c.mag < (len as u64) {
-            n->in_bounds = true
+            // the element read is the one the run time computes
+            var v = self._ce.value_of(n->index)
+            n->in_bounds = v.ok && !v.overflow && !v.neg && v.mag < (len as u64)
             return true
         }
 

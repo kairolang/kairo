@@ -383,7 +383,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             var sargs: [*Expr]
             sargs.push(st->index)
             sargs.push(n->rhs)
-            return self._call_tokens(
+            var *set = self._call_tokens(
                 n,
                 st->base,
                 self._bracket_tokens(st),
@@ -392,6 +392,9 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
                 sargs,
                 st->op_instance,
             )
+
+            set->inout_rivals = st->inout_rivals
+            return set
         }
 
         if n->resolved_op == &null {

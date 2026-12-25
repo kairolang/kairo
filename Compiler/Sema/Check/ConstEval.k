@@ -186,6 +186,8 @@ pub class ConstEval {
     /// variant's position in it; null outside a discriminant.
     priv var _en:  *EnumDecl? = null
     priv var _pos: usize      = 0
+    /// Every operator computes in the type its node has (value_of).
+    priv var _typed: bool = false
 
     fn ConstEval(self) { }
 
@@ -202,6 +204,25 @@ pub class ConstEval {
         self._en  = &null
         self._pos = 0
         return self._eval(e, 0)
+    }
+
+    /// `e` of a typed tree as the run time computes it: every operator cuts
+    /// its result to the type of its node, where eval_int keeps the exact
+    /// value of literals alone (`255u8 + 1u8` is 0 here and 256 there). A
+    /// caller that leaves out a run-time check or a store asks this one.
+    pub fn value_of(self, e: *Expr?) -> IntConst {
+        self._typed = true
+        var c = self.eval_int(e)
+        self._typed = false
+        return c
+    }
+
+    /// value_of `e`, or its exact value where a node of it has no type yet (a
+    /// constant of a file in an import cycle): for a caller that refuses what
+    /// is no constant.
+    pub fn value_or_exact(self, e: *Expr?) -> IntConst {
+        var c = self.value_of(e)
+        return if c.ok => c else => self.eval_int(e)
     }
 
     /// The value of the variable `d` names, as if `at` (a name of it) were
@@ -784,10 +805,15 @@ pub class ConstEval {
         return if (u != &null && self.tu.is_integer(u)) => (u) else => &null
     }
 
-    /// The width of integer type `t` where arithmetic at it wraps here; 0 for
-    /// none and for one past 64 bits, at which an IntConst is exact.
+    /// The width of integer type `t`, or of `byte`, where arithmetic at it
+    /// wraps here; 0 for none and for one past 64 bits, at which an IntConst
+    /// is exact.
     priv fn _width(self, t: *Type?) -> usize {
         var *u? = self.tu.as_value(t)
+        if u != &null && self.tu.is_builtin(u, BuiltinKind::Byte) {
+            return 8
+        }
+
         if u == &null || !self.tu.is_integer(u) || self.tu.int_bits(u) > 64 {
             return 0
         }
@@ -1514,7 +1540,11 @@ pub class ConstEval {
             }
 
             if isneg {
-                return self.fold_unary(k, inner, self.int_type(u->operand))
+                if self._typed && u->type_ == &null {
+                    return self._fail(e, "this expression has no type")
+                }
+
+                return self.fold_unary(k, inner, self._op_type(u, u->operand))
             }
 
             if isnot {
@@ -1739,9 +1769,13 @@ pub class ConstEval {
         // shifting would call `0xFFu8 << 4` a 4080 that does not fit, where
         // the program computes 0xF0.
         var shift = k == TokenKind::OpLessLess || k == TokenKind::OpGreaterGreater
-        var *t?   = self.int_type(b)
+        var *t?   = self._op_type(b, b)
         if t == &null && shift {
             t = b->type_
+        }
+
+        if t == &null && self._typed {
+            return self._fail(e, "this expression has no type")
         }
 
         if shift && r.neg && self._width(t) == 0 {
@@ -1749,6 +1783,12 @@ pub class ConstEval {
         }
 
         return self.fold_binary(k, l, r, t)
+    }
+
+    /// The type operator `e` computes in: its node's under value_of, else
+    /// what the text of `of` says (int_type).
+    priv fn _op_type(self, e: *Expr, of: *Expr) -> *Type? {
+        return if (self._typed) => (e->type_) else => self.int_type(of)
     }
 
     /// `a << n` / `a >> n` in an integer type of `bits` (at most 64), as

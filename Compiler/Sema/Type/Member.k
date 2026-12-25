@@ -1249,6 +1249,7 @@ pub class <T: type> MemberTyping {
         }
 
         self.dyn()->finish_call_args(unwrap!(r.decl), &args, &r)
+        n->inout_rivals = r.inout_rivals
         // Already through the receiver's generic args: bind_from_record
         // seeded r.ded, and call_result_type substitutes a dependent
         // result through it.
@@ -1605,6 +1606,7 @@ pub class <T: type> MemberTyping {
         }
 
         self.dyn()->finish_call_args(unwrap!(r.decl), args, &r)
+        n->inout_rivals = r.inout_rivals
         // Registers a generic winner's instance, as _type_subscript_op does.
         self.dyn()->call_result_type(unwrap!(r.decl), &r)
         n->op_instance = r.instance

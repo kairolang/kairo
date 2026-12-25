@@ -221,14 +221,14 @@ pub class InitElision derives RecursiveASTVisitor<InitElision> {
             return false
         }
 
-        var lo = self._ce.eval_int(r->begin)
+        var lo = self._ce.value_of(r->begin)
         if !lo.ok || lo.overflow || lo.neg || lo.mag != 0 {
             return false
         }
 
         var vd: *Decl = v
         if self._ce.runtime_size_of(r->end) != vd {
-            var hi = self._ce.eval_int(r->end)
+            var hi = self._ce.value_of(r->end)
             if !fixed || !hi.ok || hi.overflow || hi.neg || hi.mag != len {
                 return false
             }

@@ -1875,7 +1875,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         var nm   = self.sc->ctx->get_spelling(f->name)
         var len  = self._elen[i]
         var at   = n->range
-        var c    = self._ce.eval_int(sub->index)
+        var c    = self._ce.value_or_exact(sub->index)
         var ok   = c.ok && !c.overflow && !c.neg && c.mag < (len as u64)
         var k    = if (ok) => (c.mag as usize) else => (0)
         if self._quiet {

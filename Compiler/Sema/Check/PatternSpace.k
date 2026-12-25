@@ -425,7 +425,7 @@ pub class PatternSpace {
     /// Evaluate `e` as an integer constant. A value past 64 bits is no
     /// key of any Int domain, so it reads as not a constant here.
     fn eval_int(self, e: *Expr?) -> IntConst {
-        var c = self.ce.eval_int(e)
+        var c = self.ce.value_or_exact(e)
         if c.overflow {
             c.ok = false
         }

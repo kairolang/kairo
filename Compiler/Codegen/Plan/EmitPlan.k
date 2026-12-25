@@ -565,6 +565,11 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// may_alias, and the Speller spells through it (CodegenContext::
     /// may_alias). Only then, so other TUs keep their text.
     pub var needs_may_alias: bool = false
+    /// A call the plan admits passes an unmarked argument where another
+    /// overload takes an `@inout` (Expr::inout_rivals): the preamble must
+    /// define LowerTargets::read_only. Only then, so other TUs keep their
+    /// text.
+    pub var needs_read_only: bool = false
     /// A type the plan admits holds a fixed array as a template argument,
     /// a pointee, a runtime array's element or a witness's conformer
     /// (Speller::is_array_record): the preamble must define LowerTargets::
@@ -1121,6 +1126,10 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
 
         if e->kind == ExprKind::CallExpr && cast<CallExpr>(e)->fmt_dyn {
             self.needs_fmt_dyn = true
+        }
+
+        if e->inout_rivals != 0 {
+            self.needs_read_only = true
         }
 
         // `()`, spelled as the unit class (EmitIR).

@@ -130,6 +130,7 @@ import AST::Node::Declarations::{
     FunctionDecl,
     GenericParamDecl,
     InheritEdge,
+    InterfaceDecl,
     ParamDecl,
     SpecKind,
     TransferKind,
@@ -758,8 +759,12 @@ pub class OvlResult {
     /// parameter, so the backend ranks the set again from the call as
     /// written: an integer literal is an int to it, and ties every other
     /// integer, `bool` and pointer parameter (IntegerLiteralExpr::cxx_exact).
-    pub var type_rival: bool      = false
-    pub var ded:        Deduction
+    pub var type_rival: bool = false
+    /// The winner's places another candidate takes an `@inout` at, passed
+    /// over for want of the marker, which the backend, ranking the set again,
+    /// does not know of. Copied onto the node (Expr::inout_rivals).
+    pub var inout_rivals: u8        = 0
+    pub var ded:          Deduction
     /// The type the call was made THROUGH, stripped of nullable and pointer:
     /// `obj.m(x)`'s `obj`. Filled by the caller after resolution, alongside
     /// `ded.bind_from_record`, because it answers a question deduction cannot:
@@ -1601,10 +1606,17 @@ pub class OverloadResolution {
             return out
         }
 
-        out.outcome        = OvlOutcome::Selected
-        out.decl           = w->f
-        out.overloaded     = cs.size() > 1
-        out.type_rival     = self._type_rival(cs, w)
+        out.outcome    = OvlOutcome::Selected
+        out.decl       = w->f
+        out.overloaded = cs.size() > 1
+        out.type_rival = self._type_rival(cs, w)
+        out.inout_rivals = self._inout_rivals(
+            cs,
+            w,
+            if (w->free) => (fargs) else => margs,
+            has_receiver && !w->free,
+        )
+
         out.arg_to_param   = w->arg_to_param.copy()
         out.pack_elems     = w->pack_elems.copy()
         out.via_free       = w->free
@@ -2239,6 +2251,121 @@ pub class OverloadResolution {
         }
 
         return false
+    }
+
+    /// OvlResult::inout_rivals for winner `w`, called with `args`, `bound` as
+    /// receiver_bound. A rival is any candidate, viable or not (the missing
+    /// marker may be the one reason), that takes the arguments the backend is
+    /// given, every default written and a type pack's elements each its own,
+    /// with Kairo's `@inout` where an unmarked one goes. A C++ `T&` is none:
+    /// unmarked, it was ranked as C++ ranks it (cxx_lref_inout).
+    priv fn _inout_rivals(self,
+                          const cs: [Candidate],
+                          w:        *Candidate,
+                          args:     unsafe *[ArgInfo],
+                          bound:    bool) -> u8 {
+        var *wf? = w->f
+        if wf == &null || args == &null {
+            return 0
+        }
+
+        var ws:  usize = if (wf->is_method()) => (1) else => 0
+        var pack       = usize::MAX
+        for var k: usize = ws; k < wf->params.size(); ++k {
+            if param_is_type_pack(wf->params[k]) {
+                pack = k - ws
+            }
+        }
+
+        var run: usize = 0
+        for var i: usize = 0; pack != usize::MAX && i < w->arg_to_param.size(); ++i {
+            run += if (w->arg_to_param[i] == ARG_PACK_TAIL) => (1) else => 0
+        }
+
+        var given = wf->params.size() - ws
+        if pack != usize::MAX {
+            given = given + run - 1
+        }
+
+        var out:  u8    = 0
+        var elem: usize = 0
+        for var i: usize = 0; i < args->size() && i < w->arg_to_param.size(); ++i {
+            var *a = &(*args)[i]
+            // `of`: the winner's place; `at`: the argument the backend sees
+            var of = w->arg_to_param[i]
+            var at = of
+            if of == ARG_PACK_TAIL && pack != usize::MAX {
+                of = pack
+                at = pack + elem
+                elem += 1
+            } else if of >= wf->params.size() || !bound && of < ws {
+                continue
+            } else {
+                of = if (bound) => (of) else => of - ws
+                at = if (pack != usize::MAX && of > pack) => (of + run - 1) else => of
+            }
+
+            for var c: usize = 0; !a->marked && c < cs.size(); ++c {
+                var *rf? = cs[c].f
+                if rf != &null
+                    && rf != wf
+                    && !rf->is_imported()
+                    && self._inout_takes(unwrap!(rf), at, given, a->ty) {
+                    out = out | Expr::rival_bit(of)
+                }
+            }
+        }
+
+        return out
+    }
+
+    /// Kairo function `f` takes `given` arguments, the one at `at` by an
+    /// `@inout` that a `t` could bind. Not when either is a record and they
+    /// are neither one record, derived nor converted by C++; every doubt is a
+    /// yes.
+    priv fn _inout_takes(self, f: *FunctionDecl, at: usize, given: usize, t: *Type?) -> bool {
+        var s:    usize = if (f->is_method()) => (1) else => 0
+        var need: usize = 0
+        var most: usize = 0
+        for var k: usize = s; k < f->params.size(); ++k {
+            var *p = f->params[k]
+            need += if (p->default_val == &null && !p->is_pack) => (1) else => 0
+            most = if (p->is_pack || most == usize::MAX) => (usize::MAX) else => most + 1
+        }
+
+        if given < need || given > most || at + s >= f->params.size() {
+            return false
+        }
+
+        var *p = f->params[at + s]
+        if p->mode != ParamMode::Inout {
+            return false
+        }
+
+        // an imported call's `T&` result is the `T` place it names
+        var *x? = if (p->type_ != &null) => (self.tu.as_value(unwrap!(p->type_)->canonical)) else => &null
+        var *y? = self.tu.as_value(t)
+        if x == &null || y == &null || x->is_dependent() || y->is_dependent() {
+            return true
+        }
+
+        if !isa<RecordType>(x) && !isa<RecordType>(y) {
+            return true
+        }
+
+        // an imported class converts itself, to a reference too
+        if self.conv != &null && unwrap!(self.conv)->cxx_conversion_op(y, unwrap!(x)) != &null {
+            return true
+        }
+
+        if !isa<RecordType>(x) || !isa<RecordType>(y) {
+            return false
+        }
+
+        var *xd? = cast<RecordType>(unwrap!(x))->decl
+        return xd == cast<RecordType>(unwrap!(y))->decl
+            || isa_and_present<InterfaceDecl>(xd)
+            || Substitution(self.sc).derives_from(y, x)
     }
 
     /// defer mode: whether `winners` leave the choice to the instance. A tie

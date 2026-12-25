@@ -2331,12 +2331,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
         b->type_          = typed->type_
         b->value_category = Expr::ValueCategory::RValue
-        b->resolved_op    = typed->resolved_op
-        b->op_via_free    = typed->op_via_free
-        b->op_rewrite     = typed->op_rewrite
-        b->op_instance    = typed->op_instance
-        b->op_dep_args    = typed->op_dep_args
-        b->tag_eq         = typed->tag_eq
+        b->adopt_operator(typed)
         if b->resolved_op == &null && !b->tag_eq {
             return b
         }

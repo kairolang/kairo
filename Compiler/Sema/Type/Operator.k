@@ -330,7 +330,9 @@ pub class <T: type> OperatorTyping {
         var c  = ce.eval_int(rhs)
         if c.ok {
             if !c.neg && !c.overflow && c.mag < (w as u64) {
-                return true
+                // the count shifted by is the one the run time computes
+                var v = ce.value_of(rhs)
+                return v.ok && !v.neg && !v.overflow && v.mag < (w as u64)
             }
 
             var tn  = self.dyn()->tu.str(lv)
@@ -377,9 +379,9 @@ pub class <T: type> OperatorTyping {
 
         var mk = m->op_token.kind
         if mk == TokenKind::OpAmp || mk == TokenKind::KwBitand {
-            var kr = ConstEval(self.dyn()->sc).eval_int(m->rhs)
+            var kr = ConstEval(self.dyn()->sc).value_of(m->rhs)
             if !kr.ok {
-                kr = ConstEval(self.dyn()->sc).eval_int(m->lhs)
+                kr = ConstEval(self.dyn()->sc).value_of(m->lhs)
             }
 
             return kr.ok && !kr.neg && !kr.overflow && kr.mag < (w as u64)
@@ -391,7 +393,7 @@ pub class <T: type> OperatorTyping {
                 return false
             }
 
-            var kp = ConstEval(self.dyn()->sc).eval_int(m->rhs)
+            var kp = ConstEval(self.dyn()->sc).value_of(m->rhs)
             return kp.ok && !kp.neg && !kp.overflow && kp.mag >= (1 as u64) && kp.mag <= (w as u64)
         }
 
@@ -1101,6 +1103,7 @@ pub class <T: type> OperatorTyping {
     priv fn _record(self, n: *Expr, r: *OvlResult, via_free: bool) {
         var *d?                 = r->decl
         var iv: *InstanceEntry? = r->instance
+        n->inout_rivals = r->inout_rivals
         match n->kind {
             case ExprKind::BinaryOperatorExpr {
                 var *b = cast<BinaryOperatorExpr>(n)

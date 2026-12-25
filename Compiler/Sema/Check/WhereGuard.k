@@ -924,7 +924,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
 
     /// `e` folded to an i64 (the header's range).
     priv fn _const(self, e: *Expr, out: *i64) -> bool {
-        var c = self._ce.eval_int(e)
+        var c = self._ce.value_or_exact(e)
         if !c.ok || c.overflow {
             return false
         }

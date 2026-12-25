@@ -1008,7 +1008,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             return runtime_array_of(cast<Expressions::SizeOfExpr>(e)->type_arg) == &null
         }
 
-        var c = ConstEval(self.sc).eval_int(e)
+        var c = ConstEval(self.sc).value_of(e)
         return c.ok && !c.overflow && c.mag != 0
     }
 
