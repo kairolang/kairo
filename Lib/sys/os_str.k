@@ -134,10 +134,24 @@ extend OsStr {
     }
 }
 
-/// The text of `s` when its bytes are UTF-8, else null. A function and not
-/// a method of `OsStr`: a method returning `string?` makes `OsStr?` need
-/// `string` complete in a program that never names it, which the backend
-/// rejects.
+// A function and not a method of `OsStr`: a method returning `string?` makes
+// `OsStr?` need `string` complete in a program that never names it, which
+// the backend rejects.
+
+/// The text of `s` as a new `string` when its bytes are UTF-8, else null.
+///
+/// \example
+/// ```kairo
+/// import std::io::println
+/// import sys::os_str
+/// import sys::os_str::OsStr
+///
+/// fn main() {
+///     var raw: [u8] = [0x41, 0xFF]
+///     println(os_str::to_string(OsStr::of("notes.txt")) ?? "(not UTF-8)")   // notes.txt
+///     println(os_str::to_string(OsStr::from_bytes(raw)) ?? "(not UTF-8)")   // (not UTF-8)
+/// }
+/// ```
 pub fn to_string(s: OsStr) -> string? {
     const b = s.bytes()
     if !text::utf8_valid(b) {

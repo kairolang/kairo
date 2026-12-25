@@ -684,6 +684,7 @@ eval if defined!(__linux__) && defined!(KAIRO_SYS_TEST) {
 //@ posix:   read(h, buf); on would_block => null
 //@ windows, wasi, wasip2, else: hand
 //@ wasi, uefi, legacy, freestanding: if standin_pipe::is_pipe(h.value) => read_pipe_now(h, &buf)
+//@ posix: on EBADF => check cold::deny_search(h.value as i32)
 pub inline fn read_nonblocking(h: RawHandle, @inout buf: [u8;]) panic(FsError!) -> usize?
 
 /// Writes what `h` takes now of `bytes` and returns how many; null when a
@@ -691,6 +692,7 @@ pub inline fn read_nonblocking(h: RawHandle, @inout buf: [u8;]) panic(FsError!) 
 //@ posix:   write(h, bytes); on would_block => null
 //@ windows, wasi, wasip2, else: hand
 //@ wasi, uefi, legacy, freestanding: if standin_pipe::is_pipe(h.value) => write_pipe_now(h, bytes)
+//@ posix: on EBADF => check cold::deny_search(h.value as i32)
 pub inline fn write_nonblocking(h: RawHandle, bytes: [const u8;]) panic(FsError!) -> usize?
 
 // --- by hand ----------------------------------------------------------------
@@ -871,8 +873,13 @@ eval if !(defined!(_WIN32) && !defined!(__UEFI__)) {
         if r >= 0 {
             o->bytes = r as usize
         } else {
-            cold::trap_misuse((-r) as i32)
-            o->code = (-r) as i32
+            var code = (-r) as i32
+            eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
+                code = cold::search_code(code, o->src->raw.value as i32)
+            }
+
+            cold::trap_misuse(code)
+            o->code = code
         }
 
         return true
@@ -1862,8 +1869,9 @@ eval if defined!(__linux__) {
             } else if res == -posix_errno::ECANCELED {
                 o->cancelled = true
             } else {
-                cold::trap_misuse(-res)
-                o->code = -res
+                const code = cold::search_code(-res, o->src->raw.value as i32)
+                cold::trap_misuse(code)
+                o->code = code
             }
 
             if out.size() < out.capacity() {
@@ -2128,6 +2136,7 @@ eval if defined!(__linux__) {
                 return
             }
 
+            cold::deny_search_if((-r) as i32, fd)
             cold::spawn_neg_trap(r)
         }
 
@@ -2185,6 +2194,7 @@ eval if defined!(__linux__) {
             )
 
             if failed(r) {
+                cold::deny_search_if((-r) as i32, fd)
                 cold::spawn_neg_trap(r)
             }
         }

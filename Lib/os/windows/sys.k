@@ -277,6 +277,20 @@ eval if defined!(_WIN32) {
         )
     }
 
+    /// A second handle to the object `original_file` holds, with the access
+    /// asked for now; no name is looked up. invalid_handle_value() on failure.
+    pub inline fn ReOpenFile(original_file:        HANDLE,
+                             desired_access:       DWORD,
+                             share_mode:           DWORD,
+                             flags_and_attributes: DWORD) unsafe -> HANDLE {
+        return c::ReOpenFile(
+            original_file,
+            desired_access,
+            share_mode,
+            flags_and_attributes,
+        )
+    }
+
     pub inline fn GetFileAttributesW(file_name: unsafe *const c_wchar) unsafe -> DWORD {
         return c::GetFileAttributesW(file_name)
     }

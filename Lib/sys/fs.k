@@ -120,13 +120,70 @@ pub struct Metadata {
     //@+   accessed = ts_ns(st_atim), created = birth_ns(st_birthtim), mode = low_mode(st_mode)
 }
 
-/// How a file is opened.
+// The flag of a directory handle that only reaches what is under it: nothing
+// is read through it, so a directory with no read permission opens.
+eval if defined!(__linux__) {
+    import os::linux::fcntl as linux_fcntl
+    priv eval SEARCH_ONLY: i32 = linux_fcntl::O_PATH
+} else if defined!(__APPLE__) {
+    import os::darwin::fcntl as darwin_fcntl
+    priv eval SEARCH_ONLY: i32 = darwin_fcntl::O_SEARCH
+} else if defined!(__FreeBSD__) {
+    import os::freebsd::fcntl as freebsd_fcntl
+    priv eval SEARCH_ONLY: i32 = freebsd_fcntl::O_SEARCH
+} else if defined!(__NetBSD__) {
+    // its open takes O_SEARCH away again: the directory opens as with `read`
+    priv eval SEARCH_ONLY: i32 = posix_fcntl::O_RDONLY
+} else if defined!(__wasi__) {
+    // no read permission to lack: the directory opens as with `read`
+    import os::wasi::misc as wasi_misc
+    priv eval SEARCH_ONLY: i32 = wasi_misc::O_RDONLY
+}
+
+/// How a file is opened. A field left out of the literal keeps its default,
+/// so `OpenOptions { }` opens an existing file for reading. `read` stays true
+/// unless it is set to false: `OpenOptions { write: true }` opens for both.
+///
+/// \example
+/// ```kairo
+/// import std::io::println
+/// import sys::error::*
+/// import sys::fs
+/// import sys::handle
+/// import sys::os_str::OsStr
+///
+/// fn save(const path: string, const text: string) panic(FsError!) {
+///     var file = fs::open(
+///         OsStr::of(path),
+///         fs::OpenOptions { read: false, write: true, create: true, truncate: true },
+///     )
+///
+///     var bytes = text.bytes()
+///     var at: usize = 0
+///     while at < bytes.size() {
+///         // One call may take fewer bytes than it is given.
+///         at += handle::write(file.raw(), bytes[at..])
+///     }
+///
+///     handle::close(file)
+/// }
+///
+/// fn main() {
+///     try {
+///         save("out.txt", "saved\n")
+///     } catch {
+///         println("cannot write out.txt")
+///     }
+/// }
+/// ```
 pub struct OpenOptions {
-    /// Open for reading.
+    /// Open for reading. `false` with `directory` asks for a handle that only
+    /// reaches what is under the directory.
     pub var read: bool = true
     /// Open for writing.
     pub var write: bool = false
-    /// Every write goes to the end of the file.
+    /// Every write goes to the end of the file; `handle::write_at` says what
+    /// one with an offset does.
     pub var append: bool = false
     /// Cut an existing file to length 0 when it is opened.
     pub var truncate: bool = false
@@ -150,16 +207,25 @@ pub struct OpenOptions {
     pub var nofollow: bool = false
     /// Fail with `IoError` kind `NotADirectory` when the path names no
     /// directory. A link is followed to what it names, unless `nofollow`
-    /// holds: the link itself is no directory. A directory is opened for
-    /// reading only, so with `write`, `append`, `truncate`, `create` or
+    /// holds: the link itself is no directory. A directory is never opened
+    /// for writing: with `write`, `append`, `truncate`, `create` or
     /// `create_new` the open raises `IoError` kind `InvalidInput` and
     /// touches nothing.
+    ///
+    /// With `read: false` the handle only reaches what is under the
+    /// directory, so it opens one the program may search but not read. The
+    /// `_at` calls and `handle_metadata` work through it; reading, writing and
+    /// syncing through the handle raise `PermissionDenied`, and so do
+    /// `set_times`, the locks and `handle_set_mode` outside Windows.
+    /// NetBSD has no such handle, and WASI, UEFI and a legacy BIOS have no
+    /// read permission: they open the directory as they do with `read`.
     pub var directory: bool = false
     //@ flags linux, posix, wasi: true => O_CLOEXEC, read & !write & !append => O_RDONLY, (write | append) & !read => O_WRONLY,
+    //@+   !read & directory => SEARCH_ONLY,
     //@+   read & (write | append) => O_RDWR, append => O_APPEND, truncate => O_TRUNC, create => O_CREAT,
     //@+   create_new => O_CREAT | O_EXCL, nofollow => O_NOFOLLOW, directory => O_DIRECTORY
     //@ flags windows access: read => GENERIC_READ, write & !append => GENERIC_WRITE,
-    //@+   append => FILE_GENERIC_WRITE & ~FILE_WRITE_DATA
+    //@+   append => FILE_GENERIC_WRITE & ~FILE_WRITE_DATA, !read & directory => FILE_TRAVERSE
     // with nofollow the open cuts nothing: what it opens may be a link, so
     // check_opened truncates once the handle has passed
     //@ flags windows disposition: create_new => CREATE_NEW, create & truncate & !nofollow => CREATE_ALWAYS,
@@ -189,7 +255,36 @@ pub inline fn cwd() -> RawHandle
 //@ posix, wasi, windows, uefi, legacy: if opts.nofollow && separator_after_name(path) => raise cold::invalid_input()
 pub inline fn open_at(dir: RawHandle, path: OsStr, opts: OpenOptions) panic(FsError!) -> Handle
 
-/// Opens `path`.
+/// Opens `path`. The file closes when the returned handle is dropped.
+/// `handle::read` and `handle::write` take its `raw()`.
+///
+/// \example
+/// ```kairo
+/// import std::io::println
+/// import sys::fs
+/// import sys::handle
+/// import sys::os_str::OsStr
+///
+/// fn read_text(const path: string) panic -> string {
+///     var file = fs::open(OsStr::of(path), fs::OpenOptions { read: true })
+///     var bytes: [u8]
+///     var chunk: [u8; 4096]
+///     loop {
+///         var n = handle::read(file.raw(), &chunk)
+///         if n == 0 { break }
+///         bytes.extend_from(chunk[0..n])
+///     }
+///     return string::try_from_utf8(bytes)
+/// }
+///
+/// fn main() {
+///     try {
+///         println(read_text("notes.txt"))
+///     } catch {
+///         println("cannot read notes.txt")
+///     }
+/// }
+/// ```
 @always_inline
 pub inline fn open(path: OsStr, opts: OpenOptions) panic(FsError!) -> Handle {
     return open_at(cwd(), path, opts)
@@ -249,6 +344,7 @@ pub fn size(path: OsStr) panic(FsError!) -> u64
 //@ posix, wasi: libc::lseek(h, offset, whence as u8) => to_u64(r)
 //@ windows, uefi, legacy: hand
 //@ wasi, uefi, legacy: if standin_pipe::is_pipe(h.value) => raise cold::invalid_input()
+//@ posix: on EBADF => check cold::deny_search(h.value as i32)
 pub inline fn seek(h: RawHandle, offset: i64, whence: Whence) panic(FsError!) -> u64
 
 /// Makes the file `h` exactly `size` bytes long: cut, or grown with zeros.
@@ -256,6 +352,7 @@ pub inline fn seek(h: RawHandle, offset: i64, whence: Whence) panic(FsError!) ->
 //@ posix, wasi: ftruncate(h, size as i64)
 //@ windows, uefi, legacy: hand
 //@ wasi, uefi, legacy: if standin_pipe::is_pipe(h.value) => raise cold::invalid_input()
+//@ posix: on EBADF => check cold::deny_search(h.value as i32)
 pub fn set_len(h: RawHandle, size: u64) panic(FsError!)
 
 /// Waits until the contents and the metadata of `h` are on the device.
@@ -266,6 +363,8 @@ pub fn set_len(h: RawHandle, size: u64) panic(FsError!)
 //@ windows: FlushFileBuffers(h)
 //@ uefi, legacy: hand
 //@ wasi, uefi, legacy: if standin_pipe::is_pipe(h.value) => raise cold::invalid_input()
+//@ posix: on EBADF => check cold::deny_search(h.value as i32)
+//@ darwin, freebsd: if search_only(h) => raise posix_errno::EACCES
 pub fn sync_all(h: RawHandle) panic(FsError!)
 
 /// Waits until the contents of `h` are on the device; metadata that is not
@@ -277,6 +376,8 @@ pub fn sync_all(h: RawHandle) panic(FsError!)
 //@ uefi:    => sync_all_uefi(h)
 //@ legacy:  => sync_all_legacy(h)
 //@ wasi, uefi, legacy: if standin_pipe::is_pipe(h.value) => raise cold::invalid_input()
+//@ posix: on EBADF => check cold::deny_search(h.value as i32)
+//@ darwin, freebsd: if search_only(h) => raise posix_errno::EACCES
 pub fn sync_data(h: RawHandle) panic(FsError!)
 
 /// Makes the directory `path`, taken under directory `dir` unless it is
@@ -388,6 +489,19 @@ pub fn set_current_dir(path: OsStr) panic(FsError!)
 //@ legacy:  unavailable "FAT keeps no permission bits: the read-only attribute is all it has"
 pub fn set_mode(path: OsStr, mode: u16) panic(FsError!)
 
+/// Sets the permission bits of the open file `h`, as `set_mode` does, without
+/// looking a name up again, so no other object can take the file's place.
+/// Windows keeps one of them: a mode with no write bit makes the file
+/// read-only. Not on WASI, which has no permission bits.
+//@ posix:   fchmod(h, mode)
+//@ windows: hand
+//@ wasi:    unavailable "WASI has no permission bits"
+//@ uefi:    unavailable "UEFI keeps no permission bits: a file's EFI_FILE_READ_ONLY attribute is all it has"
+//@ legacy:  unavailable "FAT keeps no permission bits: the read-only attribute is all it has"
+//@ posix: on EBADF => check cold::deny_search(h.value as i32)
+//@ darwin, freebsd: if search_only(h) => raise posix_errno::EACCES
+pub fn handle_set_mode(h: RawHandle, mode: u16) panic(FsError!)
+
 /// Sets the access and modification times of the open file `h`, in
 /// nanoseconds since 1970-01-01 UTC. A null time is left as it is. Windows
 /// keeps 100 ns steps, so a time reads back rounded down to a multiple of 100.
@@ -395,6 +509,7 @@ pub fn set_mode(path: OsStr, mode: u16) panic(FsError!)
 /// changes, as for a POSIX pipe.
 //@ posix, wasi, windows, uefi, legacy: hand
 //@ wasi, uefi, legacy: if standin_pipe::is_pipe(h.value) => nop
+//@ darwin, freebsd: if search_only(h) => raise posix_errno::EACCES
 pub fn set_times(h: RawHandle, accessed: i64?, modified: i64?) panic(FsError!)
 
 /// Whether a file lock lets other handles hold a shared lock beside it.
@@ -411,6 +526,8 @@ pub enum LockKind derives u8 { Shared, Exclusive }
 //@ wasi:    unavailable "WASI has no file locks"
 //@ uefi:    unavailable "UEFI's file protocol has no locks"
 //@ legacy:  unavailable "FAT has no file locks"
+//@ posix: on EBADF => check cold::deny_search(h.value as i32)
+//@ darwin, freebsd: if search_only(h) => raise posix_errno::EACCES
 pub fn lock(h: RawHandle, kind: LockKind) panic(FsError!)
 
 /// Locks the whole file `h` as `lock` does, without waiting: false when
@@ -420,6 +537,8 @@ pub fn lock(h: RawHandle, kind: LockKind) panic(FsError!)
 //@ wasi:    unavailable "WASI has no file locks"
 //@ uefi:    unavailable "UEFI's file protocol has no locks"
 //@ legacy:  unavailable "FAT has no file locks"
+//@ posix: on EBADF => check cold::deny_search(h.value as i32)
+//@ darwin, freebsd: if search_only(h) => raise posix_errno::EACCES
 pub fn try_lock(h: RawHandle, kind: LockKind) panic(FsError!) -> bool
 
 /// Gives up the lock `h` holds on its file.
@@ -428,6 +547,8 @@ pub fn try_lock(h: RawHandle, kind: LockKind) panic(FsError!) -> bool
 //@ wasi:    unavailable "WASI has no file locks"
 //@ uefi:    unavailable "UEFI's file protocol has no locks"
 //@ legacy:  unavailable "FAT has no file locks"
+//@ posix: on EBADF => check cold::deny_search(h.value as i32)
+//@ darwin, freebsd: if search_only(h) => raise posix_errno::EACCES
 pub fn unlock(h: RawHandle) panic(FsError!)
 
 /// Copies up to `len` bytes from the position of `from` to the position of
@@ -439,6 +560,7 @@ pub fn unlock(h: RawHandle) panic(FsError!)
 //@+         ; on EXDEV | EINVAL | EOPNOTSUPP => copy_by_rw(from, to, len)
 //@ freebsd: copy_file_range(from, null, to, null, len, 0); on EXDEV | EINVAL | EOPNOTSUPP => copy_by_rw(from, to, len)
 //@ posix, wasi, windows, uefi, legacy: => copy_by_rw(from, to, len)
+//@ linux, freebsd: on EBADF => check cold::deny_search_copy(from.value as i32, to.value as i32)
 pub fn copy_range(from: RawHandle, to: RawHandle, len: usize) panic(FsError!) -> usize
 
 /// Copies the file `from` to `to`, whole, and returns the number of bytes.
@@ -708,6 +830,22 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         return unsafe posix_libc::timespec_set(unsafe &t, sec, nsec)
     }
 
+    // fsync, fchmod, futimens and flock succeed on a search handle on macOS
+    // and FreeBSD, so the flags are asked for first
+    priv fn search_only(h: RawHandle) -> bool {
+        eval if defined!(__APPLE__) || defined!(__FreeBSD__) {
+            const flags = unsafe posix_libc::fcntl(
+                h.value as i32,
+                posix_fcntl::F_GETFL,
+                0,
+            )
+
+            return flags != -1 && (flags & SEARCH_ONLY) != 0
+        } else {
+            return false
+        }
+    }
+
     priv fn set_times_posix(h: RawHandle, accessed: i64?, modified: i64?) panic(FsError!) {
         var t: [posix_types::Timespec; 2]
         if !timespec_of(accessed, &t[0]) || !timespec_of(modified, &t[1]) {
@@ -715,6 +853,10 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         }
 
         if unsafe posix_libc::futimens(h.value as i32, unsafe &t[0]) == -1 {
+            eval if !defined!(__wasi__) {
+                cold::deny_search_if(cold::libc_code(), h.value as i32)
+            }
+
             cold::fs_errno_trap()
         }
     }
@@ -1910,18 +2052,9 @@ eval if defined!(_WIN32) {
             var info: win_types::BY_HANDLE_FILE_INFORMATION
             if unsafe win::GetFileInformationByHandle(wh, unsafe &info) != 0
                 && (info.dwFileAttributes & winnt::FILE_ATTRIBUTE_READONLY) != 0 {
-                // zero times stay as they are, and so would zero attributes
-                var basic: win_types::FILE_BASIC_INFO
-                basic.FileAttributes = info.dwFileAttributes & ~winnt::FILE_ATTRIBUTE_READONLY
-                if basic.FileAttributes == 0 {
-                    basic.FileAttributes = winnt::FILE_ATTRIBUTE_NORMAL
-                }
-
-                unsafe win::SetFileInformationByHandle(
-                    wh,
-                    unsafe (BASIC_INFO as win_types::FILE_INFO_BY_HANDLE_CLASS),
-                    unsafe (&basic as unsafe *void),
-                    sizeof win_types::FILE_BASIC_INFO as u32,
+                set_attributes(
+                    writer.raw(),
+                    info.dwFileAttributes & ~winnt::FILE_ATTRIBUTE_READONLY,
                 )
 
                 if mark_deleted(writer.raw()) {
@@ -2205,14 +2338,79 @@ eval if defined!(_WIN32) {
             cold::fs_sentinel()
         }
 
-        var next = attrs | winnt::FILE_ATTRIBUTE_READONLY
-        if (mode & 0o222) != 0 {
-            next = attrs & ~winnt::FILE_ATTRIBUTE_READONLY
-        }
-
+        const next = with_mode(attrs, mode)
         if next != attrs && unsafe win::SetFileAttributesW(unsafe w.c_ptr(), next) == 0 {
             cold::fs_bool()
         }
+    }
+
+    // `attrs` with the one permission bit Windows keeps taken from `mode`
+    priv fn with_mode(attrs: u32, mode: u16) -> u32 {
+        if (mode & 0o222) != 0 {
+            return attrs & ~winnt::FILE_ATTRIBUTE_READONLY
+        }
+
+        return attrs | winnt::FILE_ATTRIBUTE_READONLY
+    }
+
+    // A handle opened for reading may not write attributes, and a read-only
+    // file cannot be opened for writing: the object is then opened again for
+    // that one right
+    priv fn handle_set_mode_windows(h: RawHandle, mode: u16) panic(FsError!) {
+        const unsafe *hh = unsafe (h.value as usize as win_types::HANDLE)
+        var info: win_types::BY_HANDLE_FILE_INFORMATION
+        if unsafe win::GetFileInformationByHandle(hh, unsafe &info) == 0 {
+            cold::fs_bool_trap()
+        }
+
+        const next = with_mode(info.dwFileAttributes, mode)
+        if next == info.dwFileAttributes {
+            return
+        }
+
+        if set_attributes(h, next) {
+            return
+        }
+
+        if cold::win_code() != winerror::ERROR_ACCESS_DENIED as i32 {
+            cold::fs_bool_trap()
+        }
+
+        const unsafe *again = unsafe win::ReOpenFile(
+            hh,
+            winnt::FILE_WRITE_ATTRIBUTES,
+            SHARE_ALL,
+            winbase::FILE_FLAG_BACKUP_SEMANTICS,
+        )
+
+        if again == win::invalid_handle_value() {
+            cold::fs_invalid()
+        }
+
+        var opened = unsafe Handle::adopt(
+            RawHandle { value: unsafe (again as usize) as isize },
+        )
+
+        if !set_attributes(opened.raw(), next) {
+            cold::fs_bool()
+        }
+    }
+
+    // false with GetLastError set. The times stay as they are, and attributes
+    // of 0 would leave the old ones, so none is written as NORMAL
+    priv fn set_attributes(h: RawHandle, attrs: u32) -> bool {
+        var basic: win_types::FILE_BASIC_INFO
+        basic.FileAttributes = attrs
+        if attrs == 0 {
+            basic.FileAttributes = winnt::FILE_ATTRIBUTE_NORMAL
+        }
+
+        return unsafe win::SetFileInformationByHandle(
+            unsafe (h.value as usize as win_types::HANDLE),
+            unsafe (BASIC_INFO as win_types::FILE_INFO_BY_HANDLE_CLASS),
+            unsafe (&basic as unsafe *void),
+            sizeof win_types::FILE_BASIC_INFO as u32,
+        ) != 0
     }
 
     priv fn dir_open(@inout r: DirReader, path: OsStr) panic(FsError!) {

@@ -1,8 +1,10 @@
 /// --- The Kairo Project ---------------------------- Lib/sys/error.k --- ///
 ///
 ///   sys::error: how every sys function reports failure. Failure is a panic
-///   with one of four fixed sets; absence is `T?`. A condition callers handle
-///   by name has its own type; every other one is an `IoError` with a kind.
+///   with one of four fixed sets of error types, `FsError!`, `MemError!`,
+///   `SpawnError!` and `NetError!`; absence is `T?`. A condition callers
+///   handle by name has its own type; every other one is an `IoError` with a
+///   kind.
 ///   Each error is 8 bytes or less and carries the platform's code: an errno,
 ///   a Win32 or Winsock code, a WASI errno.
 ///
@@ -124,13 +126,44 @@ pub struct IoError {
     pub var code: i32
 }
 
-/// Files, handles, rand, dl, info, tty, env.
+/// The error types of a call whose signature says `panic(FsError!)`, as most
+/// file and handle calls do.
+///
+/// It is a macro that stands for the list in its braces: `panic(FsError!)` on
+/// a function declares all five types. A caller catches each type by its own
+/// name, and a bare `catch` takes the rest. `import sys::error::*` brings in
+/// the macro and the types it names; importing the macro alone is not enough
+/// to write it.
+///
+/// \example
+/// ```kairo
+/// import std::io::println
+/// import sys::error::*
+/// import sys::fs
+/// import sys::os_str::OsStr
+///
+/// fn main() {
+///     try {
+///         var file = fs::open(OsStr::of("missing.txt"), fs::OpenOptions { read: true })
+///         println("opened")
+///     } catch e: NotFound {
+///         println(f"no such file (code {e.code})")
+///     } catch e: PermissionDenied {
+///         println(f"not allowed (code {e.code})")
+///     } catch {
+///         println("cannot open it")
+///     }
+/// }
+/// ```
 pub macro FsError! { NotFound, AlreadyExists, PermissionDenied, Unsupported, IoError }
-/// Address space.
+/// The error types of a call whose signature says `panic(MemError!)`, as the
+/// address-space calls of `sys::mem` do. Used as `FsError!` is.
 pub macro MemError! { OutOfMemory, PermissionDenied, Unsupported, IoError }
-/// Processes, threads, pipes, signals.
+/// The error types of a call whose signature says `panic(SpawnError!)`, as
+/// those that start a process or a thread do. Used as `FsError!` is.
 pub macro SpawnError! { NotFound, PermissionDenied, OutOfMemory, Unsupported, IoError }
-/// Polling and sockets: every condition that has a type.
+/// The error types of a call whose signature says `panic(NetError!)`, as
+/// socket calls do: every condition that has a type. Used as `FsError!` is.
 pub macro NetError! { NotFound, AlreadyExists, PermissionDenied, ConnectionRefused, ConnectionReset, TimedOut, OutOfMemory, Unsupported, IoError }
 
 /// A code's condition: one of the types above, or a kind.

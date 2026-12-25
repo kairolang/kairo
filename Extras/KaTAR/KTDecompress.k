@@ -194,7 +194,8 @@ fn is_separator(c: u8) -> bool {
 }
 
 // The destination is the caller's own path: links in it are followed. Null
-// after printing why it cannot be opened.
+// after printing why it cannot be opened. Its handles only reach what is in a
+// folder, so one that may not be read is extracted into all the same.
 fn open_destination(path: OsStr, const shown: string) -> handle::Handle? {
     const bytes: [const u8;] = path.bytes()
     for var i: usize = 1; i <= bytes.size(); ++i {
@@ -207,11 +208,9 @@ fn open_destination(path: OsStr, const shown: string) -> handle::Handle? {
     }
 
     try {
-        return fs::open(path, fs::OpenOptions { directory: true })
+        return fs::open(path, fs::OpenOptions { read: false, directory: true })
     } catch e: PermissionDenied {
-        io::println(
-            f"Error: cannot open '{shown}': reading the folder is not permitted",
-        )
+        io::println(f"Error: cannot open '{shown}': permission denied")
     } catch {
         io::println(f"Error: cannot create '{shown}'")
     }
@@ -230,7 +229,7 @@ fn enter_dir(parent: handle::RawHandle,
     return fs::open_at(
         parent,
         name,
-        fs::OpenOptions { nofollow: true, directory: true },
+        fs::OpenOptions { read: false, nofollow: true, directory: true },
     )
 }
 
@@ -258,6 +257,9 @@ fn escape_reason(const root:   string,
         if e.kind != ErrorKind::NotADirectory {
             return "cannot resolve target"
         }
+    } catch e: PermissionDenied {
+        // a folder that may not be searched is no verdict: the link check says
+        // whether the step passed through one
     } catch {
         return "cannot resolve target"
     }
@@ -346,11 +348,10 @@ fn open_parent(top:          handle::RawHandle,
     return dir
 }
 
-// The permission bits of the file that replaces 'leaf': those of the regular
-// file there now, without set-user-id, set-group-id and sticky. The open applies
-// the umask to them (0775 under umask 022 gives 0755), and no call sets a mode
-// through a handle. WASI reports no bits, so nothing is carried over there.
-fn mode_for(dir: handle::RawHandle, leaf: OsStr) -> u16 {
+// The permission bits of the regular file at 'leaf', which the file that
+// replaces it keeps, without set-user-id, set-group-id and sticky. Null when
+// there is none. WASI reports no bits, so nothing is carried over there.
+fn kept_mode(dir: handle::RawHandle, leaf: OsStr) -> u16? {
     eval if !defined!(__wasi__) {
         try {
             var old = fs::metadata_at(dir, leaf, false)
@@ -360,7 +361,7 @@ fn mode_for(dir: handle::RawHandle, leaf: OsStr) -> u16 {
         } catch { }
     }
 
-    return 0o666
+    return null
 }
 
 priv eval TEMP_TRIES: u32 = 4
@@ -400,12 +401,26 @@ fn create_temp(dir: handle::RawHandle, mode: u16, @inout temp: string) -> handle
     return null
 }
 
-// Writes all of 'data' and closes the file, so that a late error shows too.
-fn fill(@move out: handle::Handle, data: [const u8;]) -> bool {
+// Writes all of 'data', sets 'mode' if there is one and closes the file, so
+// that a late error shows too. The open that made the file applied the umask to
+// its bits, so the ones it takes over are set again on the handle.
+fn fill(@move out: handle::Handle, data: [const u8;], mode: u16?) -> bool {
     try {
         var done: usize = 0
         while done < data.size() {
             done += handle::write(out.raw(), data[done..data.size()])
+        }
+
+        // Windows keeps no more than the read-only attribute, and a read-only
+        // file is refused there
+        eval if !defined!(__wasi__) && !defined!(_WIN32) {
+            if mode != null {
+                // a file system that cannot take the bits keeps what the open
+                // gave the file
+                try {
+                    fs::handle_set_mode(out.raw(), mode)
+                } catch { }
+            }
         }
 
         handle::close(out)
@@ -431,8 +446,9 @@ fn write_file(dir:          handle::RawHandle,
         return false
     }
 
+    var mode: u16?            = kept_mode(dir, leaf)
     var temp: string          = ""
-    var out:  handle::Handle? = create_temp(dir, mode_for(dir, leaf), &temp)
+    var out:  handle::Handle? = create_temp(dir, mode ?? 0o666, &temp)
 
     if out == null {
         report_step(
@@ -444,7 +460,7 @@ fn write_file(dir:          handle::RawHandle,
         return false
     }
 
-    var written: bool = fill(out, data)
+    var written: bool = fill(out, data, mode)
 
     // a link at the name is refused; renaming over it would not follow it
     var linked: bool = false

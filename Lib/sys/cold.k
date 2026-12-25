@@ -23,6 +23,8 @@ import module::error::*
 eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     import os::posix::errno as os_errno
     import os::posix::libc as os_libc
+    import os::posix::misc as os_misc
+    import os::posix::types as os_types
 }
 
 eval if defined!(_WIN32) {
@@ -114,6 +116,50 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
 
     pub inline fn interrupted_errno() -> bool {
         return libc_code() == os_errno::EINTR
+    }
+
+    priv fn is_directory(fd: i32) -> bool {
+        var st: os_types::Stat
+        return unsafe os_libc::fstat(fd, unsafe &st) == 0
+            && (st.st_mode & os_misc::S_IFMT) == os_misc::S_IFDIR
+    }
+
+    /// For EBADF from a call that a directory opened only to reach what is
+    /// under it refuses with the code of a closed handle: raises
+    /// `PermissionDenied` when `fd` is a directory and returns when it is
+    /// not, so that a closed handle still stops the program.
+    pub fn deny_search(fd: i32) panic(PermissionDenied) {
+        if is_directory(fd) {
+            panic PermissionDenied { code: os_errno::EACCES }
+        }
+    }
+
+    /// The code an operation submitted to `sys::poll` ends with: EACCES
+    /// where `deny_search` would raise, else `code`.
+    pub fn search_code(code: i32, fd: i32) -> i32 {
+        if code == os_errno::EBADF && is_directory(fd) {
+            return os_errno::EACCES
+        }
+
+        return code
+    }
+
+    /// `deny_search` for a call written by hand, which may fail with any code.
+    pub fn deny_search_if(code: i32, fd: i32) panic(PermissionDenied) {
+        if code == os_errno::EBADF {
+            deny_search(fd)
+        }
+    }
+
+    /// `deny_search` for a copy from `from` to `to`, where both are open: a
+    /// closed one stops the program whatever the other is.
+    pub fn deny_search_copy(from: i32, to: i32) panic(PermissionDenied) {
+        var st: os_types::Stat
+        if unsafe os_libc::fstat(from, unsafe &st) == 0
+            && unsafe os_libc::fstat(to, unsafe &st) == 0 {
+            deny_search(from)
+            deny_search(to)
+        }
     }
 
     pub inline fn interrupted_null() -> bool {

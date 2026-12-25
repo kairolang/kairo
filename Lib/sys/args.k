@@ -3,17 +3,16 @@
 ///   sys::args: the arguments the program was started with, the program's
 ///   own name first, kept for the life of the process. A global initializer
 ///   may read them: on Linux, macOS and the BSDs they are the ones the
-///   program's entry recorded before any initializer ran
-///   (os/include/start_record.hh), and on Windows and WASI the OS gives them
-///   at any time. A library loaded into a program that is not Kairo's sees
-///   none on Linux, macOS and the BSDs.
+///   program's entry recorded before any initializer ran, and on Windows and
+///   WASI the OS gives them at any time. A library loaded into a program that
+///   is not Kairo's sees none on Linux, macOS and the BSDs.
 ///
 ///   On Linux, macOS, the BSDs and WASI an argument is the bytes it was
 ///   given. On Windows the OS hands over one command line, split here by
 ///   the rules the C runtime uses.
 ///
 ///   With no OS the start code reads them from the loader before the
-///   program runs, and they are main's argv (os/include/args.h):
+///   program runs, and they are main's argv:
 ///
 ///   - UEFI: the UEFI Shell's arguments, else the image's LoadOptions as
 ///     UTF-16, split as the Shell splits a line. LoadOptions that is not
@@ -74,7 +73,26 @@ pub fn count() -> usize {
 }
 
 /// Argument `i`, where 0 is the program's name; null past the last. The
-/// view is valid for the life of the process.
+/// view is valid for the life of the process. An argument need not be UTF-8:
+/// `os_str::to_string` gives its text as a `string`, or null.
+///
+/// \example
+/// ```kairo
+/// import std::io::println
+/// import sys::args
+/// import sys::os_str
+///
+/// fn main() {
+///     // Argument 0 is the program's name.
+///     for i in 1..args::count() {
+///         var arg? = args::get(i)
+///         if arg? {
+///             var text = os_str::to_string(arg) ?? "(not UTF-8)"
+///             println(f"{i}: {text}")
+///         }
+///     }
+/// }
+/// ```
 pub fn get(i: usize) -> OsStr? {
     ensure()
     if i >= list.size() {

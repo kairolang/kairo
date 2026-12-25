@@ -46,6 +46,7 @@ ERRORS = [
     ("sys/handle.k", "on ERROR_BROKEN_PIPE => 0", "on would_block => 0", "'on would_block' is for a function returning 'T?'"),
     ("sys/handle.k", "on ERROR_BROKEN_PIPE => 0", "on ERROR_NO_SUCH => 0", "'ERROR_NO_SUCH' is defined on none of this line's targets"),
     ("sys/handle.k", "//@ windows: CloseHandle(h)", "//@ windows: CloseHandle(h); on ERROR_BROKEN_PIPE => 0", "'close' returns nothing"),
+    ("sys/handle.k", "//@ windows: CloseHandle(h)", "//@ windows: CloseHandle(h); on any => check seen()", "'on any' gives the result"),
     # hand, panic sets, meta lines
     ("sys/fs.k", "priv fn metadata_uefi(path: OsStr) panic(FsError!) -> Metadata {", "priv fn metadata_uefi(path: OsStr) -> Metadata {",
      "'hand' needs 'priv fn metadata_uefi(path: OsStr) panic(FsError!) -> Metadata' in this file"),
@@ -293,6 +294,14 @@ def run(fixtures: Path):
                and "firsts" not in g6.info[("handle", "read")]["freestanding"]
                and [c["call"] for c in g6.info[("handle", "read")]["wasi"]["cands"]] == ["standin::console::console_read"],
                "if: explain shows it where it applies, and the target keeps its call")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "fx"
+        shutil.copytree(fixtures, root, ignore=shutil.ignore_patterns("golden"))
+        f = root / "sys" / "handle.k"
+        f.write_text(f.read_text().replace("//@ windows: CloseHandle(h)", "//@ windows: CloseHandle(h); on ERROR_BROKEN_PIPE => check seen()", 1))
+        own = text(gen(root)[1], "handle.k")
+        expect(re.search(r"ERROR_BROKEN_PIPE as i32 \{\s*seen\(\)\s*\}", own) and "cold::trap_misuse(code)" in own,
+               "on CODES => check: the call runs before the trap and the raise, also where nothing is returned")
     expect("once.k" not in tree, "no central init table: a module's once values run only where it is imported")
     plain = text(Gen(fixtures / "sys", fixtures / "os", init_priority=False).tree(), "info.k")
     expect("@init_priority" not in plain and "static page_size_once: usize = page_size_init()" in plain,

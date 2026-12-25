@@ -136,13 +136,43 @@ pub fn stdout() -> RawHandle
 pub fn stderr() -> RawHandle
 
 /// Reads up to `buf.size()` bytes into `buf` and returns how many; 0 at the
-/// end of input. An interrupted read is repeated. On a target with no OS the
-/// handle is a console slot and the bytes come from the installed console.
+/// end of input. One call may return fewer bytes than the input still holds,
+/// so a caller that wants all of it reads until 0. An interrupted read is
+/// repeated. On a target with no OS the handle is a console slot and the bytes
+/// come from the installed console.
+///
+/// \example
+/// ```kairo
+/// import std::io::println
+/// import sys::error::*
+/// import sys::handle
+///
+/// fn count_input() panic(FsError!) -> usize {
+///     var chunk: [u8; 4096]
+///     var total: usize = 0
+///     loop {
+///         var n = handle::read(handle::stdin(), &chunk)
+///         if n == 0 { break }
+///         total += n
+///     }
+///
+///     return total
+/// }
+///
+/// fn main() {
+///     try {
+///         println(f"{count_input()} bytes")
+///     } catch {
+///         println("cannot read the input")
+///     }
+/// }
+/// ```
 //@ posix, wasip2: read(h, buf)
 //@ windows: ReadFile(h, buf, out, null); on ERROR_BROKEN_PIPE | ERROR_HANDLE_EOF => 0
 //@ wasi:    hand
 //@ else:    hand
 //@ wasi, uefi, legacy, freestanding: if standin_pipe::is_pipe(h.value) => read_pipe(h, &buf)
+//@ posix: on EBADF => check cold::deny_search(h.value as i32)
 pub inline fn read(h: RawHandle, @inout buf: [u8;]) panic(FsError!) -> usize
 
 /// Writes up to `bytes.size()` bytes and returns how many were taken, which
@@ -164,15 +194,19 @@ pub inline fn write(h: RawHandle, bytes: [const u8;]) panic(FsError!) -> usize
 //@ posix, wasip2: pread(h, buf, offset as i64)
 //@ windows, wasi, else: hand
 //@ wasi, uefi, legacy, freestanding: if standin_pipe::is_pipe(h.value) => read_pipe(h, &buf)
+//@ posix: on EBADF => check cold::deny_search(h.value as i32)
 pub inline fn read_at(h: RawHandle, @inout buf: [u8;], offset: u64) panic(FsError!) -> usize
 
 /// Writes at `offset` without moving the handle's position. Files only.
+/// On a file opened with `append` it writes at the end, as every write does,
+/// except on macOS and WASI preview 2, which write at `offset` there too.
 /// With no OS a console slot, and with no OS or on WASI a pipe end, writes
 /// as `write` does.
 //@ linux:   pwrite64(h, bytes, offset as i64)
 //@ posix, wasip2: pwrite(h, bytes, offset as i64)
 //@ windows, wasi, else: hand
 //@ wasi, uefi, legacy, freestanding: if standin_pipe::is_pipe(h.value) => write_pipe(h, bytes)
+//@ posix: on EBADF => check cold::deny_search(h.value as i32)
 pub inline fn write_at(h: RawHandle, bytes: [const u8;], offset: u64) panic(FsError!) -> usize
 
 /// Reads into the buffers of `bufs` in order, as one read where the OS has
@@ -222,8 +256,9 @@ pub fn set_inheritable(h: RawHandle, on: bool) panic(SpawnError!)
 
 // What a write to a handle that is not open answers: every byte taken for a
 // standard handle (fds 0 to 2; on Windows the null and invalid values
-// GetStdHandle gives a program with no console), else the misuse trap.
-priv fn discarded(h: RawHandle, bytes: [const u8;]) -> usize {
+// GetStdHandle gives a program with no console), else the misuse trap; a
+// directory, which takes no write, raises `PermissionDenied`.
+priv fn discarded(h: RawHandle, bytes: [const u8;]) panic(FsError!) -> usize {
     eval if defined!(_WIN32) {
         // a closed standard handle keeps its value (Wine hands out a stale one)
         if h.value == 0
@@ -238,6 +273,10 @@ priv fn discarded(h: RawHandle, bytes: [const u8;]) -> usize {
     } else if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || defined!(__wasip2__) {
         if h.value >= 0 && h.value <= 2 {
             return bytes.size()
+        }
+
+        eval if !defined!(__wasi__) {
+            cold::deny_search(h.value as i32)
         }
 
         cold::trap_misuse(posix_errno::EBADF)
@@ -269,6 +308,10 @@ priv fn read_v_posix(h: RawHandle, bufs: [[u8;];]) panic(FsError!) -> usize {
                 return r as usize
             }
 
+            eval if !defined!(__wasi__) {
+                cold::deny_search_if(cold::libc_code(), h.value as i32)
+            }
+
             cold::fs_errno_trap_intr()
         }
     } else {
@@ -294,6 +337,10 @@ priv fn write_v_posix(h: RawHandle, bufs: [[const u8;];]) panic(FsError!) -> usi
             const r = unsafe posix_libc::writev(h.value as i32, v, n as i32)
             if r != -1 {
                 return r as usize
+            }
+
+            eval if !defined!(__wasi__) {
+                cold::deny_search_if(cold::libc_code(), h.value as i32)
             }
 
             cold::fs_errno_trap_intr()
@@ -692,12 +739,7 @@ eval if backend!(uefi, legacy16, legacy, freestanding) {
                     p = unsafe (&bytes[0] as unsafe *const u8)
                 }
 
-                const n = (write ?? fat_write_none)(
-                    h.value,
-                    p,
-                    bytes.size(),
-                    true,
-                )
+                const n = (write ?? fat_write_none)(h.value, p, bytes.size())
 
                 note_handle(h, N_MODIFIED)
                 return n
@@ -736,7 +778,8 @@ eval if backend!(uefi, legacy16, legacy, freestanding) {
     priv fn write_at_else(h: RawHandle, bytes: [const u8;], offset: u64) panic(FsError!) -> usize {
         eval if defined!(__UEFI__) {
             if is_file(h) {
-                const n = efi_write(h, bytes, offset, true)
+                const at = if (h.value & EFI_APPEND) != 0 => EFI_END else => offset
+                const n  = efi_write(h, bytes, at, true)
                 note_handle(h, N_MODIFIED)
                 return n
             }
@@ -838,7 +881,7 @@ eval if backend!(legacy16, legacy) {
     // file links none of it. A handle above 2 that is not a pipe end is a
     // FAT record once they are set.
     prot static fat_read:  (fn(isize, unsafe *u8, usize) panic(FsError!) -> usize)? = null
-    prot static fat_write: (fn(isize, unsafe *const u8, usize, bool) panic(FsError!) -> usize)? = null
+    prot static fat_write: (fn(isize, unsafe *const u8, usize) panic(FsError!) -> usize)? = null
     prot static fat_read_at:  (fn(isize, unsafe *u8, usize, u64) panic(FsError!) -> usize)? = null
     prot static fat_write_at: (fn(isize, unsafe *const u8, usize, u64) panic(FsError!) -> usize)? = null
     prot static fat_close:    (fn(isize) panic(FsError!))? = null
@@ -848,7 +891,7 @@ eval if backend!(legacy16, legacy) {
         return 0
     }
 
-    priv fn fat_write_none(h: isize, p: unsafe *const u8, n: usize, append: bool) panic(FsError!) -> usize {
+    priv fn fat_write_none(h: isize, p: unsafe *const u8, n: usize) panic(FsError!) -> usize {
         return 0
     }
 
