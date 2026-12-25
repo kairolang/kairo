@@ -707,8 +707,8 @@ foo.k.o (Compiler/Spec/Codegen.md#pipeline, EmitPlan(Include)).
   --incremental-sema    with --cache-dir: a record per module and a run
                         manifest; a run whose every input is unchanged skips
                         parse, Sema and codegen and links the recorded
-                        objects (Driver/ModuleRecords.k; also
-                        KAIRO_INCR_SEMA=1).
+                        objects (Driver/ModuleRecords.k, the input check
+                        in Driver/InputSet.k; also KAIRO_INCR_SEMA=1).
   --dump-interface,     each file's interface hashes and dependency rows
   --dump-deps           (Sema/Incremental/Facts.k, AST/Context/DepLog.k).
   --print-incr-plan     the modules the stored rows say must be re-checked

@@ -36,6 +36,7 @@ import AST::Context::InstantiationRegistry::Test as arena_heap_owners_test
 import Codegen::Plan::Homes::Test as homes_test
 import Command::FlagRegistry::Test as command_test
 import DocComment::Test as doc_comment_test
+import Driver::InputSet::Test as input_set_test
 import Interop::Clang::HeaderSetCache::Test as header_set_cache_test
 import Lexer::Lexer::Test as lexer_test
 import Location::SourceManager::Test as source_manager_test
@@ -166,6 +167,7 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
     runner.run("FlagRegistry", command_test)
     runner.run("TermRenderer", term_renderer_test)
     runner.run("AtomicFile", atomic_file_test)
+    runner.run("InputSet", input_set_test)
     runner.run("DocComment", doc_comment_test)
     runner.run("HostCPU", host_cpu_test)
     runner.run("ArenaScope", arena_scope_test)

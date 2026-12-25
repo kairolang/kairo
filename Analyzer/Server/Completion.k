@@ -381,6 +381,40 @@ extend Server {
         return h
     }
 
+    /// Where an import path written in `path` can start, for entry `ei`
+    /// (usize::MAX: none): the file's own directory, the entry's directory and
+    /// its -I roots, and the parent of every library root the last run read (a
+    /// directory holding a module.k is a module, so its parent is where its
+    /// name resolves from).
+    fn import_roots_(const self, const path: string, ei: usize) -> [string] {
+        var roots: [string]
+        roots.push(Path::parent_of(path))
+        if ei == usize::MAX {
+            return roots
+        }
+
+        roots.push(self.entries[ei].dir.copy())
+        for var a: usize = 0; (a + 1) < self.entries[ei].args.size(); ++a {
+            if self.entries[ei].args[a] == "-I" {
+                roots.push(
+                    Path::absolute_if_exists(
+                        self.entries[ei].args[a + 1].copy(),
+                        self.entries[ei].dir,
+                    ),
+                )
+            }
+        }
+
+        for var f: usize = 0; f < self.entries[ei].files.size(); ++f {
+            if Path::filename_of(self.entries[ei].files[f]) == module_file_name() {
+                var lib = Path::parent_of(self.entries[ei].files[f])
+                roots.push(Path::parent_of(lib))
+            }
+        }
+
+        return roots
+    }
+
     /// Forgets the kept answer: something no buffer's revision shows has
     /// changed, and every key made before this no longer matches.
     fn memo_drop_(self) {
@@ -654,33 +688,7 @@ extend Server {
             q += 1
         }
 
-        // Where a path can start: the file's own directory, the entry's
-        // directory and its -I roots, and the parent of every library root
-        // the last run read (a directory holding a module.k is a module, so
-        // its parent is where its name resolves from).
-        var roots: [string]
-        roots.push(Path::parent_of(self.docs.docs[i].path))
-        if ei != usize::MAX {
-            roots.push(self.entries[ei].dir.copy())
-            for var a: usize = 0; (a + 1) < self.entries[ei].args.size(); ++a {
-                if self.entries[ei].args[a] == "-I" {
-                    roots.push(
-                        Path::absolute_if_exists(
-                            self.entries[ei].args[a + 1].copy(),
-                            self.entries[ei].dir,
-                        ),
-                    )
-                }
-            }
-
-            for var f: usize = 0; f < self.entries[ei].files.size(); ++f {
-                if Path::filename_of(self.entries[ei].files[f]) == module_file_name() {
-                    var lib = Path::parent_of(self.entries[ei].files[f])
-                    roots.push(Path::parent_of(lib))
-                }
-            }
-        }
-
+        var roots          = self.import_roots_(self.docs.docs[i].path, ei)
         var seen: [string]
         var w              = JsonWriter()
         w.begin_object()

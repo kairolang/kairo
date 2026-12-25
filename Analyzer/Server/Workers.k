@@ -643,6 +643,7 @@ extend Server {
             self.entries[ei].idx_texts = j->texts.copy()
             t4                         = now_us()
             self.index_cache(ei)
+            self.entries[ei].idx_rooted = j->rooted
 
             // Only a buffer this index has rows for: one the graph never
             // loaded keeps whatever another entry recorded.

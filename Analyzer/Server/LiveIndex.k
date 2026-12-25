@@ -73,6 +73,7 @@ import Server::Scheduling::*
 import Server::Server::*
 import Server::SyntaxWorker::*
 import Server::Workers::*
+import Support::FileIO::AtomicFile::now_ns
 import Support::FileIO::Path::Path
 import Tooling::LiveCheck::{
     WHY_FILE_NOT_PARSED,
@@ -487,10 +488,11 @@ extend Server {
         self.docs.sync_all()
         var s = LiveSent()
         self.live_seq += 1
-        s.id  = self.live_seq
-        s.rev = self.rev
-        s.out = self.scratch(".json")
-        s.ms  = now
+        s.id       = self.live_seq
+        s.rev      = self.rev
+        s.out      = self.scratch(".json")
+        s.ms       = now
+        s.began_ns = now_ns()
 
         var aside_files: [string]
         var w                     = JsonWriter()
@@ -523,15 +525,17 @@ extend Server {
             }
 
             // Does not parse: this text is tried aside, and the text the
-            // worker KEEPS for the file is the one the entry's index read
-            // (the last that parsed), sent as any buffer is so that a
-            // worker started since holds it too. When no such text is
-            // known the worker has, and keeps, the disk's.
+            // worker KEEPS for the file is the one an index last read (the
+            // last that parsed), sent as any buffer is so that a worker
+            // started since holds it too. Whichever entry's index that was:
+            // a file left out of `open` is a closed one, and its worker
+            // goes back to the disk's text. When no such text is known the
+            // worker has, and keeps, the disk's.
             // So is a text that parses only as far as the syntax pass can
             // tell (Document::held_back): in the copy first, kept once the
             // copy has checked it whole (live_side_).
             if path.ends_with(".k") && self.docs.docs[b].held_back() {
-                if self.docs.docs[b].idx_entry == self.entries[ei].entry {
+                if !self.docs.docs[b].idx_entry.is_empty() {
                     if (self.docs.docs[b].held_rev != self.docs.docs[b].idx_rev)
                         || self.docs.docs[b].held_tmp.is_empty() {
                         if !self.docs.docs[b].held_tmp.is_empty() {
@@ -901,6 +905,7 @@ extend Server {
         j.entry_id = self.entries[ei].id
         j.out      = out.copy()
         j.rev      = s.rev
+        j.began_ns = s.began_ns
         // A slice took what the worker says it took, not the time since
         // the request: `slow` is about how long an answer is waited for.
         j.started_ms = if (bg) => (now_ms() - (d.get_int(d.root, RP_US) / 1000)) else => (s.ms)
@@ -954,7 +959,7 @@ extend Server {
 
         var was_dirty = self.entries[ei].dirty
         self.finish_index(&j, 0)
-        self.live_side_(ei, const &tried, s.aside_out)
+        self.live_side_(ei, const &tried, s.aside_out, s.began_ns)
         if self.entries[ei].dirty {
             was_dirty = true
         }
@@ -1122,8 +1127,8 @@ extend Server {
 
     /// What the worker's copy found for the buffers `tried` (LiveWorker.k,
     /// live_aside_copy, in `out`) becomes their diagnostics, until they
-    /// change again.
-    fn live_side_(self, ei: usize, tried: *const [string], const out: string) {
+    /// change again. The request that tried them began at `since`.
+    fn live_side_(self, ei: usize, tried: *const [string], const out: string, since: u64) {
         if tried->is_empty() {
             return
         }
@@ -1201,6 +1206,11 @@ extend Server {
 
             self.publish_doc(ei, di)
         }
+
+        // An import that names no file may be all that holds a text back, and
+        // its error is in no snapshot.
+        self.seek_imports_(ei, since)
+        self.disk.stale = true
     }
 
     /// Restarts child `k` and has the new one check the graph at once, in

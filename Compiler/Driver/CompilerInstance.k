@@ -189,11 +189,12 @@ import Driver::InputKinds::{
     InputClass,
     InputKind,
 }
-import Driver::KairoIncludes::DriverIncludeSource
-import Driver::ModuleRecords::{
-    ModuleRecords,
+import Driver::InputSet::{
+    InputsRead,
     SourceRead,
 }
+import Driver::KairoIncludes::DriverIncludeSource
+import Driver::ModuleRecords::ModuleRecords
 import Driver::Progress::progress_finish
 import Driver::TUResult::TUResult
 import Driver::TUStage::TUStage
@@ -297,8 +298,12 @@ pub class CompilerInstance {
     /// instance built from an invocation, which then never records.
     pub var incr_words: [string]
     /// Incremental Sema, phase 2: the records this run checks and writes.
-    /// The FrontendAction adds its modules, object keys and header files.
+    /// The FrontendAction adds its modules and object keys.
     pub var incr: ModuleRecords
+    /// Every file of every header set, for inputs_read. The FrontendAction
+    /// lists them when `incr` is on and for a live check, whose re-checks in
+    /// place never change a header set.
+    pub var header_inputs: [string]
     /// Contexts taken out of the table and kept: those a live check
     /// replaced when it re-checked their files (detach_for_refresh), and
     /// those release() could not free because the build-wide stores may
@@ -1415,9 +1420,9 @@ pub class CompilerInstance {
             return false
         }
 
-        self.incr.verify       = fe->incr_verify
-        self.incr.paranoid     = fe->incr_paranoid
-        self.incr.print_status = fe->print_incr_status
+        self.incr.verify          = fe->incr_verify
+        self.incr.inputs.paranoid = fe->incr_paranoid
+        self.incr.print_status    = fe->print_incr_status
         var format = self.invocation()->diag.format.copy()
         var basic  = renders_through_basic(self.invocation()->diag.error_format)
         var color  = false
@@ -1560,17 +1565,17 @@ pub class CompilerInstance {
         // R0: the modules whose text changed. A changed file that is no
         // module of this run's graph is a graph change.
         var edited: [string]
-        for var ci: usize = 0; all.is_empty() && ci < self.incr.changed.size(); ++ci {
+        for var ci: usize = 0; all.is_empty() && ci < self.incr.inputs.changed.size(); ++ci {
             var found = false
             for var mi: usize = 0; mi < now->size(); ++mi {
-                if (*now)[mi].path == self.incr.changed[ci] {
+                if (*now)[mi].path == self.incr.inputs.changed[ci] {
                     edited.push((*now)[mi].name.copy())
                     found = true
                 }
             }
 
             if !found {
-                all = "changed: " + self.incr.changed[ci] + " is no module of the graph"
+                all = "changed: " + self.incr.inputs.changed[ci] + " is no module of the graph"
             }
         }
 
@@ -1585,7 +1590,7 @@ pub class CompilerInstance {
         }
 
         var plan = IncrPlan()
-        incr_plan(&old, now, &edited, &self.incr.changed, &plan)
+        incr_plan(&old, now, &edited, &self.incr.inputs.changed, &plan)
         if show {
             io::println(
                 f"incremental: plan: re-check {plan.mods.size()} of {now->size()} modules",
@@ -1629,6 +1634,33 @@ pub class CompilerInstance {
             f"--incr-verify: the dependency rows leave a module out of the re-check set that a full run changes: {first}; the rows are incomplete",
         ).emit()
         return false
+    }
+
+    /// Every file this instance read, sources with the hash of the bytes it
+    /// has, and what its imports were resolved through. No objects: they are
+    /// the link's.
+    pub fn inputs_read(self) -> InputsRead {
+        var out = InputsRead()
+        for var fid: usize = 0; fid < self._sm->file_count(); ++fid {
+            var name = self._sm->get_filename(fid as u32)
+            if name.is_empty() || name == "<invalid>" || name.data()[0] == ('<' as u8) {
+                continue
+            }
+
+            var h    = ""
+            var buf? = self._sm->get_buffer(fid as u32)
+            if buf != null && buf.is_valid() {
+                h = objcache_hash128_bytes(buf.data(), buf.size())
+            }
+
+            out.sources.push(SourceRead { path: name.copy(), hash: h.copy() })
+        }
+
+        out.roots    = unwrap!(self._imp)->root_dirs()
+        out.pins     = unwrap!(self._imp)->pin_inputs()
+        out.pin_dirs = unwrap!(self._imp)->pin_dirs()
+        out.headers = self.header_inputs.copy()
+        return out
     }
 
     /// after the loop of a run that did not skip: under
@@ -1715,31 +1747,11 @@ pub class CompilerInstance {
 
         self.incr.errors = errs
         var _t = TimeRegion("IncrRecords")
-        for var fid: usize = 0; fid < self._sm->file_count(); ++fid {
-            var name = self._sm->get_filename(fid as u32)
-            if name.is_empty() || name == "<invalid>" || name.data()[0] == ('<' as u8) {
-                continue
-            }
-
-            var h    = ""
-            var buf? = self._sm->get_buffer(fid as u32)
-            if buf != null && buf.is_valid() {
-                h = objcache_hash128_bytes(buf.data(), buf.size())
-            }
-
-            self.incr.sources.push(
-                SourceRead { path: name.copy(), hash: h.copy() },
-            )
-        }
-
-        self.incr.roots    = unwrap!(self._imp)->root_dirs()
-        self.incr.pins     = unwrap!(self._imp)->pin_inputs()
-        self.incr.pin_dirs = unwrap!(self._imp)->pin_dirs()
-
-        self.incr.objects = objs
-        self.incr.pthread = pth
-        self.incr.diag    = text.copy()
-        self.incr.warns   = warns
+        self.incr.read         = self.inputs_read()
+        self.incr.read.objects = objs
+        self.incr.pthread      = pth
+        self.incr.diag         = text.copy()
+        self.incr.warns        = warns
         self.incr.write()
     }
 
