@@ -31,7 +31,7 @@ fn main() -> i32 {
 // RUN: test ! -e %t.d/old.exe
 
 // Beside the linker's own error in a link that fails too.
-// RUN: { %kairo %s --target=x86_64-linux-musl %t.d/libold.a --linker-arg=--undefined=old_fn --linker-arg=--require-defined=no_such_fn -o %t.d/fail.exe --cache-dir %t.d/k2 2>&1 || true; } | %FileCheck %s --check-prefix=FAIL
+// RUN: { %kairo %s --target=x86_64-linux-musl %t.d/libold.a --linker-arg=--undefined=old_fn --linker-arg=--defsym=x=no_such_fn -o %t.d/fail.exe --cache-dir %t.d/k2 2>&1 || true; } | %FileCheck %s --check-prefix=FAIL
 // FAIL: error [L008E]: {{[^ ]*}}libold.a(old.o) was built by a Kairo compiler that records no ABI number
 // FAIL: no_such_fn
 // RUN: test ! -e %t.d/fail.exe

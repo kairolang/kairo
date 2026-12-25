@@ -69,6 +69,16 @@
 
 // Both of one name, taken: the list has two lines.
 // RUN: { %{coff} %t.d/coff/one.o %t.d/coff/a/foo.lib %t.d/coff/b/foo.lib /include:c_fn /include:two_fn /out:%t.d/coff/two.exe 2>&1 || true; } | %FileCheck %s --check-prefix=BOTH
+// The list has a thin archive's member as a file, which is none of foo.lib.
+// RUN: mkdir -p %t.d/coff/thin
+// RUN: %clang_c --target=x86_64-pc-windows-msvc %{obj} -DFN=thin_fn -o %t.d/coff/thin/x.o
+// RUN: %llvm-ar rcsT %t.d/coff/thin/t.lib %t.d/coff/thin/x.o
+// RUN: %{coff} %t.d/coff/one.o %t.d/coff/a/foo.lib %t.d/coff/b/foo.lib %t.d/coff/thin/t.lib /include:c_fn /include:thin_fn /out:%t.d/coff/three.exe 2>&1 | %FileCheck %s --check-prefix=NAMES
+// RUN: test -e %t.d/coff/three.exe
+// RUN: %{coff} %t.d/coff/one.o %t.d/coff/a/foo.lib %t.d/coff/thin/t.lib /include:thin_fn /out:%t.d/coff/thin.exe 2>&1 | %FileCheck %s --check-prefix=QUIET --allow-empty
+// QUIET-NOT: {{warning|error}}
+// RUN: test -e %t.d/coff/thin.exe
+
 // One archive with two members of one name, the second from C, and others.
 // RUN: mkdir -p %t.d/k %t.d/c
 // RUN: %clang_c --target=x86_64-linux-musl %{obj} -DALLOC -DFN=k_fn -o %t.d/k/util.o
@@ -78,6 +88,7 @@
 // RUN: %llvm-ar qcs %t.d/libm.a %t.d/k/util.o %t.d/c/util.o %t.d/k/other.o %t.d/k/alloc.o
 // RUN: { %{elf} %t.d/one.o %t.d/libm.a -u k_fn -u c_fn -u other_fn -o %t.d/all.exe 2>&1 || true; } | %FileCheck %s --check-prefix=UTIL
 // RUN: { %{elf} %t.d/one.o %t.d/libm.a %t.d/libm.a -u k_fn -u c_fn -o %t.d/twice.exe 2>&1 || true; } | %FileCheck %s --check-prefix=UTIL
+// RUN: { %{elf} %t.d/one.o %t.d/libm.a %t.d/./libm.a -u k_fn -u c_fn -o %t.d/spelling.exe 2>&1 || true; } | %FileCheck %s --check-prefix=UTIL
 // UTIL: kld: error: {{[^ ]*}}libm.a(util.o) was built by a Kairo compiler that records no ABI number, but {{[^ ]*}}one.o for Kairo ABI 1
 // The link can lack the first that disagrees, but not the one behind it.
 // RUN: { %{elf} %t.d/one.o %t.d/libm.a -u c_fn -u other_fn -o %t.d/other.exe 2>&1 || true; } | %FileCheck %s --check-prefix=OTHER

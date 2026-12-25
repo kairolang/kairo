@@ -1,10 +1,10 @@
 # Prints, for each file given, what it says of the Kairo ABI it was built for:
 # the ABI note's records by kind, the numbers they name and the facts beside each
 # number (1 a .k's object, 2 a C++ object that includes one, 4 with an allocator
-# record, 8 compiled for an oom handler or with no builtins), and the object
-# cache's records with the `abi` line of each ("-" for a record with none). Counts
-# bytes, so it reads a native object of any format; bitcode packs them at any
-# bit offset and shows none.
+# record, 8 compiled for an oom handler or with no builtins, 16 of a header
+# --emit-headers wrote), and the object cache's records with the `abi` line of
+# each ("-" for a record with none). Counts bytes, so it reads a native object
+# of any format; bitcode packs them at any bit offset and shows none.
 import os
 import re
 import sys

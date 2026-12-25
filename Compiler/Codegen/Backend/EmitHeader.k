@@ -218,6 +218,13 @@ pub class EmitCXXHeader {
         // do: they are part of the interface. Out of line, so the class
         // definitions stay byte-identical to every TU's (Pipeline.md invariant 24).
         ir.emit_visible(&plan)
+        // Last, so that no line of the header moves and the names it spells
+        // are guarded with the rest. The bridge's headers are never compiled
+        // to an object.
+        if !self.line_directives {
+            ir.abi_header_number(tu)
+        }
+
         cg.advance_phase(CodegenPhase::Emitted)
         if ts.line_mode {
             ts.brk() // the last line is still buffered

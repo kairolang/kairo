@@ -114,6 +114,7 @@ import API::LinkABI::{
     ABI_ALLOC_INLINES_SYSTEM,
     ABI_ALLOC_SETS_GLOBAL,
     ABI_FACT_ALLOC,
+    ABI_FACT_HEADER,
     ABI_FACT_HOST,
     ABI_FACT_KAIRO,
     ABI_FACT_OOM_SET,
@@ -687,12 +688,19 @@ pub class EmitIR {
             facts |= ABI_FACT_ALLOC
             self._abi_record(
                 tu,
+                self._abi_section(),
                 LowerTargets::abi_alloc_note_symbol(),
                 f"{ABI_NOTE_KIND_ALLOC}, {flags}",
             )
         }
 
-        self._abi_number(tu, facts)
+        self._abi_number(
+            tu,
+            self._abi_section(),
+            LowerTargets::abi_number_symbol(),
+            self._abi_facts(facts),
+        )
+
         if self._cc_bits == 0 {
             return
         }
@@ -700,6 +708,7 @@ pub class EmitIR {
         var major: u32 = (kairo::llvm_version_major() as u32)
         self._abi_record(
             tu,
+            self._abi_section(),
             LowerTargets::abi_note_symbol(),
             f"{ABI_NOTE_KIND_CONV}, {self._cc_bits}, {major}",
         )
@@ -707,35 +716,84 @@ pub class EmitIR {
 
     /// The ABI note of a C++ object that includes a .k: the number alone.
     fn abi_host_number(self, tu: *TranslationUnit) {
-        self._abi_number(tu, ABI_FACT_HOST)
+        self._abi_number(
+            tu,
+            self._abi_section(),
+            LowerTargets::abi_number_symbol(),
+            self._abi_facts(ABI_FACT_HOST),
+        )
     }
 
-    /// The ABI note's number record (_abi_note), one per object.
-    priv fn _abi_number(self, tu: *TranslationUnit, facts: u32) {
-        if self._cg->opts.oom_handler || self._cg->opts.no_builtins {
-            facts |= ABI_FACT_OOM_SET
-        }
+    /// The number record of an emitted header, for the C++ objects that include
+    /// it: they hold its inline code and its types' layouts. The facts are this
+    /// run's, whose `eval if`s the header's text has settled. An object includes
+    /// many headers: those of like runs leave one record between them, and two
+    /// that differ leave both, for kld to compare. The C++ compile's target
+    /// decides the section, not this run's: a header may be written on one system
+    /// for another, and clang refuses the other formats' name on Mach-O.
+    fn abi_header_number(self, tu: *TranslationUnit) {
+        var facts = self._abi_facts(ABI_FACT_HEADER)
+        var id    = f"{KAIRO_ABI_NUMBER}_{facts}"
+        var guard = LowerTargets::abi_header_guard(id)
+        var name  = LowerTargets::abi_header_symbol(id)
+        var at    = tu_start_range(self._cg->ctx->sm, tu->fid)
+        self._cg->out()->directive(at, "#ifndef " + guard)
+        self._cg->out()->directive(at, "#define " + guard)
+        self._cg->out()->directive(at, "#if defined(__APPLE__)")
+        self._abi_number(
+            tu,
+            LowerTargets::abi_note_section_macho(),
+            name,
+            facts,
+        )
 
+        self._cg->out()->directive(at, "#else")
+        self._abi_number(tu, LowerTargets::abi_note_section(), name, facts)
+        self._cg->out()->directive(at, "#endif")
+        self._cg->out()->directive(at, "#endif")
+    }
+
+    /// `facts` and what the run's options add to them.
+    priv fn _abi_facts(self, facts: u32) -> u32 {
+        var set = self._cg->opts.oom_handler || self._cg->opts.no_builtins
+        return if (set) => facts | ABI_FACT_OOM_SET else => facts
+    }
+
+    /// The ABI note's number record (_abi_note).
+    priv fn _abi_number(self,
+                        tu:            *TranslationUnit,
+                        const section: string,
+                        const symbol:  string,
+                        facts:         u32) {
         self._abi_record(
             tu,
-            LowerTargets::abi_number_symbol(),
+            section,
+            symbol,
             f"{ABI_NOTE_KIND_NUMBER}, {KAIRO_ABI_NUMBER}, {facts}",
         )
     }
 
-    /// One ABI note record: the byte array `symbol` in the note's section,
-    /// LinkABI's magic and then `payload`, the kind and what follows it as
-    /// the text of a C++ initializer.
-    priv fn _abi_record(self, tu: *TranslationUnit, const symbol: string, const payload: string) {
-        var sec = LowerTargets::abi_note_section()
+    /// The note's section in the objects this run writes.
+    priv fn _abi_section(self) -> string {
         var *ci = self._cg->ctx->ci
         if !is_null_addr(ci) && ci->target.object_format_kind == ObjectFormat::MachO {
-            sec = LowerTargets::abi_note_section_macho()
+            return LowerTargets::abi_note_section_macho()
         }
 
+        return LowerTargets::abi_note_section()
+    }
+
+    /// One ABI note record: the byte array `symbol` in the note's `section`,
+    /// LinkABI's magic and then `payload`, the kind and what follows it as
+    /// the text of a C++ initializer.
+    priv fn _abi_record(self,
+                        tu:            *TranslationUnit,
+                        const section: string,
+                        const symbol:  string,
+                        const payload: string) {
         self._cg->out()->spell(
             tu_start_range(self._cg->ctx->sm, tu->fid),
-            "[[gnu::used, gnu::section(\"" + sec + "\")]] static const unsigned char " + symbol + "[] = { " + self._abi_magic_cxx() + payload + " };",
+            "[[gnu::used, gnu::section(\"" + section + "\")]] static const unsigned char " + symbol + "[] = { " + self._abi_magic_cxx() + payload + " };",
         )
 
         self._cg->out()->brk()

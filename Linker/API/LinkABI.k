@@ -11,7 +11,11 @@
 ///                                            function with one of them
 ///       2 allocator     flags                a .k's with a flag to set
 ///       3 number        number, facts        every .k's, and a C++ object
-///                                            that includes a .k: one each
+///                                            that includes a .k: one each;
+///                                            and a C++ object that includes a
+///                                            header --emit-headers wrote: one
+///                                            for each number and facts of its
+///                                            headers
 ///
 ///       conventions  1 preserve_most, 2 preserve_all, 4 preserve_none
 ///       major        the LLVM major of the code generator
@@ -24,7 +28,11 @@
 ///                    4 an allocator record goes with this one
 ///                    8 compiled with __KAIRO_OOM_HANDLER_SET__, or without
 ///                      the builtins: no call of oom_retry in it is taken
-///                      never to return
+///                      never to return. A header's text has settled this, so
+///                      its record says it of the run that wrote the header
+///                   16 the record is of a header --emit-headers wrote. By
+///                      itself it makes no object Kairo code: the link takes
+///                      the Kairo library for a .k, not for such a header
 ///
 ///     No byte of a record is 0. A record with a 0 in it, one that the
 ///     section's end cuts short, and a section without a record are damage,
@@ -174,6 +182,8 @@ pub
 const ABI_FACT_ALLOC: u32 = 4
 pub
 const ABI_FACT_OOM_SET: u32 = 8
+pub
+const ABI_FACT_HEADER: u32 = 16
 
 /// The first line of the record the object cache leaves in an object
 /// (ObjectCache::record), without its newline.
@@ -307,7 +317,7 @@ pub class AbiUnit {
 /// Every record found in the inputs scanned so far, in their order.
 pub struct AbiRecords {
     var built:  bool          = false ///< what is scanned next is this run's own
-    var kairo:  bool          = false ///< the note's section of one held a record
+    var kairo:  bool          = false ///< the note's section of one held a record but a header's
     var of_k:   bool          = false ///< a number record says it is a .k's
     var notes:  [AbiNote]
     var allocs: [AllocNote]
@@ -365,9 +375,9 @@ pub struct InputFacts {
     pub var lib_attrs: u8   = 0
     pub var lib_gives: u64  = 0
     pub var main:      bool = false ///< Kairo code in it defines `main`
-    pub var note:      bool = false ///< it holds a record of the ABI note: Kairo code, or C++ code that includes some
-    /// Some Kairo object in it was not compiled with ABI_FACT_OOM_SET, or is
-    /// too old to say. False when `note` is: C code calls no oom_retry.
+    pub var note:      bool = false ///< Kairo code, or C++ code that includes a .k: a record of the ABI note but a header's
+    /// Some object in it with Kairo code, a header's too, was not compiled with
+    /// ABI_FACT_OOM_SET, or is too old to say. C code calls no oom_retry.
     pub var oom_unset: bool = false
     pub var names:     bool = false ///< it holds "kairo_"
     pub var image:     bool = false ///< a shared library or a program, not for this link to complete
@@ -1004,8 +1014,10 @@ pub class LinkABI {
                          const list: [string],
                          @inout r:   AbiRecords) {
         // named twice, an archive still has each member once (_is_open counts them)
-        if path in r.files {
-            return
+        for const *f in r.files {
+            if LinkABI::_same_file(*f, path) {
+                return
+            }
         }
 
         LinkABI::_each_object(
@@ -1095,7 +1107,8 @@ pub class LinkABI {
             } else {
                 hit = coff in *line
                     || (": Loaded " in *line
-                        && (f"/{thin}" in *line || f"\\{thin}" in *line || f" {thin}" in *line))
+                        && (f"/{thin}" in *line || f"\\{thin}" in *line || f" {thin}" in *line)
+                        && LinkABI::_is_thin(path))
                 for const *t in tails {
                     hit = hit
                         || (line->ends_with(*t)
@@ -1133,6 +1146,19 @@ pub class LinkABI {
                 llvm::Twine(kairo::sref(a)),
                 llvm::Twine(kairo::sref(b)),
             )
+    }
+
+    /// Whether the archive at `path` only names its members' files. Of these alone
+    /// lld-link can list a member as a file, without the archive's name.
+    priv static fn _is_thin(const path: string) -> bool {
+        var mb = llvm::MemoryBuffer::getFile( // IsText, RequiresNullTerminator
+            llvm::Twine(kairo::sref(path)),
+            false,
+            false,
+        )
+
+        return mb.getError().value() == 0
+            && mb.get()->getBuffer().starts_with(kairo::sref("!<thin>\n"))
     }
 
     /// The name of the archive's member `ref`. It is any bytes: the checked
@@ -1478,7 +1504,7 @@ pub class LinkABI {
                     r.notes.push(a)
                 }
             } else if note && number {
-                r.kairo = true
+                r.kairo = r.kairo || (b[2] & ABI_FACT_HEADER) == 0
                 r.of_k  = r.of_k || (b[2] & ABI_FACT_KAIRO) != 0
                 u.add(bits)
                 u.no_oom = u.no_oom || (b[2] & ABI_FACT_OOM_SET) == 0

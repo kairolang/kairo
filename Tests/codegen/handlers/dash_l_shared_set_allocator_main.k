@@ -6,7 +6,7 @@
 
 fn main() { }
 
-// CHECK: {{ld.lld .*[^b] <kairo-library>/check_fail\.o .*\.o .*-lshared}}
+// CHECK: {{ld.lld .*[^b] '<kairo-library>/check_fail\.o' .*\.o .*-lshared}}
 
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: kcc, default-sysroot, host-linux

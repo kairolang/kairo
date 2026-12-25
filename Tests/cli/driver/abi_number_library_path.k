@@ -26,9 +26,9 @@ fn main() -> i32 {
 
 // An object compiled as if no file set the global allocator, beside a library
 // with a file that does: refused when the link takes that file.
-// RUN: %kairo -c %S/../../alloc/inputs/sga_setter.k -I %S/../../alloc --emit-scope=inputs --target=x86_64-linux-musl -o %t.d/setter.o --cache-dir %t.d/k6
+// RUN: %kairo -c %S/../../alloc/inputs/dash_l_counting.k --emit-scope=inputs --target=x86_64-linux-musl -o %t.d/setter.o --cache-dir %t.d/k6
 // RUN: %llvm-ar rcs %t.d/lib/libsetter.a %t.d/setter.o
 // RUN: %kairo -c %s --target=x86_64-linux-musl -o %t.d/main.o --cache-dir %t.d/k7
-// RUN: { env KAIRO_NO_CACHE=0 %kairo %t.d/main.o --kairo-lib --target=x86_64-linux-musl -L %t.d/lib -l setter --linker-arg=--undefined=kairo_global_alloc -o %t.d/setter.exe --cache-dir %t.d/k7 2>&1 || true; } | %FileCheck %s --check-prefix=SETTER
+// RUN: { env KAIRO_NO_CACHE=0 %kairo %t.d/main.o --kairo-lib --target=x86_64-linux-musl -L %t.d/lib -l setter --linker-arg=--undefined=lib_count -o %t.d/setter.exe --cache-dir %t.d/k7 2>&1 || true; } | %FileCheck %s --check-prefix=SETTER
 // SETTER: error [L008E]: {{[^ ]*[/\\]}}libsetter.a(setter.o) sets the global allocator, but {{[^ ]*}}.o was compiled without __KAIRO_GLOBAL_ALLOCATOR_SET__
 // RUN: test ! -e %t.d/setter.exe
