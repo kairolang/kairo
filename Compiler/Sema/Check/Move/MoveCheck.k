@@ -365,6 +365,11 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// place it names (_unowned_move).
     prot var _handoff: bool = false
 
+    /// The parameter of the user's own function the argument being passed by
+    /// value goes into, which could borrow instead; else null. Read by _mark
+    /// for the note a later use of the argument gets.
+    prot var _into_param: *ParamDecl? = null
+
     /// ## Callees.k
 
     /// Functions whose walk has started. A call into one of this TU's not

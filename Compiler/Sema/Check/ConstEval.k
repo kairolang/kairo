@@ -78,6 +78,7 @@ import AST::Node::CanonicalNodes::{
     LaneVectorType,
     RecordType,
     builtin_for_token,
+    canon_has_volatile,
     canon_unqual,
 }
 import AST::Node::Casting::{
@@ -121,6 +122,8 @@ import AST::Node::Types::{
     TypeExpr,
     ValueOp,
 }
+import Diagnostic::NoteText::named_declared_here
+import Diagnostic::Registry::DiagID
 import Optimize::EnumLayout::EnumLayoutQuery
 import Sema::Check::FloatFold::{
     float_at,
@@ -172,6 +175,9 @@ pub class ConstEval {
     /// (Compiler/Spec/Eval.md#generic-value-parameters), and reports it with a fix-it to `eval`.
     pub var const_decl: *VariableDecl? = null
     pub var const_at:   *Expr?         = null
+    /// The last evaluation read a volatile variable that is not `eval`: the
+    /// value is its initializer's, and the program can read another.
+    pub var reads_volatile: bool = false
     /// The `::` paths the last evaluation folded (outside an initializer it
     /// read) with a generic argument list on a name before the member
     /// (`Plain<i32>::K`). The fold reads the pattern's member and never
@@ -209,20 +215,27 @@ pub class ConstEval {
     /// `e` of a typed tree as the run time computes it: every operator cuts
     /// its result to the type of its node, where eval_int keeps the exact
     /// value of literals alone (`255u8 + 1u8` is 0 here and 256 there). A
-    /// caller that leaves out a run-time check or a store asks this one.
+    /// caller that leaves out a run-time check or a store asks this one: it is
+    /// not ok, with nothing recorded, when the value came from a volatile
+    /// variable, which can hold another by then.
     pub fn value_of(self, e: *Expr?) -> IntConst {
+        var c = self._typed_value(e)
+        return if (self.reads_volatile) => (IntConst{}) else => c
+    }
+
+    /// The typed value of `e`, or its exact value where a node of it has no
+    /// type yet (a constant of a file in an import cycle): for a caller that
+    /// refuses what is no constant, a volatile's initializer included.
+    pub fn value_or_exact(self, e: *Expr?) -> IntConst {
+        var c = self._typed_value(e)
+        return if c.ok => c else => self.eval_int(e)
+    }
+
+    priv fn _typed_value(self, e: *Expr?) -> IntConst {
         self._typed = true
         var c = self.eval_int(e)
         self._typed = false
         return c
-    }
-
-    /// value_of `e`, or its exact value where a node of it has no type yet (a
-    /// constant of a file in an import cycle): for a caller that refuses what
-    /// is no constant.
-    pub fn value_or_exact(self, e: *Expr?) -> IntConst {
-        var c = self.value_of(e)
-        return if c.ok => c else => self.eval_int(e)
     }
 
     /// The value of the variable `d` names, as if `at` (a name of it) were
@@ -384,7 +397,8 @@ pub class ConstEval {
     /// `e` names storage, and reading it runs nothing: a name, a field path
     /// off one, `*p`, or a subscript of a fixed array by a constant. A
     /// constant index is checked against the extent at compile time
-    /// (SC291E), so no run-time bounds check goes with the read.
+    /// (SC291E), so no run-time bounds check goes with the read. One through a
+    /// `const` volatile counts as well: an eval context may need the extent.
     priv fn _inert_place(self, e0: *Expr?) -> bool {
         var *e? = self.tu.strip_parens(e0)
         if e == &null {
@@ -1127,12 +1141,13 @@ pub class ConstEval {
     }
 
     priv fn _reset(self) {
-        self.bad        = &null
-        self.bad_why    = ""
-        self.bad_decl   = &null
-        self._failure   = EvalFailure::None
-        self.const_decl = &null
-        self.const_at   = &null
+        self.bad            = &null
+        self.bad_why        = ""
+        self.bad_decl       = &null
+        self._failure       = EvalFailure::None
+        self.const_decl     = &null
+        self.const_at       = &null
+        self.reads_volatile = false
         self.listed_paths.clear()
     }
 
@@ -1782,6 +1797,27 @@ pub class ConstEval {
             return self._fail(b->rhs, "a shift count cannot be negative")
         }
 
+        // An array extent or a value argument is never typed, so the typer
+        // does not see its shifts: the count is judged here. Over a frozen
+        // local the count is a run-time one, taken modulo the width.
+        var w = self._width(t)
+        if shift && w > 0 && self.frozen.size() == 0 {
+            var *named? = dyn_cast_if_present<NamedIdentExpr>(
+                self.tu.strip_parens(b->rhs),
+            )
+
+            if !self.shift_count_in_range(
+                e,
+                b->rhs,
+                unwrap!(t),
+                w,
+                r,
+                if (named != &null) => (named->resolved_decl) else => &null,
+            ) {
+                return self._quiet()
+            }
+        }
+
         return self.fold_binary(k, l, r, t)
     }
 
@@ -1789,6 +1825,51 @@ pub class ConstEval {
     /// what the text of `of` says (int_type).
     priv fn _op_type(self, e: *Expr, of: *Expr) -> *Type? {
         return if (self._typed) => (e->type_) else => self.int_type(of)
+    }
+
+    /// Whether the constant count `c`, written `rhs`, of the shift `n` is in
+    /// [0, `w`), `w` the width of the shifted type `t`. A count outside it
+    /// is SC262E with a note at `named`, the constant the count names, and
+    /// poisons `n`, so a shift reached a second time reports once.
+    pub fn shift_count_in_range(self,
+                                n:     *Expr,
+                                rhs:   *Expr,
+                                t:     *Type,
+                                w:     usize,
+                                c:     IntConst,
+                                named: *Decl?) -> bool {
+        if !c.neg && !c.overflow && c.mag < (w as u64) {
+            return true
+        }
+
+        if n->is_poisoned() {
+            return false
+        }
+
+        var tn  = self.tu.str(t)
+        var val = self.str(c)
+        var msg = f"shift count {val} is not below the width of '{tn}' ({w} bits)"
+        if c.neg {
+            msg = f"shift count {val} is negative; a constant count of a '{tn}' shift must be in 0..{w}"
+        }
+
+        var b = self.sc->diag->report(
+            DiagID::SC262E,
+            rhs->range.start,
+            msg.copy(),
+        )
+
+        b.first(rhs->range, f"this count is {val}")
+        if named != &null && unwrap!(named)->range.is_valid() {
+            b.note(
+                unwrap!(named)->range.start,
+                named_declared_here(self.tu.decl_name(named)),
+            )
+        }
+
+        b.emit()
+        n->poison()
+        return false
     }
 
     /// `a << n` / `a >> n` in an integer type of `bits` (at most 64), as
@@ -1929,6 +2010,11 @@ pub class ConstEval {
                 )
             }
 
+            var vt: *Type? = if (vd->type_ != &null) => (unwrap!(vd->type_)->canonical) else => &null
+            if !vd->is_eval() && canon_has_volatile(vt) {
+                self.reads_volatile = true
+            }
+
             var c = self._eval(vd->init, depth + 1)
             if !c.ok {
                 // The init sits elsewhere: point at the name, not inside it.
@@ -1943,7 +2029,6 @@ pub class ConstEval {
 
             // The constant is what the variable holds, so its own type
             // bounds it exactly as it bounds the C++ object.
-            var vt: *Type? = if (vd->type_ != &null) => (unwrap!(vd->type_)->canonical) else => &null
             if vt != &null && self.tu.is_integer(self.tu.as_value(vt)) && !self.fits(c, vt) {
                 return self._fail(
                     at,

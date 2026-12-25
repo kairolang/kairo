@@ -305,6 +305,15 @@ extend MoveCheck {
             f"assign a new value to '{gone}' before using it again",
         )
 
+        if mp.into != &null {
+            var *p = unwrap!(mp.into)
+            var pn = self._tu.param_name(p)
+            b.note(
+                p->range.start,
+                f"a 'const' parameter borrows its argument: where the function only reads '{pn}', declare it 'const {pn}'",
+            )->child_first(p->range)
+        }
+
         b.emit()
         n->poison()
         self.n_errored += 1

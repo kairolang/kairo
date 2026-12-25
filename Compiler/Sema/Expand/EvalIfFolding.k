@@ -2257,6 +2257,23 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             || k == TokenKind::OpCaret
             || k == TokenKind::KwXor {
             var *t? = if (l.ty == &null && !shift) => (r.ty) else => l.ty
+            // A count past the width of a typed operand is the constant
+            // evaluator's SC262E; folding on keeps one mistake to one error.
+            if shift && l.ty != &null {
+                var *named? = dyn_cast_if_present<NamedIdentExpr>(
+                    self._tu.strip_parens(b->rhs),
+                )
+
+                self._ce.shift_count_in_range(
+                    e,
+                    b->rhs,
+                    unwrap!(l.ty),
+                    self._tu.int_bits(unwrap!(l.ty)),
+                    r.i,
+                    if (named != &null) => (self._lookup(named->name, named)) else => &null,
+                )
+            }
+
             return self._int(self._ce.fold_binary(k, l.i, r.i, t), t)
         }
 

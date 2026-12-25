@@ -309,7 +309,7 @@ pub class <T: type> OperatorTyping {
 
     /// The count of a builtin shift on integer `lt`, checked once its
     /// operands are typed. A count that evaluates at compile time must be in
-    /// [0, W): past the width it is SC001E here, though at run time it would
+    /// [0, W): past the width it is SC262E here, though at run time it would
     /// be taken modulo the register width; a constant that large is a
     /// mistake, not a request for the modulo. Returns whether the count is
     /// proven in [0, W), which the caller records as no_wrap so EmitIR
@@ -330,44 +330,24 @@ pub class <T: type> OperatorTyping {
         var ce = ConstEval(self.dyn()->sc)
         var c  = ce.eval_int(rhs)
         if c.ok {
-            if !c.neg && !c.overflow && c.mag < (w as u64) {
-                // the count shifted by is the one the run time computes
-                var v = ce.value_of(rhs)
-                return v.ok && !v.neg && !v.overflow && v.mag < (w as u64)
-            }
-
-            var tn  = self.dyn()->tu.str(lv)
-            var val = ce.str(c)
-            var msg = f"shift count {val} is not below the width of '{tn}' ({w} bits)"
-            if c.neg {
-                msg = f"shift count {val} is negative; a constant count of a '{tn}' shift must be in 0..{w}"
-            }
-
-            var b = self.dyn()->sc->diag->report(
-                DiagID::SC262E,
-                rhs->range.start,
-                msg.copy(),
-            )
-
-            b.first(rhs->range, f"this count is {val}")
             var named: *NamedIdentExpr? = dyn_cast_if_present<NamedIdentExpr>(
                 self.dyn()->tu.strip_parens(rhs),
             )
 
-            if named != &null
-                && named->resolved_decl != &null
-                && unwrap!(named->resolved_decl)->range.is_valid() {
-                b.note(
-                    unwrap!(named->resolved_decl)->range.start,
-                    named_declared_here(
-                        self.dyn()->tu.decl_name(named->resolved_decl),
-                    ),
-                )
+            if !ce.shift_count_in_range(
+                n,
+                unwrap!(rhs),
+                unwrap!(lv),
+                w,
+                c,
+                if (named != &null) => (named->resolved_decl) else => &null,
+            ) {
+                return false
             }
 
-            b.emit()
-            n->poison()
-            return false
+            // the count shifted by is the one the run time computes
+            var v = ce.value_of(rhs)
+            return v.ok && !v.neg && !v.overflow && v.mag < (w as u64)
         }
 
         var m: *BinaryOperatorExpr? = dyn_cast_if_present<BinaryOperatorExpr>(

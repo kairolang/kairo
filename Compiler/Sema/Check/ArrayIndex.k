@@ -25,7 +25,8 @@
 ///     index below the extent, and the binder of an enclosing
 ///     `for i in lo..hi` / `lo..=hi` whose bounds are constants inside
 ///     `0..N`, when every mention of the binder in the body is known to be
-///     a read (BinderWriteScan::only_reads).
+///     a read (BinderWriteScan::only_reads). A volatile variable's
+///     initializer proves neither.
 ///     A runtime array `a` gets the second proof alone, for
 ///     `for i in lo..a.size()` with a non-negative constant `lo`: its length
 ///     is fixed when it is built, so an unwritten `i` indexes `a` in range.

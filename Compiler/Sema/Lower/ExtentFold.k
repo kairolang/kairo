@@ -16,6 +16,8 @@
 ///     be a read (BinderWriteScan::only_reads): ConstEval reads it as a
 ///     constant (ConstEval::frozen). A negative or overflowing value is not folded:
 ///     the run-time check stops the program as it would without the fold.
+///     Neither is a value read from a volatile variable, `const` or not: the
+///     program reads it where the declaration runs (ConstEval::reads_volatile).
 ///
 ///     The fold decides storage only. The type stays the runtime array, so
 ///     what binds, converts and is checked is the same with or without it,
@@ -211,6 +213,10 @@ pub class ExtentFold derives RecursiveASTVisitor<ExtentFold> {
         // covers any extent a person writes
         for var round: u32 = 0; round < 8; ++round {
             var c = self._ce.eval_int(ext)
+            if self._ce.reads_volatile {
+                return true
+            }
+
             if c.ok && !c.overflow && !c.neg {
                 n->rt_folded = true
                 n->rt_fold   = c.mag

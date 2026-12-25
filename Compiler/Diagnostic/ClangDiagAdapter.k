@@ -1376,8 +1376,30 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
             self._explain_copy(b)
         }
 
+        var hint = ClangDiagAdapter::_host_member_hint(self._g.msg)
+        if !hint.is_empty() {
+            b->note(hint)
+        }
+
         b->emit()
         @destroy b
+    }
+
+    /// The note for C++ reaching into a Kairo value through a member of the
+    /// standard library type it resembles (`msg` is clang's error), or "".
+    priv static fn _host_member_hint(const msg: string) -> string {
+        if (msg.starts_with("no member named ") && "' in 'builtin::Null<" in msg)
+            || msg.starts_with(
+                "indirection requires pointer operand ('::builtin::Null<",
+            ) {
+            return "a Kairo 'T?' is 'builtin::Null<T>' in C++: test it with 'is_null()', then read it with '__value()'"
+        }
+
+        if msg == "no member named 'c_str' in 'builtin::string::string'" {
+            return "a Kairo 'string' has no 'c_str' member in C++: 'data()' and 'size()' give its bytes"
+        }
+
+        return ""
     }
 
     priv fn _note_into(self, b: *DiagBuilder, i: usize) {

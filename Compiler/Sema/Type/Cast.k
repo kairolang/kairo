@@ -1721,10 +1721,12 @@ pub class <T: type> CastTyping {
         }
 
         if self._has_variant_of(unwrap!(en), c) {
-            // checked only where the run time is known to compute no variant:
-            // an 'eval' takes no check, and an operand may have no type yet
+            // checked where the run time may read another value, or is known to
+            // compute no variant: an 'eval' takes no check, and an operand may
+            // have no type yet
             var r = ce.value_of(n->operand)
-            if r.ok && (r.overflow || !self._has_variant_of(unwrap!(en), r)) {
+            if ce.reads_volatile
+                || r.ok && (r.overflow || !self._has_variant_of(unwrap!(en), r)) {
                 n->enum_check = en
             }
 

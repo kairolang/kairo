@@ -2361,6 +2361,18 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         var need_n: u64 = 0
         if known && self._known_length(t->size_expr, &need_n) {
             if have_n == need_n {
+                // nothing tests the list against a second read of a volatile
+                // length, so the array has the length compared here
+                var ce = ConstEval(self.dyn()->sc)
+                if !ce.eval_int(t->size_expr).ok || ce.reads_volatile {
+                    t->size_expr = ArrayConvert(
+                        self.dyn()->sc,
+                        l->range,
+                        self._arrays,
+                    ).number(need_n)
+                    self.type_runtime_extents(n->type_)
+                }
+
                 return true
             }
 
