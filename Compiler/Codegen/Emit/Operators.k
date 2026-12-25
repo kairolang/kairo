@@ -815,10 +815,20 @@ extend EmitIR {
             )
 
             // Parenthesized: as a subscript index, `v[[](...)]` opens a C++ attribute.
-            s->spell(
-                n->range,
-                "([](auto&& " + a + ", auto&& " + b + ") { if constexpr (requires { " + a + " ",
-            )
+            s->spell(n->range, "([](auto&& " + a + ", auto&& " + b + ") { ")
+            if k == TokenKind::OpSlash || k == TokenKind::OpPercent {
+                WrapForms::mixed_div(
+                    s,
+                    n->range,
+                    k,
+                    a,
+                    b,
+                    self._bind_depth,
+                    false,
+                )
+            }
+
+            s->spell(n->range, "if constexpr (requires { " + a + " ")
 
             s->create(n->op_token)
             s->spell(n->range, " " + b + "; }) { return (" + a + " ")
@@ -1298,7 +1308,10 @@ extend EmitIR {
             || ck2 == TokenKind::OpAmpEqual
             || ck2 == TokenKind::OpPipeEqual
             || ck2 == TokenKind::OpCaretEqual
-        if arith_eq && n->resolved_op == &null && self._unknown_typed(n->lhs) {
+        var div_eq = ck2 == TokenKind::OpSlashEqual || ck2 == TokenKind::OpPercentEqual
+        if arith_eq
+            && n->resolved_op == &null
+            && (self._unknown_typed(n->lhs) || div_eq && self._unknown_typed(n->rhs)) {
             // `a |= b` on the instance's type: C++ has the compound operator
             // only if the type declares it (an enum never does), and Kairo
             // takes `a = a | b` from the plain one.
@@ -1307,8 +1320,22 @@ extend EmitIR {
             var b  = LowerTargets::op_lambda_rhs()
             s->spell(
                 n->range,
-                "([](auto& " + a + ", auto&& " + b + ") -> decltype(auto) { if constexpr (requires { " + a + " ",
+                "([](auto& " + a + ", auto&& " + b + ") -> decltype(auto) { ",
             )
+
+            if div_eq {
+                WrapForms::mixed_div(
+                    s,
+                    n->range,
+                    OperatorFacts::compound_base(ck2),
+                    a,
+                    b,
+                    self._bind_depth,
+                    true,
+                )
+            }
+
+            s->spell(n->range, "if constexpr (requires { " + a + " ")
 
             s->create(n->op_token)
             s->spell(n->range, " " + b + "; }) { return (" + a + " ")

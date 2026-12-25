@@ -41,6 +41,7 @@ import AST::ASTSupport::{
 }
 import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::{
+    decl_bases,
     decl_enclosing_extension,
     decl_extension_of,
     decl_extension_pattern,
@@ -96,6 +97,7 @@ import AST::Node::Declarations::{
     StorageClass,
     StructDecl,
     TypeAliasDecl,
+    UnionDecl,
 }
 import AST::Node::Expressions::{
     CallExpr,
@@ -208,6 +210,22 @@ pub class UnsetParts {
             self.by_spec.pop()
         }
     }
+}
+
+/// The code that building a value runs and no expression at the place
+/// shows (Substitution::add_default_runs, add_brace_runs).
+pub class DefaultRuns {
+    /// The fields whose own initializer runs.
+    pub var fields: [*FieldDecl]
+    /// The constructors called.
+    pub var ctors: [*FunctionDecl]
+    /// A C++ constructor that is not trivial runs, or the record nests too
+    /// deep to follow.
+    pub var unseen: bool = false
+
+    pub fn DefaultRuns(self) { }
+
+    @move pub fn DefaultRuns(self, other: Self) = default
 }
 
 pub class Substitution {
@@ -3283,6 +3301,111 @@ pub class Substitution {
         var w = self._why_no_default(self.field_through(of, f), depth, true)
         self._const_left_out = was
         return w
+    }
+
+    /// Adds to `out` what a value of type `t` built from nothing runs: the
+    /// constructor `t` declares for it, or, through the implicit one, each
+    /// field's initializer and what every base and every other field runs.
+    /// Nothing for a type whose default is a stored value.
+    pub fn add_default_runs(self, t: *Type?, out: *DefaultRuns, depth: u32 = 0) {
+        var *u? = canon_unqual(t)
+        if u == &null {
+            return
+        }
+
+        if depth > 16 {
+            out->unseen = true
+            return
+        }
+
+        var *el? = self.tu.element_of(u)
+        if el != &null {
+            self.add_default_runs(el, out, depth + 1)
+            return
+        }
+
+        var *d? = self.tu.record_decl(u)
+        if (!isa_and_present<ClassDecl>(d))
+            && (!isa_and_present<StructDecl>(d))
+            && !isa_and_present<UnionDecl>(d) {
+            return
+        }
+
+        var *rd? = self.sc->body_of(d)
+        if decl_is_imported(d) || decl_is_imported(rd) {
+            var *l? = decl_layout(d)
+            if l == &null || !l->known || !l->trivial_default_ctor {
+                out->unseen = true
+            }
+
+            return
+        }
+
+        if rd == &null {
+            return
+        }
+
+        var *ctor? = self.tu.default_ctor_of(unwrap!(rd))
+        if ctor != &null && ctor->body_kind != FnBodyKind::Default {
+            out->ctors.push(unwrap!(ctor))
+            return
+        }
+
+        self._add_base_runs(u, rd, out, depth)
+        var fs = decl_fields(rd)
+        for var i: usize = 0; i < fs.size(); ++i {
+            self._add_field_runs(u, fs[i], out, depth)
+        }
+    }
+
+    /// The same for the brace initializer `e`: what its bases and the
+    /// fields it leaves out run; for empty braces, what the whole value does.
+    pub fn add_brace_runs(self, e: *Expr, out: *DefaultRuns) {
+        var given = init_fields(e).size()
+        var *d?   = self.tu.record_decl(e->type_)
+        var *rd?  = self.sc->body_of(d)
+        if given == 0 || rd == &null {
+            self.add_default_runs(e->type_, out)
+            return
+        }
+
+        var omitted = self.omitted_fields(e, unwrap!(rd))
+        if decl_is_imported(d) || decl_is_imported(rd) {
+            if omitted.size() > 0 || decl_bases(rd).size() > 0 {
+                self.add_default_runs(e->type_, out)
+            }
+
+            return
+        }
+
+        self._add_base_runs(e->type_, rd, out, 0)
+        for var i: usize = 0; i < omitted.size(); ++i {
+            self._add_field_runs(e->type_, omitted[i], out, 0)
+        }
+    }
+
+    priv fn _add_base_runs(self, of: *Type?, rd: *Decl?, out: *DefaultRuns, depth: u32) {
+        var bases = decl_bases(rd)
+        for var i: usize = 0; i < bases.size(); ++i {
+            self.add_default_runs(
+                self.base_through(of, bases.get(i)),
+                out,
+                depth + 1,
+            )
+        }
+    }
+
+    priv fn _add_field_runs(self, of: *Type?, f: *FieldDecl?, out: *DefaultRuns, depth: u32) {
+        if f == &null || f->is_static() {
+            return
+        }
+
+        if field_has_init(unwrap!(f)) {
+            out->fields.push(unwrap!(f))
+            return
+        }
+
+        self.add_default_runs(self._field_through(of, unwrap!(f)), out, depth + 1)
     }
 
     /// `f` is an instance field with no initializer of any kind, which the

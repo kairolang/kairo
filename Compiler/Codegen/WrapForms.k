@@ -42,17 +42,68 @@ pub class WrapForms {
     /// opened inside the lambda; `a` names the bound operand T is read off.
     pub static fn open(s: *EmitSink, at: SourceRange, const a: string, d: u32) {
         var tt = LowerTargets::wrap_tmp("T", d)
-        var uu = LowerTargets::wrap_tmp("U", d)
         s->spell(at, "using " + tt + " = __remove_cvref(decltype(" + a + ")); ")
         s->spell(
             at,
             "if constexpr (__is_integral(" + tt + ") && (!__is_same(" + tt + ", bool))) { ",
         )
 
+        WrapForms::_unsigned(s, at, d)
+    }
+
+    /// `/` or `%` where the instance gives only one of `a` and `b` its type:
+    /// `if constexpr (both are integers) { ... } else `, the integer arm
+    /// checked as int_arm checks two of one type. It computes in the type
+    /// C++ gives the pair and returns the value, or, with `store`, writes it
+    /// to `a` and returns that place.
+    pub static fn mixed_div(s:       *EmitSink,
+                            at:      SourceRange,
+                            k:       TokenKind,
+                            const a: string,
+                            const b: string,
+                            d:       u32,
+                            store:   bool) {
+        var tt = LowerTargets::wrap_tmp("T", d)
+        var ta = "__remove_cvref(decltype(" + a + "))"
+        var tb = "__remove_cvref(decltype(" + b + "))"
+        s->spell(
+            at,
+            "if constexpr (__is_integral(" + ta + ") && __is_integral(" + tb + ")) { using " + tt + " = decltype(" + a + " / " + b + "); ",
+        )
+
+        WrapForms::_unsigned(s, at, d)
+        if store {
+            s->spell(at, a.copy() + " = static_cast<" + ta + ">([&]() { ")
+        }
+
+        WrapForms::int_arm(
+            s,
+            at,
+            k,
+            WrapForms::_scs(tt, a),
+            WrapForms::_scs(tt, b),
+            d,
+        )
+
+        if store {
+            s->spell(at, "}()); return (" + a + "); ")
+        }
+
+        s->spell(at, "} else ")
+    }
+
+    /// `using U = ...;`: T's unsigned twin, at least `unsigned` wide.
+    priv static fn _unsigned(s: *EmitSink, at: SourceRange, d: u32) {
         // `__make_unsigned(T){}` does not parse as an operand; a cast does.
         s->spell(
             at,
-            "using " + uu + " = decltype(static_cast<__make_unsigned(" + tt + ")>(0) + 0u); ",
+            "using " + LowerTargets::wrap_tmp(
+                "U",
+                d,
+            ) + " = decltype(static_cast<__make_unsigned(" + LowerTargets::wrap_tmp(
+                "T",
+                d,
+            ) + ")>(0) + 0u); ",
         )
     }
 

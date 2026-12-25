@@ -682,7 +682,7 @@ pub class TypeUtil {
         return self.sc->types->nullptr_t()
     }
 
-    fn is_nullptr_t(self, t: *Type?) -> bool {
+    pub fn is_nullptr_t(self, t: *Type?) -> bool {
         var *u? = canon_unqual(t)
         return u != &null && isa<Types::OpaqueFFIType>(u) && u == self.nullptr_t_type()
     }
@@ -690,7 +690,7 @@ pub class TypeUtil {
     /// Two unqualified canonicals are one type: the same node, or two
     /// opaques for one C++ type (`::MP` and `int ::S::*`,
     /// CanonicalTypeStore::unaliased).
-    fn same_unqual(self, a: *Type?, b: *Type?) -> bool {
+    pub fn same_unqual(self, a: *Type?, b: *Type?) -> bool {
         if a == b {
             return true
         }
@@ -2338,7 +2338,7 @@ pub class TypeUtil {
         return &null
     }
 
-    fn is_type_decl(self, d: *Decl?) -> bool {
+    pub fn is_type_decl(self, d: *Decl?) -> bool {
         if d == &null {
             return false
         }

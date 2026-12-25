@@ -42,6 +42,7 @@ import AST::Context::DeclContext::{
 import AST::Context::TranslationUnit::TranslationUnit
 import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::{
+    LowerTargets,
     WellKnownDecls,
     WellKnownType,
     cxx_root_name,
@@ -2057,6 +2058,16 @@ pub fn field_has_init(f: *Declarations::FieldDecl) -> bool {
     return f->init != &null
         || f->init_thunk != &null
         || f->init_fold != Declarations::FieldFold::None
+}
+
+/// `f` is the method FieldInitLowering made of an instance field's
+/// initializer, or of one element of it; false for a static field's, which
+/// takes no `self`.
+pub fn is_field_init_thunk(f: *Declarations::FunctionDecl) -> bool {
+    return f->is_implicit
+        && f->params.size() == 1
+        && f->params[0]->is_self
+        && LowerTargets::is_field_init_thunk(decl_name(f))
 }
 
 /// The Kairo enum with payloads `t` names (its pattern), else null. No
