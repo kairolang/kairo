@@ -48,7 +48,10 @@ import AST::DeclFacts::{
     decl_methods,
     peel_ref,
 }
-import AST::ExprFacts::strip_parens
+import AST::ExprFacts::{
+    strip_parens,
+    value_arms_of,
+}
 import AST::LangItems::{
     LowerTargets,
     tuple_field_name,
@@ -179,7 +182,6 @@ import Sema::Type::OverloadResolution::{
     literal_expr_shape_of,
     literal_shape_of,
     literals_kind,
-    value_arms_of,
 }
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil

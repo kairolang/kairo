@@ -92,6 +92,7 @@ import AST::ExprFacts::{
     array_length_kinds_differ,
     needs_parens_before_postfix,
     strip_parens,
+    value_arms_of,
 }
 import AST::LangItems::{
     LangAttrs,
@@ -139,12 +140,9 @@ import AST::Node::Declarations::{
 import AST::Node::Expressions::{
     BinaryOperatorExpr,
     ClosureExpr,
-    IfExpr,
-    MatchExpr,
     PlaceCtx,
     RangeExpr,
     SubscriptExpr,
-    TryCatchExpr,
     UnaryOperatorExpr,
 }
 import AST::Node::PrimaryExpressions::{
@@ -7490,46 +7488,6 @@ priv fn _fold_lit_int(e_in: *Expr, out: *i64, depth: u32) -> bool {
     }
 
     *out = res
-    return true
-}
-
-/// The value arms of an `if`, `match` or `try` expression in source
-/// order (null: a block arm); false for any other expression. The one
-/// list the three typers and literal_expr_shape's ranking read.
-pub fn value_arms_of(e: *Expr, arms: *[*Expr?]) -> bool {
-    var ie: *IfExpr? = dyn_cast_if_present<IfExpr>(e)
-
-    if ie != &null {
-        arms->push(unwrap!(ie)->then_expr)
-        for var i: usize = 0; i < unwrap!(ie)->else_ifs.size(); ++i {
-            arms->push(unwrap!(ie)->else_ifs.get(i)->body)
-        }
-
-        arms->push(unwrap!(ie)->else_expr)
-        return true
-    }
-
-    var me: *MatchExpr? = dyn_cast_if_present<MatchExpr>(e)
-
-    if me != &null {
-        for var i: usize = 0; i < unwrap!(me)->cases.size(); ++i {
-            arms->push(unwrap!(me)->cases.get(i)->expression)
-        }
-
-        return true
-    }
-
-    var te: *TryCatchExpr? = dyn_cast_if_present<TryCatchExpr>(e)
-
-    if te == &null {
-        return false
-    }
-
-    arms->push(unwrap!(te)->try_expr)
-    for var i: usize = 0; i < unwrap!(te)->catch_arms.size(); ++i {
-        arms->push(unwrap!(te)->catch_arms.get(i)->body)
-    }
-
     return true
 }
 

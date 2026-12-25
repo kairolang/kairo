@@ -56,6 +56,7 @@ import AST::ExprFacts::{
     expr_instance_typed,
     generic_closure_of,
     subscript_of,
+    value_arms_of,
 }
 import AST::Kind::DeclKind::to_string
 import AST::Kind::ExprKind::to_string
@@ -145,7 +146,6 @@ import Sema::Type::OverloadResolution::{
     ArgInfo,
     LitKind,
     literals_kind,
-    value_arms_of,
 }
 import Sema::Type::Substitution::Substitution
 import Sema::Type::VariadicEnum::VariadicEnum

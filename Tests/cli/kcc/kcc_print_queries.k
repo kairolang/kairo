@@ -7,10 +7,10 @@ fn main() -> i32 { return 0 }
 
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: kcc
-// A Darwin target has no multilibs, so clang prints nothing there.
-// RUN: %if !system-darwin %{ %kcc -print-multi-lib | %FileCheck %s --check-prefix=MULTI %}
+// Darwin and Windows targets have no multilibs, so clang prints nothing there.
+// RUN: %if !system-darwin && !system-windows %{ %kcc -print-multi-lib | %FileCheck %s --check-prefix=MULTI %}
 // MULTI: {{^}}.;
-// RUN: %if !system-darwin %{ %kcc -print-multi-directory | %FileCheck %s --check-prefix=DIR %}
+// RUN: %if !system-darwin && !system-windows %{ %kcc -print-multi-directory | %FileCheck %s --check-prefix=DIR %}
 // DIR: {{^}}.
 // RUN: %kcc -print-multi-flags-experimental | %FileCheck %s --check-prefix=FLAGS
 // FLAGS: --target=

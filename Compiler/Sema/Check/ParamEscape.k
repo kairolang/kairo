@@ -82,6 +82,7 @@ import AST::ExprFacts::{
     object_arg,
     strip_parens,
     strip_place,
+    value_arms_of,
 }
 import AST::LangItems::WellKnownType
 import AST::Node::Base::{
@@ -151,7 +152,6 @@ import Sema::Check::ScopePlace::{
     points,
 }
 import Sema::SemaContext::SemaContext
-import Sema::Type::OverloadResolution::value_arms_of
 import Sema::Type::TypeUtil::TypeUtil
 import Support::FlagSet::FlagSet
 import Support::NullAddr::is_null_addr

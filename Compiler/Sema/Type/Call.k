@@ -209,7 +209,10 @@ import Sema::Type::GenericBodyUse::{
     BodyUse,
     GenericBodyUseScan,
 }
-import Sema::Type::LaneForm::LaneFormKind
+import Sema::Type::LaneForm::{
+    LaneForm,
+    LaneFormKind,
+}
 import Sema::Type::LaneRules::LaneOps
 import Sema::Type::Member::{
     ChainInfo,
@@ -4015,7 +4018,7 @@ pub class <T: type> CallTyping {
             return &null
         }
 
-        var f               = lanes.form_of(n, id, name, &targs, n->args.size())
+        var f:     LaneForm = lanes.form_of(n, id, name, &targs, n->args.size())
         var args:  [*Expr]
         var types: [*Type?]
         var bad             = false
