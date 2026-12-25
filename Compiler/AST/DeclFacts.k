@@ -85,7 +85,14 @@ import AST::Node::PrimaryExpressions::{
     ChainExpr,
     NamedIdentExpr,
 }
-import AST::Node::Statements::StaticAssertStmt
+import AST::Node::Statements::{
+    CompoundStmt,
+    ConditionalStmt,
+    DeclStmt,
+    IndexedForStmt,
+    RangedForStmt,
+    StaticAssertStmt,
+}
 import AST::Node::Types::{
     CXXLValueRefType,
     CXXRValueRefType,
@@ -148,6 +155,53 @@ pub fn scope_decls(d: *Decl?, @inout out: [*Decl]) {
     }
 
     out.push(d)
+}
+
+/// Every declaration in `s`, an `eval if` or `eval for` of a file, a module
+/// or an extension as the parser left it, pushed on `out` in source order:
+/// each branch's, whichever one the condition takes, and those of the
+/// statements nested in a branch. Such a declaration joins its scope's
+/// dc_decls only when EvalIfFolding hoists the branch.
+pub fn eval_stmt_decls(s: *Stmt?, @inout out: [*Decl]) {
+    if s == &null {
+        return
+    }
+
+    var *ds? = dyn_cast<DeclStmt>(s)
+    if ds != &null {
+        if !is_null_addr(ds->decl) {
+            out.push(ds->decl)
+        }
+
+        return
+    }
+
+    var *b? = dyn_cast<CompoundStmt>(s)
+    if b != &null {
+        for var i: usize = 0; i < b->body.size(); ++i {
+            eval_stmt_decls(b->body[i], &out)
+        }
+
+        return
+    }
+
+    var *c? = dyn_cast<ConditionalStmt>(s)
+    if c != &null && c->is_eval {
+        eval_stmt_decls(c->then_, &out)
+        eval_stmt_decls(c->else_, &out)
+        return
+    }
+
+    var *r? = dyn_cast<RangedForStmt>(s)
+    if r != &null && r->is_eval {
+        eval_stmt_decls(r->body, &out)
+        return
+    }
+
+    var *x? = dyn_cast<IndexedForStmt>(s)
+    if x != &null && x->is_eval {
+        eval_stmt_decls(x->body, &out)
+    }
 }
 
 /// The `eval assert` that `d` carries at file scope, in a module or in a

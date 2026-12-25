@@ -430,10 +430,12 @@ pub class TranslationUnit derives DeclContext {
     /// adds an edge to it. Not serialized: ASTRoundTrip::replace carries it.
     /// One writer: the parser.
     pub var has_nullable_type: bool = false
-    /// The driver proved this TU declares no extension anywhere
-    /// (FrontendAction::_sema_parallel), so MemberLookup's build-wide
-    /// extension index skips it without reading its declaration lists,
-    /// which its own Sema may be rewriting on another thread.
+    /// The driver proved this TU declares no extension and no
+    /// specialization anywhere (FrontendAction::_sema_parallel), so
+    /// MemberLookup's build-wide extension index and
+    /// SemaContext::spec_named_unreached skip it without reading its
+    /// declaration lists, which its own Sema may be rewriting on another
+    /// thread.
     pub var no_extensions: bool = false
     /// StringLowering spelled a string literal C++ reads at compile time
     /// (Compiler/Spec/Eval.md#strings-at-compile-time), so InterfaceEmitter writes `__kairo_estr`. One writer:

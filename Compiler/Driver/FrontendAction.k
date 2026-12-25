@@ -77,6 +77,7 @@ import AST::DeclFacts::{
     dc_of,
     decl_is_imported,
     decl_spec_kind,
+    eval_stmt_decls,
     tu_of,
 }
 import AST::LangItems::{
@@ -102,11 +103,6 @@ import AST::Node::Casting::{
 }
 import AST::Node::Declarations
 import AST::Node::Program::TopLevelKind
-import AST::Node::Statements::{
-    CompoundStmt,
-    ConditionalStmt,
-    DeclStmt,
-}
 import AST::Printer::PrintCore::{
     Color,
     Painter,
@@ -7545,7 +7541,7 @@ priv fn _eval_ifs_declare_specs(tu: *TranslationUnit) -> bool {
         var *item = prog->items.get(i)
         if !is_null_addr(item)
             && item->get_kind() == TopLevelKind::Stmt
-            && _eval_if_declares_specs(item->as_stmt()) {
+            && _eval_stmt_declares_specs(item->as_stmt()) {
             return true
         }
     }
@@ -7553,29 +7549,11 @@ priv fn _eval_ifs_declare_specs(tu: *TranslationUnit) -> bool {
     return false
 }
 
-priv fn _eval_if_declares_specs(s: *Stmt?) -> bool {
-    var *c? = dyn_cast_if_present<ConditionalStmt>(s)
-    if c == &null || !c->is_eval {
-        return false
-    }
-
-    return _eval_branch_declares_specs(c->then_) || _eval_branch_declares_specs(c->else_)
-}
-
-/// an `else eval if` is the nested ConditionalStmt
-priv fn _eval_branch_declares_specs(s: *Stmt?) -> bool {
-    var *b? = dyn_cast_if_present<CompoundStmt>(s)
-    if b == &null {
-        return _eval_if_declares_specs(s)
-    }
-
-    for var i: usize = 0; i < b->body.size(); ++i {
-        var *ds? = dyn_cast_if_present<DeclStmt>(b->body[i])
-        if ds != &null {
-            if !is_null_addr(ds->decl) && _decl_declares_specs(ds->decl) {
-                return true
-            }
-        } else if _eval_if_declares_specs(b->body[i]) {
+priv fn _eval_stmt_declares_specs(s: *Stmt?) -> bool {
+    var ds: [*Decl]
+    eval_stmt_decls(s, &ds)
+    for var i: usize = 0; i < ds.size(); ++i {
+        if _decl_declares_specs(ds[i]) {
             return true
         }
     }
@@ -7603,7 +7581,7 @@ priv fn _decl_declares_specs(d: *Decl) -> bool {
             }
         }
 
-        return false
+        return _eval_stmt_declares_specs(b->stmt)
     }
 
     if isa<Declarations::ModuleDecl>(d) {
