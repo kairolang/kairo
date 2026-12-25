@@ -24,6 +24,7 @@
 /// in the core library reference.
 pub import builtin::base::alloc::{
     Allocator,
+    ArenaAllocator,
     FullAllocator,
     Global,
     Reallocator,
