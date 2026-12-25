@@ -3091,7 +3091,7 @@ pub class <T: type> CallTyping {
 
             b.note(
                 x.start,
-                f"'{pname}' is declared here; bound it '{kw} {is}' too, or by {by} that derives it",
+                f"'{pname}' is declared here; bound it '{kw} {is}' too, or by {by} that derives it (a second bound is written 'requires {pname} {kw} {is}')",
             )->child_first(x)
             b.emit()
         } else {

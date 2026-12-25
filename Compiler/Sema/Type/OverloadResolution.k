@@ -631,6 +631,9 @@ pub class Candidate {
     /// unranked instead of unified. Set before _judge, read by it.
     pub var defer:  bool   = false
     pub var reason: string = ""
+    /// Rejected on the number of arguments alone: the call's arguments were
+    /// never judged against its parameters.
+    pub var bad_count: bool = false
     /// An edit that would make this candidate viable, inserted at `fix_at`;
     /// "" for none. Set for a C string parameter: the reinterpretation of
     /// a byte pointer, or `.c_str()` on a string that is no literal.
@@ -4224,7 +4227,8 @@ pub class OverloadResolution {
                 }
 
                 c->reject()
-                c->reason = f"expects {nparams} argument(s), {args->size()} given"
+                c->bad_count = true
+                c->reason    = f"expects {nparams} argument(s), {args->size()} given"
                 return
             }
 
@@ -4253,6 +4257,7 @@ pub class OverloadResolution {
             var *kg? = param_type_pack_param(params[pack_at])
             if kg != &null && self._known_pack(c, unwrap!(kg)) && pack_n != c->pack_elems.size() {
                 c->reject()
+                c->bad_count = true
                 c->reason = f"'{self.tu.param_name(params[pack_at])}' takes {c->pack_elems.size()} argument(s), one for each type given for its pack, and {pack_n} were passed"
                 return
             }
@@ -4279,7 +4284,8 @@ pub class OverloadResolution {
             var pn = self.tu.param_name(params[j])
             c->reason_code = DiagID::SC021E
             c->reject()
-            c->reason = f"missing argument for parameter '{pn}'"
+            c->bad_count = true
+            c->reason    = f"missing argument for parameter '{pn}'"
             return
         }
 
@@ -6939,8 +6945,19 @@ pub class OverloadResolution {
 
         var shown: usize = 0
         var fixed        = utargets.size() > 1
-        for var i: usize = 0; i < cs->size() && shown < 6; ++i {
-            var *c = &(*cs)[i]
+        // Where some candidates are left out, those that take this many
+        // arguments go first: the one the call meant is among them.
+        var order: [usize]
+        for var late: usize = 0; late < 2; ++late {
+            for var i: usize = 0; i < cs->size(); ++i {
+                if (cs->size() > 6 && (*cs)[i].bad_count) == (late == 1) {
+                    order.push(i)
+                }
+            }
+        }
+
+        for var i: usize = 0; i < order.size() && shown < 6; ++i {
+            var *c = &(*cs)[order[i]]
             b.note(unwrap!(c->f)->range.start, f"candidate not viable: {c->reason}")->child_first(
                 unwrap!(c->f)->range,
             )

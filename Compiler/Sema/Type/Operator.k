@@ -94,6 +94,7 @@ import AST::DeclFacts::{
     decl_is_cxx_instance,
     decl_is_imported,
     decl_is_instance,
+    decl_name_tok,
     decl_pattern,
     decl_written_type,
     derives_comparisons,
@@ -4312,11 +4313,7 @@ pub class <T: type> OperatorTyping {
                             f"cannot dereference nullable '{self.dyn()->tu.str(ot)}'; check for null or use '?.'",
                         )
                     } else {
-                        self.dyn()->fail(
-                            n,
-                            DiagID::SC070E,
-                            f"cannot dereference non-pointer type '{self.dyn()->tu.str(ot)}'",
-                        )
+                        self._deref_of_value(n, unwrap!(ot))
                     }
 
                     return &null
@@ -4630,6 +4627,45 @@ pub class <T: type> OperatorTyping {
         b.emit()
         n->poison()
         return false
+    }
+
+    /// SC070E for `*v` where `v` is a value and no pointer: the edit is to drop
+    /// the `*`.
+    priv fn _deref_of_value(self, n: *UnaryOperatorExpr, ot: *Type) {
+        if n->is_poisoned() {
+            return
+        }
+
+        var b = self.dyn()->sc->diag->report(
+            DiagID::SC070E,
+            n->range.start,
+            f"cannot dereference non-pointer type '{self.dyn()->tu.str(ot)}'",
+        )
+
+        b.first(n->range)
+        b.remove(
+            SourceRange(n->range.start, n->operand->range.start),
+            "remove the '*'",
+        )
+
+        var *v? = dyn_cast_if_present<NamedIdentExpr>(
+            self.dyn()->tu.strip_parens(n->operand),
+        )
+
+        if v != &null && v->resolved_decl != &null {
+            var at = decl_name_tok(v->resolved_decl).range
+            if at.is_valid() {
+                b.note(
+                    at.start,
+                    named_declared_here(
+                        self.dyn()->tu.decl_name(v->resolved_decl),
+                    ),
+                )->child_first(at)
+            }
+        }
+
+        b.emit()
+        n->poison()
     }
 
     priv fn _unary_bool(self, n: *UnaryOperatorExpr, ot: *Type) -> *Type? {

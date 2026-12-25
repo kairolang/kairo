@@ -124,6 +124,7 @@ import Token::TokenKind::{
     TokenKind,
     is_annotation,
     is_builtin,
+    is_keyword,
     is_literal,
     is_unary_operator,
     opens_labeled_loop,
@@ -3055,7 +3056,12 @@ pub class <T: type> ExprParse {
 
         // expect identifier (or a keyword that may name a member: `b.test(3)`)
         var kw_name = self.dyn()->is_member_name_keyword(self.dyn()->ig_kind())
-        if (!kw_name)
+        // Any other keyword touching the separator (`std::thread(..)`) was meant
+        // as the name; after a space or a line break it starts what follows.
+        var bare_kw = !kw_name
+            && is_keyword(self.dyn()->ig_kind())
+            && self.dyn()->current_ptr()->range.start == sep_range.end
+        if (!kw_name && !bare_kw)
             && !self.dyn()->check(
                 fn(k: TokenKind) -> bool {
                     return Self::_is_expr_ident_kind(k)
@@ -3074,6 +3080,8 @@ pub class <T: type> ExprParse {
         var id_tok   = *id_ptr
         if kw_name {
             id_tok = self.dyn()->keyword_as_name(id_tok)
+        } else if bare_kw {
+            id_tok = self.dyn()->keyword_needs_escape(id_tok, DiagID::S054E)
         }
 
         self.dyn()->advance() // consume identifier

@@ -2436,6 +2436,23 @@ pub class ASTParse
         )
     }
 
+    /// reports `tok`, a keyword written where a name must stand, and answers
+    /// the identifier it spells: the path then reads on as `#word` would and
+    /// no second error follows.
+    pub fn keyword_needs_escape(self, tok: Token, code: DiagID) -> Token {
+        var word = token_kind_to_readable_string(self.resolve_kind_deep(&tok))
+        var b = self.diag->report(
+            code,
+            tok.range.start,
+            f"'{word}' is a Kairo keyword; a name spelled like it is written '#{word}'",
+        )
+
+        b.first(tok.range)
+        b.insert(tok.range.start, "#", f"write '#{word}'")
+        b.emit()
+        return self.keyword_as_name(tok)
+    }
+
     /// rewrites, in the span, each path keyword that `::` follows with
     /// no space between (names_path_keyword) into the identifier it
     /// spells, so `thread::sleep(d)` is a path wherever a name may

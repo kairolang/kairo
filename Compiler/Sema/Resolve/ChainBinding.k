@@ -1289,6 +1289,23 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                     }
 
                     ns.emit(self.sc, &b, at)
+                    // `std::sqrt(x)`: a number's math is its method.
+                    if a.decl != &null && decl_name(a.decl, self.sc->ctx) == "std" {
+                        var methods: [*Decl]
+                        self.ml.lookup(
+                            self.sc->builtin(BuiltinKind::F64),
+                            name,
+                            &methods,
+                        )
+
+                        if !methods.is_empty() {
+                            b.note(
+                                at.start,
+                                f"'{spelled}' is a method of a number: call it on the value, as 'x.{spelled}(...)'",
+                            )
+                        }
+                    }
+
                     b.emit()
 
                     unwrap!(st->name)->poison()
