@@ -108,9 +108,13 @@ import AST::Context::InstantiationRegistry::{
     InstanceEntry,
     InstanceLatch,
 }
-import AST::DeclFacts::is_global_storage
+import AST::DeclFacts::{
+    is_global_storage,
+    plain_enum_of,
+}
 import AST::ExprFacts::{
     construction_of,
+    params_of_args,
     setter_store_target,
     stmt_expr_value,
 }
@@ -137,7 +141,6 @@ import AST::Node::Casting::{
 }
 import AST::Node::Declarations::{
     ClassDecl,
-    ExtensionDecl,
     FnModifier,
     FunctionDecl,
     InterfaceDecl,
@@ -171,6 +174,7 @@ import AST::Node::Statements::{
 import AST::Node::Types::{
     CXXLValueRefType,
     CXXRValueRefType,
+    FixedArrayType,
     FunctionPointerType,
     NullableType,
     PointerType,
@@ -201,8 +205,8 @@ import Sema::Check::EffectPropagation::{
     panic_in_duck,
     panic_loop_generator,
     panic_loop_handle,
-    panic_overridden_by,
     panic_recv_value,
+    panic_result_source,
     panic_set_of_fn,
     panic_yield_canonical,
     panic_yield_of,
@@ -325,9 +329,8 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     /// computed first too (_leaves).
     priv var _cxx_depth: i32 = 0
     /// The extension index, built on the first conforming-method question
-    /// (_requirement_of): most TUs never ask it.
-    priv var _ml:       MemberLookup
-    priv var _ml_ready: bool         = false
+    /// (panic_requirement_of): most TUs never ask it.
+    priv var _ml: MemberLookup
     /// The function being lowered, and the dependent panic results its body
     /// names so far (_dep): its FunctionDecl::panic_deps.
     priv var _cur:  *FunctionDecl? = null
@@ -354,6 +357,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         self.synth = LowerSynth(sc)
         self.q     = EnumLayoutQuery(sc)
         self.seq   = SeqPlan(sc)
+        self._ml   = MemberLookup(sc)
     }
 
     fn run(self) {
@@ -396,31 +400,20 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             return f->panic_result
         }
 
-        if f->is_poisoned() || f->is_noreturn {
+        var bt:  *Type?           = null
+        var row: *ConformanceRow? = null
+        var *from? = panic_result_source(&self.tu, &self._ml, f, &bt, &row)
+
+        if from == &null {
             return &null
         }
 
-        if panic_in_duck(f) { // gated, a `: type` body has no panic set to close
-            return &null
-        }
-
-        // A generator's call returns its handle, whatever its set: the
-        // error reaches the loop at a step (_gen_result_of).
-        if panic_generator(&self.tu, f) {
-            return &null
-        }
-
-        var bt:    *Type? = null
-        var *base?        = panic_overridden_by(&self.tu, f, &bt)
-        if base != &null {
-            // A generic base's result at the arguments this class
-            // derives it at: `B<i32>`'s `Panic<T, T>` is
-            // `Panic<i32, i32>`, the type C++ has in B<int>'s vtable.
-            var *br? = self._through(f->range, self._result_of(base), bt)
-
-            if br != &null {
-                return self._store(f, br)
-            }
+        // An override returns its base method's result: a generic base's at
+        // the arguments this class derives it at. `B<i32>`'s `Panic<T, T>` is
+        // `Panic<i32, i32>`, the type C++ has in B<int>'s vtable.
+        if from != f && row == &null {
+            var *br? = self._through(f->range, self._result_of(from), bt)
+            return if (br != &null) => (self._store(f, br)) else => &null
         }
 
         // A conforming method returns its requirement's result, for the
@@ -428,10 +421,8 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         // requirement's type, and its `requires` test names that exact
         // member pointer type, so a smaller set (even none) cannot change it.
         // A generic interface's at the row's arguments.
-        var row:  *ConformanceRow? = null
-        var *req?                  = self._requirement_of(f, &row)
-        if req != &null {
-            var *qr? = self._result_of(req)
+        if row != &null {
+            var *qr? = self._result_of(from)
 
             // The requirement's `Self` is this conformer: `Panic<Add, E>` met
             // by N is `Panic<N, E>`, what the witness names for
@@ -439,18 +430,18 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             // the requirement, which a composed interface's row is not. Read
             // before the interface's arguments: a generic interface's Self is
             // `I<E>`, which they would turn into an instance that is not Self.
-            if qr != &null && row != &null {
+            if qr != &null {
                 var d = Deduction(self.sc, &null)
                 var *sq? = d.replace_self(
                     qr,
-                    self._iface_of(req),
+                    self._iface_of(from),
                     unwrap!(row)->conformer,
                     true,
                 )
 
                 if panic_dep(sq) {
                     d.keep_unbound = true // a generic conformer's own parameters
-                    d.bind_from_record(d.declaring_instance(req, unwrap!(row)->iface))
+                    d.bind_from_record(d.declaring_instance(unwrap!(from), unwrap!(row)->iface))
                     sq = d.substitute(sq)
                 }
 
@@ -459,9 +450,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
                 }
             }
 
-            if qr != &null {
-                return self._store(f, qr)
-            }
+            return if (qr != &null) => (self._store(f, qr)) else => &null
         }
 
         var set: [*Type]
@@ -474,6 +463,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             at,
             self._value_type(f->return_type),
             &set,
+            self.tu.fid_of(f) == self.sc->ctx->fid,
         )
 
         if r == &null {
@@ -540,77 +530,6 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             self.sc->builtin(BuiltinKind::Void),
             &set,
         )
-    }
-
-    /// The interface requirement `f` implements, from the conformance rows
-    /// ConformanceChecking recorded: those declared by `f`'s owner (`class
-    /// X impl I`, `extend X impl I` holding it) and, for a record's own
-    /// method, by its extensions (`extend X impl I` met by X's member).
-    /// Null for a method that implements none. The first row wins; one
-    /// method meeting two requirements with different sets is not reconciled.
-    priv fn _requirement_of(self,
-                            f:       *FunctionDecl,
-                            out_row: *(*ConformanceRow?)) -> *FunctionDecl? {
-        if is_null_addr(self.sc->instances) {
-            return &null
-        }
-
-        var *dc? = f->semantic_dc
-        if dc == &null || dc->owner_decl() == &null {
-            return &null
-        }
-
-        var *owner?         = NameLookup::representative(dc->owner_decl())
-        var by:     [*Decl]
-        if isa_and_present<ExtensionDecl>(owner) {
-            by.push(unwrap!(owner))
-        } else if isa_and_present<ClassDecl>(owner) || isa_and_present<StructDecl>(owner) {
-            by.push(unwrap!(owner))
-            if !self._ml_ready {
-                self._ml = MemberLookup(self.sc)
-                self._ml.index_extensions()
-                self._ml_ready = true
-            }
-
-            var unsafe *exts = self._ml.extensions_of_decl(owner)
-            if exts != &null {
-                for var i: usize = 0;
-                i < exts->size();
-                ++i {
-                    by.push(unsafe ((*exts)[i] as *Decl))
-                }
-            }
-        } else {
-            return &null
-        }
-
-        var *me?                    = NameLookup::representative(f)
-        var rows: [*ConformanceRow]
-        for var i: usize = 0; i < by.size(); ++i {
-            self.sc->instances->declared_rows(by[i], &rows)
-        }
-
-        for var r: usize = 0; r < rows.size(); ++r {
-            var *row = rows[r]
-            if is_null_addr(row) {
-                continue
-            }
-
-            for var i: usize = 0; i < row->witnesses.size() && i < row->reqs.size(); ++i {
-                var *w? = row->witnesses[i]
-                if w == &null || NameLookup::representative(w) != me {
-                    continue
-                }
-
-                var *q? = dyn_cast<FunctionDecl>(row->reqs[i])
-                if q != &null && row->reqs[i] != me {
-                    *out_row = row
-                    return q
-                }
-            }
-        }
-
-        return &null
     }
 
     /// The interface that declares requirement `f`, whose `Self` its
@@ -1163,11 +1082,19 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
                 }
             }
 
+            var *k? = dyn_cast_if_present<FunctionDecl>(c->ctor_decl)
+            var ps: [*ParamDecl]
+            if k != &null {
+                ps = params_of_args(unwrap!(c), unwrap!(k))
+            }
+
             var args = self.list_builder<*Expr>()
             for var i: usize = 0; i < c->args.size(); ++i {
                 var *a = c->args[i]
                 if i < last && !is_null_addr(a) {
-                    a = self._ahead(a, i, &moves, &stmts)
+                    var lends = self.seq.only_lent(a)
+                        || i < ps.size() && self.seq.refers(ps[i], true, true)
+                    a = self._ahead(a, i, &moves, &stmts, lends)
                 }
 
                 args.push(a)
@@ -1212,14 +1139,20 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     /// With no `moves` every pure operand is bound that way: a move bound
     /// as a `T&&` would be copied from by the payload, and would end the
     /// moved local's destructor before a later operand can leave.
-    priv fn _ahead(self, a: *Expr, i: usize, moves: *SeqMoves?, out: *[*Stmt]) -> *Expr {
+    /// With `lends` what takes the operand only refers to it (SeqPlan::passed).
+    priv fn _ahead(self,
+                   a:     *Expr,
+                   i:     usize,
+                   moves: *SeqMoves?,
+                   out:   *[*Stmt],
+                   lends: bool = false) -> *Expr {
         var *mk? = dyn_cast<Expressions::UnaryOperatorExpr>(a)
         if mk != &null && mk->is_mode_marker {
             return a
         }
 
         if !LowerSynth::pure(a) {
-            return self._bound(a->range, a, out)
+            return self._bound(a->range, a, out, lends)
         }
 
         if moves != &null {
@@ -1228,8 +1161,9 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             }
         }
 
-        var lb    = self.list_builder<*Stmt>()
-        var *use  = self.seq.hoist_value(a, &lb, true, false, "pre")
+        var lb   = self.list_builder<*Stmt>()
+        var *use = self.seq.hoist_value(a, &lb, true, false, "pre")
+        self.seq.passed(use, lends)
         var bound = FrozenList<*Stmt>()
         lb.freeze_into(&bound)
         for var k: usize = 0; k < bound.size(); ++k {
@@ -1291,9 +1225,10 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     }
 
     /// `var __kairo_vK = e;` onto `out`, and its value moved out (a class
-    /// object) or read (anything else).
-    priv fn _bound(self, at: SourceRange, e: *Expr, out: *[*Stmt]) -> *Expr {
+    /// object) or read (anything else). `lends` as for _ahead.
+    priv fn _bound(self, at: SourceRange, e: *Expr, out: *[*Stmt], lends: bool = false) -> *Expr {
         var *vd = self.synth.local(at, "v", e->type_, e)
+        vd->handed_on = !lends
         out->push(DeclStmt::create(self.ctx, at, vd))
 
         var *use = self.synth.use_of(vd, at, Expr::ValueCategory::LValue)
@@ -1407,6 +1342,20 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         var *f = cast<FunctionDecl>(d)
         if OperatorFacts::is_place(f) || self._result_of(f) == &null {
             return e
+        }
+
+        // The call would be a load and a store, which another thread's write
+        // falls between: PanicEffectChecking refuses it (panic_result_source).
+        var *au? = dyn_cast<Expressions::AssignOperatorExpr>(e)
+        var *uu? = dyn_cast<Expressions::UnaryOperatorExpr>(e)
+        if au != &null && LowerSynth::atomic_place(au->lhs)
+            || uu != &null
+                && (uu->op_token.kind == TokenKind::OpPlusPlus
+                    || uu->op_token.kind == TokenKind::OpMinusMinus)
+                && LowerSynth::atomic_place(uu->operand) {
+            kairo::std::ice_fail(
+                "PanicLowering: an update of an atomic whose operator call can panic reached the lowering",
+            )
         }
 
         if !self._ol_ready {
@@ -1674,8 +1623,8 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     /// `Self` read as the type the call is made through. A method's is its
     /// receiver `recv` (`a.add(b)` and `a + b` through `T impl Add`, and the
     /// `a = a + b` that `a += b` makes, whose call is typed as the
-    /// requirement's own result); a static's (`T::try_from_str(s)` through
-    /// `T impl FromStr`) is the call's own type, over the requirement's
+    /// requirement's own result); a static's (`T::try_from_string(s)` through
+    /// `T impl FromString`) is the call's own type, over the requirement's
     /// set. `rc` for any other call.
     priv fn _self_at_call(self,
                           c:    *Expressions::CallExpr,
@@ -1808,7 +1757,8 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             ExpressionStmt::create(self.ctx, at, self._slot_put(at, tg.slot, v)),
         )
 
-        var *j      = JumpIntrinsicStmt::create(self.ctx, at, tg.label)
+        var *j = JumpIntrinsicStmt::create(self.ctx, at, tg.label)
+        self.sc->jumps_ahead = true
         var crossed = false
         for var c: usize = 0; c < self._b.copy_bars.size(); ++c {
             if self._b.copy_bars[c] <= t {
@@ -2427,7 +2377,12 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             lb.push(ExpressionStmt::create(self.ctx, at, take))
         }
 
-        return self.synth.stmt_expr(orig, &lb, t)
+        var *se = cast<Expressions::StmtExpr>(
+            self.synth.stmt_expr(orig, &lb, t),
+        )
+
+        se->tried = orig
+        return se
     }
 
     /// The C++ `try` of a `try` with C++ exception arms (§3.5, §4.5a H):
@@ -3147,6 +3102,14 @@ pub class PanicInstances {
                     continue
                 }
 
+                // The text of a container is C++'s to build, so its holes are
+                // no Sema instance's: the elements are named here.
+                if OperatorFacts::is_elements_text(m) {
+                    for var i: usize = 0; i < e->args.size(); ++i {
+                        self._element_name(e->args[i], &fts, &fns)
+                    }
+                }
+
                 var pf = self._has_facts(m)
                 if !pf && unwrap!(panic_home(m))->fmt_deps.size() == 0 {
                     continue
@@ -3222,29 +3185,51 @@ pub class PanicInstances {
     priv fn _fmt_names(self, f: *FunctionDecl, d: *Deduction, fts: *[*Type], fns: *[string]) {
         var *h? = panic_home(f)
         for var i: usize = 0; i < unwrap!(h)->fmt_deps.size(); ++i {
-            var *x? = self.tu.object_of(d->substitute(unwrap!(h)->fmt_deps[i]))
-            // only a pointer or a record prints an address; nothing else is
-            // spelled where the names are declared
-            if x == &null
-                || (self.tu.pointee(x) == &null && self.tu.record_decl(x) == &null)
-                || unwrap!(x)->is_dependent()
-                || unwrap!(x)->is_instantiation_dependent() {
-                continue
-            }
+            self._fmt_name(
+                self.tu.object_of(d->substitute(unwrap!(h)->fmt_deps[i])),
+                fts,
+                fns,
+            )
+        }
+    }
 
-            var seen = false
-            for var j: usize = 0; j < fts->size(); ++j {
-                if (*fts)[j] == x {
-                    seen = true
-                    break
-                }
-            }
+    /// _fmt_names of a container's type argument `t`: the element, or the
+    /// value of a `T?`. A fixed array prints through a pointer to it.
+    priv fn _element_name(self, t: *Type?, fts: *[*Type], fns: *[string]) {
+        var *x?     = self.tu.object_of(t)
+        var *inner? = self.tu.nullable_inner(x)
+        if inner != &null {
+            x = self.tu.object_of(inner)
+        }
 
-            if !seen {
-                fts->push(unwrap!(x))
-                fns->push(self.tu.addr_name(x))
+        if isa_and_present<FixedArrayType>(x) {
+            x = self.sc->types->pointer(x)
+        }
+
+        self._fmt_name(x, fts, fns)
+    }
+
+    /// Instance type `x` and its name, once.
+    priv fn _fmt_name(self, x: *Type?, fts: *[*Type], fns: *[string]) {
+        // only a pointer or a record prints an address, a plain enum not;
+        // nothing else is spelled where the names are declared, ahead of
+        // the class an enum may be nested in
+        if x == &null
+            || (self.tu.pointee(x) == &null && self.tu.record_decl(x) == &null)
+            || plain_enum_of(x) != &null
+            || unwrap!(x)->is_dependent()
+            || unwrap!(x)->is_instantiation_dependent() {
+            return
+        }
+
+        for var j: usize = 0; j < fts->size(); ++j {
+            if (*fts)[j] == x {
+                return
             }
         }
+
+        fts->push(unwrap!(x))
+        fns->push(self.tu.addr_name(x))
     }
 
     /// Dependent panic result `t` at the instance deduced by `d`, formed and kept

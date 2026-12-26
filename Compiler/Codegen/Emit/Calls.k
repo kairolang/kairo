@@ -29,6 +29,7 @@ import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::Context::SymbolTable::OverloadCell
 import AST::DeclFacts::{
     decl_ffi_tag_keyword,
+    decl_is_c_record,
     decl_is_imported,
     decl_pattern,
     fn_body_in_dependents,
@@ -41,7 +42,10 @@ import AST::DeclFacts::{
 import AST::ExprFacts::{
     called_generic_closure,
     callee_decl,
+    ffi_runtime_array,
+    runtime_array_of,
     strip_parens,
+    strip_unsafe,
 }
 import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::{
@@ -60,6 +64,7 @@ import AST::Node::CanonicalNodes::{
     BuiltinKind,
     BuiltinType,
     RecordType,
+    canon_has_const,
     canon_unqual,
 }
 import AST::Node::Casting::{
@@ -70,9 +75,7 @@ import AST::Node::Casting::{
     isa_and_present,
 }
 import AST::Node::Declarations::{
-    AbiKind,
     FieldDecl,
-    FnBodyKind,
     FunctionDecl,
     InterfaceDecl,
     ParamDecl,
@@ -81,10 +84,13 @@ import AST::Node::Declarations::{
     VariableDecl,
 }
 import AST::Node::Expressions::{
+    AssignOperatorExpr,
     CallExpr,
     FinalizeKind,
+    IfExpr,
     PackExpansionExpr,
     ParenExpr,
+    REMAKE_DEAD,
     SubscriptExpr,
     TypeCastExpr,
     UnaryOperatorExpr,
@@ -348,10 +354,10 @@ extend EmitIR {
             if dc.size() > 0 {
                 self._cg->out()->spell(n->callee->range, dc)
             } else {
-                var nx = self._raw_call_open(n->callee, fv)
+                var close = self._raw_call_open(n->callee, fv)
                 self.emit(n->callee)
-                if nx {
-                    self._cg->out()->spell(n->callee->range, ")")
+                if close.size() > 0 {
+                    self._cg->out()->spell(n->callee->range, close)
                 }
             }
 
@@ -564,13 +570,13 @@ extend EmitIR {
             && f->op_token.size() == 1
             && self._infix_operator(f->op_token[0].kind) {
             self._cg->out()->spell(n->range, "(")
-            self._arg(n->args[0], f->params[0], inst, f)
+            self._call_arg(n, n->args[0], f->params[0], inst, f, 0)
             self._cg->out()->spell(
                 n->range,
                 " " + self._cg->ctx->get_spelling(f->op_token[0]) + " ",
             )
 
-            self._arg(n->args[1], f->params[1], inst, f)
+            self._call_arg(n, n->args[1], f->params[1], inst, f, 1)
             self._cg->out()->spell(n->range, ")")
             return
         }
@@ -699,19 +705,20 @@ extend EmitIR {
                          self._written_list(n->callee),
                      )
 
-            // A generic method's thunk called in a generic body: no instance,
-            // nothing written, and a nullary call deduces nothing.
+            // A generic method called in a generic body: no instance. Every
+            // argument Sema deduced, ahead of a list that wrote only some,
+            // where C++ cannot find them (_spells_dep_args), and for a
+            // thunk's nullary call, which writes nothing and deduces nothing.
             if inst == &null
-                && wq.size() == 0
                 && f != &null
                 && f->generic_params.size() > 0
-                && n->args.size() == 0
-                && n->dep_args.size() == f->generic_params.size() {
+                && n->dep_args.size() == f->generic_params.size()
+                && (self._spells_dep_args(n, f, callee) || wq.size() == 0 && n->args.size() == 0) {
                 wq = self._spell.args_of(self._dep_list(n), callee)
             }
 
             if inst != &null && f != &null && f->generic_params.size() > 0 {
-                if unwrap!(n->qualifier)->is_dependent() {
+                if self._spell.names_dependent(n->qualifier) {
                     s += "template "
                 }
 
@@ -719,7 +726,7 @@ extend EmitIR {
             } else if wq.size() > 0 {
                 // `G<A>::f<B>()` in a generic body: no instance, so
                 // the written arguments.
-                if unwrap!(n->qualifier)->is_dependent() {
+                if self._spell.names_dependent(n->qualifier) {
                     s += "template "
                 }
 
@@ -760,7 +767,13 @@ extend EmitIR {
             var wa = self._written_targs(n->callee)
             var s  = self._spell.qual_name(callee)
             if wa.size() > 0 {
-                s += self._spell.args_str(wa, &null, &null, true)
+                s += self._spell.args_str(
+                    wa,
+                    &null,
+                    &null,
+                    true,
+                    Speller::pack_start(callee),
+                )
             }
 
             self._cg->out()->spell(n->callee->range, s)
@@ -826,6 +839,7 @@ extend EmitIR {
                              &null,
                              &null,
                              true,
+                             Speller::pack_start(callee),
                          ))
                          else => self._spell.args_of(wl, callee)
                 }
@@ -1804,23 +1818,29 @@ extend EmitIR {
     /// args_of), and where two differ, as a generic that holds an object of
     /// each does.
     prot fn _set_args(self, cell: *OverloadCell?, const wa: [*Type]) -> string {
-        var s = ""
+        var s    = ""
+        var from = wa.size()
         for var i: usize = 0; cell != &null && i < unwrap!(cell)->size(); ++i {
             var *f? = dyn_cast_if_present<FunctionDecl>(unwrap!(cell)->get(i))
             if f == &null || f->generic_params.size() == 0 {
                 continue
             }
 
+            var at = Speller::pack_start(f, true)
+            if at < from {
+                from = at
+            }
+
             // an extension's member takes the extension's arguments first
             var one = if (self._is_extension_member(f)) => ("") else => self._spell.args_of(wa, f)
             if one.size() == 0 || (s.size() > 0 && s != one) {
-                return self._spell.args_str(wa)
+                return self._spell.args_str(wa, &null, &null, false, from)
             }
 
             s = one
         }
 
-        return if (s.size() > 0) => (s) else => self._spell.args_str(wa)
+        return if (s.size() > 0) => (s) else => self._spell.args_str(wa, &null, &null, false, from)
     }
 
     /// The generic-argument list written on a callee's name: a bare name's,
@@ -1885,7 +1905,8 @@ extend EmitIR {
     }
 
     /// The generic arguments written on a plain callee (`f<A>` or
-    /// `ns::f<A>`), as canonicals in order; empty when none were written.
+    /// `ns::f<A>`), in order (Speller::written_arg); empty when none were
+    /// written.
     prot fn _written_targs(self, c: *Expr) -> [*Type] {
         var out: [*Type]
         var gl:  *FrozenList<ChainType::GenericArg>? = null
@@ -1911,7 +1932,7 @@ extend EmitIR {
                 )
             }
 
-            out.push(unwrap!(ga->ty->canonical))
+            out.push(Speller::written_arg(ga->ty))
         }
 
         return out
@@ -1953,12 +1974,16 @@ extend EmitIR {
     }
 
     /// A dependent call (no instance) of `f`, whose own `T` C++ cannot
-    /// deduce (Speller::call_names_own_args, array_not_deduced), with every argument of
-    /// `callee` deduced by Sema (CallExpr::dep_args): spelled from those.
+    /// deduce (Speller::call_names_own_args, array_not_deduced) or may have
+    /// taken a default C++ does not know (has_default_arg), with every
+    /// argument of `callee` deduced by Sema (CallExpr::dep_args): spelled
+    /// from those.
     priv fn _spells_dep_args(self, n: *CallExpr, f: *FunctionDecl?, callee: *Decl?) -> bool {
         if n->instance != &null
             || n->dep_args.size() == 0
-            || !(Speller::call_names_own_args(f) || Speller::array_not_deduced(f))
+            || !(Speller::call_names_own_args(f)
+                || Speller::array_not_deduced(f)
+                || Speller::has_default_arg(f))
             || Speller::template_params(callee).size() != n->dep_args.size() {
             return false
         }
@@ -2018,6 +2043,7 @@ extend EmitIR {
         // types (CallTyping), so only a written one converts.
         var pk         = usize::MAX
         var run: usize = 0
+        var lead: usize = if (params.size() > 0 && params[0]->is_self) => (1) else => 0
         for var i: usize = 0; i < params.size(); ++i {
             if param_is_type_pack(params[i]) {
                 pk = i
@@ -2044,7 +2070,23 @@ extend EmitIR {
             }
 
             if pk != usize::MAX && i >= pk && i < pk + run {
+                // a `const` pack's element is a reference; the others go out
+                // as rvalues already
+                var ro = self._rival_place(n, a, pk - lead)
+                    && params[pk]->mode == ParamMode::Value
+                    && !Speller::forwarding_pack(params[pk])
+                if ro {
+                    self._cg->out()->spell(
+                        a->range,
+                        "::" + LowerTargets::read_only() + "(",
+                    )
+                }
+
                 self._pack_arg(n, a, params[pk], inst, i - pk)
+                if ro {
+                    self._cg->out()->spell(a->range, ")")
+                }
+
                 continue
             }
 
@@ -2070,18 +2112,14 @@ extend EmitIR {
                 continue
             }
 
-            var c_alias = self._c_alias_spelling(f, p, a)
-            if c_alias.size() > 0 {
-                self._cg->out()->spell(
-                    a->range,
-                    "static_cast<" + c_alias + ">(",
-                )
-            }
-
-            self._arg(a, p, inst, f)
-            if c_alias.size() > 0 {
-                self._cg->out()->spell(a->range, ")")
-            }
+            self._call_arg(
+                n,
+                a,
+                p,
+                inst,
+                f,
+                if (pi >= lead) => (pi - lead) else => 0,
+            )
         }
 
         // A generator call written as its push form (Emit/Push.k): the loop
@@ -2180,6 +2218,111 @@ extend EmitIR {
         }
 
         return sp
+    }
+
+    /// Argument `a` of call `n`, at place `k` of its callee's parameters
+    /// without `self` (Expr::inout_rivals).
+    priv fn _call_arg(self,
+                      n:    *CallExpr,
+                      a:    *Expr,
+                      p:    *ParamDecl?,
+                      inst: *InstanceEntry?,
+                      f:    *FunctionDecl?,
+                      k:    usize) {
+        var open = self._c_alias_spelling(f, p, a)
+        if open.size() > 0 {
+            open = "static_cast<" + open + ">("
+        } else if self._rival_place(n, a, k) {
+            open = self._rival_open(f, p, a, inst)
+        }
+
+        if open.size() > 0 {
+            self._cg->out()->spell(a->range, open)
+        }
+
+        self._arg(a, p, inst, f)
+        if open.size() > 0 {
+            self._cg->out()->spell(a->range, ")")
+        }
+    }
+
+    /// Whether `a`, at place `k` of call `n`, may be a mutable lvalue to C++
+    /// where another overload takes an `@inout`. A conditional is one when its
+    /// arms are, whatever Sema calls it.
+    priv fn _rival_place(self, n: *CallExpr, a: *Expr, k: usize) -> bool {
+        return (n->inout_rivals & Expr::rival_bit(k)) != 0
+            && (a->is_lvalue() || isa_and_present<IfExpr>(strip_parens(a)))
+    }
+
+    /// What opens the cast around an unmarked argument where another overload
+    /// takes an `@inout`, or "". C++ knows no marker: for a mutable lvalue it
+    /// prefers a `T&` to a `const T&` and ties it with a `T`. For a parameter
+    /// that is a reference, a read-only view of the argument, whatever C++
+    /// type that has; for one by value, the parameter itself, built from the
+    /// argument as it stands (a copy constructor may take a mutable source).
+    /// `p` null: the instance picks the callee, and no one cast serves every
+    /// candidate. A `T&` with `T` deduced binds a view, as a `const` type.
+    priv fn _rival_open(self,
+                        f:    *FunctionDecl?,
+                        p:    *ParamDecl?,
+                        a:    *Expr,
+                        inst: *InstanceEntry?) -> string {
+        var view = "::" + LowerTargets::read_only() + "("
+        if f == &null || p == &null {
+            return ""
+        }
+
+        // a place that shares its bit (Expr::rival_bit), or a slice's elements
+        if p->mode != ParamMode::Value || p->is_pack {
+            return ""
+        }
+
+        var *t? = Speller::strip_ref(a->type_)
+        var *w? = Speller::strip_ref(p->type_)
+        if t == &null || w == &null || p->is_self || Speller::is_unit(w) {
+            return ""
+        }
+
+        var *ra? = runtime_array_of(w)
+        if ra != &null {
+            return "static_cast<" + self._spell.rta_view(unwrap!(ra), p->is_const, inst) + ">("
+        }
+
+        // the reference an imported winner takes was ranked as it is
+        var *c? = canon_unqual(unwrap!(p->type_)->canonical)
+        if isa_and_present<CXXRValueRefType>(c)
+            || isa_and_present<CXXLValueRefType>(c)
+            && !canon_has_const(cast<CXXLValueRefType>(unwrap!(c))->referee) {
+            return ""
+        }
+
+        // a `const` scalar is by value, but a `const x: T` is a reference at
+        // every T, whose address the callee may hand back
+        var bare   = self._generic_typed_param(unwrap!(p), f)
+        var scalar = isa<BuiltinType>(w) || isa<PointerType>(w)
+        if isa_and_present<CXXLValueRefType>(c)
+            || isa<FixedArrayType>(w)
+            || Speller::const_param(p) && (bare || !scalar) {
+            return view
+        }
+
+        // a C++ type known only by its text may have no name at the call
+        if t->kind == TypeKind::OpaqueFFIType || w->kind == TypeKind::OpaqueFFIType {
+            return ""
+        }
+
+        if bare || t == w {
+            return "static_cast<" + self._spell.type_specifier(t) + ">("
+        }
+
+        // converted on the way. In a generic body no text names `f`'s `T`,
+        // so the value has the argument's own type, which an array has none of
+        if w->is_dependent() && inst == &null {
+            return if (isa<FixedArrayType>(t)) => view
+                   else => "static_cast<" + self._spell.type_specifier(t) + ">("
+        }
+
+        return "static_cast<" + self._spell.type_specifier(p->type_, inst) + ">("
     }
 
     /// `a` is a `usize` / `isize` on a target where size_t / ptrdiff_t is
@@ -2292,6 +2435,13 @@ extend EmitIR {
             return
         }
 
+        // an `ffi "c"` function's runtime array: the argument is already the
+        // pointer its signature takes (RuntimeArrayLowering), no view
+        if ffi_runtime_array(f, p) != &null {
+            self.emit(a)
+            return
+        }
+
         // `&x` bound to an @inout parameter is the mode marker, not address-of.
         var *u? = dyn_cast<UnaryOperatorExpr>(a)
         if u != &null && u->is_mode_marker {
@@ -2373,11 +2523,12 @@ extend EmitIR {
     }
 
     /// An array place bound to a parameter typed by a generic parameter
-    /// (`const a: T`, `@inout a: T`, T an array): the parameter is a
-    /// reference to the array's record (Speller::type_specifier), so the
-    /// place is passed as its record, `*__kairo_arr_ptr(&a)`, whether it is
-    /// a raw array or a record already. A raw array would convert to a
-    /// temporary record, which `T&` cannot bind and `const T&` would copy.
+    /// (`const a: T`, `@inout a: T`, `@move a: T`, T an array): the
+    /// parameter is a reference to the array's record (Speller::
+    /// type_specifier), so the place is passed as its record,
+    /// `*__kairo_arr_ptr(&a)`, whether it is a raw array or a record already.
+    /// A raw array would convert to a temporary record, which `T&` cannot
+    /// bind and `const T&` or `T&&` would copy.
     /// True when it emitted.
     priv fn _array_record_arg(self, a: *Expr, p: *ParamDecl?, f: *FunctionDecl?) -> bool {
         // an imported C++ template deduces from the argument itself
@@ -2401,9 +2552,17 @@ extend EmitIR {
             return false
         }
 
+        // an lvalue does not bind the `T&&` of an @move parameter
+        var open = "("
+        if p->mode == ParamMode::Move {
+            open = "static_cast<" + self._spell.type_specifier(
+                Speller::strip_ref(x->type_),
+            ) + "&&>("
+        }
+
         self._cg->out()->spell(
             a->range,
-            "(*::" + LowerTargets::array_record_ptr() + "(&(",
+            open + "*::" + LowerTargets::array_record_ptr() + "(&(",
         )
 
         self.emit(x)
@@ -2456,7 +2615,9 @@ extend EmitIR {
     ///     parameter that is by value in C++ is that object already, so
     ///     its argument is unchanged; so is a move into a callee nothing
     ///     is known of, from a place that keeps its destructor
-    ///     (TypeCastExpr::kept).
+    ///     (TypeCastExpr::kept), the local a move was bound to ahead of
+    ///     the call, and a temporary built in the slot that holds it to
+    ///     the end of its statement.
     ///
     /// `p` null: a callee Sema bound to no declaration (a `fn` value, a
     /// call clang resolves per instance), `pt` its parameter type when
@@ -2525,7 +2686,9 @@ extend EmitIR {
 
         var moves = isa_and_present<CXXRValueRefType>(unwrap!(tc)->target->canonical)
 
-        var *vt? = unwrap!(tc)->operand->type_
+        // The operand is a `T&&` itself where it names the local a move was bound
+        // to; the value's type is under it.
+        var *vt? = Speller::strip_ref(unwrap!(tc)->operand->type_)
         var form = if (vt != &null) => (Speller::value_param_form(vt)) else => 0
         if form == 0 {
             if moves {
@@ -2565,6 +2728,17 @@ extend EmitIR {
         }
 
         if self._param_by_value(f, p) {
+            return false
+        }
+
+        // The parameter refers to what this move alone reads: the local a move
+        // was bound to ahead of the call, which is typed as that move is (`T&&`,
+        // SeqPlan::hoist_value) and holds what the moved place gave up; and a
+        // temporary in the slot that holds it to the end of its statement, which
+        // ends the arguments held so last made first.
+        if unwrap!(tc)->disarms == &null
+            && (self._names_bound_move(unwrap!(tc)->operand)
+                || self._fills_slot(unwrap!(tc)->operand)) {
             return false
         }
 
@@ -2631,26 +2805,9 @@ extend EmitIR {
             return false
         }
 
-        if f->abi == AbiKind::Virtual || f->abi == AbiKind::Override || f->overrides_virtual {
-            return false
-        }
-
-        if self._is_requirement(f) {
-            return false
-        }
-
-        var *body? = dyn_cast_if_present<FunctionDecl>(decl_pattern(f))
-
-        if body == &null {
-            body = f
-        }
-
-        if body->body_kind != FnBodyKind::Block && body->body_kind != FnBodyKind::Expr {
-            body = unsafe (body->definition() as *FunctionDecl?)
-        }
-
-        if body == &null
-            || body->body_kind != FnBodyKind::Block && body->body_kind != FnBodyKind::Expr {
+        var *body? = Speller::called_body(f)
+        var *bp?   = Speller::body_param(f, unwrap!(p))
+        if bp == &null || bp->owner == ParamOwner::Caller {
             return false
         }
 
@@ -2660,28 +2817,8 @@ extend EmitIR {
         // object compiles, called from a body no other object compiles.
         // Anywhere else the callee's file can change its body without this
         // object being compiled again.
-        if !fn_body_in_dependents(body) {
-            if self._cur_fn != &null && fn_body_in_dependents(self._cur_fn) {
-                return false
-            }
-
-            if Speller::fid_of(body) != self._owning_fid() {
-                return false
-            }
-        }
-
-        var at = usize::MAX
-        for var i: usize = 0; i < f->params.size(); ++i {
-            if f->params[i] == p {
-                at = i
-            }
-        }
-
-        if at == usize::MAX || at >= body->params.size() || is_null_addr(body->params[at]) {
-            return false
-        }
-
-        return body->params[at]->owner != ParamOwner::Caller
+        return fn_body_in_dependents(body)
+            || !fn_body_in_dependents(self._cur_fn) && Speller::fid_of(body) == self._owning_fid()
     }
 
     /// `e` names a local or a by-value parameter of the function being
@@ -2713,6 +2850,52 @@ extend EmitIR {
         return q != &null && q->mode == ParamMode::Value && !q->is_self && !q->is_const
     }
 
+    /// `e` names a local typed `T&&`: one a lowering bound a move to.
+    priv fn _names_bound_move(self, e: *Expr?) -> bool {
+        var *ni? = dyn_cast_if_present<NamedIdentExpr>(strip_parens(e))
+        return ni != &null
+            && ni->type_ != &null
+            && isa_and_present<CXXRValueRefType>(unwrap!(ni->type_)->canonical)
+    }
+
+    /// `e` is a temporary in the slot that holds it to the end of its
+    /// statement: built here, `x = value` or `*(p = &(x = value))`
+    /// (SequenceLowering::slot_of), or ahead of the call, `x` (held_local). Or
+    /// it is in the local that holds it to the end of the block or the `for`
+    /// loop which reads what the call left (VariableDecl::lent).
+    priv fn _fills_slot(self, e: *Expr?) -> bool {
+        var *x?   = strip_parens(e)
+        var *out? = dyn_cast_if_present<UnaryOperatorExpr>(x)
+        var *note? = dyn_cast_if_present<AssignOperatorExpr>(
+            if (out != &null) => (strip_parens(out->operand)) else => &null,
+        )
+
+        var *at? = dyn_cast_if_present<UnaryOperatorExpr>(
+            if (note != &null) => (strip_parens(note->rhs)) else => &null,
+        )
+
+        var *made? = dyn_cast_if_present<AssignOperatorExpr>(
+            if (at != &null) => (strip_parens(at->operand)) else => x,
+        )
+
+        if made != &null && made->remake != REMAKE_DEAD {
+            return false
+        }
+
+        var *ni? = dyn_cast_if_present<NamedIdentExpr>(
+            strip_parens(if (made != &null) => (made->lhs) else => x),
+        )
+
+        var *v? = if (ni != &null) => (dyn_cast_if_present<VariableDecl>(
+                      ni->resolved_decl,
+                  ))
+                  else => &null
+        return v != &null
+            && (v->starts_empty || v->lent)
+            && self._names_own_storage(ni)
+            && LowerTargets::holds_operand(self._local_name(v))
+    }
+
     /// The `fn` type of a callee that is a VALUE, not a function: one whose
     /// decl (if any) is not a function or a type and whose canonical is a
     /// `fn(...)`. Null otherwise.
@@ -2734,21 +2917,44 @@ extend EmitIR {
         return cast<FunctionPointerType>(t)
     }
 
-    /// Opens the noexcept cast of `c`, the raw `unsafe fn` a call goes
-    /// through; true when the caller closes it. An optimized build makes a
-    /// plain call: what is behind an `unsafe fn` must not throw, and a throw
-    /// is undefined behavior, as a false `@assume` is. An unoptimized one
-    /// keeps C++'s own call of a pointer that may throw, an invoke whose
-    /// landing pad terminates. So does a body a constant expression may run,
-    /// since a reinterpret_cast is no constant; -funwind lets the throw
-    /// through.
-    priv fn _raw_call_open(self, c: *Expr, f: *FunctionPointerType) -> bool {
-        if !f->is_raw
-            || f->is_unprototyped
-            || self._cg->opts.raw_calls_trap_unwind
-            || self._cg->opts.unwind
-            || self._in_eval() {
-            return false
+    /// Opens the cast of `c`, the raw `unsafe fn` a call goes through, to
+    /// the pointer the call is made through, and returns what closes it, ""
+    /// where the call is a plain one.
+    /// A pointer that may unwind is called as it is, an invoke at every
+    /// level. Two are not:
+    ///
+    /// - An `@unwind(never)` one, unoptimized, is called as one that may
+    ///   throw, so the call has a landing pad: an exception terminates in a
+    ///   `noexcept` frame and is caught by a C++ arm of an enclosing `try`.
+    ///   Optimized, a throw is undefined behavior, as a false `@assume` is.
+    /// - A field of a C record (`ops.act(x)`, `ops.table[i](x)`), optimized,
+    ///   is called as a `noexcept` one: the declaration read here is C's, and
+    ///   a C function does not throw. The field's value kept in a variable
+    ///   is any other pointer.
+    ///
+    /// Neither in a body a constant expression may run, since a
+    /// reinterpret_cast is no constant, nor under -funwind, which lets the
+    /// throw through.
+    ///
+    /// A pointer C calls by a signature of its own is called by Kairo's
+    /// (Speller::c_fn), but one a header declares has the header's types.
+    priv fn _raw_call_open(self, c: *Expr, f: *FunctionPointerType) -> string {
+        var as_is = self._cg->opts.unwind || self._in_eval()
+        var trap  = self._cg->opts.raw_calls_trap_unwind
+        if !decl_is_imported(self._read_decl(c)) {
+            var cfn = self._spell.c_fn(f, trap && !as_is)
+            if cfn.size() > 0 {
+                self._cg->out()->spell(c->range, cfn + "{")
+                return "}"
+            }
+        }
+
+        if !f->is_raw || f->is_unprototyped || as_is {
+            return ""
+        }
+
+        if trap != f->is_noexcept || !trap && !self._c_field(c) {
+            return ""
         }
 
         // A convention is no part of a mangled name, so two instances of
@@ -2757,12 +2963,29 @@ extend EmitIR {
             c->range,
             if (f->call_conv != 0) => ("reinterpret_cast<" + self._spell.raw_fn_type(
                 f,
-                " noexcept",
+                if (trap) => ("") else => " noexcept",
             ) + ">(")
             else => "::" + LowerTargets::raw_call() + "(",
         )
 
-        return true
+        return ")"
+    }
+
+    /// `c` reads a field of an imported record with C linkage, or an element
+    /// of one.
+    priv fn _c_field(self, c: *Expr) -> bool {
+        var *fd? = dyn_cast_if_present<FieldDecl>(self._read_decl(c))
+        return decl_is_c_record(Speller::member_owner(fd))
+    }
+
+    /// The declaration of the place `c` reads, or reads an element of.
+    priv fn _read_decl(self, c: *Expr) -> *Decl? {
+        var *x? = strip_unsafe(c)
+        while x != &null && isa<SubscriptExpr>(x) {
+            x = strip_unsafe(cast<SubscriptExpr>(x)->base)
+        }
+
+        return self._field_of(x)
     }
 
     /// True when `f` is `fn(...) -> !`.

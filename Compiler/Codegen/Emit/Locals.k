@@ -30,6 +30,7 @@ import AST::DeclFacts::{
     decl_name_tok,
     decl_pattern,
 }
+import AST::ExprFacts::strip_parens
 import AST::Kind::DeclKind::{
     DeclKind,
     to_string,
@@ -128,11 +129,13 @@ import Token::TokenKind::TokenKind
 /// (Expressions::raw_ordered) among the expressions of one statement, in
 /// the order met: each such initializer that is neither a part of another
 /// one (a field value or an array element, built where its part is) nor a
-/// local's initializer. A block, a statement expression and a closure hold
-/// statements of their own, which EmitIR::emit scans as it writes them, so
-/// the walk stays out of them.
+/// local's initializer. `placed` holds those of them that an assignment
+/// builds in storage a lowering declared (_remake), which need flags only. A
+/// block, a statement expression and a closure hold statements of their own,
+/// which EmitIR::emit scans as it writes them, so the walk stays out of them.
 pub class RawTempScan derives RecursiveASTVisitor<RawTempScan> {
     pub var  roots:  [*Expr]
+    pub var  placed: [*Expr]
     priv var _parts: [*Expr]
 
     fn RawTempScan(self) { }
@@ -196,6 +199,14 @@ pub class RawTempScan derives RecursiveASTVisitor<RawTempScan> {
         return true
     }
 
+    fn visit_assign_operator_expr(self, n: *AssignOperatorExpr) -> bool {
+        if n->remake != 0 && raw_ordered(strip_parens(n->rhs)) {
+            self.placed.push(unwrap!(strip_parens(n->rhs)))
+        }
+
+        return true
+    }
+
     fn visit_variable_decl(self, n: *VariableDecl) -> bool {
         if raw_ordered(n->init) {
             self._own(n->init)
@@ -223,12 +234,14 @@ extend EmitIR {
     /// ahead of it: `::__kairo_ur<T> __k_rtK; bool __k_rtK_b[N];`. The
     /// storage has no hook: the hold ends the object (_raw_temp). The flags
     /// need no initializer: each is set before the guard that reads it is
-    /// made (_raw_guard). A
-    /// temporary under a nested statement that is no block (an `else if`,
-    /// a labeled loop) is declared ahead of the outermost one, where a
-    /// declaration can stand; the nested one finds it declared. Returns
-    /// the rows declared, which EmitIR::emit drops once `s` is written.
-    prot fn _raw_temps(self, s: *Stmt) -> [u64] {
+    /// made (_raw_guard). One an assignment builds in storage that stands
+    /// already has its flags declared here, and nothing else. A temporary
+    /// under a nested statement that is no block (an `else if`, a labeled
+    /// loop) is declared ahead of the outermost one, where a declaration can
+    /// stand; the nested one finds it declared. With `block`, a `{` comes
+    /// ahead of the first. Returns the rows declared, which EmitIR::emit
+    /// drops, and closes the block, once `s` is written.
+    prot fn _raw_temps(self, s: *Stmt, block: bool) -> [u64] {
         var rows: [u64]
         var scan        = RawTempScan()
         scan.dispatch_stmt(s)
@@ -238,17 +251,28 @@ extend EmitIR {
                 continue
             }
 
+            if block && rows.is_empty() {
+                self._cg->out()->spell(s->range, "{")
+            }
+
             rows.push(e as usize as u64)
 
             var store = LowerTargets::raw_temp_store(self._rt_store.size())
             var k     = self._raw_flag_count(e) + 1
             self._rt_row[e as usize as u64] = self._rt_store.size() as u64
             self._rt_store.push(store.copy())
+            if !(e in scan.placed) {
+                self._cg->out()->spell(
+                    e->range,
+                    "::" + LowerTargets::union_local_raw() + "<" + self._spell._type(
+                        e->type_,
+                    ) + "> " + store + "; ",
+                )
+            }
+
             self._cg->out()->spell(
                 e->range,
-                "::" + LowerTargets::union_local_raw() + "<" + self._spell._type(
-                    e->type_,
-                ) + "> " + store + "; bool " + store + "_b[" + f"{k}" + "];",
+                "bool " + store + "_b[" + f"{k}" + "];",
             )
         }
 
@@ -368,11 +392,14 @@ extend EmitIR {
         // has storage and a hook of its own beside the binding it hides.
         var nm    = self._local_name(n)
         var store = LowerTargets::union_local_store(nm)
-        // Built field by field, the storage starts with no object in it
+        // Built field by field, or a temporary a lowering holds, the storage
+        // starts with no object in it and its bytes unwritten
         // (union_local_raw): the same members, so nothing else changes.
-        var ul = "::" + (if (raw) => (LowerTargets::union_local_raw())
+        var held = n->starts_empty && nm.starts_with(LowerTargets::reserved_prefix())
+        var bare = raw || held
+        var ul = "::" + (if (bare) => (LowerTargets::union_local_raw())
                          else => LowerTargets::union_local()) + "<" + ty + ">"
-        var fl = if (raw) => (LowerTargets::union_local_raw_flagged())
+        var fl = if (bare) => (LowerTargets::union_local_raw_flagged())
                  else => LowerTargets::union_local_flagged()
         var st = if (m == LocalDtor::Flagged) => ("::" + fl + "<" + ty + ">") else => ul
         var at = n->name.range
@@ -407,7 +434,8 @@ extend EmitIR {
 
             self._cg->out()->spell(
                 at,
-                st.copy() + " " + store + "{{." + LowerTargets::union_local_none() + " = 0}, false}",
+                if (held) => (st.copy() + " " + store + "; " + store + ".live = false")
+                else => st.copy() + " " + store + "{{." + LowerTargets::union_local_none() + " = 0}, false}",
             )
         } else {
             self._cg->out()->spell(at, st.copy() + " " + store + "{")
@@ -455,12 +483,82 @@ extend EmitIR {
             )
         }
 
+        self._ul_add(n, store, obj)
+        return true
+    }
+
+    /// Every use of `n` is spelled `obj`, in the storage `store` (_ul_use).
+    priv fn _ul_add(self, n: *VariableDecl, store: string, obj: string) {
         self._ul_row[n as usize as u64] = self._ul_decl.size() as u64
         self._ul_decl.push(n)
         self._ul_store.push(store)
         self._ul_obj.push(obj)
         self._ul_ends.push(0)
-        return true
+    }
+
+    /// How many statements of `b`, from the first, declare storage that
+    /// starts empty.
+    prot fn _opening(self, b: *CompoundStmt) -> usize {
+        var k: usize = 0
+        while k < b->body.size() {
+            var *ds? = dyn_cast<DeclStmt>(b->body[k])
+            var *v? = if (ds != &null) => (dyn_cast_if_present<VariableDecl>(
+                          ds->decl,
+                      ))
+                      else => &null
+            if v == &null || !v->starts_empty {
+                break
+            }
+
+            k += 1
+        }
+
+        return k
+    }
+
+    /// The head of `se` (StmtExpr::outlives), whose first `lead` statements
+    /// declare the storage of its temporaries. The storage is one temporary
+    /// of the expression around the block, passed to a lambda that is the
+    /// block, so C++ ends it with that expression:
+    ///
+    ///   [&](::__kairo_uo<A, B>&& __k_o) -> T { auto& __k_s_x = __k_o.s;
+    ///       auto& __k_s_y = __k_o.r.s; ...; return v; }(::__kairo_uo<A, B>())
+    ///
+    /// Written up to the block's own first statement; returned is the
+    /// argument.
+    prot fn _outliving(self, se: *StmtExpr, lead: usize) -> string {
+        var *b    = se->body
+        var store = LowerTargets::union_local_outer_param()
+        var args  = ""
+        var binds = ""
+        for var i: usize = 0; i < lead; ++i {
+            var *v = cast<VariableDecl>(cast<DeclStmt>(b->body[i])->decl)
+            var nm = LowerTargets::union_local_store(self._local_name(v))
+            args += (if (i > 0) => (", ") else => "") + self._spell._type(
+                v->type_,
+            )
+
+            binds += "auto& " + nm + " = " + store + ".s; "
+            store += ".r"
+            self._ul_add(
+                v,
+                nm.copy(),
+                nm + ".s." + LowerTargets::union_local_obj(),
+            )
+        }
+
+        var given = "::" + LowerTargets::union_local_outer() + "<" + args + ">"
+        self._cg->out()->spell(
+            se->range,
+            LowerTargets::closure_head(
+                if (self._ns_init) => ("[]") else => "[&]",
+                given.copy() + "&& " + LowerTargets::union_local_outer_param(),
+                self._cg->opts.unwind,
+                self._spell.value_decl(se->type_, ""),
+            ) + binds,
+        )
+
+        return given + "()"
     }
 
     /// The destruction of what is left of `n` once its moved parts are
@@ -832,10 +930,48 @@ extend EmitIR {
             s += st.copy() + "." + LowerTargets::union_local_kill() + "(), "
         }
 
-        s += "::new (static_cast<void*>(&" + obj + "), ::" + LowerTargets::union_local_place() + "{}) decltype(" + obj + ")("
-        self._cg->out()->spell(n->range, s)
-        self._value(n->rhs, n->lhs->type_)
-        var t = ")"
+        var *raw? = strip_parens(n->rhs)
+        var *il?  = dyn_cast<InitListExpr>(n->rhs)
+        var t     = ")"
+        var place = "::new (static_cast<void*>(&" + obj + "), ::" + LowerTargets::union_local_place() + "{}) "
+        if raw != &null && il == &null && raw_ordered(raw) {
+            // no prvalue has its fields run in the order written: each is
+            // built in the storage, under the flags _raw_temps declared
+            var it = self._rt_row.find(raw as usize as u64)
+            if it == self._rt_row.end() {
+                self._ice(
+                    n->range,
+                    "EmitIR: an initializer built in the order written is assigned to storage with no flags declared for it; _raw_temps scans each statement for one",
+                )
+            }
+
+            self._cg->out()->spell(n->range, s)
+            self._raw_build(
+                unwrap!(raw),
+                obj,
+                self._rt_store[it->second as usize].copy() + "_b",
+            )
+
+            t = "void()"
+        } else if il != &null && isa_and_present<FixedArrayType>(canon_unqual(n->lhs->type_)) {
+            // no cast builds an array, and an array `new` may ask for more
+            // than its elements: the storage's own union, built around it
+            self._cg->out()->spell(
+                n->range,
+                s + place + "::" + LowerTargets::union_local() + "<decltype(" + obj + ")>{",
+            )
+
+            self._init_list(unwrap!(il), true)
+            t = "}"
+        } else {
+            self._cg->out()->spell(
+                n->range,
+                s + place + "decltype(" + obj + ")(",
+            )
+
+            self._value(n->rhs, n->lhs->type_)
+        }
+
         if self._ul_decl[r]->dtor_mode == LocalDtor::Flagged {
             t += ", " + st + ".live = true"
         }
@@ -994,7 +1130,7 @@ extend EmitIR {
             return
         }
 
-        if n->dtor_mode != LocalDtor::Scope && self._union_local_decl(n, self._in_for_init) {
+        if n->dtor_mode != LocalDtor::Scope && self._union_local_decl(n, self._for_init == n) {
             return
         }
 

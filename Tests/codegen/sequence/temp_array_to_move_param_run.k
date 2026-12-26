@@ -133,6 +133,8 @@ fn literals() -> i32 {
     r += ck("n3 p3 n4 ~2 ~1 ", x, 7, "literal in a block")
     x = put([D(1); 2], n(3)) + n(4)
     r += ck("n3 p3 n4 ~1 ~1 ", x, 7, "repeat in a block")
+    x = put(k: n(3), v: [D(1); 2]) + n(4)
+    r += ck("n3 p3 n4 ~1 ~1 ", x, 7, "repeat, arguments out of order")
     x = put([n(1), 2], n(3)) + n(4)
     r += ck("n1 n3 p3 n4 ", x, 7, "ints in a block")
     x = put([n(1); 2], n(3)) + n(4)

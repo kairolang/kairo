@@ -1167,6 +1167,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
         )
 
         // The local is this expansion's own: its value moves out.
+        vd->handed_on = true
         var *mv = TypeCastExpr::create(
             self.ctx,
             e->range,

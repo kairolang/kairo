@@ -346,9 +346,11 @@ fn <N: type> io_ffi(ar: *ASTArchive, n: *N) {
         ar->sema_false(n->ffi_explicit, "FFILinkage::ffi_explicit")
         ar->sema_false(n->ffi_noexcept, "FFILinkage::ffi_noexcept")
         ar->sema_false(n->ffi_header_twin, "FFILinkage::ffi_header_twin")
+        ar->sema_false(n->ffi_c_unspecified, "FFILinkage::ffi_c_unspecified")
         ar->sema_false(n->ffi_deleted, "FFILinkage::ffi_deleted")
         ar->sema_false(n->ffi_defined, "FFILinkage::ffi_defined")
         ar->sema_false(n->ffi_constexpr, "FFILinkage::ffi_constexpr")
+        ar->sema_false(n->ffi_first_use, "FFILinkage::ffi_first_use")
         ar->sema_false(n->ffi_virtual, "FFILinkage::ffi_virtual")
         ar->sema_false(n->ffi_pure_virtual, "FFILinkage::ffi_pure_virtual")
         ar->sema_false(n->ffi_static_member, "FFILinkage::ffi_static_member")
@@ -362,6 +364,7 @@ fn <N: type> io_ffi(ar: *ASTArchive, n: *N) {
         ar->sema_false(n->layout.known, "FFILinkage::layout")
         ar->sema_false(n->ffi_is_union, "FFILinkage::ffi_is_union")
         ar->sema_false(n->ffi_is_final, "FFILinkage::ffi_is_final")
+        ar->sema_false(n->ffi_c_record, "FFILinkage::ffi_c_record")
         ar->sema_zero(
             n->ffi_tag_keyword.size() as u64,
             "FFILinkage::ffi_tag_keyword",
@@ -427,6 +430,7 @@ fn io_param_decl(ar: *ASTArchive, n: *Declarations::ParamDecl) {
         ar->sema_false(n->cxx_float_alias, "ParamDecl::cxx_float_alias")
         ar->sema_false(n->cxx_alias_ptr, "ParamDecl::cxx_alias_ptr")
         ar->sema_none<Decl>(n->default_thunk, "ParamDecl::default_thunk")
+        ar->sema_none<Decl>(n->length_fn, "ParamDecl::length_fn")
         ar->sema_false(n->default_thunk_home, "ParamDecl::default_thunk_home")
         ar->sema_false(
             n->default_thunk_placed,
@@ -434,6 +438,7 @@ fn io_param_decl(ar: *ASTArchive, n: *Declarations::ParamDecl) {
         )
 
         ar->sema_false(n->no_backend_default, "ParamDecl::no_backend_default")
+        ar->sema_false(n->default_view.is_valid(), "ParamDecl::default_view")
 
         ar->sema_none<Type>(n->pack_type, "ParamDecl::pack_type")
         ar->sema_false(n->inferred_const, "ParamDecl::inferred_const")
@@ -593,6 +598,7 @@ fn io_function_decl(ar: *ASTArchive, n: *Declarations::FunctionDecl) {
 
         ar->sema_zero(n->purity_proof as u64, "FunctionDecl::purity_proof")
         ar->sema_false(n->speculatable, "FunctionDecl::speculatable")
+        ar->sema_false(n->purity_withheld, "FunctionDecl::purity_withheld")
 
         ar->sema_is(
             n->adt_role == Declarations::AdtRole::None,
@@ -636,6 +642,8 @@ fn io_variable_decl(ar: *ASTArchive, n: *Declarations::VariableDecl) {
         ar->sema_false(n->place_ref, "VariableDecl::place_ref")
         ar->sema_false(n->auto_copy, "VariableDecl::auto_copy")
         ar->sema_false(n->snap_inst, "VariableDecl::snap_inst")
+        ar->sema_false(n->handed_on, "VariableDecl::handed_on")
+        ar->sema_false(n->lent, "VariableDecl::lent")
         ar->sema_false(n->header_scope, "VariableDecl::header_scope")
         ar->sema_false(n->gen_iter, "VariableDecl::gen_iter")
         ar->sema_false(n->starts_empty, "VariableDecl::starts_empty")
@@ -643,6 +651,8 @@ fn io_variable_decl(ar: *ASTArchive, n: *Declarations::VariableDecl) {
         ar->sema_false(n->borrows, "VariableDecl::borrows")
         ar->sema_false(n->borrow_inst, "VariableDecl::borrow_inst")
         ar->sema_false(n->moves_payload, "VariableDecl::moves_payload")
+        ar->sema_false(n->address_kept, "VariableDecl::address_kept")
+        ar->sema_false(n->loaded, "VariableDecl::loaded")
         ar->sema_zero(n->rebind as u64, "VariableDecl::rebind")
         ar->sema_zero(n->fold_pin as u64, "VariableDecl::fold_pin")
         ar->sema_false(n->fold_pin_neg, "VariableDecl::fold_pin_neg")
@@ -675,6 +685,7 @@ fn io_field_decl(ar: *ASTArchive, n: *Declarations::FieldDecl) {
             "FieldDecl::cxx_alias_spellings",
         )
 
+        ar->sema_zero(n->cxx_unnamed.size() as u64, "FieldDecl::cxx_unnamed")
         ar->sema_false(n->is_anonymous_union, "FieldDecl::is_anonymous_union")
         ar->sema_false(n->zst_offset_known, "FieldDecl::zst_offset_known")
         ar->sema_zero(n->zst_offset, "FieldDecl::zst_offset")
@@ -728,6 +739,7 @@ fn io_struct_decl(ar: *ASTArchive, n: *Declarations::StructDecl) {
             "StructDecl::implicit_transfer",
         )
 
+        ar->sema_false(n->own_copy, "StructDecl::own_copy")
         ar->sema_zero(n->tuple_arity as u64, "StructDecl::tuple_arity")
         ar->sema_false(n->is_null_type, "StructDecl::is_null_type")
         ar->sema_zero(n->stored.size() as u64, "StructDecl::stored")
@@ -768,8 +780,10 @@ fn io_class_decl(ar: *ASTArchive, n: *Declarations::ClassDecl) {
             "ClassDecl::destructive",
         )
 
+        ar->sema_false(n->own_copy, "ClassDecl::own_copy")
         ar->sema_zero(n->ffi_usings.size() as u64, "ClassDecl::ffi_usings")
         ar->sema_false(n->formats_self, "ClassDecl::formats_self")
+        ar->sema_false(n->cxx_structural, "ClassDecl::cxx_structural")
         ar->sema_false(n->pack_vptr, "ClassDecl::pack_vptr")
         ar->sema_zero(n->stored.size() as u64, "ClassDecl::stored")
         ar->sema_zero(n->order_state as u64, "ClassDecl::order_state")

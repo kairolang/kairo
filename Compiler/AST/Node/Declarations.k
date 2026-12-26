@@ -296,13 +296,14 @@ pub enum AdtRole derives u8 {
     // of the four constructors, so none is `explicit`. Kept last:
     // adt_role_is_nullable is the range from NullDefault on.
     NullDefault, ///< `Null()`: null.
-    NullFrom,  ///< `Null(null_t)`: null. Its one parameter carries null_t's type.
+    NullFrom, ///< `Null(null_t)`: null. Its one parameter carries null_t's type.
     ValueCopy, ///< `Null(const T&)`: present, the payload copied in place.
     ValueMove, ///< `Null(T&&)`: present, the payload moved in place.
-    IsNull,    ///< `bool is_null() const`.
-    ValueRef,  ///< `T& __value()`, UNCHECKED: the desugars call it only where non-null is proven.
+    IsNull, ///< `bool is_null() const`.
+    ValueRef, ///< `T& __value()`, UNCHECKED: the desugars call it only where non-null is proven.
     ValueCref, ///< `const T& __value() const`, the same.
-    Equal,     ///< `operator==`, when T has one: null == null, null != a value. C++20 derives `!=`.
+    Equal, ///< `operator==`, when T has one: null == null, null != a value. C++20 derives `!=`.
+    ValueAssign, ///< `__kairo_assign_temp(T&&)`: ends what is held, then moves the argument in.
 }
 
 /// How an ADT variant with a payload is constructed in C++
@@ -329,6 +330,15 @@ pub enum AdtCtorForm derives u8 {
 /// InterfaceEmitter renders apart from every other ADT member.
 pub fn adt_role_is_nullable(r: AdtRole) -> bool {
     return (r as u8) >= (AdtRole::NullDefault as u8)
+}
+
+/// `r` only reads the value it is called on and allocates nothing: whether a
+/// nullable is null, its payload, or the variant an ADT holds.
+pub fn adt_role_only_reads(r: AdtRole) -> bool {
+    return r == AdtRole::IsNull
+        || r == AdtRole::ValueRef
+        || r == AdtRole::ValueCref
+        || r == AdtRole::Which
 }
 
 /// Which of the three forms of an ADT special member a role function is
@@ -574,6 +584,18 @@ pub class ParamDecl derives Decl {
     /// parameter before one without. A call Kairo types fills it anyway.
     pub var no_backend_default: bool = false
 
+    /// A runtime array of an `ffi "c"` function, which crosses with no length
+    /// (ffi_runtime_array): the function that gives the length its extent
+    /// says, written beside this parameter's own function. One writer,
+    /// RuntimeArrayLowering, at the first need from any file.
+    pub var length_fn: *Decl? = null
+
+    /// The default's range when it is a view of a temporary it makes, else
+    /// invalid. A call judged after default_val has moved into its function
+    /// reads this. One writer, GeneratorEscapeCheck, on every link of the
+    /// redeclaration chain.
+    pub var default_view: SourceRange = SourceRange::invalid()
+
     /// is_pack only: the parameter's C++ type, `Slice<E>` by value, E being
     /// the canonical `type_` names. Stamped by CallLowering when it visits
     /// the function (or first lowers a call to it); read by Speller and
@@ -629,6 +651,8 @@ pub class ParamDecl derives Decl {
         node->cxx_alias_ptr   = false
         node->keyword_only    = false
         node->default_thunk   = &null
+        node->length_fn       = &null
+        node->default_view    = SourceRange::invalid()
         node->pack_type       = &null
         return unsafe (node as *ParamDecl)
     }
@@ -651,6 +675,8 @@ pub class ParamDecl derives Decl {
         node->cxx_alias_ptr   = false
         node->keyword_only    = false
         node->default_thunk   = &null
+        node->length_fn       = &null
+        node->default_view    = SourceRange::invalid()
         node->pack_type       = &null
         return unsafe (node as *ParamDecl)
     }
@@ -670,6 +696,8 @@ pub class ParamDecl derives Decl {
         node->cxx_alias_ptr   = false
         node->keyword_only    = false
         node->default_thunk   = &null
+        node->length_fn       = &null
+        node->default_view    = SourceRange::invalid()
         node->pack_type       = &null
         return unsafe (node as *ParamDecl)
     }
@@ -997,6 +1025,7 @@ pub class FunctionDecl
     /// TU's Sema; readers: Speller::fn_attrs, ParamPassInference (an
     /// inferred-const function keeps its by-value parameters), and the
     /// callers' own inference (a callee counts as a promise once decided).
+    /// Every reader that acts on the emitted code asks Speller::may_mark first.
     pub var inferred_purity: u8 = 0
     /// Whether the function is proven to return, and without a crash, as a
     /// PurityProof.
@@ -1016,6 +1045,11 @@ pub class FunctionDecl
     /// FnPurityCheck::settle, on every link of the chain, in the defining
     /// TU's Sema; readers: EmitIR and the callers' own verdict.
     pub var speculatable: bool = false
+    /// The check accepts the function's promise, written or inferred, and the
+    /// emitted code may not rely on it: something the body does, or a callee's
+    /// does, is not certain (FnPurityCheck, "What is known"). Writer:
+    /// FnPurityCheck::settle, on every link of the chain.
+    pub var purity_withheld: bool = false
     /// A function EnumLayoutLowering minted for an ADT's layout record, or
     /// None. It has no Kairo body and never a requires_clause: InterfaceEmitter
     /// writes its C++ from adt_role and adt_form, constraints included.
@@ -1055,10 +1089,11 @@ pub class FunctionDecl
     /// What the function does with each argument past a call, the rows of
     /// ParamEscapes (Sema/Check/ParamEscape.k), one byte per parameter, for
     /// a function of at most 8 parameters. Shared by every TU that calls
-    /// it, once the function's own TU has finished Sema. escape_state is 0
-    /// until then, 1 while the one thread that claimed it writes the rows,
-    /// 2 after; both are read and written only by ParamEscapes, through the
-    /// atomic builtins.
+    /// it: written when the function's own TU is checked, else by the first
+    /// caller after that TU has finished Sema. escape_state is 0 until then,
+    /// 1 while the one thread that claimed it writes the rows, 2 after, or 3
+    /// when the string it returns holds bytes of its own; both are read and
+    /// written only by ParamEscapes, through the atomic builtins.
     pub var escape_rows:  u64 = 0
     pub var escape_state: u8  = 0
 
@@ -1108,6 +1143,7 @@ pub class FunctionDecl
         node->inferred_purity         = PurityLevel::None as u8
         node->purity_proof            = PurityProof::Unproven as u8
         node->speculatable            = false
+        node->purity_withheld         = false
         return unsafe (node as *FunctionDecl)
     }
 
@@ -1161,6 +1197,7 @@ pub class FunctionDecl
         node->inferred_purity         = PurityLevel::None as u8
         node->purity_proof            = PurityProof::Unproven as u8
         node->speculatable            = false
+        node->purity_withheld         = false
         return unsafe (node as *FunctionDecl)
     }
 
@@ -1184,6 +1221,16 @@ pub class FunctionDecl
         return (self.modifiers & FnModifier::IsUnsafe) != FnModifier::None
     }
 
+    /// Does the check let a mark (the C++ attribute, the speculatable value)
+    /// rest on the function's verdict? Whether the emitted code carries one is
+    /// Speller::may_mark's to say. By-value record parameters follow
+    /// the verdict itself (ParamPassInference).
+    /// Asked of both links whose verdicts the marks are read from.
+    pub fn emits_purity(self) -> bool {
+        var unsafe *c = self.canonical_decl()
+        return !self.purity_withheld && (c == &null || !c->purity_withheld)
+    }
+
     pub fn is_eval(self) -> bool {
         return (self.modifiers & FnModifier::IsEval) != FnModifier::None
     }
@@ -1200,7 +1247,7 @@ pub class FunctionDecl
         return !self.panic_set.is_empty()
     }
 
-    fn is_final(self) -> bool {
+    pub fn is_final(self) -> bool {
         return (self.modifiers & FnModifier::IsFinal) != FnModifier::None
     }
 
@@ -1317,6 +1364,16 @@ pub class VariableDecl derives Decl, FFILinkage<VariableDecl>, HeapOwner {
     /// copy the type does not have. EmitIR declares it through
     /// LowerTargets::binder_type. Never written by the user.
     pub var snap_inst: bool = false
+    /// The hidden local of an operand whose value a by-value parameter, a field
+    /// or an element takes over (SeqPlan::passed), or an expansion moves out.
+    /// What is left in it ends with the block that declares it, where the call
+    /// ends its parameters: nothing after the call can point into it. Never
+    /// written by the user.
+    pub var handed_on: bool = false
+    /// The hidden local of an operand that a call's parameter only refers to
+    /// (SeqPlan::passed): the call's result may point into it, so the argument
+    /// is this object and none of the call's own. Never written by the user.
+    pub var lent: bool = false
     /// A hidden local that takes the header expression of a `for` loop,
     /// declared in the loop's own block (IterLowering): the temporaries of
     /// its initializer live until that block ends. SequenceLowering reads
@@ -1372,6 +1429,14 @@ pub class VariableDecl derives Decl, FFILinkage<VariableDecl>, HeapOwner {
     /// this, and MatchLowering then declares the binder `T&` to its
     /// occurrence: each transfer of it moves the payload out where it is.
     pub var moves_payload: bool = false
+    /// A call may keep the address of this variable, or hand it back
+    /// (GeneratorEscapeCheck): a `case const v` then stays a reference to the
+    /// payload, since a copy would die with its arm (MatchLowering).
+    pub var address_kept: bool = false
+    /// A `case`, `for` or destructuring binder over an atomic place: it holds
+    /// the value one read gave, in a local of its own, and never names the place.
+    /// Written by PatternTyping and StmtTyping.
+    pub var loaded: bool = false
     /// A body local that shadows a visible local of the same name, as a
     /// `const` rebinding in one scope or any binding in an inner one
     /// (variables.mdx, Shadowing): one more than the binding it hides, 0
@@ -1595,6 +1660,11 @@ pub class FieldDecl derives Decl {
     /// frozen with from_vec_owned, the arena destroys them; FieldDecl is no
     /// HeapOwner.
     pub var cxx_alias_spellings: FrozenList<string>
+    /// The records without a name of a C or C++ record that this field of it lies
+    /// in, from the outside in: twice the number of fields before each, plus 1 for
+    /// a union. Two fields with the same ones up to some depth lie in the same ones
+    /// up to there. Empty for a field that lies in none. One writer, DeclImport.
+    pub var cxx_unnamed: FrozenList<u32>
     /// `type_` is the record type of an anonymous UnionDecl (`is_anonymous`),
     /// and this field is that union's one and only declaration: C++ gets
     /// `union { ... };` in its place, with no name. Unlike C++, the union's
@@ -1676,6 +1746,7 @@ pub class FieldDecl derives Decl {
         node->zst_next_like      = create_empty_frozen_list<*FieldDecl>()
 
         node->cxx_alias_spellings = create_empty_frozen_list<string>()
+        node->cxx_unnamed         = create_empty_frozen_list<u32>()
         return unsafe (node as *FieldDecl)
     }
 
@@ -1761,6 +1832,10 @@ pub class StructDecl
     /// The transfers declared beside a destructor when no transfer
     /// constructor is written. One writer: ClassLifecycle.
     pub var implicit_transfer: ImplicitTransfer = ImplicitTransfer::None
+    /// Copying or destroying a value runs code: C++ does not find the
+    /// record trivially copyable and destructible. False where a generic
+    /// parameter decides, on the pattern. One writer: ClassLifecycle.
+    pub var own_copy: bool = false
     /// N > 0: this record IS the tuple of arity N: `(A, B)` is
     /// `Tuple2<A, B>`, minted by TupleRecords, never parsed from source
     /// and in no symbol table. Tuple-ness is this flag on the PATTERN, by
@@ -1807,6 +1882,7 @@ pub class StructDecl
         node->assign_from       = &null
         node->assign_form       = AssignForm::Implicit
         node->implicit_transfer = ImplicitTransfer::None
+        node->own_copy          = false
         node->is_null_type      = false
         node->stored            = create_empty_frozen_list<*FieldDecl>()
         node->order_state       = 0
@@ -1833,6 +1909,7 @@ pub class StructDecl
         node->assign_from       = &null
         node->assign_form       = AssignForm::Implicit
         node->implicit_transfer = ImplicitTransfer::None
+        node->own_copy          = false
         node->stored            = create_empty_frozen_list<*FieldDecl>()
         node->order_state       = 0
         return unsafe (node as *StructDecl)
@@ -1886,6 +1963,8 @@ pub class ClassDecl
     /// The class's `destructive` lifecycle fact, for a pattern, an
     /// instance's node or a plain class alike. One writer: ClassLifecycle.
     pub var destructive: DestructiveFact = DestructiveFact::Unset
+    /// As StructDecl::own_copy.
+    pub var own_copy: bool = false
     /// An imported C++ class: every name a `using Base::name;` in its
     /// definition brings in. C++ lookup stops at a class that declares a
     /// name unless such a declaration merges the base's in; MemberLookup
@@ -1898,6 +1977,13 @@ pub class ClassDecl
     /// well_known, hence a flag. One writer:
     /// NameResolution::_spell_builtin_as.
     pub var formats_self: bool = false
+    /// This class is the String lang item. A string may be a field of a
+    /// class-type value argument, and C++ takes only a structural type there,
+    /// whose members are all public: its instance fields are written
+    /// `public:` (Speller::cxx_vis), while Kairo's AccessCheck keeps them
+    /// private, and ValueSlot::structural treats it as structural. One
+    /// writer: NameResolution::_literal_ctor_constexpr.
+    pub var cxx_structural: bool = false
     /// `@pack(N)` caps this class's own vtable pointer, whose alignment is
     /// above N (AttrFacts::record_attr). One writer:
     /// EnumLayoutQuery::stamp_pack_caps.
@@ -1926,8 +2012,10 @@ pub class ClassDecl
         node->assign_from       = &null
         node->assign_form       = AssignForm::Implicit
         node->implicit_transfer = ImplicitTransfer::None
+        node->own_copy          = false
         node->destructive       = DestructiveFact::Unset
         node->formats_self      = false
+        node->cxx_structural    = false
         node->pack_vptr         = false
         node->stored            = create_empty_frozen_list<*FieldDecl>()
         node->order_state       = 0
@@ -1951,8 +2039,10 @@ pub class ClassDecl
         node->assign_from       = &null
         node->assign_form       = AssignForm::Implicit
         node->implicit_transfer = ImplicitTransfer::None
+        node->own_copy          = false
         node->destructive       = DestructiveFact::Unset
         node->formats_self      = false
+        node->cxx_structural    = false
         node->pack_vptr         = false
         node->stored            = create_empty_frozen_list<*FieldDecl>()
         node->order_state       = 0
@@ -2191,7 +2281,10 @@ pub struct CxxDefault {
     pub var kind:    CxxDefaultKind = CxxDefaultKind::None
     pub var int_v:   IntConst
     pub var float_v: f64            = 0.0
-    pub var at:      SourceRange
+    /// The default is no constant, and it writes or calls a function clang
+    /// marks neither const nor pure: a call that omits the argument runs it.
+    pub var runs: bool        = false
+    pub var at:   SourceRange
 }
 
 /// An integer constant: what Sema's constant evaluator (Sema/Check/
