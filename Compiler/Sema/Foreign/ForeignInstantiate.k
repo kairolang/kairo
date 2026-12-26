@@ -63,6 +63,7 @@ ffi "c++" import "clang/AST/DeclTemplate.h"
 ffi "c++" import "clang/AST/Expr.h"
 ffi "c++" import "clang/Basic/DiagnosticSema.h"
 ffi "c++" import "clang/Basic/PartialDiagnostic.h"
+ffi "c++" import "clang/Sema/Initialization.h"
 ffi "c++" import "clang/Sema/Sema.h"
 ffi "c++" import "clang/Sema/Overload.h" // ImplicitConversionSequence (cxx_converts)
 ffi "c++" import "clang/Sema/TemplateDeduction.h"
@@ -816,7 +817,9 @@ pub class ForeignInstantiate {
     /// HeaderSet (null for none), the retry when `f`'s set cannot spell the
     /// arguments. `spec` / `spec_set` receive the clang specialization a
     /// success deduced and the set it lives in (cxx_moves_out reads its body).
-    /// The answer is a CxxDeduce.
+    /// The answer is a CxxDeduce. With `proof` nothing is reported, and Kept
+    /// means C++ keeps the template for certain: an answer that read a Kairo
+    /// record through its stand-in, or met a hard error, is NoAnswer.
     fn deduce_call(self,
                    f:               *Decl,
                    explicit_args:   unsafe *[*Type],
@@ -830,7 +833,8 @@ pub class ForeignInstantiate {
                    @inout spec_set: unsafe *void,
                    fid:             i64 = -1,
                    alt_set:         unsafe *void = &null,
-                   conv_at:         unsafe *[usize] = &null) -> i8 {
+                   conv_at:         unsafe *[usize] = &null,
+                   proof:           bool = false) -> i8 {
         var unsafe *cd = unsafe (decl_clang(f) as unsafe *clang::Decl)
         if cd == &null {
             return CxxDeduce::NoAnswer as i8
@@ -883,6 +887,7 @@ pub class ForeignInstantiate {
             &opaque,
             conv_at,
             &found,
+            proof,
         )
 
         if r == CxxDeduce::Kept && found != &null {
@@ -940,6 +945,7 @@ pub class ForeignInstantiate {
             &aopaque,
             conv_at,
             &afound,
+            proof,
         )
 
         if r2 == CxxDeduce::Kept && afound != &null && (r == CxxDeduce::NoAnswer || spec == &null) {
@@ -979,7 +985,8 @@ pub class ForeignInstantiate {
                        fid:                 i64,
                        @inout opaque:       bool,
                        conv_at:             unsafe *[usize],
-                       @inout found:        unsafe *void) -> CxxDeduce {
+                       @inout found:        unsafe *void,
+                       proof:               bool) -> CxxDeduce {
         var unsafe *cctx  = hs->ast()
         var unsafe *csema = hs->sema()
         var        slock  = kairo::std::LockGuard(*hs->sema_lock())
@@ -1063,7 +1070,7 @@ pub class ForeignInstantiate {
         // raise for a caller that included <fstream>. The attempt is silent
         // and, unless it succeeds anyway, undecided so the demanding TU's
         // set deduces it again (the same rule as a fill's).
-        var quiet_args = false
+        var quiet_args = proof
         for var qi: usize = 0; qi < exprs.size(); ++qi {
             var qt = exprs[qi]->getType().getNonReferenceType()
             while qt->isPointerType() {
@@ -1140,9 +1147,13 @@ pub class ForeignInstantiate {
             // module_cache_ref)` drops the bounded-array overload by its
             // `enable_if` whatever ModuleCache's completeness. Other
             // failure classes fall to the checks below.
-            if r != clang::TemplateDeductionResult::Success && trap.hasErrorOccurred() {
+            if (proof || r != clang::TemplateDeductionResult::Success) && trap.hasErrorOccurred() {
                 return CxxDeduce::NoAnswer
             }
+        }
+
+        if proof && tx.used_standin {
+            return CxxDeduce::NoAnswer
         }
 
         // `conv_at`: arguments Kairo passed on unchecked because their
@@ -1162,18 +1173,33 @@ pub class ForeignInstantiate {
                 var cw = qdiags->getSuppressAllDiagnostics()
                 qdiags->setSuppressAllDiagnostics(true)
                 var ctrap = clang::DiagnosticErrorTrap(&*qdiags)
-                var ics = csema->TryImplicitConversion(
-                    exprs[k],
-                    pq,
-                    false,
-                    clang::Sema::AllowedExplicit::None,
-                    true,
-                    false,
-                    false,
-                )
+                var bad   = false
+                if pq->isReferenceType() {
+                    // TryImplicitConversion knows no reference binding
+                    bad = !csema->CanPerformCopyInitialization(
+                        clang::InitializedEntity::InitializeParameter(
+                            &*cctx,
+                            pq,
+                            false,
+                        ),
+                        clang::ExprResult(exprs[k]),
+                    )
+                } else {
+                    var ics = csema->TryImplicitConversion(
+                        exprs[k],
+                        pq,
+                        false,
+                        clang::Sema::AllowedExplicit::None,
+                        true,
+                        false,
+                        false,
+                    )
+
+                    bad = ics.isBad()
+                }
 
                 qdiags->setSuppressAllDiagnostics(cw)
-                if ics.isBad() || ctrap.hasErrorOccurred() {
+                if bad || ctrap.hasErrorOccurred() {
                     (why) = f"argument {k + 1} does not convert to the parameter C++ substituted"
                     return CxxDeduce::Rejected
                 }

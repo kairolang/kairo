@@ -771,3 +771,10 @@ extend <K impl Hash, V> HashMap<K, V> impl Default {
         return HashMap<K, V>()
     }
 }
+
+/// `m as string`: `{k: v, k: v}`, each part as an f-string prints it.
+extend <K impl Hash, V> HashMap<K, V> impl ToString {
+    pub fn op as (const self) -> string {
+        return self.fmt_elements_<void>()
+    }
+}

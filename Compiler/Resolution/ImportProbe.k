@@ -2379,8 +2379,13 @@ pub class ImportResolver {
         var plain = root->name.size() == 0
         for *rel in index->files_pinning(name) {
             var path = Path::join_str(root->base_path.full_path(), rel->copy())
-            if self._name_str(self._own_pin(path)) == name
-                && !(plain && self._library_of(Path::parent_of(path)).found) {
+            // Asked first: _own_pin reports the name of the library around a
+            // file, and one that is only passed over is no part of the build.
+            if plain && self._library_of(Path::parent_of(path), false).found {
+                continue
+            }
+
+            if self._name_str(self._own_pin(path)) == name {
                 out->push(path)
             }
         }
@@ -2403,8 +2408,9 @@ pub class ImportResolver {
             return self._indexes[kairo::sref(ik)]
         }
 
+        // A search directory in a library is no use of that library.
         var index: *ImportIndex? = null
-        if root->name.size() > 0 || !self._library_of(root->base_path.full_path()).found {
+        if root->name.size() > 0 || !self._library_of(root->base_path.full_path(), false).found {
             index = @create ImportIndex(
                 root->real_dir,
                 self._cache_dir,

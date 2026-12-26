@@ -1,8 +1,8 @@
-// A container's elements are the text of an f-string hole that has no other. A `repr()` or an `op as` to string that a
-// program declares on a container, or on a class derived from one, comes first, in a struct's field, in a container
-// and in a generic body too. The container itself has no `repr()` and no conversion to string: `as string` and
-// `string(v)` on bytes give the bytes as text, a call takes the overload for a slice, and no interface is met. The name
-// the library uses for the text means nothing in a program's own class.
+// A container's elements are the text of an f-string hole that has no other. A `repr()` that a program declares on a
+// container, and a `repr()` or an `op as` to string of a class derived from one, comes first, in a struct's field, in a
+// container and in a generic body too. `as string` on a container is the library's text, whatever its `repr()` says, and
+// the conversion takes no part in a call: an overload for a slice is taken. Bytes convert to the text they spell and meet
+// no interface. The name the library uses for the text means nothing in a program's own class.
 
 import std::io::println
 
@@ -54,31 +54,31 @@ class Sink {
 
 type Row = [i32]
 extend Row {
-    pub fn op as (const self) -> string {
+    pub fn repr(const self) -> string {
         return "row"
     }
 }
 
-extend [i64] impl ToString {
-    pub fn op as (const self) -> string {
+extend [i64] impl Repr {
+    pub fn repr(const self) -> string {
         return "own"
     }
 }
 
 extend {i32} {
-    pub fn op as (const self) -> string {
+    pub fn repr(const self) -> string {
         return "set"
     }
 }
 
 extend {string: i32} {
-    pub fn op as (const self) -> string {
+    pub fn repr(const self) -> string {
         return "map"
     }
 }
 
 extend [i32;] {
-    pub fn op as (const self) -> string {
+    pub fn repr(const self) -> string {
         return "slice"
     }
 }
@@ -115,7 +115,7 @@ fn <T> text(const x: T) -> string {
     return f"{x}"
 }
 
-class Named derives [i32] {
+class Named derives [i16] {
     fn Named(self) { }
     pub fn op as (const self) -> string {
         return "named"
@@ -126,7 +126,7 @@ class Plain derives [u16] {
     fn Plain(self) { }
 }
 
-class Bag derives {i32} {
+class Bag derives {i16} {
     fn Bag(self) { }
     pub fn op as (const self) -> string {
         return "bag"
@@ -239,9 +239,9 @@ fn main() -> i32 {
 // CHECK-NEXT: slice
 // CHECK-NEXT: slice
 // CHECK-NEXT: no show
-// CHECK-NEXT: row
-// CHECK-NEXT: row|   row|[1]
-// CHECK-NEXT: own|own|[2]
+// CHECK-NEXT: [1]
+// CHECK-NEXT: row|   row|"row"
+// CHECK-NEXT: [2]|own|"own"
 // CHECK-NEXT: set map slice
 // CHECK-NEXT: Rows { v: "row" }
 // CHECK-NEXT: [row]

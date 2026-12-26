@@ -37,8 +37,8 @@ jobs:
           <!-- kairo-welcome -->
           Hello @@AUTHOR@, and thank you for your first pull request to Kairo. Before review starts, please read:
 
-          - [CONTRIBUTING.md](https://github.com/kairolang/kairo/blob/main/CONTRIBUTING.md): building, testing, commit messages, review, and how contributions are licensed. There is no agreement to sign: opening this pull request licenses it as described there.
-          - [AI_POLICY.md](https://github.com/kairolang/kairo/blob/main/AI_POLICY.md): AI tools are welcome, but a person stands behind every contribution and writes its description and review replies. Say in the description when a substantial part was produced with AI assistance.
+          - [CONTRIBUTING.md](https://github.com/kairolang/kairo/blob/main/.github/CONTRIBUTING.md): building, testing, commit messages, review, and how contributions are licensed. There is no agreement to sign: opening this pull request licenses it as described there.
+          - [AI_POLICY.md](https://github.com/kairolang/kairo/blob/main/.github/AI_POLICY.md): AI tools are welcome, but a person stands behind every contribution and writes its description and review replies. Say in the description when a substantial part was produced with AI assistance.
           - [BUILD.md](https://github.com/kairolang/kairo/blob/main/BUILD.md): building the toolchain and running the test suite.
 
           Please reply to this comment to confirm that you have read these, in particular the AI policy, and that any AI assistance is noted in the pull request description.

@@ -1784,12 +1784,11 @@ group = "import"
 
     remove the include from the header and have the header declare what it needs itself. to use
     Kairo declarations from C++, compile the C++ with `kcc` and `#include` the `.k` file from a C++
-    source file, or include the C++ headers that `kairo --emit-headers <dir>` writes. a Kairo file
-    is imported from Kairo with `import`, never with `ffi import`.
+    source file. a Kairo file is imported from Kairo with `import`, never with `ffi import`.
     """
 
     [R070.N]
-    explain = "Says what to do instead: a header declares what it needs; C++ reaches Kairo declarations through kcc's `#include \"file.k\"` or the headers `--emit-headers` writes; Kairo reaches a Kairo file with `import`."
+    explain = "Says what to do instead: a header declares what it needs; C++ reaches Kairo declarations through kcc's `#include \"file.k\"` in a C++ source file; Kairo reaches a Kairo file with `import`."
 
 [R071]
 brief = "a visibility keyword cannot be written on an out-of-line definition"

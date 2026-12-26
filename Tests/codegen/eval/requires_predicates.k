@@ -27,11 +27,15 @@ fn main() -> i32 {
 // RUN: %kairo %s -o %t.exe --cache-dir %t.d
 // RUN: %t.exe; test $? -eq 9
 
-// A bad instance and a failing predicate are clang's errors, at the
-// Kairo use and predicate.
-// RUN: sed -e 's/SmallBuffer<\[u8; 64\]>/SmallBuffer<[u8; 256]>/' -e 's/aligned<8>/aligned<6>/' %s > %t.bad.k
+// A bad instance is the error at its use, with a note at the predicate.
+// RUN: sed -e 's/SmallBuffer<\[u8; 64\]>/SmallBuffer<[u8; 256]>/' %s > %t.bad.k
 // RUN: rm -rf %t.e
 // RUN: { %kairo %t.bad.k -o %t.bad --cache-dir %t.e 2>&1 || true; } | %FileCheck %s --check-prefix=BAD
-// BAD-DAG: error [CL001E]: constraints not satisfied for class template 'SmallBuffer' [with T = unsigned char[256]]
-// BAD-DAG: note [I900N]: because '(sizeof({{ *}}unsigned char[256])) <= (128)' (256 <= 128) evaluated to false
-// BAD-DAG: error [CL001E]: static assertion failed due to requirement '{{.*}}is_pow2(6)': requires clause of 'aligned' not satisfied
+// BAD: error [SC300E]: 'SmallBuffer<[u8; 256]>' cannot be used: its 'requires' clause does not hold
+// BAD: note [SC300N]: this is false for T = [u8; 256]
+
+// A predicate that names an eval fn is clang's error.
+// RUN: sed -e 's/aligned<8>/aligned<6>/' %s > %t.eval.k
+// RUN: rm -rf %t.f
+// RUN: { %kairo %t.eval.k -o %t.eval --cache-dir %t.f 2>&1 || true; } | %FileCheck %s --check-prefix=EVAL
+// EVAL: error [CL001E]: static assertion failed due to requirement '{{.*}}is_pow2(6)': requires clause of 'aligned' not satisfied

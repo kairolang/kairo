@@ -696,3 +696,10 @@ extend <T impl Hash> HashSet<T> impl Default {
         return HashSet<T>()
     }
 }
+
+/// `s as string`: `{a, b}`, each element as an f-string prints it.
+extend <T impl Hash> HashSet<T> impl ToString {
+    pub fn op as (const self) -> string {
+        return self.fmt_elements_<void>()
+    }
+}

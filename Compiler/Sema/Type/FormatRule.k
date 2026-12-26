@@ -32,7 +32,10 @@ ffi "c++" import "vector"
 
 import AST::Context::InstantiationRegistry::ConformanceRow
 import AST::Context::SymbolTable::DeclName
-import AST::DeclFacts::decl_is_imported
+import AST::DeclFacts::{
+    decl_extension_of,
+    decl_is_imported,
+}
 import AST::EnumNiche::enum_niche_kind
 import AST::LangItems::{
     FormatKind,
@@ -236,7 +239,8 @@ pub class FormatRule {
     /// The function that gives the text of a record or an enum `v`: the one its
     /// conformance to `Repr` rests on, else to `ToString`, own members and
     /// extensions alike. `?` (`debug`) asks for the repr form, so only for
-    /// `Repr`. Null when `v` conforms to neither.
+    /// `Repr`. Null when `v` conforms to neither, or only by the library's
+    /// conversion of a container (_is_container_text).
     ///
     /// `miss` is set, and null returned, when an interface asked for is
     /// missed by a method of `v` that has its name: the hole is an error,
@@ -267,11 +271,53 @@ pub class FormatRule {
             return &null
         }
 
+        var *w? = row->witnesses[0]
+        if self._is_container_text(v, w) {
+            return &null
+        }
+
         if !(unwrap!(row) in self.rows) {
             self.rows.push(unwrap!(row))
         }
 
-        return row->witnesses[0]
+        return w
+    }
+
+    /// `w` is the conversion the builtin library's own file gives container
+    /// `v`. It prints the elements, so a hole goes on to prints_elements,
+    /// where an element that does not fit is the hole's error.
+    priv fn _is_container_text(self, v: *Type, w: *Decl?) -> bool {
+        if decl_extension_of(w) == &null {
+            return false
+        }
+
+        var *text? = self._elements_text(v)
+        return text != &null && self.tu->fid_of(text) == self.tu->fid_of(w)
+    }
+
+    /// The function that gives the text of container `v`'s elements
+    /// (OperatorFacts::is_elements_text), its own or a base's, or null.
+    priv fn _elements_text(self, v: *Type) -> *Decl? {
+        var name = self.sc->imm_table()->intern_ident_copy(
+            LangMembers::elements_text(),
+        )
+
+        // each base by itself too: a class may declare the name and hide it
+        var recs: [*Type] = [v]
+        Substitution(self.sc).base_records(v, &recs)
+        for var k: usize = 0; k < recs.size(); ++k {
+            var cands: [*Decl]
+            MemberLookup(self.sc).lookup(recs[k], DeclName::ident(name), &cands) // discard
+            for var i: usize = 0; i < cands.size(); ++i {
+                if OperatorFacts::is_elements_text(
+                    dyn_cast<FunctionDecl>(cands[i]),
+                ) {
+                    return cands[i]
+                }
+            }
+        }
+
+        return &null
     }
 
     /// `v` is a container of the builtin library or derives one
@@ -281,26 +327,7 @@ pub class FormatRule {
     /// for the type of an element, a key or a value: an element is an error
     /// where its own hole is. One that has no text prints its address.
     fn prints_elements(self, v: *Type, miss: *(*ConformanceRow?)) -> bool {
-        var name = self.sc->imm_table()->intern_ident_copy(
-            LangMembers::elements_text(),
-        )
-
-        // each base by itself too: a class may declare the name and hide it
-        var recs: [*Type] = [v]
-        Substitution(self.sc).base_records(v, &recs)
-        var text: *Decl? = null
-        for var k: usize = 0; text == &null && k < recs.size(); ++k {
-            var cands: [*Decl]
-            MemberLookup(self.sc).lookup(recs[k], DeclName::ident(name), &cands) // discard
-            for var i: usize = 0; text == &null && i < cands.size(); ++i {
-                if OperatorFacts::is_elements_text(
-                    dyn_cast<FunctionDecl>(cands[i]),
-                ) {
-                    text = cands[i]
-                }
-            }
-        }
-
+        var *text? = self._elements_text(v)
         if text == &null || text->semantic_dc == &null {
             return false
         }

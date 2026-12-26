@@ -771,6 +771,9 @@ pub class Candidate {
     /// _clang_substitute's deduction found them; null when it was not asked.
     pub var cxx_spec:     unsafe *void = &null
     pub var cxx_spec_set: unsafe *void = &null
+    /// The parameter an imported template was rejected at because only C++ can
+    /// read its type (`typename X<T>::type`); null for any other candidate.
+    pub var unread: *ParamDecl? = null
     /// InstanceDeferred, and the dependent argument is a dereference (`*slot`
     /// on `slot: *T`): see OvlResult::deref_dep.
     pub var deref_dep: bool = false
@@ -1005,6 +1008,9 @@ pub class OverloadResolution {
     pub var use_fn: *FunctionDecl? = null
     /// What the call being resolved reaches its members through.
     priv var _through: *Type? = null
+    /// _judge passes over a parameter only C++ can read (Candidate::unread)
+    /// and leaves its argument unranked: _reject_unread_rival's second look.
+    priv var _past_unread: bool = false
 
     pub var sc:   *SemaContext = unset_ptr<SemaContext>()
     pub var conv: *Conversion?
@@ -1631,6 +1637,20 @@ pub class OverloadResolution {
             return out
         }
 
+        if self._reject_unread_rival(
+            &cs,
+            w,
+            if (w->free) => (fargs) else => margs,
+            has_receiver && !w->free,
+            if (!w->free) => (receiver) else => &null,
+            if (!w->free) => (qualifier) else => &null,
+            at,
+            name,
+        ) {
+            out.outcome = OvlOutcome::NoViable
+            return out
+        }
+
         out.outcome    = OvlOutcome::Selected
         out.decl       = w->f
         out.overloaded = cs.size() > 1
@@ -1732,6 +1752,131 @@ pub class OverloadResolution {
         }
 
         return winners
+    }
+
+    /// SC517E, and true, when C++ would never call the winner `w`: a template
+    /// _judge dropped for a parameter only C++ can read (Candidate::unread) is
+    /// viable there and takes an argument better, and the best viable function
+    /// takes none worse than another viable one ([over.match.best]). Judged
+    /// again past that parameter, the template counts only when clang deduces
+    /// it and converts every argument to it; anything less is no proof, and
+    /// `w` stands. Neither is an enable_if clang decides only at the call, or
+    /// an argument clang is shown otherwise than `w` is passed it: `&x`, a
+    /// string literal, and a MOVE variable, an xvalue that `w` may borrow.
+    priv fn _reject_unread_rival(self,
+                                 cs:           *[Candidate],
+                                 w:            *Candidate,
+                                 args:         unsafe *[ArgInfo],
+                                 has_receiver: bool,
+                                 receiver:     *Type?,
+                                 qualifier:    *Type?,
+                                 at:           SourceRange,
+                                 const name:   string) -> bool {
+        if args == &null
+            || w->f == &null
+            || !unwrap!(w->f)->is_imported()
+            || w->verdict() != Verdict::Viable {
+            return false
+        }
+
+        for var i: usize = 0; i < cs->size(); ++i {
+            var *c = &(*cs)[i]
+            if c->unread == &null || c->free != w->free {
+                continue
+            }
+
+            var r = Candidate()
+            r.f       = c->f
+            r.free    = c->free
+            r.generic = true
+            r.ded     = Deduction(self.sc, self.conv)
+            if !self._bind_explicit(&r) {
+                continue
+            }
+
+            self._past_unread = true
+            self._judge(&r, args, has_receiver, receiver, qualifier)
+            self._past_unread = false
+            if r.viable() {
+                self._enable_if(&r)
+            }
+
+            if r.verdict() != Verdict::Viable
+                || r.enable_if != EnableIfState::None as u8
+                    && r.enable_if != EnableIfState::Satisfied as u8 {
+                continue
+            }
+
+            var better            = usize::MAX
+            var as_passed         = true
+            var every:    [usize]
+            for var k: usize = 0; k < args->size(); ++k {
+                var *a = &(*args)[k]
+                if a->marked || a->pass_moves || self.tu.c_string_literal(a->expr) != &null {
+                    as_passed = false
+                }
+
+                every.push(k)
+                if better == usize::MAX && self._arg_order(&r.judged[k], &w->judged[k], true) > 0 {
+                    better = k
+                }
+            }
+
+            if better == usize::MAX || !as_passed {
+                continue
+            }
+
+            r.clang_convs = std::move(every)
+            self._clang_substitute(&r, args, has_receiver, true)
+            if r.cxx_spec == &null || r.verdict() != Verdict::Viable {
+                continue
+            }
+
+            self._report_unread_rival(w, &r, better, &(*args)[better], at, name)
+            return true
+        }
+
+        return false
+    }
+
+    /// `r` takes argument `k` (`a`) better than the winner `w`. Which of the
+    /// two C++ calls, or neither, depends on the parameter that is not read,
+    /// so the text claims only that it is not `w`.
+    priv fn _report_unread_rival(self,
+                                 w:          *Candidate,
+                                 r:          *Candidate,
+                                 k:          usize,
+                                 a:          *ArgInfo,
+                                 at:         SourceRange,
+                                 const name: string) {
+        var b = self.sc->diag->report(
+            DiagID::SC517E,
+            at.start,
+            f"C++ does not call the overload of '{name}' that this call selects: a template takes argument {k + 1} better",
+        )
+
+        b.first(a->range)
+        var *p  = unwrap!(r->unread)
+        var *rf = unwrap!(r->f)
+        b.note(
+            DiagCode(DiagID::SC517N),
+            rf->range.start,
+            f"this template is not callable from Kairo: only C++ knows its parameter type '{self.tu.str(unwrap!(p->type_)->canonical)}'",
+        )->child_first(rf->range)
+
+        var *wf = unwrap!(w->f)
+        b.note(
+            DiagCode(DiagID::SC517N),
+            wf->range.start,
+            f"the selected overload converts argument {k + 1} to '{self.tu.str(w->judged[k].target)}'",
+        )->child_first(wf->range)
+
+        b.note(
+            at.start,
+            "to call the selected overload, convert the arguments to its parameter types with 'as'; to call the template, call it from a C++ function in the header",
+        )
+
+        b.emit()
     }
 
     priv fn _worst(self, c: *Candidate, cxx: bool) -> u8 {
@@ -3878,7 +4023,13 @@ pub class OverloadResolution {
     /// implicit object is not one of them (no explicit object parameters
     /// are imported), so a `Type::m(obj, ...)` call drops `obj`. Anything
     /// clang cannot be shown leaves the candidate as Kairo judged it.
-    priv fn _clang_substitute(self, c: *Candidate, args: unsafe *[ArgInfo], has_receiver: bool) {
+    ///
+    /// `proof` is deduce_call's: only a certain answer sets `cxx_spec`.
+    priv fn _clang_substitute(self,
+                              c:            *Candidate,
+                              args:         unsafe *[ArgInfo],
+                              has_receiver: bool,
+                              proof:        bool = false) {
         if self.sc->foreign == &null || args == &null {
             return
         }
@@ -4067,6 +4218,7 @@ pub class OverloadResolution {
             fid,
             alt,
             unsafe &conv_at,
+            proof,
         )
 
         if keep == 1 {
@@ -5061,6 +5213,23 @@ pub class OverloadResolution {
                 c->rank_arg(i, CAND_USER_CONV)
                 c->judged[i].cxx = CxxRank::User
                 continue
+            }
+
+            if r == ImplicitRank::None
+                && mode != ParamMode::Inout
+                && pi != ARG_PACK_TAIL
+                && c->generic
+                && unwrap!(f)->is_imported()
+                && (!a->marked)
+                && has_opaque_ffi(pt) {
+                if c->unread == &null {
+                    c->unread = p
+                }
+
+                if self._past_unread {
+                    c->judged[i].rank = CAND_UNRANKED
+                    continue
+                }
             }
 
             if r == ImplicitRank::None {

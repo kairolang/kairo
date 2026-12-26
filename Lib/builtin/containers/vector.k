@@ -1337,3 +1337,11 @@ extend <T> Vector<T> impl Default {
         return Vector<T>()
     }
 }
+
+/// `v as string`: `[a, b]`, each element as an f-string prints it. Not for bytes, whose text is
+/// what they spell.
+extend <T> Vector<T> impl ToString requires !__builtin_is_same<T, u8>() {
+    pub fn op as (const self) -> string {
+        return self.fmt_elements_<void>()
+    }
+}

@@ -8323,9 +8323,11 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         // An inline bound keeps no range of its keyword: it is the word
         // before the type, unless a modifier or a comment stands there.
-        var head = self.sc->ctx->sm->get_text(
+        var text = self.sc->ctx->sm->get_text(
             SourceRange(n->range.start, n->rhs->range.start),
-        ).trim_end()
+        )
+
+        var head = text.trim_end()
         if head.ends_with("derives") {
             var end = n->range.start.with_offset(head.size() as i64)
             b.fix(

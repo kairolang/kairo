@@ -2035,7 +2035,7 @@ pub class HeaderSet {
 
             b.note(
                 DiagCode(DiagID::R070N),
-                "the header has to declare what it uses itself; C++ reaches Kairo declarations through kcc, where a C++ source file can #include a .k file, or through the headers `kairo --emit-headers <dir>` writes",
+                "the header has to declare what it uses itself; C++ reaches Kairo declarations through kcc, where a C++ source file can #include a .k file",
             )
 
             b.emit()

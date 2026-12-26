@@ -10954,3 +10954,33 @@ group = "packs"
 
     [SC514.N]
     explain = "Points at the pack parameter the loop runs over."
+
+[SC517]
+brief = "C++ does not call the overload that a call selects"
+group = "calls"
+
+    [SC517.E]
+    explain = """
+    # C++ does not call the overload that a call selects
+
+    the call names functions of a C++ header. one of them is a template with a parameter whose type is a member of a type that depends on a template argument, such as `typename same<T>::type`. only C++ can read that type, so the template is not callable from Kairo. it takes one of the arguments better than the overload the call selects, so C++ calls the template here, or finds the call ambiguous. it never calls the selected overload.
+
+    ```cpp
+    template <class T> struct same { using type = T; };
+    template <class T> int pick(T, typename same<T>::type);
+    int pick(long, short);
+    ```
+
+    ```kairo
+    var h: i16 = 1
+    pick(h, h)           // error: C++ calls the template with T = short
+    pick(h as i64, h)    // ok: 'pick(long, short)', in C++ too
+    ```
+
+    ## how to fix
+
+    to call the selected overload, convert the arguments to its parameter types with `as`. to call the template, add a C++ function to the header that calls it, and call that function.
+    """
+
+    [SC517.N]
+    explain = "Points at the template that takes the argument better, and at the overload the call selects."

@@ -684,11 +684,11 @@ pub class ConstEval {
     /// The size and alignment of a builtin, a pointer, a lane vector, a plain
     /// record or enum (EnumLayoutQuery::declared_size) or an array of those.
     /// A record's is pinned in this file (TranslationUnit::pin_size), since
-    /// C++ is given the number alone.
+    /// C++ is given the number alone; `pin` false: it is given the `sizeof`.
     /// shortcut: a generic instance, a class with a base, an enum with
     /// payloads and a C++ type keep the form, `Buf<sizeof P>` is not `Buf<8>`
     /// for them; needs their layouts in type resolution
-    pub fn measure(self, t: *Type, size: *u64, align: *u64) -> bool {
+    pub fn measure(self, t: *Type, size: *u64, align: *u64, pin: bool = true) -> bool {
         var *c? = ConstEval::_element(t)
         if !isa_and_present<RecordType>(c) {
             return (isa_and_present<BuiltinType>(c)
@@ -709,7 +709,7 @@ pub class ConstEval {
         }
 
         var *d? = NameLookup::representative(cast<RecordType>(unwrap!(c))->decl)
-        if d != &null && self.sc->tu != &null {
+        if pin && d != &null && self.sc->tu != &null {
             unwrap!(self.sc->tu)->pin_size(unwrap!(d), rs, ra)
         }
 

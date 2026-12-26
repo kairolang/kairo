@@ -62,7 +62,7 @@
 no_tests = [
   "*.md", "**/*.md", "**/*.mdx", "**/README", "**/README.txt",
   "Docs/**", "Compiler/Spec/**", "Assets/**", "LICENSES/**",
-  "LICENSE", "NOTICE", "CONTRIBUTING.md", "SECURITY.md", "TRADEMARKS",
+  "LICENSE", "NOTICE", ".github/CONTRIBUTING.md", ".github/SECURITY.md", "TRADEMARKS",
   ".clang-format", ".clang-tidy", ".clangd", ".vscode/**", "compile_flags.txt",
   ".github/ISSUE_TEMPLATE/**", ".github/labels.toml", ".github/labeler.yml",
   ".github/workflows/ci-command.yml", ".github/workflows/label-issue.yml",
@@ -557,7 +557,7 @@ summary = "Choosing among overloads, ranking conversions, ambiguity, and deducin
 pick_when = "Pick when a test checks which Kairo overload a call selects, an ambiguous or unviable call, or deduced generic arguments; pick cxx.calls when the candidates are C++ functions."
 sources = ["Compiler/Sema/Type/OverloadResolution.k", "Compiler/Sema/Type/ArgumentDeduction.k"]
 tests = ["sema/expr_typer/overloads.k", "sema/expr_typer/bounds*", "sema/check/generic_overload_no_viable.k", "codegen/generic_ctor_overload.k", "codegen/generics/deduce_*", "codegen/generic_nested_deduce.k", "codegen/dependent_free_overload_call.k"]
-codes = ["SC063E", "SC064E"]
+codes = ["SC063E", "SC064E", "SC517E"]
 neighbours = ["expr.calls", "conv.primitive", "cxx.calls"]
 breadth = "narrow"
 docs = ["language/functions-overloading.mdx"]
