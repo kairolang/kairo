@@ -49,6 +49,7 @@ import AST::Node::Expressions::{
 }
 import AST::Node::PrimaryExpressions::NamedIdentExpr
 import AST::Node::Types
+import AST::OperatorFacts::OperatorFacts
 import AST::VisibilityFacts::default_visibility_of
 import AST::ZeroSized::{
     ZstFieldForm,
@@ -385,6 +386,14 @@ extend InterfaceEmitter {
             self._cg->out()->spell(
                 at,
                 f"public: using {LowerTargets::fmt_self_mark()} = {name}; private:",
+            )
+        }
+
+        var cm = self._spell->c_mark(d, name)
+        if cm.size() > 0 {
+            self._cg->out()->spell(
+                at,
+                if is_class => ("public: " + cm + " private:") else => cm,
             )
         }
 
@@ -772,6 +781,24 @@ extend InterfaceEmitter {
             self._fmt_fields(d, at)
         }
 
+        // f"{v}" on a library container with no conversion prints its
+        // elements: the public way to its `prot` method. A partial
+        // specialization is a class of its own and gets its own.
+        for var i: usize = 0; i < methods.size(); ++i {
+            var *m = methods[i]
+            if is_null_addr(m) || !OperatorFacts::is_elements_text(m) {
+                continue
+            }
+
+            cur_access = self._access(cur_access, vis_pub(), false, at)
+            self._cg->out()->spell(
+                at,
+                "template <class __kairo_S> __kairo_S " + LowerTargets::fmt_elements() + "() const { return this->template " + self._fn_name(
+                    m,
+                ) + "<__kairo_S>(); }",
+            )
+        }
+
         // The comparisons derived from a member `op <=>` (_derived_cmps).
         cur_access = self._derived_cmps(d, cur_access, at)
 
@@ -1088,8 +1115,9 @@ extend InterfaceEmitter {
         }
     }
 
-    /// The record a base edge names, as the pattern whose members are
-    /// declared (an implicit instance's own list may still be empty).
+    /// The record a base edge names, as the declaration its members are
+    /// written in: the specialization that serves an instance, else the
+    /// primary (an implicit instance's own list may still be empty).
     priv fn _edge_decl(self, e: *Declarations::InheritEdge) -> *Decl? {
         if is_null_addr(e->base) || e->base->canonical == &null {
             return &null
@@ -1114,7 +1142,7 @@ extend InterfaceEmitter {
             return &null
         }
 
-        return Speller::rep(DeclFacts::decl_pattern(Speller::rep(r->decl)))
+        return Speller::layout_of(r->decl, self._cg->instances)
     }
 
     /// Whether class `b` or a base of it has a method spelled `nm`, and at

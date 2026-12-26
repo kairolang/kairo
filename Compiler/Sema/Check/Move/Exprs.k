@@ -11,8 +11,8 @@
 ///
 ///   \par Boundary
 ///     Writes `_uneval`, `_ret_expr` (cleared when the expression body is met),
-///     `_se_tail` (likewise), `_unbuilt_tuple` and `_st` at the joins it makes
-///     itself. Everything else goes through the part that owns it.
+///     `_se_tail` (likewise) and `_st` at the joins it makes itself. Everything
+///     else goes through the part that owns it.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -97,7 +97,11 @@ extend MoveCheck {
             || e->kind == ExprKind::ThreadExpr {
             self._uneval += 1
             var before = self._st.copy()
-            var *uo?   = RecursiveASTVisitor<MoveCheck>::dispatch_expr(self, e)
+            if e->kind == ExprKind::TypeOfExpr {
+                self._st.dead_defaults.clear() // only the type is asked for
+            }
+
+            var *uo? = RecursiveASTVisitor<MoveCheck>::dispatch_expr(self, e)
 
             // The operand is read, but never run: no move in it happens.
             if e->kind == ExprKind::TypeOfExpr {
@@ -237,11 +241,10 @@ extend MoveCheck {
                     e,
                 )
 
-                self._operator_panics(
-                    cast<Expressions::TypeCastExpr>(e)->resolved_op,
-                )
+                var *tc = cast<Expressions::TypeCastExpr>(e)
+                self._operator_panics(tc->resolved_op)
 
-                self._cast_operand(cast<Expressions::TypeCastExpr>(e))
+                self._cast_operand(tc)
                 return tout
             } case ExprKind::SubscriptExpr {
                 var *sx = cast<Expressions::SubscriptExpr>(e)
@@ -305,10 +308,7 @@ extend MoveCheck {
             } case ExprKind::MatchExpr {
                 var *m = cast<Expressions::MatchExpr>(e)
                 if m->scrutinee != &null {
-                    var *saved_ut? = self._unbuilt_tuple
-                    self._unbuilt_tuple = self._tu.strip_parens(m->scrutinee)
-                    self.dispatch_expr(m->scrutinee)
-                    self._unbuilt_tuple = saved_ut
+                    self._walk_scrutinee(unwrap!(m->scrutinee))
                 }
 
                 self._match_arms(&m->cases, m->scrutinee, self._discarded != e)
@@ -334,12 +334,15 @@ extend MoveCheck {
                 self._tries.pop()
                 var after_try = self._st.copy()
                 var acc       = after_try.copy()
+                // an arm that leaves is not in `acc`, and has still reported
+                var walked = after_try.copy()
                 for var i: usize = 0; i < t->catch_arms.size(); ++i {
                     var *arm = t->catch_arms.get(i)
                     self._st = self._arm_entry_of(
                         before,
                         after_try,
                         met,
+                        walked,
                         cxx,
                         i,
                     )
@@ -348,6 +351,7 @@ extend MoveCheck {
                         self.dispatch_expr(arm->body)
                     }
 
+                    walked.add_reported(self._st)
                     acc = move_join(acc, self._st)
                 }
 

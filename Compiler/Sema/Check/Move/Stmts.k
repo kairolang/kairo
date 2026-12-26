@@ -215,7 +215,7 @@ extend MoveCheck {
             } case StmtKind::MatchStmt {
                 var *n = cast<Statements::MatchStmt>(s)
                 if !is_null_addr(n->scrutinee) {
-                    self.dispatch_expr(n->scrutinee)
+                    self._walk_scrutinee(n->scrutinee)
                 }
 
                 self._match_arms(&n->cases, n->scrutinee, false)
@@ -237,12 +237,15 @@ extend MoveCheck {
                 self._tries.pop()
                 var after_try = self._st.copy()
                 var acc       = after_try.copy()
+                // an arm that leaves is not in `acc`, and has still reported
+                var walked = after_try.copy()
                 for var i: usize = 0; i < n->arms.size(); ++i {
                     var *arm = n->arms.get(i)
                     self._st = self._arm_entry_of(
                         before,
                         after_try,
                         met,
+                        walked,
                         cxx,
                         i,
                     )
@@ -251,6 +254,7 @@ extend MoveCheck {
                         self.dispatch_stmt(arm->body)
                     }
 
+                    walked.add_reported(self._st)
                     acc = move_join(acc, self._st)
                 }
 

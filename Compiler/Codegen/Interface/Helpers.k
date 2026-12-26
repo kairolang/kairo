@@ -16,6 +16,7 @@
 
 ffi "c++" import "vector"
 
+import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::DeclFacts
 import AST::EnumNiche::{
     enum_has_niche_trait,
@@ -24,6 +25,7 @@ import AST::EnumNiche::{
 import AST::LangItems::{
     LangMembers,
     LowerTargets,
+    PreambleHelper,
     WellKnownType,
 }
 import AST::Node::Base::Decl
@@ -31,8 +33,11 @@ import AST::Node::CanonicalNodes::{
     BuiltinKind,
     builtin_info,
 }
-import AST::Node::Casting::dyn_cast
-import AST::Node::Casting::dyn_cast_if_present
+import AST::Node::Casting::{
+    dyn_cast,
+    dyn_cast_if_present,
+    isa_and_present,
+}
 import AST::Node::Declarations
 import AST::OperatorFacts::OperatorFacts
 import Codegen::CodegenContext::{
@@ -52,6 +57,7 @@ import Codegen::Plan::EmitPlan::{
 }
 import Codegen::Spell::Spell
 import Config::Target::ObjectFormat
+import Sema::Type::PanicSets::panic_fnv64
 import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
@@ -96,7 +102,364 @@ extend InterfaceEmitter {
             self._cg->out()->directive(self._tu_at(), "#endif")
         }
 
+        self._named_block(header)
         self.written.set(HelperBlock::Later)
+    }
+
+    /// The values a generic body writes for named slots: each a base whose
+    /// type has the slot, so the pointer conversion finds it, and one that is
+    /// not there leaves the `void` overload. `__kairo_named_part` is what
+    /// one gives an aggregate's part: a member that holds a zero-sized object
+    /// takes a deferred value itself and evaluates it at its address, and so
+    /// does an array of them for each of its elements. One value may stand for
+    /// all the slots of an array field, at the first of them: `__kairo_named_way`
+    /// says which kind it is, once per field. Under a guard of its
+    /// own: a header written before these were has only the block above.
+    priv fn _named_block(self, header: bool) {
+        if header {
+            self._cg->out()->directive(
+                self._tu_at(),
+                "#ifndef " + LowerTargets::named_guard(),
+            )
+
+            self._cg->out()->directive(
+                self._tu_at(),
+                "#define " + LowerTargets::named_guard(),
+            )
+        }
+
+        var sz = LowerTargets::cxx_size_t()
+        var nd = LowerTargets::memberwise_named()
+        var fs = LowerTargets::memberwise_fields()
+        var va = LowerTargets::memberwise_value()
+        var sl = LowerTargets::memberwise_slot()
+        var t  = "template <" + sz + "...> struct " + fs + " {}; "
+        t += "template <" + sz + " K, class V> struct " + va + " { V&& v; }; "
+        t += "template <class...> struct " + nd + "; "
+        t += "template <" + sz + "... I, class... V> struct " + nd + "<" + fs + "<I...>, V...> : " + va + "<I, V>... { constexpr explicit " + nd + "(" + fs + "<I...>, V&&... v) noexcept : " + va + "<I, V>{static_cast<V&&>(v)}... {} }; "
+        t += "template <" + sz + "... I, class... V> " + nd + "(" + fs + "<I...>, V&&...) -> " + nd + "<" + fs + "<I...>, V...>; "
+        t += "template <" + sz + " K, class D, class V> constexpr V&& " + sl + "(const " + va + "<K, V>* p) noexcept { return static_cast<V&&>(p->v); } "
+        t += "template <" + sz + " K, class D> constexpr D " + sl + "(const void*) noexcept { return D{}; } "
+        var tb = LowerTargets::memberwise_table()
+        var ea = LowerTargets::memberwise_each()
+        var em = LowerTargets::memberwise_elem()
+        t += "template <class F> struct " + tb + " { F f; }; template <class F> " + tb + "(F) -> " + tb + "<F>; "
+        t += "template <class V, " + sz + " N> struct " + ea + " { V v[N]; }; "
+        t += "template <class F> struct __kairo_named_cell { F f; " + sz + " i; template <class B> constexpr B get() noexcept { return f(static_cast<B*>(nullptr), i); } }; "
+        t += "template <class V> constexpr int __kairo_named_kind = 0; template <class F> constexpr int __kairo_named_kind<" + tb + "<F>> = 1; template <class V, " + sz + " N> constexpr int __kairo_named_kind<" + ea + "<V, N>> = 2; "
+        t += "template <" + sz + " B, class S> constexpr int __kairo_named_way = ::__kairo_named_kind<__remove_cvref(decltype(::" + sl + "<B, void*>(static_cast<const S*>(nullptr))))>; "
+        t += "template <class F> constexpr __kairo_named_cell<F> __kairo_named_cell_of(const " + tb + "<F>& t, " + sz + " i) noexcept { return {t.f, i}; } "
+        t += "template <" + sz + " B, " + sz + " K, class D, class S> constexpr decltype(auto) " + em + "(const S* s, " + sz + " i) noexcept { if constexpr (::__kairo_named_way<B, S> == 1) { return ::__kairo_named_cell_of(::" + sl + "<B, D>(s), i); } else if constexpr (::__kairo_named_way<B, S> == 2) { auto&& e = ::" + sl + "<B, D>(s); return static_cast<__remove_reference_t(decltype(e.v[i]))&&>(e.v[i]); } else { return ::" + sl + "<K, D>(s); } } "
+        t += "template <class T, T... I> struct " + LowerTargets::memberwise_seq() + " {}; "
+        t += InterfaceEmitter::_fits_text()
+        var zf = LowerTargets::zst_field()
+        var za = LowerTargets::zst_array_class()
+        var pt = LowerTargets::memberwise_part()
+        var by = "::" + sl + "<K, void>("
+        t += "template <class Z, int I, class O> struct " + zf + "; template <class Z, " + sz + " N> struct " + za + "; "
+        t += "template <" + sz + " K, class D, class S> struct " + pt + " { using type = D; static constexpr decltype(auto) of(const S* s, " + sz + " i = 0) { return ::" + LowerTargets::later_now() + "(::" + LowerTargets::memberwise_to() + "<D>(::" + em + "<K, K, void>(s, i))); } }; "
+        t += "template <" + sz + " K, class D, " + sz + " N, class S> struct " + pt + "<K, D[N], S> : " + pt + "<K, D, S> {}; "
+        t += "template <" + sz + " K, class Z, int I, class O, class S> struct " + pt + "<K, " + zf + "<Z, I, O>, S> { using type = " + zf + "<Z, I, O>; static constexpr decltype(auto) of(const S* s) { return " + by + "s); } }; "
+        var each = "{ using type = decltype(" + by + "static_cast<const S*>(nullptr))); static constexpr decltype(auto) of(const S* s) { return " + by + "s); } }; "
+        t += "template <" + sz + " K, class Z, " + sz + " N, class S> struct " + pt + "<K, " + za + "<Z, N>, S> " + each.copy()
+        t += "template <" + sz + " K, class Z, " + sz + " N, int I, class O, class S> struct " + pt + "<K, " + zf + "<" + za + "<Z, N>, I, O>, S> " + each
+        self._cg->out()->spell(self._tu_at(), t)
+        self._cg->out()->brk()
+        if header {
+            self._cg->out()->directive(self._tu_at(), "#endif")
+        }
+    }
+
+    /// Which number a field of type D has room for. A generic body gives its
+    /// value to whichever declaration serves the instance, whose field may be
+    /// narrower than the one the value was checked against, and the cast that
+    /// builds an aggregate's part would drop digits without a word. A value is
+    /// judged by its type: the field's holds every value of it. A number with
+    /// marks (LowerTargets::memberwise_as) is judged by each of them, so a
+    /// literal fits wherever its value does. A `?` field is judged by what it
+    /// holds, and a class or a union takes what its constructors take unasked:
+    /// none of the explicit ones.
+    ///
+    /// A constant is worked out in the type of the field that takes it, as in
+    /// braces on a concrete type: its marks are those of its literals, each of
+    /// which that type has to hold (a float rounds one, and an integer type
+    /// wraps the result), and of the operators it has to have.
+    priv static fn _fits_text() -> string {
+        var sz  = LowerTargets::cxx_size_t()
+        var lt  = LowerTargets::later()
+        var nw  = LowerTargets::later_now()
+        var to  = LowerTargets::memberwise_to()
+        var li  = LowerTargets::memberwise_int()
+        var fr  = LowerTargets::memberwise_frac()
+        var as_ = LowerTargets::memberwise_as()
+        var ol  = LowerTargets::memberwise_only()
+        var ch  = LowerTargets::memberwise_choice()
+        var co  = LowerTargets::memberwise_const()
+        var at_ = LowerTargets::memberwise_frac_at()
+        var op_ = LowerTargets::memberwise_op()
+        var t   = ""
+        t += "namespace builtin { template <class T> struct Null; } "
+        t += "template <class T> struct __kairo_named_bare { using type = T; }; "
+        t += "template <class T, class> struct " + LowerTargets::memberwise_at_choice() + " { using type = T; }; "
+        t += "template <class T> struct __kairo_named_bare<const T> : __kairo_named_bare<T> {}; "
+        t += "template <class T> struct __kairo_named_bare<::builtin::Null<T>> : __kairo_named_bare<T> {}; "
+        t += "template <class T> constexpr bool __kairo_named_class = __is_class(T) || __is_union(T); "
+        // a type to work a constant out in: f256 is a class that is. A C++ class
+        // that converts to int adds as int, and is none
+        t += "template <class T> constexpr bool __kairo_named_math = __is_arithmetic(T) || requires (T a) { requires __is_same(decltype(-a), T); requires __is_same(decltype(a + a), T); requires __is_same(decltype(a - a), T); requires __is_same(decltype(a * a), T); requires __is_same(decltype(a / a), T); }; "
+        t += "template <class D, class T, bool = ::__kairo_named_math<D>> struct __kairo_named_in { using type = D; }; template <class D, class T> struct __kairo_named_in<D, T, false> { using type = T; }; "
+        t += "template <class J> struct " + ch + " { int i; J v; }; "
+        t += "template <class P, class F> struct " + co + " { P p; F f; }; template <class P, class F> " + co + "(P, F) -> " + co + "<P, F>; "
+        t += "template <class V, class... L> struct __kairo_named_number { V v; using type = __remove_cvref(decltype(::" + nw + "(static_cast<V&& (*)()>(nullptr)()))); template <class B> constexpr B get() noexcept { if constexpr (::__kairo_named_class<B>) { return ::" + nw + "(static_cast<V&&>(v)); } else { return static_cast<B>(::" + nw + "(static_cast<V&&>(v))); } } }; "
+        t += "template <class P, class F, class... L> struct __kairo_named_number<" + co + "<P, F>, L...> { " + co + "<P, F> v; using way = __remove_cvref(decltype(::" + nw + "(static_cast<P&& (*)()>(nullptr)()))); using type = decltype(way::v); template <class B> constexpr B get() noexcept { way p = ::" + nw + "(static_cast<P&&>(v.p)); if constexpr (::__kairo_named_class<B>) { if (p.i == 0) { return p.v; } return v.f(static_cast<typename __kairo_named_in<B, type>::type*>(nullptr), p.i); } else if constexpr (__is_constructible(B, type)) { return p.i == 0 ? static_cast<B>(p.v) : v.f(static_cast<B*>(nullptr), p.i); } else { return p.i == 0 ? static_cast<B>(static_cast<float>(p.v)) : v.f(static_cast<B*>(nullptr), p.i); } } }; "
+        t += "template <class... L, class V> constexpr __kairo_named_number<V, L...> " + as_ + "(V&& v) noexcept { return {static_cast<V&&>(v)}; } "
+        t += "template <bool N, unsigned long long H, unsigned long long M> struct " + li + " {}; "
+        t += "template <" + sz + " S, int X> struct " + fr + " {}; template <bool I, int C = 0> struct " + ol + " {}; "
+        t += "template <class T, class Q = long double> constexpr T " + at_ + "(double d, float f, long double l, const char* s, " + sz + " n, Q q = 0) noexcept { if constexpr (requires { T::lit_(s, n); }) { return T::lit_(s, n); } else if constexpr (__is_same(T, float)) { return f; } else if constexpr (sizeof(T) <= 8 || ::__kairo_named_class<T>) { return static_cast<T>(d); } else if constexpr (__is_same(T, Q)) { return q; } else { return static_cast<T>(l); } } "
+        t += "template <class T, bool = (sizeof(T) <= 8)> struct __kairo_named_wrap { using type = unsigned long long; }; template <class T> struct __kairo_named_wrap<T, false> { using type = __make_unsigned(T); }; "
+        t += "template <class T, int K> constexpr T " + op_ + "(T a, T b) noexcept { using U = typename __kairo_named_wrap<T>::type; if constexpr (K == 0) { return static_cast<T>(static_cast<U>(a) + static_cast<U>(b)); } else if constexpr (K == 1) { return static_cast<T>(static_cast<U>(a) - static_cast<U>(b)); } else if constexpr (K == 2) { return static_cast<T>(static_cast<U>(a) * static_cast<U>(b)); } else if constexpr (K == 3 || K == 4) { if constexpr (__is_signed(T)) { if (b == static_cast<T>(-1)) { return K == 3 ? static_cast<T>(static_cast<U>(0) - static_cast<U>(a)) : static_cast<T>(0); } } return static_cast<T>(K == 3 ? a / b : a % b); } else if constexpr (K == 5) { return static_cast<T>(a & b); } else if constexpr (K == 6) { return static_cast<T>(a | b); } else if constexpr (K == 7) { return static_cast<T>(a ^ b); } else if constexpr (K == 8) { return static_cast<T>(static_cast<U>(0) - static_cast<U>(a)); } else if constexpr (K == 9) { return static_cast<T>(~static_cast<U>(a)); } else if constexpr (K == 10) { return static_cast<T>(static_cast<U>(a) << b); } else { return static_cast<T>(a >> b); } } "
+        t += "template <class D, class V> constexpr bool __kairo_named_holds() { "
+        t += "if constexpr (__is_same(D, V) || !__is_scalar(D) || !__is_scalar(V)) { return true; } "
+        t += "else if constexpr (__is_same(D, bool)) { return false; } "
+        t += "else if constexpr (!__is_arithmetic(D) || !__is_arithmetic(V)) { return __is_convertible(V, D); } "
+        t += "else if constexpr (__is_integral(D)) { return __is_integral(V) && (__is_same(V, bool) || (sizeof(D) > sizeof(V) ? __is_signed(D) || __is_unsigned(V) : sizeof(D) == sizeof(V) && __is_signed(D) == __is_signed(V))); } "
+        t += "else if constexpr (__is_integral(V) && sizeof(V) >= sizeof(D)) { return false; } else if constexpr (__is_integral(V)) { constexpr V h = static_cast<V>(static_cast<V>(1) << (sizeof(V) * 8 - 2)); constexpr V m = static_cast<V>(h - 1 + h + (__is_signed(V) ? 0 : h + h)); return static_cast<D>(m) - static_cast<D>(m - 1) == static_cast<D>(1); } "
+        t += "else { return sizeof(D) > sizeof(V); } } "
+        t += "template <class D> constexpr " + sz + " __kairo_named_range() { if constexpr (sizeof(D) == 2) { return static_cast<D>(257) == static_cast<D>(256) ? 3 : 2; } else { return sizeof(D); } } "
+        t += "template <class D, class V> struct __kairo_named_fits { static constexpr bool number = false, value = ::__kairo_named_holds<D, V>(); }; "
+        // a table is one of numbers that fit
+        t += "template <class D, class F> struct __kairo_named_fits<D, __kairo_named_cell<F>> { static constexpr bool number = true, value = true; }; "
+        // a cast makes an enum of any number, and an explicit constructor takes one: neither is asked for
+        t += "template <class D, class V, class... L> struct __kairo_named_fits<D, __kairo_named_number<V, L...>> { static constexpr bool room() { if constexpr (__is_same(D, typename __kairo_named_number<V, L...>::type)) { return true; } else if constexpr (!__is_arithmetic(D) && !__is_convertible(typename __kairo_named_number<V, L...>::type, D)) { return false; } else { return (::__kairo_named_fits<D, __remove_cvref(L)>::value && ...); } } static constexpr bool number = true, value = room(); }; "
+        t += "template <class D, bool N, unsigned long long H, unsigned long long M> struct __kairo_named_fits<D, " + li + "<N, H, M>> { static constexpr bool room() { if constexpr (::__kairo_named_class<D>) { return true; } else if constexpr (__is_same(D, bool) || !__is_arithmetic(D)) { return false; } else if constexpr (__is_floating_point(D)) { return ::__kairo_named_range<D>() > 2 || (H == 0 && M < 65520); } else { constexpr unsigned long long top = ~0ull >> (sizeof(D) < 8 ? 64 - sizeof(D) * 8 + __is_signed(D) : __is_signed(D)); return (!N || __is_signed(D)) && (sizeof(D) > 16 || (sizeof(D) == 16 ? H <= top || (N && H == top + 1 && M == 0) : H == 0 && (sizeof(D) > 8 || M <= top || (N && M == top + 1)))); } } static constexpr bool value = room(); }; "
+        t += "template <class D, " + sz + " S, int X> struct __kairo_named_fits<D, " + fr + "<S, X>> { static constexpr bool room() { if constexpr (::__kairo_named_class<D>) { return true; } else if constexpr (__is_floating_point(D)) { return ::__kairo_named_range<D>() >= S && (sizeof(D) <= 8 || (X & (__is_same(D, long double) ? 1 : 2)) != 0); } else { return false; } } static constexpr bool value = room(); }; "
+        // a type without the operator takes the number of the constant's own type
+        t += "template <class D, bool I, int C> struct __kairo_named_fits<D, " + ol + "<I, C>> { static constexpr bool value = !__is_same(D, bool) && (!__is_integral(D) || static_cast<int>(sizeof(D) * 8) > C); }; "
+        t += "template <class D, class V> constexpr decltype(auto) " + to + "(V&& v) noexcept { using B = typename __kairo_named_bare<D>::type; using F = __kairo_named_fits<B, __remove_cvref(decltype(::" + nw + "(static_cast<V&&>(v))))>; static_assert(F::value, \"a field of this instance's class has no room for the value its braces give it\"); if constexpr (F::number) { return ::" + lt + "([&]() noexcept -> B { return v.template get<B>(); }); } else { return static_cast<V&&>(v); } } "
+        return t
+    }
+
+    /// `__kairo_atomic<T>`, the type `atomic T` is to C++, and the operations
+    /// on it (PreambleHelper::AtomicLoad and the rows after it).
+    ///   The class has no conversion to T, no assignment and no copy, so an
+    ///   access that is not one of the calls is an error and never a plain
+    ///   read or write. A record that holds one moves by its move
+    ///   constructor, which loads.
+    ///   Each operation is one C11 atomic, inline at every size the class
+    ///   accepts. A constant evaluation has one thread and does the plain
+    ///   operation, which clang can evaluate, for a scalar T: a `T?` pointer
+    ///   is a class, which it cannot read out of an `_Atomic`.
+    ///   `__kairo_atomic_as<T>` is T where it is not deduced, and `step`, the
+    ///   type a `fetch_add` takes: of a pointer, a count of elements.
+    ///   `__kairo_atomic_values(p).v` is the value of an atomic place, or of an
+    ///   array of them, loaded one by one (_fmt_fields).
+    ///   The deleted overloads of the f-string put make a place given to it an
+    ///   error, where the general one would print an address. The put finds
+    ///   only what is declared ahead of it, so this block goes first.
+    prot fn _atomic_block(self) {
+        var z   = LowerTargets::cxx_size_t()
+        var byt = builtin_info(BuiltinKind::U8)->cxx.copy()
+        var a   = LowerTargets::atomic_type()
+        var ld = LowerTargets::preamble_helper(PreambleHelper::AtomicLoad)
+        var pl              = a.copy() + "_plain"
+        var rd              = a.copy() + "_read"
+        var vs              = LowerTargets::atomic_values()
+        var lines: [string]
+        lines.push(
+            "template <class T> struct " + a + " { static_assert(__atomic_always_lock_free(sizeof(_Atomic(T)), 0), \"this target cannot read and write an 'atomic' of this size in one lock-free operation\"); _Atomic(T) v; constexpr " + a + "() noexcept : v(T()) {} constexpr " + a + "(T x) noexcept : v(x) {} constexpr " + a + "(" + a + "&& o) noexcept : v(" + ld + "(&o)) {} " + a + "& operator=(const " + a + "&) = delete; };",
+        )
+
+        lines.push(
+            "template <class T> struct " + a + "_as { using t = T; using step = T; }; template <class T> struct " + a + "_as<T*> { using t = T*; using step = decltype(static_cast<char*>(nullptr) - static_cast<char*>(nullptr)); };",
+        )
+
+        lines.push(
+            self._atomic_op(
+                PreambleHelper::AtomicLoad,
+                "T",
+                "",
+            ) + "{ if constexpr (__is_scalar(T)) { if (__builtin_is_constant_evaluated()) return p->v; } return __c11_atomic_load(&p->v, O); }",
+        )
+
+        lines.push(
+            self._atomic_op(
+                PreambleHelper::AtomicStore,
+                "T",
+                "t x",
+            ) + "{ if constexpr (__is_scalar(T)) { if (__builtin_is_constant_evaluated()) { p->v = x; return x; } } __c11_atomic_store(&p->v, x, O); return x; }",
+        )
+
+        // a float by its bits, as the instruction compares: 0.0 is not -0.0, and
+        // a NaN is itself
+        lines.push(
+            "template <class T> constexpr bool " + a + "_same(T a, T b) noexcept { if constexpr (__is_floating_point(T)) { struct s { unsigned char v[sizeof(T)]; }; s x = __builtin_bit_cast(s, a), y = __builtin_bit_cast(s, b); for (unsigned i = 0; i < sizeof(T); ++i) if (x.v[i] != y.v[i]) return false; return true; } else return a == b; }",
+        )
+
+        lines.push(self._atomic_cas(PreambleHelper::AtomicCas, "strong"))
+        lines.push(self._atomic_cas(PreambleHelper::AtomicCasWeak, "weak"))
+        lines.push(
+            self._atomic_rmw(
+                PreambleHelper::AtomicExchange,
+                "exchange",
+                "t",
+                "x",
+            ),
+        )
+
+        // an integer wraps, as an operator of Kairo's does
+        lines.push(
+            "template <class T> constexpr T " + a + "_sum(T a, typename ::" + a + "_as<T>::step b, bool minus) noexcept { if constexpr (__is_integral(T)) { T r{}; (void)(minus ? __builtin_sub_overflow(a, b, &r) : __builtin_add_overflow(a, b, &r)); return r; } else return minus ? a - b : a + b; }",
+        )
+
+        lines.push(
+            self._atomic_rmw(
+                PreambleHelper::AtomicFetchAdd,
+                "fetch_add",
+                "step",
+                "::" + a + "_sum<T>(old, x, false)",
+            ),
+        )
+
+        lines.push(
+            self._atomic_rmw(
+                PreambleHelper::AtomicFetchSub,
+                "fetch_sub",
+                "step",
+                "::" + a + "_sum<T>(old, x, true)",
+            ),
+        )
+
+        lines.push(
+            self._atomic_rmw(
+                PreambleHelper::AtomicFetchAnd,
+                "fetch_and",
+                "t",
+                "old & x",
+            ),
+        )
+
+        lines.push(
+            self._atomic_rmw(
+                PreambleHelper::AtomicFetchOr,
+                "fetch_or",
+                "t",
+                "old | x",
+            ),
+        )
+
+        lines.push(
+            self._atomic_rmw(
+                PreambleHelper::AtomicFetchXor,
+                "fetch_xor",
+                "t",
+                "old ^ x",
+            ),
+        )
+
+        // of a NaN and a number, the number, as the C11 ones
+        lines.push(
+            self._atomic_rmw(
+                PreambleHelper::AtomicFetchMax,
+                "fetch_max",
+                "t",
+                "(old < x || old != old) ? x : old",
+            ),
+        )
+
+        lines.push(
+            self._atomic_rmw(
+                PreambleHelper::AtomicFetchMin,
+                "fetch_min",
+                "t",
+                "(x < old || old != old) ? x : old",
+            ),
+        )
+
+        lines.push(
+            "template <class A> struct " + pl + "; template <class T> struct " + pl + "<::" + a + "<T>> { using t = T; }; template <class A, " + z + " N> struct " + pl + "<A[N]> { using t = typename ::" + pl + "<A>::t[N]; };",
+        )
+
+        lines.push(
+            "template <class T> constexpr void " + rd + "(T& to, const ::" + a + "<T>& p) noexcept { to = ::" + ld + "(&p); } template <class E, class A, " + z + " N> constexpr void " + rd + "(E (&to)[N], const A (&p)[N]) noexcept { for (" + z + " i = 0; i < N; ++i) " + rd + "(to[i], p[i]); }",
+        )
+
+        lines.push(
+            "template <class A> struct " + vs + " { typename ::" + pl + "<A>::t v; constexpr explicit " + vs + "(const A& p) noexcept : v{} { " + rd + "(v, p); } }; template <class A> " + vs + "(const A&) -> " + vs + "<A>;",
+        )
+
+        var put = "template <class B, class T> void " + LowerTargets::fmt_dyn() + "(B&, "
+        var pr = "::" + a + "<T>&, const " + byt + "*, " + z + ", unsigned long long) = delete;"
+        lines.push(put.copy() + "const " + pr + " " + put + pr)
+        self._guarded_lines(LowerTargets::atomic_guard(), lines)
+    }
+
+    /// An operation of _atomic_block up to its body, on the place `p`: `ret`
+    /// its result, `arg` its operand, a member of `__kairo_atomic_as<T>` and
+    /// a name, "" for none. The order, SeqCst by default, is `O`: a constant,
+    /// since a computed one is a switch over the operation's every form.
+    priv fn _atomic_op(self,
+                       h:         PreambleHelper,
+                       const ret: string,
+                       const arg: string,
+                       seq:       u64 = 5) -> string {
+        var a = "::" + LowerTargets::atomic_type()
+        var s = f"template <int O = {seq}, class T> " + LowerTargets::attr_always_inline() + "constexpr " + ret + " " + LowerTargets::preamble_helper(
+            h,
+        )
+
+        s += "(" + (if (h == PreambleHelper::AtomicLoad) => "const " else => "") + a + "<T>* p"
+        if arg.size() > 0 {
+            s += ", typename " + a + "_as<T>::" + arg
+        }
+
+        return s + ") noexcept "
+    }
+
+    /// The operation `h` that replaces the value `old` by `now` and yields
+    /// `old`: C11's `c11`, its operand `x` the `ty` of `__kairo_atomic_as<T>`.
+    priv fn _atomic_rmw(self,
+                        h:         PreambleHelper,
+                        const c11: string,
+                        const ty:  string,
+                        const now: string) -> string {
+        return self._atomic_op(
+            h,
+            "T",
+            ty.copy() + " x",
+        ) + "{ if constexpr (__is_scalar(T)) { if (__builtin_is_constant_evaluated()) { T old = p->v; p->v = static_cast<T>(" + now + "); return old; } } return __c11_atomic_" + c11 + "(&p->v, x, O); }"
+    }
+
+    /// The compare-exchange `h`, C11's `kind` one. `e` points to the value
+    /// expected, and gets the one found when they differ. The two orders are
+    /// packed as LowerTargets::atomic_orders has them.
+    priv fn _atomic_cas(self, h: PreambleHelper, const kind: string) -> string {
+        var want = "typename ::" + LowerTargets::atomic_type() + "_as<T>::t x"
+        return self._atomic_op(
+            h,
+            "bool",
+            "t* e, " + want,
+            LowerTargets::atomic_orders(5, 5),
+        ) + "{ if constexpr (__is_scalar(T)) { if (__builtin_is_constant_evaluated()) { T old = p->v; if (::" + LowerTargets::atomic_type() + "_same<T>(old, *e)) { p->v = x; return true; } *e = old; return false; } } return __c11_atomic_compare_exchange_" + kind + "(&p->v, e, x, O & 7, O >> 3); }"
+    }
+
+    /// `lines` at the head of the unit, once per unit; a header, which more
+    /// than one file includes, has them under `guard`.
+    priv fn _guarded_lines(self, const guard: string, const lines: [string]) {
+        var at     = self._tu_at()
+        var header = self._plan->mode() == PlanMode::Header
+        if header {
+            self._cg->out()->directive(at, "#ifndef " + guard)
+            self._cg->out()->directive(at, "#define " + guard)
+        }
+
+        for var i: usize = 0; i < lines.size(); ++i {
+            self._cg->out()->spell(at, lines[i])
+            self._cg->out()->brk()
+        }
+
+        if header {
+            self._cg->out()->directive(at, "#endif")
+        }
     }
 
     /// Zero-sized types (Compiler/Spec ZeroSizedTypes, lowering): C++ gives
@@ -676,6 +1039,186 @@ extend InterfaceEmitter {
         }
     }
 
+    /// The plain structs that stand for a record T in a signature C shares
+    /// (Speller::c_carrier), and the conversion to one and back. `v`'s type
+    /// is chosen where a carrier is laid out, not where it is named, so a
+    /// declaration names one of a T it only declares. `E v[N]` needs T to be
+    /// N of E and nothing more; a T with padding, or aligned past its size,
+    /// is its bytes, as C passes it.
+    priv fn _c_pass_helpers(self, header: bool) {
+        var at = self._tu_at()
+        if header {
+            self._cg->out()->directive(
+                at,
+                "#ifndef " + LowerTargets::c_pass_guard(),
+            )
+
+            self._cg->out()->directive(
+                at,
+                "#define " + LowerTargets::c_pass_guard(),
+            )
+        }
+
+        var hv = LowerTargets::c_floats()
+        var ag = LowerTargets::c_bytes()
+        self._cg->out()->spell(
+            at,
+            "template <class T, class E, unsigned N, bool> struct " + hv + "_v { typedef unsigned char type[sizeof(T)]; }; template <class T, class E, unsigned N> struct " + hv + "_v<T, E, N, true> { typedef E type[N]; };",
+        )
+
+        self._cg->out()->brk()
+        self._cg->out()->spell(
+            at,
+            "template <class T, class E, unsigned N> struct alignas(T) " + hv + " { typename " + hv + "_v<T, E, N, sizeof(T) == N * sizeof(E)>::type v; }; template <class T> struct alignas(T) " + ag + " { unsigned char v[sizeof(T)]; };",
+        )
+
+        self._cg->out()->brk()
+        var ct = LowerTargets::c_trait()
+        self._c_trait_helpers()
+        self._cg->out()->spell(
+            at,
+            "template <class T> using " + LowerTargets::c_result_trait() + " = typename " + ct + "<T>::r; template <class T, class P> using " + LowerTargets::c_param_trait() + " = typename " + ct + "<T>::template p<P>;",
+        )
+
+        self._cg->out()->brk()
+        self._cg->out()->spell(
+            at,
+            "template <class C, class T> " + LowerTargets::attr_always_inline() + "constexpr C " + LowerTargets::c_cast() + "(T& v) noexcept { if constexpr (__is_same(C, T) || __is_reference(C)) { return static_cast<C&&>(v); } else { return __builtin_bit_cast(C, v); } }",
+        )
+
+        self._cg->out()->brk()
+        self._cg->out()->spell(
+            at,
+            "template <class K, class C> struct " + LowerTargets::c_fn() + ";",
+        )
+
+        self._cg->out()->brk()
+        self._c_fn_helper()
+        if header {
+            self._cg->out()->directive(at, "#endif")
+        }
+    }
+
+    /// LowerTargets::c_trait where nothing specializes it: the record's own
+    /// word (Speller::c_mark), which `_m` finds and `_d` reads. `_a` holds
+    /// the answers, and `_c` picks the first two: 0 T itself, 1 its bytes, 2
+    /// its N floats E. An answer that would be a guess is refused: of a class
+    /// not complete yet, and of one whose floats its list leaves open.
+    priv fn _c_trait_helpers(self) {
+        var at = self._tu_at()
+        var ct = LowerTargets::c_trait()
+        var cm = LowerTargets::c_mark()
+        var ag = "::" + LowerTargets::c_bytes() + "<T>"
+        var hv = "::" + LowerTargets::c_floats() + "<T, E, N>"
+        var s  = "template <class T, class = void> struct " + ct + "_m { typedef void t; }; "
+        s += "template <class T> struct " + ct + "_m<T, decltype(static_cast<typename T::" + cm + "*>(nullptr), void())> { typedef typename T::" + cm + " t; }; "
+        s += "template <class T, class = void> inline constexpr int " + ct + "_c = 4; "
+        s += "template <class T> inline constexpr int " + ct + "_c<T, decltype(void(sizeof(T)))> = __is_trivially_copyable(T) ? 1 : 0;"
+        self._cg->out()->spell(at, s)
+        self._cg->out()->brk()
+        s = "template <class T, int K, class E, unsigned N> struct " + ct + "_a { static_assert(K != 3, \"an 'unsafe fn' type passes a generic record by value, and its fields do not tell whether C passes it in floating-point registers: pass a pointer to it\"); static_assert(K != 4, \"an 'unsafe fn' type passes a record by value inside that record's own definition: pass a pointer to it\"); typedef T r; template <class P> using p = P; }; "
+        s += "template <class T, class E, unsigned N> struct " + ct + "_a<T, 1, E, N> { typedef " + ag + " r; template <class P> using p = P; }; "
+        s += "template <class T, class E, unsigned N> struct " + ct + "_a<T, 2, E, N> { typedef " + hv + " r; template <class P> using p = r; };"
+        self._cg->out()->spell(at, s)
+        self._cg->out()->brk()
+        s = "template <class T, class M> struct " + ct + "_d : ::" + ct + "_a<T, (__is_class(T) || __is_union(T)) && ::" + ct + "_c<T> == 4 ? 4 : 0, void, 0> {}; "
+        s += "template <class T> struct " + ct + "_d<T, void(T*)> : ::" + ct + "_a<T, ::" + ct + "_c<T>, void, 0> {}; "
+        s += "template <class T, class E, class... F> struct " + ct + "_d<T, void(T*, E*, F*...)> : ::" + ct + "_a<T, ::" + ct + "_c<T> != 1 ? ::" + ct + "_c<T> : (__is_scalar(E) && !__is_floating_point(E)) || ((__is_scalar(F) && (!__is_floating_point(F) || (__is_floating_point(E) && sizeof(F) != sizeof(E)))) || ...) ? 1 : !(__is_same(E, F) && ...) || __is_class(E) || __is_union(E) || __is_array(E) ? 3 : sizeof...(F) < 4 ? 2 : 1, E, sizeof...(F) + 1> {}; "
+        s += "template <class T> struct " + ct + " : ::" + ct + "_d<T, typename ::" + ct + "_m<T>::t> {};"
+        self._cg->out()->spell(at, s)
+        self._cg->out()->brk()
+    }
+
+    /// LowerTargets::c_trait's specialization for every record this stream
+    /// names (Speller::c_trait_spec), at global scope after the forward
+    /// declarations they name and before any definition or body could use
+    /// one. Not for an instance whose arguments name a nested record: its
+    /// name needs the outer one complete.
+    priv fn _c_trait_specs(self, header: bool) {
+        for var i: usize = 0; i < self._plan->entries.size(); ++i {
+            var *e = &self._plan->entries[i]
+            if e->tier == PlanTier::FwdDecls
+                && e->scope == &null
+                && e->witness == &null
+                && e->decl != &null
+                && DeclFacts::decl_generic_params(e->decl).size() == 0
+                && !DeclFacts::decl_is_instance(e->decl) {
+                self._c_trait_spec(unwrap!(e->decl), header)
+            }
+        }
+
+        var unsafe *insts = self._plan->instances()
+        for var i: usize = 0; i < insts->size(); ++i {
+            var *e = (*insts)[i]
+            if e->decl != &null
+                && !e->dep_args
+                && !isa_and_present<Declarations::FunctionDecl>(e->primary)
+                && !DeclFacts::decl_is_imported(e->primary)
+                && !self._plan->value_param_record(e->primary, &null)
+                && !self._names_nested(e) {
+                self._c_trait_spec(unwrap!(e->decl), header)
+            }
+        }
+    }
+
+    priv fn _names_nested(self, e: *InstanceEntry) -> bool {
+        for var i: usize = 0; i < e->args.size(); ++i {
+            if Spell::Speller::names_nested(e->args[i]) {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// One of them, once in this C++ TU (tid_seen, as _type_id_specs).
+    priv fn _c_trait_spec(self, d: *Decl, header: bool) {
+        var s = self._spell->c_trait_spec(d)
+        if s.size() == 0 {
+            return
+        }
+
+        var key = panic_fnv64(s)
+        if !self._first_in_tu(key) {
+            return
+        }
+
+        var at = self._at(d)
+        var g  = LowerTargets::c_trait_guard(key)
+        if header {
+            self._cg->out()->directive(at, "#ifndef " + g)
+            self._cg->out()->directive(at, "#define " + g)
+        }
+
+        self._cg->out()->spell(at, s)
+        if header {
+            self._cg->out()->directive(at, "#endif")
+        }
+    }
+
+    /// LowerTargets::c_fn. Only the parameters and the result with a carrier
+    /// are converted; the others go through as they are, by reference or
+    /// moved. Each function ends an exception only where its pointer's type or
+    /// the function behind it does: `X` is the pointer's own specification.
+    /// `fw` is the plain type's for both, so a function has one address in
+    /// the two; `ft` stands for one that may throw where `X` forbids it.
+    priv fn _c_fn_helper(self) {
+        var ai = LowerTargets::attr_always_inline()
+        var cv = LowerTargets::c_cast()
+        var cf = LowerTargets::c_fn()
+        var fw = "::" + cf + "<R(A...), Q(B...)>::template fw<F>"
+        var s = "template <class R, class... A, class Q, class... B, bool X> struct " + cf + "<R(A...), Q(B...) noexcept(X)> { typedef Q (*C)(B...) noexcept(X); C p;"
+        s += " template <class F> " + ai + "static Q go(F f, B&... b) noexcept(noexcept(f(" + cv + "<A>(b)...))) { if constexpr (__is_same(Q, R)) { return f(" + cv + "<A>(b)...); } else { R r = f(" + cv + "<A>(b)...); return " + cv + "<Q>(r); } }"
+        s += " template <auto F> static Q fw(B... b) noexcept(noexcept(go(F, b...))) { return go(F, b...); }"
+        s += " template <auto F> static Q ft(B... b) noexcept { return go(F, b...); }"
+        s += " template <auto F> static constexpr C " + LowerTargets::c_fn_at() + "() noexcept { if constexpr (__is_convertible(decltype(F), C)) { return F; } else if constexpr (__is_convertible(decltype(&" + fw.copy() + "), C)) { return &" + fw + "; } else { return &ft<F>; } }"
+        s += " template <class F> static Q by(B... b) noexcept(X || noexcept(go(F{}, b...))) { return go(F{}, b...); }"
+        s += " template <class F> static constexpr C " + LowerTargets::c_fn_of() + "(F) noexcept { return &by<F>; }"
+        s += " " + ai + "constexpr R operator()(A... a) const noexcept(X) { if constexpr (__is_same(Q, R)) { return p(" + cv + "<B>(a)...); } else { Q q = p(" + cv + "<B>(a)...); return " + cv + "<R>(q); } } };"
+        self._cg->out()->spell(self._tu_at(), s)
+        self._cg->out()->brk()
+    }
+
     /// A by-value parameter of a type that may be destructive
     /// (Compiler/Spec/Ownership.md#by-value-parameters), after the trait
     /// they ask:
@@ -918,6 +1461,13 @@ extend InterfaceEmitter {
         )
 
         self._cg->out()->brk()
+        var uo = LowerTargets::union_local_outer()
+        self._cg->out()->spell(
+            at,
+            "template <class... T> struct " + uo + " { void " + kl + "() noexcept {} }; template <class T, class... R> struct " + uo + "<T, R...> { " + rf + "<T> s; " + uo + "<R...> r; " + uo + "() noexcept { s.live = false; } void " + kl + "() noexcept { r." + kl + "(); s." + kl + "(); } ~" + uo + "() { " + kl + "(); } };",
+        )
+
+        self._cg->out()->brk()
         // A global built field by field (LowerTargets::union_global): the
         // build runs as the storage's dynamic initialization, and the
         // destructor C++ registers once that is done ends the object.
@@ -1084,7 +1634,6 @@ extend InterfaceEmitter {
         // invocation), taken as ELF. COFF: marker records. Any other format
         // has no bounds: no site is ever found, and nothing is registered.
         var fmt = self._site_format()
-        var reg = self._site_registers()
         var b0  = "nullptr"
         var b1  = "nullptr"
         if fmt == ObjectFormat::Elf
@@ -1122,43 +1671,20 @@ extend InterfaceEmitter {
             )
         }
 
-        // The process-wide chain of tables (LowerTargets::panic_site_range_type).
-        // link() puts this link unit's node on it once, at load (the
-        // constructor) or at the first lookup, whichever runs first: a C++
-        // static initializer may look a site up before this unit's
-        // constructor ran. Nodes are pushed at the head only, so a walk
-        // from a head it read sees a stable list; unlink() takes the node
-        // off at unload (dlclose), else the chain points into unmapped
-        // memory. state: 0 off, 1 linking, 2 on, 3 removed. Memory orders
-        // by value (acquire 2, release 3, acq_rel 4): a kcc include's tokens
-        // are past the preprocessor, so the __ATOMIC_* macros would not
-        // expand.
-        var vd  = if (reg) => ("[[gnu::visibility(\"default\")]] ") else => ""
-        var vh  = if (reg) => ("[[gnu::visibility(\"hidden\")]] ") else => ""
-        var rt  = LowerTargets::panic_site_range_type()
-        var r   = "::" + rt
-        var hd  = "::" + LowerTargets::panic_site_ranges()
-        var ld  = LowerTargets::clang_atomic_load_n()
-        var sto = LowerTargets::clang_atomic_store_n()
-        var cas = LowerTargets::clang_atomic_cas_n()
+        // This link unit's table and the runtime's four functions on it
+        // (LowerTargets::panic_site_range_type).
+        var vh = if (self._site_registers()) => ("[[gnu::visibility(\"hidden\")]] ") else => ""
+        var rt = LowerTargets::panic_site_range_type()
+        var r  = "::" + rt
+        var z  = LowerTargets::cxx_size_t()
         var s = "struct " + rt + " { const " + st + "* first; const " + st + "* last; " + r + "* next; int state; }; "
-        s += vd.copy() + "inline " + r + "* " + LowerTargets::panic_site_ranges() + " = nullptr; "
-        s += vh.copy() + "inline " + r + " " + LowerTargets::panic_site_own_range() + " = { " + b0 + ", " + b1 + ", nullptr, 0 }; "
-        s += vh.copy() + "inline const " + r + "* " + LowerTargets::panic_sites_link() + "() noexcept { " + r + "* n = &::" + LowerTargets::panic_site_own_range() + "; "
-        s += "if (n->first != n->last) { int s = 0; "
-        s += "if (" + cas + "(&n->state, &s, 1, false, 4, 2)) { " + r + "* h = " + ld + "(&" + hd + ", 2); bool on = false; "
-        // Two nodes with one table (bounds a link unit exported) are one.
-        s += "for (" + r + "* g = h; g; g = g->next) { if (g->first == n->first) { on = true; } } "
-        s += "if (!on) { do { n->next = h; } while (!" + cas + "(&" + hd + ", &h, n, true, 3, 2)); } "
-        s += sto.copy() + "(&n->state, 2, 3); } "
-        s += "else { while (" + ld + "(&n->state, 2) == 1) {} } } "
-        s += "return " + ld + "(&" + hd + ", 2); } "
-        s += vh.copy() + "inline void " + LowerTargets::panic_sites_unlink() + "() noexcept { " + r + "* n = &::" + LowerTargets::panic_site_own_range() + "; int s = 2; "
-        s += "if (!" + cas + "(&n->state, &s, 3, false, 4, 2)) { return; } "
-        s += "for (;;) { " + r + "* h = " + ld + "(&" + hd + ", 2); "
-        s += "if (h == n) { if (" + cas + "(&" + hd + ", &h, n->next, false, 4, 2)) { return; } continue; } "
-        s += r.copy() + "* p = h; while (p && (p->next != n)) { p = p->next; } "
-        s += "if (p) { " + sto + "(&p->next, n->next, 3); } return; } }"
+        // In the block for its name, one spelling in every target's symbol
+        // table: MSVC mangles a C++ variable.
+        s += "extern \"C\" { " + vh + "inline " + r + " " + LowerTargets::panic_site_own_range() + " = { " + b0 + ", " + b1 + ", nullptr, 0 }; "
+        s += "void " + LowerTargets::rt_sites_register() + "(" + r + "* own) noexcept; "
+        s += "void " + LowerTargets::rt_sites_unregister() + "(" + r + "* own) noexcept; "
+        s += "bool " + LowerTargets::rt_sites_find() + "(" + r + "* own, " + u + " id, " + st + "* out) noexcept; "
+        s += z.copy() + " " + LowerTargets::rt_sites_text() + "(" + r + "* own, " + u + " id, char* out, " + z + " cap) noexcept; }"
         self._cg->out()->spell(at, s)
         // Not in the interface PCH's stream: the pair is static and `used`,
         // so every TU loading the PCH would get a constructor and a
@@ -1187,8 +1713,8 @@ extend InterfaceEmitter {
         return ObjectFormat::Unresolved
     }
 
-    /// Whether the link unit's table is put on the process-wide chain: only
-    /// a format with table bounds (_site_type) has one to register.
+    /// Whether the link unit registers its table with the runtime: only a
+    /// format with table bounds (_site_type) has one.
     priv fn _site_registers(self) -> bool {
         var fmt = self._site_format()
         return fmt == ObjectFormat::Elf
@@ -1198,12 +1724,12 @@ extend InterfaceEmitter {
             || fmt == ObjectFormat::Coff
     }
 
-    /// The constructor that puts this link unit's table on the chain at load
-    /// and the destructor that takes it off at unload, once per C++ TU that
-    /// has the table (_site_type). Every TU's copy calls the one inline
-    /// link(), which links the node once. A freestanding image is one link
-    /// unit with no loader to run a constructor (and an Armv6-M CAS is a
-    /// libatomic call): the first lookup links its node.
+    /// The constructor that registers this link unit's table at load and the
+    /// destructor that unregisters it at unload, once per C++ TU that has the
+    /// table (_site_type). Every TU's copy passes the one table, which the
+    /// runtime lists once. A freestanding image, and any image for a target
+    /// with no OS, is one link unit that no loader loads or unloads: the first
+    /// lookup lists its table, and 16-bit code has 64 KiB for all its code.
     priv fn _site_link_hooks(self) {
         if self.written.has(HelperBlock::SiteLink) {
             return
@@ -1215,6 +1741,7 @@ extend InterfaceEmitter {
         var role = self._cg->opts.line_role
         if !self._site_registers()
             || self._cg->opts.freestanding
+            || self._cg->opts.no_os
             || role == LINE_OBJECT
             || role == LINE_KEYED {
             return
@@ -1222,7 +1749,7 @@ extend InterfaceEmitter {
 
         self._cg->out()->spell(
             self._tu_at(),
-            "[[gnu::constructor, gnu::used]] static void " + LowerTargets::panic_sites_ctor() + "() noexcept { ::" + LowerTargets::panic_sites_link() + "(); } " + "[[gnu::destructor, gnu::used]] static void " + LowerTargets::panic_sites_dtor() + "() noexcept { ::" + LowerTargets::panic_sites_unlink() + "(); }",
+            "[[gnu::constructor, gnu::used]] static void " + LowerTargets::panic_sites_ctor() + "() noexcept { ::" + LowerTargets::rt_sites_register() + "(&::" + LowerTargets::panic_site_own_range() + "); } " + "[[gnu::destructor, gnu::used]] static void " + LowerTargets::panic_sites_dtor() + "() noexcept { ::" + LowerTargets::rt_sites_unregister() + "(&::" + LowerTargets::panic_site_own_range() + "); }",
         )
     }
 
@@ -1243,9 +1770,8 @@ extend InterfaceEmitter {
     ///
     /// error<E> reads E's element the way `__kairo_fwd_k` does
     /// (`__kairo_pidx`, `__kairo_get<K>`), never at a byte offset. site()
-    /// and what() search the linker-collected site table (§1.4): records
-    /// equal in all four fields are one site (a kcc include writes a site
-    /// into every TU that includes it); one id at two places is printed
+    /// and what() ask the runtime (Lib/rt/panic_sites.c), which searches the
+    /// tables of every loaded link unit; one id at two places is printed
     /// whole, ` | `-separated. what() is built ONCE, when the exception is
     /// constructed, into a reference-counted buffer the copies share.
     priv fn _panic_api(self, en: *Declarations::EnumDecl, header: bool) {
@@ -1294,7 +1820,7 @@ extend InterfaceEmitter {
         var api = LowerTargets::panic_api_ns()
         var im  = LowerTargets::panic_api_impl()
         var ss  = "::" + api + "::" + LowerTargets::panic_api_source_site()
-        var rg  = "const ::" + LowerTargets::panic_site_range_type() + "*"
+        var own = "&::" + LowerTargets::panic_site_own_range()
 
         if header {
             self._cg->out()->directive(
@@ -1310,7 +1836,7 @@ extend InterfaceEmitter {
             )
         }
 
-        // The record type, the bounds and the chain of tables.
+        // The record type, the bounds and the runtime's functions.
         self._site_type(header)
         self._cg->out()->brk()
         self._cg->out()->spell(
@@ -1327,23 +1853,11 @@ extend InterfaceEmitter {
         s += "template <class P> struct " + LowerTargets::panic_api_set() + "; "
         s += "template <class T, class... E> struct " + LowerTargets::panic_api_set() + "<" + pt + "> { using value_type = T; using types = ::" + api + "::" + LowerTargets::panic_api_types() + "<E...>; " + "static constexpr " + u + " size = sizeof...(E); static constexpr " + u + " payload_offset = " + pt + "::" + LowerTargets::adt_payload_offset() + "; }; "
         s += "struct " + LowerTargets::panic_api_source_site() + " { const char* file; " + u + " line; " + u + " col; }; "
-        // The machinery: the table walk and what()'s text, sized by a first
-        // pass with no buffer (o null) and written by a second.
-        s += "struct " + im + " { "
-        // Every loaded link unit's table: a host's own and each Kairo
-        // shared library's.
-        s += "static " + rg + " ranges() noexcept { return ::" + LowerTargets::panic_sites_link() + "(); } "
-        s += "static " + ss + " site_of(" + u + " id) noexcept { if (id != 0) { for (" + rg + " g = ranges(); g; g = g->next) { for (const " + st + "* r = g->first; r != g->last; ++r) { if (r->id == id) { return " + ss + "{r->file, r->line, r->col}; } } } } return " + ss + "{nullptr, 0, 0}; } "
-        s += "static " + sz + " put(char* o, " + sz + " n, const char* x, " + sz + " k) noexcept { if (o) { for (" + sz + " i = 0; i < k; ++i) { o[n + i] = x[i]; } } return n + k; } "
-        s += "static " + sz + " putu(char* o, " + sz + " n, " + u + " v) noexcept { char b[10]; int k = 0; do { b[k++] = static_cast<char>(48 + v % 10); v /= 10; } while (v); " + "while (k) { if (o) { o[n] = b[k - 1]; } ++n; --k; } return n; } "
-        s += "static " + sz + " len(const char* x) noexcept { " + sz + " n = 0; while (x[n]) { ++n; } return n; } "
-        s += "static bool same(const " + st + "* a, const " + st + "* b) noexcept { if ((a->line != b->line) || (a->col != b->col)) { return false; } " + "const char* x = a->file; const char* y = b->file; while (*x && (*x == *y)) { ++x; ++y; } return *x == *y; } "
-        // r repeats a record ahead of it on the chain from g0.
-        s += "static bool seen(" + rg + " g0, const " + st + "* r) noexcept { for (" + rg + " g = g0; g; g = g->next) { for (const " + st + "* q = g->first; q != g->last; ++q) { if (q == r) { return false; } if ((q->id == r->id) && same(q, r)) { return true; } } } return false; } "
-        // Sized and written from one head g0, so both passes see one list
-        // (a library loaded between them is pushed ahead of g0).
-        s += "static " + sz + " text(char* o, const unsigned char* m, " + sz + " ml, bool hm, const char* name, " + u + " site, " + rg + " g0) noexcept { " + sz + " n = 0; " + "if (hm) { n = put(o, n, reinterpret_cast<const char*>(m), ml); n = put(o, n, \" [\", 2); } " + "n = put(o, n, name, len(name)); bool one = true; " + "if (site != 0) { for (" + rg + " g = g0; g; g = g->next) { for (const " + st + "* r = g->first; r != g->last; ++r) { if ((r->id != site) || seen(g0, r)) { continue; } " + "n = one ? put(o, n, \" at \", 4) : put(o, n, \" | \", 3); one = false; " + "n = put(o, n, r->file, len(r->file)); n = put(o, n, \":\", 1); n = putu(o, n, r->line); n = put(o, n, \":\", 1); n = putu(o, n, r->col); } } } " + "if (hm) { n = put(o, n, \"]\", 1); } return n; } "
-        s += "}; "
+        // The record starts empty: the runtime leaves it alone for an id it
+        // does not know. site() is inlined into its caller: a link keeps one
+        // of two functions with one name, and an object of an older compiler
+        // defines a site() that reads another list.
+        s += "struct " + im + " { static " + ss + " site_at(" + u + " id) noexcept { " + st + " r = {0, 0, 0, nullptr}; ::" + LowerTargets::rt_sites_find() + "(" + own + ", id, &r); return " + ss + "{r.file, r.line, r.col}; } }; "
         s += "template <class T, class... E> bool " + LowerTargets::panic_api_ok() + "(const " + pt + "& p) noexcept { return p." + tag + " == " + pt + "::" + tt + "::" + okn + "; } "
         s += "template <class T, class... E> auto& " + LowerTargets::panic_api_value() + "(" + pt + "& p) noexcept { return p." + okv + "; } "
         s += "template <class T, class... E> const auto& " + LowerTargets::panic_api_value() + "(const " + pt + "& p) noexcept { return p." + okv + "; } "
@@ -1351,7 +1865,7 @@ extend InterfaceEmitter {
         var nin = "static_assert(J != " + npos + ", \"::" + api + "::" + LowerTargets::panic_api_error() + "<E>: E is not in this panic set\"); "
         s += "template <class X, class T, class... E> X& " + LowerTargets::panic_api_error() + "(" + pt + "& p) noexcept { " + "constexpr " + u + " J = " + px + "<X>(static_cast<" + pt + "*>(nullptr)); " + nin + "return p." + erm + ".template " + get + "<J>()." + erf + "; } "
         s += "template <class X, class T, class... E> const X& " + LowerTargets::panic_api_error() + "(const " + pt + "& p) noexcept { " + "constexpr " + u + " J = " + px + "<X>(static_cast<" + pt + "*>(nullptr)); " + nin + "return p." + erm + ".template " + get + "<J>()." + erf + "; } "
-        s += "template <class T, class... E> " + ss + " " + LowerTargets::panic_api_site() + "(const " + pt + "& p) noexcept { return " + im + "::site_of(p." + site + "); } "
+        s += "template <class T, class... E> [[gnu::always_inline]] inline " + ss + " " + LowerTargets::panic_api_site() + "(const " + pt + "& p) noexcept { return " + im + "::site_at(p." + site + "); } "
         s += "}"
         self._cg->out()->spell(at, s)
         self._cg->out()->brk()
@@ -1406,7 +1920,17 @@ extend InterfaceEmitter {
             t += "protected: " + eb + "(" + u + " t, " + u + " s) noexcept : type(t), site(s) {} "
             t += cnt.copy() + "* " + w + " = nullptr; "
             t += "void " + drp + "() noexcept { if (" + w + " && (" + LowerTargets::clang_atomic_sub_fetch() + "(" + w + ", 1, 4) == 0)) { " + LowerTargets::clang_free() + "(" + w + "); } " + w + " = nullptr; } "
-            t += "void " + bld + "(const unsigned char* m, " + sz + " ml, bool hm, const char* name) noexcept { " + rg + " g0 = ::" + api + "::" + im + "::ranges(); " + sz + " n = ::" + api + "::" + im + "::text(nullptr, m, ml, hm, name, site, g0); " + w + " = static_cast<" + cnt + "*>(" + LowerTargets::clang_malloc() + "(sizeof(" + cnt + ") + n + 1)); if (!" + w + ") { return; } *" + w + " = 1; " + "char* o = reinterpret_cast<char*>(" + w + " + 1); ::" + api + "::" + im + "::text(o, m, ml, hm, name, site, g0); o[n] = 0; } "
+            // "<m> [<name> at <site>]", or "<name> at <site>" with no message.
+            // A library loaded or unloaded between the runtime's two answers
+            // changes the second, so the text ends at the smaller length.
+            t += "void " + bld + "(const unsigned char* m, " + sz + " ml, bool hm, const char* name) noexcept { "
+            t += sz.copy() + " nl = 0; while (name[nl]) { ++nl; } "
+            t += sz.copy() + " c = ::" + LowerTargets::rt_sites_text() + "(" + own + ", site, nullptr, 0); "
+            t += w.copy() + " = static_cast<" + cnt + "*>(" + LowerTargets::clang_malloc() + "(sizeof(" + cnt + ") + (hm ? ml + 3 : 0) + nl + c + 1)); if (!" + w + ") { return; } *" + w + " = 1; char* o = reinterpret_cast<char*>(" + w + " + 1); "
+            t += "if (hm) { for (" + sz + " i = 0; i < ml; ++i) { *o++ = static_cast<char>(m[i]); } *o++ = 32; *o++ = 91; } "
+            t += "for (" + sz + " i = 0; i < nl; ++i) { *o++ = name[i]; } "
+            t += sz.copy() + " k = ::" + LowerTargets::rt_sites_text() + "(" + own + ", site, o, c); o += k < c ? k : c; "
+            t += "if (hm) { *o++ = 93; } *o = 0; } "
             t += "}; "
             t += "template <class E> struct " + et + " : public ::" + api + "::" + eb + " { E " + LowerTargets::panic_api_error() + "; "
             t += "template <class A> " + et + "(A&& e, " + u + " s) noexcept : " + eb + "(" + tid + "<E>, s), " + LowerTargets::panic_api_error() + "(static_cast<A&&>(e)) { " + "const E& x = this->" + LowerTargets::panic_api_error() + "; " + "if constexpr (requires (const E& y) { y." + LowerTargets::op_panic() + "(); }) { auto m = x." + LowerTargets::op_panic() + "(); this->" + bld + "(" + sd + ", " + sl + ", true, " + nm + "); } " + "else if constexpr (requires (const E& y) { ::" + LowerTargets::panic_msg_trait() + "<E>::" + LowerTargets::panic_msg_get() + "(y); }) { " + "auto m = ::" + LowerTargets::panic_msg_trait() + "<E>::" + LowerTargets::panic_msg_get() + "(x); this->" + bld + "(" + sd + ", " + sl + ", true, " + nm + "); } " + "else { this->" + bld + "(nullptr, 0, false, " + nm + "); } } }; "
@@ -1550,12 +2074,13 @@ extend InterfaceEmitter {
     /// one type can name: left out (what() falls back to the type name, a
     /// generic hole prints the address).
     priv fn _scope_traits(self, sc: *ExtScope) {
+        var repr = OperatorFacts::repr_name(self._cg->tu)
         for var i: usize = 0; i < sc->members.size(); ++i {
             var *m = sc->members[i]
             var pmsg = m->is_operator
                 && m->op_token.size() == 1
                 && m->op_token[0].kind == TokenKind::KwPanic
-            var fk = OperatorFacts::fmt_conv(m)
+            var fk = OperatorFacts::fmt_conv(m, repr)
             if !pmsg && fk == 0 {
                 continue
             }

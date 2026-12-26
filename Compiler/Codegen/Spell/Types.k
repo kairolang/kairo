@@ -17,9 +17,13 @@ ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
 import AST::AttrFacts::AttrFacts
+import AST::Context::ASTContext::ASTContext
 import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::DeclFacts
-import AST::ExprFacts::runtime_array_of
+import AST::ExprFacts::{
+    ffi_runtime_array,
+    runtime_array_of,
+}
 import AST::Kind::DeclKind::to_string
 import AST::Kind::TypeKind::{
     TypeKind,
@@ -39,11 +43,13 @@ import AST::Node::CanonicalNodes::{
     BuiltinType,
     LaneQueryType,
     LaneVectorType,
+    QUAL_ATOMIC,
     QUAL_CONST,
     QUAL_VOLATILE,
     QualifiedType,
     RecordType,
     builtin_info,
+    canon_has_atomic,
     canon_has_const,
     canon_quals,
     canon_unqual,
@@ -65,6 +71,7 @@ import AST::Node::Types::{
     GenericParamType,
     NullableType,
     OpaqueFFIType,
+    PackExpansionType,
     PointerType,
     TypeExpr,
     ValueOp,
@@ -78,6 +85,7 @@ import AST::ZeroSized::{
     zst_array_form,
     zst_verdict,
 }
+import Codegen::Spell::CPass
 import Codegen::Spell::Constraints
 import Codegen::Spell::Facts
 import Codegen::Spell::Records
@@ -136,8 +144,8 @@ extend Speller {
 
     /// `t` is a record type Kairo code builds with a part it spells out,
     /// where `{}` or `T()` would reach a default constructor its class does
-    /// not have: DeclFacts::type_keeps_unset, or a dependent record some
-    /// specialization of which keeps a field unset (dependent_unset). The
+    /// not have: DeclFacts::type_keeps_unset, or a dependent record that
+    /// only some of its declarations keep a field unset of (dependent_unset). The
     /// class emission decides the same from record_keeps_unset of the
     /// declaration that serves the instance; every build site asks this.
     fn keeps_unset(self, t: *Type?) -> bool {
@@ -159,7 +167,12 @@ extend Speller {
             var ty = self._type(c, subst, scope)
             // the class C++ picks for the instance decides
             if Speller::dependent_unset(c, self._cg->instances) {
-                var u = "typename " + ty.copy() + "::" + LowerTargets::unset_ctor_tag() + "{}"
+                var u = Speller::_member_type(
+                    ty,
+                    true,
+                    LowerTargets::unset_ctor_tag(),
+                    "",
+                ) + "{}"
                 var b = "[]() -> " + ty.copy() + " { if constexpr (" + self.has_unset_ctor(
                     ty,
                 ) + ") { return "
@@ -190,7 +203,191 @@ extend Speller {
     /// The C++ test, at an instance of record type `ty`, that the class
     /// serving it declares the reserved constructor (dependent_unset).
     fn has_unset_ctor(self, const ty: string) -> string {
-        return "requires { typename " + ty + "::" + LowerTargets::unset_ctor_tag() + "; }"
+        return "requires { " + Speller::_member_type(
+            ty,
+            true,
+            LowerTargets::unset_ctor_tag(),
+            "",
+        ) + "; }"
+    }
+
+    /// The slots of field `f` in the class C++ picks for dependent record
+    /// type `ty` (LowerTargets::memberwise_at), a comma before each but the
+    /// first of `before`; with `whole` only the first slot, one value for all.
+    priv fn _named_slots(self,
+                         const ty:     string,
+                         f:            *Declarations::FieldDecl,
+                         const before: string,
+                         whole:        bool) -> string {
+        var n = if (whole) => (1 as u64) else => Speller::memberwise_slots(f)
+        var at = Speller::_as_qualifier(
+            ty,
+        ) + "::" + LowerTargets::memberwise_own() + "::" + LowerTargets::memberwise_at(
+            self.leaf(f),
+            Speller::slot_shape(f),
+        )
+
+        var s = before.copy()
+        for var j: u64 = 0; j < n; ++j {
+            s += if (s.size() > 0) => (", ") else => ""
+            s += at.copy()
+            if j > 0 {
+                s += f" + {j}"
+            }
+        }
+
+        return s
+    }
+
+    /// Braces on dependent record type `ty` whose class differs per instance
+    /// (braces_ask), up to the values, each after a comma, and `})`: the
+    /// class that serves takes them in braces where it is an aggregate, else
+    /// through its memberwise constructor by slot. The values stand outside
+    /// the closure, so one that leaves the function or waits does it in the
+    /// function that wrote it, and each is written once. `fs` are the fields
+    /// given, in the order the values follow in; one with a text in `parts`
+    /// is built from that text and has no value, and one with `whole` is an array
+    /// that takes one value for all of its slots (LowerTargets::memberwise_elem):
+    /// its text here is the same at any length.
+    ///
+    ///   [](auto&& s) -> P<T> {
+    ///     if constexpr (__is_aggregate(P<T>)) { return P<T>{.a = <slot 0>, .b = <slot 1>}; }
+    ///     else { return P<T>(::__kairo_named{::__kairo_fields<P<T>::__kairo_own::__kairo_at_a, P<T>::__kairo_own::__kairo_at_b>{}, <slot 0>, <slot 1>}); }
+    ///   }(::__kairo_named{::__kairo_fields<0, 1>{}, v0, v1})
+    fn asked_head(self,
+                  const ty:    string,
+                  const fs:    [*Declarations::FieldDecl],
+                  const parts: [string],
+                  const whole: [bool]) -> string {
+        var nd = "::" + LowerTargets::memberwise_named() + "{::" + LowerTargets::memberwise_fields() + "<"
+        var braces     = ""
+        var slots      = ""
+        var values     = ""
+        var given      = ""
+        var packs      = ""
+        var seqs       = ""
+        var made       = ""
+        var k:     u64 = 0
+        for var i: usize = 0; i < fs.size(); ++i {
+            var leaf = self.leaf(fs[i])
+            braces += (if (i == 0) => ("") else => ", ") + "." + leaf.copy() + " = "
+            slots = self._named_slots(ty, fs[i], slots, whole[i])
+            if parts[i].size() > 0 {
+                braces += parts[i].copy()
+                values += ", " + parts[i].copy()
+                continue
+            }
+
+            var n = Speller::memberwise_slots(fs[i])
+            for var j: u64 = 0; j < (if (whole[i]) => (1 as u64) else => n); ++j {
+                given += (if (given.size() == 0) => ("") else => ", ") + f"{k + j}"
+                values += ", ::" + LowerTargets::memberwise_slot() + f"<{k + j}, void>(&__kairo_s)"
+            }
+
+            var *t? = if (fs[i]->type_ != &null) => (unwrap!(fs[i]->type_)->canonical) else => &null
+            var of = "decltype(" + Speller::_as_qualifier(ty) + "::" + leaf + ")"
+            if whole[i] {
+                // A C++ unit's flags may ask for the braces of each inner array
+                var flat = !self._cg->for_cxx
+                var ix   = f"__kairo_i{k}"
+                var sz   = LowerTargets::cxx_size_t()
+                var sq   = "::" + LowerTargets::memberwise_seq()
+                var len  = n
+                var *a?  = dyn_cast_if_present<FixedArrayType>(canon_unqual(t))
+                while !flat && a != &null {
+                    len = a->size_bits as u64
+                    a = dyn_cast_if_present<FixedArrayType>(
+                        canon_unqual(a->element),
+                    )
+                }
+
+                packs += (if (packs.size() == 0) => ("") else => ", ") + sz + "... " + ix
+                seqs += (if (seqs.size() == 0) => ("")
+                         else => ", ") + sq + "<" + sz + ", " + ix + "...>"
+                made += (if (made.size() == 0) => ("")
+                         else => ", ") + LowerTargets::make_index_seq() + "<" + sq + ", " + sz + f", {len}>" + "{}"
+                var from: u64 = 0
+                braces += Speller::_whole_part(
+                    t,
+                    Speller::_part_of(of, k),
+                    ix,
+                    flat,
+                    &from,
+                )
+
+                k += n
+                continue
+            }
+
+            braces += Speller::_asked_part(t, of, &k)
+        }
+
+        braces = ty.copy() + "{" + braces + "}"
+        if packs.size() > 0 {
+            braces = "[&]<" + packs + ">(" + seqs + ") -> " + ty.copy() + " { return " + braces + "; }(" + made + ")"
+        }
+
+        var s = "[]([[maybe_unused]] auto&& __kairo_s) -> " + ty.copy() + " { if constexpr (__is_aggregate(" + ty.copy() + ")) { return "
+        s += braces + "; } else { return " + ty.copy() + "(" + nd.copy() + slots + ">{}" + values + "}); } }("
+        return s + nd + given + ">{}"
+    }
+
+    /// The part of type `of` a field takes from slot `k` on in the braces of
+    /// asked_head: braces over an array of `t`, a slot per leaf. A const field's
+    /// part is the one its type has without const: the helper is chosen by type.
+    priv static fn _asked_part(t: *Type?, const of: string, k: *u64) -> string {
+        var *a? = dyn_cast_if_present<FixedArrayType>(canon_unqual(t))
+        if a == &null {
+            var p = Speller::_part_of(of, *k)
+            *k += 1
+            return "static_cast<typename " + p.copy() + "::type>(" + p + "::of(&__kairo_s))"
+        }
+
+        var s = "{"
+        for var i: u64 = 0; i < (a->size_bits as u64); ++i {
+            s += (if (i == 0) => ("") else => ", ") + Speller::_asked_part(
+                a->element,
+                of,
+                k,
+            )
+        }
+
+        return s + "}"
+    }
+
+    /// The memberwise_part of slot `k` for a field of type `of` in asked_head.
+    priv static fn _part_of(const of: string, k: u64) -> string {
+        return "::" + LowerTargets::memberwise_part() + f"<{k}, __remove_cv(" + of + "), __remove_cvref(decltype(__kairo_s))>"
+    }
+
+    /// The braces of array type `t` whose slots one value fills: `p` is the part of
+    /// the first slot, and the pack `ix` counts the leaves, all of them with `flat`,
+    /// else those of an innermost array; `from` are the leaves ahead of it.
+    priv static fn _whole_part(t:        *Type?,
+                               const p:  string,
+                               const ix: string,
+                               flat:     bool,
+                               from:     *u64) -> string {
+        var *a      = cast<FixedArrayType>(unwrap!(canon_unqual(t)))
+        var *inner? = canon_unqual(a->element)
+        if flat || !isa_and_present<FixedArrayType>(inner) {
+            var at = if (*from == 0) => (ix.copy()) else => f"{*from} + " + ix
+            *from += a->size_bits as u64
+            return "{static_cast<typename " + p + "::type>(" + p + "::of(&__kairo_s, " + at + "))...}"
+        }
+
+        var s = "{"
+        for var i: u64 = 0; i < (a->size_bits as u64); ++i {
+            s += (if (i == 0) => ("") else => ", ") + Speller::_whole_part(
+                inner,
+                p,
+                ix,
+                flat,
+                from,
+            )
+        }
+
+        return s + "}"
     }
 
     /// What field `f` of record type `of` is built from when its type is a
@@ -215,21 +412,42 @@ extend Speller {
     ///   R(typename R::__kairo_unset{})
     ///   Box<R>{.v = R(typename R::__kairo_unset{})}
     ///   Pair<R>(typename Pair<R>::__kairo_mw{}, R(...), typename Pair<R>::__kairo_mw{})
+    ///
+    /// A dependent type whose class differs per instance asks it (asked_head).
     priv fn _unset_build(self, c: *Type, const ty: string) -> string {
-        var *layout? = Speller::layout_of(
-            cast<RecordType>(c)->decl,
+        var *layout? = Speller::checked_layout(
+            cast<RecordType>(c),
             self._cg->instances,
         )
 
-        var mwc = DeclFacts::record_keeps_unset(layout)
-        var mw = "typename " + ty.copy() + "::" + LowerTargets::memberwise_tag() + "{}"
-        var parts  = ""
-        var any    = false
+        var ask = Speller::braces_ask(c, self._cg->instances)
+        var mwc = Speller::braces_call(layout)
+        var mw = Speller::_member_type(
+            ty,
+            true,
+            LowerTargets::memberwise_tag(),
+            "",
+        ) + "{}"
+        var parts                             = ""
+        var fs:    [*Declarations::FieldDecl]
+        var texts: [string]
+        var whole: [bool]
+        var any                               = false
         var fields = DeclFacts::decl_stored_fields(layout)
         for var i: usize = 0; i < fields.size(); ++i {
             var *f = fields[i]
             var p  = self.unset_part(c, f)
             any = any || p.size() > 0
+            if ask {
+                if p.size() > 0 {
+                    fs.push(f)
+                    texts.push(p.copy())
+                    whole.push(false)
+                }
+
+                continue
+            }
+
             if !mwc {
                 if p.size() > 0 {
                     parts += if (parts.size() == 0) => ("") else => ", "
@@ -252,7 +470,16 @@ extend Speller {
         }
 
         if !any {
-            return ty.copy() + "(typename " + ty + "::" + LowerTargets::unset_ctor_tag() + "{})"
+            return ty.copy() + "(" + Speller::_member_type(
+                ty,
+                true,
+                LowerTargets::unset_ctor_tag(),
+                "",
+            ) + "{})"
+        }
+
+        if ask {
+            return self.asked_head(ty, fs, texts, whole) + "})"
         }
 
         return if (mwc) => (ty.copy() + "(" + mw + parts + ")")
@@ -290,8 +517,9 @@ extend Speller {
     }
 
     /// `::__kairo_rtav<E>` (LowerTargets::rta_view) for runtime array `a`,
-    /// `const E` with `konst`: a runtime-array parameter and every other
-    /// position that names one without owning it.
+    /// `E const` with `konst`, behind `E` so that it qualifies a pointer
+    /// element and not what it points at: a runtime-array parameter and
+    /// every other position that names one without owning it.
     fn rta_view(self,
                 a:     *FixedArrayType,
                 konst: bool,
@@ -299,7 +527,7 @@ extend Speller {
                 scope: *Decl? = null) -> string {
         var e = self.value_specifier(a->element, subst, scope)
         if konst {
-            e = "const " + e
+            e += " const"
         }
 
         return "::" + LowerTargets::rta_view() + "<" + e + ">"
@@ -327,16 +555,34 @@ extend Speller {
             return self._type(t, subst, scope)
         }
 
-        var pfx = ""
-        if (q & QUAL_CONST) != 0 {
-            pfx += "const "
+        // an atomic element's class is the record's argument, not a qualifier
+        return Speller::quals_prefix(q & ~QUAL_ATOMIC) + rec
+    }
+
+    /// The qualifiers of the complete fixed array `t` at every depth, its
+    /// innermost element's included, or-ed: the one place they are written,
+    /// outside the outermost array, is one C++ type with any other. 0 for
+    /// anything else.
+    pub static fn array_quals(t: *Type?) -> u8 {
+        if t == &null || !Speller::is_array_record(t) {
+            return 0
         }
 
-        if (q & QUAL_VOLATILE) != 0 {
-            pfx += "volatile "
+        var q = 0 as u8
+        var *u? = Speller::_strip_quals(
+            if (t->canonical != &null) => (t->canonical) else => t,
+            &q,
+        )
+
+        while Speller::is_array_record(u) {
+            var *e = cast<FixedArrayType>(unwrap!(u))->element
+            u = Speller::_strip_quals(
+                if (e->canonical != &null) => (e->canonical) else => e,
+                &q,
+            )
         }
 
-        return pfx + rec
+        return q
     }
 
     /// `c` under its qualifiers, which are or-ed into `q`.
@@ -386,7 +632,15 @@ extend Speller {
         var *e? = if (a->element->canonical != &null) => (a->element->canonical) else => a->element
         var es  = self._array_record(e, &q, subst, scope)
         if es.size() == 0 {
-            es = self._type(Speller::_strip_quals(e, &q), subst, scope)
+            var eq   = 0 as u8
+            var *eu? = Speller::_strip_quals(e, &eq)
+            q = q | eq
+            es = if ((eq & QUAL_ATOMIC) != 0) => (self._atomic_class(
+                     eu,
+                     subst,
+                     scope,
+                 ))
+                 else => self._type(eu, subst, scope)
         }
 
         var ext = if (a->extent_param != &null) => (self._type(
@@ -446,15 +700,7 @@ extend Speller {
             scope,
         ) + ">::t"
 
-        if (q & QUAL_VOLATILE) != 0 {
-            s = "volatile " + s
-        }
-
-        if (q & QUAL_CONST) != 0 {
-            s = "const " + s
-        }
-
-        return s
+        return Speller::quals_prefix(q) + s
     }
 
     /// `a` in zst_array_form, its element spelled `es`, its extent `ext`,
@@ -595,6 +841,10 @@ extend Speller {
 
         match unwrap!(t)->kind {
             case TypeKind::QualifiedType {
+                if canon_has_atomic(t) {
+                    return self._join(self._atomic_type(t, subst, scope), name)
+                }
+
                 var *q  = cast<QualifiedType>(unwrap!(t))
                 var pfx = ""
                 if (q->quals & QUAL_CONST) != 0 {
@@ -847,15 +1097,20 @@ extend Speller {
                 }
 
                 // `unsafe fn(A) -> R` is the plain `R(*)(A)`: one word,
-                // called directly, what a C callee or field holds. Never
-                // `noexcept`: that is part of the type and of every mangled
-                // name holding it, and a C++ caller's ordinary function or
-                // an imported pointer would not convert to it, least of all
-                // inside another type (`Null<...>`, `handler**`). The call
-                // adds it (EmitIR::_raw_call_open).
+                // called directly, what a C callee or field holds.
+                // `noexcept` only when written `@unwind(never)`: it is part
+                // of the type and of every mangled name holding it, and a C++
+                // caller's ordinary function or an imported pointer converts
+                // to no `noexcept` one, least of all inside another type
+                // (`Null<...>`, `handler**`).
                 if f->is_raw {
                     return self._join(
-                        self.raw_fn_type(f, "", subst, scope),
+                        self.raw_fn_type(
+                            f,
+                            if (f->is_noexcept) => (" noexcept") else => "",
+                            subst,
+                            scope,
+                        ),
                         name,
                     )
                 }
@@ -1421,24 +1676,33 @@ extend Speller {
                    const nx: string,
                    subst:    *InstanceEntry? = null,
                    scope:    *Decl? = null) -> string {
-        return "::" + LowerTargets::raw_fn() + "<" + Speller::call_conv_attr(
-            f->call_conv,
-        ) + self.fn_signature(f, subst, scope) + nx + ">"
+        var c = self.c_fn_signature(f, subst, scope)
+        if c.size() == 0 {
+            c = Speller::call_conv_attr(f->call_conv) + self.fn_signature(
+                f,
+                subst,
+                scope,
+            )
+        }
+
+        return "::" + LowerTargets::raw_fn() + "<" + c + nx + ">"
     }
 
     /// `R(A...)`, the function type a `fn(A) -> R` value wraps: each
-    /// parameter in its mode's abstract spelling, `!` as `void`.
+    /// parameter in its mode's abstract spelling, `!` as `void`. `c`: a
+    /// record passed by value or returned is its carrier (c_carrier).
     fn fn_signature(self,
                     f:     *FunctionPointerType,
                     subst: *InstanceEntry? = null,
-                    scope: *Decl? = null) -> string {
+                    scope: *Decl? = null,
+                    c:     bool = false) -> string {
         var ps = ""
         for var i: usize = 0; i < f->params.size(); ++i {
             if i > 0 {
                 ps += ", "
             }
 
-            ps += self._param_type(
+            var pt = self._param_type(
                 f->params[i],
                 f->modes[i],
                 false,
@@ -1448,6 +1712,18 @@ extend Speller {
                 false,
                 1,
             )
+
+            var p = if (c && f->modes[i] == ParamMode::Value) => (self.c_param_spelling(
+                        f->params[i],
+                        pt,
+                        subst,
+                        scope,
+                    ))
+                    else => pt
+            // Clang reads `R(__remove_cvref(...))` as a declarator in
+            // parentheses, not as a parameter list; `__typeof__` starts one.
+            ps += if (i == 0 && p.starts_with("__remove_cvref(")) => ("__typeof__(" + p + ")")
+                  else => p
         }
 
         // A panicking `fn` type's value returns its panic result (§4.1).
@@ -1458,11 +1734,13 @@ extend Speller {
                                 unwrap!(canon_unqual(f->canonical)),
                             ))
                             else => f
-        if canon->panic_result != &null {
-            return self.decl(canon->panic_result, f"({ps})", subst, scope)
+        var *rt? = if (canon->panic_result != &null) => (canon->panic_result) else => f->return_type
+        var rc   = if c => (self.c_carrier(rt, true, subst, scope)) else => ""
+        if rc.size() > 0 {
+            return rc + f"({ps})"
         }
 
-        return self.decl(f->return_type, f"({ps})", subst, scope)
+        return self.decl(rt, f"({ps})", subst, scope)
     }
 
     /// A parameter's C++ type from its mode (AST/ParamMode.k rules, as
@@ -1550,7 +1828,7 @@ extend Speller {
     /// decides, which is `T&&` at a destructive instance and `T` at every
     /// other). The one predicate of every spelling of a parameter and of
     /// every argument passed to one.
-    static fn value_param_form(t: *Type?) -> u8 {
+    pub static fn value_param_form(t: *Type?) -> u8 {
         if t == &null || t->canonical == &null {
             return 0
         }
@@ -1589,8 +1867,8 @@ extend Speller {
     /// object that a body may end (value_param_form is not 0): a plain
     /// by-value parameter of a function that does not keep its by-value
     /// parameters.
-    static fn value_param_passed_rref(f: *Declarations::FunctionDecl,
-                                      p: *Declarations::ParamDecl) -> bool {
+    pub static fn value_param_passed_rref(f: *Declarations::FunctionDecl,
+                                          p: *Declarations::ParamDecl) -> bool {
         if !DeclFacts::param_is_plain_value(p) {
             return false
         }
@@ -1598,6 +1876,59 @@ extend Speller {
         var rule = DeclFacts::value_param_rule(f, p)
         var form = Speller::value_param_form(p->type_)
         return rule != 0 && form != 0 && !(rule == 2 && form == 2)
+    }
+
+    /// The body a call of `f` runs, for what MoveCheck reads off it: that of
+    /// `f`'s pattern, whichever link of it has one. Null for a call dispatched
+    /// through a vtable or an interface's witness, and for a function with no
+    /// body in the tree.
+    static fn called_body(f: *Declarations::FunctionDecl?) -> *Declarations::FunctionDecl? {
+        if f == &null
+            || f->abi == Declarations::AbiKind::Virtual
+            || f->abi == Declarations::AbiKind::Override
+            || f->overrides_virtual
+            || DeclFacts::decl_is_requirement(f) {
+            return &null
+        }
+
+        var *body? = dyn_cast_if_present<Declarations::FunctionDecl>(
+            DeclFacts::decl_pattern(f),
+        )
+
+        if body == &null {
+            body = f
+        }
+
+        if body->body_kind != Declarations::FnBodyKind::Block
+            && body->body_kind != Declarations::FnBodyKind::Expr {
+            body = unsafe (body->definition() as *Declarations::FunctionDecl?)
+        }
+
+        if body == &null
+            || body->body_kind != Declarations::FnBodyKind::Block
+                && body->body_kind != Declarations::FnBodyKind::Expr {
+            return &null
+        }
+
+        return body
+    }
+
+    /// The parameter of called_body(f) that `p`, a parameter of `f`, names
+    /// there (ParamDecl::owner), or null.
+    pub static fn body_param(f: *Declarations::FunctionDecl?,
+                             p: *Declarations::ParamDecl) -> *Declarations::ParamDecl? {
+        var *body? = Speller::called_body(f)
+        if f == &null || body == &null {
+            return &null
+        }
+
+        for var i: usize = 0; i < f->params.size() && i < body->params.size(); ++i {
+            if f->params[i] == p {
+                return body->params[i]
+            }
+        }
+
+        return &null
     }
 
     /// A call of `f` must name `f`'s own generic arguments: a parameter
@@ -1628,6 +1959,22 @@ extend Speller {
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
             if !is_null_addr(p) && Speller::_holds_open_array(p->type_) {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// `f` declares a generic default, which C++ is never given: a call that
+    /// took it names every argument.
+    static fn has_default_arg(f: *Declarations::FunctionDecl?) -> bool {
+        if f == &null || DeclFacts::decl_is_imported(f) {
+            return false
+        }
+
+        for var i: usize = 0; i < f->generic_params.size(); ++i {
+            if f->generic_params[i]->default_type != &null {
                 return true
             }
         }
@@ -1969,6 +2316,16 @@ extend Speller {
         var *c?  = if (p->type_ != &null) => (unwrap!(p->type_)->canonical) else => &null
         var *ra? = runtime_array_of(c)
         if !p->is_pack && ra != &null {
+            // C's form of it, as of a fixed array's: the pointer
+            if ffi_runtime_array(of, p) != &null {
+                var e = self.value_specifier(unwrap!(ra)->element, subst, scope)
+                if p->is_const {
+                    e += " const"
+                }
+
+                return self._join(e + "*", name)
+            }
+
             return self._join(self.rta_view(unwrap!(ra), p->is_const, subst, scope), name)
         }
 
@@ -2213,7 +2570,8 @@ extend Speller {
 
         var *c? = if (p->type_ != &null) => (unwrap!(p->type_)->canonical) else => &null
         if runtime_array_of(c) != &null {
-            return ParamPass::Value // the view: two words, by value
+            // the view, or the pointer an `ffi "c"` function takes
+            return ParamPass::Value
         }
 
         if c != &null && unwrap!(canon_unqual(c))->kind == TypeKind::FixedArrayType {
@@ -2377,6 +2735,21 @@ extend Speller {
         return "const " + self.decl(t, name, subst, scope)
     }
 
+    /// The pointer to a const `t`, a place's type as declared: `const T *`,
+    /// `T *const *` for a pointer, `const T (*)[N]` for an array.
+    fn const_pointer(self, t: *Type?) -> string {
+        var *c? = if (t != &null) => (t->canonical) else => &null
+        if ((canon_quals(c) | Speller::array_quals(c)) & QUAL_CONST) != 0 {
+            return self.decl(t, "*")
+        }
+
+        if Speller::is_array_record(c) && Speller::is_pointer(c) {
+            return self.decl(t, "const (*)")
+        }
+
+        return self.const_decl(t, "*")
+    }
+
     /// `t` is a pointer, safe or unsafe, or an array of them (at any
     /// rank): a `const` on such a binding goes in the declarator, after the
     /// `*`.
@@ -2394,8 +2767,35 @@ extend Speller {
             && cast<BuiltinType>(c)->builtin == BuiltinKind::Void
     }
 
-    /// `const ` and `volatile ` for `quals` (canon_quals), before a type.
+    /// `::__kairo_atomic<T>` for a `T` with no qualifier.
+    priv fn _atomic_class(self, t: *Type?, subst: *InstanceEntry?, scope: *Decl?) -> string {
+        return "::" + LowerTargets::atomic_type() + "<" + self._type(
+            t,
+            subst,
+            scope,
+        ) + ">"
+    }
+
+    /// The atomic type `t`. The class is a type-specifier whatever its T is, so
+    /// a `const` in front is the place's, of a pointer's too.
+    priv fn _atomic_type(self, t: *Type?, subst: *InstanceEntry?, scope: *Decl?) -> string {
+        return Speller::quals_prefix(canon_quals(t) & ~QUAL_ATOMIC) + self._atomic_class(
+            canon_unqual(t),
+            subst,
+            scope,
+        )
+    }
+
+    /// `const ` and `volatile ` for `quals` (canon_quals), before a type. An
+    /// atomic type is a class (_atomic_type): a caller that has the bit here
+    /// would write the place as a plain T.
     static fn quals_prefix(quals: u8) -> string {
+        if (quals & QUAL_ATOMIC) != 0 {
+            kairo::std::ice_fail(
+                "CXXSpell: 'atomic' written as a qualifier; Speller::_atomic_type owns it",
+            )
+        }
+
         var pq = ""
         if (quals & QUAL_CONST) != 0 {
             pq += "const "
@@ -2514,6 +2914,29 @@ extend Speller {
     /// where they are C++ types of their own. An unfilled invocation is the
     /// 64-bit host.
     fn size_fold(self, k: BuiltinKind) -> BuiltinKind {
+        return Speller::sized_kind(self._cg->ctx, k)
+    }
+
+    /// The number type that a field of type `t` holds, in a `?` or not, size-folded:
+    /// COUNT where it is no number, an f256 or f512, or known per instance only.
+    pub static fn held_number(ctx: *ASTContext, t: *Type?) -> BuiltinKind {
+        var *c? = canon_unqual(t)
+        var *n? = dyn_cast_if_present<NullableType>(c)
+        var *b? = dyn_cast_if_present<BuiltinType>(
+            if (n != &null) => (canon_unqual(n->inner)) else => c,
+        )
+
+        if b == &null {
+            return BuiltinKind::COUNT
+        }
+
+        var small = b->builtin == BuiltinKind::F8E4M3 || b->builtin == BuiltinKind::F8E5M2
+        var held = small || builtin_info(b->builtin)->is_integer() || Speller::ieee_float(b)
+        return if (held) => (Speller::sized_kind(ctx, b->builtin)) else => BuiltinKind::COUNT
+    }
+
+    /// size_fold, for a reader with no speller.
+    pub static fn sized_kind(ctx: *ASTContext, k: BuiltinKind) -> BuiltinKind {
         if k != BuiltinKind::USize && k != BuiltinKind::ISize {
             return k
         }
@@ -2521,7 +2944,7 @@ extend Speller {
         var sgn         = k == BuiltinKind::ISize
         var fixed       = true
         var pw:   usize = 64
-        var *ci         = self._cg->ctx->ci
+        var *ci         = ctx->ci
         if !is_null_addr(ci) {
             fixed = if (sgn) => (ci->target.isize_is_fixed) else => ci->target.usize_is_fixed
             if ci->target.pointer_width != (0 as usize) {
@@ -2550,9 +2973,11 @@ extend Speller {
 
     /// `<...>` of `args`, arguments of the generic `of` (type_arg). A pack
     /// argument from `whole_pack_from` on is spelled expanded (`T...`) even
-    /// inside the `for` over that pack; before it, it is one element
-    /// (pack_start, pack_elem). An imported template (`raw_arrays`) was
-    /// written against C++'s `void` and its arrays.
+    /// inside the `for` over that pack, unless it is one element of it
+    /// (_whole_pack); before it, it is one element (pack_start, pack_elem),
+    /// unless it was written expanded (written_arg).
+    /// An imported template (`raw_arrays`) was written against C++'s `void`
+    /// and its arrays.
     fn args_str(self,
                 const args:      [*Type],
                 subst:           *InstanceEntry? = null,
@@ -2566,24 +2991,58 @@ extend Speller {
                 s += ", "
             }
 
-            var *g? = dyn_cast_if_present<GenericParamType>(
-                (args)[i]->canonical,
-            )
+            var *a  = (args)[i]
+            var *g? = dyn_cast_if_present<GenericParamType>(a->canonical)
+            if g != &null {
+                if g->is_pack && self._whole_pack(a, unwrap!(g), i >= whole_pack_from) {
+                    s += self._gparam(unwrap!(g), subst)
+                    continue
+                }
 
-            if g != &null && unwrap!(g)->is_pack && i >= whole_pack_from {
-                s += self._gparam(unwrap!(g), subst)
-                continue
+                a = unwrap!(g)
             }
 
             // An imported C++ template's argument is the header's own type
             // (`std::array<int[2], 3>` is the type a C++ caller names); a
             // Kairo template's holds a fixed array as its record.
-            s += if (raw_arrays) => (self._type((args)[i], subst, scope))
-                 else => self.type_arg((args)[i], of, i, subst, scope)
+            var by = self.arm_of.copy()
+            var each = by.size() > 0
+                && !isa_and_present<TypeExpr>(canon_unqual(a->canonical))
+                && !self.names_dependent(a->canonical, false)
+            if each {
+                self.arm_of = ""
+                s += "typename ::" + LowerTargets::memberwise_at_choice() + "<"
+            }
+
+            s += if (raw_arrays) => (self._type(a, subst, scope))
+                 else => self.type_arg(a, of, i, subst, scope)
+            if each {
+                s += ", " + by + ">::type"
+                self.arm_of = by
+            }
         }
 
         s += ">"
         return s
+    }
+
+    /// Argument `a`, the pack `g`, is every element of it: `T...`, or `T`
+    /// where a pack parameter takes it (`at_pack`). Not `T` as a call wrote
+    /// it in a loop over the pack, nor the element a type holds there.
+    priv fn _whole_pack(self, a: *Type, g: *GenericParamType, at_pack: bool) -> bool {
+        if isa<PackExpansionType>(a) {
+            return true
+        }
+
+        var written = !isa<GenericParamType>(a)
+        return at_pack && g->element_of == &null && !(written && self.pack_elem(g).size() > 0)
+    }
+
+    /// The spelling of `t` names a parameter C++ has yet to bind: `t` depends on
+    /// one, or with `in_arm` an arm of a field's choice is spelled (arm_of).
+    fn names_dependent(self, t: *Type?, in_arm: bool = true) -> bool {
+        return in_arm && self.arm_of.size() > 0
+            || t != &null && (t->is_dependent() || t->is_instantiation_dependent())
     }
 
     /// `a` as argument `i` of the generic `of`: a `void` is the unit class
@@ -2650,7 +3109,7 @@ extend Speller {
 
         return Speller::_member_type(
             self._type(q, subst, scope),
-            unwrap!(q)->is_dependent(),
+            self.arm_of.size() > 0 || unwrap!(q)->is_dependent(),
             leaf,
             targs,
         )
