@@ -36,5 +36,6 @@ fn main() -> i32 {
 // RUN: %kairo %s -o %t.exe --cache-dir %t.d
 // RUN: %t.exe | %FileCheck %s --check-prefix=OUT --match-full-lines
 // OUT: 51 true 1 51
-// RUN: %kairo %s --print-ir-no-deps --cache-dir %t.d | %FileCheck %s --check-prefix=CXX
-// CXX: ::__kairo_atomic<signed long> total
+// RUN: %kairo %s --print-ir-no-deps --cache-dir %t.d | %FileCheck %s --check-prefix=CXX \
+// RUN:   -DI64=%if host-darwin || host-windows %{"signed long long"%} %else %{"signed long"%}
+// CXX: ::__kairo_atomic<[[I64]]> total

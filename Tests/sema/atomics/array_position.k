@@ -54,10 +54,10 @@ fn main() -> i32 {
 // CHECK-DAG: a union stores its other fields in the same bytes
 // CHECK-DAG: array_position.k:23:{{[0-9]+}}: error [SC510E]
 // CHECK-DAG: array_position.k:25:{{[0-9]+}}: error [SC510E]
-// CHECK-DAG: array_position.k:27:{{[0-9]+}}: error [SC510E]
+// CHECK-DAG: array_position.k:28:{{[0-9]+}}: error [SC510E]
 // CHECK-DAG: array_position.k:31:{{[0-9]+}}: error [SC510E]
 // CHECK-DAG: array_position.k:33:{{[0-9]+}}: error [SC510E]
-// CHECK-DAG: array_position.k:35:16: error [SC510E]
+// CHECK-DAG: array_position.k:35:15: error [SC510E]
 // CHECK-DAG: array_position.k:35:34: error [SC510E]
 // CHECK-DAG: generic code reads and writes its type parameter as a plain value
 // CHECK-DAG: array_position.k:42:{{[0-9]+}}: error [SC063E]

@@ -437,6 +437,14 @@ extend InterfaceEmitter {
         }
     }
 
+    /// Speller::c_mark in the record of the ADT `d`, named `nm`.
+    priv fn _adt_c_mark(self, d: *Decl, const nm: string) {
+        var cm = self._spell->c_mark(d, nm)
+        if cm.size() > 0 {
+            self._cg->out()->spell(self._at(d), cm)
+        }
+    }
+
     /// The tagged record of an ADT under `head`: the tag enum and payload
     /// structs, the tag, the payloads (a union, or with `zst_store` one
     /// empty `__kairo_zs` store each), the flags, the role functions, the
@@ -451,6 +459,8 @@ extend InterfaceEmitter {
         var nm            = self._spell->leaf(d)
         var generic       = Speller::template_params(d).size() > 0
         self._cg->out()->spell(at, head)
+        self._adt_c_mark(d, nm)
+
         self._body_predicate_asserts(d)
         // a zero-sized enum is marked so `__kairo_sizeof` says 0: here only
         // where global scope cannot name it (_zst_marks)
@@ -732,6 +742,8 @@ extend InterfaceEmitter {
         var dl = adt_niche_dataless(en)
         var tt = LowerTargets::adt_tag_type()
         self._cg->out()->spell(at, head)
+
+        self._adt_c_mark(d, nm)
 
         var *dc = lay
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {

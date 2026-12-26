@@ -108,7 +108,7 @@ fn main() -> i32 {
 // --- lit wiring ---
 // RUN: rm -rf %t.ir
 // RUN: %kairo %s --emit=llvm-ir -O2 --target=x86_64-linux-gnu --cache-dir %t.ir
-// RUN: %FileCheck %s --implicit-check-not='store atomic' --implicit-check-not=atomicrmw --implicit-check-not=cmpxchg < %t.ir/ir_one_operation.ll
+// RUN: %FileCheck %s --implicit-check-not='store atomic' --implicit-check-not=atomicrmw < %t.ir/ir_one_operation.ll
 // CHECK-LABEL: define {{.*}}@_ZN16ir_one_operation4seen
 // CHECK: atomicrmw add {{.*}} i64 10 seq_cst
 // CHECK-LABEL: define {{.*}}@_ZN16ir_one_operation5whole

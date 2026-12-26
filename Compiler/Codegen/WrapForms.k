@@ -421,10 +421,10 @@ pub class WrapForms {
         }
 
         if k == TokenKind::OpLessEqualGreater {
-            var kr = LowerTargets::wrap_tmp("r", 0)
+            // the sign off the two comparisons: C++'s `<=>` needs <compare>
             s->spell(
                 at,
-                "[](auto " + kr + ") { return static_cast<" + ret + ">((" + kr + " > 0) - (" + kr + " < 0)); }((" + r + " <=> " + o + "))",
+                "static_cast<" + ret + ">((" + r + " > " + o + ") - (" + r + " < " + o + "))",
             )
 
             return

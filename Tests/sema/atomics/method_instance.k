@@ -1,6 +1,7 @@
 // A method of an `atomic T` in a generic body is judged for each T the body is
 // used with, where that use is: its clause, and what moves a pointer. A branch
-// of an `eval if` counts only where it is taken.
+// of an `eval if` counts only where it is taken. An `atomic T` written in the
+// generic is an error of its own.
 
 fn <T> add(p: *atomic T, v: T) {
     p->fetch_add(v)
@@ -80,12 +81,19 @@ fn main() -> i32 {
 
 // --- lit wiring ---
 // RUN: { %kairo --type-check-only %s 2>&1 || true; } | %FileCheck %s --implicit-check-not='error ['
-// CHECK-DAG: method_instance.k:46:5: error [SC515E]: 'fetch_add' moves an 'atomic *i64' by a count of elements, an 'isize', not by a '*i64'
-// CHECK-DAG: method_instance.k:6:5: note [{{.*}}]: 'add<*i64>' calls it here
-// CHECK-DAG: method_instance.k:47:5: error [SC153E]: 'fetch_and' cannot be called on 'atomic f64': its 'requires' clause does not hold
-// CHECK-DAG: method_instance.k:10:5: note [{{.*}}]: 'mask<f64>' calls it here
-// CHECK-DAG: method_instance.k:48:5: error [SC515E]: 'fetch_add' moves a pointer by elements, and an 'atomic {{.*}}void' has none of a known size
-// CHECK-DAG: method_instance.k:49:5: error [SC153E]: 'fetch_or' cannot be called on 'atomic f64': its 'requires' clause does not hold
-// CHECK-DAG: method_instance.k:53:5: error [SC515E]: 'fetch_add' moves an 'atomic *i32' by a count of elements, an 'isize', not by a '*i32'
-// CHECK-DAG: method_instance.k:18:5: note [{{.*}}]: in instantiation of 'add<*i32>' required here
-// CHECK-DAG: method_instance.k:57:{{[0-9]+}}: error [SC515E]: 'fetch_add' moves an 'atomic *u8' by a count of elements, an 'isize', not by a '*u8'
+// CHECK-DAG: method_instance.k:6:{{[0-9]+}}: error [SC508E]: {{.*}}depends on a type parameter
+// CHECK-DAG: method_instance.k:10:{{[0-9]+}}: error [SC508E]: {{.*}}depends on a type parameter
+// CHECK-DAG: method_instance.k:14:{{[0-9]+}}: error [SC508E]: {{.*}}depends on a type parameter
+// CHECK-DAG: method_instance.k:18:{{[0-9]+}}: error [SC508E]: {{.*}}depends on a type parameter
+// CHECK-DAG: method_instance.k:22:{{[0-9]+}}: error [SC508E]: {{.*}}depends on a type parameter
+// CHECK-DAG: method_instance.k:28:{{[0-9]+}}: error [SC508E]: {{.*}}depends on a type parameter
+// CHECK-DAG: method_instance.k:35:{{[0-9]+}}: error [SC508E]: {{.*}}depends on a type parameter
+// CHECK-DAG: method_instance.k:47:5: error [SC515E]: 'fetch_add' moves an 'atomic *i64' by a count of elements, an 'isize', not by a '*i64'
+// CHECK-DAG: method_instance.k:7:5: note [{{.*}}]: 'add<*i64>' calls it here
+// CHECK-DAG: method_instance.k:48:5: error [SC153E]: 'fetch_and' cannot be called on 'atomic f64': its 'requires' clause does not hold
+// CHECK-DAG: method_instance.k:11:5: note [{{.*}}]: 'mask<f64>' calls it here
+// CHECK-DAG: method_instance.k:49:5: error [SC515E]: 'fetch_add' moves a pointer by elements, and an 'atomic {{.*}}void' has none of a known size
+// CHECK-DAG: method_instance.k:50:5: error [SC153E]: 'fetch_or' cannot be called on 'atomic f64': its 'requires' clause does not hold
+// CHECK-DAG: method_instance.k:54:5: error [SC515E]: 'fetch_add' moves an 'atomic *i32' by a count of elements, an 'isize', not by a '*i32'
+// CHECK-DAG: method_instance.k:19:5: note [{{.*}}]: in instantiation of 'add<*i32>' required here
+// CHECK-DAG: method_instance.k:58:{{[0-9]+}}: error [SC515E]: 'fetch_add' moves an 'atomic *u8' by a count of elements, an 'isize', not by a '*u8'

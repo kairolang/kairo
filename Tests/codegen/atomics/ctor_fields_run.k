@@ -57,5 +57,6 @@ fn main() -> i32 {
 // OUT-NEXT: 1 4 5
 // OUT-NEXT: 12 13 5
 // OUT-NEXT: 8
-// RUN: %kairo %s --print-ir-no-deps --cache-dir %t.d | %FileCheck %s --check-prefix=CXX
-// CXX: __kairo_slot<{{ ?}}::__kairo_atomic<signed long>{{ ?}}> n;
+// RUN: %kairo %s --print-ir-no-deps --cache-dir %t.d | %FileCheck %s --check-prefix=CXX \
+// RUN:   -DI64=%if host-darwin || host-windows %{"signed long long"%} %else %{"signed long"%}
+// CXX: __kairo_slot<{{ ?}}::__kairo_atomic<[[I64]]>{{ ?}}> n;

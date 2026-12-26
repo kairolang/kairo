@@ -15,8 +15,9 @@ fn main() -> i32 {
 // CHECK-NEXT: 5 8
 // CHECK-NEXT: 101 101
 // CHECK-NEXT: 101 101
-// RUN: %FileCheck %s --check-prefix=HDR < %t.d/h/counter.hh
-// HDR: __kairo_atomic<signed long> hits
+// RUN: %FileCheck %s --check-prefix=HDR < %t.d/h/counter.hh \
+// RUN:   -DI64=%if host-darwin || host-windows %{"signed long long"%} %else %{"signed long"%}
+// HDR: __kairo_atomic<[[I64]]> hits
 // RUN: { %kcc -fsyntax-only -std=c++23 -I %t.d/h %S/inputs/header/refused.cc -DCASE=1 2>&1 || true; } | %FileCheck %s --check-prefix=READ
 // READ: no viable conversion
 // RUN: { %kcc -fsyntax-only -std=c++23 -I %t.d/h %S/inputs/header/refused.cc -DCASE=2 2>&1 || true; } | %FileCheck %s --check-prefix=UPDATE

@@ -17,12 +17,12 @@ fn accepted() {
     all.push(b)
 }
 
-fn copied(s: *Stats) {
-    var t = *s
+fn copied(const s: Stats) {
+    var t = s
 }
 
-fn row_copied(r: *Row) {
-    var t = *r
+fn row_copied(const r: Row) {
+    var t = r
 }
 
 fn array_copied() {

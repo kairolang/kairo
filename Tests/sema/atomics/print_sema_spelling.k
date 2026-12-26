@@ -28,11 +28,11 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo --type-check-only %s 2>&1 || true; } | %FileCheck %s --implicit-check-not='error ['
-// CHECK-DAG: :18:21: error [SC028E]: cannot convert '*atomic i64' to 'string'
-// CHECK-DAG: :19:21: error [SC028E]: cannot convert '*atomic i64' to 'string'
-// CHECK-DAG: :20:21: error [SC028E]: cannot convert '*const atomic i64' to 'string'
-// CHECK-DAG: :22:21: error [SC028E]: cannot convert '*i64' to 'string'
-// CHECK-DAG: :24:21: error [SC028E]: cannot convert '*atomic i64' to 'string'
+// CHECK-DAG: :18:32: error [SC028E]: cannot convert '*atomic i64' to 'string'
+// CHECK-DAG: :19:32: error [SC028E]: cannot convert '*atomic i64' to 'string'
+// CHECK-DAG: :20:32: error [SC028E]: cannot convert '*const atomic i64' to 'string'
+// CHECK-DAG: :22:32: error [SC028E]: cannot convert '*i64' to 'string'
+// CHECK-DAG: :24:32: error [SC028E]: cannot convert '*atomic i64' to 'string'
 // CHECK-DAG: :25:32: error [SC028E]: cannot convert 'string' to '*const atomic i64'
 // RUN: { %kairo --type-check-only --print-sema %s 2>&1 || true; } | %FileCheck %s --check-prefix=DUMP
-// DUMP: NamedIdentExpr {{.*}}@ 18:22 {{.*}}: atomic i64
+// DUMP: NamedIdentExpr {{.*}}@ 18:33 {{.*}}: atomic i64

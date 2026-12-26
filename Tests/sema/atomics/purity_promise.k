@@ -101,3 +101,4 @@ fn main() -> i32 {
 // CHECK: so it cannot read an atomic array element
 // CHECK: purity_promise.k:67:{{[0-9]+}}: error [SC200E]
 // CHECK: so it cannot read the atomic field 'a'
+// CHECK: purity_promise.k:67:{{[0-9]+}}: error [SC373E]

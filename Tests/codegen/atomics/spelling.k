@@ -51,22 +51,23 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: clang
 // RUN: rm -rf %t.d
-// RUN: %kairo %s --print-ir-no-deps --cache-dir %t.d | %FileCheck %s --check-prefix=CXX
+// RUN: %kairo %s --print-ir-no-deps --cache-dir %t.d | %FileCheck %s --check-prefix=CXX \
+// RUN:   -DI64=%if host-darwin || host-windows %{"signed long long"%} %else %{"signed long"%}
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -o %t.exe --cache-dir %t.d
 // RUN: %t.exe
-// CXX-DAG: {{^ *}}::__kairo_atomic<signed long> n {
+// CXX-DAG: {{^ *(public: )?}}::__kairo_atomic<[[I64]]> n = 1;
 // CXX-DAG: {{^ *}}::__kairo_atomic<signed int> a[4] {
 // CXX-DAG: {{^ *}}::__kairo_atomic<unsigned char> g[3][2] {
-// CXX-DAG: {{^ *}}::__kairo_atomic<{{typename ?}}::__kairo_ma<signed long>::t *> p {
-// CXX-DAG: {{^ *}}::__kairo_atomic<signed long> * q {
-// CXX-DAG: {{^ *}}signed long m {
+// CXX-DAG: {{^ *}}::__kairo_atomic<{{typename ?}}::__kairo_ma<[[I64]]>::t *> p {
+// CXX-DAG: {{^ *}}::__kairo_atomic<[[I64]]> * q {
+// CXX-DAG: {{^ *}}[[I64]] m = 2;
 // CXX-DAG: static{{ ?}}::__kairo_atomic<unsigned int> s;
-// CXX-DAG: extern{{ ?}}::__kairo_atomic<signed long> top;
-// CXX-DAG: safe({{ ?}}::__kairo_atomic<signed long> * p)
-// CXX-DAG: raw({{ ?}}::__kairo_atomic<signed long> * p)
-// CXX-DAG: deep({{ ?}}::__kairo_atomic<signed long> * * p)
-// CXX-DAG: read_only(const{{ ?}}::__kairo_atomic<signed long> * p)
+// CXX-DAG: extern{{ ?}}::__kairo_atomic<[[I64]]> top;
+// CXX-DAG: safe({{ ?}}::__kairo_atomic<[[I64]]> * p)
+// CXX-DAG: raw({{ ?}}::__kairo_atomic<[[I64]]> * p)
+// CXX-DAG: deep({{ ?}}::__kairo_atomic<[[I64]]> * * p)
+// CXX-DAG: read_only(const{{ ?}}::__kairo_atomic<[[I64]]> * p)
 // CXX-DAG: whole({{ ?}}::__kairo_arr<{{ ?}}::__kairo_atomic<signed int>, 4> * p)
 // CXX-DAG: {{^ *}}::__kairo_atomic<double> n =
-// CXX-DAG: {{^ *}}volatile signed long w = 1;
+// CXX-DAG: {{^ *}}volatile [[I64]] w = 1;

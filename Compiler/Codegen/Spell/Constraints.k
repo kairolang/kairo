@@ -1768,28 +1768,46 @@ extend Speller {
 
         var s = if (lambda) => ("<") else => "template <"
         for var i: usize = 0; i < gps.size(); ++i {
-            var *gp = gps[i]
             if i > 0 {
                 s += ", "
             }
 
-            if gp->is_const_param {
-                s += self.type_specifier(gp->value_type)
-            } else {
-                s += "class"
-            }
-
-            if gp->is_pack {
-                s += "..."
-            }
-
-            s += " "
-            s += self.tparam_name(gp, d)
+            s += self.template_param(gps[i], d)
         }
 
         s += ">"
         s += self.void_form_requires(d, self.requires_clause(d))
         s += " "
         return s
+    }
+
+    /// Generic parameter `gp` of `owner` as a template head declares it:
+    /// `class T`, `class... Ts`, `int N`.
+    fn template_param(self, gp: *Declarations::GenericParamDecl, owner: *Decl?) -> string {
+        var s = if (gp->is_const_param) => (self.type_specifier(gp->value_type)) else => "class"
+        if gp->is_pack {
+            s += "..."
+        }
+
+        return s + " " + self.tparam_name(gp, owner)
+    }
+
+    /// `<T, Ts...>`: the template parameters of `d` (template_params) as the
+    /// arguments of a call that leaves nothing to deduction, or "". `of`: the
+    /// function whose file spells them, for a default-argument thunk that
+    /// borrows its list.
+    fn template_args(self, d: *Decl?, of: *Decl? = null) -> string {
+        var *at? = if (of != &null) => (of) else => d
+        var tps  = Speller::template_params(d)
+        var s    = ""
+        for var i: usize = 0; i < tps.size(); ++i {
+            s += (if (i == 0) => ("<") else => ", ")
+            s += self.tparam_name(tps[i], at)
+            if tps[i]->is_pack {
+                s += "..."
+            }
+        }
+
+        return if (tps.size() > 0) => (s + ">") else => s
     }
 }

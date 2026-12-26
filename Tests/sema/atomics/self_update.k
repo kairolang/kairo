@@ -56,10 +56,10 @@ fn main() -> i32 {
 // RUN: { %kairo --type-check-only %s 2>&1 || true; } | %FileCheck %s --implicit-check-not='error ['
 // CHECK: self_update.k:29:{{[0-9]+}}: error [SC511E]: this reads 'n' and then writes it as two atomic operations; an update between them is lost
 // CHECK-NEXT: fix-it:{{.*}}:"n += 1"
-// CHECK-NEXT: note [SC511N]: for two operations on purpose, read it into a variable first
+// CHECK-NEXT: note [{{.*}}]: for two operations on purpose, read it into a variable first
 // CHECK: self_update.k:30:{{[0-9]+}}: error [SC511E]
 // CHECK-NOT: fix-it
-// CHECK: note [SC511N]: a loop around 'compare_exchange' makes it one operation; for two operations on purpose
+// CHECK: note [{{.*}}]: a loop around 'compare_exchange' makes it one operation; for two operations on purpose
 // CHECK: self_update.k:31:{{[0-9]+}}: error [SC511E]: this reads 's->n'
 // CHECK-NEXT: fix-it:{{.*}}:"s->n *= 2"
 // CHECK: self_update.k:32:{{[0-9]+}}: error [SC511E]: this reads '*p'

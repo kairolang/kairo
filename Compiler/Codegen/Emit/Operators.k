@@ -875,37 +875,24 @@ extend EmitIR {
             && self._cmp3_scalar(n->rhs->type_) {
             // A primitive `<=>` is the Ordering lang item (OperatorTyping),
             // but C++'s answers a `std::strong_ordering`, which converts to no
-            // enum. The sign of that one result picks the variant
+            // enum and is only there when the C++ file that includes this one
+            // has <compare>. The sign off `>` and `<` picks the variant
             // (-1 / 0 / 1, Lib/builtin/base/ordering.k): each operand is
             // evaluated once and the lambda stays constant-evaluable.
             // Parenthesized: as a subscript index, `v[[](...)]` opens a C++ attribute.
-            // Floats take the sign off `>` and `<`: the library's float
-            // classes have no `<=>`, and a NaN operand, neither above nor
-            // below, is Equal, as it is through an Ord bound.
-            var *s = self._cg->out()
-            var floats = self._float(n->lhs->type_) || self._float(n->rhs->type_)
+            // A NaN operand, neither above nor below, is Equal, as it is
+            // through an Ord bound.
+            var *s  = self._cg->out()
             var ret = self._spell._type(n->type_)
-            if floats {
-                s->spell(
-                    n->range,
-                    "([](auto const& __ka, auto const& __kb) { return static_cast<" + ret + ">((__ka > __kb) - (__ka < __kb)); }(",
-                )
-            } else {
-                s->spell(
-                    n->range,
-                    "([](auto __kr) { return static_cast<" + ret + ">((__kr > 0) - (__kr < 0)); }((",
-                )
-            }
+            s->spell(
+                n->range,
+                "([](auto const& __ka, auto const& __kb) { return static_cast<" + ret + ">((__ka > __kb) - (__ka < __kb)); }(",
+            )
 
             self._operand(n->lhs, n->rhs)
-            if floats {
-                s->spell(n->range, ", ")
-            } else {
-                s->create(n->op_token)
-            }
-
+            s->spell(n->range, ", ")
             self._operand(n->rhs, n->lhs)
-            s->spell(n->range, if (floats) => ("))") else => ")))")
+            s->spell(n->range, "))")
             return
         }
 

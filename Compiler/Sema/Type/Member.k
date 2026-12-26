@@ -72,6 +72,7 @@ import AST::Node::CanonicalNodes::{
     BuiltinKind,
     QUAL_CONST,
     RecordType,
+    canon_has_atomic,
     canon_has_const,
     canon_quals,
     canon_unqual,
@@ -1133,8 +1134,10 @@ pub class <T: type> MemberTyping {
                 // rvalue `M?`, never `(M?)?`. CoalesceLowering expands it.
                 if saw_optional {
                     n->value_category = Expr::ValueCategory::RValue
+                    var *m? = self.dyn()->tu.strip_nullable(cur)
+                    // The value of an atomic member, not the place.
                     return self.dyn()->sc->types->nullable(
-                        self.dyn()->tu.strip_nullable(cur),
+                        if (canon_has_atomic(m)) => (canon_unqual(m)) else => m,
                     )
                 }
 

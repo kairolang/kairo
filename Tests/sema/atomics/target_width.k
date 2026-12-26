@@ -7,12 +7,18 @@ fn wide(p: *atomic i64) { }
 
 struct Counter { var n: atomic u64 }
 
+@handler(crash)
+fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
+    while true { }
+}
+
 fn main() -> i32 {
     return 0
 }
 
 // --- lit wiring ---
-// RUN: { %kairo --type-check-only --target riscv32-unknown-linux-musl %s 2>&1 || true; } \
+// RUN: { %kairo --type-check-only --freestanding --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt \
+// RUN:   --no-default-libs --target riscv32-unknown-linux-musl %s 2>&1 || true; } \
 // RUN:   | %FileCheck %s --check-prefixes=CHECK,RV32 --implicit-check-not='error ['
 // RUN: { %kairo --type-check-only --freestanding --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt \
 // RUN:   --no-default-libs --target thumbv7m-none-eabi %s 2>&1 || true; } \

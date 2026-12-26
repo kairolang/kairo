@@ -34,13 +34,16 @@ import AST::ASTSupport::FrozenList
 import AST::AttrFacts::AttrFacts
 import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::{
-    decl_fields,
     decl_pattern,
     decl_stored_fields,
     fields_by_name,
+    is_class_object,
+    peel_ref,
 }
 import AST::ExprFacts::{
+    callee_decl,
     field_category,
+    field_choice,
     runtime_array_of,
     strip_parens,
 }
@@ -48,6 +51,7 @@ import AST::Kind::ExprKind::{
     ExprKind,
     to_string,
 }
+import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::{
     LangAttrs,
     LowerTargets,
@@ -68,6 +72,7 @@ import AST::Node::CanonicalNodes::{
     BuiltinType,
     QUAL_CONST,
     RecordType,
+    canon_has_atomic,
     canon_unqual,
 }
 import AST::Node::Casting::{
@@ -82,16 +87,22 @@ import AST::Node::Declarations::{
     EnumDecl,
     EnumVariantDecl,
     FieldDecl,
+    FieldFold,
     FunctionDecl,
     LocalDtor,
     StorageClass,
     StructDecl,
     VariableDecl,
+    adt_role_only_reads,
 }
 import AST::Node::Expressions::{
+    AssignOperatorExpr,
     BinaryOperatorExpr,
     CallExpr,
     CastMode,
+    CrashCause,
+    FinalizeKind,
+    IfExpr,
     ImplicitBoundaryCastExpr,
     InitField,
     ListLiteralExpr,
@@ -99,6 +110,7 @@ import AST::Node::Expressions::{
     NamedInitializerExpr,
     OffsetOfExpr,
     ParenExpr,
+    REMAKE_DEAD,
     SizeOfExpr,
     StmtExpr,
     SubscriptExpr,
@@ -129,8 +141,10 @@ import AST::Node::Types::{
     CXXLValueRefType,
     CXXRValueRefType,
     FixedArrayType,
+    PointerType,
     TypeOfType,
 }
+import AST::OperatorFacts::OperatorFacts
 import AST::Visitor::ASTWriter::ListBuilder
 import AST::ZeroSized::{
     ZstFieldForm,
@@ -425,7 +439,8 @@ pub class LowerSynth {
     }
 
     /// `var __kairo_<hint>K: <ty> = <init>`. The caller wraps it in a DeclStmt
-    /// and places it; the decl is the identity every use_of() binds to.
+    /// and places it; the decl is the identity every use_of() binds to. A
+    /// local of an atomic place's type holds the value read from it.
     fn local(self,
              range:      SourceRange,
              const hint: string,
@@ -438,7 +453,7 @@ pub class LowerSynth {
             StorageClass::Var,
         )
 
-        vd->type_ = ty
+        vd->type_ = if (canon_has_atomic(ty)) => (canon_unqual(ty)) else => ty
         self.init_local(vd, init)
         return vd
     }
@@ -447,6 +462,11 @@ pub class LowerSynth {
     /// before the value it takes was lowered).
     fn init_local(self, vd: *VariableDecl, init: *Expr?) {
         vd->init = init
+        // such a value has another type at each instance
+        if field_choice(init) != &null {
+            vd->auto_copy = true
+        }
+
         // Built in the order written, the value has no prvalue to hand on:
         // it is built in the local's union storage (EmitIR::_union_local_decl).
         if raw_ordered(init) {
@@ -496,19 +516,84 @@ pub class LowerSynth {
         return c
     }
 
-    /// A value of canonical type `c` is a C++ class object: a class, struct,
-    /// union or ADT enum. An enum with no payload is a C++ `enum class`, an
-    /// integer that copies as cheaply as it moves.
     fn is_class_value(self, c: *Type?) -> bool {
-        if c == &null || !isa<RecordType>(c) {
+        return is_class_object(c)
+    }
+
+    /// The instance decides whether a value of canonical type `c` is a class
+    /// object, and which: `T`, `Box<T>`, `T?`, `T::Item`.
+    pub fn instance_object(self, c: *Type?) -> bool {
+        return c != &null
+            && (c->is_dependent() || c->is_instantiation_dependent())
+            && (c->kind == TypeKind::GenericParamType
+                || c->kind == TypeKind::RecordType
+                || c->kind == TypeKind::NullableType
+                || c->kind == TypeKind::AssocType)
+    }
+
+    /// `v` is the same value wherever it is evaluated, or a place a memberwise
+    /// constructor reads where it builds the field.
+    static fn orderless(v: *Expr) -> bool {
+        return LowerSynth::constant_value(v) || v->is_lvalue() && LowerSynth::pure(v)
+    }
+
+    /// Building `f` from its default can run code.
+    fn default_runs(self, f: *FieldDecl?) -> bool {
+        if f == &null || f->is_static() || f->is_eval() {
             return false
         }
 
-        var *en? = dyn_cast_if_present<EnumDecl>(
-            decl_pattern(cast<RecordType>(c)->decl),
-        )
+        if f->init_fold == FieldFold::Thunk || f->init_fold == FieldFold::Elems {
+            return true
+        }
 
-        return en == &null || en->is_adt
+        var *c? = canon_unqual(f->type_)
+        if c != &null {
+            c = canon_unqual(c->canonical)
+        }
+
+        while isa_and_present<FixedArrayType>(c) {
+            c = canon_unqual(cast<FixedArrayType>(unwrap!(c))->element)
+        }
+
+        return self.is_class_value(c)
+    }
+
+    /// The first stored field of `d` the braces leave out whose default can run
+    /// code ahead of a value of `fields` that has an order, stored after it;
+    /// null for none. `at` has the position in `d` of each of `fields` from
+    /// `start` on. Before FieldInitLowering any default but a constant can.
+    fn default_ahead(self,
+                     d:        *Decl,
+                     fields:   FrozenList<InitField>,
+                     const at: [usize],
+                     start:    usize) -> *FieldDecl? {
+        var fs = decl_stored_fields(d)
+        for var j: usize = 0; j < fs.size(); ++j {
+            var given = false
+            var ahead = false
+            for var i: usize = 0; i < fields.size(); ++i {
+                var *v? = fields.get(i)->value
+                given = given || at[start + i] == j
+                ahead = ahead || at[start + i] > j && v != &null && !LowerSynth::orderless(unwrap!(v))
+            }
+
+            var *e? = fs[j]->init
+            if !given
+                && ahead
+                && (self.default_runs(fs[j]) || e != &null && !LowerSynth::constant_value(e)) {
+                return fs[j]
+            }
+        }
+
+        return &null
+    }
+
+    /// A value of canonical type `c` is a C++ scalar: a builtin with no lang
+    /// item (one that is no class, such as `string`) or a pointer.
+    fn is_scalar(self, c: *Type?) -> bool {
+        var *b? = dyn_cast_if_present<BuiltinType>(c)
+        return b != &null && b->lang_decl == &null || isa_and_present<PointerType>(c)
     }
 
     /// `e` as an rvalue of `t`: `static_cast<T &&>(e)`, the move out of a
@@ -565,6 +650,125 @@ pub class LowerSynth {
         b->type_          = self.sc->builtin(BuiltinKind::Bool)
         b->value_category = Expr::ValueCategory::RValue
         return b
+    }
+
+    /// `t`, or what the C++ reference `t` names, is the type of an atomic
+    /// place.
+    pub static fn atomic_type(t: *Type?) -> bool {
+        return canon_has_atomic(peel_ref(t))
+    }
+
+    /// `e` is typed as an atomic place.
+    pub static fn atomic_place(e: *Expr?) -> bool {
+        return e != &null && LowerSynth::atomic_type(e->type_)
+    }
+
+    /// One of the first `n` steps of `c` yields an atomic place, which a longer
+    /// path reads.
+    pub static fn atomic_step(c: *ChainExpr, n: usize) -> bool {
+        for var i: usize = 0; i < n; ++i {
+            if LowerSynth::atomic_type(c->steps.get(i)->resolved_type) {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// The statement whose value is that of `n`, null when `n` holds none.
+    pub static fn tail_stmt(n: *StmtExpr) -> *Stmt? {
+        if is_null_addr(n->body) || n->body->body.size() == 0 {
+            return &null
+        }
+
+        return n->body->body[n->body->body.size() - 1]
+    }
+
+    /// The value of the atomic place `e`: one sequentially consistent load.
+    /// AtomicLowering reads every place through it; a later lowering that
+    /// makes a new read of one calls it too.
+    pub fn atomic_load(self, e: *Expr) -> *Expr {
+        var stmts = ListBuilder<*Stmt>(self.sc->ctx)
+        var held  = self._hold_temporary(e, &stmts)
+        var *t?   = canon_unqual(peel_ref(e->type_))
+        var *load = self.preamble_call(
+            e->range,
+            PreambleHelper::AtomicLoad,
+            [self.addr_of(e)],
+            &null,
+            t,
+            Expr::ValueCategory::RValue,
+        )
+
+        if !held {
+            return load
+        }
+
+        stmts.push(ExpressionStmt::create(self.sc->ctx, e->range, load))
+        return self.stmt_expr(load, &stmts, t)
+    }
+
+    /// The sequentially consistent write of `v` to the atomic place `e`; its
+    /// value is `v`.
+    pub fn atomic_store(self, at: SourceRange, e: *Expr, v: *Expr) -> *Expr {
+        return self.preamble_call(
+            at,
+            PreambleHelper::AtomicStore,
+            [self.addr_of(e), v],
+            &null,
+            canon_unqual(peel_ref(e->type_)),
+            Expr::ValueCategory::RValue,
+        )
+    }
+
+    /// The path `e` reaches into a temporary, which has no address to take:
+    /// the temporary becomes a local on `stmts`. False when `e` is no such
+    /// path.
+    priv fn _hold_temporary(self, e: *Expr, stmts: *ListBuilder<*Stmt>) -> bool {
+        if e->value_category == Expr::ValueCategory::LValue {
+            return false
+        }
+
+        var *from? = &null as *Expr?
+        if isa<ChainExpr>(e) {
+            from = cast<ChainExpr>(e)->base
+        } else if isa<SubscriptExpr>(e) {
+            from = cast<SubscriptExpr>(e)->base
+        } else if isa<ParenExpr>(e) {
+            from = cast<ParenExpr>(e)->inner
+        }
+
+        if from == &null || from->value_category == Expr::ValueCategory::LValue {
+            return false
+        }
+
+        e->value_category = Expr::ValueCategory::LValue
+        if self._hold_temporary(unwrap!(from), stmts) {
+            return true
+        }
+
+        var *t? = canon_unqual(peel_ref(from->type_))
+        var *vd = self.bind(
+            from->range,
+            "held",
+            if (from->value_category == Expr::ValueCategory::XValue) => (self.sc->types->cxx_rref(
+                t,
+            ))
+            else => t,
+            from,
+            stmts,
+        )
+
+        var *use = self.use_of(vd, from->range, Expr::ValueCategory::LValue)
+        if isa<ChainExpr>(e) {
+            cast<ChainExpr>(e)->base = use
+        } else if isa<SubscriptExpr>(e) {
+            cast<SubscriptExpr>(e)->base = use
+        } else {
+            cast<ParenExpr>(e)->inner = use
+        }
+
+        return true
     }
 
     /// `!e`, typed bool.
@@ -765,7 +969,7 @@ pub class LowerSynth {
     /// Unknown with no record type or with a field that names no declared
     /// field. A variant's payload fields are matched as VariantInitLowering
     /// matches them (InitField::field_decl); a record's by name against
-    /// the fields its values have (Speller::layout_of), as EmitIR writes
+    /// the fields its values have (Speller::checked_layout), as EmitIR writes
     /// them.
     priv fn _field_order(self, n: *Expr, fields: FrozenList<InitField>) -> u8 {
         var at: [usize]
@@ -836,9 +1040,10 @@ pub class LowerSynth {
     }
 
     /// `out` gets, per specialization that may serve an instance of the
-    /// dependent initializer `n`, the declared position of each of
-    /// `fields` in written order: one span of `fields.size()` after
-    /// another, and `from` that span's specialization. A specialization
+    /// dependent initializer `n`, the position of each of `fields`, in
+    /// written order, in the order that specialization stores its fields
+    /// (declared_positions): one span of `fields.size()` after another,
+    /// and `from` that span's specialization. A specialization
     /// lacking one of the fields cannot serve `n` and has no span; neither
     /// has an initializer of one declaration.
     fn spec_positions(self,
@@ -858,16 +1063,16 @@ pub class LowerSynth {
             return
         }
 
-        var *prim? = Speller::primary_layout(rt->decl, self.sc->instances)
-        if prim == &null {
-            return
-        }
-
-        var specs: [*Decl]
-        self.sc->instances->specs_of(prim, &specs)
-        for var i: usize = 0; i < specs.size(); ++i {
+        // the first is the primary, which declared_positions answers for
+        var specs = Speller::serving(t, self.sc->instances)
+        for var i: usize = 1; i < specs.size(); ++i {
             var at: [usize]
-            if self._positions_in(fields, decl_fields(specs[i]), false, &at) {
+            if self._positions_in(
+                fields,
+                decl_stored_fields(specs[i]),
+                false,
+                &at,
+            ) {
                 for var j: usize = 0; j < at.size(); ++j {
                     out.push(at[j])
                 }
@@ -932,7 +1137,9 @@ pub class LowerSynth {
 
         return self._positions_in(
             fields,
-            decl_stored_fields(Speller::layout_of(rt->decl, self.sc->instances)),
+            decl_stored_fields(
+                Speller::checked_layout(unwrap!(rt), self.sc->instances),
+            ),
             false,
             &at,
         )
@@ -1024,11 +1231,11 @@ pub class LowerSynth {
         return self.stmt_expr(n, &stmts, n->type_)
     }
 
-    /// `e`, a fixed array, as its slice view (TypeUtil::array_view); `e`
-    /// itself when there is no view. EmitIR spells the cast as the Slice
-    /// over the array, its length the array's extent.
-    fn array_view_of(self, e: *Expr) -> *Expr {
-        var *view? = TypeUtil(self.sc).array_view(e->type_)
+    /// `e`, a fixed array, as its slice view (TypeUtil::array_view), or as
+    /// the slice type `as_`; `e` itself when there is no view. EmitIR spells
+    /// the cast as the Slice over the array, its length the array's extent.
+    fn array_view_of(self, e: *Expr, as_: *Type? = &null) -> *Expr {
+        var *view? = if (as_ != &null) => as_ else => TypeUtil(self.sc).array_view(e->type_)
         if view == &null {
             return e
         }
@@ -1048,7 +1255,8 @@ pub class LowerSynth {
 
     /// `&e`, typed `*T` for an `e` of T. A C++ `T&` (an `operator*` result)
     /// names its referee, as OperatorTyping's `&` reads it: `*T`, never a
-    /// pointer to a reference.
+    /// pointer to a reference. An atomic place keeps its qualifiers: a plain
+    /// pointer to one would read and write it as a plain T.
     fn addr_of(self, e: *Expr) -> *Expr {
         var *t? = e->type_
         if t != &null && isa<CXXLValueRefType>(t) {
@@ -1057,7 +1265,10 @@ pub class LowerSynth {
             t = cast<CXXRValueRefType>(t)->referee
         }
 
-        var *pt? = self.sc->types->pointer(canon_unqual(t))
+        var *pt? = self.sc->types->pointer(
+            if (canon_has_atomic(t)) => (t) else => canon_unqual(t),
+        )
+
         var *u = UnaryOperatorExpr::create(
             self.sc->ctx,
             e->range,
@@ -1069,6 +1280,37 @@ pub class LowerSynth {
         u->type_          = pt
         u->value_category = Expr::ValueCategory::RValue
         return u
+    }
+
+    /// `vd.finally()`, which ends the object in the flagged storage of `vd`.
+    fn end_of(self, vd: *VariableDecl, at: SourceRange) -> *Expr {
+        var *none? = self.sc->builtin(BuiltinKind::Void)
+        var *chain = ChainExpr::create(
+            self.sc->ctx,
+            at,
+            self.use_of(vd, at, Expr::ValueCategory::LValue),
+        )
+
+        var toks = ListBuilder<Token>(self.sc->ctx)
+        toks.push(self.punct(at, TokenKind::KwFinally))
+
+        var st = ChainExpr::Step()
+        st.target      = ChainExpr::StepTarget::Operator
+        st.access_kind = ChainExpr::AccessKind::Dot
+        st.range       = at
+        toks.freeze_into(&st.op_tokens)
+
+        var steps = ListBuilder<ChainExpr::Step>(self.sc->ctx)
+        steps.push(st)
+        steps.freeze_into(&chain->steps)
+        chain->type_          = none
+        chain->value_category = Expr::ValueCategory::RValue
+
+        var *call = CallExpr::create(self.sc->ctx, at, chain)
+        call->finalize       = FinalizeKind::Ends
+        call->type_          = none
+        call->value_category = Expr::ValueCategory::RValue
+        return call
     }
 
     /// `base.<field>`, an lvalue of `ty`. The step names the FieldDecl; the
@@ -1102,8 +1344,31 @@ pub class LowerSynth {
     /// before it resolved to: an lvalue, or an xvalue in a temporary. The steps
     /// are shared with `n`, so `n` is dropped or rewritten after this.
     pub fn chain_receiver(self, n: *ChainExpr) -> *Expr? {
-        var k = n->steps.size() - 1
-        if k <= 0 {
+        return self.chain_prefix(n, n->steps.size() - 1)
+    }
+
+    /// The chain `n` as its steps from `k` on, its first `k` the base.
+    pub fn chain_split(self, n: *ChainExpr, k: usize) -> *ChainExpr {
+        var *rest = ChainExpr::create(
+            self.sc->ctx,
+            n->range,
+            self.chain_prefix(n, k),
+        )
+
+        var rsteps = ListBuilder<ChainExpr::Step>(self.sc->ctx)
+        for var i = k; i < n->steps.size(); ++i {
+            rsteps.push(*n->steps.get(i))
+        }
+
+        rsteps.freeze_into(&rest->steps)
+        rest->variant_decl = n->variant_decl
+        rest->adopt_sema(n)
+        return rest
+    }
+
+    /// `n` cut after its first `k` steps, as chain_receiver says.
+    pub fn chain_prefix(self, n: *ChainExpr, k: usize) -> *Expr? {
+        if k == 0 {
             return n->base
         }
 
@@ -1357,7 +1622,11 @@ pub class LowerSynth {
     /// file:line:col), because nothing may be formatted at crash time: the
     /// runtime writes these bytes and a newline and aborts. No newline here;
     /// the runtime owns it. `who` names the calling pass in the ICE.
-    fn crash_call(self, range: SourceRange, const text: string, const who: string) -> *Expr {
+    fn crash_call(self,
+                  range:      SourceRange,
+                  const text: string,
+                  const who:  string,
+                  cause:      CrashCause = CrashCause::Null) -> *Expr {
         var *d? = self.sc->well_known->get(WellKnownType::UnwrapFailed)
         if d == &null {
             kairo::std::ice_fail(
@@ -1385,12 +1654,17 @@ pub class LowerSynth {
             self.int_literal(range, text.size() as u64, BuiltinKind::USize),
         )
 
-        return self.free_call(
-            range,
-            f,
-            &args,
-            self.sc->builtin(BuiltinKind::Never),
+        var *call = cast<CallExpr>(
+            self.free_call(
+                range,
+                f,
+                &args,
+                self.sc->builtin(BuiltinKind::Never),
+            ),
         )
+
+        call->crash = cause
+        return call
     }
 
     /// `if cond { <call> }`, `call` a `-> !` call (crash_call's).
@@ -1419,6 +1693,22 @@ pub class LowerSynth {
         se->type_          = ty
         se->value_category = Expr::ValueCategory::RValue
         return se
+    }
+
+    /// `({ stmts; { store; } })`, with no value. A statement expression
+    /// copy-initializes its value from its last expression even when the value
+    /// is discarded, so a record lvalue ending it is copied: a copy a move-only
+    /// record does not have (`**p = X()`, `v[i] = v[j]`: CL001E). In a block
+    /// of its own the store leaves no value to copy.
+    fn store_stmts(self, store: *Expr, @inout stmts: ListBuilder<*Stmt>) -> *Expr {
+        var one: [*Stmt]
+        one.push(ExpressionStmt::create(self.sc->ctx, store->range, store))
+        stmts.push(self.block(store->range, one))
+        return self.stmt_expr(
+            store,
+            &stmts,
+            self.sc->builtin(BuiltinKind::Void),
+        )
     }
 
     /// # text
@@ -1536,7 +1826,7 @@ pub class LowerSynth {
     /// another operand changes nothing. Conservative: anything not listed is
     /// impure. SequenceLowering orders by it; OperatorLowering decides by it
     /// whether a compound assignment's left side is bound once first.
-    static fn pure(e: *Expr?) -> bool {
+    pub static fn pure(e: *Expr?) -> bool {
         return LowerSynth::_pure(e, &null)
     }
 
@@ -1604,6 +1894,7 @@ pub class LowerSynth {
         }
 
         return u->op_token.kind == TokenKind::OpStar
+            && !LowerSynth::atomic_place(u)
             && u->is_prefix()
             && u->resolved_op == &null
             && !u->is_mode_marker
@@ -1620,6 +1911,7 @@ pub class LowerSynth {
         var *x? = strip_parens(e)
         return x != &null
             && x->type_ != &null
+            && !LowerSynth::atomic_place(x)
             && !LowerSynth::unwraps_in_place(x)
             && LowerSynth::_in_storage(sc, x)
             && (cannot_copy(sc, x->type_)
@@ -1695,6 +1987,8 @@ pub class LowerSynth {
         }
 
         return isa_and_present<NamedIdentExpr>(strip_parens(c->base))
+            && !LowerSynth::atomic_place(c->base)
+            && !LowerSynth::atomic_step(unwrap!(c), c->steps.size())
             && LowerSynth::field_steps(unwrap!(c), c->steps.size(), true)
     }
 
@@ -1704,18 +1998,19 @@ pub class LowerSynth {
     /// check): such a call still READS state, so it is never moved past a
     /// write (SequenceLowering::_reads_state stays true for it). An eval
     /// call on constants (eval_call_on_constants) is no effect either, and
-    /// reads nothing. Not for a pass that re-evaluates a "pure" path at a
-    /// later time (IterLowering's array base, CoalesceLowering's second
-    /// read): `__value()` is unchecked.
-    fn pure_read(self, e: *Expr?) -> bool {
-        return LowerSynth::_pure(e, &self)
+    /// reads nothing, and neither is a settled element (settled_index). Not
+    /// for a pass that re-evaluates a "pure" path at a later time
+    /// (IterLowering's array base, CoalesceLowering's second read):
+    /// `__value()` is unchecked. `named`: as for _pure.
+    fn pure_read(self, e: *Expr?, named: bool = false) -> bool {
+        return LowerSynth::_pure(e, &self, named)
     }
 
     /// `e` reads no storage at all: a literal, an eval constant, a
     /// function or enum variant name; a cast, negation, address, builtin
     /// operator or `.` field of one; and an eval function's call on such
     /// operands (eval_call_on_constants).
-    static fn constant_value(e_in: *Expr?) -> bool {
+    pub static fn constant_value(e_in: *Expr?) -> bool {
         var *e? = e_in
         while e != &null && isa<ParenExpr>(e) {
             e = cast<ParenExpr>(e)->inner
@@ -1814,6 +2109,24 @@ pub class LowerSynth {
     /// constant expression (CL001E). Inside an eval body its operands are
     /// still constants, so whatever it writes is its own temporaries.
     static fn eval_call_on_constants(c: *CallExpr) -> bool {
+        var operands: [*Expr]
+        if !LowerSynth::eval_call_operands(c, &operands) {
+            return false
+        }
+
+        for var i: usize = 0; i < operands.size(); ++i {
+            if !LowerSynth::constant_value(operands[i]) {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    /// `c` calls an eval function (a constructor included): its receiver and
+    /// its arguments go into `out`. False, and nothing in `out`, for any
+    /// other call.
+    pub static fn eval_call_operands(c: *CallExpr, @inout out: [*Expr]) -> bool {
         var *f? = called_fn(c)
         if f == &null || !(f->is_eval() || LowerSynth::tuple_eq_call(c, unwrap!(f))) {
             return false
@@ -1823,15 +2136,16 @@ pub class LowerSynth {
         var *ch? = dyn_cast_if_present<ChainExpr>(c->callee)
         if ch != &null
             && ch->steps.size() != 0
-            && ch->steps.get(0)->access_kind != ChainExpr::AccessKind::ColonColon
-            && !LowerSynth::constant_value(ch->base) {
-            return false
+            && ch->steps.get(0)->access_kind != ChainExpr::AccessKind::ColonColon {
+            if ch->base == &null {
+                return false
+            }
+
+            out.push(unwrap!(ch->base))
         }
 
         for var i: usize = 0; i < c->args.size(); ++i {
-            if !LowerSynth::constant_value(c->args[i]) {
-                return false
-            }
+            out.push(c->args[i])
         }
 
         return true
@@ -1901,6 +2215,90 @@ pub class LowerSynth {
         return ch->base
     }
 
+    /// `e` is `xs[i]`, an element of a library vector or map as a place: a
+    /// call of the container's own `op []` or `op []=`, by declaration. The
+    /// container moves its elements when it grows, so the address the call
+    /// hands back is good only until the next call that can reach the
+    /// container. A map whose key is a class is not one: finding the entry
+    /// again would run the key's own code twice.
+    pub fn element_call(self, e: *Expr?) -> *CallExpr? {
+        var *c? = dyn_cast_if_present<CallExpr>(e)
+        if c == &null || c->args.size() != 1 || !c->is_lvalue() || is_null_addr(c->callee) {
+            return &null
+        }
+
+        var *ch? = dyn_cast<ChainExpr>(c->callee)
+        if ch == &null || ch->base == &null || ch->steps.size() != 1 {
+            return &null
+        }
+
+        var *f? = dyn_cast_if_present<FunctionDecl>(
+            ch->steps.get(0)->resolved_decl,
+        )
+
+        if f == &null || !OperatorFacts::is_subscript(f) && !OperatorFacts::is_subscript_set(f) {
+            return &null
+        }
+
+        var tu  = TypeUtil(self.sc)
+        var *k? = tu.as_value(c->args[0]->type_)
+        if k == &null || k->is_dependent() || self.is_class_value(k) {
+            return &null
+        }
+
+        var *r? = tu.method_record(f)
+        return if (tu.is_lang_decl(r, WellKnownType::Vector)
+                   || tu.is_lang_decl(r, WellKnownType::HashMap)) => c
+               else => &null
+    }
+
+    /// `n` calls a method of the library vector that leaves its storage
+    /// where it is: one that reads its size, or takes an element out. An
+    /// address in the vector is good after it, that of the slot it emptied
+    /// included.
+    pub fn keeps_storage(self, n: *CallExpr) -> bool {
+        var *f? = dyn_cast_if_present<FunctionDecl>(callee_decl(n))
+        if f == &null {
+            return false
+        }
+
+        var tu   = TypeUtil(self.sc)
+        var name = tu.decl_name(f)
+        return (name == "size" || name == "is_empty" || LowerSynth::_removes(name))
+            && tu.is_lang_decl(tu.method_record(f), WellKnownType::Vector)
+    }
+
+    /// `n` keeps the vector's storage (keeps_storage) but takes an element
+    /// out, which changes the values in the slots after it.
+    pub fn takes_element(self, n: *CallExpr) -> bool {
+        var *f? = dyn_cast_if_present<FunctionDecl>(callee_decl(n))
+        return f != &null
+            && LowerSynth::_removes(TypeUtil(self.sc).decl_name(f))
+            && self.keeps_storage(n)
+    }
+
+    /// The vector methods that take an element out.
+    priv static fn _removes(const name: string) -> bool {
+        return name == "pop" || name == "remove" || name == "swap_remove"
+    }
+
+    /// The start of the hint of a local that holds the index of an element
+    /// (SeqPlan::late). An element read at one is settled: its index ran,
+    /// and was checked, at its turn.
+    pub static fn index_hint() -> string {
+        return "at"
+    }
+
+    /// `e` reads a local index_hint names.
+    pub fn settled_index(self, e: *Expr) -> bool {
+        var *n? = dyn_cast<NamedIdentExpr>(e)
+        return n != &null
+            && isa_and_present<VariableDecl>(n->resolved_decl)
+            && TypeUtil(self.sc).decl_name(n->resolved_decl).starts_with(
+                LowerTargets::reserved_prefix() + LowerSynth::index_hint(),
+            )
+    }
+
     /// `d` is one of the pure accessors (PureAccessors), by identity: the
     /// Null layout's IsNull / ValueRef / ValueCref members (roles only
     /// that lang item's record carries, AdtRole), any ADT layout's
@@ -1912,13 +2310,7 @@ pub class LowerSynth {
             return false
         }
 
-        if f->adt_role == AdtRole::IsNull
-            || f->adt_role == AdtRole::ValueRef
-            || f->adt_role == AdtRole::ValueCref {
-            return true
-        }
-
-        if f->adt_role == AdtRole::Which {
+        if adt_role_only_reads(f->adt_role) {
             return true
         }
 
@@ -1963,9 +2355,21 @@ pub class LowerSynth {
         }
     }
 
+    /// `e` names a local a lowering declared.
+    priv fn _minted(self, e: *Expr) -> bool {
+        var *n? = dyn_cast<NamedIdentExpr>(e)
+        return n != &null
+            && isa_and_present<VariableDecl>(n->resolved_decl)
+            && TypeUtil(self.sc).decl_name(n->resolved_decl).starts_with(
+                LowerTargets::reserved_prefix(),
+            )
+    }
+
     /// The one walk behind pure() and pure_read(): `acc` null is the
-    /// strict test, non-null admits its pure accessors.
-    priv static fn _pure(e: *Expr?, acc: *LowerSynth?) -> bool {
+    /// strict test, non-null admits its pure accessors. A read of an atomic
+    /// place is an effect: a second one may find another value. With `named`
+    /// the place `e` is only named, as under `&`.
+    priv static fn _pure(e: *Expr?, acc: *LowerSynth?, named: bool = false) -> bool {
         if e == &null {
             return true
         }
@@ -1984,7 +2388,7 @@ pub class LowerSynth {
             } case ExprKind::StringLiteralExpr {
                 return !cast<StringLiteralExpr>(e)->is_format()
             } case ExprKind::NamedIdentExpr {
-                return true
+                return named || !LowerSynth::atomic_place(e)
             } case ExprKind::SizeOfExpr {
                 return LowerSynth::_sizeof_pure(
                     cast<SizeOfExpr>(e)->type_arg,
@@ -1997,9 +2401,13 @@ pub class LowerSynth {
             } case ExprKind::OffsetOfExpr {
                 return LowerSynth::_pure(cast<OffsetOfExpr>(e)->addr, acc)
             } case ExprKind::ParenExpr {
-                return LowerSynth::_pure(cast<ParenExpr>(e)->inner, acc)
+                return LowerSynth::_pure(cast<ParenExpr>(e)->inner, acc, named)
             } case ExprKind::UnsafeExpr {
-                return LowerSynth::_pure(cast<UnsafeExpr>(e)->operand, acc)
+                return LowerSynth::_pure(
+                    cast<UnsafeExpr>(e)->operand,
+                    acc,
+                    named,
+                )
             } case ExprKind::ImplicitBoundaryCastExpr {
                 return LowerSynth::_pure(
                     cast<ImplicitBoundaryCastExpr>(e)->original,
@@ -2008,7 +2416,15 @@ pub class LowerSynth {
             } case ExprKind::ChainExpr {
                 // A field path off a pure base. An operator step is a call
                 // (only as a callee, which never reaches here as an operand).
-                var *c = cast<ChainExpr>(e)
+                var *c   = cast<ChainExpr>(e)
+                var last = named && c->steps.size() > 0
+                if LowerSynth::atomic_step(
+                    c,
+                    if (last) => (c->steps.size() - 1) else => c->steps.size(),
+                ) {
+                    return false
+                }
+
                 for var i: usize = 0; i < c->steps.size(); ++i {
                     var *st = c->steps.get(i)
                     if st->is_operator() {
@@ -2033,7 +2449,15 @@ pub class LowerSynth {
                     return false
                 }
 
-                return LowerSynth::_pure(u->operand, acc)
+                if k == TokenKind::OpStar && !named && LowerSynth::atomic_place(e) {
+                    return false
+                }
+
+                return LowerSynth::_pure(
+                    u->operand,
+                    acc,
+                    k == TokenKind::OpAmp && u->is_prefix(),
+                )
             } case ExprKind::BinaryOperatorExpr {
                 var *b = cast<BinaryOperatorExpr>(e)
                 if b->resolved_op != &null {
@@ -2044,7 +2468,7 @@ pub class LowerSynth {
                     || (LowerSynth::_pure(b->lhs, acc) && LowerSynth::_pure(b->rhs, acc))
             } case ExprKind::SubscriptExpr {
                 var *s = cast<SubscriptExpr>(e)
-                if s->resolved_op != &null {
+                if s->resolved_op != &null || !named && LowerSynth::atomic_place(e) {
                     return false
                 }
 
@@ -2056,6 +2480,16 @@ pub class LowerSynth {
                 }
 
                 return LowerSynth::_pure(c->operand, acc)
+            } case ExprKind::IfExpr {
+                // the value of a field in each of its number types
+                var *n = cast<IfExpr>(e)
+                for var i: usize = 0; i < n->numbers.size(); ++i {
+                    if !LowerSynth::_pure(n->arm(i), acc) {
+                        return false
+                    }
+                }
+
+                return n->field_of != &null && LowerSynth::_pure(n->else_expr, acc)
             } case ExprKind::ListLiteralExpr {
                 var *l = cast<ListLiteralExpr>(e)
                 for var i: usize = 0; i < l->elements.size(); ++i {
@@ -2099,8 +2533,41 @@ pub class LowerSynth {
                     return true
                 }
 
+                var *el? = acc->element_call(e)
+                if el != &null && acc->settled_index(el->args[0]) {
+                    return LowerSynth::_pure(
+                        cast<ChainExpr>(el->callee)->base,
+                        acc,
+                    )
+                }
+
                 var *r? = acc->accessor_receiver(e)
                 return r != &null && LowerSynth::_pure(r, acc)
+            } case ExprKind::AssignOperatorExpr {
+                // An operand built in storage only it uses (SequenceLowering::
+                // slot_of): the store is no effect another operand can see.
+                // Nor is the store of its address in a pointer of the
+                // lowering's (SequenceLowering::_build).
+                var *a   = cast<AssignOperatorExpr>(e)
+                var *at? = dyn_cast<UnaryOperatorExpr>(a->rhs)
+                if acc != &null
+                    && at != &null
+                    && at->op_token.kind == TokenKind::OpAmp
+                    && isa<AssignOperatorExpr>(at->operand)
+                    && acc->_minted(a->lhs) {
+                    return LowerSynth::_pure(at->operand, acc)
+                }
+
+                var *n? = dyn_cast<NamedIdentExpr>(a->lhs)
+                var *v? = if (n != &null) => (dyn_cast_if_present<VariableDecl>(
+                              n->resolved_decl,
+                          ))
+                          else => &null
+                return acc != &null
+                    && a->remake == REMAKE_DEAD
+                    && v != &null
+                    && v->starts_empty
+                    && LowerSynth::_pure(a->rhs, acc)
             } default { // calls, assignment, if-expr, closures, ...
                 return false
             }

@@ -348,6 +348,11 @@ extend EmitPlan {
             // Store<T>`), and a member's receiver names its block's.
             self._scope_dep(k, self._scopes[k].exts[i]->target)
             self._expand_fn(m)
+            // The class declares it as its own, so C++ calls it as one.
+            if self.ext_member(self._scopes[k].exts[i], m) {
+                self._expand_member_sig(m)
+            }
+
             self._scope_sig_dep(k, m->return_type)
             if m->panic_result != &null {
                 self._scope_sig_dep(k, m->panic_result)

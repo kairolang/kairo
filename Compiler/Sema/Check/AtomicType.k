@@ -533,8 +533,7 @@ pub class AtomicTypes {
                     return s + " is not trivially copyable"
                 }
 
-                var *sd? = dyn_cast_if_present<StructDecl>(rd)
-                if sd != &null && sd->tuple_arity > 0 {
+                if self._tu.tuple_arity(c) > 0 {
                     return s + " is a tuple"
                 }
 

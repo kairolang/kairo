@@ -41,8 +41,13 @@ fn twice(h: *H?) -> i64 {
 }
 
 @no_inline
+fn at_end(p: *P?) -> i64 {
+    return p?->a ?? 4
+}
+
+@no_inline
 fn nick_size(h: *H) -> usize {
-    return (h->p?->nick ?? "").size()
+    return (h->p?->nick?.copy() ?? "").size()
 }
 
 @no_inline
@@ -99,6 +104,7 @@ fn main() -> i32 {
     var z = tested(&p)
     p.a = 30
     println(f"{x} {y} {z} {tested(&p)}")
+    println(f"{at_end(&p)} {at_end(null)}")
 
     var e    = E::One { p: P() }
     var none = E::None
@@ -113,6 +119,7 @@ fn main() -> i32 {
 // CHECK: 9 1 2 2 0
 // CHECK-NEXT: 7 7 7 0 7
 // CHECK-NEXT: 2 3 22 30
+// CHECK-NEXT: 30 4
 // CHECK-NEXT: 2 0
 //
 // RUN: rm -rf %t.ir
@@ -125,6 +132,9 @@ fn main() -> i32 {
 // IR-COUNT-1: load atomic {{.*}} seq_cst
 // IR-NOT: load atomic
 // IR-LABEL: define {{.*}}@_ZN10reads_once5twice
+// IR-COUNT-1: load atomic {{.*}} seq_cst
+// IR-NOT: load atomic
+// IR-LABEL: define {{.*}}@_ZN10reads_once6at_end
 // IR-COUNT-1: load atomic {{.*}} seq_cst
 // IR-NOT: load atomic
 // IR-LABEL: define {{.*}}@_ZN10reads_once9nick_size

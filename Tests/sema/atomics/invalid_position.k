@@ -32,7 +32,7 @@ fn casts(n: i64) {
     var a = n as atomic i64
 }
 
-fn arguments(a: *Box<atomic i64>, b: *[atomic i64], c: *{string: atomic i64}, d: *(atomic i64)?) { }
+fn arguments(a: *Box<atomic i64>, b: *[atomic i64], c: *{string: atomic i64}, d: *((atomic i64)?)) { }
 
 fn arrays(a: *[[atomic i64; 2]]) { }
 
@@ -76,7 +76,7 @@ fn main() -> i32 {
 // CHECK: invalid_position.k:45:{{[0-9]+}}: error [SC510E]
 // CHECK: a payload is copied out of its enum as a plain value
 // CHECK: invalid_position.k:47:{{[0-9]+}}: error [SC510E]
-// CHECK: a field of a '@layout(c)' struct is plain C data
+// CHECK: a field of a '@layout(c)' or 'ffi "c"' struct is plain C data
 // CHECK: invalid_position.k:49:{{[0-9]+}}: error [SC510E]
 // CHECK: a union stores its other fields in the same bytes
 // CHECK: invalid_position.k:51:{{[0-9]+}}: error [SC510E]

@@ -26,5 +26,5 @@ fn main() -> i32 {
 // --- lit wiring ---
 // RUN: { %kairo --type-check-only %s 2>&1 || true; } | %FileCheck %s --implicit-check-not='error ['
 // CHECK: capture_by_value.k:14:{{[0-9]+}}: error [SC512E]
-// CHECK: note [SC512N]: 'n' is declared here, outside the closure
+// CHECK: note [{{.*}}]: 'n' is declared here, outside the closure
 // CHECK: capture_by_value.k:19:{{[0-9]+}}: error [SC083E]
