@@ -287,9 +287,9 @@ NOT_MIGRATED = {
     "kbld": "Extras/BuildTool",
     "kpkg": "Extras/PackageManager",
 }
-# The tree is staged after these. kld, kfmt, ksys and kals ship in the
+# The tree is staged after these. kld, kfmt, ksys, kals and ktextract ship in the
 # staged tree beside kairo and kcc, so a build of it alone stages too.
-STAGED = {"kairo", "kcc", "kld", "kfmt", "ksys", "kals"}
+STAGED = {"kairo", "kcc", "kld", "kfmt", "ksys", "kals", "ktextract"}
 
 
 # --- kairo_compile.json (the language server's project file) ------------------
@@ -1429,7 +1429,7 @@ def reproducible_args(os_: str, epoch: int, src: Path, out: Path, toolchain: Pat
 #
 # Any --out / --src / --print-jobs, or --single builds exactly one tree, as before.
 
-TOOLCHAIN = ["kairo", "kcc", "kld", "kfmt", "ksys", "kals"]   # grows as NOT_MIGRATED tools (kbld, kpkg) migrate
+TOOLCHAIN = ["kairo", "kcc", "kld", "kfmt", "ksys", "kals", "ktextract"]   # grows as NOT_MIGRATED tools (kbld, kpkg) migrate
 
 
 class PipelineError(Exception):

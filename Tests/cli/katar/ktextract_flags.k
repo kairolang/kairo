@@ -1,7 +1,9 @@
 // ktextract answers --help and --version and exits 0; any other use but an
 // archive and a folder prints the usage and exits 1.
 
-fn main() -> i32 { return 0 }
+fn main() -> i32 {
+    return 0
+}
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: mkdir -p %t.d

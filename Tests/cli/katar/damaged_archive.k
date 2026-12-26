@@ -2,7 +2,9 @@
 // count is refused before anything is written. inputs/damaged_archive.py builds
 // each case and prints one line for it.
 
-fn main() -> i32 { return 0 }
+fn main() -> i32 {
+    return 0
+}
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: mkdir -p %t.d

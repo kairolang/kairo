@@ -56,7 +56,7 @@ import package_release as pkg  # noqa: E402
 import build_component_ld as bcl  # noqa: E402
 
 HOST = "x86_64-linux-musl"
-TOOLS = ["kairo", "kcc", "kld", "kfmt", "ksys", "kals"]
+TOOLS = ["kairo", "kcc", "kld", "kfmt", "ksys", "kals", "ktextract"]
 BEGIN = "<!-- dist:checksums:begin -->"
 END = "<!-- dist:checksums:end -->"
 # Fork commit of the LLVM the previous release's archives (and their llvm-symbolizer) came from.

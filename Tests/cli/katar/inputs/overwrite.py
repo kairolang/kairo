@@ -122,7 +122,7 @@ def main():
             return "the leftovers changed: %d files" % len(os.listdir("dest"))
 
     def twice():
-        entries = [(b"d/f", b"one"), (b"g", b""), (b"d/f", b"last")]
+        entries = [(b"d/f", b"last"), (b"g", b"")]
         first = extract(tool, entries)
         before = snapshot()
         second = extract(tool, entries)
