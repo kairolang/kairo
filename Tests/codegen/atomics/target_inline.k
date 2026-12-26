@@ -28,7 +28,9 @@ pub fn put(s: *Cell, v: i64) {
     s->d = v
 }
 
-fn main() -> i32 { return 0 }
+fn main() -> i32 {
+    return 0
+}
 
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: clang, llvm-nm

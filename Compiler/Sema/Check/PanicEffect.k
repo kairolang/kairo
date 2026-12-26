@@ -221,6 +221,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     pub var  sc:      *SemaContext
     priv var _tu:     TypeUtil
     priv var _sr:     ScriptRules
+    priv var _ml:     MemberLookup
     priv var _script: bool         = false
     /// Functions already judged: a method in a visibility group is reached
     /// through the group and through the method list.
@@ -259,6 +260,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         self.sc  = sc
         self._tu = TypeUtil(sc)
         self._sr = ScriptRules(sc)
+        self._ml = MemberLookup(sc)
     }
 
     fn run(self) {
@@ -1706,10 +1708,9 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         var *by?         = f
         var set: [*Type]
         if panic_set_of_fn(&self._tu, f, &set) == PanicKnown::No {
-            var ml                    = MemberLookup(self.sc)
             var bt:  *Type?           = null
             var row: *ConformanceRow? = null
-            by = panic_result_source(&self._tu, &ml, f, &bt, &row)
+            by = panic_result_source(&self._tu, &self._ml, f, &bt, &row)
         }
 
         if by == &null {

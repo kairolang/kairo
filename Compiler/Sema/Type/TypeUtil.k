@@ -3382,7 +3382,7 @@ pub class TypeUtil {
     }
 
     /// Element type of a vector/set/array/slice, whichever canonical form.
-    fn container_elem(self, t: *Type?) -> *Type? {
+    pub fn container_elem(self, t: *Type?) -> *Type? {
         var *e? = self.element_of(t)
         if e != &null {
             return e

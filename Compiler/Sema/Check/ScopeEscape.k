@@ -330,7 +330,11 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
 
     fn visit_call_expr(self, n: *CallExpr) -> bool {
         var *to? = &null as *Expr?
-        var *v? = if (is_null_addr(n)) => (&null) else => atomic_stored(&self._tu, n, &to)
+        var *v?  = &null as *Expr?
+        if !is_null_addr(n) {
+            v = atomic_stored(&self._tu, n, &to)
+        }
+
         if v != &null {
             self._store(to, v)
         }

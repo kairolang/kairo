@@ -1541,7 +1541,6 @@ codegen/atomics/counter_threads.k	atomics	ops.semantics
 codegen/atomics/ctor_fields_run.k	atomics	life.init
 codegen/atomics/ctor_rewrites_run.k	atomics	life.init,types.primitives
 codegen/atomics/emit_header_cpp.k	atomics	cxx.view,cxx.headers
-codegen/atomics/eval_atomic.k	atomics	-
 codegen/atomics/eval_ctor_rewrites.k	atomics	eval.constants,life.init
 codegen/atomics/eval_float_update.k	atomics	eval.constants,types.primitives
 codegen/atomics/eval_operators_run.k	atomics	eval.constants

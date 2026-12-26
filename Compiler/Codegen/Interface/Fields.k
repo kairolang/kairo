@@ -758,7 +758,9 @@ extend InterfaceEmitter {
     /// where C++23 allows no placement new (C++26 does) but does allow a
     /// transient `new`/`delete`: there (`if consteval`) the value is a heap
     /// box `__p`, which the slot's destructor frees before the evaluation
-    /// ends. Every member reads the value through `__v()`, which picks the
+    /// ends. `init` frees the box it replaces: an atomic field is built again
+    /// at each write, and a box left behind makes the object no constant.
+    /// Every member reads the value through `__v()`, which picks the
     /// arm. The run-time arm is unchanged and never sees `__p`; clang emits
     /// no code for the compile-time one.
     priv fn _ctor_slot_helpers(self, header: bool) {
@@ -801,8 +803,8 @@ extend InterfaceEmitter {
         t += " constexpr ~" + sl + "() { if consteval { delete __p; } else { if (" + st + ") { b.~__b(); } } }"
         t += " constexpr T& __v() noexcept { if consteval { return __p->v; } else { return b.v; } }"
         var sp = LowerTargets::ctor_slot_put()
-        t += " constexpr void " + si + "(T&& u) { if consteval { __p = new __h{static_cast<T&&>(u)}; } else { new (static_cast<void*>(&b)) __b{static_cast<T&&>(u)}; } " + st + " = true; }"
-        t += " constexpr void " + si + "(const T& u) { if consteval { __p = new __h{u}; } else { new (static_cast<void*>(&b)) __b{u}; } " + st + " = true; }"
+        t += " constexpr void " + si + "(T&& u) { if consteval { delete __p; __p = new __h{static_cast<T&&>(u)}; } else { new (static_cast<void*>(&b)) __b{static_cast<T&&>(u)}; } " + st + " = true; }"
+        t += " constexpr void " + si + "(const T& u) { if consteval { delete __p; __p = new __h{u}; } else { new (static_cast<void*>(&b)) __b{u}; } " + st + " = true; }"
         t += " constexpr void " + sp + "(T&& u) { if (" + st + ") { __v() = static_cast<T&&>(u); } else { " + si + "(static_cast<T&&>(u)); } }"
         t += " constexpr void " + sp + "(const T& u) { if (" + st + ") { __v() = u; } else { " + si + "(u); } }"
         t += " constexpr T& " + LowerTargets::ctor_slot_get() + "() noexcept { return __v(); }"

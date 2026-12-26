@@ -4129,12 +4129,17 @@ pub class Formatter {
     /// next line, an initializer), so it ends at the last token before an
     /// unbalanced closer, or a newline, `=` or `;` outside brackets.
     ///
-    /// The range of `(T)?` starts at `T`, so the parens open before it. `t`
-    /// is an operand here: what stands before them is its operator.
+    /// The range of `(T)?` and of `volatile T` starts at `T`: the parens and
+    /// the qualifiers stand before it. `t` is an operand here: what stands
+    /// before them is its operator.
     priv fn _type_doc(self, t: *Type) -> Doc {
         var a = t->range.start.raw()
         var p = self._sig_before(a)
-        while self._kind_at(p) == TokenKind::OpLParen || self._kind_at(p) == TokenKind::KwUnsafe {
+        while self._kind_at(p) == TokenKind::OpLParen
+            || self._kind_at(p) == TokenKind::KwUnsafe
+            || self._kind_at(p) == TokenKind::KwConst
+            || self._kind_at(p) == TokenKind::KwAtomic
+            || self._kind_at(p) == TokenKind::KwVolatile {
             a = self.toks[p].start
             p = self._sig_before(a)
         }

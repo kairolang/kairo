@@ -7,8 +7,8 @@ import std::io::println
 
 class Late {
     pub const id: i64
-    pub var n:    atomic i64 = 3
-    pub var m:    atomic i32
+    pub var   n:  atomic i64 = 3
+    pub var   m:  atomic i32
 
     fn Late(self, x: i64) {
         self.m = 4

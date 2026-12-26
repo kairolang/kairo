@@ -4282,6 +4282,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return
         }
 
+        vd->loaded = canon_has_atomic(t) && !b->shorthand.has(Statements::BindingShorthand::Pointer)
         var *shaped? = if (t != &null) => (self._shape_binder(b, t, const_elem)) else => &null
         self._type_binder(b, vd, shaped)
     }
@@ -4726,7 +4727,6 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                 continue
             }
 
-            vd->loaded = canon_has_atomic(self.dyn()->tu.container_elem(unwrap!(n->iterable)->type_))
             if b->type_ != &null {
                 var nm = self.dyn()->sc->ctx->get_spelling(vd->name)
                 self._reject_array_binder(

@@ -3,13 +3,13 @@
 // front of it is the place's own, and a plain type beside it stays plain.
 
 class S {
-    pub var n: atomic i64 = 1
-    pub var a: [atomic i32; 4]
-    pub var g: [[atomic u8; 2]; 3]
-    pub var p: atomic unsafe *i64
-    pub var q: unsafe *atomic i64
-    pub var m: i64 = 2
-    pub static s: atomic u32 = 3
+    pub var    n: atomic i64          = 1
+    pub var    a: [atomic i32; 4]
+    pub var    g: [[atomic u8; 2]; 3]
+    pub var    p: atomic unsafe *i64
+    pub var    q: unsafe *atomic i64
+    pub var    m: i64                 = 2
+    pub static s: atomic u32          = 3
 
     fn S(self) {
         self.p = &null
@@ -19,16 +19,30 @@ class S {
 
 var top: atomic i64 = 5
 
-fn safe(p: *atomic i64) -> i64 { return *p }
-fn raw(p: unsafe *atomic i64) -> i64 { return unsafe *p }
-fn deep(p: **atomic i64) -> i64 { return **p }
-fn read_only(p: *const atomic i64) -> i64 { return *p }
-fn whole(p: *[atomic i32; 4]) -> i32 { return (*p)[1] }
+fn safe(p: *atomic i64) -> i64 {
+    return *p
+}
+
+fn raw(p: unsafe *atomic i64) -> i64 {
+    return unsafe *p
+}
+
+fn deep(p: **atomic i64) -> i64 {
+    return **p
+}
+
+fn read_only(p: *const atomic i64) -> i64 {
+    return *p
+}
+
+fn whole(p: *[atomic i32; 4]) -> i32 {
+    return (*p)[1]
+}
 
 fn main() -> i32 {
     var s = S()
     S::s += 1
-    var n: atomic f64 = 1.5
+    var n: atomic f64   = 1.5
     var w: volatile i64 = 1
     var ok = safe(&s.n) + raw(unsafe &s.n) + safe(&top) + read_only(const &s.n) + w
     return if (ok > 0 && whole(&s.a) == 0 && n > 1.0) => 0 else => 1

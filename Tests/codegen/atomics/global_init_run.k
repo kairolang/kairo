@@ -2,10 +2,12 @@
 // imported module declares (inputs/globals/shared.k), read and updated here: the
 // second build takes the module from its cached interface.
 
-import std::io::println
 import shared
+import std::io::println
 
-fn start() -> i64 { return 6 }
+fn start() -> i64 {
+    return 6
+}
 
 var own: atomic i64 = start() + 1
 
@@ -13,7 +15,10 @@ fn main() -> i32 {
     own += 1
     shared::total += 2
     shared::marks[1] += 5
-    println(f"{own} {shared::total} {shared::read_total()} {shared::marks[0]} {shared::marks[1]}")
+    println(
+        f"{own} {shared::total} {shared::read_total()} {shared::marks[0]} {shared::marks[1]}",
+    )
+
     return 0
 }
 

@@ -3,4 +3,6 @@ pub struct Counter {
     var tag:  i32        = 7
 }
 
-pub fn bump(c: *Counter) { c->hits += 1 }
+pub fn bump(c: *Counter) {
+    c->hits += 1
+}

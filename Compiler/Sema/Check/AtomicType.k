@@ -288,8 +288,8 @@ pub class AtomicTypes {
     /// The canonical `holder` (a record, a `T?`) takes the type `arg` as an
     /// argument. One the program wrote there is reported by `written`; any
     /// other (`a[0..2]` of an array of atomics) is reported here at `at`, once
-    /// per `holder`, and not again after `written`. True for an argument that is refused: `holder` is then
-    /// checked no further.
+    /// per `holder`, and not again after `written`. True for an argument that
+    /// is refused: `holder` is then checked no further.
     pub fn argument(self, holder: *Type, arg: *Type?, at: SourceRange, is_written: bool) -> bool {
         if !holds_atomic(arg) {
             return false
@@ -556,7 +556,7 @@ pub class AtomicTypes {
 priv fn _is_twice(t: *Type) -> bool {
     var n: usize = 0
     for var i: usize = 0; i < t->spans.size(); ++i {
-        if t->spans[i].qual_flag == (TypeQualFlags::IsAtomic as u16) {
+        if t->spans.get(i)->qual_flag == (TypeQualFlags::IsAtomic as u16) {
             n += 1
         }
     }

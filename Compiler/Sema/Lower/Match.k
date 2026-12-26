@@ -662,11 +662,16 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                 late = self._t->occs[k as usize].kind == OccKind::Payload
             }
 
+            var *first? = &null as *Expr?
+            if !late {
+                first = self.synth.atomic_load(self._occ(o, true))
+            }
+
             var *vd = self.synth.local(
                 self._at,
                 "field",
                 self._occ_type(o),
-                if (late) => (&null) else => self.synth.atomic_load(self._occ(o, true)),
+                first,
             )
 
             pre->push(DeclStmt::create(self.ctx, self._at, vd))

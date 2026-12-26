@@ -14,10 +14,14 @@ eval ALIGN_OF_I64   = alignof(atomic i64)
 fn main() -> i32 {
     var m  = Mixed {}
     var mb = unsafe (&m as usize)
-    if unsafe (&m.b as usize) - mb != 8 { return 1 }
+    if unsafe (&m.b as usize) - mb != 8 {
+        return 1
+    }
 
     var a: [Mixed; 2]
-    if unsafe (&a[1] as usize) - unsafe (&a[0] as usize) != SIZE_OF_MIXED { return 2 }
+    if unsafe (&a[1] as usize) - unsafe (&a[0] as usize) != SIZE_OF_MIXED {
+        return 2
+    }
 
     return if (SIZE_OF_MIXED == 16 && ALIGN_OF_MIXED == 8 && ALIGN_OF_I64 == 8) => 0 else => 3
 }

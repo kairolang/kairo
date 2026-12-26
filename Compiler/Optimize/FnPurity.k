@@ -390,8 +390,10 @@ import AST::Node::PrimaryExpressions::{
     StringLiteralExpr,
 }
 import AST::Node::Statements::{
+    Binding,
     ConditionalStmt,
     DeclStmt,
+    DestructuringDeclStmt,
     ExpressionStmt,
     IndexedForStmt,
     IterKind,
@@ -2854,11 +2856,9 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             return true
         }
 
-        if n->iterable != &null
-            && canon_has_atomic(
-                self._tu.container_elem(unwrap!(n->iterable)->type_),
-            ) {
+        if self._loaded_binder(n->bindings) != &null {
             self._report(n->range, "read an atomic array element")
+            return true
         }
 
         var k = n->iter_kind
@@ -2901,6 +2901,33 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         }
 
         return true
+    }
+
+    /// `var {a} = *s` reads the field; `{*a}` takes its address.
+    fn visit_destructuring_decl_stmt(self, n: *DestructuringDeclStmt) -> bool {
+        if self._level != PurityLevel::None && !is_null_addr(n) {
+            var *d? = self._loaded_binder(n->bindings)
+            if d != &null {
+                self._report(
+                    n->range,
+                    "read the atomic field '" + self._tu.decl_name(d) + "'",
+                )
+            }
+        }
+
+        return true
+    }
+
+    /// The first of `bindings` that takes the value of an atomic.
+    priv fn _loaded_binder(self, bindings: FrozenList<Binding>) -> *Decl? {
+        for var i: usize = 0; i < bindings.size(); ++i {
+            var *vd? = dyn_cast_if_present<VariableDecl>(bindings.get(i)->decl)
+            if vd != &null && vd->loaded {
+                return bindings.get(i)->decl
+            }
+        }
+
+        return &null
     }
 
     /// A pattern over an atomic reads it once: a binder, a constant and a

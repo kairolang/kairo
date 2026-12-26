@@ -1,7 +1,10 @@
 // The header of a struct with an atomic field carries the field's class and its
 // operations (inputs/header): C++ code reads and updates the field through them,
-// and a plain read, an update, a write and a copy are errors there too.
-fn main() -> i32 { return 0 }
+// and a plain read, an update, a write and a copy are errors there too. A
+// compare-exchange of a float compares its bits, at compile time as at run time.
+fn main() -> i32 {
+    return 0
+}
 
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: kcc, default-sysroot, clang
@@ -10,6 +13,8 @@ fn main() -> i32 { return 0 }
 // RUN: %t.d/app | %FileCheck %s --match-full-lines
 // CHECK:      41 7
 // CHECK-NEXT: 5 8
+// CHECK-NEXT: 101 101
+// CHECK-NEXT: 101 101
 // RUN: %FileCheck %s --check-prefix=HDR < %t.d/h/counter.hh
 // HDR: __kairo_atomic<signed long> hits
 // RUN: { %kcc -fsyntax-only -std=c++23 -I %t.d/h %S/inputs/header/refused.cc -DCASE=1 2>&1 || true; } | %FileCheck %s --check-prefix=READ

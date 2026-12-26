@@ -63,6 +63,20 @@ struct P { var a: atomic i64 = 0; var b: i64 = 0 }
     return n
 }
 
+@pure fn taken(s: *P) -> i64 {
+    var {a} = *s
+    return a
+}
+
+@pure fn counted(a: *[atomic i64; 2]) -> i64 {
+    var n: i64 = 0
+    for _ in *a {
+        n += 1
+    }
+
+    return n
+}
+
 fn main() -> i32 {
     return 0
 }
@@ -85,3 +99,5 @@ fn main() -> i32 {
 // CHECK: so it cannot read the atomic field 'a'
 // CHECK: purity_promise.k:59:{{[0-9]+}}: error [SC200E]
 // CHECK: so it cannot read an atomic array element
+// CHECK: purity_promise.k:67:{{[0-9]+}}: error [SC200E]
+// CHECK: so it cannot read the atomic field 'a'

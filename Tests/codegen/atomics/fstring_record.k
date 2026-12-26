@@ -4,9 +4,9 @@
 import std::io::println
 
 struct Stats {
-    var hits: atomic i64 = 7
+    var hits: atomic i64      = 7
     var per:  [atomic i32; 3]
-    var ok:   atomic bool = true
+    var ok:   atomic bool     = true
 }
 
 fn main() -> i32 {
