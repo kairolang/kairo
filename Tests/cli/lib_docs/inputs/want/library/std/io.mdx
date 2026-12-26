@@ -20,6 +20,7 @@ The import brings in the module: a name of the module is written `io::Counter`. 
 | Name | Summary |
 | --- | --- |
 | [`Counter`](#counter) | Counts the bytes written. |
+| [`note`](#note) | Writes `s` to the log. |
 | [`show`](#show) | Writes `s`. |
 | [`terminal`](#terminal) | The file descriptor of the terminal. |
 | [`finish`](#finish) | Ends the output. |
@@ -55,6 +56,16 @@ Adds `n` bytes.
 **Returns**
 
 the new count
+
+## `note`
+
+```kairo
+fn note(const s: string)
+```
+
+Writes `s` to the log.
+
+Available everywhere but where `BARE`. Unavailable where `BARE`: a bare machine has no log. Every use is a build error.
 
 ## `show`
 

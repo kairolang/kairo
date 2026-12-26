@@ -389,11 +389,14 @@ class Parser:
         return n
 
     def parse(self):
+        end = None
         for _, lines in sorted(self.docs.items()):
             if lines and lines[0].strip().startswith("--- The Kairo Project"):
                 self.banner = lines
             break
-        self.body(0, None)
+        end = self.body(0, None)
+        if end < len(self.toks):   # a brace read wrongly closes the file early and loses the rest without a word
+            sys.exit("gen_lib_docs: %s:%d: the reader stops here, before the end of the file" % (self.rel, self.toks[end - 1].line))
         return self.items
 
     def body(self, i, parent):
@@ -519,7 +522,8 @@ class Parser:
                 elif x in (")", "]"):
                     d -= 1
                 elif x == "{":
-                    if import_mode or d > 0:
+                    # after `->` or `:` a brace opens a map or set type, not the body
+                    if import_mode or d > 0 or j > i and toks[j - 1].text in ("->", ":"):
                         d += 1
                     else:
                         term = "{"
@@ -1165,6 +1169,33 @@ def heading_name(it):
     return it.name
 
 
+def is_bare(it):
+    """A declaration without a doc comment: not a container, so its signature says all there is."""
+    return it.kind not in CONTAINERS and it.kind != "extend" and not (it.doc and render_doc(it.doc))
+
+
+def lines_entry(items, level, title):
+    e = Entry("lines", min(level, 4), title)
+    e.lines = [[it, ""] for it in items]
+    return e
+
+
+def assign_slugs(entries):
+    """Anchors in page order, and the list of a `lines` entry: one signature per line, under the anchor of its name."""
+    seen = {}
+    for e in entries:
+        e.slug = slug(e.text, seen)
+        if e.kind != "lines":
+            continue
+        rows = []
+        for line in e.lines:
+            it = line[0]
+            line[1] = slug(heading_name(it), seen)
+            sig = " ".join([a for a in it.attrs if not a.startswith("@unavailable(")] + [it.sig])
+            rows.append('- <span id="%s" /> `%s`%s' % (line[1], " ".join(sig.split()), " " + it.avail if it.avail else ""))
+        e.body = "\n".join(rows)
+
+
 def item_entries(it, level, out):
     sig = "\n".join(it.attrs + [wrap_sig(it.sig)])
     body = "```kairo\n%s\n```" % sig
@@ -1176,9 +1207,13 @@ def item_entries(it, level, out):
         body += "\n\n" + it.avail
     out.append(Entry("item", min(level, 4), heading_name(it), it, body))
     if it.kind in CONTAINERS and not (it.kind == "enum" and it.one_liner):
-        for c in it.children:
-            if c.pub:
+        members = [c for c in it.children if c.pub]
+        for c in members:
+            if not is_bare(c):
                 item_entries(c, level + 1, out)
+        rest = [c for c in members if is_bare(c)]
+        if rest:
+            out.append(lines_entry(rest, level + 1, "Other members of `%s`" % heading_name(it).replace("extend ", "")))
 
 
 def join_twins(items):
@@ -1211,6 +1246,13 @@ def build_entries(items, links):
     table_impls = {k for k, v in groups.items() if len(v) >= 3}
     done = set()
     cur_section = ""
+    rest = []   # the undocumented declarations of the current section, listed behind the documented ones
+
+    def flush():
+        if rest:
+            title = "Other declarations" + (" of " + cur_section.strip("`") if cur_section else "")
+            entries.append(lines_entry(rest, 3 if cur_section else 2, title))
+            rest.clear()
     # a module of nothing but re-exports lists them with or without a doc comment: its page has no other text
     bare = all(it.kind == "import" for it in items)
     imports = [it for it in items if it.kind == "import" and (it.doc or bare)]
@@ -1234,9 +1276,14 @@ def build_entries(items, links):
             entries.append(Entry("table", 2, "%s implementations for primitives" % iname, None, body))
             continue
         if it.section and it.section != cur_section:
+            flush()
             cur_section = it.section
             entries.append(Entry("section", 2, it.section, None, SECTION_NOTES.get(it.section, "")))
-        item_entries(it, 3 if it.section else 2, entries)
+        if is_bare(it):
+            rest.append(it)
+        else:
+            item_entries(it, 3 if it.section else 2, entries)
+    flush()
     if imports:
         blocks = []
         for it in imports:
@@ -1251,9 +1298,7 @@ def build_entries(items, links):
                 blk += "\n\nRe-exported items: " + ", ".join(names) + "."
             blocks.append(blk)
         entries.append(Entry("reexports", 2, "Re-exports", None, "\n\n".join(blocks)))
-    seen = {}
-    for e in entries:
-        e.slug = slug(e.text, seen)
+    assign_slugs(entries)
     return entries
 
 
@@ -1283,6 +1328,15 @@ def emit_body(entries):
                 sm = summary_cell(e.item.doc)
             elif e.kind == "table":
                 sm = "How each primitive type implements the interface."
+            elif e.kind == "section":
+                sm = "Functions and types of the %s area." % e.text
+            elif e.kind == "lines":
+                sm = "%d without a description." % len(e.lines)
+            if not sm and e.item is not None:
+                # a type or an `extend` without a comment: its members, else its signature
+                sm = ", ".join("`%s`" % c.name for c in e.item.children
+                               if (c.pub or e.item.impl) and c.name.isidentifier())
+                sm = sm or "`%s`" % " ".join(e.item.sig.split()).replace("|", "\\|")
             nm = "`%s`" % e.text if e.kind == "item" else e.text
             L.append("| [%s](#%s) | %s |" % (nm, e.slug, sm))
         L.append("")
@@ -1620,9 +1674,7 @@ def os_family_page(fam, files, order, links):
         for it in pubs:
             it.section = "`%s`" % area
         entries += build_entries(pubs, links)
-    seen = {}
-    for e in entries:
-        e.slug = slug(e.text, seen)
+    assign_slugs(entries)
     out = [emit_front("os::" + fam, blurb, ["Lib/os/%s/" % fam], order)]
     out += intro + emit_body(entries)
     out += ["## Source", "", "The full list of this family's names is [`Lib/os/%s/api.txt`](%s/%s/api.txt)." % (fam, OS_SRC_URL, fam)]
@@ -1631,6 +1683,20 @@ def os_family_page(fam, files, order, links):
 
 # api.txt is not part of the site: os pages link to it in the public repository.
 OS_SRC_URL = "https://github.com/kairolang/kairo/blob/main/Lib/os"
+
+
+# Public for the compiler and the library only, so on no page on purpose.
+LEFT_OUT = CORE_INTERNAL
+
+
+def left_out(files, texts):
+    """The public declarations of the pages' sources whose name no page holds."""
+    page = "\n".join(texts.values())
+    words = set(re.findall(r"\w+", page))
+    return ["%s:%d: %s" % (f.rel, it.line, it.name) for f in files if not f.generated and f.rel not in CORE_EXCLUDE
+            for it in walk_public(f.items)
+            if it.kind in ("fn", "class", "struct", "enum", "interface", "type", "union", "const", "var", "static", "macro")
+            and re.match(r"[A-Za-z_]", it.name) and it.name not in (words if it.name.isidentifier() else page) and it.name not in LEFT_OUT]
 
 
 def main():
@@ -1644,7 +1710,7 @@ def main():
     lib = Path(a.lib)
     out_root = Path(a.docs) / "library"
 
-    core_files = [f for f in read_lib(lib, "builtin") if f.rel not in CORE_EXCLUDE]
+    core_files = [f for f in read_lib(lib, "builtin", True) if f.rel not in CORE_EXCLUDE]
     std_files = read_lib(lib, "std", True)
     for f in std_files:
         sys_availability(f.items)
@@ -1703,9 +1769,9 @@ def main():
         for (sect, key), (pg, entries, order) in built.items():
             url = "/docs/library/%s/%s/" % (sect, key)
             for e in entries:
-                if e.item is not None and e.item.parent is None and e.item.kind != "extend" \
-                        and e.item.name not in links:
-                    links[e.item.name] = "%s#%s" % (url, e.slug)
+                for item, anchor in ([(e.item, e.slug)] if e.item else getattr(e, "lines", [])):
+                    if item.parent is None and item.kind != "extend" and item.name not in links:
+                        links[item.name] = "%s#%s" % (url, anchor)
 
     # ---- page texts, written once all of them are known
     texts = OrderedDict()
@@ -1809,6 +1875,11 @@ def main():
         + ([("Operating system layer", "os", "The raw platform layer, one page per OS family.")] if os_rows else [])
         + ([("System layer", "sys", "The portable layer over os: files, sockets, processes, threads, clocks.")] if sys_rows else []),
         "", 0, "Library reference pages are generated from the `///` doc comments in the library sources.")
+
+    missing = left_out(core_files + std_files + os_files + sys_files, texts)
+    if missing:
+        sys.exit("gen_lib_docs: nothing written: public declarations on no page and not in LEFT_OUT:\n    "
+                 + "\n    ".join(missing))
 
     register = Path(a.docs) / "scripts" / "library-pages.json"
     if register.exists():

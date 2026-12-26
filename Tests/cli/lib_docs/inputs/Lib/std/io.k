@@ -28,7 +28,15 @@ pub class Counter {
 eval if BARE {
     @unavailable("a bare machine has no console")
     pub fn show(const s: string)
+
+    /// A bare machine has no log.
+    @unavailable("a bare machine has no log")
+    pub fn note(const s: string)
 } else {
+    /// Writes `s` to the log.
+    pub fn note(const s: string)
+
+
     /// Writes `s`.
     ///
     /// The call does two things:
