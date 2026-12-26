@@ -178,7 +178,7 @@ pub class FormatRule {
         if d == &null {
             *why = f"a value of type '{self.tu->str(v)}' has no formatter"
             if isa_and_present<FixedArrayType>(canon_unqual(v)) {
-                why->push_str("; format its elements")
+                why->push_string("; format its elements")
             }
 
             return false

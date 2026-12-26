@@ -164,7 +164,7 @@ pub class LLDRunner {
     /// lld named `argv0` reads it. A file it cannot read keeps its word.
     pub static fn read_words(const argv0: string, const words: [string]) -> [string] {
         // pointers into keep's bytes, which outlives them
-        var keep:  [CStr]
+        var keep:  [CString]
         var cargv: llvm::SmallVector<kairo::std::ConstPtr<c_char>, 8>
         for var i: usize = 0; i < words.size(); ++i {
             keep.push(words[i].c_str())

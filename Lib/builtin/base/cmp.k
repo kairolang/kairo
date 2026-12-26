@@ -71,7 +71,7 @@ pub interface Ord derives Eq {
 /// }
 ///
 /// fn main() {
-///     var all = [Retry]::with_len(2)
+///     var all = [Retry]::with_size(2)
 ///     println(f"{all[1].times}")   // 3
 /// }
 /// ```

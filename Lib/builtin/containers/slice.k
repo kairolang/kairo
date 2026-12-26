@@ -499,10 +499,10 @@ prot fn <T, S> slice_text(p: unsafe *const T, n: usize) -> string {
     var out = "["
     for var i: usize = 0; i < n; ++i {
         if i != 0 {
-            out.push_str(", ")
+            out.push_string(", ")
         }
 
-        out.push_str(ElementText<T, S>::of(unsafe p[i]))
+        out.push_string(ElementText<T, S>::of(unsafe p[i]))
     }
 
     out.push(']')

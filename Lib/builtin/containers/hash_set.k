@@ -77,10 +77,10 @@ pub class <T impl Hash> HashSet {
         var out = "{"
         for var i: usize = 0; i < self.t.size(); ++i {
             if i != 0 {
-                out.push_str(", ")
+                out.push_string(", ")
             }
 
-            out.push_str(ElementText<T, S>::of(unsafe *self.at_(i)))
+            out.push_string(ElementText<T, S>::of(unsafe *self.at_(i)))
         }
 
         out.push('}')

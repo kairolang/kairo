@@ -331,10 +331,10 @@ fn digits(v: i128) -> string {
     var s   = digits(v / half)
     var t   = digits(if (low < 0) => (-low) else => low)
     for var i: usize = t.size(); i < 18; ++i {
-        s.push_str("0")
+        s.push_string("0")
     }
 
-    s.push_str(t)
+    s.push_string(t)
     return s
 }
 

@@ -235,14 +235,14 @@ pub class <K impl Hash, V> HashMap {
         var out = "{"
         for var i: usize = 0; i < self.t.size(); ++i {
             if i != 0 {
-                out.push_str(", ")
+                out.push_string(", ")
             }
 
             unsafe {
                 var unsafe *e = self.ent(i)
-                out.push_str(ElementText<K, S>::of(e->key))
-                out.push_str(": ")
-                out.push_str(ElementText<V, S>::of(e->value))
+                out.push_string(ElementText<K, S>::of(e->key))
+                out.push_string(": ")
+                out.push_string(ElementText<V, S>::of(e->value))
             }
         }
 
