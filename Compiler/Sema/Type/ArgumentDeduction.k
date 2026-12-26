@@ -96,6 +96,9 @@ pub class Deduction derives Substitution {
     /// an argument. OverloadResolution then ranks an argument against its
     /// parameter with them substituted in.
     pub var seeded: bool = false
+    /// How many bindings stood before the first argument was ranked: what
+    /// the call wrote, and what its receiver gave.
+    pub var given: usize = 0
     /// The last dependent `T&&` parameter unify() matched: how its referee
     /// matched the argument, before the category-blind cap unify() returns.
     /// It is the binding's rank for an argument known to be an rvalue, or
@@ -112,6 +115,21 @@ pub class Deduction derives Substitution {
         self.sc   = sc
         self.conv = conv
         self.tu   = TypeUtil(sc)
+    }
+
+    /// `t` is known, and what the call wrote and the receiver gave do not
+    /// say it: an argument bound a parameter it names.
+    fn from_argument(self, t: *Type?) -> bool {
+        var first = Substitution(self.sc)
+        for var i: usize = 0; i < self.given; ++i {
+            first.bind(
+                self.bindings[i].owner,
+                self.bindings[i].index,
+                self.bindings[i].ty,
+            )
+        }
+
+        return self.substitute(t) != &null && first.substitute(t) == &null
     }
 
     /// `extend <T> Vec<T>` reached through a `Vec<i64>`: T := i64, before any

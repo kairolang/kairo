@@ -10,6 +10,8 @@
 //   - inside a generic body, where the `T` parameter is exact for the type
 //     parameter: the same overload as for the type written out
 //   - the best worst argument still comes first
+//   - `1.5` is better served by `f64` than by `f32`: a set where one overload
+//     has that and the other an exact argument is decided by the tiebreaks
 
 fn <T> g(x: T, y: i32?) -> i32 {
     return 1
@@ -104,6 +106,14 @@ fn <T> body(t: T, n: i32) -> i32 {
     return g(t, n)
 }
 
+fn real(x: i32, y: f32, z: i32?) -> i32 {
+    return 1
+}
+
+fn real(x: i32?, y: f64, z: i32?) -> i32 {
+    return 2
+}
+
 fn main() -> i32 {
     var n: i32 = 1
     if g(n, n) != 1 {
@@ -145,6 +155,10 @@ fn main() -> i32 {
 
     if worst(n, n, n) != 3 {
         return 12
+    }
+
+    if real(n, 1.5, n) != 2 {
+        return 14
     }
 
     var m: i32? = 1

@@ -1,4 +1,4 @@
-// The imported sets of by_argument_ambiguous.k. C++ calls each of them
+// The imported sets of by_argument_ambiguous.k. C++ calls `each` and `conv`
 // ambiguous as well.
 #pragma once
 inline int each(int, double) { return 1; }

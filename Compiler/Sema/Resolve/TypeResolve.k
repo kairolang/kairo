@@ -8303,8 +8303,46 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         return r
     }
 
+    /// `T derives I` with an interface `I` (SC353E): no class derives one, so
+    /// nothing meets it, and `I` is no base whose members a body could use.
+    priv fn _report_derives_iface(self, n: *ConstraintExpr, d: *Decl) {
+        var ts = TypeUtil(self.sc).str(canon_unqual(n->rhs->canonical))
+        var b = self.sc->diag->report(
+            DiagID::SC353E,
+            n->rhs->range.start,
+            f"'{ts}' is an interface; 'derives' tests for a base class, and 'impl' tests conformance to an interface",
+        )
+
+        b.first(n->rhs->range)
+        var tok = decl_name_tok(d)
+        b.note(
+            DiagCode(DiagID::SC353N),
+            tok.range.start,
+            f"'{ts}' is declared here",
+        )->child_first(tok.range)
+
+        // An inline bound keeps no range of its keyword: it is the word
+        // before the type, unless a modifier or a comment stands there.
+        var head = self.sc->ctx->sm->get_text(
+            SourceRange(n->range.start, n->rhs->range.start),
+        ).trim_end()
+        if head.ends_with("derives") {
+            var end = n->range.start.with_offset(head.size() as i64)
+            b.fix(
+                SourceRange(end.with_offset(-7), end),
+                "impl",
+                f"write 'impl {ts}'",
+            )
+        }
+
+        b.emit()
+        n->rhs->poison()
+        n->poison()
+    }
+
     /// `T impl X`, in a bound, a `requires` clause or a condition, tests X's
-    /// requirements, which only an interface has (SC166E otherwise).
+    /// requirements, which only an interface has (SC166E otherwise);
+    /// `T derives X` names no interface (_report_derives_iface).
     /// Poisoned, so a clause walked again is reported once.
     fn traverse_constraint_expr(self, n: *ConstraintExpr) -> *ConstraintExpr {
         var *r = RecursiveASTVisitor<TypeResolution>::traverse_constraint_expr(
@@ -8313,7 +8351,6 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         )
 
         if n->is_poisoned()
-            || n->is_derives()
             || is_null_addr(n->rhs)
             || n->rhs->is_poisoned()
             || n->rhs->canonical == &null {
@@ -8326,7 +8363,12 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                       decl_pattern(rt->decl),
                   ))
                   else => &null
-        if isa_and_present<Declarations::InterfaceDecl>(d) {
+        var is_iface = isa_and_present<Declarations::InterfaceDecl>(d)
+        if n->is_derives() && is_iface {
+            self._report_derives_iface(n, unwrap!(d))
+        }
+
+        if n->is_derives() || is_iface {
             return r
         }
 

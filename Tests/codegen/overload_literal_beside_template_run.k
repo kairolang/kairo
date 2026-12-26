@@ -9,7 +9,11 @@
 //
 //   - `1` and `-1` beside `long`, `double`, `unsigned char` and `int`, `1.5`
 //     beside `double` and `float`
-//   - a literal too large for an int, alone against `unsigned long` too
+//   - a literal too large for an int, alone against `unsigned long` too, and
+//     `-2147483648`, the negation of one
+//   - a usize and `1` that a template takes at `T` and `double`, a conversion,
+//     and a function at `size_t` and `int`, both exact to C++
+//   - a hex literal from 2^31 to 2^32 - 1, an `unsigned` in C++
 //   - a suffixed literal, a bool, a char and a null
 //   - `T`, `const T &`, a pack, `T *`, one of two parameters, both of them
 //   - a method and a constructor template
@@ -35,8 +39,21 @@ fn main() -> i32 {
         return 2
     }
 
-    if wide(3000000000) != 1 || large(3000000000) != 1 {
+    if wide(3000000000) != 1 || large(3000000000) != 1 || low(-2147483648) != 2 {
         return 3
+    }
+
+    if hex(0xFFFFFFFF) != 1 || hex(0xF000_0000) != 1 || hex(4294967295) != 2 {
+        return 16
+    }
+
+    if deduced(0xFFFFFFFF) != 2 {
+        return 17
+    }
+
+    var z: usize = 1
+    if worst(z, 1) != 2 {
+        return 18
     }
 
     if real(1) != 2 || real(1.5) != 1 {
@@ -99,5 +116,6 @@ fn main() -> i32 {
 // TC-NOT: {{error|warning}}
 // RUN: rm -rf %t.d
 // RUN: rm -f %t.exe
-// RUN: %kairo %s -o %t.exe --cache-dir %t.d
+// RUN: %kairo %s -o %t.exe --cache-dir %t.d -fsema-agreement 2>&1 | %FileCheck %s --check-prefix=AGREE --allow-empty
+// AGREE-NOT: {{error|I012W}}
 // RUN: %t.exe

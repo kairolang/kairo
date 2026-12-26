@@ -7352,10 +7352,16 @@ group = "classes"
     class D derives Point { }    // error: a struct
     ```
 
+    a `derives` bound names a base class too, so an interface in `T derives I` is this error:
+
+    ```kairo
+    fn <T derives Shape> f(x: T) { }    // error: an interface; write 'T impl Shape'
+    ```
+
     ## how to fix
 
     derive a class that is not `final`; conform to an interface with `impl`; hold a struct as a
-    field.
+    field. in a bound, ask for an interface with `impl`.
     """
 
     [SC353.N]

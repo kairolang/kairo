@@ -376,7 +376,12 @@ extend EmitIR {
             || suffixed
             || d->value_lo >> 63 != 0
             || !self._int_bytes_are_cxx(d) {
-            var cxx_v = self._int_text(&null, 0, d->value_lo, false)
+            // `0xF000_0000` keeps its base: it is an `unsigned`, a decimal
+            // of that size a `long`, and an overload set tells them apart.
+            var cxx_v = if (!suffixed
+                            && d->base != 10
+                            && d->value_lo >> 31 == 1) => (f"{d->value_lo:#x}")
+                        else => self._int_text(&null, 0, d->value_lo, false)
             self._cg->out()->create_int(t.range, &cxx_v)
             return
         }

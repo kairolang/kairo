@@ -17,7 +17,7 @@
 ///     array. A copy is a variable initialized from anything but a list
 ///     literal, or an `=` assignment, of a type that is exactly such a
 ///     parameter. A by-value parameter of it is SC045E at the argument
-///     (CallTyping::_array_by_value) and a result of it is CallTyping's own
+///     (OverloadResolution::array_by_value) and a result of it is CallTyping's own
 ///     check.
 ///
 ///     BodyUse::WritesConst. `[T;]` from a `[const u64;]` and `*T` from a

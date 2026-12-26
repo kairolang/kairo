@@ -55,7 +55,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // RUN: rm -rf %t.d
 // RUN: rm -f %t.exe %t.out
-// RUN: { %kairo %s -o %t.exe --cache-dir %t.d 2>&1 || true; } | %FileCheck %s --check-prefix=ICE
+// RUN: { %kairo %s -o %t.exe --cache-dir %t.d 2>&1 || true; } | %FileCheck %s --check-prefix=ICE --allow-empty
 // RUN: %t.exe > %t.out
 // RUN: %FileCheck %s --check-prefix=OUT --input-file=%t.out
 // ICE-NOT: internal compiler error

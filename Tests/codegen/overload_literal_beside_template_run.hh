@@ -31,6 +31,17 @@ template <class T> inline int pointer(T *) { return 2; }
 // 1: long, 2: unsigned long
 inline int large(long) { return 1; }
 inline int large(unsigned long) { return 2; }
+// 1: unsigned, 2: long
+inline int hex(unsigned) { return 1; }
+inline int hex(long) { return 2; }
+// 1: long, 2: the template
+inline int deduced(long) { return 1; }
+template <class T> inline int deduced(T) { return 2; }
+template <class T> inline int worst(T, double) { return 1; }
+inline int worst(decltype(sizeof(0)), int) { return 2; }
+// 1: int, 2: long
+inline int low(int) { return 1; }
+inline int low(long) { return 2; }
 
 struct Obj {
   int tag = 0;
@@ -49,11 +60,13 @@ inline int cxx_literals() {
             narrow(7) == 2 && cref(1) == 2 && pack(1) == 2 &&
             second(1, 1) == 2 && both(1.5, 1.5) == 2 && flag(true) == 1 &&
             letter(U'a') == 1 && pointer(nullptr) == 1 &&
-            large(3000000000) == 1 && Obj(1).tag == 2 && o.m(1) == 2;
+            large(3000000000) == 1 && low(-2147483648) == 2 &&
+            hex(0xFFFFFFFF) == 1 && hex(4294967295) == 2 &&
+            deduced(0xFFFFFFFF) == 2 && Obj(1).tag == 2 && o.m(1) == 2;
   return ok ? 1 : 0;
 }
 inline int cxx_values(int n, long l, float f) {
   bool ok = wide(n) == 2 && wide(l) == 1 && real(n) == 2 && single(f) == 1 &&
-            same(n) == 1 && Obj(n).tag == 2;
+            same(n) == 1 && Obj(n).tag == 2 && worst(sizeof(n), 1) == 2;
   return ok ? 1 : 0;
 }

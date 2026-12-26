@@ -409,10 +409,19 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     }
 
     /// ovl.unsafe_fn follows the innermost frame: an unsafe fn's body is
-    /// unsafe scope, a closure's frame is not.
+    /// unsafe scope, a closure's frame is not. ovl.use_fn is the innermost
+    /// function's, around any closure.
     priv fn _sync_unsafe_fn(self) {
         var fr: *TyperFrame? = self.cur_frame()
         self.dyn()->ovl.unsafe_fn = fr != &null && fr->fn_decl != &null && unwrap!(fr->fn_decl)->is_unsafe()
+
+        var frames: *[TyperFrame]  = &self.dyn()->frames
+        var use_fn: *FunctionDecl? = null
+        for var i = frames->size(); i > 0 && use_fn == &null; --i {
+            use_fn = (*frames)[i - 1].fn_decl
+        }
+
+        self.dyn()->ovl.use_fn = use_fn
     }
 
     /// # return type on demand

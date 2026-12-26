@@ -1085,7 +1085,7 @@ pub class <T: type> CallTyping {
                 continue
             }
 
-            if slot_deduced && self._array_by_value(f, p, pt) {
+            if slot_deduced && self.dyn()->ovl.array_by_value(f, p, pt) {
                 var pn = self.dyn()->tu.param_name(p)
                 var b = self.dyn()->sc->diag->report(
                     DiagID::SC045E,
@@ -1594,23 +1594,6 @@ pub class <T: type> CallTyping {
 
         b.emit()
         return true
-    }
-
-    /// `p`, a Kairo parameter whose declared type is generic, takes `pt`,
-    /// a fixed array, by value: the case SC045E rejects on a declared
-    /// `[T; N]`. A declared array type was reported at the declaration.
-    priv fn _array_by_value(self, f: *FunctionDecl, p: *ParamDecl, pt: *Type?) -> bool {
-        if pt == &null || p->is_self || p->is_pack || p->is_const || p->mode != ParamMode::Value {
-            return false
-        }
-
-        if decl_is_imported(unsafe (f as *Decl))
-            || (!isa_and_present<FixedArrayType>(canon_unqual(pt))) {
-            return false
-        }
-
-        var *dt? = if (p->type_ != &null) => (unwrap!(p->type_)->canonical) else => &null
-        return dt != &null && !isa_and_present<FixedArrayType>(canon_unqual(dt))
     }
 
     /// `t` with an interface member's `Self` read as the receiver, BEFORE

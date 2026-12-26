@@ -12,7 +12,7 @@ from lsp_client import Client
 root = os.path.abspath(sys.argv[3])
 
 PROJECT = '{ "version": 1, "default_args": ["-I", "lib"], "entries": [\n' \
-          '  { "entry": "app/tool.k", "directory": "app", "args": ["-I", "../extra"] } ] }\n'
+          '  { "entry": "tool.k", "directory": "app", "args": ["-I", "../extra"] } ] }\n'
 FILES = {
     "kairo_compile.json": PROJECT,
     "a.k": "pub fn b() -> i32 {\n    return 1\n}\n\npub fn c() -> i32 {\n    return 1\n}\n",

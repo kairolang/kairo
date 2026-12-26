@@ -3,7 +3,8 @@
 //
 //   - three overloads, two of which beat the non-generic one and tie each
 //     other: the tiebreaks over all three pick the non-generic one
-//   - a deleted overload does not take a call from one that can be made
+//   - a deleted overload does not take a call from one that can be made, nor
+//     does a `T` that would copy an array
 //   - a C++ `T &` overload does not take an argument written without `&` from
 //     one that needs no marker
 
@@ -26,6 +27,22 @@ fn gone(x: i32?, y: i32?) -> i32 {
     return 2
 }
 
+fn <T> list(x: T, y: i32?) -> i32 {
+    return 1
+}
+
+fn list(x: [i32], y: i32?) -> i32 {
+    return 2
+}
+
+fn <T> view(x: T, y: i32?) -> i32 {
+    return 1
+}
+
+fn view(x: [i32;], y: i32?) -> i32 {
+    return 2
+}
+
 fn main() -> i32 {
     var n: i32 = 1
     if ring(n, n) != 2 {
@@ -43,6 +60,15 @@ fn main() -> i32 {
 
     if fill(&b, n) != 1 {
         return 4
+    }
+
+    var a: [i32; 2] = [1, 2]
+    if list([1, 2], n) != 2 || view([1, 2], n) != 2 {
+        return 5
+    }
+
+    if view(a, n) != 2 {
+        return 6
     }
 
     return 0

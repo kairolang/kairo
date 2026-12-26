@@ -215,8 +215,13 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
     /// bare name), is one this pass refuses. Reports nothing. For tooling
     /// that offers names before they are written (the language server's
     /// completion list): what it offers is then what this pass admits, by
-    /// this pass's own rule.
-    pub fn refuses(self, d: *Decl, through: *Type?, f: *FunctionDecl?) -> bool {
+    /// this pass's own rule. `construction`: `d` is a constructor that makes
+    /// an object of its own.
+    pub fn refuses(self,
+                   d:            *Decl,
+                   through:      *Type?,
+                   f:            *FunctionDecl?,
+                   construction: bool = false) -> bool {
         var fns = self._fns.copy()
         self._fns.clear()
         if f != &null {
@@ -225,7 +230,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
 
         self._quiet   = true
         self._refused = false
-        self._check(d, SourceRange(), through)
+        self._check(d, SourceRange(), through, construction)
         self._quiet = false
         self._fns   = fns
         return self._refused
