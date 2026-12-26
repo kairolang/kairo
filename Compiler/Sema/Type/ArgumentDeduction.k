@@ -47,6 +47,7 @@ import AST::Node::CanonicalNodes::{
     QUAL_CONST,
     QualifiedType,
     RecordType,
+    canon_has_atomic,
     canon_has_const,
     canon_quals,
     canon_unqual,
@@ -84,7 +85,10 @@ import Sema::Type::Conversion::{
     ImplicitRank,
 }
 import Sema::Type::Substitution::Substitution
-import Sema::Type::TypeUtil::TypeUtil
+import Sema::Type::TypeUtil::{
+    TypeUtil,
+    holds_atomic,
+}
 import Support::NullAddr::is_null_addr
 
 /// Unification on top of Substitution: what the bindings are deduced
@@ -350,7 +354,10 @@ pub class Deduction derives Substitution {
 
         if isa_and_present<GenericParamType>(param) {
             var *g = cast<GenericParamType>(unwrap!(param))
-            if g->owner == &null {
+            // Generic code reads and writes its T as a plain value, so no T is
+            // ever deduced atomic, nor an array of atomics (`fn <T> f(p: *T)`
+            // against a `*atomic i64`).
+            if g->owner == &null || holds_atomic(arg) {
                 return ImplicitRank::None
             }
 
@@ -847,6 +854,10 @@ pub class Deduction derives Substitution {
     /// outermost level of a pointer or a slice only ([temp.deduct.call]/4):
     /// deeper levels must match, or `**const T` would accept a `**T`.
     priv fn _unify_adding_quals(self, pe: *QualifiedType, ae: *Type?) -> ImplicitRank {
+        if canon_has_atomic(pe) != canon_has_atomic(ae) { // never added: quals_fit
+            return ImplicitRank::None
+        }
+
         var pq     = pe->quals
         var aq     = canon_quals(ae)
         var *rest? = self.sc->types->qualified(canon_unqual(ae), (aq & ~pq))

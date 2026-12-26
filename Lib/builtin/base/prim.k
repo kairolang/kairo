@@ -1,5 +1,6 @@
 /// builtin/base/prim.k
 
+import base::c_char::*
 import base::cmp::*
 import base::hash::*
 import base::intrinsics::*
@@ -7,11 +8,6 @@ import base::text_char::*
 import base::text_float::*
 import base::text_int::*
 import builtin::Null
-import ctypes::{
-    c_char16,
-    c_char8,
-    c_wchar,
-}
 import fmt::fmt_buf::FmtBuf
 import string::*
 
@@ -306,7 +302,8 @@ eval if defined!(__SIZEOF_FLOAT128__) || defined!(__wasm__) {
     prim_fmt_text!(f128, put_f128)
 }
 
-// C's character types write their number, as an f-string does.
+// C's character types write their number, as an f-string does. By the names of
+// base/c_char.k: ctypes.k would be one more file in every program.
 priv macro prim_c_char_text!(T) {
     extend T impl ToString {
         inline fn op as (const self) -> string {
@@ -317,6 +314,6 @@ priv macro prim_c_char_text!(T) {
     }
 }
 
-prim_c_char_text!(c_wchar)
-prim_c_char_text!(c_char16)
-prim_c_char_text!(c_char8)
+prim_c_char_text!(__builtin_c_wchar)
+prim_c_char_text!(__builtin_c_char16)
+prim_c_char_text!(__builtin_c_char8)

@@ -120,9 +120,12 @@ import AST::Node::CanonicalNodes::{
     QUAL_VOLATILE,
     RecordType,
     builtin_info,
+    canon_has_atomic,
     canon_has_const,
     canon_quals,
     canon_unqual,
+    quals_fit,
+    self_quals,
 }
 import AST::Node::Casting::{
     cast,
@@ -1429,6 +1432,34 @@ pub class OverloadResolution {
     /// Why a method whose `self` is not const cannot take a const receiver.
     fn not_const_reason(self, f: *FunctionDecl) -> string {
         return f"'{self._callee_name(f)}' is not const; it cannot be called on a const object"
+    }
+
+    /// Why the `self` of `f` cannot take `receiver`, whose qualifiers it
+    /// lacks.
+    priv fn _self_reason(self, f: *FunctionDecl, receiver: *Type?) -> string {
+        if canon_has_atomic(receiver) {
+            return f"'{self._callee_name(f)}' may write through its 'self'; an atomic is loaded into a const value, which only a 'const self' takes"
+        }
+
+        return self.not_const_reason(f)
+    }
+
+    /// Why no atomic is passed as an `@inout` parameter of type `pt`.
+    fn atomic_inout_reason(self, pt: *Type?) -> string {
+        return f"an atomic cannot be passed as '@{LangAttrs::param_inout()} {self.tu.str(pt)}': the callee would read and write it as a plain value"
+    }
+
+    /// Argument `a`, marked with `&` or not, names an atomic place.
+    priv fn _names_atomic(self, a: *ArgInfo) -> bool {
+        return if (a->marked) => (canon_has_atomic(a->inner_ty))
+               else => a->expr != &null && canon_has_atomic(unwrap!(a->expr)->type_)
+    }
+
+    /// Why argument `a` does not take the pointer `to` when `atomic` is all
+    /// that differs, as the rest of a reason.
+    priv fn _atomic_hint(self, a: *ArgInfo, to: *Type?) -> string {
+        var why = self.tu.atomic_mismatch(a->ty, to)
+        return if (why.size() > 0) => ("; " + why) else => ""
     }
 
     /// The name a candidate's diagnostics spell: an operator's symbol
@@ -3252,11 +3283,11 @@ pub class OverloadResolution {
             return 0
         }
 
-        if (qx & ~qy) == 0 {
+        if quals_fit(px->pointee, py->pointee) {
             return 1
         }
 
-        if (qy & ~qx) == 0 {
+        if quals_fit(py->pointee, px->pointee) {
             return -1
         }
 
@@ -4512,10 +4543,10 @@ pub class OverloadResolution {
             sq = sq | QUAL_CONST
         }
 
-        var oq = canon_quals(receiver)
+        var oq = self_quals(receiver)
         if (oq & ~sq) != 0 {
             c->reject()
-            c->reason = self.not_const_reason(unwrap!(c->f))
+            c->reason = self._self_reason(unwrap!(c->f), receiver)
             c->const_reject = true
             return
         }
@@ -5254,6 +5285,11 @@ pub class OverloadResolution {
                         c->reason = f"parameter '{pn}' is {LangAttrs::quoted(LangAttrs::param_inout())} and writes its argument; 'const &' makes a pointer to const, not the '&' marker"
                     }
 
+                    if self._names_atomic(a) {
+                        c->reason       = self.atomic_inout_reason(pt)
+                        c->const_reject = false
+                    }
+
                     // `&x[k]` where the type's `op []=` is only the setter
                     // form took the read form: there is no place to pass.
                     var *cs? = if (ca != &null) => (dyn_cast_if_present<SubscriptExpr>(
@@ -5291,6 +5327,7 @@ pub class OverloadResolution {
 
                 c->reject()
                 c->reason = f"cannot convert argument of type '{got}' to parameter '{pn}' of type '{self.tu.str_apart(shown, a->ty)}'"
+                c->reason += self._atomic_hint(a, shown)
                 var *g? = dyn_cast_if_present<GenericParamType>(shown)
                 for var k: usize = 0; g != &null && k < from.size(); ++k {
                     var *b = &c->ded.bindings[k]
@@ -6066,7 +6103,7 @@ pub class OverloadResolution {
                 return ImplicitRank::None
             }
 
-            if ty == &null {
+            if ty == &null || self._names_atomic(a) {
                 return ImplicitRank::None
             }
 

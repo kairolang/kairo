@@ -64,15 +64,19 @@ import AST::Node::CanonicalNodes::{
     AssocType,
     BuiltinKind,
     LaneQueryType,
+    QUAL_CONST,
     QualifiedType,
     RecordType,
     builtin_info,
+    canon_has_atomic,
     canon_has_const,
     canon_quals,
     canon_unqual,
     float_precision,
     float_widens_exactly,
     is_c_character,
+    quals_fit,
+    self_quals,
 }
 import AST::Node::Casting::{
     cast,
@@ -1876,6 +1880,7 @@ pub class Conversion {
 
         return canon_has_const(want[0])
             && !canon_has_const(have[0])
+            && quals_fit(have[0], want[0])
             && canon_unqual(want[0]) == canon_unqual(have[0])
     }
 
@@ -1900,15 +1905,11 @@ pub class Conversion {
         }
 
         var *want = args[0]
-        if canon_unqual(want) != canon_unqual(elem) {
+        if canon_unqual(want) != canon_unqual(elem) || !quals_fit(elem, want) {
             return false
         }
 
-        if canon_has_const(want) {
-            return true
-        }
-
-        return !canon_has_const(from) && !canon_has_const(elem)
+        return canon_has_const(want) || !canon_has_const(from)
     }
 
     /// `&a` / `&v` for an `@inout x: [T;]` parameter: a mutable array or
@@ -1991,7 +1992,7 @@ pub class Conversion {
             }
 
             // `requires` false for this source: it has no such operator
-            if (canon_has_const(from) && !f->is_const())
+            if ((self_quals(from) & QUAL_CONST) != 0 && !f->is_const())
                 || ConformanceChecking(self.sc).value_dropped(f, fu) {
                 continue
             }
@@ -2371,11 +2372,9 @@ pub class Conversion {
         return false
     }
 
-    /// `to`'s pointee carries every qualifier `from`'s does.
+    /// `to`'s pointee carries every qualifier `from`'s does (quals_fit).
     priv fn _quals_kept(self, fp: *Type, tp: *Type) -> bool {
-        var fq = canon_quals(fp)
-        var tq = canon_quals(tp)
-        return (fq & ~tq) == 0
+        return quals_fit(fp, tp)
     }
 
     /// [conv.qual] over the pointee chains of two pointer types whose own
@@ -2451,6 +2450,20 @@ pub class Conversion {
             src = cast<CXXLValueRefType>(from)->referee
         } else if isa<CXXRValueRefType>(from) {
             src = cast<CXXRValueRefType>(from)->referee
+        }
+
+        // An atomic is read for its value, so what binds is the temporary
+        // that read makes, never the place.
+        var *dst = if (isa<CXXRValueRefType>(to)) => (cast<CXXRValueRefType>(to)->referee)
+                   else => cast<CXXLValueRefType>(to)->referee
+        if canon_has_atomic(src) != canon_has_atomic(dst) {
+            var temp = canon_has_atomic(src) && (isa<CXXRValueRefType>(to) || canon_has_const(dst))
+            return if (temp
+                       && self.implicit(
+                           canon_unqual(src),
+                           canon_unqual(dst),
+                       ) != ImplicitRank::None) => (ImplicitRank::Converted)
+                   else => ImplicitRank::None
         }
 
         var sq = canon_quals(src)
@@ -2556,7 +2569,8 @@ pub class Conversion {
 
     /// `src` (a value type) against `referee`, cv of both ignored: the
     /// relation is between the objects, and whether the binding may drop a
-    /// qualifier is ref_binding's question (its `from_const`).
+    /// qualifier is ref_binding's question (its `from_const`). An atomic and
+    /// a plain T are never one object: the atomic's value converts.
     fn ref_rel(self, src: *Type?, referee: *Type?) -> RefRel {
         if src == &null || referee == &null {
             return RefRel::None
@@ -2564,6 +2578,12 @@ pub class Conversion {
 
         var *su? = canon_unqual(src)
         var *ru? = canon_unqual(referee)
+        if canon_has_atomic(src) != canon_has_atomic(referee) {
+            return if (canon_has_atomic(src)
+                       && self.implicit(su, ru) != ImplicitRank::None) => (RefRel::Converts)
+                   else => RefRel::None
+        }
+
         if self.tu.same_unqual(su, ru) || self.binds_runtime_param(su, ru) {
             return RefRel::Same
         }
@@ -2592,6 +2612,7 @@ pub class Conversion {
             && ta->runtime_extent
             && !fa->is_incomplete
             && fa->extent_param == &null
+            && canon_has_atomic(ta->element) == canon_has_atomic(fa->element)
             && self.tu.same_unqual(
                 canon_unqual(ta->element),
                 canon_unqual(fa->element),

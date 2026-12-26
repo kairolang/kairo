@@ -112,6 +112,7 @@ import AST::Node::Base::{
 }
 import AST::Node::CanonicalNodes::{
     BuiltinKind,
+    canon_has_atomic,
     canon_unqual,
 }
 import AST::Node::Casting::{
@@ -123,11 +124,13 @@ import AST::Node::Casting::{
 }
 import AST::Node::Declarations
 import AST::Node::Expressions::{
+    AssignOperatorExpr,
     BinaryOperatorExpr,
     CallExpr,
     ClosureExpr,
     InitField,
     TryCatchExpr,
+    UnaryOperatorExpr,
 }
 import AST::Node::PrimaryExpressions::{
     ChainExpr,
@@ -1666,6 +1669,52 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         }
 
         return true
+    }
+
+    fn visit_assign_operator_expr(self, n: *AssignOperatorExpr) -> bool {
+        self._atomic_update(n->lhs, n->op_token.range, n->resolved_op)
+        return true
+    }
+
+    fn visit_unary_operator_expr(self, n: *UnaryOperatorExpr) -> bool {
+        if n->op_token.kind == TokenKind::OpPlusPlus
+            || n->op_token.kind == TokenKind::OpMinusMinus {
+            self._atomic_update(n->operand, n->op_token.range, n->resolved_op)
+        }
+
+        return true
+    }
+
+    /// SC513E for the update of the place `lhs` by the operator at `at`, when
+    /// the place is an atomic and the operator `d` can panic: the panic leaves
+    /// between the read and the write, so the two cannot be one operation. A
+    /// set nobody knows counts as one that can.
+    priv fn _atomic_update(self, lhs: *Expr, at: SourceRange, d: *Decl?) {
+        var *f? = dyn_cast_if_present<Declarations::FunctionDecl>(d)
+        if f == &null || is_null_addr(lhs) || lhs->type_ == &null {
+            return
+        }
+
+        var *t?          = unwrap!(lhs->type_)->canonical
+        var set: [*Type]
+        if !canon_has_atomic(t) || panic_set_of_fn(&self._tu, f, &set) == PanicKnown::No {
+            return
+        }
+
+        const sym = self.sc->ctx->get_spelling(at)
+        const ty  = self._tu.str(canon_unqual(t))
+        var b = self.sc->diag->report(
+            DiagID::SC513E,
+            at.start,
+            f"'{sym}' of '{ty}' can panic, so the update cannot be one atomic operation; use compare_exchange",
+        )
+
+        b.first(at)
+        b.note(f->range.start, "the operator that can panic is declared here")->child_first(
+            self._name_range(f),
+        )
+
+        b.emit()
     }
 
     fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {

@@ -63,6 +63,7 @@ import AST::Node::CanonicalNodes::{
     BuiltinType,
     RecordType,
     builtin_info,
+    canon_has_atomic,
     canon_unqual,
 }
 import AST::Node::Casting::{
@@ -284,6 +285,12 @@ pub class PanicTypeIds derives PackSetOrder {
         var *c? = canon_unqual(t->canonical)
         if c == &null {
             return ""
+        }
+
+        // `*atomic i64` and `*i64` are two C++ types, so each has a key.
+        if canon_has_atomic(t->canonical) {
+            var s = self._spell(c, cxx)
+            return if (s.size() == 0) => (s) else => s + " atomic"
         }
 
         if c->is_dependent() || c->is_instantiation_dependent() {

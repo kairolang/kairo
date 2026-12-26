@@ -74,12 +74,14 @@ import AST::Node::CanonicalNodes::{
     BuiltinType,
     LaneQueryType,
     LaneVectorType,
+    QUAL_ATOMIC,
     QUAL_CONST,
     QUAL_VOLATILE,
     QualifiedType,
     RecordType,
     builtin_for_token,
     builtin_info,
+    canon_has_atomic,
     canon_has_const,
     canon_has_volatile,
     canon_quals,
@@ -567,6 +569,24 @@ class ScopePaths derives RecordPaths {
     override fn prefix(self, d: *Decl?) -> string {
         return self.tu->scope_prefix(d)
     }
+}
+
+/// The atomic a place of the canonical type `t` is, or is an array of at any
+/// depth; null for any other type.
+pub fn atomic_part(t: *Type?) -> *Type? {
+    var *c? = t
+    while c != &null && !canon_has_atomic(c) {
+        var *a? = dyn_cast_if_present<Types::FixedArrayType>(canon_unqual(c))
+        c = if (a != &null) => (a->element) else => &null
+    }
+
+    return c
+}
+
+/// A place of the canonical type `t` is an atomic, or an array of them at any
+/// depth: nothing copies it, whatever its T is read as.
+pub fn holds_atomic(t: *Type?) -> bool {
+    return atomic_part(t) != &null
 }
 
 pub class TypeUtil {
@@ -4609,6 +4629,31 @@ pub class TypeUtil {
         }
     }
 
+    /// Why `a` and `b` do not convert when they are pointers to one place
+    /// type but for `atomic`, at any level; "" when that is not the reason.
+    pub fn atomic_mismatch(self, a: *Type?, b: *Type?) -> string {
+        var *ap? = self.pointee(self.strip_nullable(canon_unqual(a)))
+        var *bp? = self.pointee(self.strip_nullable(canon_unqual(b)))
+        if ap == &null || bp == &null {
+            return ""
+        }
+
+        if canon_has_atomic(ap) == canon_has_atomic(bp) {
+            return self.atomic_mismatch(ap, bp)
+        }
+
+        if isa_and_present<Types::GenericParamType>(canon_unqual(ap))
+            || isa_and_present<Types::GenericParamType>(canon_unqual(bp)) {
+            return "generic code reads and writes its type parameter as a plain value"
+        }
+
+        return if (self.same_unqual(
+                   canon_unqual(ap),
+                   canon_unqual(bp),
+               )) => ("a write through a plain pointer would not be atomic")
+               else => ""
+    }
+
     /// `t` as a message that also quotes `other` spells it. When one record
     /// name stands for records of two scopes across the pair
     /// (`fmt::basic_string_view` against `std::basic_string_view`, or two
@@ -5154,6 +5199,10 @@ pub class TypeUtil {
 
                 if (q->quals & QUAL_VOLATILE) != 0 {
                     s += "volatile "
+                }
+
+                if (q->quals & QUAL_ATOMIC) != 0 {
+                    s += "atomic "
                 }
 
                 return s + self.str(q->inner)

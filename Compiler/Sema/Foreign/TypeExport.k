@@ -127,6 +127,7 @@ import AST::Node::CanonicalNodes::{
     QualifiedType,
     RecordType,
     builtin_info,
+    canon_has_atomic,
     canon_unqual,
 }
 import AST::Node::Casting::{
@@ -254,6 +255,11 @@ pub class TypeExport {
         // Under a substitution a dependent composite still walks: its
         // parameters resolve through the arm above, or fail there.
         if self._sub_owner == &null && (t->is_dependent() || t->is_instantiation_dependent()) {
+            return clang::QualType()
+        }
+
+        // The class an atomic is to C++ is this build's own: no header names it.
+        if canon_has_atomic(t) {
             return clang::QualType()
         }
 

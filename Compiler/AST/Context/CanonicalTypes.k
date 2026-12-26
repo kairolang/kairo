@@ -89,6 +89,7 @@ import AST::Node::CanonicalNodes::{
     BuiltinType,
     LaneQueryType,
     LaneVectorType,
+    QUAL_ATOMIC,
     QUAL_CONST,
     QUAL_VOLATILE,
     QualifiedType,
@@ -560,9 +561,9 @@ pub class CanonicalTypeStore {
             base = cast<QualifiedType>(inner)->inner
         }
 
-        if (q & ~(QUAL_CONST | QUAL_VOLATILE)) != 0 {
+        if (q & ~(QUAL_CONST | QUAL_VOLATILE | QUAL_ATOMIC)) != 0 {
             kairo::std::ice_fail(
-                "CanonicalTypeStore::qualified: bit outside const/volatile",
+                "CanonicalTypeStore::qualified: bit outside const/volatile/atomic",
             )
         }
 
@@ -591,6 +592,10 @@ pub class CanonicalTypeStore {
 
         if (q & QUAL_VOLATILE) != 0 {
             qt->add_volatile()
+        }
+
+        if (q & QUAL_ATOMIC) != 0 {
+            qt->add_atomic()
         }
 
         var unsafe *ty = qt

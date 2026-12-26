@@ -204,6 +204,7 @@ import AST::Node::Base::{
 import AST::Node::CanonicalNodes::{
     BuiltinType,
     RecordType,
+    canon_has_atomic,
     canon_has_const,
     canon_quals,
     canon_unqual,
@@ -446,6 +447,7 @@ pub enum NullWhy derives u8 {
     Ran,       ///< changed at `at` by a `finally` body that ran when its block was left.
     Passed,    ///< given at `at` to a call that may write it.
     Suspended, ///< within the caller's reach while the function is suspended at `at`.
+    Atomic,    ///< never known: each read of an atomic is a new one (null_place_atomic).
 }
 
 /// How a write is known to land in a place: it names it, it goes through a
@@ -1342,6 +1344,12 @@ pub fn null_place_of(e: *Expr?) -> [*Decl] {
     }
 
     return null_chain_place(c, c->steps.size() - 1) // every step
+}
+
+/// The place `p` is an atomic, whose next read may give another value. Its T
+/// is a scalar, so no step of a place goes on from one: the last decl decides.
+pub fn null_place_atomic(const p: [*Decl]) -> bool {
+    return p.size() > 0 && canon_has_atomic(null_scan_decl_type(p[p.size() - 1]))
 }
 
 /// The place `c.base` + steps 0..=`upto` names, or an empty one.
@@ -4309,6 +4317,11 @@ pub class NullnessFlow {
             return f
         }
 
+        if null_place_atomic(*place) {
+            f.why = NullWhy::Atomic
+            return f
+        }
+
         var i = null_env_find(&self.env, place)
         if i >= 0 {
             return self.env.facts[i as usize]
@@ -5668,6 +5681,11 @@ pub class NullnessFlow {
         for var i: usize = 0; i < from.size(); ++i {
             var left = self._left_by_guards(from[i], path)
             var at   = null_place_in(from[i], path)
+            // The binder holds the one value that was read, not the place.
+            if null_place_atomic(at) {
+                continue
+            }
+
             for var j: usize = 0; j < found.size(); ++j {
                 var *vd = found[j]
                 if binder_sizeless(unwrap!(self.tu), vd)
@@ -6610,7 +6628,7 @@ pub class NullnessFlow {
         var f = f_in
         f.global = self._shared((*place)[0])
         null_env_kill_under(&self.env, place)
-        if f.state == Nullness::Maybe && f.why == NullWhy::None {
+        if f.state == Nullness::Maybe && f.why == NullWhy::None || null_place_atomic(*place) {
             return
         }
 
@@ -7755,6 +7773,8 @@ pub class NullnessFlow {
         var msg = f"'{nm}' may be null here; check it with 'if {nm}?' first"
         if f.state == Nullness::Null {
             msg = f"'{nm}' is always null here"
+        } else if f.why == NullWhy::Atomic {
+            msg = f"'{nm}' may be null here"
         }
 
         var b = self.sc->diag->report(DiagID::SC265E, r.start, msg.copy())
@@ -7849,6 +7869,10 @@ pub class NullnessFlow {
                 return n
             } case NullWhy::Aliased {
                 n.msg = f"this call runs a closure that holds a pointer to '{nm}', so it may change '{nm}'"
+                return n
+            } case NullWhy::Atomic {
+                n.at = SourceRange().start
+                n.msg = f"an atomic is read again at every use; copy it first ('var q = {nm}') and check that"
                 return n
             } case NullWhy::Escaped {
                 n.msg = f"a pointer to '{nm}' escapes here; any call after it, or a write through it, may change '{nm}'"

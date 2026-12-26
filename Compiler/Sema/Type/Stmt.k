@@ -77,11 +77,11 @@ import AST::Node::Base::{
 import AST::Node::CanonicalNodes::{
     BuiltinKind,
     QUAL_CONST,
-    QUAL_VOLATILE,
     RecordType,
     canon_has_const,
     canon_unqual,
     is_c_character,
+    written_quals,
 }
 import AST::Node::Casting::{
     cast,
@@ -667,15 +667,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
         var ft: *Type? = self.fn_value_decay(tt->expr, unwrap!(et))
         var c:  *Type? = self.dyn()->tu.typeof_operand_type(ft)
-        var q:  u8     = 0
-        if t->is_const() {
-            q = q | QUAL_CONST
-        }
-
-        if t->is_volatile() {
-            q = q | QUAL_VOLATILE
-        }
-
+        var q          = written_quals(t)
         if q != 0 {
             c = self.dyn()->sc->types->qualified(c, q)
         }

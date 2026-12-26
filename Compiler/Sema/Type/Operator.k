@@ -127,6 +127,7 @@ import AST::Node::CanonicalNodes::{
     BuiltinKind,
     QUAL_CONST,
     RecordType,
+    canon_has_atomic,
     canon_has_const,
     canon_quals,
     canon_unqual,
@@ -189,6 +190,10 @@ import Location::SourceRange::SourceRange
 import Sema::Check::ConstEval::ConstEval
 import Sema::Resolve::ConversionHop::ConversionHop
 import Sema::Resolve::NameLookup::SemaLookupResult
+import Sema::Type::ArrayConvert::{
+    reads_place,
+    same_read,
+}
 import Sema::Type::BinderBorrow::{
     borrowed_binder_of,
     note_borrowed_binder,
@@ -5173,6 +5178,51 @@ pub class <T: type> OperatorTyping {
         return true
     }
 
+    /// SC511E for `n = n + 1` on an atomic `n`: a load and a store, and what
+    /// another thread writes between them is lost. True when reported.
+    priv fn _reject_atomic_self_update(self, n: *AssignOperatorExpr) -> bool {
+        var *t? = n->lhs->type_
+        if t == &null
+            || !canon_has_atomic(t->canonical)
+            || !reads_place(self.dyn()->sc, n->rhs, n->lhs) {
+            return false
+        }
+
+        var nm = self.dyn()->tu.spelled(n->lhs)
+        var b = self.dyn()->sc->diag->report(
+            DiagID::SC511E,
+            n->range.start,
+            f"this reads '{nm}' and then writes it as two atomic operations; an update between them is lost",
+        )
+
+        b.first(n->range)
+
+        // `n = n + x` is `n += x`; no other shape has one update to offer.
+        var way = "a loop around 'compare_exchange' makes it one operation; "
+        var *bin? = dyn_cast_if_present<BinaryOperatorExpr>(
+            self.dyn()->tu.strip_parens(n->rhs),
+        )
+
+        if bin != &null
+            && OperatorFacts::compound_of(bin->op_token.kind) != TokenKind::TkUnknown
+            && same_read(self.dyn()->sc, bin->lhs, n->lhs, true)
+            && !reads_place(self.dyn()->sc, bin->rhs, n->lhs) {
+            var sym  = self.dyn()->sc->ctx->get_spelling(bin->op_token)
+            var want = f"{nm} {sym}= {self.dyn()->tu.spelled(bin->rhs)}"
+            b.fix(n->range, want.copy(), f"write '{want}'")
+            way = ""
+        }
+
+        b.note(
+            n->range.start,
+            way + "for two operations on purpose, read it into a variable first",
+        )
+
+        b.emit()
+        self.dyn()->poison_only(n)
+        return true
+    }
+
     fn type_assign(self, n: *AssignOperatorExpr, expected: *Type?) -> *Type? {
         var k = n->op_token.kind
         // The left side is written: a split subscript there takes its place
@@ -5334,6 +5384,10 @@ pub class <T: type> OperatorTyping {
 
             if ok && !self.dyn()->check_convertible(n->rhs, lt) {
                 self.dyn()->poison_only(n)
+                ok = false
+            }
+
+            if ok && self._reject_atomic_self_update(n) {
                 ok = false
             }
 

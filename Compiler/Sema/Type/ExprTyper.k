@@ -126,6 +126,7 @@ import AST::Node::CanonicalNodes::{
     QUAL_CONST,
     RecordType,
     builtin_for_token,
+    canon_has_atomic,
     canon_has_const,
     canon_quals,
     canon_unqual,
@@ -727,7 +728,6 @@ pub class ExprTyper
             return
         }
 
-        e->type_ = t
         if t->is_dependent() {
             e->expr_flags.set(Expr::ExprFlags::IsDependent)
             e->expr_flags.set(Expr::ExprFlags::IsInstantiationDependent)
@@ -737,7 +737,43 @@ pub class ExprTyper
             e->value_category = self._default_category(e, t)
         }
 
+        e->type_ = self._atomic_result(e, t)
         self.n_typed += 1
+    }
+
+    /// The type of `e`, whose arm gave `t`. Only an expression that names an
+    /// atomic place keeps the `atomic`: what a literal or a call makes is a
+    /// plain T, and an assignment, an update or an `unwrap!` of the place
+    /// gives the value it wrote or read, which has no address.
+    priv fn _atomic_result(self, e: *Expr, t: *Type) -> *Type {
+        var on:   *Expr? = null
+        var names        = false
+        match e->kind {
+            case ExprKind::NamedIdentExpr, ExprKind::ChainExpr, ExprKind::SubscriptExpr, ExprKind::ParenExpr {
+                names = true
+            } case ExprKind::UnsafeExpr { // `unsafe a[i] = x`: the place itself.
+                names = e->value_category == Expr::ValueCategory::LValue
+            } case ExprKind::AssignOperatorExpr {
+                on = cast<Expressions::AssignOperatorExpr>(e)->lhs
+            } case ExprKind::UnwrapExpr {
+                on = cast<Expressions::UnwrapExpr>(e)->operand
+            } case ExprKind::UnaryOperatorExpr {
+                var *u = cast<Expressions::UnaryOperatorExpr>(e)
+                names = u->op_token.kind == TokenKind::OpStar
+                if u->op_token.kind == TokenKind::OpPlusPlus
+                    || u->op_token.kind == TokenKind::OpMinusMinus {
+                    on = u->operand
+                }
+            } default {
+                0
+            }
+        }
+
+        if on != &null && canon_has_atomic(on->type_) {
+            e->value_category = Expr::ValueCategory::RValue
+        }
+
+        return if (names || !canon_has_atomic(t)) => (t) else => unwrap!(canon_unqual(t))
     }
 
     /// The category of a typed expression whose arm did not set one.
@@ -3769,7 +3805,8 @@ pub class ExprTyper
                 // No implicit conversion drops a qualifier, unsafe or not:
                 // the drop is a written reinterpret, and the block is what
                 // lets that cast through.
-                var what = if (canon_has_const(lost)) => ("const") else => "volatile"
+                var what = if (self.tu.atomic_mismatch(from, to).size() > 0) => ("atomic")
+                           else => if (canon_has_const(lost)) => ("const") else => "volatile"
                 var how = if (self.in_unsafe()) => ("write 'as unsafe *T'")
                           else => "write 'as unsafe *T' inside an 'unsafe' block"
                 hint = f"; the conversion drops '{what}' from the pointee '{self.tu.str(lost)}', which only a cast does: {how}"
@@ -3801,6 +3838,11 @@ pub class ExprTyper
 
         b.first(e->range)
         self._deduced_const_note(&b, e, from, to)
+        var racy = self.tu.atomic_mismatch(from, to)
+        if racy.size() > 0 {
+            b.note(e->range.start, racy)
+        }
+
         if into != &null {
             if Substitution(self.sc).bound_scopes(unwrap!(head)).size() > 0 {
                 var pname = self.tu.decl_name(unwrap!(into))

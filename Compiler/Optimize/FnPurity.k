@@ -343,6 +343,7 @@ import AST::Node::Base::{
 import AST::Node::CanonicalNodes::{
     BuiltinKind,
     RecordType,
+    canon_has_atomic,
     canon_has_volatile,
     canon_unqual,
 }
@@ -4603,6 +4604,12 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             return ""
         }
 
+        var atomic_ = self._atomic_what(unwrap!(x))
+        if atomic_.size() > 0 {
+            *rule = PurityRule::Always
+            return atomic_
+        }
+
         if isa<NamedIdentExpr>(x) {
             var *d? = cast<NamedIdentExpr>(x)->resolved_decl
             var *v? = dyn_cast_if_present<VariableDecl>(d)
@@ -4688,6 +4695,45 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         if t != &null && canon_has_volatile(unwrap!(t)->canonical) {
             *rule = PurityRule::Always
         }
+    }
+
+    /// `x` reads an atomic, whose value another thread may change between two
+    /// calls; "" when it reads none. A chain reads one at any of its steps
+    /// (`h->p->v` loads the atomic `p`), and its base is visited by itself.
+    priv fn _atomic_what(self, x: *Expr) -> string {
+        if isa<ChainExpr>(x) {
+            var *ch = cast<ChainExpr>(x)
+            for var i: usize = 0; i < ch->steps.size(); ++i {
+                var *fd? = dyn_cast_if_present<FieldDecl>(
+                    ch->steps.get(i)->resolved_decl,
+                )
+
+                if fd != &null
+                    && fd->type_ != &null
+                    && canon_has_atomic(unwrap!(fd->type_)->canonical) {
+                    return "the atomic field '" + self._tu.decl_name(fd) + "'"
+                }
+            }
+
+            return ""
+        }
+
+        if x->type_ == &null || !canon_has_atomic(unwrap!(x->type_)->canonical) {
+            return ""
+        }
+
+        if isa<NamedIdentExpr>(x) {
+            var *d? = cast<NamedIdentExpr>(x)->resolved_decl
+            return if (d != &null) => ("the atomic '" + self._tu.decl_name(d) + "'")
+                   else => "an atomic"
+        }
+
+        if isa<Expressions::SubscriptExpr>(x) {
+            return "an atomic array element"
+        }
+
+        return if (isa<Expressions::UnaryOperatorExpr>(x)) => ("atomic memory through a pointer")
+               else => ""
     }
 
     priv fn _is_volatile(self, t: *Type?) -> bool {

@@ -109,9 +109,11 @@ import AST::Node::Base::{
 }
 import AST::Node::CanonicalNodes::{
     BuiltinKind,
+    canon_has_atomic,
     canon_has_const,
     canon_quals,
     canon_unqual,
+    quals_fit,
 }
 import AST::Node::Casting::{
     cast,
@@ -260,6 +262,11 @@ pub class <T: type> CastTyping {
         if src_c != &null
             && (isa_and_present<CXXLValueRefType>(src_c) || isa<CXXRValueRefType>(src_c)) {
             src = self.dyn()->tu.as_value(src_c)
+        }
+
+        // An atomic is loaded, and the plain value is what converts.
+        if canon_has_atomic(src) {
+            src = unwrap!(canon_unqual(src))
         }
 
         // A non-nullable target consumes the operand's value: a nullable
@@ -537,7 +544,7 @@ pub class <T: type> CastTyping {
                 if sd == &null
                     && td != &null
                     && Substitution(self.dyn()->sc).bound_derives_from(sp, tp) {
-                    if (canon_quals(sp) & ~canon_quals(tp)) != 0 {
+                    if !quals_fit(sp, tp) {
                         self._qual_cast_error(n, src, unwrap!(target))
                         return &null
                     }
@@ -571,7 +578,7 @@ pub class <T: type> CastTyping {
                         return &null
                     }
 
-                    if (canon_quals(sp) & ~canon_quals(tp)) != 0 {
+                    if !quals_fit(sp, tp) {
                         self._qual_cast_error(n, src, unwrap!(target))
                         return &null
                     }
@@ -2027,6 +2034,17 @@ pub class <T: type> CastTyping {
     /// either a level lost one, or one was added below a level that is not
     /// `const` (the `**T -> **const T` hole).
     priv fn _qual_cast_error(self, n: *TypeCastExpr, src: *Type, target: *Type) {
+        var racy = self.dyn()->tu.atomic_mismatch(src, target)
+        if racy.size() > 0 {
+            self.dyn()->sc->diag->report(
+                DiagID::SC030E,
+                n->range.start,
+                f"cast from '{self._src_name(n->null_lift, n->operand, src)}' to '{self.dyn()->tu.str(target)}' adds or drops 'atomic'",
+            ).first(n->range)->note(n->range.start, racy)->emit()
+            n->poison()
+            return
+        }
+
         var *lost? = self._dropped_at(src, target)
         if lost != &null {
             var what = if (canon_has_const(lost)) => ("const") else => "volatile"

@@ -106,6 +106,7 @@ import AST::Node::CanonicalNodes::{
     BuiltinKind,
     QUAL_CONST,
     RecordType,
+    canon_has_atomic,
     canon_has_const,
     canon_quals,
     canon_unqual,
@@ -421,6 +422,14 @@ pub class <T: type> CallTyping {
 
         a.cat      = e->value_category // set by the typer's finish (paren copies its inner).
         a.is_const = const_lvalue(e)
+        // An atomic argument is the value one load gives. The marker's view
+        // (`inner_ty`) keeps the place: `&n` names it.
+        if canon_has_atomic(a.ty) {
+            a.ty       = canon_unqual(a.ty)
+            a.cat      = Expr::ValueCategory::RValue
+            a.is_const = false
+        }
+
         // Passing a MOVE value moves it: the type decides, not the
         // expression, and no std::move is needed. So a MOVE lvalue
         // binds as the xvalue C++ would need: `v.push_back(m)` takes
@@ -6281,6 +6290,17 @@ pub class <T: type> CallTyping {
                         ) {
                         r    = ImplicitRank::Converted
                         view = canon_unqual(pt)
+                    }
+
+                    if canon_has_atomic(target->type_) {
+                        self.dyn()->fail(
+                            target,
+                            DiagID::SC097E,
+                            self.dyn()->ovl.atomic_inout_reason(pt),
+                        )
+
+                        bad = true
+                        continue
                     }
 
                     if r == ImplicitRank::None {

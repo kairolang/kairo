@@ -135,7 +135,6 @@ import AST::LangItems::{
     tuple_field_name,
 }
 import AST::Mixin::Annotation::VisibilityKind
-import AST::Mixin::TypeQual::TypeQual
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -146,13 +145,13 @@ import AST::Node::CanonicalNodes::{
     BuiltinKind,
     BuiltinType,
     QUAL_CONST,
-    QUAL_VOLATILE,
     QualifiedType,
     RecordType,
     builtin_for_token,
     builtin_info,
     canon_unqual,
     lane_shape_of,
+    written_quals,
 }
 import AST::Node::Casting::{
     cast,
@@ -772,10 +771,6 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return &null
         }
 
-        if t->is_atomic() {
-            self._reject_atomic(t)
-        }
-
         match t->kind {
             case TypeKind::ChainType {
                 self._resolve_chain(cast<ChainType>(t))
@@ -842,7 +837,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 && k != TypeKind::CXXLValueRefType
                 && k != TypeKind::CXXRValueRefType
                 && k != TypeKind::FunctionPointerType {
-                var q = self._canon_quals(t)
+                var q = written_quals(t)
                 if q != 0 {
                     t->canonical = self.sc->types->qualified(t->canonical, q)
                 }
@@ -986,7 +981,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         // central wrap skips reference kinds so it is not applied twice.
         var *referee? = self.sc->types->qualified(
             n->referee->canonical,
-            self._canon_quals(n),
+            written_quals(n),
         )
 
         n->canonical = self.sc->types->cxx_lref(referee)
@@ -999,55 +994,10 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         var *referee? = self.sc->types->qualified(
             n->referee->canonical,
-            self._canon_quals(n),
+            written_quals(n),
         )
 
         n->canonical = self.sc->types->cxx_rref(referee)
-    }
-
-    /// `atomic T` names no type. The word is never dropped in silence: a plain
-    /// `T` shared by threads loses updates. Reported at each written word.
-    priv fn _reject_atomic(self, t: *Type) {
-        for var i: usize = 0; i < t->spans.size(); ++i {
-            var *span = t->spans.at(i)
-            if span->qual_flag != (TypeQual<Type>::Flags::IsAtomic as u16) {
-                continue
-            }
-
-            var b = self.sc->diag->report(
-                DiagID::SC507E,
-                span->range.start,
-                "'atomic' types are not supported yet",
-            )
-
-            b.first(span->range)
-            b.note(
-                "for a value that threads share, 'var n = cxx::std::#atomic<i64>(0)', captured as '|*n|', then 'n->fetch_add(1)' (with 'ffi \"c++\" import \"atomic\"')",
-            )
-
-            b.note(
-                "or 'var m: i64 = 0', captured as '|*m|', then '__builtin_atomic_fetch_add(m, 1 as i64, MemoryOrder::SeqCst)'",
-            )
-
-            b.emit()
-        }
-    }
-
-    /// The bits of a syntax node's TypeQual that enter identity. Only
-    /// const and volatile: restrict, eval and the effects are facts about a
-    /// declaration or a use, not about which type it is. `atomic` is refused
-    /// (_reject_atomic).
-    priv fn _canon_quals(self, t: *Type) -> u8 {
-        var q: u8 = 0
-        if t->is_const() {
-            q = q | QUAL_CONST
-        }
-
-        if t->is_volatile() {
-            q = q | QUAL_VOLATILE
-        }
-
-        return q
     }
 
     priv fn _resolve_map(self, n: *MapType) {

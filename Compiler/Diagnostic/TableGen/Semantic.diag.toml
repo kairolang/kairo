@@ -694,6 +694,9 @@ group = "casts"
     let r = p as const *u8;      // error: 'as const' changes the pointee type
     ```
 
+    `atomic` is neither added nor removed: `&n` of an `atomic i64` is a `*atomic i64`, and an
+    access through a `*i64` to the same place would not be atomic.
+
     ## how to fix
 
     make every level above the added `const` `const` too, or reinterpret with `as unsafe *T`
@@ -2286,6 +2289,7 @@ group = "calls"
     an `@inout` parameter writes back through its argument, so the argument must be a mutable lvalue of
     the parameter type, and the call site marks it with `&` so every mutation of a caller's variable is
     visible where the call is made. an unmarked argument, a temporary and a `const` variable are errors.
+    so is an atomic, which the function would read and write as a plain value: take a `*atomic T` instead.
 
     ```kairo
     inc(3);        // error: not an lvalue
@@ -5427,7 +5431,7 @@ group = "ffi"
 
     pass a pointer or a field instead. a class with one '@implicit op as'
     to a pointer names the way: its method that returns that pointer
-    ('.c_ptr()' on a 'CStr'), or the conversion written out,
+    ('.c_ptr()' on a 'CString'), or the conversion written out,
     '(x as *const T)'. a 'string' passes its bytes with
     '.c_str().c_ptr()': 'c_str()' gives the NUL-terminated string,
     'c_ptr()' its pointer.
@@ -7978,7 +7982,7 @@ group = "allocation"
 
     fn touch(l: *Log) {
         var s = l->text.copy()       // fine: copied by the caller
-        l->text.push_str("more")     // error: grown with the arena closed
+        l->text.push_string("more")  // error: grown with the arena closed
     }
 
     @allocator(Arena)
@@ -10886,40 +10890,145 @@ group = "interfaces"
     [SC504.N]
     explain = "Points at the type or the function that holds the interface."
 
-[SC507]
-brief = "'atomic' types are not supported yet"
+[SC508]
+brief = "type an 'atomic' cannot hold"
 group = "types"
 
-    [SC507.E]
+    [SC508.E]
     explain = """
-    # 'atomic' types are not supported yet
+    # this type cannot be atomic
 
-    `atomic T` is reserved for a type whose reads and writes are safe between threads. It is not implemented, and reading it as a plain `T` would lose updates when two threads count in one value, so it is refused wherever a type can be written.
+    `atomic T` is a place whose every read, write and update is one operation of the processor. T is an integer, `bool`, `char`, a float, a pointer (nullable or not) or an enum without payloads, and is 1, 2, 4 or 8 bytes wide. a record, a tuple, an array, a function type, a type parameter and a type that is atomic already are errors.
 
     ```kairo
-    var n: atomic i64 = 0   // error
+    var hits: atomic u64 = 0       // fine
+    var head: atomic *Node? = null // fine: the null is a value of the pointer
+    var name: atomic string        // error: not trivially copyable
+    var wide: atomic i128 = 0      // error: 16 bytes
     ```
 
     ## how to fix
 
-    share a C++ atomic:
-
-    ```kairo
-    ffi "c++" import "atomic"
-
-    var n = cxx::std::#atomic<i64>(0)
-    // in a closure that captures '|*n|':
-    n->fetch_add(1)
-    ```
-
-    or update a plain variable with the atomic builtin:
-
-    ```kairo
-    var m: i64 = 0
-    // in a closure that captures '|*m|':
-    __builtin_atomic_fetch_add(m, 1 as i64, MemoryOrder::SeqCst)
-    ```
+    make the parts that threads share atomic one by one, or guard the whole value with a mutex.
     """
+
+[SC509]
+brief = "'atomic' wider than the target's lock-free operations"
+group = "target"
+
+    [SC509.E]
+    explain = """
+    # the target has no lock-free atomic of this size
+
+    an `atomic T` never uses a lock, so it exists only at the sizes the target reads, writes and exchanges in one operation. a 32-bit RISC-V target and the 32-bit Arm microcontroller targets stop at 4 bytes, and ARMv6-M has none.
+
+    ```kairo
+    var ticks: atomic u64 = 0   // error for riscv32: 8 bytes
+    var ticks: atomic u32 = 0   // fine
+    ```
+
+    ## how to fix
+
+    use a type the target can do (`u32`, `usize`), or guard the value with a mutex.
+    """
+
+[SC510]
+brief = "'atomic' in a place that holds a value"
+group = "types"
+
+    [SC510.E]
+    explain = """
+    # `atomic` cannot be written here
+
+    `atomic T` is the type of a place that threads share: a variable, a field of a class or a struct, an element of an array with a constant length, or the target of a pointer. a type alias may name one. a parameter, a return type, a cast target, a type argument, an element of a vector, a map, a set or a tuple, the value of a `T?` and an enum payload hold a value, and reading an atomic gives a plain `T`. a union field, a `@fieldwidth` field, a field of a `@layout(c)` or an `ffi "c"` struct and a variable of another language are errors too: their storage follows rules that an atomic does not. an array of atomics may stand where one atomic may, and nowhere else.
+
+    an atomic is aligned to its size. a field of a `@packed` or `@pack(n)` record that is aligned to less is an error, and so is one whose type holds an atomic: write `@align(8)` on the field.
+
+    ```kairo
+    fn add(n: atomic i64) { }    // error: a parameter is a copy
+    fn add(n: *atomic i64) { }   // fine: the caller's place
+    var all: [atomic i64]        // error: a type argument
+    var all: [atomic i64; 4]     // fine
+    ```
+
+    ## how to fix
+
+    pass and keep a `*atomic T`, or use the plain `T` where only the value is needed.
+    """
+
+    [SC510.N]
+    explain = "Says what the place does with the type."
+
+[SC511]
+brief = "atomic read and written back in two operations"
+group = "operators"
+
+    [SC511.E]
+    explain = """
+    # an update between the read and the write is lost
+
+    `n = n + 1` reads an atomic and then writes it: two operations. what another thread writes to `n` between them is overwritten.
+
+    ```kairo
+    n = n + 1    // error: two operations
+    n += 1       // fine: one
+    ```
+
+    the error is reported where the right side names the place the left side writes, in any form: `n = x - n`, `cur = cur->next` and `n = n.load() + 1` are errors too. a read through another pointer to the same atomic is not seen.
+
+    ## how to fix
+
+    write the update as one operator (`n += 1`); the fix-it does this where there is one. an update that no operator says is a loop around `compare_exchange`. for two operations on purpose, read it into a variable first: `var old = n`, then `n = old + 1`.
+    """
+
+    [SC511.N]
+    explain = "Says how to make the update one operation, or how to write the two apart."
+
+[SC512]
+brief = "atomic captured by value"
+group = "closures"
+
+    [SC512.E]
+    explain = """
+    # a closure cannot capture an atomic by value
+
+    a capture by value would copy what the atomic holds at that moment, and each closure would then count in a copy of its own.
+
+    ```kairo
+    var hits: atomic i64 = 0
+    var f = fn () |hits| { hits += 1 }     // error
+    var f = fn () |*hits| { *hits += 1 }   // fine: one place, shared
+    ```
+
+    ## how to fix
+
+    capture it by pointer (`|*hits|`). for the value at that moment, read it into a local and capture that.
+    """
+
+    [SC512.N]
+    explain = "Points at the atomic's declaration."
+
+[SC513]
+brief = "atomic update by an operator that can panic"
+group = "operators"
+
+    [SC513.E]
+    explain = """
+    # an atomic update cannot panic
+
+    an update of an atomic (`+=`, `++`) reads, computes and writes in one operation. an operator that can panic may leave after the read and before the write, so the two would be separate operations and an update between them would be lost.
+
+    ```kairo
+    state += step    // error: 'op +' of the enum can panic
+    ```
+
+    ## how to fix
+
+    read the value, compute the new one, handle the panic, and store it with `compare_exchange`.
+    """
+
+    [SC513.N]
+    explain = "Points at the operator."
 
 [SC514]
 brief = "loop over a type pack not marked 'eval'"
@@ -10954,6 +11063,86 @@ group = "packs"
 
     [SC514.N]
     explain = "Points at the pack parameter the loop runs over."
+
+[SC515]
+brief = "a method of an atomic called in a way that no one operation does"
+group = "types"
+
+    [SC515.E]
+    explain = """
+    # an atomic's method cannot be called this way
+
+    an `atomic T` has the methods below. each is one operation that no other thread can come between.
+
+    | method | T | gives |
+    | ------ | - | ----- |
+    | `load(order)` | any | the value |
+    | `store(value, order)` | any | nothing |
+    | `swap(value, order)` | any | the value before |
+    | `compare_exchange(&expected, desired, success, failure)`, `compare_exchange_weak` | any | whether it wrote |
+    | `fetch_add`, `fetch_sub` `(value, order)` | integer, float, pointer | the value before |
+    | `fetch_and`, `fetch_or`, `fetch_xor` `(value, order)` | integer, `bool` | the value before |
+    | `fetch_max`, `fetch_min` `(value, order)` | integer, float | the value before |
+
+    `expected` is written with `&`: a failed exchange leaves the value it found there. the exchanges compare the values as bits, so `0.0` and `-0.0` differ. a pointer moves by elements, so its count is an `isize`, and a `*void` has no elements to count.
+
+    an order left out is `MemoryOrder::SeqCst`, and a failure order left out is what the success order says about the read alone. an order must be known when the program is compiled. a load takes no `Release` and no `AcqRel`, a store no `Consume`, `Acquire` or `AcqRel`, and a failed exchange, which only reads, no `Release`, no `AcqRel` and none stronger than the success order.
+
+    ```kairo
+    var n: atomic i64 = 0
+    n.fetch_add(1, MemoryOrder::Relaxed)   // fine
+    n.load(MemoryOrder::Release)           // error: a load releases nothing
+    counter().hits.store(1)                // error: the atomic is part of a temporary
+    ```
+
+    ## how to fix
+
+    pass an order the method takes, or leave it out. call the method on an atomic that a variable, a field or a pointer names, and test a nullable pointer for null first. where the choice of order depends on the running program, write one call for each order. an update that no method does is a loop around `compare_exchange_weak`.
+    """
+
+[SC516]
+brief = "record with no by-value form at an ffi C signature"
+group = "ffi"
+
+    [SC516.E]
+    explain = """
+    # a record C cannot take by value at an 'ffi "c"' signature
+
+    C passes a struct as its bytes. a record with a destructor, with a copy or move constructor
+    of its own (a deleted one counts), or with a virtual function has code tied to its address,
+    so the C++ ABI passes its address instead. so does a record with a base or a field like
+    that. such a record has no by-value form in the C ABI, and it cannot be a parameter or the
+    result of an `ffi "c"` function, or of a function pointer in its signature.
+
+    ```kairo
+    class File {
+        var fd: i32 = 0
+        fn op finally(self) { }
+    }
+
+    ffi "c" fn send(f: File) -> i32             // error
+    ffi "c" fn send_at(f: *File) -> i32         // fine
+    ffi "c" fn on_open(cb: fn(File) -> void)    // error
+    ```
+
+    a constructor or destructor that is `= default` adds no code, and a record marked
+    `@relocatable` is passed as its bytes: both are fine. so is an array parameter, which is the
+    address of its first element, as in C.
+
+    on a `*-windows-msvc` target the C++ ABI passes some of these by address too, so they are
+    refused there: a `@relocatable` record with a destructor or a transfer constructor as a
+    result, and on 64-bit one with a transfer constructor, or one that only moves, as a parameter.
+
+    ## how to fix
+
+    pass or return a pointer. when the other side is C++ that knows the class, declare the
+    function `ffi "c++"` and define it in the namespace of the `.k` file. `@relocatable` on the
+    record is a way out only when its bytes may be moved to another address and the function
+    that receives it ends the value.
+    """
+
+    [SC516.N]
+    explain = "Points at what keeps the record from being passed as its bytes: the destructor, the constructor, the virtual function, or the field or base that has one."
 
 [SC517]
 brief = "C++ does not call the overload that a call selects"

@@ -43,10 +43,16 @@ import AST::Node::Base::{
     Stmt,
     Type,
 }
-import AST::Node::CanonicalNodes::BuiltinKind
+import AST::Node::CanonicalNodes::{
+    BuiltinKind,
+    canon_has_volatile,
+    canon_unqual,
+}
 import AST::Node::Casting::{
     cast,
     dyn_cast_if_present,
+    isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     StorageClass,
@@ -56,16 +62,19 @@ import AST::Node::Expressions::{
     BinaryOperatorExpr,
     CallExpr,
     CastMode,
+    ClosureExpr,
     InitField,
     ListLiteralExpr,
     NamedInitializerExpr,
     SizeOfExpr,
     SubscriptExpr,
     TypeCastExpr,
+    TypeOfExpr,
     UnaryOperatorExpr,
 }
 import AST::Node::PrimaryExpressions::{
     ChainExpr,
+    IntegerLiteralExpr,
     NamedIdentExpr,
 }
 import AST::Node::Statements::{
@@ -75,6 +84,7 @@ import AST::Node::Statements::{
 }
 import AST::Node::Types::FixedArrayType
 import AST::Visitor::ASTWriter::ListBuilder
+import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Location::SourceRange::SourceRange
 import Sema::Lower::LowerSynth::LowerSynth
 import Sema::SemaContext::SemaContext
@@ -128,7 +138,12 @@ pub fn to_array_cast(e: *Expr?) -> *TypeCastExpr? {
 
 /// `a` and `b` read the same value when nothing runs between them: the same
 /// names, fields and `size()` calls, joined by the same operators.
-pub fn same_read(sc: *SemaContext, a0: *Expr?, b0: *Expr?) -> bool {
+///
+/// With `places` they name the same place in one statement, and the targets of
+/// pointers, elements and literals match too. That is no proof of an equal
+/// value, so a length test is never skipped on it. A volatile target or
+/// element is another read each time.
+pub fn same_read(sc: *SemaContext, a0: *Expr?, b0: *Expr?, places: bool = false) -> bool {
     var *a? = strip_parens(a0)
     var *b? = strip_parens(b0)
     if a == &null || b == &null || a->kind != b->kind {
@@ -145,7 +160,7 @@ pub fn same_read(sc: *SemaContext, a0: *Expr?, b0: *Expr?) -> bool {
     if ac != &null {
         var *bc = cast<ChainExpr>(unwrap!(b))
         return ac->steps.size() == bc->steps.size()
-            && same_path(sc, unwrap!(ac), bc, ac->steps.size())
+            && same_path(sc, unwrap!(ac), bc, ac->steps.size(), places)
     }
 
     var *aa? = dyn_cast_if_present<CallExpr>(a)
@@ -155,7 +170,7 @@ pub fn same_read(sc: *SemaContext, a0: *Expr?, b0: *Expr?) -> bool {
         return x != &null
             && y != &null
             && x->steps.size() == y->steps.size()
-            && same_path(sc, unwrap!(x), unwrap!(y), x->steps.size())
+            && same_path(sc, unwrap!(x), unwrap!(y), x->steps.size(), places)
     }
 
     var *ao? = dyn_cast_if_present<BinaryOperatorExpr>(a)
@@ -164,11 +179,134 @@ pub fn same_read(sc: *SemaContext, a0: *Expr?, b0: *Expr?) -> bool {
         return ao->op_token.kind == bo->op_token.kind
             && ao->resolved_op == &null
             && bo->resolved_op == &null
-            && same_read(sc, ao->lhs, bo->lhs)
-            && same_read(sc, ao->rhs, bo->rhs)
+            && same_read(sc, ao->lhs, bo->lhs, places)
+            && same_read(sc, ao->rhs, bo->rhs, places)
+    }
+
+    if !places || a->type_ != &null && canon_has_volatile(unwrap!(a->type_)->canonical) {
+        return false
+    }
+
+    var *au? = dyn_cast_if_present<UnaryOperatorExpr>(a)
+    if au != &null {
+        var *bu = cast<UnaryOperatorExpr>(unwrap!(b))
+        return _is_deref(unwrap!(au)) && _is_deref(bu) && same_read(sc, au->operand, bu->operand, true)
+    }
+
+    var *ax? = dyn_cast_if_present<SubscriptExpr>(a)
+    if ax != &null {
+        var *bx = cast<SubscriptExpr>(unwrap!(b))
+        return ax->resolved_op == &null
+            && bx->resolved_op == &null
+            && same_read(sc, ax->base, bx->base, true)
+            && same_read(sc, ax->index, bx->index, true)
+    }
+
+    // Two spellings of one number are not matched, nor is a literal no text
+    // of the program wrote.
+    var *al? = dyn_cast_if_present<IntegerLiteralExpr>(a)
+    if al != &null {
+        var text = sc->ctx->get_spelling(al->token)
+        return text.size() > 0
+            && text == sc->ctx->get_spelling(cast<IntegerLiteralExpr>(unwrap!(b))->token)
     }
 
     return false
+}
+
+/// `*p` with no operator of the program behind it.
+priv fn _is_deref(u: *UnaryOperatorExpr) -> bool {
+    return u->is_prefix() && u->op_token.kind == TokenKind::OpStar && u->resolved_op == &null
+}
+
+/// Whether an expression reads a place, or a path that goes on from it
+/// (`head->next` reads `head`). Its address, its type and a closure's body
+/// read nothing where the expression runs.
+class PlaceReadScan derives RecursiveASTVisitor<PlaceReadScan> {
+    /// The place was read.
+    pub var  found:  bool         = false
+    priv var _sc:    *SemaContext
+    priv var _place: *Expr
+
+    fn PlaceReadScan(self, sc: *SemaContext, place: *Expr) {
+        self._sc    = sc
+        self._place = place
+    }
+
+    fn visit_expr(self, e: *Expr) -> bool {
+        if self.found || is_null_addr(e) || isa<ClosureExpr>(e) || isa<TypeOfExpr>(e) {
+            return false
+        }
+
+        if isa<UnaryOperatorExpr>(e)
+            && cast<UnaryOperatorExpr>(e)->op_token.kind == TokenKind::OpAmp {
+            self._addressed(cast<UnaryOperatorExpr>(e)->operand)
+            return false
+        }
+
+        var *whole? = dyn_cast_if_present<ChainExpr>(e)
+        var *part?  = dyn_cast_if_present<ChainExpr>(strip_parens(self._place))
+        self.found = same_read(self._sc, e, self._place, true)
+            || whole != &null
+                && part != &null
+                && whole->steps.size() > part->steps.size()
+                && same_path(self._sc, unwrap!(whole), unwrap!(part), part->steps.size(), true)
+        return !self.found
+    }
+
+    /// `&x` does not read `x`, but it does read each pointer and index on the
+    /// way to it: `cur` in `&cur->inner`, `p` in `&*p`, `n` in `&a[n]`.
+    priv fn _addressed(self, x0: *Expr) {
+        var *x? = strip_parens(x0)
+        if x == &null || self.found || isa<NamedIdentExpr>(x) {
+            return
+        }
+
+        if isa<UnaryOperatorExpr>(x) {
+            self.dispatch_expr(cast<UnaryOperatorExpr>(x)->operand)
+            return
+        }
+
+        var *ax? = dyn_cast_if_present<SubscriptExpr>(x)
+        if ax != &null {
+            var *bt? = ax->base->type_
+            if bt != &null && isa_and_present<FixedArrayType>(canon_unqual(unwrap!(bt)->canonical)) {
+                self._addressed(ax->base)
+            } else {
+                self.dispatch_expr(ax->base)
+            }
+
+            self.dispatch_expr(ax->index)
+            return
+        }
+
+        var *ch? = dyn_cast_if_present<ChainExpr>(x)
+        if ch == &null || ch->base == &null || ch->steps.size() == 0 {
+            self.dispatch_expr(x)
+            return
+        }
+
+        var *part? = dyn_cast_if_present<ChainExpr>(strip_parens(self._place))
+        var n      = if (part != &null) => (part->steps.size()) else => 0
+        if n > 0
+            && n < ch->steps.size()
+            && ch->steps.get(n)->access_kind == ChainExpr::AccessKind::Arrow
+            && same_path(self._sc, unwrap!(ch), unwrap!(part), n, true) {
+            self.found = true
+        } else if ch->steps.get(0)->access_kind == ChainExpr::AccessKind::Arrow {
+            self.dispatch_expr(ch->base)
+        } else {
+            self._addressed(unwrap!(ch->base))
+        }
+    }
+}
+
+/// Running `e` reads the place `place` names, as far as the text shows it: a
+/// read through another name of the place is not seen.
+pub fn reads_place(sc: *SemaContext, e: *Expr, place: *Expr) -> bool {
+    var scan = PlaceReadScan(sc, place)
+    scan.dispatch_expr(e)
+    return scan.found
 }
 
 /// `e` is `x.size()`, `x` the same read as `of`.
@@ -188,7 +326,11 @@ pub fn is_size_of(sc: *SemaContext, e: *Expr?, of: *Expr) -> bool {
 }
 
 /// The base and the first `n` steps of `a` and `b` name the same places.
-priv fn same_path(sc: *SemaContext, a: *ChainExpr, b: *ChainExpr, n: usize) -> bool {
+priv fn same_path(sc:     *SemaContext,
+                  a:      *ChainExpr,
+                  b:      *ChainExpr,
+                  n:      usize,
+                  places: bool = false) -> bool {
     for var i: usize = 0; i < n; ++i {
         var *x = a->steps.get(i)
         var *y = b->steps.get(i)
@@ -199,7 +341,7 @@ priv fn same_path(sc: *SemaContext, a: *ChainExpr, b: *ChainExpr, n: usize) -> b
         }
     }
 
-    return same_read(sc, a->base, b->base)
+    return same_read(sc, a->base, b->base, places)
 }
 
 /// `c` is `x.size()`: its callee `x.size`, else null.

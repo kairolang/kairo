@@ -6,8 +6,8 @@
 ///   level: by then every debug-info node exists, the coroutine frames
 ///   CoroSplit adds included, and nothing after it creates more.
 ///
-///   A module without a compile unit that carries debug info is left
-///   alone, so the pass costs nothing without -g.
+///   A module without a compile unit that carries debug info only gets
+///   the line that names its compiler (name_compiler).
 ///
 ///   Order (Optimize/DebugRename.k states the contract):
 ///     1. hiding (Optimize/DebugHide.k): compiler temporaries dropped,
@@ -33,6 +33,7 @@ ffi "c++" import "llvm/BinaryFormat/Dwarf.h"
 ffi "c++" import "llvm/IR/DebugInfo.h"
 ffi "c++" import "llvm/IR/DebugInfoMetadata.h"
 ffi "c++" import "llvm/IR/Function.h"
+ffi "c++" import "llvm/IR/Metadata.h"
 ffi "c++" import "llvm/IR/Module.h"
 ffi "c++" import "Native/Types.hh"
 
@@ -66,6 +67,43 @@ pub fn debug_producer() -> string {
     }
 
     return "clang LLVM (kairo " + v + ")"
+}
+
+/// `kairo version <release>`, without the `+dev.<date>` or `+rc.<date>` of a
+/// build: every object holds the text, and two builds of one source on two
+/// days are the same bytes.
+fn compiler_ident() -> string {
+    var v    = kairo_version()
+    var from = if v.starts_with("kairo-") => 6 as usize else => 0 as usize
+    var end  = from
+    while end < v.size() && v.data()[end] != ('+' as u8) {
+        ++end
+    }
+
+    return "kairo version " + v[from..end].copy()
+}
+
+/// Makes `m`'s llvm.ident, the `.comment` of its object, compiler_ident().
+/// clang writes its own version there.
+fn name_compiler(m: unsafe *llvm::Module) {
+    var unsafe *ident = m->getNamedMetadata(kairo::sref(r"llvm.ident"))
+    if ident == &null {
+        return
+    }
+
+    var text = compiler_ident()
+    var word: unsafe *llvm::Metadata = llvm::MDString::get(
+        &m->getContext(),
+        kairo::sref(text),
+    )
+
+    ident->clearOperands()
+    ident->addOperand(
+        llvm::MDNode::get(
+            &m->getContext(),
+            llvm::ArrayRef<unsafe *llvm::Metadata>(word),
+        ),
+    )
 }
 
 /// The file a Kairo compile unit names: the DIFile of its functions in the
@@ -187,26 +225,32 @@ pub class DebugNames impl KairoPass {
     }
 
     /// Every level: the debug info a debugger reads is the same at -O0 and
-    /// above. Without -g the run finds no compile unit and returns.
+    /// above. Without -g the run names the compiler and returns.
     pub static fn enabled(opt_level: i32, size_level: i32) -> bool {
         return true
     }
 
     /// Rewrites `m`'s debug info; `ctx` is a DebugPassContext or null (a
-    /// Kairo TU). True when anything changed.
+    /// Kairo TU). True when anything changed but the compiler's name, which
+    /// no analysis reads.
     pub fn run(self,
                m:   unsafe *llvm::Module,
                f:   unsafe *llvm::Function,
                ctx: unsafe *void) -> bool {
+        var        own  = DebugPassContext()
+        var unsafe *raw = unsafe (ctx as unsafe *DebugPassContext)
+        var dctx: *DebugPassContext = if raw != &null => unsafe (raw as *DebugPassContext)
+                                      else => &own
+        // A kcc host is C++ that clang compiles.
+        if !dctx->foreign {
+            name_compiler(m)
+        }
+
         var units = debug_units(m)
         if units.size() == 0 {
             return false
         }
 
-        var        own  = DebugPassContext()
-        var unsafe *raw = unsafe (ctx as unsafe *DebugPassContext)
-        var dctx: *DebugPassContext = if raw != &null => unsafe (raw as *DebugPassContext)
-                                      else => &own
         // Its own row under --time-passes: it runs at every -O level with -g.
         var _t   = TimeRegion("DebugInfo")
         var hide = DebugHide()

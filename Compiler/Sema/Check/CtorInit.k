@@ -121,7 +121,10 @@ import AST::Node::Base::{
     Expr,
     Stmt,
 }
-import AST::Node::CanonicalNodes::canon_unqual
+import AST::Node::CanonicalNodes::{
+    canon_has_atomic,
+    canon_unqual,
+}
 import AST::Node::Casting::{
     cast,
     dyn_cast,
@@ -1720,12 +1723,13 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             }
         }
 
-        // unassigned on every path and outside a loop: this write builds f
+        // unassigned on every path and outside a loop: this write builds f.
+        // Every write builds an atomic f: a store into a slot no path has
+        // filled is lost, and the value it replaces has nothing to destroy.
         if node != &null && !self._quiet {
             node->ci_init = !compound
                 && i < self._own
-                && self._loops == 0
-                && self._st.fields[i] == FieldInit::No
+                && (self._is_atomic(f) || self._loops == 0 && self._st.fields[i] == FieldInit::No)
         }
 
         if self._st.fields[i] == FieldInit::No {
@@ -1733,6 +1737,10 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         }
 
         self._st.fields[i] = FieldInit::Yes
+    }
+
+    priv fn _is_atomic(self, f: *FieldDecl) -> bool {
+        return f->type_ != &null && canon_has_atomic(unwrap!(f->type_)->canonical)
     }
 
     /// A read of `self.f` (or `self.f.<more>`).
