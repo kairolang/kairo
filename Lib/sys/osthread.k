@@ -195,7 +195,9 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         }
     }
 
-    /// Gives the CPU to another thread that is ready to run, if any.
+    /// Gives the CPU to another thread that is ready to run, if any. With no
+    /// OS a thread that is alone stays on its core: it does not move to an
+    /// idle one.
     pub fn yield_now() {
         eval if defined!(__linux__) {
             unsafe linux_sys::sched_yield()

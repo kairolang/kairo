@@ -296,6 +296,10 @@ void map(uint32_t magic, uint32_t info) {
     } else {
         return;
     }
+    if (reinterpret_cast<uintptr_t>(_end) < 0x100000) {
+        /* the page the scheduler (thread_rt.c) starts other cores from */
+        floor = past(floor, ((reinterpret_cast<uintptr_t>(_end) + 4095) & ~static_cast<uintptr_t>(4095)) + 4096);
+    }
     give(floor, static_cast<uint64_t>(1) << 32);
 }
 
