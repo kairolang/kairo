@@ -172,6 +172,33 @@ pub fn given_value(e: *Expr?, lone: bool) -> *Expr? {
     return x
 }
 
+/// The choice FieldForm made of the value of a field: `e`, or what `e` defers
+/// (UnaryOperatorExpr::deferred) or names, a local made for it. Its type is
+/// the field's at the instance, and not `e->type_`. Null for any other value.
+pub fn field_choice(e: *Expr?) -> *IfExpr? {
+    var *x? = strip_parens(e)
+    var *u? = dyn_cast_if_present<UnaryOperatorExpr>(x)
+    if u != &null && u->deferred {
+        x = strip_parens(u->operand)
+    }
+
+    var *id? = dyn_cast_if_present<NamedIdentExpr>(x)
+    if id != &null {
+        var *v? = dyn_cast_if_present<VariableDecl>(id->resolved_decl)
+        return if (v != &null && v->auto_copy) => (field_choice(v->init)) else => &null
+    }
+
+    var *n? = dyn_cast_if_present<IfExpr>(x)
+    return if (n != &null && n->field_of != &null) => n else => &null
+}
+
+/// The value written for a field: `e`, or what FieldForm put beside its other
+/// number types.
+pub fn written_value(e: *Expr?) -> *Expr? {
+    var *n? = field_choice(e)
+    return if (n != &null) => (n->else_expr) else => e
+}
+
 /// The values brace initializer `e` names, in the order written; none for any
 /// other expression.
 pub fn init_fields(e: *Expr?) -> FrozenList<InitField> {

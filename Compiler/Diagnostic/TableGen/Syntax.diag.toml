@@ -2817,3 +2817,27 @@ group = "declarations"
 
     apply the fix-it, or write `eval(maybe)`. Plain `eval fn` takes no parentheses.
     """
+
+[S122]
+brief = "'priv' or 'prot' on a member of an interface"
+group = "interfaces"
+
+    [S122.E]
+    explain = """
+    # a member of an interface marked 'priv' or 'prot'
+
+    every member of an interface is `pub`: a type meets the interface with public members, and code
+    that is given the interface calls them. `priv` and `prot` have no meaning there.
+
+    ```kairo
+    interface Shape {
+        fn area(const self) -> f64           // pub
+        pub fn name(const self) -> string    // fine, the same as no word
+        priv fn scale(self, by: f64)         // error S122E
+    }
+    ```
+
+    ## how to fix
+
+    remove the word, or move the function out of the interface.
+    """

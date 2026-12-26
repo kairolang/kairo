@@ -10,7 +10,7 @@ ffi "c++" import "vector"
 import std::io::*
 
 extend cxx::std::string {
-    fn op as(const self) -> string {
+    pub fn op as(const self) -> string {
         var out = string()
         for var i: usize = 0; i < self.size(); ++i {
             out.push((self.at(i) as u8) as char)
@@ -21,7 +21,7 @@ extend cxx::std::string {
 }
 
 extend cxx::std::vector<i32> {
-    fn repr(const self) -> string {
+    pub fn repr(const self) -> string {
         return f"vec{self.size()}"
     }
 }
@@ -31,7 +31,7 @@ struct <T> Box {
 }
 
 extend Box<i32> {
-    fn repr(const self) -> string {
+    pub fn repr(const self) -> string {
         return f"box{self.v}"
     }
 }

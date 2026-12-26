@@ -86,6 +86,7 @@ import AST::DeclFacts::{
     decl_name,
     decl_name_tok,
     decl_pattern,
+    param_is_plain_value,
 }
 import AST::ExprFacts::{
     CalleeOpt,
@@ -120,12 +121,14 @@ import AST::Node::Declarations::{
 import AST::Node::Expressions::{
     AnonInitializerExpr,
     AssignOperatorExpr,
+    BinaryOperatorExpr,
     CallExpr,
     CaptureMode,
     ClosureExpr,
     CxxNewExpr,
     IfExpr,
     ImplicitBoundaryCastExpr,
+    InitField,
     ListLiteralExpr,
     MatchExpr,
     NamedInitializerExpr,
@@ -135,6 +138,7 @@ import AST::Node::Expressions::{
     UnsafeExpr,
 }
 import AST::Node::Patterns::BindingPattern
+import AST::Node::PrimaryExpressions::StringLiteralExpr
 import AST::Node::Statements::{
     Binding,
     ConditionalStmt,
@@ -143,6 +147,7 @@ import AST::Node::Statements::{
     ReturnStmt,
     TryCatchStmt,
 }
+import AST::Node::Types::FunctionPointerType
 import AST::ParamMode::ParamMode
 import AST::Visitor::RecursiveASTVisitor::{
     RecursiveASTVisitor,
@@ -388,6 +393,22 @@ pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
     }
 
     /// # declarations
+
+    /// What a value in another number type of its field makes ends with the
+    /// value, and not with the statement around it. One that makes an object
+    /// with a destructor to run is dropped, and one that may, for the instance to
+    /// decide, says so (ValueForm::open).
+    fn traverse_value_forms(self, f: *InitField) {
+        for var i: usize = 0; i < f->forms.size() && self._sub == &null && !self._moves; ++i {
+            var *v   = f->forms.get(i)
+            var made = _MadeObjects(self.sc)
+            made.dispatch_expr(v->of)
+            // what only this type makes: `Ob<i64>` where `Ob<i32>` has no destructor
+            made.dispatch_expr(v->value)
+            v->dropped = v->dropped || made.drops
+            v->open.from_vec(&made.open, self.sc->ctx)
+        }
+    }
 
     fn visit_variable_decl(self, n: *VariableDecl) -> bool {
         self._take(n->init)
@@ -1046,6 +1067,103 @@ pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
         }
 
         b.emit()
+    }
+}
+
+/// The objects that end with the statement around a value: its temporaries, and
+/// what its calls and operators copy into a by-value parameter.
+class _MadeObjects derives RecursiveASTVisitor<_MadeObjects> {
+    priv var _sc: *SemaContext
+    priv var _tu: TypeUtil
+    /// How many defaults of parameters the walk is in.
+    priv var _in: u32 = 0
+    /// One of them has a destructor to run.
+    pub var drops: bool = false
+    /// The types of those an instance decides.
+    pub var open: [*Type]
+
+    fn _MadeObjects(self, sc: *SemaContext) {
+        self._sc = sc
+        self._tu = TypeUtil(sc)
+    }
+
+    fn visit_expr(self, e: *Expr) -> bool {
+        var to = self._sc->implicit_conv_targets.find(e as usize as u64)
+        if to != self._sc->implicit_conv_targets.end() {
+            self._made(to->second)
+        }
+
+        // a literal's bytes are static, and a function that is only named owns
+        // no closure
+        if e->value_category == Expr::ValueCategory::RValue
+            && !isa<StringLiteralExpr>(e)
+            && (isa<CallExpr>(e) || !isa_and_present<FunctionPointerType>(canon_unqual(e->type_))) {
+            self._made(e->type_)
+        }
+
+        return !self.drops
+    }
+
+    fn visit_call_expr(self, n: *CallExpr) -> bool {
+        var *f? = dyn_cast_if_present<FunctionDecl>(
+            callee_decl(n, FlagSet<CalleeOpt, u8>(CalleeOpt::CtorDecl)),
+        )
+
+        for var i: usize = 0; f != &null && i < n->arg_map.size() && i < unwrap!(f)->params.size(); ++i {
+            var *p? = unwrap!(f)->params[i]
+            if p == &null || p->is_self || p->is_pack {
+                continue
+            }
+
+            var ai = n->arg_map[i]
+            if ai >= 0 && (ai as usize) < n->args.size() {
+                var *a  = n->args[ai as usize]
+                var *v? = named_call_arg_value(a)
+                self._passed(unwrap!(p), if (v != &null) => unwrap!(v) else => a)
+            } else if p->has_default {
+                self._made(self._tu.as_value(p->type_))
+            } else if p->default_val != &null && self._in < 8 {
+                // one default may call for another
+                self._in += 1
+                self.dispatch_expr(p->default_val)
+                self._in -= 1
+            }
+        }
+
+        return !self.drops
+    }
+
+    fn visit_binary_operator_expr(self, n: *BinaryOperatorExpr) -> bool {
+        var *f? = dyn_cast_if_present<FunctionDecl>(n->resolved_op)
+        if f != &null && unwrap!(f)->params.size() > 0 {
+            self._passed(unwrap!(f)->params[unwrap!(f)->params.size() - 1], n->rhs)
+        }
+
+        return !self.drops
+    }
+
+    /// `a` is given to parameter `p`. A new value is one of visit_expr's.
+    priv fn _passed(self, p: *ParamDecl, a: *Expr) {
+        if a->is_lvalue()
+            && param_is_plain_value(p)
+            && !is_cxx_ref_canonical(unwrap!(p->type_)->canonical) {
+            self._made(a->type_)
+        }
+    }
+
+    priv fn _made(self, t: *Type?) {
+        var *c? = canon_unqual(t)
+        if c == &null {
+            return
+        }
+
+        if lifecycle_of(self._sc)->drops(c) {
+            self.drops = true
+            self.stop  = true
+        } else if (c->is_dependent() || c->is_instantiation_dependent())
+            && lifecycle_of(self._sc)->facts_of_type(c).trivial_dtor == LifecycleTri::Unknown {
+            self.open.push(unwrap!(c))
+        }
     }
 }
 

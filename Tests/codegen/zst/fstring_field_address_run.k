@@ -1,8 +1,8 @@
 // A generic method's f-string hole on a field whose type is a parameter
 // (the field may be zero-sized, so it is stored in its wrapper) prints the
 // field itself: the address is the one the caller's concrete hole shows,
-// never a copy's. Holds for a record, a zero-sized record, a record whose
-// repr takes a mutable self, and the field after a zero-sized one.
+// never a copy's. Holds for a record, a zero-sized record, and the field
+// after a zero-sized one.
 
 import std::io::println
 
@@ -11,15 +11,6 @@ class Plain {
 }
 
 class Empty {}
-
-class Loud {
-    pub var n: i32 = 7
-
-    fn repr(self) -> string {
-        self.n += 1
-        return f"loud {self.n}"
-    }
-}
 
 class <T> Box {
     pub var v: T
@@ -50,11 +41,9 @@ class <A, B> Pair {
 fn main() -> i32 {
     var p = Box<Plain>(Plain())
     var e = Box<Empty>(Empty())
-    var l = Box<Loud>(Loud())
     var q = Pair<Empty, Plain>(Empty(), Plain())
     println(f"plain {p.v}|{p.text()}")
     println(f"empty {e.v}|{e.text()}")
-    println(f"loud {l.text()}|{l.text()}")
     println(f"pair {q.a}|{q.b}|{q.text()}")
     return 0
 }
@@ -67,5 +56,4 @@ fn main() -> i32 {
 // RUN: %t.exe | %FileCheck %s --match-full-lines
 // CHECK:      plain Plain @ [[P:0x[0-9a-f]+]]|Plain @ [[P]]
 // CHECK-NEXT: empty Empty @ [[E:0x[0-9a-f]+]]|Empty @ [[E]]
-// CHECK-NEXT: loud loud 8|loud 9
 // CHECK-NEXT: pair Empty @ [[QA:0x[0-9a-f]+]]|Plain @ [[QB:0x[0-9a-f]+]]|Empty @ [[QA]]|Plain @ [[QB]]

@@ -1369,6 +1369,11 @@ extend EmitIR {
     }
 
     priv fn _if_expr(self, n: *IfExpr) {
+        if n->field_of != &null {
+            self._field_choice(n)
+            return
+        }
+
         // (c ? a : (c2 ? b : e)): every arm converts to the join type X
         // recorded on the node. An integer X other than i32 wraps the whole
         // thing: literal arms stay `int` in C++, and `M{.f = c ? 1 : 2}` with a

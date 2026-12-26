@@ -182,7 +182,7 @@ pub class SourceLocation {
     ///
     /// ### Returns
     /// formatted string like `SourceLocation(id: 12345)`.
-    fn op as (const self) -> string {
+    pub fn op as (const self) -> string {
         return f"{self.id}"
     }
 

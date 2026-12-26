@@ -401,6 +401,64 @@ pub class FieldNumber {
         return n._text(e)
     }
 
+    /// The text of the constant `e` that a cast to the type spelled `own` makes the
+    /// right number where that is any of `kinds`, `e` worked out in it; "" for
+    /// anything else, a number that one of them does not hold too.
+    pub static fn in_each(ctx:         *ASTContext,
+                          e:           *Expr?,
+                          const kinds: [BuiltinKind],
+                          const own:   string) -> string {
+        var texts: [string]
+        for var i: usize = 0; i < kinds.size(); ++i {
+            var t = FieldNumber::constant(ctx, e, kinds[i])
+            if t.size() == 0 {
+                return ""
+            }
+
+            texts.push(t.copy())
+        }
+
+        // the number of one type is that of each other one, converted
+        for var i: usize = 0; i < texts.size(); ++i {
+            var ok = true
+            for var j: usize = 0; ok && j < texts.size(); ++j {
+                ok = if (builtin_info(kinds[j])->is_integer()) => (texts[i] == texts[j])
+                     else => (!("0x" in texts[i])
+                         || fold_float(
+                             BuiltinKind::F64,
+                             TokenKind::OpStar,
+                             texts[i],
+                             "1",
+                             true,
+                         ).size() > 0)
+                         && float_at(kinds[j], texts[i]) == texts[j]
+            }
+
+            if ok {
+                return texts[i].copy()
+            }
+        }
+
+        // worked out in each type, it is another number: `0.1 * 3` in f32 and f64
+        var out = ""
+        for var i: usize = 0; i < texts.size(); ++i {
+            if fold_float(
+                BuiltinKind::F64,
+                TokenKind::OpStar,
+                texts[i],
+                "1",
+                true,
+            ).size() == 0 {
+                return ""
+            }
+
+            out += if (i + 1 == texts.size()) => (texts[i].copy())
+                   else => f"__is_same({own}, {builtin_info(kinds[i])->cxx}) ? {texts[i]} : "
+        }
+
+        return out
+    }
+
     /// The one value of `e` in `_kind`, as constant gives it.
     priv fn _text(self, e: *Expr?) -> string {
         if builtin_info(self._kind)->is_integer() {

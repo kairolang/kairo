@@ -56,6 +56,7 @@ REFUSED = {
 NOT_AST = {
     "Requirement": "InterfaceDecl::requirements, written by InterfaceComposition",
     "FormatHole": "StringLiteralExpr::fmt_holes, written by X",
+    "ValueForm": "InitField::forms, written by X (ControlTyping), after the tree is stored",
     "MoveOut": "FunctionDecl::move_out, written by MoveCheck",
     "ClosureExpr::Held": "ClosureExpr::held, written by ClosureCaptures",
     "ForeignLayout": "FFILinkage::layout, written by Sema/Foreign",

@@ -67,7 +67,7 @@ class R {
         }
     }
 
-    fn repr(const self) -> string {
+    pub fn repr(const self) -> string {
         say(f"r{self.n} ")
         return f"R{self.n}"
     }

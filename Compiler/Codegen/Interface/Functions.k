@@ -1265,11 +1265,22 @@ extend InterfaceEmitter {
         }
     }
 
+    /// The address names of every instance the plan holds, a member
+    /// template's included (EmitPlan::fmt_insts). Written once the records
+    /// are defined: a type nested in a class (`Outer::Inner`) can be named
+    /// only when `Outer` is complete. The put that reads them is
+    /// instantiated at the end of the C++ TU, after this.
+    prot fn _fmt_names(self) {
+        for var i: usize = 0; i < self._plan->fmt_insts.size(); ++i {
+            var *ie = self._plan->fmt_insts[i]
+            self._fmt_name_decls(ie->primary, ie)
+        }
+    }
+
     /// An instance's deferred f-string holes' names (InstanceEntry::
-    /// fmt_types, LowerTargets::fmt_name), at global scope before any body
-    /// could instantiate the put that reads them. Declarations only, so
-    /// another instance or header repeating one is harmless. The text is
-    /// Kairo's (TypeUtil::addr_name); C++ only keys it on the type.
+    /// fmt_types, LowerTargets::fmt_name), at global scope. Declarations
+    /// only, so another instance or header repeating one is harmless. The
+    /// text is Kairo's (TypeUtil::addr_name); C++ only keys it on the type.
     priv fn _fmt_name_decls(self, d: *Decl?, ie: *InstanceEntry?) {
         if ie == &null || ie->fmt_types.size() == 0 {
             return

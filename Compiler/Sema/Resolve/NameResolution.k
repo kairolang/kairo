@@ -887,6 +887,8 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         self._bind_lang(root, WellKnownType::HashMap)
         self._bind_lang(root, WellKnownType::Hash)
         self._bind_lang(root, WellKnownType::Copyable)
+        self._bind_lang(root, WellKnownType::Repr)
+        self._bind_lang(root, WellKnownType::ToString)
         self._bind_lang(root, WellKnownType::String)
 
         self._bind_lang(root, WellKnownType::Range)

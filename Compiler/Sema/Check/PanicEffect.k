@@ -124,6 +124,7 @@ import AST::Node::Expressions::{
     BinaryOperatorExpr,
     CallExpr,
     ClosureExpr,
+    InitField,
     TryCatchExpr,
 }
 import AST::Node::PrimaryExpressions::{
@@ -780,6 +781,34 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         }
 
         return true
+    }
+
+    /// A value in another number type of its field may panic with no more than
+    /// the value in the tree: the function's set, and what a `try` around it
+    /// catches, are of that one. In a function of its own (ValueForm::in_class)
+    /// it cannot leave with an error at all.
+    fn traverse_value_forms(self, f: *InitField) {
+        self.sc->diag->push_suppress()
+        for var i: usize = 0; i < f->forms.size(); ++i {
+            var *v  = f->forms.get(i)
+            var of  = PanicWalk(self.sc)
+            var own = PanicWalk(self.sc)
+            of.walk_expr(v->of)
+            own.walk_expr(v->value)
+            v->dropped = v->dropped
+                || own.unbound_at.size() > of.unbound_at.size()
+                || v->in_class && (of.escape.size() > 0 || of.unbound_at.size() > 0)
+            for var k: usize = 0; k < own.escape.size(); ++k {
+                v->dropped = v->dropped || !pset_has(&of.escape, own.escape[k])
+            }
+
+            for var k: usize = 0; !v->dropped && k < own.tries.size(); ++k {
+                self._judge_try(&own.tries[k])
+            }
+        }
+
+        self.walk_value_forms(f)
+        self.sc->diag->pop_suppress()
     }
 
     /// The arm whose binding a `panic e` names, or null.

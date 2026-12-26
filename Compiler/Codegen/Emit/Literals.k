@@ -33,6 +33,7 @@ import AST::DeclFacts::{
     decl_stored_fields,
 }
 import AST::ExprFacts::{
+    field_choice,
     given_value,
     if_of_lvalues,
     stmt_expr_value,
@@ -129,10 +130,6 @@ import Native::Shims::{
     f8_literal_bits,
 }
 import Sema::Check::FieldNumber::FieldNumber
-import Sema::Check::FloatFold::{
-    float_at,
-    fold_float,
-}
 import Sema::Foreign::MacroConst::CTypes::{
     CIntType,
     CRank,
@@ -1059,7 +1056,9 @@ extend EmitIR {
     /// The element `el`, not a list, of an array literal in place: a number of
     /// type `own` in braces on a dependent record (_own_number).
     priv fn _element(self, el: *Expr, typed: *Expr?, want: *Type?, const own: string) {
-        if own.size() == 0 || !isa_and_present<BuiltinType>(canon_unqual(el->type_)) {
+        if own.size() == 0
+            || field_choice(el) != &null
+            || !isa_and_present<BuiltinType>(canon_unqual(el->type_)) {
             self._value(el, want)
             return
         }
@@ -1102,66 +1101,20 @@ extend EmitIR {
     /// there. A table has thousands, and each closure is a class of its own to clang.
     priv fn _plain_number(self, e: *Expr, typed: *Expr?, const own: string) -> string {
         var *x? = given_value(if (typed != &null) => (typed) else => e, true)
-        if self._field_kinds == 0 || !isa_and_present<BuiltinType>(canon_unqual(e->type_)) {
+        if self._field_kinds == 0
+            || !isa_and_present<BuiltinType>(canon_unqual(e->type_))
+            || field_choice(e) != &null {
             return ""
         }
 
         var kinds: [BuiltinKind]
-        var texts: [string]
         for var k: u32 = 0; k < ((BuiltinKind::COUNT as u8) as u32); ++k {
-            if ((self._field_kinds >> k) & 1) == 0 {
-                continue
-            }
-
-            var bk = (k as u8) as BuiltinKind
-            var t  = FieldNumber::constant(self._cg->ctx, x, bk)
-            if t.size() == 0 {
-                return ""
-            }
-
-            kinds.push(bk)
-            texts.push(t.copy())
-        }
-
-        // the number of one type is that of each other one, converted
-        for var i: usize = 0; i < texts.size(); ++i {
-            var ok = true
-            for var j: usize = 0; ok && j < texts.size(); ++j {
-                ok = if (builtin_info(kinds[j])->is_integer()) => (texts[i] == texts[j])
-                     else => (!("0x" in texts[i])
-                         || fold_float(
-                             BuiltinKind::F64,
-                             TokenKind::OpStar,
-                             texts[i],
-                             "1",
-                             true,
-                         ).size() > 0)
-                         && float_at(kinds[j], texts[i]) == texts[j]
-            }
-
-            if ok {
-                return texts[i].copy()
+            if ((self._field_kinds >> k) & 1) != 0 {
+                kinds.push((k as u8) as BuiltinKind)
             }
         }
 
-        // worked out in each type, it is another number: `0.1 * 3` in f32 and f64
-        var out = ""
-        for var i: usize = 0; i < texts.size(); ++i {
-            if fold_float(
-                BuiltinKind::F64,
-                TokenKind::OpStar,
-                texts[i],
-                "1",
-                true,
-            ).size() == 0 {
-                return ""
-            }
-
-            out += if (i + 1 == texts.size()) => (texts[i].copy())
-                   else => f"__is_same({own}, {builtin_info(kinds[i])->cxx}) ? {texts[i]} : "
-        }
-
-        return out
+        return FieldNumber::in_each(self._cg->ctx, x, kinds, own)
     }
 
     /// The number `e`, whose type is its own, goes into each type the field being
@@ -1219,20 +1172,10 @@ extend EmitIR {
                 }
 
                 var *leaf? = EmitIR::_leaf_type(unwrap!(fs[j]->type_)->canonical)
-                var *n?    = dyn_cast_if_present<NullableType>(leaf)
-                var *b? = dyn_cast_if_present<BuiltinType>(
-                    if (n != &null) => (canon_unqual(n->inner)) else => leaf,
-                )
-
-                if b == &null {
-                    continue
-                }
-
-                var small = b->builtin == BuiltinKind::F8E4M3 || b->builtin == BuiltinKind::F8E5M2
-                if small || builtin_info(b->builtin)->is_integer() || Speller::ieee_float(b) {
-                    one = (1 as u64) << ((self._spell.size_fold(
-                        b->builtin,
-                    ) as u8) as u32) | (if (small || n != &null) => (CLASS_KIND) else => 0)
+                var k      = Speller::held_number(self._cg->ctx, leaf)
+                if k != BuiltinKind::COUNT {
+                    var number = Speller::number_slot(leaf, leaf)
+                    one = (1 as u64) << ((k as u8) as u32) | (if (number) => (0) else => CLASS_KIND)
                 }
             }
 
@@ -1896,6 +1839,12 @@ extend EmitIR {
                         want:      *Type?,
                         fd:        *FieldDecl?,
                         const own: string) {
+        if field_choice(e) != &null {
+            var *u? = dyn_cast<UnaryOperatorExpr>(e)
+            self.emit(if (u != &null && u->deferred) => (u->operand) else => e)
+            return
+        }
+
         var plain = self._plain_number(e, typed, own)
         if plain.size() > 0 {
             self._cg->out()->spell(
@@ -1927,6 +1876,105 @@ extend EmitIR {
 
         self._slot_value(e, typed, want, fd, true, false)
         self._cg->out()->spell(at, ")))")
+    }
+
+    /// The type the value `n` of a field (IfExpr::field_of) has at the instance.
+    priv fn _choice_type(self, n: *IfExpr) -> string {
+        return self._elements_type(
+            cast<FieldDecl>(unwrap!(n->field)),
+            self._spell._type(n->field_of),
+        )
+    }
+
+    /// The value `n` of a field in the type the field has at the instance
+    /// (IfExpr::field_of), a value of that type.
+    ///
+    ///   ({ K __kf; if constexpr (__is_same(decltype(__kf), float)) { __kf = f<float>(x); } else { __kf = f<int>(x); } __kf; })
+    ///
+    /// `if constexpr`: the arm of another type may call what cannot be
+    /// instantiated, so what it names is spelled over the type chosen by
+    /// (Speller::arm_of): `f<typename ::__kairo_named_when<float, K>::type>(x)`.
+    /// A class need not be made and then assigned, so where one
+    /// serves (IfExpr::in_class) a closure returns the value instead.
+    /// No arm makes a temporary whose destructor is seen to run: it would end
+    /// with the arm (IfExpr::open).
+    prot fn _field_choice(self, n: *IfExpr) {
+        var *fd   = cast<FieldDecl>(unwrap!(n->field))
+        var own   = self._choice_type(n)
+        var *s    = self._cg->out()
+        var kinds = self._field_kinds
+        var ns    = self._ns_init
+        self._field_kinds = self._kinds_of(n->field_of, self._spell.leaf(fd))
+        var is_  = own.copy()
+        var give = "return "
+        if n->in_class {
+            s->spell(
+                n->range,
+                LowerTargets::closure_head(
+                    if (ns) => ("[]") else => "[&]",
+                    "",
+                    self._cg->opts.unwind,
+                    own,
+                ),
+            )
+
+            self._ns_init = false
+        } else {
+            self._form_open(n->range)
+            s->spell(n->range, own + " __kf; ")
+            is_  = "decltype(__kf)"
+            give = "__kf = "
+        }
+
+        var outer = self._spell.arm_of.copy()
+        self._spell.arm_of = is_.copy()
+        var plain: string = ""
+        for var i: usize = 0; i < n->open.size(); ++i {
+            plain += " && __is_trivially_destructible(" + self._spell._type(
+                n->open[i],
+            ) + ")"
+        }
+
+        for var i: usize = 0; i < n->numbers.size(); ++i {
+            var *arm = n->arm(i)
+            s->spell(
+                arm->range,
+                "if constexpr (__is_same(" + is_ + ", " + self._spell._type(
+                    n->numbers[i],
+                ) + ")" + plain + ") { " + give + "static_cast<" + is_ + ">(",
+            )
+
+            self._value(arm, n->numbers[i])
+            s->spell(arm->range, "); } else ")
+        }
+
+        self._spell.arm_of = outer
+        var *e = n->else_expr
+        s->spell(e->range, "{ " + give)
+        if isa_and_present<BuiltinType>(canon_unqual(e->type_)) {
+            var whole: *FieldDecl? = fd
+            var want               = fd->type_
+            if isa_and_present<FixedArrayType>(canon_unqual(want)) {
+                whole = &null
+                want  = EmitIR::_leaf_type(want)
+            }
+
+            self._own_number(e->range, unwrap!(self._strip(e)), n->typed, want, whole, is_)
+        } else {
+            self._value(e, EmitIR::_leaf_type(fd->type_))
+        }
+
+        s->spell(e->range, "; } ")
+        self._field_kinds = kinds
+        if n->in_class {
+            self._ns_init = ns
+            s->spell(n->range, "}()")
+            return
+        }
+
+        self._form_value(n->range)
+        s->spell(n->range, "__kf;")
+        self._form_close(n->range)
     }
 
     /// The value written field `f` gives field `fd`. An array member takes
@@ -2642,9 +2690,10 @@ extend EmitIR {
 
     /// The value `v` of type `t` in that closure.
     priv fn _deferred_value(self, v: *Expr, t: *Type?) {
+        var *c? = field_choice(v)
         self._in_later(
             v->range,
-            self._spell.value_decl(t, ""),
+            if (c != &null) => (self._choice_type(unwrap!(c))) else => self._spell.value_decl(t, ""),
             fn () { self._value(v, t) },
         )
     }
@@ -2895,6 +2944,11 @@ extend EmitIR {
                         ask:   bool,
                         copy:  bool) {
         var *p? = self._strip(e)
+        if field_choice(p) != &null {
+            self.emit(unwrap!(p))
+            return
+        }
+
         // a field's type is as written, and the tests below ask what kind it is
         var *to? = if (want != &null && unwrap!(want)->canonical != &null) => (unwrap!(want)->canonical)
                    else => want

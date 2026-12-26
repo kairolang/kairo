@@ -414,7 +414,10 @@ extend EmitPlan {
             return
         }
 
-        if self._inst_seen.insert(e as usize as u64).second {
+        // not live, and named where nothing takes it: its explicit
+        // instantiation could fail
+        var idle = self._in_form && e->depth == 0
+        if !idle && self._inst_seen.insert(e as usize as u64).second {
             self._insts.push(e)
             self._admit_reached(e)
             // The panic results its body names at these arguments (Compiler/Spec/Panic.md,

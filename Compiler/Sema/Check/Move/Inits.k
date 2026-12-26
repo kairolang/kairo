@@ -41,7 +41,9 @@ import Sema::Check::Move::Lifecycle
 import Sema::Check::Move::MoveCheck::MoveCheck
 import Sema::Check::Move::State::{
     MoveKind,
+    MoveState,
     MovedPart,
+    move_join,
 }
 import Sema::Check::Move::Transfers
 import Sema::Lower::LowerSynth::LowerSynth
@@ -217,8 +219,10 @@ extend MoveCheck {
                 how = f"into the field '{self.sc->ctx->get_spelling(fl->name)}'"
             }
 
+            var ahead = if fl->forms.is_empty() => MoveState() else => self._st.copy()
             self.dispatch_expr(fl->value)
             self._transfer(fl->value, how, _init_field_type(fl))
+            self._walk_forms(fl, ahead)
         }
 
         self._list_mark = outer
@@ -229,6 +233,25 @@ extend MoveCheck {
                 written && LowerSynth::orders_fields(n, fields),
             )
         }
+    }
+
+    /// The values of `fl` in its other number types, one of which an instance
+    /// runs in the place of the value in the tree: arms of one choice, as
+    /// _if_expr has them, `ahead` the state in front of it. A move in one is
+    /// recorded as any other; what is wrong with one is said of the value.
+    priv fn _walk_forms(self, fl: *Expressions::InitField, const ahead: MoveState) {
+        self.sc->diag->push_suppress()
+        for var i: usize = 0; i < fl->forms.size(); ++i {
+            var *v = fl->forms.get(i)
+            if !v->dropped {
+                var done = self._st.copy()
+                self._st = ahead.copy()
+                self.dispatch_expr(v->value)
+                self._st = move_join(done, self._st)
+            }
+        }
+
+        self.sc->diag->pop_suppress()
     }
 
     /// `@create T(v)` with `v` already a T builds `v` in the block

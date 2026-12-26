@@ -141,6 +141,7 @@ import AST::Node::Expressions::{
     DeleteExpr,
     EvalExpr,
     FinalizeKind,
+    IfExpr,
     OffsetOfExpr,
     SizeOfExpr,
     SubscriptExpr,
@@ -452,6 +453,9 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// What is admitted already, by address: _insts' members, and the
     /// member-template instances, which have no tier-3 line.
     prot var _inst_seen: llvm::DenseSet<u64>
+    /// The walk is in an arm that a field takes at some instances only
+    /// (IfExpr::field_of).
+    prot var _in_form: bool = false
     /// _rank_of's walk: fid -> this TU's order (u32::MAX: not met).
     prot var _rank:   [u32]
     prot var _ranked: bool  = false
@@ -1122,6 +1126,26 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
                 return "decl"
             }
         }
+    }
+
+    /// An instance that only an arm of a field's choice names, and that no
+    /// instance takes, was never checked: _admit_instance gives it no line.
+    fn traverse_if_expr(self, n: *IfExpr) -> *IfExpr {
+        if n->field_of == &null {
+            return RecursiveASTVisitor<EmitPlan>::traverse_if_expr(self, n)
+        }
+
+        var outer = self._in_form
+        self.needs_later = true // EmitIR::_field_choice
+        self._in_form    = true
+        for var i: usize = 0; i < n->numbers.size(); ++i {
+            self.dispatch_expr(n->arm(i))
+        }
+
+        self._in_form = outer
+        self.dispatch_expr(n->else_expr)
+        self.visit_expr(n)
+        return n
     }
 
     /// Every expression: its resolved links, and its TYPE. An expression of

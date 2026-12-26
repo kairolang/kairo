@@ -55,7 +55,7 @@ fn address_after(const s: string, const prefix: string) -> bool {
 
 class WithOpAs {
     pub var n: i32
-    fn op as(self) -> string { return f"n={self.n}" }
+    pub fn op as(const self) -> string { return f"n={self.n}" }
 }
 
 struct WithRepr {
@@ -63,7 +63,7 @@ struct WithRepr {
 }
 
 extend WithRepr {
-    fn repr(self) -> string { return f"R{self.n}" }
+    pub fn repr(const self) -> string { return f"R{self.n}" }
 }
 
 struct Both {
@@ -72,22 +72,22 @@ struct Both {
 }
 
 extend Both {
-    fn repr(self) -> string { return "repr" }
+    pub fn repr(const self) -> string { return "repr" }
 }
 
 struct Wide {
     var n: i32
-    fn op as(self) -> string { return f"<{self.n:>4}>" }
+    fn op as(const self) -> string { return f"<{self.n:>4}>" }
 }
 
 struct Accent {
     var tag: i32
-    fn op as(self) -> string { return "héllo☃" }
+    fn op as(const self) -> string { return "héllo☃" }
 }
 
 struct Empty {
     var tag: i32
-    fn op as(self) -> string { return "" }
+    fn op as(const self) -> string { return "" }
 }
 
 class Bare {

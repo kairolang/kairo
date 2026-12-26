@@ -74,6 +74,7 @@ import AST::Node::Expressions::{
     BinaryOperatorExpr,
     CallExpr,
     ClosureExpr,
+    InitField,
     LANE_PATH_FMA,
     LANE_PATH_MINMAX,
     LANE_PATH_PSHUFB,
@@ -607,6 +608,12 @@ pub class LaneLevelCheck derives RecursiveASTVisitor<LaneLevelCheck> {
         // through a reference, as EmitIR finds the lane operand
         var *v? = as_lane(peel_ref(canon_unqual(unwrap!(t)->canonical)))
         return v != &null && v->is_float_lanes() && self._scalar_lanes(v->lane == BuiltinKind::F64)
+    }
+
+    fn traverse_value_forms(self, f: *InitField) {
+        self.sc->diag->push_suppress()
+        self.walk_value_forms(f)
+        self.sc->diag->pop_suppress()
     }
 
     fn visit_binary_operator_expr(self, n: *BinaryOperatorExpr) -> bool {

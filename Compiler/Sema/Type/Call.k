@@ -4094,7 +4094,8 @@ pub class <T: type> CallTyping {
         }
 
         for var i: usize = 0; i < eargs->size(); ++i {
-            (*eargs)[i] = unwrap!(self.dyn()->sc->pack_argument(gargs->get(i)->ty))
+            var a: *Type? = self.dyn()->sc->pack_argument(gargs->get(i)->ty)
+            (*eargs)[i] = unwrap!(a)
         }
     }
 

@@ -9,7 +9,7 @@ struct Pt {
 }
 
 extend Pt {
-    fn repr(self) -> string {
+    pub fn repr(const self) -> string {
         return f"({self.x}, {self.y})"
     }
 }

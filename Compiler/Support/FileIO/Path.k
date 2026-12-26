@@ -612,7 +612,7 @@ pub class Path {
     /// ### Returns
     /// formatted as
     /// `"Path(path_data: <abs_path>, entry_type: <numeric_type>)"`.
-    fn op as (self) -> string {
+    pub fn op as (const self) -> string {
         return f"Path(path_data: {self.path_data}, entry_type: {(self.entry_type as i32 as u32)})"
     }
 

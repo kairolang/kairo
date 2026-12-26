@@ -384,7 +384,8 @@ extend EmitIR {
                     ),
                 )
             } else if st->through != &null {
-                var tk = if (wa.size() > 0 && unwrap!(st->through)->is_dependent()) => ("template ")
+                var tk = if (wa.size() > 0
+                             && self._spell.names_dependent(st->through)) => ("template ")
                          else => ""
                 self._cg->out()->spell(
                     st->range,
@@ -393,7 +394,8 @@ extend EmitIR {
                     ) + wa,
                 )
             } else if pr != &null && pr->outer != &null {
-                var tk = if (wa.size() > 0 && unwrap!(pt)->is_dependent()) => ("template ") else => ""
+                var tk = if (wa.size() > 0 && self._spell.names_dependent(pt)) => ("template ")
+                         else => ""
                 self._cg->out()->spell(
                     st->range,
                     self._spell.qualifier(pt, &null) + "::" + tk + self._spell.leaf(

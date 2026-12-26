@@ -189,7 +189,7 @@ pub class VirtualFileManager {
         }
 
         /// converts segment info to human-readable string.
-        fn op as (self) -> string {
+        pub fn op as (const self) -> string {
             return f"Segment(fid: {self.fid}, path: {self.path.full_path()}, offset: {self.offset}, size: {self.size}, buffer: {self.buffer})"
         }
 

@@ -2,7 +2,7 @@
 // holes in floats() are accepted.
 
 class Shown {
-    fn repr(const self) -> string {
+    pub fn repr(const self) -> string {
         return "R!"
     }
 }

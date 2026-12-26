@@ -705,6 +705,20 @@ extend NullFrame impl Copyable {
     }
 }
 
+/// The state trial_leave() takes back: how long each list was, and what a trial
+/// may change in place.
+pub struct NullTrial {
+    var env:      NullEnv
+    var escapes:  [NullEscape]
+    var carriers: [NullCarrier]
+    var used:     usize         = 0
+    var convs:    usize         = 0
+    var uses:     usize         = 0
+    var ended:    usize         = 0
+    var wiped:    usize         = 0
+    var blind:    usize         = 0
+}
+
 /// A loop being typed: the states its `break`s leave. The rest is for the
 /// binders good at its head (`bound`), whose state there the body may change
 /// (loop_leave): the states its `continue`s and its `for`'s update bring back,
@@ -4113,6 +4127,36 @@ pub class NullnessFlow {
 
         self._escapes  = []
         self._carriers = []
+    }
+
+    /// A value typed here is typed once more, for another type, from the state
+    /// `before` it: what it reads and writes is recorded already. trial_leave
+    /// takes the state here back.
+    fn trial_enter(self, before: *NullEnv) -> NullTrial {
+        var t = NullTrial{}
+        t.env      = null_env_copy(self.env)
+        t.escapes  = self._escapes.copy()
+        t.carriers = self._carriers.copy()
+        t.used     = self._used.size()
+        t.convs    = self._convs.size()
+        t.uses     = self._uses.size()
+        t.ended    = self._ended.size()
+        t.wiped    = self._wiped.size()
+        t.blind    = self._blind
+        self.env   = null_env_copy(*before)
+        return t
+    }
+
+    fn trial_leave(self, t: NullTrial) {
+        self.env       = t.env
+        self._escapes  = t.escapes
+        self._carriers = t.carriers
+        self._used.truncate(t.used)
+        self._convs.truncate(t.convs)
+        self._uses.truncate(t.uses)
+        self._ended.truncate(t.ended)
+        self._wiped.truncate(t.wiped)
+        self._blind = t.blind
     }
 
     /// Where the body of `c` starts (3.7): a by-copy capture is the

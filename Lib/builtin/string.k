@@ -1712,6 +1712,12 @@ pub interface ToString {
     fn op as (const self) -> string
 }
 
+/// The text an f-string prints for a value, `f"{v}"`: a type that meets it is
+/// printed through `repr`, ahead of its `op as` to string.
+pub interface Repr {
+    fn repr(const self) -> string
+}
+
 /// Formats into an existing string: no temporary, no allocation per value.
 pub interface Append {
     fn append_to(const self, @inout out: string)

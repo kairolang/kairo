@@ -122,6 +122,7 @@ import Sema::Lower::ExprBodyDesugar::ExprBodyDesugar
 import Sema::Lower::Extension::ExtensionLowering
 import Sema::Lower::ExtentFold::ExtentFold
 import Sema::Lower::FString::FStringLowering
+import Sema::Lower::FieldForm::FieldForm
 import Sema::Lower::FieldInit::FieldInitLowering
 import Sema::Lower::Finally::FinallyLowering
 import Sema::Lower::ImplicitConv::ImplicitConvLowering
@@ -1191,6 +1192,10 @@ pub class Sema {
         // written, before any lowering rewrites a `for` or a subscript.
         self._pass<ExtentFold>("ExtentFold")
         self._pass<InitElision>("InitElision")
+
+        // A field's value typed for several number types becomes one
+        // expression. Ahead of every lowering: each has to meet them all.
+        self._pass<FieldForm>("FieldForm")
 
         // The head of the stage is VariantInitLowering, then
         // EnumLayoutLowering, then ExprBodyDesugar, FieldInitLowering,

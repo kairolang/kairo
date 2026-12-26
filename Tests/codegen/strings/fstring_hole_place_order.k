@@ -23,7 +23,7 @@ class Named {
         self.v = other.v
     }
 
-    fn repr(const self) -> string {
+    pub fn repr(const self) -> string {
         return f"N{self.v}"
     }
 }

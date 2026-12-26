@@ -289,8 +289,9 @@ pub fn prec_right_assoc(p: i32) -> bool {
 /// Rule 4.4 / 13.1: a line starting with `k` continues the statement on the
 /// line before it, so a `;` ending that line is not redundant. The parser's
 /// own sets: the member-access family (_parse_postfix_expr), any infix
-/// operator that cannot also open a statement (_parse_expr_prec), and the
-/// keywords that continue a head or an expression.
+/// operator that cannot also open a statement (_parse_expr_prec), the
+/// keywords that continue a head or an expression, and the `{` that is the
+/// body of a head on the line before it.
 pub fn continues_statement(k: TokenKind) -> bool {
     if k == TokenKind::OpDot
         || k == TokenKind::OpArrow
@@ -303,7 +304,8 @@ pub fn continues_statement(k: TokenKind) -> bool {
         return true
     }
 
-    return k == TokenKind::KwElse
+    return k == TokenKind::OpLBrace
+        || k == TokenKind::KwElse
         || k == TokenKind::KwCatch
         || k == TokenKind::OpFatArrow
         || k == TokenKind::KwWhere

@@ -1,5 +1,6 @@
 // A '{' written on a later line than its header moves up to it. A comment
-// between the two moves into the block.
+// between the two moves into the block. The ';' of a header with no body stays
+// where a bare block follows it.
 //
 // RUN: %kfmt --stdout %s | diff -u %S/expected/brace_own_line.k -
 // RUN: %kfmt --check %S/expected/brace_own_line.k
@@ -67,4 +68,20 @@ module inner {
     fn f() -> i32 {
         return 1
     }
+}
+
+fn bare() -> i32 {
+    var n = 0
+    fn later() -> i32;
+    {
+        n = 1
+    }
+
+    class Later;
+    {
+        n += 1
+    }
+
+    n += 1
+    return n
 }

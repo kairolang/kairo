@@ -50,6 +50,7 @@ import AST::Context::DeclContext::{
     DeclContext,
     DeclContextKind,
 }
+import AST::Context::InstantiationRegistry::ConformanceRow
 import AST::Context::SymbolTable::DeclName
 import AST::ExprFacts::{
     callee_decl,
@@ -143,6 +144,7 @@ import Diagnostic::NoteText::declared_here
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
 import Sema::Check::CaptureAnalysis::FreeVarScan
+import Sema::Check::Conformance::ConformanceChecking
 import Sema::Check::EffectPropagation::canonical_set
 import Sema::Check::PatternSpace::PatternSpace
 import Sema::Resolve::NameLookup::NameLookup
@@ -164,6 +166,7 @@ import Sema::Type::OverloadResolution::{
     number_operator,
 }
 import Sema::Type::Substitution::Substitution
+import Sema::Type::ValueCopy::FieldCopy
 import Sema::Type::VariadicEnum::VariadicEnum
 import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
@@ -174,6 +177,8 @@ struct HeadValues {
     var seed: bool = false
     /// Typed for no field.
     var apart: [usize]
+    /// ExprTyper::field_copies of the values.
+    var copies: [FieldCopy]
     /// Left until the head is known, though a later value is typed already.
     var late: [usize]
 }
@@ -1279,7 +1284,14 @@ pub class <T: type> ControlTyping {
             elem = if (want != &null) => (want) else => self.dyn()->tu.builtin(BuiltinKind::USize)
         }
 
-        if !self.dyn()->tu.is_integer(elem) && !self._steps(elem) {
+        var miss: *ConformanceRow? = null
+        if !self.dyn()->tu.is_integer(elem) && !self._steps(elem, &miss) {
+            if miss != &null {
+                ConformanceChecking(self.dyn()->sc).report_miss(n->range, unwrap!(miss))
+                n->poison()
+                return &null
+            }
+
             self.dyn()->fail(
                 n,
                 DiagID::SC085E,
@@ -1314,8 +1326,9 @@ pub class <T: type> ControlTyping {
     /// `==` and `++` are all a loop over the range uses (IterLowering::_step).
     /// A nullable never steps: an unproven bound stays this error. A generic
     /// parameter with bounds is taken as it is, and the loop's `==` and `++`,
-    /// typed through those bounds, report what they lack.
-    priv fn _steps(self, t: *Type?) -> bool {
+    /// typed through those bounds, report what they lack. `miss` as in
+    /// ConformanceChecking::asked.
+    priv fn _steps(self, t: *Type?, miss: *(*ConformanceRow?)) -> bool {
         if t == &null || self.dyn()->tu.nullable_inner(t) != &null {
             return false
         }
@@ -1326,8 +1339,9 @@ pub class <T: type> ControlTyping {
 
         var a: [*Type]
         a.push(unwrap!(t))
-        var *step? = self.dyn()->tu.lang_record(WellKnownType::Step, &a)
-        return step != &null && self.dyn()->conforms_to(unwrap!(t), step)
+        var step: *Type? = self.dyn()->tu.lang_record(WellKnownType::Step, &a)
+        return step != &null
+            && ConformanceChecking(self.dyn()->sc).asked(unwrap!(t), unwrap!(step), miss) != &null
     }
 
     /// `e` is a range bound with no type of its own: an untyped literal, or
@@ -1692,6 +1706,8 @@ pub class <T: type> ControlTyping {
         self.dyn()->ctor_head = head
         var rec:        *Type? = self.dyn()->denoted_type(n->type_expr)
         var head_values        = HeadValues()
+        // ahead of _braced_type, which types the values it infers from
+        head_values.copies = self.dyn()->field_copies(rec, n->fields)
         if rec != &null {
             rec = self._braced_type(n, unwrap!(rec), expected, &head_values)
             if rec == &null {
@@ -2023,6 +2039,7 @@ pub class <T: type> ControlTyping {
         }
 
         var written = HeadValues()
+        written.copies = self.dyn()->field_copies(rec, n->fields)
         return self._init_fields(n, rec, n->fields, &written)
     }
 
@@ -2141,6 +2158,12 @@ pub class <T: type> ControlTyping {
                 self.dyn()->flow.env = NullEnv()
             }
 
+            var env = NullEnv()
+            if values->copies.size() > 0 {
+                env = null_env_copy(self.dyn()->flow.env)
+            }
+
+            var own   = unwrap!(f->value)->type_ == &null && !(i in values->apart)
             var apart = self._type_for_field(f, unwrap!(fd), ft, values->seed)
             if late {
                 self.dyn()->flow.env = now
@@ -2161,6 +2184,14 @@ pub class <T: type> ControlTyping {
 
             if rec->is_dependent() {
                 f->typed = self._list_apart(unwrap!(f->value))
+                self.dyn()->type_field_forms(
+                    f,
+                    i,
+                    ft,
+                    &values->copies,
+                    &env,
+                    own && !apart,
+                )
             }
 
             if self.dyn()->reject_slice_literal(unwrap!(f->value), "stored in a field", ft) {

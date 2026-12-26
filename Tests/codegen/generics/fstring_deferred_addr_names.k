@@ -25,7 +25,7 @@ class <T> Box {
 }
 
 class Named {
-    fn repr(self) -> string = "named"
+    pub fn repr(const self) -> string = "named"
 }
 
 fn <T> one(const x: T) -> string {

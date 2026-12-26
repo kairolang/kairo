@@ -98,9 +98,6 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// XFAIL: *
-// Waits on braces of a generic body that work a number out in the type the field has
-// in the instance, and not in the type of the first declaration's field.
 // REQUIRES: clang
 // RUN: rm -rf %t.d
 // RUN: rm -f %t.exe %t.out

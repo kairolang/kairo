@@ -27,10 +27,13 @@ import AST::DeclFacts::{
     decl_pattern,
     never_raw_fn,
 }
-import AST::ExprFacts::expr_instance_typed
-import AST::ExprFacts::is_temporary
-import AST::ExprFacts::strip_parens
-import AST::ExprFacts::strip_unsafe
+import AST::ExprFacts::{
+    expr_instance_typed,
+    field_choice,
+    is_temporary,
+    strip_parens,
+    strip_unsafe,
+}
 import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::{
     LangMembers,
@@ -107,6 +110,12 @@ extend EmitIR {
     /// if the canonicals differ. Initializers, returns and arguments all go
     /// through here.
     prot fn _value(self, e: *Expr?, want: *Type?, subst: *InstanceEntry? = null) {
+        // of its field's own type, which is the instance's and not `want`
+        if field_choice(e) != &null {
+            self.emit(unwrap!(e))
+            return
+        }
+
         if self._nullable_array_value(e, want, subst) {
             return
         }

@@ -3899,6 +3899,15 @@ group = "interfaces"
 
     a member the interface requires is not provided, is not public, or is implemented by an extension this file does not import.
 
+    the language asks for some interfaces itself: an f-string asks the type of a hole for `Repr`, then for `ToString`. a type with no function of that name is printed another way. one that has such a function in another shape is this error.
+
+    ```kairo
+    class Point {
+        fn repr(self) -> string = "p"            // not public, and 'self' is not const
+        pub fn repr(const self) -> string = "p"  // conforms to 'Repr'
+    }
+    ```
+
     ## how to fix
 
     implement the member publicly, or import the extension.

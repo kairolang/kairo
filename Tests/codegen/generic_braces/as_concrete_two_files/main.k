@@ -18,13 +18,20 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// XFAIL: *
-// Waits on braces of a generic body that work a number out in the type the field has
-// in the instance, and not in the type of the first declaration's field.
 // REQUIRES: clang
 // RUN: rm -rf %t.d
 // RUN: rm -f %t.exe %t.out
 // RUN: %kairo %s -o %t.exe --cache-dir %t.d
+// RUN: %t.exe > %t.out
+// RUN: %FileCheck %s --check-prefix=OUT --match-full-lines --input-file=%t.out
+// The same numbers when the modules come from the cache the first run filled, and
+// from a stored tree.
+// RUN: rm -f %t.exe %t.out
+// RUN: %kairo %s -o %t.exe --cache-dir %t.d
+// RUN: %t.exe > %t.out
+// RUN: %FileCheck %s --check-prefix=OUT --match-full-lines --input-file=%t.out
+// RUN: rm -f %t.exe %t.out
+// RUN: %kairo %s -o %t.exe --cache-dir %t.d --force-recompile --ast-roundtrip
 // RUN: %t.exe > %t.out
 // RUN: %FileCheck %s --check-prefix=OUT --match-full-lines --input-file=%t.out
 // OUT:      sum 2147483649 2147483649

@@ -41,6 +41,7 @@ import AST::DeclFacts::{
 import AST::LangItems::{
     LangAttrs,
     LangMembers,
+    WellKnownType,
 }
 import AST::Node::Base::Type
 import AST::Node::CanonicalNodes::{
@@ -54,7 +55,10 @@ import AST::Node::Casting::{
     dyn_cast_if_present,
     isa,
 }
-import AST::Node::Declarations::FunctionDecl
+import AST::Node::Declarations::{
+    FunctionDecl,
+    InterfaceDecl,
+}
 import AST::Node::Types::{
     CXXLValueRefType,
     PointerType,
@@ -1337,13 +1341,30 @@ pub class OperatorFacts {
         return f->has_attribute_named(k)
     }
 
-    /// What `f` is to an f-string hole on its record: 1 for `fn repr(self)`,
-    /// 2 for `fn op as(self)`, else 0. Both take nothing after `self`; only
-    /// one whose result is `string` formats, which the caller checks.
-    /// LiteralTyping ranks a concrete hole's candidates by it and
-    /// InterfaceEmitter picks the extension members a generic hole's
-    /// instance may call, so the two never disagree on what counts.
-    pub static fn fmt_conv(f: *FunctionDecl?) -> u8 {
+    /// The name of the function the builtin interface `Repr` declares, or ""
+    /// where the build has no such interface.
+    pub static fn repr_name(tu: *TranslationUnit?) -> string {
+        if tu == &null || is_null_addr(unwrap!(tu)->global_scope) {
+            return ""
+        }
+
+        var *id? = dyn_cast_if_present<InterfaceDecl>(
+            unwrap!(tu)->global_scope->well_known()->get(WellKnownType::Repr),
+        )
+
+        if id == &null || id->methods.size() == 0 {
+            return ""
+        }
+
+        return decl_name(id->methods[0])
+    }
+
+    /// Which row of a generic body's f-string hole the extension member `f`
+    /// fills (LowerTargets::fmt_conv_trait): 1 for `Repr`'s function, whose
+    /// name is `repr` (repr_name), 2 for `op as`, else 0. Both take nothing
+    /// after `self`; the row is keyed by the result type, so only one that
+    /// gives `string` formats.
+    pub static fn fmt_conv(f: *FunctionDecl?, const repr: string) -> u8 {
         if f == &null || !f->is_method() || OperatorFacts::arity(unwrap!(f)) != 0 {
             return 0
         }
@@ -1352,7 +1373,7 @@ pub class OperatorFacts {
             return if (OperatorFacts::single_kind(f) == TokenKind::KwAs) => (2) else => 0
         }
 
-        return if (decl_name(f) == LangMembers::repr()) => (1) else => 0
+        return if (repr != "" && decl_name(f) == repr) => (1) else => 0
     }
 
     /// Parameters after `self`.

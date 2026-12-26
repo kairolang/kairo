@@ -1095,25 +1095,49 @@ pub class <T: type> DeclParse {
         return true
     }
 
-    /// `priv` / `prot` (`vis`, at `at`) on a member of a struct or on a
-    /// group there: obeyed, but a type that hides its members is a class
-    /// (S114W). Library files are not warned.
-    priv fn _warn_struct_member_vis(self,
-                                    owner: *DeclContext,
-                                    vis:   VisibilityKind,
-                                    at:    SourceRange) {
-        if owner->dc_kind != DeclContextKind::Struct
-            || (vis != VisibilityKind::Private && vis != VisibilityKind::Protected)
-            || is_library_tu(self.dyn()->tu) {
-            return
+    /// `priv` / `prot` (`vis`, at `at`) on a member of an interface or a
+    /// struct, or on a `group` there. An interface's is an error (S122E): a
+    /// requirement is met by a public member. The result is what the member
+    /// then has, `pub`. A struct's is obeyed, but a type that hides its
+    /// members is a class (S114W); library files are not warned.
+    priv fn _check_member_vis(self,
+                              owner: *DeclContext,
+                              vis:   VisibilityKind,
+                              at:    SourceRange,
+                              group: bool = false) -> VisibilityKind {
+        if vis != VisibilityKind::Private && vis != VisibilityKind::Protected {
+            return vis
         }
 
         var kw = if (vis == VisibilityKind::Private) => ("priv") else => "prot"
+        if owner->dc_kind == DeclContextKind::Interface {
+            var b = self.dyn()->diag->report(
+                DiagID::S122E,
+                at.start,
+                f"'{kw}' on a member of an interface: every member of an interface is 'pub'",
+            )
+
+            b.first(at)
+            if group {
+                b.fix(at, "pub", f"replace '{kw}' with 'pub'")
+            } else {
+                b.remove(at, f"remove '{kw}'")
+            }
+
+            self.dyn()->emit_repaired(&b)
+            return VisibilityKind::Public
+        }
+
+        if owner->dc_kind != DeclContextKind::Struct || is_library_tu(self.dyn()->tu) {
+            return vis
+        }
+
         self.dyn()->diag->report(
             DiagID::S114W,
             at.start,
             f"'{kw}' on a struct member: a struct's members are 'pub', and a type that hides its members is a class",
         ).first(at)->emit()
+        return vis
     }
 
     /// visibility group inside a type body. Same rules as decl scope;
@@ -1129,10 +1153,16 @@ pub class <T: type> DeclParse {
         allow_methods:      bool,
         field_idx:          *u32,
     ) {
-        var start    = self._cur_range()
-        var *vg      = self._open_vis_group()
-        var vis_kind = (vg->group_visibility as VisibilityKind)
-        self._warn_struct_member_vis(owner, vis_kind, start)
+        var start = self._cur_range()
+        var *vg   = self._open_vis_group()
+        var vis_kind = self._check_member_vis(
+            owner,
+            (vg->group_visibility as VisibilityKind),
+            start,
+            true,
+        )
+
+        vg->group_visibility = (vis_kind as u8)
 
         var members: llvm::SmallVector<*Decl, 8>
 
@@ -4796,7 +4826,7 @@ pub class <T: type> DeclParse {
                 break
             }
 
-            self._warn_struct_member_vis(
+            m_annot.visibility = self._check_member_vis(
                 owner,
                 m_annot.visibility,
                 m_annot.vis_range,

@@ -321,6 +321,11 @@ pub class Speller {
     /// While set, a type parameter's pointee is spelled as in the first
     /// form: for a name every form shares.
     pub var void_names_off: bool = false
+    /// While an arm of a field's choice is spelled (EmitIR::_field_choice): the
+    /// type the arms are chosen by. A generic's arguments are then spelled over it
+    /// (args_str), so what the arm names is each instance's to form: C++ checks an
+    /// arm that names no parameter where the body is defined, taken or not.
+    pub var arm_of: string = ""
 
     fn Speller(self) { }
 

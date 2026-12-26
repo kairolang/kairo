@@ -87,6 +87,7 @@ import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::DeclFacts::{
     decl_builtin_id,
     decl_extension_of,
+    decl_fields,
     decl_has_no_instance,
     decl_is_imported,
     decl_methods,
@@ -121,6 +122,7 @@ import AST::Node::Base::{
 }
 import AST::Node::CanonicalNodes::{
     BuiltinKind,
+    BuiltinType,
     QUAL_CONST,
     RecordType,
     builtin_for_token,
@@ -167,6 +169,7 @@ import AST::Node::Types::{
     CXXLValueRefType,
     CXXRValueRefType,
     ChainType,
+    FixedArrayType,
     FunctionPointerType,
     NullableType,
     OpaqueFFIType,
@@ -175,6 +178,7 @@ import AST::OperatorFacts::OperatorFacts
 import AST::ParamMode::ParamMode
 import AST::VisibilityFacts::decl_in_library
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
+import Codegen::Spell::Spell::Speller
 import Diagnostic::Code::DiagCode
 import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::NoteText::named_declared_here
@@ -197,6 +201,7 @@ import Sema::Check::EffectPropagation::{
     panic_home,
     panic_yield_canonical,
 }
+import Sema::Check::FieldNumber::FieldNumber
 import Sema::Lower::LowerSynth::LowerSynth
 import Sema::Resolve::ChainBinding::ChainBinding
 import Sema::Resolve::GenericArgs::GenericArgs
@@ -228,11 +233,17 @@ import Sema::Type::NullnessFlow::{
     NULL_READ_NARROWED,
     NULL_READ_NONE,
     NULL_READ_REFUSED,
+    NullEnv,
     NullnessFlow,
+    null_env_copy,
     null_flow_type_is_nullable,
 }
 import Sema::Type::Operator::OperatorTyping
-import Sema::Type::OverloadResolution::OverloadResolution
+import Sema::Type::OverloadResolution::{
+    ArgInfo,
+    OverloadResolution,
+    literal_shape_of,
+}
 import Sema::Type::Pattern::PatternTyping
 import Sema::Type::Stmt::{
     StmtTyping,
@@ -244,6 +255,10 @@ import Sema::Type::TypeUtil::{
     eval_cond_tests_param,
     note_no_bound,
     report_needs_bound,
+}
+import Sema::Type::ValueCopy::{
+    FieldCopy,
+    ValueCopy,
 }
 import Support::NullAddr::is_null_addr
 import Token::TokenKind::{
@@ -4065,6 +4080,295 @@ pub class ExprTyper
 
     fn defer_enum_cast(self, n: *Expressions::TypeCastExpr) {
         self._enum_casts.push(n)
+    }
+
+    /// # the number types of a field
+
+    /// Copies of the values braces on `rec`, a generic record with
+    /// specializations, give its fields: one for each number type a declaration of
+    /// the record gives the field, made before anything types the value. None
+    /// outside a generic body's run-time code, where one type is all there is,
+    /// and none of a value the field's type does not reach or of a constant that is
+    /// written once for all of those types.
+    fn field_copies(self, rec: *Type?, fields: FrozenList<Expressions::InitField>) -> [FieldCopy] {
+        var out: [FieldCopy]
+        var *d?              = self.tu.record_decl(rec)
+        if d == &null || fields.is_empty() || !self._in_run_time_body() {
+            return out
+        }
+
+        var decls = Speller::declarations(
+            self.tu.pattern_of(d),
+            self.sc->instances,
+        )
+
+        for var i: usize = 0; decls.size() > 1 && i < fields.size(); ++i {
+            var *f = fields.get(i)
+            if f->value == &null {
+                continue
+            }
+
+            var name                   = self.sc->ctx->get_spelling(f->name)
+            var in_class               = false
+            var numbers                = true
+            var same:    [*FieldDecl]
+            var kinds:   [BuiltinKind]
+            for var k: usize = 0; k < decls.size(); ++k {
+                var fs = decl_fields(decls[k])
+                for var j: usize = 0; j < fs.size(); ++j {
+                    var *fd = fs[j]
+                    if !is_null_addr(fd)
+                        && !fd->is_static()
+                        && fd->type_ != &null
+                        && self.sc->ctx->get_spelling(fd->name) == name {
+                        same.push(fd)
+                        var *leaf? = canon_unqual(unwrap!(fd->type_)->canonical)
+                        while isa_and_present<FixedArrayType>(leaf) {
+                            leaf = canon_unqual(cast<FixedArrayType>(unwrap!(leaf))->element)
+                        }
+
+                        in_class = in_class || !Speller::number_slot(leaf, leaf)
+                        kinds.push(Speller::held_number(self.sc->ctx, leaf))
+                        numbers = numbers && kinds[kinds.size() - 1] != BuiltinKind::COUNT
+                    }
+                }
+            }
+
+            var first = out.size()
+            if !numbers {
+                kinds.clear()
+            }
+
+            for var k: usize = 0; k < same.size(); ++k {
+                self._copy_for(
+                    i,
+                    same[k],
+                    unwrap!(same[k]->type_)->canonical,
+                    unwrap!(f->value),
+                    kinds,
+                    &out,
+                )
+            }
+
+            for var k = first; k < out.size(); ++k {
+                out[k].in_class = in_class
+            }
+        }
+
+        return out
+    }
+
+    /// The body being typed runs, and no evaluator reads it.
+    priv fn _in_run_time_body(self) -> bool {
+        var k = self.sc->rstate.stack.size()
+        var *v? = if (k > 0) => (dyn_cast_if_present<VariableDecl>(
+                      self.sc->rstate.stack[k - 1].decl,
+                  ))
+                  else => &null
+        if v != &null && v->is_eval() {
+            return false
+        }
+
+        var i = self.frames.size()
+        while i > 0 {
+            i -= 1
+            var *f? = self.frames[i].fn_decl
+            if f != &null {
+                return !f->is_eval() && !f->is_eval_maybe()
+            }
+        }
+
+        return false
+    }
+
+    /// field_copies for value `e` of a field, or a part of one, of type `t`. `kinds`
+    /// are the number types the field holds, none where a declaration gives it no number.
+    priv fn _copy_for(self,
+                      at:          usize,
+                      fd:          *FieldDecl,
+                      t:           *Type?,
+                      e:           *Expr,
+                      const kinds: [BuiltinKind],
+                      @inout out:  [FieldCopy]) {
+        var *c? = canon_unqual(t)
+        var *l? = dyn_cast_if_present<Expressions::ListLiteralExpr>(
+            self.tu.strip_parens(e),
+        )
+
+        var *a? = dyn_cast_if_present<FixedArrayType>(c)
+        if a != &null && l != &null {
+            for var i: usize = 0; i < l->elements.size(); ++i {
+                self._copy_for(at, fd, a->element, l->elements[i], kinds, &out)
+            }
+
+            return
+        }
+
+        if !isa_and_present<BuiltinType>(c) || !Speller::number_slot(c, c) {
+            return
+        }
+
+        for var i: usize = 0; i < out.size(); ++i {
+            if out[i].of == e && out[i].number == c {
+                return
+            }
+        }
+
+        var a_ = ArgInfo()
+        if literal_shape_of(self.sc->ctx, e, &a_)
+            || !kinds.is_empty() && FieldNumber::in_each(self.sc->ctx, e, kinds, "").size() > 0 {
+            return
+        }
+
+        var vc  = ValueCopy(self.sc->ctx)
+        var *q? = vc.copy(e)
+        if q == &null || !vc.typed_by_field {
+            return
+        }
+
+        var x = FieldCopy{}
+        x.at     = at
+        x.of     = e
+        x.number = c
+        x.field  = fd
+        x.value  = q
+        x.from   = vc.from
+        x.made   = vc.made
+        out.push(x)
+    }
+
+    /// The values of field `f`, the `at`th of braces its declared type `ft`
+    /// was just typed for, in each other number type: `copies` typed as the field's
+    /// value is, with `env` what was known of nullables ahead of it. One that does
+    /// not type, or that comes out as the value in the tree did, leaves nothing
+    /// behind. `own`: the value was typed for its field, and with `env`.
+    fn type_field_forms(self,
+                        f:      *Expressions::InitField,
+                        at:     usize,
+                        ft:     *Type?,
+                        copies: *[FieldCopy],
+                        env:    *NullEnv,
+                        own:    bool) {
+        var forms: [Expressions::ValueForm]
+        for var i: usize = 0; i < copies->size(); ++i {
+            var *c = &(*copies)[i]
+            if c->at != at || c->of == &null || c->value == &null || c->number == &null {
+                continue
+            }
+
+            if self._number_at(ft, unwrap!(f->value), unwrap!(c->of)) == c->number {
+                eval if !defined!(NDEBUG) {
+                    if own {
+                        self._check_copy(c, env)
+                    }
+                }
+
+                continue
+            }
+
+            if self._type_form(c, env) && !self._typed_alike(c) {
+                forms.push(Expressions::ValueForm {
+                    of:     unwrap!(c->of),
+                    number: unwrap!(c->number),
+                    value:  unwrap!(c->value),
+                    in_class: c->in_class,
+                })
+            }
+        }
+
+        if forms.size() > 0 {
+            f->forms.from_vec(&forms, self.sc->ctx)
+        }
+    }
+
+    /// The type of `of`, a part of value `e`, in a field of type `t`.
+    priv fn _number_at(self, t: *Type?, e: *Expr, of: *Expr) -> *Type? {
+        if e == of {
+            return canon_unqual(t)
+        }
+
+        var *l? = dyn_cast_if_present<Expressions::ListLiteralExpr>(
+            self.tu.strip_parens(e),
+        )
+
+        var *a? = dyn_cast_if_present<FixedArrayType>(canon_unqual(t))
+        for var i: usize = 0; l != &null && a != &null && i < l->elements.size(); ++i {
+            var *r? = self._number_at(a->element, l->elements[i], of)
+            if r != &null {
+                return r
+            }
+        }
+
+        return &null
+    }
+
+    /// Types copy `c` for its number, into a sink of its own. False when that
+    /// reports an error: the instance is then refused where it is used.
+    priv fn _type_form(self, c: *FieldCopy, env: *NullEnv) -> bool {
+        var *value = unwrap!(c->value)
+        var *fd?   = dyn_cast_if_present<FieldDecl>(c->field)
+        var *real  = self.sc->hold_diags()
+        var lang   = self._lang_reported.size()
+        var early  = self.sc->early_partials.size()
+        var counts = [self.n_typed, self.n_unknown, self.n_errored]
+        var after  = self.flow.trial_enter(env)
+        self.push_null_target(
+            value,
+            if (fd != &null) => (fd->type_) else => &null,
+            fd,
+        )
+
+        self.type_of(value, c->number)
+        self.pop_null_target()
+        var ok = value->type_ != &null
+            && !value->is_poisoned()
+            && self.check_convertible(value, c->number)
+        self.flow.trial_leave(after)
+        self.n_typed   = counts[0]
+        self.n_unknown = counts[1]
+        self.n_errored = counts[2]
+        while self._lang_reported.size() > lang {
+            self._lang_reported.pop()
+        }
+
+        while self.sc->early_partials.size() > early {
+            self.sc->early_partials.pop()
+            self.sc->early_partials_at.pop()
+        }
+
+        return self.sc->drop_held(real) && ok
+    }
+
+    /// Every node of the copy has the type its node of the value has.
+    priv fn _typed_alike(self, c: *FieldCopy) -> bool {
+        for var i: usize = 0; i < c->from.size() && i < c->made.size(); ++i {
+            if canon_unqual(c->from[i]->type_) != canon_unqual(
+                c->made[i]->type_,
+            ) {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    /// A copy typed for the type the field has in the declaration the braces
+    /// are checked against is typed like the value itself: what a copy leaves
+    /// out of a node shows here. Whether the value fits the field says nothing of
+    /// the copy: the braces ask that of the value after this.
+    priv fn _check_copy(self, c: *FieldCopy, env: *NullEnv) {
+        if self.sc->diag->error_count() != 0 || unwrap!(c->of)->type_ == &null {
+            return
+        }
+
+        self._type_form(c, env)
+        if self._typed_alike(c) {
+            return
+        }
+
+        kairo::std::ice_fail(
+            f"ExprTyper: the copy of a field's value types unlike it, at {ice_source_loc(self.sc, unwrap!(c->of)->range.start)}",
+        )
     }
 
     /// # RAV routing

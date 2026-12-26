@@ -12,7 +12,7 @@ class Op {
     fn op in (const self) -> yield i32 { yield 1 }
     fn op [] (const self, i: i32) -> i32 { return i }
     fn op as (const self) -> i32 { return 1 }
-    fn op as (const self) -> string { return "s" }
+    pub fn op as (const self) -> string { return "s" }
     fn look(const self) { }
     fn clear(self) { self.n = null }
 }

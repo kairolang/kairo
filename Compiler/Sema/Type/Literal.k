@@ -32,6 +32,7 @@ ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
 import AST::Context::DeclContext::DeclContext
+import AST::Context::InstantiationRegistry::ConformanceRow
 import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::Context::InstantiationRegistry::ValueOracle
 import AST::Context::SymbolTable::DeclName
@@ -114,6 +115,7 @@ import Sema::Check::ClassLifecycle::{
     lifecycle_of,
     moves_on_pass,
 }
+import Sema::Check::Conformance::ConformanceChecking
 import Sema::Check::ConstEval::ConstEval
 import Sema::Foreign::MacroConst::Report::report_foreign_use
 import Sema::Lower::LowerSynth::LowerSynth
@@ -1795,9 +1797,7 @@ pub class <T: type> LiteralTyping {
             h.doc      = hs.doc
             h.deferred = false
 
-            var repr: *Decl? = null
-            var conv: *Decl? = null
-            if !self._classify_hole(e, unwrap!(t), &h, &repr, &conv) {
+            if !self._classify_hole(e, unwrap!(t), &h) {
                 ok = false
                 continue
             }
@@ -1815,25 +1815,30 @@ pub class <T: type> LiteralTyping {
                 continue
             }
 
-            // A record: user repr, then user `op as`, then the address form.
+            // A record: its `Repr`, then its `ToString`, then its fields or
+            // its address.
             if h.kind == FormatKind::None {
                 var debug = (fmt_spec_flags(h.spec) & FMT_DEBUG) != 0
-                h.conv = FormatRule::ranked(repr, conv, debug)
+                var rule                   = self._fmt_rule()
+                var v:    *Type?           = self.dyn()->tu.as_value(unwrap!(t))
+                var miss: *ConformanceRow? = null
+                h.conv = rule.conversion(unwrap!(v), debug, &miss)
+                var fields = h.conv == &null && miss == &null && rule.prints_fields(unwrap!(v), &miss)
+                if miss != &null {
+                    ConformanceChecking(self.dyn()->sc).report_miss(e->range, unwrap!(miss))
+                    ok = false
+                    continue
+                }
+
                 if h.conv != &null {
                     self.dyn()->flow.implied_call(h.conv, e, e->range)
                     h.kind = FormatKind::String
-                    var rule = self._fmt_rule()
-                    if !rule.conv_takes(e->range, unwrap!(t), unwrap!(h.conv)) {
-                        ok = false
-                        continue
-                    }
                 }
 
                 // A struct prints its fields, a text padded as one as an
                 // address is; C++ picks each field's put, as for a hole whose
                 // type only an instance knows (LowerTargets::fmt_dyn).
-                var v: *Type? = self.dyn()->tu.as_value(unwrap!(t))
-                if h.conv == &null && v != &null && self._fmt_rule().prints_fields(unwrap!(v)) {
+                if fields {
                     if !self._address_spec_ok(n, hs.spec, unwrap!(t), h.spec, "the text of a struct's fields") {
                         ok = false
                         continue
@@ -1962,22 +1967,12 @@ pub class <T: type> LiteralTyping {
 
     /// The concrete hole's rule (FormatRule) over this typer's lookups.
     priv fn _fmt_rule(self) -> FormatRule {
-        return FormatRule(
-            self.dyn()->sc,
-            &self.dyn()->tu,
-            &self.dyn()->ml,
-            &self.dyn()->ovl,
-        )
+        return FormatRule(self.dyn()->sc, &self.dyn()->tu)
     }
 
     /// FormatRule::classify for the hole `e` of type `t`, its refusal
     /// reported at `e`.
-    priv fn _classify_hole(self,
-                           e:    *Expr,
-                           t:    *Type,
-                           h:    *FormatHole,
-                           repr: *(*Decl?),
-                           conv: *(*Decl?)) -> bool {
+    priv fn _classify_hole(self, e: *Expr, t: *Type, h: *FormatHole) -> bool {
         var v: *Type? = self.dyn()->tu.as_value(t)
         if v == &null {
             return false
@@ -1985,7 +1980,7 @@ pub class <T: type> LiteralTyping {
 
         var why  = ""
         var rule = self._fmt_rule()
-        if !rule.classify(unwrap!(v), h, repr, conv, &why) {
+        if !rule.classify(unwrap!(v), h, &why) {
             if why != "" {
                 self.dyn()->fail(e, DiagID::SC081E, why)
             }
