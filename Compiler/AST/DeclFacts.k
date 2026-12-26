@@ -2920,7 +2920,20 @@ pub fn pack_pattern(t: *Type?) -> *Type? {
         return cast<VariadicPackType>(c)->param
     }
 
-    return if isa<GenericParamType>(c) && cast<GenericParamType>(c)->is_pack => c else => &null
+    var *g? = dyn_cast<GenericParamType>(c)
+    return if g != &null && g->is_pack && g->element_of == &null => c else => &null
+}
+
+/// The type a value of the type argument `t` has: the pack's name for one
+/// element of it (GenericParamType::element_of), which is how the loop's
+/// binding is typed, and `t` itself for any other argument.
+pub fn argument_value_type(t: *Type) -> *Type {
+    var *g? = dyn_cast<GenericParamType>(t)
+    if g == &null || g->element_of == &null {
+        return t
+    }
+
+    return unwrap!(g->element_of)
 }
 
 /// `...xs: T` with T a TYPE pack (`fn <...T> f(...xs: T)`): a C++

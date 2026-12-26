@@ -1116,7 +1116,7 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
             // static: one of ours is kept there too.
             if fl.obj_static {
                 var orecv  = false
-                var *oarg? = call_param_arg(n, g, j, &orecv)
+                var *oarg? = self._arg(n, g, j, &orecv)
                 var q      = self._object_param(oarg, orecv)
                 if q < self._cur.size() {
                     self._cur[q].obj_static = true
@@ -1128,7 +1128,7 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
             }
 
             var recv  = false
-            var *arg? = call_param_arg(n, g, j, &recv)
+            var *arg? = self._arg(n, g, j, &recv)
             if arg == &null || recv {
                 continue
             }
@@ -1161,7 +1161,7 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
             }
 
             var trecv = false
-            var *tgt? = call_param_arg(n, g, fl.sink as usize, &trecv)
+            var *tgt? = self._arg(n, g, fl.sink as usize, &trecv)
             var sk    = Sink {}
             if trecv {
                 if !fl.sink_via {
@@ -1216,6 +1216,18 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
         return self._root_sink(
             place_home(&self._tu, target, none, PlaceRules {}),
         )
+    }
+
+    /// call_param_arg, with nothing for the `self` of a construction: that is
+    /// the object the call builds, not the walked function's own.
+    priv fn _arg(self, c: *CallExpr, g: *FunctionDecl, i: usize, receiver: *bool) -> *Expr? {
+        var *arg? = call_param_arg(c, g, i, receiver)
+        if *receiver && c->ctor_decl != &null {
+            *receiver = false
+            return &null
+        }
+
+        return arg
     }
 
     /// The object of the receiver `chain` (the callee chain of `x.m()`):
@@ -1560,7 +1572,7 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
             }
 
             var recv  = false
-            var *arg? = call_param_arg(c, g, j, &recv)
+            var *arg? = self._arg(c, g, j, &recv)
             if fl.held_val && arg != &null && !recv {
                 var *v? = address_operand(arg)
                 var h = self._landed(

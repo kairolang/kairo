@@ -80,6 +80,11 @@ pub class GenericParamType derives Type {
     pub var param_name:  *NamedIdentExpr?         ///< The declared param name, e.g. T.
     pub var param_index: u32                      ///< Index in the generic param list.
     pub var is_pack:     bool             = false ///< True if this is a variadic pack param ...T.
+    /// The pack this is one element of, in an argument list where the pack
+    /// itself would be all of them: `Seq<T>` in the body of a loop over
+    /// `...xs: T`, beside `Seq<T...>`. Canonical nodes only
+    /// (CanonicalTypeStore::pack_element); is_pack is set as well.
+    pub var element_of: *GenericParamType? = null
 
 
     pub static fn create(ctx:         *ASTContext,

@@ -1245,7 +1245,12 @@ pub class CanonicalTypeStore {
     /// (owner decl, index) rather than on the name: two params named `T` in two
     /// different templates are different entities, and one param referred to by
     /// twenty spellings is one entity.
-    pub fn generic_param(self, owner: *Decl?, index: u32, is_pack: bool) -> *Type? {
+    /// `element_of` is for pack_element.
+    pub fn generic_param(self,
+                         owner:      *Decl?,
+                         index:      u32,
+                         is_pack:    bool,
+                         element_of: *GenericParamType? = null) -> *Type? {
         if owner == &null {
             return &null
         }
@@ -1253,9 +1258,12 @@ pub class CanonicalTypeStore {
         var h = canon_hash_u64(0, (TypeKind::GenericParamType as u8))
         h = canon_hash_ptr(h, unsafe (owner as unsafe *void))
         h = canon_hash_u64(h, index)
+        if element_of != &null {
+            h = canon_hash_u64(h, 1)
+        }
 
         var lock  = kairo::std::LockGuard(self._mu)
-        var *hit? = self._probe_gparam(h, owner, index)
+        var *hit? = self._probe_gparam(h, owner, index, element_of)
         if hit != &null {
             return hit
         }
@@ -1267,6 +1275,7 @@ pub class CanonicalTypeStore {
         gp->param_index = index
         gp->is_pack     = is_pack
         gp->owner       = owner
+        gp->element_of  = element_of
         gp->init_annotations(&self._arena)
         gp->init_spans(&self._arena)
 
@@ -1281,6 +1290,12 @@ pub class CanonicalTypeStore {
         ty->canonical = unsafe (ty as *GenericParamType?)
         self._insert(h, unsafe (ty as *GenericParamType))
         return unsafe (ty as *GenericParamType)
+    }
+
+    /// One element of the canonical pack `pack`, for the argument list of a
+    /// pack parameter (GenericParamType::element_of).
+    pub fn pack_element(self, pack: *GenericParamType) -> *Type? {
+        return self.generic_param(pack->owner, pack->param_index, true, pack)
     }
 
     /// An associated type of `base` through interface instance `iface`
@@ -1985,7 +2000,11 @@ pub class CanonicalTypeStore {
         return &null
     }
 
-    priv fn _probe_gparam(self, h: u64, owner: *Decl, index: u32) -> *Type? {
+    priv fn _probe_gparam(self,
+                          h:          u64,
+                          owner:      *Decl,
+                          index:      u32,
+                          element_of: *GenericParamType?) -> *Type? {
         var *b? = self._bucket(h)
         if b == &null {
             return &null
@@ -1998,7 +2017,7 @@ pub class CanonicalTypeStore {
             }
 
             var *g = cast<GenericParamType>(c)
-            if g->owner == owner && g->param_index == index {
+            if g->owner == owner && g->param_index == index && g->element_of == element_of {
                 return c
             }
         }

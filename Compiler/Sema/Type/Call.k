@@ -67,6 +67,7 @@ import AST::Context::InstantiationRegistry::InstantiationRegistry
 import AST::Context::SymbolTable::DeclName
 import AST::Context::SymbolTable::OverloadCell
 import AST::DeclFacts::{
+    argument_value_type,
     decl_extension_of,
     decl_generic_params,
     decl_has_no_instance,
@@ -757,7 +758,7 @@ pub class <T: type> CallTyping {
                 }
             }
 
-            return if elem < els.size() => els[elem] else => &null
+            return if elem < els.size() => argument_value_type(els[elem]) else => &null
         }
 
         return rs.substitute(unwrap!(p->type_)->canonical)
@@ -4090,6 +4091,10 @@ pub class <T: type> CallTyping {
         eargs->clear()
         if !explicit_canon_args(gargs, eargs) {
             eargs->clear()
+        }
+
+        for var i: usize = 0; i < eargs->size(); ++i {
+            (*eargs)[i] = unwrap!(self.dyn()->sc->pack_argument(gargs->get(i)->ty))
         }
     }
 

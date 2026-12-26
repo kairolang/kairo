@@ -261,7 +261,8 @@ pub class IterLowering derives ASTWriter<IterLowering> {
     }
 
     fn transform_ranged_for_stmt(self, n: *RangedForStmt) -> [*Stmt] {
-        if n->is_eval && self._in_eval_fn > 0 {
+        // Over a type pack both spellings are one loop (EmitIR::_pack_for).
+        if n->is_eval && (self._in_eval_fn > 0 || n->iter_kind == IterKind::Pack) {
             n->is_eval = false
         }
 

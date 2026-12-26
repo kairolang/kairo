@@ -205,6 +205,12 @@ fn io_generic_param_type(ar: *ASTArchive, n: *Types::GenericParamType) {
     ar->expr<NamedIdentExpr>(&n->param_name)
     ar->num32(&n->param_index)
     ar->flag(&n->is_pack)
+    eval if !defined!(NDEBUG) {
+        ar->sema_none<Types::GenericParamType>(
+            n->element_of,
+            "GenericParamType::element_of",
+        )
+    }
 }
 
 fn io_type_of_type(ar: *ASTArchive, n: *Types::TypeOfType) {

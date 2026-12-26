@@ -77,6 +77,7 @@ import AST::Context::DeclContext::DeclContextKind
 import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::{
+    argument_value_type,
     decl_extension_of,
     decl_generic_params,
     decl_is_ctor,
@@ -145,6 +146,7 @@ import AST::Node::Expressions::{
     BinaryOperatorExpr,
     CallExpr,
     ClosureExpr,
+    ConstraintExpr,
     PanicOpExpr,
     PlaceCtx,
     RangeExpr,
@@ -959,6 +961,9 @@ pub class OverloadResolution {
     /// _trial_call): an integer literal the guessed type cannot hold is no
     /// match, where for the only expected type it is reported as the literal.
     pub var trial: bool = false
+    /// ExprTyper::eval_conds, for _branch_tiebreak; null where no body is
+    /// being typed.
+    pub var eval_conds: *[*Expr]? = null
 
     fn OverloadResolution(self) {
         self.conv = &null
@@ -1589,6 +1594,10 @@ pub class OverloadResolution {
                     return out
                 }
             }
+        }
+
+        if winners.size() > 1 {
+            winners = self._branch_tiebreak(&cs, winners, receiver)
         }
 
         if winners.size() > 1 {
@@ -3235,6 +3244,58 @@ pub class OverloadResolution {
         return t
     }
 
+    /// Requirements of interfaces that bound the receiver type `t`, tied: in
+    /// the taken branch of an `eval if t impl I` the witness is that of I, so
+    /// the innermost condition in force that gives one of `winners` keeps
+    /// those it gives. Two of one condition, or of the declared bounds, stay
+    /// tied.
+    priv fn _branch_tiebreak(self, cs: *[Candidate], const winners: [usize], t: *Type?) -> [usize] {
+        var *head? = self.tu.as_value(t)
+        if self.eval_conds == &null || head == &null {
+            return winners.copy()
+        }
+
+        var homes: [*Decl]
+        for var i: usize = 0; i < winners.size(); ++i {
+            var *f?  = (*cs)[winners[i]].f
+            var *dc? = if (f != &null) => (f->semantic_dc) else => &null
+            var *d?  = if (dc != &null) => (dc->owner_decl()) else => &null
+            if !isa_and_present<InterfaceDecl>(d) {
+                return winners.copy()
+            }
+
+            homes.push(unwrap!(NameLookup::representative(d)))
+        }
+
+        var sub = Substitution(self.sc)
+        var n   = self.eval_conds->size()
+        while n > 0 {
+            n -= 1
+            var ks: [*ConstraintExpr]
+            self.tu.branch_conjuncts((*self.eval_conds)[n], &ks)
+            var given: [usize]
+            for var i: usize = 0; i < winners.size(); ++i {
+                for var j: usize = 0; j < ks.size(); ++j {
+                    // a condition whose branch this is not (an `else`) has
+                    // no conjunct in force
+                    if ks[j] in self.sc->clause_bounds
+                        && !is_null_addr(ks[j]->rhs)
+                        && self.tu.clause_names(ks[j], unwrap!(head))
+                        && sub.iface_reaches(ks[j]->rhs->canonical, homes[i], 0) {
+                        given.push(winners[i])
+                        break
+                    }
+                }
+            }
+
+            if given.size() > 0 {
+                return given
+            }
+        }
+
+        return winners.copy()
+    }
+
     /// The record `f` is a member of, as its pattern's representative (an
     /// instance's members and the pattern's are one class for this
     /// question), an extension's member of the class it extends; null for
@@ -3850,6 +3911,8 @@ pub class OverloadResolution {
                 return true
             }
 
+            // SemaContext::pack_argument, which no parameter but a pack is.
+            a = argument_value_type(a)
             if GenericArgs::is_value(a) != gp->is_const_param {
                 c->reject()
                 var nm = self.sc->ctx->get_spelling(gp->name)
@@ -4068,6 +4131,8 @@ pub class OverloadResolution {
             if is_null_addr(els[i]) || pack_pattern(els[i]) != &null {
                 return false
             }
+
+            els[i] = argument_value_type(els[i])
         }
 
         c->pack_elems = std::move(els)

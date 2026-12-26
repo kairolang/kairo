@@ -72,7 +72,6 @@ import AST::Node::Expressions::{
     SubscriptExpr,
     TryCatchExpr,
     TypeCastExpr,
-    TypeOfExpr,
     UnaryOperatorExpr,
     UnsafeExpr,
     UnwrapExpr,
@@ -237,7 +236,7 @@ pub fn needs_parens_before_postfix(e: *Expr?, member: bool) -> bool {
     return (u != &null && u->is_prefix()) || isa<TypeCastExpr>(e) || isa<UnsafeExpr>(e)
 }
 
-/// One side of a `typeof` comparison without its parentheses and its
+/// One side of a type comparison without its parentheses and its
 /// `eval`: the prefix binds tighter than `==`, so `eval typeof x == i32`
 /// holds it on the side.
 pub fn typeof_side(e: *Expr?) -> *Expr? {
@@ -247,18 +246,6 @@ pub fn typeof_side(e: *Expr?) -> *Expr? {
     }
 
     return x
-}
-
-/// `b` is `typeof A == B` or `!=`, the `typeof` on either side: two types
-/// compared, neither side a value.
-pub fn compares_typeof(b: *BinaryOperatorExpr) -> bool {
-    var k = b->op_token.kind
-    if k != TokenKind::OpEqualEqual && k != TokenKind::OpExclaimEqual && k != TokenKind::KwNotEq {
-        return false
-    }
-
-    return isa_and_present<TypeOfExpr>(typeof_side(b->lhs))
-        || isa_and_present<TypeOfExpr>(typeof_side(b->rhs))
 }
 
 /// `e` is an `if` expression every arm of which (through parentheses and

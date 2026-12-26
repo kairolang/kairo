@@ -1584,23 +1584,27 @@ pub class TypeUtil {
     /// follows see the declared bounds only. Returns what leave_branch
     /// takes.
     fn enter_branch(self, cond: *Expr?) -> usize {
-        var mark            = self.sc->clause_bounds.size()
+        var mark = self.sc->clause_bounds.size()
+        self.branch_conjuncts(cond, &self.sc->clause_bounds)
+        return mark
+    }
+
+    /// The conjuncts of `cond` that enter_branch adds, in order.
+    fn branch_conjuncts(self, cond: *Expr?, @inout out: [*ConstraintExpr]) {
         var leaves: [*Expr]
         conjuncts(self.strip_parens(cond), &leaves)
         for var i: usize = 0; i < leaves.size(); ++i {
             var *e? = self.strip_parens(leaves[i])
             if e != leaves[i] { // `(A impl I && B impl J) && ...`
-                self.enter_branch(e)
+                self.branch_conjuncts(e, &out)
                 continue
             }
 
             var *k? = dyn_cast_if_present<ConstraintExpr>(e)
             if k != &null && !k->is_derives() && !is_null_addr(k->lhs) {
-                self.sc->clause_bounds.push(k)
+                out.push(k)
             }
         }
-
-        return mark
     }
 
     fn leave_branch(self, mark: usize) {
@@ -3466,7 +3470,56 @@ pub class TypeUtil {
         return self.object_of(t)
     }
 
-    /// The canonical type one side of a `typeof` comparison names, from what
+    /// `b` compares two types, neither side a value: an equality with a
+    /// `typeof` on either side, or with a type named on both (`T == i32`,
+    /// `i32 != T`). Answered from what name resolution bound, so a pass that
+    /// runs before the comparison is typed asks it as well.
+    fn compares_types(self, b: *BinaryOperatorExpr) -> bool {
+        var k = b->op_token.kind
+        if k != TokenKind::OpEqualEqual
+            && k != TokenKind::OpExclaimEqual
+            && k != TokenKind::KwNotEq {
+            return false
+        }
+
+        return isa_and_present<TypeOfExpr>(ExprFacts::typeof_side(b->lhs))
+            || isa_and_present<TypeOfExpr>(ExprFacts::typeof_side(b->rhs))
+            || (self._names_type(b->lhs) && self._names_type(b->rhs))
+    }
+
+    /// One side of an equality is a type: a primitive, the name of a type or
+    /// of a type parameter, a path that ends in one (`ns::P`, `T::Item`), or
+    /// a type written out (`i32?`).
+    priv fn _names_type(self, side: *Expr?) -> bool {
+        var *e?  = ExprFacts::typeof_side(side)
+        var *tt? = dyn_cast_if_present<TypeTraitExpr>(e)
+        if tt != &null {
+            return tt->fact == TypeTraitKind::Itself
+        }
+
+        var d:   *Decl? = null
+        var *id?        = dyn_cast_if_present<NamedIdentExpr>(e)
+        var *ch?        = dyn_cast_if_present<ChainExpr>(e)
+        if id != &null {
+            if is_annotation(id->name.kind) {
+                return true
+            }
+
+            d = id->resolved_decl
+        } else if ch != &null && ch->steps.size() > 0 {
+            d = ch->steps.get(ch->steps.size() - 1)->resolved_decl
+        }
+
+        var *gp? = dyn_cast_if_present<Declarations::GenericParamDecl>(d)
+        if gp != &null {
+            return !gp->is_const_param
+        }
+
+        return isa_and_present<Declarations::ExtensionDecl>(d)
+            || self.is_type_decl(NameLookup::representative(d))
+    }
+
+    /// The canonical type one side of a type comparison names, from what
     /// name and type resolution wrote: a primitive, a type parameter, the
     /// name of a type with no argument list, a type written out (`i32?`), or
     /// `typeof x` of a parameter. For a reader that runs before the
@@ -4382,6 +4435,23 @@ pub class TypeUtil {
 
     pub fn strip_parens(self, e: *Expr?) -> *Expr? {
         return ExprFacts::strip_parens(e)
+    }
+
+    /// `e` names a type pack parameter (`xs` of `...xs: T`), or null.
+    pub fn type_pack_ref(self, e: *Expr?) -> *Declarations::ParamDecl? {
+        var *id? = dyn_cast_if_present<NamedIdentExpr>(
+            ExprFacts::strip_parens(e),
+        )
+
+        if id == &null {
+            return &null
+        }
+
+        var *p? = dyn_cast_if_present<Declarations::ParamDecl>(
+            unwrap!(id)->resolved_decl,
+        )
+
+        return if (param_is_type_pack(p)) => (p) else => &null
     }
 
     /// What name `x` resolved to: `f`, `f<T>`, the last step of `ns::f` or

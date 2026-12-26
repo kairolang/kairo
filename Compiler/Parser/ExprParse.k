@@ -592,7 +592,7 @@ pub class <T: type> ExprParse {
             var op_tok = self.dyn()->current()
             self.dyn()->advance(T::SkipNL::After) // consume operator
 
-            var rhs: *Expr? = self._parse_typeof_rhs_type(lhs, op_tok.kind)
+            var rhs: *Expr? = self._parse_compared_type(lhs, op_tok.kind)
             if rhs == &null {
                 rhs = self._parse_cast_expr(stop)
             }
@@ -896,6 +896,13 @@ pub class <T: type> ExprParse {
     /// a newline is a statement dereferencing `bar`, `== bar` is not.
     priv fn _infix_only(self, k: TokenKind) -> bool {
         return !is_unary_operator(k) && self._infix_precedence(k) != Self::Precedence::None
+    }
+
+    /// `==`, `!=` or `not_eq`: the operators that compare types as well.
+    priv fn _is_equality(self, k: TokenKind) -> bool {
+        return k == TokenKind::OpEqualEqual
+            || k == TokenKind::OpExclaimEqual
+            || k == TokenKind::KwNotEq
     }
 
     /// returns true if the token is an assignment operator.
@@ -2396,24 +2403,25 @@ pub class <T: type> ExprParse {
         )
     }
 
-    /// The right side of `typeof A ==` / `!=` written as a type that is no
-    /// name: `i32?`, `[i32]`, `*T`, `(i32, bool)`, `fn(i32) -> i32`. It is held
-    /// as a TypeTraitExpr that stands for the type, as the right side of an
-    /// `as` is read as one. A name (a path, generic arguments and a
+    /// The right side of `A ==` / `!=`, `A` a `typeof` or the name of a type,
+    /// written as a type that is no name: `i32?`, `[i32]`, `*T`, `(i32, bool)`,
+    /// `fn(i32) -> i32`. It is held as a TypeTraitExpr that stands for the
+    /// type, as the right side of an `as` is read as one. A name (a path, generic arguments and a
     /// primitive included) and `typeof B` stay the expression they have
     /// always been, so `typeof A == B` keeps its meaning.
     ///
     /// `lhs` is the left operand and `kind` the operator just consumed; null,
-    /// with nothing consumed, when this is not a typeof comparison or the
-    /// right side is no such type.
-    priv fn _parse_typeof_rhs_type(self, lhs: *Expr, kind: TokenKind) -> *Expr? {
-        if kind != TokenKind::OpEqualEqual
-            && kind != TokenKind::OpExclaimEqual
-            && kind != TokenKind::KwNotEq {
+    /// with nothing consumed, when `lhs` is no type or the right side is no
+    /// such type.
+    priv fn _parse_compared_type(self, lhs: *Expr, kind: TokenKind) -> *Expr? {
+        if !self._is_equality(kind) {
             return &null
         }
 
-        if !isa_and_present<Expressions::TypeOfExpr>(typeof_side(lhs)) {
+        var *side? = typeof_side(lhs)
+        var *id?   = dyn_cast_if_present<NamedIdentExpr>(side)
+        if !isa_and_present<Expressions::TypeOfExpr>(side)
+            && (id == &null || self._type_verdict(id->name) != Self::NameVerdict::Type) {
             return &null
         }
 
@@ -4054,15 +4062,14 @@ pub class <T: type> ExprParse {
         /// name. Postfix then sees the `(` or `::` and builds the CallExpr or
         /// the chain, exactly as it does after an identifier.
         /// `typeof u32` and `typeof T == u32` (eval.md "Type-based
-        /// branching") name the type itself: after `typeof`, or as the
-        /// other side of an equality, a bare primitive is the type operand
+        /// branching") name the type itself: after `typeof`, or as
+        /// either side of an equality, a bare primitive is the type operand
         /// OperatorTyping compares (a value comparison still reports it as a
         /// type, not a value, in Sema).
         var pk = self.dyn()->prev().kind
         var type_operand = pk == TokenKind::KwTypeOf
-            || pk == TokenKind::OpEqualEqual
-            || pk == TokenKind::OpExclaimEqual
-            || pk == TokenKind::KwNotEq
+            || self._is_equality(pk)
+            || self._is_equality(self.dyn()->ig_peek_kind())
         if self.dyn()->check(
             fn(k: TokenKind) -> bool {
                 return is_annotation(k)

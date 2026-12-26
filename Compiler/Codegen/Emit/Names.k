@@ -232,7 +232,7 @@ extend EmitIR {
                 )
             }
 
-            v.push(unwrap!(ga->ty->canonical))
+            v.push(Speller::written_arg(ga->ty))
         }
 
         return self._spell.args_of(v, d)
@@ -991,7 +991,9 @@ extend EmitIR {
             }
 
             s += self._spell.type_specifier(ga->ty)
-            written.push(if (ga->ty->canonical != &null) => (unwrap!(ga->ty->canonical)) else => ga->ty)
+            written.push(
+                if (ga->ty->canonical != &null) => (Speller::written_arg(ga->ty)) else => ga->ty,
+            )
         }
 
         s += ">"

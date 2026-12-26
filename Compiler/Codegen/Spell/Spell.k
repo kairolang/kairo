@@ -251,6 +251,9 @@ pub class Speller {
     /// element's, `__remove_cvref(decltype(x))` (pack_elem).
     pub var pe_gp:   [*Type]
     pub var pe_name: [string]
+    /// Each one's binding, null for `_`: `typeof x` names one loop's element
+    /// where two loops over one pack are open (_cmp_side).
+    pub var pe_var: [*Decl?]
     /// While InterfaceEmitter writes the payload structs of an ADT whose
     /// layout holds a `void` argument as an empty struct (EnumDecl::
     /// adt_void_unit, the Panic lang item): that enum, whose own non-pack

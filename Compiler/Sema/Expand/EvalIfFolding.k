@@ -63,9 +63,9 @@
 ///     \par Type facts (Compiler/Spec/Eval.md#deferred-conditions)
 ///       `sizeof`, `alignof`, `is_trivially_copyable!`,
 ///       `is_trivially_destructible!` and, at declaration scope, a
-///       `typeof A == B` comparison, directly or in the initializer of
-///       an `eval` constant the condition reads, need resolved types, which
-///       phase E does not have. At declaration scope such an `eval if` is
+///       comparison of types (`typeof A == B`, `A == B`), directly or in the
+///       initializer of an `eval` constant the condition reads, need resolved
+///       types, which phase E does not have. At declaration scope such an `eval if` is
 ///       DEFERRED: it stays where it is with every branch indexed, marked
 ///       eval_deferred and filed in sc->eval_branches. Its branches are
 ///       walked now (a nested `eval if` that folds does, and every
@@ -133,7 +133,6 @@ import AST::DeclFacts::{
     decl_name_tok,
 }
 import AST::ExprFacts::{
-    compares_typeof,
     lane_query_of,
     lane_query_value,
 }
@@ -228,7 +227,10 @@ import Sema::Type::TargetFeatures::this_file_line_adds
 import Sema::Type::TypeUtil::TypeUtil
 import Support::NullAddr::is_null_addr
 import Token::Token::Token
-import Token::TokenKind::TokenKind
+import Token::TokenKind::{
+    TokenKind,
+    is_annotation,
+}
 
 /// What folding a condition came to.
 pub enum FoldKind derives u8 {
@@ -1595,6 +1597,27 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         return &null
     }
 
+    /// `tok` is a type parameter of a declaration this scope stands in.
+    priv fn _names_type_param(self, tok: Token) -> bool {
+        var imm = self.ctx->get_ident_imm(tok)
+        for var i: usize = 0; i < self._dcs.size(); ++i {
+            var *dc = self._dcs[i]
+            if is_null_addr(dc) || dc->owner_decl() == &null {
+                continue
+            }
+
+            var gps = decl_generic_params(dc->owner_decl())
+            for var j: usize = 0; j < gps.size(); ++j {
+                if !gps[j]->is_const_param
+                    && self.ctx->get_ident_imm(decl_name_tok(gps[j])) == imm {
+                    return true
+                }
+            }
+        }
+
+        return false
+    }
+
     /// `T, U`: `d`'s generic parameters as written.
     priv fn _param_list(self, d: *Decl) -> string {
         var gps = decl_generic_params(d)
@@ -2025,7 +2048,20 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         }
 
         if isa_and_present<NamedIdentExpr>(e) {
-            var *d? = self._lookup(cast<NamedIdentExpr>(unwrap!(e))->name, e)
+            var *id = cast<NamedIdentExpr>(unwrap!(e))
+            // `T == i32`: names bind after this fold, so a comparison of
+            // types is known for one, and answered, in the late fold only.
+            if !self._late()
+                && self._body_depth == 0
+                && (is_annotation(id->name.kind) || self._names_type_param(id->name)) {
+                return self._defer(e, "")
+            }
+
+            var *d? = self._lookup(id->name, e)
+            if !self._late() && self._body_depth == 0 && self._tu.is_type_decl(d) {
+                return self._defer(e, "")
+            }
+
             if d == &null {
                 return self._no_or_wait(e)
             }
@@ -2143,7 +2179,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     }
 
     priv fn _binary(self, b: *BinaryOperatorExpr, depth: u32) -> FoldVal {
-        if compares_typeof(b) {
+        if self._tu.compares_types(b) {
             return self._typeof_fact(b)
         }
 
@@ -2496,7 +2532,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         return self._bool(yes)
     }
 
-    /// `typeof A == B` / `!=`, at declaration scope. In a function body the
+    /// `typeof A == B`, `A == B` / `!=`, at declaration scope. In a function body the
     /// typer decides it, or each instance does (StmtTyping::
     /// _type_cmp_truth), and the statement stays. A side no name spells
     /// (`typeof f()`) has no type until expressions are typed.

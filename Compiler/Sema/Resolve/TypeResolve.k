@@ -8274,10 +8274,27 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             pushed = true
         }
 
+        // the pack the loop runs over (SemaContext::pack_loops)
+        var of: *Type? = null
+        if !is_null_addr(n) {
+            var *pk? = TypeUtil(self.sc).type_pack_ref(n->iterable)
+            if pk != &null && pk->type_ != &null {
+                of = canon_unqual(unwrap!(pk->type_)->canonical)
+            }
+        }
+
+        if of != &null {
+            self.sc->pack_loops.push(unwrap!(of))
+        }
+
         var *r = RecursiveASTVisitor<TypeResolution>::traverse_ranged_for_stmt(
             self,
             n,
         )
+
+        if of != &null {
+            self.sc->pack_loops.pop()
+        }
 
         if pushed {
             self._ef_binds.pop()

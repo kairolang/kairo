@@ -102,7 +102,6 @@ import AST::DeclFacts::{
 import AST::ExprFacts::{
     callee_decl,
     callee_expr_decl,
-    compares_typeof,
     runtime_array_of,
     setter_store_target,
     subscript_of,
@@ -1534,11 +1533,11 @@ pub class <T: type> OperatorTyping {
             return self._type_pow(n, expected)
         }
 
-        // `typeof T == U` (Compiler/Spec/Eval.md "Type-based branching"): two types
-        // compared, a compile-time bool. Asked before the operands are typed
-        // as values: each would be "a type, not a value" (SC094E) and `typeof`
-        // the TypeInfo value that does not exist yet (U001E).
-        if compares_typeof(n) {
+        // `typeof T == U`, `T == U` (Compiler/Spec/Eval.md "Type-based branching"):
+        // two types compared, a compile-time bool. Asked before the operands
+        // are typed as values: each would be "a type, not a value" (SC094E)
+        // and `typeof` the TypeInfo value that does not exist yet (U001E).
+        if self.dyn()->tu.compares_types(n) {
             var lo: *Expr? = typeof_side(n->lhs)
             var ro: *Expr? = typeof_side(n->rhs)
             var lt: *Type? = self.dyn()->denoted_type(lo)

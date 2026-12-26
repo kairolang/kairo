@@ -4438,7 +4438,7 @@ group = "eval"
     explain = """
     # 'eval for' over something it cannot iterate
 
-    an 'eval for' iterates a range with eval bounds, an eval array, or an eval generator, and an eval generator is iterated only by one.
+    an 'eval for' iterates a range with eval bounds, an eval array, an eval generator, or the arguments of a type pack (`...args: T` with `<...T>`), and an eval generator is iterated only by one. a list of values of one type (`...xs: i32`) is iterated by an ordinary 'for'.
 
     ## how to fix
 
@@ -10905,3 +10905,37 @@ group = "types"
     __builtin_atomic_fetch_add(m, 1 as i64, MemoryOrder::SeqCst)
     ```
     """
+
+[SC514]
+brief = "loop over a type pack not marked 'eval'"
+group = "packs"
+
+    [SC514.W]
+    explain = """
+    # loop over a type pack not marked 'eval'
+
+    a loop over the arguments of a type pack (`...args: T` with `<...T>`) has no single body: the compiler makes one copy of the body for each argument, each with that argument's type. such a loop is written `eval for`. the plain `for` still builds, and a later release makes it an error.
+
+    ```kairo
+    fn <...T> total_size(...args: T) -> usize {
+        var n: usize = 0
+        for a in args { n += sizeof a }        // warning: write 'eval for'
+        return n
+    }
+    ```
+
+    only the type of `a` is known at compile time. its value is the argument's, at run time.
+
+    a list of values of one type (`...xs: i32`) is iterated by an ordinary `for`, which has no warning.
+
+    ## how to fix
+
+    write `eval for`.
+
+    ```kairo
+        eval for a in args { n += sizeof a }
+    ```
+    """
+
+    [SC514.N]
+    explain = "Points at the pack parameter the loop runs over."

@@ -3093,6 +3093,62 @@ pub fn report_pinned_place(sc: *SemaContext, const q: QualifiedHead, at: SourceR
     sc->diag->report(DiagID::R001E, at.start, why).first(at)->emit()
 }
 
+/// A written import of `tu`'s file is of the module `origin`, the walk's
+/// import, is of: one of its edges reaches a file of that module, an item of
+/// its brace list spells the module (`import std::{io}`), or it is a glob of
+/// the module's parent (`import std::*`), which binds the module's name.
+priv fn file_imports(sc: *SemaContext, tu: *TranslationUnit, origin: *ImportDecl) -> bool {
+    var fids = import_fids(tu, origin)
+    for var i: usize = 0; i < tu->import_edges.size(); ++i {
+        var *d? = tu->import_edges.get(i)->decl
+        if d != &null
+            && !d->is_prelude
+            && !d->untaken
+            && tu->import_edges.get(i)->target_fid in fids {
+            return true
+        }
+    }
+
+    for var i: usize = 0; i < tu->imports.size(); ++i {
+        var *id? = dyn_cast_if_present<ImportDecl>(*tu->imports.get(i))
+        if id == &null || id->is_prelude || id->untaken {
+            continue
+        }
+
+        var base = ""
+        for var s: usize = 0; s < id->path_segments.size(); ++s {
+            base += sc->ctx->get_spelling(id->path_segments[s])
+            base += "::"
+        }
+
+        if id->is_wildcard && origin->qualified_path.starts_with(base) {
+            var leaf = ""
+            leaf += origin->qualified_path[base.size()..origin->qualified_path.size()]
+            if !("::" in leaf) {
+                return true
+            }
+        }
+
+        for var k: usize = 0; k < id->items.size(); ++k {
+            var item = id->items[k]
+            var path = base.copy()
+            for var s: usize = 0; s < item.sub_path.size(); ++s {
+                if s > 0 {
+                    path += "::"
+                }
+
+                path += sc->ctx->get_spelling(item.sub_path[s])
+            }
+
+            if path == origin->qualified_path {
+                return true
+            }
+        }
+    }
+
+    return false
+}
+
 /// R079W: one module named by its full path, with no import of it, more
 /// than QUALIFIED_USES_SILENT times in `sc`'s file. One report per module,
 /// at the first use past the limit, with a note at each use before it. The
@@ -3123,6 +3179,9 @@ pub fn report_qualified_uses(sc: *SemaContext) {
         }
 
         done.push(o)
+        if file_imports(sc, unwrap!(tu), unwrap!(o)) {
+            continue
+        }
 
         // this module's uses, in source order: N and T each record theirs
         var mine: [usize]

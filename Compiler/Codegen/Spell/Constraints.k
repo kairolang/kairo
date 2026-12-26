@@ -20,6 +20,10 @@ ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::DeclFacts
+import AST::ExprFacts::{
+    strip_parens,
+    typeof_side,
+}
 import AST::LangItems::LowerTargets
 import AST::Node::Base::{
     Decl,
@@ -48,6 +52,7 @@ import AST::Node::Expressions::{
     ConstraintExpr,
     ParenExpr,
     SizeOfExpr,
+    TypeOfExpr,
     TypeTraitExpr,
     UnaryOperatorExpr,
     type_trait_cxx,
@@ -1511,10 +1516,32 @@ extend Speller {
     /// a template.
     fn type_cmp_text(self, b: *BinaryOperatorExpr, subst: *InstanceEntry? = null) -> string {
         var neg = if (b->op_token.kind != TokenKind::OpEqualEqual) => ("!") else => ""
-        return neg + "__is_same(" + self._type(b->type_cmp_lhs, subst) + ", " + self._type(
-            b->type_cmp_rhs,
+        return neg + "__is_same(" + self._cmp_side(
+            b->lhs,
+            b->type_cmp_lhs,
             subst,
-        ) + ")"
+        ) + ", " + self._cmp_side(b->rhs, b->type_cmp_rhs, subst) + ")"
+    }
+
+    /// The type `t` of one side `e` of a comparison. `typeof x` of the
+    /// binding of an open `for x in xs` over a pack is spelled by that
+    /// binding: a second loop over the same pack has the same canonical, and
+    /// pack_elem names the innermost.
+    priv fn _cmp_side(self, e: *Expr?, t: *Type?, subst: *InstanceEntry?) -> string {
+        var *to? = dyn_cast_if_present<TypeOfExpr>(typeof_side(e))
+        var *id? = dyn_cast_if_present<NamedIdentExpr>(
+            if (to != &null) => (strip_parens(to->operand)) else => &null,
+        )
+
+        for var i: usize = 0; id != &null && i < self.pe_var.size(); ++i {
+            if self.pe_var[i] != &null
+                && self.pe_var[i] == unwrap!(id)->resolved_decl
+                && self.pe_gp[i] == t {
+                return "__remove_cvref(decltype(" + self.pe_name[i] + "))"
+            }
+        }
+
+        return self._type(t, subst)
     }
 
     priv static fn _pred_op(k: TokenKind) -> string {

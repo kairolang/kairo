@@ -47,7 +47,6 @@ import AST::DeclFacts::{
     decl_is_imported,
     decl_is_instance,
     is_global_storage,
-    param_is_type_pack,
     peel_ref,
     place_has_const_root,
 }
@@ -255,6 +254,9 @@ pub class TyperFrame {
     /// SemaContext::clause_bounds as the enclosing body had it, put back
     /// when this frame is popped.
     pub var outer_clauses: [*ConstraintExpr]
+    /// SemaContext::pack_loops as the enclosing body had it, put back when this
+    /// frame is popped: a body typed on demand stands in none of its loops.
+    pub var outer_loops: [*Type]
     fn TyperFrame(self) { }
 }
 
@@ -300,6 +302,9 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         var clauses: [*ConstraintExpr] = self.dyn()->tu.enter_body(unwrap!(f))
 
         fr.outer_clauses = clauses
+        var loops: *[*Type] = &self.dyn()->sc->pack_loops
+        fr.outer_loops = (*loops).copy()
+        *loops         = []
         var *yields?               = fr.yield_elem
         var frames:  *[TyperFrame] = &self.dyn()->frames
         frames->push(fr)
@@ -355,6 +360,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                 var same: *[*Type] = &self.dyn()->sc->same_types
                 // The frame is popped below: what it saved is handed back, not copied.
                 *same = std::move(fr->outer_same)
+                var loops: *[*Type] = &self.dyn()->sc->pack_loops
+                *loops = std::move(fr->outer_loops)
                 self.dyn()->tu.leave_body(std::move(fr->outer_clauses))
             }
 
@@ -4503,8 +4510,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         // `for x in xs` over a type pack: one copy of the body per element,
         // each with its own type, so `x` is typed as the pack (dependent,
         // like any generic body) and C++ unrolls it (EmitIR::_pack_for).
-        var pk: *ParamDecl? = self._type_pack_ref(n->iterable)
-        if pk != &null && !n->is_eval {
+        var pk: *ParamDecl? = self.dyn()->tu.type_pack_ref(n->iterable)
+        if pk != &null {
             n->iter_kind = Statements::IterKind::Pack
             n->iter_elem = canon_unqual(unwrap!(pk->type_)->canonical)
             elem = n->iter_elem
@@ -4571,7 +4578,14 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         self.dyn()->flow.still_bound(n->iterable)
         var head = null_env_copy(self.dyn()->flow.env)
         if !is_null_addr(n->body) {
+            if n->iter_kind == Statements::IterKind::Pack {
+                self.dyn()->sc->pack_loops.push(unwrap!(n->iter_elem))
+            }
+
             self.dyn()->dispatch_stmt(n->body)
+            if n->iter_kind == Statements::IterKind::Pack {
+                self.dyn()->sc->pack_loops.pop()
+            }
         }
 
         self.dyn()->flow.env = self.dyn()->flow.loop_leave(&head)
@@ -5511,20 +5525,6 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         if b->decl != &null {
             unwrap!(b->decl)->poison()
         }
-    }
-
-    /// `e` names a type pack parameter (`xs` of `...xs: T`), or null.
-    priv fn _type_pack_ref(self, e: *Expr?) -> *ParamDecl? {
-        var u: *Expr? = self.dyn()->tu.strip_parens(e)
-        if u == &null || !isa<NamedIdentExpr>(u) {
-            return &null
-        }
-
-        var *p? = dyn_cast_if_present<ParamDecl>(
-            cast<NamedIdentExpr>(u)->resolved_decl,
-        )
-
-        return if (param_is_type_pack(p)) => (p) else => &null
     }
 
     /// `(a, b) = e` needs a tuple `e` with a part for each place: SC028E

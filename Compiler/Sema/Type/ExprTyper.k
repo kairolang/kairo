@@ -482,17 +482,18 @@ pub class ExprTyper
     pub var n_errored: usize = 0
 
     fn ExprTyper(self, sc: *SemaContext) {
-        self.sc            = sc
-        self.tu            = TypeUtil(sc)
-        self.conv          = Conversion(sc)
-        self.ovl           = OverloadResolution(sc, &self.conv)
-        self.ml            = MemberLookup(sc)
-        self.cb            = ChainBinding(sc)
-        self._scratch_ded  = Deduction(sc, &self.conv)
-        self.flow          = NullnessFlow(sc, &self.tu, &self.ml)
-        self.discr_enum    = &null
-        self.variant_head  = &null
-        self.null_compared = &null
+        self.sc             = sc
+        self.tu             = TypeUtil(sc)
+        self.conv           = Conversion(sc)
+        self.ovl            = OverloadResolution(sc, &self.conv)
+        self.ovl.eval_conds = &self.eval_conds
+        self.ml             = MemberLookup(sc)
+        self.cb             = ChainBinding(sc)
+        self._scratch_ded   = Deduction(sc, &self.conv)
+        self.flow           = NullnessFlow(sc, &self.tu, &self.ml)
+        self.discr_enum     = &null
+        self.variant_head   = &null
+        self.null_compared  = &null
     }
 
     /// `root` is about to be typed into a slot declared `written` (as
@@ -1259,20 +1260,23 @@ pub class ExprTyper
                     return unwrap!(gp->value_type)->canonical
                 }
 
-                if gp->is_const_param || gp->is_pack || gp->owner == &null {
+                if gp->is_const_param || gp->owner == &null {
                     self.mark_unknown(n)
                     return &null
                 }
 
-                self.note_type_expr(
-                    n,
-                    self.sc->types->generic_param(
-                        NameLookup::representative(gp->owner),
-                        gp->index,
-                        false,
-                    ),
+                var *gt? = self.sc->types->generic_param(
+                    NameLookup::representative(gp->owner),
+                    gp->index,
+                    gp->is_pack,
                 )
 
+                if gp->is_pack && !self.sc->in_pack_loop(gt) {
+                    self.mark_unknown(n)
+                    return &null
+                }
+
+                self.note_type_expr(n, gt)
                 return &null
             } case DeclKind::ModuleDecl {
                 // A module used as a value is the typer's own (still open)

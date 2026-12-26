@@ -555,9 +555,14 @@ pub class Substitution {
         var gps   = self.tu.generic_params_of(pat)
         for var i: usize = 0; i < args.size(); ++i {
             if i < gps.size() && !is_null_addr(gps[i]) && gps[i]->is_pack {
-                self.open_pack(pat, gps[i]->index)
-                for var k: usize = i; k < args.size(); ++k {
-                    self.push_pack(pat, gps[i]->index, args[k])
+                // A record reached twice (a receiver, then its method's own
+                // class) keeps the elements of the first, as bind() does.
+                var held: [*Type]
+                if !self.pack_elems(pat, gps[i]->index, &held) || held.size() == 0 {
+                    self.open_pack(pat, gps[i]->index)
+                    for var k: usize = i; k < args.size(); ++k {
+                        self.push_pack(pat, gps[i]->index, args[k])
+                    }
                 }
 
                 break
@@ -944,9 +949,10 @@ pub class Substitution {
                     }
 
                     // `R<i32, E...>`: a pack argument is its expansion, so a
-                    // bound pack splices its elements in, none included.
+                    // bound pack splices its elements in, none included. Which
+                    // element a loop's `Seq<T>` holds nothing here says.
                     var *pg? = dyn_cast<GenericParamType>(r->args[i])
-                    if pg != &null && pg->is_pack {
+                    if pg != &null && pg->is_pack && pg->element_of == &null {
                         var els: [*Type]
                         if !self.pack_elems(pg->owner, pg->param_index, &els) {
                             return &null
@@ -2331,7 +2337,7 @@ pub class Substitution {
                 continue
             }
 
-            if self._iface_reaches(canon_unqual(e->base->canonical), want, 0) {
+            if self.iface_reaches(canon_unqual(e->base->canonical), want, 0) {
                 return true
             }
         }
@@ -2340,7 +2346,7 @@ pub class Substitution {
     }
 
     /// Interface type `t` is `want` or derives it.
-    priv fn _iface_reaches(self, t: *Type?, want: *Decl?, depth: u32) -> bool {
+    fn iface_reaches(self, t: *Type?, want: *Decl?, depth: u32) -> bool {
         if depth > 32 {
             return false
         }
@@ -2368,7 +2374,7 @@ pub class Substitution {
                 continue
             }
 
-            if self._iface_reaches(
+            if self.iface_reaches(
                 canon_unqual(e->base->canonical),
                 want,
                 depth + 1,
@@ -3419,7 +3425,7 @@ pub class Substitution {
             return
         }
 
-        self.add_default_runs(self._field_through(of, unwrap!(f)), out, depth + 1)
+        self.add_default_runs(self.field_through(of, unwrap!(f)), out, depth + 1)
     }
 
     /// `f` is an instance field with no initializer of any kind, which the

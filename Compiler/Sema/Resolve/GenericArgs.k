@@ -444,6 +444,7 @@ pub class GenericArgs {
     static fn is_own_param(t: *Type?, rep: *Decl?, i: usize) -> bool {
         var *g? = dyn_cast_if_present<GenericParamType>(canon_unqual(t))
         return g != &null
+            && g->element_of == &null
             && g->param_index == i as u32
             && NameLookup::representative(g->owner) == NameLookup::representative(
                 rep,
@@ -688,7 +689,13 @@ pub class GenericArgs {
             }
 
             if target == pack_index {
-                pack_args.push(cty)
+                pack_args.push(
+                    if (!is_null_addr(a->ty) && cty == a->ty->canonical) => (self.sc->pack_argument(
+                        a->ty,
+                    ))
+                    else => cty,
+                )
+
                 continue
             }
 

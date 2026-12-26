@@ -533,8 +533,10 @@ config.substitutions.append(
         _sh(os.path.join(config.test_source_root, "overlay_builtins.py")),
         _sh(os.path.normpath(os.path.join(config.test_source_root, "..", "Lib"))))))
 # SC388W (naming conventions) is off suite-wide: tests spell names freely.
-# The tests of the warning turn it back on with `-W SC388`, which lifts -A.
-_kairo_naming = " -A SC388"
+# SC514W (a loop over a type pack not marked `eval`) is off too: the plain form
+# is accepted for one release, and tests that write it assert it still works.
+# The tests of a warning turn it back on with `-W SC388`, which lifts -A.
+_kairo_naming = " -A SC388 -A SC514"
 config.substitutions.append(("%kairo_overlay", _sh(kairo_bin) + " --error-format=basic" + _kairo_naming + _kairo_threads + _kairo_cpu + _clang_roots(with_builtins=False)))
 config.substitutions.append(("%kairo", _sh(kairo_bin) + " --error-format=basic" + _kairo_naming + _kairo_threads + _kairo_cpu + kairo_roots))
 
