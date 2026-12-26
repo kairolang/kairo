@@ -28,6 +28,15 @@ defaults to $KAIRO_DOCS_DIR, else a kairo-docs checkout beside this repository.
 A generated page that no source makes any more stops the run before anything is written;
 `--delete-pages` deletes it instead.
 
+Every anchor and page of a published release keeps a target. `<docs>/scripts/library-anchors.json` lists them
+(`--record-anchors` adds the releases under `<docs>/versions`): each anchor's declaration and the last release that
+had it. An anchor whose declaration is elsewhere on the page stays on it, one whose declaration is on another page
+is a line that links there, and a public declaration that no page lists is a line under "Other public names". One
+with no public declaration is a line under "Earlier names" and needs a `use` field in its row (what to write
+instead, or empty); without it the run stops and writes nothing. `moved_pages` names the page that holds the
+anchors of a page that no source makes. A heading that would take the anchor of another declaration gets a word
+after its name.
+
 With a register in the docs checkout (`<docs>/scripts/library-pages.json`) the pages take the numbered
 form: an identification block and a status line, then numbered clauses from the scope to the change
 record. The register holds what no library source states:
@@ -52,6 +61,8 @@ Rules beyond the style guide:
   * `extend <primitive> impl I` blocks (3 or more for one `I`) are rendered as
     one table instead of one section each.
   * enum cases on the same line as the enum header are part of its signature.
+  * a type and its `extend` blocks are one section: an `impl` block is an "Implements" line there. On a
+    page with two or more types the one with the most public methods comes first, and its contents row names them.
   * a few `priv` items users meet through syntax (INCLUDE_PRIVATE) are shown.
   * in sys, `//@` generator lines between a `///` block and its item do not detach the
     doc; an attribute name ends where its token does (`@move` before a `pub fn` on the
@@ -321,6 +332,7 @@ class Item:
         self.name = ""
         self.sig = ""
         self.attrs = []
+        self.internal = False   # public in the source, on no page
         self.doc = None
         self.pub = False
         self.line = 0
@@ -557,7 +569,8 @@ class Parser:
             item.name = self.name_of(kind, toks[name_start:he])
             if kind == "extend":
                 txt = join_toks(toks[name_start:he], self.src)
-                m = re.search(r"\bimpl\b", txt)
+                # an `impl` clause stands before `requires`; one inside the `requires` clause is a condition
+                m = re.search(r"\bimpl\b", re.split(r"\brequires\b", txt, maxsplit=1)[0])
                 item.target = (txt[:m.start()] if m else txt).strip()
                 item.impl = txt[m.end():].strip() if m else ""
                 item.name = item.target
@@ -576,7 +589,7 @@ class Parser:
                 item.pub = True
             # one trailing underscore marks a member as public only so the library and the compiler can reach it
             if parent is not None and item.name.endswith("_") and not item.name.endswith("__"):
-                item.pub = False
+                item.pub, item.internal = False, True
             if kind == "extend" and item.impl:
                 if item.doc is None and run_doc is not None:
                     item.doc, item.inherited = run_doc, True
@@ -1158,6 +1171,7 @@ class Entry:
     def __init__(self, kind, level, text, item=None, body=""):
         self.kind, self.level, self.text, self.item, self.body = kind, level, text, item, body
         self.slug = ""
+        self.summary = ""
 
 
 def heading_name(it):
@@ -1182,17 +1196,21 @@ def lines_entry(items, level, title):
 
 def assign_slugs(entries):
     """Anchors in page order, and the list of a `lines` entry: one signature per line, under the anchor of its name."""
-    seen = {}
+    seen, published = {}, {}    # `published` numbers the headings under the names they were linked by
     for e in entries:
         e.slug = slug(e.text, seen)
+        old = slug((published_names(e.item) or [e.text])[0], published)
+        e.old = list(dict.fromkeys([e.slug, old]))
         if e.kind != "lines":
             continue
         rows = []
         for line in e.lines:
             it = line[0]
             line[1] = slug(heading_name(it), seen)
+            old = slug((published_names(it) or [heading_name(it)])[0], published)
+            spans_ = " ".join('<span id="%s" />' % i for i in dict.fromkeys([line[1], old]))
             sig = " ".join([a for a in it.attrs if not a.startswith("@unavailable(")] + [it.sig])
-            rows.append('- <span id="%s" /> `%s`%s' % (line[1], " ".join(sig.split()), " " + it.avail if it.avail else ""))
+            rows.append('- %s `%s`%s' % (spans_, " ".join(sig.split()), " " + it.avail if it.avail else ""))
         e.body = "\n".join(rows)
 
 
@@ -1309,22 +1327,203 @@ def emit_front(title, desc, sources, order):
                       (GENERATED_MARK, ", ".join(sources)), ""])
 
 
-def emit_page(title, desc, sources, intro, entries, order):
+def emit_page(title, desc, sources, intro, entries, order, reserved=None):
     L = [emit_front(title, desc, sources, order)]
     if intro:
         L += [intro, ""]
-    L += emit_body(entries)
+    L += emit_body(entries, reserved)
     return "\n".join(L).rstrip("\n") + "\n"
 
 
-def emit_body(entries):
+TYPE_KINDS = {"class", "struct", "enum", "interface", "union"}
+
+
+def type_blocks(entries):
+    """(head, rest) runs: a top-level entry and the deeper entries under it. A section heading stands alone."""
+    out = []
+    for e in entries:
+        if out and out[-1][0].kind != "section" and e.level > out[-1][0].level:
+            out[-1][1].append(e)
+        else:
+            out.append((e, []))
+    return out
+
+
+def published_names(it):
+    """Headings a member of this `extend` block has been linked under besides `heading_name`: the block's name cut
+    at an `impl` of its `requires` clause."""
+    p = it.parent if it is not None else None
+    if p is None or p.kind != "extend" or " requires " not in p.target:
+        return []
+    cut = re.split(r"\s+impl\b", p.target, maxsplit=1)
+    return ["%s.%s" % (cut[0], it.name)] if len(cut) > 1 else []
+
+
+def base_name(item):
+    if item.kind != "extend":
+        return item.name
+    m = re.match(r"[A-Za-z_]\w*(?:::\w+)*", item.target)
+    return m.group(0) if m else item.target
+
+
+def split_requires(text):
+    head, _, req = text.partition(" requires ")
+    return head.strip(), req.strip()
+
+
+def method_names(items):
+    out = []
+    for it in items:
+        out += [c.name for c in it.children if c.pub and c.kind == "fn" and c.name not in (base_name(it), "op finally")]
+    return list(OrderedDict.fromkeys(out))
+
+
+def spans(ids):
+    return " ".join('<span id="%s" />' % i for i in ids)
+
+
+def merge_type(name, parts):
+    """One section for a type and its `extend` blocks: the `impl` blocks become "Implements" lines, the members
+    stay as they are, and the anchor each block's own heading would have is an explicit one."""
+    head = next((h for h, _ in parts if h.item.kind != "extend"), None)
+    body, members, lists, impls, notes = [], [], OrderedDict(), [], []
+    if head is None:
+        head = Entry("item", parts[0][0].level, name, None)
+        head.old = []
+    else:
+        head.old = [head.slug]
+        if head.body:
+            body.append(head.body)
+    for e, rest in parts:
+        it = e.item
+        clause = ""
+        if e is not head and it.kind != "extend":
+            body.append(spans([e.slug]) + "\n\n" + e.body)   # a second declaration of the name
+        elif it.kind == "extend":
+            implements = bool(it.impl)
+            iface, clause = split_requires(it.impl if implements else it.target)
+            if implements:
+                own = render_doc(it.doc) if it.doc and not it.inherited else ""
+                own = "\n\n".join(x for x in (own, it.avail) if x)
+                names = [c.name for c in it.children if c.name and not (c.name.endswith("_") and not c.name.endswith("__"))]
+                text = "`%s`" % iface + (" (%s)" % ", ".join("`%s`" % n for n in names) if names else "")
+                impls.append((e.slug, text, clause, own))
+            else:
+                notes.append(spans([e.slug]) + "\n\n" + e.body)   # a plain `extend` keeps its signature
+        for r in rest:
+            if r.kind == "lines":
+                lists.setdefault(clause, []).append(r)
+            else:
+                members.append(r)
+    plain = [x for x in impls if not x[2] and not x[3]]
+    if plain:
+        body.append(spans([x[0] for x in plain]) + "\n\nImplements %s." % ", ".join(x[1] for x in plain))
+    for old, text, clause, own in impls:
+        if clause or own:
+            line = "Implements %s%s." % (text, ", requires `%s`" % clause if clause else "")
+            body.append("\n\n".join(x for x in (spans([old]), line, own) if x))
+    body += notes
+    head.body = "\n\n".join(body)
+    out = [head] + members
+    for clause, ls in lists.items():
+        e = Entry("lines", min(head.level + 1, 4),
+                  "Other members of `%s`" % (name + (" requires " + clause if clause else "")))
+        e.lines = [x for l in ls for x in l.lines]
+        e.body = "\n".join(l.body for l in ls)
+        e.old = [l.slug for l in ls]
+        out.append(e)
+    return out
+
+
+def published_order(entries, reserved):
+    """Overloads have one heading text, so their ids are positional: each goes where its published id is."""
+    out, places, seen, ids, above = list(entries), OrderedDict(), {}, [], {}
+    for n, e in enumerate(out):
+        ids.append(slug(e.text, seen))
+        above[e.level] = n
+        if e.kind == "item" and e.item and (n + 1 == len(out) or out[n + 1].level <= e.level):
+            # within one section or type only: an entry never leaves the declarations it stands among
+            parent = next((above[k] for k in range(e.level - 1, 1, -1) if k in above), -1)
+            places.setdefault((parent, e.level, e.text), []).append(n)
+    for at in places.values():
+        if len(at) < 2:
+            continue
+        left, picked = [out[n] for n in at], []
+        for n in at:
+            sig = reserved.get(ids[n], {}).get("sig", "")
+            picked.append(next((e for e in left if sig and overload(e.item.sig) == sig), None))
+            if picked[-1]:
+                left.remove(picked[-1])
+        for n, e in zip(at, picked):
+            out[n] = e or left.pop(0)
+    return out
+
+
+def regroup(entries, reserved=None):
+    """The page layout from the entries of one heading per declaration, whose slugs are already assigned: one
+    section for each type, the type with the most public methods first. Those slugs are published link targets, so
+    each stays on the page."""
+    blocks, groups, section = [], {}, ""
+    for head, rest in type_blocks(entries):
+        it = head.item
+        if head.kind == "section":
+            section = head.text
+        if head.kind != "item" or it.kind not in TYPE_KINDS | {"extend"}:
+            blocks.append((None, [(head, rest)]))
+            continue
+        key = (section if it.section else "", base_name(it))
+        if key not in groups:
+            groups[key] = []
+            blocks.append((key, groups[key]))
+        groups[key].append((head, rest))
+    top, most = None, 0
+    for key, parts in blocks:
+        n = len(method_names([h.item for h, _ in parts])) if key and not key[0] else 0
+        if n > most:
+            top, most = key, n
+    blocks.sort(key=lambda b: top is None or b[0] != top)
+    out = []
+    for key, parts in blocks:
+        if key is None:
+            out += [parts[0][0]] + parts[0][1]
+            continue
+        merged = merge_type(key[1], parts)
+        names = method_names([h.item for h, _ in parts])
+        if names and (key == top and len(groups) > 1 or not (merged[0].item and merged[0].item.doc)):
+            merged[0].summary = ", ".join("`%s`" % n.replace("|", "\\|") for n in names)
+        out += merged
+    out = published_order(out, reserved or {})
+    seen = {}
+    for e in out:
+        e.old = getattr(e, "old", [e.slug])
+        e.suffix = ""
+        name = e.item.name if e.item and e.item.kind != "extend" else ""
+        meant = (reserved or {}).get(slug(e.text, dict(seen)), {}).get("name", "")
+        if name and meant and not meant.startswith("extend ") and \
+                not same_declaration(meant, declared(heading_name(e.item))):
+            # a published anchor of another declaration would become this heading's id
+            e.suffix = " (%s)" % ("function" if e.item.kind == "fn" else "declaration")
+        e.slug = slug(e.text + e.suffix, seen)
+    # A slug that a heading of this layout takes is left to the heading: an explicit anchor before it in the page
+    # would take the contents links with it.
+    taken = {e.slug for e in out}
+    for e in out:
+        e.anchors = [a for a in e.old if a not in taken]
+        e.body = re.sub(r'<span id="([^"]+)" />(?= <span|\n\n|$)', lambda m: "" if m[1] in taken else m[0], e.body).strip()
+    return out
+
+
+def emit_body(entries, reserved=None):
+    entries = regroup(entries, reserved)
     L = []
     tops = [e for e in entries if e.level == 2]
     if len(tops) > 1:
         L += ["## Contents", "", "| Name | Summary |", "| --- | --- |"]
         for e in tops:
-            sm = ""
-            if e.item is not None and e.item.doc:
+            sm = e.summary
+            if sm:
+                pass
+            elif e.item is not None and e.item.doc:
                 sm = summary_cell(e.item.doc)
             elif e.kind == "table":
                 sm = "How each primitive type implements the interface."
@@ -1341,7 +1540,9 @@ def emit_body(entries):
             L.append("| [%s](#%s) | %s |" % (nm, e.slug, sm))
         L.append("")
     for e in entries:
-        head = "#" * e.level + " " + ("`%s`" % e.text if e.kind == "item" else e.text)
+        head = "#" * e.level + " " + ("`%s`" % e.text if e.kind == "item" else e.text) + e.suffix
+        if e.anchors:
+            L += [spans(e.anchors), ""]
         L += [head, ""] + ([e.body, ""] if e.body else [])
     return L
 
@@ -1371,7 +1572,7 @@ def error_set_note(items):
 
 # Sentences of this script that the numbered form words differently.
 WORDING = [
-    ("\n## Contents\n", "\n## Declarations\n"),
+    ("\n## Contents\n", '\n<span id="contents" />\n\n## Declarations\n'),
     ("behind crash!", "behind `crash!`"),
     ("(CPUID, XGETBV,", "(`CPUID`, `XGETBV`,"),
     ("[std::mem]", "[`std::mem`]"),
@@ -1408,6 +1609,9 @@ def page_blocks(lines):
         m = re.match(r"(?:-|(\d+)\.)\s+(.*)$", s)
         after_list = joined and out[-1][0] == "list"
         if not s:
+            joined = False
+        elif re.fullmatch(r'(?:<span id="[^"]+" />\s*)+', s):
+            out.append(("span", s))
             joined = False
         elif s.startswith("```"):
             j = lines.index("```", i)
@@ -1481,20 +1685,28 @@ class NumberedPage:
         purpose, body = Clause("Purpose"), Clause("Syntax and meaning")
         stack, seen, index = [body], {}, False
         blocks = page_blocks([l for l in lines if l != self.mark])
+        pending = []   # explicit anchors, held until the block they stand before
         for kind, v in blocks:
+            if kind == "span":
+                pending.append((kind, v))
+                continue
             if kind == "heading":
                 level = len(v[0]) - 1
                 c = Clause(v[1])
                 c.anchors.append(slug(v[1], seen))
+                c.anchors += [i for _, x in pending for i in re.findall(r'id="([^"]+)"', x)]
+                pending = []
                 stack[level - 1].kids.append(c)
                 stack[level:] = [c]
             elif kind == "table" and not body.kids:   # an index page: its table of pages comes before any heading
                 index = True
                 body.kids.append(Clause("Pages", [("text", "The pages are:"), (kind, v)]))
             elif body.kids:
-                stack[-1].blocks.append((kind, v))
+                stack[-1].blocks += pending + [(kind, v)]
+                pending = []
             else:   # a sys page opens with its file header, which names the module first
                 purpose.blocks.append((kind, re.sub(r"^sys::\w+: (.)", lambda m: m[1].upper(), v) if kind == "text" else v))
+        stack[-1].blocks += pending
         if len(body.kids) == 1:   # a clause never has only one subclause
             kid = body.kids[0]
             of = " of " + kid.title if kid.title.startswith("`") else ""
@@ -1535,7 +1747,9 @@ class NumberedPage:
                 "\n".join([row(rows[0]), row(["---"] * len(rows[0]))] + [row(r) for r in rows[1:]])]
 
     def render(self, c):
-        out = ["%s %s %s" % ("#" * (c.number.count(".") + 2), c.number, c.title)]
+        # the anchors of the unnumbered form stay: they are published link targets
+        out = [spans(dict.fromkeys(c.anchors))] if c.anchors else []
+        out.append("%s %s %s" % ("#" * (c.number.count(".") + 2), c.number, c.title))
         label = None
         for kind, v in c.blocks:
             lead = LABELS.get(label, "") if label else ""
@@ -1548,6 +1762,8 @@ class NumberedPage:
                 out.append(lead + period(v) if lead else re.sub(r"^\|", r"\\|", v))
             elif kind == "code":
                 out.append("\n".join(v))
+            elif kind == "span":
+                out.append(v)
             elif kind == "list":
                 out += lettered(v)
             elif kind == "table" and v[0] == ["Name", "Summary"]:
@@ -1599,6 +1815,222 @@ def numbered_pages(texts, docs, register, backends):
         applies = " and ".join(t for b in on for t in reg["targets"][b]) if on else "all targets"
         out[path] = re.sub(r"\]\((/docs/library/[\w/-]*)#([\w-]+)\)", follow, p.text(row, reg["author"], release, applies))
     return out
+
+
+# ------------------------------------------------------- published anchors
+
+
+def declared(text):
+    """The declaration a heading or a signature names, as `Type.member` or `name`, without generics and clauses."""
+    text = " ".join(text.replace("`", "").split())
+    cut = lambda t: re.sub(r" (?:requires|impl|derives) .*?(?=\.(?:op [^.]*|\w+)$|$)", "",
+                           re.sub(r"<[^<>]*(?:<[^<>]*>)?[^<>]*>", "", t)).strip()
+    if text.startswith("extend"):
+        m = re.match(r"extend\s*(?:<[^>]*>)?\s*(.*)$", text)
+        return "extend " + cut(m.group(1))
+    m = re.search(r"\bop\s+[^\s(]+(?:\s*\[\])?", text)
+    if m and ("(" in text[m.end():] or m.end() == len(text)):
+        owner = cut(text[:m.start() - 1]) + "." if text[:m.start()].endswith(".") else ""
+        return owner + " ".join(m.group(0).split())
+    m = re.search(r"\b(?:fn|class|struct|enum|interface|union|type|var|const|eval|macro|static)\s+(?:<.*?>\s+)?"
+                  r"(?!fn\b|var\b|const\b)([A-Za-z_]\w*!?)", text)
+    if m:
+        return m.group(1)
+    head = cut(text)
+    return head if re.fullmatch(r"[A-Za-z_]\w*!?(\.[A-Za-z_].*)?", head) else (re.match(r"[A-Za-z_]\w*", head) or [""])[0]
+
+
+def same_declaration(a, b):
+    if a.startswith("extend ") or b.startswith("extend "):
+        return True
+    return a == b if "." in a and "." in b else a.split(".")[-1] == b.split(".")[-1]
+
+
+def overload(signature):
+    """What tells two declarations of one name apart: the signature without attributes, modifiers and spacing."""
+    return re.sub(r"@\w+(\([^)]*\))?|\b(pub|inline|static)\b|[\s,]", "", signature)
+
+
+def page_anchors(text):
+    """Every anchor of a page: its id to (declaration or "", line, whether a list line holds it, overload or "")."""
+    lines, out, seen, pending, owner, fence = text.split("\n"), OrderedDict(), {}, [], "", False
+
+    def fenced(start):
+        """The signature that a code block at `start` holds."""
+        end = next((k for k in range(start + 1, len(lines)) if lines[k].startswith("```")), start)
+        return " ".join(x for x in lines[start + 1:end] if not x.startswith("@"))
+    for n, line in enumerate(lines):
+        if line.lstrip().startswith("```"):
+            fence = not fence
+        if fence:
+            continue
+        m = re.match(r"(#{2,6}) (.*)$", line)
+        if m:
+            title = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", m.group(2)).replace("\\", "")
+            plain = title.replace("`", "")
+            at = next((k for k in range(n + 1, min(n + 4, len(lines))) if lines[k].startswith(("```", "#"))), n)
+            code = lines[at] if at > n else ""
+            named = title[1:].split("`")[0] if title.startswith("`") else plain
+            titled = title.startswith("`") or code.startswith("```") and ": " not in plain
+            name = declared(named) if titled else ""
+            owner = declared(plain[len("Other members of "):]) if plain.startswith("Other members of ") else ""
+            sig = overload(fenced(at)) if name and code.startswith("```") else ""
+            for i in [slug(plain, seen)] + pending:
+                out.setdefault(i, (name, n, False, sig))
+            pending = []
+            continue
+        ids = re.findall(r'<span id="([^"]+)"', line)
+        if not ids:
+            continue
+        sig = re.match(r"(?:- |[a-z]{1,2}\. ).*?`([^`]+)`", line)
+        if sig:
+            name = declared(sig.group(1))
+            if owner and "." not in name:
+                name = owner + "." + name
+            for i in ids:
+                out.setdefault(i, (name, n, True, overload(sig.group(1))))
+        else:
+            alone = re.fullmatch(r'(?:<span id="[^"]+" />\s*)+', line)
+            after = next((k for k in range(n + 1, len(lines)) if lines[k].strip()), n)
+            if alone and lines[after].startswith("#"):
+                pending += ids
+                continue
+            code = fenced(after) if alone and lines[after].startswith("```") else ""   # a second declaration
+            for i in ids:
+                out.setdefault(i, (declared(code), n, False, overload(code)))
+    return out
+
+
+def record_anchors(docs, path):
+    """Adds the anchors of every published release (`versions/X.Y.Z/library`) to the list; the newest release says
+    what an anchor means. Hand-written fields (`use`, `moved_pages`) stay."""
+    data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"moved_pages": {}, "pages": {}}
+    releases = sorted((p for p in (docs / "versions").iterdir() if (p / "library").is_dir()),
+                      key=lambda p: [int(x) for x in p.name.split(".")])
+    for release in releases:
+        for page in sorted((release / "library").rglob("*.mdx")):
+            rows = data["pages"].setdefault(page.relative_to(release / "library").with_suffix("").as_posix(), {})
+            for i, (name, _, _, sig) in page_anchors(page.read_text(encoding="utf-8")).items():
+                rows[i] = dict(rows.get(i, {}), name=name, sig=sig, last=release.name)
+    data["pages"] = {k: data["pages"][k] for k in sorted(data["pages"])}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    body = ",\n".join('  %s: {\n%s\n  }' % (json.dumps(p), ",\n".join(
+        "   %s: %s" % (json.dumps(i), json.dumps(r, sort_keys=True)) for i, r in rows.items()))
+        for p, rows in data["pages"].items())
+    path.write_text('{\n "moved_pages": %s,\n "pages": {\n%s\n }\n}\n'
+                    % (json.dumps(data["moved_pages"], sort_keys=True), body), encoding="utf-8")
+
+
+def public_signatures(files):
+    """Every `pub` declaration of the sources, listed on a page or not: its qualified name to its signature."""
+    out = {}
+
+    def walk(items, owner, implements=False):
+        for it in items:
+            if it.kind == "import" or not (it.pub or it.internal or implements):
+                continue
+            if it.kind == "extend":
+                name = declared("extend " + it.target)
+                out.setdefault(name, it.sig)
+                walk(it.children, name[len("extend "):] + ".", bool(it.impl))
+                continue
+            if it.name:
+                out.setdefault(owner + declared(it.name), it.sig)
+                walk(it.children, declared(it.name) + ".")
+    for f in files:
+        walk(f.items, "")
+    return out
+
+
+def keep_anchors(texts, published, public):
+    """Gives every published anchor a target on its page (or the page it moved to), writing into `texts`
+    (page key to text). Returns the counts by class and the anchors that have none."""
+    index = {}
+    for key, text in texts.items():
+        for i, (name, _, _, _) in page_anchors(text).items():
+            if name and not name.startswith("extend "):
+                index.setdefault(name, OrderedDict()).setdefault(key, i)
+    counts, lost, extra = OrderedDict((k, 0) for k in ("kept", "public", "moved", "earlier", "headings")), [], {}
+    url = lambda key, base="/docs/": base + "library/" + re.sub(r"(^|/)index$", "", key).rstrip("/") + \
+        ("" if key == "index" else "/")
+    for page, rows in published["pages"].items():
+        key = published["moved_pages"].get(page, page)
+        if key not in texts:
+            lost.append("page %s: not generated, and no entry in moved_pages" % page)
+            continue
+        anchors = page_anchors(texts[key])
+        out = extra.setdefault(key, {"public": [], "earlier": [], "headings": [], "ids": set()})
+        for i, row in rows.items():
+            if i in out["ids"]:   # a moved page had the same anchor
+                continue
+            name = row["name"]
+            here = anchors.get(i)
+            right = not here or not name or not here[0] or same_declaration(name, here[0])
+            bare, sig = name.split(".")[-1], row.get("sig", "")
+            exact = [a for a, v in anchors.items() if a != i and sig and v[3] == sig and v[0].split(".")[-1] == bare]
+            if here and right and (not sig or not here[3] or here[3] == sig or not exact):
+                counts["kept"] += 1
+                continue
+            span = '<span id="%s" />' % i
+            if here:   # the id landed on another declaration
+                rest = re.sub(r"(?m)^%s ?\n\n?|%s ?" % (span, span), "", texts[key])
+                if i in page_anchors(rest):   # a heading's own id
+                    if right:
+                        counts["kept"] += 1
+                    else:
+                        lost.append("%s#%s: the heading of `%s` takes the anchor of `%s`" % (page, i, here[0], name))
+                    continue
+                texts[key] = rest
+                anchors = page_anchors(texts[key])
+                exact = [a for a in exact if a in anchors]
+            found = exact or [a for a, v in anchors.items() if v[0] == name] or \
+                ([a for a, v in anchors.items() if v[0].split(".")[-1] == bare] if "." not in name else [])
+            if name.startswith("extend "):
+                found = [a for a, v in anchors.items() if v[0] == name[len("extend "):]]
+            if name and (exact or len(found) == 1 or found and "." in name):
+                _, at, listed, _ = anchors[found[0]]
+                lines = texts[key].split("\n")
+                if listed:
+                    lines[at] = re.sub(r"<span ", span + " <span ", lines[at], count=1)
+                else:
+                    lines[at:at] = [span, ""]
+                texts[key] = "\n".join(lines)
+                anchors = page_anchors(texts[key])
+                counts["public"] += 1
+                continue
+            out["ids"].add(i)
+            where = index.get(name, {})
+            owner, _, case = name.rpartition(".")
+            if not where and public.get(owner, "").startswith("enum ") and re.search(r"\b%s\b" % re.escape(case),
+                                                                                  public[owner]):
+                where = index.get(owner, {})   # a case that the enum's signature holds
+            if len(where) == 1:
+                to, a = next(iter(where.items()))
+                out["earlier"].append("- %s `%s`: on [%s](%s#%s)." % (span, name, to, url(to), a))
+                counts["moved"] += 1
+            elif name in public:
+                out["public"].append("- %s `%s`" % (span, " ".join(public[name].split())))
+                counts["public"] += 1
+            elif "use" in row:
+                out["earlier"].append("- %s `%s`: last in [kairo %s](%s#%s).%s" % (
+                    span, name, row["last"], url(page, "/docs/%s/" % row["last"]), i,
+                    " " + row["use"] if row["use"] else ""))
+                counts["earlier"] += 1
+            elif not name:
+                out["headings"].append(span)
+                counts["headings"] += 1
+            else:
+                lost.append('%s#%s: `%s` (kairo %s) has no public declaration: add "use" to its row'
+                            % (page, i, name, row["last"]))
+    for key, out in extra.items():
+        add = []
+        if out["public"]:
+            add += ["## Other public names", "", "\n".join(out["public"]), ""]
+        if out["earlier"] or out["headings"]:
+            add += [" ".join(out["headings"]), ""] if out["headings"] else []
+            add += ["## Earlier names", "", "\n".join(out["earlier"]), ""] if out["earlier"] else []
+        texts[key] = texts[key].rstrip("\n") + "\n\n" + "\n".join(add).rstrip("\n") + "\n"
+    return counts, lost
 
 
 # ------------------------------------------------------------------------ main
@@ -1655,7 +2087,7 @@ def os_area_rows(files):
     return rows
 
 
-def os_family_page(fam, files, order, links):
+def os_family_page(fam, files, order, links, reserved=None):
     rows = os_area_rows(files)
     blurb = OS_BLURBS.get(fam, OS_DEFAULT_BLURB % fam)
     ex = next(((r[1], r[4][0].name) for r in rows if r[4]), ("<area>", "<name>"))
@@ -1676,7 +2108,7 @@ def os_family_page(fam, files, order, links):
         entries += build_entries(pubs, links)
     assign_slugs(entries)
     out = [emit_front("os::" + fam, blurb, ["Lib/os/%s/" % fam], order)]
-    out += intro + emit_body(entries)
+    out += intro + emit_body(entries, reserved)
     out += ["## Source", "", "The full list of this family's names is [`Lib/os/%s/api.txt`](%s/%s/api.txt)." % (fam, OS_SRC_URL, fam)]
     return "\n".join(out).rstrip("\n") + "\n", blurb
 
@@ -1706,11 +2138,28 @@ def main():
                     help="the kairo-docs checkout (default: $KAIRO_DOCS_DIR, else the sibling of this repository)")
     ap.add_argument("--allow-undocumented", action="store_true")
     ap.add_argument("--delete-pages", action="store_true", help="delete the generated pages that no source makes any more")
+    ap.add_argument("--record-anchors", action="store_true",
+                    help="add the anchors of the published releases under <docs>/versions to "
+                         "<docs>/scripts/library-anchors.json, and write no page")
     a = ap.parse_args()
     lib = Path(a.lib)
     out_root = Path(a.docs) / "library"
+    anchor_list = Path(a.docs) / "scripts" / "library-anchors.json"
+    if a.record_anchors:
+        record_anchors(Path(a.docs), anchor_list)
+        return 0
+    published = json.loads(anchor_list.read_text(encoding="utf-8")) if anchor_list.exists() else \
+        {"moved_pages": {}, "pages": {}}
+    if not anchor_list.exists() and list(Path(a.docs).glob("versions/*/library")):
+        sys.exit("gen_lib_docs: nothing written: %s is missing: make it with --record-anchors" % anchor_list)
+    reserved = {}
+    for page, rows in published["pages"].items():
+        for i, row in rows.items():
+            if row["name"]:
+                reserved.setdefault(published["moved_pages"].get(page, page), {}).setdefault(i, row)
 
-    core_files = [f for f in read_lib(lib, "builtin", True) if f.rel not in CORE_EXCLUDE]
+    builtin_files = read_lib(lib, "builtin", True)
+    core_files = [f for f in builtin_files if f.rel not in CORE_EXCLUDE]
     std_files = read_lib(lib, "std", True)
     for f in std_files:
         sys_availability(f.items)
@@ -1768,7 +2217,7 @@ def main():
         links = {}
         for (sect, key), (pg, entries, order) in built.items():
             url = "/docs/library/%s/%s/" % (sect, key)
-            for e in entries:
+            for e in regroup(build_entries(pg["items"], {}), reserved.get("%s/%s" % (sect, key))):   # the anchors of the page as it is written
                 for item, anchor in ([(e.item, e.slug)] if e.item else getattr(e, "lines", [])):
                     if item.parent is None and item.kind != "extend" and item.name not in links:
                         links[item.name] = "%s#%s" % (url, anchor)
@@ -1784,8 +2233,11 @@ def main():
             title, blurb = CORE_AREAS[key]
             srcs = ["Lib/builtin/" + r for r in pg["files"]]
             desc = blurb
+            if key == "ranges-ordering":
+                blurb += " The `Ordering` enum is on [Core interfaces](/docs/library/core/interfaces/)."
+                desc = CORE_AREAS[key][1]
             intro = blurb + "\n\n" + CORE_IMPORTS.get(key, "Every file sees the names of this page without an import.")
-            core_rows.append((title, key, blurb))
+            core_rows.append((title, key, desc))
         else:
             f = pg["banners"][0]
             title = "std::" + f.rel[:-2].replace("/", "::")
@@ -1793,7 +2245,8 @@ def main():
             desc = STD_BLURBS.get(key, title)
             intro = desc + "\n\n" + import_note("std", f.rel[:-2].replace("/", "::"), pg["items"])
             std_rows.append((title, key, desc))
-        texts[out_root / sect / (key + ".mdx")] = emit_page(title, desc, srcs, intro, entries, order)
+        texts[out_root / sect / (key + ".mdx")] = emit_page(title, desc, srcs, intro, entries, order,
+                                                            reserved.get("%s/%s" % (sect, key)))
 
     def index_page(title, desc, rows, base, order, intro, extra=""):
         L = ["---", "title: %s" % yq(title), "description: %s" % yq(desc), "sidebarLabel: %s" % yq(title),
@@ -1828,7 +2281,7 @@ def main():
         "Nothing in it is implicit: write `import std::io` and call `io::println`.", root_extra)
     os_rows, links = [], {}
     for order, (fam, files) in enumerate(os_families(os_files).items(), 1):
-        text, blurb = os_family_page(fam, files, order, links)
+        text, blurb = os_family_page(fam, files, order, links, reserved.get("os/" + fam))
         texts[out_root / "os" / (fam + ".mdx")] = text
         os_rows.append(("os::" + fam, fam, blurb))
     if os_rows:
@@ -1851,7 +2304,7 @@ def main():
         entries = build_entries(items, {})
         texts[out_root / "sys" / (module + ".mdx")] = emit_page(
             "sys::" + module, blurb, ["Lib/sys/" + f.rel + (".in" if f.template else "")],
-            "\n\n".join(x for x in intro if x), entries, order)
+            "\n\n".join(x for x in intro if x), entries, order, reserved.get("sys/" + module))
         sys_rows.append(("sys::" + module, module, blurb))
         if len(sys_tiers.targets(module)) < len(sys_tiers.backends):
             sys_backends["sys/" + module] = sys_tiers.targets(module)
@@ -1881,9 +2334,24 @@ def main():
         sys.exit("gen_lib_docs: nothing written: public declarations on no page and not in LEFT_OUT:\n    "
                  + "\n    ".join(missing))
 
+    by_key = OrderedDict((p.relative_to(out_root).with_suffix("").as_posix(), t) for p, t in texts.items())
+    counts, lost = keep_anchors(by_key, published, public_signatures(builtin_files + std_files + os_files + sys_files))
+    texts = OrderedDict((out_root / (k + ".mdx"), t) for k, t in by_key.items())
+
     register = Path(a.docs) / "scripts" / "library-pages.json"
     if register.exists():
         texts = numbered_pages(texts, Path(a.docs), register, sys_backends)
+
+    for page, rows in published["pages"].items():
+        path = out_root / (published["moved_pages"].get(page, page) + ".mdx")
+        if path in texts:
+            have = page_anchors(texts[path])
+            lost += ["%s#%s: not on the written page" % (page, i) for i in rows if i not in have]
+    if lost:
+        sys.exit("gen_lib_docs: nothing written: published anchors or pages without a target:\n    "
+                 + "\n    ".join(dict.fromkeys(lost)))
+    if published["pages"]:
+        print("published anchors: " + ", ".join("%s %d" % kv for kv in counts.items()))
 
     # A page nothing makes is more often a declaration the extractor missed than a removed module.
     gone = [p for d in ("core", "std", "os", "sys") for p in sorted((out_root / d).glob("*.mdx"))
