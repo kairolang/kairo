@@ -138,6 +138,24 @@ static inline char *kairo_rt_mi_realpath(const char *fname, char *resolved) {
 #define MI_MINGW_UCRT64 1
 #endif
 
+/* WASI: mimalloc's clock stands still. The heap reads it to time the return of
+ * free pages to the OS, and a wasm memory never shrinks. Reading it is a call
+ * to the host, which traps in a component's cabi_realloc, where the host takes
+ * memory from this heap for the bytes of a read. */
+#if defined(__wasi__)
+#if !defined(_DEFAULT_SOURCE)
+#define _DEFAULT_SOURCE /* as src/static.c, for clock_gettime under -std=c11 */
+#endif
+#include <time.h>
+static inline int kairo_rt_mi_clock_gettime(clockid_t id, struct timespec *ts) {
+    (void)id;
+    ts->tv_sec  = 0;
+    ts->tv_nsec = 0;
+    return 0;
+}
+#define clock_gettime(id, ts) kairo_rt_mi_clock_gettime(id, ts)
+#endif
+
 /* i686: the misaligned 64-bit statistics atomics (see __atomic_load below)
  * are expected; their warning is not actionable here. */
 #if defined(__clang__)
@@ -287,7 +305,7 @@ void *KRT_SZ(_Zna, St11align_val_tRKSt9nothrow_t)(size_t n, size_t al, kairo_rt_
 #endif
 
 #if defined(__wasi__)
-#include <time.h>
+#undef clock_gettime
 /* Wall time stands in for process time: WASI has no process clock. Weak, so
  * -lwasi-emulated-process-clocks wins when a program links it. */
 __attribute__((weak)) clock_t clock(void) {

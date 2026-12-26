@@ -107,7 +107,30 @@ pub class Handle {
         return Handle(raw)
     }
 
-    /// The object's number, still owned by this handle.
+    /// The object's number, still owned by this handle. The calls that work on
+    /// an open object, `handle::read` and `handle::write` among them, take the
+    /// number: they borrow the object and never close it. Do not keep the
+    /// number after the handle is dropped.
+    ///
+    /// \example
+    /// ```kairo
+    /// import std::io::println
+    /// import sys::error::*
+    /// import sys::fs
+    /// import sys::handle
+    /// import sys::os_str::OsStr
+    ///
+    /// fn main() {
+    ///     try {
+    ///         var file = fs::open(OsStr::of("notes.txt"), fs::OpenOptions { read: true })
+    ///         var head: [u8; 16]
+    ///         var n = handle::read(file.raw(), &head)   // file stays open and stays the owner
+    ///         println(f"{n} bytes")
+    ///     } catch {
+    ///         println("cannot read notes.txt")
+    ///     }
+    /// }   // file closes here
+    /// ```
     pub inline fn raw(const self) -> RawHandle {
         return self._raw
     }

@@ -208,9 +208,10 @@ priv inline fn range_to_end(const r: RangeTo<usize>, len: usize) -> usize {
 
 /// The elements of a slice by pointer, from either end.
 /// `p` moved `n` elements of T forward (or back). A zero-sized T has
-/// stride 0, so it moves a byte per element instead: a pair of iterator
-/// pointers then still counts the elements between them, and nothing is
-/// ever read at a zero-sized element's address.
+/// stride 0, so it moves a byte per element instead: the bytes between an
+/// iterator's two pointers then still count the elements left. Every element
+/// has the slice's address, so the first pointer stays there and elements
+/// leave from the second; nothing is read at either.
 priv inline fn <T> iter_step(p: unsafe *const T, n: usize, back: bool) -> unsafe *const T {
     unsafe {
         if sizeof T != 0 {
@@ -233,6 +234,7 @@ priv inline fn <T> iter_width() -> usize {
 /// into storage sized once.
 pub class <T> SliceIter {
     // Invariant: `[lo, hi)` are live elements; `lo == hi` when none is left.
+    // A zero-sized T has `lo` at the slice's address and `hi - lo` elements.
     priv var lo: unsafe *const T
     priv var hi: unsafe *const T
 
@@ -266,6 +268,11 @@ pub class <T> SliceIter {
     /// Keeps the last `n` of the elements left, or all of them when there
     /// are fewer.
     pub inline fn keep_last(self, n: usize) {
+        if sizeof T == 0 {
+            self.keep_first(n)
+            return
+        }
+
         unsafe {
             if self.left_() > n {
                 self.lo = iter_step<T>(self.hi, n, true)
@@ -312,6 +319,10 @@ pub class <T> SliceIter {
 extend <T> SliceIter<T> impl DoubleEnded {
     type Item = *const T
     inline fn next(self) -> (*const T)? {
+        if sizeof T == 0 {
+            return self.next_back()
+        }
+
         unsafe {
             if self.lo == self.hi {
                 return null
@@ -330,7 +341,7 @@ extend <T> SliceIter<T> impl DoubleEnded {
             }
 
             self.hi = iter_step<T>(self.hi, 1, true)
-            return self.hi as *const T
+            return (if sizeof T == 0 => self.lo else => self.hi) as *const T
         }
     }
 }
@@ -379,6 +390,11 @@ pub class <T> SliceIterMut {
     /// Keeps the last `n` of the elements left, or all of them when there
     /// are fewer.
     pub inline fn keep_last(self, n: usize) {
+        if sizeof T == 0 {
+            self.keep_first(n)
+            return
+        }
+
         unsafe {
             if self.left_() > n {
                 self.lo = iter_step<T>(self.hi as unsafe *const T, n, true) as unsafe *T
@@ -414,6 +430,10 @@ pub class <T> SliceIterMut {
 extend <T> SliceIterMut<T> impl DoubleEnded {
     type Item = *T
     inline fn next(self) -> (*T)? {
+        if sizeof T == 0 {
+            return self.next_back()
+        }
+
         unsafe {
             if self.lo == self.hi {
                 return null
@@ -432,7 +452,7 @@ extend <T> SliceIterMut<T> impl DoubleEnded {
             }
 
             self.hi = iter_step<T>(self.hi as unsafe *const T, 1, true) as unsafe *T
-            return self.hi as *T
+            return (if sizeof T == 0 => self.lo else => self.hi) as *T
         }
     }
 }
