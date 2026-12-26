@@ -160,7 +160,7 @@ import Sema::SemaContext::{
 import Sema::Type::ArgumentDeduction::Deduction
 import Sema::Type::ArrayConvert::to_array_name
 import Sema::Type::AtomicMethod::{
-    atomic_method_of,
+    atomic_method,
     atomic_object,
 }
 import Sema::Type::Substitution::Substitution
@@ -1145,6 +1145,28 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         return r
     }
 
+    /// The type whose method `st` names after a value of type `t`, an atomic or
+    /// a pointer to one: its TypeUtil::atomic_view, with the methods of that
+    /// name in `out`. Null when `st` names anything else.
+    fn atomic_step(self, st: *ChainExpr::Step, t: *Type?, out: *[*Decl]) -> *Type? {
+        var *on? = atomic_object(st, t)
+        if on == &null || st->name == &null || unwrap!(st->name)->is_poisoned() {
+            return &null
+        }
+
+        var imm    = self.sc->ctx->get_ident_imm(unwrap!(st->name)->name)
+        var tu     = TypeUtil(self.sc)
+        var *view? = tu.atomic_view(on)
+        if imm == u32::MAX
+            || view == &null
+            || !self.ml.lookup(view, DeclName::ident(imm), out)
+            || atomic_method(&tu, (*out)[0]) == PreambleHelper::None {
+            return &null
+        }
+
+        return view
+    }
+
     /// Anchor for a value of canonical type `canonical`. `d` is optional and
     /// only feeds diagnostics ("declared here").
     fn anchor_for_value(self, d: *Decl?, canonical: *Type) -> Anchor {
@@ -1409,15 +1431,19 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return r
         }
 
-        // An atomic's own method, before any member of its T of that name: it
-        // has no declaration to bind, so MemberTyping types the step.
-        if atomic_method_of(self.sc->ctx, st, a.ty) != PreambleHelper::None {
-            self._record(loc, MemberOutcome::NeedsInference, &null, 0, a.decl)
-            self.n_inference += 1
-            var r = Anchor()
-            r.kind = AnchorKind::NeedsInference
-            r.decl = a.decl
-            return r
+        // An atomic's own method, before any member of its T of that name, and
+        // before a nullable T is tested: it reads no value here.
+        var amethods: [*Decl]
+        var *av?              = self.atomic_step(st, a.ty, &amethods)
+        if av != &null {
+            return self._commit(
+                st,
+                loc,
+                &amethods,
+                TypeUtil(self.sc).record_decl(av),
+                &null,
+                av,
+            )
         }
 
         // `.` / `->` on a declared NULLABLE value: whether it reads the value

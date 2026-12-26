@@ -22,6 +22,6 @@ fn main() -> i32 {
 // --- lit wiring ---
 // RUN: { %kairo --type-check-only %s 2>&1 || true; } | %FileCheck %s --implicit-check-not='error ['
 // CHECK: method_purity.k:5:12: error [SC200E]
-// CHECK-SAME: call a method of an atomic, which is not a const fn
+// CHECK-SAME: call 'load', which is not a const fn
 // CHECK: method_purity.k:9:12: error [SC200E]
-// CHECK-SAME: call a method of an atomic, which is not a const fn
+// CHECK-SAME: call 'swap', which is not a const fn

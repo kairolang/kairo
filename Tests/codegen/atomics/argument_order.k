@@ -29,17 +29,17 @@ fn value(v: i64) -> i64 {
 fn main() -> i32 {
     var c  = Cell()
     var *p = &c
-    println(f"{cell(p)->n.compare_exchange(wanted(p), value(2))}")
+    println(f"{cell(p)->n.compare_exchange(&*wanted(p), value(2))}")
     p->want = 2
     println(
-        f"{cell(p)->n.compare_exchange(desired: value(3), expected: wanted(p))} {p->n}",
+        f"{cell(p)->n.compare_exchange(desired: value(3), expected: &*wanted(p))} {p->n}",
     )
 
     // The value is read before the call that changes it.
     var v: i64 = 4
     p->want = 3
     println(
-        f"{p->n.compare_exchange(desired: v, success: MemoryOrder::AcqRel, expected: ({ v = 9; wanted(p) }))} {p->n} {v}",
+        f"{p->n.compare_exchange(desired: v, success: MemoryOrder::AcqRel, expected: &*({ v = 9; wanted(p) }))} {p->n} {v}",
     )
 
     cell(p)->n.store(order: MemoryOrder::Release, value: value(5))

@@ -59,7 +59,10 @@ import AST::Node::PrimaryExpressions::{
 }
 import AST::ParamMode::ParamMode
 import Sema::Lower::LowerSynth::LowerSynth
-import Sema::Type::AtomicMethod::atomic_exchanges
+import Sema::Type::AtomicMethod::{
+    atomic_arg,
+    atomic_exchanges,
+}
 import Sema::Type::TypeUtil::TypeUtil
 import Token::TokenKind::TokenKind
 
@@ -108,6 +111,9 @@ pub struct BlockLocal {
     /// The tie is a plain address, a view or a record literal's field: any
     /// later use of the local can replace it, so the tie ends there.
     pub var weak: bool = false
+    /// A string known to hold bytes of its own, which die with it. One that is
+    /// a literal or a view of another's text does not.
+    pub var owns: bool = false
 }
 
 /// The index of `d` in `locals`, locals.size() when it is none of them.
@@ -196,20 +202,12 @@ pub fn atomic_stored(tu: *TypeUtil, n: *CallExpr, place: *(*Expr?)) -> *Expr? {
         return &null
     }
 
-    var *p  = n->args[0]
-    var *o? = address_operand(p)
-    *place = if (o != &null) => (o)
-             else => LowerSynth(tu->sc).deref(
-                 p->range,
-                 p,
-                 tu->pointee(p->type_),
-             )
-
-    if !swap {
-        return n->args[1]
-    }
-
-    return n->args[if (n->arg_map.size() > 0) => (n->arg_map[2] as usize) else => 2]
+    var synth = LowerSynth(tu->sc)
+    var *ce   = cast<ChainExpr>(unwrap!(strip_parens(n->callee)))
+    var *p    = unwrap!(synth.chain_receiver(ce))
+    var dot = ce->steps.get(ce->steps.size() - 1)->access_kind == ChainExpr::AccessKind::Dot
+    *place = if (dot) => (p) else => synth.deref(p->range, p, tu->pointee(p->type_))
+    return atomic_arg(n, if (swap) => (2 as usize) else => 1)
 }
 
 /// The declaration place `e` is rooted at, through parentheses, an `unsafe`

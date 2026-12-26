@@ -18,6 +18,7 @@
 module builtin
 
 pub import alloc_raw::__builtin_set_scoped_allocator
+import base::atomics::*
 pub import base::byte_t::*
 pub import base::c_char::*
 pub import base::cmp::*

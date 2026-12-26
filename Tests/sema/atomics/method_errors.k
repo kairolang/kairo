@@ -54,24 +54,25 @@ fn accepted(p: *const atomic i64) -> i64 {
 
 // --- lit wiring ---
 // RUN: { %kairo --type-check-only --cmax-errors=0 %s 2>&1 || true; } | %FileCheck %s --implicit-check-not='error ['
-// CHECK: :22:5: error [SC515E]: 'store' of an atomic takes (value, order); only a memory order may be left out
-// CHECK: :23:5: error [SC515E]: 'fetch_add' of an atomic takes (value, order); only a memory order may be left out
-// CHECK: :24:5: error [SC515E]: 'swap' of an atomic takes (value, order); only a memory order may be left out
-// CHECK: :25:5: error [SC515E]: 'compare_exchange' of an atomic takes (expected, desired, success, failure); only a memory order may be left out
-// CHECK: :26:13: error [{{.*}}]:
-// CHECK: :27:24: error [{{.*}}]:
+// CHECK: :22:5: error [SC021E]: missing argument for parameter 'value'
+// CHECK: :23:5: error [SC063E]: no matching overload for call to 'fetch_add'
+// CHECK: :24:5: error [SC019E]: no parameter named 'amount'
+// CHECK: :25:5: error [SC063E]: no matching overload for call to 'compare_exchange'
+// CHECK: :26:5: error [SC063E]: no matching overload for call to 'store'
+// CHECK: :27:24: error [SC097E]: argument to '@inout' parameter 'expected' must be marked with '&'
 // CHECK: :28:7: error [R025E]: no member named 'push' in 'atomic i64'
-// CHECK: :29:5: error [SC515E]: 'fetch_and' needs an atomic of an integer or a 'bool'; this one is 'atomic f64'
-// CHECK: :30:5: error [SC515E]: 'fetch_add' needs an atomic of an integer, a float or a pointer; this one is 'atomic bool'
-// CHECK: :31:5: error [SC515E]: 'fetch_max' needs an atomic of an integer or a float; this one is 'atomic Mode'
+// CHECK: :29:5: error [SC153E]: 'fetch_and' cannot be called on 'atomic f64': its 'requires' clause does not hold
+// CHECK: :30:5: error [SC153E]: 'fetch_add' cannot be called on 'atomic bool': its 'requires' clause does not hold
+// CHECK: :31:5: error [SC153E]: 'fetch_max' cannot be called on 'atomic Mode': its 'requires' clause does not hold
 // CHECK: :32:12: error [SC515E]: 'load' cannot take MemoryOrder::Release
 // CHECK: :33:16: error [SC515E]: 'store' cannot take MemoryOrder::Acquire
 // CHECK: :34:52: error [SC515E]: a failed exchange cannot take MemoryOrder::Release
 // CHECK: :35:53: error [SC515E]: the failure order cannot be stronger than the success order
 // CHECK: :36:12: error [SC515E]: the memory order must be a constant
-// CHECK: :37:12: error [SC515E]: a memory order is a 'MemoryOrder', not 'i32'
-// CHECK: :38:5: error [SC515E]: 'store' writes the atomic, and a 'const atomic i64' is only read
+// CHECK: :37:5: error [SC063E]: no matching overload for call to 'load'
+// CHECK: :38:5: error [SC063E]: no matching overload for call to 'store'
+// CHECK: 'store' is not const; it cannot be called on a const object
 // CHECK: :39:5: error [SC515E]: 'store' needs an atomic with an address; this one is part of a temporary
 // CHECK: :40:5: error [SC515E]: 'store' of an atomic is not called through '?.' or '?->'; test the pointer for null first
-// CHECK: :41:13: error [SC493E]: 'load' is a method of an atomic; call it, as 'load(...)'
-// CHECK: :42:12: error [SC123E]: {{.*}}'Nope'
+// CHECK: :41:13: error [SC094E]: 'n.load' is a function, not a value here; call it
+// CHECK: :42:5: error [SC063E]: no matching overload for call to 'load'

@@ -5199,7 +5199,7 @@ pub class <T: type> OperatorTyping {
 
         // `n = n + x` is `n += x`; no other shape has one update to offer.
         var way = "a loop around 'compare_exchange' makes it one operation; "
-        var *bin? = dyn_cast_if_present<BinaryOperatorExpr>(
+        var bin: *BinaryOperatorExpr? = dyn_cast_if_present<BinaryOperatorExpr>(
             self.dyn()->tu.strip_parens(n->rhs),
         )
 

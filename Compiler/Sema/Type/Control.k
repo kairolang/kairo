@@ -1280,6 +1280,9 @@ pub class <T: type> ControlTyping {
             }
         }
 
+        // The range holds the values of its bounds, not their places: a bound
+        // read from an `atomic usize` is a `usize`.
+        elem = canon_unqual(elem)
         if elem == &null { // `..`: the whole index space.
             elem = if (want != &null) => (want) else => self.dyn()->tu.builtin(BuiltinKind::USize)
         }

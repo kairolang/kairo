@@ -421,6 +421,14 @@ extend IndexWalker {
             t = t->canonical
         }
 
+        // An atomic has the methods of the library's class for them, ahead of
+        // those of the value it holds.
+        if self.sc != &null {
+            var tu     = TypeUtil(unwrap!(self.sc))
+            var *view? = tu.atomic_view(t)
+            self.items_of_record_(tu.record_decl(view), view, depth)
+        }
+
         t = canon_unqual(t)
         if t == &null {
             return

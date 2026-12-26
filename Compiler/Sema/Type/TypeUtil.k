@@ -2892,6 +2892,25 @@ pub class TypeUtil {
         return self.slice_of(elem)
     }
 
+    /// The record whose methods the atomic `t` has: `atomic i64` ->
+    /// `Atomic<i64, i64>`. The second argument is what a fetch moves the value
+    /// by: a count of elements for a pointer, T for every other type. Null for a type that is no atomic, or with no Atomic lang item.
+    pub fn atomic_view(self, t: *Type?) -> *Type? {
+        if !canon_has_atomic(t) {
+            return &null
+        }
+
+        var *v            = unwrap!(canon_unqual(t))
+        var args: [*Type]
+        args.push(v)
+        args.push(
+            if (isa<Types::PointerType>(v)) => (unwrap!(self.builtin(BuiltinKind::ISize)))
+            else => v,
+        )
+
+        return self.lang_record(WellKnownType::Atomic, &args)
+    }
+
     fn set_of(self, elem: *Type?) -> *Type? {
         if elem == &null {
             return &null
@@ -4820,6 +4839,13 @@ pub class TypeUtil {
 
                 if self.is_string(t) {
                     return to_string(WellKnownType::String)
+                }
+
+                if !self._plain && self.is_lang(t, WellKnownType::Atomic) {
+                    var aa = self.record_args(t)
+                    if aa.size() > 0 {
+                        return "atomic " + self.str(aa[0])
+                    }
                 }
 
                 // A tuple prints as it is written, `(i32, f64)`: every

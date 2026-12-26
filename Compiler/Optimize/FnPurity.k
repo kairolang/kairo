@@ -332,7 +332,6 @@ import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::{
     LangAttrs,
     WellKnownType,
-    is_atomic_helper,
 }
 import AST::Mixin::FFILinkage::LinkageKind
 import AST::Node::Base::{
@@ -2560,11 +2559,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             // A callee the typer already rejected is its own error.
             var *ce? = self._tu.strip_parens(n->callee)
             if self._silent() || ce != &null && !ce->is_poisoned() {
-                self._call(
-                    n->range,
-                    if (is_atomic_helper(n->helper_call)) => ("a method of an atomic")
-                    else => "a function value",
-                )
+                self._call(n->range, "a function value")
             }
 
             return true

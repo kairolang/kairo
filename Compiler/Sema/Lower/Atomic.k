@@ -9,7 +9,7 @@
 ///     n += v            ->  fetch_add(&n, v)
 ///     n *= v            ->  a compare-exchange loop around `*`
 ///     ++n, n++          ->  fetch_add(&n, 1)
-///     n.swap(v)         ->  exchange(&n, v), made by CallTyping
+///     n.swap(v)         ->  exchange(&n, v)
 ///     p->x, p atomic    ->  load(&p)->x
 ///
 ///     The operand of `&`, `++` and `--`, the left side of an assignment, a
@@ -39,7 +39,11 @@ ffi "c++" import "Native/Types.hh"
 ffi "c++" import "llvm/ADT/DenseSet.h"
 
 import AST::DeclFacts::peel_ref
-import AST::LangItems::PreambleHelper
+import AST::ExprFacts::strip_parens
+import AST::LangItems::{
+    PreambleHelper,
+    is_atomic_helper,
+}
 import AST::Node::Base::{
     Expr,
     Stmt,
@@ -54,6 +58,7 @@ import AST::Node::Casting::{
     cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::VariableDecl
 import AST::Node::Expressions::{
@@ -63,6 +68,8 @@ import AST::Node::Expressions::{
     CastMode,
     ClosureExpr,
     ParenExpr,
+    REMAKE_DEAD,
+    REMAKE_MAYBE,
     StmtExpr,
     SubscriptExpr,
     TypeOfExpr,
@@ -88,13 +95,18 @@ import AST::ZeroSized::{
     zst_verdict,
 }
 import Location::SourceRange::SourceRange
+import Sema::Check::ScopePlace::address_operand
 import Sema::Lower::LowerStep::LowerStep
 import Sema::Lower::LowerSynth::LowerSynth
 import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
 }
-import Sema::Type::AtomicMethod::atomic_needs
+import Sema::Type::AtomicMethod::{
+    atomic_arg,
+    atomic_exchanges,
+    atomic_values,
+}
 import Token::TokenKind::TokenKind
 
 /// What the parent of an expression does with it.
@@ -225,9 +237,11 @@ pub class AtomicLowering derives ASTWriter<AtomicLowering> {
 
     /// # methods
 
-    /// The call of a method, which CallTyping made its helper's.
-    fn transform_call_expr(self, n: *CallExpr) -> *Expr {
+    /// The call of a method becomes its helper's before its operands are
+    /// transformed: the receiver names the place, which nothing reads here.
+    fn transform_call_expr(self, call: *CallExpr) -> *Expr {
         var unread = self._unread
+        var *n     = self._method_call(call)
         var *out   = ASTWriter<AtomicLowering>::transform_call_expr(self, n)
         if out != n || n->is_poisoned() {
             return out
@@ -247,6 +261,61 @@ pub class AtomicLowering derives ASTWriter<AtomicLowering> {
         return self.synth.store_stmts(n, &stmts)
     }
 
+    /// The helper's call that the call `n` of an atomic's method is, on the
+    /// place's address; `n` itself for any other call. The memory orders are
+    /// in `helper_arg` (CallTyping), so their arguments go.
+    priv fn _method_call(self, n: *CallExpr) -> *CallExpr {
+        var *ce? = dyn_cast_if_present<ChainExpr>(strip_parens(n->callee))
+        if ce == &null || n->is_poisoned() || !is_atomic_helper(n->helper_call) {
+            return n
+        }
+
+        var h     = n->helper_call
+        var *recv = unwrap!(self.synth.chain_receiver(ce))
+        var dot = ce->steps.get(ce->steps.size() - 1)->access_kind == ChainExpr::AccessKind::Dot
+        var args: [*Expr]
+        args.push(if (dot) => (self.synth.addr_of(recv)) else => recv)
+        for var p: usize = 1; p <= atomic_values(h); ++p {
+            args.push(unwrap!(atomic_arg(n, p)))
+        }
+
+        // A failed exchange writes `expected`, which its marker names.
+        var swapped = false
+        if atomic_exchanges(h) {
+            var *e? = address_operand(args[1])
+            args[1] = self.synth.addr_of(if (e != &null) => (unwrap!(e)) else => args[1])
+            swapped = n->arg_map[2] < n->arg_map[1]
+        }
+
+        // `desired:` written ahead of `expected` runs first: the arguments
+        // stay as written, and CallLowering places them.
+        if swapped {
+            args = [args[0], args[2], args[1]]
+        }
+
+        var *made = cast<CallExpr>(
+            self.synth.preamble_call(
+                n->range,
+                h,
+                args,
+                n->helper_arg,
+                n->type_,
+                Expr::ValueCategory::RValue,
+            ),
+        )
+
+        made->adopt_sema(n)
+        if swapped {
+            var places = self.list_builder<i32>()
+            places.push(0)
+            places.push(2)
+            places.push(1)
+            places.freeze_into(&made->arg_map)
+        }
+
+        return made
+    }
+
     /// # writes and updates
 
     /// The base class transforms the left side first, so it takes the use.
@@ -260,7 +329,7 @@ pub class AtomicLowering derives ASTWriter<AtomicLowering> {
 
         // A write that builds the object is no atomic operation: no other
         // thread can name the place yet.
-        if n->ci_init || n->ci_elem_init || n->remake != 0 {
+        if n->ci_init || n->ci_elem_init || (n->remake & (REMAKE_DEAD | REMAKE_MAYBE)) != 0 {
             return n
         }
 
@@ -362,8 +431,15 @@ pub class AtomicLowering derives ASTWriter<AtomicLowering> {
 
         // A float's update rounds and contracts as the operator on a plain one.
         var *b?  = dyn_cast_if_present<BuiltinType>(t)
-        var real = b != &null && b->info()->is_float()
-        return if (real || atomic_needs(h, t).size() > 0) => (PreambleHelper::None) else => h
+        var adds = h == PreambleHelper::AtomicFetchAdd || h == PreambleHelper::AtomicFetchSub
+        var fits = b != &null && b->info()->is_integer()
+        if adds {
+            fits = fits || isa_and_present<PointerType>(t)
+        } else {
+            fits = fits || b != &null && b->builtin == BuiltinKind::Bool
+        }
+
+        return if (fits) => (h) else => PreambleHelper::None
     }
 
     /// The operand `v` of a fetch on a T. A pointer moves by elements, and by
