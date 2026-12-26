@@ -48,7 +48,7 @@ var *b = try @try_create Box(2) catch e: AllocError => fallback
 1.5 Names of pairs.
     - The plain name is the everyday form. It crashes where 1.4 allows; otherwise it returns `T?` or raises.
     - `try_X` is the checked form of a plain form that crashes. It raises its fixed set.
-    - A plain form that already returns `T?` or raises has no `try_` form. `try x catch => null` is the null form of any raising call.
+    - A plain form that returns `T?` has a `try_` form when the caller needs the reason; it raises its fixed set (`parse` and `try_parse`). A plain form that raises has no `try_` form. `try x catch => null` is the null form of any raising call. The whole-file functions of `std::fs` are such pairs: `read`, `read_to_string` and `write` answer with a `T?` or a `bool`, and `try_read`, `try_read_to_string` and `try_write` raise.
 
 1.6 Caller-bug failures have three forms, in this order of use:
 
@@ -107,6 +107,25 @@ extend Point impl Hash { fn hash(const self) -> u64 { return mix(self.x, self.y)
 2.7 A tuple is fine for a result with a few unnamed parts (`split_at -> ([T;], [T;])`). Use a struct or an enum when the parts need names or the result has cases.
 2.8 A `union` is allowed where it measurably improves layout or generated code. It never appears in a pub signature outside `std::intrinsics` or `std::experimental`. Everywhere else the public type is an ADT enum.
 2.9 A public type prefers 8 bytes or less and `@relocatable`. A larger or non-relocatable public type says why in its doc comment.
+2.10 Three or more equality or label tests on one operand are one `match` on that operand, not an `if` / `else if` chain or a ladder of sibling `if`s. A match that yields a value is an expression body, several labels share an arm (`case A, B => v`), a statement arm uses braces, and `default` takes what the chain's last `else` took. An enum match that names every variant needs no `default`. The `if` chain stays for tests on different operands, ranges and inequalities, and an operand that is costly or has side effects, since `match` evaluates it once. Two labels with one value are an error (SC121E, SC122E), a label has the scrutinee's type, and a pattern takes no cast.
+
+```kairo
+enum Kind { NotFound, Exists, Denied, Other }
+
+fn demote(code: i32) -> Kind = match code {
+    case 2 => Kind::NotFound
+    case 17 => Kind::Exists
+    case 13, 1 => Kind::Denied
+    default => Kind::Other
+}
+
+fn main() -> i32 {
+    match demote(2) {
+        case Kind::NotFound { return 0 }
+        default { return 1 }
+    }
+}
+```
 
 ## 3. Ownership, parameters, cleanup
 

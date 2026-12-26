@@ -15,8 +15,8 @@
  *        reserves on ELF (__kairo_tls_block to __kairo_tls_block_end), in
  *        this entry's frame on COFF. Where the runtime has the scheduler
  *        (__KAIRO_SYSTEM_STATIC_HEAP__), thread_rt.c takes the block. On an
- *        x86 OS (__kairo_no_thread_register__) the register is the OS's to
- *        set, and a thread global is a plain global;
+ *        x86 OS (__kairo_no_thread_register__) this entry sets no register,
+ *        and a thread global faults on its first access;
  *     4. the static constructors (.init_array, .ctors on PE);
  *     5. main (efi_main on UEFI: the program's, or uefi_main.c's, which
  *        calls main), whose status goes out the way the target
