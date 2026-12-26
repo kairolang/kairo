@@ -101,4 +101,4 @@ fn main() -> i32 {
 // CHECK-NEXT: far5 far5 <far5>
 // CHECK-NEXT: kept6 <kept6>
 // CHECK-NEXT: pt8 none
-// CHECK-NEXT: Holder { p: pt9, b: both-repr }
+// CHECK-NEXT: Holder { p: "pt9", b: "both-repr" }

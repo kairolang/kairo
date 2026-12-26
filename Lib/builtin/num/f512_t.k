@@ -689,6 +689,15 @@ priv inline fn f512_val_(c: F512) -> f512 {
     return __builtin_bitcast<f512, u512>(c.bits)
 }
 
+extend f512 impl ToString {
+    /// The text an f-string gives.
+    fn op as (const self) -> string {
+        var b = FmtBuf()
+        f512_cls_(self).fmt_put_(&b, 0)
+        return b.finish()
+    }
+}
+
 extend f512 {
     /// The encoding (bit 511 the sign).
     pub fn to_bits(const self) -> u512 {

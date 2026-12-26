@@ -689,6 +689,15 @@ priv inline fn f256_val_(c: F256) -> f256 {
     return __builtin_bitcast<f256, u256>(c.bits)
 }
 
+extend f256 impl ToString {
+    /// The text an f-string gives.
+    fn op as (const self) -> string {
+        var b = FmtBuf()
+        f256_cls_(self).fmt_put_(&b, 0)
+        return b.finish()
+    }
+}
+
 extend f256 {
     /// The encoding (bit 255 the sign).
     pub fn to_bits(const self) -> u256 {

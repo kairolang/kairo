@@ -1376,8 +1376,14 @@ extend EmitIR {
         // E10): asserted where C++ can evaluate them, per instance in a
         // template. EvalUsageChecking already refused a run-time one.
         var vps: [*Expr]
-        if !self._req_in_head && !self._spell.fn_preds_in_head(f) {
-            Speller::value_predicates(f->requires_clause, &vps)
+        if !self._req_in_head {
+            if !self._spell.ext_preds_in_head(f) {
+                Speller::extension_predicates(f, &vps)
+            }
+
+            if !self._spell.fn_preds_in_head(f) {
+                Speller::value_predicates(f->requires_clause, &vps)
+            }
         }
 
         for var i: usize = 0; i < vps.size(); ++i {

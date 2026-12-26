@@ -12,9 +12,12 @@
 ///     arguments, each at rank Converted with no parameter to check against.
 ///
 ///     Ranking (lattice §7): a candidate's rank is the WORST of its argument
-///     ranks. Two ranks, no ordering inside rank 2. Tiebreaks among the
-///     best-ranked, in C++'s order; only `integer` orders conversions, and
-///     only where Kairo's width mapping hid one:
+///     ranks. Two ranks, no ordering inside rank 2. Among the best-ranked,
+///     one at least as good on every argument and better on one beats the
+///     other (_args_better); between two imported functions "good" is the
+///     rank C++ gives the conversion (CxxRank), so i16 prefers `int` to
+///     `long`. Then the tiebreaks, in C++'s order; only `integer` orders
+///     conversions, and only where Kairo's width mapping hid one:
 ///
 ///       reference kind  on an argument where both bound a C++ reference at
 ///                       Exact, an rvalue prefers `T&&` to `const T&` and a
@@ -404,7 +407,8 @@ pub class ArgInfo {
     pub var lit_bits:   u32         = 0 ///< Big_bits of a literal wider than 128 bits.
     pub var lit_neg:    bool        = false
     /// LitKind::Int from a resolved C macro (`NAME!`) only: the BuiltinKind
-    /// of its C type, else 255 (a plain literal, whose C type is `int`), and
+    /// of its C type, else 255 (a plain literal, whose C type is the first of
+    /// `int`, `long` and `long long` that holds it), and
     /// whether that C type is an integer alias (is_int_alias). Read only by
     /// the imported-overload tiebreak (_ilit_code) and operand typing order.
     pub var lit_nat:       u8   = 255
@@ -530,6 +534,10 @@ pub const ARG_C_VARARG:  usize = usize::MAX - 1 ///< a C `...` tail: no paramete
 pub const CAND_EXACT:     u8 = 0
 pub const CAND_CONVERTED: u8 = 1
 pub const CAND_USER_CONV: u8 = 2
+/// ArgJudgment::rank of an argument nothing was ranked for: it depends on a
+/// generic body's parameter, or names a function whose member the winner
+/// picks. Not known to be as good as any rank.
+pub const CAND_UNRANKED: u8 = 254
 /// Where the best-rank scan starts: above every rank, so a scan that ends
 /// on it found nothing viable.
 pub const CAND_NO_VIABLE: u8 = 255
@@ -558,6 +566,36 @@ pub enum ExactFit derives u8 {
     Alias,   ///< a same-width alias of it, or a conversion to C++.
 }
 
+/// What one winner can beat another on, in the order it is asked: the ranks of
+/// the arguments, then the tiebreaks between conversions.
+priv enum TieOrder derives u8 {
+    Arguments = 0, ///< _args_better.
+    Reference,     ///< _ref_better.
+    Integer,       ///< _int_better: an integer's C spelling.
+    Pointer,       ///< _ptr_better.
+    FloatLiteral,  ///< _flit_better.
+}
+
+/// The tiebreaks between conversions, in the order they are asked.
+priv eval CONVERSION_TIES: [TieOrder; 4] = [
+    TieOrder::Reference,
+    TieOrder::Integer,
+    TieOrder::Pointer,
+    TieOrder::FloatLiteral,
+]
+
+/// How C++ ranks an argument's conversion to a parameter of an imported
+/// function, best first ([over.best.ics], [over.ics.rank]). Kairo's own rank
+/// calls everything from Qualification to Conversion Converted.
+pub enum CxxRank derives u8 {
+    Identity = 0,
+    Qualification, ///< `T *` to `const T *`: an exact match, after the identity.
+    Promotion,     ///< Conversion::cxx_promotes.
+    Conversion,
+    User,     ///< a user-defined conversion.
+    Ellipsis, ///< taken by a C `...`.
+}
+
 /// `k` bound to a converted temporary instead (None stays None).
 fn ref_bind_on_temp(k: RefBind) -> RefBind {
     if k == RefBind::ConstLRef {
@@ -575,10 +613,16 @@ fn ref_bind_on_temp(k: RefBind) -> RefBind {
     return k
 }
 
-/// How one argument of a candidate was judged, for the tiebreaks and the
-/// ambiguity diagnostic (Candidate::judged). All four are written while the
-/// argument is ranked (_judge) and read only after every candidate is.
+/// How one argument of a candidate was judged, for the argument by argument
+/// comparison, the tiebreaks and the ambiguity diagnostic
+/// (Candidate::judged). All are written while the argument is ranked (_judge)
+/// and read only after every candidate is.
 pub struct ArgJudgment {
+    /// CAND_EXACT to CAND_USER_CONV, or CAND_UNRANKED. Read only by
+    /// _args_better, as cxx is.
+    pub var rank: u8 = CAND_UNRANKED
+    /// The same conversion as C++ ranks it; written for an imported candidate.
+    pub var cxx: CxxRank = CxxRank::Identity
     /// The reference kind it bound AT EXACT, or (a Temp kind) to a
     /// converted temporary. Read only by the reference tiebreak.
     pub var bind: RefBind = RefBind::None
@@ -686,6 +730,9 @@ pub class Candidate {
     /// The implicit object parameter's own cv (QUAL_CONST / QUAL_VOLATILE),
     /// for the [over.ics.rank]/3.2.6 tie-break; set with recv_bind.
     pub var recv_quals: u8 = 0
+    /// The method is the receiver's own type's (or its extension's), so the
+    /// object binds with no derived-to-base conversion; set with recv_bind.
+    pub var recv_own: bool = false
     /// Arguments that reached an `@inout` parameter WITHOUT the marker.
     /// Viable (migration tolerance); CallTyping warns after selection. The
     /// two are parallel: arg index, the parameter it landed on.
@@ -727,6 +774,14 @@ pub class Candidate {
 
     pub fn viable(const self) -> bool {
         return self._verdict != Verdict::Rejected
+    }
+
+    /// Argument `i` binds at `r`, a CAND_ rank.
+    pub fn rank_arg(self, i: usize, r: u8) {
+        self.judged[i].rank = r
+        if self.rank < r {
+            self.rank = r
+        }
     }
 
     /// Out, whatever it was: the one transition from every verdict.
@@ -1506,50 +1561,21 @@ pub class OverloadResolution {
             }
         }
 
-        // Reference kind, BEFORE the generic tiebreak for the reason C++
-        // orders them so ([over.match.best]: better conversion sequences
-        // first, templates after): see _ref_better.
+        // One argument taken better and none worse is C++'s better function
+        // ([over.match.best]), whatever the tiebreaks would say.
         if winners.size() > 1 {
-            winners = self._ref_tiebreak(&cs, winners, margs, fargs)
-        }
+            var better = self._tiebreak(
+                &cs,
+                self._unbeaten(TieOrder::Arguments, &cs, winners, margs, fargs),
+                margs,
+                fargs,
+            )
 
-        // Integer spelling, also a conversion-sequence ordering: see _int_better.
-        if winners.size() > 1 {
-            winners = self._int_tiebreak(&cs, winners)
-        }
-
-        // Pointer conversions, the same ordering for a pointer parameter: see _ptr_better.
-        if winners.size() > 1 {
-            winners = self._ptr_tiebreak(&cs, winners, margs, fargs)
-        }
-
-        // A float literal is C++'s double: see _flit_better.
-        if winners.size() > 1 {
-            winners = self._flit_tiebreak(&cs, winners)
-        }
-
-        // non-generic beats generic.
-        if winners.size() > 1 {
-            var nongen: [usize]
-            for var i: usize = 0; i < winners.size(); ++i {
-                if !self._is_generic(&cs[winners[i]]) {
-                    nongen.push(winners[i])
-                }
-            }
-
-            if nongen.size() > 0 {
-                winners = nongen
-            }
-        }
-
-        if winners.size() > 1 {
-            winners = self._partial_order(&cs, winners)
-        }
-
-        // enable_if, clang's last tiebreak before the ambiguity: see
-        // _enable_if_tiebreak.
-        if winners.size() > 1 {
-            winners = self._enable_if_tiebreak(&cs, winners)
+            // of (T, i32?), (i32?, i32?) and (i32?, T) the first and the last
+            // both beat the middle one and tie each other, then the tiebreaks
+            // over all three pick the middle one
+            winners = if (better.size() == 1) => (better)
+                      else => self._tiebreak(&cs, winners, margs, fargs)
         }
 
         if defer && self._undecided(cs, winners) {
@@ -1651,6 +1677,50 @@ pub class OverloadResolution {
         out.cxx_spec_set   = w->cxx_spec_set
         out.deref_dep      = w->deref_dep
         return out
+    }
+
+    /// `among` cut down by each tiebreak in turn, C++'s order.
+    priv fn _tiebreak(self,
+                      cs:          *[Candidate],
+                      const among: [usize],
+                      margs:       unsafe *[ArgInfo],
+                      fargs:       unsafe *[ArgInfo]) -> [usize] {
+        var winners = among.copy()
+
+        // The orders between conversions, BEFORE the generic tiebreak for the
+        // reason C++ orders them so ([over.match.best]: better conversion
+        // sequences first, templates after).
+        for by in CONVERSION_TIES {
+            if winners.size() > 1 {
+                winners = self._unbeaten(by, cs, winners, margs, fargs)
+            }
+        }
+
+        // non-generic beats generic.
+        if winners.size() > 1 {
+            var nongen: [usize]
+            for var i: usize = 0; i < winners.size(); ++i {
+                if !self._is_generic(&(*cs)[winners[i]]) {
+                    nongen.push(winners[i])
+                }
+            }
+
+            if nongen.size() > 0 {
+                winners = nongen
+            }
+        }
+
+        if winners.size() > 1 {
+            winners = self._partial_order(cs, winners)
+        }
+
+        // enable_if, clang's last tiebreak before the ambiguity: see
+        // _enable_if_tiebreak.
+        if winners.size() > 1 {
+            winners = self._enable_if_tiebreak(cs, winners)
+        }
+
+        return winners
     }
 
     /// `unsafe` on a function is its own overload axis, orthogonal to the
@@ -2437,31 +2507,139 @@ pub class OverloadResolution {
         return all && winners.size() > 1
     }
 
-    /// The winners no other winner beats on reference kind.
-    priv fn _ref_tiebreak(self,
-                          cs:            *[Candidate],
-                          const winners: [usize],
-                          margs:         unsafe *[ArgInfo],
-                          fargs:         unsafe *[ArgInfo]) -> [usize] {
+    /// `x` takes every argument at least as well as `y` and one better, by
+    /// rank: CxxRank between two imported functions, Kairo's own otherwise,
+    /// which orders no two conversions. A set of both kinds is compared pair
+    /// by pair, so adding a Kairo overload changes nothing between two C++
+    /// ones. An argument `y` takes better by a tiebreak between conversions
+    /// (`f64` for `1.0`, `T&&` for a temporary) is not taken as well by `x`.
+    ///
+    /// The object of an operator is its first operand: a member is compared
+    /// with a free operator on it too. Among members it decides nothing here,
+    /// a base's method being the derived class's own (_ref_better).
+    ///
+    /// `x` must be a call that can be made (_surely_callable).
+    priv fn _args_better(self,
+                         x:     *Candidate,
+                         y:     *Candidate,
+                         margs: unsafe *[ArgInfo],
+                         fargs: unsafe *[ArgInfo]) -> bool {
+        var mixed = x->free != y->free
+        var n     = self._operands(x, mixed)
+        if n != self._operands(y, mixed) {
+            return false
+        }
+
+        var cxx    = unwrap!(x->f)->is_imported() && unwrap!(y->f)->is_imported()
+        var better = false
+        for var k: usize = 0; k < n; ++k {
+            var jx = self._operand(x, k, mixed)
+            var jy = self._operand(y, k, mixed)
+            // no whole-candidate tiebreak below compares these two
+            if mixed && self._ref_prefers(&(*fargs)[k], jy.bind, jx.bind) {
+                return false
+            }
+
+            var o = self._arg_order(&jx, &jy, cxx)
+            if o < 0 {
+                return false
+            }
+
+            better = better || o > 0
+        }
+
+        if !better || !self._surely_callable(x) {
+            return false
+        }
+
+        for by in CONVERSION_TIES {
+            if self._better(by, y, x, margs, fargs) {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    /// How many operands `c` is compared on: its arguments, and for a member
+    /// beside a free operator (`mixed`) the object ahead of them.
+    priv fn _operands(self, c: *Candidate, mixed: bool) -> usize {
+        return if (mixed && !c->free) => (c->judged.size() + 1) else => c->judged.size()
+    }
+
+    /// How `c` took operand `k` of _operands. An object reached as a base is
+    /// unranked: only the class knows whether a using-declaration makes the
+    /// method its own.
+    priv fn _operand(self, c: *Candidate, k: usize, mixed: bool) -> ArgJudgment {
+        if !mixed || c->free {
+            return c->judged[k]
+        }
+
+        if k > 0 {
+            return c->judged[k - 1]
+        }
+
+        var j = ArgJudgment{}
+        j.bind = c->recv_bind
+        j.rank = if (c->recv_own) => (CAND_EXACT) else => CAND_UNRANKED
+        return j
+    }
+
+    /// One argument as `x` and as `y` took it: 1 `x` better, 0 alike, -1
+    /// `y` better or not known. The best rank by value is as good as an
+    /// unknown one, and an unknown one is as good as nothing.
+    priv fn _arg_order(self, x: *ArgJudgment, y: *ArgJudgment, cxx: bool) -> i32 {
+        if x->rank == CAND_UNRANKED {
+            return -1
+        }
+
+        var rx = if (cxx) => (x->cxx as u8) else => x->rank
+        if y->rank == CAND_UNRANKED {
+            return if (rx == 0 && x->bind == RefBind::None) => (0) else => -1
+        }
+
+        var ry = if (cxx) => (y->cxx as u8) else => y->rank
+        if rx == ry {
+            return 0
+        }
+
+        return if (rx < ry) => (1) else => -1
+    }
+
+    /// `c` can be called at every instance, so it may beat another candidate
+    /// however the tiebreaks would order the two: nothing in its judgment
+    /// waits for an instance, its clauses are known to hold, it is not
+    /// deleted, and no argument lacks the `&` it asks for.
+    priv fn _surely_callable(self, c: *Candidate) -> bool {
+        if c->verdict() != Verdict::Viable && c->verdict() != Verdict::SoftRejected {
+            return false
+        }
+
+        if unwrap!(c->f)->body_kind == FnBodyKind::Delete
+            || (self.call_syntax && !c->inout_unmarked.is_empty()) {
+            return false
+        }
+
+        return unwrap!(c->f)->is_imported() || !self._clause_open(c)
+    }
+
+    /// The winners no other winner beats on `by`.
+    priv fn _unbeaten(self,
+                      by:            TieOrder,
+                      cs:            *[Candidate],
+                      const winners: [usize],
+                      margs:         unsafe *[ArgInfo],
+                      fargs:         unsafe *[ArgInfo]) -> [usize] {
         var keep: [usize]
         for var i: usize = 0; i < winners.size(); ++i {
-            var *ci    = &(*cs)[(((winners)[i]))]
+            var *ci    = &(*cs)[winners[i]]
             var beaten = false
-            for var j: usize = 0; j < winners.size(); ++j {
-                if i == j {
-                    continue
-                }
-
-                var        *cj   = &(*cs)[(((winners)[j]))]
-                var unsafe *args = if (cj->free) => (fargs) else => margs
-                if self._ref_better(cj, ci, args) {
-                    beaten = true
-                    break
-                }
+            for var j: usize = 0; j < winners.size() && !beaten; ++j {
+                beaten = i != j && self._better(by, &(*cs)[winners[j]], ci, margs, fargs)
             }
 
             if !beaten {
-                keep.push((winners)[i])
+                keep.push(winners[i])
             }
         }
 
@@ -2470,6 +2648,29 @@ pub class OverloadResolution {
         }
 
         return keep
+    }
+
+    /// `x` beats `y` on `by`.
+    priv fn _better(self,
+                    by:    TieOrder,
+                    x:     *Candidate,
+                    y:     *Candidate,
+                    margs: unsafe *[ArgInfo],
+                    fargs: unsafe *[ArgInfo]) -> bool {
+        var unsafe *args = if (x->free) => (fargs) else => margs
+        match by {
+            case TieOrder::Arguments {
+                return self._args_better(x, y, margs, fargs)
+            } case TieOrder::Reference {
+                return self._ref_better(x, y, args)
+            } case TieOrder::Integer {
+                return self._int_better(x, y)
+            } case TieOrder::Pointer {
+                return self._ptr_better(x, y, args)
+            } default {
+                return self._flit_better(x, y)
+            }
+        }
     }
 
     /// `x` beats `y` on reference kind: on no argument does `y` bind
@@ -2549,35 +2750,6 @@ pub class OverloadResolution {
         }
 
         return better
-    }
-
-    /// The winners no other winner beats on integer spelling.
-    priv fn _int_tiebreak(self, cs: *[Candidate], const winners: [usize]) -> [usize] {
-        var keep: [usize]
-        for var i: usize = 0; i < winners.size(); ++i {
-            var *ci    = &(*cs)[(((winners)[i]))]
-            var beaten = false
-            for var j: usize = 0; j < winners.size(); ++j {
-                if i == j {
-                    continue
-                }
-
-                if self._int_better(&(*cs)[(((winners)[j]))], ci) {
-                    beaten = true
-                    break
-                }
-            }
-
-            if !beaten {
-                keep.push((winners)[i])
-            }
-        }
-
-        if keep.size() == 0 { // defensive, as _ref_tiebreak.
-            return winners.copy()
-        }
-
-        return keep
     }
 
     /// `x` beats `y` on integer spelling: on no argument does `y` bind
@@ -2660,41 +2832,6 @@ pub class OverloadResolution {
         }
 
         return held
-    }
-
-    /// The winners no other winner beats on a pointer conversion.
-    priv fn _ptr_tiebreak(self,
-                          cs:            *[Candidate],
-                          const winners: [usize],
-                          margs:         unsafe *[ArgInfo],
-                          fargs:         unsafe *[ArgInfo]) -> [usize] {
-        var keep: [usize]
-        for var i: usize = 0; i < winners.size(); ++i {
-            var *ci    = &(*cs)[(((winners)[i]))]
-            var beaten = false
-            for var j: usize = 0; j < winners.size(); ++j {
-                if i == j {
-                    continue
-                }
-
-                var        *cj   = &(*cs)[(((winners)[j]))]
-                var unsafe *args = if (cj->free) => (fargs) else => margs
-                if self._ptr_better(cj, ci, args) {
-                    beaten = true
-                    break
-                }
-            }
-
-            if !beaten {
-                keep.push((winners)[i])
-            }
-        }
-
-        if keep.size() == 0 { // defensive, as _ref_tiebreak.
-            return winners.copy()
-        }
-
-        return keep
     }
 
     /// `x` beats `y` on the pointer conversions both make at the Converted
@@ -2858,35 +2995,6 @@ pub class OverloadResolution {
         return 0
     }
 
-    /// The winners no other winner beats on a float literal's type.
-    priv fn _flit_tiebreak(self, cs: *[Candidate], const winners: [usize]) -> [usize] {
-        var keep: [usize]
-        for var i: usize = 0; i < winners.size(); ++i {
-            var *ci    = &(*cs)[(((winners)[i]))]
-            var beaten = false
-            for var j: usize = 0; j < winners.size(); ++j {
-                if i == j {
-                    continue
-                }
-
-                if self._flit_better(&(*cs)[(((winners)[j]))], ci) {
-                    beaten = true
-                    break
-                }
-            }
-
-            if !beaten {
-                keep.push((winners)[i])
-            }
-        }
-
-        if keep.size() == 0 { // defensive, as _ref_tiebreak.
-            return winners.copy()
-        }
-
-        return keep
-    }
-
     /// `x` beats `y` on untyped float literals: on no argument does `y`
     /// bind f64 where `x` binds another float, on at least one the
     /// reverse. Kairo's literal takes any float it is given (§5), so both
@@ -2957,10 +3065,11 @@ pub class OverloadResolution {
     /// ArgJudgment::flit_kind code for an int literal ranked Exact against an
     /// imported `pt`: Natural the literal's own C type, Alias any other type
     /// (a conversion to C++). Dependent: not judged. The literal's C type is
-    /// `nat` with alias bit `nat_alias`: (I32, false) for a plain literal,
-    /// C's `int` (i32 spelled `int`, not LLP64's `long` alias); a C macro's
-    /// own type otherwise, so a `long` one takes `f(long)` over `f(long
-    /// long)` although both are i64 on LP64.
+    /// `nat` with alias bit `nat_alias`: for a plain literal the type it has
+    /// with nothing expected, no alias, so C's `int` (i32 spelled `int`, not
+    /// LLP64's `long` alias) and past it `long`, or `long long` where `long`
+    /// is 32 bits; a C macro's own type otherwise, so a `long` one takes
+    /// `f(long)` over `f(long long)` although both are i64 on LP64.
     priv fn _ilit_code(self,
                        pt:        *Type?,
                        alias:     bool,
@@ -2987,6 +3096,37 @@ pub class OverloadResolution {
         }
 
         return ExactFit::Alias
+    }
+
+    /// ArgJudgment::cxx for argument `a` at parameter `p` of an imported
+    /// function, from what the rest of `j` recorded: where Kairo's rank and
+    /// C++'s differ, int_kind and flit_kind already hold C++'s answer.
+    priv fn _cxx_rank(self, j: *ArgJudgment, a: *ArgInfo, p: *ParamDecl) -> CxxRank {
+        if j->int_kind == ExactFit::Alias || j->flit_kind == ExactFit::Alias {
+            return CxxRank::Conversion
+        }
+
+        if j->rank == CAND_EXACT || j->int_kind == ExactFit::Natural {
+            return CxxRank::Identity
+        }
+
+        var *from? = self.tu.as_value(a->ty)
+        var *to?   = self.tu.as_value(j->target)
+        if a->lit != LitKind::None || from == &null || to == &null {
+            return CxxRank::Conversion
+        }
+
+        if unwrap!(self.conv)->qualification(from, to) {
+            return CxxRank::Qualification
+        }
+
+        // `long` where it is as wide as `int` is no promotion, nor is a
+        // `long double` as wide as `double`.
+        if !p->cxx_int_alias && !p->cxx_float_alias && unwrap!(self.conv)->cxx_promotes(from, to) {
+            return CxxRank::Promotion
+        }
+
+        return CxxRank::Conversion
     }
 
     /// `Base::Base(self, other)` in a derived `@copy`/`@move` constructor:
@@ -3301,6 +3441,12 @@ pub class OverloadResolution {
     /// question), an extension's member of the class it extends; null for
     /// a free function or an interface requirement.
     priv fn _method_owner(self, f: *FunctionDecl?) -> *Decl? {
+        var *owner? = self._declaring_type(f)
+        return if (isa_and_present<ClassDecl>(owner)) => (owner) else => &null
+    }
+
+    /// _method_owner for a member of any type, a struct's too.
+    priv fn _declaring_type(self, f: *FunctionDecl?) -> *Decl? {
         if f == &null || f->semantic_dc == &null {
             return &null
         }
@@ -3316,7 +3462,7 @@ pub class OverloadResolution {
             owner = self.tu.extended_record(ext)
         }
 
-        if owner == &null || !isa<ClassDecl>(owner) {
+        if owner == &null {
             return &null
         }
 
@@ -4088,6 +4234,10 @@ pub class OverloadResolution {
         c->recv_bind  = if ((sq & QUAL_CONST) != 0) => (RefBind::ConstLRef) else => RefBind::LRef
         c->recv_const = (oq & QUAL_CONST) != 0
         c->recv_quals = sq & (QUAL_CONST | QUAL_VOLATILE)
+        c->recv_own = self._declaring_type(c->f) == NameLookup::representative(
+            self.tu.pattern_of(self.tu.record_decl(receiver)),
+        )
+
         // A ref-qualified method's implicit object parameter IS a reference
         // ([over.match.funcs]/4) and binds like one: `q() &` an lvalue
         // only (`const &` anything), `q() &&` an rvalue only. Without a
@@ -4510,10 +4660,8 @@ pub class OverloadResolution {
             var *a = &(*args)[i]
             var pi = c->arg_to_param[i]
             if pi == ARG_C_VARARG { // Converted, unchecked.
-                if c->rank < CAND_CONVERTED {
-                    c->rank = CAND_CONVERTED
-                }
-
+                c->rank_arg(i, CAND_CONVERTED)
+                c->judged[i].cxx = CxxRank::Ellipsis
                 continue
             }
 
@@ -4765,19 +4913,15 @@ pub class OverloadResolution {
                         ))) {
                 c->user_convs.push(i)
                 c->clang_convs.push(i)
-                if c->rank < CAND_USER_CONV {
-                    c->rank = CAND_USER_CONV
-                }
-
+                c->rank_arg(i, CAND_USER_CONV)
+                c->judged[i].cxx = CxxRank::User
                 continue
             }
 
             if uvia != "" && cxx_conv {
                 c->user_convs.push(i)
-                if c->rank < CAND_USER_CONV {
-                    c->rank = CAND_USER_CONV
-                }
-
+                c->rank_arg(i, CAND_USER_CONV)
+                c->judged[i].cxx = CxxRank::User
                 continue
             }
 
@@ -4943,9 +5087,10 @@ pub class OverloadResolution {
                 r = ImplicitRank::Converted
             }
 
-            if r == ImplicitRank::Converted && c->rank < CAND_CONVERTED {
-                c->rank = CAND_CONVERTED
-            }
+            c->rank_arg(
+                i,
+                if (r == ImplicitRank::Exact) => (CAND_EXACT) else => CAND_CONVERTED,
+            )
 
             // An `@inout` binding IS a `T&` binding for the reference tiebreak.
             if r == ImplicitRank::Exact {
@@ -5035,14 +5180,17 @@ pub class OverloadResolution {
 
             // An imported overload set is ranked as C++ ranks it (docs:
             // c-cpp.mdx, Overloading), and to C++ an unsuffixed `7` is an
-            // int: the identity to `int`, a conversion to everything else.
+            // int (a long where it is too large for one): the identity to
+            // that type, a conversion to everything else.
             // Kairo's literal takes any integer or float it fits (§5), so
             // without this `f(int)` / `f(unsigned)` / `f(double)` all rank
             // Exact and `f(7)` would be ambiguous. Same code space and
             // tiebreak as a float literal. Kairo's own overloads keep the
             // documented closed list of tiebreaks: none orders an int literal.
             if r == ImplicitRank::Exact && a->lit == LitKind::Int && unwrap!(f)->is_imported() {
-                var nat = if (a->lit_nat == 255) => (BuiltinKind::I32)
+                var nat = if (a->lit_nat == 255) => (self.tu.kind_of(
+                              self._literal_default(a, pt),
+                          ))
                           else => (a->lit_nat as BuiltinKind)
                 c->judged[i].flit_kind = self._ilit_code(
                     pt,
@@ -5050,6 +5198,10 @@ pub class OverloadResolution {
                     nat,
                     a->lit_nat_alias,
                 )
+            }
+
+            if unwrap!(f)->is_imported() {
+                c->judged[i].cxx = self._cxx_rank(&c->judged[i], a, p)
             }
 
             if mode == ParamMode::Inout && !a->marked {
@@ -7264,7 +7416,7 @@ pub class OverloadResolution {
     }
 
     /// `margs` / `fargs` are the argument lists the winners were judged
-    /// against, chosen per winner by Candidate::free as in _ref_tiebreak.
+    /// against, chosen per winner by Candidate::free as in _better.
     /// SC320E for a tie among `winners` when at least one has a clause
     /// conjunct that tests an open parameter (a parameter of the generic
     /// whose body makes the call) and its bounds leave undecided

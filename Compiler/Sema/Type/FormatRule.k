@@ -346,7 +346,9 @@ pub class FormatRule {
     /// `miss` as in `conversion`, for a field's type.
     fn prints_fields(self, v: *Type, miss: *(*ConformanceRow?)) -> bool {
         var *sd? = dyn_cast_if_present<StructDecl>(
-            NameLookup::representative(self.tu->record_decl(v)),
+            NameLookup::representative(
+                self.tu->pattern_of(self.tu->record_decl(v)), // an instance lists no fields
+            ),
         )
 
         if sd == &null

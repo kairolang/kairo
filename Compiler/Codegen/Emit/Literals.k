@@ -581,11 +581,12 @@ extend EmitIR {
     }
 
     /// `-L` for an integer literal L that is suffixed, cxx_exact or 2^63 or
-    /// more: the negated value itself, exactly typed, instead of a negation
-    /// C++ does in its own type. `-128i8` negated after the cast is the int
-    /// 128, and initializing an i8 with it is a constant-conversion warning;
-    /// the i64 and i128 minimums overflow outright. Null when `n` is not
-    /// that.
+    /// more, or a `0xF0000000`, an `unsigned` to C++: the negated value
+    /// itself, exactly typed, instead of a negation C++ does in its own type.
+    /// `-128i8` negated after the cast is the int 128, and initializing an i8
+    /// with it is a constant-conversion warning; the i64 and i128 minimums
+    /// overflow outright; `-0xF0000000` wraps to 268435456. Null when `n` is
+    /// not that.
     prot fn _negated_int_lit(self, n: *UnaryOperatorExpr) -> *IntegerLiteralExpr? {
         if !n->is_prefix() || n->op_token.kind != TokenKind::OpMinus {
             return &null
@@ -622,7 +623,8 @@ extend EmitIR {
             || lit->foreign != u32::MAX
             || lit->is_big()
             || lit->get_value_hi() != 0
-            || lit->get_value_lo() >> 63 != 0 {
+            || lit->get_value_lo() >> 63 != 0
+            || (lit->imm->base != 10 && lit->get_value_lo() >> 31 == 1) {
             return lit
         }
 

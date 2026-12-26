@@ -1002,6 +1002,9 @@ pub class <T: type> CastTyping {
             }
         }
 
+        // an `op as` whose clause is false for this source is no conversion:
+        // another one, or a constructor of the target, takes the cast
+        var off: [*Decl]
         if cands.size() > 0 {
             var exact: [*Decl]
             for var i: usize = 0; i < cands.size(); ++i {
@@ -1057,74 +1060,19 @@ pub class <T: type> CastTyping {
                 }
             }
 
-            if exact.size() > 1 {
-                var ops: [*FunctionDecl]
-                for var i: usize = 0; i < exact.size(); ++i {
-                    ops.push(cast<FunctionDecl>(exact[i]))
-                }
-
-                if self.dyn()->report_ambiguous_conversion(
-                    n->range,
-                    unwrap!(src),
-                    unwrap!(target),
-                    &ops,
-                ) {
-                    self.dyn()->poison_only(n)
-                    return &null
+            var cc              = ConformanceChecking(self.dyn()->sc)
+            var *src_v?         = self.dyn()->tu.strip_nullable(src)
+            var live:   [*Decl]
+            for var i: usize = 0; i < exact.size(); ++i {
+                if cc.value_dropped(cast<FunctionDecl>(exact[i]), src_v) {
+                    off.push(exact[i])
+                } else {
+                    live.push(exact[i])
                 }
             }
 
-            if exact.size() > 0 {
-                var args: [ArgInfo]
-                var r: OvlResult = self.dyn()->ovl.resolve(
-                    &exact,
-                    &args,
-                    true,
-                    n->range,
-                    "op as",
-                    unwrap!(src),
-                )
-
-                if r.outcome == OvlOutcome::Dependent {
-                    self.dyn()->mark_unknown(n)
-                    return &null
-                }
-
-                if r.outcome != OvlOutcome::Selected {
-                    self.dyn()->poison_only(n)
-                    return &null
-                }
-
-                // `s as [E]` in `fn <E>`: the slice's `op as` requires E
-                // impl Copyable, which E's bounds must grant. A dependent
-                // source binds nothing in resolve (defer mode), so the
-                // clause's T := E comes from the source here.
-                r.ded.bind_from_record(self.dyn()->tu.strip_nullable(src))
-                if !self.dyn()->check_forwarded_bounds(n, r.decl, &r) {
-                    self.dyn()->poison_only(n)
-                    return &null
-                }
-
-                n->resolved_op = r.decl
-                n->op_via_free = r.via_free
-                // A generic extension's operator: the instance its call's
-                // template arguments are spelled from.
-                if decl_extension_of(n->resolved_op) != &null {
-                    var src_v: *Type? = self.dyn()->tu.strip_nullable(src)
-                    n->op_instance = self.dyn()->conversion_instance(
-                        unwrap!(r.decl),
-                        unwrap!(src_v),
-                    )
-
-                    if n->op_instance == &null {
-                        n->op_instance = self.dyn()->conversion_instance(
-                            unwrap!(r.decl),
-                            unwrap!(src),
-                        )
-                    }
-                }
-
-                return target
+            if live.size() > 0 {
+                return self._by_op_as(n, unwrap!(src), target, &live)
             }
         }
 
@@ -1204,7 +1152,9 @@ pub class <T: type> CastTyping {
                         }
                     }
 
-                    if ctors.size() > 0 {
+                    if ctors.size() > 0
+                        && (off.size() == 0
+                            || self._ctor_takes(n, unwrap!(src), &ctors, td2)) {
                         var args: [ArgInfo]
                         args.push(self.dyn()->arg_info(n->operand))
                         // A lifted cast passes the value (null_lift).
@@ -1294,8 +1244,124 @@ pub class <T: type> CastTyping {
             return &null
         }
 
+        // nothing else takes it: the error is the `op as`'s, with the part
+        // of its clause that is false
+        if off.size() > 0 {
+            return self._by_op_as(n, unwrap!(src), target, &off)
+        }
+
         return self._no_conversion(n, unwrap!(src), target, cg, cbound.size() > 0)
     }
+
+    /// The cast `n` through the one of `exact`, `op as` members of the
+    /// source yielding the target, that overload resolution picks.
+    priv fn _by_op_as(self,
+                      n:      *TypeCastExpr,
+                      src:    *Type,
+                      target: *Type?,
+                      exact:  *[*Decl]) -> *Type? {
+        if exact->size() > 1 {
+            var ops: [*FunctionDecl]
+            for var i: usize = 0; i < exact->size(); ++i {
+                ops.push(cast<FunctionDecl>((*exact)[i]))
+            }
+
+            if self.dyn()->report_ambiguous_conversion(
+                n->range,
+                src,
+                unwrap!(target),
+                &ops,
+            ) {
+                self.dyn()->poison_only(n)
+                return &null
+            }
+        }
+
+        var args: [ArgInfo]
+        var r: OvlResult = self.dyn()->ovl.resolve(
+            exact,
+            &args,
+            true,
+            n->range,
+            "op as",
+            src,
+        )
+
+        if r.outcome == OvlOutcome::Dependent {
+            self.dyn()->mark_unknown(n)
+            return &null
+        }
+
+        if r.outcome != OvlOutcome::Selected {
+            self.dyn()->poison_only(n)
+            return &null
+        }
+
+        // `s as [E]` in `fn <E>`: the slice's `op as` requires E
+        // impl Copyable, which E's bounds must grant. A dependent
+        // source binds nothing in resolve (defer mode), so the
+        // clause's T := E comes from the source here.
+        r.ded.bind_from_record(self.dyn()->tu.strip_nullable(src))
+        if !self.dyn()->check_forwarded_bounds(n, r.decl, &r) {
+            self.dyn()->poison_only(n)
+            return &null
+        }
+
+        n->resolved_op = r.decl
+        n->op_via_free = r.via_free
+        // A generic extension's operator: the instance its call's
+        // template arguments are spelled from.
+        if decl_extension_of(n->resolved_op) != &null {
+            var src_v: *Type? = self.dyn()->tu.strip_nullable(src)
+            n->op_instance = self.dyn()->conversion_instance(
+                unwrap!(r.decl),
+                unwrap!(src_v),
+            )
+
+            if n->op_instance == &null {
+                n->op_instance = self.dyn()->conversion_instance(
+                    unwrap!(r.decl),
+                    src,
+                )
+            }
+        }
+
+        return target
+    }
+
+    /// Whether a constructor of `ctors` takes the operand, asked without a word.
+    priv fn _ctor_takes(self, n: *TypeCastExpr, src: *Type, ctors: *[*Decl], td: *Decl?) -> bool {
+        var args: [ArgInfo]
+        args.push(self.dyn()->arg_info(n->operand))
+        if n->null_lift {
+            args[0].ty = src
+        }
+
+        self.dyn()->sc->diag->push_suppress()
+        self.dyn()->ovl.trial = true
+        var r: OvlResult = self.dyn()->ovl.resolve(
+            ctors,
+            &args,
+            true,
+            n->range,
+            self.dyn()->tu.decl_name(td),
+        )
+
+        self.dyn()->ovl.trial = false
+        self.dyn()->sc->diag->pop_suppress()
+        if r.outcome != OvlOutcome::Selected {
+            return r.outcome == OvlOutcome::Dependent
+        }
+
+        // the one viable candidate stays selected with its clause false
+        // (string's `<S impl ByteRange>`): that one does not take it
+        var cc = ConformanceChecking(self.dyn()->sc)
+        return !cc.clause_false(
+            dyn_cast_if_present<FunctionDecl>(r.decl),
+            &r.ded,
+        ).known
+    }
+
 
     /// The source type a diagnostic names: the operand's `T?` as written
     /// for a lifted cast (TypeCastExpr::null_lift), whose rungs judge `T`.

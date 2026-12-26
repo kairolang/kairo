@@ -1445,18 +1445,6 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         self.chain_notes(b, unwrap!(root))
     }
 
-    /// Whether every decidable `P impl I` of constructor `f`'s clause holds
-    /// under `d`, where `rec` is the record being constructed. A parameter
-    /// that `d` leaves unbound or dependent counts as holding.
-    pub fn ctor_bounds_met(self, f: *Decl?, rec: *Type?, d: *Deduction) -> bool {
-        var *fd? = dyn_cast_if_present<Declarations::FunctionDecl>(f)
-        if fd == &null {
-            return true
-        }
-
-        return self._impl_blocker(unwrap!(fd), rec, d).bound == &null
-    }
-
     /// The first `P impl I` of method `f`'s clause that its argument does
     /// not meet, P a parameter of the record `rec` is an instance of, or
     /// of what else `d` binds (the member's own, its extension's).

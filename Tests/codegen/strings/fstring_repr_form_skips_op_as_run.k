@@ -37,7 +37,7 @@ fn main() -> i32 {
     var p = Plain::S
     println(f"{p}|{p:?}|{p:>10?}")
     var f = Fields { n: 1 }
-    println(f"{f}|{f:?}|{f:>15?}")
+    println(f"{f}|{f:?}|{f:>17?}")
     println(f"{Bare()}|{Bare():?}")
     println(f"{Payload::Some { n: 1 }}|{Payload::Some { n: 1 }:?}")
     var r: [i32] = [1]

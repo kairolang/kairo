@@ -103,6 +103,7 @@ import AST::Node::Types::{
 import AST::OperatorFacts::OperatorFacts
 import AST::ParamMode::ParamMode
 import Native::Shims::read_float_text
+import Sema::Check::Conformance::ConformanceChecking
 import Sema::Check::FloatFold::float_zero
 import Sema::Foreign::ForeignInstantiate::ForeignInstantiate
 import Sema::Resolve::MemberLookup::MemberLookup
@@ -930,6 +931,32 @@ pub class Conversion {
         }
 
         return ImplicitRank::None // iN -> uM never
+    }
+
+    /// `from` to `to` is a C++ promotion ([conv.prom], [conv.fpprom]) among
+    /// the builtin types Kairo converts implicitly: an integer narrower than
+    /// `int` to `int`, `char32_t` to `unsigned int`, `float` to `double`.
+    /// `int` is i32, as an untyped literal's C type is
+    /// (OverloadResolution::_ilit_code). Whether `to` is spelled as another
+    /// C type of its width only the parameter knows.
+    fn cxx_promotes(self, from: *Type?, to: *Type?) -> bool {
+        var fk = self.tu.kind_of(from)
+        var tk = self.tu.kind_of(to)
+        if fk == BuiltinKind::COUNT || self._is_ptr_int(fk) {
+            return false
+        }
+
+        if tk == BuiltinKind::F64 {
+            return fk == BuiltinKind::F32
+        }
+
+        if tk == BuiltinKind::U32 {
+            return fk == BuiltinKind::Char
+        }
+
+        return tk == BuiltinKind::I32
+            && builtin_info(fk)->is_integer()
+            && builtin_info(fk)->bits < 32
     }
 
     /// The narrowest a builtin integer is taken to be: its own width when
@@ -1963,7 +1990,9 @@ pub class Conversion {
                 continue
             }
 
-            if canon_has_const(from) && !f->is_const() {
+            // `requires` false for this source: it has no such operator
+            if (canon_has_const(from) && !f->is_const())
+                || ConformanceChecking(self.sc).value_dropped(f, fu) {
                 continue
             }
 

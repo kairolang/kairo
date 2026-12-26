@@ -1,6 +1,6 @@
 // An enum whose type has a text of its own, a `repr` or an `op as` to
 // string, prints that text and not its variant's name: alone, through a
-// function with an inferred type, and as a struct's field.
+// function with an inferred type, and quoted as a struct's field.
 
 import std::io::println
 
@@ -52,5 +52,5 @@ fn main() -> i32 {
 // RUN: %t.exe | %FileCheck %s --match-full-lines
 // CHECK:      green green [ green]
 // CHECK-NEXT: s m
-// CHECK-NEXT: Holder { c: red, u: s }
+// CHECK-NEXT: Holder { c: "red", u: "s" }
 // CHECK-NEXT: 1

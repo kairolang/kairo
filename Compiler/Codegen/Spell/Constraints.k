@@ -517,13 +517,18 @@ extend Speller {
             }
         }
 
+        var vps: [*Expr]
+        if fd != &null && self.ext_preds_in_head(fd) {
+            Speller::extension_predicates(fd, &vps)
+        }
+
         if fd != &null && self.fn_preds_in_head(fd) {
-            var vps: [*Expr]
             Speller::value_predicates(fd->requires_clause, &vps)
-            for var i: usize = 0; i < vps.size(); ++i {
-                s += if (s.size() == 0) => (" requires (") else => " && "
-                s += "(" + self._pred_text(vps[i], true) + ")"
-            }
+        }
+
+        for var i: usize = 0; i < vps.size(); ++i {
+            s += if (s.size() == 0) => (" requires (") else => " && "
+            s += "(" + self._pred_text(vps[i], true) + ")"
         }
 
         // Parenthesized: what follows the head is often a return type that
@@ -1047,6 +1052,41 @@ extend Speller {
         }
 
         return out
+    }
+
+    /// Whether extension member `f`'s head carries the value predicates of
+    /// its extension's clause (requires_clause): when every one spells. Two
+    /// blocks with opposite clauses then declare two templates, not one
+    /// twice. Otherwise they are its body's static_asserts (EmitIR::_body).
+    fn ext_preds_in_head(self, f: *Decl?) -> bool {
+        var vps: [*Expr]
+        Speller::extension_predicates(f, &vps)
+        for var i: usize = 0; i < vps.size(); ++i {
+            if self._pred_text(vps[i], true).size() == 0 {
+                return false
+            }
+        }
+
+        return vps.size() > 0
+    }
+
+    /// The value predicates of the clause of the generic extension `m` is a
+    /// member of. A `true` (a folded `__builtin_is_declared`) says nothing
+    /// and is left out.
+    static fn extension_predicates(m: *Decl?, out: *[*Expr]) {
+        var *x? = DeclFacts::decl_extension_of(m)
+        if x == &null || DeclFacts::decl_generic_params(x).size() == 0 {
+            return
+        }
+
+        var vps: [*Expr]
+        Speller::value_predicates(DeclFacts::decl_requires_clause(x), &vps)
+        for var i: usize = 0; i < vps.size(); ++i {
+            var *b? = dyn_cast<BooleanLiteralExpr>(vps[i])
+            if b == &null || !b->value {
+                out->push(vps[i])
+            }
+        }
     }
 
     /// The value predicates of method `m`'s `requires` as a C++20 trailing

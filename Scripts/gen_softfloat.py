@@ -367,6 +367,15 @@ priv inline fn @F@_cls_(x: @F@) -> @C@ { return @C@::from_bits(__builtin_bitcast
 /// The class as an `@F@`.
 priv inline fn @F@_val_(c: @C@) -> @F@ { return __builtin_bitcast<@F@, @STORE@>(c.bits) }
 
+extend @F@ impl ToString {
+    /// The text an f-string gives.
+    fn op as (const self) -> string {
+        var b = FmtBuf()
+        @F@_cls_(self).fmt_put_(&b, 0)
+        return b.finish()
+    }
+}
+
 extend @F@ {
     /// The encoding (bit @TOPBIT@ the sign).
     pub fn to_bits(const self) -> @STORE@ { return __builtin_bitcast<@STORE@, @F@>(self) }

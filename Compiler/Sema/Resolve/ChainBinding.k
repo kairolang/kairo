@@ -134,6 +134,7 @@ import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
 import Sema::Check::CaptureAnalysis::closure_declares
+import Sema::Check::Conformance::ConformanceChecking
 import Sema::Resolve::ConversionHop::ConversionHop
 import Sema::Resolve::GenericArgs::GenericArgs
 import Sema::Resolve::MemberLookup::{
@@ -1508,6 +1509,11 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         self.ml.lookup(ty, name, &cands)
         if cands.is_empty() {
             self._copyable_member(st, ty, spelled, name, &cands)
+        } else if spelled == "copy" && self._all_ext_value_false(&cands, ty) {
+            var lang: [*Decl]
+            if self._copyable_member(st, ty, spelled, name, &lang) {
+                cands = lang
+            }
         }
 
         if cands.is_empty() && self._copy_of_dependent(ty, spelled) {
@@ -1956,6 +1962,22 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         }
 
         return ty
+    }
+
+    /// Every one of `cands` is a member of a block whose value predicate is
+    /// false for `ty`, so `ty` has none of them.
+    priv fn _all_ext_value_false(self, cands: *[*Decl], ty: *Type?) -> bool {
+        var cc = ConformanceChecking(self.sc)
+        for var i: usize = 0; i < cands->size(); ++i {
+            if !cc.ext_value_false(
+                dyn_cast<Declarations::FunctionDecl>((*cands)[i]),
+                ty,
+            ) {
+                return false
+            }
+        }
+
+        return true
     }
 
     /// `x.copy()` where `ty`, the type of `x`, has no member `copy`: the

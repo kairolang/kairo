@@ -7,6 +7,11 @@ import base::text_char::*
 import base::text_float::*
 import base::text_int::*
 import builtin::Null
+import ctypes::{
+    c_char16,
+    c_char8,
+    c_wchar,
+}
 import fmt::fmt_buf::FmtBuf
 import string::*
 
@@ -278,6 +283,11 @@ priv macro prim_fmt_text!(T, put) {
 
 prim_fmt_text!(i128, put_i128)
 prim_fmt_text!(u128, put_u128)
+prim_fmt_text!(i256, put_i256)
+prim_fmt_text!(u256, put_u256)
+prim_fmt_text!(i512, put_i512)
+prim_fmt_text!(u512, put_u512)
+prim_fmt_text!(byte, put_byte)
 
 eval if defined!(__FLT16_MAX__) {
     prim_fmt_text!(f16, put_f16)
@@ -295,3 +305,18 @@ eval if (defined!(__x86_64__) || defined!(__i386__)) && !defined!(_MSC_VER) && !
 eval if defined!(__SIZEOF_FLOAT128__) || defined!(__wasm__) {
     prim_fmt_text!(f128, put_f128)
 }
+
+// C's character types write their number, as an f-string does.
+priv macro prim_c_char_text!(T) {
+    extend T impl ToString {
+        inline fn op as (const self) -> string {
+            var b = FmtBuf()
+            b.put_i64(self as i64, 0)
+            return b.finish()
+        }
+    }
+}
+
+prim_c_char_text!(c_wchar)
+prim_c_char_text!(c_char16)
+prim_c_char_text!(c_char8)
