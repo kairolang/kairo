@@ -134,6 +134,8 @@ __attribute__((weak)) bool mi_heap_visit_blocks(struct mi_heap_s *heap,
 // Lib/rt/heap.h: the large blocks the runtime maps outside mimalloc. Weak
 // for the same reason; a runtime without it walks mimalloc's blocks only.
 __attribute__((weak)) void kairo_rt_heap_visit_mapped(bool (*visit)(void *block, size_t size, void *arg), void *arg) noexcept;
+// The runtime lists its mapped blocks only in a program that defines this.
+__attribute__((used)) inline const char kairo_rt_heap_listed = 1;
 #endif
 }
 

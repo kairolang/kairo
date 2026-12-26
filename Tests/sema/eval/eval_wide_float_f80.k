@@ -9,7 +9,7 @@ eval B: f256 = X80 as f256
 eval C: f512 = X80 as f512
 eval D: f80 = 2.0f512 as f80
 eval Q: f8e4m3 = 1.0
-eval P: bool = F256::from_str("1.5") == null
+eval P: bool = F256::from_string("1.5") == null
 eval OK: f64 = (1.5f256 * 2.0) as f64
 
 fn main() -> i32 {
@@ -25,5 +25,5 @@ fn main() -> i32 {
 // CHECK: eval_wide_float_f80.k:9:16: error [SC116E]: a conversion from 'f80' to 'f512' in an eval context is not yet supported
 // CHECK: eval_wide_float_f80.k:10:15: error [SC116E]: a conversion from 'f512' to 'f80' in an eval context is not yet supported
 // CHECK: eval_wide_float_f80.k:11:18: error [SC116E]: an 'f8e4m3' value in an eval context is not yet supported
-// CHECK: eval_wide_float_f80.k:12:16: error [SC189E]: an eval context can call only 'eval' functions; 'from_str'
+// CHECK: eval_wide_float_f80.k:12:16: error [SC189E]: an eval context can call only 'eval' functions; 'from_string'
 // CHECK-NOT: eval_wide_float_f80.k:13:

@@ -1699,13 +1699,13 @@ priv fn utf8_kind_(p: unsafe *const u8, n: usize, at: usize) -> Utf8ErrorKind {
 }
 
 /// Text to a value, in two forms that must accept the same texts:
-/// `from_str` returns null on bad input and says nothing else;
-/// `try_from_str` returns the value or raises a `ParseError` that says why
+/// `from_string` returns null on bad input and says nothing else;
+/// `try_from_string` returns the value or raises a `ParseError` that says why
 /// and where. `string::parse` calls the first, `string::try_parse` the
 /// second.
-pub interface FromStr {
-    static fn from_str(const s: string) -> Self?
-    static fn try_from_str(const s: string) panic(ParseError) -> Self
+pub interface FromString {
+    static fn from_string(const s: string) -> Self?
+    static fn try_from_string(const s: string) panic(ParseError) -> Self
 }
 
 pub interface ToString {
@@ -4169,11 +4169,11 @@ extend string {
     }
 
     /// The value this text spells, or null when it spells none.
-    pub fn <T impl FromStr> parse(const self) -> T? = T::from_str(self)
+    pub fn <T impl FromString> parse(const self) -> T? = T::from_string(self)
 
     /// The value this text spells; raises a `ParseError` saying why and at
     /// which byte when it spells none.
-    pub fn <T impl FromStr> try_parse(const self) panic(ParseError) -> T = T::try_from_str(
+    pub fn <T impl FromString> try_parse(const self) panic(ParseError) -> T = T::try_from_string(
         self,
     )
 }

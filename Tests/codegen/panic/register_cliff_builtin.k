@@ -1,6 +1,6 @@
 // OPT002R is not reported for a panic set first formed in a builtin library
-// file: `F256::try_from_str` returns `Panic<F256, ParseError>` and
-// `F512::try_from_str` `Panic<F512, ParseError>`, both through memory, and
+// file: `F256::try_from_string` returns `Panic<F256, ParseError>` and
+// `F512::try_from_string` `Panic<F512, ParseError>`, both through memory, and
 // whoever reads the remark cannot change those types. A builtin generic met
 // at this file's own wide type (`try_parse<Wide>`) forms its set at this
 // file's call, and is reported there, as is any set the program forms
@@ -15,13 +15,13 @@ struct Wide {
     var d: u64
 }
 
-extend Wide impl FromStr {
-    static fn from_str(const s: string) -> Wide? = Wide { a: s.size() as u64, b: 0, c: 0, d: 0 }
-    static fn try_from_str(const s: string) panic(ParseError) -> Wide = Wide { a: 1, b: 0, c: 0, d: 0 }
+extend Wide impl FromString {
+    static fn from_string(const s: string) -> Wide? = Wide { a: s.size() as u64, b: 0, c: 0, d: 0 }
+    static fn try_from_string(const s: string) panic(ParseError) -> Wide = Wide { a: 1, b: 0, c: 0, d: 0 }
 }
 
 fn wide(const s: string) -> bool {
-    var v = try F256::try_from_str(s) catch e: ParseError => F256()
+    var v = try F256::try_from_string(s) catch e: ParseError => F256()
     return v.is_nan()
 }
 

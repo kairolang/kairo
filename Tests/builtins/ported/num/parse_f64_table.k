@@ -14,7 +14,7 @@
 import std::io
 
 // The reason `t.try_parse<T>()` raises: kind None at 0 when it accepts `t`.
-fn <T impl FromStr> reason_of(const t: string) -> ParseError {
+fn <T impl FromString> reason_of(const t: string) -> ParseError {
     try {
         var v = t.try_parse<T>()
         return ParseError { at: 0, kind: ParseErrorKind::None }
@@ -4614,7 +4614,7 @@ fn main() -> i32 {
         }
 
         var t   = blob[off..end]
-        var r?  = f64::from_str(t)
+        var r?  = f64::from_string(t)
         var err = reason_of<f64>(t)
         var want = WANT[i]
         var ok   = false

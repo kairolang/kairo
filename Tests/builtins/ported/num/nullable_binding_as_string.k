@@ -7,13 +7,13 @@
 import std::io
 
 fn main() -> i32 {
-    var r?  = i32::from_str("12")
+    var r?  = i32::from_string("12")
     if r? {
         var by = r as string
         io::println(by)
     }
 
-    var f? = f64::from_str("2.5")
+    var f? = f64::from_string("2.5")
     if f? {
         var by = f as string
         io::println(by)

@@ -147,7 +147,7 @@ priv macro prim_hash!(T) {
 // temporary string, no allocation beyond the destination's own growth. The
 // buffer is two TEXT_BUF long and the text lies in its first half, so a
 // read of TEXT_BUF bytes from the text's first byte stays inside it.
-// `from_str` and `try_from_str` run the same core, `parse_into`, so they
+// `from_string` and `try_from_string` run the same core, `parse_into`, so they
 // accept the same texts. A core writes `err` only on failure, so each caller
 // hands it a cleared local, whose initializer is the only store on the
 // success path. The cores never read at or past `s.size()`, so a view is a
@@ -179,8 +179,8 @@ priv macro prim_text!(T) {
         }
     }
 
-    extend T impl FromStr {
-        static inline fn from_str(const s: string) -> T? {
+    extend T impl FromString {
+        static inline fn from_string(const s: string) -> T? {
             var err = ParseError { at: 0, kind: ParseErrorKind::None }
             var v   = T::parse_into(unsafe (s.data() as unsafe *const u8), s.size(), &err)
 
@@ -191,7 +191,7 @@ priv macro prim_text!(T) {
             return v
         }
 
-        static inline fn try_from_str(const s: string) panic(ParseError) -> T {
+        static inline fn try_from_string(const s: string) panic(ParseError) -> T {
             var err = ParseError { at: 0, kind: ParseErrorKind::None }
             var v   = T::parse_into(unsafe (s.data() as unsafe *const u8), s.size(), &err)
 

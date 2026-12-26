@@ -37,15 +37,15 @@ fn padded(const text: string, tail: string) -> string {
 }
 
 fn parse64(const s: string) -> f64 {
-    return f64::from_str(s) ?? 0.0
+    return f64::from_string(s) ?? 0.0
 }
 
 fn parse32(const s: string) -> f32 {
-    return f32::from_str(s) ?? 0.0f32
+    return f32::from_string(s) ?? 0.0f32
 }
 
 fn parse256(const s: string) -> u256 {
-    var r? = F256::from_str(s)
+    var r? = F256::from_string(s)
     if r? {
         return r.to_bits()
     }

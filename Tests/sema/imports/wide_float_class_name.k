@@ -5,7 +5,7 @@ fn half(x: F512) -> F512 {
 }
 
 fn main() -> i32 {
-    var a? = F256::from_str("1.5")
+    var a? = F256::from_string("1.5")
     var b? = "2.5".parse<F512>()
     var c  = F8E4M3::from_bits(0x38)
     if a? && b? {

@@ -183,7 +183,7 @@ pub class @C@ {
 
     /// The correctly rounded value of a decimal or hex float literal's
     /// digits: what the compiler emits for `1.5@F@`, `0.1` typed `@F@`, and
-    /// so on (EmitIR's float literal). Not for users: `from_str` is.
+    /// so on (EmitIR's float literal). Not for users: `from_string` is.
     pub static fn lit_(p: *const __builtin_c_char, n: usize) -> @C@ {
         var r = @C@()
         var v: u512 = 0
@@ -314,9 +314,9 @@ pub class @C@ {
 // Text in the forms `sf_parse` reads: decimal, `0x` hex, `inf`,
 // `infinity`, `nan` (any case), an optional sign, `_` between digits;
 // correctly rounded.
-extend @C@ impl FromStr {
+extend @C@ impl FromString {
     /// The value `s` spells, or null when it is not a float.
-    static fn from_str(const s: string) -> @C@? {
+    static fn from_string(const s: string) -> @C@? {
         var v: u512 = 0
         var stop: usize = 0
         if !sf_parse_bits(@C@::fmt_(), s.data(), s.size(), &v, &stop) {
@@ -331,7 +331,7 @@ extend @C@ impl FromStr {
 
     /// The value `s` spells; raises a `ParseError` at the byte the parse
     /// stopped at when it is not a float (`Empty` for an empty `s`).
-    static fn try_from_str(const s: string) panic(ParseError) -> @C@ {
+    static fn try_from_string(const s: string) panic(ParseError) -> @C@ {
         var v: u512 = 0
         var stop: usize = 0
         if !sf_parse_bits(@C@::fmt_(), s.data(), s.size(), &v, &stop) {

@@ -19,7 +19,7 @@
 import std::io
 
 // The reason `t.try_parse<T>()` raises: kind None at 0 when it accepts `t`.
-fn <T impl FromStr> reason_of(const t: string) -> ParseError {
+fn <T impl FromString> reason_of(const t: string) -> ParseError {
     try {
         var v = t.try_parse<T>()
         return ParseError { at: 0, kind: ParseErrorKind::None }
@@ -249,7 +249,7 @@ fn check_i8() -> i32 {
         var t = blob[off..(off + (i8_LEN[i] as usize))]
         off += i8_LEN[i] as usize
         var want = i8_KIND[i]
-        var r?   = i8::from_str(t)
+        var r?   = i8::from_string(t)
         var err  = reason_of<i8>(t)
         var ok   = (err.kind as u8) == want
         if want == 0 {
@@ -525,7 +525,7 @@ fn check_i16() -> i32 {
         var t = blob[off..(off + (i16_LEN[i] as usize))]
         off += i16_LEN[i] as usize
         var want = i16_KIND[i]
-        var r?   = i16::from_str(t)
+        var r?   = i16::from_string(t)
         var err  = reason_of<i16>(t)
         var ok   = (err.kind as u8) == want
         if want == 0 {
@@ -835,7 +835,7 @@ fn check_i32() -> i32 {
         var t = blob[off..(off + (i32_LEN[i] as usize))]
         off += i32_LEN[i] as usize
         var want = i32_KIND[i]
-        var r?   = i32::from_str(t)
+        var r?   = i32::from_string(t)
         var err  = reason_of<i32>(t)
         var ok   = (err.kind as u8) == want
         if want == 0 {
@@ -1206,7 +1206,7 @@ fn check_i64() -> i32 {
         var t = blob[off..(off + (i64_LEN[i] as usize))]
         off += i64_LEN[i] as usize
         var want = i64_KIND[i]
-        var r?   = i64::from_str(t)
+        var r?   = i64::from_string(t)
         var err  = reason_of<i64>(t)
         var ok   = (err.kind as u8) == want
         if want == 0 {
@@ -1570,7 +1570,7 @@ fn check_isize() -> i32 {
         var t = blob[off..(off + (isize_LEN[i] as usize))]
         off += isize_LEN[i] as usize
         var want = isize_KIND[i]
-        var r?   = isize::from_str(t)
+        var r?   = isize::from_string(t)
         var err  = reason_of<isize>(t)
         var ok   = (err.kind as u8) == want
         if want == 0 {
@@ -1833,7 +1833,7 @@ fn check_u8() -> i32 {
         var t = blob[off..(off + (u8_LEN[i] as usize))]
         off += u8_LEN[i] as usize
         var want = u8_KIND[i]
-        var r?   = u8::from_str(t)
+        var r?   = u8::from_string(t)
         var err  = reason_of<u8>(t)
         var ok   = (err.kind as u8) == want
         if want == 0 {
@@ -2121,7 +2121,7 @@ fn check_u16() -> i32 {
         var t = blob[off..(off + (u16_LEN[i] as usize))]
         off += u16_LEN[i] as usize
         var want = u16_KIND[i]
-        var r?   = u16::from_str(t)
+        var r?   = u16::from_string(t)
         var err  = reason_of<u16>(t)
         var ok   = (err.kind as u8) == want
         if want == 0 {
@@ -2437,7 +2437,7 @@ fn check_u32() -> i32 {
         var t = blob[off..(off + (u32_LEN[i] as usize))]
         off += u32_LEN[i] as usize
         var want = u32_KIND[i]
-        var r?   = u32::from_str(t)
+        var r?   = u32::from_string(t)
         var err  = reason_of<u32>(t)
         var ok   = (err.kind as u8) == want
         if want == 0 {
@@ -2821,7 +2821,7 @@ fn check_u64() -> i32 {
         var t = blob[off..(off + (u64_LEN[i] as usize))]
         off += u64_LEN[i] as usize
         var want = u64_KIND[i]
-        var r?   = u64::from_str(t)
+        var r?   = u64::from_string(t)
         var err  = reason_of<u64>(t)
         var ok   = (err.kind as u8) == want
         if want == 0 {
@@ -3206,7 +3206,7 @@ fn check_usize() -> i32 {
         var t = blob[off..(off + (usize_LEN[i] as usize))]
         off += usize_LEN[i] as usize
         var want = usize_KIND[i]
-        var r?   = usize::from_str(t)
+        var r?   = usize::from_string(t)
         var err  = reason_of<usize>(t)
         var ok   = (err.kind as u8) == want
         if want == 0 {

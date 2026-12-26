@@ -17,7 +17,7 @@
 import std::io
 
 // The reason `t.try_parse<T>()` raises: kind None at 0 when it accepts `t`.
-fn <T impl FromStr> reason_of(const t: string) -> ParseError {
+fn <T impl FromString> reason_of(const t: string) -> ParseError {
     try {
         var v = t.try_parse<T>()
         return ParseError { at: 0, kind: ParseErrorKind::None }
@@ -49,7 +49,7 @@ fn shown(const t: string) -> string {
 /// The text must parse as an f64 with exactly these bits.
 fn bits64(const t: string, want: u64) {
     NO += 1
-    var r?  = f64::from_str(t)
+    var r?  = f64::from_string(t)
     var err = reason_of<f64>(t)
     if r? {
         if err.kind != ParseErrorKind::None || r.to_bits() != want {
@@ -63,7 +63,7 @@ fn bits64(const t: string, want: u64) {
 /// The text must parse as an f32 with exactly these bits, or be Overflow when `want` is OVF32.
 fn bits32(const t: string, want: u32) {
     NO += 1
-    var r?  = f32::from_str(t)
+    var r?  = f32::from_string(t)
     var err = reason_of<f32>(t)
     if want == OVF32 {
         if r? || err.kind != ParseErrorKind::Overflow {
@@ -133,13 +133,13 @@ fn ordinary_special_large_subnormal_zero() {
 /// A finite text beyond the range is Overflow in both types, whatever the sign.
 fn ovf(const t: string) {
     NO += 1
-    var r?  = f64::from_str(t)
+    var r?  = f64::from_string(t)
     var err = reason_of<f64>(t)
     if r? || err.kind != ParseErrorKind::Overflow {
         fail(f"f64 '{shown(t)}' should be Overflow, got kind {err.kind as u8}")
     }
 
-    var s? = f32::from_str(t)
+    var s? = f32::from_string(t)
     err = reason_of<f32>(t)
     if s? || err.kind != ParseErrorKind::Overflow {
         fail(f"f32 '{shown(t)}' should be Overflow, got kind {err.kind as u8}")
@@ -242,13 +242,13 @@ fn words() {
 
 fn nan_text(const t: string) {
     NO += 1
-    var r?  = f64::from_str(t)
+    var r?  = f64::from_string(t)
     var err = reason_of<f64>(t)
     if !(r?) || err.kind != ParseErrorKind::None || !r.is_nan() {
         fail(f"f64 '{t}' should be a NaN")
     }
 
-    var s? = f32::from_str(t)
+    var s? = f32::from_string(t)
     err = reason_of<f32>(t)
     if !(s?) || err.kind != ParseErrorKind::None || !s.is_nan() {
         fail(f"f32 '{t}' should be a NaN")

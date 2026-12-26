@@ -380,7 +380,7 @@ pub class F256 {
 
     /// The correctly rounded value of a decimal or hex float literal's
     /// digits: what the compiler emits for `1.5f256`, `0.1` typed `f256`, and
-    /// so on (EmitIR's float literal). Not for users: `from_str` is.
+    /// so on (EmitIR's float literal). Not for users: `from_string` is.
     pub static fn lit_(p: *const __builtin_c_char, n: usize) -> F256 {
         var r           = F256()
         var v:    u512  = 0
@@ -632,9 +632,9 @@ pub class F256 {
 // Text in the forms `sf_parse` reads: decimal, `0x` hex, `inf`,
 // `infinity`, `nan` (any case), an optional sign, `_` between digits;
 // correctly rounded.
-extend F256 impl FromStr {
+extend F256 impl FromString {
     /// The value `s` spells, or null when it is not a float.
-    static fn from_str(const s: string) -> F256? {
+    static fn from_string(const s: string) -> F256? {
         var v:    u512  = 0
         var stop: usize = 0
         if !sf_parse_bits(F256::fmt_(), s.data(), s.size(), &v, &stop) {
@@ -649,7 +649,7 @@ extend F256 impl FromStr {
 
     /// The value `s` spells; raises a `ParseError` at the byte the parse
     /// stopped at when it is not a float (`Empty` for an empty `s`).
-    static fn try_from_str(const s: string) panic(ParseError) -> F256 {
+    static fn try_from_string(const s: string) panic(ParseError) -> F256 {
         var v:    u512  = 0
         var stop: usize = 0
         if !sf_parse_bits(F256::fmt_(), s.data(), s.size(), &v, &stop) {
