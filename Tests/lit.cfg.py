@@ -586,6 +586,13 @@ _wasmtime, _ = _find_program("wasmtime", [os.path.join(_home, ".cargo", "bin"), 
 if _wasmtime:
     config.available_features.add("wasmtime")
     config.substitutions.append(("%wasmtime", _sh(_wasmtime)))
+# --- strace --------------------------------------------------------------------
+# Makes a system call fail or take less than asked (-e inject=). REQUIRES:
+# strace, where it is installed and may trace.
+_strace = shutil.which("strace")
+if _strace and subprocess.call([_strace, "-qq", "-o", os.devnull, "true"],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
+    config.available_features.add("strace")
 # --- long-tests ----------------------------------------------------------------
 # Tests that take more than ~30 s (ksys sysroot builds, kcc/runtime-cache
 # rebuilds, huge codegen cases) say `// REQUIRES: long-tests`, so a normal

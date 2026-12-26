@@ -416,7 +416,7 @@ pub fn create_dir(path: OsStr, mode: u16) panic(FsError!) {
 //@ windows, uefi, legacy: hand
 //@ wasi:    if standin_pipe::is_pipe(dir.value) || holds_a_file(dir) => raise posix_errno::ENOTDIR
 //@ wasi:    if path.size() == 0 => raise posix_errno::ENOENT
-//@ windows: if path.size() == 0 => raise winerror::ERROR_PATH_NOT_FOUND as i32
+//@ windows: if path.size() == 0 && dir.value == cwd().value => raise winerror::ERROR_PATH_NOT_FOUND as i32
 pub fn remove_at(dir: RawHandle, path: OsStr, is_dir: bool) panic(FsError!)
 
 /// Removes the file or link `path`. Where a handle still has it open, Windows

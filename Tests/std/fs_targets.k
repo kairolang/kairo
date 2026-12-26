@@ -24,7 +24,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// REQUIRES: sysroot-x86_64-windows-gnu, sysroot-wasm32-wasi
+// REQUIRES: sysroot-x86_64-windows-gnu, sysroot-wasm32-wasi, sysroot-x86_64-uefi
 // RUN: %kairo --type-check-only --target x86_64-windows-gnu %s
 // RUN: %kairo --type-check-only --target wasm32-wasi %s
 // RUN: %kairo --type-check-only --target x86_64-unknown-uefi %s

@@ -1,6 +1,6 @@
 // Every sys::fs call that takes a path raises NotFound for an empty one, on
 // every target: an empty path names nothing, the current directory included.
-// (The UEFI and BIOS runs: uefi/empty_path_run.k, legacy/empty_path_run.k.)
+// (The UEFI and BIOS runs: uefi/empty_path_run.k, legacy_fs/empty_path_run.k.)
 
 import std::io
 import sys::error::*
