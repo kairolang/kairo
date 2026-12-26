@@ -141,10 +141,16 @@ extend EmitIR {
             )
         }
 
-        // A block's statements are each scanned as they are written.
+        // A block's statements are each scanned as they are written. The
+        // storage and its statement share a block, so that a jump from
+        // ahead of the storage to a label behind the statement passes no
+        // declaration. A declaration's own scope goes on past it, and a
+        // statement expression's value has no label behind it.
         var rows: [u64]
+        var own = s->kind != StmtKind::DeclStmt
+            && !(isa<ExpressionStmt>(s) && cast<ExpressionStmt>(s) == self._se_value)
         if s->kind != StmtKind::CompoundStmt && self._cur_fn != &null && self._cur_fn->raw_temps {
-            rows = self._raw_temps(s)
+            rows = self._raw_temps(s, own)
         }
 
         match s->kind {
@@ -315,6 +321,10 @@ extend EmitIR {
         // again (another instance) declares its own.
         for var i: usize = 0; i < rows.size(); ++i {
             self._rt_row.erase(rows[i])
+        }
+
+        if own && rows.size() > 0 {
+            self._cg->out()->spell(s->range, "}")
         }
     }
 

@@ -555,7 +555,7 @@ pub class <T: type> StmtParse {
 
             // unsafe: block form `unsafe { }` vs expr form `unsafe expr`
             case TokenKind::KwUnsafe {
-                if self.dyn()->check_peek(TokenKind::OpLBrace) {
+                if self.dyn()->_peek_kind_past_nl(1) == TokenKind::OpLBrace {
                     return self._parse_unsafe_block()
                 }
 
@@ -565,7 +565,7 @@ pub class <T: type> StmtParse {
             /// ## eval: block form `eval { }` vs `eval if/for/var` vs expr
             case TokenKind::KwEval {
                 // `eval {` -> decl-only eval block
-                if self.dyn()->check_peek(TokenKind::OpLBrace) {
+                if self.dyn()->_peek_kind_past_nl(1) == TokenKind::OpLBrace {
                     return self._parse_eval_block()
                 }
 
@@ -753,7 +753,7 @@ pub class <T: type> StmtParse {
         }
 
         // a block is mandatory after a context binding spec.
-        if !self.dyn()->check(TokenKind::OpLBrace) {
+        if !self.dyn()->_skip_nl_if_next(TokenKind::OpLBrace) {
             var r = self.dyn()->current_ptr()->range
             self.dyn()->diag->report(
                 DiagID::S056E,
@@ -1377,7 +1377,7 @@ pub class <T: type> StmtParse {
             )
         }
 
-        if !self.dyn()->check(TokenKind::OpLBrace) {
+        if !self.dyn()->_skip_nl_if_next(TokenKind::OpLBrace) {
             self.dyn()->diag->report(
                 DiagID::S056E,
                 start_range.start,
@@ -1460,7 +1460,7 @@ pub class <T: type> StmtParse {
                 }
 
                 else_ = self._parse_conditional(true, true)
-            } else if self.dyn()->check(TokenKind::OpLBrace) {
+            } else if self.dyn()->_skip_nl_if_next(TokenKind::OpLBrace) {
                 // final else: a block
                 else_brace = self.dyn()->spelled_range(
                     self.dyn()->current_ptr(),
@@ -1518,7 +1518,7 @@ pub class <T: type> StmtParse {
             ))
         }
 
-        if !self.dyn()->check(TokenKind::OpLBrace) {
+        if !self.dyn()->_skip_nl_if_next(TokenKind::OpLBrace) {
             self.dyn()->diag->report(
                 DiagID::S056E,
                 start_range.start,
@@ -1548,7 +1548,7 @@ pub class <T: type> StmtParse {
         var start_range = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `loop`
 
-        if !self.dyn()->check(TokenKind::OpLBrace) {
+        if !self.dyn()->_skip_nl_if_next(TokenKind::OpLBrace) {
             self.dyn()->diag->report(
                 DiagID::S056E,
                 start_range.start,
@@ -1634,7 +1634,7 @@ pub class <T: type> StmtParse {
                 ))
             }
 
-            if !self.dyn()->check(TokenKind::OpLBrace) {
+            if !self.dyn()->_skip_nl_if_next(TokenKind::OpLBrace) {
                 self.dyn()->diag->report(
                     DiagID::S056E,
                     start_range.start,
@@ -1784,7 +1784,7 @@ pub class <T: type> StmtParse {
             ))
         }
 
-        if !self.dyn()->check(TokenKind::OpLBrace) {
+        if !self.dyn()->_skip_nl_if_next(TokenKind::OpLBrace) {
             self.dyn()->diag->report(
                 DiagID::S056E,
                 start_range.start,
@@ -1930,7 +1930,7 @@ pub class <T: type> StmtParse {
 
         self.dyn()->_require_parens(unwrap!(scrutinee))
 
-        if !self.dyn()->check(TokenKind::OpLBrace) {
+        if !self.dyn()->_skip_nl_if_next(TokenKind::OpLBrace) {
             self.dyn()->diag->report(
                 DiagID::S056E,
                 start_range.start,
@@ -2387,7 +2387,7 @@ pub class <T: type> StmtParse {
         var start_range = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `try`
 
-        if !self.dyn()->check(TokenKind::OpLBrace) {
+        if !self.dyn()->_skip_nl_if_next(TokenKind::OpLBrace) {
             self.dyn()->diag->report(
                 DiagID::S056E,
                 start_range.start,
@@ -2484,7 +2484,7 @@ pub class <T: type> StmtParse {
             }
         }
 
-        if !self.dyn()->check(TokenKind::OpLBrace) {
+        if !self.dyn()->_skip_nl_if_next(TokenKind::OpLBrace) {
             self.dyn()->diag->report(
                 DiagID::S056E,
                 start_range.start,
@@ -2504,7 +2504,7 @@ pub class <T: type> StmtParse {
         var start_range = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `finally`
 
-        if !self.dyn()->check(TokenKind::OpLBrace) {
+        if !self.dyn()->_skip_nl_if_next(TokenKind::OpLBrace) {
             self.dyn()->diag->report(
                 DiagID::S056E,
                 start_range.start,
@@ -2561,7 +2561,7 @@ pub class <T: type> StmtParse {
         var start_range = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `eval`
 
-        if !self.dyn()->check(TokenKind::OpLBrace) {
+        if !self.dyn()->_skip_nl_if_next(TokenKind::OpLBrace) {
             self.dyn()->diag->report(
                 DiagID::S056E,
                 start_range.start,

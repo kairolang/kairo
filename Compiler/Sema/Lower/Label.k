@@ -22,6 +22,12 @@
 ///     initialization. The break label sits after the loop in the same
 ///     list, which declares nothing between the two.
 ///
+///     A `continue L` in the condition of L's own loop has its label
+///     behind it, inside the body. Such a condition moves in front of the
+///     body, and is what the jump leads back to by way of the label:
+///
+///       while true { if c { } else { break } { BODY } __kairo_cont<K>_L:; }
+///
 ///     A label is emitted only when something jumps to it; a labeled loop
 ///     no `break L`/`continue L` names is just the loop.
 ///
@@ -54,6 +60,7 @@ ffi "c++" import "vector"
 import AST::LangItems::LowerTargets
 import AST::Node::Base::{
     Decl,
+    Expr,
     Stmt,
 }
 import AST::Node::Casting::{
@@ -64,6 +71,7 @@ import AST::Node::Declarations::FunctionDecl
 import AST::Node::Statements::{
     BreakStmt,
     CompoundStmt,
+    ConditionalStmt,
     ContinueStmt,
     IndexedForStmt,
     JumpIntrinsicStmt,
@@ -145,12 +153,13 @@ pub class LabelLowering derives ASTWriter<LabelLowering> {
         self._count += 1
         self._push(e)
 
+        var *guard? = self._leading_guard(n->inner)
         var *inner? = self.transform_stmt_scalar(n->inner)
         var *top    = &self._loops[self._depth - 1]
         self._depth -= 1
 
         if top->cont_used {
-            self._end_body(unwrap!(inner), top->cont)
+            self._end_body(unwrap!(inner), guard, top->cont)
         }
 
         var out: [*Stmt]
@@ -169,6 +178,7 @@ pub class LabelLowering derives ASTWriter<LabelLowering> {
 
         var i = self._find(n->label)
         self._loops[i].brk_used = true
+        self.sc->jumps_ahead    = true
         return self._one_stmt(
             JumpIntrinsicStmt::create(self.ctx, n->range, self._loops[i].brk),
         )
@@ -181,6 +191,7 @@ pub class LabelLowering derives ASTWriter<LabelLowering> {
 
         var i = self._find(n->label)
         self._loops[i].cont_used = true
+        self.sc->jumps_ahead     = true
         return self._one_stmt(
             JumpIntrinsicStmt::create(self.ctx, n->range, self._loops[i].cont),
         )
@@ -214,8 +225,42 @@ pub class LabelLowering derives ASTWriter<LabelLowering> {
         )
     }
 
-    /// `body` becomes `{ { body } cont:; }`.
-    priv fn _end_body(self, #loop: *Stmt, cont: Token) {
+    /// `if c { } else { break }` for a loop whose condition `c` continues
+    /// the loop itself, which then runs on `true`; null for any other.
+    priv fn _leading_guard(self, #loop: *Stmt) -> *Stmt? {
+        var cond: *Expr? = null
+        if isa<WhileLoopStmt>(#loop) {
+            cond = self.transform_expr(cast<WhileLoopStmt>(#loop)->cond)
+        } else if isa<IndexedForStmt>(#loop) {
+            cond = self.transform_expr(cast<IndexedForStmt>(#loop)->cond)
+        }
+
+        if cond == &null || !self._loops[self._depth - 1].cont_used {
+            return &null
+        }
+
+        var at     = #loop->range
+        var *truth = self.synth.bool_literal(at, true)
+        if isa<WhileLoopStmt>(#loop) {
+            cast<WhileLoopStmt>(#loop)->cond = truth
+        } else {
+            cast<IndexedForStmt>(#loop)->cond = truth
+        }
+
+        var none:  [*Stmt]
+        var leave: [*Stmt]
+        leave.push(BreakStmt::create(self.ctx, at, false, Token()))
+        return ConditionalStmt::create(
+            self.ctx,
+            at,
+            cond,
+            self.synth.block(at, none),
+            self.synth.block(at, leave),
+        )
+    }
+
+    /// `body` becomes `{ guard { body } cont:; }`.
+    priv fn _end_body(self, #loop: *Stmt, guard: *Stmt?, cont: Token) {
         var body: *CompoundStmt? = null
         if isa<WhileLoopStmt>(#loop) {
             body = cast<WhileLoopStmt>(#loop)->body
@@ -232,6 +277,10 @@ pub class LabelLowering derives ASTWriter<LabelLowering> {
         }
 
         var lb = self.list_builder<*Stmt>()
+        if guard != &null {
+            lb.push(unwrap!(guard))
+        }
+
         lb.push(body)
         lb.push(LabelIntrinsicStmt::create(self.ctx, body->range, cont))
         var *outer = CompoundStmt::create(self.ctx, body->range)

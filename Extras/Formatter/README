@@ -599,6 +599,21 @@ written on one line with exactly one simple statement and no comment stays
 on one line while it fits (and an if/else chain only as a whole,
 `Rules.if_chain_together`).
 
+A `{` written on a later line moves up to the header's line. A comment
+between the two moves into the block: one on the header's last line trails
+the `{`, the others stand above the first statement. Headers of every block
+and body follow this; what section 15 copies keeps its layout.
+```rs
+while n < limit // why
+{
+    n += 1
+}
+// after
+while n < limit { // why
+    n += 1
+}
+```
+
 **8.2 `if` / `else if` / `else`.** [impl] `} else {` and
 `} else if c {` on one line. Headers are copied as written today, so the
 condition's inner spacing is not normalized ([partial]). An `@likely` /

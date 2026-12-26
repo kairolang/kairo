@@ -524,7 +524,7 @@ pub class <T: type> DeclParse {
         if (lead_k == TokenKind::KwPub
             || lead_k == TokenKind::KwPriv
             || lead_k == TokenKind::KwProt)
-            && self.dyn()->check_peek(TokenKind::OpLBrace) {
+            && self.dyn()->_peek_kind_past_nl(1) == TokenKind::OpLBrace {
             return self._parse_visibility_group()
         }
 
@@ -593,7 +593,7 @@ pub class <T: type> DeclParse {
                 }
 
                 // `eval {` decl block vs `eval var/const/fn ...`
-                if self.dyn()->check_peek(TokenKind::OpLBrace) {
+                if self.dyn()->_peek_kind_past_nl(1) == TokenKind::OpLBrace {
                     return self._parse_eval_block_decl()
                 }
 
@@ -686,7 +686,7 @@ pub class <T: type> DeclParse {
     }
 
     priv fn _parse_requires_clause(self) -> *Expr? {
-        if !self._peek_past_nl(TokenKind::KwRequires) {
+        if !self.dyn()->_skip_nl_if_next(TokenKind::KwRequires) {
             return &null
         }
 
@@ -700,35 +700,6 @@ pub class <T: type> DeclParse {
         }
 
         return req
-    }
-
-    /// if the next non-newline token is `kind`, consume any newlines in
-    /// front of it and return true; otherwise leave the cursor exactly
-    /// where it was.
-    ///
-    /// a decl head may wrap onto a continuation line -
-    ///     struct <P> Foo<P>
-    ///       requires is_ptr<P>() { ... }
-    /// - but a newline also *terminates* a bodyless decl, so the
-    /// newlines can only be eaten once we know a continuation keyword
-    /// follows. Peek first, commit second.
-    priv fn _peek_past_nl(self, kind: TokenKind) -> bool {
-        if self.dyn()->check(kind) {
-            return true
-        }
-
-        if !self.dyn()->check(TokenKind::TkNewLine) {
-            return false
-        }
-
-        var save = self.dyn()->c_idx
-        self.dyn()->advance(T::SkipNL::Only)
-        if self.dyn()->check(kind) {
-            return true
-        }
-
-        self.dyn()->_restore_cursor(save)
-        return false
     }
 
     /// true if the modifier run starting at the current token leads to a
@@ -2575,7 +2546,7 @@ pub class <T: type> DeclParse {
         // when the `)` before it happened to be consumed under newline
         // suppression (a list ending in a typed parameter), and `fn f()` or
         // `fn m(self)` with it was S048E in a type body and S052E outside.
-        if self._peek_past_nl(TokenKind::OpArrow) {
+        if self.dyn()->_skip_nl_if_next(TokenKind::OpArrow) {
             self.dyn()->advance(T::SkipNL::After) // consume `->`
             if self.dyn()->check(TokenKind::OpExclaim) {
                 fd->is_noreturn = true
@@ -2599,7 +2570,7 @@ pub class <T: type> DeclParse {
         // where.mdx writes it on its own line under the head, the way
         // `requires` may sit; `where` cannot begin a declaration or a
         // statement, so the newline in front of it never ends anything.
-        if self._peek_past_nl(TokenKind::KwWhere) {
+        if self.dyn()->_skip_nl_if_next(TokenKind::KwWhere) {
             var wh = self._cur_range()
             self.dyn()->advance(T::SkipNL::After)
             var wex: *Expr? = self.dyn()->parse_guard_expr()
@@ -2616,17 +2587,9 @@ pub class <T: type> DeclParse {
 
         self._parse_shape_clause(fd)
 
-        // body
-        // In a type body the `{` may sit on its own line under a wrapped
-        // signature: no member can begin with `{`, so the newline cannot be
-        // ending a bodyless method, and without the join every following
-        // member cascades into S048E. At module or block scope it stays a
-        // terminator: a bodyless `fn f()` there may legally be followed by a
-        // bare block statement, so joining would change what the code means.
-        if in_type_scope {
-            self._peek_past_nl(TokenKind::OpLBrace)
-        }
-
+        // body: a `{` on a later line opens it, so a declaration without one
+        // cannot be followed by a bare block
+        self.dyn()->_skip_nl_if_next(TokenKind::OpLBrace)
         self._parse_fn_body(fd)
 
         // type-only signatures are forward declarations: reject any body.
@@ -4609,7 +4572,7 @@ pub class <T: type> DeclParse {
         // On its own line too (where.mdx writes `class <T> Buffer` and then
         // `where ...` under it): the newline must not hide the clause, or it
         // reaches the body parser as a stray `where`.
-        if !self._peek_past_nl(TokenKind::KwWhere) {
+        if !self.dyn()->_skip_nl_if_next(TokenKind::KwWhere) {
             return
         }
 
@@ -4787,7 +4750,7 @@ pub class <T: type> DeclParse {
             return false
         }
 
-        if !self.dyn()->check(TokenKind::OpLBrace) {
+        if !self.dyn()->_skip_nl_if_next(TokenKind::OpLBrace) {
             var r = self._cur_range()
             self.dyn()->diag->report(
                 DiagID::S048E,
@@ -4844,7 +4807,7 @@ pub class <T: type> DeclParse {
             // visibility group inside a type body: members route through the
             // normal field/method paths with the group's visibility stamped.
             if (k == TokenKind::KwPub || k == TokenKind::KwPriv || k == TokenKind::KwProt)
-                && self.dyn()->check_peek(TokenKind::OpLBrace) {
+                && self.dyn()->_peek_kind_past_nl(1) == TokenKind::OpLBrace {
                 var grp_annot = !m_annot.empty()
                 if grp_annot {
                     self.dyn()->report_tok(
@@ -5042,14 +5005,14 @@ pub class <T: type> DeclParse {
     /// three record kinds it built. Each kind derives its own mixin
     /// instantiations, so no base pointer reaches them.
     struct RecordSlots {
-        var generic_params: unsafe *FrozenList<*Declarations::GenericParamDecl> = &null
-        var spec_args:      unsafe *FrozenList<*Type>                           = &null
-        var spec_kind:      unsafe *Declarations::SpecKind                      = &null
-        var implements:     unsafe *FrozenList<Declarations::InheritEdge>       = &null
-        var requires_clause: unsafe *(*Expr?) = &null
-        var fields:  unsafe *FrozenList<*Declarations::FieldDecl>    = &null
-        var methods: unsafe *FrozenList<*Declarations::FunctionDecl> = &null
-        var dc:      *DeclContext?                                   = null
+        var generic_params:  unsafe *FrozenList<*Declarations::GenericParamDecl> = &null
+        var spec_args:       unsafe *FrozenList<*Type>                           = &null
+        var spec_kind:       unsafe *Declarations::SpecKind                      = &null
+        var implements:      unsafe *FrozenList<Declarations::InheritEdge>       = &null
+        var requires_clause: unsafe *(*Expr?)                                    = &null
+        var fields:          unsafe *FrozenList<*Declarations::FieldDecl>        = &null
+        var methods:         unsafe *FrozenList<*Declarations::FunctionDecl>     = &null
+        var dc:              *DeclContext?                                       = null
     }
 
     /// the record keyword's word, as diagnostics spell it.
@@ -5320,7 +5283,7 @@ pub class <T: type> DeclParse {
 
         self._reject_where_on_type(self._record_word(kw))
 
-        if self.dyn()->check(TokenKind::OpLBrace) {
+        if self.dyn()->_skip_nl_if_next(TokenKind::OpLBrace) {
             var body_dc: *DeclContext = unwrap!(slots.dc)
             self.dyn()->enter_generic_scope(
                 ScopeKind::Block,
@@ -5952,7 +5915,7 @@ pub class <T: type> DeclParse {
         self._reject_where_on_type("enum")
 
         // forward decl: `enum Foo derives u8` with no body.
-        if !self.dyn()->check(TokenKind::OpLBrace) {
+        if !self.dyn()->_skip_nl_if_next(TokenKind::OpLBrace) {
             en->range = start | self.dyn()->prev().range
             self.dyn()->exit_depth()
             return unsafe (en as *Decl)
@@ -6050,7 +6013,7 @@ pub class <T: type> DeclParse {
         )
 
         // ADT payload: `Found { key: K, value: V }`
-        if self.dyn()->check(TokenKind::OpLBrace) {
+        if self.dyn()->_skip_nl_if_next(TokenKind::OpLBrace) {
             self.dyn()->advance(T::SkipNL::After) // consume `{`
             var pf:   llvm::SmallVector<*Declarations::FieldDecl, 4>
             var fidx: u32                                            = 0
@@ -6101,6 +6064,8 @@ pub class <T: type> DeclParse {
                     continue
                 }
 
+                // the last field takes no comma: its `}` may be a line below
+                self.dyn()->_skip_nl_if_next(TokenKind::OpRBrace)
                 break
             }
 
@@ -6369,7 +6334,7 @@ pub class <T: type> DeclParse {
         md->is_inline    = is_inline
         md->is_anonymous = anon
 
-        if !self.dyn()->check(TokenKind::OpLBrace) {
+        if !self.dyn()->_skip_nl_if_next(TokenKind::OpLBrace) {
             self.dyn()->diag->report(
                 DiagID::S050E,
                 start.start,
@@ -6458,7 +6423,7 @@ pub class <T: type> DeclParse {
             self.dyn()->advance(T::SkipNL::After)
         }
 
-        if !self.dyn()->check(TokenKind::OpLBrace) {
+        if !self.dyn()->_skip_nl_if_next(TokenKind::OpLBrace) {
             self.dyn()->diag->report(
                 DiagID::S050E,
                 start.start,
@@ -6547,7 +6512,7 @@ pub class <T: type> DeclParse {
         mac->params_spec.from_buf(pbuf, params.size(), self.dyn()->ctx)
 
         // body: unchanged from current implementation (brace-balance, span)
-        if !self.dyn()->check(TokenKind::OpLBrace) {
+        if !self.dyn()->_skip_nl_if_next(TokenKind::OpLBrace) {
             self.dyn()->diag->report(
                 DiagID::S050E,
                 start.start,
@@ -6649,7 +6614,7 @@ pub class <T: type> DeclParse {
 
         // A body is MANDATORY: unlike a function, a proc macro cannot be
         // forward-declared.
-        if !self.dyn()->check(TokenKind::OpLBrace) {
+        if !self.dyn()->_skip_nl_if_next(TokenKind::OpLBrace) {
             var r = self._cur_range()
             self.dyn()->diag->report(
                 DiagID::S050E,
@@ -7267,7 +7232,7 @@ pub class <T: type> DeclParse {
         var start = self._cur_range()
         self.dyn()->advance(T::SkipNL::After) // consume `eval`
 
-        if !self.dyn()->check(TokenKind::OpLBrace) {
+        if !self.dyn()->_skip_nl_if_next(TokenKind::OpLBrace) {
             self.dyn()->diag->report(
                 DiagID::S050E,
                 start.start,
@@ -7479,7 +7444,7 @@ pub class <T: type> DeclParse {
         if !self.dyn()->check(TokenKind::OpPipe)
             && !self.dyn()->check(TokenKind::OpPipePipe)
             && !self.dyn()->check(TokenKind::OpArrow)
-            && !self.dyn()->check(TokenKind::OpLBrace)
+            && !self.dyn()->_skip_nl_if_next(TokenKind::OpLBrace)
             && !self.dyn()->check(TokenKind::OpEqual)
             && !self._is_closure_modifier(self.dyn()->ig_kind())
             && !self.dyn()->is_eof() {

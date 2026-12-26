@@ -128,5 +128,5 @@ fn main() -> i32 {
 // OUT-NEXT: 4 5 6
 // OUT-NEXT: 7 1 9
 // CXX: (__kairo_m0_v0 = __kairo_m0_s.__kairo_Own.own);
-// CXX: const signed long & own = __kairo_m0_v0;
-// CXX: const signed long & seen = __kairo_m0_s.__kairo_Seen.seen;
+// CXX: const signed long{{( long)?}} & own = __kairo_m0_v0;
+// CXX: const signed long{{( long)?}} & seen = __kairo_m0_s.__kairo_Seen.seen;

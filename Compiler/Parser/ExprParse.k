@@ -6024,11 +6024,13 @@ pub class <T: type> ExprParse {
     /// if the next non-newline token is `k`, consume the newlines in
     /// front of it and return true; otherwise consume nothing.
     ///
-    /// asked for `=>`, `else`, `catch` and, after a try statement,
-    /// `finally`. The first three cannot begin a statement, and the value
-    /// forms require their `else`, so looking past a newline for one can
-    /// never take the start of the next statement. A `finally` directly
-    /// after a try statement belongs to it, on the next line too.
+    /// asked for `=>`, `else`, `catch`, after a try statement `finally`, a
+    /// declaration head's `->`, `requires` and `where`, and the `{` that
+    /// opens the body of a header. None of the words can begin a statement,
+    /// and the value forms require their `else`. A `finally` directly after
+    /// a try statement belongs to it, on the next line too, and so does a
+    /// `{` after a header: a declaration without a body, such as
+    /// `class C`, stays one only when something else comes next.
     pub fn _skip_nl_if_next(self, k: TokenKind) -> bool {
         if self._peek_kind_past_nl() != k {
             return false
@@ -7834,7 +7836,7 @@ pub class <T: type> ExprParse {
         }
 
         // body: block `{ ... }` or expression `= expr`
-        if self.dyn()->check(TokenKind::OpLBrace) {
+        if self.dyn()->_skip_nl_if_next(TokenKind::OpLBrace) {
             var block = self.dyn()->parse_compound()
             ce->body_kind  = FnBodyKind::Block
             ce->body_block = block

@@ -127,6 +127,7 @@ import Sema::Lower::Finally::FinallyLowering
 import Sema::Lower::ImplicitConv::ImplicitConvLowering
 import Sema::Lower::InitElision::InitElision
 import Sema::Lower::Iter::IterLowering
+import Sema::Lower::JumpPad::JumpPadLowering
 import Sema::Lower::Label::LabelLowering
 import Sema::Lower::ListLiteral::ListLiteralLowering
 import Sema::Lower::LowerStep::LowerStep
@@ -1459,6 +1460,11 @@ pub class Sema {
         // calls anything those do not, and the helpers are bound to no
         // declaration either could read.
         self._lowering<RuntimeArrayLowering>("RuntimeArrayLowering")
+
+        // A jump out of an expression with temporaries is routed over a
+        // label ahead of its statement. On the final operands: a temporary
+        // any lowering mints or moves is seen.
+        self._lowering<JumpPadLowering>("JumpPadLowering")
 
         // The witness members a tuple or an enum with payloads has no member
         // for, built as Kairo on their rows for EmitWitness to print. After

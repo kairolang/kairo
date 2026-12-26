@@ -1,11 +1,12 @@
 #pragma once
+#include <stddef.h>
 // What a template's methods return and take: a nested type, a typename type,
 // a pointer, an integer, a type of another template, a function pointer.
 // `usize` is size_t; where that is `unsigned long`, the plain spelling too.
 #ifdef __linux__
 typedef unsigned long Word;
 #else
-typedef decltype(sizeof(0)) Word;
+typedef size_t Word;
 #endif
 template <class T> struct Id { typedef T type; typedef int fixed; };
 template <class T> struct Other {

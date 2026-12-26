@@ -75,6 +75,7 @@ pub enum LowerStep derives u8 {
     String,
     Zst,
     RuntimeArray,
+    JumpPad,
     WitnessBody,
     /// end_lowerings ran: the tree is the one codegen renders.
     Done,

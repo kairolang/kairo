@@ -868,7 +868,7 @@ pub class PPWalker {
             self._check_undecided_def(hdr.name)
         }
 
-        if self._src->peek(0).kind != TokenKind::OpLBrace {
+        if !self._src->skip_to_brace() {
             if builtin {
                 self._recover_to_terminator()
             }
@@ -1674,7 +1674,8 @@ pub class PPWalker {
             return
         }
 
-        if k == TokenKind::KwEval && self._src->peek(1).kind == TokenKind::OpLBrace {
+        if k == TokenKind::KwEval
+            && self._src->peek(self._src->past_breaks(1)).kind == TokenKind::OpLBrace {
             self._group_next = true
             return
         }
@@ -2458,7 +2459,7 @@ pub class PPWalker {
             // discard the balanced body so it doesn't leak into the output
             // stream; _recover_to_terminator stops at newlines and would
             // spill multi-line bodies.
-            if self._src->peek(0).kind == TokenKind::OpLBrace {
+            if self._src->skip_to_brace() {
                 self._src->next() // `{`
                 var d: i32 = 1
                 while !self._src->at_eof() && d > 0 {
@@ -2479,7 +2480,7 @@ pub class PPWalker {
         }
 
         self._check_undecided_def(hdr.name)
-        if self._src->peek(0).kind != TokenKind::OpLBrace {
+        if !self._src->skip_to_brace() {
             self._diag->report(
                 DiagCode(DiagID::S038E),
                 hdr.name.range.start,

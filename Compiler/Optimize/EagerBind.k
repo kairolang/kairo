@@ -19,6 +19,12 @@
 ///     entry where a shared library defines the function. A declaration of
 ///     default visibility loses it, since LLVM ignores the mark beside it.
 ///
+///     A function of the builtin library is in every image that calls one: the
+///     library's objects are never a shared object of their own. Its definition
+///     is hidden, so the linker binds each call inside the image, and its
+///     declaration is not marked: a load of the address would be moved out of a
+///     loop, and every call in it would be an indirect one.
+///
 ///     Mach-O is alike: below macOS 13.0 a stub's first call runs
 ///     dyld_stub_binder, and lld ignores -bind_at_load. There a strong
 ///     definition is known to be in the same image, and on arm64 LLVM
@@ -111,6 +117,15 @@ pub fn eager_bind(m: unsafe *llvm::Module, f: unsafe *llvm::Function, ctx: unsaf
             changed = true
         }
 
+        if _of_library(fn_) {
+            if !fn_->isDeclarationForLinker() && fn_->hasDefaultVisibility() {
+                fn_->setVisibility(llvm::GlobalValue::HiddenVisibility)
+                changed = true
+            }
+
+            continue
+        }
+
         if _same_image(fn_, macho) {
             continue
         }
@@ -143,6 +158,13 @@ priv fn _own_convention(cc: u32) -> bool {
     return cc == (llvm::CallingConv::PreserveMost as u32)
         || cc == (llvm::CallingConv::PreserveAll as u32)
         || cc == (llvm::CallingConv::PreserveNone as u32)
+}
+
+/// Whether `f` is a function, or an instance of a generic, of the builtin library.
+priv fn _of_library(f: unsafe *llvm::Function) -> bool {
+    var name = f->getName()
+    return name.starts_with(kairo::sref(r"_ZN7builtin"))
+        || name.starts_with(kairo::sref(r"_ZNK7builtin"))
 }
 
 /// Whether `f` is known to be in the image of the code that calls it here.

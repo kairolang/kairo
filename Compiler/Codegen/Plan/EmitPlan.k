@@ -1668,6 +1668,12 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
                 if !self.needs_nopanic && plan_under_duck(d) {
                     self.needs_nopanic = true
                 }
+
+                // a borrowed temporary built field by field is held in
+                // union storage no variable names (EmitIR::_raw_temps)
+                if cast<Declarations::FunctionDecl>(d)->raw_temps {
+                    self.needs_union_local = true
+                }
             } case DeclKind::TypeAliasDecl {
                 self._admit_type(
                     cast<Declarations::TypeAliasDecl>(d)->aliased,
