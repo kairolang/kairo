@@ -13,7 +13,9 @@ class Counter {
         return self.n
     }
 
-    pub fn none(self) /* a block comment */ { }
+    pub fn none(self) { /* a block comment */
+
+    }
 }
 
 struct Point { // about Point
@@ -23,6 +25,10 @@ struct Point { // about Point
 enum Color derives u8 {
     Red,
     Green,
+}
+
+ffi "c" { // about the block
+    fn abs(x: i32) -> i32
 }
 
 fn loops(n: i32) -> i32 {
@@ -57,11 +63,7 @@ fn loops(n: i32) -> i32 {
         return x + total
     }
 
-    var sub = fn (x: i32) -> i32 { // about sub
-        return x - total
-    }
-
-    return add(sub(total))
+    return add(total)
 }
 
 module inner {

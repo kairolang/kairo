@@ -1746,21 +1746,22 @@ pub class PPWalker {
             return
         }
 
-        // `ffi "c++"` NEWLINE `import "h"` (or a declaration, or `{`): the
-        // language string would stamp C++ linkage on whatever came next, so
-        // `fn main` would lose its C entry, and the `import` line would get S046E.
-        // Every documented form (imports.mdx, c-cpp-calling.mdx)
-        // keeps `ffi "lang"` and what it applies to on one line. Reported
-        // once, then read as the joined line, so nothing cascades.
-        var nl = self._ffi_breaks(0)
-        if nl > 0 {
+        // `ffi "c++"` NEWLINE `import "h"` (or a declaration): the language
+        // string would stamp C++ linkage on whatever came next, so `fn main`
+        // would lose its C entry, and the `import` line would get S046E.
+        // Every documented form (imports.mdx, c-cpp-calling.mdx) keeps
+        // `ffi "lang"` and what it applies to on one line. Reported once,
+        // then read as the joined line, so nothing cascades. A `{` can only
+        // open the block, so it stands on any later line.
+        var nl   = self._ffi_breaks(0)
+        var what = self._src->peek(2 + nl)
+        if nl > 0 && what.kind != TokenKind::OpLBrace {
             var lang = self._src->peek(1)
-            var what = self._src->peek(2 + nl)
             if !self._quiet {
                 var b = self._diag->report(
                     DiagCode(DiagID::S064E),
                     lang.range.start,
-                    "the declaration, block or import an ffi language string applies to must follow it on the same line",
+                    "the declaration or import an ffi language string applies to must follow it on the same line",
                 )
 
                 b.first(lang.range)
@@ -2014,7 +2015,7 @@ pub class PPWalker {
         self._emit_next() // ffi
         self._emit_next() // lang
         for var i: usize = 0; i < nl; ++i {
-            self._src->next() // the line break reported above: joined
+            self._src->next() // reported above, or ahead of a `{`: joined
         }
 
         // walk resumes; `{`/decl tokens copy normally. Macro invocations INSIDE

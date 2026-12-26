@@ -107,6 +107,10 @@ ffi "c++" import "vector"
 
 import AST::ASTSupport::FrozenList
 import AST::Context::InstantiationRegistry::ConformanceRow
+import AST::DeclFacts::{
+    decl_extension_of,
+    decl_generic_params,
+}
 import AST::ExprFacts::callee_decl
 import AST::Kind::ExprKind::to_string
 import AST::LangItems::{
@@ -1188,15 +1192,19 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
         }
     }
 
-    /// `(e).repr()` or `(e).op as()`: a concrete hole's call of `conv`. A
-    /// member that is not public is called as the requirement, through the
-    /// row FormatRule::conversion found: C++ befriends only the witness.
+    /// `(e).repr()` or `(e).op as()`: a concrete hole's call of `conv`. Two
+    /// kinds of member are called as the requirement, through the row
+    /// FormatRule::conversion found: one that is not public, since C++
+    /// befriends only the witness, and one of a generic extension, whose
+    /// instance the row has.
     priv fn _conv_call(self, at: SourceRange, e: *Expr, conv: *Decl, str_t: *Type?) -> *Expr {
         var row: *ConformanceRow? = null
         var *vt?                  = self.tu.as_value(e->type_)
-        if vt != &null && AccessCheck(self.sc).visibility_of(conv) != VisibilityKind::Public {
+        var *f?                   = dyn_cast_if_present<FunctionDecl>(conv)
+        if vt != &null
+            && (decl_generic_params(decl_extension_of(f)).size() > 0
+                || AccessCheck(self.sc).visibility_of(conv) != VisibilityKind::Public) {
             var args: [*Type]
-            var *f?           = dyn_cast_if_present<FunctionDecl>(conv)
             var k = if (f != &null && f->is_operator) => (WellKnownType::ToString)
                     else => WellKnownType::Repr
             row = self.sc->instances->row_find(unwrap!(vt), self.tu.lang_record(k, &args))

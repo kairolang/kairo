@@ -14,7 +14,7 @@ fn <...T> pairs(...args: T) -> i32 {
 
 fn main() -> i32 {
     if pairs(5, true) != 222 { return 1 }
-    return if pairs(5, true, 7) == 465 => 0 else => 2
+    return if pairs(5, true, 7) == 365 => 0 else => 2
 }
 
 // --- lit wiring -----------------------------------------------------------

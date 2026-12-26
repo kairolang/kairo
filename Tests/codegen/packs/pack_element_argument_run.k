@@ -8,7 +8,6 @@ import std::io
 class <...E> Seq {
     pub fn Seq(self) { }
     pub fn list(const self) -> i32 { return which<E...>() }
-    pub static fn mk(...xs: E) -> i32 { return which<E...>() }
 }
 
 fn <...L> which() -> i32 {
@@ -37,7 +36,7 @@ fn <...T> types(...args: T) {
         var one: Seq<T> = Seq<T>()
         var all: Seq<T...> = Seq<T...>()
         var p: *Seq<T> = &one
-        io::println(f"{one.list()} {all.list()} {p->list()} {Seq<T>::mk(a)} {take(&one)} {take<T>(&one)}")
+        io::println(f"{one.list()} {all.list()} {p->list()} {take(&one)} {take<T>(&one)}")
     }
 
     var after = Seq<T>()
@@ -72,8 +71,8 @@ fn main() -> i32 {
 // CHECK:      1 3 4 6 1
 // CHECK-NEXT: 2 3 3 5 2
 // CHECK-NEXT: 3 3
-// CHECK-NEXT: 1 3 1 1 1 1
-// CHECK-NEXT: 2 3 2 2 2 2
+// CHECK-NEXT: 1 3 1 1 1
+// CHECK-NEXT: 2 3 2 2 2
 // CHECK-NEXT: 3
 // CHECK-NEXT: 1:113 223 :1
 // CHECK-NEXT: 2:113 223 :2

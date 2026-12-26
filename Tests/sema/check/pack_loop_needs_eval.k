@@ -57,8 +57,8 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only -W SC514 2>&1 || true; } | %FileCheck %s --implicit-check-not="error [" --implicit-check-not="warning ["
 // RUN: %kairo --explain SC514W | %FileCheck %s --check-prefix=EXPLAIN
 // CHECK:      pack_loop_needs_eval.k:8:5: warning [SC514W]: the arguments of 'args' have different types, so this loop is unrolled at compile time; write 'eval for'
-// CHECK:      pack_loop_needs_eval.k:6:17: note [SC514N]: declared as a pack here
 // CHECK:      fix-it:{{.*}}:{8:5-8:5}:"eval "
+// CHECK:      pack_loop_needs_eval.k:6:17: note [SC514N]: declared as a pack here
 // CHECK:      pack_loop_needs_eval.k:26:5: warning [SC514W]:
 // CHECK:      fix-it:{{.*}}:{26:5-26:5}:"eval "
 // CHECK:      pack_loop_needs_eval.k:44:19: error [SC190E]: {{.*}} this is '[i32;]'

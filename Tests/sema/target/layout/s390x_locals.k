@@ -1,4 +1,5 @@
 // RUN: { %kairo %s --type-check-only --target s390x-linux-musl --mcpu baseline 2>&1 || true; } | %FileCheck %s --allow-empty --implicit-check-not=error
+// REQUIRES: sysroot-s390x-linux-musl
 //
 // On s390x the alignment of a lane vector follows the `vector` feature. A
 // file whose `@set_file_target` line adds it uses lane vectors in its own

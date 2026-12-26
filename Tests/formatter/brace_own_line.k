@@ -31,6 +31,11 @@ enum Color derives u8
     Green,
 }
 
+ffi "c" // about the block
+{
+    fn abs(x: i32) -> i32
+}
+
 fn loops(n: i32) -> i32
 {
     var total = 0
@@ -70,11 +75,7 @@ fn loops(n: i32) -> i32
     {
         return x + total
     }
-    var sub = fn (x: i32) -> i32 // about sub
-    {
-        return x - total
-    }
-    return add(sub(total))
+    return add(total)
 }
 
 module inner

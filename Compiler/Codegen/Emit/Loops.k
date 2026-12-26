@@ -526,7 +526,10 @@ extend EmitIR {
 
         self._spell.pe_gp.push(unwrap!(pt))
         self._spell.pe_name.push(nm)
-        self._spell.pe_var.push(vd)
+        // a nullable pointer converts to one to a base in an initializer, not as
+        // an argument
+        var var_decl: *Decl? = vd
+        self._spell.pe_var.push(var_decl)
         var sd = self._ef_depth
         var sl = self._ef_loops
         self._ef_depth += 1

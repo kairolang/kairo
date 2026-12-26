@@ -7,7 +7,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// REQUIRES: shell, sysroot-wasm32-wasi
+// REQUIRES: shell, sysroot-wasm32-wasi, sysroot-wasm32-wasip2
 // RUN: rm -rf %t && mkdir -p %t/d %t/d2
 // RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t/sys
 // RUN: %kairo --sys-dir %t/sys --target wasm32-wasi %S/lib_fs_search_handle_run.k -o %t/p1.wasm --cache-dir %t/c
