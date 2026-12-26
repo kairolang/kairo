@@ -509,10 +509,13 @@ extend EmitIR {
     /// `A impl I` as a value: the condition of a function-body `eval if`
     /// EvalIfFolding left to C++ (Compiler/Spec/NameResolution.md#expansion), decided once per
     /// instantiation by I's concept: `(::ns::I_c<A>)`, the conjunct
-    /// Speller::requires_clause writes for a bound, so the test and a bound
-    /// can never disagree. The taken branch may call I's members on A
-    /// (ChainBinding's narrowed bounds); in a template the other branch is a
-    /// discarded statement, never instantiated for an A that lacks them.
+    /// Speller::requires_clause writes for a bound. Where the concept would
+    /// hold of a type ConformanceChecking::conforms refuses, the instance
+    /// carries the refused row and its witness fails the concept
+    /// (ConformanceRow::refused), so the test and a bound agree. The taken
+    /// branch may call I's members on A (ChainBinding's narrowed bounds); in a
+    /// template the other branch is a discarded statement, never instantiated
+    /// for an A that lacks them.
     /// EvalUsageChecking admits only `impl` over a generic parameter in an
     /// `eval if`; `P derives B` reaches here as a requires-clause predicate
     /// the function's head could not carry (EmitIR::_body's static_asserts)
@@ -568,13 +571,15 @@ extend EmitIR {
         }
 
         var subj = self._spell.tparam_name(unwrap!(gp), Speller::rep(unwrap!(gp)->owner))
-        self._cg->out()->spell(
-            e->range,
-            "(" + self._spell.concept_name(idecl) + self._spell.witness_args(
-                subj,
-                rhs,
-            ) + ")",
-        )
+        var args = self._spell.witness_args(subj, rhs)
+        var cond = self._spell.concept_name(idecl) + args
+        if Speller::concept_is_partial(cast<InterfaceDecl>(unwrap!(idecl))) {
+            cond += " && !requires { typename " + self._spell.witness_name(
+                idecl,
+            ) + args + "::" + LowerTargets::witness_refused() + "; }"
+        }
+
+        self._cg->out()->spell(e->range, "(" + cond + ")")
     }
 
     /// `xs...` of a forwarding pack (`T&&... xs`, Speller::forwarding_pack)

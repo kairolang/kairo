@@ -143,6 +143,7 @@ STD_ORDER = ["io", "env", "mem", "ctypes", "cchars"]
 # One-line page descriptions for std modules (file headers are developer notes, not page text).
 STD_BLURBS = {
     "io": "Printing to standard output and standard error. Files are in `std::fs`, and reading standard input is in `sys::handle`.",
+    "fs": "Reading a whole file as bytes or as text, and writing one. Open files and directories are in `sys::fs`.",
     "env": "The path of the running program. Its arguments are in `sys::args`, and environment variables in `sys::env`.",
     "mem": "Heap allocation, re-exported from the core library.",
     "ctypes": "C's scalar types by their C names, each the type the target's C gives it.",

@@ -105,6 +105,29 @@ extend Speller {
         return self._iface_qual(iface) + LowerTargets::concept_suffix()
     }
 
+    /// The concept of `iface` does not decide a conformance alone: it has no
+    /// clause for a generic requirement, and its clause for a constructor
+    /// takes one that is not public or that converts. A test of it then asks
+    /// the witness for the mark of a refused row too.
+    static fn concept_is_partial(iface: *Declarations::InterfaceDecl) -> bool {
+        if DeclFacts::decl_is_imported(iface) {
+            return false
+        }
+
+        for var i: usize = 0; i < iface->requirements.size(); ++i {
+            var *m? = dyn_cast<Declarations::FunctionDecl>(
+                iface->requirements.get(i)->decl,
+            )
+
+            if m != &null
+                && (m->generic_params.size() > 0 || DeclFacts::decl_is_ctor_requirement(m)) {
+                return true
+            }
+        }
+
+        return false
+    }
+
     /// `::ns::I`, the prefix both names share. An interface nested in a
     /// type would put its witness inside a class, where a specialization
     /// cannot be declared; none reaches here yet.

@@ -137,7 +137,7 @@ ffi "c" fn efi_main(image: EFI_HANDLE, st: unsafe *EFI_SYSTEM_TABLE) -> EFI_STAT
 // CHECK-NEXT: rand threads done
 
 // --- lit wiring -----------------------------------------------------------
-// REQUIRES: shell
+// REQUIRES: shell, sysroot-x86_64-uefi
 // RUN: rm -rf %t.sys %t.efi %t.files && mkdir -p %t.files
 // RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %s --target=x86_64-unknown-uefi --mfeatures=+rdrnd -o %t.efi

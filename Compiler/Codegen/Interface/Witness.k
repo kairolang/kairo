@@ -273,7 +273,7 @@ pub class EmitWitness {
     /// spellings, never by lookup; an imported member is always
     /// specialized, since its C++ type is not Kairo's to compare.
     fn needs_specialization(self, row: *ConformanceRow?) -> bool {
-        if row == &null || row->conformer == &null {
+        if row == &null || row->conformer == &null || row->refused {
             return true
         }
 
@@ -898,6 +898,16 @@ pub class EmitWitness {
                 p->iface,
             ) + self._spell->witness_args(x, unwrap!(row)->iface) + " {",
         )
+
+        if unwrap!(row)->refused {
+            self._cg->out()->spell(
+                at,
+                "using " + LowerTargets::witness_refused() + " = void; };",
+            )
+
+            self._cg->out()->brk()
+            return
+        }
 
         // A pointer conformer is named through an alias inside: the members
         // spell Self as text, and `const ` in front of `int *` would make

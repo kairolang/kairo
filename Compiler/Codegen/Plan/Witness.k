@@ -198,20 +198,30 @@ extend EmitPlan {
 
         self._spell.rename_tparams = was
         self._spell.fold_sizes     = false
+        var k = self._witnesses.size()
         for var i: usize = 0; i < self._witnesses.size(); ++i {
-            if self._witnesses[i].row == row
-                || self._witnesses[i].row != &null && self._witnesses[i].key == key {
-                return
+            var *o? = self._witnesses[i].row
+            if o != &null && (o == row || self._witnesses[i].key == key) {
+                // One class cannot be both: the row that holds replaces one
+                // refused in a file that does not see its extension.
+                if !row->ok || o->ok {
+                    return
+                }
+
+                k                      = i
+                self._witnesses[i].row = row
+                break
             }
         }
 
-        var fresh = WitnessPiece()
-        fresh.iface = iface
-        fresh.row   = row
-        fresh.key   = key.copy()
-        fresh.after.push(unwrap!(iface))
-        self._witnesses.push(fresh)
-        var k = self._witnesses.size() - 1
+        if k == self._witnesses.size() {
+            var fresh = WitnessPiece()
+            fresh.iface = iface
+            fresh.row   = row
+            fresh.key   = key.copy()
+            fresh.after.push(unwrap!(iface))
+            self._witnesses.push(fresh)
+        }
 
         self._witness_dep(k, row->conformer)
         // An array met through its slice view builds the view by value in
@@ -238,6 +248,11 @@ extend EmitPlan {
         self._nested_owners(row->conformer, &owners)
         for var i: usize = 0; i < owners.size(); ++i {
             self._witness_add_dep(k, owners[i])
+        }
+
+        // It forwards to nothing.
+        if row->refused {
+            return
         }
 
         // Each at the arguments its member is spelled with: a generic

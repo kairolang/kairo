@@ -8,6 +8,7 @@
 fn main() -> i32 { return 0 }
 
 // --- lit wiring -----------------------------------------------------------
+// REQUIRES: kfmt
 // RUN: rm -rf %t.d
 // RUN: python3 %S/inputs/formatting_import_braces.py %lsp_dev %kals %t.d | %FileCheck %s
 // CHECK:      beside the file: import a::{b}
