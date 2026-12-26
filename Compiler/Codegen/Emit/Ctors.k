@@ -28,7 +28,10 @@ import AST::DeclFacts::{
     decl_pattern,
     decl_stored_fields,
 }
-import AST::LangItems::LowerTargets
+import AST::LangItems::{
+    LowerTargets,
+    PreambleHelper,
+}
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -37,6 +40,7 @@ import AST::Node::Base::{
 }
 import AST::Node::CanonicalNodes::{
     RecordType,
+    canon_has_atomic,
     canon_unqual,
 }
 import AST::Node::Casting::{
@@ -276,11 +280,21 @@ extend EmitIR {
             }
 
             var nm = self._slot_name(i)
+            var to = "this->" + self._spell.leaf(f)
+            var val = sa.copy() + "." + nm + "." + LowerTargets::ctor_slot_take() + "()"
+            var put = to.copy() + " = " + val
+            // an atomic field's class has no `=`
+            if f->type_ != &null && canon_has_atomic(unwrap!(f->type_)->canonical) {
+                put = "::" + LowerTargets::preamble_helper(
+                    PreambleHelper::AtomicStore,
+                ) + "(&" + to + ", ::" + LowerTargets::preamble_helper(
+                    PreambleHelper::AtomicLoad,
+                ) + "(&" + sa + "." + nm + "." + LowerTargets::ctor_slot_get() + "()))"
+            }
+
             self._cg->out()->spell(
                 post_blk->range,
-                "if (" + sa + "." + nm + "." + LowerTargets::ctor_slot_set() + ") { this->" + self._spell.leaf(
-                    f,
-                ) + " = " + sa + "." + nm + "." + LowerTargets::ctor_slot_take() + "(); }",
+                "if (" + sa + "." + nm + "." + LowerTargets::ctor_slot_set() + ") { " + put + "; }",
             )
         }
 

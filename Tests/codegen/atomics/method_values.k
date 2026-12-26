@@ -16,7 +16,7 @@ struct Shared {
     var mode: atomic Mode = Mode::Idle
 }
 
-const QUIET: MemoryOrder = MemoryOrder::Relaxed
+const QUIET: MemoryOrder = .Relaxed
 
 fn main() -> i32 {
     var n: atomic i64 = 10
@@ -25,7 +25,7 @@ fn main() -> i32 {
         f"{n.load()} {p->load(MemoryOrder::Acquire)} {n.load(order: QUIET)}",
     )
 
-    n.store(5)
+    n.store(5, LATER)
     p->store(6, MemoryOrder::Release)
     println(f"{n} {n.swap(7)} {n}")
 
@@ -58,6 +58,9 @@ fn main() -> i32 {
     println(f"{unsafe *q.load()}")
     return 0
 }
+
+// Declared after its use, so nothing has typed it there.
+const LATER: MemoryOrder = .Release
 
 // --- lit wiring ---
 // RUN: rm -f %t.exe

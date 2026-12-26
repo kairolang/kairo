@@ -896,6 +896,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         self._bind_lang(root, WellKnownType::RangeTo)
         self._bind_lang(root, WellKnownType::Step)
         self._bind_lang(root, WellKnownType::Ordering)
+        self._bind_lang(root, WellKnownType::MemoryOrder)
         self._bind_lang(root, WellKnownType::Future)
         self._bind_lang(root, WellKnownType::Yield)
         self._bind_lang(root, WellKnownType::Null)

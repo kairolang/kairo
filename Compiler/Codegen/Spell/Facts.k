@@ -48,6 +48,7 @@ import AST::Node::CanonicalNodes::{
     QualifiedType,
     RecordType,
     builtin_info,
+    canon_has_atomic,
     canon_unqual,
 }
 import AST::Node::Casting::{
@@ -1406,8 +1407,9 @@ extend Speller {
             return &null
         }
 
+        // an atomic pointee is its class, which is no other type's storage
         var *pt? = p->pointee->canonical
-        if pt == &null {
+        if pt == &null || canon_has_atomic(pt) {
             return &null
         }
 

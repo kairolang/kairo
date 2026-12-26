@@ -124,6 +124,7 @@ import AST::Node::Casting::{
 }
 import AST::Node::Declarations::{
     ClassDecl,
+    EnumDecl,
     FieldDecl,
     FnBodyKind,
     FunctionDecl,
@@ -217,7 +218,6 @@ import Sema::Type::AtomicMethod::{
     atomic_params,
     atomic_refuses,
     atomic_values,
-    is_memory_order,
     memory_order_of,
 }
 import Sema::Type::BindingWriteScan::BindingWriteScan
@@ -3568,11 +3568,11 @@ pub class <T: type> CallTyping {
         for var i: usize = 0; i < n_values; ++i {
             var *a  = unwrap!(given[i])
             var out = i == 0 && atomic_exchanges(h)
-            var *want? = if (out) => (self.dyn()->sc->types->pointer(t))
-                         else => if (moves) => (self.dyn()->tu.builtin(
-                                     BuiltinKind::ISize,
-                                 ))
-                                 else => t
+            var *want? =      if (out) => (self.dyn()->sc->types->pointer(t))
+                         else if (moves) => (self.dyn()->tu.builtin(
+                             BuiltinKind::ISize,
+                         ))
+                         else => t
             self.dyn()->type_of(a, want)
             if a->is_poisoned() {
                 bad = true
@@ -3671,6 +3671,17 @@ pub class <T: type> CallTyping {
             self.dyn()->finish(args[0], args[0]->type_)
         }
 
+        // `desired:` written ahead of `expected` runs first: the arguments stay
+        // as written, and CallLowering places them.
+        if atomic_exchanges(h) && self._written_first(n, given[1], given[0]) {
+            args = [args[0], args[2], args[1]]
+            var places = ListBuilder<i32>(self.dyn()->sc->ctx)
+            places.push(0)
+            places.push(2)
+            places.push(1)
+            places.freeze_into(&n->arg_map)
+        }
+
         var list = ListBuilder<*Expr>(self.dyn()->sc->ctx)
         for var i: usize = 0; i < args.size(); ++i {
             list.push(args[i])
@@ -3714,6 +3725,19 @@ pub class <T: type> CallTyping {
         }
 
         return ""
+    }
+
+    /// The argument `a` of `n` is written ahead of the argument `b`.
+    priv fn _written_first(self, n: *CallExpr, a: *Expr?, b: *Expr?) -> bool {
+        for var i: usize = 0; i < n->args.size(); ++i {
+            var *v?  = named_call_arg_value(n->args[i])
+            var *at? = if (v != &null) => (v) else => n->args[i]
+            if at == a || at == b {
+                return at == a
+            }
+        }
+
+        return false
     }
 
     /// The arguments of `n` by parameter, null for one left out. False when
@@ -3769,14 +3793,27 @@ pub class <T: type> CallTyping {
                           e:          *Expr,
                           failure:    bool,
                           o:          *u64) -> bool {
-        self.dyn()->type_of(e, &null)
+        var none: [*Type]
+        self.dyn()->type_of(
+            e,
+            self.dyn()->tu.lang_record(WellKnownType::MemoryOrder, &none),
+        )
+
         if e->is_poisoned() {
             return false
         }
 
         var why = ""
-        var *v? = memory_order_of(e)
-        if !is_memory_order(self.dyn()->tu.record_decl(e->type_)) {
+        var *en? = if (self.dyn()->tu.is_lang(
+                       e->type_,
+                       WellKnownType::MemoryOrder,
+                   )) => (dyn_cast_if_present<EnumDecl>(
+                       self.dyn()->tu.record_decl(e->type_),
+                   ))
+                   else => &null
+        var *v? = if (en != &null) => (memory_order_of(&self.dyn()->tu, unwrap!(en), e))
+                  else => &null
+        if en == &null {
             why = f"a memory order is a 'MemoryOrder', not '{self.dyn()->tu.str(e->type_)}'"
         } else if v == &null {
             why = "the memory order must be a constant"

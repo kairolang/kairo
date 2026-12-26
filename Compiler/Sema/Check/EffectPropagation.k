@@ -65,6 +65,7 @@ ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::ASTSupport::FrozenList
 import AST::Context::ASTContext::ASTContext
+import AST::Context::InstantiationRegistry::ConformanceRow
 import AST::DeclFacts::{
     decl_extension_of,
     decl_generic_params,
@@ -1547,6 +1548,118 @@ pub fn panic_overridden_by(tu:     *TypeUtil,
     }
 
     return panic_overridden_at(tu, unwrap!(cd), f, out_bt)
+}
+
+/// The interface requirement `f` implements, from the conformance rows
+/// ConformanceChecking recorded: those declared by `f`'s owner (`class
+/// X impl I`, `extend X impl I` holding it) and, for a record's own
+/// method, by its extensions (`extend X impl I` met by X's member).
+/// Null for a method that implements none. The first row wins; one
+/// method meeting two requirements with different sets is not reconciled.
+pub fn panic_requirement_of(ml:      *MemberLookup,
+                            f:       *Declarations::FunctionDecl,
+                            out_row: *(*ConformanceRow?)) -> *Declarations::FunctionDecl? {
+    if is_null_addr(ml->sc->instances) {
+        return &null
+    }
+
+    var *dc? = f->semantic_dc
+    if dc == &null || dc->owner_decl() == &null {
+        return &null
+    }
+
+    var *owner?         = NameLookup::representative(dc->owner_decl())
+    var by:     [*Decl]
+    if isa_and_present<Declarations::ExtensionDecl>(owner) {
+        by.push(unwrap!(owner))
+    } else if isa_and_present<Declarations::ClassDecl>(owner)
+        || isa_and_present<Declarations::StructDecl>(owner) {
+        by.push(unwrap!(owner))
+        var unsafe *exts = ml->extensions_of_decl(owner)
+        if exts != &null {
+            for var i: usize = 0;
+            i < exts->size();
+            ++i {
+                by.push(unsafe ((*exts)[i] as *Decl))
+            }
+        }
+    } else {
+        return &null
+    }
+
+    var *me?                    = NameLookup::representative(f)
+    var rows: [*ConformanceRow]
+    for var i: usize = 0; i < by.size(); ++i {
+        ml->sc->instances->declared_rows(by[i], &rows)
+    }
+
+    for var r: usize = 0; r < rows.size(); ++r {
+        var *row = rows[r]
+        if is_null_addr(row) {
+            continue
+        }
+
+        for var i: usize = 0; i < row->witnesses.size() && i < row->reqs.size(); ++i {
+            var *w? = row->witnesses[i]
+            if w == &null || NameLookup::representative(w) != me {
+                continue
+            }
+
+            var *q? = dyn_cast<Declarations::FunctionDecl>(row->reqs[i])
+            if q != &null && row->reqs[i] != me {
+                *out_row = row
+                return q
+            }
+        }
+    }
+
+    return &null
+}
+
+/// The function whose panic result a call of `f` returns, or null when the
+/// call returns its plain value. The base method `f` overrides, when a call of
+/// that one can panic: C++ wants one return type through the vtable; `out_bt`
+/// is the base it is read through. Else the requirement `f` meets, when a
+/// call of that one can: the witness names its type; `out_row` is the
+/// conformance. Else `f`, when its own set is not empty.
+pub fn panic_result_source(tu:      *TypeUtil,
+                           ml:      *MemberLookup,
+                           f:       *Declarations::FunctionDecl?,
+                           out_bt:  *(*Type?),
+                           out_row: *(*ConformanceRow?)) -> *Declarations::FunctionDecl? {
+    *out_bt  = &null
+    *out_row = &null
+
+    // A generator's call returns its handle, whatever its set: the error
+    // reaches the loop at a step. A `: type` body has no set to close.
+    if f == &null
+        || f->is_poisoned()
+        || f->is_noreturn
+        || panic_in_duck(unwrap!(f))
+        || panic_generator(tu, f) {
+        return &null
+    }
+
+    var at:    *Type?           = null
+    var via:   *ConformanceRow? = null
+    var *base?                  = panic_overridden_by(tu, unwrap!(f), out_bt)
+    if base != &null && panic_result_source(tu, ml, base, &at, &via) != &null {
+        return base
+    }
+
+    *out_bt = &null
+    var *req? = panic_requirement_of(ml, unwrap!(f), out_row)
+    if req != &null && panic_result_source(tu, ml, req, &at, &via) != &null {
+        return req
+    }
+
+    *out_row = &null
+    if f->panic_result != &null {
+        return f
+    }
+
+    var set: [*Type]
+    return if (panic_set_of_fn(tu, f, &set) == PanicKnown::Set) => (f) else => &null
 }
 
 /// The requirement of an interface that generator method `f` meets under an

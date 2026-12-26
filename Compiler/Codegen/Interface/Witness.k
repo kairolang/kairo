@@ -1034,7 +1034,7 @@ pub class EmitWitness {
             // A conformer met structurally keeps its own result: a
             // smaller set's panic result, or a plain value when it does not
             // panic. A declared one returns the requirement's
-            // (PanicLowering::_requirement_of), but one method may meet many
+            // (panic_requirement_of), but one method may meet many
             // interfaces, so the witness converts instead, as a widened `fn`
             // value does: `__kairo_pcall<R>` forwards a panic result whole
             // and makes a plain value (or nothing) Ok. A generator's handle

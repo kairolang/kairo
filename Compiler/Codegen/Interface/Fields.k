@@ -24,8 +24,10 @@ import AST::Node::Base::{
 }
 import AST::Node::CanonicalNodes::{
     BuiltinKind,
+    QUAL_ATOMIC,
     RecordType,
     builtin_info,
+    canon_quals,
     canon_unqual,
 }
 import AST::Node::Casting::{
@@ -237,6 +239,12 @@ extend InterfaceEmitter {
             while fa != &null {
                 ty = fa->element
                 fa = dyn_cast_if_present<FixedArrayType>(ty)
+            }
+
+            // an atomic field's value, loaded; the put takes no place
+            var *c? = unwrap!(f->type_)->canonical
+            if ((canon_quals(c) | Speller::array_quals(c)) & QUAL_ATOMIC) != 0 {
+                leaf = "::" + LowerTargets::atomic_values() + "(" + leaf + ").v"
             }
 
             var *pt? = dyn_cast_if_present<PointerType>(ty)

@@ -1109,9 +1109,9 @@ extend EmitIR {
                     s += nm + " = &" + place
                 } case CaptureMode::ConstPtr {
                     var src = if (via) => (place) else => "&" + place
-                    s += nm + " = static_cast<const " + self._spell._type(
-                        self._capture_type(unwrap!(d)),
-                    ) + "*>(" + src + ")"
+                    s += nm + " = static_cast<" + self._spell.const_pointer(
+                        self._binding_type(unwrap!(d)),
+                    ) + ">(" + src + ")"
                 } default {
                     self._ice(
                         n->range,
@@ -1143,6 +1143,11 @@ extend EmitIR {
     /// The captured binding's own type, top-level cv dropped (a capture's
     /// spelling adds what it needs).
     priv fn _capture_type(self, d: *Decl) -> *Type? {
+        return canon_unqual(self._binding_type(d))
+    }
+
+    /// The captured binding's type as declared, canonical.
+    priv fn _binding_type(self, d: *Decl) -> *Type? {
         var t:  *Type? = null
         var *p?        = dyn_cast<ParamDecl>(d)
         if p != &null {
@@ -1158,7 +1163,7 @@ extend EmitIR {
             )
         }
 
-        return canon_unqual(unwrap!(t)->canonical)
+        return unwrap!(t)->canonical
     }
 
     /// `@cxx::new T(args)` -> `(new T(<T(args)>))`: C++17 builds the object

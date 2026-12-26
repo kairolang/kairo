@@ -50,6 +50,7 @@ import AST::Node::CanonicalNodes::{
     BuiltinType,
     RecordType,
     builtin_info,
+    canon_has_atomic,
     canon_has_const,
     canon_quals,
     canon_unqual,
@@ -2004,8 +2005,8 @@ extend EmitIR {
             && !n->base_adjust
             && self._type_is_pointer(n->operand->type_)
             && self._type_is_pointer(n->target)
-            && self._scalar_pointee(n->operand->type_)
-            && self._scalar_pointee(n->target) {
+            && (self._scalar_pointee(n->operand->type_) && self._scalar_pointee(n->target)
+                || self._atomic_retyped(n->operand->type_, n->target)) {
             kind = "reinterpret_cast"
         }
 
@@ -2632,6 +2633,25 @@ extend EmitIR {
                 return true
             }
         }
+    }
+
+    /// Both are pointers and at some level one points to an `atomic T` where
+    /// the other does not: two unrelated classes to C++.
+    priv fn _atomic_retyped(self, a: *Type?, b: *Type?) -> bool {
+        var *s? = if (a != &null) => (canon_unqual(a->canonical)) else => &null
+        var *d? = if (b != &null) => (canon_unqual(b->canonical)) else => &null
+        while isa_and_present<PointerType>(s) && isa_and_present<PointerType>(d) {
+            var *sp? = cast<PointerType>(unwrap!(s))->pointee->canonical
+            var *dp? = cast<PointerType>(unwrap!(d))->pointee->canonical
+            if canon_has_atomic(sp) != canon_has_atomic(dp) {
+                return true
+            }
+
+            s = canon_unqual(sp)
+            d = canon_unqual(dp)
+        }
+
+        return false
     }
 
     /// Both are pointers and C++ spells them as the same type. Read as

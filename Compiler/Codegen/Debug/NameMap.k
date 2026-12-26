@@ -65,6 +65,7 @@ import AST::Node::Base::{
 }
 import AST::Node::CanonicalNodes::{
     BuiltinKind,
+    QUAL_ATOMIC,
     QUAL_CONST,
     RecordType,
     builtin_for_cxx,
@@ -508,6 +509,16 @@ class DebugNamer {
             && t->arg_count(i) == 1
             && t->kind(t->arg(i, 0)) == kairo::dbg::NK_Function {
             return self._fn_type(t, t->arg(i, 0))
+        }
+
+        // `__kairo_atomic<T>` is the place of an `atomic T`.
+        if t->parent(i) < 0 && text == LowerTargets::atomic_type() && t->arg_count(i) == 1 {
+            var *v? = self.type_of(t, t->arg(i, 0))
+            if v == &null {
+                return &null
+            }
+
+            return self._sc->types->qualified(v, QUAL_ATOMIC)
         }
 
         var *d? = self._record(t, i)

@@ -17,10 +17,7 @@
 /// ------------------------------------------------------------------------ ///
 
 import AST::Context::ASTContext::ASTContext
-import AST::DeclFacts::{
-    decl_name,
-    peel_ref,
-}
+import AST::DeclFacts::peel_ref
 import AST::ExprFacts::strip_parens
 import AST::LangItems::PreambleHelper
 import AST::Node::Base::{
@@ -41,9 +38,11 @@ import AST::Node::Casting::{
     isa_and_present,
 }
 import AST::Node::Declarations::{
+    EnumDecl,
     EnumVariantDecl,
     VariableDecl,
 }
+import AST::Node::Expressions::NamedInitializerExpr
 import AST::Node::PrimaryExpressions::{
     ChainExpr,
     NamedIdentExpr,
@@ -52,7 +51,7 @@ import AST::Node::Types::{
     NullableType,
     PointerType,
 }
-import AST::VisibilityFacts::decl_in_library
+import Sema::Type::TypeUtil::TypeUtil
 
 /// The method `name`, None when an atomic has none of that name.
 pub fn atomic_method(const name: string) -> PreambleHelper {
@@ -191,17 +190,24 @@ pub const ORDER_RELEASE: u64 = 3
 pub const ORDER_ACQ_REL: u64 = 4
 pub const ORDER_SEQ_CST: u64 = 5
 
-/// `d` is the library's `MemoryOrder`.
-pub fn is_memory_order(d: *Decl?) -> bool {
-    return d != &null && decl_name(d) == "MemoryOrder" && decl_in_library(d)
-}
-
-/// The variant of `MemoryOrder` that `e` is, through the `const` names it
-/// goes by; null when only the running program knows it.
-pub fn memory_order_of(e: *Expr?) -> *EnumVariantDecl? {
+/// The variant of `en`, the library's `MemoryOrder`, that `e` is, through the
+/// `const` names it goes by; null when only the running program knows it.
+pub fn memory_order_of(tu: *TypeUtil, en: *EnumDecl, e: *Expr?) -> *EnumVariantDecl? {
     var *x? = strip_parens(e)
     // A `const` reads only names declared before it, so few steps are enough.
     for var i = 0; i < 16 && x != &null; ++i {
+        // By name: the initializer of a `const` written further down may not
+        // be typed yet, and its variant_decl not set.
+        if isa<NamedInitializerExpr>(x) {
+            var *n = cast<NamedInitializerExpr>(unwrap!(x))
+            var at = if (n->is_dotted) => (tu->variant_named(
+                         en,
+                         tu->sc->ctx->get_spelling(n->dotted_name),
+                     ))
+                     else => -1
+            return if (at >= 0) => (en->variants[at as usize]) else => &null
+        }
+
         var *d? = &null as *Decl?
         if isa<ChainExpr>(x) {
             var *c = cast<ChainExpr>(unwrap!(x))

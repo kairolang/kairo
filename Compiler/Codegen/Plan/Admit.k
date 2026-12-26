@@ -35,6 +35,7 @@ import AST::Node::CanonicalNodes::{
     BuiltinType,
     QualifiedType,
     RecordType,
+    canon_has_atomic,
     canon_unqual,
 }
 import AST::Node::Casting::{
@@ -559,6 +560,10 @@ extend EmitPlan {
 
         match c->kind {
             case TypeKind::QualifiedType {
+                if canon_has_atomic(c) {
+                    self.needs_atomic = true
+                }
+
                 self._admit_type(cast<QualifiedType>(c)->inner, need)
             } case TypeKind::RecordType {
                 var *r  = cast<RecordType>(c)

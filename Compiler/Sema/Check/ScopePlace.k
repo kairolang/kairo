@@ -31,6 +31,7 @@ import AST::ExprFacts::{
     strip_parens,
     strip_place,
 }
+import AST::LangItems::PreambleHelper
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -48,6 +49,7 @@ import AST::Node::Declarations::{
     VariableDecl,
 }
 import AST::Node::Expressions::{
+    CallExpr,
     SubscriptExpr,
     UnaryOperatorExpr,
 }
@@ -56,6 +58,8 @@ import AST::Node::PrimaryExpressions::{
     NamedIdentExpr,
 }
 import AST::ParamMode::ParamMode
+import Sema::Lower::LowerSynth::LowerSynth
+import Sema::Type::AtomicMethod::atomic_exchanges
 import Sema::Type::TypeUtil::TypeUtil
 import Token::TokenKind::TokenKind
 
@@ -180,6 +184,32 @@ pub fn address_operand(e_in: *Expr?) -> *Expr? {
     }
 
     return u->operand
+}
+
+/// The value that call `n` of an atomic's method writes, as `=` would, with the
+/// atomic in `*place`; null for any other call. An update (`fetch_add`) moves
+/// the value the atomic has.
+pub fn atomic_stored(tu: *TypeUtil, n: *CallExpr, place: *(*Expr?)) -> *Expr? {
+    var h    = n->helper_call
+    var swap = atomic_exchanges(h)
+    if !swap && h != PreambleHelper::AtomicStore && h != PreambleHelper::AtomicExchange {
+        return &null
+    }
+
+    var *p  = n->args[0]
+    var *o? = address_operand(p)
+    *place = if (o != &null) => (o)
+             else => LowerSynth(tu->sc).deref(
+                 p->range,
+                 p,
+                 tu->pointee(p->type_),
+             )
+
+    if !swap {
+        return n->args[1]
+    }
+
+    return n->args[if (n->arg_map.size() > 0) => (n->arg_map[2] as usize) else => 2]
 }
 
 /// The declaration place `e` is rooted at, through parentheses, an `unsafe`

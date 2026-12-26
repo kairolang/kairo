@@ -181,6 +181,7 @@ import Sema::Check::EffectPropagation::{
     panic_in_duck,
     panic_in_generic,
     panic_overridden_at,
+    panic_result_source,
     panic_set_of_fn,
     panic_set_through,
     panic_yield_step,
@@ -189,6 +190,7 @@ import Sema::Check::EffectPropagation::{
     pset_spelling,
 }
 import Sema::Check::ScriptRules::ScriptRules
+import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::{
     SemaContext,
@@ -213,29 +215,6 @@ pub enum PanicBody derives u8 {
     Global,  ///< a global's or a static field's initializer.
     Ctor,    ///< a constructor's body: nothing may leave it.
     Dtor,    ///< a destructor's body: nothing may leave it.
-}
-
-/// SC513E: the operator at `at` updates an atomic of type `t`, and `f` declares
-/// the panic its call can leave by.
-pub fn report_atomic_panic(sc: *SemaContext,
-                           tu: *TypeUtil,
-                           at: SourceRange,
-                           t:  *Type,
-                           f:  *Declarations::FunctionDecl) {
-    const sym = sc->ctx->get_spelling(at)
-    const ty  = tu->str(canon_unqual(t))
-    var b = sc->diag->report(
-        DiagID::SC513E,
-        at.start,
-        f"'{sym}' of '{ty}' can panic, so the update cannot be one atomic operation; use compare_exchange",
-    )
-
-    b.first(at)
-    b.note(f->range.start, "the operator that can panic is declared here")->child_first(
-        f->range,
-    )
-
-    b.emit()
 }
 
 pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
@@ -1711,20 +1690,46 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     /// SC513E for the update of the place `lhs` by the operator at `at`, when
     /// the place is an atomic and the operator `d` can panic: the panic leaves
     /// between the read and the write, so the two cannot be one operation. A
-    /// set nobody knows counts as one that can.
+    /// set nobody knows counts as one that can, and an operator that cannot
+    /// panic is called as its base method or its requirement declares it.
     priv fn _atomic_update(self, lhs: *Expr, at: SourceRange, d: *Decl?) {
         var *f? = dyn_cast_if_present<Declarations::FunctionDecl>(d)
         if f == &null || is_null_addr(lhs) || lhs->type_ == &null {
             return
         }
 
-        var *t?          = unwrap!(lhs->type_)->canonical
-        var set: [*Type]
-        if !canon_has_atomic(t) || panic_set_of_fn(&self._tu, f, &set) == PanicKnown::No {
+        var *t? = unwrap!(lhs->type_)->canonical
+        if !canon_has_atomic(t) {
             return
         }
 
-        report_atomic_panic(self.sc, &self._tu, at, unwrap!(t), f)
+        var *by?         = f
+        var set: [*Type]
+        if panic_set_of_fn(&self._tu, f, &set) == PanicKnown::No {
+            var ml                    = MemberLookup(self.sc)
+            var bt:  *Type?           = null
+            var row: *ConformanceRow? = null
+            by = panic_result_source(&self._tu, &ml, f, &bt, &row)
+        }
+
+        if by == &null {
+            return
+        }
+
+        const sym = self.sc->ctx->get_spelling(at)
+        const ty  = self._tu.str(canon_unqual(t))
+        var b = self.sc->diag->report(
+            DiagID::SC513E,
+            at.start,
+            f"'{sym}' of '{ty}' can panic, so the update cannot be one atomic operation; use compare_exchange",
+        )
+
+        b.first(at)
+        b.note(by->range.start, "the operator that can panic is declared here")->child_first(
+            self._name_range(unwrap!(by)),
+        )
+
+        b.emit()
     }
 
     fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {

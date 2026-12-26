@@ -21,7 +21,10 @@ ffi "c++" import "Native/Shims.hh"
 ffi "c++" import "clang/Basic/TokenKinds.h"
 ffi "c++" import "vector"
 
-import AST::DeclFacts::decl_generic_params
+import AST::DeclFacts::{
+    decl_generic_params,
+    peel_ref,
+}
 import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::LowerTargets
 import AST::Node::Base::{
@@ -34,6 +37,7 @@ import AST::Node::CanonicalNodes::{
     BuiltinKind,
     BuiltinType,
     RecordType,
+    canon_has_atomic,
     canon_unqual,
 }
 import AST::Node::Casting::{
@@ -509,6 +513,10 @@ extend EmitIR {
         }
 
         var incdec = k == TokenKind::OpPlusPlus || k == TokenKind::OpMinusMinus
+        if incdec {
+            self._not_atomic(n->operand)
+        }
+
         var negnot = n->is_prefix() && (k == TokenKind::OpMinus || k == TokenKind::OpTilde)
         if n->no_wrap && (!(incdec || negnot) || !self._wraps(n->operand->type_)) {
             self._ice(
@@ -1128,6 +1136,18 @@ extend EmitIR {
         return t == &null || t->is_dependent() || t->is_instantiation_dependent()
     }
 
+    /// `e` is the place an operator writes. An atomic one is written by its
+    /// helpers alone: every printer below reads the place and writes it back.
+    priv fn _not_atomic(self, e: *Expr) {
+        var *t? = e->type_
+        if t != &null && canon_has_atomic(peel_ref(unwrap!(t)->canonical)) {
+            self._ice(
+                e->range,
+                "EmitIR: an atomic place written by an operator; AtomicLowering owns it",
+            )
+        }
+    }
+
     prot fn _assign(self, n: *AssignOperatorExpr) {
         if (n->remake & (REMAKE_DEAD | REMAKE_MAYBE)) != 0 {
             self._remake(n)
@@ -1208,6 +1228,7 @@ extend EmitIR {
             }
         }
 
+        self._not_atomic(n->lhs)
         if self._lane_assign(n) {
             return
         }

@@ -39,6 +39,7 @@ fn refused(order: MemoryOrder, p: *const atomic i64, q: *Cell?) {
     make().n.store(1)
     q?->n.store(1)
     var g = n.load
+    n.load(.Nope)
 }
 
 fn accepted(p: *const atomic i64) -> i64 {
@@ -46,6 +47,8 @@ fn accepted(p: *const atomic i64) -> i64 {
     var e: i64        = 0
     n.store(1, MemoryOrder::Release)
     n.compare_exchange(&e, 1, MemoryOrder::AcqRel, MemoryOrder::Acquire)
+    n.store(2, .Relaxed)
+    n.compare_exchange(&e, 2, success: .AcqRel, failure: .Acquire)
     return p->load() + n.load(MemoryOrder::Consume)
 }
 
@@ -71,3 +74,4 @@ fn accepted(p: *const atomic i64) -> i64 {
 // CHECK: :39:5: error [SC515E]: 'store' needs an atomic with an address; this one is part of a temporary
 // CHECK: :40:5: error [SC515E]: 'store' of an atomic is not called through '?.' or '?->'; test the pointer for null first
 // CHECK: :41:13: error [SC493E]: 'load' is a method of an atomic; call it, as 'load(...)'
+// CHECK: :42:12: error [SC123E]: {{.*}}'Nope'

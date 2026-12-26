@@ -105,6 +105,7 @@ import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::{
     LowerTargets,
     PreambleHelper,
+    is_atomic_helper,
     is_runtime_array_helper,
 }
 import AST::Mixin::Annotation::VisibilityKind
@@ -585,6 +586,10 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// define LowerTargets::read_only. Only then, so other TUs keep their
     /// text.
     pub var needs_read_only: bool = false
+    /// A type the plan admits is an `atomic T`, or an expression calls one of
+    /// its helpers: the preamble must define LowerTargets::atomic_type and its
+    /// operations. Only then, so other TUs keep their text.
+    pub var needs_atomic: bool = false
     /// A type the plan admits holds a fixed array as a template argument,
     /// a pointee, a runtime array's element or a witness's conformer
     /// (Speller::is_array_record): the preamble must define LowerTargets::
@@ -1217,6 +1222,10 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
             self.needs_index_check   = true
         }
 
+        if e->kind == ExprKind::CallExpr && is_atomic_helper(cast<CallExpr>(e)->helper_call) {
+            self.needs_atomic = true
+        }
+
         if e->kind == ExprKind::TypeCastExpr
             && (cast<TypeCastExpr>(e)->instance_move || cast<TypeCastExpr>(e)->taker != &null) {
             self.needs_instance_move = true
@@ -1752,6 +1761,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
                 var h = cast<CallExpr>(e)->helper_call
                 named = h != PreambleHelper::None
                     && h != PreambleHelper::IsNullable
+                    && !is_atomic_helper(h)
                     && !is_runtime_array_helper(h)
             }
             default { }

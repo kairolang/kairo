@@ -97,6 +97,7 @@ import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Registry::DiagID
 import Sema::Check::ScopePlace::{
     BlockLocal,
+    atomic_stored,
     end_block_locals,
     local_index,
     store_outlives,
@@ -320,29 +321,40 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
     }
 
     fn visit_assign_operator_expr(self, n: *AssignOperatorExpr) -> bool {
-        if is_null_addr(n) || self._scopes.size() == 0 {
-            return true
+        if !is_null_addr(n) && n->op_token.kind == TokenKind::OpEqual {
+            self._store(n->lhs, n->rhs)
         }
 
-        if n->op_token.kind != TokenKind::OpEqual {
-            return true
+        return true
+    }
+
+    fn visit_call_expr(self, n: *CallExpr) -> bool {
+        var *to? = &null as *Expr?
+        var *v? = if (is_null_addr(n)) => (&null) else => atomic_stored(&self._tu, n, &to)
+        if v != &null {
+            self._store(to, v)
         }
 
-        var origin = self._escapes(n->rhs)
+        return true
+    }
+
+    /// `value` is stored into place `target`.
+    priv fn _store(self, target: *Expr?, value: *Expr?) {
+        var origin = self._escapes(value)
         if origin == 0 {
-            return true
+            return
         }
 
-        var why = self._outlives(n->lhs, origin)
+        var why = self._outlives(target, origin)
         if why != "" {
-            self._warn(n->rhs, why, origin)
-            return true
+            self._warn(value, why, origin)
+            return
         }
 
         // `q = p` into a local of the scope's own block (or deeper): q
         // holds a scoped pointer from here on. Of two scopes it has held a
         // pointer of, the inner one closes first.
-        var *lhs? = self._tu.strip_parens(n->lhs)
+        var *lhs? = self._tu.strip_parens(target)
         if lhs != &null && isa<NamedIdentExpr>(lhs) {
             var i = local_index(
                 self._locals,
@@ -353,8 +365,6 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
                 self._locals[i].origin = origin
             }
         }
-
-        return true
     }
 
     /// # queries

@@ -4,13 +4,13 @@
 
 @no_inline
 fn loads(n: *atomic i64) -> i64 {
-    return n->load(MemoryOrder::Relaxed) + n->load(MemoryOrder::Acquire) + n->load()
+    return n->load(.Relaxed) + n->load(MemoryOrder::Acquire) + n->load()
 }
 
 @no_inline
 fn stores(n: *atomic i64) {
     n->store(1, MemoryOrder::Relaxed)
-    n->store(2, MemoryOrder::Release)
+    n->store(2, order: .Release)
     n->store(3)
 }
 

@@ -76,6 +76,7 @@ import AST::Node::Base::{
 }
 import AST::Node::CanonicalNodes::{
     BuiltinKind,
+    QUAL_ATOMIC,
     QUAL_CONST,
     RecordType,
     canon_has_atomic,
@@ -4349,7 +4350,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
     /// The type a binder takes from element type `t` before any written
     /// type applies: `*x` the element's address (to const when the element
-    /// is reached read-only), `x?` the nullable.
+    /// is reached read-only, to an atomic when it is one), `x?` the nullable.
     priv fn _shape_binder(self, b: *Statements::Binding, t: *Type, const_elem: bool) -> *Type? {
         var *shaped? = canon_unqual(t)
         if b->shorthand.has(Statements::BindingShorthand::Pointer) {
@@ -4358,6 +4359,10 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             // refuses the `const T*` into a `T*`.
             if const_elem {
                 shaped = self.dyn()->sc->types->qualified(shaped, QUAL_CONST)
+            }
+
+            if canon_has_atomic(t) {
+                shaped = self.dyn()->sc->types->qualified(shaped, QUAL_ATOMIC)
             }
 
             shaped = self.dyn()->sc->types->pointer(
