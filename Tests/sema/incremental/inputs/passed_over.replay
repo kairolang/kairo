@@ -1,0 +1,14 @@
+# Tests/sema/incremental/replay_passed_over.k: s/vec/dot.k lies at the place of
+# `import vec::dot` and is math::vec by its pin.
+step body
+replace s/vec/dot.k:::return 1:::return 2
+step unpinned
+replace s/vec/dot.k:::module math::vec\n\n:::
+step pinned_again
+replace s/vec/dot.k:::pub fn one:::module math::vec\n\npub fn one
+step joined
+replace s/one/two/far.k:::pub fn far:::module math::vec\n\npub fn far
+step joined_twice
+replace s/one/two/far.k:::pub fn far:::pub fn one
+step left
+replace s/one/two/far.k:::module math::vec:::module math::far

@@ -290,6 +290,18 @@ def project():
     p.close()
 
 
+def joined():
+    # The file is made in a root the project spells as one word.
+    p = Project({"main.k": MAIN, "lib/other.k": ONE,
+                 "kairo_compile.json": '{ "version": 1, "entries": [ { "entry": "main.k", "args": ["-Ilib"] } ] }\n'})
+    p.c.open("main.k")
+    p.c.settle()
+    print("an import of no file: R011E:", yes(p.codes("main.k") == ["R011E"]))
+    p.put("lib/util.k", ONE)
+    print("its file made, clean:", yes(p.until(lambda: p.codes("main.k") == [])))
+    p.close()
+
+
 def opened():
     p = Project({"main.k": MAIN, "util.k": ONE})
     p.c.open("main.k")
@@ -391,5 +403,5 @@ def first():
 
 {
     "changes": changes, "events": events, "rewritten": rewritten, "buffers": buffers, "project": project,
-    "opened": opened, "rename": rename, "first": first,
+    "joined": joined, "opened": opened, "rename": rename, "first": first,
 }[sys.argv[3]]()

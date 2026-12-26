@@ -184,16 +184,21 @@ pub fn join_import_segments(const segs: [string]) -> string {
 /// from exactly the directory whose files share `prot` (AST/VisibilityFacts.k):
 /// a module is one thing to the import and to the access check. Walked on
 /// the real path, so a symlinked tree and its target agree, and bounded by
-/// the filesystem root.
-pub fn module_dir_at_or_above(const dir: string) -> string {
+/// the filesystem root. `missed` gets each module.k that was not there.
+pub fn module_dir_at_or_above(const dir: string, missed: *[string]? = null) -> string {
     if dir.is_empty() || dir.starts_with("<") {
         return ""
     }
 
     var cur = Path::real_path_of(dir.copy())
     while cur.size() > 0 {
-        if Path::exists_at(Path::join_str(cur, "module.k")) {
+        var mod_k = Path::join_str(cur, "module.k")
+        if Path::exists_at(mod_k) {
             return cur
+        }
+
+        if missed != null {
+            missed->push(mod_k)
         }
 
         // Stop BEFORE an empty parent: joining "" with module.k is a

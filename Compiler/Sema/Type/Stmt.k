@@ -6033,6 +6033,12 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
         var *elem? = fr->yield_elem
         self.dyn()->type_of(n->value, elem)
+        // No instance yields this nullable as the element, so it is judged
+        // here, where every other dependent value is the instance's question.
+        if elem != &null && elem->is_dependent() && self.dyn()->drops_null(n->value->type_, elem) {
+            self.dyn()->check_convertible(n->value, elem)
+        }
+
         // The backing array of `[1, 2]` as a slice dies at the suspension.
         if self.dyn()->reject_slice_literal(
             n->value,

@@ -226,6 +226,7 @@ import Sema::Type::Member::{
 }
 import Sema::Type::NullnessFlow::{
     NULL_READ_NARROWED,
+    NULL_READ_NONE,
     NULL_READ_REFUSED,
     NullnessFlow,
     null_flow_type_is_nullable,
@@ -1507,6 +1508,16 @@ pub class ExprTyper
         return canon_unqual(self.conv.unified(ca)) == canon_unqual(
             self.conv.unified(cb),
         )
+    }
+
+    /// `from` is a nullable no instance of the body being typed converts to
+    /// the dependent `to`: a `T?` where its own `T` is wanted (same_rigid),
+    /// or a nullable pointer where a pointer is.
+    fn drops_null(self, from: *Type?, to: *Type?) -> bool {
+        var *inner? = self.flow.narrowed_type(from)
+        return inner != &null
+            && (self.same_rigid(inner, to)
+                || self.tu.pointee(inner) != &null && self.tu.pointee(to) != &null)
     }
 
     /// `e`, typed `t`, as a consumer that takes the nullable as well as
@@ -3491,20 +3502,23 @@ pub class ExprTyper
         }
 
         if to->is_dependent() && !rigid && into == &null && !self.never_converts(from, to) {
-            // `return t` from a `T?` into a `T` in a generic body, or a
-            // `*X?` into a `*T`, which no instance accepts unchecked: the
-            // same read of the value as below, decidable before
-            // instantiation.
-            var *din? = self.flow.narrowed_type(from)
-            if din != &null
-                && (self.same_rigid(din, to)
-                    || self.tu.pointee(din) != &null
-                        && self.tu.pointee(to) != &null
-                        && !self.tu.is_unsafe_ptr(to)) {
-                return self.flow.read_value(e, true) != NULL_READ_REFUSED
+            if !self.drops_null(from, to) {
+                return true
             }
 
-            return true
+            // A place is read as its value, as below, unless the value in it
+            // is no `to` either: a safe pointer where a raw one is wanted.
+            var o = NULL_READ_NONE
+            if !self.tu.is_unsafe_ptr(to) || self.same_rigid(self.flow.narrowed_type(from), to) {
+                o = self.flow.read_value(e, true)
+            }
+
+            // A value that is no place (a call's result) has nothing to
+            // check and is refused below, but only where the bounds decide:
+            // a poison whose error is dropped would reach codegen.
+            if o != NULL_READ_NONE || !self.bounds_decide() {
+                return o != NULL_READ_REFUSED
+            }
         }
 
         var r = self.conv.implicit(from, to)
@@ -3699,7 +3713,12 @@ pub class ExprTyper
             return false
         }
 
-        var hint = ""
+        // The advice on a nullable is the advice on the value in it, where
+        // the nullable itself can follow it: its address is no pointer to
+        // that value, and of the casts only 'as unsafe *T' takes a null.
+        var *val?      = self.tu.strip_nullable(from)
+        var maybe_null = self.tu.nullable_inner(from) != &null
+        var hint       = ""
         // A C++ `u64&` reads as its referee: kind_of sees a reference,
         // not a builtin, and the lossy-conversion hint was never chosen.
         var fk = self.tu.kind_of(self.tu.as_value(from))
@@ -3716,11 +3735,11 @@ pub class ExprTyper
                     0
                 }
             }
-        } else if self.tu.nullable_inner(from) != &null && self.tu.strip_nullable(from) == to {
+        } else if maybe_null && self.conv.implicit(val, to) != ImplicitRank::None {
             hint = "; the value may be null, use '??' or 'unwrap!()'"
-        } else if self.tu.pointee(to) != &null && self.tu.pointee(from) == &null {
+        } else if self.tu.pointee(to) != &null && self.tu.pointee(from) == &null && !maybe_null {
             hint = "; take the address with '&'"
-        } else if self.tu.pointee(from) != &null && self.tu.pointee(to) != &null {
+        } else if self.tu.pointee(val) != &null && self.tu.pointee(to) != &null {
             // Safety first: `unsafe *T -> *T` is one record on both sides,
             // and derives_from(T, T) holds, so the record test would call it
             // a downcast.
@@ -3735,7 +3754,7 @@ pub class ExprTyper
                 var how = if (self.in_unsafe()) => ("write 'as unsafe *T'")
                           else => "write 'as unsafe *T' inside an 'unsafe' block"
                 hint = f"; the conversion drops '{what}' from the pointee '{self.tu.str(lost)}', which only a cast does: {how}"
-            } else if self.tu.is_unsafe_ptr(to) && !self.tu.is_unsafe_ptr(from) {
+            } else if self.tu.is_unsafe_ptr(to) && !self.tu.is_unsafe_ptr(val) {
                 hint = "; a safe pointer becomes a raw one only explicitly: 'unsafe &x', or 'as unsafe *T' inside an unsafe block"
             } else if self.tu.is_unsafe_ptr(from) && !self.tu.is_unsafe_ptr(to) {
                 hint = "; a raw pointer becomes safe only by 'as *T' inside an unsafe block"

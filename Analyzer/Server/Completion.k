@@ -400,17 +400,7 @@ extend Server {
         }
 
         roots.push(self.entries[ei].dir.copy())
-        for var a: usize = 0; (a + 1) < self.entries[ei].args.size(); ++a {
-            if self.entries[ei].args[a] == "-I" {
-                roots.push(
-                    Path::absolute_if_exists(
-                        self.entries[ei].args[a + 1].copy(),
-                        self.entries[ei].dir,
-                    ),
-                )
-            }
-        }
-
+        roots.append(include_roots(self.entries[ei].args, self.entries[ei].dir))
         for var f: usize = 0; f < self.entries[ei].files.size(); ++f {
             if Path::filename_of(self.entries[ei].files[f]) == module_file_name() {
                 var lib = Path::parent_of(self.entries[ei].files[f])

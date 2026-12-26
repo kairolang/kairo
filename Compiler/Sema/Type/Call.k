@@ -1225,11 +1225,12 @@ pub class <T: type> CallTyping {
 
             // Either side dependent, only reachable through a dependent
             // constructor call, is the instance's question, as it is for
-            // an initializer field. One case is decided here: a `T?` place
+            // an initializer field. One case is decided here: a `T?`
             // handed to a parameter that is that `T` in every instance
-            // (`b.put(x)` with `x: T?` and `put(v: T)`) is a read of its
-            // value, narrowed when the place is proven non-null and the
-            // nullness error otherwise, as it is at a concrete `T`.
+            // (`b.put(x)` with `x: T?` and `put(v: T)`) is judged as an
+            // initializer is: a place is read as its value when proven
+            // non-null, and anything else is the error it is at a concrete
+            // `T`.
             if pt != &null && pt->is_dependent() {
                 if !a->marked && unwrap!(a->expr)->type_ != &null {
                     // A member's parameter is read at the receiver's own
@@ -1242,16 +1243,9 @@ pub class <T: type> CallTyping {
                         want = w
                     }
 
-                    var unsafe *din = self.dyn()->flow.narrowed_type(
-                        unwrap!(a->expr)->type_,
-                    )
-
-                    if din != &null
-                        && self.dyn()->tu.nullable_inner(
-                            self.dyn()->tu.as_value(want),
-                        ) == &null
-                        && self.dyn()->same_rigid(din, want) {
-                        self.dyn()->flow.read_value(a->expr, true)
+                    if self.dyn()->tu.nullable_inner(self.dyn()->tu.as_value(want)) == &null
+                        && self.dyn()->drops_null(unwrap!(a->expr)->type_, want) {
+                        self.dyn()->check_convertible(a->expr, want)
                     }
 
                     // The receiver, or the record a constructor builds, says

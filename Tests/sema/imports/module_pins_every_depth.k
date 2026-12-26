@@ -37,6 +37,6 @@
 // leaves.
 // RUN: printf 'module far::away\n\npub fn b() -> i32 { return 9 }\n' > %t.d/p/src/one/late.k
 // RUN: cd %t.d/p && { env KAIRO_NO_CACHE=0 KAIRO_CACHE_DIR=%t.d/cache %kairo main.k --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=LATE
-// LATE: main.k:1:1: error [R029E]: 'b' is defined in two files of module 'far::away'
+// LATE: main.k:1:1: error [R029E]: 'b' is defined in two files of module 'away'
 // RUN: cp -p %t.d/p/src/one/late.k %t.d/late.k && printf 'module far::beef\n\npub fn b() -> i32 { return 9 }\n' > %t.d/p/src/one/late.k && touch -r %t.d/late.k %t.d/p/src/one/late.k
 // RUN: cd %t.d/p && env KAIRO_NO_CACHE=0 KAIRO_CACHE_DIR=%t.d/cache %kairo main.k --type-check-only

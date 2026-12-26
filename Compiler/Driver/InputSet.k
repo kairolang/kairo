@@ -6,8 +6,9 @@
 ///   fingerprint (schema, compiler version, command line, host CPU, working
 ///   directory, steering environment, renderer), the executable, one line per
 ///   file with its stat and content hash, one per directory an import resolves
-///   through. check() reads such lines back in a later process and names the
-///   first difference.
+///   through, and what imports found among the libraries and the pinned files.
+///   check() reads such lines back in a later process, asks that process's
+///   import resolver the same questions, and names the first difference.
 ///
 ///   The lines are the caller's: it keeps its own beside them and passes them
 ///   all, and a line of a kind this file does not write is skipped. The run
@@ -38,8 +39,10 @@ import Driver::CacheFormat::{
 import Driver::ObjectCache::ObjectCache
 import Native::ObjCache::objcache_file_hash
 import Native::Shims::kairo_version
+import Resolution::ImportProbe::ImportResolver
 import Resolution::SearchRoot::read_module_pin
 import Support::Ascii::{
+    copy_strings,
     find,
     parse_decimal,
     split,
@@ -47,6 +50,7 @@ import Support::Ascii::{
 }
 import Support::FileIO::AtomicFile::{
     file_stat,
+    is_leftover_temp,
     now_ns,
 }
 import Support::FileIO::Path::Path
@@ -116,12 +120,15 @@ extend SourceRead {
 
 /// Everything a run read (CompilerInstance::inputs_read).
 pub struct InputsRead {
-    pub var sources:  [SourceRead] ///< every SourceManager file
-    pub var headers:  [string]     ///< every header-set file path
-    pub var roots:    [string]     ///< the import search roots
-    pub var pins:     [string]     ///< files read for a `module a::b` pin
-    pub var pin_dirs: [string]     ///< directories listed for pins
-    pub var objects:  [string]     ///< the objects the link takes
+    pub var sources:   [SourceRead] ///< every SourceManager file
+    pub var headers:   [string] ///< every header-set file path
+    pub var roots:     [string] ///< the import search roots
+    pub var libraries: [string] ///< the roots with their names (ImportResolver::root_names)
+    pub var pin_files: [string] ///< the files outside the graph whose pin decided an import (ImportResolver::pin_files)
+    pub var missing:   [string] ///< the module.k files looked for that were not there (missing_module_files)
+    pub var probed:    [string] ///< the directories an import was looked for in (probed_dirs)
+    pub var pinned:    [string] ///< what imports found among pinned files (pin_answers)
+    pub var objects:   [string] ///< the objects the link takes
 }
 
 /// What became of a file since its stamp was taken.
@@ -235,11 +242,14 @@ pub class InputSet {
     ///   command line does not spell: the same line on another machine,
     ///   or a cache directory carried to one, must not replay.
     /// - `renderer`: how diagnostics are printed.
+    /// - `program`: the macros settled for the whole program (ModuleRecords::setup).
+    ///   0 from a caller that settles none.
     pub fn setup(self,
                  const schema:   string,
                  const words:    [string],
                  const host_cpu: string,
-                 const renderer: string) {
+                 const renderer: string,
+                 program:        u32) {
         self._since = now_ns()
         var args = ""
         for var i: usize = 1; i < words.size(); ++i {
@@ -270,6 +280,7 @@ pub class InputSet {
         self._print += "f.cwd " + ObjectCache::hash(Path::cwd().path_data) + "\n"
         self._print += "f.env " + ObjectCache::hash(envs) + "\n"
         self._print += "f.diag " + renderer + "\n"
+        self._print += f"f.program {program}\n"
         // The compiler is a file input like any other (stat, then content),
         // not a hash in F: hashing a debug compiler on every run would cost
         // more than the hit saves. KAIRO_INCR_TEST_EXE stands in for it in
@@ -318,21 +329,37 @@ pub class InputSet {
             }
         }
 
-        // A file the graph does not hold joins it by gaining a pin.
-        for const *p in read->pins {
+        var pin_files = copy_strings(read->pin_files)
+        pin_files.sort()
+        for const *p in pin_files {
             if !seen.contains(kairo::sref(*p)) {
                 seen.insert(kairo::sref(*p))
                 out.push(self._file_line("pin", *p, InputSet::_pin_hash(*p)))
             }
         }
 
-        for const *d in read->pin_dirs {
+        // A file the graph does not hold joins it by gaining a pin.
+        out.push("roots " + InputSet::_list_hash(read->libraries))
+        for const *answer in read->pinned {
+            out.push("pinned " + *answer)
+        }
+
+        // A file added there would answer an import that another file does.
+        for const *d in read->probed {
             InputSet::_add_dir(*d, &dirs, &dir_list)
         }
 
         dir_list.sort()
         for *d in dir_list {
             out.push("dir " + InputSet::_listing(*d) + " " + *d)
+        }
+
+        // Of a listed directory too: a module.k made there during the run is in
+        // the listing already.
+        var missing = copy_strings(read->missing)
+        missing.sort()
+        for const *p in missing {
+            out.push(InputSet::_missing_line(*p))
         }
 
         for const *o in read->objects {
@@ -374,8 +401,9 @@ pub class InputSet {
     }
 
     /// null when this run would read what the run that recorded `lines` read;
-    /// else the first difference, in words.
-    pub fn check(self, @inout lines: [string]) -> string? {
+    /// else the first difference, in words. `resolver` is this run's, which has
+    /// resolved nothing yet.
+    pub fn check(self, @inout lines: [string], resolver: *ImportResolver) -> string? {
         self.changed.clear()
         self.touched = false
         self.blocked = self._print_change(lines)
@@ -390,7 +418,7 @@ pub class InputSet {
                 continue
             }
 
-            var why = self._line_change(&lines[i])
+            var why = self._line_change(&lines[i], resolver)
             if why.is_empty() {
                 continue
             }
@@ -458,6 +486,8 @@ pub class InputSet {
                 return "host CPU changed"
             } else if part == "f.env" {
                 return "environment changed"
+            } else if part == "f.program" {
+                return "the program's handlers or global allocator changed"
             } else if part == fingerprint_version_key() {
                 return "compiler changed (version)"
             }
@@ -480,17 +510,33 @@ pub class InputSet {
         )
     }
 
+    /// The `pin` line of a file that was not there when it was looked for,
+    /// whether or not it is by the time it is recorded.
+    priv static fn _missing_line(const p: string) -> string {
+        return InputSet::_stamp_line("pin", FileStamp(), p)
+    }
+
     priv static fn _stamp_line(const kind: string, const s: FileStamp, const p: string) -> string {
         return kind.copy() + f" {s.mtime} {s.size} " + s.hash + " " + p
     }
 
     /// "" when what `line` records is unchanged, or it records no input; else
     /// the reason. A line whose file was only touched is given its new stat.
-    priv fn _line_change(self, @inout line: string) -> string {
+    priv fn _line_change(self, @inout line: string, resolver: *ImportResolver) -> string {
         if line.starts_with("dir ") {
             var d = InputSet::_field_rest(line, 2)
             return if (InputSet::_listing(d) == InputSet::_field(line, 1)) => ("")
                    else => "graph changed: " + d
+        }
+
+        if line.starts_with("roots ") {
+            return if (line[6..] == InputSet::_list_hash(resolver->root_names())) => ("")
+                   else => "graph changed: the libraries found"
+        }
+
+        if line.starts_with("pinned ") {
+            var changed? = resolver->changed_pin(line[7..].copy())
+            return if (changed == null) => ("") else => "pin changed: " + unwrap!(changed)
         }
 
         var kind = InputSet::_field(line, 0)
@@ -607,6 +653,7 @@ pub class InputSet {
 
     /// The hash of `d`'s module-relevant entries: every `.k` file and
     /// every directory, sorted; "missing" when there is no such directory.
+    /// A run's private directory in a --cache-dir holds no module.
     /// Other files (an output binary written into the working directory)
     /// do not count, or every linking run would miss the next.
     priv static fn _listing(const d: string) -> string {
@@ -618,7 +665,7 @@ pub class InputSet {
         for *n in LinkFS::list_dir(d) {
             if n->ends_with(".k") {
                 names.push(n->copy())
-            } else if LinkFS::is_dir(d.copy() + "/" + *n) {
+            } else if !is_leftover_temp(*n) && LinkFS::is_dir(d.copy() + "/" + *n) {
                 names.push(n->copy() + "/")
             }
         }
@@ -634,9 +681,13 @@ pub class InputSet {
 
     /// The hash of the module path `p` pins, "" for none.
     priv static fn _pin_hash(const p: string) -> string {
+        return InputSet::_list_hash(read_module_pin(p.copy()))
+    }
+
+    priv static fn _list_hash(const items: [string]) -> string {
         var s = ""
-        for *seg in read_module_pin(p.copy()) {
-            s += seg->copy() + "\n"
+        for const *item in items {
+            s += item->copy() + "\n"
         }
 
         return ObjectCache::hash(s)
@@ -753,23 +804,31 @@ pub fn Test() -> i32 {
     // a manifest of one source, brought up to a buffer, then to its save
     var words: [string]
     words.push("test")
+    var rb = ImportResolver::Builder()
+    rb.cwd(Path(dir))
+    var *resolver = rb.create_ptr()
+    finally {
+        @destroy resolver
+    }
+
     var set = InputSet()
-    set.setup("1", words, "cpu", "plain")
+    set.setup("1", words, "cpu", "plain", 0)
     var got = InputsRead()
     got.sources.push(SourceRead { path: a.copy(), hash: "" })
     got.roots.push(dir.copy())
+    got.libraries = resolver->root_names()
     var lines = set.record(const &got)
     lines.push("row of the caller")
     errors += check(
         "what was just read is unchanged",
-        set.check(&lines) == null,
+        set.check(&lines, resolver) == null,
     )
 
     got.sources[0].hash = "0123"
     set.update(&lines, got.sources)
     errors += check(
         "a buffer the disk does not hold",
-        set.check(&lines) != null,
+        set.check(&lines, resolver) != null,
     )
 
     errors += check(
@@ -779,23 +838,95 @@ pub fn Test() -> i32 {
 
     got.sources[0].hash = _hash_file(a)
     set.update(&lines, got.sources)
-    errors += check("the buffer saved", set.check(&lines) == null)
+    errors += check("the buffer saved", set.check(&lines, resolver) == null)
 
     Path::write_file(dir.copy() + "/b.k", "")
     got.sources.push(SourceRead { path: a.copy(), hash: _hash_file(a) })
     set.update(&lines, got.sources)
     errors += check(
         "a module file added is not brought up",
-        set.check(&lines) != null && !set.blocked.is_empty(),
+        set.check(&lines, resolver) != null && !set.blocked.is_empty(),
+    )
+
+    var linked = InputSet()
+    linked.setup("1", words, "cpu", "plain", 2)
+    var handler? = linked.check(&lines, resolver)
+    errors += check(
+        "a linked object that defines a handler",
+        handler != null && handler == "the program's handlers or global allocator changed",
     )
 
     var other = InputSet()
     words.push("-O1")
-    other.setup("1", words, "cpu", "plain")
-    var why? = other.check(&lines)
+    other.setup("1", words, "cpu", "plain", 0)
+    var why? = other.check(&lines, resolver)
     errors += check(
         "another command line",
         why != null && why == "flags changed",
+    )
+
+    // A live check asks for its edited files alone once the answers are
+    // forgotten; what the first check asked is as much an input as before.
+    resolver->resolve_module_rel(["m", "first"], Path(dir), true)
+    resolver->forget_answers()
+    resolver->resolve_module_rel(["m", "second"], Path(dir), true)
+    got.pinned = resolver->pin_answers()
+    for const *name in ["first", "second"] {
+        lines = set.record(const &got)
+        errors += check(
+            f"no file pins m::{*name}",
+            set.check(&lines, resolver) == null,
+        )
+
+        // deeper than any directory the record lists
+        var pinned = dir.copy() + f"/deep/{*name}/x.k"
+        Path::make_parent_dirs(pinned)
+        lines = set.record(const &got)
+        Path::write_file(pinned, f"module m::{*name}\n")
+        resolver->forget_answers()
+        why = set.check(&lines, resolver)
+        errors += check(
+            f"a file that pins m::{*name}",
+            why != null && why == "pin changed: " + pinned,
+        )
+
+        Path::remove_file(pinned)
+        resolver->forget_answers()
+    }
+
+    // A module.k above every directory listed; what the record is given to say
+    // is that it was not there, whatever the disk has by then.
+    var above = dir.copy() + "/up/there/module.k"
+    Path::make_parent_dirs(above)
+    got.missing.push(above.copy())
+    lines = set.record(const &got)
+    errors += check(
+        "no module.k where one was looked for",
+        set.check(&lines, resolver) == null,
+    )
+
+    Path::write_file(above, "module geo\n")
+    why = set.check(&lines, resolver)
+    errors += check(
+        "a module.k made where one was looked for",
+        why != null && why == "added: " + above,
+    )
+
+    lines = set.record(const &got)
+    errors += check(
+        "a module.k made between the look and the record",
+        set.check(&lines, resolver) != null,
+    )
+
+    var beside = dir.copy() + "/module.k"
+    Path::write_file(beside, "module geo\n")
+    got.missing.clear()
+    got.missing.push(beside.copy())
+    lines = set.record(const &got)
+    why   = set.check(&lines, resolver)
+    errors += check(
+        "a module.k made so in a listed directory",
+        why != null && why == "added: " + beside,
     )
 
     Path::remove_tree(dir)

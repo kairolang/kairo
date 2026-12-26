@@ -261,6 +261,9 @@ pub class ImportResolver {
     /// result, since a changed pin renames a library.
     priv var _pin_files: [string]
 
+    /// Every module.k that was looked for and not there (missing_module_files).
+    priv var _no_module_k: {string}
+
     /// Module identity -> the REAL path of the file that holds it, and the
     /// pairs already reported (ModuleIdentityCollision). Written by every
     /// resolution and by the driver for each input (claim_identity).
@@ -295,8 +298,14 @@ pub class ImportResolver {
     priv var _file_pins: {string: [string]}
 
     /// Every answer of _pinned_in, by _index_key, a newline and the module
-    /// path: what a later run compares its own with (pin_answers).
+    /// path.
     priv var _root_pins: {string: [string]}
+
+    /// The same past forget_answers, each the first that was given: what a
+    /// later run compares its own with (pin_answers). An answer that differs
+    /// after an edit is of the files re-checked for it alone; the others were
+    /// checked with the first.
+    priv var _told: {string: [string]}
 
     /// What each root's files pin, by _index_key; owned. Null for an unnamed
     /// root inside a library, which answers for none of its files.
@@ -613,35 +622,19 @@ pub class ImportResolver {
                 continue
             }
 
-            dir->ensure_scanned()
-            for child in dir->sorted_children() {
-                if is_null_addr(child) || !child->is_dir || !child->fs_path? {
-                    continue
-                }
-
-                var cpath = unwrap!(child->fs_path).copy()
+            var libs = self._libraries_in(unwrap!(dir))
+            for *cpath in libs {
                 // A directory already registered keeps the registration: the
                 // driver's `Lib/std` is an explicit root AND a subdirectory of
                 // `Lib`, and must not collide with itself.
-                if self._is_root_dir(cpath) {
+                if self._is_root_dir(*cpath) {
                     continue
                 }
 
-                if child->find_by_stem_and_category(
-                    "module",
-                    FileCategory::KairoSource,
-                ) == &null {
-                    continue
-                }
-
-                var pin = self._pin_of_dir(cpath.full_path())
-                if pin.size() == 0 {
-                    continue
-                }
-
+                var pin    = self._pin_of_dir(cpath->full_path())
                 var parent = self._roots[ri]->origin.copy()
                 var *lib = self._add_root(
-                    cpath,
+                    *cpath,
                     priority,
                     pin,
                     pin,
@@ -658,6 +651,55 @@ pub class ImportResolver {
             kairo::Logger::Stage::Preprocessor,
             f"ImportResolver::build_index: registered roots={self._roots.size()}",
         )
+    }
+
+    /// The directories directly in `dir` whose module.k names a library, in
+    /// name order.
+    priv fn _libraries_in(self, dir: *DirEntry) -> [Path] {
+        var out: [Path]
+        dir->ensure_scanned()
+        for child in dir->sorted_children() {
+            if is_null_addr(child) || !child->is_dir || !child->fs_path? {
+                continue
+            }
+
+            if child->find_by_stem_and_category(
+                "module",
+                FileCategory::KairoSource,
+            ) == &null {
+                continue
+            }
+
+            var cpath = unwrap!(child->fs_path).copy()
+            if self._pin_of_dir(cpath.full_path()).size() > 0 {
+                out.push(cpath)
+            }
+        }
+
+        return out
+    }
+
+    /// Whether `segments` names a library directly in `dir`, or a module of
+    /// one. Registered libraries are _resolve_rel's.
+    priv fn _in_library_of(self, dir: *DirEntry, const segments: [string]) -> bool {
+        var libs = self._libraries_in(dir)
+        for *path in libs {
+            var *lib? = self._pinned_root_for(*path)
+            if lib == &null || !root_name_matches(lib->spelling, segments) {
+                continue
+            }
+
+            var tail: [string]
+            for var i: usize = lib->spelling.size(); i < segments.size(); ++i {
+                tail.push(segments[i].copy())
+            }
+
+            if tail.is_empty() || self._probe_pinned(lib, tail).found {
+                return true
+            }
+        }
+
+        return false
     }
 
     /// Registers one root, checking it against every root before it. Two
@@ -778,6 +820,8 @@ pub class ImportResolver {
         if Path::exists_at(mod_k) {
             pin = read_module_pin_in(self._sm, mod_k.copy())
             self._pin_files.push(mod_k.copy())
+        } else {
+            self._no_module_k.insert(mod_k)
         }
 
         self._dir_pins[kairo::sref(dir)] = copy_strings(pin)
@@ -1190,6 +1234,8 @@ pub class ImportResolver {
             var *near? = self._sibling_root_for(Path(project))
             if near != null {
                 found = self._find_pinned(unwrap!(near), self._name_str(segments)).size() > 0
+                    || near->root != &null
+                        && self._in_library_of(unwrap!(near->root), segments)
             }
         }
 
@@ -1210,7 +1256,15 @@ pub class ImportResolver {
             }
         }
 
-        var out   = module_dir_at_or_above(dir)
+        var missed: [string]
+        var out              = module_dir_at_or_above(dir, &missed)
+        {
+            var lock = kairo::std::LockGuard(self._mu)
+            for const *f in missed {
+                self._no_module_k.insert(f->copy())
+            }
+        }
+
         var wlock = kairo::std::UniqueLock(self._memo_mu)
         self._module_dirs[dir] = out.copy()
         return out
@@ -1942,6 +1996,21 @@ pub class ImportResolver {
         return copy_strings(self._pin_files)
     }
 
+    /// Every module.k that the walks up from a file looked for and did not
+    /// find: made there, it is the file's module or names its library. The
+    /// walks go on past the search roots, so no directory an import is looked
+    /// for in stands for these. Apart from pin_files, which are files that a
+    /// tool can take for files of the graph.
+    pub fn missing_module_files(self) -> [string] {
+        var lock          = kairo::std::LockGuard(self._mu)
+        var out: [string]
+        for const *f in self._no_module_k {
+            out.push(f->copy())
+        }
+
+        return out
+    }
+
     /// Whether `path` is one of pin_files, by
     /// either spelling of it (as probed, or its real path).
     pub fn reads_pin_of(self, const path: string) -> bool {
@@ -2257,6 +2326,10 @@ pub class ImportResolver {
 
         out                   = self._find_pinned(root, name)
         self._root_pins[slot] = copy_strings(out)
+        if self._told.get(slot) == null {
+            self._told[slot] = copy_strings(out)
+        }
+
         return out
     }
 
@@ -2438,8 +2511,8 @@ pub class ImportResolver {
         return out
     }
 
-    /// What this resolver found among the pinned files: a line per search
-    /// root and answer, `<root key>\t<module paths>[\t<file>...]`, the paths
+    /// What this resolver found among the pinned files, before forget_answers
+    /// and since: a line per search root and answer, `<root key>\t<module paths>[\t<file>...]`, the paths
     /// that share it set apart by a space. Paths no file pins are in it too,
     /// on one line per root. While changed_pin finds no change in any line,
     /// every import means what it did.
@@ -2447,7 +2520,7 @@ pub class ImportResolver {
         var lock                   = kairo::std::LockGuard(self._mu)
         var out:  [string]
         var none: {string: string}
-        for (const *slot, *files) in self._root_pins {
+        for (const *slot, *files) in self._told {
             var nl   = rfind_byte(*slot, '\n' as u8)
             var key  = (*slot)[0..nl].copy()
             var name = (*slot)[nl + 1..].copy()
