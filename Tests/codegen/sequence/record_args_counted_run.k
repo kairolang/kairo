@@ -106,8 +106,8 @@ fn main() -> i32 {
 // CHECK-NEXT: method: 2 made, 2 ended
 // CHECK-NEXT: two 1 2
 // CHECK-NEXT: end 2
+// CHECK-NEXT: end 1
 // CHECK-NEXT: two 3 4
 // CHECK-NEXT: end 4
 // CHECK-NEXT: end 3
-// CHECK-NEXT: end 1
 // CHECK-NEXT: nested: 4 made, 4 ended
