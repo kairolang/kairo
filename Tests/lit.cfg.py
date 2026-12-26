@@ -84,7 +84,10 @@ if sys.platform == "win32":
     # %SystemDrive%\ProgramData literally and litters the test dir with a
     # `%SystemDrive%/` tree of shell caches.
     for _v in ("SystemDrive", "ProgramData", "ALLUSERSPROFILE", "windir",
-               "USERPROFILE", "APPDATA", "LOCALAPPDATA"):
+               "USERPROFILE", "APPDATA", "LOCALAPPDATA",
+               # a python writes its pipes in the ANSI code page without it,
+               # which cannot hold the non-ASCII text some tests print
+               "PYTHONUTF8"):
         if _v in os.environ:
             config.environment[_v] = os.environ[_v]
 

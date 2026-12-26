@@ -53,8 +53,8 @@ ffi "c" fn pack_first(...xs: i32, n: usize, const a: [i32; n]) -> i32 {
     return a[2] * 100 + xs[0] * 10 + xs[1]
 }
 
-ffi "c" fn field_of(n: usize, const a: [i32; n], const h: Held) -> unsafe *const i32 {
-    return unsafe &h.v
+ffi "c" fn given(n: usize, const a: [i32; n], p: unsafe *const i32) -> unsafe *const i32 {
+    return p
 }
 
 fn main() -> i32 {
@@ -65,11 +65,11 @@ fn main() -> i32 {
     io::println(f"pack {packed(3, a, say(4), say(5))}")
     io::println(f"pack first {pack_first(say(6), say(7), n: 3, a: a)}")
     var        h    = Held(9)
-    var unsafe *p   = field_of(3, a, h)
+    var unsafe *p   = given(3, a, h.at())
     var        same = p == unsafe &h.v
     io::println(f"const {copies} {same}")
     // the result points into the temporary, which the statement still holds
-    io::println(f"result {unsafe *field_of(3, a, Held(5))}")
+    io::println(f"result {unsafe *given(3, a, Held(5).at())}")
     return 0
 }
 

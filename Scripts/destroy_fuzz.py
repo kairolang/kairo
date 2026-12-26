@@ -558,9 +558,9 @@ def main() -> int:
         d = Path(a.emit)
         d.mkdir(parents=True, exist_ok=True)
         for c in todo:
-            (d / f"{c.name}.k").write_text(c.preamble + c.section + FINISH)
+            (d / f"{c.name}.k").write_text(c.preamble + c.section + FINISH, newline="\n")
             if c.plain:
-                (d / f"{c.name}.plain.k").write_text(c.preamble + c.plain + FINISH)
+                (d / f"{c.name}.plain.k").write_text(c.preamble + c.plain + FINISH, newline="\n")
         print(f"{len(todo)} programs in {d}")
         return 0
     if not a.out:

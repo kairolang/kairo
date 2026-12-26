@@ -1,0 +1,12 @@
+/// --- The Kairo Project ------------------------- inputs/bare/Lib/sys/lanes.k.in --- ///
+///
+///   sys::lanes: operations on lane vectors.
+///
+///   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
+///   Copyright (c) 2026 Dhruvan Kartik
+///
+/// ------------------------------------------------------------------------ ///
+
+/// Loads a vector.
+pub fn load_$v() {
+}

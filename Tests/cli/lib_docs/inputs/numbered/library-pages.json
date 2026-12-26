@@ -1,0 +1,13 @@
+{
+ "author": "A. Author,",
+ "abbreviations": {"API": "application programming interface", "OS": "operating system"},
+ "targets": {"linux": ["x86_64-linux-musl", "aarch64-linux-musl"], "wasi": ["wasm32-unknown-wasi"], "freestanding": ["riscv64-unknown-none-elf"]},
+ "pages": {
+  "index": {"id": "LIB-1", "status": "implemented", "changes": [["1.0-w01", "2026-01-02", "1 to 4", "addition"]]},
+  "core/index": {"id": "LIB-2", "status": "implemented", "changes": [["1.0-w01", "2026-01-02", "1 to 4", "addition"]]},
+  "std/index": {"id": "LIB-3", "status": "implemented", "changes": [["1.0-w01", "2026-01-02", "1 to 4", "addition"]]},
+  "std/io": {"id": "LIB-4", "status": "partly implemented", "targets": ["wasi"], "changes": [["1.0-w02", "2026-01-03", "4.2", "clarification"], ["1.0-w01", "2026-01-02", "1 to 5", "addition"]]},
+  "sys/index": {"id": "LIB-5", "status": "implemented", "changes": [["1.0-w01", "2026-01-02", "1 to 4", "addition"]]},
+  "sys/fs": {"id": "LIB-6", "status": "implemented", "changes": [["1.0-w01", "2026-01-02", "1 to 4", "addition"]]}
+ }
+}

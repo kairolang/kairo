@@ -10,11 +10,11 @@
 // RUN: rm -rf %t.d && mkdir -p %t.d && cp -r %S/inputs/tier_cost %t.d/s
 // RUN: cd %t.d && env KAIRO_LIVE_DEBUG=1 %kairo s/main.k -I s -A R058W --threads=2 --incr-replay-in-place --incr-replay-two-tier --incr-replay-overlay --incr-replay=%S/inputs/tier_cost.replay 2>&1 | %FileCheck %s --check-prefix=COST
 // COST: [live] cost of 1 files: {{.*}} facts 1 in
-// COST: incr-replay: fg s/base.k: refresh (1 of 49 files, 6 pending)
+// COST: incr-replay: fg s/base.k: refresh (1 of 50 files, 6 pending)
 // COST: [live] cost of 6 files: {{.*}} facts 6 in
-// COST: incr-replay: step 1 core_body: refresh (6 of 49 files, 0 pending)
+// COST: incr-replay: step 1 core_body: refresh (6 of 50 files, 0 pending)
 // COST: [live] cost of 1 files: {{.*}} facts 1 in
-// COST: incr-replay: step 2 entry_body: refresh (1 of 49 files, 0 pending)
+// COST: incr-replay: step 2 entry_body: refresh (1 of 50 files, 0 pending)
 
 // The results: after every step the diagnostics and the interface dump are a
 // fresh run's, byte for byte (Scripts/incr_replay_check.py). What a step keeps
@@ -26,17 +26,17 @@
 // RUN: rm -rf %t.o && mkdir -p %t.o/p && cp -r %S/inputs/tier_cost %t.o/p/s
 // RUN: python3 %S/../../../Scripts/incr_replay_check.py --kairo %kairo_bin --root %t.o/p --entry s/main.k --flag=-I --flag=s --flag=-A --flag=R058W --flag=--threads=2 --flag=--incr-replay-in-place --two-tier --overlay --script %S/inputs/tier_cost.replay --scratch %t.o/scratch | %FileCheck %s --implicit-check-not=DIFFERS
 // CHECK: step 0 initial: full (the first check) {{.*}} ok
-// CHECK: step 1 core_body: refresh (6 of 49 files, 0 pending) {{.*}} ok
-// CHECK: step 3 create_added: refresh (2 of 49 files, 0 pending) {{.*}} ok
-// CHECK: step 4 core_body_after_create: refresh (6 of 49 files, 0 pending) {{.*}} ok
-// CHECK: step 6 imports_swapped: refresh (2 of 49 files, 0 pending) {{.*}} ok
-// CHECK: step 7 core_breaks_importers: refresh (6 of 49 files, 0 pending) {{.*}} ok
-// CHECK: step 8 other_file_while_broken: refresh (3 of 49 files, 0 pending) {{.*}} ok
-// CHECK: step 9 core_fixed: refresh (6 of 49 files, 0 pending) {{.*}} ok
+// CHECK: step 1 core_body: refresh (6 of 50 files, 0 pending) {{.*}} ok
+// CHECK: step 3 create_added: refresh (2 of 50 files, 0 pending) {{.*}} ok
+// CHECK: step 4 core_body_after_create: refresh (6 of 50 files, 0 pending) {{.*}} ok
+// CHECK: step 6 imports_swapped: refresh (2 of 50 files, 0 pending) {{.*}} ok
+// CHECK: step 7 core_breaks_importers: refresh (6 of 50 files, 0 pending) {{.*}} ok
+// CHECK: step 8 other_file_while_broken: refresh (3 of 50 files, 0 pending) {{.*}} ok
+// CHECK: step 9 core_fixed: refresh (6 of 50 files, 0 pending) {{.*}} ok
 // CHECK: step 10 two_queues: refresh {{.*}} ok
 // CHECK: step 11 import_added: full (an import was added or removed) {{.*}} ok
-// CHECK: step 16 body_in_the_cycle: refresh (2 of 49 files, 0 pending) {{.*}} ok
-// CHECK: step 17 core_body_under_the_cycle: refresh (7 of 49 files, 0 pending) {{.*}} ok
+// CHECK: step 16 body_in_the_cycle: refresh (2 of 50 files, 0 pending) {{.*}} ok
+// CHECK: step 17 core_body_under_the_cycle: refresh (7 of 50 files, 0 pending) {{.*}} ok
 // CHECK: modes: full 6, refresh 14; 20 steps
 
 // The same with an error limit that the broken steps go over: a report the limit

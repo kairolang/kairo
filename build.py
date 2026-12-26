@@ -1342,6 +1342,19 @@ def link_sysroot(out: Path, triple: str, prog, compiler: Path = None) -> None:
         prog.log(f"sysroot: copied {src} ({e.__class__.__name__} on symlink)")
 
 
+def lto_cache_args(os_: str) -> list:
+    """The ThinLTO cache of the toolchain's own links, in the directory $KAIRO_BUILD_LTO_CACHE
+    names; none named, the per-user cache the compiler passes (4 GB, Linker/API/Flavor/ELF.k).
+    One link of LLVM is a set of about 0.4 GB for each target, CPU and optimization level, so a
+    machine that builds several of them in turn drops each set before its next use. lld takes
+    the last word, and only its ELF port has these two. The path is no word of build_id: the
+    cache does not change the output."""
+    d = os.environ.get("KAIRO_BUILD_LTO_CACHE")
+    if not d or os_ != "linux":
+        return []
+    return [f"--ld-flags=--thinlto-cache-dir={d}", "--ld-flags=--thinlto-cache-policy=cache_size_bytes=8g"]
+
+
 # --- reproducible builds ---------------------------------------------------------
 
 def source_epoch(src: Path, explicit):
@@ -2005,7 +2018,8 @@ def main() -> int:
                 # in every object key.
                 "--cxx-define", "KAIRO_VERSION_EXTERN=1",
                 "--threads", str(a.jobs),
-                "--cache-dir", str(tu_cache), *common]
+                "--cache-dir", str(tu_cache), *common,
+                *lto_cache_args(CROSS[a.target][0] if a.target else os_)]
         if a.print_command:
             print(f"# {t} (cwd {ROOT})")
             print(shlex.join(argv), flush=True)
