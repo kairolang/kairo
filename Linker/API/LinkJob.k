@@ -87,6 +87,9 @@ pub class LinkJob {
     /// Files the plan wrote for lld to read (a generated linker script);
     /// removed once the link has run.
     pub var temp_files: [string]
+    /// The program calls an `@handler(oom)` that can ask for a retry: LinkABI::check
+    /// refuses Kairo code compiled to take oom_retry never to return.
+    pub var oom_define: bool = false
     /// Read before the link (LinkABI::check), and none of them in `objects`: the
     /// files that raw linker words name by their paths, and every other one of
     /// Link::named_files, which may not be in the link (Link::list_named).
@@ -261,9 +264,12 @@ pub class LinkJob {
     /// Bit i when `ref`, a file of `kind`, is a shared library that defines
     /// `names[i]` for the images that link it, or stands for one. A reference to
     /// it, or the name in a string or in debug information, is no definition.
-    pub static fn exports(ref:         llvm::MemoryBufferRef,
-                          kind:        llvm::file_magic::Impl,
-                          const names: [string]) -> u64 {
+    /// `retries` is set when the dynamic symbols of an ELF one name oom_retry
+    /// (names_retry): a call of it there may be bound to the program's.
+    pub static fn exports(ref:            llvm::MemoryBufferRef,
+                          kind:           llvm::file_magic::Impl,
+                          const names:    [string],
+                          @inout retries: bool) -> u64 {
         var elf   = kind == llvm::file_magic::elf_shared_object
         var dll   = kind == llvm::file_magic::pecoff_executable
         var table = elf || dll || kind == llvm::file_magic::macho_dynamically_linked_shared_lib
@@ -281,7 +287,7 @@ pub class LinkJob {
         }
 
         // a member of an import library and a .tbd list exports only
-        if !table || (held == 0 && !dll) {
+        if !table || (held == 0 && !dll && !(elf && LinkJob::names_retry(ref.getBuffer()))) {
             return held
         }
 
@@ -298,16 +304,19 @@ pub class LinkJob {
                    else => LinkJob::_dll_exports(coff, ref.getBuffer(), names)
         }
 
-        var out: u64 = 0
+        var out:   u64  = 0
+        var calls: bool = false
         LinkJob::each_global(
             obj,
             fn (name: llvm::StringRef, lacks: bool, open: bool)|*| {
+                *calls = *calls || LinkJob::names_retry(name)
                 if !lacks {
                     *out |= LinkJob::bits_of(name, *names)
                 }
             },
         )
 
+        retries = retries || (elf && calls)
         return out
     }
 
@@ -507,5 +516,12 @@ pub class LinkJob {
         }
 
         return found
+    }
+
+    /// Whether the symbol `name`, or a buffer that holds symbol names, names the
+    /// builtin library's oom_retry in any target's mangling. Each mangling holds
+    /// its scope too, which a C function that only shares the name does not.
+    pub static fn names_retry(name: llvm::StringRef) -> bool {
+        return name.contains(kairo::sref("oom_retry")) && name.contains(kairo::sref("alloc_raw"))
     }
 }

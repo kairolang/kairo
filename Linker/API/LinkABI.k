@@ -224,6 +224,13 @@ pub fn alloc_set_macro_legacy_name() -> string {
     return "__KAIRO_GLOBAL_ALLOCATOR_SET"
 }
 
+/// The macro every Kairo file of a program with an `@handler(oom)` is compiled
+/// with (the compiler's LowerTargets::handler_set_macro forwards here): this
+/// file's message names it as the cure.
+pub fn oom_set_macro_name() -> string {
+    return "__KAIRO_OOM_HANDLER_SET__"
+}
+
 /// The global-allocator record's flags: built without
 /// __KAIRO_GLOBAL_ALLOCATOR_SET__ (its Global is System, inlined), and sets
 /// the global allocator (the strong kairo_global_* definitions).
@@ -295,6 +302,8 @@ pub class AbiUnit {
     pub var old_cache: bool   = false ///< an object cache record with no number
     pub var damaged:   bool   = false ///< a record in the note's section is
     pub var no_oom:    bool   = false ///< a number record without ABI_FACT_OOM_SET
+    pub var header:    bool   = false ///< one of those is an emitted header's
+    pub var retries:   bool   = false ///< it names oom_retry and may take it never to return
     pub var member:    usize  = 0 ///< as AbiNote::member
     pub var open:      bool   = false ///< as AbiNote::open
     pub var shared:    bool   = false ///< a shared library, compared with the link's objects alone
@@ -325,6 +334,12 @@ pub class AbiUnit {
     fn is_kairo(const self) -> bool {
         return self.damaged || self.high > 0 || self.has_old()
     }
+
+    /// Whether it is a unit of the link: a Kairo object, or one with no record
+    /// that _check_retries marks.
+    fn is_unit(const self) -> bool {
+        return self.is_kairo() || self.retries
+    }
 }
 
 /// Every record found in the inputs scanned so far, in their order.
@@ -334,9 +349,14 @@ pub struct AbiRecords {
     var of_k:   bool          = false ///< a number record says it is a .k's
     var notes:  [AbiNote]
     var allocs: [AllocNote]
-    var units:  [AbiUnit] ///< the Kairo objects, and the shared libraries _add_shared adds
+    var units:  [AbiUnit] ///< AbiUnit::is_unit, and the shared libraries _add_shared adds
     var taken:  [TakenMember] ///< of the archives, C ones too
     var files:  [string] ///< the archives `taken` is from
+    var oom:    bool          = false ///< LinkJob::oom_define
+    /// With `oom`, the refusal of the first ELF shared library found that may
+    /// run on past oom_retry (_check_retries). Objects say so in
+    /// AbiUnit::retries.
+    var unready: string
 }
 
 /// An archive's member that the linker's list has. Members of one name have the
@@ -344,7 +364,7 @@ pub struct AbiRecords {
 struct TakenMember {
     var line:  string
     var lines: usize    = 0
-    var says:  [string]     ///< what its unit, allocs and notes say, a text for each
+    var says:  [string]     ///< what its units, allocs, notes and oom_retry say, one text each
 }
 
 /// What LinkABI::facts looks for in a file of a link for `triple`, as the
@@ -389,9 +409,8 @@ pub struct InputFacts {
     pub var lib_gives: u64  = 0
     pub var main:      bool = false ///< Kairo code in it defines `main`
     pub var note:      bool = false ///< Kairo code, or C++ code that includes a .k: a record of the ABI note but a header's
-    /// Some object in it with Kairo code, a header's too, was not compiled with
-    /// ABI_FACT_OOM_SET, or is too old to say. C code calls no oom_retry.
-    pub var oom_unset: bool = false
+    pub var retries:   bool = false ///< a global symbol of it names oom_retry (LinkJob::names_retry)
+    pub var archive:   bool = false ///< it is an archive
     pub var names:     bool = false ///< it holds "kairo_"
     pub var image:     bool = false ///< a shared library or a program, not for this link to complete
     /// It names files the driver does not find: a linker script that
@@ -424,6 +443,8 @@ pub class LinkABI {
         var all     = AbiRecords{}
         var *triple = &job.target->effective_triple
         var remaps  = LinkABI::_remaps(job)
+        sure.oom = job.oom_define
+        all.oom  = job.oom_define
         for const *o in job.given_files() {
             var path = o->copy()
             sure.built = path in job.built
@@ -592,7 +613,8 @@ pub class LinkABI {
         }
 
         var agree = LinkABI::_check_global_allocator(r.allocs, open, &msgs)
-        var at    = r.notes.size() // of the first that counts
+        agree = LinkABI::_check_oom(r, open, &msgs) && agree
+        var at = r.notes.size() // of the first that counts
         for var i: usize = 0; i < r.notes.size(); ++i {
             var *n = &r.notes[i]
             if n->open && !open {
@@ -664,6 +686,7 @@ pub class LinkABI {
                     out->opens = true
                 }
 
+                out->archive = out->archive || member
                 LinkABI::_ask(*path, ref, member || *lazy, *n, &*out)
             },
         )
@@ -687,10 +710,6 @@ pub class LinkABI {
         var r = AbiRecords{}
         LinkABI::_scan_buffer(path, false, ref, &r)
         out.note = out.note || r.kairo
-        for const *u in r.units {
-            out.oom_unset = out.oom_unset || u->no_oom || u->has_old()
-        }
-
         for const *a in r.allocs {
             if (a->flags & ABI_ALLOC_SETS_GLOBAL) != 0 {
                 out.attrs |= 1
@@ -698,8 +717,8 @@ pub class LinkABI {
         }
 
         var kind = (llvm::identify_magic(ref.getBuffer()) as llvm::file_magic::Impl)
-        out.lib_attrs |= (LinkJob::exports(ref, kind, n.handlers) << 1) as u8
-        out.lib_gives |= LinkJob::exports(ref, kind, n.calls)
+        out.lib_attrs |= (LinkJob::exports(ref, kind, n.handlers, &out.retries) << 1) as u8
+        out.lib_gives |= LinkJob::exports(ref, kind, n.calls, &out.retries)
         // any record is not enough: a C++ object that includes a .k has a
         // number, and its `main` is not Kairo's
         LinkABI::_symbols(
@@ -950,7 +969,8 @@ pub class LinkABI {
         for var at: usize = 0; at < 2 * n; ++at {
             var i  = at % n
             var *u = &units[i]
-            if u->shared != (at >= n) || !u->mixed || (u->open && !open) {
+            // one with no record has no number; it is there for _check_oom
+            if u->shared != (at >= n) || !u->mixed || (u->open && !open) || !u->is_kairo() {
                 continue
             }
 
@@ -1040,6 +1060,48 @@ pub class LinkABI {
         return true
     }
 
+    /// False with an error in `msgs` when the program's oom handler can ask a
+    /// Kairo object or ELF shared library of `r` for a retry it was not built
+    /// to get (_check_retries). Without `open` a unit the link can lack says
+    /// nothing; that is asked of oom_retry alone, not of its number (_is_open).
+    priv static fn _check_oom(const r: AbiRecords, open: bool, @inout msgs: [LinkMessage]) -> bool {
+        var text = r.unready.copy()
+        for const *u in r.units {
+            if text.is_empty()
+                && u->retries
+                && (open || !LinkABI::_is_open(r.taken, u->member, 3)) {
+                text = LinkABI::_oom_refusal(u->name, *u)
+            }
+        }
+
+        if text.is_empty() {
+            return true
+        }
+
+        msgs.push(LinkDiag::abi(std::move(text)))
+        return false
+    }
+
+    /// The message for `name`, which uses oom_retry, by what the records of `u`
+    /// say of it. With none, the link only knows that no record says it was
+    /// compiled with the define.
+    priv static fn _oom_refusal(const name: string, const u: AbiUnit) -> string {
+        var need = oom_set_macro_name()
+        var lead = f"the program is built to call an '@handler(oom)' ({need}), but {name}"
+        var risk = "so a retry the handler asks for there runs into undefined code"
+        // the header's text decides, whatever compiles the file that includes it
+        if u.header {
+            return f"{lead} includes a header of --emit-headers written without that define, {risk}; write the headers again with --emit-headers and -D{need}, then compile {name} again with -D{need}"
+        }
+
+        if u.no_oom {
+            // a shared library or an `ld -r` object says this for every part in it
+            return f"{lead} was compiled without that define, {risk}; rebuild {name} with -D{need}, and any object linked into it too"
+        }
+
+        return f"{lead} uses oom_retry and has no Kairo ABI record that says it was compiled with that define: an object of an older compiler has none, nor has one with such a compiler's header, or one that gets a header of --emit-headers only through a C++20 module; rebuild {name} with -D{need}, and if it uses headers of --emit-headers, write them again with this compiler and -D{need} and include one in {name} itself"
+    }
+
     /// Appends the records of each object in `path` to `r` (_is_compared). Of an
     /// archive's members and of a `lazy` object only those that `list` says the
     /// linker took (_taken); an empty list has everything, a shared library too.
@@ -1055,6 +1117,7 @@ pub class LinkABI {
             }
         }
 
+        r.oom = job.oom_define
         LinkABI::_each_object(
             path,
             job.target->effective_triple,
@@ -1083,12 +1146,14 @@ pub class LinkABI {
                     return
                 }
 
-                var id   = r->taken.size() + 1
-                var says = ""
+                var id      = r->taken.size() + 1
+                var says    = ""
+                var retries = false
                 for var i = units; i < r->units.size(); ++i {
                     var *u = &r->units[i]
                     u->member = id
                     says += f"{u->low} {u->high} {u->has_old()} {u->damaged};"
+                    retries = retries || u->retries
                 }
 
                 t.says.push(says)
@@ -1106,6 +1171,7 @@ pub class LinkABI {
                 }
 
                 t.says.push(says)
+                t.says.push(f"{retries}")
                 r->taken.push(t)
                 if !(*path in r->files) {
                     r->files.push(path->copy())
@@ -1214,10 +1280,12 @@ pub class LinkABI {
     priv static fn _each_object(const path:   string,
                                 const triple: string,
                                 take:         fn(llvm::MemoryBufferRef, bool)) {
+        // the terminator: LLVM reads a Mach-O name to its NUL, past the end of a
+        // mapped file whose last page a string table fills
         var mb = llvm::MemoryBuffer::getFile( // IsText, RequiresNullTerminator
             llvm::Twine(kairo::sref(path)),
             false,
-            false,
+            true,
         )
 
         if mb.getError().value() != 0 {
@@ -1311,6 +1379,7 @@ pub class LinkABI {
         if !llvm::isBitcode(buf.bytes_begin(), buf.bytes_end()) {
             LinkABI::_scan_records(path, buf, true, false, &r, &u)
             LinkABI::_scan_sections(path, ref, &r, &u)
+            LinkABI::_check_retries(path, member, ref, &u, &r)
             // the numbers of a shared library are _add_shared's
             if !LinkJob::is_shared(
                 llvm::identify_magic(buf) as llvm::file_magic::Impl,
@@ -1376,17 +1445,48 @@ pub class LinkABI {
         // The object cache's record is no global of the module, and its bytes
         // are bit packed: not read, so an old bitcode object is known by its
         // global-allocator record alone.
+        LinkABI::_check_retries(path, member, ref, &u, &r)
         LinkABI::_add_unit(path, member, ref, &u, &r)
     }
 
+    /// Says whether `ref`, of which `u` is what it says, is compiled without the
+    /// oom handler's define and may run on past a call of oom_retry. One with no
+    /// number record counts as compiled without it. The answer is in
+    /// `u.retries` for an object, in `r.unready` for a shared library, which
+    /// is no unit. A Mach-O library or a DLL calls its own; an ELF shared
+    /// library only one its dynamic symbols name.
+    priv static fn _check_retries(const path: string,
+                                  member:     bool,
+                                  ref:        llvm::MemoryBufferRef,
+                                  @inout u:   AbiUnit,
+                                  @inout r:   AbiRecords) {
+        if !r.oom
+            || !(u.no_oom || u.high == 0 || u.has_old())
+            || !LinkJob::names_retry(ref.getBuffer()) {
+            return
+        }
+
+        var seen = InputFacts{}
+        var kind = (llvm::identify_magic(ref.getBuffer()) as llvm::file_magic::Impl)
+        if kind == llvm::file_magic::elf_shared_object {
+            LinkJob::exports(ref, kind, [], &seen.retries)
+            if seen.retries && r.unready.is_empty() {
+                r.unready = LinkABI::_oom_refusal(path, u)
+            }
+        } else if LinkJob::is_object(kind) {
+            LinkABI::_symbols(ref, member, false, InputNames{}, &seen)
+            u.retries = seen.retries
+        }
+    }
+
     /// Adds `u`, what the object `ref` says (_scan_buffer), when it is a
-    /// Kairo object.
+    /// unit of the link.
     priv static fn _add_unit(const path: string,
                              member:     bool,
                              ref:        llvm::MemoryBufferRef,
                              @inout u:   AbiUnit,
                              @inout r:   AbiRecords) {
-        if !u.is_kairo() {
+        if !u.is_unit() {
             return
         }
 
@@ -1824,6 +1924,8 @@ pub class LinkABI {
                 r.of_k  = r.of_k || (b[2] & ABI_FACT_KAIRO) != 0
                 u.add(bits)
                 u.no_oom = u.no_oom || (b[2] & ABI_FACT_OOM_SET) == 0
+                u.header = u.header
+                    || (b[2] & (ABI_FACT_OOM_SET | ABI_FACT_HEADER)) == ABI_FACT_HEADER
                 if (b[2] & ABI_FACT_ALLOC) != 0 {
                     u.numbered += 1
                 }
@@ -1947,6 +2049,7 @@ pub class LinkABI {
             }
 
             var word = name.str()
+            out.retries = out.retries || LinkJob::names_retry(word)
             if undef {
                 var call = LinkJob::bits_of(word, n.calls)
                 out.calls |= call

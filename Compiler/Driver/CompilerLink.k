@@ -871,12 +871,15 @@ extend CompilerInstance {
 
     /// What the object or archive `path` settles for the whole program, as
     /// _settle_global_allocator's bits: the global allocator, by its ABI note,
-    /// and a crash or signal handler, by its symbol table. Never the oom
-    /// handler: an object compiled without that macro takes a failed
-    /// allocation as the end of the program, and runs on into undefined code
-    /// when a library built with it returns.
+    /// and a handler, by its symbol table. The oom handler only from an object
+    /// with Kairo code in it (a C handler joined to that code counts): a C
+    /// object's own handler, or an archive member's, leaves oom_retry never
+    /// returning. LinkABI::check then refuses the Kairo code compiled without
+    /// the define that calls it.
     priv fn _object_attrs(self, const path: string) -> u8 {
-        return self._facts(path).attrs & ~((2 as u8) << (HandlerKind::Oom as u8))
+        var f = self._facts(path)
+        return if (f.note && !f.archive) => (f.attrs)
+               else => f.attrs & ~((2 as u8) << (HandlerKind::Oom as u8))
     }
 
     /// The names _facts looks for: every handler's, and _runtime_calls' in
@@ -1519,12 +1522,12 @@ extend CompilerInstance {
     /// program's `@handler(oom)`, `@handler(crash)` or `@handler(signal)` only
     /// in a build that defines the kind's macro, and every TU must agree. On
     /// with a -D naming the macro, or when a linked object or archive, a static
-    /// library `-l` finds too (_name_files), defines the crash or signal
-    /// handler's symbol (_object_attrs), else when a file the inputs reach writes
-    /// the attribute at file scope. One inside an `eval if` is not counted:
-    /// whether its branch is taken is not known here, and the macro defined
-    /// for a handler no file then defines is an undefined symbol at the
-    /// link. AttributeCheck reports a handler this walk did not count
+    /// library `-l` finds too (_name_files), defines the handler's symbol
+    /// (_object_attrs: the oom one only from an object), else when a file the
+    /// inputs reach writes the attribute at file scope. One inside an `eval
+    /// if` is not counted: whether its branch is taken is not known here,
+    /// and the macro defined for a handler no file then defines is an
+    /// undefined symbol at the link. AttributeCheck reports a handler this walk did not count
     /// (PreprocessorOptions::handlers_scanned), so the two cannot disagree
     /// silently.
     ///
@@ -1532,7 +1535,8 @@ extend CompilerInstance {
     /// the whole program under --emit-scope=graph; under inputs (kcc -c) it
     /// is only this run's share, and a file set apart needs the flag (a -D
     /// for a handler): the link reads the objects, a compile cannot. The ABI
-    /// note check at the link catches a build that forgot the allocator's.
+    /// note check at the link catches a build that forgot the allocator's or
+    /// the oom handler's.
     prot fn _settle_global_allocator(self) {
         var *pp = &self.invocation()->pp
         // Bit 0 the allocator's macro, bit 1 + k handler k's.
@@ -1978,6 +1982,11 @@ extend CompilerInstance {
 
         var *lk = lk_eff
         var job = LinkJob(&self.invocation()->target, lk)
+        // A relocatable link's output keeps its records for the link that
+        // takes it, and --no-builtins leaves no oom_retry to return.
+        var *pp = &self.invocation()->pp
+        var oom = (1 as u8) << (HandlerKind::Oom as u8)
+        job.oom_define = (pp->handlers_set & oom) != 0 && !pp->no_builtins && !lk->relocatable()
         job.output          = self._link_out.copy()
         job.threads         = (self._pool->get_thread_count() as u32)
         job.kld_path        = self._kld_path()
