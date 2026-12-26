@@ -34,4 +34,3 @@ mac-arm64 | alloc/scope_thread_exit_reused_range.k | macOS frees thread variable
 linux-arm64 | codegen/target/attr_cross.k | the armv8.3-a feature list differs from the one the test expects
 linux-arm64 | os/linux/so_timeouts_run.k | setsockopt SO_RCVTIMEO is rejected on arm64
 linux-arm64 | sys/linux_fallback/rand_wait_seeded_run.k | after getrandom fails with ENOSYS, /dev/urandom is opened before /dev/random is waited on
-linux-x64,linux-arm64,mac-arm64,win-x64,win-arm64 | driver/wasm_bf16_trunc_abi.k | the CI's wasm32-wasi root has a compiler-rt older than the bf16 return fix in Lib/llvm-runtimes: repack lit-sysroots
