@@ -1,11 +1,9 @@
 /// --- The Kairo Project ------------------- Lib/builtin/errors/crash.k --- ///
 ///
-///   The crash path (PANIC.md §2.4, §2.8): the UnwrapFailed lang item and
-///   crash_with, both over __builtin_crash_abort (rt/crash.c, or the
-///   program's `@handler(crash)`). Not a panic: no `try` catches
-///   either. The `crash!` macro that calls crash_with is in module.k: a
-///   macro reaches the prelude only from the root file itself (the
-///   preprocessor does not follow `pub import` re-exports).
+///   The crash path: the UnwrapFailed lang item and crash_with, both over
+///   __builtin_crash_abort (rt/crash.c, or the program's
+///   `@handler(crash)`). Not a panic: no `try` catches either. The parser
+///   turns `crash!` into a call of crash_with.
 ///
 ///   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
 ///   Copyright (c) 2026 Dhruvan Kartik
@@ -33,15 +31,22 @@ pub fn unwrap_failed(msg: *const u8, len: usize) -> ! {
     __builtin_crash_abort(msg, len)
 }
 
-/// Writes `msg` and a newline to stderr (nothing when `msg` is empty), then aborts. This is what
-/// `crash!` calls.
+/// Writes `msg` and a newline to standard error (nothing when `msg` is empty), then aborts the
+/// program. `crash!(msg)` calls it, and a program writes `crash!`.
 ///
-/// A runtime `string` is fine: its data pointer and length are read once and handed to the
-/// runtime, which writes at most `KAIRO_RT_CRASH_MAX` (4096) bytes of them and runs no `string`
-/// method. A literal costs no allocation. `-> !`, so a call ends its path for the flow checks.
-/// Not a panic.
+/// A crash is not a panic: no `try` catches it, and a function that crashes needs no `panic` in
+/// its signature. The call never returns, so its path needs no `return`. The first 4096 bytes of
+/// the message are written.
 ///
-/// See `crash!`.
+/// \example
+/// ```kairo
+/// fn percent(part: i32, whole: i32) -> i32 {
+///     if whole == 0 { crash!("percent of nothing") }
+///     return part * 100 / whole
+/// }
+///
+/// fn main() -> i32 { return percent(0, 4) }
+/// ```
 pub fn crash_with(msg: string = "") -> ! {
     __builtin_crash_abort(msg.data(), msg.size())
 }

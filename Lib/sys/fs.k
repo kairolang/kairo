@@ -434,8 +434,12 @@ pub fn remove_dir(path: OsStr) panic(FsError!) {
 /// `to` names unless `no_replace` holds: then an existing `to` raises
 /// `AlreadyExists`. Without replacing, macOS, the BSDs and Linux before
 /// 3.15 link the new name and remove the old one, which a directory cannot
-/// do: that raises `Unsupported`. On Windows a path with a "." or ".." part is
-/// taken from the path of its directory, not from the handle.
+/// do: that raises `Unsupported`. On UEFI and a legacy BIOS, replacing an
+/// existing `to` is not atomic: it is removed first. If the move then fails, or
+/// the power does, `to` is lost; on a full disk both can be lost. On UEFI a
+/// rename that changes only the case of a name succeeds and leaves the name as
+/// it was. On Windows a path with a "." or ".." part is taken from the path of
+/// its directory, not from the handle.
 //@ linux:   renameat2(from_dir, from, to_dir, to, RENAME_NOREPLACE * (no_replace as u32)) | hand
 //@ posix, wasi, windows, uefi, legacy: hand
 //@ wasi:    if standin_pipe::is_pipe(from_dir.value) || standin_pipe::is_pipe(to_dir.value) => raise posix_errno::ENOTDIR
@@ -443,7 +447,9 @@ pub fn remove_dir(path: OsStr) panic(FsError!) {
 //@ wasi:    if from.size() == 0 || to.size() == 0 => raise posix_errno::ENOENT
 pub fn rename_at(from_dir: RawHandle, from: OsStr, to_dir: RawHandle, to: OsStr, no_replace: bool) panic(FsError!)
 
-/// Renames `from` to `to`.
+/// Renames `from` to `to`, as `rename_at` does. On UEFI and a legacy BIOS,
+/// replacing an existing `to` is not atomic. If the move then fails, or the
+/// power does, `to` is lost; on a full disk both can be lost.
 pub fn rename(from: OsStr, to: OsStr, no_replace: bool) panic(FsError!) {
     rename_at(cwd(), from, cwd(), to, no_replace)
 }
@@ -2861,13 +2867,29 @@ eval if defined!(__UEFI__) {
     }
 
     priv fn set_info(h: RawHandle, @inout buf: [u64]) panic(FsError!) {
-        const unsafe *f                         = handle::efi_file(h)
-        const unsafe *info                      = info_of(&buf)
-        var          guid                       = efi_misc::EFI_FILE_INFO_ID
-        const unsafe *gp                        = unsafe &guid
-        const        size                       = unsafe info->Size as cold::EfiUintn
-        const unsafe *ip                        = unsafe (info as unsafe *void)
-        var          r:    efi_base::EFI_STATUS = 0
+        const unsafe *f    = handle::efi_file(h)
+        const unsafe *info = info_of(&buf)
+        var          guid  = efi_misc::EFI_FILE_INFO_ID
+        const unsafe *gp   = unsafe &guid
+        // A time the volume never set (month 0) comes back from GetInfo and is
+        // refused here; zero means "leave unchanged".
+        unsafe {
+            if info->CreateTime.Month == 0 {
+                info->CreateTime = efi_base::EFI_TIME()
+            }
+
+            if info->LastAccessTime.Month == 0 {
+                info->LastAccessTime = efi_base::EFI_TIME()
+            }
+
+            if info->ModificationTime.Month == 0 {
+                info->ModificationTime = efi_base::EFI_TIME()
+            }
+        }
+
+        const        size                      = unsafe info->Size as cold::EfiUintn
+        const unsafe *ip                       = unsafe (info as unsafe *void)
+        var          r:   efi_base::EFI_STATUS = 0
         cold::firmware(
             fn ()|f, gp, size, ip, *r| {
                 *r = unsafe f->SetInfo(f, gp, size, ip)
@@ -3143,6 +3165,66 @@ eval if defined!(__UEFI__) {
         }
     }
 
+    priv fn efi_attribute(h: RawHandle) panic(FsError!) -> u64 {
+        var buf = get_info(h)
+        return unsafe info_of(&buf)->Attribute
+    }
+
+    priv fn efi_attribute_at(dir: RawHandle, path: OsStr) panic(FsError!) -> u64 {
+        var other = unsafe Handle::adopt(efi_open(dir, path, EFI_READ, 0))
+        return efi_attribute(other.raw())
+    }
+
+    // Whether `path` under `dir` names the entry open as `h`. No call says
+    // so, and two paths can name one entry (case, short names): the archive
+    // bit is changed through `h`, looked for through `path` opened anew, and
+    // put back. A driver that does not show `h` its own change can answer
+    // nothing, so that raises.
+    priv fn efi_same_entry(h: RawHandle, dir: RawHandle, path: OsStr) panic(FsError!) -> bool {
+        const was  = efi_attribute_at(dir, path)
+        var   mine = get_info(h)
+        const bit  = efi_misc::EFI_FILE_ARCHIVE as u64
+        const kept = unsafe info_of(&mine)->Attribute
+        const mark = (kept & ~bit) | (~was & bit)
+        unsafe {
+            info_of(&mine)->Attribute = mark
+        }
+
+        set_info(h, &mine)
+        unsafe {
+            info_of(&mine)->Attribute = kept
+        }
+
+        var same = false
+        try {
+            if (efi_attribute(h) & bit) != (mark & bit) {
+                cold::fail_fs_kind(ErrorKind::Other, 0, false)
+            }
+
+            same = efi_attribute_at(dir, path) != was
+        } catch e {
+            try {
+                set_info(h, &mine)
+            } catch { }
+
+            panic e
+        }
+
+        set_info(h, &mine)
+        return same
+    }
+
+    // Refuses a directory, open as `h`, renamed to a place below itself:
+    // `to` (absolute) would be removed before the firmware refused the move.
+    priv fn efi_refuse_below(h: RawHandle, to: OsStr) panic(FsError!) {
+        const b = to.bytes()
+        for var i: usize = 1; i < b.size(); ++i {
+            if b[i] == 0x2F && efi_same_entry(h, cwd(), OsStr::from_bytes(b[0..i])) {
+                cold::fail_fs(cold::invalid_input())
+            }
+        }
+    }
+
     priv fn rename_at_uefi(from_dir: RawHandle, from: OsStr, to_dir: RawHandle, to: OsStr, no_replace: bool) panic(FsError!) {
         // SetInfo takes the new name as an absolute path when it starts with
         // a separator: one is made from `to`, which therefore must not be
@@ -3154,24 +3236,40 @@ eval if defined!(__UEFI__) {
 
         need_name(to)
         var target = absolute(to)
-        var old?   = efi_probe(to_dir, to)
-        if old != null {
-            if no_replace {
-                cold::fail_fs_kind(ErrorKind::Other, 0, true)
-            }
-
-            // the firmware will not rename over a file: the old one goes first
-            var   info = get_info(old.raw())
-            const dir  = is_dir_info(&info)
-            old = null
-            remove_uefi(to_dir, to, dir, false)
-        }
-
+        // the source first: one that cannot be opened leaves `to` alone
         var h = unsafe Handle::adopt(
             efi_open(from_dir, from, EFI_READ | EFI_WRITE, 0),
         )
 
         var buf  = get_info(h.raw())
+        var old? = efi_probe(to_dir, to)
+        if old != null {
+            if no_replace {
+                cold::fail_fs_kind(ErrorKind::Other, 0, true)
+            }
+
+            // An entry renamed onto itself must not be removed. Any other one
+            // goes first: the firmware will not rename over it.
+            var   info = get_info(old.raw())
+            const dir  = is_dir_info(&info)
+            if !efi_same_entry(h.raw(), to_dir, to) {
+                if dir != is_dir_info(&buf) {
+                    cold::fail_fs_kind(
+                        if dir => ErrorKind::IsADirectory else => ErrorKind::NotADirectory,
+                        0,
+                        false,
+                    )
+                }
+
+                if dir {
+                    efi_refuse_below(h.raw(), target.as_os_str())
+                }
+
+                old = null
+                remove_uefi(to_dir, to, dir, false)
+            }
+        }
+
         var wide = WPath(target.as_os_str())
         if wide.invalid() {
             cold::fail_fs(cold::path_error(wide.nul()))

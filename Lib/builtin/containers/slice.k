@@ -641,6 +641,30 @@ pub class <T> Slice {
         sort_rotate<T>(self.base(), self.len, n)
     }
 
+    /// Sorts by a comparator: `cmp(a, b)` returns `Ordering::Less` when `a` goes
+    /// before `b`. The sort is stable. `<=>` gives the `Ordering` of two values;
+    /// swapping its operands sorts the other way round.
+    ///
+    /// \example
+    /// ```kairo
+    /// import std::io::println
+    ///
+    /// struct Player { var name: string; var score: i32 }
+    ///
+    /// fn main() {
+    ///     var players: [Player] = [
+    ///         Player { name: "mia", score: 3 },
+    ///         Player { name: "bo", score: 9 },
+    ///     ]
+    ///
+    ///     // Highest score first: b is compared with a.
+    ///     players.sort_by(fn (a: *const Player, b: *const Player) -> Ordering {
+    ///         return b->score <=> a->score
+    ///     })
+    ///
+    ///     println(players[0].name)   // bo
+    /// }
+    /// ```
     pub fn sort_by(self, cmp: fn(*const T, *const T) -> Ordering) {
         sort_stable_alloc<T, SortFnLess<T>>(
             self.base(),
@@ -649,6 +673,19 @@ pub class <T> Slice {
         )
     }
 
+    /// Sorts by a key, the smallest key first. The sort is stable, so elements
+    /// with equal keys keep their order. `key` runs twice per comparison.
+    ///
+    /// \example
+    /// ```kairo
+    /// import std::io::println
+    ///
+    /// fn main() {
+    ///     var words: [string] = ["three", "to", "one"]
+    ///     words.sort_by_key(fn (w: *const string) -> usize { return w->size() })
+    ///     println(words[0])   // to
+    /// }
+    /// ```
     pub fn <K impl Ord> sort_by_key(self, key: fn(*const T) -> K) {
         sort_stable_alloc<T, SortKeyLess<T, K>>(
             self.base(),
@@ -692,10 +729,14 @@ pub class <T> Slice {
         }
     }
 
-    pub fn sort(self) requires T impl Ord { // stable; allocates a scratch buffer
+    /// Sorts in ascending order. Stable: equal elements keep their order. It may
+    /// allocate a scratch buffer.
+    pub fn sort(self) requires T impl Ord {
         sort_stable<T>(self.base(), self.len)
     }
 
+    /// Sorts in ascending order without allocating. Equal elements may change
+    /// places.
     pub fn sort_unstable(self) requires T impl Ord {
         sort_unstable<T>(self.base(), self.len)
     }

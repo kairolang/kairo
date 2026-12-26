@@ -14,7 +14,19 @@ priv inline fn <T impl Copyable> set_copy_of(const x: T) -> T {
     return x.copy()
 }
 
-/// Insertion-ordered. Two words. MOVE-ONLY: `copy()` duplicates.
+/// The set behind `{T}`. It keeps its elements in insertion order, owns them,
+/// and is move-only: `copy()` duplicates it.
+///
+/// \example
+/// ```kairo
+/// import std::io::println
+///
+/// fn main() {
+///     var seen: {string} = {"a", "b"}
+///     println(f"{seen.insert("a")} {seen.insert("c")}")   // false true
+///     for name in seen { println(name) }                  // a, b, c
+/// }
+/// ```
 ///
 /// A set literal is built as `HashSet()`, `reserve(n)`, then `insert(x)` per
 /// element in written order; a repeated element keeps its first place.
@@ -42,6 +54,10 @@ pub class <T impl Hash> HashSet {
     // Reads the entry array's address and the size once: an insert or a
     // removal during the walk invalidates it. Counts an index as `Vector`'s
     // walk does, so a sum over it vectorizes.
+
+    /// `for x in s`: `x` is the element, not a pointer. `for const *x in s`
+    /// reads it in place, with no copy. An element is never written through a
+    /// loop.
     pub fn op in (const self) -> yield *const T {
         var unsafe *b       = self.at_(0)
         var        n        = self.t.size()

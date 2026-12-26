@@ -1,0 +1,12 @@
+// Tests/sys/lib_fs_rename_keeps_run.k under UEFI, on the boot volume.
+
+fn main() -> i32 {
+    return 0
+}
+
+// --- lit wiring -----------------------------------------------------------
+// REQUIRES: shell, sysroot-x86_64-uefi
+// RUN: rm -rf %t.sys %t.efi
+// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: %kairo --sys-dir %t.sys %S/../lib_fs_rename_keeps_run.k --target=x86_64-unknown-uefi -A SC392 -o %t.efi
+// RUN: %if uefi-run-x86_64 %{ %uefi_run x86_64 %t.efi --scratch --until "rename keeps done" | %FileCheck %S/../lib_fs_rename_keeps_run.k %}

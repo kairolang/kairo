@@ -34,11 +34,29 @@ priv inline fn <T impl Copyable> map_copy_of(const x: T) -> T {
     return x.copy()
 }
 
-/// Insertion-ordered. Two words. MOVE-ONLY: `copy()` duplicates.
-///   m[k]         reads; traps on a miss
-///   m[k] = v     sets: replaces the value, or inserts (the setter form)
-///   m[k] += 1    goes through the place form and inserts V::make_default() on a miss
+/// The map behind `{K: V}`. It keeps its entries in insertion order, owns
+/// them, and is move-only: `copy()` duplicates it.
+///
+/// - `m[k]` reads the value; a missing key is a crash.
+/// - `m[k] = v` replaces the value, or inserts the entry.
+/// - `m[k] += 1` changes the value in place; a missing key is first inserted
+///   with the default value of `V`.
+///
 /// Both write forms copy `k` only on a miss; `insert(k, v)` moves a key in.
+///
+/// \example
+/// ```kairo
+/// import std::io::println
+///
+/// fn main() {
+///     var stock: {string: i32} = {"pears": 4, "figs": 0}
+///     stock["plums"] = 7
+///     stock["figs"] += 1
+///     for (name, count) in stock { println(f"{name}: {count}") }   // pears: 4, figs: 1, plums: 7
+///     for (_, *count) in stock { *count = 0 }
+///     println(f"{stock["pears"]} {"kiwis" in stock}")   // 0 false
+/// }
+/// ```
 ///
 /// A map literal is built as `HashMap()`, `reserve(n)`, then `insert(k, v)`
 /// per entry in written order, so a repeated key keeps its first place and
@@ -167,6 +185,14 @@ pub class <K impl Hash, V> HashMap {
     // The walks below read the entry array's address and the size once: an
     // insert or a removal during a walk invalidates it. They count an index
     // as `Vector`'s walk does, so a sum over them vectorizes.
+
+    /// `for (k, v) in m`: `k` and `v` are the key and the value, not pointers.
+    ///
+    /// The walk yields a pointer to each part and the loop reads through it. A
+    /// plain binder copies its part when the type can be copied, and otherwise
+    /// borrows it read-only. `for (k, *v) in m` binds a pointer to the stored
+    /// value, so `*v = x` changes the map. An insert or a removal during the
+    /// loop makes the walk invalid.
     pub fn op in (self) -> yield (*const K, *V) {
         var unsafe *b       = self.ent(0)
         var        n        = self.t.size()
@@ -181,6 +207,9 @@ pub class <K impl Hash, V> HashMap {
         }
     }
 
+    /// `for (k, v) in m` over a `const` map: `k` and `v` are the key and the
+    /// value, as above. `for (const *k, const *v) in m` reads each entry in
+    /// place, with no copy.
     pub fn op in (const self) -> yield (*const K, *const V) {
         var unsafe *b       = self.ent(0)
         var        n        = self.t.size()

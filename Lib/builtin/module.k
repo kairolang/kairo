@@ -71,8 +71,6 @@ pub import interop::cxx_string::*
 //                     its file ICEs in codegen (TokenSink: "span runs past
 //                     the end of its buffer"), so a file of
 //                     only these cannot be built yet.
-//   crash!            a prelude macro is found in the root's own scope
-//                     only: the preprocessor does not follow a `pub import`.
 
 /// Marks this library for the compiler: `string`, `Vector`, `HashMap` and `HashSet` are move-only
 /// two-word records. The compiler reads the declaration's presence to choose the literal

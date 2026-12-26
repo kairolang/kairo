@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Boot a UEFI image under QEMU and print what it writes to the console.
 
-    uefi_run.py <arch> <image.efi> [--until TEXT] [--timeout SECONDS] [--files DIR] [--keep DIR] [--scratch] [--send MARK KEYS]... [--netdev SPEC] [--qemu=ARGS]
+    uefi_run.py <arch> <image.efi> [--until TEXT] [--timeout SECONDS] [--files DIR] [--keep DIR] [--scratch] [--disk IMAGE] [--send MARK KEYS]... [--netdev SPEC] [--qemu=ARGS]
 
 The image is put on a FAT volume as the default boot file (EFI/BOOT/BOOT<arch>.EFI), which the
 firmware runs when it finds nothing else to boot. The console is the serial port, on stdout, with
@@ -18,6 +18,9 @@ volume the image was loaded from; --keep DIR copies the volume out after the run
 read what the image wrote. --scratch gives the image the volume as a plain FAT disk whose writes go
 to a throwaway overlay: QEMU's read-write FAT view cannot write back every change (a file moved to
 another directory, a renamed directory), the overlay takes any. --keep needs the view, not --scratch.
+--disk boots the raw disk image IMAGE as it is, in place of the volume made here (its writes stay
+in IMAGE).
+
 --send MARK KEYS types KEYS (Python escapes: \\r, \\x1b, \\x7f) on the serial
 port, which the firmware reads as the console's keyboard, once MARK has appeared in the output; each
 --send waits for its own MARK, in order.
@@ -84,6 +87,7 @@ def main():
     ap.add_argument("--files")
     ap.add_argument("--keep")
     ap.add_argument("--scratch", action="store_true")
+    ap.add_argument("--disk")
     ap.add_argument("--netdev")
     ap.add_argument("--nic", default="virtio-net-pci")
     ap.add_argument("--send", nargs=2, action="append", default=[], metavar=("MARK", "KEYS"))
@@ -108,6 +112,7 @@ def main():
             cmd += ["-net", "none"]
         esp_dir = os.path.join(td, 'esp')
         fat = f"fat:{esp_dir},snapshot=on" if a.scratch else f"fat:rw:{esp_dir}"
+        fat = a.disk or fat
         if vars_:
             # two flash units: the firmware, and a private copy of its variable store
             store = os.path.join(td, "vars.fd")
