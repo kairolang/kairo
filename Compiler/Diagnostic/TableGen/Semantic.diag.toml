@@ -11133,10 +11133,6 @@ group = "ffi"
     refused there: a `@relocatable` record with a destructor or a transfer constructor as a
     result, and on 64-bit one with a transfer constructor, or one that only moves, as a parameter.
 
-    on a `*-windows-msvc` target the C++ ABI passes some of these by address too, so they are
-    refused there: a `@relocatable` record with a destructor or a transfer constructor as a
-    result, and on 64-bit one with a transfer constructor, or one that only moves, as a parameter.
-
     ## how to fix
 
     pass or return a pointer. when the other side is C++ that knows the class, declare the

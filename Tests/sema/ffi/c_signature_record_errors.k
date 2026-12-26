@@ -68,6 +68,8 @@ ffi "c" fn ok_pointer(v: *Dtor, w: unsafe *Virt) -> unsafe *Dtor
 ffi "c" fn ok_plain(v: Plain, d: Defaulted) -> Plain
 ffi "c" fn ok_rel(v: Rel, h: HoldsRel) -> Rel
 ffi "c" fn ok_call(f: unsafe fn(Rel, *Dtor) -> Plain) -> i32
+ffi "c" fn ok_array(const v: [Dtor; 2], const w: [Virt; 2]) -> i32
+ffi "c" fn ok_runtime_array(n: usize, const v: [Dtor; n]) -> i32
 ffi "c++" fn ok_cxx(v: Dtor) -> Dtor
 
 fn main() -> i32 { return 0 }

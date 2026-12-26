@@ -1409,10 +1409,6 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
             return "a Kairo 'T?' is 'builtin::Null<T>' in C++: test it with 'is_null()', then read it with '__value()'"
         }
 
-        if msg == "no member named 'c_str' in 'builtin::string::string'" {
-            return "a Kairo 'string' has no 'c_str' member in C++: 'data()' and 'size()' give its bytes"
-        }
-
         return ""
     }
 

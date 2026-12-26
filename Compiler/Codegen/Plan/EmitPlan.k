@@ -489,6 +489,9 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// must define `::__kairo_fn` (InterfaceEmitter::_fn_value_helper).
     /// Only then, so a TU that names none keeps its text.
     pub var needs_fn_value: bool = false
+    /// Set before run(): the plan tells whether the file has a header, not
+    /// what its object holds (_declares_atomic_methods).
+    pub var for_header: bool = false
     /// A signature C shares names a record's carrier (Speller::c_carrier),
     /// so the preamble defines the carriers.
     pub var needs_c_pass: bool = false

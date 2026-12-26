@@ -2568,6 +2568,19 @@ pub class string {
         return self.data()
     }
 
+    /// The bytes as a C string. A literal or a heap string already ends in
+    /// NUL and is borrowed; a view is copied, and the copy lives as long as
+    /// the `CStr`.
+    pub inline fn c_str(const self) -> CStr {
+        @unlikely
+        if (self.meta & NUL_BIT) == 0 {
+            var (np, nm) = string::promote_(self.raw(), self.meta)
+            return CStr(string::make_(np, nm))
+        }
+
+        return CStr(self.view())
+    }
+
     /// The char that starts at byte `b`; `b` is a byte offset, not a char
     /// index. Traps when `b` is out of range or inside a multi-byte char.
     /// A read only: it takes the string by const and never changes it, so
@@ -3388,19 +3401,6 @@ extend string {
     // raw
     pub inline fn bytes(const self) -> [const u8;] {
         return Slice<const u8>(self.raw(), self.meta >> LEN_SHIFT)
-    }
-
-    /// The bytes as a C string. A literal or a heap string already ends in
-    /// NUL and is borrowed; a view is copied, and the copy lives as long as
-    /// the `CStr`.
-    pub inline fn c_str(const self) -> CStr {
-        @unlikely
-        if (self.meta & NUL_BIT) == 0 {
-            var (np, nm) = string::promote_(self.raw(), self.meta)
-            return CStr(string::make_(np, nm))
-        }
-
-        return CStr(self.view())
     }
 
     @pure pub inline fn try_c_str(const self) -> (unsafe *const __builtin_c_char)? { // null on a view; never allocates

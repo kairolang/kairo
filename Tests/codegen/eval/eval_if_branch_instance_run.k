@@ -321,7 +321,7 @@ fn <T> after_stop(const x: T) -> i32 {
 fn main() -> i32 {
     const w: [i64; 2] = [1, 2]
     const n: i32?     = 3
-    if kind(n) != "nullable" || kind(Color::Green) != "enum 1" {
+    if kind(n) != "nullable" || kind(Color::Green) != "enum Color::Green" {
         return 1
     }
 

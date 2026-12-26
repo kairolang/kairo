@@ -503,19 +503,23 @@ pub class EmitWitness {
         )
     }
 
-    /// Tier 1: the primary, or a row's specialization.
-    fn def(self, p: *WitnessPiece) {
+    /// Tier 1: the primary, or a row's specialization. `ahead`: a
+    /// requirement's result type may be declared only here
+    /// (InterfaceEmitter::cycle_defs off in a cycle). C++ refuses a body
+    /// there unless its result depends on a template parameter, so in a
+    /// template the result does.
+    fn def(self, p: *WitnessPiece, ahead: bool = false) {
         if p->std_hash {
             self._std_hash_def(p)
             return
         }
 
         if p->row == &null {
-            self._primary(p)
+            self._primary(p, ahead)
             return
         }
 
-        self._specialization(p)
+        self._specialization(p, ahead)
     }
 
     /// Tier 0, inside `namespace std`: the adapter's class (WitnessPiece::
@@ -566,7 +570,7 @@ pub class EmitWitness {
         self._concept(unwrap!(p))
     }
 
-    priv fn _primary(self, p: *WitnessPiece) {
+    priv fn _primary(self, p: *WitnessPiece, ahead: bool) {
         var *idecl = cast<InterfaceDecl>(unwrap!(p->iface))
         var at     = self._at(p)
         var me     = LowerTargets::witness_self()
@@ -587,7 +591,7 @@ pub class EmitWitness {
                 continue
             }
 
-            var decl  = self._member_decl(m, subs[i], me)
+            var decl  = self._member_decl(m, subs[i], me, "", false, ahead)
             var leaf  = self._spell->leaf(m)
             var own   = self._own_args(m)
             var targs = if (own.size() > 0) => ("<" + own + ">") else => ""
@@ -882,7 +886,7 @@ pub class EmitWitness {
         self._cg->out()->brk()
     }
 
-    priv fn _specialization(self, p: *WitnessPiece) {
+    priv fn _specialization(self, p: *WitnessPiece, ahead: bool) {
         var *row?   = p->row
         var *idecl  = cast<InterfaceDecl>(unwrap!(unwrap!(row)->iface_decl))
         var at      = self._at(p)
@@ -968,6 +972,7 @@ pub class EmitWitness {
                 x,
                 self._forwarder_eval(unwrap!(row), unwrap!(m), unwrap!(w)),
                 self._waits_for_body(unwrap!(row), unwrap!(m), unwrap!(w)),
+                ahead,
             )
 
             // A member with no conformer's member to call, built as Kairo
@@ -1475,7 +1480,8 @@ pub class EmitWitness {
                          subst:        *InstanceEntry?,
                          const self_s: string,
                          const eval_:  string = "",
-                         late:         bool   = false) -> string {
+                         late:         bool   = false,
+                         late_ret:     bool   = false) -> string {
         var *saved_i? = self._spell->self_iface
         var saved_s   = self._spell->self_spelling.copy()
         self._self_as(m, self_s)
@@ -1513,10 +1519,14 @@ pub class EmitWitness {
             head = "template <class " + LowerTargets::wrap_tmp("T", 0) + " = void> "
         }
 
-        var s = head + "static " + eval_ + Speller::call_conv_attr(m->call_conv) + self._ret(
-            m,
-            subst,
-        ) + " " + self._spell->witness_member_name(m) + "(" + ps
+        var ret = self._ret(m, subst)
+        if late_ret && ret != "void" {
+            ret = f"{LowerTargets::clang_pack_element()}<0 * __is_const({self_s}), {ret}>"
+        }
+
+        var s = head + "static " + eval_ + Speller::call_conv_attr(
+            m->call_conv,
+        ) + ret + " " + self._spell->witness_member_name(m) + "(" + ps
         s += ")"
         // A Kairo frame, noexcept as the conformer's own function is: a
         // static thunk's address goes into an `unsafe fn` (ScopeFrame's

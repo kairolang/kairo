@@ -92,8 +92,12 @@ extend EmitPlan {
     /// `d` is the class whose methods an `atomic T` has. The checks read them
     /// there and no call names them in C++. As a root, or walked for its uses,
     /// it would give its file an object whose key moves with the files the
-    /// program imports.
+    /// program imports. A header has no such key and is written as any other.
     fn _declares_atomic_methods(self, d: *Decl) -> bool {
+        if self.for_header || self._mode == PlanMode::Header {
+            return false
+        }
+
         var *methods? = unwrap!(self._cg->tu)->global_scope->well_known()->get(WellKnownType::Atomic)
         return methods != &null && Speller::rep(d) == Speller::rep(methods)
     }
@@ -364,11 +368,6 @@ extend EmitPlan {
             // Store<T>`), and a member's receiver names its block's.
             self._scope_dep(k, self._scopes[k].exts[i]->target)
             self._expand_fn(m)
-            // The class declares it as its own, so C++ calls it as one.
-            if self.ext_member(self._scopes[k].exts[i], m) {
-                self._expand_member_sig(m)
-            }
-
             self._scope_sig_dep(k, m->return_type)
             if m->panic_result != &null {
                 self._scope_sig_dep(k, m->panic_result)

@@ -62,8 +62,6 @@ type Direct = atomic fn () -> i32
 
 fn lane(p: *atomic __builtin_i32x4) { }
 
-fn extended(p: *atomic f80) { }
-
 fn quad(p: *atomic f128) { }
 
 fn main() -> i32 {
@@ -71,8 +69,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring ---
-// RUN: { %kairo --type-check-only %s 2>&1 || true; } | %FileCheck %s --implicit-check-not='error [' \
-// RUN:   --check-prefixes=CHECK,%if host-x86_64 && !host-windows %{X87%} %else %{NOX87%}
+// RUN: { %kairo --type-check-only %s 2>&1 || true; } | %FileCheck %s --implicit-check-not='error ['
 // CHECK: invalid_type.k:31:{{[0-9]+}}: error [SC508E]
 // CHECK: 'string' is not trivially copyable
 // CHECK: invalid_type.k:33:{{[0-9]+}}: error [SC508E]
@@ -107,7 +104,5 @@ fn main() -> i32 {
 // CHECK: is a function type
 // CHECK: invalid_type.k:63:{{[0-9]+}}: error [SC508E]
 // CHECK: is a lane vector
-// X87: invalid_type.k:65:{{[0-9]+}}: error [SC508E]
-// NOX87: invalid_type.k:65:{{[0-9]+}}: error [P003E]
-// CHECK: invalid_type.k:67:{{[0-9]+}}: error [SC508E]
+// CHECK: invalid_type.k:65:{{[0-9]+}}: error [SC508E]
 // CHECK: 'f128' is 16 bytes

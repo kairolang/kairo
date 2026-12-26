@@ -38,7 +38,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring ---
-// REQUIRES: host-linux
+// REQUIRES: host-linux || host-darwin
 // RUN: rm -rf %t.d && mkdir -p %t.d
 // RUN: %kairo %s --print-ir-no-deps --cache-dir %t.d/c | grep -E 'noinline.* (flag|called)\(' | %FileCheck %s --check-prefix=CXX --implicit-check-not='(pure)' --implicit-check-not='(const)'
 // CXX: flag(

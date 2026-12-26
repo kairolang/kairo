@@ -5,6 +5,6 @@ int main() {
     values::Account acct;
     a.has_value();
     *a;
-    acct.owner.c_str();
+    const char *owner = acct.owner.c_str();
     return 0;
 }

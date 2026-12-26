@@ -65,7 +65,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring ---
-// REQUIRES: host-linux
+// REQUIRES: host-linux || host-darwin
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -O2 -o %t.exe
 // RUN: %t.exe | %FileCheck %s --match-full-lines

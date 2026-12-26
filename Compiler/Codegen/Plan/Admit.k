@@ -1111,7 +1111,7 @@ extend EmitPlan {
     /// Strength only, never ORDER: _needs_complete reads bases and fields, so a
     /// method returning a type that returns this one is two definitions in
     /// either order, not a tier-1 cycle.
-    prot fn _expand_member_sig(self, n: *Declarations::FunctionDecl) {
+    priv fn _expand_member_sig(self, n: *Declarations::FunctionDecl) {
         self._witness_bounds(n) // a bounded member template's head.
         self._note_value_types(n)
         self._admit_default_returns(n)

@@ -643,20 +643,20 @@ extend InterfaceEmitter {
         return true
     }
 
-    /// Parameter `p` of `f`, a member of the generic extension `ext`, names
-    /// the extension's parameters and none of `f`'s own.
+    /// Operand `p` of `f`, an operator of the generic extension `ext`
+    /// with no parameters of its own, names the extension's parameters.
     /// They are the receiver's (Deduction::bind_from_extension), so the
     /// forwarder must not deduce them from `p` as well: `op ==(const self,
     /// const o: View<const T>)` on a `View<const i32>` is T := const i32 by
     /// the receiver and T := i32 by `o`, a conflict to C++ alone. A generic
     /// body's infix use of the operator is compiled through the forwarder.
-    prot fn _receiver_decides(self,
+    priv fn _receiver_decides(self,
                               f:   *Declarations::FunctionDecl,
                               ext: *Declarations::ExtensionDecl?,
                               p:   *Declarations::ParamDecl) -> bool {
-        if p->is_pack
-            || DeclFacts::decl_generic_params(ext).size() == 0
-            || DeclFacts::type_names_param_of(p->type_, f) {
+        if f->generic_params.size() > 0
+            || p->is_pack
+            || DeclFacts::decl_generic_params(ext).size() == 0 {
             return false
         }
 
@@ -702,7 +702,8 @@ extend InterfaceEmitter {
             }
         }
 
-        var s = self._spell->template_head(f)
+        var fid = Speller::fid_of(f)
+        var s   = self._spell->template_head(f)
         // A forwarder of an eval operator is one too: an `inline` one could
         // not pass its parameters on to a consteval call.
         var kw = Speller::compile_time_kw(f)
@@ -756,16 +757,30 @@ extend InterfaceEmitter {
             call += nm
         }
 
+        // Explicit template arguments: the forwarder's own parameters are the
+        // static member's, so nothing is left for deduction to choose.
+        var targs = ""
+        var tps   = Speller::template_params(f)
+        for var i: usize = 0; i < tps.size(); ++i {
+            targs += (if (i == 0) => ("<") else => ", ")
+            targs += self._spell->tok_name(tps[i]->name, fid)
+            if tps[i]->is_pack {
+                targs += "..."
+            }
+        }
+
+        if tps.size() > 0 {
+            targs += ">"
+        }
+
         s += ")"
         if f->no_unwind {
             s += " noexcept"
         }
 
-        // Explicit template arguments: the forwarder's own parameters are the
-        // static member's, so nothing is left for deduction to choose.
         s += " { return " + self._scope_qual(sc) + "::" + self._spell->leaf(
             f,
-        ) + self._spell->template_args(f) + "(" + call + "); }"
+        ) + targs + "(" + call + "); }"
         self._cg->out()->spell(self._at(f), s)
     }
 
@@ -849,9 +864,8 @@ extend InterfaceEmitter {
                 s += self._spell->param_decl(p, nm, &null, scope, f)
             }
 
-            var dv = if (defaults) => (self._default_arg(f, i)) else => ""
-            if dv.size() > 0 {
-                s += " = " + dv
+            if defaults {
+                s += self._default_arg(f, i)
             }
         }
 
@@ -897,13 +911,13 @@ extend InterfaceEmitter {
         return self._spell->declared_return(f)
     }
 
-    /// `__kairo_default_f_x()`, a C++ default argument, for parameter `i` of
-    /// `f` when it is the declaration that wrote a Kairo default (a
-    /// redeclaration repeating a C++ default is an error, so only the writer's
-    /// link carries it). Empty when a later parameter has none: C++ rejects a
-    /// gap, and a call that fills it is Kairo's. Empty for a parameter
-    /// CallLowering stamped no_backend_default.
-    prot fn _default_arg(self, f: *Declarations::FunctionDecl, i: usize) -> string {
+    /// ` = __kairo_default_f_x()` for parameter `i` of `f` when it is the
+    /// declaration that wrote a Kairo default (a redeclaration repeating a C++
+    /// default is an error, so only the writer's link carries it). Empty
+    /// when a later parameter has none: C++ rejects a gap, and a call that
+    /// fills it is Kairo's, as before. Empty for a parameter CallLowering
+    /// stamped no_backend_default.
+    priv fn _default_arg(self, f: *Declarations::FunctionDecl, i: usize) -> string {
         var *p = f->params[i]
         if p->default_thunk == &null
             || !p->default_thunk_home
@@ -923,8 +937,23 @@ extend InterfaceEmitter {
             }
         }
 
-        var *th = cast<Declarations::FunctionDecl>(unwrap!(p->default_thunk))
-        return self._spell->leaf(th) + self._spell->template_args(th, f) + "()"
+        var *th   = cast<Declarations::FunctionDecl>(unwrap!(p->default_thunk))
+        var fid   = Speller::fid_of(f)
+        var targs = ""
+        var tps   = Speller::template_params(th)
+        for var j: usize = 0; j < tps.size(); ++j {
+            targs += (if (j == 0) => ("<") else => ", ")
+            targs += self._spell->tok_name(tps[j]->name, fid)
+            if tps[j]->is_pack {
+                targs += "..."
+            }
+        }
+
+        if tps.size() > 0 {
+            targs += ">"
+        }
+
+        return " = " + self._spell->leaf(th) + targs + "()"
     }
 
     prot fn _fn_name(self, f: *Declarations::FunctionDecl) -> string {

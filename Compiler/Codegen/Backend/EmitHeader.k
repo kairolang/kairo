@@ -119,7 +119,8 @@ pub class EmitCXXHeader {
         // An empty TU declares nothing, and header includes follow Complete
         // dependencies on declarations, so nothing could include its header.
         // Emptiness is the PREAMBLE plan's fact, the same one the driver
-        // skips codegen on, so the two cannot disagree about a TU.
+        // skips codegen on, but for the file of the atomic methods, which has
+        // a header and no object.
         {
             var pcg = CodegenContext(
                 self._ctx,
@@ -129,6 +130,7 @@ pub class EmitCXXHeader {
             )
 
             var pplan = EmitPlan(&pcg, PlanMode::Preamble)
+            pplan.for_header = true
             pplan.run()
             if pplan.is_empty() {
                 return ""

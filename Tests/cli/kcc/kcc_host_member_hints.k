@@ -1,5 +1,5 @@
-// C++ reaching into a Kairo `T?` or `string` through a member of the standard
-// library type it resembles (inputs/host_member_hints) is told what to call.
+// C++ reaching into a Kairo `T?` through a member of std::optional
+// (inputs/host_member_hints) is told what to call. A `string` has `c_str`.
 
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: kcc, default-sysroot
@@ -9,5 +9,4 @@
 // CHECK: note [{{.*}}]: a Kairo 'T?' is 'builtin::Null<T>' in C++: test it with 'is_null()', then read it with '__value()'
 // CHECK: main.cpp:7:{{[0-9]+}}: error [CL001E]: indirection requires pointer operand
 // CHECK: note [{{.*}}]: a Kairo 'T?' is 'builtin::Null<T>' in C++
-// CHECK: main.cpp:8:{{[0-9]+}}: error [CL001E]: no member named 'c_str' in 'builtin::string::string'
-// CHECK: note [{{.*}}]: a Kairo 'string' has no 'c_str' member in C++: 'data()' and 'size()' give its bytes
+// CHECK-NOT: error [

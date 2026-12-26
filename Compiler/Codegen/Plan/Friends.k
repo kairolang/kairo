@@ -21,7 +21,6 @@ ffi "c++" import "vector"
 ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::ASTSupport::FrozenList
-import AST::AttrFacts::AttrFacts
 import AST::Context::DeclContext::{
     DeclContext,
     DeclContextKind,
@@ -426,72 +425,6 @@ extend EmitPlan {
 
             (out)[at] = s
         }
-    }
-
-    /// Extension method `f` of block `x` is one the target's class may declare
-    /// as its own member too (InterfaceEmitter::_ext_members): `pub`, a named
-    /// method, on the target every instance of the class has. The same answer
-    /// in every plan, whatever it hides: the class is one text everywhere.
-    fn ext_member(self, x: *Declarations::ExtensionDecl, f: *Declarations::FunctionDecl) -> bool {
-        if x->gate != &null
-            || f->is_operator
-            || f->member_spec_of != &null
-            || Speller::is_fn_spec(f)
-            || AttrFacts::is_unavailable(f)
-            || DeclFacts::decl_name(f).starts_with("__kairo_")
-            || !EmitPlan::_plain_pub(x)
-            || !EmitPlan::_plain_pub(f) {
-            return false
-        }
-
-        // `extend <T> Box<T>`, not `extend Box<i32>`: a class template has one
-        // set of members. C++ gives a parameter pack no default, which the
-        // member's own copy of the class's parameters needs.
-        var gps = DeclFacts::decl_generic_params(x)
-        for var i: usize = 0; i < gps.size(); ++i {
-            if gps[i]->is_pack {
-                return false
-            }
-        }
-
-        var *r? = dyn_cast_if_present<RecordType>(
-            canon_unqual(unwrap!(x->target)->canonical),
-        )
-
-        return r != &null && self._spell._own_args(unwrap!(r), x)
-    }
-
-    /// The scopes `fs` hold another `pub` extension method of `f`'s name that
-    /// ext_member refuses, as `extend Box<i32>` adds one beside
-    /// `extend <T> Box<T>`. C++ would call `f` where Kairo calls that one or
-    /// rejects the call, so the class declares neither. An explicit
-    /// specialization is no overload: the static it specializes finds it.
-    fn ext_overload_refused(self, const fs: [*ExtScope], f: *Declarations::FunctionDecl) -> bool {
-        for var i: usize = 0; i < fs.size(); ++i {
-            for var k: usize = 0; k < fs[i]->members.size(); ++k {
-                var *g = fs[i]->members[k]
-                var *x = fs[i]->exts[k]
-                if g != f
-                    && self._spell.leaf(g) == self._spell.leaf(f)
-                    && !g->is_operator
-                    && g->member_spec_of == &null
-                    && !Speller::is_fn_spec(g)
-                    && EmitPlan::_plain_pub(x)
-                    && EmitPlan::_plain_pub(g)
-                    && !self.ext_member(x, g) {
-                    return true
-                }
-            }
-        }
-
-        return false
-    }
-
-    /// `d` is `pub`, written or by its file's default.
-    priv static fn _plain_pub(d: *Decl) -> bool {
-        var v = Speller::vis_of(d)
-        return v == vis_pub()
-            || (v == vis_none() && default_visibility_of(d) == VisibilityKind::Public)
     }
 
     /// # File friends
