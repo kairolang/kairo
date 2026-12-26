@@ -55,6 +55,7 @@ import Sema::Foreign::MacroConst::Flatten::Test as macro_flatten_test
 import Sema::Foreign::MacroConst::MacroSource::Test as macro_source_test
 import Support::FileIO::AtomicFile::Test as atomic_file_test
 import Support::TermRenderer::Test as term_renderer_test
+import Threading::PartitionQueue::Test as partition_queue_test
 import Threading::ThreadPool::Test as thread_pool_test
 import Tooling::ParseAPI::Test as parse_release_test
 import std::c_char
@@ -179,6 +180,7 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
     runner.run("Homes", homes_test)
     runner.run("HeaderSetCache", header_set_cache_test)
     runner.run("ParseRelease", parse_release_test)
+    runner.run("PartitionQueue", partition_queue_test)
     runner.run("MacroCTypes", macro_types_test)
     runner.run("MacroCLiteral", macro_literal_test)
     runner.run("MacroCTypeName", macro_type_name_test)

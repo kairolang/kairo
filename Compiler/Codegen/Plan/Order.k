@@ -1057,6 +1057,7 @@ extend EmitPlan {
     /// or not at all would otherwise leave the outer record ahead of a field
     /// type it needs complete. Its row is folded in.
     priv fn _need_row(self, who: *Decl?) -> usize {
+        self._require_order_memos()
         var key = ((if (who != null) => (unwrap!(who) as usize) else => (0 as usize)) as u64)
         var hit = self._need_memo.find(key)
         if hit != self._need_memo.end() {

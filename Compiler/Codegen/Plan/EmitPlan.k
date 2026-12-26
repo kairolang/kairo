@@ -669,6 +669,8 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     prot var _vp_rows:   [VpNames]
     prot var _need_memo: llvm::DenseMap<u64, u64>
     prot var _need_rows: [NeedRow]
+    /// The four tables above are given back (_drop_order_memos).
+    prot var _order_memos_dropped: bool = false
 
     /// An Include plan for a C++ TU inside this TU's module (IncludeEmitter):
     /// `prot` declarations are its to see (AST/VisibilityFacts.k). A Header
@@ -761,12 +763,36 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
         }
 
         self._order()
+        self._drop_order_memos()
         self._cg->may_alias = self.needs_may_alias
         if self.needs_heap_marks && self._mode == PlanMode::Preamble {
             self._note_heap_records()
         }
 
         self._note_empty()
+    }
+
+    /// Gives back what _order memoized: a plan lives until the build's code
+    /// generation ends, and nothing after _order asks (rehome() orders the
+    /// instances alone, which needs no layout). Fresh containers, clear()
+    /// keeps the capacity.
+    priv fn _drop_order_memos(self) {
+        self._vp_memo             = llvm::DenseMap<u64, u64>()
+        self._vp_rows             = []
+        self._need_memo           = llvm::DenseMap<u64, u64>()
+        self._need_rows           = []
+        self._order_memos_dropped = true
+    }
+
+    /// Before a table of _order's is read or filled: it still stands.
+    prot fn _require_order_memos(self) {
+        eval if !defined!(NDEBUG) {
+            if self._order_memos_dropped {
+                kairo::std::ice_fail(
+                    r"EmitPlan: a layout row asked for after _order() dropped them",
+                )
+            }
+        }
     }
 
     /// heap_records: what the plan declares at namespace scope, and what is

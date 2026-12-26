@@ -460,6 +460,7 @@ extend EmitPlan {
     /// `dep` is complete (InterfaceEmitter::_vp_fwd_decls), so `who`'s
     /// definition follows `dep`'s even where its layout does not.
     fn _vp_row(self, who: *Decl?) -> usize {
+        self._require_order_memos()
         var key = ((if (who != null) => (unwrap!(who) as usize) else => (0 as usize)) as u64)
         var hit = self._vp_memo.find(key)
         if hit != self._vp_memo.end() {
