@@ -2003,6 +2003,9 @@ def main() -> int:
         # clang's real file system with no mapped reads (Native/UnmappedFS.hh);
         # its classes stay out of the header Kairo imports (UnmappedFS.cpp says why).
         unmapped_fs = src / "Compiler" / "Native" / "UnmappedFS.cpp"
+        # The shipped tools on Linux take no transparent huge pages (NoHugePages.c).
+        tos = CROSS[a.target][0] if a.target else os_
+        no_huge_pages = [str(src / "Compiler" / "Native" / "NoHugePages.c")] if t in STAGED and tos == "linux" else []
         if not (a.print_jobs or a.print_command) and not check_only:
             # No version define: cc1as_main.cpp does not read it, and it would key this
             # object per tool and per day.
@@ -2012,6 +2015,7 @@ def main() -> int:
                                   ROOT / "build" / ".native-objs" / tree_triple, prog,
                                   cache_root / "native")
         argv = [str(kairo), str(src / entry), str(meta), str(reg_o), str(cc1as), str(win32), str(unmapped_fs),
+                *no_huge_pages,
                 "-o", str(out / "bin" / f"{t}{target_exe(a.target)}"), *roots,
                 # The version is in the meta object (write_meta), not a define on every
                 # TU: the tools share one object cache (below), and a per-tool define is

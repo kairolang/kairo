@@ -86,6 +86,11 @@ pub enum DeclContextKind derives u8 {
     Block,
 }
 
+/// The slab of every list that is, or becomes, a DeclContext's dc_decls. Most
+/// scopes own a few declarations, and a slab in the context's arena is never
+/// given back: ArenaList's own 256 would take 2 KiB per scope.
+pub const DC_DECLS_SLAB: usize = 8
+
 /// A scope that owns declarations.
 /// Mixed into concrete decl nodes (ClassDecl, FunctionDecl, etc).
 pub class DeclContext {
@@ -104,7 +109,7 @@ pub class DeclContext {
         self.dc_kind   = kind
         self.dc_parent = parent
         self.dc_owner  = owner
-        self.dc_decls.set_allocator(&ctx->ast_alloc)
+        self.dc_decls.set_allocator(&ctx->ast_alloc, DC_DECLS_SLAB)
         self.dc_scope   = &null
         self.dc_symbols = &null
     }

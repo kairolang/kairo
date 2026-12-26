@@ -117,6 +117,7 @@ ffi "c++" import "vector"
 import AST::ASTSupport::FrozenList
 import AST::Context::ASTContext::ASTContext
 import AST::Context::DeclContext::{
+    DC_DECLS_SLAB,
     DeclContext,
     DeclContextKind,
 }
@@ -3076,7 +3077,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         }
 
         var buf = ArenaList<*Decl>()
-        buf.set_allocator(&self.ctx->ast_alloc)
+        buf.set_allocator(&self.ctx->ast_alloc, DC_DECLS_SLAB)
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *d = *dc->dc_decls.get(i)
             if is_null_addr(d) || self._is_dropped(d) {
@@ -3173,7 +3174,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         }
 
         var rest = ArenaList<*Decl>()
-        rest.set_allocator(&self.ctx->ast_alloc)
+        rest.set_allocator(&self.ctx->ast_alloc, DC_DECLS_SLAB)
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *d = *dc->dc_decls.get(i)
@@ -3254,7 +3255,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         }
 
         var rest = ArenaList<*Decl>()
-        rest.set_allocator(&self.ctx->ast_alloc)
+        rest.set_allocator(&self.ctx->ast_alloc, DC_DECLS_SLAB)
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *d = *dc->dc_decls.get(i)
             if is_null_addr(d) {

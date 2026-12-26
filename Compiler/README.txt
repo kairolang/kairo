@@ -228,8 +228,9 @@ Compiler/
                     leaves out of an x86 target), UnmappedFS (the file system clang reads
                     through: files are read, never mapped), DebugLines.hh
                     (the line queries tokens are placed by under debug info,
-                    and the line note that gives a TU's helpers line 0), and
-                    the Win32 calls (Win32.hh/.cpp)
+                    and the line note that gives a TU's helpers line 0),
+                    the Win32 calls (Win32.hh/.cpp) and the Linux tools'
+                    madvise (NoHugePages.c: no transparent huge pages)
 
 The toolchain's other tools are outside Compiler/, built from the same tree
 by build.py:

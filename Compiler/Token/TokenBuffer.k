@@ -22,6 +22,10 @@ import Token::TokenKind::{
 import std
 import std::io
 
+/// Entries in a TokenBuffer's first chunk table. Module scope: Kairo has no
+/// class-level constant.
+pub const TOKEN_CHUNK_TABLE_INIT: usize = 8
+
 pub class <eval CHUNK_SIZE: usize> TokenBuffer {
     type TokenPtr  = unsafe *Token
     type ChunkBuff = unsafe *Self::Chunk
@@ -58,8 +62,12 @@ pub class <eval CHUNK_SIZE: usize> TokenBuffer {
     ///   _chunk_capacity  entries the _chunks table itself can hold. Doubles.
     ///
     /// Invariant: _chunk_count <= _chunk_alloced <= _chunk_capacity.
+    ///
+    /// The arena's block holds the first table and one chunk: an f-string hole
+    /// has a buffer of its own (CHUNK_SIZE 16) for a few tokens, and a block
+    /// sized for a file's stream would be nearly all slack there.
     priv var _allocator: ArenaAllocator = ArenaAllocator(
-        2048 * sizeof (Self::TokenPtr),
+        TOKEN_CHUNK_TABLE_INIT * sizeof (Self::Chunk) + CHUNK_SIZE * sizeof (Token),
     )
 
     priv var _chunks:         Self::ChunkBuff = &null // array of chunk descriptors
@@ -127,13 +135,12 @@ pub class <eval CHUNK_SIZE: usize> TokenBuffer {
         }
 
         if self._chunk_alloced == self._chunk_capacity {
-            var new_cap: usize = if (self._chunk_capacity == 0) => (8)
+            var new_cap: usize = if (self._chunk_capacity == 0) => (TOKEN_CHUNK_TABLE_INIT)
                                  else => self._chunk_capacity * 2
 
             var unsafe *new_table = (unsafe (self._allocator.alloc(
                 sizeof  (Self::Chunk) * new_cap,
-                alignof (Self::Chunk)
-                ,
+                alignof (Self::Chunk),
             ) as Self::ChunkBuff))
 
             if self._chunks != &null {
@@ -157,8 +164,7 @@ pub class <eval CHUNK_SIZE: usize> TokenBuffer {
         new_chunk->length   = 0
         new_chunk->base = (unsafe (self._allocator.alloc(
             sizeof  (Token) * CHUNK_SIZE,
-            alignof (Token)
-            ,
+            alignof (Token),
         ) as Self::TokenPtr))
 
         ++self._chunk_alloced
