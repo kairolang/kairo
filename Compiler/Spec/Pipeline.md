@@ -1,25 +1,15 @@
 # Pipeline
 
-Document identifier: KS-TLC-0009
-
-Issue: 1.0-w01
-
-Date: 2026-12-23
-
-Quality state: draft
-
-Visibility: public
-
-Applicability: kairo 0.3.5 to 0.3.5, all targets
-
-Supersedes: none
-
-Author: D. Kartik,
-
-Kind: toolchain
-
-Page code: PIPELINE
-
+Document identifier: KS-TLC-0009  
+Issue: 1.0-w01  
+Date: 2026-12-23  
+Quality state: draft  
+Visibility: public  
+Applicability: kairo 0.3.5 to 0.3.5, all targets  
+Supersedes: none  
+Author: D. Kartik,  
+Kind: toolchain  
+Page code: PIPELINE  
 Status: partly implemented (kairo 0.3.5).
 
 ## 2 Scope
@@ -232,7 +222,7 @@ b. Each parallel phase hands over the diagnostics of its files in a fixed file o
 c. Nothing that reaches output depends on a hash.
 
 
-PIPELINE-52 The front of some groups never runs in parallel: the translation units of the builtin library, and a translation unit that declares a specialisation.
+PIPELINE-52 The front of some groups never runs in parallel: the translation units of the builtin library, and a translation unit that declares a specialization.
 
 PIPELINE-53 A front can stop part way and finish on the one thread.
 
@@ -331,8 +321,8 @@ TABLE 4. Error homes
 | `Self` outside a type body in expression position | name resolution, at binding |
 | unusable clang builtin (`R057E`) | name resolution, at binding |
 | unknown type, arity, alias cycle, primitive misuse | type resolution |
-| no primary for a specialisation | type resolution |
-| specialisation redefinition, specialisation after instantiation | type resolution |
+| no primary for a specialization | type resolution |
+| specialization redefinition, specialization after instantiation | type resolution |
 | no member, wrong separator, member ambiguity | type resolution or expression typing, as PIPELINE-88 states |
 | member of an unconstrained parameter | type resolution or expression typing, as PIPELINE-88 states |
 | literal fit, operand unification, no viable overload, ambiguous call | expression typing |
@@ -342,7 +332,7 @@ TABLE 4. Error homes
 | dependent conformance | conformance checking, at the outer use |
 | access | the typed checks |
 | declaration-scope `eval if` on a type fact (`SC132E`, `SC230E`) | type resolution, at the late fold, as PIPELINE-89 states |
-| two member specialisations that overlap (`SC333E`) | the driver, after the last import group, as PIPELINE-90 states |
+| two member specializations that overlap (`SC333E`) | the driver, after the last import group, as PIPELINE-90 states |
 
 PIPELINE-85 An ambiguity between header entities only is reported at the use, by name resolution or type resolution (see KS-SYN-0003 1.0-w01 3.4).
 
@@ -361,6 +351,6 @@ b. The type fact cannot be decided (`SC230E`).
 c. The type fact waits on another one forever (`SC230E`).
 
 
-PIPELINE-90 Two member specialisations that overlap for one instance and argument list are `SC333E`, as KS-GEN-0002 1.0-w01 3.2.3 states.
+PIPELINE-90 Two member specializations that overlap for one instance and argument list are `SC333E`, as KS-GEN-0002 1.0-w01 3.2.3 states.
 
 PIPELINE-91 Two declarations in sibling branches of one deferred `eval if` are never a redefinition and never a redeclaration.

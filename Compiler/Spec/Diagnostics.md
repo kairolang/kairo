@@ -1,25 +1,15 @@
 # Diagnostics
 
-Document identifier: KS-DIA-0001
-
-Issue: 1.0-w01
-
-Date: 2026-12-23
-
-Quality state: draft
-
-Visibility: public
-
-Applicability: kairo 0.3.5 to 0.3.5, all targets
-
-Supersedes: none
-
-Author: D. Kartik,
-
-Kind: toolchain
-
-Page code: DIAGS
-
+Document identifier: KS-DIA-0001  
+Issue: 1.0-w01  
+Date: 2026-12-23  
+Quality state: draft  
+Visibility: public  
+Applicability: kairo 0.3.5 to 0.3.5, all targets  
+Supersedes: none  
+Author: D. Kartik,  
+Kind: toolchain  
+Page code: DIAGS  
 Status: partly implemented (kairo 0.3.5).
 
 ## 2 Scope
@@ -28,7 +18,7 @@ Status: partly implemented (kairo 0.3.5).
 
 Every message that the compiler prints to a user goes through one engine and carries a stable code. This page specifies the code scheme, the registry of codes, and how the compiler filters, orders and renders diagnostics. It also specifies fix-its, and how the diagnostics of the backend are reported in the same scheme.
 
-The catalogue of messages for users is the diagnostics page of the language reference.
+The catalog of messages for users is the diagnostics page of the language reference.
 
 ## 3 Requirements
 
@@ -54,9 +44,9 @@ TABLE 1. Categories and numbers
 | Memory | `M` | the memory model and allocation |
 | Linker | `L` | linking |
 | Portability | `P` | targets and toolchain discovery |
-| Optimisation | `OPT` | optimisation remarks and warnings |
+| Optimization | `OPT` | optimization remarks and warnings |
 | Internal error | `I` | internal compiler errors and notices of the engine |
-| Uncategorised | `U` | driver errors, flag errors, and diagnostics that have no category |
+| Uncategorized | `U` | driver errors, flag errors, and diagnostics that have no category |
 
 
 A backend error at Kairo code is `CL002E`, as 3.5 specifies. The code `I012W` is the warning of the check of the Sema agreement, which KS-TLC-0012 specifies.
@@ -76,7 +66,7 @@ TABLE 2. Severities
 | Severity | Letter | Meaning |
 |---|---|---|
 | Ignored | `I` | the lowest severity |
-| Remark | `R` | informational, for the most part from optimisation passes |
+| Remark | `R` | informational, for the most part from optimization passes |
 | Verbose | `V` | output of verbose mode |
 | Note | `N` | attached to a parent diagnostic |
 | Debug | `D` | output of a debug build |
@@ -87,7 +77,7 @@ TABLE 2. Severities
 
 DIAGS-7 The flag `-W <code>` raises an Ignored code to a warning.
 
-DIAGS-8 One base code, such as `SC041`, can be defined at more than one severity, as `SC041E` and `SC041W`.
+DIAGS-8 One base code, such as `R058`, can be defined at more than one severity, as `R058E` and `R058W`.
 
 DIAGS-9 Each of these is a code of its own with its own explanation.
 
@@ -239,7 +229,7 @@ DIAGS-42 Any other value of `--error-format` is `U021E`.
 
 DIAGS-43 The `pretty` format prints these parts:
 
-a. A coloured header.
+a. A colored header.
 
 b. The location, after `-->`.
 
@@ -262,7 +252,7 @@ DIAGS-47 An object of the `json` format has the fields `file`, `line`, `col`, `s
 
 DIAGS-48 The `json` format escapes strings as RFC 8259 requires, and prints no fix-it lines.
 
-DIAGS-49 Colour is off under `--no-color`, when `NO_COLOR` is set, and when the stream is not a terminal.
+DIAGS-49 Color is off under `--no-color`, when `NO_COLOR` is set, and when the stream is not a terminal.
 
 DIAGS-50 The flag `--diag-absolute-paths` prints absolute paths.
 

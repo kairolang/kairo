@@ -1,25 +1,15 @@
 # Generics
 
-Document identifier: KS-GEN-0002
-
-Issue: 1.0-w01
-
-Date: 2026-12-23
-
-Quality state: draft
-
-Visibility: public
-
-Applicability: kairo 0.3.5 to 0.3.5, all targets
-
-Supersedes: none
-
-Author: D. Kartik,
-
-Kind: language
-
-Page code: GENERIC
-
+Document identifier: KS-GEN-0002  
+Issue: 1.0-w01  
+Date: 2026-12-23  
+Quality state: draft  
+Visibility: public  
+Applicability: kairo 0.3.5 to 0.3.5, all targets  
+Supersedes: none  
+Author: D. Kartik,  
+Kind: language  
+Page code: GENERIC  
 Status: partly implemented (kairo 0.3.5).
 
 ## 2 Scope
@@ -137,7 +127,7 @@ GENERIC-31 A pack-expanded variant at a dependent type is `SC116E`.
 
 GENERIC-32 The expression `T()` on a checked parameter requires a constructor requirement with no parameters in a bound. It is `R051E` with no bound, and `R025E` when no bound declares one.
 
-GENERIC-33 A declaration `var x: T` with no initialiser has no default without the requirement of GENERIC-32. A use before an assignment is then `SC179E` (see KS-TLC-0013 1.0-w01 3.1.28).
+GENERIC-33 A declaration `var x: T` with no initializer has no default without the requirement of GENERIC-32. A use before an assignment is then `SC179E` (see KS-TLC-0013 1.0-w01 3.1.28).
 
 GENERIC-34 The expression `T{}` on a checked parameter has the type `T`, through the requirement of GENERIC-32. Without one it is `R051E`, or `R025E` for the builtin `Default`.
 
@@ -174,10 +164,10 @@ GENERIC-44 An instance whose argument is a `NON_TRANSFER` type, which cannot be 
 
 a. The generic takes or returns a value of the type of that parameter by value.
 
-b. The generic initialises a local or a field of that type from an existing object.
+b. The generic initializes a local or a field of that type from an existing object.
 
 
-GENERIC-45 A value of the type of the parameter that is built in place is never moved. It is built by a declaration with no initialiser, a construction, a call or a literal.
+GENERIC-45 A value of the type of the parameter that is built in place is never moved. It is built by a declaration with no initializer, a construction, a call or a literal.
 
 GENERIC-46 The error of GENERIC-44 is reported at the use of the instance, with the reason of the type. A note at the generic names the parameter, result, local or field.
 
@@ -193,7 +183,7 @@ GENERIC-48 A default argument that names earlier parameters is substituted. With
 
 GENERIC-49 The conversion from a derived type to a base follows a generic base through its arguments, hop by hop. With `Const<T>` that `derives Source<T>`, `Const<i32>` reaches `Source<i32>`.
 
-GENERIC-50 A constructor, a static member or a method of a primary can be called on a concrete instance. The call is ranked with the arguments of the instance bound. The members of a selected partial specialisation are ranked so too.
+GENERIC-50 A constructor, a static member or a method of a primary can be called on a concrete instance. The call is ranked with the arguments of the instance bound. The members of a selected partial specialization are ranked so too.
 
 GENERIC-51 An inherited member of a generic base is ranked with the arguments of the base instance.
 
@@ -207,9 +197,9 @@ GENERIC-55 In an expression, the bare name is the generic type itself, and `Seq<
 
 GENERIC-56 Substitution of an empty pack into `Seq<T...>` gives the instance `Seq<>`.
 
-GENERIC-57 The type pack of a primary type, of a generic function or of a partial specialisation shall be its last generic parameter. Another position is `SC116E`.
+GENERIC-57 The type pack of a primary type, of a generic function or of a partial specialization shall be its last generic parameter. Another position is `SC116E`.
 
-GENERIC-58 The result of a call through an interface bound is an ordinary value. Members bind on it, and initialisers and returns are checked. Arguments are ranked against the types of the bound.
+GENERIC-58 The result of a call through an interface bound is an ordinary value. Members bind on it, and initializers and returns are checked. Arguments are ranked against the types of the bound.
 
 GENERIC-59 In a call of GENERIC-58 with no written qualifier, the first interface bound of the receiver that reaches the requirement gives its interface parameters. A bound reaches a requirement also through its `derives` chain.
 
@@ -223,7 +213,7 @@ GENERIC-62 For an instance with a class argument, the base is that argument.
 
 GENERIC-63 Inside the body of the class, and where the argument is itself a parameter, the base is the class that the `derives` bound names.
 
-GENERIC-64 A form that a body cannot be checked against is `SC351E` at the declaration. A base initialiser `A::A(self, ..)` is such a form.
+GENERIC-64 A form that a body cannot be checked against is `SC351E` at the declaration. A base initializer `A::A(self, ..)` is such a form.
 
 GENERIC-65 These arguments cannot be a base, and each is `SC352E` at the instance:
 
@@ -240,7 +230,7 @@ e. A class with a member that hides a non-virtual member of the bound.
 f. A class with a virtual destructor that the bound lacks.
 
 
-GENERIC-66 A partial specialisation with a `derives` bound is `SC116E`.
+GENERIC-66 A partial specialization with a `derives` bound is `SC116E`.
 
 #### 3.1.5 Unified types
 
@@ -266,7 +256,7 @@ An example of GENERIC-74 is `struct <T> Node { type Next = Node<*T> }`. There, `
 
 GENERIC-75 Each qualifier instance is checked against the bounds of its generic as a use of the type is. The path `Holder<i32>::Element` is an error when `i32` misses the bound.
 
-GENERIC-76 A member that neither the instance nor its partial specialisation declares is `R025E`. The same holds through a template that has partial specialisations.
+GENERIC-76 A member that neither the instance nor its partial specialization declares is `R025E`. The same holds through a template that has partial specializations.
 
 GENERIC-77 A type alias that an `extend` block declares is a member type of the instances that its target matches. It is named through `::`, as a member type of the body is. It is read with the binding of the target.
 
@@ -314,41 +304,41 @@ GENERIC-88 A second unguarded member is `R029E`.
 
 GENERIC-89 A pack parameter in a group is `SC116E`.
 
-### 3.2 Specialisations
+### 3.2 Specializations
 
-#### 3.2.1 Full specialisations of a record
+#### 3.2.1 Full specializations of a record
 
-GENERIC-90 An explicit full specialisation of a record, `class <> Foo<i32> { ... }`, is its own declaration. It is checked as such and is never an instance.
+GENERIC-90 An explicit full specialization of a record, `class <> Foo<i32> { ... }`, is its own declaration. It is checked as such and is never an instance.
 
-GENERIC-91 A specialisation of a record is written in the module of its primary. In another module no primary is visible to it, which is `R042E`.
+GENERIC-91 A specialization of a record is written in the module of its primary. In another module no primary is visible to it, which is `R042E`.
 
 In another module, the record is extended instead.
 
-GENERIC-92 A generic extension of the primary, with its `impl` clause, does not apply to an explicit full specialisation. The specialisation has the members and conformances that it declares, or that an `extend` written for it declares.
+GENERIC-92 A generic extension of the primary, with its `impl` clause, does not apply to an explicit full specialization. The specialization has the members and conformances that it declares, or that an `extend` written for it declares.
 
-GENERIC-93 A call on the specialisation of a member that only an extension of GENERIC-92 declares is an error, with a note at the extension.
+GENERIC-93 A call on the specialization of a member that only an extension of GENERIC-92 declares is an error, with a note at the extension.
 
-GENERIC-94 A partial specialisation takes the extensions of the primary.
+GENERIC-94 A partial specialization takes the extensions of the primary.
 
 #### 3.2.2 A primary with no body
 
-GENERIC-95 The primary can have no body. A use at arguments that a specialisation covers runs that specialisation.
+GENERIC-95 The primary can have no body. A use at arguments that a specialization covers runs that specialization.
 
 GENERIC-96 A use of a primary with no body at other arguments is `SC496E` at the use. This holds for a free generic function and for a member template of a class that is not generic.
 
-GENERIC-97 For GENERIC-96, a specialisation in a module that the using file does not import counts too, by name.
+GENERIC-97 For GENERIC-96, a specialization in a module that the using file does not import counts too, by name.
 
-#### 3.2.3 Member specialisations
+#### 3.2.3 Member specializations
 
-GENERIC-98 A method of a class that is not generic can be specialised too. In an extension of that class, `fn <> m<i32>(self)` has form C of table 2 of 3.2.3.
+GENERIC-98 A method of a class that is not generic can be specialized too. In an extension of that class, `fn <> m<i32>(self)` has form C of table 2 of 3.2.3.
 
-GENERIC-99 The method can have no body. Each instance that a specialisation covers then runs that specialisation, and any other instance is an error.
+GENERIC-99 The method can have no body. Each instance that a specialization covers then runs that specialization, and any other instance is an error.
 
-GENERIC-100 A method of a generic class is specialised in an extension of the class. A specialisation in the class body is `SC116E`.
+GENERIC-100 A method of a generic class is specialized in an extension of the class. A specialization in the class body is `SC116E`.
 
 GENERIC-101 The compiler pairs the three forms of table 2 of 3.2.3 with a method `m` of the class body that has the same name.
 
-TABLE 2. Forms of a member specialisation
+TABLE 2. Forms of a member specialization
 
 | Form | Example | Applies to |
 |---|---|---|
@@ -356,7 +346,7 @@ TABLE 2. Forms of a member specialisation
 | B | `extend G<u8> { fn <U> m(self) }`, or a non-generic `m` | every `m` on `G<u8>` |
 | C | `extend G<u8> { fn <> m<i32>(self) }` | `m<i32>` on `G<u8>` |
 
-GENERIC-102 The signature of the specialisation shall be that of the method in these:
+GENERIC-102 The signature of the specialization shall be that of the method in these:
 
 a. The parameter types and modes.
 
@@ -369,11 +359,11 @@ d. The qualifiers `static`, `unsafe`, `eval`, `panic` and `-> !`.
 
 GENERIC-103 For GENERIC-102, form A reads the parameters of the class as those of the extension. Forms B and C read them as the arguments of the instance.
 
-GENERIC-104 For GENERIC-102, forms A and C read the parameters of the method as the arguments of the specialisation. Form B reads them as its own parameters.
+GENERIC-104 For GENERIC-102, forms A and C read the parameters of the method as the arguments of the specialization. Form B reads them as its own parameters.
 
 GENERIC-105 The return type is not compared when either side infers it from an expression body.
 
-GENERIC-106 A specialisation of form A or C that matches no method, or more than one, is `SC330E`. A member of form B that does not match stays an ordinary member of the extension.
+GENERIC-106 A specialization of form A or C that matches no method, or more than one, is `SC330E`. A member of form B that does not match stays an ordinary member of the extension.
 
 GENERIC-107 These are `SC116E`:
 
@@ -388,71 +378,71 @@ d. A pack or value parameter on the method or on the class.
 e. A class that is nested in a generic class.
 
 
-GENERIC-108 On an instance whose body is a partial or an explicit specialisation of the record, form A or C is `R042E`. A member of form B there stays an ordinary member of the extension.
+GENERIC-108 On an instance whose body is a partial or an explicit specialization of the record, form A or C is `R042E`. A member of form B there stays an ordinary member of the extension.
 
-GENERIC-109 A member specialisation is never a call candidate, so a member of form B is no overload beside `m`. Every call names the method of the class.
+GENERIC-109 A member specialization is never a call candidate, so a member of form B is no overload beside `m`. Every call names the method of the class.
 
-GENERIC-110 A member specialisation holds for the whole compilation, as a function specialisation does. Code that is compiled in another compilation does not see it.
+GENERIC-110 A member specialization holds for the whole compilation, as a function specialization does. Code that is compiled in another compilation does not see it.
 
-GENERIC-111 Where a form A and a form B both apply to one instance and argument list, neither is more specialised. The overlap is `SC333E` at the specialisation, unless a form C fixes that combination.
+GENERIC-111 Where a form A and a form B both apply to one instance and argument list, neither is more specialized. The overlap is `SC333E` at the specialization, unless a form C fixes that combination.
 
-GENERIC-112 Two specialisations that fix the same arguments are `SC333E` too.
+GENERIC-112 Two specializations that fix the same arguments are `SC333E` too.
 
-GENERIC-113 The compiler reports GENERIC-111 after the last import group, when every file that can specialise the method has its types. Therefore `--type-check-only` and the language server report it.
+GENERIC-113 The compiler reports GENERIC-111 after the last import group, when every file that can specialize the method has its types. Therefore `--type-check-only` and the language server report it.
 
 GENERIC-114 While a file of GENERIC-113 has errors that stop it earlier, the overlap is not reported.
 
-#### 3.2.4 Function specialisations
+#### 3.2.4 Function specializations
 
-GENERIC-115 The compiler pairs a full function specialisation, such as `fn <> p<u8>() -> i32`, with its primary.
+GENERIC-115 The compiler pairs a full function specialization, such as `fn <> p<u8>() -> i32`, with its primary.
 
-GENERIC-116 The primary is in the scope of the specialisation. A specialisation at the top level of a file can have no primary there. The generic functions of that name that the imports of the file bring in then count.
+GENERIC-116 The primary is in the scope of the specialization. A specialization at the top level of a file can have no primary there. The generic functions of that name that the imports of the file bring in then count.
 
-A module can therefore specialise a function of another module.
+A module can therefore specialize a function of another module.
 
-GENERIC-117 A specialisation of GENERIC-116 holds for the whole compilation. A translation unit that calls `p<u8>()` and does not import the specialising module still runs the body of the specialisation.
+GENERIC-117 A specialization of GENERIC-116 holds for the whole compilation. A translation unit that calls `p<u8>()` and does not import the specializing module still runs the body of the specialization.
 
-GENERIC-118 Code in another compilation than the specialising module does not see the specialisation. These use the body of the primary for those arguments:
+GENERIC-118 Code in another compilation than the specializing module does not see the specialization. These use the body of the primary for those arguments:
 
-a. A library that is compiled without the specialising module.
+a. A library that is compiled without the specializing module.
 
-b. A C++ translation unit that includes the header of the primary and not that of the specialising module.
+b. A C++ translation unit that includes the header of the primary and not that of the specializing module.
 
 
-GENERIC-119 Two modules of one program that specialise one primary at the same arguments both define it. The link reports the duplicate symbol.
+GENERIC-119 Two modules of one program that specialize one primary at the same arguments both define it. The link reports the duplicate symbol.
 
 GENERIC-120 The primary is a generic function of the same name that meets these conditions together:
 
-a. The arguments of the specialisation fill its generic parameters one for one.
+a. The arguments of the specialization fill its generic parameters one for one.
 
-b. Its parameters, read with those arguments substituted, are those of the specialisation, mode for mode.
+b. Its parameters, read with those arguments substituted, are those of the specialization, mode for mode.
 
 
-GENERIC-121 The specialisation shall agree with its primary on the return type and on `const`, `unsafe`, `async`, `eval`, `panic` and `-> !`.
+GENERIC-121 The specialization shall agree with its primary on the return type and on `const`, `unsafe`, `async`, `eval`, `panic` and `-> !`.
 
 GENERIC-122 The return type is not compared when either side infers it from an expression body.
 
-GENERIC-123 Table 3 of 3.2.4 lists the errors of a function specialisation.
+GENERIC-123 Table 3 of 3.2.4 lists the errors of a function specialization.
 
-TABLE 3. Errors of a function specialisation
+TABLE 3. Errors of a function specialization
 
 | Case | Diagnostic |
 |---|---|
 | GENERIC-116 finds no generic function of that name | `R042E` |
 | no primary matches, or more than one does | `SC330E`, with a note at each candidate |
 | the match disagrees on the return type or on a qualifier | `SC330E`, with a note at the primary |
-| a second specialisation at the same arguments | `R029E` for two definitions, `R041E` in a type body |
-| a specialisation in the body of a generic type | `SC116E` |
-| a specialisation of an operator | `SC116E` |
-| a specialisation in an extension that 3.2.3 does not accept | `SC116E` |
+| a second specialization at the same arguments | `R029E` for two definitions, `R041E` in a type body |
+| a specialization in the body of a generic type | `SC116E` |
+| a specialization of an operator | `SC116E` |
+| a specialization in an extension that 3.2.3 does not accept | `SC116E` |
 
-GENERIC-124 A call never takes a specialisation as a candidate. It resolves to the primary at the arguments, and the call is typed against that.
+GENERIC-124 A call never takes a specialization as a candidate. It resolves to the primary at the arguments, and the call is typed against that.
 
 GENERIC-125 The backend selects which body runs (see KS-TLC-0001 1.0-w01 3.1).
 
 #### 3.2.5 Partial selection
 
-GENERIC-126 The compiler selects the partial specialisation that serves an instance when the instance is first formed. It matches a partial that is registered afterwards against the instances that exist.
+GENERIC-126 The compiler selects the partial specialization that serves an instance when the instance is first formed. It matches a partial that is registered afterwards against the instances that exist.
 
 GENERIC-127 The pattern of each partial is matched structurally and exactly against the arguments. There are no conversions, and qualifiers match exactly.
 
@@ -460,7 +450,7 @@ GENERIC-128 Candidates are ordered by the partial ordering of [temp.class.order]
 
 GENERIC-129 A dependent use, such as `Store<*P>` as the receiver of an extension, selects the same way, with its parameters opaque.
 
-GENERIC-130 A qualified argument is a pattern, so `<P> V<const P>` is a partial specialisation. A match strips the qualifier that it matched.
+GENERIC-130 A qualified argument is a pattern, so `<P> V<const P>` is a partial specialization. A match strips the qualifier that it matched.
 
 With GENERIC-130, `V<const i32>` binds `P = i32`, and `V<i32>` never matches the pattern.
 
@@ -474,7 +464,7 @@ GENERIC-134 A parameter that is not a pack never binds an expansion.
 
 GENERIC-135 Any other expansion in a pattern is `SC116E` at that expansion. A pack that is named without `...` is `SC203E`.
 
-GENERIC-136 Every generic parameter of a partial specialisation shall appear in its pattern, directly or inside another argument. One that does not is `SC466E` at its declaration, with a note at the pattern.
+GENERIC-136 Every generic parameter of a partial specialization shall appear in its pattern, directly or inside another argument. One that does not is `SC466E` at its declaration, with a note at the pattern.
 
 RATIONALE: A parameter that is not in the pattern is never bound, so the partial can never be selected.
 
@@ -501,7 +491,7 @@ TABLE 4. Errors of partial selection
 
 | Outcome | Diagnostic |
 |---|---|
-| two partials match, and neither is more specialised | `SC157E` at a naming site, once |
+| two partials match, and neither is more specialized | `SC157E` at a naming site, once |
 | the clause of a matching partial is undecided | `SC158E` at the use, once, and the partial is not selected |
 | a `derives` conjunct in a selecting clause | `SC116E` at the partial |
 | a conformance in a selecting clause, outside the form of GENERIC-141 | `SC116E` at the partial |
@@ -530,7 +520,7 @@ c. Naming one of its members.
 
 GENERIC-147 A partial that is written without a body is a forward declaration.
 
-GENERIC-148 Two partial specialisations of one primary whose patterns are the same over renamed parameters are a redefinition, `R029E`.
+GENERIC-148 Two partial specializations of one primary whose patterns are the same over renamed parameters are a redefinition, `R029E`.
 
 GENERIC-149 Two partials whose patterns differ only in what the backend does not tell apart are `R052E`. The differences are these:
 
@@ -541,7 +531,7 @@ b. `usize` against its fixed-width integer, where the target fixes it.
 
 GENERIC-150 Partials with bounds or a `requires` clause are not compared for GENERIC-148 or for GENERIC-149.
 
-GENERIC-151 Of two equivalent patterns, the one with a `requires` clause is more specialised.
+GENERIC-151 Of two equivalent patterns, the one with a `requires` clause is more specialized.
 
 GENERIC-152 Two equivalent patterns that both have a clause are unordered and tie. The compiler reports the ambiguity and never selects by a comparison of the clauses.
 
@@ -677,7 +667,7 @@ GENERIC-192 A translation unit that uses an instance that another translation un
 
 RATIONALE: The instances of different translation units share their conformance facts.
 
-### 3.5 Selection by `requires`
+### 3.5 Selection by requires
 
 #### 3.5.1 Viability of a candidate with a clause
 
@@ -703,7 +693,7 @@ a. Every tied candidate is generic, and all are free functions or all are member
 
 b. No candidate has a pack or a C variadic slot.
 
-c. Each candidate is at least as specialised as the other.
+c. Each candidate is at least as specialized as the other.
 
 d. The generic parameter lists of the candidates are equivalent, as in GENERIC-200.
 
@@ -804,7 +794,7 @@ GENERIC-220 For a member that is not `pub`, the fix-it of GENERIC-219 makes the 
 
 GENERIC-221 An extension member that member lookup does not return at all leaves no hidden witness, and the conformance is false.
 
-### 3.6 Members with a `requires` clause
+### 3.6 Members with a requires clause
 
 GENERIC-222 A clause `requires P impl I` on a member, with `P` a parameter of its record, belongs to that member alone. The body of the member has the members of `I` on `P`.
 

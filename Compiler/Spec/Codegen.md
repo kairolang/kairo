@@ -1,25 +1,15 @@
 # Codegen
 
-Document identifier: KS-TLC-0001
-
-Issue: 1.0-w01
-
-Date: 2026-12-23
-
-Quality state: draft
-
-Visibility: public
-
-Applicability: kairo 0.3.5 to 0.3.5, all targets
-
-Supersedes: none
-
-Author: D. Kartik,
-
-Kind: toolchain
-
-Page code: CGEN
-
+Document identifier: KS-TLC-0001  
+Issue: 1.0-w01  
+Date: 2026-12-23  
+Quality state: draft  
+Visibility: public  
+Applicability: kairo 0.3.5 to 0.3.5, all targets  
+Supersedes: none  
+Author: D. Kartik,  
+Kind: toolchain  
+Page code: CGEN  
 Status: partly implemented (kairo 0.3.5).
 
 ## 2 Scope
@@ -105,7 +95,7 @@ CGEN-7 The backend matches a C++ exception arm of a `try` by the C++ rules for a
 
 CGEN-8 The backend evaluates `eval` functions, `eval` bindings and computed values such as array extents. It also chooses the branch of an `eval if` that Sema did not fold.
 
-CGEN-9 The backend selects the specialisation that serves an instance, and lays the instance out. It settles what Sema left undecided for the instance, such as the formatter of an f-string hole whose type only the instance knows.
+CGEN-9 The backend selects the specialization that serves an instance, and lays the instance out. It settles what Sema left undecided for the instance, such as the formatter of an f-string hole whose type only the instance knows.
 
 CGEN-10 Where Sema predicts the outcome of a choice of CGEN-9, the prediction is checked when the instance is compiled.
 
@@ -120,7 +110,7 @@ c. What Kairo never names, such as the promise of a coroutine or a C++ algorithm
 
 CGEN-12 The backend does these run-time and implicit operations:
 
-a. It initialises and destroys globals.
+a. It initializes and destroys globals.
 
 b. It destroys a local at scope exit when nothing ends the local early.
 
@@ -156,7 +146,7 @@ a. A Kairo name is written fully qualified.
 
 b. An argument that is not a record is cast to the type of its parameter where the two differ.
 
-c. A compound expression is parenthesised.
+c. A compound expression is parenthesized.
 
 d. An operator that Kairo declares is an explicit call.
 
@@ -200,9 +190,9 @@ TABLE 1. Diagnostics
 
 CGEN-26 Any other failure of code generation is an internal compiler error. One that is raised with no source location stops the compiler without a diagnostic code.
 
-### 3.5 `@assume`
+### 3.5 Attribute @assume
 
-CGEN-27 `@assume(c)` tells the optimiser that `c` holds. Its effect depends on the optimisation level:
+CGEN-27 `@assume(c)` tells the optimizer that `c` holds. Its effect depends on the optimization level:
 
 a. At `-O1` and higher, `c` is not evaluated.
 
@@ -218,21 +208,21 @@ b. A direct call of `__builtin_assume`.
 c. A call of `__builtin_unreachable`.
 
 
-RATIONALE: The test that `-O0` makes is gone, so a false condition is undefined behaviour. The warning asks for `unsafe` to acknowledge that.
+RATIONALE: The test that `-O0` makes is gone, so a false condition is undefined behavior. The warning asks for `unsafe` to acknowledge that.
 
 CGEN-29 At `-O0`, and inside `unsafe`, there is no warning for CGEN-28. The statement form `unsafe { @assume(c) }` is the acknowledged spelling.
 
-### 3.6 `__builtin_unpredictable`
+### 3.6 Unpredictable branches
 
-CGEN-30 `__builtin_unpredictable(cond: bool) -> bool` returns `cond` and tells the optimiser that a branch on it is unpredictable. The optimiser can then turn the branch into a select.
+CGEN-30 `__builtin_unpredictable(cond: bool) -> bool` returns `cond` and tells the optimizer that a branch on it is unpredictable. The optimizer can then turn the branch into a select.
 
 CGEN-31 The hint holds only where the call is the whole condition of an `if`, parentheses aside. Anywhere else, the call still returns `cond` and the hint is lost.
 
 CGEN-32 `@unpredictable if c { }` marks the condition in the same way. The attribute applies only to an `if` statement, as `@likely` and `@unlikely` do.
 
-### 3.7 Speculative devirtualisation
+### 3.7 Speculative devirtualization
 
-CGEN-33 Kairo runs its own LLVM module pass, `spec-devirt`, over each Kairo translation unit at the start of the optimisation pipeline, before the inliner.
+CGEN-33 Kairo runs its own LLVM module pass, `spec-devirt`, over each Kairo translation unit at the start of the optimization pipeline, before the inliner.
 
 CGEN-34 The pass `spec-devirt` runs at every level higher than `-O0`, but not under `-Os` or `-Oz`. The C and C++ compiles of kcc do not run it.
 
@@ -251,7 +241,7 @@ CGEN-37 The most derived class is versioned first, and the body of the base itse
 
 CGEN-38 These calls are never versioned:
 
-a. A call site in a function that is optimised for size.
+a. A call site in a function that is optimized for size.
 
 b. A `musttail` call.
 
@@ -291,7 +281,7 @@ CGEN-47 `-fnonnull-safe-pointers` is off by default.
 
 CGEN-48 Kairo runs LLVM passes of its own at fixed points of the pipeline of LLVM. `--print-kairo-passes` lists them, and `--disable-kairo-pass=<name>` removes one.
 
-#### 3.9.2 `alloc-model`
+#### 3.9.2 Pass alloc-model
 
 CGEN-49 `alloc-model` runs at the start of the pipeline, at every level higher than `-O0`.
 
@@ -316,9 +306,9 @@ CGEN-55 At every level higher than `-O0`, an allocation whose block nothing obse
 
 CGEN-56 A removed allocation cannot fail, so its null test folds to "not null". A global allocator that counts or logs its calls sees fewer of them than at `-O0`.
 
-#### 3.9.3 `alloc-split`
+#### 3.9.3 Pass alloc-split
 
-CGEN-57 `alloc-split` runs at the peephole point, at every level higher than `-O0` but not under `-Os` or `-Oz`. It skips generator bodies and functions that are optimised for size.
+CGEN-57 `alloc-split` runs at the peephole point, at every level higher than `-O0` but not under `-Os` or `-Oz`. It skips generator bodies and functions that are optimized for size.
 
 CGEN-58 `alloc-split` makes the facts of 3.9.2 reach a plain `@create` and `@destroy`, and the rest of the family that uses the current allocator.
 
@@ -340,7 +330,7 @@ b. An allocation and a free in different functions, as in the containers.
 
 c. Any pair with an unknown call between the two.
 
-#### 3.9.4 `guard-hoist`
+#### 3.9.4 Pass guard-hoist
 
 CGEN-65 `guard-hoist` runs at the peephole point, at every level higher than `-O0` and at every size level.
 
@@ -354,7 +344,7 @@ CGEN-68 Both arms fail in the same way under the same condition, so a failing ac
 
 CGEN-69 The failure that is kept for both arms has the merged debug location of the two arms.
 
-#### 3.9.5 `ret-forward`
+#### 3.9.5 Pass ret-forward
 
 CGEN-70 `ret-forward` runs at the peephole point, at every level higher than `-O0` and at every size level.
 
@@ -364,19 +354,19 @@ CGEN-72 The call of CGEN-71 is then the last operation of its arm, so the backen
 
 CGEN-73 An arm that builds its result in any other way than CGEN-71 describes keeps the join.
 
-#### 3.9.6 `vec-stack`
+#### 3.9.6 Pass vec-stack
 
-CGEN-74 `vec-stack` runs at the start point of the vectoriser, after inlining and before `strip-mine`. It runs at every level higher than `-O0`, but not under `-Os` or `-Oz`.
+CGEN-74 `vec-stack` runs at the start point of the vectorizer, after inlining and before `strip-mine`. It runs at every level higher than `-O0`, but not under `-Os` or `-Oz`.
 
 CGEN-75 `vec-stack` skips these functions:
 
-a. A function that is optimised for size.
+a. A function that is optimized for size.
 
 b. A naked function.
 
 c. A generator body before its split.
 
-d. A sanitised function.
+d. A sanitized function.
 
 e. A function with funclet exception handling.
 
@@ -407,9 +397,9 @@ CGEN-81 The size and capacity that a program observes, the order of destruction 
 
 CGEN-82 With `vec-stack`, a program sees fewer calls to its global allocator.
 
-#### 3.9.7 `strip-mine`
+#### 3.9.7 Pass strip-mine
 
-CGEN-83 `strip-mine` runs at the start point of the vectoriser, from `-O2`. It does not run when optimising for size or with loop unrolling off.
+CGEN-83 `strip-mine` runs at the start point of the vectorizer, from `-O2`. It does not run when optimizing for size or with loop unrolling off.
 
 CGEN-84 `strip-mine` unrolls a counted loop by `N`, with a remainder loop for the last `n % N` iterations. The loop satisfies all of these:
 
@@ -426,6 +416,10 @@ CGEN-86 For CGEN-84, a signed remainder requires an index that is never negative
 
 #### 3.9.8 The passes and the linker's own pipeline
 
-CGEN-87 Under link-time optimisation, the passes run in the compile of each file, at the fixed points that 3.9.2, 3.9.3, 3.9.4, 3.9.5 and 3.9.6 give. The passes at the start point of the vectoriser run at the end of the thin pre-link.
+CGEN-87 Under link-time optimization, the passes run in the compile of each file, at the fixed points that 3.9.2, 3.9.3, 3.9.4, 3.9.5 and 3.9.6 give. The passes at the start point of the vectorizer run at the end of the thin pre-link.
 
 CGEN-88 The pipeline of the linker itself runs none of the passes.
+
+CGEN-89 A function with its own calling convention that another image may define is called through the global offset table.
+
+That holds at every `-O` level, and such a call never goes through a lazy entry.

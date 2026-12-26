@@ -1,25 +1,15 @@
 # The language server (kals)
 
-Document identifier: KS-TLC-0005
-
-Issue: 1.0-w01
-
-Date: 2026-12-23
-
-Quality state: draft
-
-Visibility: public
-
-Applicability: kairo 0.3.5 to 0.3.5, all targets
-
-Supersedes: none
-
-Author: D. Kartik,
-
-Kind: toolchain
-
-Page code: KALS
-
+Document identifier: KS-TLC-0005  
+Issue: 1.0-w01  
+Date: 2026-12-23  
+Quality state: draft  
+Visibility: public  
+Applicability: kairo 0.3.5 to 0.3.5, all targets  
+Supersedes: none  
+Author: D. Kartik,  
+Kind: toolchain  
+Page code: KALS  
 Status: partly implemented (kairo 0.3.5).
 
 ## 2 Scope
@@ -57,7 +47,7 @@ KALS-7 The variable `KALS_LIVE_CHECK` in the environment of the server decides f
 
 KALS-8 The destruction of a compiler instance frees the tokens and the identifier table of every file, those of an import cycle included.
 
-### 3.3 Projects: `kairo_compile.json`
+### 3.3 Projects: kairo_compile.json
 
 A Kairo compile command names an entry point, and the compiler reaches every other file through imports. The project file is `kairo_compile.json`.
 
@@ -281,9 +271,9 @@ KALS-57 When a hole holds a string, the hover adds that the length of the string
 
 KALS-58 The prefix of a literal hovers as the literal. The prefixes are `b`, `r`, `f` and their two-letter forms.
 
-KALS-59 The hover of an `eval` or a `const` binding adds the value when the constant evaluator folds its initialiser. It folds integer arithmetic over literals and over other such bindings.
+KALS-59 The hover of an `eval` or a `const` binding adds the value when the constant evaluator folds its initializer. It folds integer arithmetic over literals and over other such bindings.
 
-KALS-60 For any initialiser that KALS-59 does not cover, the hover adds nothing.
+KALS-60 For any initializer that KALS-59 does not cover, the hover adds nothing.
 
 KALS-61 Any name inside a hole of a format string keeps its own hover.
 

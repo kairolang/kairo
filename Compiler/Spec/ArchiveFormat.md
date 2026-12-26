@@ -1,25 +1,15 @@
 # Archive format (KaTAR)
 
-Document identifier: KS-BLD-0001
-
-Issue: 1.0-w01
-
-Date: 2026-12-23
-
-Quality state: draft
-
-Visibility: public
-
-Applicability: kairo 0.3.5 to 0.3.5, all targets
-
-Supersedes: none
-
-Author: D. Kartik,
-
-Kind: toolchain
-
-Page code: KTAR
-
+Document identifier: KS-BLD-0001  
+Issue: 1.0-w01  
+Date: 2026-12-23  
+Quality state: draft  
+Visibility: public  
+Applicability: kairo 0.3.5 to 0.3.5, all targets  
+Supersedes: none  
+Author: D. Kartik,  
+Kind: toolchain  
+Page code: KTAR  
 Status: implemented (kairo 0.3.5).
 
 ## 2 Scope

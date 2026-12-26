@@ -1,30 +1,20 @@
 # Panic
 
-Document identifier: KS-ERR-0001
-
-Issue: 1.0-w01
-
-Date: 2026-12-23
-
-Quality state: draft
-
-Visibility: public
-
-Applicability: kairo 0.3.5 to 0.3.5, all targets
-
-Supersedes: none
-
-Author: D. Kartik,
-
-Kind: language
-
-Page code: PANIC
-
+Document identifier: KS-ERR-0001  
+Issue: 1.0-w01  
+Date: 2026-12-23  
+Quality state: draft  
+Visibility: public  
+Applicability: kairo 0.3.5 to 0.3.5, all targets  
+Supersedes: none  
+Author: D. Kartik,  
+Kind: language  
+Page code: PANIC  
 Status: partly implemented (kairo 0.3.5).
 
 ## 2 Scope
 
-### 2.1 `panic`, `try` / `catch` and the crash family
+### 2.1 Panic, try / catch and the crash family
 
 This page specifies how the compiler checks and compiles `panic`, `try` and `catch`, and the crash family. The language reference defines what these constructs mean to a Kairo program, on its pages about panics and about C and C++ exceptions.
 
@@ -232,7 +222,7 @@ PANIC-56 A method that meets two requirements with different sets is `SC116E`. A
 
 PANIC-57 The set of a base method or of a requirement is read with the parameters of a generic base or interface substituted.
 
-#### 3.2.4 The `fn` type
+#### 3.2.4 The fn type
 
 PANIC-58 The panic set is part of the identity of a `fn` type.
 
@@ -269,7 +259,7 @@ TABLE 3. What can leave a body
 | `main`, and the top level of a script | nothing | `SC221E` |
 | a default value of a field or of a parameter | nothing | `SC221E` |
 | a constructor or a destructor | nothing | `SC221E` |
-| the initialiser of a global or of a static field | nothing | `SC222E` |
+| the initializer of a global or of a static field | nothing | `SC222E` |
 
 PANIC-65 The fix-it that handles a call writes `try <call> catch => crash!()`.
 
@@ -285,11 +275,11 @@ PANIC-70 A `try` is allowed in a default value of a field or of a parameter.
 
 PANIC-71 For a constructor or a destructor, the fix-its write the `try` and the `crash!()`. For a constructor, the note says that fallible construction is a static factory.
 
-PANIC-72 The initialiser of a global or of a static field holds no panicking site and no `try` at all.
+PANIC-72 The initializer of a global or of a static field holds no panicking site and no `try` at all.
 
 PANIC-73 A local `static` belongs to its function.
 
-PANIC-74 The globals of a script are initialised in `main`, so they follow the row of `main` in table 3 of 3.2.5.
+PANIC-74 The globals of a script are initialized in `main`, so they follow the row of `main` in table 3 of 3.2.5.
 
 KS-SYN-0005 1.0-w01 specifies the globals of a script.
 
@@ -313,7 +303,7 @@ PANIC-78 The fix-it of `SC215E` on a constructor or on the destructor removes th
 
 PANIC-79 The code `SC217W` applies to a `pub` function in a file of the program itself, in a library build (`--shared`). The fix-it writes the set.
 
-#### 3.2.6 `try` and arms
+#### 3.2.6 Arms of a try
 
 PANIC-80 The compiler routes the set of each site outward through the enclosing `try` statements, innermost first.
 
@@ -510,13 +500,15 @@ a. A whole by-value parameter.
 b. A whole local that the body itself declares, and that is not `static`, `thread`, `const` or `eval`.
 
 
+A returned local of a function that cannot panic follows OWN-49 (see KS-MEM-0002 1.0-w01 3.1.4).
+
 PANIC-138 A by-value `self` is read and not moved by the statements of PANIC-137. Inside the body of a closure, a variable that the closure captures is read too.
 
 PANIC-139 A `panic x` that a `try` in the same function catches copies `x`.
 
 RATIONALE: The local lives on after the `try`.
 
-PANIC-140 The statement `panic Big(n)` constructs the payload in place, and each widening moves it once.
+PANIC-140 The statement `panic Big(n)` constructs the payload in place. A widening can move it.
 
 PANIC-141 In a `try`, `catch e: E` tests for exactly `E`, with `e` a reference to the payload. A bare `catch e` takes what is left. With no bare arm, the leftover goes to the next target.
 
@@ -533,7 +525,7 @@ d. A re-panic.
 
 PANIC-143 A panic leaves a function as a return does. The `finally` bodies and the destructors run in the reverse order of their declaration.
 
-### 3.5 `finally`
+### 3.5 Cleanup with finally
 
 PANIC-144 A `finally` that is written directly after a `try` statement belongs to the `try`. It can stand on the closing line of the `try` or on a later line.
 
@@ -636,7 +628,7 @@ KS-TLC-0013 1.0-w01 3.1.41 specifies program handlers.
 
 PANIC-170 A failed `assert` writes its message to standard error and exits with status 134.
 
-PANIC-171 The os layer ends the crash family on the Unified Extensible Firmware Interface, and on x86, aarch64 and riscv64 with no operating system. The flag `--freestanding` does not change this. The message goes to the firmware console or the serial port. With a `@handler(crash)` in the program, the handler runs instead, and with `--no-oslib` there is no os layer, and PANIC-173 applies.
+PANIC-171 The os layer ends the crash family on the Unified Extensible Firmware Interface, and on x86, aarch64 and riscv64 with no operating system. This holds with `--freestanding` too, but not with `--no-oslib`, where there is no os layer and PANIC-173 applies. The message goes to the firmware console or the serial port. With a `@handler(crash)` in the program, the handler runs instead.
 
 PANIC-172 After the message, the crash ends in one of these ways:
 

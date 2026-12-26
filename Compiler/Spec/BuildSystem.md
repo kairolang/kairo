@@ -1,25 +1,15 @@
 # Build system
 
-Document identifier: KS-BLD-0002
-
-Issue: 1.0-w01
-
-Date: 2026-12-23
-
-Quality state: draft
-
-Visibility: public
-
-Applicability: kairo 0.3.5 to 0.3.5, all targets
-
-Supersedes: none
-
-Author: D. Kartik,
-
-Kind: toolchain
-
-Page code: BUILDSYS
-
+Document identifier: KS-BLD-0002  
+Issue: 1.0-w01  
+Date: 2026-12-23  
+Quality state: draft  
+Visibility: public  
+Applicability: kairo 0.3.5 to 0.3.5, all targets  
+Supersedes: none  
+Author: D. Kartik,  
+Kind: toolchain  
+Page code: BUILDSYS  
 Status: implemented (kairo 0.3.5).
 
 ## 2 Scope
@@ -32,7 +22,7 @@ The build instructions at the root of the repository describe how to build from 
 
 ## 3 Requirements
 
-### 3.1 The build with `build.py`
+### 3.1 The build with build.py
 
 #### 3.1.1 The build and its seed compiler
 

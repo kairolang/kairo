@@ -1,25 +1,15 @@
 # Ownership
 
-Document identifier: KS-MEM-0002
-
-Issue: 1.0-w01
-
-Date: 2026-12-23
-
-Quality state: draft
-
-Visibility: public
-
-Applicability: kairo 0.3.4 to 0.3.4, all targets
-
-Supersedes: none
-
-Author: D. Kartik,
-
-Kind: language
-
-Page code: OWN
-
+Document identifier: KS-MEM-0002  
+Issue: 1.0-w01  
+Date: 2026-12-23  
+Quality state: draft  
+Visibility: public  
+Applicability: kairo 0.3.4 to 0.3.4, all targets  
+Supersedes: none  
+Author: D. Kartik,  
+Kind: language  
+Page code: OWN  
 Status: partly implemented (kairo 0.3.4).
 
 ## 2 Scope
@@ -244,7 +234,7 @@ OWN-42 For a COPY class, the copy constructor makes the result of `std::move`.
 
 OWN-43 The call `__builtin_construct_at<T>(ptr, std::move(x))` is one transfer: `x` reaches the constructor as the moved object itself, with no temporary between.
 
-OWN-44 The behaviour of each case of a transfer is that of the rule that table 3 lists in 3.1.4.
+OWN-44 The behavior of each case of a transfer is that of the rule that table 3 lists in 3.1.4.
 
 TABLE 3. What moves
 
@@ -285,14 +275,14 @@ OWN-48 A transfer of a MOVE value moves it in each of these cases:
 
 a. The value is passed to a by-value parameter or to a C++ `T&&`.
 
-b. The value initialises a variable.
+b. The value initializes a variable.
 
 c. The value is assigned.
 
 d. The value is returned.
 
 
-OWN-49 A returned bare local of exactly the return type is handed to the caller without a transfer.
+OWN-49 A returned bare local of exactly the return type can be handed to the caller without a transfer. Whether it is handed over or moved is unspecified, and so is whether the object keeps its address.
 
 OWN-50 The value of an expression body is returned as by `return`. The operands of a user operator are its arguments.
 
@@ -376,7 +366,7 @@ c. A returned local or by-value parameter.
 
 OWN-67 Each of these for such a record is accepted:
 
-a. A temporary that initialises a variable or a by-value parameter, because it is constructed in place.
+a. A temporary that initializes a variable or a by-value parameter, because it is constructed in place.
 
 b. A copy from an lvalue that is not const.
 
@@ -397,7 +387,7 @@ OWN-72 A `yield` of a const place copies the value. It is `SC182E` when the type
 
 OWN-73 A `for` or `case` binder with a written type converts into a new value and is never a borrow, also when it is `const`.
 
-OWN-74 A `for` or `case` binder with no written type has one of these behaviours:
+OWN-74 A `for` or `case` binder with no written type has one of these behaviors:
 
 a. A `const` binder borrows.
 
@@ -408,7 +398,7 @@ c. A plain binder of a COPY element copies it.
 
 OWN-75 Over a generator a MOVE element is moved in. A read of the binder after it is passed on is `SC052E`.
 
-OWN-76 The left operand of `a + b`, through an `op +` derived from `op +=`, has one of these behaviours:
+OWN-76 The left operand of `a + b`, through an `op +` derived from `op +=`, has one of these behaviors:
 
 a. An operand that can be copied is copied.
 
@@ -451,7 +441,7 @@ a. As a by-value parameter.
 
 b. As the return type.
 
-c. As a local or a field that an existing object initialises.
+c. As a local or a field that an existing object initializes.
 
 
 OWN-84 A value built in place is never moved. An instance whose `@move` parameter takes the argument is left to the error of that argument.
@@ -482,16 +472,16 @@ OWN-94 Over any other scrutinee that transfer is `SC182E`.
 
 OWN-95 Elements of a vector, set or map literal that can be copied are copied in.
 
-OWN-96 An element of such a literal that cannot be copied has one of these behaviours:
+OWN-96 An element of such a literal that cannot be copied has one of these behaviors:
 
-a. A temporary is constructed in place.
+a. A temporary is constructed in place or moved in.
 
 b. A named variable is moved from.
 
 c. A `const` binding is `SC182E`.
 
 
-OWN-97 An element of a tuple or fixed-array literal that cannot be copied is a transfer of the element, as an initialiser is.
+OWN-97 An element of a tuple or fixed-array literal that cannot be copied is a transfer of the element, as an initializer is.
 
 OWN-98 A generic body can transfer a `T` by value out of storage that it does not own (`*p`, `p->f`, `self.f`). Each instance decides the transfer.
 
@@ -726,7 +716,7 @@ if !ok { t.run() }                  // whole: ok is false, so push did not move 
 
 #### 3.1.9 Stored results
 
-OWN-149 A local of type `bool` or `T?` that is initialised from a call holds the outcome of the call. The local is declared with that type or with none, in a function or closure body.
+OWN-149 A local of type `bool` or `T?` that is initialized from a call holds the outcome of the call. The local is declared with that type or with none, in a function or closure body.
 
 EXAMPLE: The declarations `var ok = q.push(&t)`, `const ok = ...` and `var r? = q.put(&t)` hold an outcome.
 
@@ -841,7 +831,7 @@ b. The result is compared with anything but `null`, as in `q.push(&t) == true`.
 
 c. The result is held by a local that no more holds the outcome (see 3.1.9).
 
-d. The result is held by a local initialised from an expression around the call, as in `var ok = !q.push(&t)`.
+d. The result is held by a local initialized from an expression around the call, as in `var ok = !q.push(&t)`.
 
 e. A `bool` function returns a value that is neither a call nor a condition on a call.
 
@@ -887,7 +877,7 @@ TABLE 8. How a C++ body moves an argument
 | `*p`, `p->m` or `p[i]` of the `T*` | `std::move(*p)` |
 | `*this` or `this->m` | `std::move(*this)` |
 | a member of any of those | `std::move(b.name)` moves `b` |
-| a local reference or pointer initialised from one | `T& r = b; T s = std::move(r);` |
+| a local reference or pointer initialized from one | `T& r = b; T s = std::move(r);` |
 | a cast of one to a reference | `static_cast<T&&>(b)` |
 | a call that takes one by reference and returns a reference | `std::forward<T>(b)`, `b.front()` |
 
@@ -1009,7 +999,7 @@ OWN-209 A standard function whose visible body moves the object, such as `std::s
 
 OWN-210 An Assumed call borrows, on an assumption that names the library function.
 
-##### 3.1.14.4 Unknown calls with the default `-fstrict-cxx-moves` and with `-fno-strict-cxx-moves`
+##### 3.1.14.4 Unknown calls with the default -fstrict-cxx-moves and with -fno-strict-cxx-moves
 
 OWN-211 The flag `-fstrict-cxx-moves` is on by default. It takes an Unknown call at its worst, as OWN-170 does: the argument is moved-from, and a later read is `SC052E`.
 
@@ -1143,7 +1133,7 @@ OWN-247 A copy that the checker cannot detect, such as one made out of a field, 
 
 OWN-248 The Unknown facts of a generic record are the answer for the generic only. A concrete instance has facts of its own.
 
-OWN-249 The compiler computes the facts of an instance over the members of the primary or of the selected partial specialisation. It substitutes every field, payload and base type.
+OWN-249 The compiler computes the facts of an instance over the members of the primary or of the selected partial specialization. It substitutes every field, payload and base type.
 
 EXAMPLE: The instance `Opt<i32>` is COPY, and `Opt<Mv>` is MOVE.
 
@@ -1189,7 +1179,7 @@ d. It can be destroyed.
 e. Each base and by-value field is trivially destroyed or destructive itself.
 
 
-OWN-260 A class with a field that is neither trivially destroyed nor destructive is therefore not destructive, and its moved-from object is destroyed. Such a field has one of these types:
+OWN-260 A class with a field that is neither trivially destroyed nor destructive is therefore not destructive. Such a field has one of these types:
 
 a. A C++ type.
 
@@ -1206,7 +1196,9 @@ An imported record, a struct, a union, an enum, a tuple, a `T?`, an array and a 
 
 OWN-261 A generic class is Unknown, and each instance has its own answer.
 
-OWN-262 A move skips the destructor only when the compiler proves that it is a transfer of a destructive type. The transfer is one of these:
+The clauses OWN-262 to OWN-265 describe which destructor calls the compiler skips. They are not a guarantee to a program. Whether the destructor of a moved-from Kairo object runs is unspecified. A program that depends on it, in either direction, can change its behavior with the version of the compiler.
+
+OWN-262 The compiler skips the destructor when it proves that the move is a transfer of a destructive type. The transfer is one of these:
 
 a. A whole local, moved by a Kairo move into the same type.
 
@@ -1219,7 +1211,7 @@ d. A constructor slot.
 e. A by-value capture.
 
 
-The target of item a. is a variable, a field of a struct literal, an anonymous initialiser, a variant payload or an assignment.
+The target of item a. is a variable, a field of a struct literal, an anonymous initializer, a variant payload or an assignment.
 
 OWN-263 A field moved out of a local skips its destructor when all of these hold:
 
@@ -1232,7 +1224,7 @@ c. The class of the local is declared in the file and namespace of that function
 d. That class has no `op finally` body, no base and no virtual method.
 
 
-OWN-264 A move never skips the destructor of each of these:
+OWN-264 The compiler does not skip the destructor of each of these:
 
 a. A local of a constructor body, or of an `eval` function.
 
@@ -1247,7 +1239,7 @@ e. A static.
 f. Any object, when the move is inside a `finally` body.
 
 
-OWN-265 In every other case the moved-from object is destroyed.
+OWN-265 In every other case the compiler destroys the moved-from object.
 
 ### 3.3 Safe pointers
 
@@ -1274,7 +1266,7 @@ KS-TYP-0002 1.0-w01 3.3 specifies the narrowing of a `*T?`. It also specifies th
 
 OWN-268 Pointer arithmetic (`p + n`, `p - n`, `++`, `--`) is allowed on a safe pointer as on a raw one (see KS-TYP-0001).
 
-### 3.4 Guarantees that the compiler enforces about `const`, receivers and `unsafe`
+### 3.4 Guarantees that the compiler enforces about const, receivers and unsafe
 
 This clause specifies what the compiler enforces about `const`, receivers and `unsafe`.
 
@@ -1298,7 +1290,7 @@ TABLE 12. Guarantees that the compiler enforces about `const`, receivers and `un
 
 The first guarantee also holds for a call through a `*const T`: the candidate is not viable. KS-TLC-0013 1.0-w01 3.1.15 specifies a `const fn` and a `@pure` function.
 
-OWN-271 An assignment to a `const` field that has an initialiser at its declaration is `SC172E`. A defaulted constructor that leaves a `const` field without a value is `SC173E`.
+OWN-271 An assignment to a `const` field that has an initializer at its declaration is `SC172E`. A defaulted constructor that leaves a `const` field without a value is `SC173E`.
 
 The compiler decides const-correctness while it types expressions.
 

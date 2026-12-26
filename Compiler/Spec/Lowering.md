@@ -1,25 +1,15 @@
 # Lowering
 
-Document identifier: KS-TLC-0007
-
-Issue: 1.0-w01
-
-Date: 2026-12-23
-
-Quality state: draft
-
-Visibility: public
-
-Applicability: kairo 0.3.5 to 0.3.5, all targets
-
-Supersedes: none
-
-Author: D. Kartik,
-
-Kind: toolchain
-
-Page code: LOWER
-
+Document identifier: KS-TLC-0007  
+Issue: 1.0-w01  
+Date: 2026-12-23  
+Quality state: draft  
+Visibility: public  
+Applicability: kairo 0.3.5 to 0.3.5, all targets  
+Supersedes: none  
+Author: D. Kartik,  
+Kind: toolchain  
+Page code: LOWER  
 Status: partly implemented (kairo 0.3.5).
 
 ## 2 Scope
@@ -50,9 +40,9 @@ f. Labels, jumps to a label, and a switch whose cases are jumps.
 
 g. Local declarations and blocks.
 
-h. Named and anonymous initialisers of aggregates.
+h. Named and anonymous initializers of aggregates.
 
-i. Array initialiser lists, and the construction of a variant of an ADT enum.
+i. Array initializer lists, and the construction of a variant of an ADT enum.
 
 j. The operators `sizeof` and `alignof`, type traits, and `impl` and `derives` tests.
 
@@ -79,7 +69,7 @@ t. A ranged `for` in one of the forms of LOWER-3.
 
 KS-ERR-0001 1.0-w01 specifies the panic result.
 
-LOWER-2 An aggregate initialiser of the core has its fields in declaration order, whatever order the fields are stored in.
+LOWER-2 An aggregate initializer of the core has its fields in declaration order, whatever order the fields are stored in.
 
 LOWER-3 Lowering leaves these ranged `for` loops to the backend:
 
@@ -134,7 +124,7 @@ c. An expression-bodied function.
 
 d. A `where` group.
 
-e. A field initialiser.
+e. A field initializer.
 
 f. A tuple.
 
@@ -174,7 +164,7 @@ LOWER-19 For a closure, the resolved return type decides the block. A closure th
 
 LOWER-20 A `where` group becomes one function. The function tests the guards in dispatch order and calls the candidate of the first guard that holds. It calls the last candidate without a test.
 
-LOWER-21 A field initialiser becomes the default value of the field. An initialiser that names another member of the object reads that member, which is initialised first.
+LOWER-21 A field initializer becomes the default value of the field. An initializer that names another member of the object reads that member, which is initialized first.
 
 LOWER-22 A tuple is the generic record of its arity, with one field per element.
 
@@ -262,7 +252,7 @@ LOWER-51 An open range is valid only as a slice index, or where a `RangeFrom` or
 
 LOWER-52 A call of an extension member becomes a call of the function that the extension declares. The receiver is its first argument (see KS-TYP-0008 1.0-w01 3.2).
 
-LOWER-53 A receiver that is a temporary lives to the end of the full-expression. When the call is in the header of a `for`, the receiver lives to the end of the loop.
+LOWER-53 A receiver that is a temporary lives to the end of the full-expression. When the call is in the header of a ranged `for`, the receiver lives to the end of the loop.
 
 LOWER-54 An extension member that is found on a base class receives the base.
 
@@ -281,7 +271,7 @@ d. A set.
 e. A map.
 
 
-LOWER-57 The backing array of a slice literal lives for the full-expression. Where expression typing extends the literal to the lifetime of the variable that it initialises, the backing array lives as long as that variable.
+LOWER-57 The backing array of a slice literal lives for the full-expression. Where expression typing extends the literal to the lifetime of the variable that it initializes, the backing array lives as long as that variable.
 
 LOWER-58 A repeat literal with a run-time count builds its elements in a loop, in index order.
 
@@ -316,7 +306,7 @@ LOWER-64 Only an imported record is iterated through its member or free `begin` 
 
 LOWER-65 The range `a..=b` never computes a value past its upper bound, so `lo..=T::MAX` does not overflow.
 
-LOWER-66 Every temporary that the header of a loop creates lives until the loop ends. These temporaries are the receiver of the iterated call, its arguments, and what those are made from.
+LOWER-66 Every temporary that the header of a ranged `for` creates lives until the loop ends. These temporaries are the receiver of the iterated call, its arguments, and what those are made from. The temporaries of a `while` condition and of the header of a C-style `for` are destroyed at the end of each evaluation.
 
 LOWER-67 The program destroys each temporary of LOWER-66 once, after the last iteration, however the loop is left.
 
@@ -356,7 +346,7 @@ c. The base of a subscript, and then its index.
 
 d. The place of an assignment, then its value, and then the store.
 
-e. The fields of an initialiser as written.
+e. The fields of an initializer as written.
 
 
 LOWER-82 The order of LOWER-81 holds where the expression is written. A short circuit still skips its right operand, and an expression in the header of a loop still runs once per iteration.
@@ -371,11 +361,11 @@ KS-TLC-0017 1.0-w01 specifies the holes of an f-string.
 
 LOWER-86 A field that reads a local is evaluated before the field that moves it, in the order written. This holds too for a local that a later operand assigns, increments, moves or changes through a method.
 
-LOWER-87 An initialiser of a type that depends on a type parameter runs its fields as written in every instance, whichever declaration serves the instance.
+LOWER-87 An initializer of a type that depends on a type parameter runs its fields as written in every instance, whichever declaration serves the instance.
 
-LOWER-88 A field whose type cannot be moved is built in place. Where a declaration that can serve the instance orders such fields otherwise than written, the initialiser is `SC480E`.
+LOWER-88 A field whose type cannot be moved is built in place. Where a declaration that can serve the instance orders such fields otherwise than written, the initializer is `SC480E`.
 
-LOWER-89 An initialiser is built field by field, in the order written and in storage of its own, under two conditions. Its fields cannot all run in declaration order, and it holds a value that is built in place.
+LOWER-89 An initializer is built field by field, in the order written and in storage of its own, under two conditions. Its fields cannot all run in declaration order, and it holds a value that is built in place.
 
 LOWER-90 The storage of LOWER-89 is one of these:
 
@@ -388,9 +378,9 @@ LOWER-91 Every temporary that the field values of LOWER-89 make lives to the end
 
 LOWER-92 If a field value leaves the build of LOWER-89, the program destroys the fields built so far and the temporaries made so far. It destroys them in reverse order of construction.
 
-LOWER-93 A global whose initialiser cannot run as written in a value built whole is built in place in the same way. It is built where its declaration stands among the globals of the file.
+LOWER-93 A global whose initializer cannot run as written in a value built whole is built in place in the same way. It is built where its declaration stands among the globals of the file.
 
-LOWER-94 The name of a global of LOWER-93 refers to that object for the whole program. Before the build has run, the object reads as zero-initialised storage.
+LOWER-94 The name of a global of LOWER-93 refers to that object for the whole program. Before the build has run, the object reads as zero-initialized storage.
 
 LOWER-95 A global whose fields run in declaration order, or can be reordered as values, is unchanged.
 
@@ -407,13 +397,13 @@ d. A `static` field of a record.
 
 LOWER-97 A field value whose type is known only per instance of a generic body stays where it is written. The other fields are ordered around it.
 
-LOWER-99 A receiver that is a record temporary lives to the end of the full-expression. In the header of a loop, LOWER-66 applies instead.
+LOWER-99 A receiver that is a record temporary lives to the end of the full-expression. In the header of a ranged `for`, LOWER-66 applies instead.
 
 LOWER-100 A call on the receiver of LOWER-99 can return a pointer on which a further call is made. The temporary then lives to the end of the statement, so the pointer stays valid.
 
 LOWER-101 A record temporary that is passed to a `const` parameter lives to the end of the full-expression. This holds too where the effect of a later argument makes the temporary be evaluated ahead of the call.
 
-In the header of a loop, LOWER-66 applies instead of LOWER-101.
+In the header of a ranged `for`, LOWER-66 applies instead of LOWER-101.
 
 LOWER-102 A pointer that the call returns into the temporary of LOWER-101 can be read in the same statement. It can be dereferenced, read through a field, or passed to another call.
 
@@ -421,7 +411,7 @@ LOWER-102 A pointer that the call returns into the temporary of LOWER-101 can be
 
 A lifecycle lowering makes construction, transfer and destruction explicit. The forms are these:
 
-a. A constructor that initialises fields before the object exists.
+a. A constructor that initializes fields before the object exists.
 
 b. A `finally` block.
 
@@ -443,6 +433,8 @@ LOWER-107 After LOWER-106, the local is usable again. The end of the scope destr
 
 LOWER-108 The call `x.finally()` on a local whose type is a generic parameter, or depends on one, is decided per instance. An instance with a destructor runs it, and a trivially destroyed type runs nothing.
 
+The clauses LOWER-109 to LOWER-116 describe how this version lowers a move. Whether the destructor of a moved-from Kairo object runs is unspecified (see KS-MEM-0002 1.0-w01 3.2.3).
+
 LOWER-109 After a real transfer out of a local of a destructive type, the end of its scope does not destroy it (see KS-MEM-0002 1.0-w01 3.2.3).
 
 LOWER-110 A *real transfer* is a Kairo move construction, move assignment or return of the value into the same type. It goes through a slot whose declaration is known, which is one of these:
@@ -458,7 +450,7 @@ d. The return of a function.
 e. A by-value capture.
 
 
-LOWER-111 After any move other than one of LOWER-110, the moved-from object is destroyed.
+LOWER-111 After any move other than one of LOWER-110, the lowering keeps the destructor of the moved-from object.
 
 LOWER-112 A whole assignment to a moved-from local is a construction, and no assignment operator runs. A loop that moves and rebuilds a local runs one destructor per value constructed.
 
@@ -485,7 +477,7 @@ b. A move on some paths only.
 
 c. A move out of a class with a destructor.
 
-### 3.4 Monomorphisation
+### 3.4 Monomorphization
 
 LOWER-117 Instance enumeration and instance facts follow lowering in the analysis of each translation unit.
 

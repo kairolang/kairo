@@ -1,25 +1,15 @@
 # Expression typing
 
-Document identifier: KS-TYP-0001
-
-Issue: 1.0-w01
-
-Date: 2026-12-23
-
-Quality state: draft
-
-Visibility: public
-
-Applicability: kairo 0.3.5 to 0.3.5, all targets
-
-Supersedes: none
-
-Author: D. Kartik,
-
-Kind: language
-
-Page code: EXPR
-
+Document identifier: KS-TYP-0001  
+Issue: 1.0-w01  
+Date: 2026-12-23  
+Quality state: draft  
+Visibility: public  
+Applicability: kairo 0.3.5 to 0.3.5, all targets  
+Supersedes: none  
+Author: D. Kartik,  
+Kind: language  
+Page code: EXPR  
 Status: partly implemented (kairo 0.3.5).
 
 ## 2 Scope
@@ -50,11 +40,11 @@ EXPR-2 The compiler checks nothing further on a reported expression.
 
 EXPR-3 The type of an unknown expression is dependent, foreign, or left to a later step. The compiler skips the checks on such an expression.
 
-EXPR-4 Only a callee or the head of an initialiser can be type-denoting or module-denoting.
+EXPR-4 Only a callee or the head of an initializer can be type-denoting or module-denoting.
 
 EXPR-5 A callable expression is legal only as a callee (see KS-TYP-0001 1.0-w01 3.1.12).
 
-EXPR-6 A use of a declaration whose type failed to infer is reported and not unknown. The report stands at the declaration, at its written type, or at the initialiser or expression body that gives the type.
+EXPR-6 A use of a declaration whose type failed to infer is reported and not unknown. The report stands at the declaration, at its written type, or at the initializer or expression body that gives the type.
 
 EXPR-7 The binders of a reported value are reported unless they write a type.
 
@@ -64,7 +54,7 @@ EXPR-9 An expression that ends in none of these states is a defect of the compil
 
 EXPR-10 A value is required in each of these places:
 
-a. An initialiser, an argument or an operand.
+a. An initializer, an argument or an operand.
 
 b. The operand of a cast, or a value that is converted.
 
@@ -83,9 +73,9 @@ EXPR-15 An expression is unknown only when its type cannot be named. A dependent
 
 EXAMPLE: In a generic body, `Cell<T>{ x: v, n: 0 }` has the type `Cell<T>`.
 
-EXPR-16 For an initialiser of such a dependent type, the compiler looks the fields up on the declaration of the record. It types each value against the field as read through the arguments of the head.
+EXPR-16 For an initializer of such a dependent type, the compiler looks the fields up on the declaration of the record. It types each value against the field as read through the arguments of the head.
 
-EXPR-17 For an initialiser of a dependent type, the instance decides convertibility when either side is dependent.
+EXPR-17 For an initializer of a dependent type, the instance decides convertibility when either side is dependent.
 
 EXPR-18 The call form follows the same rules: `Box<T>(p)` in a generic body has the type `Box<T>`. KS-TYP-0001 1.0-w01 3.3.6 states how the compiler chooses its constructor.
 
@@ -97,7 +87,7 @@ EXPR-20 An expected type flows into an expression only where the expression uses
 
 a. A literal and `null`.
 
-b. An aggregate, named or anonymous initialiser.
+b. An aggregate, named or anonymous initializer.
 
 c. A closure.
 
@@ -187,7 +177,7 @@ EXPR-50 Where `x` in `[x; n]` is a place, each element is a copy of it, so its t
 
 EXPR-51 In the declaration of a local, a run-time count builds a runtime array or, with a vector as the target, a vector.
 
-EXPR-52 A slice argument and the initialiser of a global take no run-time count (`SC116E`).
+EXPR-52 A slice argument and the initializer of a global take no run-time count (`SC116E`).
 
 EXPR-53 A literal of a slice type is a lifetime error (`SC082E`) in each of these positions:
 
@@ -197,7 +187,7 @@ b. The right side of `=`.
 
 c. A field default or a parameter default.
 
-d. The value of a field of slice type in an initialiser.
+d. The value of a field of slice type in an initializer.
 
 
 RATIONALE: These positions have no scope in which the backing array could live.
@@ -247,7 +237,7 @@ EXPR-68 An array `[T; N]` has no conversion to a vector, and `a as [T]` is `SC02
 
 EXPR-69 A fixed array `[T; N]` is a C array. These rules state what a program cannot do with it, and the form that it takes:
 
-a. The program cannot copy it. A list literal initialises it, or `s as [T; N]` builds it in place.
+a. The program cannot copy it. A list literal initializes it, or `s as [T; N]` builds it in place.
 
 b. The program cannot assign it.
 
@@ -266,9 +256,9 @@ EXPR-73 A fixed array and a runtime array bind to each other only through `as` (
 
 #### 3.1.8 Tuple literals
 
-EXPR-74 A tuple literal converts element by element where it meets an expected tuple of its arity. The places are an initialisation, an assignment, a `return`, a `yield` and an argument.
+EXPR-74 A tuple literal converts element by element where it meets an expected tuple of its arity. The places are an initialization, an assignment, a `return`, a `yield` and an argument.
 
-EXPR-75 In a conversion of EXPR-74, the compiler checks each element against the expected element as an initialisation of its own. The literal then has the expected type.
+EXPR-75 In a conversion of EXPR-74, the compiler checks each element against the expected element as an initialization of its own. The literal then has the expected type.
 
 EXPR-76 A tuple value that is not a literal converts to nothing (`SC028E`). A tuple that the program first holds in a local is such a value.
 
@@ -345,7 +335,7 @@ EXPR-101 A pointer to an abstract class is valid.
 
 EXPR-102 The default parameters of a closure belong to the binding and not to its `fn` type, so a `fn` value carries none.
 
-EXPR-103 A call through a local that a closure literal initialises takes the defaults of the literal for the trailing arguments that it omits. The call takes only literal defaults.
+EXPR-103 A call through a local that a closure literal initializes takes the defaults of the literal for the trailing arguments that it omits. The call takes only literal defaults.
 
 EXPR-104 The defaults of EXPR-103 apply only while the variable cannot hold another function. One of these shall hold:
 
@@ -384,7 +374,7 @@ c. The `@inout` marker.
 
 EXPR-112 Under EXPR-110, a body that only reads the place is valid.
 
-EXPR-113 A parameter of a generic record is bound by its instance and is not part of EXPR-109 and EXPR-110. A constructor that initialises a const field is therefore valid.
+EXPR-113 A parameter of a generic record is bound by its instance and is not part of EXPR-109 and EXPR-110. A constructor that initializes a const field is therefore valid.
 
 EXPR-114 A copy inside a callee of the body of EXPR-109 belongs to the check of that inner call.
 
@@ -454,7 +444,7 @@ a. A by-value call.
 
 b. A by-value `op []`.
 
-c. A brace initialiser.
+c. A brace initializer.
 
 d. A field of any of the others in this list.
 
@@ -981,7 +971,7 @@ EXPR-277 A read through a type that declares only `op []=` is `SC279E`.
 
 EXPR-278 A type with no `op []=` has the single `op []`.
 
-##### 3.1.15.5 The setter form of `op []=`
+##### 3.1.15.5 The setter form of op []=
 
 EXPR-279 An `op []=` with no return type is a setter.
 
@@ -1021,7 +1011,7 @@ EXPR-288 A hole of an f-string is the exception to that rule. With no bound that
 
 EXPR-289 An instance whose value has no formatter fails at that instance (see KS-TLC-0017).
 
-EXPR-290 A concrete value does not convert into a checked parameter. It is `SC028E` at the definition, with a note at the parameter. This covers a `return`, an initialiser, an assignment, a field default and an argument.
+EXPR-290 A concrete value does not convert into a checked parameter. It is `SC028E` at the definition, with a note at the parameter. This covers a `return`, an initializer, an assignment, a field default and an argument.
 
 RATIONALE: No bound converts a value to its parameter. A constructor requirement is a call, `A(b)`.
 
@@ -1243,11 +1233,11 @@ EXPR-360 The value of EXPR-357 is the value of `e` as an expression. A postfix `
 
 EXPR-361 A statement expression that is a whole statement has no value.
 
-EXPR-362 A named initialiser looks its fields up by name in the record. It types each value against the type of the field, read through the receiver.
+EXPR-362 A named initializer looks its fields up by name in the record. It types each value against the type of the field, read through the receiver.
 
-EXPR-363 An anonymous initialiser needs an expected record type.
+EXPR-363 An anonymous initializer needs an expected record type.
 
-EXPR-364 A record initialiser names each field at most once (`SC489E`), and so does the payload of a variant (`SC131E`).
+EXPR-364 A record initializer names each field at most once (`SC489E`), and so does the payload of a variant (`SC131E`).
 
 EXPR-365 When a field is named twice, the second one is the error. The compiler types its value and does not bind it to the field.
 
@@ -1262,9 +1252,9 @@ b. A `return` with a value of another type in a `void` function.
 c. Any `return` in a `-> !` function.
 
 
-EXPR-367 The declaration `var x = e` gives `x` the type of `e`. A `var x` with neither a type nor an initialiser is an error.
+EXPR-367 The declaration `var x = e` gives `x` the type of `e`. A `var x` with neither a type nor an initializer is an error.
 
-EXPR-368 An initialiser of type `void` declares a `void` variable (see KS-TYP-0007 1.0-w01 3.7).
+EXPR-368 An initializer of type `void` declares a `void` variable (see KS-TYP-0007 1.0-w01 3.7).
 
 EXPR-369 A condition and a guard shall be `bool`.
 
@@ -1516,7 +1506,7 @@ EXPR-433 A value crosses into C++ in each of these places:
 
 a. An argument of an imported callee.
 
-b. An initialisation, an assignment or a return whose target is a C++ class.
+b. An initialization, an assignment or a return whose target is a C++ class.
 
 
 At such a place, C++ applies one implicit user-defined conversion. It is a converting constructor or a conversion function that is not explicit, or it takes a string literal as an array of characters.
@@ -1525,11 +1515,11 @@ EXPR-434 Kairo applies this conversion only under `-fcxx-implicit-conv`, which i
 
 EXPR-435 Under `-fcxx-implicit-conv`, the conversion ranks after every standard conversion, and the backend performs it.
 
-EXPR-436 At an initialisation, an assignment or a return, the flag covers a string literal and a value of a C++ class.
+EXPR-436 At an initialization, an assignment or a return, the flag covers a string literal and a value of a C++ class.
 
 EXPR-437 At a call, the flag does not cover a plain `T&` parameter or an argument that is marked `&`.
 
-EXPR-438 Without the flag, the crossing is an error, `SC063E` at a call and `SC028E` at an initialisation. The note names the C++ conversion and the flag `-fcxx-implicit-conv`, and the fix-it writes ` as T`.
+EXPR-438 Without the flag, the crossing is an error, `SC063E` at a call and `SC028E` at an initialization. The note names the C++ conversion and the flag `-fcxx-implicit-conv`, and the fix-it writes ` as T`.
 
 EXPR-439 The cast `as` reaches the same conversion under every setting of the flags.
 
@@ -1567,18 +1557,18 @@ EXPR-453 A member and an extension that give the same target are `SC340E` at the
 
 EXPR-454 A pointer that an `@implicit op as` gives from a temporary with a destructor shall not be stored (`SC491E`). These are the stores:
 
-a. The initialiser of a `var`.
+a. The initializer of a `var`.
 
 b. An assignment, or a store to a field.
 
 c. A `return`, or an expression body.
 
-d. The initialiser or the default of a field.
+d. The initializer or the default of a field.
 
 
 RATIONALE: Such a pointer dangles once the statement ends.
 
-EXPR-455 An argument can take the pointer of EXPR-454, because the temporary lives to the end of the call.
+EXPR-455 An argument can take the pointer of EXPR-454, because the temporary lives to the end of the statement.
 
 EXPR-456 A note of the `SC491E` stands at the `op as` and suggests that the program bind the operand first.
 
@@ -1646,7 +1636,7 @@ EXPR-468 For EXPR-466, any other default is `SC107E`, whose note spells it.
 
 EXPR-469 A forward declaration and its definition are one candidate.
 
-EXPR-470 Specialisations are not candidates (see KS-GEN-0002 1.0-w01 3.2.4).
+EXPR-470 Specializations are not candidates (see KS-GEN-0002 1.0-w01 3.2.4).
 
 EXPR-471 A function that is declared `= delete` takes part in overload resolution, and a call that selects it is `SC250E`.
 
@@ -1684,7 +1674,7 @@ TABLE 7. Ranks and tiebreaks
 | pointer conversion | EXPR-483 |
 | float literal | EXPR-484 |
 | generic | a candidate that is not generic beats a generic one |
-| specialisation | EXPR-486 |
+| specialization | EXPR-486 |
 | `enable_if` | EXPR-487 |
 
 EXPR-480 Where both candidates bound a C++ reference at Exact, an rvalue prefers `T&&` to `const T&`. A non-const lvalue prefers `T&` to `const T&`.
@@ -1706,7 +1696,9 @@ EXPR-484 Where an untyped float literal bound Exact to a float that is not depen
 
 EXPR-485 In the float literal tiebreak, an untyped integer literal at an imported callee prefers the C `int` in the same way.
 
-EXPR-486 Among generic candidates that are still tied, the one that is more specialised than every other wins.
+EXPR-572 An `@inout` parameter of a Kairo function is viable only for an argument with the `@inout` marker. Where a `const` or by-value overload stands beside it, `f(x)` calls that overload and `f(&x)` calls the `@inout` one.
+
+EXPR-486 Among generic candidates that are still tied, the one that is more specialized than every other wins.
 
 EXPR-487 Among imported functions that are still tied, those whose `enable_if` conditions are all constant and true beat those with none.
 
@@ -1734,9 +1726,9 @@ EXPR-495 A value of a type with no copy is borrowed (see KS-MEM-0002) at a C++ f
 
 EXPR-496 The argument of EXPR-495 is an lvalue. It ranks and deduces as `S = T&`, so a template that is constrained to rvalues is no candidate for it.
 
-EXPR-497 An `if` expression whose arms are all lvalues of its type ranks as an lvalue. This holds for an argument and for the object of a method call. A Kairo `@inout` still refuses it.
+EXPR-497 An `if` expression whose arms are all lvalues of its type ranks as an lvalue. This holds for an argument and for the object of a method call. A Kairo `@inout` still refuses it. So does a C++ `T&` parameter, as `SC357E` with no fix-it.
 
-##### 3.3.2.3 `@inout` parameters of a slice type
+##### 3.3.2.3 Slice parameters with @inout
 
 EXPR-498 An `@inout` parameter of a concrete slice type `[T;]` also takes the `@inout` marker on a mutable lvalue of `[T; N]` or `[T]`.
 

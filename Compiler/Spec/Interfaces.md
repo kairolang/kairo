@@ -1,32 +1,22 @@
 # Interfaces
 
-Document identifier: KS-GEN-0003
-
-Issue: 1.0-w01
-
-Date: 2026-12-23
-
-Quality state: draft
-
-Visibility: public
-
-Applicability: kairo 0.3.5 to 0.3.5, all targets
-
-Supersedes: none
-
-Author: D. Kartik,
-
-Kind: language
-
-Page code: IFACE
-
+Document identifier: KS-GEN-0003  
+Issue: 1.0-w01  
+Date: 2026-12-23  
+Quality state: draft  
+Visibility: public  
+Applicability: kairo 0.3.5 to 0.3.5, all targets  
+Supersedes: none  
+Author: D. Kartik,  
+Kind: language  
+Page code: IFACE  
 Status: partly implemented (kairo 0.3.5).
 
 ## 2 Scope
 
 ### 2.1 Subject and related pages
 
-This page specifies how the compiler normalises interfaces, decides conformance and resolves associated types. The language rules are in the language reference (interfaces, interface requirements). KS-GEN-0004 specifies calls through a bound. KS-GEN-0002 specifies generic instances and their checking.
+This page specifies how the compiler normalizes interfaces, decides conformance and resolves associated types. The language rules are in the language reference (interfaces, interface requirements). KS-GEN-0004 specifies calls through a bound. KS-GEN-0002 specifies generic instances and their checking.
 
 ## 3 Requirements
 
@@ -113,7 +103,7 @@ IFACE-16 The generic parameters of a requirement are matched by position, so `fn
 
 IFACE-17 An own member of a generic record is matched at the arguments of the instance.
 
-##### 3.1.2.3 Declared `impl` of a type or an extension, and the fixed array
+##### 3.1.2.3 Declared impl of a type or an extension, and the fixed array
 
 IFACE-18 A class, a struct, a union or an extension may declare `impl I`.
 
@@ -216,7 +206,7 @@ d. A declared `impl` does not hold. The report is at the clause.
 
 IFACE-44 An unmet bound is reported at the use of the instance, with the instantiation chain of the instance (see KS-GEN-0002 1.0-w01 3.3.3).
 
-#### 3.1.5 The check of a declared `impl`
+#### 3.1.5 The check of a declared impl
 
 IFACE-45 A declared `impl I`, on a class, a struct, a union or an `extend X impl I`, is checked at its clause.
 
@@ -274,7 +264,7 @@ KS-TLC-0013 1.0-w01 3.1.36 lists the constructs that are not supported.
 
 IFACE-60 A `derives` clause composes requirement sets, as in `interface F derives (X + (Y - Z)) & W`.
 
-IFACE-61 Every interface is normalised into a plain list of requirements before binding and conformance see it.
+IFACE-61 Every interface is normalized into a plain list of requirements before binding and conformance see it.
 
 #### 3.2.2 Syntax
 
@@ -501,7 +491,7 @@ IFACE-119 The other requirements of the same interface still need a member or an
 
 IFACE-120 An imported C++ record keeps only the `==` grant. Its other operators are its members.
 
-## 5 Current behaviour
+## 5 Current behavior
 
 ### 5.1 Enums nested in a generic class
 
