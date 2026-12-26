@@ -87,6 +87,14 @@ fn main() -> i32 {
 // RUN: { %{link} %t.d/own.o %t.d/lib/libnamed.so -o %t.d/own.exe 2>&1 || true; } | %FileCheck %s --check-prefix=OWN
 // OWN: error [L008E]: [[A:[^ ]*own[.]o]] was built for Kairo ABI 254, but {{[^ ]*}}lib{{both|named}}.so for Kairo ABI 255; rebuild [[A]]
 // RUN: test ! -e %t.d/own.exe
+// A weak reference loads no library: the program runs without the function. One
+// that is loaded gives it the function.
+// RUN: %{cxx} -DNUMBER=254 -DPROGRAM=16 -o %t.d/weak.o
+// RUN: %{link} %t.d/weak.o --ld-flags=--as-needed %t.d/lib/libnew.so -o %t.d/weak.exe
+// RUN: %t.d/weak.exe
+// RUN: { %{link} %t.d/weak.o %t.d/lib/libnew.so -o %t.d/weak-new.exe 2>&1 || true; } | %FileCheck %s --check-prefix=WEAK
+// RUN: test ! -e %t.d/weak-new.exe
+// WEAK: error [L008E]: [[A:[^ ]*weak[.]o]] was built for Kairo ABI 254, but {{[^ ]*}}libnew.so for Kairo ABI 255; rebuild [[A]]
 // The library uses the program's copy even when the program itself cannot use
 // another's.
 // RUN: %{cxx} -DNUMBER=254 -DPROGRAM=4 -fvisibility=protected -o %t.d/own.o

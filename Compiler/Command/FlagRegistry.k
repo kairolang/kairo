@@ -1974,6 +1974,14 @@ pub fn register_kairo_flags(cmd: *Command) {
     )
 
     cmd->define<FlagKind::Bool>(
+        "Wquadratic-loop",
+        "",
+        "Wquadratic-loop",
+        "warn on a loop that is quadratic by its form: a linear search, an insert or remove at an index, a string copied onto itself, or a loop nested over the same container (OPT006W); off by default",
+        false,
+    )
+
+    cmd->define<FlagKind::Bool>(
         "Wno-nonnull-compare",
         "",
         "Wno-nonnull-compare",

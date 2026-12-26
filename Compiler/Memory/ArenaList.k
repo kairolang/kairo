@@ -379,7 +379,7 @@ pub class <T> ArenaList {
         self.alloc_slab()
     }
 
-    fn destroy(self) {
+    pub fn destroy(self) {
         eval if !is_trivially_destructible!(T) {
             for var c: usize = 0; c < self._chunk_count; ++c {
                 for var i: usize = 0; i < self._chunks[c].count; ++i {

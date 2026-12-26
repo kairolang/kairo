@@ -10005,30 +10005,6 @@ group = "zero-sized"
     [SC443.N]
     explain = "Points at the field the attribute is on."
 
-[SC457]
-brief = "'as view' names a type that is not runtime-shaped"
-group = "runtime-arrays"
-
-    [SC457.E]
-    explain = """
-    # 'as view' reads bytes as a runtime-shaped struct or class
-
-    `buf as view S` reads bytes the program did not build (a receive buffer) as an `S`, a
-    struct or class with a field sized by another field. it checks that every length field and
-    the whole object lie inside `buf`, and gives a `(*S)?` that is null when they do not. a type
-    with no such field has a fixed size and needs no view.
-
-    ```kairo
-    struct Packet { var n: u16; var words: [u32; n]; var crc: u32 }
-    var v = buf as view Packet      // ok: '(*Packet)?'
-    var w = buf as view i32         // error
-    ```
-
-    ## how to fix
-
-    name a runtime-shaped type, or read a fixed-size type through a pointer cast.
-    """
-
 [SC458]
 brief = "a runtime-shaped class's constructor has no shape clause"
 group = "runtime-arrays"
@@ -10894,3 +10870,38 @@ group = "interfaces"
 
     [SC504.N]
     explain = "Points at the type or the function that holds the interface."
+
+[SC507]
+brief = "'atomic' types are not supported yet"
+group = "types"
+
+    [SC507.E]
+    explain = """
+    # 'atomic' types are not supported yet
+
+    `atomic T` is reserved for a type whose reads and writes are safe between threads. It is not implemented, and reading it as a plain `T` would lose updates when two threads count in one value, so it is refused wherever a type can be written.
+
+    ```kairo
+    var n: atomic i64 = 0   // error
+    ```
+
+    ## how to fix
+
+    share a C++ atomic:
+
+    ```kairo
+    ffi "c++" import "atomic"
+
+    var n = cxx::std::#atomic<i64>(0)
+    // in a closure that captures '|*n|':
+    n->fetch_add(1)
+    ```
+
+    or update a plain variable with the atomic builtin:
+
+    ```kairo
+    var m: i64 = 0
+    // in a closure that captures '|*m|':
+    __builtin_atomic_fetch_add(m, 1 as i64, MemoryOrder::SeqCst)
+    ```
+    """

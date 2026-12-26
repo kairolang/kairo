@@ -135,6 +135,7 @@ import AST::LangItems::{
     tuple_field_name,
 }
 import AST::Mixin::Annotation::VisibilityKind
+import AST::Mixin::TypeQual::TypeQual
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -771,6 +772,10 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return &null
         }
 
+        if t->is_atomic() {
+            self._reject_atomic(t)
+        }
+
         match t->kind {
             case TypeKind::ChainType {
                 self._resolve_chain(cast<ChainType>(t))
@@ -1000,9 +1005,38 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         n->canonical = self.sc->types->cxx_rref(referee)
     }
 
+    /// `atomic T` names no type. The word is never dropped in silence: a plain
+    /// `T` shared by threads loses updates. Reported at each written word.
+    priv fn _reject_atomic(self, t: *Type) {
+        for var i: usize = 0; i < t->spans.size(); ++i {
+            var *span = t->spans.at(i)
+            if span->qual_flag != (TypeQual<Type>::Flags::IsAtomic as u16) {
+                continue
+            }
+
+            var b = self.sc->diag->report(
+                DiagID::SC507E,
+                span->range.start,
+                "'atomic' types are not supported yet",
+            )
+
+            b.first(span->range)
+            b.note(
+                "for a value that threads share, 'var n = cxx::std::#atomic<i64>(0)', captured as '|*n|', then 'n->fetch_add(1)' (with 'ffi \"c++\" import \"atomic\"')",
+            )
+
+            b.note(
+                "or 'var m: i64 = 0', captured as '|*m|', then '__builtin_atomic_fetch_add(m, 1 as i64, MemoryOrder::SeqCst)'",
+            )
+
+            b.emit()
+        }
+    }
+
     /// The bits of a syntax node's TypeQual that enter identity. Only
-    /// const and volatile: restrict, atomic, eval and the effects are
-    /// facts about a declaration or a use, not about which type it is.
+    /// const and volatile: restrict, eval and the effects are facts about a
+    /// declaration or a use, not about which type it is. `atomic` is refused
+    /// (_reject_atomic).
     priv fn _canon_quals(self, t: *Type) -> u8 {
         var q: u8 = 0
         if t->is_const() {

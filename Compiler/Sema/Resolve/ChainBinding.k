@@ -589,18 +589,32 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
                 var sp   = self.sc->ctx->get_spelling(id->name)
                 var what = "a member"
+                var miss = ""
+                var at   = n->range
                 if n->steps.size() > 0 {
                     var *st0 = n->steps.get(0)
                     if !is_null_addr(st0) && st0->name != &null {
-                        what = f"'{self.sc->ctx->get_spelling(unwrap!(st0->name)->name)}'"
+                        miss = self.sc->ctx->get_spelling(unwrap!(st0->name)->name)
+                        what = f"'{miss}'"
+                        at   = unwrap!(st0->name)->range
                     }
                 }
 
-                self.sc->diag->report(
+                var b = self.sc->diag->report(
                     DiagID::R024E,
                     n->range.start,
                     f"'{sp}' is a primitive type; it has no member {what}",
-                ).first(n->range)->emit()
+                )
+
+                b.first(n->range)
+                var bk = builtin_for_token(id->name.kind)
+                if miss.size() > 0 && bk != BuiltinKind::COUNT {
+                    var ns = NameSuggester(miss, SuggestWant::Member)
+                    ns.offer_members(self.sc, &self.ml, self.sc->builtin(bk))
+                    ns.emit(self.sc, &b, at)
+                }
+
+                b.emit()
                 id->poison()
                 n->poison()
                 a.kind = AnchorKind::Errored

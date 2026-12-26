@@ -3,7 +3,8 @@
 // NOTICES the section that the Kairo runtime puts in every library. LIBRARY
 // gives it a function of namespace kairo, as a Kairo library has. PROGRAM is a
 // program instead, which uses the ones that its number says: 1 the C
-// function, 2 the function, 4 `both`, 8 the variable.
+// function, 2 the function, 4 `both`, 8 the variable, 16 whether the function is
+// there; its exit code is 0 when it is not.
 #include "abi_shared.hh"
 
 #define FN own_fn
@@ -12,6 +13,12 @@ extern "C" {
 }
 
 #if defined(PROGRAM)
+#if PROGRAM & 16
+namespace klib {
+__attribute__((weak)) int number();
+}
+#endif
+
 int main() {
     int sum = 0;
 #if PROGRAM & 1
@@ -25,6 +32,9 @@ int main() {
 #endif
 #if PROGRAM & 8
     sum += klib::count;
+#endif
+#if PROGRAM & 16
+    sum += klib::number == nullptr;
 #endif
     return sum == 0;
 }

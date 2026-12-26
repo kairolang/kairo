@@ -1445,8 +1445,6 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.paint(Color::Keyword, " as ")
         if e->is_unsafe {
             self.p.paint(Color::Keyword, "unsafe ")
-        } else if e->mode == Expressions::CastMode::View {
-            self.p.paint(Color::Keyword, "view ")
         }
 
         self.src_type(e->target)
@@ -4743,9 +4741,6 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         if e->is_unsafe {
             self.p.put(" ")
             self.p.paint(Color::Keyword, "unsafe")
-        } else if e->mode == Expressions::CastMode::View {
-            self.p.put(" ")
-            self.p.paint(Color::Keyword, "view")
         }
 
         self.p.put(" -> ")

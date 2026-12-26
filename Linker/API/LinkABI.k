@@ -1450,6 +1450,11 @@ pub class LinkABI {
         var self_name          = ""
         var needs:    [string]
         var known = LinkABI::_loader_names(image, triple, &self_name, &needs)
+        // An ELF image names each library that it loads itself, and a weak reference
+        // alone loads none. One that only another library loads is not compared. A
+        // Mach-O image can take a name through a library that re-exports the one it
+        // comes from.
+        var exact = HostSystem::lib_needs(image).ok
         var wants = llvm::StringSet<llvm::MallocAllocator>()
         var shows = llvm::StringSet<llvm::MallocAllocator>()
         LinkABI::_each_kairo_name(
@@ -1473,7 +1478,7 @@ pub class LinkABI {
                 *lib,
                 triple,
                 fn (name: llvm::StringRef, lacks: bool, open: bool)|*| {
-                    if lacks {
+                    if lacks || (*exact && !*loaded) {
                         return
                     }
 

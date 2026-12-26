@@ -105,3 +105,34 @@ group = "optimization"
 
     declare the array before the loop when one length serves every iteration.
     """
+
+[OPT006]
+brief = "loop is quadratic by its form"
+group = "optimization"
+
+    [OPT006.W]
+    explain = """
+    # loop is quadratic by its form
+
+    each iteration of a loop does work that grows with a container that outlives the iteration, so the loop takes time that grows with the square of the size. reported under `-Wquadratic-loop`, off by default.
+
+    - a linear search: `x in xs`, `contains`, `index_of` and the string searches, on a `[T]`, a slice or a string.
+    - an insert or remove at an index on a `[T]` or a string, and a `+` that puts text in front of the string it assigns.
+    - an f-string or a `.copy()` that copies the string it assigns.
+    - a loop over a container inside a loop over the same one.
+
+    a container is named by a local, parameter, static or `self` and its fields. it outlives the loop when it is declared outside it and the loop neither assigns nor clears it. a fixed array, a literal and a range with literal bounds do not count.
+
+    a search hidden in a called function is not seen, nor is a search or an insert in a c++ container, and nothing says the loop is slow: the containers may be small.
+
+    ## how to fix
+
+    keep a set or a map beside a searched container, append and reverse once in place of inserting at the front, and append to a string with `+=` or `push`.
+    """
+
+    [OPT006.N]
+    explain = """
+    # the linear form
+
+    what to write in place of the quadratic loop. the note points at the loop.
+    """

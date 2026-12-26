@@ -254,17 +254,8 @@ extend CompilerInstance {
             }
         }
 
-        var ec = llvm::sys::fs::copy_file(
-            llvm::Twine(kairo::sref(entry)),
-            llvm::Twine(kairo::sref(obj)),
-        )
-
-        if ec.value() != 0 {
-            LinkFS::remove(obj)
-            return false
-        }
-
-        return true
+        // A run beside this one may be linking the `obj` that is there.
+        return publish_copy(entry, obj)
     }
 
     /// stores the object `obj` as the cache entry `entry`: copied to
@@ -642,11 +633,14 @@ extend CompilerInstance {
         }
 
         var saved_dir  = self._obj_dir.copy()
+        var saved_run  = self._run_dir.copy()
         var saved_objs = self._native_objs.size()
         var saved_lazy = self._lib_lazy.size()
         self._obj_dir = tmp.copy()
+        self._run_dir = ""
         finally {
             self._obj_dir = saved_dir.copy()
+            self._run_dir = saved_run.copy()
         }
 
         var built = false

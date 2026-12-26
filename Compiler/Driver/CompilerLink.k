@@ -68,7 +68,12 @@ import Driver::Progress::{
     progress_finish,
 }
 import Support::Ascii::find
-import Support::FileIO::AtomicFile::now_ns
+import Support::FileIO::AtomicFile::{
+    is_leftover_temp,
+    now_ns,
+    rename_path,
+    unique_suffix,
+}
 import Support::FileIO::Path::Path
 import Support::TimeReport::TimeRegion
 import Support::Tuning::CACHE_PARTIAL_MAX_AGE_NS
@@ -85,6 +90,10 @@ struct RuntimePart {
     var more:  [string] ///< its others: it defines them, and a call of one brings no file
 }
 
+/// A run's own directory in a shared --cache-dir (CompilerInstance::_run_dir);
+/// is_leftover_temp knows the name.
+const RUN_DIR_PREFIX: string = "run.tmp-"
+
 extend CompilerInstance {
     /// # Linking
 
@@ -92,7 +101,7 @@ extend CompilerInstance {
     ///
     /// -o is always ONE output file: the executable or library when
     /// this run links, the single object under -c. Objects go to
-    /// --cache-dir (kept); without it, a linking run uses a temp dir
+    /// --cache-dir (kept; by way of _run_dir); without it, a linking run uses a temp dir
     /// it removes afterwards (`<output>.kobj` under --save-temps).
     /// A run that does not link leaves the objects of the Kairo files
     /// the command line names, in the working directory (-o names the
@@ -109,9 +118,13 @@ extend CompilerInstance {
         self._link_out    = ""
         self._obj_dir     = lk->cache_dir.copy()
         self._obj_tmp     = false
+        self._run_dir     = ""
         self._scratch_ok  = false
         self._emit_beside = false
         self._obj_listed  = true
+        if !self._obj_dir.is_empty() {
+            self._run_dir = f"{self._obj_dir}/{RUN_DIR_PREFIX}{unique_suffix()}"
+        }
 
         // Classified and counted here, before any TU runs: -o under -c names
         // the one USER translation unit, and codegen of the first input must
@@ -400,11 +413,125 @@ extend CompilerInstance {
         return self._obj_dir.copy()
     }
 
+    /// Where this run writes the outputs of Kairo files that belong in
+    /// object_dir(): that directory, or this run's own under --cache-dir
+    /// (_run_dir).
+    fn work_dir(self) -> string {
+        return if (self._run_dir.is_empty()) => (self.object_dir()) else => f"{self._run_dir}/tu"
+    }
+
+    /// The place in object_dir() of a file written under _run_dir; "" for
+    /// any other path.
+    fn kept_path(self, const p: string) -> string {
+        if self._run_dir.is_empty() || !p.starts_with(f"{self._run_dir}/") {
+            return ""
+        }
+
+        // past "/tu/" (work_dir) or "/rt/" (spill_dir)
+        return self._obj_dir.copy() + "/" + p[self._run_dir.size() + 4..]
+    }
+
+    /// The path of an output as a message names it: where it is kept.
+    fn final_path(self, const p: string) -> string {
+        var to = self.kept_path(p)
+        return if (to.is_empty()) => (p.copy()) else => to
+    }
+
+    /// Takes the lock of the shared object directory and keeps it until
+    /// _unlock_objects. Runs that share a --cache-dir compile side by side
+    /// and link one after the other: a module's object has one path for all
+    /// of them, and a link must read the ones its own run wrote. Without the
+    /// lock (a file system that has none) the files stay private and the
+    /// link reads them there.
+    prot fn _lock_objects(self) {
+        if self._run_dir.is_empty() || self._obj_held {
+            return
+        }
+
+        self._obj_held = self._obj_lock.acquire(
+            f"{self._obj_dir}/.kairo-objects.lock",
+        )
+    }
+
+    prot fn _unlock_objects(self) {
+        if self._obj_held {
+            self._obj_lock.release()
+            self._obj_held = false
+        }
+    }
+
+    /// Moves each file of `paths` this run wrote under _run_dir to its place
+    /// in object_dir() and names it there. Under the lock only.
+    prot fn _keep_all(self, @inout paths: [string]) {
+        if !self._obj_held {
+            return
+        }
+
+        for var i: usize = 0; i < paths.size(); ++i {
+            paths[i] = self._keep(paths[i])
+        }
+    }
+
+    /// The place `p` was moved to, or `p` when it is none of this run's
+    /// private files or cannot be moved.
+    priv fn _keep(self, const p: string) -> string {
+        var to = self.final_path(p)
+        if to == p || p in self._kept {
+            return to
+        }
+
+        Path::make_parent_dirs(to)
+        if !LinkFS::is_file(p) || !rename_path(p, to) {
+            return p.copy()
+        }
+
+        self._kept.push(p.copy())
+        return to
+    }
+
+    /// Moves what is left under _run_dir to its place and removes the
+    /// directory: the objects of a run that does not link, and every output
+    /// no list names. Drops the lock.
+    prot fn _end_run_dir(self) {
+        if !self._run_dir.is_empty() && LinkFS::is_dir(self._run_dir) {
+            self._lock_objects()
+            self._keep_tree(f"{self._run_dir}/tu")
+            self._keep_tree(f"{self._run_dir}/rt")
+            LinkFS::remove_tree(self._run_dir)
+            CompilerInstance::_sweep_stale(self._obj_dir, RUN_DIR_PREFIX)
+        }
+
+        self._unlock_objects()
+        self._kept.clear()
+    }
+
+    priv fn _keep_tree(self, const dir: string) {
+        for *name in LinkFS::list_dir(dir) {
+            var p = f"{dir}/{*name}"
+            // A link is not followed: the address sanitizer's points at the
+            // compiler's own headers.
+            if is_leftover_temp(*name) || !LinkFS::read_link(p).is_empty() {
+                continue
+            }
+
+            if LinkFS::is_dir(p) {
+                self._keep_tree(p)
+            } else {
+                self._keep(p)
+            }
+        }
+    }
+
     /// Where the objects this run does not leave are written: a temp dir made at
     /// first use and removed when execute ends (_remove_scratch), for a run
     /// that does not link and has no --cache-dir (_plan_outputs); else
-    /// object_dir(). Called on the driver thread only.
+    /// object_dir(), or its private directory under --cache-dir. Called on
+    /// the driver thread only.
     fn spill_dir(self) -> string {
+        if !self._run_dir.is_empty() {
+            return f"{self._run_dir}/rt"
+        }
+
         if !self._scratch_ok {
             return self.object_dir()
         }
@@ -421,20 +548,23 @@ extend CompilerInstance {
                 return self.object_dir()
             }
 
-            self._sweep_stale_scratch()
+            CompilerInstance::_sweep_stale(
+                Path::parent_of(self._scratch),
+                "kairo-obj-",
+            )
         }
 
         return self._scratch.copy()
     }
 
     /// A run killed before execute ended (a signal, an abort) leaves its
-    /// spill_dir() in the temp directory: the next run that makes one
-    /// removes those a day old, as the cache sweeps do a partial store.
-    priv fn _sweep_stale_scratch(self) {
-        var base = Path::parent_of(self._scratch)
-        var now  = now_ns()
+    /// private directory in `base`, named `prefix`...: the next run that
+    /// makes one removes those a day old, as the cache sweeps do a partial
+    /// store.
+    priv static fn _sweep_stale(const base: string, const prefix: string) {
+        var now = now_ns()
         for *name in LinkFS::list_dir(base) {
-            if !name->starts_with("kairo-obj-") {
+            if !name->starts_with(prefix) {
                 continue
             }
 

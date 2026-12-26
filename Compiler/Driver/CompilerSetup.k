@@ -931,12 +931,6 @@ extend CompilerInstance {
             f"-D{LowerTargets::reserved_prefix()}env_{env_nm}__=1",
         )
 
-        // This compiler reads `@unwind(never)` on a function type. A library
-        // that also builds with one that refuses the spelling tests the macro.
-        bcfg.late_cc1.push(
-            f"-D{LowerTargets::reserved_prefix()}unwind_fn_types__=1",
-        )
-
         // sys::cpu reads it (DISPATCH): whether `cpu` lines call through a
         // dispatch slot or fold to the build level's variant
         if tgt->cpu_dispatch(self.invocation()->no_vector_code()) {
@@ -944,6 +938,12 @@ extend CompilerInstance {
                 f"-D{LowerTargets::reserved_prefix()}cpu_dispatch__=1",
             )
         }
+
+        // This compiler reads `@unwind(never)` on a function type. A library
+        // that also builds with one that refuses the spelling tests the macro.
+        bcfg.late_cc1.push(
+            f"-D{LowerTargets::reserved_prefix()}unwind_fn_types__=1",
+        )
 
         // The runtime root, after the user's: `rt/fmt.h` names the same file
         // from Lib/builtin/fmt/fmt_buf.k (an ffi header set copies this

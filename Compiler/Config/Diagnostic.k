@@ -123,6 +123,10 @@ pub class DiagnosticOptions {
     /// another order (FieldOrderLint). Off by default: such a record
     /// costs nothing.
     pub var wfield_order: bool = false
+    /// -Wquadratic-loop: OPT006W on a loop that is quadratic by its form
+    /// (QuadraticLoopLint). Off by default: the form alone does not say the
+    /// loop is slow.
+    pub var wquadratic_loop: bool = false
     /// -Wno-nonnull-compare: drops SC403W, a safe `*T` compared with
     /// `&null`. On by default.
     pub var wno_nonnull_compare: bool = false
@@ -154,6 +158,7 @@ pub class DiagnosticOptions {
         o.wshift_count_unproven = args.get_bool("Wshift-count-unproven")
         o.wconst_self           = args.get_bool("Wconst-self")
         o.wfield_order          = args.get_bool("Wfield-order")
+        o.wquadratic_loop       = args.get_bool("Wquadratic-loop")
         o.wno_nonnull_compare   = args.get_bool("Wno-nonnull-compare")
         o.wextra                = args.get_bool("Wextra")
         o.wpedantic             = args.get_bool("Wpedantic")

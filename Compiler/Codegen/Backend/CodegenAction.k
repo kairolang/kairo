@@ -298,7 +298,7 @@ pub class KairoInject {
     pub var kfid:   FileID ///< Kairo fid of the TU being emitted
     pub var ksize:  u32                 = 0 ///< byte size of the Kairo file
     pub var arena:  *ArenaAllocator     = unset_ptr<ArenaAllocator>() ///< donor for the sink's lists (TU node arena)
-    pub var sink:   *TokenSink?         = null ///< owned; alive past ExecuteAction (arena text!)
+    pub var sink:   *TokenSink?         = null ///< owned; agree_report reads its records after ExecuteAction
     pub var filled: bool                = false ///< fill() result, readable post-run
     /// The Sema agreement pass's table for this run (Native/ClangSemaAgree.hh),
     /// or null when the pass is off. Owned. The fill's records go into it
@@ -460,6 +460,8 @@ pub class KairoInject {
 
     fn op finally (self) {
         if self.sink != &null {
+            // A fill that failed never reached the drain.
+            self.sink->release_tokens()
             @destroy self.sink
             self.sink = &null
         }

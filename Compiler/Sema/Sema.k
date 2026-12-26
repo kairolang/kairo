@@ -94,6 +94,7 @@ import Sema::Check::Pack::PackChecking
 import Sema::Check::PanicEffect::PanicEffectChecking
 import Sema::Check::ParamNearMiss::BodilessNearMissCheck
 import Sema::Check::Pattern::PatternChecking
+import Sema::Check::QuadraticLoopLint::QuadraticLoopLint
 import Sema::Check::RangeBindingLint::RangeBindingLint
 import Sema::Check::ReturnPath::ReturnPathCheck
 import Sema::Check::RuntimeShape::RuntimeShapeCheck
@@ -925,6 +926,10 @@ pub class Sema {
         // A loop that writes a module static (OPT004R). REQUIRES ExprTyper:
         // reads resolved uses.
         self._pass<StaticLoopWriteLint>("StaticLoopWriteLint")
+
+        // Loops quadratic by their form (OPT006W, -Wquadratic-loop). REQUIRES
+        // ExprTyper: reads resolved members and types.
+        self._pass<QuadraticLoopLint>("QuadraticLoopLint")
 
         // `var t = a[i..j]` that took a split subscript's place form and is
         // never written through (SC281W). REQUIRES ExprTyper: reads
