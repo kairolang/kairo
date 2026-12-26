@@ -526,6 +526,17 @@ extend CompilerInstance {
             key += "\nno-default-libs"
         }
 
+        // The runtime objects the library holds: --entry, --image and --no-crt
+        // pick the start code, so a library made for one link may have none
+        // for the next. --freestanding also changes how rt's C is compiled.
+        for *src in self._runtime_sources() {
+            key += "\nrt " + src->path
+        }
+
+        if self._freestanding() {
+            key += "\nfreestanding"
+        }
+
         var h   = llvm::xxh3_64bits(kairo::sref(key))
         var hex = llvm::utohexstr(h)
         return root + "/lib/" + unwrap!(self._backend)->triple() + "-" + kairo::std::from_std_string<string>(

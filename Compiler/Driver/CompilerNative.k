@@ -201,7 +201,7 @@ extend CompilerInstance {
             }
         }
 
-        // _link reads the whole runtime's list for the start code
+        // _run_facts tells the runtime's objects from the program's by this list
         var objs = self._rt_objs.copy()
         self._lib_lazy = lazy
         // it holds the other build of the file; _link writes one of _lib_lazy

@@ -1863,6 +1863,26 @@ extend CompilerInstance {
         return f"module '{m}' ({o})"
     }
 
+    /// True when the link holds the object of the runtime source `stem`,
+    /// compiled by this run or taken from the Kairo library. Never ask what
+    /// this run compiled: a library read from the cache compiles nothing.
+    priv fn _links_runtime_object(self, stem: string) -> bool {
+        var name = ResourceLayout::rt_object("", stem)
+        for const *o in self._native_objs {
+            if o->ends_with(name) {
+                return true
+            }
+        }
+
+        for const *o in self._lib_lazy {
+            if o->ends_with(name) {
+                return true
+            }
+        }
+
+        return false
+    }
+
     /// Plans, echoes under -v, runs. The object list is exactly what this
     /// run emitted, never a directory glob: a reused --cache-dir can hold
     /// objects from modules that no longer exist.
@@ -1912,47 +1932,41 @@ extend CompilerInstance {
         }
 
         // No OS, UEFI, or --freestanding: the os layer's start code is the
-        // entry when the runtime takes it (_runtime_sources). It runs main or
+        // entry when the link takes it (_runtime_sources). It runs main or
         // efi_main once the heap, the fault vectors, the main thread's
         // thread-local storage and the constructors are set up. free_start.c
         // wins: on x86 UEFI it calls uefi_start.c's entry, linked beside it.
+        var free_start = self._links_runtime_object("free_start")
+        var uefi_start = self._links_runtime_object("uefi_start")
         if !lk_eff->entry_set {
-            for *o in self._rt_objs {
-                var stem = Path::stem_of(*o)
-                if stem == "legacy_start"
-                    || stem == "virt_start"
-                    || stem == "uefi_start"
-                    || stem == "free_start" {
-                    lk_eff->entry = "os_" + stem
-                    if stem == "free_start" {
-                        break
-                    }
-                }
+            if free_start {
+                lk_eff->entry = "os_free_start"
+            } else if uefi_start {
+                lk_eff->entry = "os_uefi_start"
+            } else if self._links_runtime_object("legacy_start") {
+                lk_eff->entry = "os_legacy_start"
+            } else if self._links_runtime_object("virt_start") {
+                lk_eff->entry = "os_virt_start"
             }
         }
 
         // On ELF, the TLS template's bounds for the start code that points
         // the thread register at a block (start_tls.h): thread_rt.c, and the
-        // --freestanding start code, which has no scheduler and so also
-        // takes the main thread's block from the link (free_start.c, and
-        // uefi_rt.c behind uefi_start.c). Each keeps .tdata and .tbss in its
-        // link. Not on an x86 OS under --freestanding: the register is the
-        // OS's there and free_start.c reads no template.
+        // --freestanding start code, which also takes the main thread's block
+        // from the link. Not on an x86 OS under --freestanding, where the
+        // register is the OS's.
         if !self._no_thread_register()
             && self._backend != &null
             && llvm::Triple(
                 llvm::Triple::normalize(kairo::sref(self._backend->triple())),
             ).isOSBinFormatELF() {
-            for *o in self._rt_objs {
-                var stem = Path::stem_of(*o)
-                var start = stem == "free_start" || (stem == "uefi_start" && self._freestanding())
-                if stem == "thread_rt" || start {
-                    lk_eff->tls_bounds = true
-                }
+            var start = free_start || (uefi_start && self._freestanding())
+            if start || self._links_runtime_object("thread_rt") {
+                lk_eff->tls_bounds = true
+            }
 
-                if start {
-                    lk_eff->tls_block = true
-                }
+            if start {
+                lk_eff->tls_block = true
             }
         }
 

@@ -138,6 +138,10 @@ pub class UEFIArgs {
                 argv.push(f"/map:{o->map_file}")
             }
 
+            // the PE timestamps are a hash of the image, not the wall clock,
+            // so identical inputs link to identical bytes
+            argv.push("/Brepro")
+
             // compiler-rt's f128 comparison gives each pair of results one
             // function and names the others as aliases of it, which its
             // sources leave out of UEFI objects.
@@ -232,9 +236,7 @@ pub class UEFIArgs {
         }
 
         if o->tls_bounds {
-            for *w in ImageScript::tls_bounds() {
-                argv.push(w->copy())
-            }
+            ELFArgs::tls_bounds(&job, &argv, &msgs)
         }
 
         for const *f in o->ld_flags {

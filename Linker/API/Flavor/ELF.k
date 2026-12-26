@@ -109,17 +109,54 @@ pub class ELFArgs {
     }
 
     /// The main thread's TLS block of a link with no --image
-    /// (ImageScript::tls_block_script), as a script lld inserts after .bss,
-    /// written to a temp file the link removes.
+    /// (ImageScript::tls_block_script), as a script lld inserts after .bss.
     pub static fn tls_block(@inout job:  LinkJob,
                             @inout argv: [string],
                             @inout msgs: [LinkMessage]) {
+        ELFArgs::_script(
+            ImageScript::tls_block_script(),
+            "the main thread's TLS block",
+            &job,
+            &argv,
+            &msgs,
+        )
+    }
+
+    /// The TLS template's bounds: as --defsym words beside the start code of
+    /// a --freestanding link (tls_block), else as a script that defines the
+    /// ones referred to (ImageScript::tls_bounds_script).
+    pub static fn tls_bounds(@inout job:  LinkJob,
+                             @inout argv: [string],
+                             @inout msgs: [LinkMessage]) {
+        if job.opts->tls_block {
+            for *w in ImageScript::tls_bounds() {
+                argv.push(w->copy())
+            }
+
+            return
+        }
+
+        ELFArgs::_script(
+            ImageScript::tls_bounds_script(),
+            "the TLS template's bounds",
+            &job,
+            &argv,
+            &msgs,
+        )
+    }
+
+    /// Hands lld the script `text`, in a temp file the link removes.
+    priv static fn _script(const text:  string,
+                           const what:  string,
+                           @inout job:  LinkJob,
+                           @inout argv: [string],
+                           @inout msgs: [LinkMessage]) {
         var path = LinkFS::temp_file("kairo-tls", "ld")
-        if path.is_empty() || !LinkFS::write(path, ImageScript::tls_block_script()) {
+        if path.is_empty() || !LinkFS::write(path, text) {
             msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
-                    "cannot write the linker script for the main thread's TLS block",
+                    f"cannot write the linker script for {what}",
                 ),
             )
 
@@ -532,10 +569,7 @@ pub class ELFArgs {
         }
 
         if o->tls_bounds {
-            var tb = ImageScript::tls_bounds()
-            for *w in tb {
-                argv.push(w->copy())
-            }
+            ELFArgs::tls_bounds(&job, &argv, &msgs)
         }
 
         for const *s in job.undefined {

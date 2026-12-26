@@ -74,6 +74,7 @@ import Codegen::Spell::Spell::{
     vis_pub,
 }
 import Location::SourceRange::SourceRange
+import Sema::Type::PanicSets::panic_fnv64
 import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
@@ -1288,20 +1289,11 @@ extend InterfaceEmitter {
         var u      = builtin_info(BuiltinKind::U32)->cxx.copy()
         var header = self._plan->mode() == PlanMode::Header
         for var i: usize = 0; i < ie->type_ids.size(); ++i {
-            var key  = ie->type_keys[i]
-            var seen = false
-            for var j: usize = 0; j < self.tid_seen.size(); ++j {
-                if self.tid_seen[j] == key {
-                    seen = true
-                    break
-                }
-            }
-
-            if seen {
+            var key = ie->type_keys[i]
+            if !self._first_in_tu(key) {
                 continue
             }
 
-            self.tid_seen.push(key)
             var g = LowerTargets::type_id_guard(key)
             if header {
                 self._cg->out()->directive(self._at(d), "#ifndef " + g)
@@ -1344,9 +1336,8 @@ extend InterfaceEmitter {
     }
 
     /// An instance's deferred f-string holes' names (InstanceEntry::
-    /// fmt_types, LowerTargets::fmt_name), at global scope. Declarations
-    /// only, so another instance or header repeating one is harmless. The
-    /// text is Kairo's (TypeUtil::addr_name); C++ only keys it on the type.
+    /// fmt_types, LowerTargets::fmt_name), at global scope. The text is
+    /// Kairo's (TypeUtil::addr_name); C++ only keys it on the type.
     priv fn _fmt_name_decls(self, d: *Decl?, ie: *InstanceEntry?) {
         if ie == &null || ie->fmt_types.size() == 0 {
             return
@@ -1355,7 +1346,11 @@ extend InterfaceEmitter {
         var byt = builtin_info(BuiltinKind::U8)->cxx.copy()
         var tag = LowerTargets::fmt_name_tag()
         var nst = LowerTargets::fmt_name_str()
-        var out = "template <class T> struct " + tag + "; template <" + byt + "... C> struct " + nst + ";"
+        self._fmt_name_decl(
+            d,
+            "template <class T> struct " + tag + "; template <" + byt + "... C> struct " + nst + ";",
+        )
+
         for var i: usize = 0; i < ie->fmt_types.size(); ++i {
             var *nm = ie->fmt_names.get(i)
             var txt = nst.copy() + "<"
@@ -1368,13 +1363,38 @@ extend InterfaceEmitter {
             }
 
             txt += ">"
-            out += " " + txt + " " + LowerTargets::fmt_name() + "(" + tag + "<" + self._spell->_type(
-                ie->fmt_types[i],
-            ) + ">*, " + txt + "*);"
+            self._fmt_name_decl(
+                d,
+                txt.copy() + " " + LowerTargets::fmt_name() + "(" + tag + "<" + self._spell->_type(
+                    ie->fmt_types[i],
+                ) + ">*, " + txt + "*);",
+            )
+        }
+    }
+
+    /// One of them, once in this C++ TU: clang compares a repeated function
+    /// with everything declared under its name, and the interface PCH holds
+    /// the instances of a whole build. The key is the whole text, since one
+    /// C++ type can have two names and two types can have one.
+    priv fn _fmt_name_decl(self, d: *Decl?, const s: string) {
+        var key = panic_fnv64(s)
+        if !self._first_in_tu(key) {
+            return
         }
 
-        self._cg->out()->spell(self._at(d), out)
+        var at     = self._at(d)
+        var g      = LowerTargets::fmt_name_guard(key)
+        var header = self._plan->mode() == PlanMode::Header
+        if header {
+            self._cg->out()->directive(at, "#ifndef " + g)
+            self._cg->out()->directive(at, "#define " + g)
+        }
+
+        self._cg->out()->spell(at, s)
         self._cg->out()->brk()
+        if header {
+            self._cg->out()->directive(at, "#endif")
+        }
     }
 
     /// The layout Sema predicted for a generic ADT's instance
