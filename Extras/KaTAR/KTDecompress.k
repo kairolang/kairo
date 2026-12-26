@@ -12,9 +12,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-ffi "c++" import "fstream"
-ffi "c++" import "ios"
-ffi "c++" import "string"
+ffi "c++" import "Version.hh" // ktextract_version
 
 import TableEntry::*
 import std::c_char
@@ -26,11 +24,67 @@ import sys::handle
 import sys::os_str::*
 import sys::rand
 
-// The f-string formatter knows Kairo strings, not a C string: given one it
-// prints the type and address. Every path from the command line or the
-// filesystem reaches a message through this.
-fn ctext(p: unsafe *const c_char) -> string {
-    return string(unsafe ((p as unsafe *const u8) as *const u8))
+// A path's bytes as they are, for messages and for joining entry names onto it.
+fn text(path: OsStr) -> string {
+    var bytes: [const u8;] = path.bytes()
+    if bytes.size() == 0 {
+        return ""
+    }
+
+    return string::from_bytes_unchecked(const &bytes[0], bytes.size())
+}
+
+// Fills 'buf' from 'offset' on, or false when the file ends first or cannot be
+// read.
+fn read_exact(h: handle::RawHandle, @inout buf: [u8;], offset: usize) -> bool {
+    try {
+        var done: usize = 0
+        while done < buf.size() {
+            var rest: [u8;] = buf[done..buf.size()]
+            var got:  usize = handle::read_at(h, &rest, (offset + done) as u64)
+            if got == 0 {
+                return false
+            }
+
+            done += got
+        }
+    } catch {
+        return false
+    }
+
+    return true
+}
+
+fn byte_at(h: handle::RawHandle, offset: usize) -> u8? {
+    var one: [u8; 1]
+    var buf: [u8;]   = one[0..1]
+    if !read_exact(h, &buf, offset) {
+        return null
+    }
+
+    return buf[0]
+}
+
+// The decimal line of the trailer or the table at 'pos', which is moved past its
+// newline. Null unless a number and a newline stand before 'end'.
+fn number(h: handle::RawHandle, @inout pos: usize, end: usize) -> usize? {
+    var digits: string = ""
+    // the longest usize has 20 digits
+    while pos < end && digits.size() <= 20 {
+        var c? = byte_at(h, pos)
+        if !c? {
+            break
+        }
+
+        ++pos
+        if c == ('\n' as u8) {
+            return digits.parse<usize>()
+        }
+
+        digits.push(c)
+    }
+
+    return null
 }
 
 // ASCII case-folded compare of the n bytes at start against an upper-case
@@ -210,9 +264,9 @@ fn open_destination(path: OsStr, const shown: string) -> handle::Handle? {
     try {
         return fs::open(path, fs::OpenOptions { read: false, directory: true })
     } catch e: PermissionDenied {
-        io::println(f"Error: cannot open '{shown}': permission denied")
+        io::eprintln(f"Error: cannot open '{shown}': permission denied")
     } catch {
-        io::println(f"Error: cannot create '{shown}'")
+        io::eprintln(f"Error: cannot create '{shown}'")
     }
 
     return null
@@ -292,9 +346,9 @@ fn escape_reason(const root:   string,
 // one, else 'failure'.
 fn report_step(const name: string, const why: string, const failure: string) {
     if why.size() != 0 {
-        io::println(f"Error: refusing unsafe entry '{name}': {why}")
+        io::eprintln(f"Error: refusing unsafe entry '{name}': {why}")
     } else {
-        io::println(failure)
+        io::eprintln(failure)
     }
 }
 
@@ -442,7 +496,7 @@ fn write_file(dir:          handle::RawHandle,
               data:         [const u8;]) -> bool {
     var failure: string = f"Error: cannot create '{target}'"
     if leaf.bytes() == b"." {
-        io::println(failure)
+        io::eprintln(failure)
         return false
     }
 
@@ -480,7 +534,7 @@ fn write_file(dir:          handle::RawHandle,
     } catch { }
 
     if !written && !linked {
-        io::println(f"Error: failed to write data for '{name}'")
+        io::eprintln(f"Error: failed to write data for '{name}'")
     } else {
         report_step(
             name,
@@ -492,106 +546,100 @@ fn write_file(dir:          handle::RawHandle,
     return false
 }
 
+priv eval USAGE: string = "usage: ktextract <archive_file> <output_folder>\n"
+    "       ktextract --help | --version\n"
+    "exit: 0 ok, 1 error"
+
 pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
+    if argc == 2 {
+        var flag: [const u8;] = (args::get(1) ?? OsStr::of("")).bytes()
+        if flag == b"--help" || flag == b"-h" {
+            io::println(USAGE)
+            return 0
+        }
+
+        if flag == b"--version" {
+            var version: unsafe *const u8 = unsafe (ktextract_version() as unsafe *const u8)
+            io::println(string(unsafe (version as *const u8)))
+            return 0
+        }
+    }
+
     if argc != 3 {
-        io::println("Usage: ktextract <archive_file> <output_folder>")
+        io::eprintln(USAGE)
         return 1
     }
 
-    var archive_path = argv[1]
-    var output_root  = argv[2]
+    // sys::args has the paths as given, on Windows too
+    var archive_path: OsStr  = args::get(1) ?? OsStr::of("")
+    var output_path:  OsStr  = args::get(2) ?? OsStr::of("")
+    var shown:        string = text(archive_path)
 
-    // only a regular file has a size: a directory opens as a stream too, and a
-    // pipe would block the open
-    var info: fs::Metadata? = try fs::metadata(args::get(1) ?? OsStr::of(""), true) catch => null
+    // only a regular file has a size: a directory opens too, and a pipe would
+    // block the open
+    var info: fs::Metadata? = try fs::metadata(archive_path, true) catch => null
 
-    var f:         cxx::std::ifstream
-    var file_size: usize              = 0
+    var opened:    handle::Handle? = null
+    var file_size: usize           = 0
     if info != null && info.file_type == fs::FileType::File {
-        f.open(archive_path, cxx::std::ios::binary)
         file_size = info.size as usize
+        try {
+            opened = fs::open(archive_path, fs::OpenOptions { read: true })
+        } catch { }
     }
 
-    if !f.is_open() {
-        io::println(f"Error: cannot open '{ctext(archive_path)}'")
+    if opened == null {
+        io::eprintln(f"Error: cannot open '{shown}'")
         return 1
     }
 
-    // Scan backwards for the third newline to find the trailer start.
-    var newline_count: i32 = 0
-    var trailer_start: i64 = (file_size as i64) - 1
+    var archive: handle::RawHandle = opened.raw()
 
-    while trailer_start >= 0 {
-        f.seekg(cxx::std::streampos(trailer_start))
-        var ch: u8 = (f.get() as u8)
-        if ch == ('\n' as u8) {
-            newline_count += 1
-            if newline_count == 3 {
+    // The trailer is the last two lines, so it starts after the third newline
+    // from the end, or at the start of an archive of no files. Its two numbers
+    // take under 64 bytes.
+    var trailer_start: usize = 0
+    var newlines:      i32   = 0
+    for var i: usize = file_size; i > 0 && file_size - i < 64; --i {
+        if (byte_at(archive, i - 1) ?? (0 as u8)) == ('\n' as u8) {
+            newlines += 1
+            if newlines == 3 {
+                trailer_start = i
                 break
             }
         }
-
-        trailer_start -= 1
     }
 
-    // Fewer than three newlines: no table or data precedes the trailer, which
-    // only an archive of no files looks like.
-    var bare_trailer: bool = newline_count < 3
-
-    f.seekg(cxx::std::streampos(trailer_start + 1))
-
-    var entry_count_str: cxx::std::string
-    cxx::std::getline(&f, &entry_count_str)
-    var entry_count_n? = ctext(entry_count_str.c_str()).parse<usize>()
-    if !entry_count_n? {
-        io::println("Error: malformed archive trailer")
+    var pos:            usize  = trailer_start
+    var entry_count_n:  usize? = number(archive, &pos, file_size)
+    var table_offset_n: usize? = number(archive, &pos, file_size)
+    if entry_count_n == null || table_offset_n == null || pos != file_size {
+        io::eprintln("Error: malformed archive trailer")
         return 1
     }
 
-    var entry_count: usize = entry_count_n
+    var entry_count:  usize = entry_count_n
+    var table_offset: usize = table_offset_n
 
     // A table entry takes several bytes, so a count past the file's size is
     // forged. The table grows as entries parse, never sized from the count.
-    if entry_count > file_size {
-        io::println("Error: malformed archive trailer")
+    if entry_count > file_size || table_offset > trailer_start {
+        io::eprintln("Error: malformed archive trailer")
         return 1
     }
-
-    var table_offset_str: cxx::std::string
-    cxx::std::getline(&f, &table_offset_str)
-    var table_offset_n? = ctext(table_offset_str.c_str()).parse<usize>()
-    if !table_offset_n? {
-        io::println("Error: malformed archive trailer")
-        return 1
-    }
-
-    var table_offset: usize = table_offset_n
-
-    if bare_trailer && (entry_count != 0 || table_offset != 0) {
-        io::println("Error: malformed archive trailer")
-        return 1
-    }
-
-    f.seekg(cxx::std::streampos(table_offset as i64))
 
     var table: [TableEntry]
+    pos = table_offset
 
-    for var i : usize = 0; i < (entry_count as usize); i += 1 {
-        var namelen_str: cxx::std::string
-        cxx::std::getline(&f, &namelen_str)
-        var namelen_n? = ctext(namelen_str.c_str()).parse<usize>()
-        if !namelen_n? {
-            io::println("Error: malformed archive table")
+    for var i: usize = 0; i < entry_count; i += 1 {
+        var namelen_n: usize? = number(archive, &pos, trailer_start)
+        // A forged length must not size the buffer.
+        if namelen_n == null || namelen_n > trailer_start - pos {
+            io::eprintln("Error: malformed archive table")
             return 1
         }
 
         var namelen: usize = namelen_n
-
-        // A forged length must not size the buffer.
-        if namelen > file_size {
-            io::println("Error: malformed archive table")
-            return 1
-        }
 
         // Names are archive bytes, not necessarily UTF-8; the checks below
         // refuse the unsafe ones, so the string only has to hold them.
@@ -599,43 +647,42 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
         name_bytes.resize(namelen)
         var name: string
         if namelen > 0 {
-            f.read(unsafe (&name_bytes[0] as unsafe *c_char), namelen as isize)
+            var into: [u8;] = name_bytes[0..namelen]
+            if !read_exact(archive, &into, pos) {
+                io::eprintln("Error: malformed archive table")
+                return 1
+            }
 
             name = string::from_bytes_unchecked(const &name_bytes[0], namelen)
+            pos += namelen
         }
 
-        var offset_str: cxx::std::string
-        cxx::std::getline(&f, &offset_str)
-        var offset_n? = ctext(offset_str.c_str()).parse<usize>()
-        if !offset_n? {
-            io::println("Error: malformed archive table")
+        var offset_n: usize? = number(archive, &pos, trailer_start)
+        var length_n: usize? = number(archive, &pos, trailer_start)
+        if offset_n == null || length_n == null {
+            io::eprintln("Error: malformed archive table")
             return 1
         }
-
-        var offset: usize = offset_n
-
-        var length_str: cxx::std::string
-        cxx::std::getline(&f, &length_str)
-        var length_n? = ctext(length_str.c_str()).parse<usize>()
-        if !length_n? {
-            io::println("Error: malformed archive table")
-            return 1
-        }
-
-        var length: usize = length_n
 
         table.push(
-            TableEntry { filename: name, offset: offset, length: length },
+            TableEntry { filename: name, offset: offset_n, length: length_n },
         )
+    }
+
+    // The table ends where the trailer starts.
+    if pos != trailer_start {
+        io::eprintln("Error: malformed archive table")
+        return 1
     }
 
     // Validate every name before touching the disk so a hostile archive is
     // refused whole instead of leaving its earlier entries half-extracted.
     // Same stop-at-first-error convention as the rest of this tool.
+    var next: usize = 0
     for entry in table {
         var why = unsafe_name_reason(entry.filename)
         if why.size() != 0 {
-            io::println(
+            io::eprintln(
                 f"Error: refusing unsafe entry '{entry.filename}': {why}",
             )
 
@@ -645,20 +692,33 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
         // A forged table can point past the data section; resize() below
         // would then allocate whatever length the archive claims.
         if entry.offset > file_size || entry.length > file_size - entry.offset {
-            io::println(
+            io::eprintln(
                 f"Error: entry '{entry.filename}' lies outside the archive",
             )
 
             return 1
         }
+
+        // The data section holds each file in table order, one newline after
+        // each, so a wrong offset or length shows here.
+        if entry.offset != next || next >= table_offset || entry.length >= table_offset - next {
+            io::eprintln(
+                f"Error: entry '{entry.filename}' does not match the data",
+            )
+
+            return 1
+        }
+
+        next += entry.length + 1
     }
 
-    // argv is in the ANSI code page on Windows; sys::args has the path as given
-    var root: string = ctext(output_root)
-    var top: handle::Handle? = open_destination(
-        args::get(2) ?? OsStr::of(""),
-        root,
-    )
+    if next != table_offset {
+        io::eprintln("Error: malformed archive table")
+        return 1
+    }
+
+    var root: string          = text(output_path)
+    var top:  handle::Handle? = open_destination(output_path, root)
 
     if top == null {
         return 1
@@ -696,14 +756,9 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
         var contents: [u8]
         contents.resize(entry.length)
 
-        f.seekg(cxx::std::streampos(entry.offset as i64))
-        if entry.length > 0
-            && !f.read(
-                unsafe (&contents[0] as unsafe *c_char),
-                entry.length as isize,
-            ) {
-            io::println(f"Error: failed to read data for '{entry.filename}'")
-
+        var into: [u8;] = contents[0..contents.size()]
+        if !read_exact(archive, &into, entry.offset) {
+            io::eprintln(f"Error: failed to read data for '{entry.filename}'")
             return 1
         }
 
@@ -721,6 +776,6 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
         io::println(f"  extracted: {entry.filename} ({entry.length} bytes) ")
     }
 
-    io::println(f"{entry_count} files written to {ctext(output_root)}.")
+    io::println(f"{entry_count} files written to {root}.")
     return 0
 }
