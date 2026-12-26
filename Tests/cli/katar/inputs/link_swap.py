@@ -34,7 +34,7 @@ def attempt(tool, shape):
     os.makedirs("outside")
     with open("outside/victim", "w") as f:
         f.write("orig")
-    p = subprocess.Popen([tool, "a.ktar", "dest"], stdout=subprocess.PIPE, text=True)
+    p = subprocess.Popen([tool, "a.ktar", "dest"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     while not os.path.isdir("dest/d") and p.poll() is None:
         pass
     time.sleep(DELAY)

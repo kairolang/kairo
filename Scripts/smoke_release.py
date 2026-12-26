@@ -175,6 +175,11 @@ def main() -> int:
             return subprocess.CompletedProcess(cmd, 127, "", f"{cmd[0]}: {e}")
 
     def ktextract_version():
+        # releases before 0.3.5 ship no ktextract, and their archives are smoked all the same
+        older = bool(ver) and tuple(map(int, re.findall(r"\d+", ver)[:3])) < (0, 3, 5)
+        if older and not (tree / "bin" / f"ktextract{exe}").is_file():
+            skip("ktextract --version", "the tree has no bin/ktextract")
+            return
         r = run(["ktextract", "--version"])
         case("ktextract --version", r.returncode == 0 and (not ver or r.stdout.strip() == f"ktextract-{ver}"), r)
 

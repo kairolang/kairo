@@ -42,7 +42,7 @@ def run_case(tool, work, label, entries, setup=None):
     with open(arc, "wb") as f:
         f.write(build_archive(entries(case) if callable(entries) else entries))
     before = tree(case)
-    p = subprocess.run([tool, arc, dest], capture_output=True, text=True)
+    p = subprocess.run([tool, arc, dest], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     after = tree(case)
     created = [x for x in after if x not in before]
     problems = []
@@ -101,7 +101,7 @@ def main():
     arc = os.path.join(case, "a.ktar")
     with open(arc, "wb") as f:
         f.write(build_archive([(b"dir/sub/f.txt", b"hello"), (b"top.txt", b"x")]))
-    p = subprocess.run([tool, arc, os.path.join(case, "dest")], capture_output=True, text=True)
+    p = subprocess.run([tool, arc, os.path.join(case, "dest")], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     got = open(os.path.join(case, "dest", "dir", "sub", "f.txt"), "rb").read() if p.returncode == 0 else None
     print("PASS benign" if got == b"hello" else "FAIL benign: rc=%d %s" % (p.returncode, p.stdout))
     return 0

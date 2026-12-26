@@ -74,7 +74,9 @@ def main():
 
     if not folds:
         odd = b"\xc2\x9b|\xe2\x80\xae|\xe2\x81\xa6|\xff|\xe2\x80|k\\z|\xc3\xa9"
+        odd += b"|\xe2\x80\x8e|\xe2\x80\x8f|\xd8\x9c|\xe2\x80\xa8|\xe2\x80\xa9|\xe2\x80\x8b|\xef\xbb\xbf"
         seen = b"\\xc2\\x9b|\\xe2\\x80\\xae|\\xe2\\x81\\xa6|\\xff|\\xe2\\x80|k\\z|\xc3\xa9"
+        seen += b"|\\xe2\\x80\\x8e|\\xe2\\x80\\x8f|\\xd8\\x9c|\\xe2\\x80\\xa8|\\xe2\\x80\\xa9|\\xe2\\x80\\x8b|\\xef\\xbb\\xbf"
         p, out, dest = run("hidden_characters", archive([(odd, b"x")]))
         report("hidden_characters", p.returncode == 0 and b"extracted: " + seen + b" (" in p.stdout
                and os.listdir(os.fsencode(dest)) == [odd], p)

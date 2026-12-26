@@ -12,7 +12,7 @@ fn main() -> i32 { return 0 }
 // RUN: %kairo %S/../../../Extras/KaTAR/KTCompress.k -I %S/../../../Extras/KaTAR -o %t.d/ktcompress
 // RUN: %kairo %S/../../../Extras/KaTAR/KTDecompress.k -I %S/../../../Extras/KaTAR -o %t.d/ktextract
 // RUN: %t.d/ktcompress %t.d/in %t.d/a.ktar
-// RUN: { %t.d/ktextract %t.d/a.ktar %t.d/p/dest; echo "exit $?"; \
+// RUN: { %t.d/ktextract %t.d/a.ktar %t.d/p/dest 2>&1; echo "exit $?"; \
 // RUN:   chmod 0755 %t.d/p; ls -A %t.d/p/dest; echo end; } | %FileCheck %s
 // CHECK: Error: cannot open '{{.*}}dest': permission denied
 // CHECK-NEXT: exit 1

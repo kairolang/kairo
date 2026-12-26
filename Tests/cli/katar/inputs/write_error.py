@@ -34,7 +34,7 @@ def main():
             os.makedirs(dest)
             with open(os.path.join(dest, "big"), "w") as f:
                 f.write(old)
-        p = subprocess.run([tool, arc, dest], capture_output=True, text=True, preexec_fn=limit)
+        p = subprocess.run([tool, arc, dest], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, preexec_fn=limit)
         print("exit %d" % p.returncode)
         sys.stdout.write(p.stdout)
         left = sorted(os.listdir(dest))

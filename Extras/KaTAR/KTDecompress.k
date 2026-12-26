@@ -77,13 +77,19 @@ fn number(bytes: [const u8;], @inout pos: usize) -> usize? {
     return null
 }
 
-// Whether a code point drives the terminal or reorders the text around it: the
-// C0 and C1 controls, DEL and the direction embeddings, overrides and isolates.
+// Whether a code point drives the terminal, reorders the text around it or does
+// not show: the C0 and C1 controls, DEL, the direction marks, embeddings,
+// overrides and isolates, the zero width space and no-break space, and the line
+// and paragraph separators.
 fn is_hidden(cp: u32) -> bool {
     return cp < 0x20
         || (cp >= 0x7f && cp <= 0x9f)
-        || (cp >= 0x202a && cp <= 0x202e)
+        || cp == 0x061c
+        || (cp >= 0x200e && cp <= 0x200f)
+        || (cp >= 0x2028 && cp <= 0x202e)
         || (cp >= 0x2066 && cp <= 0x2069)
+        || cp == 0x200b
+        || cp == 0xfeff
 }
 
 // Entry names are the archive author's: one could drive the terminal, fake a

@@ -89,7 +89,7 @@ jobs:
           retention-days: 3
 
   # One job per tool: the tools build independently, and on a 4-core runner
-  # the seven one after another took 30-90 min. The kairo job's output is the
+  # six of them one after another took 30-90 min. The kairo job's output is the
   # staged tree (clang, lld, Lib, sysroot, the test tools); the others add
   # their binary to it.
   build:

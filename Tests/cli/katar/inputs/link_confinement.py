@@ -43,7 +43,7 @@ def link(target, path):
 def run(tool, case, entries, preexec=None):
     with open("a.ktar", "wb") as f:
         f.write(build_archive(entries))
-    return subprocess.run([tool, "a.ktar", "dest"], capture_output=True, text=True, preexec_fn=preexec)
+    return subprocess.run([tool, "a.ktar", "dest"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, preexec_fn=preexec)
 
 
 def few_handles():
