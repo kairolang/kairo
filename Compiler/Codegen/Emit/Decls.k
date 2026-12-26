@@ -482,7 +482,15 @@ extend EmitIR {
             return
         }
 
+        // Only in the function's own TU: an `inline` body is written into
+        // every TU that imports it, and the C symbol must be defined once.
+        var own      = Speller::tu_of(n) == self._cg->tu
+        var c_symbol = ext == &null && own && self._spell.c_carried(n)
         if self._in_pch(n) {
+            if c_symbol {
+                self._c_symbol_def(n, Speller::at(n))
+            }
+
             return
         }
 
@@ -518,7 +526,7 @@ extend EmitIR {
         // Spelled on the definition too, not left to the interface's
         // declaration: the definition alone must say what symbol it is.
         if ext == &null {
-            head += Speller::c_linkage(n)
+            head += self._spell.own_linkage(n)
         }
 
         // As the interface's declaration (a definition with no earlier
@@ -531,9 +539,6 @@ extend EmitIR {
         // `@export`: an `ffi "c"` function exported under its own name is
         // that symbol already, so the attributes go on it; any other gets a
         // forwarding definition after it (_export_def).
-        // Only in the function's own TU: an `inline` body is written into
-        // every TU that imports it, and the C symbol must be defined once.
-        var own = Speller::tu_of(n) == self._cg->tu
         var xname = if (ext == &null && own) => (AttrFacts::export_name(n)) else => ""
         var x_self = !xname.is_empty()
             && Speller::c_linkage(n).size() > 0
@@ -595,6 +600,56 @@ extend EmitIR {
         if !xname.is_empty() && !x_self {
             self._export_def(n, xname, at)
         }
+
+        if c_symbol {
+            self._c_symbol_def(n, at)
+        }
+    }
+
+    /// The C symbol of `n`, a carried `ffi "c"` function (Speller::
+    /// c_carried) with a body: it takes and returns the records as C does
+    /// and calls `n`. In the namespace the interface declares it in.
+    priv fn _c_symbol_def(self, n: *FunctionDecl, at: SourceRange) {
+        var wrap = self._open_ns(n, at)
+        var rc   = self._spell.c_result_carrier(n)
+        var s = "namespace " + LowerTargets::c_ns() + " { " + Speller::c_linkage(
+            n,
+        )
+
+        s += if (n->is_noreturn) => ("[[noreturn]] ") else => ""
+        s += self._spell.fn_attrs(n)
+        s += if (rc.size() > 0) => (rc) else => self._spell.declared_return(n)
+        s += " " + self._spell.decl_leaf(n) + "(" + self._params_text(
+            n,
+            &null,
+            true,
+        ) + ")"
+        s += if (n->no_unwind) => (" noexcept ") else => " "
+        s += self._spell.c_forward(n, self._spell.ns_qual(n), false) + " }"
+        self._cg->out()->spell(at, s)
+        self._close_ns(n->range, wrap)
+        self._cg->out()->brk()
+    }
+
+    /// `n`'s parameters by name, as arguments.
+    priv fn _param_args(self, n: *FunctionDecl) -> string {
+        var args  = ""
+        var first = true
+        for var i: usize = 0; i < n->params.size(); ++i {
+            var *p = n->params[i]
+            if is_null_addr(p) || p->is_self {
+                continue
+            }
+
+            if !first {
+                args += ", "
+            }
+
+            first = false
+            args += self._spell.param_name(p, Speller::fid_of(n))
+        }
+
+        return args
     }
 
     /// `f`'s body. A definition of a C function a header declares with no
@@ -643,30 +698,7 @@ extend EmitIR {
     /// the file's `main` takes and calls it, `::ns::main`, which is an
     /// ordinary function of its module. A `main` with no result returns 0.
     priv fn _entry_thunk(self, n: *FunctionDecl, at: SourceRange) {
-        var ns   = self._spell.ns_segments(n)
-        var qual = "::"
-        if ns.size() > 0 {
-            qual += self._spell.ns_join(ns) + "::"
-        }
-
-        qual += self._spell.leaf(n)
-        var args  = ""
-        var first = true
-        for var i: usize = 0; i < n->params.size(); ++i {
-            var *p = n->params[i]
-            if is_null_addr(p) || p->is_self {
-                continue
-            }
-
-            if !first {
-                args += ", "
-            }
-
-            first = false
-            args += self._spell.param_name(p, Speller::fid_of(n))
-        }
-
-        var call = qual + "(" + args + ")"
+        var call = self._spell.ns_qual(n) + "(" + self._param_args(n) + ")"
         var body = "return static_cast<int>(" + call + ");"
         if self._spell.declared_return(n) == "void" {
             body = call + "; return 0;"
@@ -691,28 +723,7 @@ extend EmitIR {
     /// linkage. AttributeCheck admits only C parameter and return types,
     /// passed by value, so the parameters forward as they are.
     priv fn _export_def(self, n: *FunctionDecl, const xname: string, at: SourceRange) {
-        var ns   = self._spell.ns_segments(n)
-        var qual = "::"
-        if ns.size() > 0 {
-            qual += self._spell.ns_join(ns) + "::"
-        }
-
-        qual += self._spell.leaf(n)
-        var args  = ""
-        var first = true
-        for var i: usize = 0; i < n->params.size(); ++i {
-            var *p = n->params[i]
-            if is_null_addr(p) || p->is_self {
-                continue
-            }
-
-            if !first {
-                args += ", "
-            }
-
-            first = false
-            args += self._spell.param_name(p, Speller::fid_of(n))
-        }
+        var call = self._spell.ns_qual(n) + "(" + self._param_args(n) + ")"
 
         // An out-of-memory handler is one C function, `bool (size, align)`,
         // whichever of its two results the user's has: one that never
@@ -731,7 +742,7 @@ extend EmitIR {
         // one, a header's) has none, and the two must agree.
         s += self._params_text(n, &null) + ") { "
         s += if (n->is_noreturn) => ("") else => "return "
-        s += qual + "(" + args + "); } }"
+        s += call + "; } }"
         self._cg->out()->spell(at, s)
         self._cg->out()->brk()
     }
@@ -1288,7 +1299,10 @@ extend EmitIR {
 
     /// Parameter text for a DEFINITION: names always, `self` only for an
     /// extension member (as the receiver pointer).
-    prot fn _params_text(self, f: *FunctionDecl, ext: *ExtensionDecl?) -> string {
+    prot fn _params_text(self,
+                         f:        *FunctionDecl,
+                         ext:      *ExtensionDecl?,
+                         c_symbol: bool = false) -> string {
         var s     = ""
         var first = true
         for var i: usize = 0; i < f->params.size(); ++i {
@@ -1320,6 +1334,16 @@ extend EmitIR {
             }
 
             first = false
+            var carrier = if c_symbol => (self._spell.c_param_carrier(f, p)) else => ""
+            if carrier.size() > 0 {
+                s += carrier + " " + self._spell.param_name(
+                    p,
+                    Speller::fid_of(f),
+                )
+
+                continue
+            }
+
             s += self._spell.param_decl(
                 p,
                 self._spell.param_name(p, Speller::fid_of(f)),

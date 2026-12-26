@@ -73,6 +73,7 @@ import Interop::Clang::ClangInstance::parse_llvm_args
 import Interop::Clang::HostInclude::{
     HostIncludeCallbacks,
     HostIncludeCheck,
+    kairo_include_buffer,
 }
 import Optimize::DebugContext::DebugPassContext
 import Optimize::EagerBind::eager_bind
@@ -372,7 +373,7 @@ pub class KairoIncludeHook {
         text += "#include \"" + path + "\"\n"
         var buf = llvm::MemoryBuffer::getMemBufferCopy(
             kairo::sref(text),
-            llvm::Twine(kairo::sref(r"<kairo-include>")),
+            llvm::Twine(kairo_include_buffer()),
         )
 
         var at = csm->getIncludeLoc(fid)
@@ -405,7 +406,7 @@ pub class KairoIncludeHook {
         var *csm  = &self._ci->getSourceManager()
         var buf = llvm::MemoryBuffer::getMemBufferCopy(
             kairo::sref(text),
-            llvm::Twine(kairo::sref(r"<kairo-include>")),
+            llvm::Twine(kairo_include_buffer()),
         )
 
         var sfid = csm->createFileID(

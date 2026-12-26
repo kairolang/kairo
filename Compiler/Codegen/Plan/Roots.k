@@ -22,7 +22,10 @@ ffi "c++" import "llvm/ADT/SmallVector.h"
 import AST::Context::DeclContext::DeclContext
 import AST::DeclFacts
 import AST::Kind::TypeKind::TypeKind
-import AST::LangItems::LowerTargets
+import AST::LangItems::{
+    LowerTargets,
+    WellKnownType,
+}
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -84,6 +87,15 @@ extend EmitPlan {
 
             self._collect_own_decl(d)
         }
+    }
+
+    /// `d` is the class whose methods an `atomic T` has. The checks read them
+    /// there and no call names them in C++. As a root, or walked for its uses,
+    /// it would give its file an object whose key moves with the files the
+    /// program imports.
+    fn _declares_atomic_methods(self, d: *Decl) -> bool {
+        var *methods? = unwrap!(self._cg->tu)->global_scope->well_known()->get(WellKnownType::Atomic)
+        return methods != &null && Speller::rep(d) == Speller::rep(methods)
     }
 
     priv fn _collect_own_decl(self, d: *Decl) {
@@ -153,6 +165,10 @@ extend EmitPlan {
         }
 
         if !self._plannable(d) {
+            return
+        }
+
+        if self._declares_atomic_methods(d) {
             return
         }
 

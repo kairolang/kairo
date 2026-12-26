@@ -71,23 +71,10 @@ extend EmitPlan {
         return self.adt_record(self.defining_decl(d))
     }
 
-    /// The rep of the decl that defines `d`: for an implicit instance, the
-    /// partial specialization the registry selected for it, else its
-    /// pattern (`Store<*i32>` has the partial's fields, not T's); `d`'s rep
-    /// otherwise. An instance has no plan entry of its own, so whatever
-    /// must follow its definition follows this decl's.
+    /// Speller::defining_decl. An instance has no plan entry of its own, so
+    /// whatever must follow its definition follows this decl's.
     fn defining_decl(self, d: *Decl?) -> *Decl? {
-        var *r? = Speller::rep(d)
-        if r == &null || !DeclFacts::decl_is_instance(r) {
-            return r
-        }
-
-        var *e? = unwrap!(self._cg->instances)->entry_of(r)
-        if e != &null && e->pattern != &null {
-            return Speller::rep(e->pattern)
-        }
-
-        return Speller::rep(DeclFacts::decl_pattern(r))
+        return self._spell.defining_decl(d)
     }
 
     /// The extension scope a record-targeted extension belongs to, keyed by
@@ -105,20 +92,12 @@ extend EmitPlan {
         return self.adt_record(Speller::rep(DeclFacts::decl_pattern(r)))
     }
 
-    /// THE redirect from an ADT enum to the record it is written as
-    /// (EnumDecl::adt_layout). Every walk that reads a record's members comes
+    /// Speller::adt_record. Every walk that reads a record's members comes
     /// through here (layout_decl, _expand_type, _needs_complete,
     /// _param_by_value_walk), so no two of them can disagree about whether an
-    /// ADT is its variants or its record. A plain enum, every other decl, and an
-    /// ADT whose record was never built (sema stopped before the lowerings) are
-    /// themselves.
+    /// ADT is its variants or its record.
     fn adt_record(self, d: *Decl?) -> *Decl? {
-        var *en? = dyn_cast_if_present<Declarations::EnumDecl>(d)
-        if en == &null || !en->is_adt || en->adt_layout == &null {
-            return d
-        }
-
-        return en->adt_layout
+        return Speller::adt_record(d)
     }
 
     /// The anonymous union that field `f` (`is_anonymous_union`) declares. One

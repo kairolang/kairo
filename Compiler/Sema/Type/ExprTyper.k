@@ -173,7 +173,6 @@ import AST::Node::Types::{
     FixedArrayType,
     FunctionPointerType,
     NullableType,
-    OpaqueFFIType,
 }
 import AST::OperatorFacts::OperatorFacts
 import AST::ParamMode::ParamMode
@@ -193,8 +192,8 @@ import Sema::Check::CaptureAnalysis::{
     script_top_var,
 }
 import Sema::Check::ClassLifecycle::{
-    LifecycleTri,
-    lifecycle_of,
+    CValueAt,
+    no_c_value_form,
 }
 import Sema::Check::EffectPropagation::{
     canonical_set,
@@ -3114,18 +3113,7 @@ pub class ExprTyper
     /// dependent type has no answer before its instance.
     fn reject_c_vararg_value(self, e: *Expr, ty: *Type?, at: SourceRange) -> bool {
         var *t? = canon_unqual(self.tu.as_value(ty))
-        if t == &null || t->is_dependent() || t->is_instantiation_dependent() {
-            return false
-        }
-
-        // the facts of a type kept as C++ text are a guess on the safe side,
-        // so the backend judges it
-        if isa<OpaqueFFIType>(t) {
-            return false
-        }
-
-        var f = lifecycle_of(self.sc)->facts_of_type(t)
-        if f.trivially_copyable != LifecycleTri::No && f.trivial_dtor != LifecycleTri::No {
+        if !no_c_value_form(self.sc, t, CValueAt::Tail) {
             return false
         }
 

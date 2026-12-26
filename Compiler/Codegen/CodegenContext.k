@@ -104,6 +104,9 @@ pub class EmitOptions {
     /// The C++ is compiled for the Microsoft C++ ABI (an `msvc`
     /// environment, with or without a version after it).
     pub var msvc: bool = false
+    /// msvc, on an Arm target: C passes a struct of one to four floats in
+    /// floating-point registers (Speller::c_carrier).
+    pub var c_float_regs: bool = false
     /// The objects are linked into an executable here (no --shared, no -c):
     /// every Kairo TU lands in it, so a user `thread` global's offset from
     /// the thread pointer is a link-time constant (Speller::tls_model).
@@ -230,7 +233,10 @@ pub class CodegenContext {
         if !is_null_addr(ctx->ci) {
             self.opts.warn_unproven_shift = ctx->ci->diag.wshift_count_unproven
             self.opts.target_triple = ctx->ci->target.effective_triple.copy()
-            self.opts.msvc = ctx->ci->target.ms_abi()
+            self.opts.msvc          = ctx->ci->target.ms_abi()
+            self.opts.c_float_regs = self.opts.msvc
+                && ctx->ci->target.resolved
+                && !ctx->ci->target.is_x86
             self.opts.exe_link = !ctx->ci->linker.shared && !ctx->ci->linker.compile_only
             self.opts.elf = ctx->ci->target.object_format_kind == ObjectFormat::Elf
             self.opts.wasm = ctx->ci->target.object_format_kind == ObjectFormat::Wasm

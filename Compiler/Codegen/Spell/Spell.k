@@ -18,6 +18,7 @@
 ///       Types.k             types, values, signatures, dependent names
 ///       Constraints.k       witnesses, requires clauses, asserts, heads
 ///       Records.k           specializations and record spellings
+///       CPass.k             how a record crosses a C call
 ///
 ///   \par Everything is derived, nothing is stored per use
 ///     A decl's namespace is its semantic DeclContext chain: `module X`
@@ -54,6 +55,7 @@ import AST::Node::Base::{
 import AST::Node::Declarations
 import Codegen::CodegenContext::CodegenContext
 import Codegen::CodegenICE::codegen_ice
+pub import Codegen::Spell::CPass
 pub import Codegen::Spell::Constraints
 pub import Codegen::Spell::Facts
 pub import Codegen::Spell::Operators

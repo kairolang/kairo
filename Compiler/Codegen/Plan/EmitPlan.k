@@ -489,6 +489,12 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// must define `::__kairo_fn` (InterfaceEmitter::_fn_value_helper).
     /// Only then, so a TU that names none keeps its text.
     pub var needs_fn_value: bool = false
+    /// A signature C shares names a record's carrier (Speller::c_carrier),
+    /// so the preamble defines the carriers.
+    pub var needs_c_pass: bool = false
+    /// One names a record only an instance knows, so each record's answer is
+    /// written too (LowerTargets::c_trait).
+    pub var needs_c_trait: bool = false
     /// A body holds a `try`'s raw-storage slot (PanicLowering) with no Panic
     /// result in sight: a `try` with only C++ exception arms whose value is
     /// put in a slot. The preamble must define `::__kairo_raw`, which it
@@ -1133,6 +1139,14 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
         }
     }
 
+    fn traverse_class_decl(self, n: *Declarations::ClassDecl) -> *Declarations::ClassDecl {
+        if self._declares_atomic_methods(n) {
+            return n
+        }
+
+        return RecursiveASTVisitor<EmitPlan>::traverse_class_decl(self, n)
+    }
+
     /// An instance that only an arm of a field's choice names, and that no
     /// instance takes, was never checked: _admit_instance gives it no line.
     fn traverse_if_expr(self, n: *IfExpr) -> *IfExpr {
@@ -1266,6 +1280,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
 
         if e->type_ != &null {
             self._admit_type(e->type_, PlanNeed::Complete)
+            self._admit_c_pointer(unwrap!(e->type_))
         }
 
         // A pointer to a class with bases converts to a base pointer at any

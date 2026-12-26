@@ -94,7 +94,8 @@ pub class IncludedDecls {
     /// FunctionDecl: two modules that use one builtin template carry its
     /// members' bodies both.
     priv var _bodies: llvm::DenseSet<u64>
-    /// #include lines already entered (system headers, ffi header sets).
+    /// The headers already entered: a system header by its #include line, an
+    /// ffi import by its linkage and the file it named.
     priv var _lines: [string]
     /// Whether the host TU has its ABI number record (EmitIR::abi_host_number).
     priv var _abi_number: bool = false
@@ -142,7 +143,7 @@ pub class IncludedDecls {
         return (node as u64) | (e->tier as u8 as u64)
     }
 
-    /// True the first time directive line `l` is offered.
+    /// True the first time `l`, a key of _lines, is offered.
     fn admit_line(self, const l: string) -> bool {
         for var i: usize = 0; i < self._lines.size(); ++i {
             if self._lines[i] == l {
@@ -289,33 +290,6 @@ priv fn _add_set(tu: *TranslationUnit?, @inout sets: [unsafe *HeaderSet]) {
     sets.push(hs)
 }
 
-/// `hs`'s direct includes as lines, as a Kairo TU gets a set it cannot
-/// take as its PCH (CodegenBackend::run): by resolved path, the `ffi "c"`
-/// ones inside extern "C".
-priv fn _set_lines(hs: unsafe *HeaderSet, seen: *IncludedDecls, @inout lines: [string]) {
-    for var e: usize = 0; e < hs->includes.size(); ++e {
-        if hs->includes[e].from_path.size() != 0 { // direct includes; the rest follow.
-            continue
-        }
-
-        var l = ""
-        if hs->includes[e].c_linkage {
-            l += "extern \"C\" {\n"
-        }
-
-        l += "#include \""
-        l += hs->includes[e].to_path
-        l += "\""
-        if hs->includes[e].c_linkage {
-            l += "\n}"
-        }
-
-        if seen->admit_line(l) {
-            lines.push(l)
-        }
-    }
-}
-
 /// The tokens a C++ TU gets for `#include "foo.k"`
 /// (Interop/Clang/KairoInclude.k): foo.k's interface, an Include plan:
 /// its pub declarations and what they reach, own and foreign,
@@ -366,8 +340,8 @@ pub class IncludeEmitter {
     ///   for a directive): the system headers
     ///   (TokenSink::system_header), then the ffi header set of
     ///   every module a declaration or body here comes from,
-    ///   by the paths phase A resolved them to. Each once per
-    ///   host TU.
+    ///   as a Kairo TU replays it (HeaderSet::replay_include). Each
+    ///   once per host TU.
     /// - `seen`: what the host TU's earlier includes emitted; left out
     ///   here, and this include's entries added.
     /// - `program`: the interface PCH's stream (InterfacePCH) instead of a
@@ -563,7 +537,15 @@ pub class IncludeEmitter {
             }
 
             for var i: usize = 0; i < sets.size(); ++i {
-                _set_lines(sets[i], seen, &*lines)
+                for *e in sets[i]->includes {
+                    // By the file, not the text: one .k can name by path
+                    // what another finds by name, and a header without a
+                    // guard must not be entered twice.
+                    if e->from_path.size() == 0
+                        && seen->admit_line(f"{e->c_linkage} {e->to_path}") {
+                        lines->push(sets[i]->replay_include(e))
+                    }
+                }
             }
         }
 

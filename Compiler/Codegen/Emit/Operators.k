@@ -901,6 +901,10 @@ extend EmitIR {
             return
         }
 
+        if self._entry_compare(n) {
+            return
+        }
+
         self._cg->out()->spell(n->range, "(")
         self._operand(n->lhs, n->rhs, n->cmp_type)
         self._cg->out()->create(n->op_token)

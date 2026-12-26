@@ -191,6 +191,7 @@ pub struct HeaderFile {
 pub struct IncludeEdge {
     pub var from_path: string ///< "" for the injected main (a direct import).
     pub var to_path:   string
+    pub var spelled:   string ///< a direct import's name as the include writes it, else "".
     pub var c_linkage: bool   = false ///< a direct import written `ffi "c"`: phase B re-wraps it in extern "C".
 }
 
@@ -999,8 +1000,9 @@ pub class HeaderSet {
         return f"{HeaderSet::vfs_root()}/pch/{self.id}.h"
     }
 
-    /// the `#include` line phase B's wrapper replays for the import
-    /// spelled `spelled`, or "" when phase A found no such header.
+    /// the text that enters again the header the direct import `e`
+    /// named, inside extern "C" for a C one: for phase B, and for a C++
+    /// TU that includes a .k (IncludeEmitter).
     ///
     /// By name, through the search path, unless phase A found it
     /// beside the importing .k (the quoted dir only phase A
@@ -1010,55 +1012,34 @@ pub class HeaderSet {
     /// `#include_next` starts over from the first one and finds
     /// itself. libc++'s <math.h> is exactly that wrapper, and then
     /// the C library's math.h (FP_NAN and the rest) never arrives.
-    fn replay_include(self, const spelled: string) -> string {
-        for *e in self.includes {
-            if e->from_path.size() != 0 {
-                continue
-            }
-
-            if !self._spelling_matches(spelled, e->to_path) {
-                continue
-            }
-
-            var dir = self.import_dir.copy()
-            var local = dir.size() > 0
-                && e->to_path.size() > dir.size() + 1
-                && e->to_path.starts_with(dir)
-            if local {
-                var sep = e->to_path.data()[dir.size()]
-                local = sep == ('/' as u8) || sep == ('\\' as u8)
-            }
-
-            if local {
-                return "#include \"" + e->to_path + "\""
-            }
-
-            return "#include <" + spelled + ">"
+    pub fn replay_include(self, e: *const IncludeEdge) -> string {
+        var dir = self.import_dir.copy()
+        var local = dir.size() > 0
+            && e->to_path.size() > dir.size() + 1
+            && e->to_path.starts_with(dir)
+        if local {
+            var sep = e->to_path.data()[dir.size()]
+            local = sep == ('/' as u8) || sep == ('\\' as u8)
         }
 
-        return ""
+        var line = if (local) => ("#include \"" + e->to_path + "\"")
+                   else => "#include <" + e->spelled + ">"
+        if e->c_linkage {
+            return "extern \"C\" {\n" + line + "\n}"
+        }
+
+        return line
     }
 
-    /// Phase B's replay of this set's imports, one `#include` per line in the
-    /// order phase A wrote them, the C ones inside extern "C". Without the FP
-    /// pragmas: whoever wraps the text puts them around it once.
+    /// Phase B's replay of this set's direct imports (replay_include), in the
+    /// order phase A entered them. Without the FP pragmas: whoever wraps the
+    /// text puts them around it once.
     pub fn replay_lines(self) -> string {
         var w = ""
-        for var e: usize = 0; e < self.headers.size(); ++e {
-            var line = self.replay_include(self.headers[e])
-            if line.size() == 0 {
-                continue
-            }
-
-            var c = e < self.c_linkage.size() && self.c_linkage[e] != 0
-            if c {
-                w += "extern \"C\" {\n"
-            }
-
-            w += line
-            w += "\n"
-            if c {
-                w += "}\n"
+        for *e in self.includes {
+            if e->from_path.size() == 0 {
+                w += self.replay_include(e)
+                w += "\n"
             }
         }
 
@@ -2220,12 +2201,12 @@ override fn HeaderSetPPCallbacks::InclusionDirective(
     }
 
     if e.from_path.size() == 0 {
-        e.c_linkage = self._set->is_c_header(
-            string(
-                unsafe ((file_name.data() as unsafe *const u8) as *const u8),
-                file_name.size(),
-            ),
+        e.spelled = string(
+            unsafe ((file_name.data() as unsafe *const u8) as *const u8),
+            file_name.size(),
         )
+
+        e.c_linkage = self._set->is_c_header(e.spelled)
     }
 
     self._set->includes.push(e)

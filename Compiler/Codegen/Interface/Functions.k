@@ -425,6 +425,17 @@ extend InterfaceEmitter {
             }
         }
 
+        if ext == &null && self._spell->c_carried(f) {
+            self._cg->out()->spell(
+                self._at(f),
+                "namespace " + LowerTargets::c_ns() + " { " + self._free_fn_text(
+                    f,
+                    &null,
+                    true,
+                ) + " }",
+            )
+        }
+
         self._spell->each_form(
             &null,
             f,
@@ -432,18 +443,53 @@ extend InterfaceEmitter {
         )
     }
 
+    /// What follows the declaration of `d`, an `ffi "c"` function, once every
+    /// record is defined: Speller::c_plain_check, and for a carried one C
+    /// defines (Speller::c_carried) the body that calls the C symbol. Inlined
+    /// at every call, so a call of it is the call of the symbol.
+    prot fn _c_companion(self, d: *Decl) {
+        var *f? = dyn_cast<Declarations::FunctionDecl>(d)
+        if f == &null {
+            return
+        }
+
+        var s = self._spell->c_plain_check(f)
+        if !f->has_body() && self._spell->c_carried(f) {
+            s += LowerTargets::attr_always_inline() + "inline "
+            s += self._declared_return(f) + " " + self._fn_name(f) + "("
+            s += self._params(f, false, &null, &null, false, true) + ")"
+            s += if (f->no_unwind) => (" noexcept ") else => " "
+            s += self._spell->c_forward(
+                f,
+                LowerTargets::c_ns() + "::" + self._fn_name(f),
+                true,
+            )
+        }
+
+        if s.size() == 0 {
+            return
+        }
+
+        self._run_close()
+        self._wrapped(d, fn () { self._cg->out()->spell(self._at(f), s) })
+    }
+
     /// A function declaration. With `ext`, an extension member: a static
     /// member of its scope, its receiver an explicit first parameter
     /// (`Self*` / `const Self*`), its template head the merged one (the
-    /// extension's, then its own).
+    /// extension's, then its own). `c_symbol`: the C symbol of a carried
+    /// `f` instead, with the carriers (Speller::c_carried).
     priv fn _free_fn_text(self,
-                          f:   *Declarations::FunctionDecl,
-                          ext: *Declarations::ExtensionDecl?) -> string {
+                          f:        *Declarations::FunctionDecl,
+                          ext:      *Declarations::ExtensionDecl?,
+                          c_symbol: bool = false) -> string {
         var s = self._spell->template_head(f)
         // An extension member is a static member of its scope struct, and a
         // class member cannot have a language linkage.
-        if ext == &null {
+        if c_symbol {
             s += Speller::c_linkage(f)
+        } else if ext == &null {
+            s += self._spell->own_linkage(f)
         }
 
         // The standard attributes lead the decl-specifiers: after `static`,
@@ -460,14 +506,18 @@ extend InterfaceEmitter {
             s += "[[nodiscard]] "
         }
 
-        s += self._spell->fn_attrs(f)
+        // of a carried function C defines, the attributes are its symbol's
+        if c_symbol || ext != &null || f->has_body() || !self._spell->c_carried(f) {
+            s += self._spell->fn_attrs(f)
+        }
 
         if ext != &null && !Speller::is_fn_spec(f) { // a specialization is static as its primary is.
             s += "static "
         }
 
         s += Speller::compile_time_kw(f)
-        s += self._declared_return(f)
+        var carrier = if c_symbol => (self._spell->c_result_carrier(f)) else => ""
+        s += if (carrier.size() > 0) => (carrier) else => self._declared_return(f)
         s += " "
         s += self._fn_name(f) + self._spell->spec_suffix(f)
         s += "("
@@ -476,7 +526,9 @@ extend InterfaceEmitter {
             ext != &null,
             ext,
             &null,
-            ext == &null && Speller::template_params(f).size() == 0,
+            !c_symbol && ext == &null && Speller::template_params(f).size() == 0,
+            false,
+            c_symbol,
         )
 
         s += ")"
@@ -485,6 +537,10 @@ extend InterfaceEmitter {
         }
 
         s += ";"
+        if c_symbol {
+            return s
+        }
+
         s += self._deducing_overload(f, ext, &null)
         s += self._push_free_decl(f, ext)
         return s
@@ -721,12 +777,18 @@ extend InterfaceEmitter {
     /// call through a `: type` parameter (`self.dyn()->sc->diag->report(..)
     /// .first(r)`) has no callee to fill from; clang resolves it per instance
     /// and needs the C++ declaration to carry the default.
+    ///
+    /// `named`: an `unname` parameter gets its name too, for a body that
+    /// forwards it. `c_symbol`: a record is named by its carrier
+    /// (Speller::c_param_carrier).
     prot fn _params(self,
                     f:         *Declarations::FunctionDecl,
                     with_self: bool,
                     ext:       *Declarations::ExtensionDecl?,
                     scope:     *Decl? = null,
-                    defaults:  bool = false) -> string {
+                    defaults:  bool = false,
+                    named:     bool = false,
+                    c_symbol:  bool = false) -> string {
         var s     = ""
         var first = true
         for var i: usize = 0; i < f->params.size(); ++i {
@@ -769,11 +831,15 @@ extend InterfaceEmitter {
 
             first = false
             var nm = ""
-            if !p->unname {
+            if named || !p->unname {
                 nm = self._spell->param_name(p, Speller::fid_of(f))
             }
 
-            var csp = self._c_param_spelling(f, p)
+            var csp = if c_symbol => (self._spell->c_param_carrier(f, p)) else => ""
+            if csp.size() == 0 {
+                csp = self._c_param_spelling(f, p)
+            }
+
             if csp.size() > 0 {
                 s += csp
                 if nm.size() > 0 {

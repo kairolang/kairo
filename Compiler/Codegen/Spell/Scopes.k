@@ -752,6 +752,23 @@ extend Speller {
         return self._ns_from(tu)
     }
 
+    /// `::ns::f`, the free function `f` as its module's namespace declares
+    /// it, or `::ns::inner::f`, the one of that name in a namespace inside.
+    fn ns_qual(self, f: *Decl?, const inner: string = "") -> string {
+        var ns   = self.ns_segments(f)
+        var qual = "::"
+        if ns.size() > 0 {
+            qual += self.ns_join(ns) + "::"
+        }
+
+        if inner.size() > 0 {
+            qual += inner
+            qual += "::"
+        }
+
+        return qual + self.leaf(f)
+    }
+
     /// The namespace N of `x`'s scope struct: the scope its members are
     /// qualified from (_home_dc), read off the extension itself, so a scope
     /// has a namespace even before a member is picked.

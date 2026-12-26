@@ -1635,6 +1635,24 @@ pub fn decl_layout(d: *Decl?) -> *ForeignLayout? {
     return &null
 }
 
+/// Copying or destroying a value of record `d` runs code: clang's answer
+/// for an imported one, ClassLifecycle's (StructDecl::own_copy) for any
+/// other. False for a union and a plain enum, whose values are bytes.
+pub fn record_own_copy(d: *Decl?) -> bool {
+    var *l? = decl_layout(d)
+    if l != &null && l->known {
+        return !l->trivially_copyable || !l->trivial_dtor
+    }
+
+    var *cd? = dyn_cast_if_present<Declarations::ClassDecl>(d)
+    if cd != &null {
+        return cd->own_copy
+    }
+
+    var *sd? = dyn_cast_if_present<Declarations::StructDecl>(d)
+    return sd != &null && sd->own_copy
+}
+
 /// True when `f`, a field with no initializer, gets a `{}` default member
 /// initializer: a number, a pointer, a plain enum, a union, a type
 /// parameter, an array of those, and, in a record with a user-provided

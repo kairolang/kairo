@@ -57,6 +57,7 @@ import Native::ClangDiag::{
     clang_diag_function,
     clang_diag_mutable_copy,
     clang_diag_names_namespace,
+    clang_diag_returns_c_record,
     clang_names_record,
     clang_param_of_record,
     clang_record_copies_itself,
@@ -360,6 +361,19 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
                 var from = ak + aka.size()
                 msg = msg[0..ty].copy() + msg[from..msg.size() - 1].copy()
             }
+        }
+
+        // `ffi "c"` returning a struct is C's own signature (C890W).
+        if lvl == clang::DiagnosticsEngine::Warning
+            && kloc.is_valid()
+            && self._in_kairo_source(kloc)
+            && clang_diag_returns_c_record(
+                info,
+                LowerTargets::c_floats(),
+                LowerTargets::c_bytes(),
+            ) {
+            self._dropped = true
+            return
         }
 
         self._redef_file = ""

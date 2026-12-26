@@ -29,6 +29,7 @@ import AST::Context::DeclContext::{
     DeclContext,
     DeclContextKind,
 }
+import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::Context::TranslationUnit::TranslationUnit
 import AST::DeclFacts
 import AST::ExprFacts::runtime_array_of
@@ -99,6 +100,7 @@ import Codegen::CodegenContext::{
     LINE_KEYED,
     line_own_marker,
 }
+import Codegen::Spell::CPass
 import Codegen::Spell::Records
 import Codegen::Spell::Scopes
 import Codegen::Spell::Spell::{
@@ -883,6 +885,48 @@ extend Speller {
         }
 
         return true
+    }
+
+    /// The registry's entry for `d`, null for a declaration that is no
+    /// implicit instance.
+    fn instance_entry(self, d: *Decl?) -> *InstanceEntry? {
+        var *r? = Speller::rep(d)
+        if r == &null || self._cg->instances == &null || !DeclFacts::decl_is_instance(r) {
+            return &null
+        }
+
+        return unwrap!(self._cg->instances)->entry_of(r)
+    }
+
+    /// The rep of the decl that defines `d`: for an implicit instance, the
+    /// partial specialization the registry selected for it, else its
+    /// pattern (`Store<*i32>` has the partial's fields, not T's); `d`'s rep
+    /// otherwise.
+    fn defining_decl(self, d: *Decl?) -> *Decl? {
+        var *r? = Speller::rep(d)
+        if r == &null || !DeclFacts::decl_is_instance(r) {
+            return r
+        }
+
+        var *e? = self.instance_entry(r)
+        if e != &null && e->pattern != &null {
+            return Speller::rep(e->pattern)
+        }
+
+        return Speller::rep(DeclFacts::decl_pattern(r))
+    }
+
+    /// THE redirect from an ADT enum to the record it is written as
+    /// (EnumDecl::adt_layout). A plain enum, every other decl, and an ADT
+    /// whose record was never built (sema stopped before the lowerings) are
+    /// themselves.
+    static fn adt_record(d: *Decl?) -> *Decl? {
+        var *en? = dyn_cast_if_present<Declarations::EnumDecl>(d)
+        if en == &null || !en->is_adt || en->adt_layout == &null {
+            return d
+        }
+
+        return en->adt_layout
     }
 
     /// The entity's representative (redecl canonical).

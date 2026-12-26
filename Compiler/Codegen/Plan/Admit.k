@@ -751,6 +751,13 @@ extend EmitPlan {
                     self.needs_fn_value = true
                 }
 
+                if self._spell.c_fn(f).size() > 0 {
+                    self.needs_c_pass = true
+                    if f->is_dependent() || f->is_instantiation_dependent() {
+                        self.needs_c_trait = true
+                    }
+                }
+
                 for var i: usize = 0; i < f->params.size(); ++i {
                     self._note_unit(*f->params.get(i))
                     self._admit_type(*f->params.get(i), PlanNeed::Fwd)
@@ -898,6 +905,7 @@ extend EmitPlan {
 
         self._admit_type(n->return_type, PlanNeed::Fwd)
         self._admit_type(n->panic_result, PlanNeed::Fwd)
+        self._admit_c_shared(n)
         // the swap hook's target is what the agreement pass is told Kairo
         // chose for n's calls; a repair needs it declared in every TU that
         // writes one, as Kairo's real choice always is
@@ -907,6 +915,49 @@ extend EmitPlan {
                 self._admit_use(sw)
             }
         }
+    }
+
+    /// What the interface writes beside an `ffi "c"` function where C++
+    /// passes some records unlike C (InterfaceEmitter::_c_companion) builds
+    /// or measures them, so each by-value one is Complete.
+    priv fn _admit_c_shared(self, n: *Declarations::FunctionDecl) {
+        var carried = self._spell.c_carried(n)
+        if carried {
+            self.needs_c_pass = true
+        }
+
+        if !carried && self._spell.c_plain_check(n).size() == 0 {
+            return
+        }
+
+        for var i: usize = 0; i < n->params.size(); ++i {
+            var *p = *n->params.get(i)
+            if !is_null_addr(p) && !p->is_self {
+                self._admit_type(p->type_, PlanNeed::Complete)
+            }
+        }
+
+        self._admit_type(n->return_type, PlanNeed::Complete)
+        self._admit_type(n->panic_result, PlanNeed::Complete)
+    }
+
+    /// The by-value records of `t`, the type of an expression, where it is a
+    /// raw pointer C calls by another signature (Speller::c_fn): the
+    /// expression's conversion or call builds them.
+    prot fn _admit_c_pointer(self, t: *Type) {
+        var *f? = dyn_cast_if_present<FunctionPointerType>(
+            canon_unqual(t->canonical),
+        )
+
+        if f == &null || self._spell.c_fn(f).size() == 0 {
+            return
+        }
+
+        for var i: usize = 0; i < f->params.size(); ++i {
+            self._admit_type(*f->params.get(i), PlanNeed::Complete)
+        }
+
+        self._admit_type(f->return_type, PlanNeed::Complete)
     }
 
     /// The whole definition (invariant 11): bases and by-value fields at

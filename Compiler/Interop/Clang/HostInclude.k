@@ -301,6 +301,12 @@ pub class HostIncludeCheck {
     }
 }
 
+/// The name of the buffers the `#include "x.k"` hook enters in a C++ TU
+/// (KairoIncludeHook).
+pub fn kairo_include_buffer() -> llvm::StringRef {
+    return kairo::sref(r"<kairo-include>")
+}
+
 /// Records P012W hits for a C/C++ input's parse (ClangJobs): the include
 /// line's own file and span are its site, as no `ffi import` reached it.
 pub class HostIncludeCallbacks derives clang::PPCallbacks {
@@ -320,6 +326,12 @@ pub class HostIncludeCallbacks derives clang::PPCallbacks {
                                    module_imported:   bool,
                                    file_type:         clang::SrcMgr::CharacteristicKind) {
         if !file.has_value() {
+            return
+        }
+
+        // The headers of an included .k file, entered again for the host:
+        // the file's header set judged each at its `ffi import`.
+        if self.csm->getBufferName(hash_loc) == kairo_include_buffer() {
             return
         }
 

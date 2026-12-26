@@ -737,6 +737,8 @@ extend EmitIR {
             ) + ">"
         }
 
+        // C calls the lambda through a function of its own signature
+        var c_fn = false
         // A raw closure (it captures nothing: ControlTyping::type_closure)
         // is the function pointer `+[]` gives, with no `fn` value around it.
         if unwrap!(fp)->is_raw {
@@ -747,10 +749,11 @@ extend EmitIR {
                 )
             }
 
-            wrap = ""
+            wrap = self._spell.c_fn(unwrap!(fp))
+            c_fn = wrap.size() > 0
             // A parameter of its own may be a plain pointer where the type it
             // goes to has a `noexcept` one (Conversion::name_rank).
-            for var i: usize = 0; i < n->params.size(); ++i {
+            for var i: usize = 0; wrap.is_empty() && i < n->params.size(); ++i {
                 var *pt? = n->params[i]->type_
                 if pt != &null && canon_unqual(pt->canonical) != canon_unqual(unwrap!(fp)->params[i]) {
                     wrap = "reinterpret_cast<" + self._spell._type(n->type_) + ">"
@@ -771,7 +774,10 @@ extend EmitIR {
             self._dc_bare = &null
             self._cg->out()->spell(at, head)
         } else if caps.size() == 0 {
-            self._cg->out()->spell(at, wrap + "(+" + head)
+            self._cg->out()->spell(
+                at,
+                wrap + (if c_fn => ("::" + LowerTargets::c_fn_of() + "(") else => "(+") + head,
+            )
         } else if small {
             self._cg->out()->spell(
                 at,

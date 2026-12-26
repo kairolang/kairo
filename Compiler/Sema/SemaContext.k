@@ -42,6 +42,7 @@ import AST::Context::InstantiationRegistry::{
     InstantiationRegistry,
     PartialOracle,
     PartialQuestions,
+    SpecUnsetRead,
     ValueOracle,
 }
 import AST::Context::TranslationUnit::TranslationUnit
@@ -53,7 +54,7 @@ import AST::DeclFacts::{
     decl_name,
     decl_name_tok,
     decl_only_forward,
-    decl_spec_kind,
+    eval_stmt_decls,
 }
 import AST::LangItems::{
     WellKnownDecls,
@@ -90,6 +91,11 @@ import AST::Node::Declarations::{
     VisibilityGroupDecl,
 }
 import AST::Node::Expressions::ConstraintExpr
+import AST::Node::Program::TopLevelKind
+import AST::Node::Types::{
+    GenericParamType,
+    PackExpansionType,
+}
 import AST::PrimitiveLimits::PrimLimit
 import AST::VisibilityFacts::{
     is_library_tu,
@@ -242,7 +248,7 @@ pub class SemaOptions {
     /// a `catch e: cxx::...` arm needs them (Compiler/Spec/Panic.md#c-exception-arms).
     pub var cxx_exceptions: bool = true
     pub var unwind_all:     bool = false ///< -funwind: no Kairo function is spelled noexcept (but @no_unwind).
-    pub var infer_purity:   bool = true ///< -finfer-purity (on; -fno-infer-purity turns it off): FnPurityCheck::settle runs before ParamPassInference.
+    pub var infer_purity:   bool = true ///< Off with -fno-infer-purity: FnPurityCheck::settle infers, for the check of a written promise, before ParamPassInference.
     /// -fstrict-cxx-moves (on; -fno-strict-cxx-moves turns it off): a C++
     /// call whose body MoveCheck cannot inspect takes its MOVE argument at
     /// its worst (moved-from), instead of borrowing it on an unchecked
@@ -311,6 +317,9 @@ pub class SemaOptions {
     /// which HandlerCheck reads in place of main.
     pub var own_entry: bool   = false
     pub var entry:     string = ""
+    /// Files that are not parsed yet may belong to the program
+    /// (LangOptions::several_actions).
+    pub var several_actions: bool = false
     /// The target is UEFI: its raw entry efi_main is a program's entry
     /// like main.
     pub var uefi: bool = false
@@ -360,6 +369,7 @@ pub class SemaOptions {
         self.no_os                 = !hosted
         self.runtime_ends          = ci->lang.runtime_linked && !ci->lang.crash_silent
         self.own_entry             = ci->lang.own_entry
+        self.several_actions       = ci->lang.several_actions
         self.entry                 = ci->linker.entry.copy()
         self.uefi                  = ci->target.is_uefi()
         self.whole_program         = !ci->linker.compile_only
@@ -750,6 +760,12 @@ pub class SemaContext {
     /// conformance test that reads the same instance's body again
     /// takes the selection as it stands instead of asking in a loop.
     priv var _settling: [*InstanceEntry]
+    /// The names spec_named_unreached answers by, read at its first question:
+    /// the specializations written `fn <> name<...>`, and the members of the
+    /// extensions with no generic parameters.
+    priv var _far_specs:   [string]
+    priv var _far_members: [string]
+    priv var _far_read:    bool     = false
     /// The clang builtins, as the fourth source of unqualified names (N(b),
     /// on a total miss only). Build-wide, owned by CompilerInstance and wired
     /// like `foreign`; null or unready means every builtin misses into R020E.
@@ -800,6 +816,8 @@ pub class SemaContext {
     /// spells it as a `static_cast` from the two types), so this is the
     /// only place FnPurityCheck can learn of it: without it a const / @pure
     /// function, written or inferred, calls an impure conversion unjudged.
+    /// The exception is an initializer another file's check reads, which has
+    /// the call written out (ImplicitConvLowering::_shared).
     pub var implicit_convs: llvm::DenseMap<u64, *FunctionDecl>
 
     /// Whether each conditional extension asked about so far exists in this
@@ -933,6 +951,17 @@ pub class SemaContext {
     /// (_coalesce_borrows), which clears it at the start of each run; one
     /// reader, CoalesceLowering.
     pub var coalesce_borrows: llvm::DenseSet<u64>
+    /// The locals (`*VariableDecl` as u64) declared without an initializer
+    /// whose defaults keep a view of a temporary, an error once one is read
+    /// before a whole assignment. Written by GeneratorEscapeCheck, which
+    /// clears it at the start of each run; MoveCheck, which knows the reads,
+    /// takes each one out that it reports (_read_default).
+    pub var dead_defaults: llvm::DenseSet<u64>
+    /// Reads of what braces in a generic body leave unset only where a
+    /// specialization serves the instance. One writer, MoveCheck
+    /// (_keep_spec_read), which clears it at the start of each run; one
+    /// reader, ArrayIndexCheck, which files each with its braces.
+    pub var spec_unset_reads: [SpecUnsetRead]
     /// The vector, set and map literals (`*Expr` as u64) whose elements
     /// cannot be copied, so each is moved in through
     /// TypeUtil::literal_build. One writer, MoveCheck, which records the
@@ -961,6 +990,12 @@ pub class SemaContext {
     /// `replaced` rewritten to `kept`, so the two are one type in the body.
     /// One writer: the typer, around a function's body (TyperFrame).
     pub var same_types: [*Type]
+
+    /// The type packs whose `for x in xs` bodies are open around the walk,
+    /// innermost last: in there the pack's name is the type of the argument
+    /// the body is on. Pushed and popped by each pass that reads the types
+    /// of a body (TypeResolution, StmtTyping).
+    pub var pack_loops: [*Type]
 
     /// The `impl` conjuncts the body being walked may rely on that the
     /// bound table does not hold for it (TypeUtil::body_clauses): a
@@ -1058,6 +1093,11 @@ pub class SemaContext {
     /// error, since nothing would run it.
     pub var script_root: bool = false
 
+    /// A lowering minted a jump to a label ahead of it: a delivery to a
+    /// `try` (PanicLowering), a labelled `break` or `continue`
+    /// (LabelLowering). JumpPadLowering reads the bodies only then.
+    pub var jumps_ahead: bool = false
+
     /// The first top-level statement of the script ScriptLowering turned
     /// into `main`; invalid when this TU is no script, or lowering never
     /// ran. One writer, ScriptLowering; one reader, the driver, which
@@ -1080,7 +1120,10 @@ pub class SemaContext {
     /// gates (Sema::_hard_stop) do not count them; errored() still does, so
     /// the TU still fails. Writers: I's eager R016E, the use-site R016E
     /// (MemberLookup::report_lazy_ambiguity), N's R020E for an undeclared
-    /// expression head, ChainBinding's member misses (R025E).
+    /// expression head, ChainBinding's member misses (R025E), and two of
+    /// RedeclMerge's: R029E on a repeated generic definition, and SC116E on
+    /// a C++ function Kairo cannot define, whose definition is sound Kairo
+    /// that only code generation cannot write.
     pub var contained_errors: u32 = 0
 
     /// This TU's unchecked assumptions, in the order the checks made them,
@@ -1304,6 +1347,25 @@ pub class SemaContext {
         return !is_null_addr(self.g) && imports_walk(self.g, from, target, pub_only)
     }
 
+    /// Holds what is reported from here to drop_held, which takes the sink
+    /// returned: a trial, whose errors only say that it failed.
+    pub fn hold_diags(self) -> *BufferedDiagSink {
+        var *real = self.diag
+        self.diag = @create BufferedDiagSink()
+        return real
+    }
+
+    /// Ends hold_diags: `real` is the sink again and nothing held is reported.
+    /// True when none of it was an error.
+    pub fn drop_held(self, real: *BufferedDiagSink) -> bool {
+        var *held = self.diag
+        var ok    = held->error_count() == 0
+        held->discard()
+        self.diag = real
+        @destroy held
+        return ok
+    }
+
     pub fn require_phase(self, min: SemaPhase) {
         eval if !defined!(NDEBUG) {
             if !((self.phase as u8) >= (min as u8)) {
@@ -1391,6 +1453,29 @@ pub class SemaContext {
         self.phase = p
     }
 
+    /// `t` is a type pack one of the open loops runs over (pack_loops).
+    pub fn in_pack_loop(self, t: *Type?) -> bool {
+        for var i: usize = 0; i < self.pack_loops.size(); ++i {
+            if self.pack_loops[i] == t {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// The canonical of the type argument `a` as written for a pack
+    /// parameter. `T` in a loop over `...xs: T` is one element of the pack,
+    /// which the canonical of `a`, one for `T` and `T...`, does not say.
+    pub fn pack_argument(self, a: *Type) -> *Type? {
+        var *g? = dyn_cast_if_present<GenericParamType>(a->canonical)
+        if g == &null || isa<PackExpansionType>(a) || !self.in_pack_loop(a->canonical) {
+            return a->canonical
+        }
+
+        return self.types->pack_element(unwrap!(g))
+    }
+
     /// ## The library's fixed mode
 
     /// This TU is in one of the toolchain's libraries (builtin, std, ...).
@@ -1406,6 +1491,12 @@ pub class SemaContext {
         return !is_null_addr(self.g)
             && !is_null_addr(self.ctx)
             && self.g->is_builtin_fid(self.ctx->fid)
+    }
+
+    /// A library TU the command line does not name: the optimiser reports no
+    /// remark or warning there, since the program cannot change the code.
+    pub fn in_imported_library(self) -> bool {
+        return self.in_library() && (self.tu == &null || !self.tu->root_input)
     }
 
     /// -fcxx-implicit-conv in the user's files; the library keeps the
@@ -1443,9 +1534,9 @@ pub class SemaContext {
         return (!self.in_library()) && self.opts.unwind_all
     }
 
-    /// -finfer-purity in the user's files; the library infers whatever the
-    /// user passes, so its verdicts (and the attributes they print) are the
-    /// same in every build.
+    /// Inference runs in the user's files unless -fno-infer-purity; the
+    /// library infers whatever the user passes, so its verdicts (and the
+    /// attributes they print) are the same in every build.
     pub fn infer_purity_on(self) -> bool {
         return self.in_library() || self.opts.infer_purity
     }
@@ -1741,7 +1832,7 @@ pub class SemaContext {
     /// The decl whose table holds `d`'s members: `d` itself when it has
     /// its own (a primary, a spec, a filled instance), else the partial the
     /// registry selected for it, else its primary.
-    fn body_of(self, d: *Decl?) -> *Decl? {
+    pub fn body_of(self, d: *Decl?) -> *Decl? {
         if d == &null {
             return &null
         }
@@ -1842,10 +1933,7 @@ pub class SemaContext {
 
                 // The definition's tokens are its file's: decl_ctx would
                 // read them through the class it is attached to.
-                var *df? = dyn_cast<FunctionDecl>(d)
-                var dn = if (df != &null && unwrap!(df)->is_operator) => (decl_name(d))
-                           else => unwrap!(ctx)->get_spelling(decl_name_tok(d))
-                if dn == name {
+                if SemaContext::_spelled_in(unwrap!(d), unwrap!(ctx)) == name {
                     return false
                 }
             }
@@ -1856,15 +1944,30 @@ pub class SemaContext {
 
     /// A file outside this file's import closure writes a specialization
     /// (`fn <> name<...>`) named `name`, at its top level, in a module
-    /// block or in an extension. Such a file may not have paired its
+    /// block or in an extension. With `member`, for a method of a generic
+    /// record, a member `name` of an extension of one instance (`extend
+    /// G<u8> { fn name ... }`) counts too: it replaces the method's body
+    /// there. The target may be an alias of the instance, so every extension
+    /// with no generic parameters counts. Such a file may not have paired its
     /// specializations yet when this file is checked (groups run in import
     /// order), so only its parser's tree is read, and by name only: a
     /// specialization of another primary of that name counts, never a
     /// false error. Inside the closure every specialization is paired, so
-    /// the caller asks the pairing (Speller::fn_spec_for) instead.
-    pub fn spec_named_unreached(self, const name: string) -> bool {
+    /// the caller asks the pairing (Speller::served_spec) instead. A file of
+    /// a later input is not parsed yet and answers nothing
+    /// (SemaOptions::several_actions).
+    pub fn spec_named_unreached(self, const name: string, member: bool) -> bool {
+        if !self._far_read {
+            self._far_read = true
+            self._read_far_specs()
+        }
+
+        return name in self._far_specs || member && name in self._far_members
+    }
+
+    priv fn _read_far_specs(self) {
         if is_null_addr(self.g) {
-            return false
+            return
         }
 
         var me   = self.ctx->fid
@@ -1879,70 +1982,102 @@ pub class SemaContext {
                 continue
             }
 
+            // A file the driver found to write neither a specialization nor
+            // an extension has nothing to read, and its own Sema may be
+            // rewriting its lists on another thread.
             var *tu = unwrap!(ctx->tu)
+            if tu->no_extensions {
+                continue
+            }
+
             for var k: usize = 0; k < tu->dc_decls.size(); ++k {
-                if SemaContext::_spec_named_in(*tu->dc_decls.get(k), unwrap!(ctx), name) {
-                    return true
+                self._spec_names_in(*tu->dc_decls.get(k), unwrap!(ctx))
+            }
+
+            var *prog? = tu->program
+            for var k: usize = 0; prog != &null && k < prog->items.size(); ++k {
+                var *item = prog->items.get(k)
+                if !is_null_addr(item) && item->get_kind() == TopLevelKind::Stmt {
+                    self._spec_names_under(item->as_stmt(), unwrap!(ctx))
                 }
             }
         }
-
-        return false
     }
 
-    priv static fn _spec_named_in(d: *Decl?, ctx: *ASTContext, const name: string) -> bool {
+    /// `d`'s name as the file of `ctx`, which writes `d`, spells it. An
+    /// operator has no name token.
+    priv static fn _spelled_in(d: *Decl, ctx: *ASTContext) -> string {
+        var *f? = dyn_cast<FunctionDecl>(d)
+        return if f != &null && unwrap!(f)->is_operator => decl_name(d)
+               else => ctx->get_spelling(decl_name_tok(d))
+    }
+
+    /// Files the names of the specializations `d` is or holds.
+    priv fn _spec_names_in(self, d: *Decl?, ctx: *ASTContext) {
         if d == &null {
-            return false
+            return
         }
 
         var *f? = dyn_cast<FunctionDecl>(d)
         if f != &null {
-            return f->spec_kind == SpecKind::Explicit && ctx->get_spelling(decl_name_tok(d)) == name
+            if f->spec_kind == SpecKind::Explicit {
+                self._far_specs.push(SemaContext::_spelled_in(unwrap!(d), ctx))
+            }
+
+            return
         }
 
         var *x? = dyn_cast<ExtensionDecl>(d)
         if x != &null {
+            var one = decl_generic_params(x).size() == 0
             for var i: usize = 0; i < x->methods.size(); ++i {
-                if SemaContext::_spec_named_in(x->methods[i], ctx, name) {
-                    return true
+                self._spec_names_in(x->methods[i], ctx)
+                if one {
+                    self._far_members.push(
+                        SemaContext::_spelled_in(x->methods[i], ctx),
+                    )
                 }
             }
 
-            return false
+            return
         }
 
         var *m? = dyn_cast<ModuleDecl>(d)
         if m != &null {
             for var i: usize = 0; i < m->dc_decls.size(); ++i {
-                if SemaContext::_spec_named_in(*m->dc_decls.get(i), ctx, name) {
-                    return true
-                }
+                self._spec_names_in(*m->dc_decls.get(i), ctx)
             }
 
-            return false
+            return
         }
 
         var *g? = dyn_cast<VisibilityGroupDecl>(d)
         if g != &null {
             for var i: usize = 0; i < g->members.size(); ++i {
-                if SemaContext::_spec_named_in(g->members[i], ctx, name) {
-                    return true
-                }
+                self._spec_names_in(g->members[i], ctx)
             }
 
-            return false
+            return
         }
 
         var *b? = dyn_cast<EvalBlockDecl>(d)
         if b != &null {
             for var i: usize = 0; i < b->body.size(); ++i {
-                if SemaContext::_spec_named_in(b->body[i], ctx, name) {
-                    return true
-                }
+                self._spec_names_in(b->body[i], ctx)
             }
-        }
 
-        return false
+            self._spec_names_under(b->stmt, ctx)
+        }
+    }
+
+    /// _spec_names_in of what an `eval if` or `eval for` declares, in every
+    /// branch: a file whose Sema has not run yet still holds them all.
+    priv fn _spec_names_under(self, s: *Stmt?, ctx: *ASTContext) {
+        var ds: [*Decl]
+        eval_stmt_decls(s, &ds)
+        for var i: usize = 0; i < ds.size(); ++i {
+            self._spec_names_in(ds[i], ctx)
+        }
     }
 
     /// The partial instance node `d`'s body comes from, or null
@@ -2104,22 +2239,7 @@ pub class SemaContext {
             return self.selected_partial(d, out)
         }
 
-        if r->args.size() == 0
-            || decl_spec_kind(d) == SpecKind::Explicit
-            || decl_spec_kind(d) == SpecKind::Partial {
-            return &null
-        }
-
-        var args: [*Type]
-        for var i: usize = 0; i < r->args.size(); ++i {
-            args.push(r->args[i])
-        }
-
-        return self.instances->select_partial(
-            NameLookup::representative(d),
-            &args,
-            out,
-        )
+        return self.instances->partial_of_use(r, out)
     }
 
     /// Errors produced since sema began.

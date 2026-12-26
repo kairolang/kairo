@@ -130,7 +130,7 @@ extend EmitIR {
             return
         }
 
-        if self._fn_ref_adapter(e, want) {
+        if self._fn_ref_adapter(e, want, subst) {
             return
         }
 
@@ -161,16 +161,20 @@ extend EmitIR {
         // itself becomes Kairo's, whatever it then converts to (`?`, `fn`)
         if e != &null && self._is_raw_fn(e->type_) && self._c_alias_read(e) {
             var conv = self._needs_cast(e, want, subst)
+            var held = if conv => (self._raw_as_fn(e, want)) else => ""
             if conv {
                 self._cg->out()->spell(
                     e->range,
-                    "static_cast<" + self._spell._type(unwrap!(want), subst) + ">(",
+                    "static_cast<" + self._spell._type(unwrap!(want), subst) + ">(" + held,
                 )
             }
 
             self._cast_to(unwrap!(e->type_), unwrap!(e), "reinterpret_cast", subst)
             if conv {
-                self._cg->out()->spell(e->range, ")")
+                self._cg->out()->spell(
+                    e->range,
+                    if (held.size() > 0) => ("}))") else => ")",
+                )
             }
 
             return
@@ -270,7 +274,15 @@ extend EmitIR {
                     "reinterpret_cast<" + hdr + ">(",
                 )
 
-                self.emit(e)
+                if self._spell.c_carried(d) {
+                    self._cg->out()->spell(
+                        e->range,
+                        self._spell.c_symbol(unwrap!(d)),
+                    )
+                } else {
+                    self.emit(e)
+                }
+
                 self._cg->out()->spell(e->range, ")")
                 return
             }
@@ -518,6 +530,7 @@ extend EmitIR {
             return false
         }
 
+        var held = ""
         var *wn? = canon_unqual(want->canonical)
         if wn == &null || (!isa<NullableType>(wn)) {
             return false
@@ -542,15 +555,18 @@ extend EmitIR {
             if ht == &null || wt == ht || isa<NullableType>(ht) {
                 return false
             }
+
+            held = self._raw_as_fn(e, want)
         }
 
-        var nt = self._spell._type(want, subst)
-        var it = self._spell._type(cast<NullableType>(wn)->inner, subst)
-        var hv = LowerTargets::panic_wrap_src()
-        var nx = if (self._cg->opts.unwind) => ("") else => " noexcept"
-        var nn = hv.copy() + "." + LowerTargets::nullable_is_null() + "()"
-        var nv = hv.copy() + "." + LowerTargets::nullable_value() + "()"
-        var body = "if (" + nn + ") { return " + nt + "(); } return " + nt + "(static_cast<" + it + ">(" + nv + "));"
+        var nt   = self._spell._type(want, subst)
+        var it   = self._spell._type(cast<NullableType>(wn)->inner, subst)
+        var hv   = LowerTargets::panic_wrap_src()
+        var nx   = if (self._cg->opts.unwind) => ("") else => " noexcept"
+        var nn   = hv.copy() + "." + LowerTargets::nullable_is_null() + "()"
+        var nv   = hv.copy() + "." + LowerTargets::nullable_value() + "()"
+        var shut = if (held.size() > 0) => ("}))); ") else => "));"
+        var body = "if (" + nn + ") { return " + nt + "(); } return " + nt + "(static_cast<" + it + ">(" + held + nv + shut
         if inst {
             body = "if constexpr (requires { " + nn + "; " + nv + "; }) { " + body + " } else { return " + nt + "(static_cast<decltype(" + hv + ")&&>(" + hv + ")); }"
         }
@@ -852,7 +868,10 @@ extend EmitIR {
     /// cross-TU rule). The one cost is the argument's copy into the adapter,
     /// which a by-value call through a `fn` value always made. True when it
     /// emitted.
-    priv fn _fn_ref_adapter(self, e: *Expr?, want: *Type?) -> bool {
+    ///
+    /// Where C calls the raw target by a signature of its own (Speller::
+    /// c_fn), every function goes by _c_entry instead.
+    priv fn _fn_ref_adapter(self, e: *Expr?, want: *Type?, subst: *InstanceEntry? = null) -> bool {
         if e == &null || want == &null || e->type_ == &null || want->canonical == &null {
             return false
         }
@@ -892,7 +911,17 @@ extend EmitIR {
         // spelling has no conversion to.
         var alias = self._fn_alias_sig(d)
         var other = self._named_otherwise(unwrap!(d), e->type_)
-        var bare = w == &null && dep && (alias || other || self._ffi_array_sig(d))
+        var bare = w == &null
+            && dep
+            && (alias
+                || other
+                || self._ffi_array_sig(d)
+                || self._names_c_entry(e)
+                    && subst != &null
+                    && self._spell._type(want, subst) == self._spell._type(
+                        e->type_,
+                    ))
+
         if bare {
             w = h
         }
@@ -903,6 +932,20 @@ extend EmitIR {
 
         if h->params.size() != d->params.size() || h->modes.size() < h->params.size() {
             return false
+        }
+
+        var *cw = if dep => (unwrap!(h)) else => unwrap!(w)
+        if w->is_raw && self._spell.c_fn(cw).size() > 0 {
+            self._c_entry(
+                e,
+                unwrap!(if dep => (e->type_) else => want),
+                unwrap!(h),
+                cw,
+                unwrap!(d),
+                targs,
+            )
+
+            return true
         }
 
         // Or one whose `fn` type passes a by-value parameter as `T&&`
@@ -1087,37 +1130,14 @@ extend EmitIR {
                       by_ref: bool,
                       want:   *Type?) {
         var nx = if (h->is_noexcept) => (" noexcept") else => ""
-        var to = self._spell.raw_fn_type(h, nx)
-        var f  = self._spell.qual_name(d)
-        // the declaration's own type picks an overload; a C function has none
-        if !d->is_ffi_c() {
-            var ps = ""
-            for var i: usize = 0; i < d->params.size(); ++i {
-                ps += (if (i > 0) => (", ") else => "") + self._spell.param_decl(
-                    d->params[i],
-                    "",
-                    &null,
-                    &null,
-                    d,
-                )
-            }
-
-            var *r? = if (h->panic_result != &null) => (h->panic_result) else => h->return_type
-            f = "static_cast<::" + LowerTargets::raw_fn() + "<" + Speller::call_conv_attr(
-                h->call_conv,
-            ) + self._spell.decl(r, "(" + ps + ")") + ">>(&" + f + ")"
-        } else {
-            f = "&" + f
-        }
-
-        var s = ""
+        var f  = self._declared_ptr(d, h, "")
+        var s  = ""
         if by_ref || h->is_noexcept && self._cg->opts.unwind && !self._no_throw(d) {
             s = "::" + LowerTargets::fn_value_of() + "<" + f + ", " + self._spell.fn_signature(
                 h,
             ) + nx + ">::get()"
         } else {
-            var c = "reinterpret_cast<" + to + ">(" + f + ")"
-            s = "(__builtin_constant_p(" + c + ") ? " + c + " : " + c + ")"
+            s = EmitIR::_const_ptr(self._spell.raw_fn_type(h, nx), f)
         }
 
         var *wt? = want
@@ -1126,6 +1146,158 @@ extend EmitIR {
         }
 
         self._cg->out()->spell(e->range, s)
+    }
+
+    /// `f`, the address of a function, as a `to`, in a constant expression too
+    /// (_named_as).
+    priv static fn _const_ptr(const to: string, const f: string) -> string {
+        var c = "reinterpret_cast<" + to + ">(" + f + ")"
+        return "(__builtin_constant_p(" + c + ") ? " + c + " : " + c + ")"
+    }
+
+    /// `d`'s address, in the pointer type of its own declaration, `nx` after
+    /// the signature: the type picks an overload. A C function has none.
+    priv fn _declared_ptr(self,
+                          d:        *FunctionDecl,
+                          h:        *FunctionPointerType,
+                          const nx: string) -> string {
+        var f = "&" + self._spell.qual_name(d)
+        if d->is_ffi_c() {
+            return f
+        }
+
+        var ps = ""
+        for var i: usize = 0; i < d->params.size(); ++i {
+            ps += (if (i > 0) => (", ") else => "") + self._spell.param_decl(
+                d->params[i],
+                "",
+                &null,
+                &null,
+                d,
+            )
+        }
+
+        var *r? = if (h->panic_result != &null) => (h->panic_result) else => h->return_type
+        return "static_cast<::" + LowerTargets::raw_fn() + "<" + Speller::call_conv_attr(
+            h->call_conv,
+        ) + self._spell.decl(r, "(" + ps + ")") + nx + ">>(" + f + ")"
+    }
+
+    /// `d` named where the raw `want`, a pointer `w` or a nullable one, is
+    /// called by C's signature: the C symbol itself of an `ffi "c"` function,
+    /// so C gets the address it would see from C, and for any other the one C
+    /// function of LowerTargets::c_fn that calls it. Two pointers to one
+    /// function are equal either way.
+    priv fn _c_entry(self,
+                     e:           *Expr,
+                     want:        *Type,
+                     h:           *FunctionPointerType,
+                     w:           *FunctionPointerType,
+                     d:           *FunctionDecl,
+                     const targs: string) {
+        var at = ""
+        if targs.size() == 0
+            && self._spell.c_carried(d)
+            && !(w->is_noexcept && self._cg->opts.unwind && !self._no_throw(d)) {
+            at = "&" + self._spell.c_symbol(d)
+            if self._fn_alias_sig(d) || self._named_otherwise(d, w) {
+                at = EmitIR::_const_ptr(
+                    self._spell.raw_fn_type(
+                        w,
+                        if (w->is_noexcept) => (" noexcept") else => "",
+                    ),
+                    at,
+                )
+            }
+        } else {
+            var of = if (targs.size() > 0) => ("&" + self._spell.qual_name(d) + targs)
+                     else => self._declared_ptr(
+                         d,
+                         h,
+                         if (d->no_unwind) => (" noexcept") else => "",
+                     )
+
+            at = self._spell.c_fn(w) + "::template " + LowerTargets::c_fn_at() + "<" + of + ">()"
+        }
+
+        self._cg->out()->spell(
+            e->range,
+            "static_cast<" + self._spell._type(want) + ">(" + at + ")",
+        )
+    }
+
+    /// `e` names a function, in a raw type C calls by its own signature.
+    priv fn _names_c_entry(self, e: *Expr) -> bool {
+        var *f? = dyn_cast_if_present<FunctionPointerType>(
+            canon_unqual(e->type_),
+        )
+
+        return f != &null && self._spell.c_fn(f).size() > 0 && self._names_function(e)
+    }
+
+    priv fn _names_function(self, e: *Expr) -> bool {
+        return self._fn_ref_decl(e) != &null || self._fn_ref_generic(e) != &null
+    }
+
+    /// What opens the `fn` value `want` needs of the raw pointer `e` (or of
+    /// a nullable one's value) before the pointer, and `})` closes it: the
+    /// value holds the pointer and calls it by Kairo's signature
+    /// (LowerTargets::c_fn). "" where the pointer converts by itself; a
+    /// function's name has Kairo's own type.
+    priv fn _raw_as_fn(self, e: *Expr, want: *Type?) -> string {
+        if !self._cg->opts.msvc || want == &null || e->type_ == &null || self._names_function(e) {
+            return ""
+        }
+
+        var *wc? = canon_unqual(
+            if (want->canonical != &null) => (want->canonical) else => want,
+        )
+
+        var *wt? = self._nullable_inner(wc)
+        var *hc? = canon_unqual(e->type_)
+        var *ht? = self._nullable_inner(hc)
+        var *w? = dyn_cast_if_present<FunctionPointerType>(
+            if (wt != &null) => (wt) else => wc,
+        )
+
+        var *h? = dyn_cast_if_present<FunctionPointerType>(
+            if (ht != &null) => (ht) else => hc,
+        )
+
+        if w == &null || w->is_raw || h == &null {
+            return ""
+        }
+
+        var c = self._spell.c_fn(h)
+        if c.size() == 0 {
+            return ""
+        }
+
+        return "::" + LowerTargets::fn_value() + "<" + self._spell.fn_signature(
+            h,
+        ) + ">::" + LowerTargets::fn_value_small() + "(" + c + "{"
+    }
+
+    /// `n`, an `==` or `!=` of two raw pointers one of which names a function
+    /// C calls by a signature of its own: compared by the entry a store of it
+    /// writes (_c_entry), and a header's pointer in Kairo's type. True when it
+    /// emitted.
+    prot fn _entry_compare(self, n: *BinaryOperatorExpr) -> bool {
+        var k = n->op_token.kind
+        if !self._cg->opts.msvc
+            || k != TokenKind::OpEqualEqual && k != TokenKind::OpExclaimEqual
+            || !self._is_raw_fn(n->lhs->type_)
+            || !self._is_raw_fn(n->rhs->type_)
+            || !self._names_c_entry(n->lhs) && !self._names_c_entry(n->rhs) {
+            return false
+        }
+
+        self._cg->out()->spell(n->range, "(")
+        self._value(n->lhs, n->lhs->type_)
+        self._cg->out()->create(n->op_token)
+        self._value(n->rhs, n->rhs->type_)
+        self._cg->out()->spell(n->range, ")")
+        return true
     }
 
     /// No exception leaves `d`: it is `noexcept`, or a C function of a header
@@ -1482,16 +1654,17 @@ extend EmitIR {
             fa += ", static_cast<decltype(" + an + ")&&>(" + an + ")"
         }
 
-        var nx = if (self._cg->opts.unwind) => ("") else => " noexcept"
-        var fv = "::" + LowerTargets::fn_value()
-        var wn = LowerTargets::panic_wrapped()
+        var nx   = if (self._cg->opts.unwind) => ("") else => " noexcept"
+        var fv   = "::" + LowerTargets::fn_value()
+        var wn   = LowerTargets::panic_wrapped()
+        var held = self._raw_as_fn(unwrap!(e), w)
         self._cg->out()->spell(
             unwrap!(e)->range,
             fv.copy() + "<" + self._spell.fn_signature(
                 w,
             ) + ">::" + LowerTargets::fn_value_own() + "(new auto([" + wn + " = " + fv + "<" + self._spell.fn_signature(
                 h,
-            ) + ">(",
+            ) + ">(" + held,
         )
 
         if src.size() > 0 {
@@ -1502,7 +1675,7 @@ extend EmitIR {
 
         self._cg->out()->spell(
             unwrap!(e)->range,
-            ")](" + ps + ") mutable" + nx + " -> " + rw + " { return ::" + LowerTargets::panic_call_as() + "<" + rw + ">(" + wn + fa + "); }))",
+            (if (held.size() > 0) => ("})") else => "") + ")](" + ps + ") mutable" + nx + " -> " + rw + " { return ::" + LowerTargets::panic_call_as() + "<" + rw + ">(" + wn + fa + "); }))",
         )
     }
 
@@ -1739,9 +1912,10 @@ extend EmitIR {
             return
         }
 
+        var held = if (kind == "static_cast") => (self._raw_as_fn(e, t)) else => ""
         self._cg->out()->spell(
             e->range,
-            kind.copy() + "<" + self._spell._type(t, subst) + ">(",
+            kind.copy() + "<" + self._spell._type(t, subst) + ">(" + held,
         )
 
         if self._arr_alias_read(e) {
@@ -1750,7 +1924,10 @@ extend EmitIR {
             self.emit(e)
         }
 
-        self._cg->out()->spell(e->range, ")")
+        self._cg->out()->spell(
+            e->range,
+            if (held.size() > 0) => ("}))") else => ")",
+        )
     }
 
     prot fn _type_is_builtin_int(self, t: *Type?) -> bool {
