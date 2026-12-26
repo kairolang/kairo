@@ -85,6 +85,7 @@ import AST::Node::Declarations::{
     EnumDecl,
     FunctionDecl,
     ImportDecl,
+    ImportKind,
     MacroDecl,
     ModuleDecl,
     StructDecl,
@@ -106,6 +107,8 @@ import Diagnostic::NoteText::named_declared_here
 import Diagnostic::Registry::DiagID
 import Lexer::Immediate::ImmediateTable
 import Location::SourceRange::SourceRange
+import Preprocessor::ImportPlace::note_unfound_pin
+import Resolution::SearchRoot::split_module_name
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::{
     NameLookup,
@@ -957,6 +960,8 @@ pub class ImportResolution {
                 name,
                 tok.range,
                 src_tu,
+                false,
+                id,
             )
 
             if cell == &null {
@@ -1039,7 +1044,9 @@ pub class ImportResolution {
     /// Returns null after reporting. R015E is the sole home for every miss
     /// on this path (Compiler/Spec/Imports.md#import-resolution), R047E for
     /// a step `prev` (spelled at `prev_at`) this file cannot see. `quiet`
-    /// returns the same null with no report (_reach).
+    /// returns the same null with no report (_reach). `id` is the import
+    /// whose own path this is, for the report; a brace item gives none, since
+    /// it names a declaration and never a file.
     priv fn _walk_segment(self,
                           prev:            *OverloadCell?,
                           const prev_name: string,
@@ -1050,7 +1057,8 @@ pub class ImportResolution {
                           const name:      string,
                           at:              SourceRange,
                           src_tu:          *TranslationUnit,
-                          quiet:           bool = false) -> *OverloadCell? {
+                          quiet:           bool         = false,
+                          id:              *ImportDecl? = null) -> *OverloadCell? {
         var disp = if (prev_is_module) => (f"module '{prev_name}'") else => f"'{prev_name}'"
         var cell: *OverloadCell? = null
         if prev == &null {
@@ -1158,6 +1166,27 @@ pub class ImportResolution {
                 }
 
                 ns.emit(self.sc, &b, at)
+            }
+
+            // a file of the library the path starts in, left out of the search
+            var *res? = self.sc->ctx->resolver
+            if id != null && id->import_kind == ImportKind::Native && res != null {
+                var path: [string]
+                for var i: usize = 0; i < id->path_segments.size(); ++i {
+                    path.push(self.sc->ctx->get_spelling(id->path_segments[i]))
+                }
+
+                var file = Path(
+                    self.sc->ctx->sm->get_filename(self.sc->ctx->fid),
+                )
+
+                note_unfound_pin(
+                    &b,
+                    res,
+                    path,
+                    id->file_seg_count as usize,
+                    Path::parent_of(file.full_path()),
+                )
             }
 
             b.emit()
@@ -3031,20 +3060,37 @@ pub fn qualified_head(sc: *SemaContext, const segs: [string]) -> QualifiedHead {
     return out
 }
 
-/// A `self::` path with no import naming a file that pins its own module
-/// path: R001E at `at`, as the anchored import is (FileImportIndex). The
-/// path still binds, so its uses do not cascade.
-pub fn report_anchored_pin(sc: *SemaContext, const q: QualifiedHead, at: SourceRange) {
+/// A path with no import that leads to a file only by its place, when the
+/// file pins its own module path: R001E at `at`, as an import of the path is
+/// (FileImportIndex). The path still binds, so its uses do not cascade.
+pub fn report_pinned_place(sc: *SemaContext, const q: QualifiedHead, at: SourceRange) {
     var *res? = sc->ctx->resolver
-    if q.origin == &null || res == &null || !unwrap!(q.origin)->qualified_path.starts_with("self::") {
+    var *tu?  = sc->tu
+    if q.origin == &null || res == &null || tu == &null {
         return
     }
 
-    var file = sc->ctx->sm->get_filename(unwrap!(q.origin)->resolved_fid)
-    var why  = unwrap!(res)->anchored_pin_refusal(Path(file), unwrap!(q.origin)->qualified_path)
-    if !why.is_empty() {
-        sc->diag->report(DiagID::R001E, at.start, why).first(at)->emit()
+    var fid  = unwrap!(q.origin)->resolved_fid
+    var file = Path(sc->ctx->sm->get_filename(fid))
+    if !unwrap!(res)->pins_itself(file) {
+        return
     }
+
+    var written  = unwrap!(q.origin)->qualified_path.copy()
+    var dir      = sc->ctx->sm->get_file_dir(tu->fid)
+    var anchored = written.starts_with("self::")
+    var segs = split_module_name(
+        if (anchored) => (written[6..].copy()) else => written.copy(),
+    )
+
+    var rr = if (anchored) => (unwrap!(res)->resolve_module_in(segs, dir))
+                   else => unwrap!(res)->resolve_module_rel(segs, dir, true)
+    if !rr.by_place || sc->ctx->sm->find_fid(rr.path) != fid {
+        return
+    }
+
+    var why = unwrap!(res)->pinned_place_refusal(file, written)
+    sc->diag->report(DiagID::R001E, at.start, why).first(at)->emit()
 }
 
 /// R079W: one module named by its full path, with no import of it, more

@@ -195,8 +195,8 @@ import Sema::Foreign::MacroConst::Suggest::suggest_macro_use
 import Sema::Lower::Tuple::TupleAssignDesugar
 import Sema::Resolve::ImportResolution::{
     qualified_head,
-    report_anchored_pin,
     report_not_visible,
+    report_pinned_place,
 }
 import Sema::Resolve::MemberLookup::{
     MemberLookup,
@@ -4629,7 +4629,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             return
         }
 
-        report_anchored_pin(self.sc, q, head->range)
+        report_pinned_place(self.sc, q, head->range)
         head->resolved_decl = q.decl
         var u = QualifiedUse{}
         u.origin = q.origin

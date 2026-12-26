@@ -44,7 +44,7 @@ import Location::SourceManager::SourceManager
 import Location::SourceRange::SourceRange
 import Preprocessor::ImportPlace::{
     drop_importer,
-    join_import_segments,
+    note_unfound_pin,
     resolve_import_place,
 }
 import Preprocessor::MacroTable::{
@@ -57,6 +57,7 @@ import Preprocessor::PreprocessorSymbolTable::{
 }
 import Resolution::ImportProbe::ImportResolver
 import Resolution::ModulePath::ModulePath
+import Resolution::SearchRoot::join_import_segments
 import Support::Ascii::copy_strings
 import Support::FileIO::Path::Path
 import Support::Spelling::{
@@ -804,16 +805,16 @@ pub class FileImportIndex {
         out.target_fid   = place.fid
         out.seg_count    = place.seg_count
 
+        if place.by_place {
+            self._pinned_place(id, segs, out.seg_count, place.fid)
+        }
+
         // Compatibility (Compiler/Spec/Imports.md#migration): the plain form
         // once resolved beside the importing file. A path only that
         // directory holds still resolves to the file it always meant, and is
         // reported with the `self::` that says so.
-        if place.legacy_sibling {
+        if place.legacy_sibling && !place.by_place {
             self._legacy_sibling(id, segs, out.seg_count)
-        }
-
-        if id->import_kind != ImportKind::Native {
-            self._anchored_pin(id, segs, out.seg_count, place.fid)
         }
 
         self._drain_collisions()
@@ -851,30 +852,31 @@ pub class FileImportIndex {
         b.emit()
     }
 
-    /// An anchored import of a file that pins its own module path
-    /// (ImportResolver::anchored_pin_refusal). It still resolves to the
-    /// file, so one line does not cascade into unresolved names.
-    priv fn _anchored_pin(self, id: *ImportDecl, const segs: [string], seg_count: usize, fid: u32) {
+    /// An import that leads to a file only by its place, when the file pins
+    /// its own module path (ImportResolver::pinned_place_refusal). It still
+    /// resolves to the file, so one line does not cascade into unresolved
+    /// names.
+    priv fn _pinned_place(self, id: *ImportDecl, const segs: [string], seg_count: usize, fid: u32) {
         if self._reexports_only {
             return
         }
 
-        var written = if (id->import_kind == ImportKind::SelfRelative) => ("self::")
-                      else => "module::"
+        var written = match id->import_kind {
+            case ImportKind::SelfRelative   => "self::"
+            case ImportKind::ModuleRelative => "module::"
+            default => ""
+        }
+
         var file: [string]
         for var i: usize = 0; i < seg_count && i < segs.size(); ++i {
             file.push(segs[i].copy())
         }
 
         written += join_import_segments(file)
-        var why = self._res->anchored_pin_refusal(
+        var why = self._res->pinned_place_refusal(
             Path(self._sm->get_filename(fid)),
             written,
         )
-
-        if why.is_empty() {
-            return
-        }
 
         self._diag->report(DiagCode(DiagID::R001E), id->range.start, why).first(
             id->range,
@@ -1015,12 +1017,7 @@ pub class FileImportIndex {
         b.first(id->range)
         self._suggest_path(&b, id, segs)
         if id->import_kind == ImportKind::Native {
-            var deep = self._res->deeper_pin(segs)
-            if !deep.is_empty() {
-                b.note(
-                    f"'{deep}' pins this module path, but files that pin a path are looked for only in a search directory and its immediate subdirectories; pass '-I {Path::parent_of(deep)}'",
-                )
-            }
+            note_unfound_pin(&b, self._res, segs, 0, self._dir.full_path())
         }
 
         b.emit()

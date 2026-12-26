@@ -17,6 +17,7 @@ ffi "c++" import "vector"
 
 import AST::Node::Declarations::ImportKind
 import Diagnostic::Code::DiagCode
+import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::Engine::DiagEngine
 import Diagnostic::Registry::DiagID
 import Location::SourceManager::{
@@ -28,6 +29,7 @@ import Resolution::ImportProbe::{
     ImportResolver,
     ModuleResolution,
 }
+import Resolution::SearchRoot::join_import_segments
 import Support::Ascii::copy_strings
 import Support::FileIO::FileSystem::FileType
 import Support::FileIO::Path::Path
@@ -43,6 +45,9 @@ pub struct ImportPlace {
     /// A plain import only the importing file's directory answered
     /// (Compiler/Spec/Imports.md#migration); the walk reports R068E.
     var legacy_sibling: bool = false
+    /// No file has the path; `fid` lies where it leads and pins another
+    /// (ImportResolver::pinned_place_refusal, which the walk reports).
+    var by_place: bool = false
     /// `module::` in a file with no module.k at or above it; the walk
     /// reports R069E.
     var no_module_root: bool = false
@@ -68,18 +73,59 @@ pub fn drop_importer(place: *ImportPlace, fid: u32) {
     place->extra_fids = keep
 }
 
-/// `a::b::c` from its segments.
-pub fn join_import_segments(const segs: [string]) -> string {
-    var s = ""
-    for var i: usize = 0; i < segs.size(); ++i {
-        if i > 0 {
-            s += "::"
+/// On the report `b` of a plain import of `segs` that failed, in the directory
+/// `from`: the file that pins the longest prefix of the path, and why no
+/// import finds it. The first `found` segments name a file, so only a longer
+/// prefix counts: the import takes the longest that is a module.
+pub fn note_unfound_pin(b:          *DiagBuilder,
+                        res:        *ImportResolver,
+                        const segs: [string],
+                        found:      usize,
+                        const from: string) {
+    var path = copy_strings(segs)
+    while path.size() > found {
+        if _note_pinned_in_checkout(b, res, path, from) || _note_claiming_file(b, res, path) {
+            return
         }
 
-        s += segs[i]
+        path.remove(path.size() - 1)
+    }
+}
+
+/// The file that pins `segs` under one of the compiler's own libraries without
+/// being a file of it. False when there is none.
+priv fn _note_claiming_file(b: *DiagBuilder, res: *ImportResolver, const segs: [string]) -> bool {
+    var claims = res->claiming_file(segs)
+    if claims.is_empty() {
+        return false
     }
 
-    return s
+    b->note(
+        f"'{claims}' pins module '{join_import_segments(segs)}', but '{segs[0]}' is one of the compiler's own libraries, and only a file of that library pins a path under it",
+    )
+
+    return true
+}
+
+/// The file that pins `segs` in a checkout below a search directory, which is
+/// not searched, and the -I that finds it if one does. False when there is
+/// none.
+priv fn _note_pinned_in_checkout(b:          *DiagBuilder,
+                                 res:        *ImportResolver,
+                                 const segs: [string],
+                                 const from: string) -> bool {
+    var hit? = res->pinned_in_checkout(segs, from)
+    if hit == null {
+        return false
+    }
+
+    var dir = hit.checkout[0..hit.checkout.size() - 1].copy()
+    var advice = if (hit.search.is_empty()) => ("") else => f"; pass '-I {hit.search}'"
+    b->note(
+        f"'{hit.path}' pins module '{join_import_segments(segs)}', but it lies in '{dir}', a checkout of its own (it holds a .git), which is not searched{advice}",
+    )
+
+    return true
 }
 
 /// Resolves `segs`, written with anchor `kind` in a file whose directory
@@ -88,9 +134,10 @@ pub fn join_import_segments(const segs: [string]) -> string {
 /// Each form looks in one place: the search roots (plain), `dir`
 /// (`self::`) or the module root at or above `dir` (`module::`). The
 /// longest prefix of `segs` that names a module wins; the segments past it
-/// name symbols. A plain import no search root answers is retried in `dir`
-/// alone, after every root has missed every prefix, so a root answer is
-/// never overridden by it.
+/// name symbols. A file that pins another path than the one its place
+/// spells answers only when nothing else does (`by_place`). A plain import
+/// no search root answers is retried in `dir` alone, after every root has
+/// missed every prefix, so a root answer is never overridden by it.
 ///
 /// With `diag`, each prefix the resolver finds ambiguous is reported at
 /// `at` (R017E across two search directories, R005E for `foo.k` beside
@@ -135,8 +182,8 @@ pub fn resolve_import_place(res:        *ImportResolver,
         at,
     )
 
-    if !out.found && kind == ImportKind::Native && has_dir {
-        out = _import_place_greedy(
+    if (!out.found || out.by_place) && kind == ImportKind::Native && has_dir {
+        var near = _import_place_greedy(
             res,
             sm,
             segs,
@@ -148,7 +195,10 @@ pub fn resolve_import_place(res:        *ImportResolver,
             at,
         )
 
-        out.legacy_sibling = out.found
+        near.legacy_sibling = near.found
+        if near.found && (!out.found || !near.by_place) {
+            out = near
+        }
     }
 
     return out
@@ -165,8 +215,10 @@ priv fn _import_place_greedy(res:            *ImportResolver,
                              has_from:       bool,
                              diag:           *DiagEngine?,
                              at:             SourceRange) -> ImportPlace {
-    var out     = ImportPlace()
-    var try_len = segs.size()
+    var out             = ImportPlace()
+    var passed          = ModuleResolution{} // the longest prefix only a pinned file's place answers
+    var passed_n: usize = 0
+    var try_len         = segs.size()
     while try_len > 0 {
         var try_segs: [string]
         for var i: usize = 0; i < try_len; ++i {
@@ -178,6 +230,16 @@ priv fn _import_place_greedy(res:            *ImportResolver,
             rr = res->resolve_module_in(try_segs, dir)
         } else {
             rr = res->resolve_module_rel(try_segs, from_dir, has_from)
+        }
+
+        if rr.by_place {
+            if !passed.found {
+                passed   = rr.copy()
+                passed_n = try_len
+            }
+
+            try_len -= 1
+            continue
         }
 
         if rr.found && diag != &null {
@@ -207,6 +269,7 @@ priv fn _import_place_greedy(res:            *ImportResolver,
         try_len -= 1
     }
 
+    out.by_place = _load_place(sm, passed, passed_n, &out)
     return out
 }
 

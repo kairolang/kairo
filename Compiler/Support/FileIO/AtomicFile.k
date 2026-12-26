@@ -238,12 +238,14 @@ pub fn is_temp_of(const name: string, const base: string) -> bool {
 /// `base`, or is_leftover_temp when `base` is empty) and that was last
 /// modified more than `max_age_ns` before `now`; with `deep`, the
 /// subdirectories are walked too. An entry that cannot be stat'd is kept.
-fn collect_stale_(const dir:  string,
-                  const base: string,
-                  deep:       bool,
-                  now:        u64,
-                  max_age_ns: u64,
-                  doomed:     *[string]) {
+/// With a `suffix`, the files whose names end with it are selected instead.
+fn collect_stale_(const dir:    string,
+                  const base:   string,
+                  const suffix: string,
+                  deep:         bool,
+                  now:          u64,
+                  max_age_ns:   u64,
+                  doomed:       *[string]) {
     var ec: cxx::std::error_code
     var it = llvm::sys::fs::directory_iterator(
         llvm::Twine(kairo::sref(dir)),
@@ -262,7 +264,12 @@ fn collect_stale_(const dir:  string,
 
         it.increment(&ec)
         var name = Path::filename_of(p)
-        var hit = if base.is_empty() => is_leftover_temp(name) else => is_temp_of(name, base)
+        var hit =      if (!suffix.is_empty()) => (name.ends_with(suffix)
+                      && llvm::sys::fs::is_regular_file(
+                          llvm::Twine(kairo::sref(p)),
+                      ))
+                  else if (base.is_empty()) => (is_leftover_temp(name))
+                  else => is_temp_of(name, base)
         if !hit {
             if deep && llvm::sys::fs::is_directory(llvm::Twine(kairo::sref(p))) {
                 subs.push(p.copy())
@@ -283,16 +290,20 @@ fn collect_stale_(const dir:  string,
     }
 
     for var q: usize = 0; q < subs.size(); ++q {
-        collect_stale_(subs[q], base, deep, now, max_age_ns, doomed)
+        collect_stale_(subs[q], base, suffix, deep, now, max_age_ns, doomed)
     }
 }
 
 /// Removes what collect_stale_ names; returns how many.
-fn remove_stale_(const dir: string, const base: string, deep: bool, max_age_ns: u64) -> usize {
+fn remove_stale_(const dir:    string,
+                 const base:   string,
+                 deep:         bool,
+                 max_age_ns:   u64,
+                 const suffix: string = "") -> usize {
     var doomed: [string]
     // Removed after the walk: the iterator must not see its directory change
     // under it.
-    collect_stale_(dir, base, deep, now_ns(), max_age_ns, &doomed)
+    collect_stale_(dir, base, suffix, deep, now_ns(), max_age_ns, &doomed)
     var removed: usize = 0
     for p in doomed {
         if llvm::sys::fs::is_directory(llvm::Twine(kairo::sref(p))) {
@@ -313,6 +324,14 @@ fn remove_stale_(const dir: string, const base: string, deep: bool, max_age_ns: 
 /// kept. Returns how many were removed.
 pub fn sweep_leftover_temps(const dir: string, max_age_ns: u64) -> usize {
     return remove_stale_(dir, "", false, max_age_ns)
+}
+
+/// Removes the files directly in `dir` whose names end with `suffix` and
+/// that were last modified more than `max_age_ns` ago, and nothing else: for
+/// cache entries that are made again when one is missing. Returns how many
+/// were removed.
+pub fn sweep_older(const dir: string, const suffix: string, max_age_ns: u64) -> usize {
+    return remove_stale_(dir, "", false, max_age_ns, suffix)
 }
 
 /// As sweep_leftover_temps, over `dir` and every directory under it: for

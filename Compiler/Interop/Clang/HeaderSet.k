@@ -119,6 +119,10 @@ import Native::Shims::{
     header_set_late_uses,
     header_set_revivals,
 }
+import Resolution::SearchRoot::{
+    join_import_segments,
+    read_module_pin_in,
+}
 import Support::FileIO::Path::Path
 import Support::NullAddr::unset_ptr
 import Support::TimeReport::TimeRegion
@@ -1979,10 +1983,16 @@ pub class HeaderSet {
                     b.first(hit->site.import_at)
                 }
 
-                // `self::stem` is only right for a file beside the importer.
+                // `self::stem` is only right for a file beside the importer
+                // that pins no path of its own.
                 var how = "a Kairo file is imported with `import`, not `ffi import`"
                 if Path::parent_of(named).is_empty() {
-                    how += f"; this one is `import self::{Path::stem_of(named)}`"
+                    var pin = read_module_pin_in(sm, hit->real.copy())
+                    var path = if (pin.is_empty()) => ("self::" + Path::stem_of(
+                                   named,
+                               ))
+                               else => join_import_segments(pin)
+                    how += f"; this one is `import {path}`"
                 }
 
                 b.note(DiagCode(DiagID::R070N), how)

@@ -46,6 +46,7 @@ import Memory::ArenaScope::Test as arena_scope_test
 import Memory::MappedFileBuffer::Test as mapped_file_buffer_test
 import Native::ClangTime::Test as clang_time_test
 import Native::HostCPU::Test as host_cpu_test
+import Resolution::ImportIndex::Test as import_index_test
 import Sema::Foreign::MacroConst::CEval::Test as macro_eval_test
 import Sema::Foreign::MacroConst::CLiteral::Test as macro_literal_test
 import Sema::Foreign::MacroConst::CTypeName::Test as macro_type_name_test
@@ -184,5 +185,6 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
     runner.run("MacroCEval", macro_eval_test)
     runner.run("MacroFlatten", macro_flatten_test)
     runner.run("MacroSource", macro_source_test)
+    runner.run("ImportIndex", import_index_test)
     return runner.finish()
 }

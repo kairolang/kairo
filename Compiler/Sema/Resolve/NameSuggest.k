@@ -786,7 +786,7 @@ pub class NameSuggester {
     }
 
     /// The import fix-it for an exact match in a file this one does not
-    /// import it from, when the file is under this one's directory
+    /// import it from, when a path is known to import it by
     /// (import_spelling); a note at the declaration either way.
     priv fn _emit_import(self, sc: *SemaContext, b: *DiagBuilder, at: SourceRange) {
         var *d     = unwrap!(self._import_decl)
@@ -801,21 +801,33 @@ pub class NameSuggester {
             b->note(DiagCode(DiagID::R078N), d->range.start, msg)
         }
 
-        var mp = import_spelling(Path(sm->get_filename(at.start)), target)
+        var mp = import_spelling(sc, Path(sm->get_filename(at.start)), target)
         if mp.size() > 0 && sc->tu != &null {
-            insert_import_fixit(sc, b, unwrap!(sc->tu), f"import self::{mp}::{self.typed}")
+            insert_import_fixit(sc, b, unwrap!(sc->tu), f"import {mp}::{self.typed}")
         }
     }
 }
 
-/// The `a::b::c` that imports file `to` from `from`'s directory, or "" when
-/// it is not under it (then no fix-it: a search-root spelling would be a
-/// guess).
-pub fn import_spelling(const from: Path, const to: Path) -> string {
-    var here        = Path(from.parent_path())
-    var rel         = to.relative_to(here)
-    var o:   string = ""
-    var n           = rel.size()
+/// The path that imports file `to` into file `from`: the one `to` pins, else
+/// `self::a::b` when it is under `from`'s directory, else "" (then no
+/// fix-it: a search-root spelling would be a guess).
+pub fn import_spelling(sc: *SemaContext, const from: Path, const to: Path) -> string {
+    var *res? = sc->ctx->resolver
+    if res != &null {
+        var pin = unwrap!(res)->pin_path(to)
+        if pin.size() > 0 {
+            return pin
+        }
+    }
+
+    var here = Path(from.parent_path())
+    var rel  = to.relative_to(here)
+    if rel.is_empty() {
+        return rel
+    }
+
+    var o: string = "self::"
+    var n         = rel.size()
     if n > 2 && rel.data()[n - 2] == ('.' as u8) && rel.data()[n - 1] == ('k' as u8) {
         n = n - 2
     }

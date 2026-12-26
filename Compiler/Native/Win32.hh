@@ -30,6 +30,20 @@ bool read_file(const char *path, size_t len, unsigned char **data, size_t *size)
 /// Frees the bytes read_file returned.
 void free_file(void *data);
 
+/// The file id, size, times and kind (FileSystem.hh's StatKey, field by field)
+/// of the file or directory at UTF-8 path \p path, links followed. The outputs
+/// are left as they are when it cannot be opened.
+void file_facts(const char *path, size_t len, unsigned long long *dev, unsigned long long *ino,
+                unsigned long long *size, unsigned long long *mtime, unsigned long long *ctime,
+                unsigned *kind);
+
+/// Whether the directory \p path is a junction or a symbolic link.
+bool is_dir_link(const char *path, size_t len);
+
+/// Whether \p path is on an NTFS or ReFS volume of this machine: the file
+/// systems that keep a change time no tool sets back.
+bool on_local_fs(const char *path, size_t len);
+
 /// Console input and output code pages to UTF-8 (Locale.hh's init).
 void console_utf8();
 

@@ -3096,17 +3096,13 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                     true,
                 ) {
                     var mp = import_spelling(
+                        self.sc,
                         Path(sm->get_filename(at.start)),
                         Path(emod + ".k"),
                     )
 
                     if mp.size() > 0 {
-                        insert_import_fixit(
-                            self.sc,
-                            &b,
-                            tu,
-                            f"import self::{mp}",
-                        )
+                        insert_import_fixit(self.sc, &b, tu, f"import {mp}")
                     } else {
                         b.note(
                             f"module '{mname}' exports '{file}'; import the module to use it",
@@ -3119,12 +3115,13 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                 }
             } else {
                 var mp = import_spelling(
+                    self.sc,
                     Path(sm->get_filename(at.start)),
                     epath,
                 )
 
                 if mp.size() > 0 && tu != &null {
-                    insert_import_fixit(self.sc, &b, tu, f"import self::{mp}")
+                    insert_import_fixit(self.sc, &b, tu, f"import {mp}")
                 }
             }
         }

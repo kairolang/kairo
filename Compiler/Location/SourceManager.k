@@ -420,6 +420,12 @@ pub class SourceManager {
         return self._vfile_mgr->has_overlays()
     }
 
+    /// VirtualFileManager::overlay_paths.
+    pub fn overlay_paths(self) -> [string] {
+        var lock = kairo::std::LockGuard(self._load_mu)
+        return self._vfile_mgr->overlay_paths()
+    }
+
     /// The bytes of the unsaved buffer standing for `real_path`, when there
     /// is one (VirtualFileManager::overlay_bytes). Readers that would
     /// otherwise open the file by name (a module.k's pin) ask here first.

@@ -999,6 +999,7 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
     }
 
     ci->initialize(Path::cwd())
+    unwrap!(ci->imp())->ignore_pins() // formatting needs no import
 
     // the -I directories, for the 5.1 module-collision test
     var roots: [string]

@@ -11,7 +11,8 @@
 ///     read_module_pin), and only from its FIRST declaration; this pass
 ///     checks the parsed pin is that one (pin_counts), and that a file
 ///     inside a library pins a path under the library's name (the
-///     resolver's foreign_pin_library).
+///     resolver's foreign_pin_library), and a file in no library none
+///     under the compiler's own (claimed_pin_error).
 ///
 ///   Phase: VERIFY (pre-N)
 ///
@@ -160,11 +161,16 @@ pub class ModulePinCheck {
         // Inside a library a file's module path is under the library's
         // name; a pin elsewhere would put the file in another library's
         // namespace.
-        var lib = res->foreign_pin_library(
-            Path(tu->ctx->sm->get_filename(tu->fid)),
-        )
-
+        var file = Path(tu->ctx->sm->get_filename(tu->fid))
+        var lib  = res->foreign_pin_library(file)
         if lib.size() == 0 {
+            var why = res->claimed_pin_error(file)
+            if !why.is_empty() {
+                self.sc->diag->report(DiagID::R064E, tu->pin_range.start, why).first(
+                    tu->pin_range,
+                )->emit()
+            }
+
             return
         }
 

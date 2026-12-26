@@ -266,7 +266,7 @@ import Sema::Resolve::GenericArgs::GenericArgs
 import Sema::Resolve::ImportResolution::{
     QualifiedHead,
     qualified_head,
-    report_anchored_pin,
+    report_pinned_place,
 }
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::{
@@ -6905,7 +6905,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return q
         }
 
-        report_anchored_pin(self.sc, q, ct->segments.get(0)->name->range)
+        report_pinned_place(self.sc, q, ct->segments.get(0)->name->range)
         if q.decls.size() > 1 {
             var have = llvm::DenseSet<u64>()
             for *d in q.decls {

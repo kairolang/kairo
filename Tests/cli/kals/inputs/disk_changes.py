@@ -3,6 +3,7 @@ editor has them open, or while one does.
 
     python3 disk_changes.py <Analyzer/Dev> <kals> <a mode: see the last line>
 """
+import glob
 import os
 import shutil
 import sys
@@ -59,6 +60,15 @@ class Project:
                 return True
             self.c.pump(0.1)
         return False
+
+    def rest(self):
+        """Pumps until nothing has run for a while; the note it began at."""
+        for _ in range(6):
+            at = len(self.c.notes)
+            self.c.pump(QUIET)
+            if self.runs(at) == 0:
+                break
+        return at
 
     def runs(self, start):
         """The runs since note `start`: a live worker's slices share the
@@ -249,8 +259,7 @@ def buffers():
     p.shut("kit/brief.k")
     print("made, reported and closed at once, clean:", yes(p.until(lambda: p.codes("main.k") == [])))
 
-    p.c.pump(QUIET)
-    at = len(p.c.notes)
+    at = p.rest()
     p.put("kit/deep.k", ONE)
     p.changed("kit/deep.k")
     p.c.pump(QUIET)
@@ -262,8 +271,10 @@ def project():
     # A run lasts longer than the time between two writes.
     p = Project({"main.k": MAIN, "lib/util.k": ONE}, env={"KALS_DEBUG_INDEX_DELAY_MS": "3000"})
     text = '{ "version": 1, "entries": [ { "entry": "main.k", "args": [%s] } ] }\n'
+    began = time.time()
     p.c.open("main.k")
     p.c.settle()
+    run = time.time() - began
     print("the import is in no root: R011E:", yes(p.codes("main.k") == ["R011E"]))
     at, end, i = len(p.c.notes), time.time() + NOTICED, 0
     while p.runs(at) == 0 and time.time() < end:
@@ -274,7 +285,8 @@ def project():
     print("the project file rewritten every second, a run ends:", yes(p.runs(at) > 0))
     p.put("kairo_compile.json", text % '"-I", "lib"')
     p.changed("kairo_compile.json")
-    print("its last text is the one checked, clean:", yes(p.until(lambda: p.codes("main.k") == [], 2 * NOTICED)))
+    # The rest is in proportion to the run before it.
+    print("its last text is the one checked, clean:", yes(p.until(lambda: p.codes("main.k") == [], NOTICED + 20 * run)))
     p.close()
 
 
@@ -282,18 +294,25 @@ def opened():
     p = Project({"main.k": MAIN, "util.k": ONE})
     p.c.open("main.k")
     p.c.settle()
-    p.c.pump(QUIET)
-    at = len(p.c.notes)
+    at = p.rest()
     p.c.open("util.k", ONE)
     p.c.pump(QUIET)
     print("opened as it was read, runs:", p.runs(at))
     p.shut("util.k")
-    p.c.pump(QUIET)
+    p.rest()
     # As a branch is switched and the file is clicked on: the server has not
-    # looked, and the report comes after the buffer.
-    at = len(p.c.notes)
-    p.put("util.k", TWO)
-    p.c.open("util.k", TWO)
+    # looked, and the report comes after the buffer. Tried again when this
+    # process was held up in between, long enough for the server to look twice.
+    for _ in range(10):
+        at, began = len(p.c.notes), time.time()
+        p.put("util.k", TWO)
+        p.c.open("util.k", TWO)
+        if time.time() - began < 0.2:
+            break
+        p.shut("util.k")
+        p.put("util.k", ONE)
+        p.until(lambda: p.codes("main.k") == [])
+        p.rest()
     p.changed("util.k")
     print("changed on disk and opened at once, its importer has errors:", yes(p.until(lambda: p.codes("main.k") != [])))
     p.c.pump(QUIET)
@@ -336,7 +355,41 @@ def rename():
     p.close()
 
 
+def first():
+    # The first run reads every file and then checks them, which takes a while:
+    # there are many, and util.k is one that has been read when a file is checked.
+    names = ["part%d" % i for i in range(60)]
+    body = "".join("pub fn %%s_%d(v: i32) -> i32 {\n    var a = v * %d\n    return a + 1\n}\n" % (i, i) for i in range(60))
+    files = {n + ".k": body.replace("%s", n) for n in names}
+    files["main.k"] = "".join("import %s\n" % n for n in names) + MAIN
+    files["util.k"] = ONE
+    tmp = tempfile.mkdtemp(prefix="kals-disk-tmp-")
+    p = Project(files, env={"TMPDIR": tmp})
+    p.c.open("main.k")
+
+    def checking():
+        for path in glob.glob(os.path.join(tmp, "kals*", "*.prog")):
+            with open(path) as f:
+                if f.read().strip() not in ("", "0"):
+                    return True
+        return False
+
+    end = time.time() + NOTICED
+    while not checking() and time.time() < end:
+        time.sleep(0.002)
+    p.put("util.k", TWO)
+    p.c.open("util.k", TWO)
+    print("the first run was going:", yes(p.runs(0) == 0))
+    print("changed and opened during it, the importer has errors:", yes(p.until(lambda: p.codes("main.k") != [])))
+    p.rest()
+    at = len(p.c.notes)
+    p.c.pump(QUIET)
+    print("and then, runs:", p.runs(at))
+    p.close()
+    shutil.rmtree(tmp, ignore_errors=True)
+
+
 {
     "changes": changes, "events": events, "rewritten": rewritten, "buffers": buffers, "project": project,
-    "opened": opened, "rename": rename,
+    "opened": opened, "rename": rename, "first": first,
 }[sys.argv[3]]()

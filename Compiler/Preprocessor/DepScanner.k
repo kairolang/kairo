@@ -34,7 +34,6 @@ import Location::SourceManager::{
 import Location::SourceRange::SourceRange
 import Preprocessor::ImportPlace::{
     drop_importer,
-    join_import_segments,
     resolve_import_place,
 }
 import Preprocessor::MacroTable::MacroTable
@@ -46,6 +45,7 @@ import Resolution::ImportProbe::{
     ModuleResolution,
 }
 import Resolution::ModulePath::ModulePath
+import Resolution::SearchRoot::join_import_segments
 import Support::Ascii::copy_strings
 import Support::FileIO::Path::Path
 import Support::NullAddr::is_null_addr

@@ -243,6 +243,7 @@ import Support::TimeReport::{
     TimeRegion,
     time_set_pool_size,
 }
+import Sysroot::Cache::SysLock
 import Threading::ThreadPool::ThreadPool
 import Token::IdentifierToken::IdentifierToken
 import Token::TokenCacheManager::TokenCacheManager
@@ -312,10 +313,18 @@ pub class CompilerInstance {
     /// The owner's word that the instance is destroyed next (LiveCheck's
     /// drop, OwnedUnit's): a release from here on frees a tree outright,
     /// because the stores that name it are read by nothing again.
-    pub var  ending:     bool   = false
-    prot var _obj_dir:   string = "" ///< where objects go; always set by _plan_outputs
-    prot var _obj_tmp:   bool   = false ///< _obj_dir is a temp dir this run owns and removes
-    priv var _stdin_dir: string = "" ///< holds stdin.k, the staged `-x kairo -` input; removed at the end
+    pub var  ending:   bool   = false
+    prot var _obj_dir: string = ""    ///< where objects go; always set by _plan_outputs
+    prot var _obj_tmp: bool   = false ///< _obj_dir is a temp dir this run owns and removes
+    /// Under --cache-dir, this run's own directory inside it: runs that share
+    /// the directory write modules of one name to one path there, so a file is
+    /// written here and moved to its place under _obj_lock (_keep). "" without
+    /// --cache-dir.
+    prot var _run_dir:   string   = ""
+    prot var _obj_lock:  SysLock ///< of the shared object directory: from the move to the end of the link
+    prot var _obj_held:  bool     = false ///< _obj_lock is held
+    prot var _kept:      [string] ///< the private names _keep moved
+    priv var _stdin_dir: string   = "" ///< holds stdin.k, the staged `-x kairo -` input; removed at the end
     /// A run that does not link and has no --cache-dir leaves only the objects
     /// of the files the command line names (_plan_outputs); the others go to
     /// spill_dir(), made at first use and removed when execute ends.
@@ -1161,6 +1170,68 @@ pub class CompilerInstance {
         return true
     }
 
+    /// Makes the import resolver of the command line, and nothing else of what
+    /// initialize() does: for a caller that only asks what imports would find.
+    pub fn make_resolver(self, const cwd: Path) {
+        var _t = TimeRegion("ImportIndex")
+        var rb = ImportResolver::Builder()
+        rb.cwd(cwd)
+        rb.sm(self.sm())
+        rb.cache_dir(CompilerInstance::_cache_root())
+        for *dir in self.invocation()->include_dirs {
+            self._add_root(&rb, (*dir))
+        }
+
+        for *dir in self.invocation()->macro_paths {
+            self._add_root(&rb, (*dir))
+        }
+
+        // The toolchain's libraries, one named root per row of
+        // library_roots(), in row order.
+        //
+        // builtin is registered under the NAME `builtin` so every module
+        // beneath it carries that leading segment, since the lang-item
+        // fill addresses decls by qualified path, and an unnamed root
+        // would give them the directory's basename instead. With no
+        // builtin root at all the prelude resolves to nothing and the
+        // lang items stay unbound, and that is diagnosed at USE by
+        // whichever pass needs one, never here.
+        //
+        // std is NAMED `kairo::std` and SPELLED `std`. The name is its
+        // identity: `Lib/std/io.k` is `kairo::std::io` and emits into
+        // `::kairo::std`, which can never collide with C++'s own `std`
+        // (that one is reached through `cxx::std`). The spelling is what
+        // source writes, as in `import std::io`. Every later row is
+        // named and spelled the same way (`kairo::os`, `os`), and
+        // nothing reaches one without writing it: there is no prelude
+        // but builtin.
+        //
+        // A row's flag wins; otherwise <resource-dir>/<subdir>. A row
+        // the flags took out (--no-stdlib and std, --no-oslib and os)
+        // gets no root, and an import of it is then an ordinary
+        // unresolved import.
+        for var row: usize = 0; row < library_roots()->size(); ++row {
+            if !self.invocation()->pp.registers_root(row) {
+                continue
+            }
+
+            var dir = self._library_root(row)
+            if !dir.is_empty() {
+                rb.add_include(
+                    Path(dir),
+                    (*library_roots())[row].name,
+                    (*library_roots())[row].spelling,
+                    if (self.invocation()->pp.root_dir(
+                        row,
+                    ).is_empty()) => ("the toolchain's library directory")
+                    else => "a library directory flag",
+                )
+            }
+        }
+
+        self._imp = rb.create_ptr(self._pool)
+    }
+
     /// wires the batch-scoped subsystems: ImportResolver, PreProcessor,
     /// and the shared ClangBackend.
     ///
@@ -1168,65 +1239,8 @@ pub class CompilerInstance {
     /// execute() asserts on it.
     pub fn initialize(self, const cwd: Path) {
         self._report_root_warnings()
-        {
-            var _t = TimeRegion("ImportIndex")
-            var rb = ImportResolver::Builder()
-            rb.cwd(cwd)
-            rb.sm(self.sm())
-            for *dir in self.invocation()->include_dirs {
-                self._add_root(&rb, (*dir))
-            }
-
-            for *dir in self.invocation()->macro_paths {
-                self._add_root(&rb, (*dir))
-            }
-
-            // The toolchain's libraries, one named root per row of
-            // library_roots(), in row order.
-            //
-            // builtin is registered under the NAME `builtin` so every module
-            // beneath it carries that leading segment, since the lang-item
-            // fill addresses decls by qualified path, and an unnamed root
-            // would give them the directory's basename instead. With no
-            // builtin root at all the prelude resolves to nothing and the
-            // lang items stay unbound, and that is diagnosed at USE by
-            // whichever pass needs one, never here.
-            //
-            // std is NAMED `kairo::std` and SPELLED `std`. The name is its
-            // identity: `Lib/std/io.k` is `kairo::std::io` and emits into
-            // `::kairo::std`, which can never collide with C++'s own `std`
-            // (that one is reached through `cxx::std`). The spelling is what
-            // source writes, as in `import std::io`. Every later row is
-            // named and spelled the same way (`kairo::os`, `os`), and
-            // nothing reaches one without writing it: there is no prelude
-            // but builtin.
-            //
-            // A row's flag wins; otherwise <resource-dir>/<subdir>. A row
-            // the flags took out (--no-stdlib and std, --no-oslib and os)
-            // gets no root, and an import of it is then an ordinary
-            // unresolved import.
-            for var row: usize = 0; row < library_roots()->size(); ++row {
-                if !self.invocation()->pp.registers_root(row) {
-                    continue
-                }
-
-                var dir = self._library_root(row)
-                if !dir.is_empty() {
-                    rb.add_include(
-                        Path(dir),
-                        (*library_roots())[row].name,
-                        (*library_roots())[row].spelling,
-                        if (self.invocation()->pp.root_dir(
-                            row,
-                        ).is_empty()) => ("the toolchain's library directory")
-                        else => "a library directory flag",
-                    )
-                }
-            }
-
-            self._imp = rb.create_ptr(self._pool)
-            self._report_root_collisions()
-        }
+        self.make_resolver(cwd)
+        self._report_root_collisions()
 
         // Shared clang backend: kick the expensive startup (invocation parse,
         // TargetInfo, FileManager/SourceManager) onto the pool NOW so it runs
@@ -1469,7 +1483,14 @@ pub class CompilerInstance {
         // a hit run too.
         self.incr.diag0 = if (basic) => (self._basic->count()) else => self._pretty->count()
         self.incr.warns0 = self._diag->warn_count()
-        var hit = self.incr.check()
+        // A hit links the recorded objects where they are: they are checked and
+        // linked under one hold of the lock.
+        self._lock_objects()
+        var hit = self.incr.check(unwrap!(self._imp))
+        if !hit || self.incr.verify {
+            self._unlock_objects()
+        }
+
         if self.incr.print_status && !(hit && self.incr.verify) {
             io::println(f"incremental: {self.incr.status}")
         }
@@ -1656,9 +1677,12 @@ pub class CompilerInstance {
             out.sources.push(SourceRead { path: name.copy(), hash: h.copy() })
         }
 
-        out.roots    = unwrap!(self._imp)->root_dirs()
-        out.pins     = unwrap!(self._imp)->pin_inputs()
-        out.pin_dirs = unwrap!(self._imp)->pin_dirs()
+        out.roots     = unwrap!(self._imp)->root_dirs()
+        out.libraries = unwrap!(self._imp)->root_names()
+        out.pin_files = unwrap!(self._imp)->pin_files()
+        out.missing   = unwrap!(self._imp)->missing_module_files()
+        out.probed    = unwrap!(self._imp)->probed_dirs()
+        out.pinned    = unwrap!(self._imp)->pin_answers()
         out.headers = self.header_inputs.copy()
         return out
     }
@@ -1943,6 +1967,19 @@ pub class CompilerInstance {
             result.tu_results.push(move(action->result))
         }
 
+        // The objects take their shared places before anything reads them
+        // there, and the lock keeps them this run's until the link has. A C or
+        // C++ input is written to its place directly: its object names its own
+        // path (coverage notes, a dependency file).
+        if !self._link_out.is_empty()
+            || self.incr.on
+            || (!natives.is_empty() && self.single_object().is_empty()) {
+            self._lock_objects()
+            for var i: usize = 0; i < result.tu_results.size(); ++i {
+                self._keep_all(&result.tu_results[i].objects)
+            }
+        }
+
         self._incr_end(&result, incr_hit)
 
         // Each input may be a script (Compiler/Spec/ScriptMode.md#which-file-is-a-script) or write `fn main`,
@@ -2009,6 +2046,9 @@ pub class CompilerInstance {
             if !result.aborted
                 && self._diag->error_count() == 0
                 && !self.invocation()->linker.prints_subset() {
+                self._keep_all(&self._rt_objs)
+                self._keep_all(&self._native_objs)
+                self._keep_all(&self._lib_lazy)
                 self._link(&result)
             }
 
@@ -2023,6 +2063,8 @@ pub class CompilerInstance {
                 ).emit()
             }
         }
+
+        self._end_run_dir()
 
         // `self._diag` is one engine shared across every TU in this batch
         // (never reset between files), so its final counts are already the
@@ -2107,10 +2149,14 @@ pub class CompilerInstance {
     /// File `fid` is a Kairo input of this run (TranslationUnit::root_input),
     /// whatever else imports it.
     /// True with no Kairo input at all: a C/C++ file that includes a .k
-    /// (kcc) has no other file to be the program's entry.
+    /// (kcc) has no other file to be the program's entry. A library file
+    /// is an input then only when it is the one an action compiles.
     pub fn is_root_input(self, fid: u32) -> bool {
         if self._root_files.is_empty() {
-            return true
+            return !ResourceLayout::is_library_file(
+                self.invocation(),
+                self.sm()->get_filename(fid),
+            )
         }
 
         var p = Path(self.sm()->get_filename(fid)).full_path()

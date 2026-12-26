@@ -40,6 +40,12 @@ import Json::{
 import JsonRpc::Transport
 import Protocol::*
 import Resolution::ModulePath::*
+import Resolution::SearchRoot::{
+    join_import_segments,
+    pin_names_library,
+    read_module_pin,
+    read_module_pin_bytes,
+}
 import Server::ClangdBridge::*
 import Server::CodeActions::*
 import Server::CompletionWords::language_words
@@ -583,6 +589,40 @@ extend Server {
         w->end_object()
     }
 
+    /// The module path `file` pins, "" for none. An open buffer's text counts
+    /// before the disk's.
+    fn pin_of_(self, const file: string) -> string {
+        var di = self.docs.index_of_path(file)
+        if di == usize::MAX {
+            return join_import_segments(read_module_pin(file.copy()))
+        }
+
+        var text = self.docs.docs[di].buf.str()
+        return join_import_segments(
+            read_module_pin_bytes(
+                unsafe (text.data() as kairo::std::ConstPtr<u8>),
+                text.size(),
+            ),
+        )
+    }
+
+    /// Whether `file` pins another module path than `path`, which its place
+    /// below `root` spells: `path` then does not import it. In a library's
+    /// own directory a path is written without the library's name.
+    fn pins_elsewhere_(self, const file: string, const root: string, const path: [string]) -> bool {
+        if pin_names_library(file) {
+            return false
+        }
+
+        var pin = self.pin_of_(file)
+        if pin.is_empty() || pin == join_import_segments(path) {
+            return false
+        }
+
+        var lib = self.pin_of_(Path::join_str(root, module_file_name()))
+        return lib.is_empty() || pin != lib + "::" + join_import_segments(path)
+    }
+
     /// `import a::b::|` and `import a::b::{x, |`: answered from the
     /// filesystem, with no compile. A path names directories and `.k` files
     /// under the search roots, and after a file, what that file declares.
@@ -713,7 +753,9 @@ extend Server {
                 file = Path::join_str(dir, module_file_name())
             }
 
-            if (!rel.is_empty()) && Path::exists_at(file) {
+            if (!rel.is_empty())
+                && Path::exists_at(file)
+                && (!self.pins_elsewhere_(file, roots[r], segs)) {
                 var src: string = ""
                 if LinkFS::read(file, &src) {
                     var names = top_level_names(src)
@@ -755,6 +797,16 @@ extend Server {
 
                     kind = CIK_MODULE
                     if name == module_file_stem() {
+                        continue
+                    }
+
+                    var at = segs.copy()
+                    at.push(name.copy())
+                    if self.pins_elsewhere_(
+                        Path::join_str(dir, names[n].copy()),
+                        roots[r],
+                        at,
+                    ) {
                         continue
                     }
                 } else if (!LinkFS::is_dir(Path::join_str(dir, name.copy())))
