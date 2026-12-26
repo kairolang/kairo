@@ -4,7 +4,7 @@
 type Counter = atomic i64
 
 class Stats {
-    pub var hits: Counter = 0
+    pub var hits: Counter           = 0
     pub var last: *const atomic i64
 
     fn Stats(self, last: *const atomic i64) {
@@ -13,15 +13,15 @@ class Stats {
 }
 
 fn main() -> i32 {
-    var n: atomic i64 = 5
-    var s = Stats(const &n)
-    var a: string = &n
-    var b: string = &s.hits
-    var c: string = s.last
-    var d: typeof n = 1
-    var e: string = &d
-    var f: atomic typeof n = 1
-    var g: string = &f
+    var n: atomic i64        = 5
+    var s                    = Stats(const &n)
+    var a: string            = &n
+    var b: string            = &s.hits
+    var c: string            = s.last
+    var d: typeof n          = 1
+    var e: string            = &d
+    var f: atomic typeof n   = 1
+    var g: string            = &f
     var h: *atomic const i64 = "h"
     return 0
 }

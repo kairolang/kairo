@@ -59,6 +59,7 @@ import AST::Kind::DeclKind::{
 }
 import AST::Kind::TypeKind::to_string
 import AST::LangItems::{
+    PreambleHelper,
     WellKnownType,
     to_string,
 }
@@ -116,6 +117,10 @@ import Location::SourceRange::SourceRange
 import Sema::Resolve::ChainBinding::Anchor
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::Type::ArgumentDeduction::Deduction
+import Sema::Type::AtomicMethod::{
+    atomic_method_of,
+    atomic_object,
+}
 import Sema::Type::LaneRules::{
     as_lane,
     lane_elem_of,
@@ -196,6 +201,9 @@ pub class ChainInfo {
     /// rvalue). `p->m()` and a field of an lvalue are lvalues, a field of
     /// an rvalue an xvalue ([expr.ref]/7).
     pub var receiver_cat: Expr::ValueCategory = Expr::ValueCategory::LValue
+    /// The last step names this method of an atomic (atomic_method), whose
+    /// type `receiver` is. No other member of the info is set then.
+    pub var atomic_op: PreambleHelper = PreambleHelper::None
     fn ChainInfo(self) { }
 }
 
@@ -493,6 +501,7 @@ pub class <T: type> MemberTyping {
                 && cur != &null
                 && (st->access_kind == ChainExpr::AccessKind::Dot
                     || st->access_kind == ChainExpr::AccessKind::Arrow)
+                && atomic_method_of(self.dyn()->sc->ctx, st, cur) == PreambleHelper::None // `n.load()` tests nothing
                 && self.dyn()->tu.nullable_inner(self.dyn()->ml.peel_ref(cur)) != &null
                 && !self.dyn()->cb.nullable_member_step(n, st, cur) { // `extend T?`'s own member reads no value.
                 var o = self.dyn()->flow.read_prefix(n, i)
@@ -507,6 +516,14 @@ pub class <T: type> MemberTyping {
 
                 if o == NULL_READ_NARROWED {
                     cur = if (i == 0) => (unwrap!(n->base)->type_) else => n->steps.get(i - 1)->resolved_type
+                }
+            }
+
+            if cur_kind == ChainKind::Value {
+                info->atomic_op = atomic_method_of(self.dyn()->sc->ctx, st, cur)
+                if info->atomic_op != PreambleHelper::None {
+                    info->receiver = atomic_object(st, cur)
+                    return self._atomic_step(n, st, is_last)
                 }
             }
 
@@ -1172,6 +1189,48 @@ pub class <T: type> MemberTyping {
         }
     }
 
+    /// `st` names a method of an atomic. It has no declaration and is no
+    /// value: only a call of it means something (CallTyping::_atomic_call).
+    priv fn _atomic_step(self, n: *ChainExpr, st: *ChainExpr::Step, is_last: bool) -> *Type? {
+        var name         = self.dyn()->sc->ctx->get_spelling(unwrap!(st->name)->name)
+        var head: *Expr? = self.dyn()->ctor_head
+        var me:   *Expr  = n
+        if !is_last || head != me {
+            self.dyn()->fail(
+                n,
+                DiagID::SC493E,
+                f"'{name}' is a method of an atomic; call it, as '{name}(...)'",
+            )
+
+            return &null
+        }
+
+        if st->has_arg_list() {
+            self.dyn()->fail(
+                n,
+                DiagID::SC515E,
+                f"'{name}' of an atomic takes no generic arguments",
+            )
+
+            return &null
+        }
+
+        if n->has_optional_chaining() {
+            self.dyn()->fail(
+                n,
+                DiagID::SC515E,
+                f"'{name}' of an atomic is not called through '?.' or '?->'; test the pointer for null first",
+            )
+
+            return &null
+        }
+
+        // Typed so that no pass meets an untyped node, as the callee of
+        // `x.finally()` is.
+        n->value_category = Expr::ValueCategory::RValue
+        return self.dyn()->tu.builtin(BuiltinKind::Void)
+    }
+
     /// # subscript
 
     /// The cv of the object `t` denotes: through any C++ reference (a
@@ -1799,8 +1858,9 @@ pub class <T: type> MemberTyping {
     /// form (`.` reaches the element itself: it never reads through a
     /// pointer, and `->` is not marked a receiver at all). The
     /// two forms name one element (OperatorSignatureCheck::_agree), so only
-    /// const changes, and nothing the call resolved against.
-    fn settle_receiver_subscript(self, ce: *ChainExpr?, w: *Decl?) {
+    /// const changes, and nothing the call resolved against. `writes`: an
+    /// atomic's method, which has no declaration, writes the receiver.
+    fn settle_receiver_subscript(self, ce: *ChainExpr?, w: *Decl?, writes: bool = false) {
         if ce == &null || ce->base == &null || ce->steps.size() == 0 {
             return
         }
@@ -1816,7 +1876,7 @@ pub class <T: type> MemberTyping {
         var *hop? = ce->steps.get(upto)->hop_conv
         self._settle_walk(
             ce->base,
-            self._takes_self(if (hop != &null) => (hop) else => w),
+            writes || self._takes_self(if (hop != &null) => (hop) else => w),
             ce,
         )
     }

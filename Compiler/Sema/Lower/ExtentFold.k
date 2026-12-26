@@ -53,6 +53,7 @@ import AST::Node::Base::{
     Decl,
     Stmt,
 }
+import AST::Node::CanonicalNodes::canon_has_atomic
 import AST::Node::Casting::dyn_cast_if_present
 import AST::Node::Declarations::{
     FunctionDecl,
@@ -240,6 +241,7 @@ pub class ExtentFold derives RecursiveASTVisitor<ExtentFold> {
         if v->storage != StorageClass::Var
             || v->is_thread
             || v->init == &null
+            || canon_has_atomic(v->type_)
             || is_global_storage(v) {
             return false
         }

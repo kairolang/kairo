@@ -204,7 +204,7 @@ pub fn binder_sizeless(tu: *TypeUtil, vd: *VariableDecl) -> bool {
 /// is no copy (binder_copies), and a `var` one that borrows. One of a generic
 /// parameter's type may, in some instance.
 pub fn binder_in_place(tu: *TypeUtil, mc: *MatchCase, vd: *VariableDecl) -> bool {
-    if vd->type_ == &null || binder_sizeless(tu, vd) {
+    if vd->type_ == &null || vd->loaded || binder_sizeless(tu, vd) {
         return false
     }
 

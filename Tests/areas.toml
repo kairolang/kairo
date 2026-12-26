@@ -1539,6 +1539,19 @@ docs = []
 spec = ["Compiler/Spec/Lowering.md"]
 
 [[area]]
+id = "atomics"
+title = "Atomic places"
+summary = "What reading, writing and updating an 'atomic T' place does: the operators, the methods and their memory orders, and the one operation each becomes."
+pick_when = "Pick when a test runs or prints the operations on an 'atomic T' place or calls one of its methods; pick ptr.kinds or resolve.types when only the type is checked."
+sources = ["Compiler/Sema/Lower/Atomic.k", "Compiler/Sema/Type/AtomicMethod.k"]
+tests = ["codegen/atomics/**", "sema/atomics/method_errors.k"]
+codes = ["SC515E"]
+neighbours = ["resolve.types", "ops.semantics", "lower.sequencing"]
+breadth = "narrow"
+docs = ["language/type-system.mdx"]
+spec = []
+
+[[area]]
 id = "lower.sequencing"
 title = "Evaluation order"
 summary = "Making evaluation order explicit: argument and receiver order, assignment targets, temporaries' lifetimes and borrowed arguments."

@@ -326,11 +326,13 @@ import AST::ExprFacts::{
     runtime_param_extent,
 }
 import AST::Kind::ExprKind::ExprKind
+import AST::Kind::PatternKind::PatternKind
 import AST::Kind::StmtKind::StmtKind
 import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::{
     LangAttrs,
     WellKnownType,
+    is_atomic_helper,
 }
 import AST::Mixin::FFILinkage::LinkageKind
 import AST::Node::Base::{
@@ -2556,7 +2558,11 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             // A callee the typer already rejected is its own error.
             var *ce? = self._tu.strip_parens(n->callee)
             if self._silent() || ce != &null && !ce->is_poisoned() {
-                self._call(n->range, "a function value")
+                self._call(
+                    n->range,
+                    if (is_atomic_helper(n->helper_call)) => ("a method of an atomic")
+                    else => "a function value",
+                )
             }
 
             return true
@@ -2848,6 +2854,13 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             return true
         }
 
+        if n->iterable != &null
+            && canon_has_atomic(
+                self._tu.container_elem(unwrap!(n->iterable)->type_),
+            ) {
+            self._report(n->range, "read an atomic array element")
+        }
+
         var k = n->iter_kind
         if k == IterKind::RangeLit
             || k == IterKind::RangeValue
@@ -2885,6 +2898,32 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
                 n->range,
                 "assert: a failed assert stops the program, and the promise says every call returns",
             )
+        }
+
+        return true
+    }
+
+    /// A pattern over an atomic reads it once: a binder, a constant and a
+    /// nested alternation alike. '_' reads nothing.
+    fn visit_pattern(self, n: *AstPattern) -> bool {
+        if self._level == PurityLevel::None
+            || is_null_addr(n)
+            || n->kind == PatternKind::WildcardPattern {
+            return true
+        }
+
+        var what = self._atomic_field_what(
+            dyn_cast_if_present<FieldDecl>(n->field_decl),
+        )
+
+        if what.is_empty()
+            && n->kind == PatternKind::SlicePattern
+            && canon_has_atomic(self._tu.container_elem(n->type_)) {
+            what = "an atomic array element"
+        }
+
+        if !what.is_empty() {
+            self._report(n->range, "read " + what)
         }
 
         return true
@@ -4708,10 +4747,9 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
                     ch->steps.get(i)->resolved_decl,
                 )
 
-                if fd != &null
-                    && fd->type_ != &null
-                    && canon_has_atomic(unwrap!(fd->type_)->canonical) {
-                    return "the atomic field '" + self._tu.decl_name(fd) + "'"
+                var what = self._atomic_field_what(fd)
+                if !what.is_empty() {
+                    return what
                 }
             }
 
@@ -4734,6 +4772,17 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
 
         return if (isa<Expressions::UnaryOperatorExpr>(x)) => ("atomic memory through a pointer")
                else => ""
+    }
+
+    /// How an error names the atomic field `fd`; "" when it is not atomic.
+    priv fn _atomic_field_what(self, fd: *FieldDecl?) -> string {
+        if fd == &null
+            || fd->type_ == &null
+            || !canon_has_atomic(unwrap!(fd->type_)->canonical) {
+            return ""
+        }
+
+        return "the atomic field '" + self._tu.decl_name(fd) + "'"
     }
 
     priv fn _is_volatile(self, t: *Type?) -> bool {

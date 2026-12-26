@@ -1,8 +1,8 @@
 // Counting in a local and storing after the loop is no advice for an atomic
 // static, which other threads read while the loop runs.
 
-static hits: atomic i64 = 0
-static total: i64 = 0
+static hits:  atomic i64 = 0
+static total: i64        = 0
 
 fn atomic_one(n: i32) {
     for var i: i32 = 0; i < n; ++i {

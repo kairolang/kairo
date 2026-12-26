@@ -656,12 +656,19 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
             orig = unwrap!(bo)
         }
 
+        // An atomic step that a `?` reads is read once: the steps after it are
+        // a chain of their own, whose base is bound like any other.
+        var end = self._atomic_cut(c)
+        if end < c->steps.size() && !self._tests_before(c, end) {
+            return self._safe(self.synth.chain_split(c, end), call, bo)
+        }
+
         var stmts = self.list_builder<*Stmt>()
 
         // The base, readable once per test and once in the then-arm.
         var bvd: *VariableDecl? = null
         var *bx?                = self.tu.strip_parens(c->base)
-        if bx != &null && !isa<NamedIdentExpr>(bx) {
+        if bx != &null && (!isa<NamedIdentExpr>(bx) || LowerSynth::atomic_place(bx)) {
             bvd = self.synth.bind(
                 unwrap!(c->base)->range,
                 "safe",
@@ -675,7 +682,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
 
         var acc:   [ChainExpr::Step]
         var tests: [*Expr]
-        for var i: usize = 0; i < c->steps.size(); ++i {
+        for var i: usize = 0; i < end; ++i {
             var st = *c->steps.get(i)
             var qd = st.access_kind == ChainExpr::AccessKind::QuestionDot
             var qa = st.access_kind == ChainExpr::AccessKind::QuestionArrow
@@ -721,7 +728,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
         }
 
         var then_ty: *Type? = null
-        if call == &null {
+        if call == &null || end < c->steps.size() {
             then_ty = acc[last].resolved_type
         }
 
@@ -730,7 +737,12 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
         var *path_ = unwrap!(path)
 
         var then: *Expr = path_
-        if call != &null {
+        if end < c->steps.size() {
+            var *rest = self.synth.chain_split(c, end)
+            rest->base = path_
+            then       = self._safe(rest, call, bo)
+            then_ty    = orig->type_
+        } else if call != &null {
             // A method callee has no type; a function-pointer field's is
             // the field's own, the one the call was typed through.
             path_->type_ = c->type_
@@ -745,7 +757,9 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
             then_ty               = call->safe_result
         }
 
-        then = self._through_hop(then, call)
+        if end == c->steps.size() {
+            then = self._through_hop(then, call)
+        }
 
         var cond: *Expr? = null
         for var i: usize = 0; i < tests.size(); ++i {
@@ -869,6 +883,32 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
         }
 
         return e
+    }
+
+    /// How many steps of `c` run through the first atomic one that a later
+    /// `?.` or `?->` would read again; all of them when there is none.
+    priv fn _atomic_cut(self, c: *ChainExpr) -> usize {
+        for var i: usize = 0; i + 1 < c->steps.size(); ++i {
+            if LowerSynth::atomic_type(c->steps.get(i)->resolved_type)
+                && self._tests_before(c, c->steps.size(), i + 1) {
+                return i + 1
+            }
+        }
+
+        return c->steps.size()
+    }
+
+    /// One of the steps `from` up to `end` of `c` is a `?.` or a `?->`.
+    priv fn _tests_before(self, c: *ChainExpr, end: usize, from: usize = 0) -> bool {
+        for var i = from; i < end; ++i {
+            var ak = c->steps.get(i)->access_kind
+            if ak == ChainExpr::AccessKind::QuestionDot
+                || ak == ChainExpr::AccessKind::QuestionArrow {
+                return true
+            }
+        }
+
+        return false
     }
 
     /// `c`'s base and its first `k` steps of `acc` (separators already

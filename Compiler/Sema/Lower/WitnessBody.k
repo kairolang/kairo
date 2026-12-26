@@ -404,7 +404,8 @@ pub class WitnessBodyLowering {
             )
         }
 
-        return self.synth.field_of(at, x, fd, et)
+        var *f = self.synth.field_of(at, x, fd, et)
+        return if (LowerSynth::atomic_place(f)) => (self.synth.atomic_load(f)) else => f
     }
 
     /// `m` called on element type `et` through its witness of `row`'s

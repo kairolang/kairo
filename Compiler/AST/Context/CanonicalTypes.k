@@ -202,6 +202,10 @@ pub class CanonicalTypeStore {
     /// count above stays nonzero while any later TU's `T?` waits).
     priv var _pending_nullables: [*NullableType]
 
+    /// A type with QUAL_ATOMIC was interned: some file of the build names an
+    /// atomic place (has_atomics).
+    priv var _atomics: bool = false
+
     /// Pointer width in bits, for usize/isize. Set by init(); 64 until then.
     priv var _ptr_bits: usize = 64
 
@@ -596,6 +600,7 @@ pub class CanonicalTypeStore {
 
         if (q & QUAL_ATOMIC) != 0 {
             qt->add_atomic()
+            self._atomics = true
         }
 
         var unsafe *ty = qt
@@ -2135,6 +2140,14 @@ pub class CanonicalTypeStore {
                 self._unlowered_nullables -= 1
             }
         }
+    }
+
+    /// Whether the build has an atomic place at all. A file that uses one
+    /// interned its type while it was checked, whichever file declares it,
+    /// so false means AtomicLowering has nothing to find in the caller's.
+    pub fn has_atomics(self) -> bool {
+        var lock = kairo::std::LockGuard(self._mu)
+        return self._atomics
     }
 
     /// Whether some interned `T?` still has no record. False means

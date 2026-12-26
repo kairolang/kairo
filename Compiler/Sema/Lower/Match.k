@@ -286,9 +286,12 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// A binder of this match takes its payload by move
     /// (VariableDecl::moves_payload): the scrutinee is read in place
     /// through a mutable reference, so the payload can be moved out.
-    priv var _owns:      bool             = false
-    priv var _locals:    [*VariableDecl?] ///< by occurrence; null when reached through a parent.
-    priv var _labels:    [Token] ///< by node.
+    priv var _owns:   bool             = false
+    priv var _locals: [*VariableDecl?] ///< by occurrence; null when reached through a parent.
+    /// By occurrence: the `bool` that says its local is filled, for an atomic
+    /// in a payload, which holds nothing until its variant is known.
+    priv var _filled:    [*VariableDecl?]
+    priv var _labels:    [Token]                  ///< by node.
     priv var _queued:    [u8]
     priv var _queue:     [u32]
     priv var _arms:      [ArmPlan]
@@ -462,6 +465,8 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             return &null
         }
 
+        self._load_atomics(&pre)
+
         self._fn_matches += 1
 
         self._plan_arms()
@@ -544,8 +549,10 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         var nn = self._t->nodes.size()
         self._columns = 0
         self._locals  = []
+        self._filled  = []
         for var i: usize = 0; i < self._t->occs.size(); ++i {
             self._locals.push(&null)
+            self._filled.push(&null)
         }
 
         self._labels = []
@@ -637,6 +644,94 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         if occ >= 0 {
             self._locals[occ as usize] = vd
         }
+    }
+
+    /// An atomic field is read once in a match, into a local: a second read
+    /// could find a value that the test before it did not accept.
+    priv fn _load_atomics(self, pre: *[*Stmt]) {
+        for var i: usize = 0; i < self._t->occs.size(); ++i {
+            var o = i as u32
+            if self._locals[i] != &null
+                || !LowerSynth::atomic_type(self._occ_type(o, true))
+                || !self._occ_ok(o) {
+                continue
+            }
+
+            var late = false
+            for var k = i as i32; !late && k >= 0; k = self._t->occs[k as usize].parent {
+                late = self._t->occs[k as usize].kind == OccKind::Payload
+            }
+
+            var *vd = self.synth.local(
+                self._at,
+                "field",
+                self._occ_type(o),
+                if (late) => (&null) else => self.synth.atomic_load(self._occ(o, true)),
+            )
+
+            pre->push(DeclStmt::create(self.ctx, self._at, vd))
+            self._locals[i] = vd
+            if late {
+                var *has = self.synth.local(
+                    self._at,
+                    "filled",
+                    self._bool(),
+                    self.synth.bool_literal(self._at, false),
+                )
+
+                pre->push(DeclStmt::create(self.ctx, self._at, has))
+                self._filled[i] = has
+            }
+        }
+    }
+
+    /// `*({ if !filled { local = load(field); filled = true } &local })`.
+    priv fn _filled_local(self, o: u32, local: *VariableDecl, has: *VariableDecl) -> *Expr {
+        var *use = self.synth.use_of(
+            local,
+            self._at,
+            Expr::ValueCategory::LValue,
+        )
+
+        var *put = self.synth.use_of(
+            local,
+            self._at,
+            Expr::ValueCategory::LValue,
+        )
+
+        var *was = self.synth.use_of(has, self._at, Expr::ValueCategory::LValue)
+        var *set = self.synth.use_of(has, self._at, Expr::ValueCategory::LValue)
+        var fill: [*Stmt]
+        fill.push(
+            self._expr_stmt(
+                self._assign(put, self.synth.atomic_load(self._occ(o, true))),
+            ),
+        )
+
+        fill.push(
+            self._expr_stmt(
+                self._assign(set, self.synth.bool_literal(self._at, true)),
+            ),
+        )
+
+        var *addr = self.synth.addr_of(use)
+        var stmts = self.list_builder<*Stmt>()
+        stmts.push(
+            ConditionalStmt::create(
+                self.ctx,
+                self._at,
+                self.synth.logical_not(self._at, was),
+                self.synth.block(self._at, fill),
+                &null,
+            ),
+        )
+
+        stmts.push(self._expr_stmt(addr))
+        return self.synth.deref(
+            self._at,
+            self.synth.stmt_expr(addr, &stmts, addr->type_),
+            local->type_,
+        )
     }
 
     /// The Field occurrence of `f` under `parent`, or -1 when no pattern
@@ -2436,10 +2531,16 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// # occurrences
 
     /// The value at occurrence `o`, a fresh tree on every call: a node has
-    /// one parent.
-    priv fn _occ(self, o: u32) -> *Expr {
+    /// one parent. `place`: the field itself, not the local that holds an
+    /// atomic one's value.
+    priv fn _occ(self, o: u32, place: bool = false) -> *Expr {
         var *local? = self._locals[o as usize]
-        if local != &null {
+        if local != &null && !place {
+            var *has? = self._filled[o as usize]
+            if has != &null {
+                return self._filled_local(o, local, has)
+            }
+
             var *use = self.synth.use_of(
                 local,
                 self._at,
@@ -2457,7 +2558,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                     self._at,
                     self._occ(d.parent as u32),
                     d.field,
-                    self._occ_type(o),
+                    self._occ_type(o, place),
                 )
             } case OccKind::Payload {
                 return self.layout.field_ref(
@@ -2466,7 +2567,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                     self._enum_at(d.parent as u32),
                     d.index,
                     d.field,
-                    self._occ_type(o),
+                    self._occ_type(o, place),
                 )
             } default {
                 0
@@ -2478,17 +2579,14 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         )
     }
 
-    priv fn _occ_type(self, o: u32) -> *Type? {
-        var d = self._t->occs[o as usize]
-        if d.type_ != &null {
-            return d.type_
+    priv fn _occ_type(self, o: u32, place: bool = false) -> *Type? {
+        var d   = self._t->occs[o as usize]
+        var *t? = d.type_
+        if t == &null && d.field != &null {
+            t = d.field->type_
         }
 
-        if d.field != &null {
-            return d.field->type_
-        }
-
-        return &null
+        return if (!place && LowerSynth::atomic_type(t)) => (canon_unqual(peel_ref(t))) else => t
     }
 
     /// # jumps

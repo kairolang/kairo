@@ -11,8 +11,8 @@ fn make() -> Stats {
 }
 
 fn accepted() {
-    var a = make()
-    var b = a
+    var a            = make()
+    var b            = a
     var all: [Stats] = []
     all.push(b)
 }
@@ -27,7 +27,7 @@ fn row_copied(r: *Row) {
 
 fn array_copied() {
     var a: [atomic i64; 4] = [0, 0, 0, 0]
-    var b = a
+    var b                  = a
 }
 
 fn main() -> i32 {
@@ -40,4 +40,4 @@ fn main() -> i32 {
 // CHECK: its field 'hits' is atomic
 // CHECK: no_copy.k:25:{{[0-9]+}}: error [SC182E]
 // CHECK: its field 'each' is atomic
-// CHECK: no_copy.k:15:{{[0-9]+}}: error [SC083E]
+// CHECK: no_copy.k:30:{{[0-9]+}}: error [SC083E]

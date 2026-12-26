@@ -722,7 +722,8 @@ pub class RuntimeArrayLowering derives ASTWriter<RuntimeArrayLowering> {
         // written after its declaration, and Sema has refused every write
         // the program makes to a `const`
         v->storage = StorageClass::Var
-        if TypeUtil(self.sc).built_by_store(el) {
+        var on_atomic = LowerSynth::atomic_type(el)
+        if on_atomic || TypeUtil(self.sc).built_by_store(el) {
             v->init        = &null
             v->init_elided = true
             var *i = self.synth.counter(at)
@@ -736,7 +737,7 @@ pub class RuntimeArrayLowering derives ASTWriter<RuntimeArrayLowering> {
             slot->type_          = el
             slot->value_category = Expr::ValueCategory::LValue
             slot->in_bounds      = true
-            var *put = AssignOperatorExpr::create(
+            var *set = AssignOperatorExpr::create(
                 self.sc->ctx,
                 at,
                 slot,
@@ -744,8 +745,9 @@ pub class RuntimeArrayLowering derives ASTWriter<RuntimeArrayLowering> {
                 self.synth.punct(at, TokenKind::OpEqual),
             )
 
-            put->type_          = el
-            put->value_category = Expr::ValueCategory::LValue
+            set->type_          = el
+            set->value_category = Expr::ValueCategory::LValue
+            var put: *Expr = if (on_atomic) => (self.synth.atomic_store(at, slot, x)) else => set
             out.push(s)
             out.push(
                 self.synth.count_loop(

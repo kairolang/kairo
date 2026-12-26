@@ -78,6 +78,7 @@ import AST::Node::CanonicalNodes::{
     BuiltinKind,
     QUAL_CONST,
     RecordType,
+    canon_has_atomic,
     canon_has_const,
     canon_unqual,
     is_c_character,
@@ -4720,6 +4721,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                 continue
             }
 
+            vd->loaded = canon_has_atomic(self.dyn()->tu.container_elem(unwrap!(n->iterable)->type_))
             if b->type_ != &null {
                 var nm = self.dyn()->sc->ctx->get_spelling(vd->name)
                 self._reject_array_binder(

@@ -3,7 +3,7 @@
 
 class Base {
     var kept: atomic i64 = 0
-    var bare: i64 = 0
+    var bare: i64        = 0
 
     virtual fn shared(self) -> *atomic i64 {
         return &self.kept

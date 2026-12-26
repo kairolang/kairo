@@ -2,21 +2,21 @@
 // and each closure would count in it alone.
 
 fn accepted() {
-    var n: atomic i64 = 0
-    var up = fn () |*n| { *n = 1 }
-    var look = fn () |const *n| -> i64 { return *n }
-    var now = n
-    var kept = fn () |now| -> i64 { return now }
+    var n:   atomic i64 = 0
+    var up              = fn () |*n| { *n = 1 }
+    var look            = fn () |const *n| -> i64 { return *n }
+    var now             = n
+    var kept            = fn () |now| -> i64 { return now }
 }
 
 fn by_name() {
     var n: atomic i64 = 0
-    var f = fn () |n| -> i64 { return n }
+    var f             = fn () |n| -> i64 { return n }
 }
 
 fn by_row() {
     var row: [atomic i64; 2] = [0, 0]
-    var f = fn () |row| -> i64 { return row[0] }
+    var f                    = fn () |row| -> i64 { return row[0] }
 }
 
 fn main() -> i32 {

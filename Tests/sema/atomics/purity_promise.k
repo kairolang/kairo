@@ -26,6 +26,43 @@ fn named(x: i64) const -> i64 {
     return (*a)[0]
 }
 
+struct P { var a: atomic i64 = 0; var b: i64 = 0 }
+
+@pure fn bound(s: *P) -> i64 {
+    match *s {
+        case P(const a, _) {
+            return a
+        }
+    }
+}
+
+@pure fn tested(s: *P) -> i64 {
+    match *s {
+        case P(1, _) {
+            return 1
+        } default {
+            return 0
+        }
+    }
+}
+
+@pure fn unread(s: *P) -> i64 {
+    match *s {
+        case P(_, const b) {
+            return b
+        }
+    }
+}
+
+@pure fn looped(a: *[atomic i64; 2]) -> i64 {
+    var n: i64 = 0
+    for const x in *a {
+        n += x
+    }
+
+    return n
+}
+
 fn main() -> i32 {
     return 0
 }
@@ -41,4 +78,10 @@ fn main() -> i32 {
 // CHECK: purity_promise.k:22:{{[0-9]+}}: error [SC200E]
 // CHECK: so it cannot read the atomic field 'p'
 // CHECK: purity_promise.k:26:{{[0-9]+}}: error [SC200E]
+// CHECK: so it cannot read an atomic array element
+// CHECK: purity_promise.k:33:{{[0-9]+}}: error [SC200E]
+// CHECK: so it cannot read the atomic field 'a'
+// CHECK: purity_promise.k:41:{{[0-9]+}}: error [SC200E]
+// CHECK: so it cannot read the atomic field 'a'
+// CHECK: purity_promise.k:59:{{[0-9]+}}: error [SC200E]
 // CHECK: so it cannot read an atomic array element

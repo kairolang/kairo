@@ -114,6 +114,7 @@ import Sema::Expand::PrimitiveLimit::PrimitiveLimitDesugar
 import Sema::Expand::Requires::RequiresDesugar
 import Sema::Expand::ScopedAllocator::ScopedAllocatorExpand
 import Sema::Expand::ScopedArena::ScopedArenaMethods
+import Sema::Lower::Atomic::AtomicLowering
 import Sema::Lower::Call::CallLowering
 import Sema::Lower::Coalesce::CoalesceLowering
 import Sema::Lower::CopyMove::CopyMoveLowering
@@ -1351,6 +1352,15 @@ pub class Sema {
         // NullableType there. Free against NullTestLowering (a test's operand
         // is never narrowed); after it, as §5 lists them.
         self._lowering<NarrowedAccessLowering>("NarrowedAccessLowering")
+
+        // Every read, write and update of an `atomic T` place -> a backend
+        // helper's call. After NarrowedAccessLowering and every pass above
+        // it, which still make places and assignments (a `finally` body, a
+        // tuple assignment, the arm of a `?.`). Before OperatorLowering,
+        // which lowers an enum's operator in the loop of a compound
+        // assignment, and before SequenceLowering, which orders the helper
+        // calls' operands as any call's.
+        self._lowering<AtomicLowering>("AtomicLowering")
 
         // `T?` -> `::builtin::Null<T>`, and `null` -> its null (Compiler/Spec/Nullables.md
         // §5). After CopyMoveLowering: a transfer is decided from the value's

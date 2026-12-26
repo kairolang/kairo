@@ -43,6 +43,17 @@ fn field(s: *P) -> i64 {
     }
 }
 
+fn own() -> i64 {
+    var s = P()
+    match s {
+        case P(const a, const b) {
+            var *at = const &a
+            s.a = 5
+            return use_it(a) + b + *at
+        }
+    }
+}
+
 fn main() -> i32 {
     return 0
 }

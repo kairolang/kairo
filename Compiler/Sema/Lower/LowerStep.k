@@ -60,6 +60,7 @@ pub enum LowerStep derives u8 {
     Coalesce,
     NullTest,
     NarrowedAccess,
+    Atomic,
     NullableType,
     Operator,
     FString,

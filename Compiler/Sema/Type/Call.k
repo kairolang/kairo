@@ -93,6 +93,8 @@ import AST::LangItems::{
     ALLOC_FN_OVERLOADS,
     AllocFn,
     LangAttrs,
+    LowerTargets,
+    PreambleHelper,
     WellKnownType,
     alloc_fn_name,
 }
@@ -137,6 +139,7 @@ import AST::Node::Expressions::{
     AlignOfExpr,
     BinaryOperatorExpr,
     CallExpr,
+    CastMode,
     ClosureExpr,
     ConstraintExpr,
     FinalizeKind,
@@ -175,6 +178,7 @@ import AST::Node::Types::{
     VariadicPackType,
 }
 import AST::ParamMode::ParamMode
+import AST::Visitor::ASTWriter::ListBuilder
 import AST::Visitor::RecursiveASTVisitor::{
     RecursiveASTVisitor,
     named_call_arg_value,
@@ -205,6 +209,17 @@ import Sema::Resolve::NameLookup::NameLookup
 import Sema::Resolve::NameLookup::SemaLookupResult
 import Sema::SemaContext::SemaContext
 import Sema::Type::ArgumentDeduction::Deduction
+import Sema::Type::AtomicMethod::{
+    ORDER_SEQ_CST,
+    atomic_exchanges,
+    atomic_failure,
+    atomic_needs,
+    atomic_params,
+    atomic_refuses,
+    atomic_values,
+    is_memory_order,
+    memory_order_of,
+}
 import Sema::Type::BindingWriteScan::BindingWriteScan
 import Sema::Type::Conversion::ImplicitRank
 import Sema::Type::GenericBodyUse::{
@@ -3238,6 +3253,11 @@ pub class <T: type> CallTyping {
     }
 
     priv fn _type_call(self, n: *CallExpr) -> *Type? {
+        // An atomic's method, which _atomic_call made the helper's call.
+        if n->helper_call != PreambleHelper::None {
+            return n->type_
+        }
+
         var callee: *Expr? = self.dyn()->tu.strip_parens(n->callee)
         if callee == &null {
             self.dyn()->fail(n, DiagID::SC093E, "call with no callee")
@@ -3500,6 +3520,283 @@ pub class <T: type> CallTyping {
         return isa_and_present<RecordType>(canon_unqual(peel_ref(t)))
     }
 
+    /// ## an atomic's methods
+
+    /// `n.fetch_add(1)`, `ce` its callee: `n` becomes the call of the backend
+    /// helper that does it, on the place's address, so what a check knows of
+    /// a pointer handed to a call holds for the place.
+    priv fn _atomic_call(self, n: *CallExpr, ce: *ChainExpr, info: *ChainInfo) -> *Type? {
+        var h     = info->atomic_op
+        var *last = ce->steps.get(ce->steps.size() - 1)
+        var name  = self.dyn()->sc->ctx->get_spelling(unwrap!(last->name)->name)
+        var *at   = unwrap!(info->receiver)
+        var *t    = unwrap!(canon_unqual(at))
+        self.dyn()->settle_receiver_subscript(
+            ce,
+            &null,
+            h != PreambleHelper::AtomicLoad,
+        )
+
+        var synth             = LowerSynth(self.dyn()->sc)
+        var *recv?            = synth.chain_receiver(ce)
+        var params            = atomic_params(h)
+        var n_values          = atomic_values(h)
+        var given:   [*Expr?]
+        var dot               = last->access_kind == ChainExpr::AccessKind::Dot
+        var why = self._atomic_place_reason(h, name, at, dot, recv)
+        if why.size() == 0 && !self._atomic_args(n, params, n_values, &given) {
+            var shape = ""
+            for var i: usize = 0; i < params.size(); ++i {
+                shape += (if (i > 0) => (", ") else => "") + params[i]
+            }
+
+            why = f"'{name}' of an atomic takes ({shape}); only a memory order may be left out"
+        }
+
+        if why.size() > 0 {
+            self._type_args_blind(n)
+            self.dyn()->fail(n, DiagID::SC515E, why)
+            return &null
+        }
+
+        // A pointer moves by a signed count of elements.
+        var moves = (h == PreambleHelper::AtomicFetchAdd || h == PreambleHelper::AtomicFetchSub)
+            && self.dyn()->tu.pointee(t) != &null
+        var bad           = false
+        var args: [*Expr]
+        args.push(if (dot) => (synth.addr_of(unwrap!(recv))) else => unwrap!(recv))
+        for var i: usize = 0; i < n_values; ++i {
+            var *a  = unwrap!(given[i])
+            var out = i == 0 && atomic_exchanges(h)
+            var *want? = if (out) => (self.dyn()->sc->types->pointer(t))
+                         else => if (moves) => (self.dyn()->tu.builtin(
+                                     BuiltinKind::ISize,
+                                 ))
+                                 else => t
+            self.dyn()->type_of(a, want)
+            if a->is_poisoned() {
+                bad = true
+                continue
+            }
+
+            if moves && self.dyn()->tu.is_integer(self.dyn()->tu.as_value(a->type_)) {
+                var *c = synth.cast_to(a->range, a, want, CastMode::Default)
+                self.dyn()->finish(c, want)
+                args.push(c)
+                continue
+            }
+
+            if !self.dyn()->check_convertible(a, want) {
+                bad = true
+                continue
+            }
+
+            args.push(a)
+        }
+
+        // After every value is typed: `&e`, the value expected, is written by
+        // a failed exchange, and the pointer goes no further.
+        for var i: usize = 0; !bad && i < n_values; ++i {
+            var *e? = if (i == 0 && atomic_exchanges(h)) => (mode_marker_operand(
+                          given[i],
+                      ))
+                      else => &null
+            if e != &null {
+                self.dyn()->flow.inout_arg(e, given[i])
+            } else {
+                self.dyn()->flow.pass_pointer(given[i], unwrap!(given[i])->type_)
+            }
+        }
+
+        var orders: [u64]
+        for var i = n_values; i < params.size(); ++i {
+            var o = if (i == n_values) => (ORDER_SEQ_CST) else => atomic_failure(orders[0])
+            if given[i] != &null
+                && !self._atomic_order(h, name, unwrap!(given[i]), i > n_values, &o) {
+                bad = true
+            }
+
+            orders.push(o)
+        }
+
+        if bad {
+            self.dyn()->poison_only(n)
+            return &null
+        }
+
+        // Sequentially consistent is the helper's own default.
+        var *order? = &null as *Type?
+        if orders[0] != ORDER_SEQ_CST || orders[orders.size() - 1] != ORDER_SEQ_CST {
+            order = self.dyn()->sc->types->value_arg(
+                false,
+                if (atomic_exchanges(h)) => (LowerTargets::atomic_orders(
+                    orders[0],
+                    orders[1],
+                ))
+                else => orders[0],
+            )
+        }
+
+        var *r? = t
+        if h == PreambleHelper::AtomicStore {
+            r = self.dyn()->tu.builtin(BuiltinKind::Void)
+        } else if atomic_exchanges(h) {
+            r = self.dyn()->tu.builtin(BuiltinKind::Bool)
+        }
+
+        var *made = cast<CallExpr>(
+            synth.preamble_call(
+                n->range,
+                h,
+                args,
+                order,
+                r,
+                Expr::ValueCategory::RValue,
+            ),
+        )
+
+        // What is made here is typed here: the walk that visits `n` next would
+        // look the helper's name up.
+        made->callee->value_category = Expr::ValueCategory::RValue
+        self.dyn()->finish(
+            made->callee,
+            self.dyn()->tu.builtin(BuiltinKind::Void),
+        )
+
+        if !self.dyn()->is_memoized(unwrap!(recv)) {
+            self.dyn()->finish(unwrap!(recv), recv->type_)
+        }
+
+        if !self.dyn()->is_memoized(args[0]) {
+            self.dyn()->finish(args[0], args[0]->type_)
+        }
+
+        var list = ListBuilder<*Expr>(self.dyn()->sc->ctx)
+        for var i: usize = 0; i < args.size(); ++i {
+            list.push(args[i])
+        }
+
+        list.freeze_into(&n->args)
+        n->callee         = made->callee
+        n->helper_call    = h
+        n->helper_arg     = order
+        n->value_category = Expr::ValueCategory::RValue
+        return r
+    }
+
+    /// Why the atomic method `h` is not called on a place of type `at`, "" when
+    /// it is. `recv` is what the method is taken from, by `.` (`dot`) or `->`.
+    priv fn _atomic_place_reason(self,
+                                 h:          PreambleHelper,
+                                 const name: string,
+                                 at:         *Type,
+                                 dot:        bool,
+                                 recv:       *Expr?) -> string {
+        var shown = self.dyn()->tu.str(at)
+        var needs = atomic_needs(h, at)
+        if needs.size() > 0 {
+            return f"'{name}' needs an atomic of {needs}; this one is '{shown}'"
+        }
+
+        var *p? = self.dyn()->tu.pointee(canon_unqual(at))
+        if (h == PreambleHelper::AtomicFetchAdd || h == PreambleHelper::AtomicFetchSub)
+            && p != &null
+            && self.dyn()->tu.is_void(p) {
+            return f"'{name}' moves a pointer by elements, and a '{shown}' has none of a known size"
+        }
+
+        if h != PreambleHelper::AtomicLoad && canon_has_const(at) {
+            return f"'{name}' writes the atomic, and a '{shown}' is only read"
+        }
+
+        if dot && (recv == &null || recv->value_category != Expr::ValueCategory::LValue) {
+            return f"'{name}' needs an atomic with an address; this one is part of a temporary"
+        }
+
+        return ""
+    }
+
+    /// The arguments of `n` by parameter, null for one left out. False when
+    /// they are not what `params` takes, whose first `n_values` are required.
+    priv fn _atomic_args(self,
+                         n:            *CallExpr,
+                         const params: [string],
+                         n_values:     usize,
+                         given:        *[*Expr?]) -> bool {
+        for var i: usize = 0; i < params.size(); ++i {
+            given->push(&null)
+        }
+
+        for var i: usize = 0; i < n->args.size(); ++i {
+            var *v?         = named_call_arg_value(n->args[i])
+            var slot: usize = 0
+            if v != &null {
+                var label = self.dyn()->sc->ctx->get_spelling(
+                    cast<NamedArgExpr>(n->args[i])->name,
+                )
+
+                while slot < params.size() && params[slot] != label {
+                    slot += 1
+                }
+            } else {
+                while slot < params.size() && (*given)[slot] != &null {
+                    slot += 1
+                }
+            }
+
+            if slot == params.size() || (*given)[slot] != &null {
+                return false
+            }
+
+            (*given)[slot] = if (v != &null) => (v) else => n->args[i]
+        }
+
+        for var i: usize = 0; i < n_values; ++i {
+            if (*given)[i] == &null {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    /// The memory order `e` of the atomic method `h` (`failure`: that of a
+    /// failed exchange, where `*o` comes in as the strongest it may be), left
+    /// in `*o`. False when it is none `h` takes, which is reported.
+    priv fn _atomic_order(self,
+                          h:          PreambleHelper,
+                          const name: string,
+                          e:          *Expr,
+                          failure:    bool,
+                          o:          *u64) -> bool {
+        self.dyn()->type_of(e, &null)
+        if e->is_poisoned() {
+            return false
+        }
+
+        var why = ""
+        var *v? = memory_order_of(e)
+        if !is_memory_order(self.dyn()->tu.record_decl(e->type_)) {
+            why = f"a memory order is a 'MemoryOrder', not '{self.dyn()->tu.str(e->type_)}'"
+        } else if v == &null {
+            why = "the memory order must be a constant"
+        } else if atomic_refuses(h, failure, v->index as u64) {
+            var what = if (failure) => ("a failed exchange") else => f"'{name}'"
+            why = f"{what} cannot take MemoryOrder::{self.dyn()->tu.decl_name(v)}"
+        } else if failure && v->index as u64 > *o {
+            why = "the failure order cannot be stronger than the success order"
+        }
+
+        if why.size() > 0 {
+            self.dyn()->fail(e, DiagID::SC515E, why)
+            return false
+        }
+
+        // The discriminants are the positions.
+        *o = unwrap!(v)->index as u64
+        return true
+    }
+
     /// A call whose callee is the chain `ce` (`callee`), just typed.
     priv fn _chain_call(self, n: *CallExpr, ce: *ChainExpr, callee: *Expr) -> *Type? {
         if callee->is_poisoned() {
@@ -3517,8 +3814,12 @@ pub class <T: type> CallTyping {
             return &null
         }
 
-        var info:   *ChainInfo = unwrap!(info_or)
-        var ccands: *[*Decl]   = &info->callable_cands
+        var info: *ChainInfo = unwrap!(info_or)
+        if info->atomic_op != PreambleHelper::None {
+            return self._atomic_call(n, ce, info)
+        }
+
+        var ccands: *[*Decl] = &info->callable_cands
         var object = ccands->size() == 0
             && !info->last_is_type
             && !info->unknown

@@ -24,7 +24,9 @@ union Bits { var n: [atomic i32; 2]; var f: f32 }
 
 ffi "c" struct Outer { var n: [atomic i32; 2] }
 
-class Named { pub type N = [atomic i64; 2] }
+class Named {
+    pub type N = [atomic i64; 2]
+}
 
 fn by_value(const a: [atomic i64; 2]) { }
 
@@ -53,9 +55,9 @@ fn main() -> i32 {
 // CHECK-DAG: array_position.k:23:{{[0-9]+}}: error [SC510E]
 // CHECK-DAG: array_position.k:25:{{[0-9]+}}: error [SC510E]
 // CHECK-DAG: array_position.k:27:{{[0-9]+}}: error [SC510E]
-// CHECK-DAG: array_position.k:29:{{[0-9]+}}: error [SC510E]
 // CHECK-DAG: array_position.k:31:{{[0-9]+}}: error [SC510E]
-// CHECK-DAG: array_position.k:33:16: error [SC510E]
-// CHECK-DAG: array_position.k:33:34: error [SC510E]
+// CHECK-DAG: array_position.k:33:{{[0-9]+}}: error [SC510E]
+// CHECK-DAG: array_position.k:35:16: error [SC510E]
+// CHECK-DAG: array_position.k:35:34: error [SC510E]
 // CHECK-DAG: generic code reads and writes its type parameter as a plain value
-// CHECK-DAG: array_position.k:40:{{[0-9]+}}: error [SC063E]
+// CHECK-DAG: array_position.k:42:{{[0-9]+}}: error [SC063E]

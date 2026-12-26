@@ -215,6 +215,29 @@ pub enum PanicBody derives u8 {
     Dtor,    ///< a destructor's body: nothing may leave it.
 }
 
+/// SC513E: the operator at `at` updates an atomic of type `t`, and `f` declares
+/// the panic its call can leave by.
+pub fn report_atomic_panic(sc: *SemaContext,
+                           tu: *TypeUtil,
+                           at: SourceRange,
+                           t:  *Type,
+                           f:  *Declarations::FunctionDecl) {
+    const sym = sc->ctx->get_spelling(at)
+    const ty  = tu->str(canon_unqual(t))
+    var b = sc->diag->report(
+        DiagID::SC513E,
+        at.start,
+        f"'{sym}' of '{ty}' can panic, so the update cannot be one atomic operation; use compare_exchange",
+    )
+
+    b.first(at)
+    b.note(f->range.start, "the operator that can panic is declared here")->child_first(
+        f->range,
+    )
+
+    b.emit()
+}
+
 pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     pub var  sc:      *SemaContext
     priv var _tu:     TypeUtil
@@ -1701,20 +1724,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
             return
         }
 
-        const sym = self.sc->ctx->get_spelling(at)
-        const ty  = self._tu.str(canon_unqual(t))
-        var b = self.sc->diag->report(
-            DiagID::SC513E,
-            at.start,
-            f"'{sym}' of '{ty}' can panic, so the update cannot be one atomic operation; use compare_exchange",
-        )
-
-        b.first(at)
-        b.note(f->range.start, "the operator that can panic is declared here")->child_first(
-            self._name_range(f),
-        )
-
-        b.emit()
+        report_atomic_panic(self.sc, &self._tu, at, unwrap!(t), f)
     }
 
     fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {

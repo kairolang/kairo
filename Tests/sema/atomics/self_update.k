@@ -17,26 +17,26 @@ fn get(p: *atomic i64) -> i64 {
 
 fn accepted(n: *atomic i64, m: *atomic i64, a: *[atomic i64; 2], i: usize) {
     *n += 1
-    *n = *m + 1
+    *n      = *m + 1
     (*a)[0] = (*a)[1] + 1
     (*a)[i] = (*a)[i + 1]
-    *n = get(n)
+    *n      = get(n)
     (*a)[i] = get(&(*a)[i])
 }
 
 fn refused(p: *atomic i64, s: *S, x: i64) {
     var n: atomic i64 = 0
-    n = n + 1
-    n = x - n
+    n    = n + 1
+    n    = x - n
     s->n = s->n * 2
-    *p = *p + x
+    *p   = *p + x
     var a: [atomic i64; 2] = [0, 0]
     a[0] = a[0] - 1
 }
 
 fn popped(list: *Node) {
-    var head: atomic *Node? = list
-    var *first = unwrap!(head)
+    var head:  atomic *Node? = list
+    var *first               = unwrap!(head)
     head = first->next
     head = unwrap!(head)->next
 }

@@ -72,7 +72,10 @@ import AST::DeclFacts::{
 }
 import AST::ExprFacts::strip_parens
 import AST::Kind::DeclKind::DeclKind
-import AST::LangItems::WellKnownType
+import AST::LangItems::{
+    PreambleHelper,
+    WellKnownType,
+}
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -86,6 +89,7 @@ import AST::Node::CanonicalNodes::{
     QualifiedType,
     RecordType,
     builtin_for_token,
+    canon_has_atomic,
     canon_has_const,
     canon_has_volatile,
     canon_unqual,
@@ -155,6 +159,10 @@ import Sema::SemaContext::{
 }
 import Sema::Type::ArgumentDeduction::Deduction
 import Sema::Type::ArrayConvert::to_array_name
+import Sema::Type::AtomicMethod::{
+    atomic_method_of,
+    atomic_object,
+}
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::{
     TypeUtil,
@@ -1401,6 +1409,17 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return r
         }
 
+        // An atomic's own method, before any member of its T of that name: it
+        // has no declaration to bind, so MemberTyping types the step.
+        if atomic_method_of(self.sc->ctx, st, a.ty) != PreambleHelper::None {
+            self._record(loc, MemberOutcome::NeedsInference, &null, 0, a.decl)
+            self.n_inference += 1
+            var r = Anchor()
+            r.kind = AnchorKind::NeedsInference
+            r.decl = a.decl
+            return r
+        }
+
         // `.` / `->` on a declared NULLABLE value: whether it reads the value
         // depends on whether the nullness analysis proves it non-null at
         // this use (Compiler/Spec/Nullables.md#narrowed-reads), which only MemberTyping knows; it binds
@@ -1583,7 +1602,8 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                 return r
             }
 
-            var tn = self._type_name_str(ty)
+            var *own? = atomic_object(st, a.ty)
+            var tn = self._type_name_str(if (own != &null) => (own) else => ty)
             if self._fixed_size_miss(ty, name) {
                 self._err_fixed_size(at, ty, spelled, tn)
             } else {
@@ -3360,6 +3380,10 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             var s  = if (canon_has_const(t)) => ("const ") else => ""
             if canon_has_volatile(t) {
                 s += "volatile "
+            }
+
+            if canon_has_atomic(t) {
+                s += "atomic "
             }
 
             return s + self._type_name_str(q->inner)
