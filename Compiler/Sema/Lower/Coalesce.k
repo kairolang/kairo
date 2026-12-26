@@ -950,7 +950,8 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     /// A `(unsafe *U)?` target of a raw pointer is the exception
     /// (CastTyping rung 2b): C++ converts no other pointer to `Null<U*>`, so
     /// the node casts to `U*`, inside a wrap of its own that makes the `?`,
-    /// lifted or not.
+    /// lifted or not. A `W?` target reached through a constructor of W is
+    /// written the same way: the constructor makes the W.
     fn transform_type_cast_expr(self, n: *TypeCastExpr) -> *Expr {
         var *out = ASTWriter<CoalesceLowering>::transform_type_cast_expr(
             self,
@@ -963,7 +964,8 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
 
         var *ty   = unwrap!(n->type_)
         var held? = self.tu.nullable_inner(ty)
-        var rewrap = n->reinterpret && held != &null && self.tu.is_unsafe_ptr(held)
+        var rewrap = held != &null
+            && (n->reinterpret && self.tu.is_unsafe_ptr(held) || n->resolved_ctor != &null)
         if !n->null_lift && !rewrap {
             return out
         }

@@ -26,6 +26,7 @@ import AST::ExprFacts::{
     lane_form_callee,
     setter_store_target,
 }
+import AST::LangItems::FormatKind
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -510,9 +511,10 @@ pub class BinderWriteScan derives RecursiveASTVisitor<BinderWriteScan> {
 
     fn visit_string_literal_expr(self, n: *StringLiteralExpr) -> bool {
         for var i: usize = 0; i < n->parts.size() && i < n->fmt_holes.size(); ++i {
-            // An `op as` prints through its `self`, the variable.
+            // An `op as` prints through its `self`, the variable. A
+            // deferred hole with a kind is a plain enum's, read as a value.
             var *h = n->fmt_holes.get(i)
-            if h->conv == &null && !h->deferred {
+            if h->conv == &null && (!h->deferred || h->kind != FormatKind::None) {
                 self._read(n->parts[i])
             }
         }

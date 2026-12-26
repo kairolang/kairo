@@ -1,6 +1,6 @@
-// A call that typing makes of an operator, a cast, a conversion, a subscript, a
-// `for` or a format takes its operand as a mutable `self` where the function it
-// picks does, and ends the check on every field of it, as `b.clear()` does.
+// A call that typing makes of an operator, a cast, a conversion, a subscript or
+// a `for` takes its operand as a mutable `self` where the function it picks
+// does, and ends the check on every field of it, as `b.clear()` does.
 // weaken_implied_calls_kept.k has the uses that keep one.
 
 class Op {
@@ -13,7 +13,6 @@ class Op {
     fn op in (self) -> yield i32 { self.n = null; yield 1 }
     fn op [] (self, i: i32) -> i32 { self.n = null; return i }
     fn op as (self) -> i32 { self.n = null; return 1 }
-    fn op as (self) -> string { self.n = null; return "s" }
     fn clear(self) { self.n = null }
 }
 
@@ -130,18 +129,6 @@ fn cast() -> i32 {
     var b = Op()
     if b.n? {
         var k = b as i32
-        return b.n + 1
-// DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC265E]: 'b.n' may be null here
-// DIAG-NEXT: note {{.*}}: this call takes what holds 'b.n' as a mutable 'self', so it may change 'b.n'
-    }
-
-    return 0
-}
-
-fn format() -> i32 {
-    var b = Op()
-    if b.n? {
-        var s = f"{b}"
         return b.n + 1
 // DIAG: :[[@LINE-1]]:{{[0-9]+}}: error [SC265E]: 'b.n' may be null here
 // DIAG-NEXT: note {{.*}}: this call takes what holds 'b.n' as a mutable 'self', so it may change 'b.n'

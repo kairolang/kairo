@@ -1084,7 +1084,7 @@ pub struct FormatHole {
     pub var spec:    u64 ///< packed; 0 = defaults (fmt_pack_spec).
     pub var put:     *Decl? ///< FmtBuf::put_<kind>, bound by X.
     pub var conv:    *Decl? ///< the `repr` / `op as -> string` applied first, or null.
-    pub var cast_to: *Type? ///< a cast applied to the value first (usize for Ptr, the underlying int for a plain enum), or null.
+    pub var cast_to: *Type? ///< a cast applied to the value first (usize for Ptr, the underlying int for a plain enum printed as a number), or null.
     /// A deferred hole's value type as X classified it, qualifiers kept:
     /// ExtentInstanceCheck substitutes it at each instance and applies the
     /// concrete rule (FormatRule). Null for a member result X could not
@@ -1099,7 +1099,9 @@ pub struct FormatHole {
     /// The value's type is a generic body's (a `T`, or a member result
     /// through a `: type` parameter): no put is chosen here. FStringLowering
     /// mints a `fmt_dyn` call and C++ picks the put per instance
-    /// (LowerTargets::fmt_dyn). `kind` is None and `put` null.
+    /// (LowerTargets::fmt_dyn). So for a concrete struct that prints its
+    /// fields and an enum that prints its variant's name. `put` is null,
+    /// and `kind` is None but for a plain enum, which keeps its number's.
     pub var deferred: bool = false
     /// A lane vector's or mask's lane count: the hole prints
     /// `[l0, l1, ...]`, each lane put with `kind` and `spec`. 0 for

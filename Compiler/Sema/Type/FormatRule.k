@@ -31,9 +31,12 @@
 ffi "c++" import "vector"
 
 import AST::Context::InstantiationRegistry::ConformanceRow
+import AST::Context::SymbolTable::DeclName
+import AST::DeclFacts::decl_is_imported
 import AST::EnumNiche::enum_niche_kind
 import AST::LangItems::{
     FormatKind,
+    LangMembers,
     WellKnownType,
     format_kind_of,
 }
@@ -47,27 +50,36 @@ import AST::Node::CanonicalNodes::{
     is_c_character,
 }
 import AST::Node::Casting::{
+    dyn_cast,
     dyn_cast_if_present,
     isa_and_present,
 }
 import AST::Node::Declarations::{
     EnumDecl,
+    FunctionDecl,
     StructDecl,
 }
 import AST::Node::PrimaryExpressions::FormatHole
 import AST::Node::Types::FixedArrayType
+import AST::OperatorFacts::OperatorFacts
 import Sema::Check::Conformance::ConformanceChecking
+import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
 import Sema::Type::LaneRules::as_lane
+import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
 import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 /// The caller's typing state, borrowed.
 pub class FormatRule {
-    priv var sc: *SemaContext
-    priv var tu: *TypeUtil
+    priv var sc:     *SemaContext
+    priv var tu:     *TypeUtil
+    priv var _boxes: [*Type]      // the containers prints_elements asked, none with a miss
+    /// The conformances the text of `asks`'s last value rests on. Their panic
+    /// sets are held once they are solved (PanicEffectChecking::hold_row).
+    pub var rows: [*ConformanceRow]
 
     fn FormatRule(self, sc: *SemaContext, tu: *TypeUtil) {
         self.sc = sc
@@ -174,7 +186,8 @@ pub class FormatRule {
         )
 
         if en != &null && !unwrap!(en)->is_adt {
-            // A plain enum prints its discriminant.
+            // Its number: what a plain enum prints where no name does
+            // (prints_name), and under a spec only a number takes.
             var under: *Type? = null
             var en_u:  *Type? = en->underlying
             if en_u != &null && unwrap!(en_u)->canonical != &null {
@@ -193,7 +206,34 @@ pub class FormatRule {
         return true // kind stays None: a record.
     }
 
-    /// The function that gives the text of a record `v`: the one its
+    /// Whether `v` is an enum whose hole prints the name of its variant
+    /// (LowerTargets::fmt_enum): `Color::Green`, and `Shape::Round @ 0x...`
+    /// for one with payloads. An imported C++ enum, and one with no
+    /// variants, prints its number.
+    fn prints_name(self, v: *Type) -> bool {
+        var *en? = dyn_cast_if_present<EnumDecl>(
+            NameLookup::representative(
+                self.tu->pattern_of(self.tu->record_decl(v)), // an instance lists no variants
+            ),
+        )
+
+        return en != &null && en->variants.size() > 0 && !decl_is_imported(en)
+    }
+
+    /// Everything a hole on `v` asks, in its order: the conversion, a
+    /// container's elements, a struct's fields. Fills `rows`; `debug` and
+    /// `miss` as in `conversion`.
+    fn asks(self, v: *Type, debug: bool, miss: *(*ConformanceRow?)) {
+        self.rows.clear()
+        self._boxes.clear()
+        if self.conversion(v, debug, miss) == &null
+            && *miss == &null
+            && !self.prints_elements(v, miss) {
+            self.prints_fields(v, miss) // discard
+        }
+    }
+
+    /// The function that gives the text of a record or an enum `v`: the one its
     /// conformance to `Repr` rests on, else to `ToString`, own members and
     /// extensions alike. `?` (`debug`) asks for the repr form, so only for
     /// `Repr`. Null when `v` conforms to neither.
@@ -227,7 +267,74 @@ pub class FormatRule {
             return &null
         }
 
+        if !(unwrap!(row) in self.rows) {
+            self.rows.push(unwrap!(row))
+        }
+
         return row->witnesses[0]
+    }
+
+    /// `v` is a container of the builtin library or derives one
+    /// (OperatorFacts::is_elements_text): a hole on it with no conversion
+    /// prints its elements, picked by C++ as for a hole whose type only an
+    /// instance knows (LowerTargets::fmt_dyn). `miss` as in `conversion`,
+    /// for the type of an element, a key or a value: an element is an error
+    /// where its own hole is. One that has no text prints its address.
+    fn prints_elements(self, v: *Type, miss: *(*ConformanceRow?)) -> bool {
+        var name = self.sc->imm_table()->intern_ident_copy(
+            LangMembers::elements_text(),
+        )
+
+        // each base by itself too: a class may declare the name and hide it
+        var recs: [*Type] = [v]
+        Substitution(self.sc).base_records(v, &recs)
+        var text: *Decl? = null
+        for var k: usize = 0; text == &null && k < recs.size(); ++k {
+            var cands: [*Decl]
+            MemberLookup(self.sc).lookup(recs[k], DeclName::ident(name), &cands) // discard
+            for var i: usize = 0; text == &null && i < cands.size(); ++i {
+                if OperatorFacts::is_elements_text(
+                    dyn_cast<FunctionDecl>(cands[i]),
+                ) {
+                    text = cands[i]
+                }
+            }
+        }
+
+        if text == &null || text->semantic_dc == &null {
+            return false
+        }
+
+        var *box? = Substitution(self.sc).base_instance(
+            v,
+            NameLookup::representative(unwrap!(text->semantic_dc)->owner_decl()),
+        )
+
+        // once: a type may hold a container of itself
+        if box == &null || unwrap!(box) in self._boxes {
+            return true
+        }
+
+        self._boxes.push(unwrap!(box))
+        var args = self.tu->record_args(box)
+        for var i: usize = 0; i < args.size() && *miss == &null; ++i {
+            var *x?     = self.tu->as_value(args[i])
+            var *inner? = self.tu->nullable_inner(x)
+            if inner != &null {
+                x = self.tu->as_value(inner)
+            }
+
+            // a fixed array prints its address, whatever its elements are
+            if x != &null && !isa_and_present<FixedArrayType>(x) {
+                self._field_prints(unwrap!(x), miss) // discard
+            }
+        }
+
+        if *miss != &null {
+            self._boxes.clear() // the next hole asks again
+        }
+
+        return true
     }
 
     /// A record hole with no `repr()` and no `op as` string on a struct `v`
@@ -250,6 +357,7 @@ pub class FormatRule {
             return false
         }
 
+        var kept = self.rows.size()
         for var i: usize = 0; i < sd->fields.size(); ++i {
             var *f = sd->fields[i]
             if is_null_addr(f) || f->is_static() {
@@ -269,6 +377,11 @@ pub class FormatRule {
             var *ft? = self.tu->as_value(canon_unqual(unwrap!(at)->canonical))
 
             if ft == &null || !self._field_prints(unwrap!(ft), miss) {
+                // the address prints: no field's text is asked for
+                while self.rows.size() > kept {
+                    self.rows.pop() // discard
+                }
+
                 return false
             }
         }
@@ -306,14 +419,24 @@ pub class FormatRule {
             return false
         }
 
-        if h.kind != FormatKind::None || h.deferred || self.conversion(ft, false, miss) != &null {
+        // a named enum has a number's kind and may convert, as a record does
+        if h.deferred
+            || h.kind != FormatKind::None && !self.prints_name(ft)
+            || self.conversion(ft, false, miss) != &null {
             return true
         }
 
-        return *miss == &null
-            && (!isa_and_present<StructDecl>(
-                NameLookup::representative(self.tu->record_decl(ft)),
-            )
-                || self.prints_fields(ft, miss))
+        if *miss != &null {
+            return false
+        }
+
+        if self.prints_elements(ft, miss) {
+            return *miss == &null
+        }
+
+        return (!isa_and_present<StructDecl>(
+            NameLookup::representative(self.tu->record_decl(ft)),
+        )
+            || self.prints_fields(ft, miss))
     }
 }

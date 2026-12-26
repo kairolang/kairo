@@ -19,6 +19,7 @@ import base::iter::*
 import base::range::*
 import builtin::Null
 import containers::slice::*
+import string::*
 
 // The block every empty vector points just past: 64 bytes, 64-aligned, all
 // zero, so the capacity word at `buf - W` reads 0 on every word size and the
@@ -307,6 +308,13 @@ pub class <T> Vector {
 
     @implicit pub fn op as (self) -> [T;] {
         return Slice<T>(self.base_(), self.len)
+    }
+
+    /// What an f-string hole prints for one with no `repr` and no `op as` string: the elements
+    /// as `[a, b]`, each as `ElementText` writes it. The compiler calls it by name. `S`:
+    /// see `ElementText`.
+    prot fn <S> fmt_elements_(const self) -> string {
+        return slice_text<T, S>(self.base_(), self.len)
     }
 
     @hot_path pub fn op []  (const self, i: usize) -> *const T { // traps

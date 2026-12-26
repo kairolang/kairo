@@ -159,6 +159,7 @@ import Diagnostic::NoteText::{
 }
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
+import Sema::Check::Conformance::ConformanceChecking
 import Sema::Check::ConstEval::ConstEval
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::Resolve::NameLookup::SemaLookupResult
@@ -1230,11 +1231,26 @@ pub class <T: type> CastTyping {
                         }
 
                         // A generic constructor (string's `<S impl
-                        // ByteRange>`) takes a bounds-checked source only
-                        // when the source's bounds grant the constructor's;
-                        // otherwise nothing converts it, and 5e names the
-                        // bound that would.
-                        if cg != &null && !self.dyn()->check_forwarded_bounds(&null, r.decl, &r) {
+                        // ByteRange>`) takes a source only when its bounds
+                        // hold: a bounds-checked source by its own bounds, a
+                        // concrete one by conforming. Otherwise nothing
+                        // converts it, and 5e says so.
+                        var met: bool = true
+                        if cg != &null {
+                            met = self.dyn()->check_forwarded_bounds(
+                                &null,
+                                r.decl,
+                                &r,
+                            )
+                        } else {
+                            met = ConformanceChecking(self.dyn()->sc).ctor_bounds_met(
+                                r.decl,
+                                self.dyn()->tu.strip_nullable(target),
+                                &r.ded,
+                            )
+                        }
+
+                        if !met {
                             return self._no_conversion(
                                 n,
                                 unwrap!(src),

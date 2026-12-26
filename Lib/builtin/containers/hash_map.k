@@ -198,6 +198,28 @@ pub class <K impl Hash, V> HashMap {
             }
         }
     }
+
+    /// What an f-string hole prints for one with no `repr` and no `op as` string: the entries
+    /// as `{k: v, k: v}`, each part as `ElementText` writes it. The compiler calls it by name. `S`:
+    /// see `ElementText`.
+    prot fn <S> fmt_elements_(const self) -> string {
+        var out = "{"
+        for var i: usize = 0; i < self.t.size(); ++i {
+            if i != 0 {
+                out.push_str(", ")
+            }
+
+            unsafe {
+                var unsafe *e = self.ent(i)
+                out.push_str(ElementText<K, S>::of(e->key))
+                out.push_str(": ")
+                out.push_str(ElementText<V, S>::of(e->value))
+            }
+        }
+
+        out.push('}')
+        return out
+    }
 }
 
 extend <K impl Hash, V> HashMap<K, V> {

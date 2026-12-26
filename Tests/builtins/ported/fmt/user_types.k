@@ -1,9 +1,9 @@
 // Holes whose value is not a builtin type: a record with `op as` to string, one with `repr()`, one with both, one
-// with neither (printed by address), a plain enum (printed as its integer), pointers, null pointers, nullable values
+// with neither (printed by address), a plain enum (printed as its variant's name), pointers, null pointers, nullable values
 // whose non-null state is known, and generic holes. A user type reaches the formatter as the string its conversion
 // returns, so its width, fill, alignment and precision are applied to that string; it has no other way to see them.
 // Rules asserted (Compiler/Spec/FormatStrings.md, Hole facts: `repr()` is preferred, then `op as` returning string,
-// `?` skips `op as`, a record with no conversion prints its address, a plain enum its underlying integer, a proven
+// `?` skips `op as`, a record with no conversion prints its address, a plain enum its variant's name, a proven
 // non-null nullable its value; Lib/builtin/fmt/fmt_buf.k put_ptr: `<name> @ 0x<hex>` or `&null`; website
 // language/generics.mdx, f-strings in a generic body: a hole is formatted per instance with the rules of a concrete
 // value; spec grammar comment above `_parse_spec` in Compiler/Sema/Type/LiteralTyping.k: a record takes width,
@@ -154,13 +154,13 @@ fn width_on_conversions() {
 
 fn plain_enums() {
     var g = Color::Green
-    ck(f"{g}", "5", 3, "enum with an explicit value")
-    ck(f"{Color::Red}", "0", 3, "first enumerator")
-    ck(f"{Color::Blue}", "6", 3, "enumerator after an explicit value")
-    ck(f"{g:>4}", "   5", 3, "enum width")
+    ck(f"{g}", "Color::Green", 3, "enum with an explicit value")
+    ck(f"{Color::Red}", "Color::Red", 3, "first enumerator")
+    ck(f"{Color::Blue}", "Color::Blue", 3, "enumerator after an explicit value")
+    ck(f"{g:>4}", "Color::Green", 3, "enum width")
     ck(f"{g:#x}", "0x5", 3, "enum in hex")
     ck(f"{g:03}", "005", 3, "enum zero padded")
-    ck(f"{Small::Hi}", "250", 3, "enum on u8")
+    ck(f"{Small::Hi}", "Small::Hi", 3, "enum on u8")
     ck(f"{Small::Hi:x}", "fa", 3, "enum on u8, hex")
     ck(f"{Small::Lo:b}", "11", 3, "enum on u8, binary")
 }
@@ -227,7 +227,7 @@ fn generic_holes() {
     ck(show(true), "true", 6, "generic bool")
     ck(show('é'), "é", 6, "generic char")
     ck(show(a), "n=3", 6, "generic op as")
-    ck(show(Color::Green), "5", 6, "generic plain enum")
+    ck(show(Color::Green), "Color::Green", 6, "generic plain enum")
     ck(show(show(12)), "12", 6, "generic of generic")
 }
 

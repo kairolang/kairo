@@ -43,7 +43,6 @@ import AST::Kind::ExprKind::to_string
 import AST::LangItems::{
     FMT_ALT,
     FMT_DEBUG,
-    FMT_SHIFT_FLAGS,
     FMT_SIGN_PLUS,
     FMT_UPPER,
     FMT_ZERO,
@@ -1810,20 +1809,33 @@ pub class <T: type> LiteralTyping {
                 continue
             }
 
-            if !self._parse_spec(n, hs.spec, h.kind, unwrap!(t), &h.spec) {
+            // A plain enum prints as text, unless its spec names a part only
+            // a number has: `{c:x}` is its value in hex.
+            var rule         = self._fmt_rule()
+            var v:    *Type? = self.dyn()->tu.as_value(unwrap!(t))
+            var names        = rule.prints_name(unwrap!(v))
+            if !self._parse_spec(n, hs.spec, h.kind, unwrap!(t), &h.spec, names) {
                 ok = false
                 continue
             }
 
-            // A record: its `Repr`, then its `ToString`, then its fields or
-            // its address.
-            if h.kind == FormatKind::None {
-                var debug = (fmt_spec_flags(h.spec) & FMT_DEBUG) != 0
-                var rule                   = self._fmt_rule()
-                var v:    *Type?           = self.dyn()->tu.as_value(unwrap!(t))
+            var flags  = fmt_spec_flags(h.spec)
+            var number = (FMT_SIGN_PLUS as u64) | (FMT_ALT as u64) | (FMT_ZERO as u64)
+            var named = names && fmt_spec_base(h.spec) == 0 && (flags & number) == 0
+
+            // A record or an enum: its `Repr`, then its `ToString`, then a
+            // container's elements, its variant's name, its fields or its address.
+            if h.kind == FormatKind::None || named {
+                var debug                  = (flags & (FMT_DEBUG as u64)) != 0
                 var miss: *ConformanceRow? = null
                 h.conv = rule.conversion(unwrap!(v), debug, &miss)
-                var fields = h.conv == &null && miss == &null && rule.prints_fields(unwrap!(v), &miss)
+                var elements = h.conv == &null
+                    && miss == &null
+                    && rule.prints_elements(unwrap!(v), &miss)
+                var fields = h.conv == &null
+                    && miss == &null
+                    && !elements
+                    && rule.prints_fields(unwrap!(v), &miss)
                 if miss != &null {
                     ConformanceChecking(self.dyn()->sc).report_miss(e->range, unwrap!(miss))
                     ok = false
@@ -1832,21 +1844,26 @@ pub class <T: type> LiteralTyping {
 
                 if h.conv != &null {
                     self.dyn()->flow.implied_call(h.conv, e, e->range)
-                    h.kind = FormatKind::String
+                    h.kind    = FormatKind::String
+                    h.cast_to = &null
                 }
 
-                // A struct prints its fields, a text padded as one as an
-                // address is; C++ picks each field's put, as for a hole whose
-                // type only an instance knows (LowerTargets::fmt_dyn).
-                if fields {
-                    if !self._address_spec_ok(n, hs.spec, unwrap!(t), h.spec, "the text of a struct's fields") {
+                // A container prints its elements and a struct its fields, a
+                // text padded as one as an address is; C++ picks each part's
+                // put, as for a hole whose type only an instance knows
+                // (LowerTargets::fmt_dyn). An enum's name is C++'s to pick
+                // too, so every place that prints one calls the same
+                // function. A plain enum keeps its number's kind: its value
+                // is copied at the hole's turn.
+                if elements || fields || named && h.conv == &null {
+                    var what = if (elements) => ("the text of a container's elements")
+                               else => (if (fields) => ("the text of a struct's fields")
+                                        else => "an address")
+                    if h.kind == FormatKind::None && !self._address_spec_ok(n, hs.spec, unwrap!(t), h.spec, what) {
                         ok = false
                         continue
                     }
 
-                    // `?` asked for the repr form, which the fields are:
-                    // its flag would make the padded text a quoted string
-                    h.spec     = h.spec & ~((FMT_DEBUG as u64) << FMT_SHIFT_FLAGS)
                     h.deferred = true
                     h.dep      = &null
                     out.push(h)
@@ -2045,7 +2062,8 @@ pub class <T: type> LiteralTyping {
                         at:   SourceRange,
                         kind: FormatKind,
                         t:    *Type,
-                        out:  *u64) -> bool {
+                        out:  *u64,
+                        name: bool = false) -> bool {
         *out = 0
         if !at.is_valid() {
             return true
@@ -2229,7 +2247,11 @@ pub class <T: type> LiteralTyping {
 
         // Per kind.
         if is_int {
-            if prec1 != 0 {
+            // a plain enum's `name` is text, which a precision cuts
+            var text = name
+                && base == 0
+                && (flags & ((FMT_SIGN_PLUS as u64) | (FMT_ALT as u64) | (FMT_ZERO as u64))) == 0
+            if prec1 != 0 && !text {
                 return self._spec_error(
                     n,
                     at,

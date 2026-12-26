@@ -221,7 +221,72 @@ extend InterfaceEmitter {
         }
 
         self._cg->out()->spell(at, "};")
+        // an ADT's tag prints through its ADT
+        if self._spell->leaf(en) != LowerTargets::adt_tag_type() {
+            self._enum_names(en, "v")
+        }
+
         self._cg->out()->brk()
+    }
+
+    /// LowerTargets::fmt_enum for enum `en`, written after a plain enum or
+    /// inside an ADT's record: one text of every name and the offset each
+    /// starts at, indexed by the value when the values are the positions,
+    /// else by a `switch`. `tag` is the C++ value to name: the parameter
+    /// `v`, or the tag as the record reads it.
+    priv fn _enum_names(self, en: *Declarations::EnumDecl, const tag: string) {
+        var n = en->variants.size()
+        if n == 0 {
+            return
+        }
+
+        var ctx = self._cg->ctx
+        var nm  = self._spell->leaf(en)
+        var scope = if (en->is_adt) => (LowerTargets::adt_tag_type()) else => nm.copy()
+        var text = if (en->is_adt) => ("") else => ctx->get_spelling(en->name) + "::"
+        var k     = text.size()
+        var at    = f"{k}"
+        var cases = ""
+        var other = f"default: i = {n}; "
+        var dense = true
+        for var i: usize = 0; i < n; ++i {
+            var *v = en->variants[i]
+            if is_null_addr(v) || !en->is_adt && !v->value.ok {
+                return // after an error X reported
+            }
+
+            text += ctx->get_spelling(v->name)
+            at += f", {text.size()}"
+            if v->is_pack_expansion {
+                // its tag is an element's type id (_pack_tag), no value here
+                other = f"default: i = {i}; break; "
+                dense = false
+                continue
+            }
+
+            var value = if (en->is_adt) => (v->adt_tag_value) else => v->value.mag
+            dense = dense && value == (i as u64) && (en->is_adt || !v->value.neg)
+            var leaf = if (en->is_adt) => (self._tag_leaf(en, v)) else => self._spell->leaf(v)
+            cases += "case " + scope + "::" + leaf + f": i = {i}; break; "
+        }
+
+        // a zero-sized enum's `tag` is the position of its one variant, which is
+        // no constant a `case` takes
+        dense = dense || !en->is_adt && plain_enum_zero_sized(en)
+        var pick = if (dense) => ("unsigned long long i = static_cast<unsigned long long>(" + tag + "); ")
+                   else => "unsigned i = 0; switch (" + tag + ") { " + cases + other + "} "
+        var body = "{ static constexpr unsigned o[] = {" + at + "}; " + pick + f"bool h = i < {n}; r.set(" + Speller::c_string(
+            text,
+        ) + f", {k}, " + "h ? o[i] : 0, h ? o[i + 1] - o[i] : 0); return h; }"
+        var head = "template <class R> "
+        var decl = "bool " + LowerTargets::fmt_enum() + "(" + (if (en->is_adt) => ("R& r) const ")
+                                                               else => nm + " v, R& r) ")
+        if !en->is_adt {
+            // ADL finds a friend of the class an enum is a member of
+            head += if (Speller::member_owner(en) != &null) => ("friend ") else => "inline "
+        }
+
+        self._cg->out()->spell(self._at(en), head + decl + body)
     }
 
     /// A zero-sized plain enum (ZeroSized::plain_enum_zero_sized) as an empty
@@ -232,7 +297,9 @@ extend InterfaceEmitter {
     /// a constant of the enum's own type. The implicit conversion to `__k`
     /// keeps `switch`, `case` and `==` as for any enum, the explicit one
     /// gives `static_cast` to an integer the value, and the explicit
-    /// constructor takes `as` from an integer (Sema checked the value).
+    /// constructor takes `as` from an integer (Sema checked the value). The
+    /// conversion exists only for a type the value converts to, so the
+    /// enum does not read as one that converts to `string`.
     priv fn _zero_enum_def(self, en: *Declarations::EnumDecl) {
         var at = self._at(en)
         var nm = self._spell->leaf(en)
@@ -257,7 +324,7 @@ extend InterfaceEmitter {
 
         self._cg->out()->spell(
             at,
-            "constexpr " + nm + "() noexcept = default; template <class I> constexpr explicit " + nm + "(I) noexcept {} constexpr operator __k() const noexcept { return __k::" + vn + "; } template <class I> constexpr explicit operator I() const noexcept { return static_cast<I>(__k::" + vn + "); } };",
+            "constexpr " + nm + "() noexcept = default; template <class I> constexpr explicit " + nm + "(I) noexcept {} constexpr operator __k() const noexcept { return __k::" + vn + "; } template <class I, class = decltype(static_cast<I>(__k::" + vn + "))> constexpr explicit operator I() const noexcept { return static_cast<I>(__k::" + vn + "); } };",
         )
 
         self._cg->out()->spell(
@@ -265,6 +332,7 @@ extend InterfaceEmitter {
             "inline constexpr " + nm + " " + nm + "::" + vn + "{};",
         )
 
+        self._enum_names(en, "0")
         self._cg->out()->brk()
     }
 
@@ -546,12 +614,15 @@ extend InterfaceEmitter {
         // union's tag-only member in the common prefix.
         var tset = " : " + LowerTargets::adt_tag_field() + "(static_cast<" + tt + ">(" + nv + " + i))"
         var tget = "static_cast<" + w + ">(v." + LowerTargets::adt_tag_field() + ") == " + nv + " + i"
+        var tag = LowerTargets::adt_tag_field()
         if en->adt_tagless {
+            tag = tt + "::" + self._tag_leaf(en, en->variants[0])
             // no tag, no niche: count 0, so neither is ever reached
             tset = ""
             tget = "false"
         } else if en->adt_tag_member != &null {
             var tmn = self._spell->leaf(en->adt_tag_member)
+            tag  = tmn.copy() + "." + LowerTargets::adt_tag_field()
             tset = " : " + tmn + "{static_cast<" + tt + ">(" + nv + " + i)}"
             tget = "static_cast<" + w + ">(v." + tmn + "." + LowerTargets::adt_tag_field() + ") == " + nv + " + i"
         }
@@ -571,6 +642,7 @@ extend InterfaceEmitter {
             "static constexpr bool " + LowerTargets::niche_test() + "(const " + nm + "& v, " + w + " i) noexcept { return " + tget + "; }",
         )
 
+        self._enum_names(en, tag)
         self._friends(d)
 
         self._cg->out()->spell(at, "};")
@@ -840,6 +912,7 @@ extend InterfaceEmitter {
             "static constexpr bool " + LowerTargets::niche_test() + "(const " + nm + "& v, " + w + " i) noexcept { return " + nt + LowerTargets::niche_trait_test() + "(v." + read + ", " + f"{dl}" + " + i); }",
         )
 
+        self._enum_names(en, LowerTargets::adt_which() + "()")
         self._friends(d)
         self._cg->out()->spell(at, "};")
         self._cg->out()->brk()

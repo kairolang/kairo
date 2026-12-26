@@ -7,11 +7,12 @@ import base::text_char::*
 import base::text_float::*
 import base::text_int::*
 import builtin::Null
+import fmt::fmt_buf::FmtBuf
 import string::*
 
 /// u8..u64, i8..i64, usize, isize, f32, f64, bool, char.
 /// No Hash for floats (NaN != NaN, -0.0 == 0.0). No Default for bool.
-/// u128 and i128 have no text conversions here.
+/// f16, bf16, f80, f128, i128 and u128 convert to string only.
 
 // One buffer size for every type the macros stamp: the longest text is an
 // f64's (F64_TEXT_MAX); a 64-bit integer needs 20, a char 4. It is
@@ -262,3 +263,35 @@ prim_text!(f32)
 prim_text!(f64)
 prim_text!(bool)
 prim_text!(char)
+
+// The types with no text core take their text from FmtBuf, as an f-string
+// does, each where FmtBuf has the put.
+priv macro prim_fmt_text!(T, put) {
+    extend T impl ToString {
+        inline fn op as (const self) -> string {
+            var b = FmtBuf()
+            b.put(self, 0)
+            return b.finish()
+        }
+    }
+}
+
+prim_fmt_text!(i128, put_i128)
+prim_fmt_text!(u128, put_u128)
+
+eval if defined!(__FLT16_MAX__) {
+    prim_fmt_text!(f16, put_f16)
+}
+
+eval if defined!(__SSE2__) || defined!(__aarch64__) || defined!(__arm__)
+     || defined!(__riscv) || defined!(__loongarch__) || defined!(__wasm__) {
+    prim_fmt_text!(bf16, put_bf16)
+}
+
+eval if (defined!(__x86_64__) || defined!(__i386__)) && !defined!(_MSC_VER) && !defined!(__ANDROID__) && !defined!(__KAIRO_SOFT_FLOAT__) {
+    prim_fmt_text!(f80, put_f80)
+}
+
+eval if defined!(__SIZEOF_FLOAT128__) || defined!(__wasm__) {
+    prim_fmt_text!(f128, put_f128)
+}

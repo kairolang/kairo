@@ -80,7 +80,8 @@
 ///     a `T`, or a member result through a `: type` parameter) is bound by
 ///     forwarding reference and put by `::__kairo_fmt_put(buf, arg, name,
 ///     len, 0)` (CallExpr::fmt_dyn), the preamble template that picks the
-///     put at each instance. Every one is first held, in source order, by
+///     put at each instance. A concrete struct or enum goes the same way,
+///     so its text is written in one place. Every one is first held, in source order, by
 ///     `::__kairo_fmt_put(e, tag)` (_deferred_hold), which binds per
 ///     instance what the concrete hole would have: a copy, a borrowed
 ///     string, a `repr()` or `op as` string called at its turn, a record.
@@ -109,12 +110,15 @@ import AST::Context::InstantiationRegistry::ConformanceRow
 import AST::ExprFacts::callee_decl
 import AST::Kind::ExprKind::to_string
 import AST::LangItems::{
+    FMT_DEBUG,
+    FMT_SHIFT_FLAGS,
     FormatKind,
     LangMembers,
     LowerTargets,
     WellKnownType,
     fmt_spec_base,
     fmt_spec_fill,
+    fmt_spec_flags,
     fmt_spec_prec1,
     fmt_spec_width,
     to_string,
@@ -603,7 +607,10 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                 (h->by_addr && !h->deferred && n->parts[i]->is_lvalue()) as u8,
             )
 
-            forced.push((h->deferred || h->conv != &null) as u8)
+            // A plain enum's hold copies the value and calls nothing.
+            forced.push(
+                (h->deferred && h->kind == FormatKind::None || h->conv != &null) as u8,
+            )
         }
 
         var early: [u8]
@@ -675,7 +682,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                 arg = self._bound(
                     at,
                     &null,
-                    self._deferred_hold(place, unwrap!(str_t)),
+                    self._deferred_hold(place, h, unwrap!(str_t)),
                     true,
                     &stmts,
                     e->is_lvalue() && !LowerSynth::pure(e),
@@ -887,9 +894,11 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
     }
 
     /// A hole bound by reference, so read where it is: a string, or a
-    /// generic hold (a string instance's is a borrow too).
+    /// generic hold (a string instance's is a borrow too). A plain enum's
+    /// hold, whose `kind` is its number's, is a copy.
     priv fn _borrowed(self, h: *FormatHole) -> bool {
-        return h->deferred || h->conv == &null && h->kind == FormatKind::String
+        return h->conv == &null
+            && h->kind == (if (h->deferred) => (FormatKind::None) else => FormatKind::String)
     }
 
     /// The `__kairo_fmtN` local, declared in `stmts`, sized to `bound` plus
@@ -1220,7 +1229,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
     /// of LowerTargets::fmt_dyn; the null `*str_t` only names the string
     /// type for the `op as` row. `e` must be an lvalue, or a record's result
     /// would be a reference to a temporary that ends at the `;`.
-    priv fn _deferred_hold(self, e: *Expr, str_t: *Type) -> *Expr {
+    priv fn _deferred_hold(self, e: *Expr, h: *FormatHole, str_t: *Type) -> *Expr {
         var at      = e->range
         var *str_p? = self.sc->types->pointer(str_t)
         var *tag    = NullLiteralExpr::create(self.ctx, at, true)
@@ -1230,6 +1239,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
         var cargs = self.list_builder<*Expr>()
         cargs.push(e)
         cargs.push(self.plan.synth.cast_to(at, tag, str_p, CastMode::Unsafe))
+        self._repr_only(at, h, &cargs)
         return self._fmt_dyn_call(at, &cargs, e->type_)
     }
 
@@ -1257,12 +1267,24 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
             ),
         )
 
-        cargs.push(self.plan.synth.int_literal(at, h->spec, BuiltinKind::U64))
+        // the parts are the repr form already: the flag would make a padded
+        // text a quoted string
+        var spec = h->spec & ~((FMT_DEBUG as u64) << FMT_SHIFT_FLAGS)
+        cargs.push(self.plan.synth.int_literal(at, spec, BuiltinKind::U64))
+        self._repr_only(at, h, &cargs)
         return self._fmt_dyn_call(
             at,
             &cargs,
             self.sc->builtin(BuiltinKind::Void),
         )
+    }
+
+    /// The argument that leaves the `op as` rows out of a LowerTargets::fmt_dyn
+    /// call, for a hole with `?`.
+    priv fn _repr_only(self, at: SourceRange, h: *FormatHole, cargs: *ListBuilder<*Expr>) {
+        if (fmt_spec_flags(h->spec) & (FMT_DEBUG as u64)) != 0 {
+            cargs->push(self.plan.synth.int_literal(at, 0, BuiltinKind::I32))
+        }
     }
 
     /// A deferred hole's dependent value type, canonical, once.

@@ -60,7 +60,7 @@ fn main() -> i32 {
 // RUN: %t.exe | %FileCheck %s --match-full-lines
 // CHECK:      size 0 1 0 4 1
 // CHECK-NEXT: record 2 0 1 true
-// CHECK-NEXT: value 0 0 0 300 0 0 0
+// CHECK-NEXT: value 0 0 0 300 0 0 Plain::A
 // CHECK-NEXT: compare true true 7
 // CHECK-NEXT: fields 513 7 0 9 7
 // CHECK-NEXT: vector 5 4 true

@@ -66,7 +66,7 @@ fn main() -> i32 {
 // RUN: %kairo %s -o %t.exe --cache-dir %t.d
 // RUN: %t.exe | %FileCheck %s --match-full-lines
 // CHECK:      record Plain @ [[P:0x[0-9a-f]+]]|Plain @ [[P]]
-// CHECK-NEXT: list [i32] @ [[V:0x[0-9a-f]+]]|[i32] @ [[V]]
+// CHECK-NEXT: list [1, 2]|[1, 2]
 // CHECK-NEXT: box Box<i32> @ [[B:0x[0-9a-f]+]]|Box<i32> @ [[B]]
 // CHECK-NEXT: ptr i32 @ [[Q:0x[0-9a-f]+]]|i32 @ [[Q]]|i32 @ [[Q]]
 // CHECK-NEXT: recptr Plain @ [[P]]|Plain @ [[P]]|Plain @ [[P]]

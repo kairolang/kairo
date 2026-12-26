@@ -8,6 +8,7 @@ import base::iter::*
 import builtin::Null
 import containers::raw_table::*
 import containers::slice::*
+import string::*
 
 priv inline fn <T impl Copyable> set_copy_of(const x: T) -> T {
     return x.copy()
@@ -51,6 +52,23 @@ pub class <T impl Hash> HashSet {
                 i += 1
             }
         }
+    }
+
+    /// What an f-string hole prints for one with no `repr` and no `op as` string: the elements
+    /// as `{a, b}`, each as `ElementText` writes it. The compiler calls it by name. `S`:
+    /// see `ElementText`.
+    prot fn <S> fmt_elements_(const self) -> string {
+        var out = "{"
+        for var i: usize = 0; i < self.t.size(); ++i {
+            if i != 0 {
+                out.push_str(", ")
+            }
+
+            out.push_str(ElementText<T, S>::of(unsafe *self.at_(i)))
+        }
+
+        out.push('}')
+        return out
     }
 
     /// Element `i`.

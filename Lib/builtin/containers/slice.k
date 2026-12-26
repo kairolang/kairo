@@ -443,6 +443,52 @@ extend <T> SliceIterMut<T> impl ExactSize {
     }
 }
 
+/// An element in a container's `fmt_elements_`, as an f-string hole prints it. Text is quoted, as in a
+/// struct's fields: `["a, b"]` and `["a", "b"]` differ. A fixed array prints its address: it converts
+/// to a pointer, and a `[u8; N]` would be read as text to its first NUL.
+///
+/// `S` is the parameter of the `fmt_elements_` that asks, and stands for nothing: a use that names
+/// it is no instance of a container's own, so naming a `[T]` does not build the text of a `T`.
+prot class <T, S> ElementText {
+    static fn of(const x: T) -> string {
+        eval if __builtin_is_convertible<T, unsafe *const void>() && !__builtin_is_pointer<T>() {
+            return f"{unsafe (&x as unsafe *const T as unsafe *T)}"
+        } else eval if __builtin_is_same<T, string>() {
+            return f"{unsafe *(&x as unsafe *const T as unsafe *const string):?}"
+        } else eval if __builtin_is_same<T, char>() {
+            return f"{unsafe *(&x as unsafe *const T as unsafe *const char):?}"
+        } else {
+            return f"{x}"
+        }
+    }
+}
+
+/// A `T?`: its value, or `null`.
+prot class <T, S> ElementText<T?, S> {
+    static fn of(const x: T?) -> string {
+        if x == null {
+            return "null"
+        }
+
+        return ElementText<T, S>::of(unwrap!(x))
+    }
+}
+
+/// `[a, b]`: the text of the `n` elements at `p`, `[]` for none.
+prot fn <T, S> slice_text(p: unsafe *const T, n: usize) -> string {
+    var out = "["
+    for var i: usize = 0; i < n; ++i {
+        if i != 0 {
+            out.push_str(", ")
+        }
+
+        out.push_str(ElementText<T, S>::of(unsafe p[i]))
+    }
+
+    out.push(']')
+    return out
+}
+
 /// A view: copied freely, owns nothing. Two words. Reads through op [],
 /// writes through op []=.
 pub class <T> Slice {
@@ -677,6 +723,13 @@ pub class <T> Slice {
     pub inline fn op as (const self) -> [T]   requires T impl Copyable {
         return self.to_vec()
     }
+
+    /// What an f-string hole prints for one with no `repr` and no `op as` string: the elements
+    /// as `[a, b]`, each as `ElementText` writes it. The compiler calls it by name. `S`:
+    /// see `ElementText`.
+    prot fn <S> fmt_elements_(const self) -> string {
+        return slice_text<T, S>(self.cbase(), self.len)
+    }
 }
 
 /// `[const X;]`: the partial specialization on a const element. It has the
@@ -790,6 +843,13 @@ pub class <T> Slice<const T> {
     /// `s as [T]`: the owning copy `to_vec()` makes.
     pub inline fn op as (const self) -> [T]   requires T impl Copyable {
         return self.to_vec()
+    }
+
+    /// What an f-string hole prints for one with no `repr` and no `op as` string: the elements
+    /// as `[a, b]`, each as `ElementText` writes it. The compiler calls it by name. `S`:
+    /// see `ElementText`.
+    prot fn <S> fmt_elements_(const self) -> string {
+        return slice_text<T, S>(self.cbase(), self.len)
     }
 }
 

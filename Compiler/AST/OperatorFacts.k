@@ -755,7 +755,7 @@ pub class OperatorFacts {
     /// ctx_of's walk, restated here because the AST layer cannot import
     /// Sema: the function's own scope chain first, then its semantic and
     /// lexical parents for a decl whose own chain is not linked.
-    priv static fn _ctx(f: *FunctionDecl?) -> *ASTContext? {
+    priv static fn _tu(f: *FunctionDecl?) -> *TranslationUnit? {
         if f == &null {
             return &null
         }
@@ -770,6 +770,11 @@ pub class OperatorFacts {
             tu = tu_of(f->lexical_dc)
         }
 
+        return tu
+    }
+
+    priv static fn _ctx(f: *FunctionDecl?) -> *ASTContext? {
+        var *tu? = OperatorFacts::_tu(f)
         if tu == &null {
             return &null
         }
@@ -1374,6 +1379,24 @@ pub class OperatorFacts {
         }
 
         return if (repr != "" && decl_name(f) == repr) => (1) else => 0
+    }
+
+    /// `f` is a builtin container's LangMembers::elements_text. A program may
+    /// declare the name: only the library's own file makes it the hook, for
+    /// Sema (FormatRule::prints_elements) and for codegen
+    /// (LowerTargets::fmt_elements) alike.
+    pub static fn is_elements_text(f: *FunctionDecl?) -> bool {
+        if f == &null
+            || !f->is_method()
+            || f->is_operator
+            || decl_name(f) != LangMembers::elements_text() {
+            return false
+        }
+
+        var *tu? = OperatorFacts::_tu(f)
+        return tu != &null
+            && !is_null_addr(tu->global_scope)
+            && tu->global_scope->is_builtin_fid(tu->fid)
     }
 
     /// Parameters after `self`.
